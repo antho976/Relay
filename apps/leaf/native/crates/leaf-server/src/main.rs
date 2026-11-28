@@ -103,7 +103,7 @@ fn main() {
     let downloads = std::env::var("LEAF_DOWNLOADS").ok().filter(|v| !v.trim().is_empty()).map(PathBuf::from);
     let ctx = Arc::new(Ctx {
         suwa: suwa::Suwa::new(&var("SUWAYOMI_URL", "http://127.0.0.1:4567")),
-        store: Mutex::new(store),
+        store: store::Shared::new(store),
         lang: var("LEAF_LANG", "en"),
         prefs: var("LEAF_SOURCES", "Asura Scans,MangaDex").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
         ahead: var("LEAF_AHEAD", "1").parse().unwrap_or(1),
@@ -186,7 +186,7 @@ fn main() {
                 if let Some(root) = &downloads {
                     watch::guard(&pilot, "re-encoding pages", || {
                         let st = &pilot.store;
-                        let lock = || st.lock().unwrap_or_else(|p| p.into_inner());
+                        let lock = || st.lock();
                         let s = squeeze::pass(root, quality, &mut |k| lock().get(&format!("sq:{k}")).is_some(), &mut |k| lock().set(&format!("sq:{k}"), "1"));
                         if s.pages > 0 {
                             log(&format!("pages re-encoded: {} ({} MB to {} MB)", s.pages, s.before >> 20, s.after >> 20));

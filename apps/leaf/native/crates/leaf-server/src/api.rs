@@ -206,13 +206,13 @@ impl Api {
         let result: Result<Reply, String> = match (method, parts) {
             (Method::Get, ["v1", "status"]) => {
                 let sources = ctx.suwa.sources(&ctx.lang).map(|v| v.into_iter().map(|s| s.name).collect()).unwrap_or_default();
-                let series = ctx.store.lock().map(|s| s.works().len() as u32).unwrap_or(0);
+                let series = ctx.store().works().len() as u32;
                 Ok(json(&Status { server: env!("CARGO_PKG_VERSION").into(), suwayomi: ctx.suwa.version().ok(), sources, series, anilist: ctx.anilist_on() }))
             }
             (Method::Get, ["v1", "library"]) => Ok(json(&ctx.library_json())),
             (Method::Get, ["v1", "events"]) => Ok(json(&match query_param(url, "since").and_then(|v| v.parse::<i64>().ok()) {
-                Some(since) => ctx.store.lock().map(|s| s.events_since(since)).unwrap_or_default(),
-                None => ctx.store.lock().map(|s| s.events(100)).unwrap_or_default(),
+                Some(since) => ctx.store().events_since(since),
+                None => ctx.store().events(100),
             })),
             (Method::Get, ["v1", "updates"]) => {
                 let days = query_param(url, "days").and_then(|v| v.parse::<i64>().ok()).unwrap_or(14);
@@ -295,7 +295,7 @@ impl Api {
                 serde_json::from_str::<leaf_proto::Merge>(body).map_err(|e| format!("merge: {e}")).and_then(|m| ctx.merge(keep, m.other)).map(|_| json(&serde_json::json!({ "ok": true })))
             }
             (Method::Get, ["v1", "series", _, "cover"]) => {
-                let manga = id(2).and_then(|i| ctx.store.lock().ok()?.work(i)).map(|w| w.manga_id);
+                let manga = id(2).and_then(|i| ctx.store().work(i)).map(|w| w.manga_id);
                 manga.ok_or("no such series".to_string()).and_then(|m| ctx.cover(m)).map(|(b, k)| image(b, &k))
             }
             (Method::Get, ["v1", "covers", _]) => id(2).ok_or("bad id".to_string()).and_then(|m| ctx.cover(m)).map(|(b, k)| image(b, &k)),
@@ -438,6 +438,61 @@ impl Api {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_request_that_needs_no_site_answers_without_taking_the_store_twice() {
+        // Each request on a whole Ctx (an in-memory store with a series, a list, events; a
+        // Suwayomi nothing answers): a lock taken twice would panic here (`store::Shared`), and
+        // one waiting on another would never answer. Routes that reach AniList are left out.
+        let dir = std::env::temp_dir().join(format!("leaf-api-{}", std::process::id()));
+        let ctx = Arc::new(Ctx::for_test(dir.clone()));
+        {
+            let st = ctx.store();
+            let id = st.add_work("Nano Machine", 7, "MangaDex", 12.0, 1).unwrap();
+            st.add_link(id, 8, "Asura Scans");
+            st.event(5, Some(id), "new", "2 new chapters of Nano Machine, up to 12");
+            st.set("lists", r#"[{"name":"Next","series":[1]}]"#);
+        }
+        let api = Api { ctx, token: None };
+        let get = [
+            "/v1/status", "/v1/library", "/v1/events", "/v1/events?since=0", "/v1/updates", "/v1/health", "/v1/server", "/v1/lists",
+            "/v1/history", "/v1/series/1/alternatives", "/v1/backup", "/v1/series/1", "/v1/duplicates", "/v1/series/1/cover",
+            "/v1/covers/7", "/v1/search/sources", "/v1/pages/hidden", "/v1/chapters/1/pages", "/v1/chapters/1/pages/0",
+            "/v1/chapters/1/thumb", "/v1/recs", "/v1/recs/tagart/x", "/v1/app/latest",
+        ];
+        let post = [
+            ("/v1/lists", r#"{"v":1,"lists":[]}"#), ("/v1/settings/disk", r#"{"gb":20}"#), ("/v1/series/1/rating", r#"{"stars":4}"#),
+            ("/v1/chapters/1/elsewhere", "{}"), ("/v1/chapters/1/read", "{}"), ("/v1/series/1/shelf", r#"{"shelf":"Reading"}"#),
+            ("/v1/series/1/repin", "{}"), ("/v1/backup", "{}"), ("/v1/series/1/bell", r#"{"on":true}"#), ("/v1/series/1/watch", r#"{"on":true}"#),
+            ("/v1/chapters/1/download", "{}"), ("/v1/duplicates/dismiss", "[1,2]"), ("/v1/series/1/merge", r#"{"other":1}"#),
+            ("/v1/pages/hide", "{}"), ("/v1/follow", "{}"), ("/v1/series/1/read", "{}"), ("/v1/chapters/1/progress", r#"{"page":1}"#),
+            ("/v1/downloads", "[]"), ("/v1/series/1/download", "{}"), ("/v1/recs/1/hide", "{}"),
+        ];
+        let calls: Vec<(Method, String, String)> = get
+            .iter()
+            .map(|u| (Method::Get, u.to_string(), String::new()))
+            .chain(post.iter().map(|(u, b)| (Method::Post, u.to_string(), b.to_string())))
+            .chain(["/v1/chapters/1/download", "/v1/pages/hide", "/v1/downloads", "/v1/series/1"].iter().map(|u| (Method::Delete, u.to_string(), "{}".to_string())))
+            .collect();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for (method, url, body) in calls {
+                let path = url.split('?').next().unwrap_or("").to_string();
+                let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+                let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| api.route(&method, &parts, &url, &body).status_code().0));
+                tx.send((format!("{method} {url}"), answered.map_err(|p| p.downcast_ref::<String>().cloned().unwrap_or_default()))).unwrap();
+            }
+        });
+        let mut n = 0;
+        while let Ok((call, answered)) = rx.recv_timeout(std::time::Duration::from_secs(20)) {
+            if let Err(why) = &answered {
+                assert!(!why.contains(crate::store::HELD_TWICE), "{call}: {why}");
+            }
+            n += 1;
+        }
+        assert_eq!(n, get.len() + post.len() + 4, "every request answered (none waits for good)");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn query_words_decode() {

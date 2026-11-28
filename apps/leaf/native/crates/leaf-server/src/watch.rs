@@ -219,41 +219,12 @@ impl Ctx {
 mod tests {
     use super::*;
 
-    /// A whole `Ctx` on an in-memory store, its Suwayomi an address nothing answers.
-    fn ctx(data: std::path::PathBuf) -> Ctx {
-        Ctx {
-            suwa: crate::suwa::Suwa::new("http://127.0.0.1:9"),
-            store: std::sync::Mutex::new(crate::store::Store::in_memory()),
-            lang: "en".into(),
-            prefs: Vec::new(),
-            ahead: 1,
-            pages: Default::default(),
-            tagart: data.join("tagart"),
-            data,
-            budget: crate::budget::Budget::new(None),
-            downloads: None,
-            thumbs: Default::default(),
-            thumbs_wanted: Default::default(),
-            kick: Default::default(),
-            rec_source_names: Vec::new(),
-            rec_searches: 0,
-            search_sources: Vec::new(),
-            search_cache: Default::default(),
-            promo: Default::default(),
-            preview_cache: Default::default(),
-            suggest_cache: Default::default(),
-            started: 0,
-            beat: Default::default(),
-            suwa_down_since: Default::default(),
-        }
-    }
-
     #[test]
     fn the_watch_and_the_server_page_read_the_store_without_holding_it_twice() {
         // Each call takes the store's lock: one that held it while asking again would never
         // answer, and every request after it would wait for good.
         let dir = std::env::temp_dir().join(format!("leaf-watch-{}", std::process::id()));
-        let c = std::sync::Arc::new(ctx(dir));
+        let c = std::sync::Arc::new(Ctx::for_test(dir));
         c.store().set("disk_stuck", "1");
         c.store().set("panic", "5|the pass");
         let (tx, rx) = std::sync::mpsc::channel();

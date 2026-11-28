@@ -24,7 +24,7 @@ use leaf_proto::{Candidate, Chapter, Copy, Hit, PaidAhead, Series, SeriesDetail,
 use serde_json::Value;
 
 use crate::budget::{Budget, Kind, Lane};
-use crate::store::{Store, Work};
+use crate::store::Work;
 use crate::suwa::{Manga, Suwa};
 
 const HOUR: i64 = 3_600_000;
@@ -72,7 +72,7 @@ pub struct PageList {
 
 pub struct Ctx {
     pub suwa: Suwa,
-    pub store: Mutex<Store>,
+    pub store: crate::store::Shared,
     pub lang: String,
     /// Source names in the order you prefer them ("Asura Scans", "MangaDex").
     pub prefs: Vec<String>,
@@ -395,8 +395,8 @@ pub fn detail_of(w: &Work, m: &Manga, extras: &[Manga], prefs: &[String]) -> Ser
 impl Ctx {
     /// The store, locked. Never hold the guard across a call that may lock it again: keep each
     /// use to one statement (`let w = self.store().work(id);`), not an `if let` condition.
-    pub(crate) fn store(&self) -> std::sync::MutexGuard<'_, Store> {
-        self.store.lock().unwrap_or_else(|p| p.into_inner())
+    pub(crate) fn store(&self) -> crate::store::Held<'_> {
+        self.store.lock()
     }
 
     /// A request that reaches `source` (a site, through Suwayomi, or AniList), through its
@@ -1954,6 +1954,38 @@ fn read_marks(all: &[(i64, f64, bool)], before: f64, unread_after: bool) -> (Vec
     let read = numbered().filter(|c| c.1 < before && !c.2).map(|c| c.0).collect();
     let unread = if unread_after { numbered().filter(|c| c.1 >= before && c.2).map(|c| c.0).collect() } else { Vec::new() };
     (read, unread)
+}
+
+#[cfg(test)]
+impl Ctx {
+    /// A whole `Ctx` on an in-memory store, its Suwayomi an address nothing answers.
+    pub fn for_test(data: std::path::PathBuf) -> Ctx {
+        Ctx {
+            suwa: crate::suwa::Suwa::new("http://127.0.0.1:9"),
+            store: crate::store::Shared::new(crate::store::Store::in_memory()),
+            lang: "en".into(),
+            prefs: Vec::new(),
+            ahead: 1,
+            pages: Default::default(),
+            tagart: data.join("tagart"),
+            data,
+            budget: crate::budget::Budget::new(None),
+            downloads: None,
+            thumbs: Default::default(),
+            thumbs_wanted: Default::default(),
+            kick: Default::default(),
+            rec_source_names: Vec::new(),
+            rec_searches: 0,
+            search_sources: Vec::new(),
+            search_cache: Default::default(),
+            promo: Default::default(),
+            preview_cache: Default::default(),
+            suggest_cache: Default::default(),
+            started: 0,
+            beat: Default::default(),
+            suwa_down_since: Default::default(),
+        }
+    }
 }
 
 #[cfg(test)]

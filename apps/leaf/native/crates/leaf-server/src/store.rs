@@ -10,6 +10,68 @@ pub struct Store {
     db: Connection,
 }
 
+/// The store behind its one lock. A thread that asks for it while it holds it already panics
+/// rather than waiting for itself for good: `watch::guard` logs that, the watch tells it, and the
+/// other threads go on (2026-11-28: one such wait froze every request on the live server).
+pub struct Shared {
+    m: std::sync::Mutex<Store>,
+    /// The thread holding it now (0: none), by [`thread_mark`].
+    owner: std::sync::atomic::AtomicU64,
+}
+
+/// The store, held. Lets go when dropped.
+pub struct Held<'a> {
+    owner: &'a std::sync::atomic::AtomicU64,
+    g: std::sync::MutexGuard<'a, Store>,
+}
+
+/// A number for this thread, never 0 and never another live thread's.
+fn thread_mark() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    thread_local! { static MARK: u64 = NEXT.fetch_add(1, Ordering::Relaxed); }
+    MARK.with(|m| *m)
+}
+
+pub const HELD_TWICE: &str = "the store's lock was asked for by the thread already holding it";
+
+impl Shared {
+    pub fn new(s: Store) -> Shared {
+        Shared { m: std::sync::Mutex::new(s), owner: Default::default() }
+    }
+
+    pub fn lock(&self) -> Held<'_> {
+        use std::sync::atomic::Ordering;
+        let me = thread_mark();
+        if self.owner.load(Ordering::Acquire) == me {
+            panic!("{HELD_TWICE}");
+        }
+        let g = self.m.lock().unwrap_or_else(|p| p.into_inner());
+        self.owner.store(me, Ordering::Release);
+        Held { owner: &self.owner, g }
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        // Before the guard itself lets go (fields drop after this).
+        self.owner.store(0, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl std::ops::Deref for Held<'_> {
+    type Target = Store;
+    fn deref(&self) -> &Store {
+        &self.g
+    }
+}
+
+impl std::ops::DerefMut for Held<'_> {
+    fn deref_mut(&mut self) -> &mut Store {
+        &mut self.g
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Work {
     pub id: i64,
@@ -484,6 +546,31 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lock_asked_for_twice_on_one_thread_panics_and_other_threads_wait_their_turn() {
+        let shared = std::sync::Arc::new(Shared::new(Store::in_memory()));
+        let held = shared.lock();
+        let twice = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _again = shared.lock();
+        }));
+        let words = twice.expect_err("asked twice: a panic, not a wait for good");
+        assert_eq!(words.downcast_ref::<String>().map(String::as_str), Some(HELD_TWICE));
+        held.set("k", "1");
+        // Another thread waits until it is let go, then has it.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = shared.clone();
+        let t = std::thread::spawn(move || {
+            let v = other.lock().get("k");
+            tx.send(v).unwrap();
+        });
+        assert!(rx.try_recv().is_err(), "still held here");
+        drop(held);
+        assert_eq!(rx.recv().unwrap().as_deref(), Some("1"));
+        t.join().unwrap();
+        // Let go, it can be taken again on this thread, and the panic left it usable.
+        assert_eq!(shared.lock().get("k").as_deref(), Some("1"));
+    }
 
     #[test]
     fn a_nightly_store_restores_with_everything_the_owner_made() {
