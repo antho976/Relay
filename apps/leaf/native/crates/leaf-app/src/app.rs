@@ -431,6 +431,8 @@ pub struct App {
     pub smart_at: i64,
     /// Chapters already sent to another source for a blank page (once each).
     pub moved_blank: std::collections::HashSet<i64>,
+    /// Chapters saved broken found while out of reach: dropped once the server is back.
+    pub broken_later: std::collections::HashSet<i64>,
     pub smart_now: bool,
     /// Chapters that came for series in My space (`/v1/updates`).
     pub updates: Loaded<Vec<Update>>,
@@ -584,6 +586,7 @@ impl App {
             restore_asked: false,
             smart_at: 0,
             moved_blank: Default::default(),
+            broken_later: Default::default(),
             smart_now: false,
             updates: Loaded::default(),
             status: Loaded::default(),
@@ -648,7 +651,10 @@ impl App {
                 }
             }
         });
-        crate::images::prune_cache(data, Vec::new());
+        crate::offline::empty_trash(&data);
+        // The chapters with a place kept are not pruned: "Open where I left off" may reopen one.
+        let placed = app.places.chapters();
+        crate::images::prune_cache(data, placed);
         app
     }
 
@@ -887,11 +893,11 @@ impl App {
         let Some(r) = &self.reader else { return };
         let Some(ch) = r.chapters.get(c) else { return };
         let p = crate::panels::Panel { id: 0, series: r.series, title: r.title.clone(), chapter: ch.number, page: n, at_ms: crate::shelf::now_ms() };
-        let (chapter, data, host, out, list) = (ch.id, self.data.clone(), self.host.clone(), self.late_toast.clone(), self.panels.clone());
+        let (chapter, data, host, out, list, trim) = (ch.id, self.data.clone(), self.host.clone(), self.late_toast.clone(), self.panels.clone(), self.prefs.trim_gutters);
         let _ = std::thread::Builder::new().name("leaf-picture".into()).spawn(move || {
             let said = (|| {
                 let bytes = crate::panels::page_bytes(&data, chapter, n).ok_or("This page isn't on the phone yet")?;
-                let jpeg = crate::panels::cut(&bytes, cut.0, cut.1)?;
+                let jpeg = crate::panels::cut(&bytes, cut.0, cut.1, trim)?;
                 let kept = crate::panels::keep(&data, p, &jpeg)?;
                 let name = crate::panels::gallery_name(&kept);
                 if let Some(all) = list.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
@@ -913,7 +919,6 @@ impl App {
         if self.saver.manifest(chapter).is_none() {
             return;
         }
-        let _ = std::fs::remove_dir_all(crate::offline::chapter_dir(&self.data, chapter));
         self.saver.delete(&[chapter]);
         self.images.forget_chapter(&mut self.canvas, chapter);
         if let Some(rd) = &mut self.reader {
@@ -2615,9 +2620,22 @@ impl App {
         self.focus.at = None;
         kit::ground(&mut self.canvas);
         let arrived = self.images.drain(&mut self.canvas, now_ns);
+        // A copy saved broken goes, and the chapter is read from the server; while the server is
+        // out of reach the copy stays (its other pages still open) until it is back.
         for chapter in self.images.take_broken_saved() {
+            if self.st.online.offline() {
+                if self.broken_later.insert(chapter) {
+                    self.toast("A page of this download is broken: it's read from your server once you're online");
+                }
+                continue;
+            }
             self.drop_saved(chapter);
             self.toast("The copy saved on this phone was broken: reading it from your server");
+        }
+        if !self.broken_later.is_empty() && !self.st.online.offline() {
+            for chapter in std::mem::take(&mut self.broken_later) {
+                self.drop_saved(chapter);
+            }
         }
         // A page its source sent blank: the chapter from another source, without a tap (once a
         // chapter; Other source stays on the page for a second try).

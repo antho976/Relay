@@ -48,15 +48,20 @@ fn write_list(data: &Path, v: &[Panel]) -> std::io::Result<()> {
     std::fs::rename(tmp, dir(data).join("index.json"))
 }
 
-/// The rows `top`..`bottom` (shares of its height, 0 to 1) of a page's picture, kept no bigger than
-/// [`MAX_SIDE`], as JPEG.
-pub fn cut(bytes: &[u8], top: f32, bottom: f32) -> Result<Vec<u8>, String> {
-    let img = image::load_from_memory(bytes).map_err(|e| format!("This page didn't decode: {e}"))?.to_rgb8();
-    let (w, h) = img.dimensions();
+/// The rows `top`..`bottom` (shares of its height, 0 to 1, as the strip showed it) of a page's
+/// picture, kept no bigger than [`MAX_SIDE`], as JPEG. With `trim`, the strip showed the page with
+/// its blank top and bottom cut ([`crate::logic::gutter_cuts`]): the shares are of what is left.
+pub fn cut(bytes: &[u8], top: f32, bottom: f32, trim: bool) -> Result<Vec<u8>, String> {
+    let rgba = image::load_from_memory(bytes).map_err(|e| format!("This page didn't decode: {e}"))?.to_rgba8();
+    let (w, full_h) = rgba.dimensions();
+    let (cut_top, cut_bottom) = if trim { crate::logic::gutter_cuts(rgba.as_raw(), w, full_h) } else { (0, 0) };
+    let img = image::DynamicImage::ImageRgba8(rgba).to_rgb8();
+    let h = full_h.saturating_sub(cut_top + cut_bottom).max(1);
     let (t, b) = (top.clamp(0.0, 1.0), bottom.clamp(0.0, 1.0));
     let y0 = (t * h as f32).floor() as u32;
-    let y1 = ((b * h as f32).ceil() as u32).clamp(y0 + 1, h.max(1));
-    let part = image::imageops::crop_imm(&img, 0, y0.min(h.saturating_sub(1)), w, y1 - y0.min(h.saturating_sub(1))).to_image();
+    let y1 = ((b * h as f32).ceil() as u32).clamp(y0 + 1, h);
+    let y0 = y0.min(h - 1);
+    let part = image::imageops::crop_imm(&img, 0, (cut_top + y0).min(full_h.saturating_sub(1)), w, y1 - y0).to_image();
     let (pw, ph) = part.dimensions();
     let part = if pw.max(ph) > MAX_SIDE {
         let s = MAX_SIDE as f32 / pw.max(ph) as f32;
@@ -71,6 +76,9 @@ pub fn cut(bytes: &[u8], top: f32, bottom: f32) -> Result<Vec<u8>, String> {
 
 /// Keep a cut: its file and its row in the list. Answers the new picture.
 pub fn keep(data: &Path, mut p: Panel, jpeg: &[u8]) -> Result<Panel, String> {
+    // One at a time: two pictures saved quickly (each on its thread) never take the same id.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = list(data);
     p.id = all.iter().map(|x| x.id).max().unwrap_or(0) + 1;
     std::fs::create_dir_all(dir(data)).map_err(|e| e.to_string())?;
@@ -111,8 +119,22 @@ mod tests {
     }
 
     #[test]
+    fn the_cut_is_of_the_page_as_the_strip_showed_it_with_its_blank_top_cut() {
+        // A page with 1000 white rows on top: the strip shows it with 16 of them.
+        let img = image::RgbImage::from_fn(400, 3000, |x, y| if y < 1000 { image::Rgb([255, 255, 255]) } else { image::Rgb([(x % 200) as u8, (y % 200) as u8, 90]) });
+        let mut b = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut b, image::ImageFormat::Png).unwrap();
+        let bytes = b.into_inner();
+        let white = |jpeg: &[u8], y: u32| image::load_from_memory(jpeg).unwrap().to_rgb8().get_pixel(200, y).0.iter().all(|c| *c > 245);
+        let trimmed = cut(&bytes, 0.0, 0.5, true).unwrap();
+        assert!(white(&trimmed, 4) && !white(&trimmed, 40), "the top of what showed: a little white, then the picture");
+        let whole = cut(&bytes, 0.0, 0.5, false).unwrap();
+        assert!(white(&whole, 40), "without the trim, the page as it is");
+    }
+
+    #[test]
     fn what_was_on_screen_is_cut_kept_listed_and_let_go() {
-        let jpeg = cut(&png(400, 3000), 0.5, 0.75).unwrap();
+        let jpeg = cut(&png(400, 3000), 0.5, 0.75, false).unwrap();
         let img = image::load_from_memory(&jpeg).unwrap();
         assert_eq!((img.width(), img.height()), (400, 750));
         let dir = std::env::temp_dir().join(format!("leaf-panels-{}", std::process::id()));

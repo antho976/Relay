@@ -264,6 +264,8 @@ pub struct Images {
     failed: HashMap<(i64, u32), String>,
     /// Chapters saved on this phone found broken ([`SAVED_BROKEN`]), for the app to drop.
     broken_saved: std::collections::HashSet<i64>,
+    /// Pages being fetched when their chapter was let go of ([`Images::forget_chapter`]).
+    stale: std::collections::HashSet<(i64, u32)>,
     /// Chapters a page of which the source sent blank ([`BLANK_PAGE`]): read from another source.
     blank: std::collections::HashSet<i64>,
     /// Pages that would not load when only kept ahead on disk: not kept ahead again, but fetched
@@ -340,6 +342,7 @@ impl Images {
             decoded: HashMap::new(),
             failed: HashMap::new(),
             broken_saved: Default::default(),
+            stale: Default::default(),
             blank: Default::default(),
             ahead_failed: HashSet::new(),
             soft: HashSet::new(),
@@ -616,8 +619,10 @@ impl Images {
                 self.soft.remove(&k);
             }
             let want = Want::Page { chapter, n, decode };
-            // Being fetched already (or, for a decode, a plain fetch of it is: the decode waits).
-            if self.asked.contains(&want) {
+            // Being fetched already, or, for a decode, a plain fetch of it is (the page is coming
+            // to disk): the decode waits for it rather than asking the server a second time, and
+            // is asked once it arrives (`drain` clears `last_wants`).
+            if self.asked.contains(&want) || (decode && self.asked.contains(&Want::Page { chapter, n, decode: false })) {
                 continue;
             }
             self.asked.insert(want.clone());
@@ -659,6 +664,12 @@ impl Images {
                 Got::Page { chapter, n, decode, result } => {
                     self.asked.remove(&Want::Page { chapter, n, decode });
                     let k = (chapter, n);
+                    // Fetched for a copy let go of meanwhile (another source now): not this one's.
+                    if self.stale.remove(&k) {
+                        let _ = std::fs::remove_file(chapter_dir(&self.data, chapter).join(n.to_string()));
+                        self.last_wants.clear();
+                        continue;
+                    }
                     match result {
                         Ok(Fetched::Img(Some(img))) => {
                             self.sizes.insert(k, (img.w, img.h));
@@ -885,7 +896,32 @@ impl Images {
         self.failed.retain(|(ch, _), _| *ch != chapter);
         self.skipped.retain(|(ch, _)| *ch != chapter);
         self.last_wants.clear();
-        let _ = std::fs::remove_dir_all(chapter_dir(&self.data, chapter));
+        // Pages of it still being fetched are the old copy's: what they bring is thrown away
+        // when it comes ([`Images::drain`]), not kept as the new copy's. Those only queued are
+        // asked again from the new copy.
+        {
+            let mut q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
+            let mut dropped = Vec::new();
+            q.items.retain(|(_, _, w)| {
+                let ours = matches!(w, Want::Page { chapter: ch, .. } if *ch == chapter);
+                if ours {
+                    dropped.push(w.clone());
+                }
+                !ours
+            });
+            for w in dropped {
+                self.asked.remove(&w);
+            }
+        }
+        for w in &self.asked {
+            if let Want::Page { chapter: ch, n, .. } = w
+                && *ch == chapter
+            {
+                self.stale.insert((*ch, *n));
+            }
+        }
+        // Out of the way at once (a rename), deleted on a thread.
+        crate::offline::discard(&self.data, &chapter_dir(&self.data, chapter));
     }
 
     /// Try the pages that failed again (Retry, or the server came back).
@@ -1255,8 +1291,9 @@ fn page(client: &Client, server: Option<&Server>, data: &Path, chapter: i64, n: 
         return Ok(Fetched::Skip);
     }
     // Downloaded to this phone: read from there, with no network at all. A saved page that is
-    // blank or won't decode (a source that sent zeros, saved before that was caught, 2026-11-26)
-    // means the copy is broken: the app drops it and reads the chapter from the server.
+    // blank (a source that sent zeros, saved before that was caught, 2026-11-26) means the copy
+    // is broken: the app drops it and reads the chapter from the server (once it is in reach). A
+    // page that only won't decode is read from the server alone: the rest of the copy stays.
     let saved = crate::offline::chapter_dir(data, chapter);
     if let Ok(b) = std::fs::read(saved.join(n.to_string()))
         && !b.is_empty()
@@ -1264,7 +1301,12 @@ fn page(client: &Client, server: Option<&Server>, data: &Path, chapter: i64, n: 
         if blank(&b) {
             return Err(SAVED_BROKEN.into());
         }
-        return if decode { decode_page(&b, trim).map(|p| Fetched::Img(Some(p))).map_err(|_| SAVED_BROKEN.into()) } else { Ok(Fetched::Img(None)) };
+        if !decode {
+            return Ok(Fetched::Img(None));
+        }
+        if let Ok(p) = decode_page(&b, trim) {
+            return Ok(Fetched::Img(Some(p)));
+        }
     }
     if !promo && saved.join(format!("{n}.skip")).is_file() {
         return Ok(Fetched::Skip);
@@ -1524,6 +1566,61 @@ mod tests {
         assert!(!queued(&im).contains(&Want::Page { chapter: 1, n: 0, decode: true }));
         im.leave_pages();
         drop(listener);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_page_on_its_way_to_disk_is_not_asked_for_again_to_decode() {
+        // A server that takes requests and never answers: the plain fetch stays out.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let dir = std::env::temp_dir().join(format!("leaf-images-twice-{}", std::process::id()));
+        let mut im = Images::new(dir.clone());
+        im.set_server(Some(Server { base, token: None, alt: None }));
+        let queued = |im: &Images| -> Vec<Want> { im.shared.q.lock().unwrap().items.iter().map(|i| i.2.clone()).collect() };
+        im.want_pages(&[(3, 7, false)]);
+        assert!((0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            queued(&im).is_empty()
+        }), "a worker took the plain fetch");
+        // The reader came nearer: the same page is now wanted decoded.
+        im.want_pages(&[(3, 7, true)]);
+        assert!(!queued(&im).contains(&Want::Page { chapter: 3, n: 7, decode: true }), "the decode waits for the page coming to disk");
+        assert!(!im.asked.contains(&Want::Page { chapter: 3, n: 7, decode: true }));
+        im.leave_pages();
+        drop(listener);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_page_fetched_for_a_copy_let_go_of_is_not_kept() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let dir = std::env::temp_dir().join(format!("leaf-images-stale-{}", std::process::id()));
+        let mut im = Images::new(dir.clone());
+        im.set_server(Some(Server { base, token: None, alt: None }));
+        let queued = |im: &Images| -> usize { im.shared.q.lock().unwrap().items.len() };
+        im.want_pages(&[(4, 0, true)]);
+        assert!((0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            queued(&im) == 0
+        }));
+        // The chapter moves to another source while its page is being fetched.
+        let mut c = Canvas::new(crate::app::FONTS);
+        im.forget_chapter(&mut c, 4);
+        assert!(im.stale.contains(&(4, 0)));
+        // The old fetch ends (here: the server goes away); what it brought is not the new copy's.
+        drop(listener);
+        for _ in 0..400 {
+            im.drain(&mut c, 0);
+            if im.stale.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(im.stale.is_empty());
+        assert!(im.failed(4, 0).is_none(), "the old copy's answer says nothing of the new one");
+        im.leave_pages();
         let _ = std::fs::remove_dir_all(dir);
     }
 

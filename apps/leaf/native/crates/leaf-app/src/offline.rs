@@ -165,6 +165,33 @@ pub fn chapter_dir(data: &Path, chapter: i64) -> PathBuf {
     data.join("offline").join(chapter.to_string())
 }
 
+/// A folder let go of: moved out of the way at once (one rename, so nothing reads it or writes
+/// into it from now on, and a chapter saved again starts in a folder of its own), then deleted on a
+/// thread. What a killed app left in `trash/` goes at the next start ([`empty_trash`]).
+pub fn discard(data: &Path, dir: &Path) {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if !dir.exists() {
+        return;
+    }
+    let trash = data.join("trash");
+    let _ = std::fs::create_dir_all(&trash);
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let parent = dir.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let to = trash.join(format!("{parent}-{name}-{}-{}", now_ms(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let gone = if std::fs::rename(dir, &to).is_ok() { to } else { dir.to_path_buf() };
+    let _ = std::thread::Builder::new().name("leaf-discard".into()).spawn(move || {
+        let _ = std::fs::remove_dir_all(gone);
+    });
+}
+
+/// Deletes what [`discard`] moved aside and a killed app never got to (on a thread).
+pub fn empty_trash(data: &Path) {
+    let trash = data.join("trash");
+    let _ = std::thread::Builder::new().name("leaf-trash".into()).spawn(move || {
+        let _ = std::fs::remove_dir_all(trash);
+    });
+}
+
 fn queue_file(data: &Path) -> PathBuf {
     data.join("offline").join("queue.json")
 }
@@ -283,13 +310,12 @@ impl Saver {
         }
         g.queue.retain(|i| !ids.contains(&i.chapter.id));
         drop(g);
-        let (data, ids) = (self.sh.data.clone(), ids.to_vec());
-        let _ = std::thread::Builder::new().name("leaf-delete".into()).spawn(move || {
-            for id in ids {
-                let _ = std::fs::remove_dir_all(chapter_dir(&data, id));
-            }
-            crate::wake::wake();
-        });
+        // Moved aside now (a rename each), deleted on a thread: one saved again meanwhile starts
+        // afresh rather than in a folder being emptied.
+        for id in ids {
+            discard(&self.sh.data, &chapter_dir(&self.sh.data, *id));
+        }
+        crate::wake::wake();
         self.changed();
         (n, bytes)
     }
@@ -348,6 +374,11 @@ impl Saver {
     }
 
     /// A series' saved chapters, oldest first.
+    /// How many of a series' chapters are on this phone (no copies made: drawn every frame).
+    pub fn saved_count(&self, series: i64) -> usize {
+        self.sh.lock().saved.values().filter(|m| m.series == series).count()
+    }
+
     pub fn saved_of(&self, series: i64) -> Vec<Manifest> {
         let mut out: Vec<Manifest> = self.sh.lock().saved.values().filter(|m| m.series == series).cloned().collect();
         out.sort_by(|a, b| a.chapter.number.total_cmp(&b.chapter.number));
@@ -584,7 +615,7 @@ fn worker(sh: &Arc<Shared>) {
                         g.queue.retain(|i| i.chapter.id != id);
                         g.saved.insert(id, m);
                     } else {
-                        let _ = std::fs::remove_dir_all(chapter_dir(&sh.data, id));
+                        discard(&sh.data, &chapter_dir(&sh.data, id));
                     }
                 }
                 End::Offline => g.rest_until = Some(std::time::Instant::now() + timing.rest),
@@ -593,9 +624,7 @@ fn worker(sh: &Arc<Shared>) {
                         i.failed = Some(why);
                     }
                 }
-                End::Gone => {
-                    let _ = std::fs::remove_dir_all(chapter_dir(&sh.data, id));
-                }
+                End::Gone => discard(&sh.data, &chapter_dir(&sh.data, id)),
             }
         }
         persist(sh);
@@ -736,6 +765,11 @@ fn save(sh: &Arc<Shared>, client: &Client, s: &Server, item: &Item, promo: bool,
         }
     }
     progress(sh, id, all, all);
+    // Every page is there: a folder deleted while the chapter was saving (and the chapter asked
+    // for again) must not be called whole.
+    if !(0..all).all(|n| skipped.contains(&n) || std::fs::metadata(dir.join(n.to_string())).is_ok_and(|m| m.len() > 0)) {
+        return End::Failed("Some pages went missing while saving".into());
+    }
     let bytes = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
     let m = Manifest { series: item.series, title: item.title.clone(), chapter: Chapter { pages: all, downloaded: false, ..chapter }, pages: all, skipped, bytes, saved_at: now_ms(), auto: item.auto };
     match write_atomic(&dir.join("manifest.json"), &serde_json::to_vec(&m).unwrap_or_default()) {

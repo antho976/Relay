@@ -196,7 +196,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let preview = id < 0;
     // What the library knows stands in until the series itself arrives. Offline, the chapters
     // downloaded to this phone are the list.
-    let saved_n = app.saver.saved_of(id).len();
+    let saved_n = app.saver.saved_count(id);
     let saved_only = saved_n > 0 && app.offline_for(id);
     let detail: Option<SeriesDetail> = app.detail_for(id);
     let from_library = app.library.data.as_ref().and_then(|l| l.iter().find(|s| s.id == id).cloned());

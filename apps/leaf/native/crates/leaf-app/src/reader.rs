@@ -59,6 +59,9 @@ pub struct Reader {
     /// finished. A glance up at the end of the chapter before, from the next one's heading, is not
     /// reading it.
     end_seen: HashSet<usize>,
+    /// The page opened partway down (a place kept, [`Reader::restore`]): its top was on screen
+    /// last time, so finishing it from there finishes its chapter.
+    opened_in: Option<(usize, u32)>,
     pub pos: Pos,
     /// Drives the momentum: its offset is reset each frame, the change is the strip's.
     fling: Scroll,
@@ -113,6 +116,11 @@ const TILE_AHEAD: f32 = 0.5;
 /// a moment, and a page decoded only once it is reached shows as a dark square first. About
 /// eight webtoon pages, some 4 MB each.
 const DECODE_AHEAD: f32 = 5.0;
+/// Screens above kept decoded, so a flick back up shows pages rather than dark boxes while they
+/// decode again (2026-11-28: two, was one). One screen of 800 px-wide pages is about 1.7 tiles of
+/// 800 × 1020 RGBA, so the second costs about 5.5 MB; pages passed on the way down are decoded
+/// already, so it asks nothing new.
+const KEEP_ABOVE: f32 = 2.0;
 
 /// The strip as the images know it now.
 struct View<'a> {
@@ -179,6 +187,7 @@ impl Reader {
             counts_asked: HashSet::new(),
             count_failed: HashMap::new(),
             end_seen: HashSet::new(),
+            opened_in: None,
             pos: Pos { item, off: 0.0 },
             fling: fling(),
             overlay: false,
@@ -227,6 +236,7 @@ impl Reader {
             counts_asked: HashSet::new(),
             count_failed: HashMap::new(),
             end_seen: HashSet::new(),
+            opened_in: None,
             pos: Pos { item, off: 0.0 },
             fling: fling(),
             overlay: false,
@@ -268,6 +278,7 @@ impl Reader {
         let item = if p.head { Item::Head(index) } else { Item::Page(index, p.page) };
         self.pos = Pos { item, off: 0.0 };
         self.pending_off = (p.off > 0.0).then_some(p.off);
+        self.opened_in = (!p.head && p.off > 0.0).then_some((index, p.page));
         self.saved = Some(p);
     }
 
@@ -662,13 +673,13 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         }
     }
     // What to fetch: what is on screen and two screens below first (needed: a failure shows),
-    // then one above; then decoded ready, [`DECODE_AHEAD`] screens below; then, only to disk, the
+    // then [`KEEP_ABOVE`] above; then decoded ready, [`DECODE_AHEAD`] screens below; then, only to disk, the
     // rest of this chapter and the whole next one.
     let (shown, wants, keep, firm) = {
         let v = View { r, im: &app.images };
         let shown = strip::visible(&v, r.pos, view_h, 0.0);
         let mut near = strip::visible(&v, r.pos, view_h, view_h * 2.0);
-        near.extend(strip::above(&v, r.pos, view_h));
+        near.extend(strip::above(&v, r.pos, view_h * KEEP_ABOVE));
         let mut wants: Vec<(i64, u32, bool)> = Vec::new();
         let mut keep = HashSet::new();
         for (item, _) in &near {
@@ -872,10 +883,13 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         }
     }
     // A finger held on a page: the sheet that hides it (and the ones like it).
+    // Not while zoomed: what is on screen is then a part of the page's width too, and a finger
+    // held there is moving it.
     if !sheet_open
         && !r.overlay
         && !r.auto
         && r.local.is_none()
+        && r.zoom <= 1.001
         && let Some(((_, py), ns)) = app.ui.resting(now)
         && ns >= crate::series::LONG_PRESS_NS
     {
@@ -906,7 +920,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
             if let Item::Page(c, n) = *item
                 && r.last_shown(&app.images, c, n)
             {
-                if *y >= -1.0 {
+                if *y >= -1.0 || r.opened_in == Some((c, n)) {
                     r.end_seen.insert(c);
                 }
                 let h = View { r, im: &app.images }.height(*item);

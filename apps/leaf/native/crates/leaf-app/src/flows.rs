@@ -614,6 +614,67 @@ fn a_chapter_saved_blank_on_the_phone_is_dropped_and_read_from_the_server() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A chapter saved on this phone with these page bytes, the saver told of it.
+fn saved_with(app: &mut App, c: &leaf_proto::Chapter, page: impl Fn(u32) -> Vec<u8>) -> std::path::PathBuf {
+    for _ in 0..200 {
+        if app.saver.scanned() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let folder = crate::offline::chapter_dir(&app.data, c.id);
+    std::fs::create_dir_all(&folder).unwrap();
+    for n in 0..5 {
+        std::fs::write(folder.join(n.to_string()), page(n)).unwrap();
+    }
+    let m = crate::offline::Manifest { series: 1, title: "Series 1".into(), chapter: c.clone(), pages: 5, skipped: vec![], bytes: 25_000, saved_at: 0, auto: false };
+    std::fs::write(folder.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+    app.saver.shot_saved(vec![m]);
+    folder
+}
+
+#[test]
+fn a_broken_download_is_kept_while_offline_and_dropped_once_back() {
+    let (mut app, mut t, dir) = app("saved-blank-offline");
+    let d = detail(1, 3);
+    let c = d.chapters[1].clone();
+    let folder = saved_with(&mut app, &c, |_| vec![0u8; 5000]);
+    app.st.online.off = true;
+    app.st.online.reach = Some(false);
+    app.open_chapter(&d, 1, 0);
+    for _ in 0..40 {
+        step(&mut app, &mut t);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.saver.manifest(c.id).is_some(), "offline, the copy stays: its other pages still open");
+    assert!(folder.exists());
+    assert_eq!(app.toast_words(), Some("A page of this download is broken: it's read from your server once you're online"));
+    app.st.online.reach = Some(true);
+    step(&mut app, &mut t);
+    assert!(app.saver.manifest(c.id).is_none(), "back online, it goes");
+    assert!(!folder.exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_saved_page_that_wont_decode_keeps_the_rest_of_the_download() {
+    let (mut app, mut t, dir) = app("saved-undecodable");
+    let d = detail(1, 3);
+    let c = d.chapters[1].clone();
+    // Page 0 is not a picture (cut short, or a format the phone can't read); the rest are.
+    let folder = saved_with(&mut app, &c, |n| if n == 0 { b"not a picture at all".to_vec() } else { png() });
+    app.st.online.off = true;
+    app.open_chapter(&d, 1, 0);
+    for _ in 0..60 {
+        step(&mut app, &mut t);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.saver.manifest(c.id).is_some(), "one page is no reason to drop the copy");
+    assert!(folder.join("1").exists());
+    assert!(app.images.failed(c.id, 0).is_some(), "the page itself says it didn't open");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_page_that_did_not_load_offers_another_source_beside_retry() {
     let (mut app, mut t, dir) = app("blank-page");
@@ -983,6 +1044,27 @@ fn chapters_read_through_are_finished_and_a_peek_at_the_one_before_is_not() {
     assert_eq!(done, vec![1001, 1002], "{:?}", app.reported);
     let r = reader(&app);
     assert!(r.chapters[0].read && r.chapters[1].read && !r.chapters[2].read);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_chapter_reopened_partway_down_its_last_page_is_finished_from_there() {
+    let (mut app, mut t, dir) = app("reader-done-reopened");
+    app.shot = false;
+    let d = comic(1, &[3, 3]);
+    measure(&mut app, &d);
+    // Closed last time 500 units down chapter 1's last page (780 tall): its top was read then.
+    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 2, head: false, off: 500.0, at_ms: i64::MAX / 2 });
+    app.open_chapter(&d, 0, 2);
+    step(&mut app, &mut t);
+    assert!(matches!(reader(&app).pos.item, crate::strip::Item::Page(0, 2)), "{:?}", reader(&app).pos);
+    for _ in 0..4 {
+        scroll(&mut app, &mut t, 300.0);
+    }
+    t += 10_000_000_000;
+    step(&mut app, &mut t);
+    assert!(reader(&app).chapters[0].read, "its bottom came on screen: chapter 1 is read");
+    assert!(app.reported.iter().any(|(c, p)| *c == 1001 && p.done), "{:?}", app.reported);
     let _ = std::fs::remove_dir_all(dir);
 }
 
