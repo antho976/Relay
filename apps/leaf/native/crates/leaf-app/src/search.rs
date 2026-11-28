@@ -175,7 +175,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         app.host.keyboard(true, &app.st.search.query, Kb::Text);
     }
     // "Popular now" comes with the day's picks (asked at most every half hour).
-    if app.fresh && app.server.is_some() && !app.shot {
+    if app.fresh && app.server.is_some() {
         app.want_recs(false);
     }
     let submit = app.typed_done == Some("search") || std::mem::take(&mut app.st.search.send_now);
@@ -276,7 +276,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         (None, _) if !mine.is_empty() => {}
         (None, _) => {
             y += 24.0;
-            cx.c.para(
+            y += cx.c.para(
                 "Type a title: Leaf searches your server's main sources as you type. A title opens its page; reading a chapter, following it or downloading one puts it in My space.",
                 x0 + 8.0,
                 y,
@@ -284,7 +284,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 Text::new(ty::UI, t::INK2).center().line(1.45),
                 4,
             );
-            y += 60.0;
+            y += 16.0;
         }
         (Some(q), None) => {
             y += 24.0;
