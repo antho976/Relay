@@ -873,6 +873,15 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
         {
             r.auto = true;
         }
+        // `--back-cue DAYS`: opened after a break, the place 160 units below the top marked.
+        if let Some(days) = arg(args, "--back-cue").and_then(|v| v.parse::<i64>().ok())
+            && let Some(r) = &mut app.reader
+            && let Some(mut p) = r.place_now()
+        {
+            p.off += 160.0;
+            r.saved = Some(p);
+            r.back_cue = Some((days, 0));
+        }
         if arg(args, "--sheet").as_deref() == Some("hide")
             && let Some(r) = &mut app.reader
             && let crate::strip::Item::Page(c, n) = r.pos.item
