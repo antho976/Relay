@@ -347,12 +347,64 @@ pub struct ReadPrefs {
     pub reopen: bool,
     /// Auto downloads ([`crate::smart`]); Android's night job reads them here too.
     pub smart: crate::smart::SmartPrefs,
+    /// At night (`night_from` to `night_to`, minutes of the local day) the page is dimmed and
+    /// warmed by the night's own amounts, which the sliders set while it is night ([`App::tint`]).
+    /// Off until turned on (Settings › Reading).
+    pub night: bool,
+    pub night_from: u16,
+    pub night_to: u16,
+    pub night_dim: f32,
+    pub night_warm: f32,
 }
 
 impl Default for ReadPrefs {
     fn default() -> ReadPrefs {
-        ReadPrefs { trim_gutters: true, dim: 0.0, speeds: Default::default(), skip_promo: true, auto_next: false, warm: 0.0, delete_read: false, reopen: false, smart: Default::default() }
+        ReadPrefs {
+            trim_gutters: true,
+            dim: 0.0,
+            speeds: Default::default(),
+            skip_promo: true,
+            auto_next: false,
+            warm: 0.0,
+            delete_read: false,
+            reopen: false,
+            smart: Default::default(),
+            night: false,
+            night_from: 21 * 60,
+            night_to: 7 * 60,
+            night_dim: 0.25,
+            night_warm: 0.6,
+        }
     }
+}
+
+impl ReadPrefs {
+    /// The veils over a page being read now: (dim, warmth), the night's while it is night.
+    pub fn tint(&self) -> (f32, f32) {
+        if self.is_night(local_minute()) { (self.night_dim, self.night_warm) } else { (self.dim, self.warm) }
+    }
+
+    /// The reader's sliders set the veils: the night's while it is night, else the day's.
+    pub fn set_tint(&mut self, dim: Option<f32>, warm: Option<f32>) {
+        let night = self.is_night(local_minute());
+        if let Some(d) = dim {
+            *(if night { &mut self.night_dim } else { &mut self.dim }) = d;
+        }
+        if let Some(w) = warm {
+            *(if night { &mut self.night_warm } else { &mut self.warm }) = w;
+        }
+    }
+
+    /// It is night now, by the setting (`minute` of the local day).
+    pub fn is_night(&self, minute: u16) -> bool {
+        let (from, to) = (self.night_from % 1440, self.night_to % 1440);
+        self.night && from != to && if from <= to { minute >= from && minute < to } else { minute >= from || minute < to }
+    }
+}
+
+/// The minute of the local day now.
+pub fn local_minute() -> u16 {
+    ((crate::shelf::now_ms() / 1000 + crate::shelf::zone_offset()).div_euclid(60).rem_euclid(1440)) as u16
 }
 
 /// The amber of the warmth veil, and how opaque it is at its strongest.

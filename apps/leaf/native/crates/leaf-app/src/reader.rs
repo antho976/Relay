@@ -33,6 +33,12 @@ use crate::ui::Scroll;
 const HEAD_H: f32 = 64.0;
 /// A chapter whose page count is still on its way.
 const LOADING_H: f32 = 420.0;
+/// A place this many days old opens with the back-after-a-break cue.
+const BREAK_DAYS: i64 = 3;
+/// How far above such a place the strip opens, in units.
+const LOOK_BACK: f32 = 160.0;
+/// How long the cue shows.
+const BACK_CUE_NS: u64 = 5_000_000_000;
 /// Under a heading, the line saying which chapters before it no source has.
 const GAP_NOTE_H: f32 = 30.0;
 /// A page not decoded yet stands in at this height (a webtoon strip is usually taller).
@@ -64,6 +70,9 @@ pub struct Reader {
     /// The page opened partway down (a place kept, [`Reader::restore`]): its top was on screen
     /// last time, so finishing it from there finishes its chapter.
     opened_in: Option<(usize, u32)>,
+    /// Opened after a break: (days since the place was kept, until when it says so; 0 until the
+    /// first frame).
+    pub back_cue: Option<(i64, u64)>,
     pub pos: Pos,
     /// Drives the momentum: its offset is reset each frame, the change is the strip's.
     fling: Scroll,
@@ -190,6 +199,7 @@ impl Reader {
             count_failed: HashMap::new(),
             end_seen: HashSet::new(),
             opened_in: None,
+            back_cue: None,
             pos: Pos { item, off: 0.0 },
             fling: fling(),
             overlay: false,
@@ -239,6 +249,7 @@ impl Reader {
             count_failed: HashMap::new(),
             end_seen: HashSet::new(),
             opened_in: None,
+            back_cue: None,
             pos: Pos { item, off: 0.0 },
             fling: fling(),
             overlay: false,
@@ -289,8 +300,17 @@ impl Reader {
     pub fn restore(&mut self, index: usize, p: crate::places::Place) {
         let item = if p.head { Item::Head(index) } else { Item::Page(index, p.page) };
         self.pos = Pos { item, off: 0.0 };
-        self.pending_off = (p.off > 0.0).then_some(p.off);
         self.opened_in = (!p.head && p.off > 0.0).then_some((index, p.page));
+        // Back after a break: opened a little above the place, which is marked a moment
+        // ([`BACK_CUE_NS`]) with how long ago it was.
+        let days = (crate::shelf::now_ms() - p.at_ms) / 86_400_000;
+        let off = if days >= BREAK_DAYS && !p.head {
+            self.back_cue = Some((days, 0));
+            (p.off - LOOK_BACK).max(0.0)
+        } else {
+            p.off
+        };
+        self.pending_off = (off > 0.0).then_some(off);
         self.saved = Some(p);
     }
 
@@ -995,14 +1015,15 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         }
     }
     // The dimmer: a black veil over the pages, under the overlay.
-    if app.prefs.dim > 0.0 {
+    let (tint_dim, tint_warm) = app.prefs.tint();
+    if tint_dim > 0.0 {
         let c = &mut app.canvas;
-        c.rect(-1000.0, 0.0, WIDTH + 2000.0, view_h, 0.0, crate::draw::Rgba::hex(0x000000).a(app.prefs.dim.min(crate::app::DIM_MAX)));
+        c.rect(-1000.0, 0.0, WIDTH + 2000.0, view_h, 0.0, crate::draw::Rgba::hex(0x000000).a(tint_dim.min(crate::app::DIM_MAX)));
     }
     // Warmth: an amber veil, for reading at night.
-    if app.prefs.warm > 0.0 {
+    if tint_warm > 0.0 {
         let c = &mut app.canvas;
-        c.rect(-1000.0, 0.0, WIDTH + 2000.0, view_h, 0.0, crate::app::WARM.a(app.prefs.warm.min(1.0) * crate::app::WARM_MAX));
+        c.rect(-1000.0, 0.0, WIDTH + 2000.0, view_h, 0.0, crate::app::WARM.a(tint_warm.min(1.0) * crate::app::WARM_MAX));
     }
     if r.auto && r.waiting && !r.overlay {
         let c = &mut app.canvas;
@@ -1020,17 +1041,33 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     let mut speed: Option<u8> = None;
     let mut dim: Option<f32> = None;
     let mut warm: Option<f32> = None;
-    if r.overlay {
+    // Back after a break: for a few seconds the place is marked with how long ago it was, the
+    // strip opened a little above it so the last panels read are on screen too.
+    let cue = r.back_cue.map(|(days, until)| {
+        let until = if until == 0 { now + BACK_CUE_NS } else { until };
+        (days, until)
+    });
+    r.back_cue = cue.filter(|(_, until)| now < *until);
+    if let Some((_, until)) = r.back_cue {
+        app.wake_at(until);
+    }
+    if r.overlay || r.back_cue.is_some() {
         // The bookmark: the exact spot the place is kept at, a line across the strip and its tag.
         if let Some(s) = r.saved.filter(|_| r.local.is_none()) {
             let item = r.chapters.iter().position(|c| c.id == s.chapter).map(|i| if s.head { Item::Head(i) } else { Item::Page(i, s.page) });
             if let Some((_, y)) = item.and_then(|it| shown.iter().find(|(x, _)| *x == it)) {
                 let line_y = (y + s.off).max(app.canvas.inset_top + 60.0);
-                if line_y < view_h - BAR_H - app.canvas.inset_bottom {
-                    bookmark_mark(&mut app.canvas, line_y);
+                if line_y < view_h - BAR_H - app.canvas.inset_bottom || !r.overlay {
+                    let words = match r.back_cue {
+                        Some((days, _)) => format!("YOU STOPPED HERE {}", logic::days_ago_words(days).to_uppercase()),
+                        None => "BOOKMARK".to_string(),
+                    };
+                    bookmark_mark(&mut app.canvas, line_y, &words);
                 }
             }
         }
+    }
+    if r.overlay {
         let mut cx = cx!(app);
         let top = cx.c.inset_top;
         cx.c.rect(-1000.0, 0.0, WIDTH + 2000.0, top + 60.0, 0.0, t::GLASS);
@@ -1123,13 +1160,13 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         let lt = Text::new(ty::CAPTION, t::INK2);
         cx.c.text("Brightness", PAD, sy - lt.lh() / 2.0, lt);
         let (sx, sw) = (PAD + 92.0, WIDTH - 2.0 * PAD - 92.0 - 10.0);
-        let bright = 1.0 - app.prefs.dim / crate::app::DIM_MAX;
+        let bright = 1.0 - app.prefs.tint().0 / crate::app::DIM_MAX;
         if let Some(v) = kit::slider(&mut cx, sx, sy, sw, bright) {
             dim = Some((1.0 - v) * crate::app::DIM_MAX);
         }
         let wy = sy + 44.0;
         cx.c.text("Warmth", PAD, wy - lt.lh() / 2.0, lt);
-        if let Some(v) = kit::slider(&mut cx, sx, wy, sw, app.prefs.warm) {
+        if let Some(v) = kit::slider(&mut cx, sx, wy, sw, app.prefs.tint().1) {
             warm = Some(v);
         }
         if ci > 0 {
@@ -1163,11 +1200,11 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         app.toast(&format!("Auto-scroll speed {l} of {}", logic::SPEEDS));
     }
     if let Some(d) = dim {
-        app.prefs.dim = if d < 0.02 { 0.0 } else { d };
+        app.prefs.set_tint(Some(if d < 0.02 { 0.0 } else { d }), None);
         app.dim_dirty = true;
     }
     if let Some(v) = warm {
-        app.prefs.warm = if v < 0.03 { 0.0 } else { v };
+        app.prefs.set_tint(None, Some(if v < 0.03 { 0.0 } else { v }));
         app.dim_dirty = true;
     }
     if retry {
@@ -1270,10 +1307,9 @@ enum Ahead {
 
 /// The bookmark's mark at `y`: a line across in the accent, and a tag hanging from it at the
 /// left, "BOOKMARK" (flat where it meets the line, rounded below).
-fn bookmark_mark(c: &mut crate::draw::Canvas, y: f32) {
+fn bookmark_mark(c: &mut crate::draw::Canvas, y: f32, words: &str) {
     c.rect(0.0, y - 1.0, WIDTH, 2.0, 0.0, t::ACCENT);
     let tt = Text::new(11.0, t::ON_ACCENT).semi();
-    let words = "BOOKMARK";
     let (x, top, h) = (PAD, y, 24.0);
     let w = c.measure(words, tt) + 32.0;
     c.rect(x, top, w, h, 8.0, t::ACCENT);

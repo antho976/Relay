@@ -70,6 +70,11 @@
             android:name="com.quietsoftware.leaf.LeafNightJob"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
+        <!-- Downloads asked for keep saving while Leaf is closed (smart.rs, line). -->
+        <service
+            android:name="com.quietsoftware.leaf.LeafLineJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
         <!-- Lends a book's notes (Markdown under the cache's shared/ folder) to the app picked in
              the share sheet, and an app update (the cache's updates/) to the installer. -->
         <provider

@@ -1149,6 +1149,49 @@ fn the_reader_never_reports_a_chapter_it_has_left() {
 }
 
 #[test]
+fn back_after_a_break_the_strip_opens_a_little_above_the_place_and_says_how_long() {
+    let (mut app, mut t, dir) = app("reader-back-cue");
+    app.shot = false;
+    let d = comic(1, &[3, 3]);
+    measure(&mut app, &d);
+    let twelve_days = crate::shelf::now_ms() - 12 * 86_400_000;
+    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 1, head: false, off: 300.0, at_ms: twelve_days });
+    app.open_chapter(&d, 0, 1);
+    step(&mut app, &mut t);
+    let r = reader(&app);
+    assert!(matches!(r.pos.item, crate::strip::Item::Page(0, 1)), "{:?}", r.pos);
+    assert!((r.pos.off - 140.0).abs() < 1.0, "160 units above the place: {:?}", r.pos);
+    assert_eq!(r.back_cue.map(|c| c.0), Some(12));
+    assert_eq!(crate::logic::days_ago_words(12), "12 days ago");
+    t += 6_000_000_000;
+    step(&mut app, &mut t);
+    assert!(reader(&app).back_cue.is_none(), "it says so a moment, then goes");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn night_hours_keep_their_own_brightness_and_warmth() {
+    let mut p = crate::app::ReadPrefs { night: true, night_from: 21 * 60, night_to: 7 * 60, ..Default::default() };
+    assert!(p.is_night(23 * 60) && p.is_night(3 * 60) && !p.is_night(7 * 60) && !p.is_night(12 * 60), "across midnight");
+    p.night_from = 13 * 60;
+    p.night_to = 15 * 60;
+    assert!(p.is_night(14 * 60) && !p.is_night(16 * 60), "within a day");
+    p.night = false;
+    assert!(!p.is_night(14 * 60), "off is never night");
+    // Every hour is night: what the sliders set goes to the night's pair, the day's untouched.
+    let mut all = crate::app::ReadPrefs { night: true, night_from: 0, night_to: 1439, warm: 0.1, ..Default::default() };
+    all.night_to = 0;
+    assert!(!all.is_night(600), "from and to the same is no night");
+    all.night_to = 1439;
+    all.night_from = 0;
+    if all.is_night(crate::app::local_minute()) {
+        all.set_tint(Some(0.5), Some(0.9));
+        assert_eq!((all.night_dim, all.night_warm, all.warm), (0.5, 0.9, 0.1));
+        assert_eq!(all.tint(), (0.5, 0.9));
+    }
+}
+
+#[test]
 fn the_strip_says_which_chapters_no_source_has_where_it_skips_them() {
     let mut d = comic(1, &[2, 2, 2]);
     d.chapters[2].number = 7.0;

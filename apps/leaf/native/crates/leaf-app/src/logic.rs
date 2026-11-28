@@ -419,6 +419,16 @@ pub fn ago(ms: i64, now_ms: i64) -> String {
     }
 }
 
+/// How many days ago, for a place left a while: "3 days ago", "2 weeks ago", "5 months ago".
+pub fn days_ago_words(days: i64) -> String {
+    match days {
+        d if d < 14 => format!("{d} days ago"),
+        d if d < 60 => format!("{} weeks ago", d / 7),
+        d if d < 730 => format!("{} months ago", d / 30),
+        d => format!("{} years ago", d / 365),
+    }
+}
+
 /// "1 chapter", "339 chapters".
 pub fn chapters_words(n: usize) -> String {
     if n == 1 { "1 chapter".into() } else { format!("{n} chapters") }

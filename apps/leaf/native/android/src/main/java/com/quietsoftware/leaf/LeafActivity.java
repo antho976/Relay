@@ -488,6 +488,13 @@ public class LeafActivity extends GameActivity {
     }
 
     @Override
+    protected void onStop() {
+        // Chapters still in the download line keep saving while Leaf is closed.
+        LeafLineJob.scheduleIfWaiting(this);
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         synchronized (this) {
             closePdf();

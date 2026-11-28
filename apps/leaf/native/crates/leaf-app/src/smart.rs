@@ -343,6 +343,19 @@ pub fn night(data: &Path, now_ms: i64, offset_s: i64, unmetered: bool) -> String
     format!("added {}, removed {}{}{}", n.added, n.removed, n.error.map(|e| format!(", {e}")).unwrap_or_default(), if done { "" } else { ", still saving" })
 }
 
+/// The download line while Leaf is closed (`LeafLineJob`): chapters you asked for keep saving.
+/// Runs the line for most of the job's ten minutes; answers what it did, in words for the log.
+/// While the app's process is alive the saver is the app's own (`Saver::shared`), so nothing
+/// saves twice.
+pub fn line(data: &Path) -> String {
+    let config: JobConfig = std::fs::read(data.join("config.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let Some(server) = config.server else { return "no server".into() };
+    let saver = Saver::shared(data.to_path_buf());
+    saver.set_server(Some(server));
+    saver.set_show_promo(!config.reading.skip_promo);
+    if saver.wait_idle(8.0 * 60.0) { "line done".into() } else { "still saving".into() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

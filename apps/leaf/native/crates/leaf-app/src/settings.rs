@@ -285,6 +285,26 @@ pub fn draw(cx: &mut Ctx, p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_
                 acts.push(Act::Save);
             }
             y += h;
+            let (h, tap) = toggle_row(cx, x, y, w, "Dimmer and warmer at night", "In these hours the page keeps its own brightness and warmth: what you set in the reader at night.", p.prefs.night);
+            if tap {
+                p.prefs.night = !p.prefs.night;
+                acts.push(Act::Save);
+            }
+            y += h;
+            if p.prefs.night {
+                let (h, m) = time_row(cx, x, y, w, "From", p.prefs.night_from);
+                if let Some(m) = m {
+                    p.prefs.night_from = m;
+                    acts.push(Act::Save);
+                }
+                y += h;
+                let (h, m) = time_row(cx, x, y, w, "To", p.prefs.night_to);
+                if let Some(m) = m {
+                    p.prefs.night_to = m;
+                    acts.push(Act::Save);
+                }
+                y += h + 4.0;
+            }
             if let Some(n) = p.hidden.filter(|n| *n > 0) {
                 let rh = 52.0;
                 let tt = Text::new(ty::UI, t::INK2);

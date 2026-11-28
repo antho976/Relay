@@ -564,13 +564,14 @@ fn frame(app: &mut App, r: &mut BookReader, dt: f32) -> (bool, bool) {
         c.text(&format!("{pct}%"), WIDTH - PAD - 4.0, by + 6.0, tt.right());
     }
     // The dimmer: a black veil over the page, under the controls.
-    if app.prefs.dim > 0.0 {
+    let (tint_dim, tint_warm) = app.prefs.tint();
+    if tint_dim > 0.0 {
         let c = &mut app.canvas;
-        c.rect(-1000.0, 0.0, WIDTH + 2000.0, view_h, 0.0, Rgba::hex(0x000000).a(app.prefs.dim.min(crate::app::DIM_MAX)));
+        c.rect(-1000.0, 0.0, WIDTH + 2000.0, view_h, 0.0, Rgba::hex(0x000000).a(tint_dim.min(crate::app::DIM_MAX)));
     }
-    if app.prefs.warm > 0.0 {
+    if tint_warm > 0.0 {
         let c = &mut app.canvas;
-        c.rect(-1000.0, 0.0, WIDTH + 2000.0, view_h, 0.0, crate::app::WARM.a(app.prefs.warm.min(1.0) * crate::app::WARM_MAX));
+        c.rect(-1000.0, 0.0, WIDTH + 2000.0, view_h, 0.0, crate::app::WARM.a(tint_warm.min(1.0) * crate::app::WARM_MAX));
     }
     // One tap back to where a jump came from.
     let mut back_jump = false;
@@ -1362,17 +1363,17 @@ fn type_sheet(app: &mut App, r: &mut BookReader) {
     // The dimmer: darker than the phone's own lowest brightness.
     y += 92.0;
     cx.c.text("Brightness", x, y - label.lh() / 2.0, label);
-    let bright = 1.0 - app.prefs.dim / crate::app::DIM_MAX;
+    let bright = 1.0 - app.prefs.tint().0 / crate::app::DIM_MAX;
     if let Some(v) = kit::slider(&mut cx, seg_x, y, w - 96.0 - 10.0, bright) {
         let d = (1.0 - v) * crate::app::DIM_MAX;
-        app.prefs.dim = if d < 0.02 { 0.0 } else { d };
+        app.prefs.set_tint(Some(if d < 0.02 { 0.0 } else { d }), None);
         app.dim_dirty = true;
     }
     // Warmth: an amber veil for reading at night, as the comics have.
     y += 44.0;
     cx.c.text("Warmth", x, y - label.lh() / 2.0, label);
-    if let Some(v) = kit::slider(&mut cx, seg_x, y, w - 96.0 - 10.0, app.prefs.warm) {
-        app.prefs.warm = if v < 0.03 { 0.0 } else { v };
+    if let Some(v) = kit::slider(&mut cx, seg_x, y, w - 96.0 - 10.0, app.prefs.tint().1) {
+        app.prefs.set_tint(None, Some(if v < 0.03 { 0.0 } else { v }));
         app.dim_dirty = true;
     }
     cx.ui.tap = None;
