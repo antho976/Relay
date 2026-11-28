@@ -22,6 +22,16 @@ dir=${LEAF_APP_DIR:-apps/leaf/server/data/leaf/app}
 [[ $build =~ ^[0-9]+$ ]] || { echo "build must be a whole number: $build" >&2; exit 2; }
 [[ $version =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "version: letters, digits and . _ + - only: $version" >&2; exit 2; }
 
+# Signed with Leaf's key, or the phone refuses the update (and a fresh install would wipe it).
+want=${LEAF_CERT_SHA256:-dd59d589f1d928833f59a17124c03651a8e5c6684bddcaed82de67e1d48e7465}
+apksigner=$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+[[ -x $apksigner ]] || { echo "apksigner not found (set ANDROID_HOME): can't check the APK's key" >&2; exit 2; }
+got=$("$apksigner" verify --print-certs "$apk" 2>/dev/null | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+if [[ $got != "$want" ]]; then
+    echo "$apk is signed with ${got:-no key}, not Leaf's key ($want): the phone wouldn't install it over Leaf" >&2
+    exit 2
+fi
+
 size=$(stat -c %s "$apk")
 sha=$(sha256sum "$apk" | cut -d' ' -f1)
 made_at=$(( $(date +%s) * 1000 ))

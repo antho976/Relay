@@ -29,11 +29,24 @@ android {
         versionName = "0.$leafBuild"
     }
 
+    // Leaf's key: the one every Leaf on the owner's phone was signed with (this PC's debug key,
+    // certificate SHA-256 DD:59:D5:89…, 2026-11-28), named here rather than left to whatever debug
+    // key the machine has. An update signed with any other key doesn't install over Leaf, and
+    // installing it fresh would wipe the phone's books and downloads. tools/publish-apk.sh refuses
+    // an APK not signed with it. A copy is kept on server1 (README, "The signing key").
+    signingConfigs {
+        create("leaf") {
+            storeFile = file(System.getenv("LEAF_KEYSTORE") ?: "${System.getProperty("user.home")}/.android/debug.keystore")
+            storePassword = System.getenv("LEAF_KEYSTORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("LEAF_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("LEAF_KEY_PASSWORD") ?: "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // No release key yet: the debug key, so it still installs on the owner's phone.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("leaf")
         }
     }
 }

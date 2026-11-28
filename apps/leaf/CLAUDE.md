@@ -41,6 +41,15 @@ posts as a notice and Settings shows on the server's card; an autopilot that has
 ends the process so Docker starts it again. The phone's chapters job says once when the server
 itself hasn't answered for 6 h (a server that is down can't post).
 
+The store is behind `store::Shared` (2026-11-28): a thread that asks for it while it holds it
+panics instead of waiting for itself for good (the first deploy of the watch froze every request
+so). Keep a guard out of struct literals and call arguments where a later part asks again; read
+under one `let st = self.store();` instead. `api::tests` runs every request that needs no site on
+a whole `Ctx` (`Ctx::for_test`): a new route goes in its list. Deploy with
+`tools/deploy-server.sh`, never by hand: it tries the server here, keeps the running image, and
+puts it back when the new one doesn't answer. Data kept per page or chapter is let go of when the
+page or series goes (re-encode marks, page hashes kept to 20,000, chapter pictures).
+
 Suwayomi is never exposed: leaf-server is the only door, and it needs `LEAF_TOKEN` to listen
 anywhere but loopback.
 

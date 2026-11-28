@@ -272,8 +272,22 @@ docker compose up -d leaf-server
 ```
 
 The store that was there is kept beside it (`leaf.db.before-<ms>`). Read marks live in Suwayomi,
-whose own backups `tools/pull-backup.sh` copies; rebuilding a lost Suwayomi from the JSON is not
-built.
+whose own backups `tools/pull-backup.sh` copies. When Suwayomi's data itself is gone (its folder
+lost, a fresh container), the JSON builds it again (`rebuild.rs`): each series is looked up on its
+own source by its address there (in backups since 2026-11-28) or its titles, within the source's
+budget, added to the library, and its read chapters marked read. It refuses while Suwayomi still
+knows most series (`--force` to run it anyway). Series ids stay, so lists, stars and bells hold;
+chapter ids are new, so the phone's downloads of the old ones are not found again.
+
+```fish
+docker compose stop leaf-server
+docker compose up -d suwayomi
+docker compose run --rm leaf-server leaf-server rebuild /data/backups/leaf-backup-….json
+docker compose up -d leaf-server
+```
+
+A whole-store restore and a rebuild go together when both were lost: the store first, then the
+rebuild from the JSON of the same night.
 
 ```fish
 apps/leaf/tools/publish-apk.sh native/android/build/outputs/apk/release/app-release.apk 12 0.3.0
@@ -281,6 +295,19 @@ apps/leaf/tools/publish-apk.sh native/android/build/outputs/apk/release/app-rele
 
 puts a new app there (`app/leaf.apk` and `app/latest.json`, copied under a temporary name and
 renamed, so the phone never sees one without the other).
+It refuses an APK not signed with Leaf's key.
+
+### The signing key
+
+Every Leaf on the owner's phone is signed with this PC's debug key (`~/.android/debug.keystore`,
+password `android`, alias `androiddebugkey`, certificate SHA-256 `DD:59:D5:89:…:8E:74:65`), so it
+is Leaf's key: an update signed with any other doesn't install over Leaf, and a fresh install
+wipes the phone's books and downloads. Gradle's release build names it (`LEAF_KEYSTORE`,
+`LEAF_KEYSTORE_PASSWORD`, `LEAF_KEY_ALIAS`, `LEAF_KEY_PASSWORD` to point elsewhere) and
+`publish-apk.sh` checks the APK's certificate (`LEAF_CERT_SHA256`). A copy is on server1 at
+`~/apps/leaf/keys/leaf-release.keystore` (mode 600). On a new PC, copy it back to
+`~/.android/debug.keystore` before building; if Android Studio made a new debug key there first,
+replace it. Never delete it: without it no update reaches the phone.
 
 The collections' pictures (one PNG per tag, `<slug>.png`) become 640 × 360 WebP with
 `apps/leaf/tools/tagart.sh <src_dir>` (into `apps/leaf/server/tagart/`), and are copied into the
@@ -292,16 +319,27 @@ ssh server1 'mkdir -p apps/leaf/server/data/leaf/tagart'
 scp apps/leaf/server/tagart/*.webp server1:apps/leaf/server/data/leaf/tagart/
 ```
 
+A new leaf-server goes on with
+
+```fish
+apps/leaf/tools/deploy-server.sh
+```
+
+which deploys the committed code (HEAD): leaf-server's tests, then a run on this PC whose every
+route must answer twice within 10 s, then the code staged with a `Cargo.lock` trimmed to the
+server's two crates, the running image tagged `leaf-server:previous` and its code kept as
+`native.previous`, the new one built and started, and its routes asked on server1. A route that
+doesn't answer 200 puts the old one back and started (seconds: the image is still there). By hand:
+
 ```fish
 ssh server1
 cd ~/apps/leaf/server
-docker compose up -d --build        # after copying a new native/ over
 docker compose logs -f leaf-server
 cat .env                            # the token the phone needs
+# back to the one before:
+cd .. && mv native native.bad && mv native.previous native
+docker tag leaf-server:previous leaf-server:local && docker compose -f server/compose.yml up -d leaf-server
 ```
-
-Until leaf-server is on main with an image of its own, a new version is copied over by hand
-(`tar` of `native/` without `target/`).
 
 ## Not done yet
 
