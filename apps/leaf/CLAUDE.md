@@ -29,6 +29,17 @@ keeps chapters downloaded ahead, and moves a series to another source when its o
 stops answering, carrying the place across. It moves only for a clear gain (`decide` in
 `autopilot.rs`, with tests): never trade places between sources that keep pace, and keep the
 translation being read until it runs out. A change there keeps those tests and adds one.
+Failures count toward moving (or "blocked") only once the source has failed for a day
+(`counted_fails`, `fail_since:{id}`), and a pass in which Suwayomi itself stops answering counts
+nothing and stops (2026-11-28): an afternoon's outage, or a Suwayomi restart, never moves a series.
+
+The server watches itself (`watch.rs`, 2026-11-28): background work runs under `watch::guard`, so
+a panic is logged and told rather than ending the pass for good; every five minutes the watch posts
+each new problem (no pass for 3 h, Suwayomi down 30 min, the disk nearly full or the room stuck, no
+backup in 2 days, the PC's copy 3 days old, a panic) once as a "server" event, which the phone
+posts as a notice and Settings shows on the server's card; an autopilot that hasn't moved in 4 h
+ends the process so Docker starts it again. The phone's chapters job says once when the server
+itself hasn't answered for 6 h (a server that is down can't post).
 
 Suwayomi is never exposed: leaf-server is the only door, and it needs `LEAF_TOKEN` to listen
 anywhere but loopback.

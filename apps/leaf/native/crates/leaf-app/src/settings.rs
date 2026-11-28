@@ -571,7 +571,13 @@ pub fn index(cx: &mut Ctx, ix: Index, x: f32, mut y: f32, w: f32, now_ns: u64) -
     // The server, as an account would be: where it is and how it answered.
     let tt = Text::new(ty::BODY, t::INK).semi();
     let lt = Text::new(ty::CAPTION, t::INK3);
-    let (mark, line, ink) = status_line(ix.status);
+    let (mut mark, mut line, mut ink) = status_line(ix.status);
+    // The server's watch has something to say: the card says so, the Server page what.
+    let alarms = ix.server.data.as_ref().map_or(0, |i| i.alarms.len());
+    if alarms > 0 && !line.is_empty() {
+        (mark, ink) = (Some(t::WARN), t::WARN);
+        line = if alarms == 1 { "1 thing needs a look".into() } else { format!("{alarms} things need a look") };
+    }
     let h = 72.0;
     let pressed = cx.pressed(x, y, w, h);
     cx.c.rect(x, y, w, h, 14.0, if pressed { t::S2 } else { t::S1 });
@@ -762,6 +768,12 @@ fn server_part(cx: &mut Ctx, s: &Loaded<crate::net::ServerInfo>, x: f32, y0: f32
         }
         return y - y0;
     };
+    for a in &i.alarms {
+        y += cx.c.para(a, x, y, w, Text::new(ty::UI, t::WARN).line(1.45), 3) + 6.0;
+    }
+    if !i.alarms.is_empty() {
+        y += 10.0;
+    }
     let mut lines = Vec::new();
     if i.pass_at > 0 {
         lines.push(format!("Looked for new chapters {}", logic::ago(i.pass_at, now_ms)));

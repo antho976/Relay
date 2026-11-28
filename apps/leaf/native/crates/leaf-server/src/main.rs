@@ -38,6 +38,7 @@ mod squeeze;
 mod store;
 mod suwa;
 mod thumbs;
+mod watch;
 mod webtoon;
 
 use std::collections::{HashMap, HashSet};
@@ -60,6 +61,25 @@ fn is_loopback(bind: &str) -> bool {
 }
 
 fn main() {
+    // `leaf-server restore <leaf-store-….db>`: a nightly store put back in place, with the server
+    // stopped (in Docker: `docker compose stop leaf-server`, then
+    // `docker compose run --rm leaf-server leaf-server restore /data/backups/leaf-store-….db`).
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("restore") {
+        let Some(from) = args.get(2) else {
+            eprintln!("leaf-server restore <backups/leaf-store-….db>");
+            std::process::exit(2);
+        };
+        let data = PathBuf::from(var("LEAF_DATA", "leaf-data"));
+        match store::restore(std::path::Path::new(from), &data.join("leaf.db"), autopilot::now_ms()) {
+            Ok(words) => println!("leaf-server: {words}"),
+            Err(e) => {
+                eprintln!("leaf-server: restore: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let bind = var("LEAF_BIND", "127.0.0.1:4580");
     // Trimmed as the phone's is: a token pasted with a newline into .env still matches.
     let token = std::env::var("LEAF_TOKEN").ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
@@ -102,6 +122,9 @@ fn main() {
         preview_cache: Mutex::new(HashMap::new()),
         suggest_cache: Mutex::new(HashMap::new()),
         tagart: std::env::var("LEAF_TAGART").ok().filter(|v| !v.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| data.join("tagart")),
+        started: autopilot::now_ms(),
+        beat: Default::default(),
+        suwa_down_since: Default::default(),
     });
     ctx.restore_pauses();
     ctx.load_thumbs();
@@ -118,13 +141,20 @@ fn main() {
         let mut extensions_in = false;
         let mut next_pass = std::time::Instant::now();
         loop {
+            pilot.beat();
+            // Suwayomi went away during a pass (`Ctx::suwa_down`): wait for it and set it up again.
+            if ready && pilot.suwa_down() {
+                ready = false;
+            }
             if !ready {
                 match pilot.suwa.version().and_then(|v| pilot.suwa.ensure_settings(flaresolverr.as_deref()).map(|_| v)) {
                     Ok(v) => {
                         log(&format!("Suwayomi {v} is ready"));
+                        pilot.suwa_answered(true);
                         ready = true;
                     }
                     Err(e) => {
+                        pilot.suwa_answered(false);
                         log(&format!("waiting for Suwayomi: {e}"));
                         std::thread::sleep(Duration::from_secs(15));
                         continue;
@@ -151,16 +181,24 @@ fn main() {
             // The pass keeps its own pace while the extensions are retried every minute: a source
             // down for a while must not count three failures in three minutes.
             if std::time::Instant::now() >= next_pass {
-                pilot.tick();
+                // A panic in the pass is told and the next pass comes as usual (`watch::guard`).
+                watch::guard(&pilot, "the pass", || pilot.tick());
                 if let Some(root) = &downloads {
-                    let st = &pilot.store;
-                    let lock = || st.lock().unwrap_or_else(|p| p.into_inner());
-                    let s = squeeze::pass(root, quality, &mut |k| lock().get(&format!("sq:{k}")).is_some(), &mut |k| lock().set(&format!("sq:{k}"), "1"));
-                    if s.pages > 0 {
-                        log(&format!("pages re-encoded: {} ({} MB to {} MB)", s.pages, s.before >> 20, s.after >> 20));
-                    }
+                    watch::guard(&pilot, "re-encoding pages", || {
+                        let st = &pilot.store;
+                        let lock = || st.lock().unwrap_or_else(|p| p.into_inner());
+                        let s = squeeze::pass(root, quality, &mut |k| lock().get(&format!("sq:{k}")).is_some(), &mut |k| lock().set(&format!("sq:{k}"), "1"));
+                        if s.pages > 0 {
+                            log(&format!("pages re-encoded: {} ({} MB to {} MB)", s.pages, s.before >> 20, s.after >> 20));
+                        }
+                    });
                 }
+                pilot.beat();
                 next_pass = std::time::Instant::now() + tick;
+                // Suwayomi gone: ask for it again within a minute rather than an hour.
+                if pilot.suwa_down() {
+                    next_pass = std::time::Instant::now() + Duration::from_secs(60);
+                }
             }
             let wait = next_pass.saturating_duration_since(std::time::Instant::now());
             std::thread::sleep(if extensions_in { wait } else { wait.min(Duration::from_secs(60)) });
@@ -172,8 +210,23 @@ fn main() {
     std::thread::spawn(move || {
         loop {
             line.wait_for_work(Duration::from_secs(60));
-            line.drain();
-            line.wanted_thumbs();
+            watch::guard(&line, "the download line", || line.drain());
+            watch::guard(&line, "chapter pictures", || line.wanted_thumbs());
+        }
+    });
+
+    // The watch: every five minutes, what went wrong is posted once as a notice (`watch.rs`); an
+    // autopilot stuck for hours ends the process, and Docker starts it again.
+    let watcher = ctx.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_secs(300));
+            let mut stuck = false;
+            watch::guard(&watcher, "the watch", || stuck = watcher.watch_pass());
+            if stuck {
+                log("the autopilot hasn't moved in hours: ending, to be started again");
+                std::process::exit(3);
+            }
         }
     });
 
@@ -192,7 +245,8 @@ fn main() {
             let (server, api) = (server.clone(), api.clone());
             std::thread::spawn(move || {
                 for req in server.incoming_requests() {
-                    api.handle(req);
+                    // A request that panics is dropped (tiny_http answers 500); the worker lives.
+                    watch::guard(&api.ctx, "a request", || api.handle(req));
                 }
             })
         })

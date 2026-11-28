@@ -110,6 +110,12 @@ pub struct Ctx {
     pub suggest_cache: Mutex<HashMap<String, (i64, Option<String>)>>,
     /// The collections' pictures, `<slug>.webp` (`LEAF_TAGART`).
     pub tagart: PathBuf,
+    /// When this process started (ms), for the watch (`watch.rs`).
+    pub started: i64,
+    /// When the autopilot's thread last moved (ms; 0 before it starts).
+    pub beat: std::sync::atomic::AtomicI64,
+    /// Since when Suwayomi hasn't answered (ms; 0 while it answers).
+    pub suwa_down_since: std::sync::atomic::AtomicI64,
 }
 
 /// Each source's answers to searches: (normalised query, source) to (when, what it found).
@@ -160,6 +166,36 @@ pub fn keep_matching(found: Vec<crate::suwa::Found>, query: &str) -> Vec<crate::
 
 /// Nightly backups kept.
 const BACKUPS_KEPT: usize = 14;
+
+/// Failed downloads of one source at once that pause it.
+pub const FAILED_DOWNLOADS_PAUSE: usize = 2;
+
+/// The sources with at least [`FAILED_DOWNLOADS_PAUSE`] failed downloads.
+pub fn failed_sources(failed: &[(i64, String)]) -> Vec<String> {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for (_, s) in failed {
+        match counts.iter_mut().find(|(n, _)| n == s) {
+            Some((_, c)) => *c += 1,
+            None => counts.push((s.clone(), 1)),
+        }
+    }
+    counts.into_iter().filter(|(_, c)| *c >= FAILED_DOWNLOADS_PAUSE).map(|(s, _)| s).collect()
+}
+
+/// A picture's type from its first bytes (JPEG, PNG, WebP, GIF), or `None` for anything else.
+pub fn picture_kind(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if b.starts_with(b"\x89PNG") {
+        Some("image/png")
+    } else if b.len() > 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if b.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
 
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -454,7 +490,7 @@ impl Ctx {
     /// from another copy of the work from now on.
     pub fn move_blank(&self, chapter_id: i64) {
         log(&format!("chapter {chapter_id}: downloaded blank; read from another source from now on"));
-        let _ = self.suwa.delete_downloads(&[chapter_id]);
+        let _ = self.delete_downloads(&[chapter_id]);
         let key = format!("elsewhere:{chapter_id}");
         if self.store().get(&key).is_none() {
             self.store().set(&key, "");
@@ -918,7 +954,7 @@ impl Ctx {
     pub fn download(&self, chapter_id: i64, on: bool) -> Result<(), String> {
         if !on {
             self.store().unqueue_downloads(&[chapter_id]);
-            return self.suwa.delete_downloads(&[chapter_id]);
+            return self.delete_downloads(&[chapter_id]);
         }
         // A moved chapter downloads from the copy it moved to.
         if let Some(to) = self.moved().get(&chapter_id) {
@@ -957,7 +993,7 @@ impl Ctx {
         let ids = &ids[..ids.len().min(500)];
         if !on {
             self.store().unqueue_downloads(ids);
-            self.suwa.delete_downloads(ids)?;
+            self.delete_downloads(ids)?;
             return Ok(ids.len() as u32);
         }
         let mut want = Vec::new();
@@ -1011,10 +1047,11 @@ impl Ctx {
         if queued.is_empty() {
             return;
         }
-        let busy = match self.suwa.download_queue() {
+        let (busy, failed) = match self.suwa.download_queue() {
             Ok(q) => q,
             Err(e) => return log(&format!("download queue: {e}")),
         };
+        self.downloads_failed(&failed, now_ms());
         let mut by_source: Vec<(String, Vec<i64>)> = Vec::new();
         for (id, source) in queued {
             if busy.iter().any(|(b, _)| *b == id) {
@@ -1041,6 +1078,26 @@ impl Ctx {
                         self.store().unqueue_downloads(&[id]);
                     }
                 }
+            }
+        }
+    }
+
+    /// Chapters Suwayomi's downloader gave up on: each is a refusal the budget never saw (a
+    /// chapter's download is counted as one request). They leave the queue, so they don't sit
+    /// there for good; a source with [`FAILED_DOWNLOADS_PAUSE`] at once has its background work
+    /// paused as a rate limit would, before more is handed to it.
+    fn downloads_failed(&self, failed: &[(i64, String)], now: i64) {
+        if failed.is_empty() {
+            return;
+        }
+        let ids: Vec<i64> = failed.iter().map(|(id, _)| *id).collect();
+        if let Err(e) = self.suwa.dequeue(&ids) {
+            log(&format!("download queue: {e}"));
+        }
+        for source in failed_sources(failed) {
+            if let Some(p) = self.budget.pause(&source, "its downloads kept failing", now) {
+                log(&format!("{source}: background work paused for {} min: downloads failing", (p.until - p.last_at) / 60_000));
+                self.store().set(&format!("pause:{source}"), &p.encode());
             }
         }
     }
@@ -1121,7 +1178,7 @@ impl Ctx {
     /// room chapters take and the backups.
     pub fn server_json(&self) -> Value {
         let get = |k: &str| self.store().get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
-        let offsite = std::fs::metadata(self.data.join("offsite_at")).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
+        let offsite = self.offsite_at();
         let queued = self.store().queued_downloads().len();
         let series = self.store().works().len();
         serde_json::json!({
@@ -1131,7 +1188,24 @@ impl Ctx {
             "room": self.room(),
             "backup_at": get("backup_at"),
             "offsite_at": offsite,
+            "alarms": self.alarm_words(),
         })
+    }
+
+    /// When the owner's PC last copied the backup (`tools/pull-backup.sh` touches `offsite_at`).
+    pub fn offsite_at(&self) -> i64 {
+        std::fs::metadata(self.data.join("offsite_at")).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64)
+    }
+
+    /// Deletes chapters' downloads in Suwayomi, and forgets their page lists: a list kept as
+    /// "downloaded" would otherwise send their pages past the budget, to the site.
+    pub fn delete_downloads(&self, chapter_ids: &[i64]) -> Result<(), String> {
+        let done = self.suwa.delete_downloads(chapter_ids);
+        let mut cache = self.pages.lock().unwrap_or_else(|p| p.into_inner());
+        for id in chapter_ids {
+            cache.remove(id);
+        }
+        done
     }
 
     /// Forgets a chapter's page list, so the next request asks again (and may fall back).
@@ -1169,6 +1243,29 @@ impl Ctx {
         }
         cache.insert(chapter_id, p.clone());
         Ok(p)
+    }
+
+    /// A title's cover, kept in `covers/` once fetched. Suwayomi may fetch a cover from the site
+    /// (a search result not in its library), so the first time goes through the source's budget
+    /// as a picture the phone waits on.
+    pub fn cover(&self, manga_id: i64) -> Result<(Vec<u8>, String), String> {
+        let dir = self.data.join("covers");
+        let path = dir.join(format!("{manga_id}.img"));
+        if let Ok(b) = std::fs::read(&path)
+            && let Some(kind) = picture_kind(&b)
+        {
+            return Ok((b, kind.to_string()));
+        }
+        let source = self.suwa.source_of(manga_id)?;
+        let (b, kind) = self.ask_as(&source, Lane::Fore, Kind::Images, || self.suwa.bytes(&format!("/api/v1/manga/{manga_id}/thumbnail")))?;
+        if picture_kind(&b).is_some() {
+            // Under a name of its own, then renamed: two requests for one cover never mix.
+            let tmp = dir.join(format!(".{manga_id}.{:?}.part", std::thread::current().id()).replace(['(', ')'], ""));
+            if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&tmp, &b)).and_then(|_| std::fs::rename(&tmp, &path)).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+        Ok((b, kind))
     }
 
     /// One page's picture; counted against its source unless served from the downloads.
@@ -1209,7 +1306,7 @@ impl Ctx {
         if old.is_empty() {
             return;
         }
-        match self.suwa.delete_downloads(&old) {
+        match self.delete_downloads(&old) {
             Ok(()) => log(&format!("{}: removed {} chapters read long ago", w.title, old.len())),
             Err(e) => log(&format!("{}: removing old chapters: {e}", w.title)),
         }
@@ -1376,12 +1473,19 @@ impl Ctx {
     }
 
     /// Everything needed to rebuild your library: each series, where it is read from, what is
-    /// read, its bell and shelf, its other titles and copies.
-    fn backup_json(&self) -> serde_json::Value {
+    /// read, its bell and shelf, its other titles and copies, and what else you made (lists,
+    /// stars, hidden picks and pages: `Store::owned_rows`). No backup while Suwayomi doesn't
+    /// answer: one would say nothing was read.
+    fn backup_json(&self) -> Result<serde_json::Value, String> {
         let works = self.store().works();
         let mut list = Vec::new();
         for w in &works {
-            let read: Vec<f64> = self.suwa.manga(w.manga_id).ok().map(|m| self.detail_now(w, &m).chapters.iter().filter(|c| c.read).map(|c| c.number).collect()).unwrap_or_default();
+            let read: Vec<f64> = match self.suwa.manga(w.manga_id) {
+                Ok(m) => self.detail_now(w, &m).chapters.iter().filter(|c| c.read).map(|c| c.number).collect(),
+                Err(e) if self.suwa.version().is_err() => return Err(format!("Suwayomi isn't answering: {e}")),
+                // A manga gone from Suwayomi: the series is still kept, with nothing to say read.
+                Err(_) => Vec::new(),
+            };
             let aliases = self.store().aliases(w.id);
             let links = self.store().links(w.id);
             list.push(serde_json::json!({
@@ -1389,21 +1493,29 @@ impl Ctx {
                 "added_at": w.followed_at, "read": read, "aliases": aliases, "links": links,
             }));
         }
-        serde_json::json!({ "leaf_backup": 1, "made_at": now_ms(), "series": list })
+        Ok(serde_json::json!({ "leaf_backup": 2, "made_at": now_ms(), "series": list, "owned": self.store().owned_rows() }))
     }
 
-    /// Writes a backup now into `backups/` (14 kept) and answers its path.
+    /// Writes a backup now into `backups/` (14 kept) and answers its path: the JSON (what the
+    /// phone shares), and beside it the whole store as one SQLite file to restore from
+    /// (`leaf-store-<s>.db`, `leaf-server restore <file>`).
     pub fn backup_now(&self) -> Result<std::path::PathBuf, String> {
         let dir = self.data.join("backups");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join(format!("leaf-backup-{}.json", now_ms() / 1000));
-        let body = serde_json::to_vec_pretty(&self.backup_json()).map_err(|e| e.to_string())?;
+        let stamp = now_ms() / 1000;
+        let path = dir.join(format!("leaf-backup-{stamp}.json"));
+        let body = serde_json::to_vec_pretty(&self.backup_json()?).map_err(|e| e.to_string())?;
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, body).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
-        let mut all: Vec<_> = std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
-        all.sort();
-        while all.len() > BACKUPS_KEPT {
-            let _ = std::fs::remove_file(all.remove(0));
+        let store_tmp = dir.join(format!("leaf-store-{stamp}.part"));
+        self.store().snapshot(&store_tmp)?;
+        std::fs::rename(&store_tmp, dir.join(format!("leaf-store-{stamp}.db"))).map_err(|e| e.to_string())?;
+        for ext in ["json", "db"] {
+            let mut all: Vec<_> = std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == ext)).collect();
+            all.sort();
+            while all.len() > BACKUPS_KEPT {
+                let _ = std::fs::remove_file(all.remove(0));
+            }
         }
         Ok(path)
     }
@@ -1472,41 +1584,60 @@ impl Ctx {
         let due: Vec<Due> = works.iter().map(|w| Due { id: w.id, checked_at: w.checked_at, compared_at: w.compared_at, fails: w.fails, paused: self.paused(&w.source) }).collect();
         let p = plan(&due, now);
         for w in works.iter().filter(|w| p.check.contains(&w.id)) {
-            self.check(w, now_ms(), p.compare.contains(&w.id));
+            self.beat();
+            // One series that panics is told, and the others are still checked.
+            crate::watch::guard(self, &format!("checking {}", w.title), || self.check(w, now_ms(), p.compare.contains(&w.id)));
+            // Suwayomi itself stopped answering: every series would fail the same way, and none
+            // of it is its source's fault. The rest wait for the next pass.
+            if self.suwa_down() {
+                log("Suwayomi stopped answering: the pass stops here");
+                return;
+            }
         }
         // The comparisons due for series not checked this pass, from what Suwayomi last stored.
         for id in p.compare.iter().filter(|id| !p.check.contains(id)) {
             let work = self.store().work(*id);
             let Some(w) = work else { continue };
-            if now - w.compared_at < COMPARE_EVERY && w.fails < FAILS_BEFORE_MOVING {
+            let since = if w.fails > 0 { self.store().get(&format!("fail_since:{}", w.id)).and_then(|v| v.parse().ok()) } else { None };
+            let fails = counted_fails(w.fails, since, now);
+            if now - w.compared_at < COMPARE_EVERY && fails < FAILS_BEFORE_MOVING {
                 continue;
             }
-            let Ok(m) = self.suwa.manga(w.manga_id) else { continue };
-            let d = self.detail_now(&w, &m);
-            self.compare(&w, &m, &d, w.fails, now_ms());
+            self.beat();
+            crate::watch::guard(self, &format!("comparing {}", w.title), || {
+                let Ok(m) = self.suwa.manga(w.manga_id) else { return };
+                let d = self.detail_now(&w, &m);
+                self.compare(&w, &m, &d, fails, now_ms());
+            });
         }
         let backed = self.store().get("backup_at").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
         if now - backed >= 86_400_000 {
+            // Only a backup made counts: one that failed is tried again next pass, and the watch
+            // says so after two days without one.
             match self.backup_now() {
-                Ok(p) => log(&format!("backup: {}", p.display())),
+                Ok(p) => {
+                    log(&format!("backup: {}", p.display()));
+                    self.store().set("backup_at", &now.to_string());
+                }
                 Err(e) => log(&format!("backup: {e}")),
             }
-            self.store().set("backup_at", &now.to_string());
         }
-        self.sync_anilist();
-        self.disk_pass();
+        crate::watch::guard(self, "AniList progress", || self.sync_anilist());
+        crate::watch::guard(self, "the disk's room", || self.disk_pass());
         self.store().set("pass_at", &now_ms().to_string());
-        self.paid_pass(now_ms());
-        let made = self.thumbs_pass(THUMBS_PER_PASS);
-        if made > 0 {
-            log(&format!("chapter pictures made: {made}"));
-        }
+        crate::watch::guard(self, "paid episodes", || self.paid_pass(now_ms()));
+        crate::watch::guard(self, "chapter pictures", || {
+            let made = self.thumbs_pass(THUMBS_PER_PASS);
+            if made > 0 {
+                log(&format!("chapter pictures made: {made}"));
+            }
+        });
         let recs_at = self.store().get("recs_at").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
         if now - recs_at >= COMPARE_EVERY {
-            match self.make_recs() {
+            crate::watch::guard(self, "recommendations", || match self.make_recs() {
                 Ok(r) => log(&format!("recommendations: {} top, {} because, {} collections", r.top.len(), r.because.len(), r.collections.len())),
                 Err(e) => log(&format!("recommendations: {e}")),
-            }
+            });
             self.store().set("recs_at", &now.to_string());
         }
     }
@@ -1521,13 +1652,20 @@ impl Ctx {
                 log(&format!("refresh {}: {e}", w.title));
                 match self.suwa.manga(w.manga_id) {
                     Ok(m) => (false, m),
+                    // Suwayomi itself down (a restart, an upgrade): not the source's failure.
+                    Err(_) if self.suwa.version().is_err() => {
+                        self.suwa_answered(false);
+                        return;
+                    }
                     Err(_) => {
                         self.store().checked(w.id, false, None, now);
+                        self.failing_since(w.id, false, now);
                         return;
                     }
                 }
             }
         };
+        let since = self.failing_since(w.id, ok, now);
         let failed = "no answer".to_string();
         self.note_source(&w.source, if ok { None } else { Some(&failed) });
         let d = self.detail_now(w, &m);
@@ -1558,7 +1696,9 @@ impl Ctx {
             }
         }
         self.store().checked(w.id, ok, latest, now);
-        let fails = if ok { 0 } else { w.fails + 1 };
+        // Failures count toward moving or "blocked" only once they have lasted a while: a site
+        // down for an afternoon keeps the translation being read (`counted_fails`).
+        let fails = counted_fails(if ok { 0 } else { w.fails + 1 }, since, now);
         if may_compare && (fails >= FAILS_BEFORE_MOVING || now - w.compared_at >= COMPARE_EVERY) && self.compare(w, &m, &d, fails, now) {
             return;
         }
@@ -1574,6 +1714,21 @@ impl Ctx {
             self.keep_ahead(&d);
         }
         self.trim_behind(w, &m, &d);
+    }
+
+    /// Since when the series' source has failed without a success between (`fail_since:{id}`,
+    /// set by the first failure, gone with the next success); `None` while it answers.
+    fn failing_since(&self, id: i64, ok: bool, now: i64) -> Option<i64> {
+        let key = format!("fail_since:{id}");
+        if ok {
+            self.store().del(&key);
+            return None;
+        }
+        let since = self.store().get(&key).and_then(|v| v.parse().ok());
+        if since.is_none() {
+            self.store().set(&key, &now.to_string());
+        }
+        Some(since.unwrap_or(now))
     }
 
     /// Looks at the other sources; moves the series when one is clearly better. True if moved.
@@ -1692,6 +1847,18 @@ pub struct Plan {
 /// A failing series is tried again after this long (the next pass), not every few minutes.
 const RETRY_AFTER: i64 = 50 * 60_000;
 
+/// How long a source must keep failing before its failures move a series or call it blocked.
+pub const FAILING_FOR: i64 = 24 * 3_600_000;
+
+/// The failures that count: all of them once the source has failed for [`FAILING_FOR`], else one
+/// short of moving.
+pub fn counted_fails(fails: u32, since: Option<i64>, now: i64) -> u32 {
+    match since {
+        Some(at) if now - at >= FAILING_FOR => fails,
+        _ => fails.min(FAILS_BEFORE_MOVING - 1),
+    }
+}
+
 /// The pass spread over the day: at most ceil(series / 6) refreshed (each due every
 /// [`CHECK_EVERY`]) and ceil(series / 24) compared (each due every [`COMPARE_EVERY`]), so a full
 /// round takes 6 h and 24 h without a burst. A series whose source failed goes first (three
@@ -1791,6 +1958,40 @@ fn read_marks(all: &[(i64, f64, bool)], before: f64, unread_after: bool) -> (Vec
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn two_failed_downloads_of_one_source_pause_it() {
+        let f = |id: i64, s: &str| (id, s.to_string());
+        assert!(failed_sources(&[f(1, "A"), f(2, "B")]).is_empty(), "one each may be the chapter's own trouble");
+        assert_eq!(failed_sources(&[f(1, "A"), f(2, "B"), f(3, "A")]), ["A"]);
+        let b = crate::budget::Budget::new(None);
+        assert!(b.pause("A", "its downloads kept failing", 1000).is_some());
+        assert!(b.paused("A", 2000).is_some());
+        assert!(b.pause("A", "again", 3000).is_none(), "paused already");
+    }
+
+    #[test]
+    fn covers_are_known_by_their_first_bytes() {
+        assert_eq!(picture_kind(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
+        assert_eq!(picture_kind(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(picture_kind(b"<html>Just a moment"), None, "a challenge page is never kept as a cover");
+    }
+
+    #[test]
+    fn failures_move_a_series_only_once_they_have_lasted_a_day() {
+        let h = 3_600_000;
+        let now = 1000 * h;
+        assert_eq!(counted_fails(0, None, now), 0);
+        // A site down for an afternoon: three failures, an hour apart, are not yet "stopped answering".
+        assert_eq!(counted_fails(3, Some(now - 3 * h), now), FAILS_BEFORE_MOVING - 1);
+        assert_eq!(counted_fails(9, Some(now - 23 * h), now), FAILS_BEFORE_MOVING - 1);
+        assert_eq!(counted_fails(5, Some(now - 25 * h), now), 5, "a day of failing counts in full");
+        assert_eq!(counted_fails(1, Some(now - 30 * h), now), 1, "and never more than happened");
+        let cur = Offer { manga_id: 1, source: "A".into(), numbers: vec![1.0, 2.0, 3.0, 4.0, 5.0] };
+        let alt = Offer { manga_id: 2, source: "B".into(), numbers: vec![1.0, 2.0, 3.0, 4.0, 5.0] };
+        let short = counted_fails(4, Some(now - 3 * h), now);
+        assert_eq!(decide(&cur, short, std::slice::from_ref(&alt), Some(2.0), &[], 3), Move::Stay, "the translation being read is kept");
+    }
 
     #[test]
     fn a_finished_series_is_said_with_what_is_left_and_uploads_keep_one_a_day() {

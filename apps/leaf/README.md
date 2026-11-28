@@ -257,7 +257,23 @@ Shots and anything that opens a window: headless only (`--shot`), never on the d
 network as `leaf-server`, and the bot's Caddy routes `/leaf/*` to it (Discord-bot-V2 #44).
 leaf-server's settings are its environment (the table at the top of `main.rs`); its data folder
 (`data/leaf`, `/data` in the container) holds `leaf.db`, `backups/`, `thumbs/`, `recs/covers/`,
-`tagart/` and `app/`.
+`tagart/`, `covers/` (search results' covers, fetched once through the source's budget) and `app/`.
+
+Each night's backup is two files in `backups/` (14 of each kept): `leaf-backup-<s>.json`, the
+series with what is read and what you made (lists, stars, hidden picks and pages; never the
+AniList token), which the phone shares; and `leaf-store-<s>.db`, the whole store as one SQLite
+file (`VACUUM INTO`), the copy to restore from. No backup is made while Suwayomi doesn't answer
+(one would say nothing was read). To put one back, with leaf-server stopped:
+
+```fish
+docker compose stop leaf-server
+docker compose run --rm leaf-server leaf-server restore /data/backups/leaf-store-….db
+docker compose up -d leaf-server
+```
+
+The store that was there is kept beside it (`leaf.db.before-<ms>`). Read marks live in Suwayomi,
+whose own backups `tools/pull-backup.sh` copies; rebuilding a lost Suwayomi from the JSON is not
+built.
 
 ```fish
 apps/leaf/tools/publish-apk.sh native/android/build/outputs/apk/release/app-release.apk 12 0.3.0
@@ -294,7 +310,7 @@ Until leaf-server is on main with an image of its own, a new version is copied o
   book (Find searches titles, authors and your notes).
 - The phone's download line runs only while the app is open (no background job yet); it prefetches while
   reading.
-- leaf-server is not built by CI or published as an image.
+- leaf-server is tested by CI (`leaf.yml`) but not published as an image.
 - `paid` and `thumb` are read by the phone beside leaf-proto's `Series` and `Chapter`
   (`net::Extras`): leaf-server builds those structs field by field, so they gain the fields only
   with a change on both sides.

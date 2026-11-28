@@ -405,6 +405,8 @@ pub struct ServerInfo {
     pub backup_at: i64,
     /// When this PC last took a copy of the server's data (0: never).
     pub offsite_at: i64,
+    /// What the server's watch says is wrong now, in words (leaf-server's `watch.rs`).
+    pub alarms: Vec<String>,
 }
 
 /// The room the server's chapters take (`disk.rs` there).

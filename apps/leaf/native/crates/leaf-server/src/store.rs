@@ -65,6 +65,38 @@ CREATE TABLE IF NOT EXISTS page_hash (chapter_id INTEGER NOT NULL, page INTEGER 
 CREATE TABLE IF NOT EXISTS page_hidden (chapter_id INTEGER NOT NULL, page INTEGER NOT NULL, hash INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chapter_id, page));
 ";
 
+/// `kv` keys kept per series as `<prefix><id>`, gone with the series.
+const PER_WORK: [&str; 9] = ["stars:", "status:", "paid:", "paid_at:", "al_sent:", "al_id:", "aliases_at:", "fail_since:", "watch:"];
+
+/// Puts a snapshot (`Store::snapshot`) in place of the live store at `live`, keeping the store
+/// that was there beside it (`leaf.db.before-<ms>`). Run with leaf-server stopped
+/// (`leaf-server restore <file>`). Answers what it put in place.
+pub fn restore(snapshot: &Path, live: &Path, now: i64) -> Result<String, String> {
+    let staged = live.with_extension("restoring");
+    std::fs::copy(snapshot, &staged).map_err(|e| format!("{}: {e}", snapshot.display()))?;
+    // Opened as the server opens it: a file that isn't a store (or is from a broken copy) stops here.
+    let works = {
+        let s = Store::open(&staged)?;
+        let n = s.works().len();
+        s.db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;").map_err(|e| e.to_string())?;
+        n
+    };
+    let aside = live.with_extension(format!("db.before-{now}"));
+    if live.exists() {
+        std::fs::rename(live, &aside).map_err(|e| format!("{}: {e}", live.display()))?;
+    }
+    for ext in ["db-wal", "db-shm"] {
+        let side = live.with_extension(ext);
+        if side.exists() {
+            let _ = std::fs::rename(&side, live.with_extension(format!("{ext}.before-{now}")));
+        }
+    }
+    let _ = std::fs::remove_file(staged.with_extension("restoring-wal"));
+    let _ = std::fs::remove_file(staged.with_extension("restoring-shm"));
+    std::fs::rename(&staged, live).map_err(|e| format!("{}: {e}", live.display()))?;
+    Ok(format!("restored {works} series from {} (the store before is {})", snapshot.display(), aside.display()))
+}
+
 /// The `kv` key of the next work id ([`Store::add_work`]).
 const WORK_NEXT_ID: &str = "work_next_id";
 
@@ -112,6 +144,42 @@ impl Store {
             db.execute_batch("ALTER TABLE work ADD COLUMN shelf TEXT").map_err(|e| e.to_string())?;
         }
         Ok(Store { db })
+    }
+
+    /// A whole, consistent copy of the store in one file (`VACUUM INTO`), safe to take while
+    /// the server runs: the copy to restore from (`restore`).
+    pub fn snapshot(&self, to: &Path) -> Result<(), String> {
+        let _ = std::fs::remove_file(to);
+        self.db.execute("VACUUM INTO ?1", [to.to_string_lossy()]).map(|_| ()).map_err(|e| format!("snapshot: {e}"))
+    }
+
+    /// The rows a backup must carry beside the series: everything kept in `kv` that the owner
+    /// made (lists, stars, chapters read elsewhere, pairs that are not duplicates, the PC's
+    /// settings), and the hidden picks and pages. Caches and timestamps are left out.
+    pub fn owned_rows(&self) -> serde_json::Value {
+        // Never the AniList token: a backup goes to the share sheet.
+        const OWNED: [&str; 6] = ["lists", "stars:", "elsewhere:", "notdup:", "watch:", "disk_cap_gb"];
+        let mut kv = serde_json::Map::new();
+        if let Ok(mut st) = self.db.prepare_cached("SELECT k, v FROM kv ORDER BY k") {
+            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)));
+            for (k, v) in rows.into_iter().flatten().flatten() {
+                if OWNED.iter().any(|p| if p.ends_with(':') { k.starts_with(p) } else { k == *p }) {
+                    kv.insert(k, serde_json::Value::String(v));
+                }
+            }
+        }
+        let ints = |sql: &str| -> Vec<serde_json::Value> {
+            let Ok(mut st) = self.db.prepare(sql) else { return Vec::new() };
+            let n = st.column_count();
+            st.query_map([], |r| Ok((0..n).map(|i| r.get::<_, i64>(i).unwrap_or(0)).collect::<Vec<i64>>()))
+                .map(|rows| rows.flatten().map(|v| serde_json::json!(v)).collect())
+                .unwrap_or_default()
+        };
+        serde_json::json!({
+            "kv": kv,
+            "hidden_picks": ints("SELECT anilist_id, at FROM rec_hidden ORDER BY anilist_id"),
+            "hidden_pages": ints("SELECT chapter_id, page, hash, at FROM page_hidden ORDER BY chapter_id, page"),
+        })
     }
 
     pub fn works(&self) -> Vec<Work> {
@@ -162,6 +230,10 @@ impl Store {
 
     pub fn remove_work(&self, id: i64) {
         let _ = self.db.execute("DELETE FROM work WHERE id = ?1", [id]);
+        // What was kept about it alone goes with it (its id is never given again).
+        for prefix in PER_WORK {
+            let _ = self.db.execute("DELETE FROM kv WHERE k = ?1", [format!("{prefix}{id}")]);
+        }
         let _ = self.db.execute("DELETE FROM alias WHERE work_id = ?1", [id]);
         let _ = self.db.execute("DELETE FROM link WHERE work_id = ?1", [id]);
     }
@@ -412,6 +484,47 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_nightly_store_restores_with_everything_the_owner_made() {
+        let dir = std::env::temp_dir().join(format!("leaf-restore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join("leaf.db");
+        let snap = dir.join("leaf-store-1.db");
+        {
+            let s = Store::open(&live).unwrap();
+            let a = s.add_work("Nano Machine", 10, "A", 3.0, 1).unwrap();
+            s.add_work("Omniscient Reader", 11, "B", 5.0, 1).unwrap();
+            s.set("lists", r#"[{"id":1,"name":"Next","series":[2]}]"#);
+            s.set(&format!("stars:{a}"), "5");
+            s.set("elsewhere:77", "B");
+            s.set("anilist_token", "secret");
+            s.set("pass_at", "123");
+            s.hide_rec(42, 9);
+            s.hide_page(77, 3, 0xABCD, 9);
+            let owned = s.owned_rows();
+            assert_eq!(owned["kv"]["lists"], r#"[{"id":1,"name":"Next","series":[2]}]"#);
+            assert_eq!(owned["kv"][format!("stars:{a}")], "5");
+            assert!(owned["kv"].get("anilist_token").is_none(), "a backup is shared: never the token");
+            assert!(owned["kv"].get("pass_at").is_none(), "timestamps are not the owner's");
+            assert_eq!(owned["hidden_picks"][0][0], 42);
+            assert_eq!(owned["hidden_pages"][0], serde_json::json!([77, 3, 0xABCD, 9]));
+            s.snapshot(&snap).unwrap();
+            // The live store goes on changing after the copy.
+            s.remove_work(a);
+            assert!(s.get(&format!("stars:{a}")).is_none(), "what was kept about a removed series goes with it");
+        }
+        let words = restore(&snap, &live, 500).unwrap();
+        assert!(words.contains("restored 2 series"), "{words}");
+        let s = Store::open(&live).unwrap();
+        assert_eq!(s.works().len(), 2);
+        assert_eq!(s.get("stars:1").as_deref(), Some("5"));
+        assert_eq!(s.get("elsewhere:77").as_deref(), Some("B"));
+        assert!(dir.join("leaf.db.before-500").exists(), "the store before is kept beside it");
+        assert!(restore(&dir.join("nothing.db"), &live, 600).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_removed_works_id_is_never_given_again() {

@@ -74,8 +74,9 @@ pub struct Post {
 }
 
 /// Events posted on their own, never in a summary: a series only Webtoon had is elsewhere now,
-/// one is finished, one isn't updating.
-pub const ALONE: [&str; 3] = ["elsewhere", "finished", "blocked"];
+/// one is finished, one isn't updating, or the server itself needs looking at (leaf-server's
+/// `watch.rs`: no pass for hours, Suwayomi down, the disk nearly full, no backup).
+pub const ALONE: [&str; 4] = ["elsewhere", "finished", "blocked", "server"];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Plan {
@@ -201,9 +202,11 @@ mod tests {
         let ev = vec![
             Event { at: 10, series: Some(3), kind: "finished".into(), text: "T is finished: 40 chapters, all read".into() },
             Event { at: 11, series: Some(4), kind: "blocked".into(), text: "U isn't updating: its source stopped answering".into() },
+            Event { at: 12, series: None, kind: "server".into(), text: "Leaf's server hasn't made a backup in 3 days".into() },
         ];
         let p = plan(&n, JobState::default(), &ev, 12 * 3_600_000, 0);
-        assert_eq!(p.post.len(), 2, "both on their own, outside the summary");
+        assert_eq!(p.post.len(), 3, "each on its own, outside the summary");
+        assert_eq!(p.post[2].series, None, "the server's own notice opens Leaf");
         assert!(p.post.iter().all(|x| !x.chapters));
     }
 

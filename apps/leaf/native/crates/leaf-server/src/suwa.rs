@@ -6,6 +6,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+/// A chapter in Suwayomi's download queue, with its source's name.
+pub type Queued = (i64, String);
+
 pub struct Suwa {
     base: String,
     agent: ureq::Agent,
@@ -211,16 +214,28 @@ impl Suwa {
     }
 
     /// Chapters in Suwayomi's download queue still to download (queued or downloading), with
-    /// their source.
-    pub fn download_queue(&self) -> Result<Vec<(i64, String)>, String> {
+    /// their source, and apart those its downloader gave up on (`ERROR`: the source refused).
+    pub fn download_queue(&self) -> Result<(Vec<Queued>, Vec<Queued>), String> {
         let d = self.gql("{ downloadStatus { queue { state chapter { id } manga { source { displayName } } } } }", json!({}))?;
-        Ok(d["downloadStatus"]["queue"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|q| matches!(q["state"].as_str(), Some("QUEUED") | Some("DOWNLOADING")))
-            .map(|q| (q["chapter"]["id"].as_i64().unwrap_or(0), source_name(&q["manga"]["source"]["displayName"])))
-            .collect())
+        let (mut busy, mut failed) = (Vec::new(), Vec::new());
+        for q in d["downloadStatus"]["queue"].as_array().into_iter().flatten() {
+            let item = (q["chapter"]["id"].as_i64().unwrap_or(0), source_name(&q["manga"]["source"]["displayName"]));
+            match q["state"].as_str() {
+                Some("QUEUED") | Some("DOWNLOADING") => busy.push(item),
+                Some("ERROR") => failed.push(item),
+                _ => {}
+            }
+        }
+        Ok((busy, failed))
+    }
+
+    /// Takes chapters out of the download queue.
+    pub fn dequeue(&self, chapter_ids: &[i64]) -> Result<(), String> {
+        if chapter_ids.is_empty() {
+            return Ok(());
+        }
+        self.gql("mutation($i:[Int!]!){ dequeueChapterDownloads(input:{ids:$i}){ clientMutationId } }", json!({ "i": chapter_ids }))?;
+        Ok(())
     }
 
     /// The chapter's page addresses on Suwayomi (each one fetched with [`Suwa::bytes`]).

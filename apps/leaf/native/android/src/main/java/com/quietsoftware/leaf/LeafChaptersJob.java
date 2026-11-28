@@ -45,6 +45,10 @@ public class LeafChaptersJob extends JobService {
     private static final String PREFS = "leaf-notices";
     private static final String SINCE = "since";
     private static final String PLAN = "plan";
+    /** Since when the server hasn't answered, and whether that was told. */
+    private static final String DOWN_SINCE = "down_since";
+    private static final String DOWN_TOLD = "down_told";
+    private static final long DOWN_TELL_MS = 6 * 3_600_000L;
     /** A notice's keys open Leaf with one of these (a series id): Read now, Download. */
     public static final String EXTRA_READ = "leaf.read";
     public static final String EXTRA_DOWNLOAD = "leaf.download";
@@ -138,11 +142,17 @@ public class LeafChaptersJob extends JobService {
         }
         HttpURLConnection http;
         try {
-            http = ask(base, since, token);
+            try {
+                http = ask(base, since, token);
+            } catch (Exception e) {
+                if (alt == null || alt.isEmpty() || alt.replaceAll("/+$", "").equals(base.replaceAll("/+$", ""))) throw e;
+                http = ask(alt, since, token);
+            }
         } catch (Exception e) {
-            if (alt == null || alt.isEmpty() || alt.replaceAll("/+$", "").equals(base.replaceAll("/+$", ""))) throw e;
-            http = ask(alt, since, token);
+            unreachable(prefs);
+            throw e;
         }
+        if (prefs.contains(DOWN_SINCE)) prefs.edit().remove(DOWN_SINCE).remove(DOWN_TOLD).apply();
         try {
             if (http.getResponseCode() != 200) throw new Exception("server answered " + http.getResponseCode());
             JSONArray events = new JSONArray(read(http.getInputStream()));
@@ -154,7 +164,7 @@ public class LeafChaptersJob extends JobService {
                 for (int i = 0; i < events.length(); i++) {
                     JSONObject e = events.getJSONObject(i);
                     String kind = e.optString("kind");
-                    if ("new".equals(kind) || "elsewhere".equals(kind) || "finished".equals(kind) || "blocked".equals(kind)) {
+                    if ("new".equals(kind) || "elsewhere".equals(kind) || "finished".equals(kind) || "blocked".equals(kind) || "server".equals(kind)) {
                         long at = e.optLong("at", 0);
                         long series = e.isNull("series") ? 0 : e.optLong("series", 0);
                         notify((int) (at % Integer.MAX_VALUE), e.optString("text", "New chapters"), series, "new".equals(kind));
@@ -165,6 +175,23 @@ public class LeafChaptersJob extends JobService {
         } finally {
             http.disconnect();
         }
+    }
+
+    /** The server didn't answer (this job runs only with a network): once it has been so for
+     *  {@link #DOWN_TELL_MS}, one notice says so, and none again until it answered. A server that
+     *  is down can't post its own alarms (leaf-server's watch.rs). */
+    private void unreachable(SharedPreferences prefs) {
+        long now = System.currentTimeMillis();
+        long since = prefs.getLong(DOWN_SINCE, 0);
+        if (since == 0) {
+            prefs.edit().putLong(DOWN_SINCE, now).apply();
+            return;
+        }
+        if (now - since < DOWN_TELL_MS || prefs.getBoolean(DOWN_TOLD, false)) return;
+        prefs.edit().putBoolean(DOWN_TOLD, true).apply();
+        String at = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(since));
+        boolean today = now - since < 20 * 3_600_000L;
+        notify(0x5200_0000, "Leaf can't reach your server: no answer since " + (today ? at : new java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(new java.util.Date(since))), 0, false);
     }
 
     /** The events since {@code since} from one address; throws when it can't be reached or a

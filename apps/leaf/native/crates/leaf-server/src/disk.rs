@@ -152,7 +152,7 @@ impl crate::autopilot::Ctx {
                 break;
             }
             let ids: Vec<i64> = batch.iter().map(|(id, _)| *id).collect();
-            if let Err(e) = self.suwa.delete_downloads(&ids) {
+            if let Err(e) = self.delete_downloads(&ids) {
                 log(&format!("room: deleting {} chapters: {e}", ids.len()));
                 break;
             }

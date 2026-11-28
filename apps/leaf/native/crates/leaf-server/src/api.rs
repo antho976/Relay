@@ -296,12 +296,9 @@ impl Api {
             }
             (Method::Get, ["v1", "series", _, "cover"]) => {
                 let manga = id(2).and_then(|i| ctx.store.lock().ok()?.work(i)).map(|w| w.manga_id);
-                manga.ok_or("no such series".to_string()).and_then(|m| ctx.suwa.bytes(&format!("/api/v1/manga/{m}/thumbnail"))).map(|(b, k)| image(b, &k))
+                manga.ok_or("no such series".to_string()).and_then(|m| ctx.cover(m)).map(|(b, k)| image(b, &k))
             }
-            (Method::Get, ["v1", "covers", _]) => id(2)
-                .ok_or("bad id".to_string())
-                .and_then(|m| ctx.suwa.bytes(&format!("/api/v1/manga/{m}/thumbnail")))
-                .map(|(b, k)| image(b, &k)),
+            (Method::Get, ["v1", "covers", _]) => id(2).ok_or("bad id".to_string()).and_then(|m| ctx.cover(m)).map(|(b, k)| image(b, &k)),
             (Method::Get, ["v1", "search"]) => match query_param(url, "q").filter(|q| !q.trim().is_empty()) {
                 Some(q) => {
                     let scope = match (query_param(url, "source").filter(|s| !s.trim().is_empty()), query_param(url, "all").as_deref()) {
