@@ -21,6 +21,9 @@ use crate::kit::{self, Kb};
 use crate::net::Job;
 use crate::theme::{self as t, COVER_R, PAD, ty};
 
+/// "Popular now" picks shown under an empty search: three rows of three.
+const POPULAR: usize = 9;
+
 /// A search goes this long after the last key, unless Enter sends it first.
 pub const PAUSE_NS: u64 = 700_000_000;
 /// Fewer characters than this are not searched.
@@ -170,6 +173,10 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         app.focus.text = app.st.search.query.clone();
         app.focus.kind = Kb::Text;
         app.host.keyboard(true, &app.st.search.query, Kb::Text);
+    }
+    // "Popular now" comes with the day's picks (asked at most every half hour).
+    if app.fresh && app.server.is_some() && !app.shot {
+        app.want_recs(false);
     }
     let submit = app.typed_done == Some("search") || std::mem::take(&mut app.st.search.send_now);
     let pg = app.page_begin(dt, TOP);
@@ -384,6 +391,22 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             }
         }
     }
+    // Nothing searched yet: what is popular this week that your sources carry (the server picks
+    // it with the day's recommendations: AniList's trending, yours left out). A tap opens its page.
+    let mut pop_hit = None;
+    let popular: Vec<leaf_proto::Rec> = if typed.is_empty() && st.asked.is_none() && !no_server {
+        app.recs.data.as_ref().map(|r| r.popular.iter().take(POPULAR).cloned().collect()).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    if !popular.is_empty() {
+        y += 18.0;
+        cx.c.text("POPULAR NOW", x0, y, Text::new(ty::SMALL, t::INK3).semi());
+        y += 22.0;
+        let (h, hit) = crate::recs::grid(&mut cx, &mut app.images, &popular, y, now, true, false);
+        pop_hit = hit;
+        y += h + 16.0;
+    }
     let bottom = y;
     // The fixed top: the field (Back too, when Search was opened over another page).
     let mut back = false;
@@ -470,6 +493,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         app.pop();
     } else if let Some(i) = tab {
         app.go_tab(i);
+    } else if let Some(h) = pop_hit {
+        crate::recs::on_hit(app, h, &popular, None);
     }
     pg.moving || searching && !crate::wake::has()
 }

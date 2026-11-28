@@ -206,6 +206,35 @@ fn home_pulled_down_at_its_top_asks_again_and_never_moves() {
 }
 
 #[test]
+fn search_with_nothing_typed_shows_whats_popular_and_a_tap_opens_its_page() {
+    let fake = fake::Fake::start();
+    let (mut app, mut t, dir) = app_with("search-popular", 3, 2340.0);
+    app.server = Some(fake.server());
+    app.st.online.off = true;
+    let mut r = picks(0, None);
+    r.popular = picks(6, None).top.into_iter().map(|mut p| {
+        p.reason = "Popular now".into();
+        p
+    }).collect();
+    app.recs.data = Some(r);
+    app.reset_to(Route::Search);
+    step(&mut app, &mut t);
+    app.recs.loading = false;
+    // Down the first column until a pick takes the tap.
+    let mut opened = false;
+    for y in (120..900).step_by(24) {
+        tap(&mut app, &mut t, crate::theme::PAD + 30.0, y as f32);
+        if matches!(app.route(), Route::Series(_)) {
+            opened = true;
+            break;
+        }
+    }
+    assert!(opened, "a pick under Popular now opens its page");
+    assert!(matches!(app.route(), Route::Series(id) if *id < 0), "as a preview, nothing added: {:?}", app.route());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_tab_tap_never_reaches_the_page_under_the_tab_bar() {
     // Top picks lie under the bar on a tall screen (picks already yours open their series).
     let (mut app, mut t, dir) = app_with("tabs-rows", 12, 2340.0);

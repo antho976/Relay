@@ -528,6 +528,9 @@ pub struct Recs {
     /// A finished series with high scores, to read in one go.
     #[serde(default)]
     pub binge: Option<Rec>,
+    /// What is popular on AniList this week that your sources carry (Search's "Popular now").
+    #[serde(default)]
+    pub popular: Vec<Rec>,
     #[serde(default)]
     pub made_at: i64,
 }

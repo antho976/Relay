@@ -308,8 +308,6 @@ Until leaf-server is on main with an image of its own, a new version is copied o
 - Books: the Book page (design 42 page 2), recaps, look-up and "ask", syncing through the server,
   reading time for comics and PDFs (only EPUB and text count), and full-text search across every
   book (Find searches titles, authors and your notes).
-- The phone's download line runs only while the app is open (no background job yet); it prefetches while
-  reading.
 - leaf-server is tested by CI (`leaf.yml`) but not published as an image.
 - `paid` and `thumb` are read by the phone beside leaf-proto's `Series` and `Chapter`
   (`net::Extras`): leaf-server builds those structs field by field, so they gain the fields only

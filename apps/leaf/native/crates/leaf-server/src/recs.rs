@@ -33,6 +33,8 @@ const BECAUSE_SERIES: usize = 3;
 const BECAUSE_EACH: usize = 8;
 const COLLECTIONS: usize = 4;
 const COLLECTION_EACH: usize = 10;
+/// Search's "Popular now": this many, of AniList's 30 trending.
+const POPULAR: usize = 12;
 /// A tag counts for a title when AniList ranks it this relevant (0 to 100).
 const TAG_RANK: u32 = 60;
 const DAY: i64 = 86_400_000;
@@ -395,7 +397,18 @@ pub fn assemble(scored: &[Scored], because: &[(&Mine, &WithRecs)], collections: 
             (!recs.is_empty()).then(|| Collection { tag: title_case(tag), recs })
         })
         .collect();
-    Recs { top, because, collections, binge, made_at: 0 }
+    Recs { top, because, collections, binge, popular: Vec::new(), made_at: 0 }
+}
+
+/// Search's "Popular now": AniList's trending this week, less what is yours, hidden, adult or
+/// not carried by your sources; the side of the world you read first (Korean and Chinese titles
+/// when you read mostly those), in AniList's order within each side.
+pub fn popular_of(trending: &[Media], mine: &[Mine], t: &Taste, hidden: &HashSet<i64>, hits: &HashMap<i64, Vec<Hit>>) -> Vec<Rec> {
+    let mut list: Vec<&Media> = trending.iter().filter(|m| !unwanted(m, hidden) && in_space(m, mine).is_none()).collect();
+    if t.east {
+        list.sort_by_key(|m| !m.east());
+    }
+    list.into_iter().filter_map(|m| Some(rec_of(m, "Popular now".into(), hits.get(&m.id).filter(|h| !h.is_empty())?.clone(), None))).take(POPULAR).collect()
 }
 
 fn title_case(tag: &str) -> String {
@@ -440,6 +453,7 @@ pub fn still_wanted(mut r: Recs, hidden: &HashSet<i64>, less: &HashSet<String>, 
     }
     r.collections.retain(|c| !c.recs.is_empty());
     r.binge = r.binge.filter(keep);
+    r.popular.retain(keep);
     r
 }
 
@@ -641,9 +655,25 @@ impl Ctx {
                 Err(e) => log(&format!("recommendations, {name}: {e}")),
             }
         }
-        let want = wanted(&scored, &recent, &collections, &mine, &hidden, usize::MAX);
+        // What is popular this week: one more AniList request a day, its titles looked for on
+        // the sources within the same daily allowance (the recommendations first).
+        let pq = format!("query{{ Page(perPage:30){{ media(type:MANGA,format:MANGA,isAdult:false,sort:TRENDING_DESC){{ {MEDIA} }} }} }}");
+        let trending = match self.al(&pq, json!({}), Lane::Back) {
+            Ok(d) => parse_page(&d),
+            Err(e) => {
+                log(&format!("recommendations, popular: {e}"));
+                Vec::new()
+            }
+        };
+        let mut want = wanted(&scored, &recent, &collections, &mine, &hidden, usize::MAX);
+        for m in trending.iter().filter(|m| !unwanted(m, &hidden) && in_space(m, &mine).is_none()).take(20) {
+            if !want.iter().any(|w| w.id == m.id) {
+                want.push(m.clone());
+            }
+        }
         let hits = self.availability(&want, now);
-        let r = Recs { made_at: now, ..assemble(&scored, &recent, &collections, &mine, &t, &hidden, &hits) };
+        let mut r = Recs { made_at: now, ..assemble(&scored, &recent, &collections, &mine, &t, &hidden, &hits) };
+        r.popular = popular_of(&trending, &mine, &t, &hidden, &hits);
         let shown: Vec<&Media> = want.iter().collect();
         self.remember_covers(&shown);
         self.store().set("recs", &serde_json::to_string(&r).unwrap_or_default());
@@ -897,5 +927,17 @@ mod tests {
         assert_eq!(later.collections[0].recs.len(), 1);
         let fewer = still_wanted(r, &HashSet::new(), &["murim".to_string()].into(), &m);
         assert!(fewer.collections.is_empty());
+        // Popular now: the same trending list, yours and the uncarried left out, Korean first.
+        let trending = vec![
+            Media { id: 20, title: "Popular Murim".into(), names: vec!["Popular Murim".into()], format: "MANGA".into(), country: "JP".into(), ..Default::default() },
+            Media { id: 14, title: "Nowhere".into(), names: vec!["Nowhere".into()], format: "MANGA".into(), country: "KR".into(), ..Default::default() },
+            Media { id: 1, title: "Nano Machine".into(), names: vec!["Nano Machine".into()], format: "MANGA".into(), country: "KR".into(), ..Default::default() },
+            Media { id: 21, title: "Korean Murim".into(), names: vec!["Korean Murim".into()], format: "MANGA".into(), country: "KR".into(), ..Default::default() },
+        ];
+        let pop = popular_of(&trending, &m, &t, &hidden, &hits);
+        assert_eq!(pop.iter().map(|x| x.anilist_id).collect::<Vec<_>>(), vec![21, 20]);
+        assert_eq!(pop[0].reason, "Popular now");
+        let r2 = Recs { popular: pop, ..Default::default() };
+        assert!(still_wanted(r2, &[21].into(), &HashSet::new(), &m).popular.iter().all(|x| x.anilist_id != 21), "hidden since: gone");
     }
 }

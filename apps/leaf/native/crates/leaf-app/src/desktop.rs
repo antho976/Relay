@@ -482,7 +482,7 @@ fn fake_recs(app: &mut App, series: i64) -> Result<(), String> {
     if let Some(b) = &mut binge {
         b.reason = "Finished, and 9 in 10 of its readers rate it well".into();
     }
-    app.recs.data = Some(leaf_proto::Recs { top: pick(0, 9), because, collections, binge, made_at: crate::shelf::now_ms() });
+    app.recs.data = Some(leaf_proto::Recs { top: pick(0, 9), because, collections, binge, popular: pick(9, 9), made_at: crate::shelf::now_ms() });
     app.recs.loading = false;
     let mut also = pick(3, 9);
     for (k, r) in also.iter_mut().enumerate() {

@@ -261,6 +261,27 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
 - Series ids are never reused by the server (`work_next_id` in `kv`); the phone still lets go of
   what it kept for an id that comes back naming another series (`known.rs`, 2026-11-23).
 
+- Round of 2026-11-28 (the owner: "do everything" from the review, books left for later):
+  - Each tab keeps its scroll while another shows; the tab showing tapped again goes to its top
+    (`App::go_tab`).
+  - Pull to refresh on Home and My space (not Downloads): the page never moves past its top; a
+    mark comes down over it under the fixed top and turns while it asks (`Scroll::pull`,
+    `App::pull_refresh`, `kit::pull_mark`).
+  - The reader: a finger along the overlay's progress line moves through the chapter ("Page 8
+    of 40" above it); a heading after chapters no source has says so ("Chapters 23–44 aren't on
+    any source yet", `Reader::gap_before`); a page on its way turns a small mark; offline, a chapter
+    not on the phone says it opens once you're back online. A place 3 days old or more opens 160
+    units above it, marked "YOU STOPPED HERE 12 DAYS AGO" for 5 s (`Reader::back_cue`).
+  - Settings › Reading › Dimmer and warmer at night (off until turned on, 21:00 to 07:00): in
+    those hours the page keeps its own dim and warmth, set by the sliders while it is night
+    (`ReadPrefs::tint`), comics and books.
+  - Search with nothing typed shows "Popular now": AniList's trending this week that your sources
+    carry, made with the day's picks (one AniList request more, titles looked for within the same
+    daily allowance; `recs::popular_of`, `Recs::popular`).
+  - Downloads asked for keep saving while Leaf is closed: `LeafLineJob`, asked for when Leaf
+    leaves the screen with chapters in its line, runs `smart::line` for most of a job's ten
+    minutes, again while chapters were still saving.
+
 ## Developing against a real Suwayomi
 
 `apps/leaf/.dev/` (gitignored) holds a local Suwayomi jar and data. Run it with its root dir there
