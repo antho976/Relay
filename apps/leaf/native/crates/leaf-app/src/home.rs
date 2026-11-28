@@ -277,6 +277,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     let mut to_connect = false;
     let mut to_picks: Option<String> = None;
     let mut rec_hit: Option<(crate::recs::Hit, Vec<Rec>, Option<String>)> = None;
+    // The Top picks on screen, whose pages are asked ahead (App::prefetch_picks).
+    let mut shown_picks: Vec<Rec> = Vec::new();
     let mut retry_recs = false;
     let mut moving = false;
     let mut wake: Option<u64> = None;
@@ -528,6 +530,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     // Top picks for you.
     if picks_shown {
         let top_recs: Vec<Rec> = recs.as_ref().map(|r| logic::rotating(&r.top, TOP_PICKS, crate::shelf::now_ms(), PICKS_TURN_MS)).unwrap_or_default();
+        shown_picks = top_recs.clone();
         let more = recs.as_ref().is_some_and(|r| r.top.len() > TOP_PICKS);
         let (h, tapped) = heading(&mut cx, y, "Top picks for you", more);
         if tapped {
@@ -745,6 +748,9 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     }
     if add_books {
         app.host.pick_books();
+    }
+    if !shown_picks.is_empty() {
+        app.prefetch_picks(&shown_picks);
     }
     if let Some(a) = sheet_act {
         crate::recs::act(app, a);

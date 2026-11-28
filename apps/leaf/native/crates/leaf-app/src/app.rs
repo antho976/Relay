@@ -215,6 +215,13 @@ impl Preview {
     }
 }
 
+/// Picks' pages asked ahead at once ([`App::prefetch_picks`]): the app has three workers, and a
+/// tap's own request should not wait behind them.
+pub const PREFETCH_AT_ONCE: usize = 2;
+
+/// How long a tapped pick waits for its page before opening without it ([`App::open_held`]).
+pub const OPEN_HOLD_NS: u64 = 250_000_000;
+
 /// What adding a previewed title goes on to do once it is in ([`App::adopt`]): reading a chapter,
 /// following and downloading are what add one (the owner, 2026-11-23).
 #[derive(Clone, Debug, PartialEq)]
@@ -516,6 +523,11 @@ pub struct App {
     pub duplicates: Loaded<Vec<[i64; 2]>>,
     /// A chapter to open once its series has loaded (an update tapped): (series, chapter).
     pub open_after: Option<(i64, i64)>,
+    /// A pick tapped, held back until its page has come or [`OPEN_HOLD_NS`] passed (series, when),
+    /// so it opens whole rather than filling in under you ([`App::open_held`]).
+    pub opening: Option<(i64, u64)>,
+    /// The page just opened from [`App::opening`] with its answer in hand: it doesn't ask again.
+    pub opened_asked: Option<i64>,
     /// A series to open where you are in it once it has loaded: Leaf opening in the chapter it was
     /// closed in ([`ReadPrefs::reopen`]), or a notice's Read now.
     pub continue_after: Option<i64>,
@@ -660,6 +672,8 @@ impl App {
             alternatives: HashMap::new(),
             duplicates: Loaded::default(),
             open_after: None,
+            opening: None,
+            opened_asked: None,
             continue_after: None,
             reopen_looked: false,
             download_after: None,
@@ -1380,9 +1394,63 @@ impl App {
     /// A pick's page: what the pick knows (its title, status, description and cover) shows at once,
     /// its chapters as the server answers.
     pub fn open_pick(&mut self, r: &Rec) {
-        self.open_preview(&r.title, &r.hits, Some(r.anilist_id));
-        if let Some(id) = preview_id(&r.hits) {
-            self.previews.insert(id, Preview::of_rec(r));
+        let Some(id) = preview_id(&r.hits) else {
+            self.toast("None of your sources carries it any more");
+            return;
+        };
+        self.previews.insert(id, Preview::of_rec(r));
+        self.open_held(id);
+    }
+
+    /// Home's picks' pages asked ahead, [`PREFETCH_AT_ONCE`] at a time, so a tap opens them whole
+    /// with no wait for the trip to the server. The server keeps the day's picks ready (asked in
+    /// the background), so this asks no source. Each is asked once: one that failed waits for the
+    /// tap.
+    pub fn prefetch_picks(&mut self, recs: &[Rec]) {
+        let ids: Vec<i64> = recs.iter().filter(|r| r.in_space.is_none()).filter_map(|r| preview_id(&r.hits)).collect();
+        let busy = ids.iter().filter(|id| self.series.get(id).is_some_and(|l| l.loading)).count();
+        let mut room = PREFETCH_AT_ONCE.saturating_sub(busy);
+        for r in recs.iter().filter(|r| r.in_space.is_none()) {
+            if room == 0 {
+                break;
+            }
+            let Some(id) = preview_id(&r.hits) else { continue };
+            if self.series.contains_key(&id) {
+                continue;
+            }
+            self.previews.entry(id).or_insert_with(|| Preview::of_rec(r));
+            self.ask(Job::Series(id));
+            room -= 1;
+        }
+    }
+
+    /// A series' page, opened once its answer is in or [`OPEN_HOLD_NS`] passed, whichever is
+    /// first (the owner, 2026-11-28: a pick's page filled in a few tens of ms after it opened). At
+    /// once when the series is in hand already.
+    pub fn open_held(&mut self, id: i64) {
+        if self.series.get(&id).is_some_and(|l| l.data.is_some()) {
+            self.push(Route::Series(id));
+            return;
+        }
+        self.ask(Job::Series(id));
+        let at = self.now_ns + OPEN_HOLD_NS;
+        self.opening = Some((id, at));
+        self.wake_at(at);
+    }
+
+    /// A held pick opens: its answer came (or its time ran out).
+    fn open_when_ready(&mut self) {
+        let Some((id, at)) = self.opening else { return };
+        let l = self.series.get(&id);
+        let answered = !l.is_some_and(|l| l.loading);
+        if !answered && self.now_ns < at {
+            return;
+        }
+        let fresh_answer = answered && l.is_some_and(|l| l.data.is_some());
+        self.opening = None;
+        self.push(Route::Series(id));
+        if fresh_answer {
+            self.opened_asked = Some(id);
         }
     }
 
@@ -1657,6 +1725,11 @@ impl App {
                             let real = d.series.id;
                             for (r, _) in self.nav.iter_mut().filter(|(r, _)| *r == Route::Series(id)) {
                                 *r = Route::Series(real);
+                            }
+                            if let Some((held, _)) = &mut self.opening
+                                && *held == id
+                            {
+                                *held = real;
                             }
                             self.fresh = true;
                         }
@@ -2388,6 +2461,7 @@ impl App {
         // An update tapped before its series came opens only if the person is still where they
         // tapped it: once they have gone elsewhere it would open over what they are doing.
         self.open_after = None;
+        self.opening = None;
         self.let_go = None;
         // So does a chapter waiting for the series just added.
         if matches!(self.pending, Some((_, Then::Read(..)))) {
@@ -2741,6 +2815,7 @@ impl App {
                 self.read_elsewhere(chapter);
             }
         }
+        self.open_when_ready();
         let route = self.route().clone();
         // Out of reach: the server is tried again now and then, and the prompt shows once a spell.
         crate::online::probe(self, false);

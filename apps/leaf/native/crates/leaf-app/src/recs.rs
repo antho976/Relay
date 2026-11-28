@@ -50,7 +50,7 @@ pub fn hit(app: &mut App, rec: &Rec, tag: Option<&str>, held: bool) {
             let tag = tag.map(str::to_string).or_else(|| rec.genres.first().cloned());
             app.st.recs.sheet = Some(Sheet { rec: rec.clone(), tag });
         }
-        Some(id) => app.push(Route::Series(id)),
+        Some(id) => app.open_held(id),
         None => app.open_pick(rec),
     }
 }

@@ -145,7 +145,9 @@ fn tab_over_content(app: &mut App, t: &mut u64, from: Route, off: f32, to: usize
     };
     go(app, t);
     tap(app, t, x, top - 3.0);
-    assert_ne!(app.route(), &from, "something under the tab bar at {x},{} opens", top - 3.0);
+    // A pick opens once its page has come (App::open_held), within a quarter second.
+    let opened = until(app, t, 1.0, |a| a.route() != &from);
+    assert!(opened, "something under the tab bar at {x},{} opens", top - 3.0);
     go(app, t);
     tap(app, t, x, y);
     assert_eq!(app.route(), &want, "the tab took the tap");
@@ -2564,6 +2566,46 @@ fn a_preview_followed_is_added_with_its_bell_on() {
 }
 
 #[test]
+fn home_asks_its_top_picks_pages_ahead_two_at_a_time_and_a_tap_opens_one_whole() {
+    let fake = fake::Fake::start();
+    fake.state.lock().unwrap().preview = Some(comic(0, &[20; 5]));
+    let (mut app, mut t, dir) = app("pick-ahead");
+    app.server = Some(fake.server());
+    app.recs.data = Some(picks(6, None));
+    app.reset_to(Route::Home);
+    step(&mut app, &mut t);
+    let asked = app.series.keys().filter(|id| **id < 0).count();
+    assert_eq!(asked, crate::app::PREFETCH_AT_ONCE, "two at a time, so a tap's own request never waits behind them");
+    assert!(until(&mut app, &mut t, 5.0, |a| a.series.iter().filter(|(id, l)| **id < 0 && !l.loading).count() == 6), "then the rest, as each answers");
+    let id = -501;
+    assert_eq!(app.series[&id].data.as_ref().map(|d| d.chapters.len()), Some(5), "its chapters, ahead of any tap");
+    let rec = picks(6, None).top.remove(0);
+    app.open_pick(&rec);
+    assert_eq!(app.route(), &Route::Series(id), "the tap opens it at once, whole");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_pick_not_in_hand_waits_for_its_page_but_never_long() {
+    let (mut app, mut t, dir) = app("pick-hold");
+    // A server that takes the connection and never answers.
+    let quiet = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    app.server = Some(crate::net::Server { base: format!("http://{}", quiet.local_addr().unwrap()), token: None, alt: None });
+    app.reset_to(Route::Home);
+    step(&mut app, &mut t);
+    let rec = picks(1, None).top.remove(0);
+    app.open_pick(&rec);
+    step(&mut app, &mut t);
+    assert_eq!(app.route(), &Route::Home, "held while its page comes");
+    for _ in 0..(crate::app::OPEN_HOLD_NS / 16_000_000 + 1) {
+        step(&mut app, &mut t);
+    }
+    assert_eq!(app.route(), &Route::Series(-rec.hits[0].manga_id), "and opened with what the pick knows when it doesn't");
+    drop(quiet);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_pick_tapped_opens_its_page_and_held_opens_its_sheet() {
     let (mut app, mut t, dir) = app("pick-tap");
     nowhere(&mut app);
@@ -2573,7 +2615,7 @@ fn a_pick_tapped_opens_its_page_and_held_opens_its_sheet() {
     step(&mut app, &mut t);
     let grid_top = app.canvas.inset_top + 56.0 + 4.0 + 412.0 + 14.0 + 32.0 + 22.5 + 14.0;
     tap(&mut app, &mut t, 60.0, grid_top + 60.0);
-    assert_eq!(app.route(), &Route::Series(-501), "its page, a preview of its first entry");
+    assert!(until(&mut app, &mut t, 1.0, |a| a.route() == &Route::Series(-501)), "its page, a preview of its first entry");
     assert!(app.st.recs.sheet.is_none());
     assert_eq!(app.previews.get(&-501).and_then(|p| p.anilist), Some(101));
     app.pop();
