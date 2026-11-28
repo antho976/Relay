@@ -424,7 +424,15 @@ pub struct Scroll {
     vel: f32,
     /// Content height less the viewport's, from the last frame drawn.
     pub max: f32,
+    /// How far a finger has pulled down past the top (units; the page itself never moves: the
+    /// pull-to-refresh mark comes down over it, [`crate::kit::pull_mark`]).
+    pub pull: f32,
+    /// The finger let go past [`PULL_REFRESH`]: a refresh to start (taken by [`Scroll::pulled`]).
+    released: bool,
 }
+
+/// How far down past the top a pull must go to refresh, in units.
+pub const PULL_REFRESH: f32 = 72.0;
 
 impl Scroll {
     /// Stop coasting (the reader's strip reached an end the scroller cannot see).
@@ -447,7 +455,19 @@ impl Scroll {
             self.vel = 0.0;
         }
         if mine {
-            self.off -= ui.drag_dy;
+            // At the top, a drag down pulls (each unit counts half, as a spring would) and a
+            // drag back up takes the pull back first.
+            let mut dy = ui.drag_dy;
+            if self.pull > 0.0 && dy < 0.0 {
+                let back = (-dy * 0.5).min(self.pull);
+                self.pull -= back;
+                dy += back * 2.0;
+            }
+            if self.off - dy < 0.0 && dy > 0.0 && self.off <= 0.0 {
+                self.pull = (self.pull + dy * 0.5).min(PULL_REFRESH * 1.6);
+                dy = 0.0;
+            }
+            self.off -= dy;
             self.vel = 0.0;
             if let Some(v) = ui.fling {
                 self.vel = -v;
@@ -458,12 +478,24 @@ impl Scroll {
         } else {
             self.vel = 0.0;
         }
+        // Let go: past the line it refreshes; the mark goes back up either way.
+        if !mine && self.pull > 0.0 {
+            if self.pull >= PULL_REFRESH && ui.drag_from.is_none() {
+                self.released = true;
+            }
+            self.pull = if ui.drag_from.is_none() { (self.pull - dt * 900.0).max(0.0) } else { self.pull };
+        }
         // Stop at either end: the owner does not want a page pulled past its top or bottom.
         let max = self.max.max(0.0);
         if self.off <= 0.0 || self.off >= max {
             self.off = self.off.clamp(0.0, max);
             self.vel = 0.0;
         }
-        self.vel != 0.0 || (mine && ui.busy())
+        self.vel != 0.0 || (mine && ui.busy()) || self.pull > 0.0
+    }
+
+    /// The pull was let go past the line: true once.
+    pub fn pulled(&mut self) -> bool {
+        std::mem::take(&mut self.released)
     }
 }

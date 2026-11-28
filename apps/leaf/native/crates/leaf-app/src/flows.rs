@@ -158,6 +158,54 @@ fn tab_over_content(app: &mut App, t: &mut u64, from: Route, off: f32, to: usize
 }
 
 #[test]
+fn each_tab_keeps_its_scroll_and_its_own_tab_tapped_goes_to_the_top() {
+    let (mut app, mut t, dir) = app_with("tabs-keep", 12, 2340.0);
+    nowhere(&mut app);
+    app.recs.data = Some(picks(9, Some(5)));
+    app.reset_to(Route::Home);
+    step(&mut app, &mut t);
+    app.scroll().off = 300.0;
+    step(&mut app, &mut t);
+    let (x, y) = tab_at(&app, 2);
+    tap(&mut app, &mut t, x, y);
+    assert_eq!(app.route(), &Route::Space);
+    assert_eq!(app.scroll().off, 0.0, "My space opens at its top the first time");
+    let (x, y) = tab_at(&app, 0);
+    tap(&mut app, &mut t, x, y);
+    assert_eq!(app.route(), &Route::Home);
+    assert!((app.scroll().off - 300.0).abs() < 1.0, "Home is where it was left: {}", app.scroll().off);
+    // Home tapped again: its top.
+    tap(&mut app, &mut t, x, y);
+    assert_eq!(app.route(), &Route::Home);
+    assert_eq!(app.scroll().off, 0.0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn home_pulled_down_at_its_top_asks_again_and_never_moves() {
+    let fake = fake::Fake::start();
+    let (mut app, mut t, dir) = app_with("pull-refresh", 6, 2340.0);
+    app.server = Some(fake.server());
+    app.st.online.off = true;
+    app.reset_to(Route::Home);
+    assert!(until(&mut app, &mut t, 5.0, |a| a.library.live && !a.library.loading));
+    let asked = |fake: &fake::Fake| fake.state.lock().unwrap().hits.iter().filter(|h| h.starts_with("GET /v1/library")).count();
+    let before = asked(&fake);
+    // A short pull, not past the line: nothing asked.
+    slide(&mut app, &mut t, (200.0, 300.0), (0.0, 60.0), 6);
+    for _ in 0..20 {
+        step(&mut app, &mut t);
+    }
+    assert_eq!(app.scroll().off, 0.0, "the page itself never moves past its top");
+    assert_eq!(asked(&fake), before);
+    // A long one: the library is asked again.
+    slide(&mut app, &mut t, (200.0, 300.0), (0.0, 260.0), 12);
+    assert_eq!(app.scroll().off, 0.0);
+    assert!(until(&mut app, &mut t, 5.0, |_| asked(&fake) > before), "asked again: {:?}", fake.state.lock().unwrap().hits);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_tab_tap_never_reaches_the_page_under_the_tab_bar() {
     // Top picks lie under the bar on a tall screen (picks already yours open their series).
     let (mut app, mut t, dir) = app_with("tabs-rows", 12, 2340.0);
@@ -1097,6 +1145,35 @@ fn the_reader_never_reports_a_chapter_it_has_left() {
     assert!(!after.is_empty() && after[0] == 1001, "chapter 1's last word goes as chapter 2 opens: {:?}", app.reported);
     assert!(after.iter().skip_while(|c| **c == 1001).all(|c| *c == 1002), "nothing for chapter 1 after it: {:?}", app.reported);
     assert!(app.reported.iter().all(|(_, p)| !p.done), "skipped, not finished: {:?}", app.reported);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_strip_says_which_chapters_no_source_has_where_it_skips_them() {
+    let mut d = comic(1, &[2, 2, 2]);
+    d.chapters[2].number = 7.0;
+    let r = crate::reader::Reader::open(&d, 0, 0);
+    assert_eq!(r.gap_before(1), None);
+    assert_eq!(r.gap_before(2), Some(leaf_proto::Gap { from: 3.0, to: 6.0 }));
+    let words = crate::logic::gap_words(&r.gap_before(2).unwrap()).replace(" available in English", " on any source yet");
+    assert_eq!(words, "Chapters 3–6 aren't on any source yet");
+}
+
+#[test]
+fn a_finger_along_the_progress_line_moves_through_the_chapter() {
+    let (mut app, mut t, dir) = app("reader-scrub");
+    let d = comic(1, &[10, 5]);
+    measure(&mut app, &d);
+    app.open_chapter(&d, 0, 0);
+    step(&mut app, &mut t);
+    let h = app.canvas.h;
+    tap(&mut app, &mut t, 200.0, h * 0.5);
+    assert!(reader(&app).overlay);
+    // Along the line from its start to three quarters across: page 8 of 10 comes to the top.
+    let by = h - crate::reader::BAR_H - app.canvas.inset_bottom;
+    slide(&mut app, &mut t, (40.0, by - 4.0), (WIDTH * 0.75 - 40.0, 0.0), 10);
+    assert!(matches!(reader(&app).pos.item, crate::strip::Item::Page(0, 7)), "{:?}", reader(&app).pos);
+    assert!(reader(&app).overlay, "moving along the line keeps the overlay");
     let _ = std::fs::remove_dir_all(dir);
 }
 

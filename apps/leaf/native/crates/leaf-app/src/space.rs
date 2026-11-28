@@ -1007,6 +1007,28 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         }
     }
     app.page_end(&pg, bottom);
+    // Pulled down at the top: what the tab shows is asked again (Downloads is this phone's own).
+    if tab != DOWNLOADS && selecting.is_none() && !covered && app.server.is_some() {
+        let busy = match tab {
+            UPDATES => app.updates.loading || app.library.loading,
+            LISTS => app.lists.loading,
+            _ => app.library.loading,
+        };
+        if app.pull_refresh(&pg, busy) {
+            app.images.retry_failed();
+            match tab {
+                UPDATES => {
+                    app.ask(Job::Updates(UPDATE_DAYS));
+                    app.ask(Job::Library);
+                }
+                LISTS => {
+                    app.lists.loading = true;
+                    app.ask(Job::Lists);
+                }
+                _ => app.ask(Job::Library),
+            }
+        }
+    }
     // Downloads: a long press and drag selects (or lets go of) every row it passes.
     let swept = tab == DOWNLOADS && {
         let band = (app.canvas.inset_top + top_h, app.canvas.h - app.canvas.inset_bottom - crate::saved::BAR_H);

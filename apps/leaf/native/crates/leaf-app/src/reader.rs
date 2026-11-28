@@ -33,6 +33,8 @@ use crate::ui::Scroll;
 const HEAD_H: f32 = 64.0;
 /// A chapter whose page count is still on its way.
 const LOADING_H: f32 = 420.0;
+/// Under a heading, the line saying which chapters before it no source has.
+const GAP_NOTE_H: f32 = 30.0;
 /// A page not decoded yet stands in at this height (a webtoon strip is usually taller).
 const PLACEHOLDER_H: f32 = 560.0;
 /// A page that would not load.
@@ -139,7 +141,7 @@ impl Book for View<'_> {
         match item {
             // Each heading keeps the status bar's (or the camera cut-out's) height above its words,
             // so a chapter opened at its heading reads clear of them.
-            Item::Head(c) => self.r.top_pad + HEAD_H + if self.pages(c).is_none() { LOADING_H } else { 0.0 },
+            Item::Head(c) => self.r.top_pad + HEAD_H + if self.r.gap_before(c).is_some() { GAP_NOTE_H } else { 0.0 } + if self.pages(c).is_none() { LOADING_H } else { 0.0 },
             Item::Page(c, n) => {
                 let id = self.r.chapters[c].id;
                 // A scanlator's promo page, or one hidden by hand: not in the strip at all.
@@ -259,6 +261,16 @@ impl Reader {
             zoom_x: WIDTH / 2.0,
             pinch_last: None,
         }
+    }
+
+    /// The chapters missing between chapter `c` and the one before it on the strip (no source
+    /// has them), so the strip doesn't run from 22 into 45 without a word.
+    pub fn gap_before(&self, c: usize) -> Option<leaf_proto::Gap> {
+        if self.local.is_some() || c == 0 {
+            return None;
+        }
+        let (prev, cur) = (self.chapters.get(c - 1)?.number.floor(), self.chapters.get(c)?.number.floor());
+        (cur - prev > 1.0).then_some(leaf_proto::Gap { from: prev + 1.0, to: cur - 1.0 })
     }
 
     /// A PDF's place (the page at the top) and how far through.
@@ -721,6 +733,8 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     let mut elsewhere: Option<i64> = None;
     let mut to_series = false;
     let mut end_at: Option<f32> = None;
+    let out_of_reach = app.st.online.offline();
+    let mut waiting_shown = false;
     {
         let v_im = &app.images;
         let c = &mut app.canvas;
@@ -744,9 +758,21 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                     let mid = y + HEAD_H / 2.0;
                     c.rect(PAD, mid, WIDTH / 2.0 - tw / 2.0 - 14.0 - PAD, 1.0, 0.0, t::LINE);
                     c.rect(WIDTH / 2.0 + tw / 2.0 + 14.0, mid, WIDTH / 2.0 - tw / 2.0 - 14.0 - PAD, 1.0, 0.0, t::LINE);
+                    let gap = r.gap_before(ci);
+                    let note_h = if let Some(g) = &gap {
+                        let words = logic::gap_words(g).replace(" available in English", " on any source yet");
+                        c.text_fit(&words, WIDTH / 2.0, y + HEAD_H - 4.0, WIDTH - 2.0 * PAD, Text::new(ty::CAPTION, t::INK3).center());
+                        GAP_NOTE_H
+                    } else {
+                        0.0
+                    };
                     if r.counts[ci].is_none() {
-                        let mid = y + HEAD_H + LOADING_H / 2.0 - 10.0;
-                        if r.count_failed.contains_key(&ci) {
+                        let mid = y + HEAD_H + note_h + LOADING_H / 2.0 - 10.0;
+                        if out_of_reach && r.count_failed.contains_key(&ci) {
+                            // Not on this phone, and the server out of reach: no promise of a retry.
+                            c.text(&format!("Chapter {} isn't on this phone", logic::num(ch.number)), WIDTH / 2.0, mid - 12.0, Text::new(ty::BODY, t::INK2).center());
+                            c.text("It opens once you're back online", WIDTH / 2.0, mid + 14.0, Text::new(ty::CAPTION, t::INK3).center());
+                        } else if r.count_failed.contains_key(&ci) {
                             c.text(&format!("Chapter {} didn't open", logic::num(ch.number)), WIDTH / 2.0, mid - 12.0, Text::new(ty::BODY, t::INK2).center());
                             c.text("Trying again in a moment", WIDTH / 2.0, mid + 14.0, Text::new(ty::CAPTION, t::INK3).center());
                         } else {
@@ -816,6 +842,14 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                             }
                             None => {
                                 c.text(&format!("{}", n + 1), WIDTH / 2.0, y + 40.0, label);
+                                // On its way: a small turning mark where the page will be, once
+                                // it has been waited on a moment (a page from disk comes first).
+                                let mid = (y + h * zz / 2.0).clamp(*y + 72.0, *y + (h * zz - 40.0).max(72.0));
+                                if size.is_none() && mid > 0.0 && mid < view_h {
+                                    let turn = (now as f64 / 1e9 * 1.1).fract() as f32;
+                                    c.arc(WIDTH / 2.0, mid, 9.0, 2.0, turn, turn + 0.72, t::INK3, false);
+                                    waiting_shown = true;
+                                }
                             }
                         }
                     }
@@ -846,6 +880,10 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     }
     // Next up, under the end of the newest chapter: the series with the fewest chapters left.
     let mut next: Option<i64> = None;
+    // A page on its way turns its mark: frames come while one shows, and stop when none does.
+    if waiting_shown {
+        app.wake_at(now + 33_000_000);
+    }
     if let (Some(ey), Some((s, left))) = (end_at, r.next_up.as_ref()) {
         if !r.next_asked && app.detail_for(s.id).is_none() {
             r.next_asked = true;
@@ -978,6 +1016,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     // The overlay, or the tap that brings it.
     let mut back = false;
     let mut jump: Option<usize> = None;
+    let mut to_page: Option<(usize, u32)> = None;
     let mut speed: Option<u8> = None;
     let mut dim: Option<f32> = None;
     let mut warm: Option<f32> = None;
@@ -1026,9 +1065,33 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         // then the dimmer.
         let by = cx.c.h - bottom_bar;
         cx.c.rect(-1000.0, by, WIDTH + 2000.0, bottom_bar, 0.0, t::GLASS);
-        let f = pages.map(|n| (page + 1) as f32 / n.max(1) as f32).unwrap_or(0.0);
+        // A finger along the line (it starts sideways on it) moves through the chapter: the page
+        // under the finger comes to the top, said in a tag above the line while it moves.
+        let scrub = pages.filter(|n| *n > 1).and_then(|n| {
+            let near = |(fx, fy): &(f32, f32)| *fx >= 0.0 && *fx <= WIDTH && *fy > by - 18.0 && *fy < by + 8.0;
+            let from = cx.ui.drag_from.filter(near)?;
+            let (fx, fy) = cx.ui.finger()?;
+            ((fx - from.0).abs() >= (fy - from.1).abs() || cx.ui.horizontal).then(|| (((fx / WIDTH) * n as f32).floor() as u32).min(n - 1))
+        });
+        let f = match (scrub, pages) {
+            (Some(p), Some(n)) => (p + 1) as f32 / n.max(1) as f32,
+            _ => pages.map(|n| (page + 1) as f32 / n.max(1) as f32).unwrap_or(0.0),
+        };
         cx.c.rect(0.0, by, WIDTH, 2.0, 0.0, t::INK.a(0.12));
         cx.c.rect(0.0, by, WIDTH * f, 2.0, 0.0, t::ACCENT);
+        if let (Some(p), Some(n)) = (scrub, pages) {
+            let kx = (WIDTH * f).clamp(7.0, WIDTH - 7.0);
+            cx.c.circle(kx, by + 1.0, 7.0, t::ACCENT);
+            let words = format!("Page {} of {n}", p + 1);
+            let tt = Text::new(ty::CAPTION, t::INK).medium();
+            let tw = cx.c.measure(&words, tt) + 20.0;
+            let tx = (kx - tw / 2.0).clamp(PAD, WIDTH - PAD - tw);
+            cx.c.rect(tx, by - 42.0, tw, 28.0, 8.0, t::S3);
+            cx.c.text(&words, tx + 10.0, by - 42.0 + (28.0 - tt.lh()) / 2.0, tt);
+            if page != p || !matches!(r.pos.item, Item::Page(c, _) if c == ci) {
+                to_page = Some((ci, p));
+            }
+        }
         // The saved place, a small mark on the track.
         if let (Some((Some(s), _)), Some(n)) = (&saved, pages) {
             let mx = (WIDTH * (s.page + 1) as f32 / n.max(1) as f32).clamp(2.0, WIDTH - 2.0);
@@ -1113,6 +1176,10 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     if let Some(c) = elsewhere {
         page_act = Some(PageAct::Elsewhere(c));
     }
+    if let Some((c, p)) = to_page {
+        r.pos = Pos { item: Item::Page(c, p), off: 0.0 };
+        r.fling.stop();
+    }
     if let Some(c) = jump {
         r.pos = Pos { item: Item::Head(c), off: 0.0 };
         // A fling still coasting would carry the new chapter past its heading.
@@ -1168,7 +1235,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
 
 /// The overlay's bottom bar, above the gesture bar: the chapter keys and auto-scroll, then the
 /// dimmer and the warmth.
-const BAR_H: f32 = 64.0 + 48.0 + 44.0 + 14.0;
+pub(crate) const BAR_H: f32 = 64.0 + 48.0 + 44.0 + 14.0;
 /// Two fingers zoom the strip this far at most.
 pub const ZOOM_MAX: f32 = 4.0;
 

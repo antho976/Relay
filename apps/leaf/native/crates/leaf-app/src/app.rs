@@ -386,6 +386,10 @@ pub struct App {
     pub focus: Focus,
     /// The pages open, the current one last, each with its scroll.
     pub nav: Vec<(Route, Scroll)>,
+    /// Each tab's scroll while another tab shows ([`App::go_tab`]).
+    pub tab_scroll: [Scroll; 3],
+    /// The page whose pull to refresh is running ([`App::pull_refresh`]).
+    pub refreshing: Option<Route>,
     /// True on the first frame a page shows (opened, or uncovered by Back).
     pub fresh: bool,
     pub server: Option<Server>,
@@ -548,6 +552,8 @@ impl App {
             bars_hidden: false,
             focus: Focus::default(),
             nav: vec![(start, Scroll::default())],
+            tab_scroll: Default::default(),
+            refreshing: None,
             fresh: true,
             server: config.server,
             jobs: Jobs::new(data.clone()),
@@ -1039,8 +1045,26 @@ impl App {
     }
 
     /// Go to tab `i`: Home, Search, My space.
+    /// Open tab `i` where it was left (its scroll is kept while another tab shows); the tab
+    /// showing tapped again goes back to its top.
     pub fn go_tab(&mut self, i: usize) {
-        self.reset_to([Route::Home, Route::Search, Route::Space][i.min(2)].clone());
+        let i = i.min(2);
+        let tabs = [Route::Home, Route::Search, Route::Space];
+        let showing = if self.nav.len() == 1 { tabs.iter().position(|t| t == self.route()) } else { None };
+        if showing == Some(i) {
+            let s = self.scroll();
+            s.off = 0.0;
+            s.stop();
+            self.wake_at(self.now_ns);
+            return;
+        }
+        if let Some(c) = showing {
+            let mut kept = *self.scroll();
+            kept.stop();
+            self.tab_scroll[c] = kept;
+        }
+        self.reset_to(tabs[i].clone());
+        *self.scroll() = self.tab_scroll[i];
     }
 
     pub fn route(&self) -> &Route {
@@ -2440,7 +2464,7 @@ impl App {
             return true;
         }
         if self.nav.len() == 1 && matches!(self.route(), Route::Search | Route::Space) {
-            self.reset_to(Route::Home);
+            self.go_tab(0);
             return true;
         }
         if matches!(self.route(), Route::Series(_)) && self.st.series.close_over() {
@@ -2549,8 +2573,29 @@ impl App {
         let ui = &self.ui;
         let sc = &mut self.nav.last_mut().expect("a page").1;
         let moving = if ui.was_covered() { false } else { sc.update(ui, viewport, dt) };
+        let (pull, pulled) = (sc.pull, sc.pulled());
         self.canvas.dy = -sc.off;
-        Page { top: self.canvas.inset_top + top_h, bottom, moving }
+        Page { top: self.canvas.inset_top + top_h, bottom, moving, pull, pulled }
+    }
+
+    /// Pull to refresh on a page that has it: draws the mark, and answers true when the finger
+    /// was let go past the line (the page asks the server again). `busy` is the page's asking:
+    /// the mark turns until it ends.
+    pub fn pull_refresh(&mut self, pg: &Page, busy: bool) -> bool {
+        let route = self.route().clone();
+        if pg.pulled {
+            self.refreshing = Some(route.clone());
+            self.host.tick();
+        }
+        let running = self.refreshing.as_ref() == Some(&route) && (busy || pg.pulled);
+        if !running && self.refreshing.as_ref() == Some(&route) {
+            self.refreshing = None;
+        }
+        crate::kit::pull_mark(&mut self.canvas, pg.top, pg.pull, running, self.now_ns);
+        if running || pg.pull > 0.0 {
+            self.wake_at(self.now_ns + 16_000_000);
+        }
+        pg.pulled
     }
 
     /// Finish the page: `content_bottom` is where its last thing ends (content units).
@@ -2731,6 +2776,10 @@ pub struct Page {
     pub top: f32,
     pub bottom: f32,
     pub moving: bool,
+    /// How far a finger pulls down past the top, and whether it was let go past the line this
+    /// frame (pull to refresh: [`App::pull_refresh`]).
+    pub pull: f32,
+    pub pulled: bool,
 }
 
 /// "Can't reach your server" from "Can't reach..." as the second half of a sentence.

@@ -725,6 +725,14 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         }
     }
     app.page_end(&pg, bottom);
+    // Pulled down at the top: the library and the picks asked again (the picks from the server's
+    // copy of the day's: nothing is made again).
+    let busy = app.library.loading || app.recs.loading;
+    if app.server.is_some() && app.pull_refresh(&pg, busy) {
+        app.images.retry_failed();
+        app.ask(Job::Library);
+        app.want_recs(true);
+    }
     if let Some(at) = wake {
         app.wake_at(at);
     }
