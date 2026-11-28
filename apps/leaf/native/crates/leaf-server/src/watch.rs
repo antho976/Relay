@@ -166,19 +166,26 @@ impl Ctx {
         if ping {
             self.suwa_answered(self.suwa.version().is_ok());
         }
-        let get = |k: &str| self.store().get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
-        let panic = self.store().get("panic").and_then(|v| {
-            let (at, what) = v.split_once('|')?;
-            Some((at.parse().ok()?, what.to_string()))
-        });
+        // Read under one lock, let go before the struct is built: a `self.store()` inside the
+        // struct's fields would hold the lock while the next field asks for it (2026-11-28: that
+        // froze every request on the live server).
+        let (pass_at, backup_at, disk_stuck, panic) = {
+            let st = self.store();
+            let get = |k: &str| st.get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+            let panic = st.get("panic").and_then(|v| {
+                let (at, what) = v.split_once('|')?;
+                Some((at.parse().ok()?, what.to_string()))
+            });
+            (get("pass_at"), get("backup_at"), st.get("disk_stuck").is_some(), panic)
+        };
         Readings {
             now,
             started: self.started,
-            pass_at: get("pass_at"),
+            pass_at,
             suwa_down_since: self.suwa_down_since.load(Ordering::Relaxed),
             free: free_bytes(&self.data),
-            disk_stuck: self.store().get("disk_stuck").is_some(),
-            backup_at: get("backup_at"),
+            disk_stuck,
+            backup_at,
             offsite_at: self.offsite_at(),
             panic,
         }
@@ -211,6 +218,60 @@ impl Ctx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A whole `Ctx` on an in-memory store, its Suwayomi an address nothing answers.
+    fn ctx(data: std::path::PathBuf) -> Ctx {
+        Ctx {
+            suwa: crate::suwa::Suwa::new("http://127.0.0.1:9"),
+            store: std::sync::Mutex::new(crate::store::Store::in_memory()),
+            lang: "en".into(),
+            prefs: Vec::new(),
+            ahead: 1,
+            pages: Default::default(),
+            tagart: data.join("tagart"),
+            data,
+            budget: crate::budget::Budget::new(None),
+            downloads: None,
+            thumbs: Default::default(),
+            thumbs_wanted: Default::default(),
+            kick: Default::default(),
+            rec_source_names: Vec::new(),
+            rec_searches: 0,
+            search_sources: Vec::new(),
+            search_cache: Default::default(),
+            promo: Default::default(),
+            preview_cache: Default::default(),
+            suggest_cache: Default::default(),
+            started: 0,
+            beat: Default::default(),
+            suwa_down_since: Default::default(),
+        }
+    }
+
+    #[test]
+    fn the_watch_and_the_server_page_read_the_store_without_holding_it_twice() {
+        // Each call takes the store's lock: one that held it while asking again would never
+        // answer, and every request after it would wait for good.
+        let dir = std::env::temp_dir().join(format!("leaf-watch-{}", std::process::id()));
+        let c = std::sync::Arc::new(ctx(dir));
+        c.store().set("disk_stuck", "1");
+        c.store().set("panic", "5|the pass");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let c2 = c.clone();
+        std::thread::spawn(move || {
+            let words = c2.alarm_words();
+            let server = c2.server_json();
+            c2.watch_pass();
+            let backup = c2.backup_now();
+            let _ = tx.send((words, server, backup));
+        });
+        let (words, server, backup) = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("answered: no lock held twice");
+        assert!(!words.is_empty());
+        assert_eq!(server["alarms"].as_array().map(Vec::len), Some(words.len()));
+        let backup = backup.expect("a backup with no series needs no Suwayomi");
+        assert!(backup.with_file_name(backup.file_name().unwrap().to_string_lossy().replace("leaf-backup-", "leaf-store-").replace(".json", ".db")).is_file());
+        let _ = std::fs::remove_dir_all(backup.parent().unwrap().parent().unwrap());
+    }
 
     fn well(now: i64) -> Readings {
         Readings { now, started: now - 10 * DAY, pass_at: now - HOUR, free: Some(50 << 30), backup_at: now - HOUR, offsite_at: now - HOUR, ..Default::default() }
