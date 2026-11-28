@@ -33,6 +33,7 @@ mod disk;
 mod lists;
 mod phone;
 mod promo;
+mod rebuild;
 mod recs;
 mod squeeze;
 mod store;
@@ -136,6 +137,54 @@ fn main() {
     let quality: f32 = var("LEAF_WEBP_QUALITY", "60").parse().unwrap_or(60.0);
     let flaresolverr = std::env::var("LEAF_FLARESOLVERR").ok().filter(|v| !v.trim().is_empty());
     let repo = var("LEAF_EXTENSIONS_REPO", "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json");
+    // `leaf-server rebuild <leaf-backup-….json> [--force]`: a lost Suwayomi built again from a
+    // nightly backup (`rebuild.rs`), with the server stopped.
+    if args.get(1).map(String::as_str) == Some("rebuild") {
+        let Some(from) = args.get(2) else {
+            eprintln!("leaf-server rebuild <backups/leaf-backup-….json> [--force]");
+            std::process::exit(2);
+        };
+        let force = args.iter().any(|a| a == "--force");
+        let backup: serde_json::Value = match std::fs::read(from).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("leaf-server: {from}: {e}");
+                std::process::exit(2);
+            }
+        };
+        // Suwayomi set up as the autopilot sets it up: answering, its settings, the extensions.
+        let mut tries = 0;
+        while let Err(e) = ctx.suwa.version().and_then(|_| ctx.suwa.ensure_settings(flaresolverr.as_deref())) {
+            tries += 1;
+            if tries > 40 {
+                eprintln!("leaf-server: Suwayomi isn't answering: {e}");
+                std::process::exit(1);
+            }
+            log(&format!("waiting for Suwayomi: {e}"));
+            std::thread::sleep(Duration::from_secs(15));
+        }
+        match ctx.suwa.ensure_extensions(&ctx.prefs, &ctx.lang, &repo) {
+            Ok((added, _)) if !added.is_empty() => log(&format!("installed {}", added.join(", "))),
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("leaf-server: extensions: {e}");
+                std::process::exit(1);
+            }
+        }
+        match ctx.rebuild(&backup, force) {
+            Ok(r) => {
+                println!("leaf-server: {} series found again, {} chapters marked read", r.found, r.marked);
+                for m in &r.missing {
+                    println!("  not rebuilt: {m}");
+                }
+            }
+            Err(e) => {
+                eprintln!("leaf-server: rebuild: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     std::thread::spawn(move || {
         let mut ready = false;
         let mut extensions_in = false;

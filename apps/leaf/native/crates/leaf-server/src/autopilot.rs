@@ -1493,7 +1493,7 @@ impl Ctx {
             let aliases = self.store().aliases(w.id);
             let links = self.store().links(w.id);
             list.push(serde_json::json!({
-                "title": w.title, "source": w.source, "manga_id": w.manga_id, "bell": w.bell, "shelf": w.shelf,
+                "title": w.title, "source": w.source, "manga_id": w.manga_id, "url": self.suwa.manga_url(w.manga_id).ok(), "bell": w.bell, "shelf": w.shelf,
                 "added_at": w.followed_at, "read": read, "aliases": aliases, "links": links,
             }));
         }

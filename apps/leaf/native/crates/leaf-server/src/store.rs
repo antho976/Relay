@@ -344,6 +344,12 @@ impl Store {
         st.query_map([id], |r| r.get(0)).expect("aliases").filter_map(Result::ok).collect()
     }
 
+    /// Every series off its manga id (to minus its own id) and every linked copy dropped: a
+    /// Suwayomi about to be rebuilt hands out ids anew (`rebuild.rs`).
+    pub fn park_works(&self) {
+        let _ = self.db.execute_batch("BEGIN; UPDATE work SET manga_id = -id; DELETE FROM link; COMMIT;");
+    }
+
     pub fn move_work(&self, id: i64, manga_id: i64, source: &str, now: i64) -> Result<(), String> {
         match self.db.execute("UPDATE work SET manga_id = ?2, source = ?3, fails = 0, compared_at = ?4, note = NULL WHERE id = ?1", params![id, manga_id, source, now]) {
             Ok(0) => Err("the series is no longer followed".into()),
