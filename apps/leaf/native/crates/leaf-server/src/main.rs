@@ -191,6 +191,14 @@ fn main() {
                         if s.pages > 0 {
                             log(&format!("pages re-encoded: {} ({} MB to {} MB)", s.pages, s.before >> 20, s.after >> 20));
                         }
+                        // Marks of pages deleted since. Never on an empty walk: a folder not
+                        // mounted would otherwise send every page through again.
+                        if !s.seen.is_empty() {
+                            let gone = lock().keep_only("sq:", &s.seen);
+                            if gone > 0 {
+                                log(&format!("re-encode marks of {gone} pages gone let go of"));
+                            }
+                        }
                     });
                 }
                 pilot.beat();

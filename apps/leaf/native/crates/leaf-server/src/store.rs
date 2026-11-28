@@ -33,6 +33,9 @@ fn thread_mark() -> u64 {
     MARK.with(|m| *m)
 }
 
+/// Page hashes kept (`promo.rs`): about 7 a chapter read, so a few years' reading.
+pub const PAGE_HASHES_KEPT: usize = 20_000;
+
 pub const HELD_TWICE: &str = "the store's lock was asked for by the thread already holding it";
 
 impl Shared {
@@ -451,6 +454,23 @@ impl Store {
         let _ = self.db.execute("DELETE FROM kv WHERE k = ?1", [k]);
     }
 
+    /// Forgets every key starting with `prefix` whose rest is not in `keep`; answers how many
+    /// went. One transaction.
+    pub fn keep_only(&mut self, prefix: &str, keep: &std::collections::HashSet<String>) -> usize {
+        let gone: Vec<String> = self.with_prefix(prefix).into_iter().map(|(k, _)| k).filter(|k| !keep.contains(&k[prefix.len()..])).collect();
+        if gone.is_empty() {
+            return 0;
+        }
+        let Ok(tx) = self.db.transaction() else { return 0 };
+        for k in &gone {
+            let _ = tx.execute("DELETE FROM kv WHERE k = ?1", [k]);
+        }
+        if tx.commit().is_err() {
+            return 0;
+        }
+        gone.len()
+    }
+
     /// Every (key, value) whose key starts with `prefix`.
     pub fn with_prefix(&self, prefix: &str) -> Vec<(String, String)> {
         let mut st = self.db.prepare_cached("SELECT k, v FROM kv WHERE substr(k, 1, length(?1)) = ?1 ORDER BY k").expect("a statement");
@@ -503,12 +523,24 @@ impl Store {
         };
     }
 
-    /// A page near a chapter's start or end, by its picture's hash (`promo.rs`), kept for good.
+    /// A page near a chapter's start or end, by its picture's hash (`promo.rs`), kept among the
+    /// newest [`PAGE_HASHES_KEPT`] ([`Store::trim_page_hashes`]).
     pub fn add_page_hash(&self, chapter_id: i64, page: u32, hash: u64, source: &str, at: i64) {
         let _ = self.db.execute(
             "INSERT OR REPLACE INTO page_hash (chapter_id, page, hash, source, at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![chapter_id, page, hash as i64, source, at],
         );
+    }
+
+    /// Keeps the newest [`PAGE_HASHES_KEPT`] page hashes; answers how many went. A promo page
+    /// let go of is learnt again after it shows in a few more chapters.
+    pub fn trim_page_hashes(&self) -> usize {
+        self.db
+            .execute(
+                "DELETE FROM page_hash WHERE rowid NOT IN (SELECT rowid FROM page_hash ORDER BY at DESC, rowid DESC LIMIT ?1)",
+                [PAGE_HASHES_KEPT as i64],
+            )
+            .unwrap_or(0)
     }
 
     /// Every page hash kept: (chapter, page, hash).
@@ -546,6 +578,26 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marks_of_pages_gone_and_the_oldest_page_hashes_are_let_go() {
+        let mut s = Store::in_memory();
+        for k in ["a", "b", "c"] {
+            s.set(&format!("sq:/d/{k}.webp"), "1");
+        }
+        s.set("stars:1", "4");
+        let keep: std::collections::HashSet<String> = ["/d/b.webp".to_string()].into();
+        assert_eq!(s.keep_only("sq:", &keep), 2);
+        assert_eq!(s.with_prefix("sq:"), vec![("sq:/d/b.webp".to_string(), "1".to_string())]);
+        assert_eq!(s.get("stars:1").as_deref(), Some("4"), "other keys stay");
+        for i in 0..(PAGE_HASHES_KEPT as i64 + 3) {
+            s.add_page_hash(i, 0, 9, "MangaDex", i);
+        }
+        assert_eq!(s.trim_page_hashes(), 3);
+        let left = s.page_hashes();
+        assert_eq!(left.len(), PAGE_HASHES_KEPT);
+        assert!(!left.iter().any(|(c, _, _)| *c < 3), "the oldest went");
+    }
 
     #[test]
     fn the_lock_asked_for_twice_on_one_thread_panics_and_other_threads_wait_their_turn() {

@@ -265,6 +265,16 @@ impl Ctx {
         self.data.join("thumbs").join(format!("{chapter_id}.webp"))
     }
 
+    /// Lets go of chapters' pictures (their series removed).
+    pub fn forget_thumbs(&self, chapter_ids: &[i64]) {
+        let mut made = self.thumbs.lock().unwrap_or_else(|p| p.into_inner());
+        for id in chapter_ids {
+            if made.remove(id) {
+                let _ = std::fs::remove_file(self.thumb_path(*id));
+            }
+        }
+    }
+
     /// The pictures already made, read once at start.
     pub fn load_thumbs(&self) {
         let ids: Vec<i64> = std::fs::read_dir(self.data.join("thumbs"))

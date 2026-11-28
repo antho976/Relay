@@ -1104,9 +1104,13 @@ impl Ctx {
 
     pub fn unfollow(&self, id: i64) -> Result<(), String> {
         let w = self.store().work(id).ok_or("no such series")?;
+        let copies: Vec<i64> = std::iter::once(w.manga_id).chain(self.store().links(id)).collect();
         self.suwa.set_in_library(w.manga_id, false)?;
         self.store().remove_work(id);
         self.lists_without(id);
+        // Its chapters' pictures go with it (the copies Suwayomi still lists).
+        let chapters: Vec<i64> = copies.iter().filter_map(|m| self.suwa.manga(*m).ok()).flat_map(|m| m.chapters.into_iter().map(|c| c.id)).collect();
+        self.forget_thumbs(&chapters);
         Ok(())
     }
 
@@ -1624,6 +1628,10 @@ impl Ctx {
         }
         crate::watch::guard(self, "AniList progress", || self.sync_anilist());
         crate::watch::guard(self, "the disk's room", || self.disk_pass());
+        let trimmed = self.store().trim_page_hashes();
+        if trimmed > 0 {
+            log(&format!("page hashes: the oldest {trimmed} let go of"));
+        }
         self.store().set("pass_at", &now_ms().to_string());
         crate::watch::guard(self, "paid episodes", || self.paid_pass(now_ms()));
         crate::watch::guard(self, "chapter pictures", || {
