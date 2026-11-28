@@ -41,7 +41,8 @@ if [[ -z ${LEAF_NO_ALT:-} ]]; then
         [[ -z $alt && -f $f ]] && alt=$(tr -d '[:space:]' < "$f")
     done
     [[ -n $alt ]] || { echo "no second address known (LEAF_ALT_BASE, or $main_dev/alt-base): can't check the APK has one (LEAF_NO_ALT=1 to publish without)" >&2; exit 2; }
-    if ! unzip -p "$apk" 'lib/*/libleaf.so' | grep -a -q -F "$alt"; then
+    # Counted, not grep -q: its early exit would kill unzip, and pipefail would call that a miss.
+    if [[ $(unzip -p "$apk" 'lib/*/libleaf.so' | grep -a -c -F "$alt") == 0 ]]; then
         echo "$apk has no second address built in ($alt): rebuild with native/tools/build-lib.sh (LEAF_NO_ALT=1 to publish without)" >&2
         exit 2
     fi
