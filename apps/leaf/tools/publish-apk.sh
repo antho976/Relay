@@ -32,6 +32,21 @@ if [[ $got != "$want" ]]; then
     exit 2
 fi
 
+# With the server's second address built in (native/tools/build-lib.sh), or the phone is offline
+# on any network that blocks the first (0.2714, 2026-11-28). LEAF_NO_ALT=1 publishes without.
+if [[ -z ${LEAF_NO_ALT:-} ]]; then
+    alt=${LEAF_ALT_BASE:-}
+    main_dev="$(cd "$(git -C "$(dirname "$0")" rev-parse --git-common-dir)/.." && pwd)/apps/leaf/.dev"
+    for f in "$(cd "$(dirname "$0")/.." && pwd)/.dev/alt-base" "$main_dev/alt-base"; do
+        [[ -z $alt && -f $f ]] && alt=$(tr -d '[:space:]' < "$f")
+    done
+    [[ -n $alt ]] || { echo "no second address known (LEAF_ALT_BASE, or $main_dev/alt-base): can't check the APK has one (LEAF_NO_ALT=1 to publish without)" >&2; exit 2; }
+    if ! unzip -p "$apk" 'lib/*/libleaf.so' | grep -a -q -F "$alt"; then
+        echo "$apk has no second address built in ($alt): rebuild with native/tools/build-lib.sh (LEAF_NO_ALT=1 to publish without)" >&2
+        exit 2
+    fi
+fi
+
 size=$(stat -c %s "$apk")
 sha=$(sha256sum "$apk" | cut -d' ' -f1)
 made_at=$(( $(date +%s) * 1000 ))
