@@ -58,6 +58,9 @@ pub(crate) const WEBTOONS: &str = "Webtoons.com";
 /// At most this many Webtoon list pages read for one search's paid warnings.
 const PAID_LOOKS: usize = 4;
 
+/// A page past the end of the chapter's list: the phone's count is out of date.
+pub const NO_SUCH_PAGE: &str = "no such page";
+
 /// A chapter's page addresses, the source they come from, and whether they are served from
 /// Suwayomi's downloads (so asking for one reaches no site).
 #[derive(Clone, Debug)]
@@ -101,6 +104,7 @@ pub struct Ctx {
     /// Pages near chapters' edges by their pictures, and the ones hidden by hand (`promo.rs`).
     pub promo: Mutex<crate::promo::Seen>,
     /// Titles shown before they are added (`/v1/preview`): the entries asked, to (when, the detail).
+    /// Pages of titles not added, by their entries, with when each stops being kept (ms).
     pub preview_cache: Mutex<HashMap<String, (i64, Value)>>,
     /// "Did you mean": a search's words to (when, AniList's title for them, if any).
     pub suggest_cache: Mutex<HashMap<String, (i64, Option<String>)>>,
@@ -115,6 +119,8 @@ pub type SearchCache = HashMap<(String, String), (i64, Vec<crate::suwa::Found>)>
 pub const SEARCH_KEEP_MS: i64 = 10 * 60_000;
 /// A preview of a title not added yet is used again for this long.
 pub const PREVIEW_KEEP_MS: i64 = 10 * 60_000;
+/// A pick's page asked for ahead, as the day's picks are made, is kept this long.
+pub const WARM_KEEP_MS: i64 = 26 * 3_600_000;
 /// The most entries one preview tries, in the order the phone sent them.
 const PREVIEW_TRIES: usize = 3;
 /// AniList's answer to "did you mean" is used again for this long.
@@ -414,12 +420,47 @@ impl Ctx {
     }
 
     pub(crate) fn detail_now(&self, w: &Work, m: &Manga) -> SeriesDetail {
-        detail_of(w, m, &self.extras(w), &self.prefs)
+        let mut d = detail_of(w, m, &self.extras(w), &self.prefs);
+        // A chapter moved to another copy is downloaded when that copy is.
+        let moved = self.moved();
+        if !moved.is_empty() {
+            for c in &mut d.chapters {
+                if let Some(to) = moved.get(&c.id) {
+                    c.downloaded = self.moved_copy(c.id, to).is_some_and(|x| x.2);
+                }
+            }
+        }
+        d
     }
 
-    pub fn library(&self) -> Vec<Series> {
-        let works = self.store().works();
-        works.iter().filter_map(|w| self.suwa.manga(w.manga_id).ok().map(|m| self.detail_now(w, &m).series)).collect()
+    /// Chapters moved to another copy of their work (`elsewhere:{id}`: one you said was broken,
+    /// or one downloaded blank), and the source each moved to ("" or "1": the best ranked).
+    pub fn moved(&self) -> HashMap<i64, String> {
+        self.store().with_prefix("elsewhere:").into_iter().filter_map(|(k, v)| Some((k.strip_prefix("elsewhere:")?.parse().ok()?, v))).collect()
+    }
+
+    /// The copy a moved chapter comes from: its chapter id there, the source, and whether it is
+    /// downloaded there. From Suwayomi's records: no site is asked.
+    fn moved_copy(&self, chapter_id: i64, to: &str) -> Option<(i64, String, bool)> {
+        let (manga_id, number) = self.suwa.chapter_place(chapter_id).ok()?;
+        let work = self.store().work_of_any(manga_id)?;
+        let mut copies: Vec<Manga> = std::iter::once(work.manga_id).chain(self.store().links(work.id)).filter(|id| *id != manga_id).filter_map(|id| self.suwa.manga(id).ok()).collect();
+        copies.sort_by_key(|m| (m.source_name != to, rank(&m.source_name, &self.prefs)));
+        copies.iter().find_map(|m| m.chapters.iter().find(|c| c.number == number).map(|c| (c.id, m.source_name.clone(), c.downloaded)))
+    }
+
+    /// A chapter downloaded blank (a source that sent zeros for its pictures, as MangaFire did
+    /// for one chapter on 2026-11-26): the download goes, and the chapter is read and downloaded
+    /// from another copy of the work from now on.
+    pub fn move_blank(&self, chapter_id: i64) {
+        log(&format!("chapter {chapter_id}: downloaded blank; read from another source from now on"));
+        let _ = self.suwa.delete_downloads(&[chapter_id]);
+        let key = format!("elsewhere:{chapter_id}");
+        if self.store().get(&key).is_none() {
+            self.store().set(&key, "");
+        }
+        self.forget_pages(chapter_id);
+        self.queue_downloads(&[(chapter_id, String::new())]);
     }
 
     pub fn detail(&self, id: i64) -> Result<SeriesDetail, String> {
@@ -455,24 +496,55 @@ impl Ctx {
     }
 
     /// A series as sent: [`Series`] and the fields the phone's struct doesn't have yet (`paid`,
-    /// `watch`).
-    fn series_json(&self, s: &Series) -> Value {
+    /// `watch`, `stars`, and from its chapters `uploads` and `genres`).
+    fn series_json(&self, d: &SeriesDetail, m: &Manga) -> Value {
+        let s = &d.series;
         let mut v = serde_json::to_value(s).unwrap_or(Value::Null);
         v["paid"] = serde_json::to_value(self.paid(s.id, s.latest)).unwrap_or(Value::Null);
         v["watch"] = serde_json::to_value(self.watch(s)).unwrap_or(Value::Null);
+        v["stars"] = serde_json::to_value(self.stars(s.id)).unwrap_or(Value::Null);
+        v["uploads"] = serde_json::to_value(uploads(&d.chapters)).unwrap_or(Value::Null);
+        v["genres"] = serde_json::to_value(&m.genres).unwrap_or(Value::Null);
         v
+    }
+
+    /// Your own rating of a series, 1 to 5 stars.
+    pub fn stars(&self, id: i64) -> Option<u8> {
+        let v = self.store().get(&format!("stars:{id}"));
+        v.and_then(|v| v.parse().ok()).filter(|n| (1..=5).contains(n))
+    }
+
+    /// `POST /v1/series/{id}/rating`.
+    pub fn set_stars(&self, id: i64, stars: Option<u8>) -> Result<(), String> {
+        let w = self.store().work(id).ok_or("no such series")?;
+        match stars.filter(|n| (1..=5).contains(n)) {
+            Some(n) => self.store().set(&format!("stars:{}", w.id), &n.to_string()),
+            None => self.store().del(&format!("stars:{}", w.id)),
+        }
+        Ok(())
     }
 
     /// `GET /v1/library`.
     pub fn library_json(&self) -> Value {
-        Value::Array(self.library().iter().map(|s| self.series_json(s)).collect())
+        let works = self.store().works();
+        Value::Array(
+            works
+                .iter()
+                .filter_map(|w| {
+                    let m = self.suwa.manga(w.manga_id).ok()?;
+                    Some(self.series_json(&self.detail_now(w, &m), &m))
+                })
+                .collect(),
+        )
     }
 
     /// `GET /v1/series/{id}`: with `paid` on the series and `thumb` on each chapter.
     pub fn detail_json(&self, id: i64) -> Result<Value, String> {
-        let d = self.detail(id)?;
+        let w = self.store().work(id).ok_or("no such series")?;
+        let m = self.suwa.manga(w.manga_id)?;
+        let d = self.detail_now(&w, &m);
         let mut v = serde_json::to_value(&d).map_err(|e| e.to_string())?;
-        v["series"] = self.series_json(&d.series);
+        v["series"] = self.series_json(&d, &m);
         let made = self.thumbs.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(list) = v["chapters"].as_array_mut() {
             for (c, json) in d.chapters.iter().zip(list.iter_mut()) {
@@ -602,6 +674,12 @@ impl Ctx {
     /// added, to My space or to Suwayomi's library. An entry already linked to a work answers that
     /// work's own detail (its id set), and the phone opens that page instead.
     pub fn preview_json(&self, manga_ids: &[i64]) -> Result<Value, String> {
+        self.preview_as(manga_ids, Lane::Fore, PREVIEW_KEEP_MS)
+    }
+
+    /// [`Ctx::preview_json`], asked in `lane` and kept `keep_ms` (the day's picks are asked ahead,
+    /// in the background, and kept a day).
+    pub fn preview_as(&self, manga_ids: &[i64], lane: Lane, keep_ms: i64) -> Result<Value, String> {
         if manga_ids.is_empty() {
             return Err("preview what?".into());
         }
@@ -611,13 +689,13 @@ impl Ctx {
         }
         let key = manga_ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
         let now = now_ms();
-        let kept = self.preview_cache.lock().unwrap_or_else(|p| p.into_inner()).get(&key).filter(|(at, _)| now - at < PREVIEW_KEEP_MS).map(|(_, v)| v.clone());
+        let kept = self.preview_cache.lock().unwrap_or_else(|p| p.into_inner()).get(&key).filter(|(until, _)| now < *until).map(|(_, v)| v.clone());
         if let Some(v) = kept {
             return Ok(v);
         }
         let mut last = Err("none of its entries answered".to_string());
         for &m in manga_ids.iter().take(PREVIEW_TRIES) {
-            match self.refresh(m, None, Lane::Fore) {
+            match self.refresh(m, None, lane) {
                 Ok(manga) if !manga.chapters.is_empty() => {
                     self.note_source(&manga.source_name, None);
                     let mut v = preview_of(&manga, &self.prefs);
@@ -625,15 +703,15 @@ impl Ctx {
                     if manga_ids.len() == 1 && manga.source_name.eq_ignore_ascii_case(WEBTOONS) {
                         let numbers: Vec<f64> = manga.chapters.iter().map(|c| c.number).collect();
                         let paid = self.webtoon_url(m).and_then(|url| {
-                            let l = self.listing(&url, Lane::Fore, now).ok().flatten()?;
+                            let l = self.listing(&url, lane, now).ok().flatten()?;
                             crate::webtoon::paid_ahead(&l, plausible_latest(&numbers), &url)
                         });
                         v["series"]["paid"] = serde_json::to_value(paid).unwrap_or(Value::Null);
                         v["series"]["watch"] = Value::Bool(false);
                     }
                     let mut cache = self.preview_cache.lock().unwrap_or_else(|p| p.into_inner());
-                    cache.retain(|_, (at, _)| now - *at < PREVIEW_KEEP_MS);
-                    cache.insert(key, (now, v.clone()));
+                    cache.retain(|_, (until, _)| now < *until);
+                    cache.insert(key, (now + keep_ms, v.clone()));
                     return Ok(v);
                 }
                 Ok(_) => last = Err("no chapters there yet".into()),
@@ -735,18 +813,93 @@ impl Ctx {
     }
 
     /// Marks every chapter numbered below `before` read, on the series' own source and its linked
-    /// copies; the chapter you're on is then the one downloaded ahead.
-    pub fn read_before(&self, id: i64, before: f64) -> Result<u32, String> {
+    /// copies; the chapter you're on is then the one downloaded ahead. With `unread_after`, every
+    /// chapter from `before` on is marked unread too: progress set right by hand.
+    pub fn read_before(&self, id: i64, before: f64, unread_after: bool) -> Result<u32, String> {
         let w = self.store().work(id).ok_or("no such series")?;
         let m = self.suwa.manga(w.manga_id)?;
         let extras = self.extras(&w);
-        let ids: Vec<i64> = m.chapters.iter().chain(extras.iter().flat_map(|e| e.chapters.iter())).filter(|c| c.number >= 0.0 && c.number < before && !c.read).map(|c| c.id).collect();
+        let all: Vec<(i64, f64, bool)> = m.chapters.iter().chain(extras.iter().flat_map(|e| e.chapters.iter())).map(|c| (c.id, c.number, c.read)).collect();
+        let (ids, back) = read_marks(&all, before, unread_after);
         for part in ids.chunks(200) {
             self.suwa.mark(part, Some(true), None)?;
         }
+        for part in back.chunks(200) {
+            self.suwa.mark(part, Some(false), Some(0))?;
+        }
         let m = self.suwa.manga(w.manga_id)?;
         self.keep_ahead(&self.detail_now(&w, &m));
-        Ok(ids.len() as u32)
+        Ok((ids.len() + back.len()) as u32)
+    }
+
+    /// Followed series that look like one work, as pairs (lower id first): their titles, or the
+    /// titles they go by elsewhere, name the same work ([`duplicate_pairs`]), and the owner has not
+    /// said they differ ([`Ctx::not_duplicates`]).
+    pub fn duplicates(&self) -> Vec<[i64; 2]> {
+        let st = self.store();
+        let works: Vec<(i64, Vec<String>)> = st
+            .works()
+            .into_iter()
+            .map(|w| {
+                let mut names = vec![w.title.clone()];
+                names.extend(st.aliases(w.id));
+                (w.id, names)
+            })
+            .collect();
+        duplicate_pairs(&works).into_iter().filter(|[a, b]| st.get(&format!("notdup:{a}:{b}")).is_none()).collect()
+    }
+
+    /// Two series said not to be the same: never suggested again.
+    pub fn not_duplicates(&self, a: i64, b: i64) {
+        self.store().set(&format!("notdup:{}:{}", a.min(b), a.max(b)), "1");
+    }
+
+    /// Two follows of one work made one: `other` goes, its copies (own and linked) become
+    /// `keep`'s links, its other titles its aliases, its bell and shelf carried when `keep` has
+    /// none, and `keep` read as far as either was.
+    pub fn merge(&self, keep: i64, other: i64) -> Result<(), String> {
+        if keep == other {
+            return Err("that's the same series".into());
+        }
+        let (k, o, links, aliases) = {
+            let st = self.store();
+            let k = st.work(keep).ok_or("no such series")?;
+            let o = st.work(other).ok_or("no such series")?;
+            (k, o.clone(), st.link_sources(o.id), st.aliases(o.id))
+        };
+        let furthest = |w: &Work| -> Result<Option<f64>, String> {
+            let m = self.suwa.manga(w.manga_id)?;
+            let extras = self.extras(w);
+            Ok(m.chapters.iter().chain(extras.iter().flat_map(|e| e.chapters.iter())).filter(|c| c.read && c.number >= 0.0).map(|c| c.number).reduce(f64::max))
+        };
+        let (fk, fo) = (furthest(&k)?, furthest(&o)?);
+        let _ = self.suwa.set_in_library(o.manga_id, false);
+        {
+            let st = self.store();
+            st.remove_work(o.id);
+            st.add_link(k.id, o.manga_id, &o.source);
+            for (m, source) in links {
+                st.add_link(k.id, m, &source);
+            }
+            let mut names = vec![o.title.clone()];
+            names.extend(aliases);
+            st.add_aliases(k.id, &names);
+            if o.bell && !k.bell {
+                st.set_bell(k.id, true);
+            }
+            if k.shelf.is_none() && o.shelf.is_some() {
+                st.set_shelf(k.id, o.shelf.as_deref());
+            }
+        }
+        self.lists_renamed(o.id, k.id);
+        if let Some(f) = fo
+            && fk.is_none_or(|k| f > k)
+        {
+            // Read to `f`, with its parts (71.1 goes with 71).
+            let before = if f.fract() == 0.0 { f + 1.0 } else { f + 1e-6 };
+            self.read_before(k.id, before, false)?;
+        }
+        Ok(())
     }
 
     /// Due for a comparison at the next hourly pass.
@@ -767,6 +920,14 @@ impl Ctx {
             self.store().unqueue_downloads(&[chapter_id]);
             return self.suwa.delete_downloads(&[chapter_id]);
         }
+        // A moved chapter downloads from the copy it moved to.
+        if let Some(to) = self.moved().get(&chapter_id) {
+            return match self.moved_copy(chapter_id, to) {
+                Some((id, source, false)) => self.ask(&source, Lane::Fore, || self.suwa.enqueue(&[id])),
+                Some(_) => Ok(()),
+                None => Err("No other source has this chapter".into()),
+            };
+        }
         let info = self.suwa.chapter_info(chapter_id)?;
         self.store().unqueue_downloads(&[chapter_id]);
         self.ask(&info.source, Lane::Fore, || self.suwa.enqueue(&[chapter_id]))
@@ -774,10 +935,20 @@ impl Ctx {
 
     /// Chapters to download, put in line: handed to Suwayomi as each source's budget allows.
     pub fn queue_downloads(&self, chapters: &[(i64, String)]) {
+        // A moved chapter is the copy's to download (nothing when that one is downloaded already,
+        // or no copy has it): never the source that sent it blank again.
+        let moved = self.moved();
+        let chapters: Vec<(i64, String)> = chapters
+            .iter()
+            .filter_map(|(id, source)| match moved.get(id) {
+                Some(to) => self.moved_copy(*id, to).filter(|c| !c.2).map(|(cid, s, _)| (cid, s)),
+                None => Some((*id, source.clone())),
+            })
+            .collect();
         if chapters.is_empty() {
             return;
         }
-        self.store().queue_downloads(chapters, now_ms());
+        self.store().queue_downloads(&chapters, now_ms());
         self.wake();
     }
 
@@ -878,6 +1049,7 @@ impl Ctx {
         let w = self.store().work(id).ok_or("no such series")?;
         self.suwa.set_in_library(w.manga_id, false)?;
         self.store().remove_work(id);
+        self.lists_without(id);
         Ok(())
     }
 
@@ -902,11 +1074,12 @@ impl Ctx {
 
     /// The same chapter number from the work's other copies, preferred sources first: a source
     /// that refuses (rate limits, a Cloudflare check, a site down) doesn't stop the reading.
-    fn pages_elsewhere(&self, chapter_id: i64) -> Option<PageList> {
+    fn pages_elsewhere(&self, chapter_id: i64, prefer: Option<&str>) -> Option<PageList> {
         let (manga_id, number) = self.suwa.chapter_place(chapter_id).ok()?;
         let work = self.store().work_of_any(manga_id)?;
         let mut copies: Vec<Manga> = std::iter::once(work.manga_id).chain(self.store().links(work.id)).filter(|id| *id != manga_id).filter_map(|id| self.suwa.manga(id).ok()).collect();
-        copies.sort_by_key(|m| rank(&m.source_name, &self.prefs));
+        // The source the chapter already moved to first: its pages stay one source's.
+        copies.sort_by_key(|m| (prefer != Some(m.source_name.as_str()), rank(&m.source_name, &self.prefs)));
         for m in copies {
             for c in m.chapters.iter().filter(|c| c.number == number) {
                 if let Ok(p) = self.ask_as(&m.source_name, Lane::Fore, Kind::Pages, || self.suwa.pages(c.id))
@@ -918,6 +1091,47 @@ impl Ctx {
             }
         }
         None
+    }
+
+    /// `POST /v1/chapters/{id}/elsewhere`: a page was broken here (the owner said so on it), so the
+    /// chapter is read from another copy of the work, the reader's request (one source asked, in
+    /// the phone's lane), from now on. Answers the new page count.
+    pub fn read_elsewhere(&self, chapter_id: i64) -> Result<u32, String> {
+        let p = self.pages_elsewhere(chapter_id, None).ok_or("No other source has this chapter")?;
+        self.store().set(&format!("elsewhere:{chapter_id}"), &p.source);
+        let n = p.urls.len() as u32;
+        self.pages.lock().unwrap_or_else(|p| p.into_inner()).insert(chapter_id, p);
+        Ok(n)
+    }
+
+    /// `GET /v1/history?since=`: every chapter read since then, one per number per series (its
+    /// copies' latest time), for Wrapped. From Suwayomi's own records: no site is asked.
+    pub fn history(&self, since: i64) -> Vec<leaf_proto::HistoryRead> {
+        let works = self.store().works();
+        let mut out = Vec::new();
+        for w in &works {
+            let Ok(m) = self.suwa.manga(w.manga_id) else { continue };
+            let extras = self.extras(w);
+            out.extend(history_of(w.id, std::iter::once(&m).chain(extras.iter()), since));
+        }
+        out
+    }
+
+    /// `GET /v1/server`: what Settings shows of the server: its last pass, the download line, the
+    /// room chapters take and the backups.
+    pub fn server_json(&self) -> Value {
+        let get = |k: &str| self.store().get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+        let offsite = std::fs::metadata(self.data.join("offsite_at")).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
+        let queued = self.store().queued_downloads().len();
+        let series = self.store().works().len();
+        serde_json::json!({
+            "pass_at": get("pass_at"),
+            "queued": queued,
+            "series": series,
+            "room": self.room(),
+            "backup_at": get("backup_at"),
+            "offsite_at": offsite,
+        })
     }
 
     /// Forgets a chapter's page list, so the next request asks again (and may fall back).
@@ -932,13 +1146,21 @@ impl Ctx {
         if let Some(p) = cached {
             return Ok(p);
         }
+        // A chapter you said was broken here reads from another copy first: the one it moved to.
+        let moved = self.store().get(&format!("elsewhere:{chapter_id}"));
+        if let Some(to) = moved
+            && let Some(p) = self.pages_elsewhere(chapter_id, Some(&to))
+        {
+            self.pages.lock().unwrap_or_else(|p| p.into_inner()).insert(chapter_id, p.clone());
+            return Ok(p);
+        }
         let info = self.suwa.chapter_info(chapter_id)?;
         let asked = if info.downloaded { self.suwa.pages(chapter_id) } else { self.ask_as(&info.source, Lane::Fore, Kind::Pages, || self.suwa.pages(chapter_id)) };
         let p = match asked {
             Ok(urls) => PageList { urls, source: info.source, local: info.downloaded },
             Err(e) => {
                 log(&format!("chapter {chapter_id}: {e}; trying its other sources"));
-                self.pages_elsewhere(chapter_id).ok_or(e)?
+                self.pages_elsewhere(chapter_id, None).ok_or(e)?
             }
         };
         let mut cache = self.pages.lock().unwrap_or_else(|p| p.into_inner());
@@ -952,7 +1174,7 @@ impl Ctx {
     /// One page's picture; counted against its source unless served from the downloads.
     pub fn page(&self, chapter_id: i64, n: usize) -> Result<(Vec<u8>, String), String> {
         let list = self.pages(chapter_id)?;
-        let url = list.urls.get(n).ok_or("no such page")?;
+        let url = list.urls.get(n).ok_or(NO_SUCH_PAGE)?;
         if list.local { self.suwa.bytes(url) } else { self.ask_as(&list.source, Lane::Fore, Kind::Images, || self.suwa.bytes(url)) }
     }
 
@@ -1272,6 +1494,8 @@ impl Ctx {
             self.store().set("backup_at", &now.to_string());
         }
         self.sync_anilist();
+        self.disk_pass();
+        self.store().set("pass_at", &now_ms().to_string());
         self.paid_pass(now_ms());
         let made = self.thumbs_pass(THUMBS_PER_PASS);
         if made > 0 {
@@ -1313,10 +1537,25 @@ impl Ctx {
             let arrived: Vec<f64> = numbers.iter().copied().filter(|n| *n > w.latest && *n <= l).collect();
             self.store().add_arrivals(w.id, &arrived, now);
         }
-        // Announced only for a series with its bell on.
+        // Announced only for a series with its bell on; after a break, saying so.
         if ok && w.bell && let Some(l) = latest.filter(|l| *l > w.latest && w.latest >= 0.0) {
             let n = d.chapters.iter().filter(|c| c.number > w.latest && c.number <= l).count();
-            self.store().event(now, Some(w.id), "new", &format!("{n} new chapter{} of {}, up to {}", if n == 1 { "" } else { "s" }, w.title, fmt_num(l)));
+            let prev = d.chapters.iter().filter(|c| c.number <= w.latest).map(|c| c.uploaded_at).max().unwrap_or(0);
+            let new = d.chapters.iter().filter(|c| c.number > w.latest).map(|c| c.uploaded_at).max().unwrap_or(0);
+            let back = leaf_proto::back_after(prev, new).map(|wk| format!(" · back after {wk} weeks")).unwrap_or_default();
+            self.store().event(now, Some(w.id), "new", &format!("{n} new chapter{} of {}, up to {}{back}", if n == 1 { "" } else { "s" }, w.title, fmt_num(l)));
+        }
+        // Finished: said once, when the source first calls it completed (bell on).
+        if ok {
+            let key = format!("status:{}", w.id);
+            let before = self.store().get(&key);
+            if before.as_deref() != Some(m.status.as_str()) {
+                if w.bell && m.status == "completed" && before.is_some() {
+                    let text = finished_words(&w.title, d.chapters.len(), d.series.unread);
+                    self.store().event(now, Some(w.id), "finished", &text);
+                }
+                self.store().set(&key, &m.status);
+            }
         }
         self.store().checked(w.id, ok, latest, now);
         let fails = if ok { 0 } else { w.fails + 1 };
@@ -1324,9 +1563,10 @@ impl Ctx {
             return;
         }
         if fails >= FAILS_BEFORE_MOVING && w.note.is_none() {
-            let note = format!("{} hasn't answered since {} tries. Nothing else carries it yet", w.source, fails);
+            // No source's name: the page and the notice show these words.
+            let note = format!("Its source hasn't answered the last {fails} checks, and no other has it yet");
             self.store().set_note(w.id, Some(&note));
-            self.store().event(now, Some(w.id), "blocked", &format!("{}: {note}", w.title));
+            self.store().event(now, Some(w.id), "blocked", &format!("{} isn't updating: its source stopped answering", w.title));
         } else if ok && w.note.is_some() {
             self.store().set_note(w.id, None);
         }
@@ -1484,17 +1724,107 @@ pub fn carried(d: &SeriesDetail, new: &Manga) -> (Vec<i64>, Vec<(i64, u32)>) {
 
 /// What a watched series' notice says once a source other than Webtoon has chapters of it (the
 /// copies found: source, chapter numbers); None while none does.
+/// "Nano Machine is finished: 211 chapters, 12 left to read".
+pub fn finished_words(title: &str, chapters: usize, unread: u32) -> String {
+    let left = match unread {
+        0 => ", all read".to_string(),
+        1 => ", 1 left to read".to_string(),
+        n => format!(", {n} left to read"),
+    };
+    format!("{title} is finished: {chapters} chapters{left}")
+}
+
 pub fn elsewhere_words(title: &str, found: &[(&str, Vec<f64>)]) -> Option<String> {
     let best = found.iter().filter(|(src, ns)| !src.eq_ignore_ascii_case(WEBTOONS) && !ns.is_empty()).filter_map(|(_, ns)| plausible_latest(ns)).max_by(f64::total_cmp)?;
     Some(format!("{title} is on another source now, up to chapter {}", fmt_num(best)))
+}
+
+/// The chapters of one work read since `since`: one per number, at its copies' latest read.
+pub fn history_of<'a>(series: i64, copies: impl Iterator<Item = &'a Manga>, since: i64) -> Vec<leaf_proto::HistoryRead> {
+    let mut by: HashMap<u64, (f64, i64)> = HashMap::new();
+    for c in copies.flat_map(|m| m.chapters.iter()).filter(|c| c.read && c.last_read_at > 0 && c.last_read_at >= since && c.number >= 0.0) {
+        let e = by.entry(c.number.to_bits()).or_insert((c.number, 0));
+        e.1 = e.1.max(c.last_read_at);
+    }
+    let mut v: Vec<leaf_proto::HistoryRead> = by.into_values().map(|(number, at)| leaf_proto::HistoryRead { series, number, at }).collect();
+    v.sort_by(|a, b| a.at.cmp(&b.at).then(a.number.total_cmp(&b.number)));
+    v
+}
+
+/// When the newest chapters came out (ms), newest first: one per day at most, 12 at most. The
+/// phone reads a series' usual day and its breaks from these.
+pub fn uploads(chapters: &[Chapter]) -> Vec<i64> {
+    let mut at: Vec<i64> = chapters.iter().map(|c| c.uploaded_at).filter(|t| *t > 0).collect();
+    at.sort_unstable_by(|a, b| b.cmp(a));
+    at.dedup_by(|a, b| *b / 86_400_000 == *a / 86_400_000);
+    at.truncate(12);
+    at
 }
 
 pub fn fmt_num(n: f64) -> String {
     if n.fract() == 0.0 { format!("{}", n as i64) } else { format!("{n}") }
 }
 
+/// Pairs of works (lower id first) any of whose names ([`same_work`]) match.
+pub fn duplicate_pairs(works: &[(i64, Vec<String>)]) -> Vec<[i64; 2]> {
+    let mut out = Vec::new();
+    for (i, (a, an)) in works.iter().enumerate() {
+        for (b, bn) in &works[i + 1..] {
+            if an.iter().any(|x| bn.iter().any(|y| same_work(x, y))) {
+                out.push([*a.min(b), *a.max(b)]);
+            }
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+/// What "read before" changes, of (id, number, read) chapters: those below `before` not read yet
+/// are to be marked read, and, with `unread_after`, those from it on that are read, unread.
+/// Numbers below 0 (extras without one) are left alone.
+fn read_marks(all: &[(i64, f64, bool)], before: f64, unread_after: bool) -> (Vec<i64>, Vec<i64>) {
+    let numbered = || all.iter().filter(|c| c.1 >= 0.0);
+    let read = numbered().filter(|c| c.1 < before && !c.2).map(|c| c.0).collect();
+    let unread = if unread_after { numbered().filter(|c| c.1 >= before && c.2).map(|c| c.0).collect() } else { Vec::new() };
+    (read, unread)
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_finished_series_is_said_with_what_is_left_and_uploads_keep_one_a_day() {
+        assert_eq!(finished_words("Nano Machine", 211, 12), "Nano Machine is finished: 211 chapters, 12 left to read");
+        assert_eq!(finished_words("A", 3, 0), "A is finished: 3 chapters, all read");
+        let day = 86_400_000;
+        let ch = |n: f64, at: i64| Chapter { id: n as i64, number: n, name: String::new(), group: None, pages: 1, read: false, last_page: 0, downloaded: false, uploaded_at: at, from: None };
+        let list = vec![ch(1.0, 10 * day), ch(2.0, 17 * day), ch(2.5, 17 * day + 5), ch(3.0, 0), ch(4.0, 24 * day)];
+        assert_eq!(uploads(&list), vec![24 * day, 17 * day + 5, 10 * day], "newest first, one a day, no unknown dates");
+    }
+
+    #[test]
+    fn two_follows_of_one_work_are_paired_by_any_of_their_names() {
+        let works = vec![
+            (1, vec!["Return of the Frozen Player".to_string()]),
+            (2, vec!["Junk to King: I Am A Scavenger".to_string()]),
+            (3, vec!["Became the King by Scavenging".to_string(), "Junk to King".to_string()]),
+            (4, vec!["Solo Leveling".to_string()]),
+            (5, vec!["Solo Leveling: Ragnarok".to_string()]),
+            (6, vec!["The Frozen Player Returns".to_string(), "Return of the Frozen Player".to_string()]),
+        ];
+        assert_eq!(duplicate_pairs(&works), vec![[1, 6], [2, 3]], "by an alias each; Solo Leveling and Ragnarok are two works");
+        let works = vec![(9, vec!["I Became the King by Scavenging".to_string()]), (3, vec!["Became the King by Scavenging".to_string()])];
+        assert_eq!(duplicate_pairs(&works), vec![[3, 9]], "lower id first");
+    }
+
+
+    #[test]
+    fn read_up_to_marks_before_read_and_after_unread_only_when_asked() {
+        let all = [(1, 1.0, true), (2, 2.0, false), (3, 3.0, true), (4, 3.5, false), (5, 4.0, true), (6, -1.0, false)];
+        assert_eq!(read_marks(&all, 4.0, false), (vec![2, 4], vec![]));
+        assert_eq!(read_marks(&all, 3.0, true), (vec![2], vec![3, 5]), "from 3 on, what was read is unread");
+    }
+
     use super::*;
 
     fn offer(id: i64, source: &str, numbers: impl IntoIterator<Item = i64>) -> Offer {

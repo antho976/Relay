@@ -38,6 +38,9 @@ const PLACEHOLDER_H: f32 = 560.0;
 /// A page that would not load.
 const FAILED_H: f32 = 240.0;
 const END_H: f32 = 240.0;
+/// "Next up" under the end's key (which ends 168 down it): its label, the row and room after.
+const NEXT_AT: f32 = 204.0;
+const NEXT_H: f32 = NEXT_AT - END_H + 28.0 + 72.0 + 48.0;
 /// A chapter whose length did not come is asked again after this long, doubling each time up to
 /// [`COUNT_RETRY_MAX_NS`]: never once a frame.
 const COUNT_RETRY_NS: u64 = 5_000_000_000;
@@ -60,6 +63,10 @@ pub struct Reader {
     /// Drives the momentum: its offset is reset each frame, the change is the strip's.
     fling: Scroll,
     pub overlay: bool,
+    /// What the end of the newest chapter offers next, and how many chapters it has left
+    /// ([`logic::next_up`]); its chapters were asked for once the end came near.
+    pub next_up: Option<(leaf_proto::Series, u32)>,
+    next_asked: bool,
     gate: ProgressGate,
     /// The status bar's height (with the bars hidden, the camera cut-out's): headings keep clear of it.
     top_pad: f32,
@@ -85,6 +92,14 @@ pub struct Reader {
     pub undo: Option<(i64, u32, u64)>,
     /// The sheet over the strip after a long press on a page: (chapter index, page).
     pub hide_sheet: Option<(usize, u32)>,
+    /// What of that page was on screen then (shares of its height, top and bottom): Save
+    /// picture keeps that.
+    pub sheet_cut: (f32, f32),
+    /// Two fingers zoom the strip (1 is the screen's width, up to [`ZOOM_MAX`]), about the
+    /// strip's point at the screen's middle across (`zoom_x`, units of the strip unzoomed).
+    pub zoom: f32,
+    pub zoom_x: f32,
+    pinch_last: Option<((f32, f32), (f32, f32))>,
 }
 
 /// Undo is offered this long after a page is hidden.
@@ -129,7 +144,7 @@ impl Book for View<'_> {
                     _ => PLACEHOLDER_H,
                 }
             }
-            Item::End => END_H,
+            Item::End => END_H + if self.r.next_up.is_some() { NEXT_H } else { 0.0 },
         }
     }
 }
@@ -167,6 +182,8 @@ impl Reader {
             pos: Pos { item, off: 0.0 },
             fling: fling(),
             overlay: false,
+            next_up: None,
+            next_asked: false,
             gate,
             top_pad: 0.0,
             top_read: false,
@@ -179,6 +196,10 @@ impl Reader {
             saved: None,
             undo: None,
             hide_sheet: None,
+            sheet_cut: (0.0, 1.0),
+            zoom: 1.0,
+            zoom_x: WIDTH / 2.0,
+            pinch_last: None,
         }
     }
 
@@ -209,6 +230,8 @@ impl Reader {
             pos: Pos { item, off: 0.0 },
             fling: fling(),
             overlay: false,
+            next_up: None,
+            next_asked: false,
             gate: ProgressGate::default(),
             top_pad: 0.0,
             top_read: false,
@@ -221,6 +244,10 @@ impl Reader {
             saved: None,
             undo: None,
             hide_sheet: None,
+            sheet_cut: (0.0, 1.0),
+            zoom: 1.0,
+            zoom_x: WIDTH / 2.0,
+            pinch_last: None,
         }
     }
 
@@ -358,6 +385,15 @@ impl Reader {
     }
 
     /// A chapter's length came (or did not, at `now_ns`).
+    /// Forget a chapter's length, so it is asked of the server again (its saved copy dropped).
+    pub fn recount(&mut self, chapter: i64) {
+        if let Some(i) = self.chapters.iter().position(|c| c.id == chapter) {
+            self.counts[i] = None;
+            self.counts_asked.remove(&i);
+            self.count_failed.remove(&i);
+        }
+    }
+
     pub fn page_count(&mut self, chapter: i64, count: Option<u32>, now_ns: u64) {
         if let Some(i) = self.chapters.iter().position(|c| c.id == chapter) {
             match count {
@@ -425,6 +461,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     match act {
         Some(PageAct::Hide(c, n)) => app.hide_page(c, n),
         Some(PageAct::Unhide(c, n)) => app.unhide_page(c, n),
+        Some(PageAct::Save(c, n, cut)) => app.save_picture(c, n, cut),
+        Some(PageAct::Elsewhere(chapter)) => app.read_elsewhere(chapter),
         None => {}
     }
     match leave {
@@ -434,6 +472,10 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         }
         // The end's key says "Back to the series": there, also when the reader was opened from
         // Home or an update.
+        Leave::Next(id) => {
+            app.pop();
+            app.continue_series(id);
+        }
         Leave::ToSeries => {
             app.pop();
             if let Some(id) = series
@@ -446,10 +488,13 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     moving
 }
 
-/// A page hidden by hand, or that undone.
+/// What the page sheet asked for: a page hidden by hand (or that undone), the part on screen
+/// saved, or the chapter read from another source.
 enum PageAct {
     Hide(i64, u32),
     Unhide(i64, u32),
+    Save(usize, u32, (f32, f32)),
+    Elsewhere(i64),
 }
 
 /// The Undo toast's box, at the screen's bottom (above the overlay's bar when it shows).
@@ -464,6 +509,8 @@ enum Leave {
     Stay,
     Back,
     ToSeries,
+    /// Next up: that series, where you are in it.
+    Next(i64),
 }
 
 /// One frame of the reader. Returns (still moving, where to go).
@@ -502,11 +549,34 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     let edges = (app.canvas.inset_top.max(EDGE_ZONE), view_h - app.canvas.inset_bottom.max(EDGE_ZONE));
     let from_edge = app.ui.drag_from.is_some_and(|(_, y)| y < edges.0 || y > edges.1);
     let on_bars = sheet_open || from_edge || (r.overlay && app.ui.drag_from.is_some_and(|(_, y)| y < top_bar || y > view_h - bottom_bar));
-    // Scroll: the finger, then the momentum it left, auto-scroll.
+    // Two fingers: the strip zooms about them and follows them (never while a sheet is up).
+    let pinch = if sheet_open { None } else { app.ui.pinch() };
+    let mut zoom_dy = 0.0;
+    if let (Some((a, b)), Some((a0, b0))) = (pinch, r.pinch_last) {
+        let dist = |p: (f32, f32), q: (f32, f32)| ((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt();
+        let (m0, m) = (((a0.0 + b0.0) / 2.0, (a0.1 + b0.1) / 2.0), ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
+        let (z, zx, scroll) = zoom_about(r.zoom, r.zoom * dist(a, b) / dist(a0, b0).max(1.0), r.zoom_x, m0, (m.0 - m0.0, m.1 - m0.1), view_h);
+        r.zoom = z;
+        r.zoom_x = zx;
+        zoom_dy = scroll;
+        r.fling.stop();
+    }
+    r.pinch_last = pinch;
+    // Let go near the screen's width: back to it.
+    if pinch.is_none() && r.zoom < 1.04 && r.zoom != 1.0 {
+        r.zoom = 1.0;
+        r.zoom_x = WIDTH / 2.0;
+    }
+    let zoomed = r.zoom > 1.0;
+    // Scroll: the finger, then the momentum it left, auto-scroll. Zoomed in, a finger also moves
+    // the strip across, and every move is in the strip's own units.
     let before = r.fling.off;
-    let coasting = if on_bars { false } else { r.fling.update(&app.ui, [0.0, 0.0, WIDTH, view_h], dt) };
-    let mut dy = r.fling.off - before;
+    let coasting = if on_bars || pinch.is_some() { false } else { r.fling.update(&app.ui, [0.0, 0.0, WIDTH, view_h], dt) };
+    let mut dy = (r.fling.off - before) / r.zoom + zoom_dy;
     r.fling.off = FLING_MID;
+    if zoomed && pinch.is_none() && !on_bars && app.ui.drag_from.is_some() {
+        r.zoom_x = clamp_x(r.zoom_x - app.ui.drag_dx / r.zoom, r.zoom);
+    }
     let mut moving = coasting;
     if r.auto && !sheet_open {
         let v = View { r, im: &app.images };
@@ -514,7 +584,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
             Ahead::Ready => {
                 r.waiting = false;
                 if !app.ui.busy() {
-                    dy += logic::scroll_speed(r.speed) * dt;
+                    dy += logic::scroll_speed(r.speed) * dt / r.zoom;
                 }
                 moving = true;
             }
@@ -636,11 +706,19 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     app.images.trim(&keep);
     // Draw the strip.
     let mut retry = false;
+    // A failed page's "Other source": the chapter from another copy of the work.
+    let mut elsewhere: Option<i64> = None;
     let mut to_series = false;
+    let mut end_at: Option<f32> = None;
     {
         let v_im = &app.images;
         let c = &mut app.canvas;
         let ui = &mut app.ui;
+        // Zoomed in: the strip drawn bigger about the screen's middle (no key on it takes a tap).
+        let (zz, zx) = (r.zoom, r.zoom_x);
+        let sx = |x: f32| (x - zx) * zz + WIDTH / 2.0;
+        let sy = |y: f32| (y - view_h / 2.0) * zz + view_h / 2.0;
+        let keys = !overlay_tap && !zoomed;
         for (item, y) in &shown {
             let h = View { r, im: v_im }.height(*item);
             match *item {
@@ -648,7 +726,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                     let ch = &r.chapters[ci];
                     let words = if r.local.is_some() { ch.name.clone() } else { format!("Chapter {}", logic::num(ch.number)) };
                     let tt = Text::new(ty::CAPTION, t::INK3).medium().center();
-                    let y = &(y + r.top_pad);
+                    let y = &sy(y + r.top_pad);
                     let ty_ = y + (HEAD_H - tt.lh()) / 2.0;
                     let tw = c.measure(&words, tt);
                     c.text(&words, WIDTH / 2.0, ty_, tt);
@@ -691,25 +769,38 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                             if bottom < 0.0 || top > view_h {
                                 continue;
                             }
-                            if !c.image_tile(&key, 0.0, top, WIDTH, bottom) {
-                                c.rect(0.0, top, WIDTH, bottom - top, 0.0, t::S1);
+                            if !c.image_tile(&key, sx(0.0), sy(top), WIDTH * zz, sy(bottom)) {
+                                c.rect(sx(0.0), sy(top), WIDTH * zz, (bottom - top) * zz, 0.0, t::S1);
                             }
                         }
                     }
                     if !drawn {
-                        c.rect(0.0, *y, WIDTH, h, 0.0, t::S1);
+                        let y = &sy(*y);
+                        c.rect(sx(0.0), *y, WIDTH * zz, h * zz, 0.0, t::S1);
                         let label = Text::new(ty::CAPTION, t::INK3).center();
                         match v_im.failed(id, n) {
                             Some(why) => {
                                 c.text(&format!("Page {} didn't load", n + 1), WIDTH / 2.0, y + h / 2.0 - 36.0, Text::new(ty::BODY, t::INK2).center());
                                 c.text_fit(why, WIDTH / 2.0, y + h / 2.0 - 10.0, WIDTH - 2.0 * PAD, label);
-                                let (kw, kh) = (120.0, 40.0);
-                                let (kx, ky) = (WIDTH / 2.0 - kw / 2.0, y + h / 2.0 + 20.0);
-                                c.rect(kx, ky, kw, kh, t::KEY_R, t::S2);
+                                // Another source helps unless the server itself is out of reach
+                                // (a page broken or blank at this source, 2026-11-26).
+                                let other = id > 0 && r.local.is_none() && !why.starts_with("Can't reach");
+                                let (kw, ow, kh, gap) = (120.0, 140.0, 40.0, 10.0);
+                                let total = if other { kw + gap + ow } else { kw };
+                                let (kx, ky) = (WIDTH / 2.0 - total / 2.0, y + h / 2.0 + 20.0);
                                 let kt = Text::new(ty::UI, t::INK).semi().center();
-                                c.text("Retry", WIDTH / 2.0, ky + (kh - kt.lh()) / 2.0, kt);
-                                if !overlay_tap && ui.tapped(kx, ky, kw, kh) {
+                                c.rect(kx, ky, kw, kh, t::KEY_R, t::S2);
+                                c.text("Retry", kx + kw / 2.0, ky + (kh - kt.lh()) / 2.0, kt);
+                                if keys && ui.tapped(kx, ky, kw, kh) {
                                     retry = true;
+                                }
+                                if other {
+                                    let ox = kx + kw + gap;
+                                    c.rect(ox, ky, ow, kh, t::KEY_R, t::S2);
+                                    c.text("Other source", ox + ow / 2.0, ky + (kh - kt.lh()) / 2.0, kt);
+                                    if keys && ui.tapped(ox, ky, ow, kh) {
+                                        elsewhere = Some(id);
+                                    }
                                 }
                             }
                             None => {
@@ -719,6 +810,8 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                     }
                 }
                 Item::End => {
+                    let y = &sy(*y);
+                    end_at = Some(*y);
                     let last = r.chapters.last();
                     let words = match last {
                         _ if r.local.is_some() => "The end".to_string(),
@@ -733,11 +826,49 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                     c.rect(kx, ky, kw, kh, t::KEY_R, t::S2);
                     let kt = Text::new(ty::UI, t::INK).semi().center();
                     c.text(if r.local.is_some() { "Back to your library" } else { "Back to the series" }, WIDTH / 2.0, ky + (kh - kt.lh()) / 2.0, kt);
-                    if !overlay_tap && ui.tapped(kx, ky, kw, kh) {
+                    if keys && ui.tapped(kx, ky, kw, kh) {
                         to_series = true;
                     }
                 }
             }
+        }
+    }
+    // Next up, under the end of the newest chapter: the series with the fewest chapters left.
+    let mut next: Option<i64> = None;
+    if let (Some(ey), Some((s, left))) = (end_at, r.next_up.as_ref()) {
+        if !r.next_asked && app.detail_for(s.id).is_none() {
+            r.next_asked = true;
+            app.ask(Job::Series(s.id));
+        }
+        let cx = cx!(app);
+        let y = ey + NEXT_AT;
+        cx.c.text("NEXT UP", PAD, y, Text::new(ty::SMALL, t::INK3).semi());
+        let (ry, ch) = (y + 28.0, 72.0);
+        if !overlay_tap && cx.pressed(0.0, ry, WIDTH, ch) {
+            cx.c.rect(0.0, ry, WIDTH, ch, 0.0, t::WASH);
+        }
+        let of = crate::images::CoverOf::Series(s.id);
+        cx.c.rect(PAD, ry, ch, ch, 8.0, t::S1);
+        if app.images.cover(cx.c, of, now) {
+            cx.c.image_cover(&of.key(), PAD, ry, ch, ch, 8.0, crate::draw::Rgba::WHITE);
+        }
+        let kt = Text::new(13.0, t::INK).semi();
+        let (kw, kh) = (cx.c.measure("Continue", kt) + 24.0, 34.0);
+        let (kx, ky) = (WIDTH - PAD - kw, ry + (ch - kh) / 2.0);
+        cx.c.outline(kx, ky, kw, kh, 8.0, 1.0, t::INK.a(0.28));
+        cx.c.text("Continue", kx + 12.0, ky + (kh - kt.lh()) / 2.0, kt);
+        let tx = PAD + ch + 14.0;
+        let title_t = Text::new(15.5, t::INK).semi();
+        let line_t = Text::new(13.0, t::INK2);
+        let ty0 = ry + (ch - title_t.lh() - 4.0 - line_t.lh()) / 2.0;
+        cx.c.text_fit(&s.title, tx, ty0, kx - 12.0 - tx, title_t);
+        let line = match logic::next_chapter(s) {
+            Some(n) => format!("{} · chapter {}", logic::left_words(*left), logic::num(n)),
+            None => logic::left_words(*left),
+        };
+        cx.c.text_fit(&line, tx, ty0 + title_t.lh() + 4.0, kx - 12.0 - tx, line_t);
+        if !overlay_tap && !zoomed && cx.ui.tapped(0.0, ry, WIDTH, ch) {
+            next = Some(s.id);
         }
     }
     // A finger held on a page: the sheet that hides it (and the ones like it).
@@ -754,6 +885,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                 if py >= *y && py < y + h && app.images.size(r.chapters[c].id, n).is_some() {
                     app.ui.swallow();
                     r.hide_sheet = Some((c, n));
+                    r.sheet_cut = ((-y / h).clamp(0.0, 1.0), ((view_h - y) / h).clamp(0.0, 1.0));
                     r.fling.stop();
                     break;
                 }
@@ -815,6 +947,11 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         let c = &mut app.canvas;
         c.rect(-1000.0, 0.0, WIDTH + 2000.0, view_h, 0.0, crate::draw::Rgba::hex(0x000000).a(app.prefs.dim.min(crate::app::DIM_MAX)));
     }
+    // Warmth: an amber veil, for reading at night.
+    if app.prefs.warm > 0.0 {
+        let c = &mut app.canvas;
+        c.rect(-1000.0, 0.0, WIDTH + 2000.0, view_h, 0.0, crate::app::WARM.a(app.prefs.warm.min(1.0) * crate::app::WARM_MAX));
+    }
     if r.auto && r.waiting && !r.overlay {
         let c = &mut app.canvas;
         let words = "Waiting for the next page";
@@ -829,6 +966,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     let mut jump: Option<usize> = None;
     let mut speed: Option<u8> = None;
     let mut dim: Option<f32> = None;
+    let mut warm: Option<f32> = None;
     if r.overlay {
         // The bookmark: the exact spot the place is kept at, a line across the strip and its tag.
         if let Some(s) = r.saved.filter(|_| r.local.is_none()) {
@@ -912,6 +1050,11 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         if let Some(v) = kit::slider(&mut cx, sx, sy, sw, bright) {
             dim = Some((1.0 - v) * crate::app::DIM_MAX);
         }
+        let wy = sy + 44.0;
+        cx.c.text("Warmth", PAD, wy - lt.lh() / 2.0, lt);
+        if let Some(v) = kit::slider(&mut cx, sx, wy, sw, app.prefs.warm) {
+            warm = Some(v);
+        }
         if ci > 0 {
             let words = format!("Ch. {}", logic::num(r.chapters[ci - 1].number));
             if chapter_key(&mut cx, PAD - 6.0, ky, &words, "chevron-left", false) {
@@ -946,8 +1089,15 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         app.prefs.dim = if d < 0.02 { 0.0 } else { d };
         app.dim_dirty = true;
     }
+    if let Some(v) = warm {
+        app.prefs.warm = if v < 0.03 { 0.0 } else { v };
+        app.dim_dirty = true;
+    }
     if retry {
         app.images.retry_failed();
+    }
+    if let Some(c) = elsewhere {
+        page_act = Some(PageAct::Elsewhere(c));
     }
     if let Some(c) = jump {
         r.pos = Pos { item: Item::Head(c), off: 0.0 };
@@ -972,8 +1122,17 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         kit::release(&mut cx, held);
         let id = r.chapters[c].id;
         let words = format!("Page {} of chapter {}", n + 1, logic::num(r.chapters[c].number));
-        match kit::choices(&mut cx, &words, Some("Scanlators' \u{201C}join our Discord\u{201D} pages and the like"), &[("Hide this page and ones like it", false), ("Cancel", false)]) {
+        let items = [("Save picture", false), ("This page is broken: read it elsewhere", false), ("Hide this page and ones like it", false), ("Cancel", false)];
+        match kit::choices(&mut cx, &words, None, &items) {
             Some(0) => {
+                r.hide_sheet = None;
+                page_act = Some(PageAct::Save(c, n, r.sheet_cut));
+            }
+            Some(1) => {
+                r.hide_sheet = None;
+                page_act = Some(PageAct::Elsewhere(id));
+            }
+            Some(2) => {
                 r.hide_sheet = None;
                 page_act = Some(PageAct::Hide(id, n));
             }
@@ -981,7 +1140,9 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
             None => {}
         }
     }
-    let leave = if to_series {
+    let leave = if let Some(id) = next {
+        Leave::Next(id)
+    } else if to_series {
         Leave::ToSeries
     } else if back {
         Leave::Back
@@ -992,8 +1153,26 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
 }
 
 /// The overlay's bottom bar, above the gesture bar: the chapter keys and auto-scroll, then the
-/// dimmer.
-const BAR_H: f32 = 64.0 + 48.0 + 14.0;
+/// dimmer and the warmth.
+const BAR_H: f32 = 64.0 + 48.0 + 44.0 + 14.0;
+/// Two fingers zoom the strip this far at most.
+pub const ZOOM_MAX: f32 = 4.0;
+
+/// Zoom to `z` keeping the strip's point under `at` (screen units) where it is, and the fingers'
+/// move `moved` followed: the new `zoom_x`, and how far to scroll the strip (its own units).
+pub fn zoom_about(z0: f32, z: f32, zoom_x: f32, at: (f32, f32), moved: (f32, f32), view_h: f32) -> (f32, f32, f32) {
+    let z = z.clamp(1.0, ZOOM_MAX);
+    let ux = (at.0 - WIDTH / 2.0) / z0 + zoom_x;
+    let zx = clamp_x(ux - (at.0 - WIDTH / 2.0) / z - moved.0 / z, z);
+    let scroll = (at.1 - view_h / 2.0) * (1.0 / z0 - 1.0 / z) - moved.1 / z;
+    (z, zx, scroll)
+}
+
+/// The middle across stays where the zoomed strip still covers the screen.
+pub fn clamp_x(x: f32, z: f32) -> f32 {
+    let half = WIDTH / (2.0 * z);
+    x.clamp(half, WIDTH - half)
+}
 /// A drag that starts this close to the top or bottom edge (or within the phone's bars, if
 /// taller) is the phone's gesture, not a scroll of the strip.
 const EDGE_ZONE: f32 = 28.0;

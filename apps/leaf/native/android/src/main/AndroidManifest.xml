@@ -4,6 +4,8 @@
     <!-- The owner's leaf-server: the library, covers and pages. No other host. Books come from the
          system's file picker, which needs no permission. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Auto downloads ask whether the network is metered ("Only on Wi-Fi"). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- New chapters of a series whose bell is on: an hourly job asks the server and posts a
          notice per new chapter run (Android 13+ asks the person first, the first time a bell is
          turned on). The job is kept across restarts. -->
@@ -13,6 +15,9 @@
          Android's installer, which asks the person (the first time, Android asks whether Leaf may
          install apps at all). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Save picture puts it in Pictures/Leaf: Android 10 and later need nothing for that;
+         Android 8 and 9 need this. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <!-- Which apps open a web link (Webtoon's paid episodes: its app, else the browser), so
          LeafActivity.openUrl can tell when none does. -->
@@ -47,9 +52,22 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A link or a title shared to Leaf (from a browser, or the Webtoon app): Search
+                 opens with it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
         <service
             android:name="com.quietsoftware.leaf.LeafChaptersJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+        <!-- Auto downloads' night run while Leaf is closed (smart.rs): hourly, it acts once a
+             night after midnight. -->
+        <service
+            android:name="com.quietsoftware.leaf.LeafNightJob"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
         <!-- Lends a book's notes (Markdown under the cache's shared/ folder) to the app picked in

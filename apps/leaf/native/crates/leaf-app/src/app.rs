@@ -49,6 +49,10 @@ pub trait Host: Send + Sync {
     fn ask_notifications(&self) {}
     /// A book or a strip is on screen (or no longer): keep the screen on.
     fn reading(&self, _on: bool) {}
+    /// The phone is on a network that isn't metered (Wi-Fi, as people mean it). A desktop is.
+    fn unmetered(&self) -> bool {
+        true
+    }
     /// Open a web address in the app that takes it (Android: the Webtoon app when it is
     /// installed, else the browser). False when nothing could.
     fn open_url(&self, url: &str) -> bool {
@@ -69,6 +73,26 @@ pub trait Host: Send + Sync {
     }
     /// A light haptic tick (a row caught by a sweep), where the platform has one.
     fn tick(&self) {}
+    /// Hand words to another app (Android's share sheet). The desktop puts them on the clipboard.
+    /// Answers words to show, if any.
+    fn share_text(&self, text: &str) -> Option<String> {
+        self.copy_text(text);
+        Some("Copied".into())
+    }
+    /// What Leaf was opened for since last asked: "read:ID", "download:ID" (a notice's keys; a
+    /// negative id opens the series' page), "share:TEXT" (shared to Leaf).
+    fn take_launch(&self) -> Option<String> {
+        None
+    }
+    /// Put a picture in the phone's gallery (Android: Pictures/Leaf). Answers words to show
+    /// when it went wrong, or where it went (the desktop saves a file).
+    fn save_picture(&self, name: &str, jpeg: &[u8]) -> Option<String> {
+        let dir = self.data_dir().join("pictures");
+        match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(name.replace('/', "-")), jpeg)) {
+            Ok(()) => Some(format!("Saved to {}", dir.display())),
+            Err(e) => Some(format!("Couldn't save it: {e}")),
+        }
+    }
 }
 
 /// What asking to install an update did.
@@ -137,17 +161,58 @@ pub enum Route {
     Imports,
     /// A list of recommendations: "top", "binge", "tag:<tag>" (a collection) or "because:<id>".
     Picks(String),
+    /// Wrapped: "month:2026-11" or "year:2026" ([`crate::wrapped`]).
+    Wrapped(String),
+    /// One of your lists ([`crate::lists`]).
+    List(i64),
+    /// Series to put on a list, picked from your library.
+    ListAdd(i64),
+    /// A page of Settings, opened from its row on the index ([`crate::settings::Part`]).
+    Setting(crate::settings::Part),
 }
 
 /// A title not added yet, shown on its own page under its preview id (`-manga_id` of its first
 /// entry; [`App::open_preview`]): what adds it, and what to ask the server.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Preview {
     pub title: String,
     /// Its entries on your sources, best first (a search result's or a pick's).
     pub hits: Vec<leaf_proto::Hit>,
     /// A pick's AniList id: added, it leaves the picks.
     pub anilist: Option<i64>,
+    /// A pick's description, status and length (AniList's): shown at once, before the page
+    /// comes from the server ([`Preview::stand_in`]).
+    pub about: Option<String>,
+    pub status: String,
+    pub chapters: Option<u32>,
+}
+
+impl Preview {
+    /// The series as far as the pick knows it, for its page while the server is asked.
+    pub fn stand_in(&self, id: i64) -> leaf_proto::Series {
+        leaf_proto::Series {
+            id,
+            title: self.title.clone(),
+            author: None,
+            source: String::new(),
+            status: self.status.clone(),
+            chapters: self.chapters.unwrap_or(0),
+            read_upto: None,
+            unread: 0,
+            latest: None,
+            gaps: Vec::new(),
+            updated_at: 0,
+            note: None,
+            bell: false,
+            added_at: 0,
+            last_read_at: 0,
+            shelf: None,
+        }
+    }
+
+    fn of_rec(r: &Rec) -> Preview {
+        Preview { title: r.title.clone(), hits: r.hits.clone(), anilist: Some(r.anilist_id), about: r.description.clone(), status: r.status.clone(), chapters: r.chapters }
+    }
 }
 
 /// What adding a previewed title goes on to do once it is in ([`App::adopt`]): reading a chapter,
@@ -162,6 +227,8 @@ pub enum Then {
     Read(f64, u32),
     /// Download the chapters with these numbers to this phone.
     Download(Vec<f64>),
+    /// Put it on this list of yours.
+    List(i64),
 }
 
 /// The id a preview is shown under.
@@ -206,6 +273,8 @@ pub struct States {
     pub recs: crate::recs::State,
     pub update: crate::update::State,
     pub saved: crate::saved::State,
+    pub wrapped: crate::wrapped::State,
+    pub lists: crate::lists::State,
     /// Whether the server answers, and the prompt when it stops ([`crate::online`]).
     pub online: crate::online::State,
 }
@@ -236,9 +305,21 @@ struct Config {
     /// When the server was last asked for a newer app (ms).
     #[serde(default)]
     update_checked_ms: i64,
+    /// The last copy of the books this phone made on the server ([`crate::booksync`]).
+    #[serde(default)]
+    books_copied: crate::booksync::Copied,
     /// "Later" on an update: that build is not offered again until then (ms).
     #[serde(default)]
     update_later: Option<(u32, i64)>,
+    /// Searches that led somewhere, newest first ([`App::searches`]).
+    #[serde(default)]
+    searches: Vec<String>,
+    /// The Wrapped already opened ("month:2026-11"): Home moves their card to its end.
+    #[serde(default)]
+    wrapped_seen: Vec<String>,
+    /// The series whose chapter was open when Leaf last went away (for [`ReadPrefs::reopen`]).
+    #[serde(default)]
+    reading_now: Option<i64>,
 }
 
 /// How reading feels, kept in `config.json`.
@@ -253,13 +334,36 @@ pub struct ReadPrefs {
     pub speeds: std::collections::BTreeMap<i64, u8>,
     /// Scanlators' promo pages ("join our Discord") are left out: the server skips them.
     pub skip_promo: bool,
+    /// "Download Next up on Wi-Fi", replaced by Auto downloads (2026-11-27): read once, to turn
+    /// those on for a phone that had it on.
+    pub auto_next: bool,
+    /// Warmth: an amber veil over the page this strong (0 to 1), for reading at night.
+    pub warm: f32,
+    /// A chapter downloaded to this phone is deleted once read (Settings › Downloads). Off until
+    /// turned on.
+    pub delete_read: bool,
+    /// Leaf opens in the chapter it was closed in, if it was closed while reading. Off until
+    /// turned on.
+    pub reopen: bool,
+    /// Auto downloads ([`crate::smart`]); Android's night job reads them here too.
+    pub smart: crate::smart::SmartPrefs,
 }
 
 impl Default for ReadPrefs {
     fn default() -> ReadPrefs {
-        ReadPrefs { trim_gutters: true, dim: 0.0, speeds: Default::default(), skip_promo: true }
+        ReadPrefs { trim_gutters: true, dim: 0.0, speeds: Default::default(), skip_promo: true, auto_next: false, warm: 0.0, delete_read: false, reopen: false, smart: Default::default() }
     }
 }
+
+/// The amber of the warmth veil, and how opaque it is at its strongest.
+pub const WARM: crate::draw::Rgba = crate::draw::Rgba::hex(0xFF8C1F);
+pub const WARM_MAX: f32 = 0.28;
+
+/// The platform is asked this often what Leaf was opened for (a notice's key, a share).
+const LAUNCH_POLL_NS: u64 = 400_000_000;
+
+/// Searches kept for Search's list.
+pub const SEARCHES_KEPT: usize = 8;
 
 /// The dimmer goes no darker than this.
 pub const DIM_MAX: f32 = 0.85;
@@ -310,15 +414,59 @@ pub struct App {
     pub notify: crate::notices::Notify,
     pub updates_all: bool,
     pub backup: Option<BackupInfo>,
+    /// The last copy of the books this phone made, and the copy or restore running now.
+    pub books_copied: crate::booksync::Copied,
+    /// Searches that led to a page, newest first, [`SEARCHES_KEPT`] at most (Search shows them
+    /// under the field before anything is typed).
+    pub searches: Vec<String>,
+    /// The series being read, kept so Leaf can open in it again ([`ReadPrefs::reopen`]).
+    pub reading_now: Option<i64>,
+    /// The Wrapped already opened ("month:2026-11"), the last few.
+    pub wrapped_seen: Vec<String>,
+    pub booksync: crate::booksync::BookSync,
+    /// Restore was tapped once with books on this phone: the next tap replaces them.
+    pub restore_asked: bool,
+    /// When "Download Next up" looks again (ms).
+    /// Auto downloads look again then (ms); `smart_now`: a setting changed, run at once.
+    pub smart_at: i64,
+    /// Chapters already sent to another source for a blank page (once each).
+    pub moved_blank: std::collections::HashSet<i64>,
+    pub smart_now: bool,
     /// Chapters that came for series in My space (`/v1/updates`).
     pub updates: Loaded<Vec<Update>>,
     /// The server's status, as Settings shows it (AniList).
     pub status: Loaded<Status>,
     pub health: Loaded<Vec<SourceHealth>>,
+    /// What the server says of itself (Settings › Server).
+    pub server_info: Loaded<crate::net::ServerInfo>,
+    /// Your lists ([`crate::lists`]), as edited here: each edit is numbered and sent whole; an
+    /// answer for an older edit than the last is not taken over this copy.
+    pub lists: Loaded<Vec<leaf_proto::List>>,
+    pub lists_rev: u64,
+    /// An edit the server didn't take (offline): sent again once it answers.
+    pub lists_unsent: bool,
+    /// Every chapter read and when, for Wrapped (`/v1/history`), and when it was asked (ns).
+    pub history: Loaded<Vec<leaf_proto::HistoryRead>>,
+    history_asked: u64,
+    wrapped_cache: HashMap<String, (usize, crate::wrapped_stats::Stats)>,
+    /// Pictures saved from the reader, newest first ([`crate::panels`]); a thread saving one
+    /// adds it here.
+    pub panels: Arc<std::sync::Mutex<Option<Vec<crate::panels::Panel>>>>,
     /// "Wrong series?": the other entries for a series' work.
     pub alternatives: HashMap<i64, Loaded<Vec<Alternative>>>,
+    /// Followed series that look like one work, as the server pairs them.
+    pub duplicates: Loaded<Vec<[i64; 2]>>,
     /// A chapter to open once its series has loaded (an update tapped): (series, chapter).
     pub open_after: Option<(i64, i64)>,
+    /// A series to open where you are in it once it has loaded: Leaf opening in the chapter it was
+    /// closed in ([`ReadPrefs::reopen`]), or a notice's Read now.
+    pub continue_after: Option<i64>,
+    /// The start's look at [`App::reading_now`] was made.
+    reopen_looked: bool,
+    /// A notice's Download: the next chapters of this series go to the phone once it has loaded.
+    download_after: Option<i64>,
+    /// When the platform was last asked what Leaf was opened for (ns).
+    launch_polled: u64,
     /// What chapters' read marks were before "Mark all before as read", per series, until the
     /// server agrees.
     read_undo: HashMap<i64, Vec<(i64, bool)>>,
@@ -340,6 +488,8 @@ pub struct App {
     pub watch: HashMap<i64, bool>,
     /// Chapters the server has a picture of (`thumb`).
     pub thumbs: HashSet<i64>,
+    /// Your stars, the newest chapters' dates and the genres of each series (`net::More`).
+    pub more: HashMap<i64, crate::net::More>,
     /// Recommendations (`/v1/recs`), and when they were last asked for (ms).
     pub recs: Loaded<Recs>,
     recs_asked_ms: i64,
@@ -414,15 +564,45 @@ impl App {
             oldest_first: config.oldest_first.iter().copied().collect(),
             following_sort: config.following_sort.min(2),
             asked_notifications: config.asked_notifications,
-            prefs: config.reading.clone(),
+            prefs: {
+                let mut p = config.reading.clone();
+                // "Download Next up on Wi-Fi" on: Auto downloads on in its place.
+                if p.auto_next {
+                    p.auto_next = false;
+                    p.smart.on = true;
+                }
+                p
+            },
             notify: config.notify,
             updates_all: config.updates_all,
             backup: config.backup.clone(),
+            books_copied: config.books_copied,
+            searches: config.searches,
+            wrapped_seen: config.wrapped_seen,
+            reading_now: config.reading_now,
+            booksync: Default::default(),
+            restore_asked: false,
+            smart_at: 0,
+            moved_blank: Default::default(),
+            smart_now: false,
             updates: Loaded::default(),
             status: Loaded::default(),
             health: Loaded::default(),
+            server_info: Loaded::default(),
+            lists: Loaded::default(),
+            lists_rev: 0,
+            lists_unsent: false,
+            history: Loaded::default(),
+            history_asked: 0,
+            wrapped_cache: HashMap::new(),
+            panels: Arc::new(std::sync::Mutex::new(None)),
             alternatives: HashMap::new(),
+            duplicates: Loaded::default(),
             open_after: None,
+            continue_after: None,
+            reopen_looked: false,
+            download_after: None,
+            launch_polled: 0,
             #[cfg(test)]
             reported: Vec::new(),
             read_undo: HashMap::new(),
@@ -431,9 +611,10 @@ impl App {
             hidden_pages: Loaded::default(),
             dim_dirty: false,
             late_toast: Arc::new(std::sync::Mutex::new(None)),
-            saver: crate::offline::Saver::new(data.clone()),
+            saver: crate::offline::Saver::shared(data.clone()),
             paid: HashMap::new(),
             watch: HashMap::new(),
+            more: HashMap::new(),
             thumbs: HashSet::new(),
             recs: Loaded::default(),
             recs_asked_ms: 0,
@@ -524,9 +705,18 @@ impl App {
             r.restore(index.min(d.chapters.len().saturating_sub(1)), p);
         }
         r.speed = self.speed_of(d.series.id);
+        if let Some(list) = &self.library.data {
+            let downloaded = self.saver.series_ids();
+            r.next_up = logic::next_up(list, d.series.id, |s| logic::in_space(s, downloaded.contains(&s.id))).map(|(s, n)| (s.clone(), n));
+        }
         self.close_reader();
+        let series = r.series;
         self.reader = Some(r);
         self.immersive(true);
+        if self.reading_now != Some(series) && series > 0 && !self.shot {
+            self.reading_now = Some(series);
+            self.save_config();
+        }
         if self.route() == &Route::Reader {
             self.shown();
         } else {
@@ -613,6 +803,137 @@ impl App {
         self.ask(Job::HidePage(chapter, n, false));
     }
 
+    /// The reading history for Wrapped: asked once, then again after ten minutes.
+    pub fn want_history(&mut self) {
+        let stale = self.now_ns.saturating_sub(self.history_asked) > 600_000_000_000 || self.history_asked == 0;
+        if !self.history.loading && (self.history.data.is_none() || stale) && self.server.is_some() {
+            self.history.loading = true;
+            self.history_asked = self.now_ns.max(1);
+            self.ask(Job::History);
+        }
+    }
+
+    /// A Wrapped was opened: its card on Home goes to the end.
+    pub fn wrapped_seen(&mut self, key: &str) {
+        if !self.wrapped_seen.iter().any(|k| k == key) {
+            self.wrapped_seen.push(key.to_string());
+            let n = self.wrapped_seen.len();
+            if n > 6 {
+                self.wrapped_seen.drain(..n - 6);
+            }
+            self.save_config();
+        }
+    }
+
+    /// A period's numbers, worked out once per history (Home's Wrapped card).
+    pub fn wrapped_summary(&mut self, p: &crate::wrapped_stats::Period) -> Option<crate::wrapped_stats::Stats> {
+        let n = self.history.data.as_ref()?.len();
+        if let Some((m, s)) = self.wrapped_cache.get(&p.key())
+            && *m == n
+        {
+            return Some(s.clone());
+        }
+        let s = self.wrapped_stats(p);
+        self.wrapped_cache.insert(p.key(), (n, s.clone()));
+        Some(s)
+    }
+
+    /// A period's Wrapped numbers, from the history, the books' time and what is in My space.
+    pub fn wrapped_stats(&self, p: &crate::wrapped_stats::Period) -> crate::wrapped_stats::Stats {
+        let reads = crate::wrapped_stats::clean(self.history.data.as_deref().unwrap_or(&[]));
+        let mut by_day: HashMap<i64, i64> = HashMap::new();
+        for (day, _, secs) in &self.shelf.time {
+            *by_day.entry(*day).or_default() += *secs;
+        }
+        let book_days: Vec<(i64, i64)> = by_day.into_iter().collect();
+        let known: Vec<crate::wrapped_stats::Known> = self
+            .library
+            .data
+            .iter()
+            .flatten()
+            .map(|s| crate::wrapped_stats::Known { id: s.id, title: s.title.clone(), caught_up: s.unread == 0 && s.read_upto.is_some() })
+            .collect();
+        let books: Vec<crate::wrapped_stats::BookDone> = self
+            .shelf
+            .books
+            .iter()
+            .map(|b| crate::wrapped_stats::BookDone { title: b.title.clone(), finished_ms: (b.progress >= 0.995).then_some(b.opened_ms), pages: 0 })
+            .collect();
+        crate::wrapped_stats::compute(p, &reads, &book_days, &known, &books, crate::shelf::zone_offset())
+    }
+
+    /// A search led to a page: kept first in the list (once, whatever its case).
+    pub fn remember_search(&mut self, q: &str) {
+        let q = q.trim();
+        if q.chars().count() < crate::search::MIN_CHARS {
+            return;
+        }
+        self.searches.retain(|s| logic::fold(s) != logic::fold(q));
+        self.searches.insert(0, q.to_string());
+        self.searches.truncate(SEARCHES_KEPT);
+        self.save_config();
+    }
+
+    /// The pictures saved from series `id`, newest first (read from disk the first time).
+    pub fn panels_of(&self, id: i64) -> Vec<crate::panels::Panel> {
+        let mut g = self.panels.lock().unwrap_or_else(|e| e.into_inner());
+        let all = g.get_or_insert_with(|| crate::panels::list(&self.data));
+        all.iter().filter(|p| p.series == id).cloned().collect()
+    }
+
+    /// Save picture: what of page `n` of the reader's chapter `c` was on screen (`cut`, shares of
+    /// its height), kept in Leaf and put in the gallery, on a thread of its own.
+    pub fn save_picture(&mut self, c: usize, n: u32, cut: (f32, f32)) {
+        let Some(r) = &self.reader else { return };
+        let Some(ch) = r.chapters.get(c) else { return };
+        let p = crate::panels::Panel { id: 0, series: r.series, title: r.title.clone(), chapter: ch.number, page: n, at_ms: crate::shelf::now_ms() };
+        let (chapter, data, host, out, list) = (ch.id, self.data.clone(), self.host.clone(), self.late_toast.clone(), self.panels.clone());
+        let _ = std::thread::Builder::new().name("leaf-picture".into()).spawn(move || {
+            let said = (|| {
+                let bytes = crate::panels::page_bytes(&data, chapter, n).ok_or("This page isn't on the phone yet")?;
+                let jpeg = crate::panels::cut(&bytes, cut.0, cut.1)?;
+                let kept = crate::panels::keep(&data, p, &jpeg)?;
+                let name = crate::panels::gallery_name(&kept);
+                if let Some(all) = list.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    all.insert(0, kept);
+                }
+                Ok::<String, String>(host.save_picture(&name, &jpeg).unwrap_or_else(|| "Saved to your pictures".into()))
+            })()
+            .unwrap_or_else(|e| e);
+            *out.lock().unwrap_or_else(|e| e.into_inner()) = Some(said);
+            crate::wake::wake();
+        });
+    }
+
+    /// This page is broken: the chapter is read from another source from now on.
+    /// A chapter saved on this phone dropped (broken, or read from another source now), and its
+    /// length asked of the server again. The folder goes at once, so the length isn't read from
+    /// its manifest meanwhile.
+    pub fn drop_saved(&mut self, chapter: i64) {
+        if self.saver.manifest(chapter).is_none() {
+            return;
+        }
+        let _ = std::fs::remove_dir_all(crate::offline::chapter_dir(&self.data, chapter));
+        self.saver.delete(&[chapter]);
+        self.images.forget_chapter(&mut self.canvas, chapter);
+        if let Some(rd) = &mut self.reader {
+            rd.recount(chapter);
+        }
+    }
+
+    pub fn read_elsewhere(&mut self, chapter: i64) {
+        // The phone's own copy is the old source's: it goes, or the reader would keep reading it.
+        self.drop_saved(chapter);
+        self.toast("Looking for this chapter on another source");
+        self.ask(Job::Elsewhere(chapter));
+    }
+
+    /// Your stars for a series (None: none), shown at once and sent.
+    pub fn set_stars(&mut self, id: i64, stars: Option<u8>) {
+        self.more.entry(id).or_default().stars = stars;
+        self.ask(Job::Stars(id, stars));
+    }
+
     /// Tell the server how far a chapter was read (a screenshot tells it nothing).
     pub fn report_progress(&mut self, chapter: i64, p: leaf_proto::Progress) {
         if self.shot {
@@ -643,6 +964,71 @@ impl App {
     }
 
     /// The page showing is one of the three tabs (they keep the tab bar).
+    /// Your lists, asked of the server when not yet (and the copy on disk shown meanwhile).
+    pub fn want_lists(&mut self) {
+        if self.lists.data.is_none() && !self.lists.loading && self.server.is_some() {
+            self.lists.loading = true;
+            self.ask(Job::Lists);
+        }
+    }
+
+    /// Change your lists: here at once, then sent whole to the server.
+    pub fn edit_lists(&mut self, f: impl FnOnce(&mut Vec<leaf_proto::List>)) {
+        let mut v = self.lists.data.clone().unwrap_or_default();
+        f(&mut v);
+        let v = leaf_proto::tidy_lists(v);
+        let _ = crate::net::write_atomic(&crate::net::lists_file(&self.data), &serde_json::to_vec(&v).unwrap_or_default());
+        self.lists.data = Some(v.clone());
+        self.lists_rev += 1;
+        self.ask(Job::SaveLists(self.lists_rev, v));
+    }
+
+    /// A new list, named so, with `series` on it when given (a preview is added to My space
+    /// first). Answers its id.
+    pub fn new_list(&mut self, name: &str, series: Option<i64>) -> i64 {
+        let id = self.lists.data.iter().flatten().map(|l| l.id).max().unwrap_or(0) + 1;
+        let made_at = crate::shelf::now_ms();
+        let name = name.to_string();
+        self.edit_lists(|v| v.push(leaf_proto::List { id, name, series: Vec::new(), home: false, made_at }));
+        if let Some(s) = series {
+            self.toggle_in_list(id, s);
+        }
+        id
+    }
+
+    /// Put `series` on list `list` (last), or take it off when it is there. A preview (an id
+    /// below 0) is added to My space first, then put on it.
+    pub fn toggle_in_list(&mut self, list: i64, series: i64) {
+        if series < 0 {
+            self.adopt(series, Then::List(list));
+            return;
+        }
+        let on = self.lists.data.iter().flatten().any(|l| l.id == list && l.series.contains(&series));
+        if on {
+            self.edit_lists(|v| {
+                if let Some(l) = v.iter_mut().find(|l| l.id == list) {
+                    l.series.retain(|s| *s != series);
+                }
+            });
+        } else {
+            self.add_to_list(list, series);
+        }
+    }
+
+    /// Put `series` on list `list`, last (where it is when already on it). Answers the list's name.
+    pub fn add_to_list(&mut self, list: i64, series: i64) -> String {
+        let mut name = String::new();
+        self.edit_lists(|v| {
+            if let Some(l) = v.iter_mut().find(|l| l.id == list) {
+                if !l.series.contains(&series) {
+                    l.series.push(series);
+                }
+                name = l.name.clone();
+            }
+        });
+        name
+    }
+
     pub fn tabbed(&self) -> bool {
         self.nav.len() == 1 && matches!(self.route(), Route::Home | Route::Search | Route::Space)
     }
@@ -740,6 +1126,10 @@ impl App {
             backup: self.backup.clone(),
             update_checked_ms: self.update_checked_ms,
             update_later: self.update_later,
+            books_copied: self.books_copied,
+            searches: self.searches.clone(),
+            wrapped_seen: self.wrapped_seen.clone(),
+            reading_now: self.reading_now,
         };
         let (path, host) = (self.data.join("config.json"), self.host.clone());
         let n = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
@@ -902,8 +1292,17 @@ impl App {
             self.toast("None of your sources carries it any more");
             return;
         };
-        self.previews.insert(id, Preview { title: title.to_string(), hits: hits.to_vec(), anilist });
+        self.previews.insert(id, Preview { title: title.to_string(), hits: hits.to_vec(), anilist, ..Default::default() });
         self.push(Route::Series(id));
+    }
+
+    /// A pick's page: what the pick knows (its title, status, description and cover) shows at once,
+    /// its chapters as the server answers.
+    pub fn open_pick(&mut self, r: &Rec) {
+        self.open_preview(&r.title, &r.hits, Some(r.anilist_id));
+        if let Some(id) = preview_id(&r.hits) {
+            self.previews.insert(id, Preview::of_rec(r));
+        }
     }
 
     /// Add a previewed title (`POST /v1/follow` with its entries, as Search's Add did), then do
@@ -933,7 +1332,7 @@ impl App {
             self.toast("None of your sources carries it any more");
             return;
         };
-        self.previews.insert(id, Preview { title: r.title.clone(), hits: r.hits.clone(), anilist: Some(r.anilist_id) });
+        self.previews.insert(id, Preview::of_rec(r));
         let read = matches!(then, Then::Read(..));
         self.adopt(id, then);
         if read {
@@ -986,15 +1385,118 @@ impl App {
             Job::Series(id) => self.series.entry(*id).or_default().loading = true,
             Job::Updates(_) => self.updates.loading = true,
             Job::Health => self.health.loading = true,
+            Job::Duplicates => self.duplicates.loading = true,
             Job::Alternatives(id) => self.alternatives.entry(*id).or_default().loading = true,
             _ => {}
         }
         self.jobs.send(self.server.as_ref(), job);
     }
 
+    /// The copy of the books on the server: how the last one ended, and the day's when it is due
+    /// (never in shots or tests, never out of reach, never over a copy this phone didn't make).
+    fn books_tick(&mut self) {
+        let now = crate::shelf::now_ms();
+        match self.booksync.take() {
+            Some(crate::booksync::Outcome::Copied { books, .. }) => {
+                self.books_copied = crate::booksync::Copied { at_ms: now, books };
+                self.save_config();
+            }
+            Some(crate::booksync::Outcome::Restored(path)) => {
+                self.shelf.send(crate::shelf::Op::Restore(path));
+                // From now on this phone's copy is the one kept; the next copy is due at once,
+                // once the shelf has loaded what came back.
+                self.books_copied = crate::booksync::Copied { at_ms: 1, books: 0 };
+                self.save_config();
+                self.restore_asked = false;
+                self.toast("Your books are back on this phone");
+            }
+            Some(crate::booksync::Outcome::Failed(e)) if self.booksync.last_was_restore() => {
+                self.restore_asked = false;
+                self.toast(&e);
+            }
+            _ => {}
+        }
+        let Some(server) = self.server.clone() else { return };
+        if self.shot || !self.shelf.loaded || self.booksync.busy() || self.booksync.found.is_some() || self.st.online.reach != Some(true) {
+            return;
+        }
+        if crate::booksync::due(self.books_copied, self.booksync.last_try_ms(), now, self.shelf.books.len()) {
+            self.booksync.copy(crate::net::Client::new(), server, self.data.clone(), self.books_copied.at_ms > 0, now);
+        }
+    }
+
+    /// Two series made one on the server: the one read further is kept, the other goes into it.
+    /// Taken off the list of pairs at once.
+    pub fn merge(&mut self, a: i64, b: i64) {
+        let find = |id: i64| self.library.data.as_ref().and_then(|l| l.iter().find(|s| s.id == id).cloned());
+        let (Some(sa), Some(sb)) = (find(a), find(b)) else { return };
+        let (keep, other) = logic::merge_keep(&sa, &sb);
+        if let Some(l) = &mut self.duplicates.data {
+            l.retain(|p| *p != [a.min(b), a.max(b)]);
+        }
+        self.ask(Job::Merge(keep, other));
+    }
+
+    /// Two series said not to be the same: never paired again.
+    pub fn not_same(&mut self, a: i64, b: i64) {
+        if let Some(l) = &mut self.duplicates.data {
+            l.retain(|p| *p != [a.min(b), a.max(b)]);
+        }
+        self.ask(Job::NotSame(a, b));
+    }
+
+    /// Auto downloads ([`crate::smart`]): tonight's run once it is due (after midnight), or at once
+    /// when a setting changed (`smart_now`), on a thread; looked at every few minutes, only once
+    /// the server answered, and only on Wi-Fi when so set.
+    fn smart_tick(&mut self) {
+        let now = crate::shelf::now_ms();
+        let s = self.prefs.smart;
+        if !s.on || self.shot || now < self.smart_at || self.st.online.reach != Some(true) || crate::smart::running() {
+            return;
+        }
+        let Some(server) = self.server.clone() else { return };
+        self.smart_at = now + 5 * 60_000;
+        let off = crate::shelf::zone_offset();
+        if !self.smart_now && !crate::smart::due(&s, &crate::smart::last_night(&self.data), now, off) {
+            return;
+        }
+        if s.wifi_only && !self.host.unmetered() {
+            return;
+        }
+        self.smart_now = false;
+        let (saver, data) = (self.saver.clone(), self.data.clone());
+        let _ = std::thread::Builder::new().name("leaf-smart".into()).spawn(move || {
+            crate::smart::refresh(&crate::net::Client::new(), &server, &saver, &data, &s, now, off);
+            crate::wake::wake();
+        });
+    }
+
+    /// Copy the books now (Settings), over a copy found from another phone too when `over`.
+    pub fn copy_books(&mut self, over: bool) {
+        let Some(server) = self.server.clone() else { return };
+        if over {
+            self.booksync.found = None;
+        }
+        let made_before = over || self.books_copied.at_ms > 0;
+        self.booksync.copy(crate::net::Client::new(), server, self.data.clone(), made_before, crate::shelf::now_ms());
+    }
+
+    /// Fetch the copy of the books back (Settings); with books on this phone, only on the second
+    /// tap, as they are replaced.
+    pub fn restore_books(&mut self) {
+        let Some(server) = self.server.clone() else { return };
+        if !self.shelf.books.is_empty() && !self.restore_asked {
+            self.restore_asked = true;
+            return;
+        }
+        self.booksync.restore(crate::net::Client::new(), server, self.data.clone());
+    }
+
     /// Take what the workers answered.
     fn take_answers(&mut self) {
         self.shelf.take();
+        self.books_tick();
+        self.smart_tick();
         let picked = crate::shelf::take_delivered();
         if !picked.is_empty() {
             let files = picked.into_iter().map(|(p, n)| (p, n, true)).collect();
@@ -1048,6 +1550,7 @@ impl App {
                                     Some(on) => self.watch.insert(e.id, on),
                                     None => self.watch.remove(&e.id),
                                 };
+                                self.more.insert(e.id, e.more);
                             }
                             let l = &mut self.library;
                             l.data = Some(list);
@@ -1096,6 +1599,9 @@ impl App {
                             Some(on) => self.watch.insert(id, on),
                             None => self.watch.remove(&id),
                         };
+                        if id > 0 {
+                            self.more.insert(id, extras.more.clone());
+                        }
                         for (c, has) in &extras.thumbs {
                             if *has {
                                 self.thumbs.insert(*c);
@@ -1186,6 +1692,42 @@ impl App {
                         self.toast(&f.words(&label));
                     }
                 }
+                Done::Duplicates(r) => {
+                    let l = &mut self.duplicates;
+                    l.loading = false;
+                    match r {
+                        Ok(list) => {
+                            l.data = Some(list);
+                            l.live = true;
+                            l.error = None;
+                        }
+                        Err(f) => l.error = Some(f.words(&label)),
+                    }
+                }
+                Done::Merged(keep, other, r) => match r {
+                    Ok(()) => {
+                        let title = self.library.data.as_ref().and_then(|l| l.iter().find(|s| s.id == keep)).map(|s| s.title.clone()).unwrap_or_default();
+                        if let Some(l) = &mut self.library.data {
+                            l.retain(|s| s.id != other);
+                        }
+                        self.series.remove(&other);
+                        self.places.forget(other);
+                        self.toast(&format!("Made one: {title}"));
+                        self.ask(Job::Library);
+                        self.ask(Job::Series(keep));
+                        self.ask(Job::Duplicates);
+                    }
+                    Err(f) => {
+                        self.toast(&format!("Not merged: {}", lower_first(&f.words(&label))));
+                        self.ask(Job::Duplicates);
+                    }
+                },
+                Done::NotSame(r) => {
+                    if let Err(f) = r {
+                        self.toast(&f.words(&label));
+                        self.ask(Job::Duplicates);
+                    }
+                }
                 Done::Watch(id, on, r) => {
                     if let Err(f) = r {
                         if self.watch.contains_key(&id) {
@@ -1265,6 +1807,102 @@ impl App {
                         Err(f) => l.error = Some(f.words(&label)),
                     }
                 }
+                Done::Elsewhere(chapter, r) => match r {
+                    Ok(n) => {
+                        self.images.forget_chapter(&mut self.canvas, chapter);
+                        if let Some(rd) = &mut self.reader {
+                            rd.page_count(chapter, Some(n), self.now_ns);
+                        }
+                        self.toast("Reading this chapter from another source");
+                    }
+                    Err(f) => self.toast(&f.words(&label)),
+                },
+                Done::Stars(id, stars, r) => {
+                    if let Err(f) = r {
+                        if self.more.get(&id).is_some_and(|m| m.stars == stars) {
+                            self.more.entry(id).or_default().stars = None;
+                        }
+                        self.toast(&format!("Rating not kept: {}", lower_first(&f.words(&label))));
+                    }
+                }
+                Done::History(r) => {
+                    let l = &mut self.history;
+                    l.loading = false;
+                    match r {
+                        Ok(v) => {
+                            l.data = Some(v);
+                            l.live = true;
+                            l.error = None;
+                        }
+                        Err(f) => l.error = Some(f.words(&label)),
+                    }
+                }
+                Done::ServerInfo(r) => {
+                    let l = &mut self.server_info;
+                    l.loading = false;
+                    match r {
+                        Ok(i) => {
+                            l.data = Some(i);
+                            l.live = true;
+                            l.error = None;
+                        }
+                        Err(f) => l.error = Some(f.words(&label)),
+                    }
+                }
+                Done::Lists { cached, result } => {
+                    let l = &mut self.lists;
+                    if !cached {
+                        l.loading = false;
+                    }
+                    match result {
+                        // An edit not sent yet wins over the server's copy, and goes now.
+                        Ok(_) if !cached && self.lists_unsent => {
+                            self.lists_unsent = false;
+                            l.live = true;
+                            l.error = None;
+                            if let Some(v) = l.data.clone() {
+                                self.lists_rev += 1;
+                                self.ask(Job::SaveLists(self.lists_rev, v));
+                            }
+                        }
+                        // The copy on disk only while nothing newer is here.
+                        Ok(v) if cached => {
+                            if l.data.is_none() {
+                                l.data = Some(v);
+                            }
+                        }
+                        Ok(v) => {
+                            l.data = Some(v);
+                            l.live = true;
+                            l.error = None;
+                        }
+                        Err(f) => l.error = Some(f.words(&label)),
+                    }
+                }
+                Done::SavedLists(rev, r) => match r {
+                    Ok(v) => {
+                        if rev == self.lists_rev {
+                            let _ = crate::net::write_atomic(&crate::net::lists_file(&self.data), &serde_json::to_vec(&v).unwrap_or_default());
+                            self.lists.data = Some(v);
+                        }
+                    }
+                    Err(f) => {
+                        self.lists_unsent = true;
+                        if f.out_of_reach() {
+                            self.toast("Saved here; your server gets it once it answers");
+                        } else {
+                            self.toast(&format!("List not saved on your server: {}", lower_first(&f.words(&label))));
+                        }
+                    }
+                },
+                Done::DiskCap(r) => match r {
+                    Ok(room) => {
+                        if let Some(i) = &mut self.server_info.data {
+                            i.room = room;
+                        }
+                    }
+                    Err(f) => self.toast(&format!("Not changed: {}", lower_first(&f.words(&label)))),
+                },
                 Done::Health(r) => {
                     let l = &mut self.health;
                     l.loading = false;
@@ -1429,6 +2067,10 @@ impl App {
         match then {
             Then::Follow => self.set_bell(id, true),
             Then::Watch => self.set_watch(id, true),
+            Then::List(list) => {
+                let name = self.add_to_list(list, id);
+                self.toast(&format!("On {name}"));
+            }
             // The chapter opens only over its own page: elsewhere it would open over what you
             // went on to.
             Then::Read(..) if !shown => self.toast("Added to My space"),
@@ -1462,7 +2104,79 @@ impl App {
                     self.download(id, &get);
                 }
             }
-            Then::Follow | Then::Watch => {}
+            Then::Follow | Then::Watch | Then::List(_) => {}
+        }
+    }
+
+    /// What Leaf was opened for: a notice's Read now or Download, or words shared to it.
+    pub fn launched(&mut self, l: &str) {
+        self.reopen_looked = true;
+        if let Some(id) = l.strip_prefix("read:").and_then(|v| v.trim().parse::<i64>().ok()) {
+            self.close_reader();
+            self.close_book();
+            if id > 0 {
+                self.continue_after = Some(id);
+            } else if id < 0 {
+                self.push(Route::Series(-id));
+            }
+        } else if let Some(id) = l.strip_prefix("download:").and_then(|v| v.trim().parse::<i64>().ok()).filter(|id| *id > 0) {
+            self.download_after = Some(id);
+            if self.detail_for(id).is_none() {
+                self.ask(Job::Series(id));
+            }
+        } else if let Some(p) = l.strip_prefix("wrapped:").and_then(crate::wrapped_stats::Period::parse) {
+            self.close_reader();
+            self.close_book();
+            crate::wrapped::open(self, p);
+        } else if let Some(text) = l.strip_prefix("share:") {
+            let q = logic::shared_title(text);
+            if q.chars().count() >= crate::search::MIN_CHARS {
+                self.close_reader();
+                self.close_book();
+                self.st.search = Default::default();
+                self.st.search.query = q.clone();
+                self.go_tab(1);
+                self.st.search.send_now = true;
+            }
+        }
+    }
+
+    /// Leaf opening: in the chapter it was closed in, when asked for (and nothing else was opened
+    /// meanwhile); and a series waiting to continue, once it has loaded.
+    fn continue_waiting(&mut self) {
+        if !self.reopen_looked && !self.shot {
+            self.reopen_looked = true;
+            if self.prefs.reopen
+                && self.nav.len() == 1
+                && let Some(id) = self.reading_now
+            {
+                self.continue_after = Some(id);
+            }
+        }
+        if let Some(id) = self.download_after
+            && let Some(d) = self.detail_for(id)
+        {
+            self.download_after = None;
+            let ids = logic::next_to_download(&d.chapters, 5, |c| self.saver.state(c) != crate::offline::Kept::None);
+            let get: Vec<leaf_proto::Chapter> = d.chapters.iter().filter(|c| ids.contains(&c.id)).cloned().collect();
+            if get.is_empty() {
+                self.toast("The next chapters are on this phone already");
+            } else {
+                self.download(id, &get);
+            }
+        }
+        let Some(id) = self.continue_after else { return };
+        if self.detail_for(id).is_some() {
+            self.continue_after = None;
+            self.continue_series(id);
+        } else if !self.series.get(&id).is_some_and(|l| l.loading) {
+            if self.series.get(&id).is_some_and(|l| l.error.is_some()) {
+                self.continue_after = None;
+                self.push(Route::Series(id));
+            } else {
+                self.series.entry(id).or_default().loading = true;
+                self.ask(Job::Series(id));
+            }
         }
     }
 
@@ -1531,14 +2245,27 @@ impl App {
 
     /// Every chapter of a series numbered below `before`, read.
     pub fn read_before(&mut self, series: i64, before: f64) {
+        self.read_until(series, before, false);
+    }
+
+    /// "I've read up to chapter N": every chapter to N read (its parts, N.1 and on, too when N is
+    /// whole), every one after it unread.
+    pub fn read_upto(&mut self, series: i64, n: f64) {
+        self.read_until(series, logic::past(n), true);
+    }
+
+    fn read_until(&mut self, series: i64, before: f64, unread_after: bool) {
         let Some(d) = self.series.get(&series).and_then(|l| l.data.clone()) else { return };
         let mut undo = Vec::new();
-        for c in d.chapters.iter().filter(|c| c.number < before) {
-            undo.push((c.id, c.read));
-            self.mark_read(c.id, true);
+        for c in &d.chapters {
+            let read = c.number < before;
+            if read || (unread_after && c.read) {
+                undo.push((c.id, c.read));
+                self.mark_read(c.id, read);
+            }
         }
         self.read_undo.insert(series, undo);
-        self.ask(Job::ReadBefore(series, before));
+        self.ask(Job::ReadBefore(series, before, unread_after));
     }
 
     fn mark_shelf(&mut self, id: i64, shelf: Option<String>) {
@@ -1642,6 +2369,19 @@ impl App {
                     c.last_page = p.page;
                 }
             }
+            // Downloads of chapters just finished go, when you asked for that (Settings › Downloads).
+            if self.prefs.delete_read {
+                let done: Vec<i64> = r.places().into_iter().filter(|(c, p)| p.done && self.saver.is_saved(*c)).map(|(c, _)| c).collect();
+                if !done.is_empty() {
+                    let (n, bytes) = self.saver.delete(&done);
+                    if n > 0 {
+                        self.toast(&format!("Deleted {} you read from this phone · {} freed", logic::chapters_words(n), crate::space::size_words(bytes)));
+                    }
+                }
+            }
+            if self.reading_now.take().is_some() {
+                self.save_config();
+            }
             let id = r.series;
             self.ask(Job::Series(id));
             self.ask(Job::Library);
@@ -1682,6 +2422,11 @@ impl App {
             return true;
         }
         if self.st.recs.sheet.take().is_some() {
+            self.ui.reset();
+            return true;
+        }
+        if self.st.lists.sheet.is_some() {
+            crate::lists::close(self);
             self.ui.reset();
             return true;
         }
@@ -1841,6 +2586,13 @@ impl App {
         self.saver.set_server(if self.shot { None } else { self.server.clone() });
         self.saver.set_show_promo(!self.prefs.skip_promo);
         self.open_waiting();
+        if now_ns.saturating_sub(self.launch_polled) >= LAUNCH_POLL_NS || self.launch_polled == 0 {
+            self.launch_polled = now_ns.max(1);
+            if let Some(l) = self.host.take_launch() {
+                self.launched(&l);
+            }
+        }
+        self.continue_waiting();
         self.run_pending();
         let late = self.late_toast.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(words) = late {
@@ -1863,6 +2615,17 @@ impl App {
         self.focus.at = None;
         kit::ground(&mut self.canvas);
         let arrived = self.images.drain(&mut self.canvas, now_ns);
+        for chapter in self.images.take_broken_saved() {
+            self.drop_saved(chapter);
+            self.toast("The copy saved on this phone was broken: reading it from your server");
+        }
+        // A page its source sent blank: the chapter from another source, without a tap (once a
+        // chapter; Other source stays on the page for a second try).
+        for chapter in self.images.take_blank() {
+            if self.moved_blank.insert(chapter) {
+                self.read_elsewhere(chapter);
+            }
+        }
         let route = self.route().clone();
         // Out of reach: the server is tried again now and then, and the prompt shows once a spell.
         crate::online::probe(self, false);
@@ -1870,14 +2633,17 @@ impl App {
         // An app update's sheet lies over the page: the page takes no tap while it shows (the
         // offline prompt first, when both are up).
         let update = !online && self.st.update.open && crate::update::shows_over(&route);
-        let held = if update || online {
+        // A list's sheet (Add to list, a name, a list's ⋯) lies over whatever page opened it.
+        let list_sheet = !online && !update && self.st.lists.sheet.is_some();
+        let held = if update || online || list_sheet {
             self.ui.cover();
             self.ui.tap.take()
         } else {
             None
         };
         let mut moving = match route {
-            Route::Connect => crate::connect::draw(self, dt),
+            Route::Connect => crate::connect::draw(self, dt, None),
+            Route::Setting(part) => crate::connect::draw(self, dt, Some(part)),
             Route::Home => crate::home::draw(self, dt),
             Route::Search => crate::search::draw(self, dt),
             Route::Space => crate::space::draw(self, dt),
@@ -1893,14 +2659,19 @@ impl App {
             Route::Find => crate::notes::draw_find(self, dt),
             Route::Imports => crate::library::draw_imports(self, dt),
             Route::Picks(ref of) => crate::recs::draw_picks(self, of, dt),
+            Route::Wrapped(ref key) => crate::wrapped::draw(self, key),
+            Route::List(id) => crate::lists::draw(self, id, dt),
+            Route::ListAdd(id) => crate::lists::draw_add(self, id, dt),
         };
-        if (update || online) && self.route() == &route {
+        if (update || online || list_sheet) && self.route() == &route {
             self.canvas.dy = 0.0;
             self.ui.tap = held;
             if online {
                 crate::online::draw(self);
-            } else {
+            } else if update {
                 crate::update::draw(self);
+            } else {
+                crate::lists::draw_sheet(self);
             }
         }
         if let Some((words, until)) = self.toast.clone() {

@@ -108,9 +108,12 @@ pub struct Follow {
 }
 
 /// Every chapter numbered below `before` is marked read: where you are, brought from elsewhere.
+/// With `unread_after`, every chapter from `before` on is marked unread too ("I've read up to…").
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct ReadBefore {
     pub before: f64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread_after: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -296,6 +299,14 @@ pub fn pick_copies(all: &[Copy]) -> Vec<Copy> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_chapter_after_six_weeks_says_it_is_back() {
+        let day = 86_400_000;
+        assert_eq!(super::back_after(day, day + 41 * day), None);
+        assert_eq!(super::back_after(day, day + 63 * day), Some(9));
+        assert_eq!(super::back_after(0, 100 * day), None, "no date: no claim");
+    }
+
     use super::*;
 
     #[test]
@@ -451,14 +462,51 @@ pub struct Rec {
     /// Already in your space, as this series (only `/v1/series/{id}/also` lists those).
     #[serde(default)]
     pub in_space: Option<i64>,
+    /// AniList's description, in plain words: shown while the page itself is asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
-/// "Because you read X".
+/// "Because you read X", or "Because you finished X" when `finished`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Because {
     pub series: i64,
     pub title: String,
     pub recs: Vec<Rec>,
+    /// The series is finished and read to its end.
+    #[serde(default)]
+    pub finished: bool,
+}
+
+/// A series with no new chapter for this long is on a break (and a chapter after one says it is
+/// back): six weeks.
+pub const BREAK_MS: i64 = 42 * 86_400_000;
+
+/// The weeks a new chapter (uploaded at `new_at`) came after the one before it (`prev_at`), when
+/// that is a break ([`BREAK_MS`]); None when either time is unknown (0).
+pub fn back_after(prev_at: i64, new_at: i64) -> Option<u32> {
+    (prev_at > 0 && new_at > 0 && new_at - prev_at >= BREAK_MS).then(|| ((new_at - prev_at) / (7 * 86_400_000)) as u32)
+}
+
+/// A chapter read, as Wrapped counts it (`GET /v1/history?since=`): its series, its number and
+/// when it was last read (ms).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct HistoryRead {
+    pub series: i64,
+    pub number: f64,
+    pub at: i64,
+}
+
+/// Your own rating of a series (`POST /v1/series/{id}/rating`): 1 to 5 stars, or none.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Stars {
+    pub stars: Option<u8>,
+}
+
+/// The room the server's chapters may take (`POST /v1/settings/disk`), in GB; none is no limit.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct DiskCap {
+    pub cap_gb: Option<u32>,
 }
 
 /// Popular titles with one of the tags you read most.
@@ -625,5 +673,81 @@ mod search_tests {
         assert_eq!(super::edit_distance("aweking", "awakening"), 3);
         assert_eq!(super::edit_distance("", "abc"), 3);
         assert_eq!(super::edit_distance("kitten", "sitting"), 3);
+    }
+}
+
+/// A file of the phone's backup kept on the server (`/v1/phone/files`): its kind (`shelf`,
+/// `books`, `covers`), name, size in bytes and when it was kept (ms since the epoch).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PhoneFile {
+    pub kind: String,
+    pub name: String,
+    pub size: u64,
+    pub at_ms: i64,
+}
+
+/// `POST /v1/series/{id}/merge`: this series (`other`) is the same work; it goes, and its copies,
+/// bell, shelf and progress become the series' in the path.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Merge {
+    pub other: i64,
+}
+
+/// A list of your own (the owner, 2026-11-26: "a wait list for the next series"): a name, the
+/// series on it in your order, and whether Home shows it as a rail. `GET /v1/lists` answers every
+/// list; `POST /v1/lists` keeps the whole set sent, [`tidy_lists`] first, and answers it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct List {
+    pub id: i64,
+    pub name: String,
+    #[serde(default)]
+    pub series: Vec<i64>,
+    #[serde(default)]
+    pub home: bool,
+    /// When it was made (ms).
+    #[serde(default)]
+    pub made_at: i64,
+}
+
+/// A list's name is cut to this many characters.
+pub const LIST_NAME_MAX: usize = 60;
+/// At most this many lists.
+pub const LISTS_MAX: usize = 100;
+/// At most this many series on a list.
+pub const LIST_SERIES_MAX: usize = 500;
+
+/// Lists as they are kept: names trimmed and cut to [`LIST_NAME_MAX`] (one with none is "List"),
+/// a series once per list (where it first was), at most [`LIST_SERIES_MAX`] each and
+/// [`LISTS_MAX`] in all, and every list with an id of its own above 0.
+pub fn tidy_lists(lists: Vec<List>) -> Vec<List> {
+    let mut out: Vec<List> = Vec::new();
+    let mut next = lists.iter().map(|l| l.id).max().unwrap_or(0).max(0) + 1;
+    for mut l in lists.into_iter().take(LISTS_MAX) {
+        let name: String = l.name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(LIST_NAME_MAX).collect();
+        l.name = if name.is_empty() { "List".into() } else { name };
+        let mut seen = std::collections::HashSet::new();
+        l.series.retain(|s| *s > 0 && seen.insert(*s));
+        l.series.truncate(LIST_SERIES_MAX);
+        if l.id <= 0 || out.iter().any(|o| o.id == l.id) {
+            l.id = next;
+            next += 1;
+        }
+        out.push(l);
+    }
+    out
+}
+
+#[cfg(test)]
+mod list_tests {
+    use super::*;
+
+    #[test]
+    fn lists_are_kept_tidy() {
+        let l = |id: i64, name: &str, series: Vec<i64>| List { id, name: name.into(), series, home: false, made_at: 0 };
+        let got = tidy_lists(vec![l(3, "  Wait   list ", vec![5, 7, 5, -2]), l(3, "", vec![]), l(0, &"x".repeat(80), vec![1])]);
+        assert_eq!(got[0].name, "Wait list");
+        assert_eq!(got[0].series, vec![5, 7], "once each, real ids only");
+        assert_eq!((got[1].id, got[1].name.as_str()), (4, "List"), "a second id 3 gets one of its own");
+        assert_eq!((got[2].id, got[2].name.chars().count()), (5, LIST_NAME_MAX));
     }
 }

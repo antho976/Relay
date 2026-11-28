@@ -124,10 +124,18 @@ pub fn status_word(status: &str) -> Option<String> {
 }
 
 /// A chapter's own title, without the number its row already shows: "Overgeared" from
-/// "Chapter 1 - Overgeared"; none from "Ch.1" or "Chapter 1".
+/// "Chapter 1 - Overgeared"; none from "Ch.1" or "Chapter 1". Webtoon's "(ch. 2)" after its own
+/// name goes too: "Dungeons and Dragons" from "Ep. 2 - Dungeons and Dragons (ch. 2)", none from
+/// "Episode 1 (ch. 1)".
 pub fn chapter_title(name: &str, number: f64) -> Option<String> {
     let n = num(number);
     let mut t = name.trim();
+    if let Some(open) = t.rfind("(ch.")
+        && t.ends_with(')')
+        && t[open + 4..t.len() - 1].trim().parse::<f64>().is_ok()
+    {
+        t = t[..open].trim_end();
+    }
     for lead in ["Chapter", "Chap.", "Ch.", "Ch", "Episode", "Ep."] {
         if let Some(rest) = t.strip_prefix(lead) {
             let rest = rest.trim_start();
@@ -217,6 +225,140 @@ pub fn clean_description(d: &str) -> String {
     out.push_str(rest);
     let out = out.replace('<', "\u{201C}").replace('>', "\u{201D}");
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A series' description taken apart for the page and the ⓘ sheet (the owner, 2026-11-25): the
+/// source's numbers in front become readings, a bracketed tagline its own line, a quotation that
+/// stands as a sentence of its own a pull quote, and the other titles a list.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct About {
+    /// "9.29", as the source rates it.
+    pub rating: Option<String>,
+    /// "41.1K", the source's bookmarks (or followers).
+    pub bookmarks: Option<String>,
+    /// "By the Author that brought you “Return of the Mount Hua Sect”".
+    pub tagline: Option<String>,
+    pub paras: Vec<Para>,
+    /// Other titles it goes by, as the source lists them.
+    pub also: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Para {
+    Text(String),
+    /// A line of speech standing alone ("“That guy? He’s a total scumbag.”").
+    Quote(String),
+}
+
+impl About {
+    /// The story as one paragraph of plain words (the quotes kept in it).
+    pub fn story(&self) -> String {
+        self.paras.iter().map(|p| match p {
+            Para::Text(t) | Para::Quote(t) => t.as_str(),
+        }).collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// `d` taken apart: see [`About`].
+pub fn about(d: &str) -> About {
+    let mut out = About::default();
+    let mut t = d.trim();
+    // The site's numbers in front, kept when they are a rating or a count of readers.
+    const FIELDS: [&str; 7] = ["Rank:", "Rating:", "Bookmarks:", "Views:", "Followers:", "Follows:", "Score:"];
+    loop {
+        let rest = t.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '•' | '·' | '|' | ','));
+        let Some(f) = FIELDS.iter().find(|f| rest.starts_with(**f)) else { break };
+        let v = rest[f.len()..].trim_start();
+        let n = v.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',' | '#' | 'K' | 'k' | 'M' | '%' | '/'))).unwrap_or(v.len());
+        let value = v[..n].trim_end_matches(['.', ',']).to_string();
+        if !value.is_empty() {
+            match *f {
+                "Rating:" | "Score:" if out.rating.is_none() => out.rating = Some(value),
+                "Bookmarks:" | "Followers:" | "Follows:" if out.bookmarks.is_none() => out.bookmarks = Some(value),
+                _ => {}
+            }
+        }
+        t = &v[n..];
+    }
+    t = t.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '•' | '·' | '|'));
+    // The other titles: a list under its heading, one per line ("- Taejon Birok").
+    let mut body_end = t.len();
+    for tail in ["Alternative Title", "Associated Name", "Tracker(s)", "Official Source", "Links:", "\n---"] {
+        if let Some(i) = t.find(tail) {
+            body_end = body_end.min(i);
+        }
+    }
+    for head in ["Alternative Title", "Associated Name"] {
+        if let Some(i) = t.find(head) {
+            let list = &t[i..];
+            let list = list.split_once(':').map_or("", |(_, r)| r);
+            let stop = ["Tracker(s)", "Official Source", "Links:", "\n---", "\n\n"].iter().filter_map(|s| list.find(s)).min().unwrap_or(list.len());
+            for name in list[..stop].split(['\n', '•']).map(|l| l.trim().trim_start_matches(['-', '*', '•']).trim()) {
+                if !name.is_empty() && !out.also.iter().any(|a| a == name) {
+                    out.also.push(name.to_string());
+                }
+            }
+        }
+    }
+    let mut body = t[..body_end].trim();
+    let quote = |s: &str| s.replace('<', "\u{201C}").replace('>', "\u{201D}");
+    if let Some(inner) = body.strip_prefix('[')
+        && let Some(end) = inner.find(']')
+    {
+        let tag = inner[..end].trim().trim_end_matches('.');
+        if !tag.is_empty() {
+            out.tagline = Some(quote(tag));
+        }
+        body = inner[end + 1..].trim();
+    }
+    for block in body.split("\n\n") {
+        let text = quote(&block.split_whitespace().collect::<Vec<_>>().join(" "));
+        if text.is_empty() {
+            continue;
+        }
+        split_quotes(&text, &mut out.paras);
+    }
+    out
+}
+
+/// A paragraph cut around the quotations that are whole sentences of their own.
+fn split_quotes(text: &str, out: &mut Vec<Para>) {
+    let mut rest = text;
+    loop {
+        // A quotation opening at the start or after a sentence's end, closing before a space or
+        // the end, not too long to stand alone.
+        let found = rest.char_indices().filter(|(_, c)| matches!(c, '\u{201C}' | '"')).find_map(|(i, open)| {
+            let before = rest[..i].trim_end();
+            if !(before.is_empty() || before.ends_with(['.', '!', '?', '\u{2026}', '\u{201D}', '"'])) {
+                return None;
+            }
+            let close = if open == '"' { '"' } else { '\u{201D}' };
+            let after = &rest[i + open.len_utf8()..];
+            let j = after.find(close)?;
+            let end = i + open.len_utf8() + j + close.len_utf8();
+            let next = rest[end..].chars().next();
+            let whole = next.is_none_or(|c| c.is_whitespace());
+            let inner = &after[..j];
+            (whole && inner.ends_with(['.', '!', '?', '\u{2026}']) && inner.chars().count() <= 140).then_some((i, end))
+        });
+        match found {
+            Some((i, end)) => {
+                let lead = rest[..i].trim();
+                if !lead.is_empty() {
+                    out.push(Para::Text(lead.to_string()));
+                }
+                out.push(Para::Quote(rest[i..end].to_string()));
+                rest = rest[end..].trim_start();
+            }
+            None => {
+                let r = rest.trim();
+                if !r.is_empty() {
+                    out.push(Para::Text(r.to_string()));
+                }
+                return;
+            }
+        }
+    }
 }
 
 /// `n` of `all`, a different `n` each `turn_ms` (by the wall clock, so it holds across restarts),
@@ -325,6 +467,19 @@ pub fn at_chapter(s: &Series, d: Option<&SeriesDetail>) -> Option<f64> {
     next_chapter(s)
 }
 
+/// A Recent row's place: "Chapter 12 of 40", the chapter you are on. Progress that came with a
+/// series and was never read here says how far it was read instead ("Read to 176 of 177"): the
+/// chapter after it, beside "1 chapter left", read as all of it read (the owner, 2026-11-26).
+pub fn place_words(s: &Series, d: Option<&SeriesDetail>) -> String {
+    match (at_chapter(s, d), s.latest, s.read_upto) {
+        (Some(_), Some(l), Some(r)) if s.last_read_at == 0 => format!("Read to {} of {}", num(r), num(l)),
+        (Some(n), Some(l), _) => format!("Chapter {} of {}", num(n), num(l)),
+        (Some(n), None, _) => format!("Chapter {}", num(n)),
+        (None, _, _) if s.chapters == 0 => "No chapters yet".into(),
+        (None, _, _) => "Chapter 1".into(),
+    }
+}
+
 /// The chapter to read next as the library knows it: the one after the last read to its end
 /// (never past the newest). None when nothing is read yet.
 pub fn next_chapter(s: &Series) -> Option<f64> {
@@ -358,7 +513,94 @@ pub fn finished(s: &Series, d: Option<&SeriesDetail>) -> bool {
     }
 }
 
-/// Unread chapters after the furthest one read: what "58 to go" counts.
+/// Unread chapters numbered below the furthest one read (each number once), and that furthest
+/// number: what progress brought from elsewhere leaves behind when only some chapters matched.
+pub fn holes(chapters: &[Chapter]) -> Option<(usize, f64)> {
+    let at = chapters.iter().filter(|c| c.read).map(|c| c.number).reduce(f64::max)?;
+    let mut nums: Vec<f64> = chapters.iter().filter(|c| !c.read && c.number < at && c.number >= 0.0).map(|c| c.number).collect();
+    nums.sort_by(f64::total_cmp);
+    nums.dedup();
+    // A number read in another copy is not a hole.
+    nums.retain(|n| !chapters.iter().any(|c| c.read && c.number == *n));
+    (!nums.is_empty()).then_some((nums.len(), at))
+}
+
+/// The first number past chapter `n` and its parts: 72 for 71 (so 71.1 counts as read with it),
+/// 71.6 for 71.5.
+pub fn past(n: f64) -> f64 {
+    if n.fract() == 0.0 { n + 1.0 } else { n + 1e-6 }
+}
+
+/// Chapters left after the furthest one read, as the library knows it: the newest's number past
+/// it, never more than the unread count (a gap or a half chapter counts once). None when
+/// nothing is read.
+pub fn left_after(s: &Series, d: Option<&SeriesDetail>) -> Option<u32> {
+    let upto = s.read_upto?;
+    if let Some(d) = d
+        && !d.chapters.is_empty()
+    {
+        return Some(to_go(s, Some(d)));
+    }
+    let by_number = s.latest.map_or(0.0, |l| (l - upto.floor()).max(0.0).ceil()) as u32;
+    Some(by_number.min(s.unread))
+}
+
+/// "1 chapter left", "12 chapters left".
+pub fn left_words(n: u32) -> String {
+    if n == 1 { "1 chapter left".into() } else { format!("{n} chapters left") }
+}
+
+/// The series the end of the newest chapter offers next (the owner, 2026-11-25): in My space, not
+/// `current`, with chapters left to read, not put On hold, Dropped or Done; the fewest left first,
+/// then the one read last, then the one added last.
+pub fn next_up(list: &[Series], current: i64, in_space: impl Fn(&Series) -> bool) -> Option<(&Series, u32)> {
+    next_ups(list, current, in_space, 1).into_iter().next()
+}
+
+/// The first `n` series [`next_up`] would offer, in its order.
+pub fn next_ups(list: &[Series], current: i64, in_space: impl Fn(&Series) -> bool, n: usize) -> Vec<(&Series, u32)> {
+    let mut out: Vec<(&Series, u32)> = list
+        .iter()
+        .filter(|s| s.id != current && in_space(s) && matches!(shelf_of(s), Shelf::Reading | Shelf::Plan))
+        .filter_map(|s| left_after(s, None).filter(|n| *n > 0).map(|n| (s, n)))
+        .collect();
+    out.sort_by_key(|(s, n)| (*n, std::cmp::Reverse(s.last_read_at), std::cmp::Reverse(s.added_at)));
+    out.truncate(n);
+    out
+}
+
+/// The next `n` chapters to read, one per number, after the furthest read: what "Download Next
+/// up" keeps on the phone.
+pub fn next_unread(d: &SeriesDetail, n: usize) -> Vec<Chapter> {
+    let upto = d.chapters.iter().filter(|c| c.read).map(|c| c.number).fold(f64::NEG_INFINITY, f64::max);
+    let mut ahead: Vec<&Chapter> = d.chapters.iter().filter(|c| !c.read && c.number > upto).collect();
+    ahead.sort_by(|a, b| a.number.total_cmp(&b.number));
+    ahead.dedup_by(|a, b| a.number == b.number);
+    ahead.into_iter().take(n).cloned().collect()
+}
+
+/// Of two follows of one work, which to keep and which goes into it: the one read further, then
+/// the one read more lately, then the older follow.
+pub fn merge_keep(a: &Series, b: &Series) -> (i64, i64) {
+    let key = |s: &Series| (s.read_upto.unwrap_or(-1.0), s.last_read_at, -s.added_at);
+    let (ka, kb) = (key(a), key(b));
+    if ka.partial_cmp(&kb).is_some_and(|o| o == std::cmp::Ordering::Less) { (b.id, a.id) } else { (a.id, b.id) }
+}
+
+/// Where a series stands in Recent, as a sort key (the owner, 2026-11-25): what you read here,
+/// last read first; then what you are partway through but never opened here (its progress came
+/// with it), the fewest chapters left first, so one or two from the newest come up top; then what
+/// is caught up, last read first; then what is not started, newest added first.
+pub fn recent_key(last_read: i64, added: i64, done: bool, left: Option<u32>) -> (u8, i64, i64) {
+    match (last_read > 0, done, left) {
+        (true, false, _) => (0, -last_read, -added),
+        (false, false, Some(n)) => (1, n as i64, -added),
+        (_, true, _) => (2, -last_read, -added),
+        (false, false, None) => (3, -added, 0),
+    }
+}
+
+
 pub fn to_go(s: &Series, d: Option<&SeriesDetail>) -> u32 {
     match (s.read_upto, d) {
         (Some(upto), Some(d)) if !d.chapters.is_empty() => d.chapters.iter().filter(|c| !c.read && c.number > upto).count() as u32,
@@ -732,6 +974,71 @@ pub fn title_matches(title: &str, query: &str) -> bool {
     fold(query).split(' ').filter(|w| !w.is_empty()).all(|w| t.contains(w))
 }
 
+/// The title in words shared to Leaf: a link's last part ("…/series/omniscient-reader-abc123/"
+/// is "omniscient reader"), else the first line, without the app's own frills ("Read X on
+/// Webtoon", "X | Asura Scans").
+pub fn shared_title(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    // A line that isn't a link wins (the subject, or words before the link).
+    let words = lines.iter().find(|l| !l.contains("://")).map(|l| l.to_string());
+    let from_link = || {
+        let url = lines.iter().flat_map(|l| l.split_whitespace()).find(|w| w.contains("://"))?;
+        let path = url.split("://").nth(1)?.split(['?', '#']).next()?;
+        let parts: Vec<&str> = path.split('/').skip(1).filter(|p| !p.is_empty()).collect();
+        // The longest part that is words, not an id or a page ("list", "viewer", "chapter-12").
+        let skip = ["en", "list", "viewer", "series", "manga", "comics", "comic", "title", "read", "webtoon", "originals", "canvas"];
+        let part = parts.iter().filter(|p| !skip.contains(&p.to_lowercase().as_str()) && !p.chars().all(|c| c.is_ascii_digit()) && !p.to_lowercase().starts_with("chapter") && !p.to_lowercase().starts_with("episode")).max_by_key(|p| p.len())?;
+        let mut ws: Vec<&str> = part.split(['-', '_', '+', '.']).filter(|w| !w.is_empty()).collect();
+        // A trailing id ("abc123de", "12345").
+        while ws.last().is_some_and(|w| ws.len() > 1 && (w.chars().all(|c| c.is_ascii_digit()) || (w.len() >= 6 && w.chars().any(|c| c.is_ascii_digit()) && w.chars().any(|c| c.is_ascii_alphabetic())))) {
+            ws.pop();
+        }
+        Some(ws.join(" "))
+    };
+    let mut t = words.or_else(from_link).unwrap_or_default();
+    for sep in [" | ", " - Read", " – ", " — "] {
+        if let Some((a, _)) = t.split_once(sep) {
+            t = a.to_string();
+        }
+    }
+    if let Some(rest) = t.strip_prefix("Read ") {
+        t = rest.to_string();
+    }
+    if let Some((a, _)) = t.rsplit_once(" on ") {
+        t = a.to_string();
+    }
+    t.trim().trim_matches(['"', '\u{201C}', '\u{201D}']).trim().to_string()
+}
+
+/// The genres most series carry, most first, `n` at most: (name as most often written, count).
+/// Sources write them in their own case ("ACTION", "Action"): counted as one.
+pub fn top_genres<'a>(lists: impl Iterator<Item = &'a [String]>, n: usize) -> Vec<(String, usize)> {
+    let mut by: std::collections::HashMap<String, (usize, std::collections::HashMap<String, usize>)> = std::collections::HashMap::new();
+    for list in lists {
+        let mut seen = std::collections::HashSet::new();
+        for g in list {
+            let g = g.trim();
+            let k = g.to_lowercase();
+            if g.is_empty() || !seen.insert(k.clone()) {
+                continue;
+            }
+            let e = by.entry(k).or_default();
+            e.0 += 1;
+            *e.1.entry(g.to_string()).or_default() += 1;
+        }
+    }
+    let mut v: Vec<(String, usize)> = by
+        .into_values()
+        .map(|(count, spellings)| {
+            let name = spellings.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|x| x.0).unwrap_or_default();
+            (name, count)
+        })
+        .collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    v.truncate(n);
+    v
+}
+
 // Shelves
 
 /// Where a series sits in My space: what you choose, or Reading once started and Plan to read
@@ -951,6 +1258,24 @@ pub fn gutter_cuts(px: &[u8], w: u32, h: u32) -> (u32, u32) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_shared_link_or_title_becomes_the_words_to_search() {
+        assert_eq!(shared_title("https://www.webtoons.com/en/action/omniscient-reader/list?title_no=2154"), "omniscient reader");
+        assert_eq!(shared_title("https://asuracomic.net/series/nano-machine-7f3a2b1c"), "nano machine");
+        assert_eq!(shared_title("Read Omniscient Reader on WEBTOON\nhttps://www.webtoons.com/en/x/y/list?title_no=1"), "Omniscient Reader");
+        assert_eq!(shared_title("Solo Leveling | Some Scans"), "Solo Leveling");
+        assert_eq!(shared_title("https://site.com/manga/12345/the-greatest-estate-developer/chapter-120"), "the greatest estate developer");
+    }
+
+    #[test]
+    fn genres_count_once_a_series_whatever_their_case() {
+        let a = vec!["Action".to_string(), "ACTION".to_string(), "Murim".to_string()];
+        let b = vec!["action".to_string(), "Fantasy".to_string()];
+        let c = vec!["Action".to_string(), "Fantasy".to_string()];
+        let top = top_genres([a.as_slice(), b.as_slice(), c.as_slice()].into_iter(), 2);
+        assert_eq!(top, vec![("Action".to_string(), 3), ("Fantasy".to_string(), 2)]);
+    }
+
     fn ch(id: i64, number: f64, read: bool, last_page: u32) -> Chapter {
         Chapter { id, number, name: format!("Ch.{}", num(number)), group: None, pages: 30, read, last_page, downloaded: true, uploaded_at: 0, from: None }
     }
@@ -1026,6 +1351,8 @@ mod tests {
         assert_eq!(chapter_title("Chapter 0 - Prologue", 0.0).as_deref(), Some("Prologue"));
         assert_eq!(chapter_title("Vol.2 Ch.12", 12.0).as_deref(), Some("Vol.2 Ch.12"));
         assert_eq!(chapter_title("Chapter 12.5: Side story", 12.5).as_deref(), Some("Side story"));
+        assert_eq!(chapter_title("Episode 1 (ch. 1)", 1.0), None);
+        assert_eq!(chapter_title("Ep. 2 - Dungeons and Dragons (ch. 2)", 2.0).as_deref(), Some("Dungeons and Dragons"));
     }
 
     #[test]
@@ -1061,6 +1388,103 @@ mod tests {
         }
     }
 
+    #[test]
+    fn holes_are_unread_numbers_below_the_furthest_read() {
+        let ch = |n: f64, read: bool| Chapter { id: (n * 10.0) as i64, number: n, name: String::new(), group: None, pages: 0, read, last_page: 0, downloaded: false, uploaded_at: 0, from: None };
+        assert_eq!(holes(&[ch(1.0, true), ch(2.0, true), ch(3.0, false)]), None, "unread only after: no hole");
+        assert_eq!(holes(&[ch(1.0, false)]), None, "nothing read");
+        let list = [ch(1.0, true), ch(2.0, false), ch(2.0, false), ch(2.5, false), ch(3.0, true), ch(3.0, false), ch(4.0, false)];
+        assert_eq!(holes(&list), Some((2, 3.0)), "2 and 2.5, each once; 3 read in one copy");
+        assert_eq!(past(71.0), 72.0, "71's parts go with it");
+        assert!(past(71.5) > 71.5 && past(71.5) < 71.6);
+    }
+
+    #[test]
+    fn next_up_is_the_series_with_the_fewest_chapters_left() {
+        let mk = |id: i64, upto: Option<f64>, unread: u32, shelf: Option<&str>| Series { id, shelf: shelf.map(String::from), ..series(upto, unread, 0, 0) };
+        let list = [
+            mk(1, Some(9.0), 1, None),
+            mk(2, Some(8.0), 2, None),
+            mk(3, Some(9.0), 1, Some("dropped")),
+            mk(4, Some(10.0), 0, None),
+            mk(5, None, 10, None),
+            mk(6, Some(9.5), 1, Some("hold")),
+        ];
+        let pick = |current: i64| next_up(&list, current, |_| true).map(|(s, n)| (s.id, n));
+        assert_eq!(pick(9), Some((1, 1)));
+        assert_eq!(pick(1), Some((2, 2)), "not the one being read; not dropped, on hold, caught up or unstarted");
+        assert_eq!(next_up(&list, 9, |s| s.id != 1).map(|(s, _)| s.id), Some(2), "only what is in My space");
+    }
+
+    #[test]
+    fn a_merge_keeps_the_series_read_further() {
+        let a = Series { id: 1, ..series(Some(3.0), 7, 0, 0) };
+        let b = Series { id: 2, ..series(Some(8.0), 2, 0, 0) };
+        assert_eq!(merge_keep(&a, &b), (2, 1));
+        assert_eq!(merge_keep(&b, &a), (2, 1));
+        let c = Series { id: 3, ..series(None, 10, 0, 0) };
+        assert_eq!(merge_keep(&c, &a), (1, 3), "something read beats nothing");
+    }
+
+    #[test]
+    fn the_next_chapters_kept_are_the_first_unread_after_the_furthest_read_one_per_number() {
+        let ch = |id: i64, n: f64, read: bool| Chapter { id, number: n, name: String::new(), group: None, pages: 0, read, last_page: 0, downloaded: false, uploaded_at: 0, from: None };
+        let d = SeriesDetail {
+            series: series(Some(3.0), 3, 0, 0),
+            description: None,
+            chapters: vec![ch(1, 1.0, false), ch(3, 3.0, true), ch(5, 5.0, false), ch(4, 4.0, false), ch(44, 4.0, false), ch(6, 6.0, false)],
+        };
+        assert_eq!(next_unread(&d, 2).iter().map(|c| c.id).collect::<Vec<_>>(), vec![4, 5], "a hole before 3 is not ahead; 4's second copy once");
+    }
+
+    #[test]
+    fn a_description_is_taken_apart_into_readings_tagline_story_and_other_titles() {
+        let d = "Rating: 9.29 \u{2022} Bookmarks: 41.1K\n\n[By the Author that brought you <Return of the Mount Hua Sect>] The great warrior who ended the chaos. He was known as a gentleman... \u{201C}That guy? He\u{2019}s a total scumbag.\u{201D} The shocking truth is finally revealed!\n\nAlternative Titles:\n- \u{6020}\u{5C0A}\n- Secrets of the Grand Master\n- Taejon Birok";
+        let a = about(d);
+        assert_eq!(a.rating.as_deref(), Some("9.29"));
+        assert_eq!(a.bookmarks.as_deref(), Some("41.1K"));
+        assert_eq!(a.tagline.as_deref(), Some("By the Author that brought you \u{201C}Return of the Mount Hua Sect\u{201D}"));
+        assert_eq!(
+            a.paras,
+            vec![
+                Para::Text("The great warrior who ended the chaos. He was known as a gentleman...".into()),
+                Para::Quote("\u{201C}That guy? He\u{2019}s a total scumbag.\u{201D}".into()),
+                Para::Text("The shocking truth is finally revealed!".into()),
+            ]
+        );
+        assert_eq!(a.also, vec!["\u{6020}\u{5C0A}", "Secrets of the Grand Master", "Taejon Birok"]);
+        // Speech inside a sentence stays in it; no numbers, no readings.
+        let b = about("He said \u{201C}no.\u{201D} and left. Then \"Run!\" she cried.");
+        assert_eq!(b.paras.len(), 1, "{:?}", b.paras);
+        assert_eq!((b.rating, b.bookmarks, b.tagline), (None, None, None));
+    }
+
+    #[test]
+    fn recent_puts_series_one_or_two_chapters_from_the_end_first_after_what_you_read_here() {
+        // Progress that came with a series (read to 9 of 10), never opened here.
+        let near = series(Some(9.0), 1, 0, 0);
+        assert_eq!(left_after(&near, None), Some(1));
+        // A half chapter and a gap leave more unread than the numbers say: the numbers win.
+        let gappy = series(Some(9.0), 5, 0, 0);
+        assert_eq!(left_after(&gappy, None), Some(1));
+        let far = series(Some(2.0), 8, 0, 0);
+        assert_eq!(left_after(&far, None), Some(8));
+        assert_eq!(left_after(&series(None, 10, 0, 0), None), None, "nothing read");
+        assert_eq!(place_words(&near, None), "Read to 9 of 10", "how far it came read, not the chapter after");
+        assert_eq!(place_words(&series(Some(9.0), 1, 0, 5), None), "Chapter 10 of 10", "read here: the chapter you are on");
+        let mut keys = [
+            ("not started", recent_key(0, 50, false, None)),
+            ("far", recent_key(0, 40, false, Some(8))),
+            ("caught up", recent_key(0, 30, true, Some(0))),
+            ("read here", recent_key(1_000, 1, false, Some(30))),
+            ("near", recent_key(0, 20, false, Some(1))),
+            ("two left", recent_key(0, 60, false, Some(2))),
+            ("read here lately", recent_key(2_000, 1, false, Some(40))),
+        ];
+        keys.sort_by_key(|k| k.1);
+        let order: Vec<&str> = keys.iter().map(|k| k.0).collect();
+        assert_eq!(order, ["read here lately", "read here", "near", "two left", "far", "caught up", "not started"]);
+    }
     #[test]
     fn only_what_you_did_something_with_is_in_your_space() {
         let mut s = series(None, 10, 0, 0);

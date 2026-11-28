@@ -22,7 +22,10 @@
 //!   header's Select, or ⋯) picks series, and the bar at the bottom deletes them, or only their read
 //!   chapters; ⋯ → "Delete read chapters" does so everywhere. Only this phone's copies go.
 //!
-//! Updates, Recent and Following have a field under the tabs that narrows the list to titles
+//! - **Lists**: your own lists ([`crate::lists`]): each with its covers, how many, the first titles
+//!   and On Home; New list. A list shown on Home is here too.
+//!
+//! Updates, Recent, Following and Lists have a field under the tabs that narrows the list to titles
 //! holding what is typed ([`logic::title_matches`]: any case, any accents, inside words). Following
 //! has a row of shelves (Reading, Plan to read, On hold, Dropped, Done) with their counts; a long
 //! press on a series' row in any list puts it on another shelf.
@@ -46,15 +49,23 @@ use crate::net::Job;
 use crate::shelf::{self, Book};
 use crate::theme::{self as t, PAD, ty};
 
+/// A row of Recent: finished, chapters left, its place in the order, and what it is.
+type RecentRow<'a> = (bool, Option<u32>, (u8, i64, i64), Result<&'a Series, &'a Book>);
+
 /// The fixed top: the title and its keys, then the tabs.
 const TOP: f32 = 104.0;
+/// Genres offered as chips in Following.
+const GENRE_CHIPS: usize = 12;
+
 /// The filter field under the tabs (Updates, Recent, Following).
 const FIELD: f32 = 54.0;
-const TABS: [&str; 4] = ["UPDATES", "RECENT", "FOLLOWING", "DOWNLOADS"];
+const TABS: [&str; 5] = ["UPDATES", "RECENT", "FOLLOWING", "DOWNLOADS", "LISTS"];
 pub const UPDATES: u8 = 0;
 pub const RECENT: u8 = 1;
 pub const FOLLOWING: u8 = 2;
 pub const DOWNLOADS: u8 = 3;
+/// Your own lists ([`crate::lists`]), on Home or not (the owner, 2026-11-26).
+pub const LISTS: u8 = 4;
 /// How far back Updates looks, in days.
 pub const UPDATE_DAYS: u32 = 14;
 /// A series' row in Recent, Following and Downloads: its square cover flush left is as tall. The
@@ -80,6 +91,11 @@ pub struct State {
     pub select: Option<BTreeSet<i64>>,
     /// Downloads: chapters to delete, waiting for the confirm.
     pub confirm: Option<Vec<i64>>,
+    /// The sheet of series in My space twice is open.
+    pub dupes: bool,
+    /// Following shows one genre only (as its sources name it, any case).
+    pub genre: Option<String>,
+    genre_chips: crate::ui::HScroll,
 }
 
 impl State {
@@ -91,11 +107,12 @@ impl State {
         self.sort_menu = false;
         self.shelf_for = None;
         self.confirm = None;
+        self.dupes = false;
         open || self.select.take().is_some()
     }
 
     fn covered(&self) -> bool {
-        self.add_menu || self.more_menu || self.sort_menu || self.shelf_for.is_some() || self.confirm.is_some()
+        self.add_menu || self.more_menu || self.sort_menu || self.shelf_for.is_some() || self.confirm.is_some() || self.dupes
     }
 }
 
@@ -158,14 +175,76 @@ fn cover(cx: &mut kit::Ctx, im: &mut crate::images::Images, s: &Series, x: f32, 
     }
 }
 
+/// What the sheet of series in My space twice asked for.
+enum DupeAct {
+    Merge(i64, i64),
+    NotSame(i64, i64),
+}
+
+/// Pairs of series that look like one: each with its cover, title and where you are, then Merge
+/// (the one read further is kept, [`logic::merge_keep`]) or Not the same. Some(None) when it
+/// closes.
+fn dupes_sheet(cx: &mut kit::Ctx, im: &mut crate::images::Images, pairs: &[(Series, Series)], now: u64) -> Option<Option<DupeAct>> {
+    const SHOWN: usize = 3;
+    let row_h = 60.0;
+    let pair_h = 2.0 * row_h + 8.0 + 44.0 + 24.0;
+    let n = pairs.len().min(SHOWN);
+    let (top, outside) = kit::sheet(cx, 30.0 + 26.0 + 48.0 + n as f32 * pair_h + 8.0);
+    if outside {
+        return Some(None);
+    }
+    let x = PAD + 4.0;
+    let w = WIDTH - 2.0 * x;
+    cx.c.text("Followed twice", x, top + 26.0, Text::new(ty::SECTION, t::INK).semi());
+    cx.c.para("Merge keeps the one read further, with the other's chapters, bell and progress.", x, top + 56.0, w, Text::new(ty::CAPTION, t::INK3).line(1.4), 2);
+    let mut y = top + 30.0 + 26.0 + 48.0;
+    let mut out = None;
+    for (a, b) in pairs.iter().take(SHOWN) {
+        for s in [a, b] {
+            let c = 44.0;
+            cover(cx, im, s, x, y + (row_h - c) / 2.0, c, c, 6.0, now);
+            let tx = x + c + 12.0;
+            let title_t = Text::new(14.5, t::INK).semi();
+            let line_t = Text::new(12.5, t::INK3);
+            let ty0 = y + (row_h - title_t.lh() - 2.0 - line_t.lh()) / 2.0;
+            cx.c.text_fit(&s.title, tx, ty0, x + w - tx, title_t);
+            let line = match (logic::at_chapter(s, None), s.latest) {
+                (Some(n), Some(l)) => format!("Chapter {} of {}", logic::num(n), logic::num(l)),
+                (None, Some(l)) => format!("Not started · {} chapters", logic::num(l)),
+                _ => "No chapters yet".to_string(),
+            };
+            cx.c.text_fit(&line, tx, ty0 + title_t.lh() + 2.0, x + w - tx, line_t);
+            y += row_h;
+        }
+        y += 8.0;
+        let kw = (w - 10.0) / 2.0;
+        if kit::primary(cx, x, y, kw, 44.0, "Merge", None) {
+            out = Some(Some(DupeAct::Merge(a.id, b.id)));
+        }
+        if kit::plain(cx, x + kw + 10.0, y, kw, 44.0, "Not the same", None) {
+            out = Some(Some(DupeAct::NotSame(a.id, b.id)));
+        }
+        y += 44.0 + 24.0;
+    }
+    cx.ui.tap = None;
+    out
+}
+
 pub fn draw(app: &mut App, dt: f32) -> bool {
-    let tab = app.st.space.tab.min(DOWNLOADS);
+    let tab = app.st.space.tab.min(LISTS);
     if app.fresh {
         if !app.library.loading && app.server.is_some() {
             app.ask(Job::Library);
         }
         if tab == UPDATES && !app.updates.loading && app.server.is_some() {
             app.ask(Job::Updates(UPDATE_DAYS));
+        }
+        if tab == LISTS {
+            app.want_lists();
+        }
+        // Series followed twice: asked once a session (and after a merge).
+        if app.duplicates.data.is_none() && !app.duplicates.loading && app.server.is_some() && !app.shot {
+            app.ask(Job::Duplicates);
         }
     }
     // Only what you have done something with: read, followed or downloaded (`logic::in_space`).
@@ -194,6 +273,17 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     let offline = app.library.offline();
     let error = app.library.error.clone().filter(|_| !offline);
     let sort = app.following_sort;
+    // Pairs of series in My space that look like one, with both still here.
+    let pairs: Vec<(Series, Series)> = app
+        .duplicates
+        .data
+        .iter()
+        .flatten()
+        .filter_map(|[a, b]| Some((series.iter().find(|s| s.id == *a)?.clone(), series.iter().find(|s| s.id == *b)?.clone())))
+        .collect();
+    if pairs.is_empty() {
+        app.st.space.dupes = false;
+    }
     let covered = app.st.space.covered();
     let pg = app.page_begin(dt, top_h);
     let mut cx = cx!(app);
@@ -210,11 +300,28 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     let mut retry_saves = false;
     let mut cancel_saves = false;
     let mut start_select = false;
+    let mut list_act: Option<crate::lists::TabAct> = None;
     let selecting = st.select.clone().filter(|_| tab == DOWNLOADS);
     let groups = if tab == DOWNLOADS { app.saver.groups() } else { Vec::new() };
     let mut set_all: Option<bool> = None;
     let mut rows: Vec<crate::sweep::Row> = Vec::new();
     let held_at = if covered { None } else { cx.ui.resting(now).filter(|(_, ns)| *ns >= crate::series::LONG_PRESS_NS).map(|(p, _)| p) };
+    // Series followed twice: one row above Recent and Following, a tap opens the pairs.
+    if (tab == RECENT || tab == FOLLOWING) && !pairs.is_empty() && query.trim().is_empty() {
+        y += 8.0;
+        let h = 56.0;
+        if !covered && cx.pressed(0.0, y, WIDTH, h) {
+            cx.c.rect(0.0, y, WIDTH, h, 0.0, t::WASH);
+        }
+        cx.c.icon("copy", x0 + 12.0, y + h / 2.0, 18.0, t::INK2);
+        let words = if pairs.len() == 1 { "1 series is in My space twice".to_string() } else { format!("{} series are in My space twice", pairs.len()) };
+        let (kw, tapped) = kit::pill(&mut cx, WIDTH - PAD, y + (h - 32.0) / 2.0, "Review", false);
+        cx.c.text_fit(&words, x0 + 36.0, y + (h - Text::new(ty::UI, t::INK).lh()) / 2.0, WIDTH - PAD - kw - 12.0 - x0 - 36.0, Text::new(ty::UI, t::INK));
+        if !covered && (tapped || cx.tap(0.0, y, WIDTH, h)) {
+            st.dupes = true;
+        }
+        y += h;
+    }
     match tab {
         UPDATES => {
             let groups = logic::group_updates(&updates, belled_only, &query, shelf::day_of);
@@ -234,6 +341,44 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 set_all = Some(i == 1);
             }
             y += head_h + 8.0;
+            // Due today: a series whose usual day is today (or whose usual gap ends today) and
+            // whose chapter hasn't come yet ([`crate::rhythm`]).
+            let now_ms = crate::shelf::now_ms();
+            let due: Vec<(&Series, String)> = series
+                .iter()
+                .filter(|s| (!belled_only || s.bell) && logic::title_matches(&s.title, &query) && s.status != "completed")
+                .filter_map(|s| {
+                    let m = app.more.get(&s.id)?;
+                    let u = crate::rhythm::usual(&m.uploads, offset)?;
+                    crate::rhythm::due_today(&u, now_ms, offset).then(|| (s, crate::rhythm::usual_words(&u)))
+                })
+                .collect();
+            if !due.is_empty() {
+                cx.c.text("DUE TODAY", x0, y + 12.0, Text::new(ty::SMALL, t::INK3).semi());
+                y += 34.0;
+                let rh = 56.0;
+                for (s, words) in &due {
+                    if cx.pressed(0.0, y, WIDTH, rh) {
+                        cx.c.rect(0.0, y, WIDTH, rh, 0.0, t::WASH);
+                    }
+                    cover(&mut cx, &mut app.images, s, 0.0, y, rh, rh, 0.0, now);
+                    let tx = rh + 14.0;
+                    let title_t = Text::new(ty::BODY, t::INK).medium();
+                    let line_t = Text::new(12.5, t::INK3);
+                    let ty0 = y + (rh - title_t.lh() - 3.0 - line_t.lh()) / 2.0;
+                    cx.c.text_fit(&s.title, tx, ty0, WIDTH - PAD - tx, title_t);
+                    let line = match s.latest {
+                        Some(l) => format!("{words} · chapter {} next", logic::num((l + 1.0).floor())),
+                        None => words.clone(),
+                    };
+                    cx.c.text_fit(&line, tx, ty0 + title_t.lh() + 3.0, WIDTH - PAD - tx, line_t);
+                    if cx.tap(0.0, y, WIDTH, rh) {
+                        act = Some(Act::Series(s.id));
+                    }
+                    y += rh;
+                }
+                y += 10.0;
+            }
             if groups.is_empty() {
                 y += 30.0;
                 if updates_state.0 {
@@ -344,16 +489,25 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             y += 12.0;
             cx.c.text_fit(&words.join(" · ").to_uppercase(), x0, y, w, Text::new(ty::SMALL, t::INK3).semi());
             y += 30.0;
-            // What is being read, last read first (a belled series' new chapter as of when it
-            // came); then what is finished; never read after, newest added first.
-            let done_of = |s: &Series| logic::finished(s, app.series.get(&s.id).and_then(|l| l.data.as_ref()));
-            let mut rows: Vec<(bool, i64, i64, Result<&Series, &Book>)> = series
+            // What is being read here, last read first (a belled series' new chapter as of when it
+            // came); then what is partway through but never opened here, fewest chapters left
+            // first; then what is caught up; then what is not started ([`logic::recent_key`]).
+            let detail = |s: &Series| app.series.get(&s.id).and_then(|l| l.data.as_ref());
+            let mut rows: Vec<RecentRow> = series
                 .iter()
                 .filter(|s| logic::title_matches(&s.title, &query))
-                .map(|s| (done_of(s), if s.bell && new_of[&s.id] > 0 { s.last_read_at.max(s.updated_at) } else { s.last_read_at }, s.added_at, Ok(s)))
+                .map(|s| {
+                    let done = logic::finished(s, detail(s));
+                    let left = logic::left_after(s, detail(s));
+                    let last = if s.bell && new_of[&s.id] > 0 && s.last_read_at > 0 { s.last_read_at.max(s.updated_at) } else { s.last_read_at };
+                    (done, left, logic::recent_key(last, s.added_at, done, left), Ok(s))
+                })
                 .collect();
-            rows.extend(books.iter().filter(|b| logic::title_matches(&b.title, &query) || logic::title_matches(&b.author, &query)).map(|b| (b.progress >= 0.995, b.opened_ms, b.added_ms, Err(b))));
-            rows.sort_by_key(|r| (r.1 == 0, r.0, std::cmp::Reverse(r.1), std::cmp::Reverse(r.2)));
+            rows.extend(books.iter().filter(|b| logic::title_matches(&b.title, &query) || logic::title_matches(&b.author, &query)).map(|b| {
+                let done = b.progress >= 0.995;
+                (done, None, logic::recent_key(b.opened_ms, b.added_ms, done, None), Err(b))
+            }));
+            rows.sort_by_key(|r| r.2);
             if rows.is_empty() && !query.trim().is_empty() && !(series.is_empty() && books.is_empty()) {
                 y += 40.0;
                 let (h, _) = kit::notice(&mut cx, x0 + 16.0, y, w - 32.0, &format!("Nothing with \u{201C}{}\u{201D} in its title", query.trim()), None, None);
@@ -368,7 +522,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 y += 46.0;
             }
             let rh = ROW_H;
-            for (done, _, _, r) in rows {
+            for (done, left, _, r) in rows {
                 if y + rh < view_top || y > view_bottom {
                     y += rh;
                     continue;
@@ -381,18 +535,20 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 let (title, line, new, last, key, f, row_act, key_act) = match r {
                     Ok(s) => {
                         cover(&mut cx, &mut app.images, s, 0.0, y, cw, rh, 0.0, now);
-                        let line = match (logic::at_chapter(s, app.series.get(&s.id).and_then(|l| l.data.as_ref())), s.latest) {
-                            (Some(n), Some(l)) => format!("Chapter {} of {}", logic::num(n), logic::num(l)),
-                            (Some(n), None) => format!("Chapter {}", logic::num(n)),
-                            (None, _) if s.chapters == 0 => "No chapters yet".into(),
-                            (None, _) => "Chapter 1".into(),
+                        let line = logic::place_words(s, app.series.get(&s.id).and_then(|l| l.data.as_ref()));
+                        // Progress that came with it but never read here: how much is left, not "Not started".
+                        let last = match left {
+                            _ if s.last_read_at > 0 => format!("Last read {}", logic::ago(s.last_read_at, now_ms)),
+                            Some(1) => "1 chapter left".into(),
+                            Some(n) if n > 0 => format!("{n} chapters left"),
+                            Some(_) => "Caught up".into(),
+                            None => "Not started".into(),
                         };
-                        let last = if s.last_read_at > 0 { format!("Last read {}", logic::ago(s.last_read_at, now_ms)) } else { "Not started".into() };
                         if done {
                             // Finished: "Read", and the key opens the series rather than its last chapter again.
                             (s.title.as_str(), "Read".to_string(), 0, last, "Open", 0.0, Act::Series(s.id), Act::Series(s.id))
                         } else {
-                            let key = if s.last_read_at > 0 { "Continue" } else { "Start" };
+                            let key = if s.last_read_at > 0 || left.is_some() { "Continue" } else { "Start" };
                             (s.title.as_str(), line, new_of[&s.id], last, key, logic::read_fraction(s), Act::Series(s.id), Act::Continue(s.id))
                         }
                     }
@@ -447,7 +603,10 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             y += 10.0;
             let ht = Text::new(ty::UI, t::INK2);
             let head_h = 40.0;
-            let shown = series.iter().filter(|s| st.shelf.is_none_or(|sh| logic::shelf_of(s) == sh) && logic::title_matches(&s.title, &query)).count();
+            let genre_now = st.genre.clone();
+            let mut pick_genre: Option<Option<String>> = None;
+            let genre_of = |s: &Series| genre_now.as_ref().is_none_or(|g| app.more.get(&s.id).is_some_and(|m| m.genres.iter().any(|x| x.eq_ignore_ascii_case(g))));
+            let shown = series.iter().filter(|s| st.shelf.is_none_or(|sh| logic::shelf_of(s) == sh) && genre_of(s) && logic::title_matches(&s.title, &query)).count();
             let count = match (shown == series.len(), series.len()) {
                 (true, 1) => "1 series".to_string(),
                 (true, n) => format!("{n} series"),
@@ -471,8 +630,23 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             if let Some(i) = kit::chip_row(&mut cx, &mut st.chips, y, &chips, dt) {
                 st.shelf = if i == 0 { None } else { Some(Shelf::ALL[i - 1]) };
             }
-            y += 32.0 + 14.0;
-            let mut list: Vec<Series> = series.iter().filter(|s| st.shelf.is_none_or(|sh| logic::shelf_of(s) == sh) && logic::title_matches(&s.title, &query)).cloned().collect();
+            y += 32.0 + 10.0;
+            // The genres your series have most, as their sources name them.
+            let genres = logic::top_genres(series.iter().filter_map(|s| app.more.get(&s.id)).map(|m| m.genres.as_slice()), GENRE_CHIPS);
+            if !genres.is_empty() {
+                let mut chips: Vec<(String, bool, Option<Rgba>)> = vec![("Any genre".to_string(), st.genre.is_none(), None)];
+                chips.extend(genres.iter().map(|(g, n)| (format!("{g} {n}"), st.genre.as_ref().is_some_and(|x| x.eq_ignore_ascii_case(g)), None)));
+                if let Some(i) = kit::chip_row(&mut cx, &mut st.genre_chips, y, &chips, dt) {
+                    pick_genre = Some(if i == 0 { None } else { Some(genres[i - 1].0.clone()) });
+                }
+                y += 32.0 + 14.0;
+            } else {
+                y += 4.0;
+            }
+            let mut list: Vec<Series> = series.iter().filter(|s| st.shelf.is_none_or(|sh| logic::shelf_of(s) == sh) && genre_of(s) && logic::title_matches(&s.title, &query)).cloned().collect();
+            if let Some(g) = pick_genre.take() {
+                st.genre = g;
+            }
             logic::sort_following(&mut list, sort);
             if list.is_empty() && !series.is_empty() {
                 y += 30.0;
@@ -528,7 +702,13 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 let block = title_t.lh() + 5.0 + line_t.lh();
                 let ty0 = y + (rh - block) / 2.0;
                 cx.c.text_fit(&s.title, tx, ty0, tw, title_t);
-                let updated = if s.updated_at > 0 { format!("{} Updated", logic::local_date(s.updated_at)) } else { format!("Added {}", logic::local_date(s.added_at)) };
+                // On a break (six weeks without a chapter): said instead of the date.
+                let paused = app.more.get(&s.id).filter(|m| crate::rhythm::on_break(&m.uploads, &s.status, crate::shelf::now_ms())).and_then(|m| crate::rhythm::words(&m.uploads, &s.status, crate::shelf::now_ms(), offset));
+                let updated = match paused {
+                    Some(w) => w,
+                    None if s.updated_at > 0 => format!("{} Updated", logic::local_date(s.updated_at)),
+                    None => format!("Added {}", logic::local_date(s.added_at)),
+                };
                 cx.c.text_fit(&updated, tx, ty0 + title_t.lh() + 5.0, tw, line_t);
                 if held_on(held_at, y, rh, cx.c.dy) {
                     cx.ui.swallow();
@@ -538,6 +718,11 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 }
                 y += rh;
             }
+        }
+        LISTS => {
+            let all: Vec<Series> = app.library.data.clone().unwrap_or_default();
+            let lists = (app.lists.data.as_deref(), app.lists.loading && app.lists.data.is_none());
+            y = crate::lists::tab(&mut cx, &mut app.images, &lists, &all, &query, y, now, &mut list_act);
         }
         _ => {
             // What is on this phone, from its own folder: no server needed.
@@ -675,11 +860,17 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             }
         }
         let ty_ = top + 62.0;
-        let tt = Text::new(13.5, t::INK3).medium();
+        // Spread across the width, never closer than 14 apart; the words a little smaller only when
+        // the five don't fit so (a narrow phone).
+        let room = WIDTH - 2.0 * PAD - 14.0 * (TABS.len() - 1) as f32;
+        let tt = [13.5, 13.0, 12.5, 12.0]
+            .iter()
+            .map(|&size| Text::new(size, t::INK3).medium())
+            .find(|&tt| TABS.iter().map(|w| cx.c.measure(w, tt)).sum::<f32>() <= room)
+            .unwrap_or(Text::new(11.5, t::INK3).medium());
         let mut x = PAD;
-        // Spread across the width, never closer than 16 apart.
         let words_w: f32 = TABS.iter().map(|w| cx.c.measure(w, tt)).sum();
-        let gap = ((WIDTH - 2.0 * PAD - words_w) / (TABS.len() - 1) as f32).clamp(16.0, 28.0);
+        let gap = ((WIDTH - 2.0 * PAD - words_w) / (TABS.len() - 1) as f32).clamp(14.0, 28.0);
         for (i, words) in TABS.iter().enumerate() {
             let on = i as u8 == tab;
             let tw = cx.c.text(words, x, ty_ + (38.0 - tt.lh()) / 2.0, if on { tt.color(t::INK) } else { tt });
@@ -702,6 +893,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             let hint = match tab {
                 UPDATES => "Find in updates",
                 RECENT => "Find in Recent",
+                LISTS => "Find in Lists",
                 _ => "Find in Following",
             };
             kit::inline(&mut cx, "space-filter", fx + 36.0, fy, fw - 36.0 - 14.0 - clear_w, fh, hint, &mut q, Kb::Text, Text::new(ty::UI, t::INK));
@@ -728,8 +920,10 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     let mut add_books = false;
     let mut to_notes = false;
     let mut to_stats = false;
+    let mut to_wrapped = false;
     let mut new_sort = None;
     let mut new_shelf: Option<(i64, Shelf)> = None;
+    let mut dupe_act: Option<DupeAct> = None;
     let mut delete_read_all = false;
     let mut confirmed: Option<Vec<i64>> = None;
     if covered {
@@ -750,7 +944,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             }
         } else if st.more_menu {
             // On Downloads, its own two first.
-            let items: &[&str] = if tab == DOWNLOADS { &["Select", "Delete read chapters", "Highlights", "Reading time"] } else { &["Highlights", "Reading time"] };
+            let items: &[&str] = if tab == DOWNLOADS { &["Select", "Delete read chapters", "Highlights", "Reading time", "Last month's Wrapped"] } else { &["Highlights", "Reading time", "Last month's Wrapped"] };
             let skip = if tab == DOWNLOADS { 2 } else { 0 };
             match kit::menu(&mut cx, top, items) {
                 Some(0) if skip == 2 => {
@@ -767,6 +961,10 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 }
                 Some(i) if i == skip + 1 => {
                     to_stats = true;
+                    st.more_menu = false;
+                }
+                Some(i) if i == skip + 2 => {
+                    to_wrapped = true;
                     st.more_menu = false;
                 }
                 Some(_) => st.more_menu = false,
@@ -788,6 +986,12 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                     confirmed = Some(ids);
                 }
                 Some(false) => st.confirm = None,
+                None => {}
+            }
+        } else if st.dupes {
+            match dupes_sheet(&mut cx, &mut app.images, &pairs, now) {
+                Some(Some(a)) => dupe_act = Some(a),
+                Some(None) => st.dupes = false,
                 None => {}
             }
         } else if let Some(id) = st.shelf_for {
@@ -869,9 +1073,21 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         if t_ == UPDATES && !app.updates.loading {
             app.ask(Job::Updates(UPDATE_DAYS));
         }
+        if t_ == LISTS {
+            app.want_lists();
+        }
     }
     if add_books {
         app.host.pick_books();
+    }
+    if let Some(a) = list_act.filter(|_| !covered) {
+        crate::lists::tab_act(app, a);
+        return true;
+    }
+    match dupe_act {
+        Some(DupeAct::Merge(a, b)) => app.merge(a, b),
+        Some(DupeAct::NotSame(a, b)) => app.not_same(a, b),
+        None => {}
     }
     match act {
         Some(Act::Series(id)) => app.push(Route::Series(id)),
@@ -895,6 +1111,9 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 app.push(Route::Notes);
             } else if to_stats {
                 app.push(Route::Stats);
+            } else if to_wrapped {
+                let (y, m, _) = crate::wrapped_stats::date_of_day(shelf::day_of(shelf::now_ms()));
+                crate::wrapped::open(app, crate::wrapped_stats::Period::month(y, m).before());
             } else if let Some(i) = tab_hit {
                 app.go_tab(i);
             }

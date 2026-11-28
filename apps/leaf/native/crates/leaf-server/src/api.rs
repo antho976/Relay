@@ -22,11 +22,14 @@
 //! | `GET /v1/events` | `[Event]`, newest first; `?since=<ms>` the ones after, oldest first |
 //! | `POST /v1/series/{id}/bell` [`Bell`] | turns its new-chapter notices on or off |
 //! | `POST /v1/series/{id}/watch` [`Bell`] | a series only on Webtoon: one notice ("elsewhere") when another source has it |
-//! | `POST /v1/series/{id}/read` [`ReadBefore`] | marks every chapter below a number read |
+//! | `POST /v1/series/{id}/read` [`ReadBefore`] | marks every chapter below a number read (and, asked, every one from it unread) |
 //! | `GET /v1/updates?days=14` | `[Update]`, chapters that arrived, newest first |
 //! | `POST /v1/chapters/{id}/read` [`ChapterRead`] | marks that chapter number read or unread |
 //! | `POST /v1/series/{id}/shelf` [`ShelfSet`] | puts it on a shelf |
 //! | `GET /v1/series/{id}/alternatives` | `[Alternative]`: other entries for the work |
+//! | `GET /v1/duplicates` | `[[a, b]]`: followed series that look like one work |
+//! | `POST /v1/duplicates/dismiss` `[a, b]` | "Not the same": that pair is never suggested again |
+//! | `POST /v1/series/{id}/merge` [`Merge`] | the other series made part of this one (its copies, bell, shelf and progress) |
 //! | `POST /v1/series/{id}/repin` [`Repin`] | reads it from another entry; answers [`Series`] |
 //! | `GET /v1/health` | `[SourceHealth]` |
 //! | `GET` / `POST /v1/backup` | the latest nightly backup / one made now (JSON) |
@@ -43,6 +46,8 @@
 //! | `GET /v1/series/{id}/also` | `[Rec]`: "Readers also like", kept a day |
 //! | `GET /v1/app/latest` | [`AppLatest`]; 404 when the server holds no app |
 //! | `GET /v1/app/apk` | the app (`application/vnd.android.package-archive`) |
+//! | `GET` / `POST /v1/lists` `[List]` | your own lists; a POST keeps the whole set sent, tidied, and answers it |
+//! | `GET /v1/phone/files`, `PUT` / `GET /v1/phone/files/{kind}/{name}` | the phone's backup of its books (`phone.rs`) |
 //!
 //! `/v1/library` and `/v1/series/{id}` send each series with `paid` ([`leaf_proto::PaidAhead`] or
 //! null, less the chapters the series has now), `watch` (null unless only Webtoon has it, then
@@ -56,7 +61,7 @@ use leaf_proto::{AnilistToken, AppLatest, Bell, ChapterRead, DownloadIds, Follow
 use serde::Serialize;
 use tiny_http::{Header, Method, Request, Response};
 
-use crate::autopilot::{Ctx, Scope, log};
+use crate::autopilot::{Ctx, NO_SUCH_PAGE, Scope, log};
 use crate::promo::PageOut;
 
 pub struct Api {
@@ -160,6 +165,27 @@ impl Api {
             };
             return;
         }
+        // The phone's backup (`phone.rs`): files in and out as bytes, not JSON.
+        if authorised && parts.len() >= 3 && parts[..3] == ["v1", "phone", "files"] {
+            let data = &self.ctx.data;
+            let reply = match (&method, &parts[3..]) {
+                (Method::Get, []) => json(&crate::phone::list(data)),
+                (Method::Put, [kind, name]) => match crate::phone::put(data, kind, &percent_decode(name), req.as_reader()) {
+                    Ok(n) => json(&serde_json::json!({ "ok": true, "size": n })),
+                    Err((code, why)) => fail(code, &why),
+                },
+                (Method::Get, [kind, name]) => match crate::phone::file(data, kind, &percent_decode(name)).and_then(|p| std::fs::File::open(p).ok()) {
+                    Some(f) => {
+                        let _ = req.respond(Response::from_file(f).with_chunked_threshold(usize::MAX).with_header(header("content-type", "application/octet-stream")));
+                        return;
+                    }
+                    None => fail(404, "not kept"),
+                },
+                _ => fail(404, "no such request"),
+            };
+            let _ = req.respond(reply);
+            return;
+        }
         let reply = if parts.as_slice() == ["v1", "ping"] {
             json(&serde_json::json!({ "ok": true }))
         } else if !authorised {
@@ -193,6 +219,24 @@ impl Api {
                 Ok(json(&ctx.updates(days)))
             }
             (Method::Get, ["v1", "health"]) => Ok(json(&ctx.health())),
+            (Method::Get, ["v1", "server"]) => Ok(json(&ctx.server_json())),
+            (Method::Get, ["v1", "lists"]) => Ok(json(&ctx.lists())),
+            (Method::Post, ["v1", "lists"]) => serde_json::from_str::<Vec<leaf_proto::List>>(body).map_err(|e| format!("lists: {e}")).map(|l| json(&ctx.set_lists(l))),
+            (Method::Get, ["v1", "history"]) => Ok(json(&ctx.history(query_param(url, "since").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0)))),
+            (Method::Post, ["v1", "settings", "disk"]) => serde_json::from_str::<leaf_proto::DiskCap>(body).map_err(|e| format!("disk: {e}")).map(|d| {
+                ctx.set_disk_cap(d.cap_gb);
+                // Measured and cleaned now, off this request, rather than at the next pass.
+                let c = self.ctx.clone();
+                std::thread::spawn(move || c.disk_pass());
+                json(&ctx.room())
+            }),
+            (Method::Post, ["v1", "series", _, "rating"]) => {
+                let Some(i) = id(2) else { return fail(400, "bad id") };
+                serde_json::from_str::<leaf_proto::Stars>(body).map_err(|e| format!("rating: {e}")).and_then(|r| ctx.set_stars(i, r.stars)).map(|_| json(&serde_json::json!({ "ok": true })))
+            }
+            (Method::Post, ["v1", "chapters", _, "elsewhere"]) => {
+                id(2).ok_or("bad id".to_string()).and_then(|c| ctx.read_elsewhere(c)).map(|n| json(&serde_json::json!({ "ok": true, "count": n })))
+            }
             (Method::Post, ["v1", "chapters", _, "read"]) => {
                 let Some(c) = id(2) else { return fail(400, "bad id") };
                 serde_json::from_str::<ChapterRead>(body).map_err(|e| format!("read: {e}")).and_then(|r| ctx.mark_chapter(c, r.read)).map(|_| json(&serde_json::json!({ "ok": true })))
@@ -241,6 +285,15 @@ impl Api {
             }
             (Method::Get, ["v1", "series", _]) => id(2).ok_or("bad id".to_string()).and_then(|i| ctx.detail_json(i)).map(|d| json(&d)),
             (Method::Delete, ["v1", "series", _]) => id(2).ok_or("bad id".to_string()).and_then(|i| ctx.unfollow(i)).map(|_| json(&serde_json::json!({ "ok": true }))),
+            (Method::Get, ["v1", "duplicates"]) => Ok(json(&ctx.duplicates())),
+            (Method::Post, ["v1", "duplicates", "dismiss"]) => serde_json::from_str::<[i64; 2]>(body).map_err(|e| format!("dismiss: {e}")).map(|[a, b]| {
+                ctx.not_duplicates(a, b);
+                json(&serde_json::json!({ "ok": true }))
+            }),
+            (Method::Post, ["v1", "series", _, "merge"]) => {
+                let Some(keep) = id(2) else { return fail(400, "bad id") };
+                serde_json::from_str::<leaf_proto::Merge>(body).map_err(|e| format!("merge: {e}")).and_then(|m| ctx.merge(keep, m.other)).map(|_| json(&serde_json::json!({ "ok": true })))
+            }
             (Method::Get, ["v1", "series", _, "cover"]) => {
                 let manga = id(2).and_then(|i| ctx.store.lock().ok()?.work(i)).map(|w| w.manga_id);
                 manga.ok_or("no such series".to_string()).and_then(|m| ctx.suwa.bytes(&format!("/api/v1/manga/{m}/thumbnail"))).map(|(b, k)| image(b, &k))
@@ -298,7 +351,7 @@ impl Api {
                 let Some(i) = id(2) else { return fail(400, "bad id") };
                 serde_json::from_str::<ReadBefore>(body)
                     .map_err(|e| format!("read: {e}"))
-                    .and_then(|r| ctx.read_before(i, r.before))
+                    .and_then(|r| ctx.read_before(i, r.before, r.unread_after))
                     .map(|n| json(&serde_json::json!({ "ok": true, "marked": n })))
             }
             (Method::Get, ["v1", "chapters", _, "pages"]) => {
@@ -308,9 +361,13 @@ impl Api {
                 let (Some(c), Some(n)) = (id(2), id(4)) else { return fail(400, "bad page") };
                 let skip = query_param(url, "promo").as_deref() != Some("1");
                 let got = ctx.page_out(c, n.max(0) as u32, skip);
-                if got.is_err() {
-                    // The phone asks again; the list is fetched afresh, from another source if
-                    // this one keeps refusing.
+                // The phone asks again; the list is fetched afresh, from another source if this one
+                // keeps refusing. Not for a page past the list's end: that is the phone's count out
+                // of date, and asking the sites again for it turned one chapter over between three
+                // of them, page by page (2026-11-26).
+                if let Err(e) = &got
+                    && e != NO_SUCH_PAGE
+                {
                     ctx.forget_pages(c);
                 }
                 got.map(|p| match p {
