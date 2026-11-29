@@ -469,15 +469,22 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 y += 14.0;
                 let n = d.chapters.len();
                 let ht = Text::new(ty::UI, t::INK).semi();
-                cx.c.text(&logic::chapters_words(n), x0, y, ht);
-                let ot = Text::new(13.0, t::INK2).right();
-                let words = if oldest { "Oldest" } else { "Newest" };
-                let ow = cx.c.measure(words, ot);
-                cx.c.text(words, WIDTH - PAD - 24.0, y + 1.0, ot);
-                cx.c.icon("transfer", WIDTH - PAD - 8.0, y + ht.lh() / 2.0, 15.0, t::INK2);
-                if !covered && cx.tap(WIDTH - PAD - 34.0 - ow, y - 12.0, ow + 34.0 + PAD, ht.lh() + 24.0) {
-                    flip = true;
-                }
+                // None yet: said, with what to do, and no order to choose.
+                let ow = if n == 0 {
+                    y += cx.c.para("No source has a chapter of it yet. Follow it to hear when one comes.", x0, y, w, Text::new(ty::UI, t::INK2).line(1.45), 3) - ht.lh();
+                    0.0
+                } else {
+                    cx.c.text(&logic::chapters_words(n), x0, y, ht);
+                    let ot = Text::new(13.0, t::INK2).right();
+                    let words = if oldest { "Oldest" } else { "Newest" };
+                    let ow = cx.c.measure(words, ot);
+                    cx.c.text(words, WIDTH - PAD - 24.0, y + 1.0, ot);
+                    cx.c.icon("transfer", WIDTH - PAD - 8.0, y + ht.lh() / 2.0, 15.0, t::INK2);
+                    if !covered && cx.tap(WIDTH - PAD - 34.0 - ow, y - 12.0, ow + 34.0 + PAD, ht.lh() + 24.0) {
+                        flip = true;
+                    }
+                    ow
+                };
                 // Where a jump to your place goes in this line, drawn once the rows say where it is.
                 let jump_at = (x0 + cx.c.measure(&logic::chapters_words(n), ht) + 12.0, y, WIDTH - PAD - 34.0 - ow - 12.0);
                 y += ht.lh() + 12.0;
