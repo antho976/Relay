@@ -50,6 +50,9 @@ const LONE_NUMBER: f64 = 50.0;
 /// The start of the error a background request answers while its source is paused: not the
 /// source's failure, so it never counts toward moving a series.
 pub const PAUSED: &str = "paused: ";
+/// The end of the error a phone's request answers when its source's ceilings are full: our own
+/// refusal, not the source's failure.
+pub const BUSY: &str = "is busy: too many requests this minute, try again shortly";
 /// Chapters of one source in Suwayomi's download queue at a time.
 const DOWNLOADING_PER_SOURCE: usize = 2;
 /// Chapter pictures made per hourly pass (more when asked for by the phone, a few a minute).
@@ -433,7 +436,7 @@ impl Ctx {
     /// [`Ctx::ask`] for a kind of request counted apart (a page list, a picture).
     pub(crate) fn ask_as<T>(&self, source: &str, lane: Lane, kind: Kind, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
         let wait = match lane {
-            Lane::Fore => self.budget.fore(source, kind, now_ms()).map_err(|_| format!("{source} is busy: too many requests this minute, try again shortly"))?,
+            Lane::Fore => self.budget.fore(source, kind, now_ms()).map_err(|_| format!("{source} {BUSY}"))?,
             Lane::Back => self.budget.book_as(source, kind, now_ms()).map_err(|until| format!("{PAUSED}{source} asked for fewer requests (until {until})"))?,
         };
         if wait > 0 {
@@ -446,7 +449,11 @@ impl Ctx {
             log(&format!("{source}: background work paused for {} min: {e}", (p.until - p.last_at) / 60_000));
             self.store().set(&format!("pause:{source}"), &p.encode());
         }
-        r
+        // The source asking for fewer requests is not its failure: never counted toward a move.
+        match r {
+            Err(e) if lane == Lane::Back && crate::budget::looks_limited(&e) => Err(format!("{PAUSED}{source} asked for fewer requests: {e}")),
+            r => r,
+        }
     }
 
     /// Pauses kept from before a restart.
@@ -656,7 +663,10 @@ impl Ctx {
             return Ok(v);
         }
         let r = self.ask(&src.name, Lane::Fore, || self.suwa.search(&src.id, query));
-        self.note_source(&src.name, r.as_ref().err());
+        // Our own budget's refusal says nothing of the source.
+        if !matches!(&r, Err(e) if e.ends_with(BUSY)) {
+            self.note_source(&src.name, r.as_ref().err());
+        }
         let found = keep_matching(r?, query);
         let mut cache = self.search_cache.lock().unwrap_or_else(|p| p.into_inner());
         cache.retain(|_, (at, _)| now - *at < SEARCH_KEEP_MS);
@@ -2363,6 +2373,24 @@ mod tests {
         assert_eq!(plausible_latest(&[200.0]), Some(200.0), "a source with one chapter still has a latest");
         assert_eq!(plausible_latest(&(300..=350).chain(1..=10).map(f64::from).collect::<Vec<_>>()), Some(350.0));
         assert_eq!(plausible_latest(&[]), None);
+    }
+
+    #[test]
+    fn a_rate_limit_and_our_own_busy_refusal_are_not_the_sources_failure() {
+        // A 429 came back as the source's own error, so the pass counted it toward moving the
+        // series (once the source had failed for a day); a search refused by our budget was
+        // kept as the source's error in health (review 2026-11-28, #7).
+        let c = Ctx::for_test(std::env::temp_dir().join(format!("leaf-limited-{}", std::process::id())));
+        let e = c.ask("MangaFire", Lane::Back, || Err::<(), _>("HTTP 429 Too Many Requests".to_string())).unwrap_err();
+        assert!(e.starts_with(PAUSED), "{e}");
+        let e = c.ask("Flame", Lane::Back, || Err::<(), _>("connection refused".to_string())).unwrap_err();
+        assert!(!e.starts_with(PAUSED), "a real failure still counts: {e}");
+        let e = c.ask("Comick", Lane::Fore, || Err::<(), _>("HTTP 429".to_string())).unwrap_err();
+        assert_eq!(e, "HTTP 429", "the phone is told what the source said");
+        while c.budget.fore("Asura Scans", Kind::Api, now_ms()).is_ok() {}
+        let src = crate::suwa::Source { id: "1".into(), name: "Asura Scans".into() };
+        assert!(c.search_one(&src, "Nano Machine", now_ms()).unwrap_err().ends_with(BUSY));
+        assert!(c.store().health().iter().all(|(name, _, _, err)| name != "Asura Scans" || err.is_none()), "{:?}", c.store().health());
     }
 
     #[test]
