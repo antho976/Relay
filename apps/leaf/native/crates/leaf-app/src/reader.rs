@@ -1070,7 +1070,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     if r.overlay {
         let mut cx = cx!(app);
         let top = cx.c.inset_top;
-        cx.c.rect(-1000.0, 0.0, WIDTH + 2000.0, top + 60.0, 0.0, t::GLASS);
+        cx.c.rect(-1000.0, 0.0, WIDTH + 2000.0, top + 60.0, 0.0, t::S1);
         if kit::icon_key(&mut cx, 6.0, top + 8.0, "arrow-left") {
             back = true;
         }
@@ -1101,7 +1101,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         // The bottom: the chapter's progress as a thin line, the chapters around it, auto-scroll,
         // then the dimmer.
         let by = cx.c.h - bottom_bar;
-        cx.c.rect(-1000.0, by, WIDTH + 2000.0, bottom_bar, 0.0, t::GLASS);
+        cx.c.rect(-1000.0, by, WIDTH + 2000.0, bottom_bar, 0.0, t::S1);
         // A finger along the line (it starts sideways on it) moves through the chapter: the page
         // under the finger comes to the top, said in a tag above the line while it moves.
         let scrub = pages.filter(|n| *n > 1).and_then(|n| {
