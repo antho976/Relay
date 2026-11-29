@@ -940,7 +940,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             rec_act = crate::recs::sheet(&mut cx, &mut app.images, s, now);
         } else if st.menu {
             let shelf_words = format!("Shelf: {}", on_shelf.words());
-            match kit::menu(&mut cx, top + 52.0, &["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, "Wrong series?", "Remove from My space"]) {
+            match kit::menu_ending(&mut cx, top + 52.0, &["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, "Wrong series?", "Remove from My space"], true) {
                 Some(0) => {
                     st.menu = false;
                     st.select = Some(BTreeSet::new());

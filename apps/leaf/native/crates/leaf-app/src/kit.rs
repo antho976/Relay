@@ -334,22 +334,33 @@ pub fn confirm(cx: &mut Ctx, title: &str, body: &str, act: &str) -> Option<bool>
 /// A small menu dropped from a key at the top right: one row per item. Some(i) for a row,
 /// Some(usize::MAX) for a tap outside (it closes).
 pub fn menu(cx: &mut Ctx, top: f32, items: &[&str]) -> Option<usize> {
+    menu_ending(cx, top, items, false)
+}
+
+/// A menu whose last item takes something away ("Remove from My space"): set apart by a gap and
+/// said in the danger colour, so it isn't hit for its neighbour.
+pub fn menu_ending(cx: &mut Ctx, top: f32, items: &[&str], danger_last: bool) -> Option<usize> {
     let saved_dy = cx.c.dy;
     cx.c.dy = 0.0;
     cx.ui.cover();
     let w = 200.0;
     let rh = 48.0;
-    let h = rh * items.len() as f32 + 8.0;
+    let gap = if danger_last { 9.0 } else { 0.0 };
+    let h = rh * items.len() as f32 + 8.0 + gap;
     let x = WIDTH - 12.0 - w;
     cx.c.shadow(x, top, w, h, 12.0, 18.0, Rgba::hex(0x000000).a(0.5));
     cx.c.rect(x, top, w, h, 12.0, t::S2);
     let mut out = None;
     for (i, item) in items.iter().enumerate() {
-        let y = top + 4.0 + rh * i as f32;
+        let last = danger_last && i + 1 == items.len();
+        let y = top + 4.0 + rh * i as f32 + if last { gap } else { 0.0 };
+        if last {
+            cx.c.rect(x + 12.0, y - gap / 2.0 - 0.5, w - 24.0, 1.0, 0.0, t::INK.a(0.08));
+        }
         if cx.pressed(x, y, w, rh) {
             cx.c.rect(x + 4.0, y, w - 8.0, rh, 8.0, t::WASH);
         }
-        let tt = Text::new(ty::BODY, t::INK);
+        let tt = Text::new(ty::BODY, if last { t::DANGER } else { t::INK });
         cx.c.text(item, x + 16.0, y + (rh - tt.lh()) / 2.0, tt);
         if cx.tap(x, y, w, rh) {
             out = Some(i);
