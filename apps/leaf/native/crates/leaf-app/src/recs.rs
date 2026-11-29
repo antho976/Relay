@@ -329,9 +329,9 @@ pub fn act(app: &mut App, a: Act) {
         // Its first chapter, whatever it is numbered.
         Act::Read => app.adopt_rec(&r, Then::Read(f64::NEG_INFINITY, 0)),
         Act::Hide => {
+            // Told to the server once the Undo is over (it has no way back).
             app.drop_rec(r.anilist_id);
-            app.ask(Job::HideRec(r.anilist_id));
-            app.toast(&format!("{} won't be suggested again", r.title));
+            app.toast_undo(&format!("{} won't be suggested again", r.title), crate::app::Undo::Hide(r.anilist_id));
         }
         Act::Fewer(tag) => {
             app.ask(Job::RecTag(tag.clone(), true));

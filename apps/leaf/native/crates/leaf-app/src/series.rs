@@ -1282,6 +1282,8 @@ fn mark_many(app: &mut App, series: i64, ids: &[i64], read: bool) {
     let sel: BTreeSet<i64> = ids.iter().copied().collect();
     let last = d.chapters.iter().rposition(|c| sel.contains(&c.id));
     let prefix = last.is_some_and(|l| d.chapters[..=l].iter().all(|c| sel.contains(&c.id)));
+    // What changes, as it was: Undo on the toast puts it back.
+    let was: Vec<(i64, bool)> = d.chapters.iter().filter(|c| sel.contains(&c.id) && c.read != read).map(|c| (c.id, c.read)).collect();
     match last {
         Some(l) if read && prefix && ids.len() > 1 => {
             let before = d.chapters.get(l + 1).map_or(d.chapters[l].number + 1.0, |c| c.number);
@@ -1294,7 +1296,7 @@ fn mark_many(app: &mut App, series: i64, ids: &[i64], read: bool) {
         }
     }
     let n = ids.len();
-    app.toast(&format!("{} marked {}", logic::chapters_words(n), if read { "read" } else { "unread" }));
+    app.toast_undo(&format!("{} marked {}", logic::chapters_words(n), if read { "read" } else { "unread" }), crate::app::Undo::Read { series, was });
 }
 
 /// "Select range…": the first and last chapter, then Select (Some((from, to, false))) or

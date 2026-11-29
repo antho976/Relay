@@ -568,15 +568,29 @@ pub fn choices(cx: &mut Ctx, title: &str, sub: Option<&str>, items: &[(&str, boo
     out
 }
 
-/// A short message at the bottom of the screen ("Copied").
-pub fn toast(c: &mut Canvas, words: &str, bottom: f32) {
+/// Where a toast lies on the screen: its box (x, y, w) and, with a key ("Undo"), the key's
+/// [x, y, w, h], so its tap can be taken before the page's.
+pub fn toast_layout(c: &mut Canvas, words: &str, key: Option<&str>, bottom: f32) -> (f32, f32, f32, Option<[f32; 4]>) {
+    let tt = Text::new(ty::UI, t::INK).medium();
+    let key_w = key.map_or(0.0, |k| c.measure(k, tt.semi()) + 32.0);
+    let w = (c.measure(words, tt) + 32.0 + key_w).min(WIDTH - 32.0);
+    let (x, y) = ((WIDTH - w) / 2.0, bottom - 44.0 - 16.0);
+    (x, y, w, key.map(|_| [x + w - key_w, y - 4.0, key_w, 52.0]))
+}
+
+/// A short message at the bottom of the screen ("Copied"), with a key at its end when there is
+/// something to undo.
+pub fn toast(c: &mut Canvas, words: &str, key: Option<&str>, bottom: f32) {
     let saved = c.dy;
     c.dy = 0.0;
     let tt = Text::new(ty::UI, t::INK).medium();
-    let w = (c.measure(words, tt) + 32.0).min(WIDTH - 32.0);
-    let (x, y) = ((WIDTH - w) / 2.0, bottom - 44.0 - 16.0);
+    let (x, y, w, kb) = toast_layout(c, words, key, bottom);
     c.rect(x, y, w, 44.0, 12.0, t::S3);
-    c.text_fit(words, x + 16.0, y + (44.0 - tt.lh()) / 2.0, w - 32.0, tt);
+    let words_w = w - 32.0 - kb.map_or(0.0, |k| k[2]);
+    c.text_fit(words, x + 16.0, y + (44.0 - tt.lh()) / 2.0, words_w, tt);
+    if let (Some(k), Some([kx, _, kw, _])) = (key, kb) {
+        c.text(k, kx + kw / 2.0, y + (44.0 - tt.lh()) / 2.0, tt.semi().color(t::ACCENT).center());
+    }
     c.dy = saved;
 }
 

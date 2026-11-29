@@ -267,6 +267,17 @@ impl<T> Loaded<T> {
     }
 }
 
+/// What a toast's Undo puts back.
+pub enum Undo {
+    /// Chapters marked read or unread together: each one's state before.
+    Read { series: i64, was: Vec<(i64, bool)> },
+    /// A pick let go of ("Not interested"): told to the server only once the Undo is over.
+    Hide(i64),
+}
+
+/// How long a toast with Undo shows.
+pub const UNDO_TOAST_NS: u64 = 5_000_000_000;
+
 #[derive(Default)]
 pub struct States {
     pub connect: crate::connect::State,
@@ -575,6 +586,8 @@ pub struct App {
     pub update_later: Option<(u32, i64)>,
     /// A short message at the bottom, until this time.
     toast: Option<(String, u64)>,
+    /// What the toast's Undo puts back, while it shows.
+    toast_undo: Option<Undo>,
     /// A field just let go of its keyboard with Done: its page acts on it (Search searches).
     pub typed_done: Option<&'static str>,
     /// The field that last let go of its keyboard with Done, on the page it was on: text the
@@ -700,6 +713,7 @@ impl App {
             update_checked_ms: config.update_checked_ms,
             update_later: config.update_later,
             toast: None,
+            toast_undo: None,
             typed_done: None,
             let_go: None,
             keyboard_up: false,
@@ -732,9 +746,50 @@ impl App {
 
     /// Show a short message at the bottom for a few seconds.
     pub fn toast(&mut self, words: &str) {
+        self.settle_undo();
         let until = self.now_ns + 2_600_000_000;
         self.toast = Some((words.to_string(), until));
         self.wake_at(until);
+    }
+
+    /// A toast with Undo at its end, a little longer: a tap on Undo puts `undo` back.
+    pub fn toast_undo(&mut self, words: &str, undo: Undo) {
+        self.settle_undo();
+        let until = self.now_ns + UNDO_TOAST_NS;
+        self.toast = Some((words.to_string(), until));
+        self.toast_undo = Some(undo);
+        self.wake_at(until);
+    }
+
+    /// The Undo's time is over (or another toast came): what waited for it goes ahead.
+    fn settle_undo(&mut self) {
+        if let Some(Undo::Hide(anilist)) = self.toast_undo.take() {
+            self.ask(Job::HideRec(anilist));
+        }
+    }
+
+    /// Undo tapped: put it back.
+    fn undo(&mut self, undo: Undo) {
+        self.toast = None;
+        match undo {
+            // Not sent yet: the server's picks still hold it.
+            Undo::Hide(_) => self.want_recs(true),
+            Undo::Read { series, was } => {
+                let Some(d) = self.series.get(&series).and_then(|l| l.data.clone()) else { return };
+                let before: HashMap<i64, bool> = d.chapters.iter().map(|c| (c.id, c.read)).chain(was.iter().copied()).collect();
+                // Read up to a place and nothing after it, before: one request puts it back.
+                let first_unread = d.chapters.iter().position(|c| !before[&c.id]);
+                let clean = first_unread.is_none_or(|f| d.chapters[f..].iter().all(|c| !before[&c.id]));
+                if clean && was.len() > 1 {
+                    let to = first_unread.map_or(d.chapters.last().map_or(0.0, |c| c.number + 1.0), |f| d.chapters[f].number);
+                    self.read_until(series, to, true);
+                } else {
+                    for (c, read) in was {
+                        self.set_read(c, read);
+                    }
+                }
+            }
+        }
     }
 
     /// The toast's words, while one shows.
@@ -2816,6 +2871,22 @@ impl App {
             }
         }
         self.open_when_ready();
+        // The toast's Undo takes its tap before the page under it.
+        if self.toast_undo.is_some()
+            && let Some((words, until)) = self.toast.clone()
+            && now_ns < until
+        {
+            let bottom = self.canvas.h - self.canvas.inset_bottom - if self.tabbed() { kit::TABS_H } else { 0.0 };
+            if let (_, _, _, Some([x, y, w, h])) = kit::toast_layout(&mut self.canvas, &words, Some("Undo"), bottom) {
+                // Over a page's fixed bottom bar too: the key is chrome of its own.
+                self.ui.chrome([x, y, w, h]);
+                if self.ui.tapped(x, y, w, h)
+                    && let Some(u) = self.toast_undo.take()
+                {
+                    self.undo(u);
+                }
+            }
+        }
         let route = self.route().clone();
         // Out of reach: the server is tried again now and then, and the prompt shows once a spell.
         crate::online::probe(self, false);
@@ -2867,10 +2938,11 @@ impl App {
         if let Some((words, until)) = self.toast.clone() {
             if now_ns < until {
                 let bottom = self.canvas.h - self.canvas.inset_bottom - if self.tabbed() { kit::TABS_H } else { 0.0 };
-                kit::toast(&mut self.canvas, &words, bottom);
+                kit::toast(&mut self.canvas, &words, self.toast_undo.as_ref().map(|_| "Undo"), bottom);
                 self.wake_at(until);
             } else {
                 self.toast = None;
+                self.settle_undo();
             }
         }
         if self.route() == &route {
