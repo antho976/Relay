@@ -13,6 +13,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.util.Log;
 import android.net.NetworkCapabilities;
 import android.net.Network;
@@ -288,6 +290,8 @@ public class LeafChaptersJob extends JobService {
                 .setContentIntent(tap)
                 .setAutoCancel(true);
         if (series != 0) {
+            Bitmap c = cover(series);
+            if (c != null) b.setLargeIcon(c);
             b.setContentIntent(opening(EXTRA_READ, series, id * 4 + 1, chapters));
             if (chapters) {
                 b.addAction(new Notification.Action.Builder(null, "Read now", opening(EXTRA_READ, series, id * 4 + 2, true)).build());
@@ -295,6 +299,29 @@ public class LeafChaptersJob extends JobService {
             }
         }
         nm.notify(id, b.build());
+    }
+
+    /**
+     * The series' cover as the app keeps it on this phone (images.rs, {@code CoverOf::file}:
+     * {@code covers/c-s<id>}; notices.rs tests the name), decoded small for a notice. Never
+     * fetched: none kept, none shown.
+     */
+    private Bitmap cover(long series) {
+        if (series <= 0) return null;
+        File f = new File(new File(getFilesDir(), "covers"), "c-s" + series);
+        if (!f.isFile()) return null;
+        try {
+            BitmapFactory.Options size = new BitmapFactory.Options();
+            size.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getPath(), size);
+            int sample = 1;
+            while (Math.max(size.outWidth, size.outHeight) / (sample * 2) >= 256) sample *= 2;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = sample;
+            return BitmapFactory.decodeFile(f.getPath(), o);
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     /** Wrapped is ready: a tap opens it. */
