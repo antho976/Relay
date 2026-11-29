@@ -65,6 +65,8 @@ pub struct Ch {
 
 const MANGA_FIELDS: &str = "id title author description status genre source { id displayName }";
 const CHAPTER_FIELDS: &str = "id chapterNumber name scanlator pageCount isRead lastPageRead isDownloaded uploadDate lastReadAt";
+/// Series asked for in one request by [`Suwa::mangas`].
+const MANGAS_AT_ONCE: usize = 40;
 
 /// Images a page conversion turns to WebP. No quality is given: Suwayomi 2.4 refuses its own
 /// `compressionLevel` ("No compression type set!") and then keeps the original, while its default
@@ -164,6 +166,34 @@ impl Suwa {
         let q = format!("query($id:Int!){{ manga(id:$id){{ {MANGA_FIELDS} chapters {{ nodes {{ {CHAPTER_FIELDS} }} }} }} }}");
         let d = self.gql(&q, json!({ "id": manga_id }))?;
         Ok(manga_of(&d["manga"], &d["manga"]["chapters"]["nodes"]))
+    }
+
+    /// Several series, each as [`Suwa::manga`] answers it, in one request per [`MANGAS_AT_ONCE`]
+    /// (quick: no source is asked). A request Suwayomi refuses (a series it no longer has) is
+    /// asked again one series at a time, so one gone leaves out only itself.
+    pub fn mangas(&self, ids: &[i64]) -> std::collections::HashMap<i64, Manga> {
+        let mut ids = ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut out = std::collections::HashMap::with_capacity(ids.len());
+        for chunk in ids.chunks(MANGAS_AT_ONCE) {
+            let vars: Vec<String> = (0..chunk.len()).map(|i| format!("$i{i}:Int!")).collect();
+            let each: Vec<String> = (0..chunk.len()).map(|i| format!("m{i}: manga(id:$i{i}){{ {MANGA_FIELDS} chapters {{ nodes {{ {CHAPTER_FIELDS} }} }} }}")).collect();
+            let q = format!("query({}){{ {} }}", vars.join(","), each.join(" "));
+            let v: serde_json::Map<String, Value> = chunk.iter().enumerate().map(|(i, id)| (format!("i{i}"), json!(id))).collect();
+            match self.gql(&q, Value::Object(v)) {
+                Ok(d) => {
+                    for (i, id) in chunk.iter().enumerate() {
+                        let m = &d[format!("m{i}").as_str()];
+                        if m.is_object() {
+                            out.insert(*id, manga_of(m, &m["chapters"]["nodes"]));
+                        }
+                    }
+                }
+                Err(_) => out.extend(chunk.iter().filter_map(|id| Some((*id, self.manga(*id).ok()?)))),
+            }
+        }
+        out
     }
 
     pub fn set_in_library(&self, manga_id: i64, on: bool) -> Result<(), String> {
