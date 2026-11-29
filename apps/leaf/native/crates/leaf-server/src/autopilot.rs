@@ -1199,6 +1199,7 @@ impl Ctx {
             "offsite_at": offsite,
             "alarms": self.alarm_words(),
             "anilist_refused": self.anilist_refused(),
+            "offsite_checked": self.offsite_checked(),
         })
     }
 

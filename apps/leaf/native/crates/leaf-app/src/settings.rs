@@ -621,7 +621,8 @@ pub fn draw(cx: &mut Ctx, mut p: Parts, part: Part, x: f32, mut y: f32, w: f32, 
             y += cx.c.para("Your server keeps a backup every night: what is in My space, your shelves and where you are in each series.", x, y, w, body, 4) + 8.0;
             if let Some(i) = &p.server.data {
                 let backup = if i.backup_at > 0 { format!("Last made {}", logic::ago(i.backup_at, p.now_ms)) } else { "None made yet".to_string() };
-                let pc = if i.offsite_at > 0 { format!("copied to your PC {}", logic::ago(i.offsite_at, p.now_ms)) } else { "not copied to your PC yet".to_string() };
+                let checked = if i.offsite_checked { ", checked" } else { "" };
+                let pc = if i.offsite_at > 0 { format!("copied to your PC {}{checked}", logic::ago(i.offsite_at, p.now_ms)) } else { "not copied to your PC yet".to_string() };
                 y += cx.c.para(&format!("{backup} · {pc}"), x, y, w, small, 3) + 4.0;
             }
             if let Some(b) = p.backup {

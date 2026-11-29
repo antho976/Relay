@@ -415,6 +415,8 @@ pub struct ServerInfo {
     pub alarms: Vec<String>,
     /// AniList refused the token the server keeps: Settings says Reconnect, not Connected.
     pub anilist_refused: bool,
+    /// The PC's last copy was checked and would restore (`tools/check-backup.sh`).
+    pub offsite_checked: bool,
 }
 
 /// The room the server's chapters take (`disk.rs` there).

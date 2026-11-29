@@ -56,6 +56,16 @@ pub struct Readings {
     pub ext_failing_since: i64,
     /// Since when AniList has refused the token (0: it takes it, or there is none).
     pub anilist_bad_since: i64,
+    /// The PC's last copy would not restore, and why (`tools/check-backup.sh`, told in
+    /// `offsite_check`).
+    pub offsite_failed: Option<String>,
+}
+
+/// What the PC said of its last copy (`offsite_check`: "ok …" or "failed why"): `Some(why)` when
+/// it would not restore, `None` when it would or nothing was said.
+pub fn offsite_verdict(said: &str) -> Option<String> {
+    let said = said.trim();
+    said.strip_prefix("failed").map(|why| why.trim().to_string()).map(|why| if why.is_empty() { "no reason given".into() } else { why })
 }
 
 /// A source that stopped answering: since when, and how many series still read from it.
@@ -150,6 +160,9 @@ pub fn alarms(r: &Readings) -> Vec<Alarm> {
     }
     if r.ext_failing_since > 0 && r.now - r.ext_failing_since >= EXT_FAILING_MS {
         out.push(Alarm { key: "ext_failing".into(), text: format!("Leaf's server hasn't been able to install its sources for {}", ago(r.now - r.ext_failing_since)) });
+    }
+    if let Some(why) = &r.offsite_failed {
+        out.push(Alarm { key: "offsite_check".into(), text: format!("Your PC's copy of Leaf's backup wouldn't restore: {why}") });
     }
     if r.anilist_bad_since > 0 {
         out.push(Alarm { key: "anilist".into(), text: "AniList stopped taking your server's updates: connect it again in Settings › AniList".into() });
@@ -253,7 +266,19 @@ impl Ctx {
             ext_missing,
             ext_failing_since,
             anilist_bad_since,
+            offsite_failed: self.offsite_failed(),
         }
+    }
+
+    /// The PC's last copy would not restore, and why (`offsite_check`, written by
+    /// `tools/pull-backup.sh`).
+    pub fn offsite_failed(&self) -> Option<String> {
+        std::fs::read_to_string(self.data.join("offsite_check")).ok().and_then(|s| offsite_verdict(&s))
+    }
+
+    /// The PC's last copy was checked and would restore.
+    pub fn offsite_checked(&self) -> bool {
+        std::fs::read_to_string(self.data.join("offsite_check")).is_ok_and(|s| s.trim_start().starts_with("ok"))
     }
 
     /// Whether `source` stopped answering for every series on it ([`sources_down`]): its series'
@@ -448,6 +473,18 @@ mod tests {
         c.note_anilist(false);
         assert!(!c.anilist_refused());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_pc_copy_that_would_not_restore_is_told_with_why() {
+        assert_eq!(offsite_verdict("ok 165 series\n"), None);
+        assert_eq!(offsite_verdict("failed the store holds 2 series, the JSON 1\n").as_deref(), Some("the store holds 2 series, the JSON 1"));
+        assert_eq!(offsite_verdict("failed").as_deref(), Some("no reason given"));
+        assert_eq!(offsite_verdict(""), None);
+        let now = 100 * DAY;
+        let r = Readings { offsite_failed: Some("the archive holds no backups".into()), ..well(now) };
+        assert_eq!(keys(&r), ["offsite_check"]);
+        assert!(alarms(&r)[0].text.ends_with("wouldn't restore: the archive holds no backups"));
     }
 
     #[test]
