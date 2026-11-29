@@ -220,8 +220,10 @@ impl Offer {
     pub fn of(m: &Manga) -> Offer {
         Offer { manga_id: m.id, source: m.source_name.clone(), numbers: m.chapters.iter().map(|c| c.number).collect() }
     }
+    /// The furthest chapter it reaches: a misread lone number ("chapter 20241105") is not one
+    /// ([`plausible_latest`]).
     fn latest(&self) -> f64 {
-        self.numbers.iter().copied().fold(-1.0, f64::max)
+        plausible_latest(&self.numbers).unwrap_or(-1.0)
     }
 }
 
@@ -2358,6 +2360,18 @@ mod tests {
         assert_eq!(plausible_latest(&[200.0]), Some(200.0), "a source with one chapter still has a latest");
         assert_eq!(plausible_latest(&(300..=350).chain(1..=10).map(f64::from).collect::<Vec<_>>()), Some(350.0));
         assert_eq!(plausible_latest(&[]), None);
+    }
+
+    #[test]
+    fn a_failing_source_is_not_left_for_one_whose_only_reach_is_a_misread_number() {
+        // Caught up on 100 chapters of a source down for a day; another has 1-5 and a misread
+        // "20241105", which reached further as a raw number (review 2026-11-28, #3).
+        let cur = offer(1, "MangaDex", 1..=100);
+        let behind = Offer { numbers: (1..=5).map(f64::from).chain([20241105.0]).collect(), ..offer(2, "Behind", []) };
+        assert_eq!(decide(&cur, FAILS_BEFORE_MOVING, std::slice::from_ref(&behind), Some(100.0), &prefs(), NEED_LEFT), Move::Stay);
+        // One that really reaches as far still takes over.
+        let level = offer(3, "Level", 1..=101);
+        assert!(matches!(decide(&cur, FAILS_BEFORE_MOVING, &[behind.clone(), level], Some(100.0), &prefs(), NEED_LEFT), Move::Switch { to, .. } if to.manga_id == 3));
     }
 
     #[test]
