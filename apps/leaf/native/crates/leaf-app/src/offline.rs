@@ -260,12 +260,23 @@ impl Saver {
     fn add_as(&self, series: i64, title: &str, chapters: &[Chapter], auto: bool) -> usize {
         let mut g = self.sh.lock();
         let mut n = 0;
+        // Asked for by hand, one Auto downloads holds becomes the owner's: it only deletes its own.
+        let mut owned = Vec::new();
+        let mut line = false;
         for c in chapters {
-            if g.saved.contains_key(&c.id) {
+            if let Some(m) = g.saved.get_mut(&c.id) {
+                if !auto && m.auto {
+                    m.auto = false;
+                    owned.push(m.clone());
+                }
                 continue;
             }
             match g.queue.iter_mut().find(|i| i.chapter.id == c.id) {
                 Some(i) => {
+                    if !auto && i.auto {
+                        i.auto = false;
+                        line = true;
+                    }
                     if i.failed.take().is_some() {
                         n += 1;
                     }
@@ -278,7 +289,20 @@ impl Saver {
         }
         if n > 0 {
             g.rest_until = None;
-            drop(g);
+        }
+        drop(g);
+        if !owned.is_empty() {
+            let data = self.sh.data.clone();
+            let _ = std::thread::Builder::new().name("leaf-owned".into()).spawn(move || {
+                for m in owned {
+                    let file = chapter_dir(&data, m.chapter.id).join("manifest.json");
+                    if file.is_file() {
+                        let _ = write_atomic(&file, &serde_json::to_vec(&m).unwrap_or_default());
+                    }
+                }
+            });
+        }
+        if n > 0 || line {
             self.changed();
         }
         n
@@ -606,12 +630,18 @@ fn worker(sh: &Arc<Shared>) {
         sh.lock().now = Some((id, 0, 0));
         crate::wake::wake();
         let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| save(sh, &client, &server, &item, promo, &timing))).unwrap_or_else(|_| End::Failed("Something went wrong saving it".into()));
+        let mut owned = None;
         {
             let mut g = sh.lock();
             g.now = None;
             match end {
-                End::Saved(m) => {
-                    if g.queue.iter().any(|i| i.chapter.id == id) {
+                End::Saved(mut m) => {
+                    if let Some(i) = g.queue.iter().find(|i| i.chapter.id == id) {
+                        // Asked for by hand while Auto downloads was saving it: the owner's now.
+                        if m.auto && !i.auto {
+                            m.auto = false;
+                            owned = Some(m.clone());
+                        }
                         g.queue.retain(|i| i.chapter.id != id);
                         g.saved.insert(id, m);
                     } else {
@@ -626,6 +656,9 @@ fn worker(sh: &Arc<Shared>) {
                 }
                 End::Gone => discard(&sh.data, &chapter_dir(&sh.data, id)),
             }
+        }
+        if let Some(m) = owned {
+            let _ = write_atomic(&chapter_dir(&sh.data, id).join("manifest.json"), &serde_json::to_vec(&m).unwrap_or_default());
         }
         persist(sh);
         crate::wake::wake();
@@ -781,4 +814,64 @@ fn save(sh: &Arc<Shared>, client: &Client, s: &Server, item: &Item, promo: bool,
 #[cfg(test)]
 pub fn quick() -> Timing {
     Timing { between: Duration::from_millis(5), poll: Duration::from_millis(20), give_up: Duration::from_secs(5), rest: Duration::from_millis(200) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chapter(id: i64) -> Chapter {
+        Chapter { id, number: id as f64, name: String::new(), group: None, pages: 2, read: false, last_page: 0, downloaded: true, uploaded_at: 0, from: None }
+    }
+
+    fn scanned(data: &Path) -> Saver {
+        let s = Saver::with_timing(data.to_path_buf(), quick());
+        for _ in 0..1000 {
+            if s.scanned() {
+                return s;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the folder was never read");
+    }
+
+    /// Auto downloads only ever delete their own. A chapter it holds, in line or saved, that the
+    /// owner downloads by hand (Select → Download, Download all unread, the row's key) is the
+    /// owner's from then on: the night run never deletes it.
+    #[test]
+    fn a_chapter_you_download_yourself_is_not_auto_downloads_to_delete() {
+        let data = std::env::temp_dir().join(format!("leaf-offline-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        // Chapter 7 saved by Auto downloads, on disk.
+        let dir = chapter_dir(&data, 7);
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = Manifest { series: 1, title: "S".into(), chapter: chapter(7), pages: 2, skipped: vec![], bytes: 2, saved_at: 1, auto: true };
+        std::fs::write(dir.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+        let saver = scanned(&data);
+        // Chapter 8 put in line by Auto downloads, with no server to save it yet.
+        assert_eq!(saver.add_auto(1, "S", &[chapter(8)]), 1);
+        assert_eq!(saver.autos().0.len(), 1);
+        assert_eq!(saver.autos().1.len(), 1);
+        // The owner downloads both.
+        assert_eq!(saver.add(1, "S", &[chapter(7), chapter(8)]), 0, "both on this phone or in line already");
+        let (saved, queued) = saver.autos();
+        assert!(saved.is_empty() && queued.is_empty(), "still Auto downloads' to delete: {saved:?} {queued:?}");
+        // Kept so after a restart.
+        drop(saver);
+        let mut again = None;
+        for _ in 0..1000 {
+            let s = scanned(&data);
+            if s.autos().0.is_empty() && s.autos().1.is_empty() {
+                again = Some(s);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(again.is_some(), "Auto downloads' again after a restart");
+        // Auto downloads asking again doesn't take them back.
+        let s = again.unwrap();
+        s.add_auto(1, "S", &[chapter(7), chapter(8)]);
+        assert!(s.autos().0.is_empty() && s.autos().1.is_empty());
+        let _ = std::fs::remove_dir_all(data);
+    }
 }
