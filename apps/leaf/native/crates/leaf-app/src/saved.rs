@@ -64,8 +64,8 @@ pub fn delete(app: &mut App, ids: &[i64]) {
     app.toast(&format!("Deleted {} · {} freed", logic::chapters_words(n), crate::space::size_words(bytes)));
 }
 
-/// The bar at the bottom while selecting: fixed chrome, its keys `(words, live, primary)` side by
-/// side. Returns the one tapped.
+/// The bar at the bottom while selecting: fixed chrome, its keys `(words, live, first)` side by
+/// side, the first one (Delete N) in the danger colour. Returns the one tapped.
 pub fn select_bar(cx: &mut kit::Ctx, keys: &[(&str, bool, bool)]) -> Option<usize> {
     let saved = cx.c.dy;
     cx.c.dy = 0.0;
@@ -86,7 +86,7 @@ pub fn select_bar(cx: &mut kit::Ctx, keys: &[(&str, bool, bool)]) -> Option<usiz
             cx.c.text_fit(words, kx + kw / 2.0, ky + (50.0 - tt.lh()) / 2.0, kw - 12.0, tt);
             false
         } else if *primary {
-            kit::primary(cx, kx, ky, kw, 50.0, words, None)
+            kit::danger(cx, kx, ky, kw, 50.0, words, None)
         } else {
             kit::plain(cx, kx, ky, kw, 50.0, words, None)
         };

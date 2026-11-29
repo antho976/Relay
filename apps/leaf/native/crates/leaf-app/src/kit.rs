@@ -65,6 +65,16 @@ pub fn plain(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, words: &str, glyph: O
     cx.tap(x, y, w, h)
 }
 
+/// A key that takes something away (Delete): a quiet surface, its words in the danger colour, so
+/// the accent stays for what goes forward.
+#[allow(clippy::too_many_arguments)]
+pub fn danger(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, words: &str, glyph: Option<&'static str>) -> bool {
+    let pressed = cx.pressed(x, y, w, h);
+    cx.c.rect(x, y, w, h, t::KEY_R, if pressed { t::S3 } else { t::S2 });
+    key_words(cx, x, y, w, h, words, glyph, t::DANGER);
+    cx.tap(x, y, w, h)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn key_words(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, words: &str, glyph: Option<&'static str>, ink: Rgba) {
     let tt = Text::new(ty::BODY, ink).semi();
