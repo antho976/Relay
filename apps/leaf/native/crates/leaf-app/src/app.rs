@@ -776,6 +776,12 @@ impl App {
     /// Back would (its held-back place sent), and the new one takes its place on the stack.
     pub fn open_chapter(&mut self, d: &SeriesDetail, index: usize, page: u32) {
         let mut r = crate::reader::Reader::open(d, index, page);
+        // Every chapter in the strip on this phone (read offline, it is the downloads alone): only
+        // the series' own gaps are chapters no source has.
+        if d.chapters.iter().all(|c| self.saver.is_saved(c.id)) {
+            let known = self.series.get(&d.series.id).and_then(|l| l.data.as_ref()).map(|l| &l.series).or_else(|| self.library.data.as_ref().and_then(|l| l.iter().find(|s| s.id == d.series.id)));
+            r.saved_gaps = Some(known.map_or_else(|| d.series.gaps.clone(), |s| s.gaps.clone()));
+        }
         // Downloaded chapters know their length: the server is not asked.
         for c in &d.chapters {
             if let Some(m) = self.saver.manifest(c.id) {

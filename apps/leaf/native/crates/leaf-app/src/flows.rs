@@ -3230,3 +3230,25 @@ fn a_page_hidden_by_hand_stays_out_of_a_download_made_after() {
     assert_eq!(fake.hits("/v1/chapters/1001/pages/1"), 0, "not asked for either");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Reading downloads offline, the strip is the chapters on this phone alone. With 5 and 9
+/// downloaded, chapter 9's heading never says "Chapters 6–8 aren't on any source yet": they are on
+/// the source, just not on this phone. The series' own gaps still say which really are missing.
+#[test]
+fn reading_downloads_offline_never_says_the_chapters_between_are_on_no_source() {
+    let (mut app, _t, dir) = app_on("gap-offline", |d| {
+        saved_on_disk(d, 1, 1005, 5.0, 2, false);
+        saved_on_disk(d, 1, 1009, 9.0, 2, false);
+    });
+    crate::saved::open(&mut app, 1, 1005);
+    let r = app.reader.as_ref().expect("the reader opened");
+    assert_eq!(r.chapters.iter().map(|c| c.number).collect::<Vec<_>>(), vec![5.0, 9.0], "the strip is the downloads");
+    assert_eq!(r.gap_before(1), None, "chapter 9's heading says chapters 6–8 are on no source");
+    // The series says chapter 7 is on no source: that much is said.
+    let mut s = series(1, "Series 1");
+    s.gaps = vec![leaf_proto::Gap { from: 7.0, to: 7.0 }, leaf_proto::Gap { from: 12.0, to: 14.0 }];
+    app.library.data = Some(vec![s]);
+    crate::saved::open(&mut app, 1, 1005);
+    assert_eq!(app.reader.as_ref().unwrap().gap_before(1), Some(leaf_proto::Gap { from: 7.0, to: 7.0 }));
+    let _ = std::fs::remove_dir_all(dir);
+}

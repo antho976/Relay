@@ -90,6 +90,9 @@ pub struct Reader {
     /// A PDF from the shelf (its book id), not a series: pages come from the platform's renderer
     /// and the place is kept on the phone, never sent to the server.
     pub local: Option<i64>,
+    /// The strip is the chapters on this phone alone (read offline): a jump in numbers between two
+    /// is only chapters not downloaded, and the chapters no source has are the series' own gaps.
+    pub saved_gaps: Option<Vec<leaf_proto::Gap>>,
     /// Auto-scroll is on, at this speed (1 to [`logic::SPEEDS`]).
     pub auto: bool,
     pub speed: u8,
@@ -211,6 +214,7 @@ impl Reader {
             top_pad: 0.0,
             top_read: false,
             local: None,
+            saved_gaps: None,
             auto: false,
             speed: logic::DEFAULT_SPEED,
             waiting: false,
@@ -261,6 +265,7 @@ impl Reader {
             top_pad: 0.0,
             top_read: false,
             local: Some(b.id),
+            saved_gaps: None,
             auto: false,
             speed: logic::DEFAULT_SPEED,
             waiting: false,
@@ -283,6 +288,9 @@ impl Reader {
             return None;
         }
         let (prev, cur) = (self.chapters.get(c - 1)?.number.floor(), self.chapters.get(c)?.number.floor());
+        if let Some(gaps) = &self.saved_gaps {
+            return gaps.iter().map(|g| leaf_proto::Gap { from: g.from.max(prev + 1.0), to: g.to.min(cur - 1.0) }).find(|g| g.from <= g.to);
+        }
         (cur - prev > 1.0).then_some(leaf_proto::Gap { from: prev + 1.0, to: cur - 1.0 })
     }
 
