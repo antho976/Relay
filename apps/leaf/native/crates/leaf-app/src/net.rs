@@ -407,6 +407,8 @@ pub struct ServerInfo {
     pub offsite_at: i64,
     /// What the server's watch says is wrong now, in words (leaf-server's `watch.rs`).
     pub alarms: Vec<String>,
+    /// AniList refused the token the server keeps: Settings says Reconnect, not Connected.
+    pub anilist_refused: bool,
 }
 
 /// The room the server's chapters take (`disk.rs` there).

@@ -491,8 +491,21 @@ pub fn draw(cx: &mut Ctx, p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_
         }
         Part::Anilist => {
             let body = Text::new(ty::UI, t::INK2).line(1.45);
+            let refused = p.server.data.as_ref().is_some_and(|i| i.anilist_refused);
             match p.status.data.as_ref().map(|s| s.anilist) {
-                Some(true) => {
+                // A token AniList refused: set up again, Disconnect still there.
+                Some(true) if refused && !*p.anilist_open => {
+                    cx.c.icon("flag", x + 8.0, y + 10.0, 16.0, t::WARN);
+                    y += cx.c.para("AniList stopped taking your server's updates: its token was refused. Get a new token to connect again.", x + 24.0, y, w - 24.0, body, 4) + 14.0;
+                    if kit::plain(cx, x, y, 140.0, 44.0, "Reconnect", None) {
+                        *p.anilist_open = true;
+                    }
+                    if kit::plain(cx, x + 152.0, y, 140.0, 44.0, "Disconnect", None) {
+                        acts.push(Act::Anilist(None));
+                    }
+                    y += 44.0;
+                }
+                Some(true) if !refused => {
                     cx.c.icon("check", x + 8.0, y + 10.0, 16.0, t::ACCENT);
                     y += cx.c.para("Connected. Chapters you finish are marked read on AniList by your server.", x + 24.0, y, w - 24.0, body, 4) + 14.0;
                     if kit::plain(cx, x, y, 140.0, 44.0, "Disconnect", None) {
@@ -675,6 +688,7 @@ fn row_value(part: Part, ix: &Index) -> (String, Rgba) {
             _ => (String::new(), t::INK3),
         },
         Part::Anilist => match ix.status.data.as_ref().map(|s| s.anilist) {
+            Some(true) if ix.server.data.as_ref().is_some_and(|i| i.anilist_refused) => ("Reconnect".into(), t::WARN),
             Some(true) => ("Connected".into(), t::INK3),
             Some(false) => ("Off".into(), t::INK3),
             None => (String::new(), t::INK3),

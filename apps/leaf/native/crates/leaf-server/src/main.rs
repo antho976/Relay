@@ -222,9 +222,13 @@ fn main() {
                         if !missing.is_empty() {
                             log(&format!("LEAF_SOURCES: no extension called {} in the extension list", missing.join(", ")));
                         }
+                        pilot.note_extensions(Some(&missing), false);
                         extensions_in = true;
                     }
-                    Err(e) => log(&format!("extensions: {e}")),
+                    Err(e) => {
+                        log(&format!("extensions: {e}"));
+                        pilot.note_extensions(None, true);
+                    }
                 }
             }
             // The pass keeps its own pace while the extensions are retried every minute: a source

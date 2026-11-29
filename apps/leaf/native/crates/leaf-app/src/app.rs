@@ -2092,6 +2092,10 @@ impl App {
                         if let Some(st) = &mut self.status.data {
                             st.anilist = on;
                         }
+                        // The server let go of the refusal with the token it had.
+                        if let Some(i) = &mut self.server_info.data {
+                            i.anilist_refused = false;
+                        }
                         self.st.connect.anilist.clear();
                         self.toast(if on { "AniList connected. Chapters you finish count there now" } else { "AniList disconnected" });
                     }

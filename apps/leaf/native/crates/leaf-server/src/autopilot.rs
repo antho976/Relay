@@ -1193,6 +1193,7 @@ impl Ctx {
             "backup_at": get("backup_at"),
             "offsite_at": offsite,
             "alarms": self.alarm_words(),
+            "anilist_refused": self.anilist_refused(),
         })
     }
 
@@ -1535,6 +1536,8 @@ impl Ctx {
             Some(t) => self.store().set("anilist_token", t),
             None => self.store().set("anilist_token", ""),
         }
+        // A new token (or none) is not the one AniList refused.
+        self.note_anilist(false);
     }
 
     pub fn anilist_on(&self) -> bool {
@@ -1561,10 +1564,17 @@ impl Ctx {
             }
             let Some(media) = self.anilist_id(w.id, &w.title, Lane::Back) else { continue };
             match self.ask("AniList", Lane::Back, || crate::anilist::save_progress(&token, media, progress, done)) {
-                Ok(()) => self.store().set(&sent_key, &want),
+                Ok(()) => {
+                    self.store().set(&sent_key, &want);
+                    self.note_anilist(false);
+                }
                 Err(e) => {
                     log(&format!("anilist {}: {e}", w.title));
-                    if e.contains("Invalid token") || e.contains("Unauthorized") || e.starts_with(PAUSED) {
+                    let refused = e.contains("Invalid token") || e.contains("Unauthorized");
+                    if refused {
+                        self.note_anilist(true);
+                    }
+                    if refused || e.starts_with(PAUSED) {
                         return;
                     }
                 }
@@ -1714,7 +1724,10 @@ impl Ctx {
             // No source's name: the page and the notice show these words.
             let note = format!("Its source hasn't answered the last {fails} checks, and no other has it yet");
             self.store().set_note(w.id, Some(&note));
-            self.store().event(now, Some(w.id), "blocked", &format!("{} isn't updating: its source stopped answering", w.title));
+            // A source down for all its series is one notice (`watch.rs`), not one per series.
+            if !self.source_down_now(&w.source, now) {
+                self.store().event(now, Some(w.id), "blocked", &format!("{} isn't updating: its source stopped answering", w.title));
+            }
         } else if ok && w.note.is_some() {
             self.store().set_note(w.id, None);
         }
