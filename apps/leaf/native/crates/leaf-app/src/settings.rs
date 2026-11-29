@@ -610,6 +610,10 @@ pub fn index(cx: &mut Ctx, ix: Index, x: f32, mut y: f32, w: f32, now_ns: u64) -
     // The server, as an account would be: where it is and how it answered.
     let tt = Text::new(ty::BODY, t::INK).semi();
     let lt = Text::new(ty::CAPTION, t::INK3);
+    pub prefs: &'a ReadPrefs,
+    pub notify: &'a Notify,
+    /// What the chapters downloaded to this phone take, in bytes.
+    pub on_phone: u64,
     let (mut mark, mut line, mut ink) = status_line(ix.status);
     // The server's watch has something to say: the card says so, the Server page what.
     let alarms = ix.server.data.as_ref().map_or(0, |i| i.alarms.len());
@@ -711,6 +715,21 @@ fn row_value(part: Part, ix: &Index) -> (String, Rgba) {
 
 /// How the server answered, in a line: a mark, the words, their colour. Empty while asking.
 fn status_line(status: &Loaded<Status>) -> (Option<Rgba>, String, Rgba) {
+        // Every row says where it stands, as the server's rows do.
+        Part::Reading => {
+            let words = match (ix.prefs.trim_gutters, ix.prefs.skip_promo) {
+                (true, true) => "Trimmed · promo skipped",
+                (true, false) => "Trimmed",
+                (false, true) => "Promo skipped",
+                (false, false) => "As sent",
+            };
+            (words.into(), t::INK3)
+        }
+        Part::Downloads if ix.on_phone > 0 => (crate::space::size_words(ix.on_phone), t::INK3),
+        Part::Downloads => ("None".into(), t::INK3),
+        Part::Notifications if ix.notify.summary => (format!("Daily at {}", logic::minute_words(ix.notify.summary_at)), t::INK3),
+        Part::Notifications if ix.notify.quiet => (format!("Quiet {}\u{2013}{}", logic::minute_words(ix.notify.quiet_from), logic::minute_words(ix.notify.quiet_to)), t::INK3),
+        Part::Notifications => ("As they come".into(), t::INK3),
     match (&status.data, &status.error) {
         (Some(s), _) => {
             let sources = match s.sources.len() {

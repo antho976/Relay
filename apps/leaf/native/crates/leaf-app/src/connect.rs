@@ -180,7 +180,8 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
             None => {}
         }
     } else if part.is_none() {
-        let ix = crate::settings::Index { label: &label, smart: app.prefs.smart, status: &app.status, health: &app.health, server: &app.server_info, now_ms: crate::shelf::now_ms() };
+        let on_phone = app.saver.all_saved().iter().map(|m| m.bytes).sum();
+        let ix = crate::settings::Index { label: &label, smart: app.prefs.smart, prefs: &app.prefs, notify: &app.notify, on_phone, status: &app.status, health: &app.health, server: &app.server_info, now_ms: crate::shelf::now_ms() };
         let (end, open) = crate::settings::index(&mut cx, ix, x, y, w, app.now_ns);
         y = end + 32.0;
         open_part = open;
