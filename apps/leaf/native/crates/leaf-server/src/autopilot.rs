@@ -484,7 +484,8 @@ impl Ctx {
         let (manga_id, number) = self.suwa.chapter_place(chapter_id).ok()?;
         let work = self.store().work_of_any(manga_id)?;
         let mut copies: Vec<Manga> = std::iter::once(work.manga_id).chain(self.store().links(work.id)).filter(|id| *id != manga_id).filter_map(|id| self.suwa.manga(id).ok()).collect();
-        copies.sort_by_key(|m| (m.source_name != to, rank(&m.source_name, &self.prefs)));
+        let prefs = self.prefs();
+        copies.sort_by_key(|m| (m.source_name != to, rank(&m.source_name, &prefs)));
         copies.iter().find_map(|m| m.chapters.iter().find(|c| c.number == number).map(|c| (c.id, m.source_name.clone(), c.downloaded)))
     }
 
@@ -1163,7 +1164,8 @@ impl Ctx {
         let work = self.store().work_of_any(manga_id)?;
         let mut copies: Vec<Manga> = std::iter::once(work.manga_id).chain(self.store().links(work.id)).filter(|id| *id != manga_id).filter_map(|id| self.suwa.manga(id).ok()).collect();
         // The source the chapter already moved to first: its pages stay one source's.
-        copies.sort_by_key(|m| (prefer != Some(m.source_name.as_str()), rank(&m.source_name, &self.prefs)));
+        let prefs = self.prefs();
+        copies.sort_by_key(|m| (prefer != Some(m.source_name.as_str()), rank(&m.source_name, &prefs)));
         for m in copies {
             for c in m.chapters.iter().filter(|c| c.number == number) {
                 if let Ok(p) = self.ask_as(&m.source_name, Lane::Fore, Kind::Pages, || self.suwa.pages(c.id))
