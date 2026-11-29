@@ -14,7 +14,8 @@
 //!   answers with N works made from the library instead of asking the server's sources; `--meant
 //!   TITLE` offers "Did you mean TITLE?"), `series` (`--id`, default 1; `--preview 1` shows it as a
 //!   title not added yet; `--tab also`; `--sheet shelf|wrong|menu|info|range|rec`; `--select N` selects N
-//!   chapters from where you are; `--paid FROM-TO` shows paid episodes ahead on the shot's copy),
+//!   chapters from where you are; `--paid FROM-TO` shows paid episodes ahead on the shot's copy,
+//!   `--webtoon-asked 1` with it the question back from Webtoon),
 //!   `picks` (`--of top|binge|tag:<tag>|because:<id>`), `reader` (`--id`, `--chapter` number, default 1; `--scroll UNITS`
 //!   down the strip; `--overlay 1`; `--auto 1` auto-scroll on; `--dim 0..0.85`; `--fake-pages 1`
 //!   draws made-up pages instead of asking the server for any; `--sheet hide` the long press's
@@ -769,6 +770,10 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     }
     if let Some((from, to)) = arg(args, "--paid").and_then(|v| v.split_once('-').and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?)))) {
         app.paid.insert(id, leaf_proto::PaidAhead { from, to, url: "https://www.webtoons.com/".into() });
+        // `--webtoon-asked 1`: back from Webtoon a minute ago, the page asks whether they were read.
+        if arg(args, "--webtoon-asked").is_some() {
+            app.webtoon_opened = Some((id, to, crate::shelf::now_ms() - 60_000));
+        }
     }
     if arg(args, "--update").is_some() {
         let build = crate::update::BUILD + 3;

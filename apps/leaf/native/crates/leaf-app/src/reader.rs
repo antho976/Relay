@@ -999,10 +999,12 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         app.set_bell(r.series, true);
         r.end_ns = None;
     }
-    if let Some(u) = paid_url
-        && !app.host.open_url(&u)
-    {
-        app.toast("Nothing on this phone opens that link");
+    if let Some(u) = paid_url {
+        if app.host.open_url(&u) {
+            app.opened_webtoon(r.series);
+        } else {
+            app.toast("Nothing on this phone opens that link");
+        }
     }
     if let (Some(ey), Some((s, left))) = (end_at, r.next_up.as_ref()) {
         if !r.next_asked && app.detail_for(s.id).is_none() {

@@ -434,6 +434,13 @@ pub struct SourceRow {
     pub installed: bool,
 }
 
+/// `POST /v1/series/{id}/webtoon`: chapters up to this number were read on Webtoon (bought there):
+/// they count as read here, now and when another source brings them (features.md #8).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct WebtoonRead {
+    pub upto: f64,
+}
+
 /// `POST /v1/sources/add`: a source from the extension list (`GET /v1/sources/catalog`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SourceAdd {

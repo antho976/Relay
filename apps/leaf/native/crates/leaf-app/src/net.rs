@@ -348,6 +348,8 @@ pub enum Job {
     ChapterRead(i64, bool),
     /// Every chapter of a series numbered below this, read (`POST /v1/series/{id}/read`).
     ReadBefore(i64, f64, bool),
+    /// Read on Webtoon up to a number (`POST /v1/series/{id}/webtoon`); answers as `ReadBefore`.
+    WebtoonRead(i64, f64),
     /// A series put on a shelf (`POST /v1/series/{id}/shelf`).
     Shelf(i64, Option<String>),
     /// How each source is doing (`/v1/health`).
@@ -512,6 +514,7 @@ impl Job {
                 | Job::NotSame(..)
                 | Job::ChapterRead(..)
                 | Job::ReadBefore(..)
+                | Job::WebtoonRead(..)
                 | Job::Shelf(..)
                 | Job::Backup(true)
                 | Job::Anilist(_)
@@ -1048,6 +1051,10 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
         Job::ChapterRead(chapter, read) => {
             let r = post_json(client, &server, &format!("/v1/chapters/{chapter}/read"), &ChapterRead { read }).map(|_| ());
             send(Done::ChapterRead(chapter, read, r));
+        }
+        Job::WebtoonRead(id, upto) => {
+            let r = post_json(client, &server, &format!("/v1/series/{id}/webtoon"), &leaf_proto::WebtoonRead { upto }).map(|_| ());
+            send(Done::ReadBefore(id, r));
         }
         Job::ReadBefore(id, before, unread_after) => {
             let r = post_json(client, &server, &format!("/v1/series/{id}/read"), &ReadBefore { before, unread_after }).map(|_| ());

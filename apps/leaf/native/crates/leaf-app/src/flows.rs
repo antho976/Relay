@@ -1654,6 +1654,26 @@ fn the_end_of_the_newest_chapter_offers_the_bell_says_when_the_next_comes_and_sh
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn back_from_webtoon_its_page_asks_once_and_mark_read_counts_what_was_read_there() {
+    let (mut app, mut t, dir) = app("webtoon-read");
+    let d = comic(1, &[2; 8]);
+    app.series.insert(1, loaded(d.clone()));
+    app.paid.insert(1, leaf_proto::PaidAhead { from: 6.0, to: 23.0, url: "https://webtoons.example/s".into() });
+    app.opened_webtoon(1);
+    let at = app.webtoon_opened.unwrap().2;
+    assert_eq!(app.webtoon_asks(1, at + 5_000), None, "not while still going there");
+    assert_eq!(app.webtoon_asks(1, at + 60_000), Some(23.0));
+    assert_eq!(app.webtoon_asks(2, at + 60_000), None, "another series' page");
+    assert_eq!(app.webtoon_asks(1, at + 3 * 3_600_000), None, "hours later it doesn't ask");
+    app.read_on_webtoon(1, 23.0);
+    step(&mut app, &mut t);
+    let d = app.series.get(&1).and_then(|l| l.data.as_ref()).unwrap();
+    assert!(d.chapters.iter().all(|c| c.read), "the chapters here to 23 read at once");
+    assert_eq!(app.webtoon_opened, None, "asked once");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The places kept in a data folder, once the writer's thread has written one for `series`.
 fn kept_place(dir: &std::path::Path, series: i64, done: impl Fn(&crate::places::Place) -> bool) -> Option<crate::places::Place> {
     for _ in 0..400 {

@@ -22,6 +22,7 @@
 //! | `GET /v1/events` | `[Event]`, newest first; `?since=<ms>` the ones after, oldest first |
 //! | `POST /v1/series/{id}/bell` [`Bell`] | turns its new-chapter notices on or off |
 //! | `POST /v1/series/{id}/watch` [`Bell`] | a series only on Webtoon: one notice ("elsewhere") when another source has it |
+//! | `POST /v1/series/{id}/webtoon` [`leaf_proto::WebtoonRead`] | read on Webtoon up to a number: those here marked read, later ones from another source come in read (`wt_read:{id}`); `{"ok":true,"count":n}` |
 //! | `POST /v1/series/{id}/read` [`ReadBefore`] | marks every chapter below a number read (and, asked, every one from it unread) |
 //! | `GET /v1/updates?days=14` | `[Update]`, chapters that arrived, newest first |
 //! | `POST /v1/chapters/{id}/read` [`ChapterRead`] | marks that chapter number read or unread |
@@ -351,6 +352,10 @@ impl Api {
                     }
                     json(&s)
                 }),
+            (Method::Post, ["v1", "series", _, "webtoon"]) => {
+                let Some(i) = id(2) else { return fail(400, "bad id") };
+                serde_json::from_str::<leaf_proto::WebtoonRead>(body).map_err(|e| format!("webtoon: {e}")).and_then(|r| ctx.set_webtoon_read(i, r.upto)).map(|n| json(&serde_json::json!({ "ok": true, "count": n })))
+            }
             (Method::Post, ["v1", "series", _, "read"]) => {
                 let Some(i) = id(2) else { return fail(400, "bad id") };
                 serde_json::from_str::<ReadBefore>(body)
@@ -474,7 +479,7 @@ mod tests {
             ("/v1/chapters/1/download", "{}"), ("/v1/duplicates/dismiss", "[1,2]"), ("/v1/series/1/merge", r#"{"other":1}"#),
             ("/v1/pages/hide", "{}"), ("/v1/follow", "{}"), ("/v1/series/1/read", "{}"), ("/v1/chapters/1/progress", r#"{"page":1}"#),
             ("/v1/downloads", "[]"), ("/v1/series/1/download", "{}"), ("/v1/recs/1/hide", "{}"),
-            ("/v1/sources", r#"[{"name":"MangaDex","on":true}]"#), ("/v1/sources/add", r#"{"name":"X"}"#),
+            ("/v1/sources", r#"[{"name":"MangaDex","on":true}]"#), ("/v1/sources/add", r#"{"name":"X"}"#), ("/v1/series/1/webtoon", r#"{"upto":23}"#),
         ];
         let calls: Vec<(Method, String, String)> = get
             .iter()

@@ -856,6 +856,24 @@ impl Ctx {
     /// Marks every chapter numbered below `before` read, on the series' own source and its linked
     /// copies; the chapter you're on is then the one downloaded ahead. With `unread_after`, every
     /// chapter from `before` on is marked unread too: progress set right by hand.
+    /// Chapters up to this number were read on Webtoon (`wt_read:{id}`).
+    pub fn webtoon_read(&self, id: i64) -> Option<f64> {
+        self.store().get(&format!("wt_read:{id}")).and_then(|v| v.parse().ok())
+    }
+
+    /// `POST /v1/series/{id}/webtoon`: read on Webtoon up to `upto`; the chapters here already are
+    /// marked read, and the ones another source brings later come in read.
+    pub fn set_webtoon_read(&self, id: i64, upto: f64) -> Result<u32, String> {
+        if !upto.is_finite() || upto < 0.0 {
+            return Err("up to which chapter?".into());
+        }
+        self.store().work(id).ok_or("no such series")?;
+        let key = format!("wt_read:{id}");
+        let before = self.webtoon_read(id).unwrap_or(0.0);
+        self.store().set(&key, &upto.max(before).to_string());
+        self.read_before(id, upto + 0.5, false)
+    }
+
     pub fn read_before(&self, id: i64, before: f64, unread_after: bool) -> Result<u32, String> {
         let w = self.store().work(id).ok_or("no such series")?;
         let m = self.suwa.manga(w.manga_id)?;
@@ -1699,9 +1717,20 @@ impl Ctx {
             let arrived: Vec<f64> = numbers.iter().copied().filter(|n| *n > w.latest && *n <= l).collect();
             self.store().add_arrivals(w.id, &arrived, now);
         }
+        // Read on Webtoon (bought there, `wt_read:{id}`): those that came are read here too, and
+        // no news.
+        let wt = self.webtoon_read(w.id).filter(|u| *u > w.latest);
+        if ok
+            && let Some(upto) = wt
+            && d.chapters.iter().any(|c| c.number > w.latest && c.number <= upto && !c.read)
+            && let Err(e) = self.read_before(w.id, upto + 0.5, false)
+        {
+            log(&format!("{}: marking what was read on Webtoon: {e}", w.title));
+        }
+        let floor = news_floor(w.latest, wt);
         // Announced only for a series with its bell on; after a break, saying so.
-        if ok && w.bell && let Some(l) = latest.filter(|l| *l > w.latest && w.latest >= 0.0) {
-            let n = d.chapters.iter().filter(|c| c.number > w.latest && c.number <= l).count();
+        if ok && w.bell && let Some(l) = latest.filter(|l| *l > floor && w.latest >= 0.0) {
+            let n = d.chapters.iter().filter(|c| c.number > floor && c.number <= l).count();
             let prev = d.chapters.iter().filter(|c| c.number <= w.latest).map(|c| c.uploaded_at).max().unwrap_or(0);
             let new = d.chapters.iter().filter(|c| c.number > w.latest).map(|c| c.uploaded_at).max().unwrap_or(0);
             let back = leaf_proto::back_after(prev, new).map(|wk| format!(" · back after {wk} weeks")).unwrap_or_default();
@@ -1944,6 +1973,11 @@ pub fn history_of<'a>(series: i64, copies: impl Iterator<Item = &'a Manga>, sinc
     let mut v: Vec<leaf_proto::HistoryRead> = by.into_values().map(|(number, at)| leaf_proto::HistoryRead { series, number, at }).collect();
     v.sort_by(|a, b| a.at.cmp(&b.at).then(a.number.total_cmp(&b.number)));
     v
+}
+
+/// Chapters above this are news: above the newest seen, and above what was read on Webtoon.
+pub fn news_floor(latest_seen: f64, webtoon_read: Option<f64>) -> f64 {
+    webtoon_read.map_or(latest_seen, |u| u.max(latest_seen))
 }
 
 /// When the newest chapters came out (ms), newest first: one per day at most, 12 at most. The
@@ -2310,6 +2344,13 @@ mod tests {
         assert_eq!(plausible_latest(&[200.0]), Some(200.0), "a source with one chapter still has a latest");
         assert_eq!(plausible_latest(&(300..=350).chain(1..=10).map(f64::from).collect::<Vec<_>>()), Some(350.0));
         assert_eq!(plausible_latest(&[]), None);
+    }
+
+    #[test]
+    fn chapters_read_on_webtoon_are_no_news_when_another_source_brings_them() {
+        assert_eq!(news_floor(8.0, None), 8.0);
+        assert_eq!(news_floor(8.0, Some(23.0)), 23.0, "9 to 23 come in read: only 24 on is news");
+        assert_eq!(news_floor(30.0, Some(23.0)), 30.0);
     }
 
     #[test]

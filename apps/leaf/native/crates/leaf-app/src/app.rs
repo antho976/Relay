@@ -428,6 +428,11 @@ pub const SEARCHES_KEPT: usize = 8;
 pub const DIM_MAX: f32 = 0.85;
 
 /// The last backup exported: its file name, and when the server made it (ms; 0 if unknown).
+/// The Webtoon question shows from this long after Webtoon was opened (the owner went there)...
+pub const WEBTOON_ASK_AFTER_MS: i64 = 20_000;
+/// ...until this long after.
+pub const WEBTOON_ASK_FOR_MS: i64 = 2 * 3_600_000;
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct BackupInfo {
     pub name: String,
@@ -506,6 +511,9 @@ pub struct App {
     pub sources: Loaded<Vec<leaf_proto::SourceRow>>,
     /// The sources that can be added, once Add a source asked.
     pub source_catalog: Loaded<Vec<String>>,
+    /// A series' paid chapters were opened on Webtoon: (series, the last one sold, when, ms). Back
+    /// on its page a while later, a row asks whether they were read there ([`App::webtoon_asks`]).
+    pub webtoon_opened: Option<(i64, f64, i64)>,
     /// What the server says of itself (Settings › Server).
     pub server_info: Loaded<crate::net::ServerInfo>,
     /// Your lists ([`crate::lists`]), as edited here: each edit is numbered and sent whole; an
@@ -667,6 +675,7 @@ impl App {
             health: Loaded::default(),
             sources: Loaded::default(),
             source_catalog: Loaded::default(),
+            webtoon_opened: None,
             server_info: Loaded::default(),
             lists: Loaded::default(),
             lists_rev: 0,
@@ -2457,6 +2466,36 @@ impl App {
     /// whole), every one after it unread.
     pub fn read_upto(&mut self, series: i64, n: f64) {
         self.read_until(series, logic::past(n), true);
+    }
+
+    /// The paid chapters of `series` handed to Webtoon now: remembered to ask on its page.
+    pub fn opened_webtoon(&mut self, series: i64) {
+        if let Some(p) = self.paid.get(&series) {
+            self.webtoon_opened = Some((series, p.to, crate::shelf::now_ms()));
+        }
+    }
+
+    /// On `series`' page at `now_ms`: the chapter its question asks about ("Read up to 23 on
+    /// Webtoon?"), from a minute after Webtoon was opened for it until two hours after.
+    pub fn webtoon_asks(&self, series: i64, now_ms: i64) -> Option<f64> {
+        let (id, to, at) = self.webtoon_opened?;
+        (id == series && (WEBTOON_ASK_AFTER_MS..WEBTOON_ASK_FOR_MS).contains(&(now_ms - at))).then_some(to)
+    }
+
+    /// Read on Webtoon up to `upto`: the chapters here to it read at once, and the server keeps the
+    /// number so the ones another source brings later come in read (features.md #8).
+    pub fn read_on_webtoon(&mut self, series: i64, upto: f64) {
+        self.webtoon_opened = None;
+        if let Some(d) = self.series.get(&series).and_then(|l| l.data.clone()) {
+            let mut undo = Vec::new();
+            for c in d.chapters.iter().filter(|c| c.number <= upto && !c.read) {
+                undo.push((c.id, c.read));
+                self.mark_read(c.id, true);
+            }
+            self.read_undo.insert(series, undo);
+        }
+        self.ask(Job::WebtoonRead(series, upto));
+        self.toast(&format!("Chapters to {} count as read", logic::num(upto)));
     }
 
     fn read_until(&mut self, series: i64, before: f64, unread_after: bool) {
