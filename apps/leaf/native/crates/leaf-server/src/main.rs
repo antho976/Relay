@@ -35,6 +35,7 @@ mod phone;
 mod promo;
 mod rebuild;
 mod recs;
+mod recs_staff;
 mod sources;
 mod squeeze;
 mod store;

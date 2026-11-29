@@ -290,10 +290,15 @@ pub struct Scored {
     pub score: f64,
     /// (work, title) of your series pointing here, strongest first.
     pub from: Vec<(i64, String)>,
+    /// Its own reason, when it came another way ("From the artist of X", `recs_staff.rs`).
+    pub why: Option<String>,
 }
 
 impl Scored {
     pub fn reason(&self) -> String {
+        if let Some(why) = &self.why {
+            return why.clone();
+        }
         match self.from.as_slice() {
             [] => String::new(),
             [(_, one)] => format!("More like {one}"),
@@ -330,7 +335,7 @@ pub fn score(read: &[(&Mine, &WithRecs)], mine: &[Mine], t: &Taste, hidden: &Has
             if t.east && !media.east() {
                 score *= 0.7;
             }
-            Scored { media, score, from: from.into_iter().map(|(_, w, title)| (w, title)).collect() }
+            Scored { media, score, from: from.into_iter().map(|(_, w, title)| (w, title)).collect(), why: None }
         })
         .collect();
     out.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.media.id.cmp(&b.media.id)));
@@ -683,7 +688,24 @@ impl Ctx {
             return Err("no series read that AniList knows yet".into());
         }
         let t = taste(&read.iter().map(|(_, w)| &w.media).collect::<Vec<_>>(), &less);
-        let scored = score(&read, &mine, &t, &hidden);
+        let mut scored = score(&read, &mine, &t, &hidden);
+        // New works by the creators of what you are into: one AniList request more, placed near
+        // the top of the picks (`recs_staff.rs`).
+        let ask: Vec<i64> = crate::recs_staff::asked(&mine).into_iter().map(|(id, _)| id).collect();
+        if !ask.is_empty() {
+            match self.al(&crate::recs_staff::query(MEDIA), json!({ "ids": ask }), Lane::Back) {
+                Ok(d) => {
+                    let at = scored.get(5).map_or(1.0, |s| s.score);
+                    let found = crate::recs_staff::picks(&crate::recs_staff::parse(&d), &mine, &scored, &hidden, at);
+                    // Each just ahead of the sixth, in the order found.
+                    let place = scored.len().min(5);
+                    for (i, s) in found.into_iter().enumerate() {
+                        scored.insert(place + i, s);
+                    }
+                }
+                Err(e) => log(&format!("recommendations, creators: {e}")),
+            }
+        }
         let recent = recent(&read, BECAUSE_SERIES);
         let tq = format!("query($t:String){{ Page(perPage:30){{ media(tag:$t,type:MANGA,format:MANGA,isAdult:false,sort:POPULARITY_DESC){{ {MEDIA} }} }} }}");
         let mut collections: Vec<(String, Vec<Media>)> = Vec::new();
