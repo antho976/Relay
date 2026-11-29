@@ -190,6 +190,7 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
             Some(Err(why)) if !st.checking => Some(why.as_str()),
             _ => None,
         };
+        let on_phone = app.saver.all_saved().iter().map(|m| m.bytes).sum();
         let parts = crate::settings::Parts {
             auto: auto.take(),
             prefs: &mut app.prefs,
@@ -222,6 +223,7 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
                 invalid: st.invalid,
             },
             now_ms: crate::shelf::now_ms(),
+            on_phone,
         };
         let (end, a) = crate::settings::draw(&mut cx, parts, part, x, y, w, app.now_ns);
         y = end + 32.0;
@@ -284,6 +286,11 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
             Act::Copy(words) => {
                 app.host.copy_text(words);
                 app.toast("Copied");
+            }
+            Act::OpenDownloads => {
+                app.st.space.tab = crate::space::DOWNLOADS;
+                app.st.space.select = None;
+                app.reset_to(Route::Space);
             }
             Act::Connect => connect = true,
             Act::Smart => {

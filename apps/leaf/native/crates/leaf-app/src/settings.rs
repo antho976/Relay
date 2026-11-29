@@ -45,6 +45,8 @@ pub enum Act {
     Connect,
     /// An Auto downloads setting changed: keep it, and run now.
     Smart,
+    /// My space › Downloads.
+    OpenDownloads,
 }
 
 /// A page of Settings, opened from its row.
@@ -189,6 +191,8 @@ pub struct Parts<'a> {
     pub anilist_open: &'a mut bool,
     pub conn: Conn<'a>,
     pub now_ms: i64,
+    /// What the chapters downloaded to this phone take, in bytes.
+    pub on_phone: u64,
 }
 
 /// Space between one section and the next heading.
@@ -334,6 +338,15 @@ pub fn draw(cx: &mut Ctx, p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_
             }
         }
         Part::Downloads => {
+            // What is here now, and the way to it.
+            let ht = Text::new(ty::BODY, t::INK).medium();
+            let words = if p.on_phone == 0 { "Nothing downloaded on this phone".to_string() } else { format!("On this phone: {}", crate::space::size_words(p.on_phone)) };
+            let kw = if p.on_phone == 0 { 0.0 } else { cx.c.measure("Open", Text::new(ty::BODY, t::INK).semi()) + 40.0 };
+            cx.c.text_fit(&words, x, y + (44.0 - ht.lh()) / 2.0, w - kw - 12.0, ht);
+            if p.on_phone > 0 && kit::plain(cx, x + w - kw, y, kw, 44.0, "Open", None) {
+                acts.push(Act::OpenDownloads);
+            }
+            y += 44.0 + 12.0;
             let (h, tap) = toggle_row(cx, x, y, w, "Delete downloads once read", "A chapter downloaded to this phone goes when you finish it and leave the reader.", p.prefs.delete_read);
             if tap {
                 p.prefs.delete_read = !p.prefs.delete_read;
