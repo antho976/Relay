@@ -350,10 +350,10 @@ fn auto_view(app: &App) -> crate::settings::AutoView {
         .iter()
         .take(6)
         .map(|r| {
+            // Why, in words: reading numbers show only in Wrapped.
             let why = match (r.kind, r.week) {
                 (Kind::Now, 0) => "Read lately".to_string(),
-                (Kind::Now | Kind::Started, 1) => "1 chapter read this week".to_string(),
-                (Kind::Now | Kind::Started, n) if n > 1 => format!("{n} chapters read this week"),
+                (Kind::Now | Kind::Started, n) if n > 0 => "Read this week".to_string(),
                 (Kind::Started, _) => "Just started".to_string(),
                 (Kind::Slowed, _) => "Slowed down on".to_string(),
                 _ => String::new(),
