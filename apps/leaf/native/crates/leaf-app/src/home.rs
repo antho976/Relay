@@ -244,7 +244,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     let shot = app.shot;
     // Picks: shown once comics are part of the app (a server, and something in My space or picks).
     let recs: Option<Recs> = app.recs.data.clone();
-    let picks_shown = app.server.is_some() && (!all_series.is_empty() || recs.as_ref().is_some_and(|r| !r.top.is_empty()));
+    // Offline with none in hand: left out, as the Offline chip and its sheet already say why.
+    let picks_shown = app.server.is_some() && (!all_series.is_empty() || recs.as_ref().is_some_and(|r| !r.top.is_empty())) && !(offline && recs.is_none());
     let recs_loading = app.recs.loading && recs.is_none();
     let recs_error = app.recs.error.clone().filter(|_| recs.is_none());
     let covered = app.st.recs.sheet.is_some();
