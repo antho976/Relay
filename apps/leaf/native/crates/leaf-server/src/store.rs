@@ -37,6 +37,8 @@ fn thread_mark() -> u64 {
 pub const PAGE_HASHES_KEPT: usize = 20_000;
 
 pub const HELD_TWICE: &str = "the store's lock was asked for by the thread already holding it";
+/// What `Store::move_work` answers for a series unfollowed meanwhile, and only for that.
+pub const NOT_FOLLOWED: &str = "the series is no longer followed";
 
 impl Shared {
     pub fn new(s: Store) -> Shared {
@@ -352,7 +354,7 @@ impl Store {
 
     pub fn move_work(&self, id: i64, manga_id: i64, source: &str, now: i64) -> Result<(), String> {
         match self.db.execute("UPDATE work SET manga_id = ?2, source = ?3, fails = 0, compared_at = ?4, note = NULL WHERE id = ?1", params![id, manga_id, source, now]) {
-            Ok(0) => Err("the series is no longer followed".into()),
+            Ok(0) => Err(NOT_FOLLOWED.into()),
             Ok(_) => Ok(()),
             Err(e) => Err(e.to_string()),
         }

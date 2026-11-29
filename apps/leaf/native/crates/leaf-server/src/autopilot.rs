@@ -1768,6 +1768,7 @@ impl Ctx {
                 .collect();
             hs.into_iter().filter_map(|h| h.join().ok().flatten()).collect()
         });
+        let alts = self.free_copies(w.id, alts);
         let linked = self.store().links(w.id);
         for a in &alts {
             self.store().add_link(w.id, a.id, &a.source_name);
@@ -1806,16 +1807,34 @@ impl Ctx {
         }
     }
 
+    /// The series other than `work_id` that holds `manga_id`, as its own copy or a linked one.
+    fn held_by_other(&self, work_id: i64, manga_id: i64) -> Option<Work> {
+        self.store().work_of_any(manga_id).filter(|o| o.id != work_id)
+    }
+
+    /// The copies found that no other series holds: a series followed twice under two names would
+    /// otherwise find the other's copies and move onto them.
+    fn free_copies(&self, work_id: i64, found: Vec<Manga>) -> Vec<Manga> {
+        found.into_iter().filter(|m| self.held_by_other(work_id, m.id).is_none()).collect()
+    }
+
     fn switch(&self, w: &Work, d: &SeriesDetail, new: &Manga, now: i64) -> Result<(), String> {
+        // Never onto another series' copy: its chapters would be marked read with this one's
+        // place. The owner can merge the two (`merge`).
+        if let Some(other) = self.held_by_other(w.id, new.id) {
+            return Err(format!("That copy is {} in your library: merge the two instead", other.title));
+        }
         self.suwa.set_in_library(new.id, true)?;
         let (read, part) = carried(d, new);
         self.suwa.mark(&read, Some(true), None)?;
         for (id, page) in part {
             self.suwa.mark(&[id], None, Some(page))?;
         }
-        // Unfollowed meanwhile: the new copy goes back out of the library.
+        // Unfollowed meanwhile: the new copy goes back out of the library (and for nothing else).
         if let Err(e) = self.store().move_work(w.id, new.id, &new.source_name, now) {
-            let _ = self.suwa.set_in_library(new.id, false);
+            if e == crate::store::NOT_FOLLOWED {
+                let _ = self.suwa.set_in_library(new.id, false);
+            }
             return Err(e);
         }
         let _ = self.suwa.set_in_library(w.manga_id, false);
@@ -2289,6 +2308,33 @@ mod tests {
         assert_eq!(plausible_latest(&[200.0]), Some(200.0), "a source with one chapter still has a latest");
         assert_eq!(plausible_latest(&(300..=350).chain(1..=10).map(f64::from).collect::<Vec<_>>()), Some(350.0));
         assert_eq!(plausible_latest(&[]), None);
+    }
+
+    #[test]
+    fn a_series_never_moves_onto_a_copy_another_series_holds() {
+        // The same work followed twice: A's comparison can find B's own copy, or one B links.
+        // Moving onto it marked B's chapters read with A's place, then took B's copy out of the
+        // library when the store refused the move (review 2026-11-28, #2).
+        let c = Ctx::for_test(std::env::temp_dir().join(format!("leaf-move-{}", std::process::id())));
+        let a = c.store().add_work("Solo Leveling", 1, "MangaDex", 10.0, 1).unwrap();
+        let b = c.store().add_work("Na Honjaman Level Up", 2, "Asura Scans", 10.0, 1).unwrap();
+        c.store().add_link(b, 3, "MangaFire");
+        let wa = c.store().work(a).unwrap();
+        let d = detail_of(&wa, &manga(1, "MangaDex", &[1.0, 2.0], &[1.0]), &[], &prefs());
+        // Refused before Suwayomi is asked anything (nothing answers it here).
+        for (id, src) in [(2, "Asura Scans"), (3, "MangaFire")] {
+            let e = c.switch(&wa, &d, &manga(id, src, &[1.0, 2.0, 3.0], &[]), 5).unwrap_err();
+            assert!(e.contains("Na Honjaman Level Up"), "{e}");
+        }
+        assert_eq!(c.store().work(b).unwrap().manga_id, 2);
+        assert_eq!(c.store().links(b), vec![3]);
+        // The comparison leaves them out before weighing, so another copy can still win.
+        let found = vec![manga(2, "Asura Scans", &[1.0], &[]), manga(3, "MangaFire", &[1.0], &[]), manga(4, "Flame", &[1.0], &[])];
+        assert_eq!(c.free_copies(a, found).iter().map(|m| m.id).collect::<Vec<_>>(), vec![4]);
+        // Only a series gone meanwhile reads as gone: the copy is taken back out of the library
+        // for that alone.
+        assert_eq!(c.store().move_work(99, 5, "Flame", 1), Err(crate::store::NOT_FOLLOWED.to_string()));
+        assert_ne!(c.store().move_work(a, 2, "Asura Scans", 1), Err(crate::store::NOT_FOLLOWED.to_string()));
     }
 
     #[test]
