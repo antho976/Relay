@@ -187,7 +187,8 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
             None => {}
         }
     } else if part.is_none() {
-        let ix = crate::settings::Index { label: &label, smart: app.prefs.smart, status: &app.status, health: &app.health, server: &app.server_info, now_ms: crate::shelf::now_ms() };
+        let on_phone = app.saver.all_saved().iter().map(|m| m.bytes).sum();
+        let ix = crate::settings::Index { label: &label, smart: app.prefs.smart, prefs: &app.prefs, notify: &app.notify, on_phone, status: &app.status, health: &app.health, server: &app.server_info, now_ms: crate::shelf::now_ms() };
         let (end, open) = crate::settings::index(&mut cx, ix, x, y, w, app.now_ns);
         y = end + 32.0;
         open_part = open;
@@ -196,6 +197,7 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
             Some(Err(why)) if !st.checking => Some(why.as_str()),
             _ => None,
         };
+        let on_phone = app.saver.all_saved().iter().map(|m| m.bytes).sum();
         let parts = crate::settings::Parts {
             auto: auto.take(),
             prefs: &mut app.prefs,
@@ -229,6 +231,7 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
                 invalid: st.invalid,
             },
             now_ms: crate::shelf::now_ms(),
+            on_phone,
         };
         let (end, a) = crate::settings::draw(&mut cx, parts, part, x, y, w, app.now_ns);
         y = end + 32.0;
@@ -304,6 +307,11 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
                 app.host.copy_text(words);
                 app.toast("Copied");
             }
+            Act::OpenDownloads => {
+                app.st.space.tab = crate::space::DOWNLOADS;
+                app.st.space.select = None;
+                app.reset_to(Route::Space);
+            }
             Act::Connect => connect = true,
             Act::Smart => {
                 app.save_config();
@@ -363,10 +371,10 @@ fn auto_view(app: &App) -> crate::settings::AutoView {
         .iter()
         .take(6)
         .map(|r| {
+            // Why, in words: reading numbers show only in Wrapped.
             let why = match (r.kind, r.week) {
                 (Kind::Now, 0) => "Read lately".to_string(),
-                (Kind::Now | Kind::Started, 1) => "1 chapter read this week".to_string(),
-                (Kind::Now | Kind::Started, n) if n > 1 => format!("{n} chapters read this week"),
+                (Kind::Now | Kind::Started, n) if n > 0 => "Read this week".to_string(),
                 (Kind::Started, _) => "Just started".to_string(),
                 (Kind::Slowed, _) => "Slowed down on".to_string(),
                 _ => String::new(),

@@ -51,6 +51,8 @@ pub enum Act {
     Catalog,
     /// Add this one from the extension list.
     AddSource(String),
+    /// My space › Downloads.
+    OpenDownloads,
 }
 
 /// Settings › Sources: your list, the source whose keys show and the ones that can be added.
@@ -242,6 +244,8 @@ pub struct Parts<'a> {
     pub sources: SourcesPart<'a>,
     pub conn: Conn<'a>,
     pub now_ms: i64,
+    /// What the chapters downloaded to this phone take, in bytes.
+    pub on_phone: u64,
 }
 
 /// Space between one section and the next heading.
@@ -304,6 +308,23 @@ pub fn health_words(h: &SourceHealth, now_ms: i64) -> (&'static str, Rgba, Strin
     (state, ink, line)
 }
 
+/// A source's last error in words ("HTTP 429 Too Many Requests" is "Asked too often"). None for
+/// one not known, which is then shown as the server said it.
+pub fn error_words(e: &str) -> Option<&'static str> {
+    let l = e.to_ascii_lowercase();
+    let code = l.split(|c: char| !c.is_ascii_digit()).find_map(|w| w.parse::<u16>().ok().filter(|n| (400..600).contains(n)));
+    Some(match code {
+        _ if l.contains("cloudflare") => "Stopped by Cloudflare's check",
+        Some(429) => "Asked too often",
+        Some(401 | 403) => "The site turned your server away",
+        Some(404 | 410) => "The site no longer has it",
+        Some(500..=599) => "The site is down",
+        _ if l.contains("timed out") || l.contains("timeout") => "The site didn't answer in time",
+        _ if l.contains("dns") || l.contains("resolve") || l.contains("connect") => "Your server couldn't reach the site",
+        _ => return None,
+    })
+}
+
 /// Draw one page of Settings from `y` down; returns where it ends and what to do.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(cx: &mut Ctx, mut p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_ns: u64) -> (f32, Vec<Act>) {
@@ -323,7 +344,7 @@ pub fn draw(cx: &mut Ctx, mut p: Parts, part: Part, x: f32, mut y: f32, w: f32, 
                 y,
                 w,
                 "Skip scanlator promo pages",
-                "The \u{201C}join our Discord\u{201D} and \u{201C}read only at\u{201D} pages groups put at a chapter's start or end are left out. A long press on a page hides it and the ones like it.",
+                "\u{201C}Join our Discord\u{201D} pages are left out. Hold a page to hide ones like it.",
                 p.prefs.skip_promo,
             );
             if tap {
@@ -370,6 +391,15 @@ pub fn draw(cx: &mut Ctx, mut p: Parts, part: Part, x: f32, mut y: f32, w: f32, 
             }
         }
         Part::Downloads => {
+            // What is here now, and the way to it.
+            let ht = Text::new(ty::BODY, t::INK).medium();
+            let words = if p.on_phone == 0 { "Nothing downloaded on this phone".to_string() } else { format!("On this phone: {}", crate::space::size_words(p.on_phone)) };
+            let kw = if p.on_phone == 0 { 0.0 } else { cx.c.measure("Open", Text::new(ty::BODY, t::INK).semi()) + 40.0 };
+            cx.c.text_fit(&words, x, y + (44.0 - ht.lh()) / 2.0, w - kw - 12.0, ht);
+            if p.on_phone > 0 && kit::plain(cx, x + w - kw, y, kw, 44.0, "Open", None) {
+                acts.push(Act::OpenDownloads);
+            }
+            y += 44.0 + 12.0;
             let (h, tap) = toggle_row(cx, x, y, w, "Delete downloads once read", "A chapter downloaded to this phone goes when you finish it and leave the reader.", p.prefs.delete_read);
             if tap {
                 p.prefs.delete_read = !p.prefs.delete_read;
@@ -524,10 +554,12 @@ pub fn draw(cx: &mut Ctx, mut p: Parts, part: Part, x: f32, mut y: f32, w: f32, 
                         cx.c.text_fit(&hl.name, x + 18.0, ty0, w - 18.0 - sw - 12.0, tt);
                         cx.c.text(state, x + w, ty0 + (tt.lh() - st_t.lh()) / 2.0, st_t);
                         let mut l = line;
+                        // Blocked says its why in the state already.
                         if !hl.ok
+                            && !hl.blocked
                             && let Some(e) = &hl.last_error
                         {
-                            l = format!("{l} · {e}");
+                            l = format!("{l} · {}", error_words(e).unwrap_or(e));
                         }
                         cx.c.text_fit(&l, x + 18.0, ty0 + tt.lh() + 3.0, w - 18.0, lt);
                         y += rh;
@@ -649,6 +681,10 @@ pub fn draw(cx: &mut Ctx, mut p: Parts, part: Part, x: f32, mut y: f32, w: f32, 
 pub struct Index<'a> {
     pub label: &'a str,
     pub smart: crate::smart::SmartPrefs,
+    pub prefs: &'a ReadPrefs,
+    pub notify: &'a Notify,
+    /// What the chapters downloaded to this phone take, in bytes.
+    pub on_phone: u64,
     pub status: &'a Loaded<Status>,
     pub health: &'a Loaded<Vec<SourceHealth>>,
     pub server: &'a Loaded<crate::net::ServerInfo>,
@@ -751,6 +787,21 @@ fn row_value(part: Part, ix: &Index) -> (String, Rgba) {
             Some(false) => ("Off".into(), t::INK3),
             None => (String::new(), t::INK3),
         },
+        // Every row says where it stands, as the server's rows do.
+        Part::Reading => {
+            let words = match (ix.prefs.trim_gutters, ix.prefs.skip_promo) {
+                (true, true) => "Trimmed · promo skipped",
+                (true, false) => "Trimmed",
+                (false, true) => "Promo skipped",
+                (false, false) => "As sent",
+            };
+            (words.into(), t::INK3)
+        }
+        Part::Downloads if ix.on_phone > 0 => (crate::space::size_words(ix.on_phone), t::INK3),
+        Part::Downloads => ("None".into(), t::INK3),
+        Part::Notifications if ix.notify.summary => (format!("Daily at {}", logic::minute_words(ix.notify.summary_at)), t::INK3),
+        Part::Notifications if ix.notify.quiet => (format!("Quiet {}\u{2013}{}", logic::minute_words(ix.notify.quiet_from), logic::minute_words(ix.notify.quiet_to)), t::INK3),
+        Part::Notifications => ("As they come".into(), t::INK3),
         Part::Auto if ix.smart.on => (format!("On, {}", crate::space::size_words(ix.smart.room_mb as u64 * 1_000_000)), t::INK3),
         Part::Auto => ("Off".into(), t::INK3),
         Part::Backups => match &ix.server.data {
@@ -1022,9 +1073,9 @@ fn server_part(cx: &mut Ctx, s: &Loaded<crate::net::ServerInfo>, x: f32, y0: f32
     }
     y += h;
     let rule = if r.cap_gb.is_some() {
-        "At 90% full, your server deletes the chapters you read longest ago, down to 80%. Never one you haven't read, nor the last two read of a series; a chapter deleted still opens, from its source."
+        "Past 90%, the chapters you read longest ago go, down to 80%. Unread ones stay, and a deleted one still opens."
     } else {
-        "No limit set: your server only deletes chapters 20 or more behind where you are in a series. Set a size, and at 90% full the ones you read longest ago go first."
+        "No limit: only chapters 20 or more behind your place are deleted."
     };
     y += cx.c.para(rule, x, y, w, small, 5) + 8.0;
     if r.cleaned_at > 0 && r.cleaned > 0 {
@@ -1187,5 +1238,14 @@ mod tests {
         assert_eq!(health_words(&h(false, true, 0), now).0, "Blocked by a check");
         assert_eq!(health_words(&h(false, false, 0), now).0, "Failing");
         assert_eq!(health_words(&h(false, false, 0), now).2, "Hasn't worked since your server started");
+    }
+
+    #[test]
+    fn a_source_error_is_said_in_words() {
+        assert_eq!(error_words("HTTP 429 Too Many Requests"), Some("Asked too often"));
+        assert_eq!(error_words("Cloudflare check failed"), Some("Stopped by Cloudflare's check"));
+        assert_eq!(error_words("HTTP 503 Service Unavailable"), Some("The site is down"));
+        assert_eq!(error_words("request timed out"), Some("The site didn't answer in time"));
+        assert_eq!(error_words("parse error at chapter list"), None, "an unknown one is shown as the server said it");
     }
 }

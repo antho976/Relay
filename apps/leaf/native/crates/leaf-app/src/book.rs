@@ -1693,6 +1693,30 @@ pub fn saved_type(app: &App) -> Type {
     app.shelf.setting("type").and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default()
 }
 
+/// A cover drawn from a title, for a book or a comic with no picture: one of a few deep tones by
+/// the title, the title set in the reading face. Too small for words (a row's cover), the title's
+/// first letter stands in.
+pub fn drawn_cover(c: &mut Canvas, title: &str, x: f32, y: f32, w: f32, h: f32, r: f32) {
+    const TONES: [u32; 6] = [0x24405E, 0x5C2E2E, 0x24493F, 0x463A63, 0x5E4724, 0x343E4C];
+    let hash = title.bytes().fold(7u32, |h, x| h.wrapping_mul(31).wrapping_add(x as u32));
+    c.rect(x, y, w, h, r, Rgba::hex(TONES[(hash % TONES.len() as u32) as usize]));
+    let ink = Rgba::hex(0xF4F1EA);
+    if w < 72.0 {
+        let first: String = title.trim_start_matches(|ch: char| !ch.is_alphanumeric()).chars().take(1).collect();
+        let tt = Text::new((w * 0.5).min(h * 0.4), ink.a(0.9)).face(Weight::SerifBold);
+        let tw = c.measure(&first, tt);
+        c.text(&first, x + (w - tw) / 2.0, y + (h - tt.lh()) / 2.0, tt);
+        return;
+    }
+    let k = w / 110.0;
+    let pad = 10.0 * k;
+    c.rect(x + pad, y + pad, 18.0 * k, 2.0 * k, 1.0, Rgba::WHITE.a(0.55));
+    let tt = Text::new(15.0 * k, ink).face(Weight::SerifBold).line(1.18);
+    // Clear of the foot, where a book says its author.
+    let lines = (((h - 2.0 * pad - 34.0 * k) / tt.lh()).floor() as usize).clamp(1, 4);
+    c.para(title, x + pad, y + pad + 10.0 * k, w - 2.0 * pad, tt, lines);
+}
+
 /// Draw a book's cover in a box: its picture, or one drawn from its title in type.
 #[allow(clippy::too_many_arguments)]
 pub fn cover(c: &mut Canvas, im: &mut Images, b: &shelf::Book, x: f32, y: f32, w: f32, h: f32, now: u64) {
@@ -1701,16 +1725,9 @@ pub fn cover(c: &mut Canvas, im: &mut Images, b: &shelf::Book, x: f32, y: f32, w
         c.image_cover(&of.key(), x, y, w, h, t::COVER_R, Rgba::WHITE);
         return;
     }
-    // A drawn cover: one of a few deep tones by the title, the title set in the reading face.
-    const TONES: [u32; 6] = [0x24405E, 0x5C2E2E, 0x24493F, 0x463A63, 0x5E4724, 0x343E4C];
-    let hash = b.title.bytes().fold(7u32, |h, x| h.wrapping_mul(31).wrapping_add(x as u32));
-    let tone = Rgba::hex(TONES[(hash % TONES.len() as u32) as usize]);
-    c.rect(x, y, w, h, t::COVER_R, tone);
+    drawn_cover(c, &b.title, x, y, w, h, t::COVER_R);
     let k = w / 110.0;
     let pad = 10.0 * k;
-    c.rect(x + pad, y + pad, 18.0 * k, 2.0 * k, 1.0, Rgba::WHITE.a(0.55));
-    let tt = Text::new(15.0 * k, Rgba::hex(0xF4F1EA)).face(Weight::SerifBold).line(1.18);
-    c.para(&b.title, x + pad, y + pad + 10.0 * k, w - 2.0 * pad, tt, 4);
     // The kind at the bottom right, the author beside it.
     let mut room = w - 2.0 * pad;
     if b.kind != shelf::Kind::Epub {

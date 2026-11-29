@@ -36,7 +36,15 @@ pub enum Card {
     Share,
 }
 
+/// Hardly any reading: the story is one card, with no share card of zeros.
+fn quiet(s: &Stats) -> bool {
+    s.chapters < 3 && s.book_secs < 600
+}
+
 pub fn cards(p: &Period, s: &Stats) -> Vec<Card> {
+    if quiet(s) {
+        return vec![Card::Hello];
+    }
     let mut v = vec![Card::Hello];
     if s.chapters > 0 {
         v.push(Card::Chapters);
@@ -117,8 +125,7 @@ fn cover(cx: &mut kit::Ctx, im: &mut crate::images::Images, id: i64, x: f32, y: 
 
 fn day_words(d: i64) -> String {
     const WD: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-    let (_, m, dd) = ws::date_of_day(d);
-    format!("{} {} {dd}", WD[crate::rhythm::weekday(d) as usize], ws::MONTHS[(m - 1) as usize])
+    format!("{}, {}", WD[crate::rhythm::weekday(d) as usize], short_date(d))
 }
 
 fn short_date(d: i64) -> String {
@@ -308,7 +315,7 @@ fn draw_card(cx: &mut kit::Ctx, im: &mut crate::images::Images, p: &Period, s: &
     let h = cx.c.h;
     match card {
         Card::Hello => {
-            let quiet = s.chapters == 0 && s.book_secs < 600;
+            let quiet = quiet(s);
             let head = match (p.month, quiet) {
                 (Some(_), false) => format!("Your {name} in Leaf"),
                 (Some(_), true) => format!("A quiet {name}"),
@@ -317,7 +324,8 @@ fn draw_card(cx: &mut kit::Ctx, im: &mut crate::images::Images, p: &Period, s: &
             let mut y = y0 + 60.0;
             y += big(cx.c, &head, y, if p.month.is_some() { 48.0 } else { 60.0 }) + 24.0;
             let sub = match (p.month, quiet) {
-                (_, true) => "Hardly a chapter this time. The ones waiting will keep.".to_string(),
+                (_, true) if s.chapters == 0 => "Not a chapter this time. The ones waiting will keep.".to_string(),
+                (_, true) => format!("{} this time. The ones waiting will keep.", crate::logic::chapters_words(s.chapters)),
                 (Some(_), false) => format!("{} days. {} with reading.", p.days(), s.days_read),
                 (None, false) => format!("Your year in Leaf: {} chapters, {} series begun.", group(s.chapters), s.new_series.len()),
             };
@@ -328,13 +336,23 @@ fn draw_card(cx: &mut kit::Ctx, im: &mut crate::images::Images, p: &Period, s: &
                 let x = 24.0 + k as f32 * 58.0;
                 cover(cx, im, *id, x, h * 0.56 + (k % 2) as f32 * 26.0, cw, ch, 12.0, now);
             }
+            // Alone (a quiet month): it closes itself, where the share card's Done would be.
+            if quiet {
+                let ky = h - cx.c.inset_bottom - 112.0;
+                let kw = WIDTH - 2.0 * PAD;
+                cx.c.rect(PAD, ky, kw, 48.0, 24.0, WHITE.a(0.12));
+                cx.c.text("Done", PAD + kw / 2.0, ky + (48.0 - Text::new(15.0, WHITE).lh()) / 2.0, Text::new(15.0, WHITE).semi().center());
+                if cx.ui.tapped(PAD, ky, kw, 48.0) && last {
+                    *close = true;
+                }
+            }
         }
         Card::Chapters => {
             let mut y = y0;
             y += words(cx.c, "You read", y, 20.0, true) + 4.0;
             y += big(cx.c, &group(s.chapters), y, 112.0) + 4.0;
             y += words(cx.c, if p.month.is_some() { "chapters" } else { "chapters this year" }, y, 26.0, false) + 8.0;
-            let per = s.chapters as f32 / p.days().max(1) as f32;
+            let per = s.chapters as f32 / s.counted_days(p, crate::shelf::day_of(crate::shelf::now_ms())) as f32;
             let mut line = format!("{per:.1} a day.");
             if let Some(v) = ws::versus_words(s.chapters, s.before, &p.before().name()) {
                 line = format!("{line} {v}.");
@@ -504,7 +522,9 @@ fn draw_card(cx: &mut kit::Ctx, im: &mut crate::images::Images, p: &Period, s: &
             let mut y = y0;
             let total = s.comic_secs + s.book_secs;
             y += words(cx.c, "Time reading", y, 20.0, true) + 4.0;
-            y += big(cx.c, &format!("About {}", ws::hours_words(total)), y, 64.0) + 10.0;
+            // From 10 hours the figure is whole hours already, said plainly so it holds one line.
+            let figure = if total >= 10 * 3600 { ws::hours_words(total) } else { format!("About {}", ws::hours_words(total)) };
+            y += big(cx.c, &figure, y, 64.0) + 10.0;
             if let Some(w) = ws::hour_words(&s.hours) {
                 words(cx.c, &w, y, 22.0, false);
             }
@@ -626,7 +646,9 @@ mod tests {
     fn a_month_shows_only_the_cards_it_has_numbers_for() {
         let p = Period::month(2026, 11);
         let quiet = Stats { per_day: vec![0; 30], ..Default::default() };
-        assert_eq!(cards(&p, &quiet), vec![Card::Hello, Card::Share], "a quiet month: a short story");
+        assert_eq!(cards(&p, &quiet), vec![Card::Hello], "a quiet month: a short story, no share card of zeros");
+        let two = Stats { chapters: 2, per_day: vec![0; 30], ..Default::default() };
+        assert_eq!(cards(&p, &two), vec![Card::Hello]);
         let busy = Stats { chapters: 40, days_read: 9, best_day: Some((0, 12, 0, 0, vec![])), top: vec![(1, 40, 3600, false)], new_series: vec![1], comic_secs: 3600, caught_up: vec![1], per_day: vec![0; 30], ..Default::default() };
         assert_eq!(cards(&p, &busy).len(), 9);
         assert_eq!(group(4612), "4,612");

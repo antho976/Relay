@@ -22,7 +22,7 @@ pub const ON_ACCENT: Rgba = Rgba::hex(0x062112);
 pub const ACCENT_DIM: Rgba = Rgba::argb(0x243FDD8C);
 pub const WARN: Rgba = Rgba::hex(0xF2B250);
 pub const DANGER: Rgba = Rgba::hex(0xF2706A);
-/// What floats over a page (the reader's bars, a menu): nearly opaque.
+/// What floats over a page (a menu, the reader's page tag): nearly opaque.
 pub const GLASS: Rgba = Rgba::argb(0xE6161618);
 /// The veil behind a dialog.
 pub const SCRIM: Rgba = Rgba::argb(0xA6000000);

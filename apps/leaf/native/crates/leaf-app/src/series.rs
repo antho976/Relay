@@ -256,12 +256,18 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     cx.c.rect(px, py, pw, ph, COVER_R, t::S1);
     if has_cover {
         cx.c.image_cover(&of.key(), px, py, pw, ph, COVER_R, Rgba::WHITE);
+    } else if app.images.cover_missing(of)
+        && let Some(s) = &series
+    {
+        crate::book::drawn_cover(cx.c, &s.title, px, py, pw, ph, COVER_R);
     }
     cx.c.outline(px, py, pw, ph, COVER_R, 1.0, t::INK.a(0.08));
     // A tap on the cover: it, full screen.
     let zoom_cover = (has_cover && !covered && cx.tap(px, py, pw, ph)).then_some(of);
     let mut y = py + ph + 22.0;
     let mut act: Option<Act> = None;
+    // Your place in the chapters, to scroll to (content units).
+    let mut jump: Option<f32> = None;
     let mut sweep_rows: Vec<crate::sweep::Row> = Vec::new();
     let mut retry = false;
     let mut flip = false;
@@ -434,7 +440,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             if also_tab {
                 y += 14.0;
                 let title = d.series.title.as_str();
-                let line = format!("From readers of {title} on AniList; only what your sources carry.");
+                let line = format!("From AniList readers of {title}");
                 y += cx.c.para(&line, x0, y, w, Text::new(12.5, t::INK3).line(1.4), 2) + 14.0;
                 match &also {
                     Some((Some(list), _, _)) if !list.is_empty() => {
@@ -469,15 +475,24 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 y += 14.0;
                 let n = d.chapters.len();
                 let ht = Text::new(ty::UI, t::INK).semi();
-                cx.c.text(&logic::chapters_words(n), x0, y, ht);
-                let ot = Text::new(13.0, t::INK2).right();
-                let words = if oldest { "Oldest" } else { "Newest" };
-                let ow = cx.c.measure(words, ot);
-                cx.c.text(words, WIDTH - PAD - 24.0, y + 1.0, ot);
-                cx.c.icon("transfer", WIDTH - PAD - 8.0, y + ht.lh() / 2.0, 15.0, t::INK2);
-                if !covered && cx.tap(WIDTH - PAD - 34.0 - ow, y - 12.0, ow + 34.0 + PAD, ht.lh() + 24.0) {
-                    flip = true;
-                }
+                // None yet: said, with what to do, and no order to choose.
+                let ow = if n == 0 {
+                    y += cx.c.para("No source has a chapter of it yet. Follow it to hear when one comes.", x0, y, w, Text::new(ty::UI, t::INK2).line(1.45), 3) - ht.lh();
+                    0.0
+                } else {
+                    cx.c.text(&logic::chapters_words(n), x0, y, ht);
+                    let ot = Text::new(13.0, t::INK2).right();
+                    let words = if oldest { "Oldest" } else { "Newest" };
+                    let ow = cx.c.measure(words, ot);
+                    cx.c.text(words, WIDTH - PAD - 24.0, y + 1.0, ot);
+                    cx.c.icon("transfer", WIDTH - PAD - 8.0, y + ht.lh() / 2.0, 15.0, t::INK2);
+                    if !covered && cx.tap(WIDTH - PAD - 34.0 - ow, y - 12.0, ow + 34.0 + PAD, ht.lh() + 24.0) {
+                        flip = true;
+                    }
+                    ow
+                };
+                // Where a jump to your place goes in this line, drawn once the rows say where it is.
+                let jump_at = (x0 + cx.c.measure(&logic::chapters_words(n), ht) + 12.0, y, WIDTH - PAD - 34.0 - ow - 12.0);
                 y += ht.lh() + 12.0;
                 // Unread chapters before the furthest read: holes left by progress brought from
                 // elsewhere, filled with one tap.
@@ -508,6 +523,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 let view_bottom = -cx.c.dy + cx.c.h + 60.0;
                 let current = cont.as_ref().map(|c| c.index);
                 let mut thumbs: Vec<(i64, bool)> = Vec::new();
+                let mut here_y: Option<f32> = None;
                 // Paid episodes ahead: a row at the newest end.
                 let paid_row = |cx: &mut kit::Ctx, y: f32, p: &leaf_proto::PaidAhead| -> Option<String> {
                     let (px, py) = (x0, y + (PAID_H - PIC.1) / 2.0);
@@ -583,6 +599,9 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                     let h = if matches!(row, Row::Gap(_)) { GAP_H } else { ROW_H };
                     if let Row::Chapter(i) = &row {
                         sweep_rows.push(crate::sweep::Row { id: d.chapters[*i].id, y, h });
+                        if current == Some(*i) {
+                            here_y = Some(y);
+                        }
                     }
                     if y + h < view_top || y > view_bottom {
                         y += h;
@@ -663,7 +682,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                                 cx.c.text("Continue", kx + 14.0, ky + (32.0 - kt.lh()) / 2.0, kt);
                                 key_w = kw;
                             } else {
-                                let (kw, tapped) = kit::pill(&mut cx, WIDTH - PAD, ky, "Read", dim);
+                                // A finished chapter's key reads it again: "Read" there would look like its state.
+                                let (kw, tapped) = kit::pill(&mut cx, WIDTH - PAD, ky, if dim { "Again" } else { "Read" }, dim);
                                 key_w = kw;
                                 key_tap = tapped;
                             }
@@ -733,6 +753,24 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                         }
                     }
                     y += h;
+                }
+                // A long list, your place off the screen: "Ch. 1241 ↓" by the count takes you there.
+                if let Some(hy) = here_y.filter(|hy| n > 40 && (*hy + ROW_H < -cx.c.dy + 120.0 || *hy > -cx.c.dy + cx.c.h - BAR_H))
+                    && let Some(k) = cont.as_ref()
+                {
+                    let (jx, jy, room) = jump_at;
+                    let jt = Text::new(13.0, t::INK).medium();
+                    let words = format!("Ch. {}", logic::num(d.chapters[k.index].number));
+                    let jw = cx.c.measure(&words, jt) + 12.0 + 24.0;
+                    if jw <= room - jx {
+                        let (bx, by) = (jx, jy + (ht.lh() - 28.0) / 2.0);
+                        cx.c.rect(bx, by, jw, 28.0, 14.0, if cx.pressed(bx, by, jw, 28.0) { t::S3 } else { t::S2 });
+                        cx.c.text(&words, bx + 12.0, by + (28.0 - jt.lh()) / 2.0, jt);
+                        cx.c.icon(if hy < -cx.c.dy { "arrow-up" } else { "arrow-down" }, bx + jw - 16.0, by + 14.0, 13.0, t::INK2);
+                        if !covered && selecting.is_none() && cx.tap(bx, by - 8.0, jw, 44.0) {
+                            jump = Some(hy);
+                        }
+                    }
                 }
                 if oldest && let Some(p) = &paid {
                     if let Some(u) = paid_row(&mut cx, y, p).filter(|_| !covered && selecting.is_none()) {
@@ -941,7 +979,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             rec_act = crate::recs::sheet(&mut cx, &mut app.images, s, now);
         } else if st.menu {
             let shelf_words = format!("Shelf: {}", on_shelf.words());
-            match kit::menu(&mut cx, top + 52.0, &["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, "Wrong series?", "Remove from My space"]) {
+            match kit::menu_ending(&mut cx, top + 52.0, &["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, "Wrong series?", "Remove from My space"], true) {
                 Some(0) => {
                     st.menu = false;
                     st.select = Some(BTreeSet::new());
@@ -1082,6 +1120,10 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     }
     let waiting_alts = st.alternatives && app.alternatives.get(&id).is_some_and(|l| l.loading) || st.repinning;
     app.page_end(&pg, bottom);
+    if let Some(hy) = jump {
+        let sc = app.scroll();
+        sc.off = (hy - 240.0).clamp(0.0, sc.max.max(0.0));
+    }
     // A long press and drag on the chapters selects (or lets go of) every one it passes; not while
     // Readers also like shows.
     let swept = if also_tab {
@@ -1290,6 +1332,8 @@ fn mark_many(app: &mut App, series: i64, ids: &[i64], read: bool) {
     let sel: BTreeSet<i64> = ids.iter().copied().collect();
     let last = d.chapters.iter().rposition(|c| sel.contains(&c.id));
     let prefix = last.is_some_and(|l| d.chapters[..=l].iter().all(|c| sel.contains(&c.id)));
+    // What changes, as it was: Undo on the toast puts it back.
+    let was: Vec<(i64, bool)> = d.chapters.iter().filter(|c| sel.contains(&c.id) && c.read != read).map(|c| (c.id, c.read)).collect();
     match last {
         Some(l) if read && prefix && ids.len() > 1 => {
             let before = d.chapters.get(l + 1).map_or(d.chapters[l].number + 1.0, |c| c.number);
@@ -1302,7 +1346,7 @@ fn mark_many(app: &mut App, series: i64, ids: &[i64], read: bool) {
         }
     }
     let n = ids.len();
-    app.toast(&format!("{} marked {}", logic::chapters_words(n), if read { "read" } else { "unread" }));
+    app.toast_undo(&format!("{} marked {}", logic::chapters_words(n), if read { "read" } else { "unread" }), crate::app::Undo::Read { series, was });
 }
 
 /// "Select range…": the first and last chapter, then Select (Some((from, to, false))) or
@@ -1522,6 +1566,8 @@ fn alternatives_sheet(cx: &mut kit::Ctx, alts: Option<&crate::app::Loaded<Vec<le
         cx.c.para("No other entry for this title was found.", x, y0 + 12.0, w, Text::new(ty::UI, t::INK2).line(1.4), 3);
     }
     let mut out = None;
+    // What another entry gains over the one read: more chapters, said as a number.
+    let reading = list.and_then(|l| l.iter().find(|a| a.current)).map(|a| a.chapters);
     for (i, a) in list.into_iter().flatten().take(6).enumerate() {
         let y = y0 + rh * i as f32;
         if !a.current && cx.pressed(0.0, y, WIDTH, rh) {
@@ -1532,11 +1578,14 @@ fn alternatives_sheet(cx: &mut kit::Ctx, alts: Option<&crate::app::Loaded<Vec<le
         let ty0 = y + (rh - tt.lh() - 4.0 - lt.lh()) / 2.0;
         cx.c.text_fit(&a.title, x, ty0, w - 40.0, tt);
         let mut line = logic::chapters_words(a.chapters as usize);
-        if let Some(l) = a.latest {
+        // "Up to" only when it says more than the count (gaps, parts).
+        if let Some(l) = a.latest.filter(|l| *l != a.chapters as f64) {
             line.push_str(&format!(", up to {}", logic::num(l)));
         }
         if a.current {
             line.push_str(" · reading this one");
+        } else if let Some(more) = reading.map(|r| a.chapters as i64 - r as i64).filter(|m| *m > 0) {
+            line.push_str(&format!(" · {more} more"));
         }
         cx.c.text_fit(&line, x, ty0 + tt.lh() + 4.0, w - 40.0, lt.color(if a.current { t::ACCENT } else { t::INK3 }));
         if a.current {

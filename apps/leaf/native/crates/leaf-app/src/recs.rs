@@ -130,7 +130,13 @@ pub fn grid_h(n: usize) -> f32 {
 fn cell_size() -> (f32, f32, f32) {
     let cw = (WIDTH - 2.0 * PAD - GAP * (COLS - 1) as f32) / COLS as f32;
     let ch = (cw * 1.3).round();
-    (cw, ch, ch + 8.0 + 18.0 + 17.0)
+    (cw, ch, ch + 8.0 + 18.0 + 2.0 * line_t().lh() + 1.0)
+}
+
+/// The words under a pick's title (why, or its facts): up to two lines, so "6 of yours point
+/// here" is said whole under a third of the screen.
+fn line_t() -> Text {
+    Text::new(12.0, t::INK3).line(1.3)
 }
 
 /// Picks three across from `y`: the cover, the title, and why in the accent (`why`; else its
@@ -158,9 +164,9 @@ pub fn grid(cx: &mut Ctx, im: &mut Images, recs: &[Rec], y: f32, now: u64, still
         }
         cx.c.text_fit(&r.title, x, cy + ch + 8.0, cw, Text::new(13.0, t::INK).semi());
         if why {
-            cx.c.text_fit(&r.reason, x, cy + ch + 8.0 + 18.0, cw, Text::new(12.0, t::ACCENT));
+            cx.c.para(&r.reason, x, cy + ch + 8.0 + 18.0, cw, line_t().color(t::ACCENT), 2);
         } else {
-            cx.c.text_fit(&facts(r), x, cy + ch + 8.0 + 18.0, cw, Text::new(12.0, t::INK3));
+            cx.c.para(&facts(r), x, cy + ch + 8.0 + 18.0, cw, line_t(), 2);
         }
         if !still && held_on(cx, now, x, cy, cw, cell) {
             hit = Some(Hit::Hold(i));
@@ -323,9 +329,9 @@ pub fn act(app: &mut App, a: Act) {
         // Its first chapter, whatever it is numbered.
         Act::Read => app.adopt_rec(&r, Then::Read(f64::NEG_INFINITY, 0)),
         Act::Hide => {
+            // Told to the server once the Undo is over (it has no way back).
             app.drop_rec(r.anilist_id);
-            app.ask(Job::HideRec(r.anilist_id));
-            app.toast(&format!("{} won't be suggested again", r.title));
+            app.toast_undo(&format!("{} won't be suggested again", r.title), crate::app::Undo::Hide(r.anilist_id));
         }
         Act::Fewer(tag) => {
             app.ask(Job::RecTag(tag.clone(), true));
