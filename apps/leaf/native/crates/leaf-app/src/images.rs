@@ -83,6 +83,19 @@ impl CoverOf {
     pub fn row_key(self) -> String {
         format!("r:{}", self.key())
     }
+    /// The cover a [`CoverOf::key`] names.
+    fn of_key(key: &str) -> Option<CoverOf> {
+        let rest = key.strip_prefix("c:")?;
+        let id = rest.get(1..)?.parse().ok()?;
+        Some(match rest.as_bytes()[0] {
+            b's' => CoverOf::Series(id),
+            b'm' => CoverOf::Manga(id),
+            b'k' => CoverOf::Book(id),
+            b'r' => CoverOf::Rec(id),
+            b'p' => CoverOf::Panel(id),
+            _ => return None,
+        })
+    }
     fn path(self) -> String {
         match self {
             // A title not added yet (a preview, `-manga_id`): its entry's cover.
@@ -110,6 +123,29 @@ impl CoverOf {
 /// ([`crate::space::ROW_H`] units), never more than the cover's own width.
 fn row_side(screen_w: u32) -> u32 {
     ((screen_w.clamp(320, 1440) as f32 * crate::space::ROW_H / crate::draw::WIDTH).ceil() as u32).min(COVER_W)
+}
+
+/// Covers' own sizes, kept across launches (`covers/sizes`: "key w h" a line), so the spotlight
+/// knows at once which covers fill it sharp rather than showing one and turning to another as
+/// covers decode.
+fn sizes_file(data: &Path) -> PathBuf {
+    data.join("covers").join("sizes")
+}
+
+fn read_sizes(data: &Path) -> HashMap<CoverOf, (u32, u32)> {
+    let text = std::fs::read_to_string(sizes_file(data)).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let mut w = l.split(' ');
+            Some((CoverOf::of_key(w.next()?)?, (w.next()?.parse().ok()?, w.next()?.parse().ok()?)))
+        })
+        .collect()
+}
+
+fn sizes_text(sizes: &HashMap<CoverOf, (u32, u32)>) -> String {
+    let mut lines: Vec<String> = sizes.iter().filter(|(of, _)| !matches!(of, CoverOf::Panel(_))).map(|(of, (w, h))| format!("{} {w} {h}\n", of.key())).collect();
+    lines.sort_unstable();
+    lines.concat()
 }
 
 /// A collection's picture (`/v1/recs/tagart/{slug}`, 640 × 360 WebP), kept in the atlas this size.
@@ -305,8 +341,12 @@ pub struct Images {
     full_failed: HashMap<CoverOf, u64>,
     /// Covers too small to fill the spotlight: their poster's size (pixels).
     posters: HashMap<CoverOf, (u32, u32)>,
-    /// Covers' own sizes, as they were decoded.
+    /// Covers' own sizes, as they were decoded here or on an earlier launch ([`sizes_file`]).
     cover_src: HashMap<CoverOf, (u32, u32)>,
+    /// A size learned since they were last written down.
+    sizes_new: bool,
+    /// Writes them down, off the UI thread: the newest text sent wins.
+    sizes_tx: Sender<String>,
     row_failed: HashMap<CoverOf, u64>,
     /// Pictures the server had none of: when, and whether it said then that it had one.
     thumb_failed: HashMap<i64, (u64, bool)>,
@@ -338,12 +378,27 @@ impl Images {
             let (shared, tx, client, data) = (shared.clone(), tx.clone(), client.clone(), data.clone());
             std::thread::Builder::new().name(format!("leaf-img-{i}")).spawn(move || worker(&shared, &tx, &client, &data)).expect("an image thread starts");
         }
+        let (sizes_tx, sizes_rx) = channel::<String>();
+        let file = sizes_file(&data);
+        std::thread::Builder::new()
+            .name("leaf-img-sizes".into())
+            .spawn(move || {
+                while let Ok(mut text) = sizes_rx.recv() {
+                    while let Ok(newer) = sizes_rx.try_recv() {
+                        text = newer;
+                    }
+                    let _ = write_atomic(&file, text.as_bytes());
+                }
+            })
+            .expect("an image thread starts");
         Images {
             hero_failed: HashMap::new(),
             full_sizes: HashMap::new(),
             full_failed: HashMap::new(),
             posters: HashMap::new(),
-            cover_src: HashMap::new(),
+            cover_src: read_sizes(&data),
+            sizes_new: false,
+            sizes_tx,
             row_failed: HashMap::new(),
             thumb_failed: HashMap::new(),
             art_none: HashSet::new(),
@@ -489,6 +544,13 @@ impl Images {
         }
         let cover = of.key();
         c.has_image(&cover).then_some(cover)
+    }
+
+    /// A cover's own size, decoded now: kept, and written down when it is new.
+    fn learn_src(&mut self, of: CoverOf, wh: (u32, u32)) {
+        if self.cover_src.insert(of, wh) != Some(wh) && !matches!(of, CoverOf::Panel(_)) {
+            self.sizes_new = true;
+        }
     }
 
     /// Let go of a cover: its copy on disk, its pictures in the atlas, and what was learnt of it
@@ -678,7 +740,7 @@ impl Images {
                 Got::Cover { of, img, banner, src } => {
                     self.asked.remove(&Want::Cover(of));
                     if let Some(wh) = src {
-                        self.cover_src.insert(of, wh);
+                        self.learn_src(of, wh);
                     }
                     match img {
                         Some(p) => {
@@ -737,7 +799,7 @@ impl Images {
                 Got::Row { of, img, src } => {
                     self.asked.remove(&Want::Row(of));
                     if let Some(wh) = src {
-                        self.cover_src.insert(of, wh);
+                        self.learn_src(of, wh);
                     }
                     let side = row_side(self.shared.screen_w.load(std::sync::atomic::Ordering::Relaxed));
                     let added = img.is_some_and(|p| c.add_image_slot(&of.row_key(), p.w, p.h, (side, side), p.px) || c.image_waiting(&of.row_key()));
@@ -823,6 +885,9 @@ impl Images {
                     }
                 }
             }
+        }
+        if std::mem::take(&mut self.sizes_new) {
+            let _ = self.sizes_tx.send(sizes_text(&self.cover_src));
         }
         arrived
     }
@@ -1686,7 +1751,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rows_cover_is_the_square_it_shows() {
+    fn a_rows_cover_is_the_square_it_shows_and_cover_sizes_outlast_a_restart() {
         let dir = std::env::temp_dir().join(format!("leaf-images-rows-{}", std::process::id()));
         let of = CoverOf::Series(7);
         // 600 × 1200 with its top quarter red: the middle square (rows 300 to 900) has none.
@@ -1698,19 +1763,29 @@ mod tests {
         let Got::Row { img: Some(p), src, .. } = row_cover(&Client::new(), None, &dir, of, side) else { panic!("a row cover") };
         assert_eq!((p.w, p.h, src), (244, 244, Some((600, 1200))));
         assert!(p.px.chunks(4).all(|px| px[0] < 8), "only the middle square");
-        // Asked for by a row, it comes.
+        // Asked for by a row, it comes, and the cover's size is written down.
         let mut im = Images::new(dir.clone());
         im.set_screen_w(1080.0);
         let mut c = Canvas::new(crate::app::FONTS);
         assert_eq!(im.row(&mut c, of, 0), None);
         for _ in 0..500 {
             im.drain(&mut c, 0);
-            if c.has_image(&of.row_key()) {
+            if c.has_image(&of.row_key()) && std::fs::read_to_string(sizes_file(&dir)).is_ok_and(|t| !t.is_empty()) {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert_eq!(im.row(&mut c, of, 0), Some(of.row_key()));
+        assert_eq!(std::fs::read_to_string(sizes_file(&dir)).unwrap(), "c:s7 600 1200\n");
+        // The next launch knows at once that it can't fill the spotlight (600 × 1.3 < 1080).
+        let again = Images::new(dir.clone());
+        again.set_screen_w(1080.0);
+        assert_eq!(again.hero_fits(of), Some(false));
+        assert_eq!(again.hero_fits(CoverOf::Series(8)), None);
+        for k in [CoverOf::Series(-3), CoverOf::Manga(4), CoverOf::Book(5), CoverOf::Rec(6), CoverOf::Panel(1)] {
+            assert_eq!(CoverOf::of_key(&k.key()), Some(k));
+        }
+        assert_eq!(CoverOf::of_key("h:c:s1"), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 
