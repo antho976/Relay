@@ -71,10 +71,19 @@ pub struct State {
     pub range: bool,
     pub range_from: String,
     pub range_to: String,
+    /// "I've read up to…" is open, with the chapter typed.
+    pub upto: bool,
+    pub upto_text: String,
     /// The synopsis and the facts (the info key).
     pub info: bool,
+    /// The story under the title is open in full (More).
+    pub about_open: bool,
+    /// The cover, full screen ([`crate::zoom`]).
+    pub zoom: Option<crate::zoom::Zoom>,
     /// The download choices (the key beside Follow).
     pub download: bool,
+    /// Your rating's sheet.
+    pub stars: bool,
 }
 
 impl State {
@@ -89,13 +98,16 @@ impl State {
         self.shelf = false;
         self.alternatives = false;
         self.range = false;
+        self.upto = false;
+        self.zoom = None;
         self.info = false;
         self.download = false;
+        self.stars = false;
         open
     }
 
     fn covered(&self) -> bool {
-        self.menu || self.confirm || self.shelf || self.alternatives || self.range || self.info || self.download
+        self.menu || self.confirm || self.shelf || self.alternatives || self.range || self.upto || self.info || self.download || self.stars || self.zoom.is_some()
     }
 }
 
@@ -112,6 +124,25 @@ pub fn shelf_sheet(cx: &mut kit::Ctx, title: &str, on: logic::Shelf) -> Option<O
     }
 }
 
+/// Your rating: Some(Some(stars)) picked, Some(None) cleared, None still open; a tap outside is
+/// Some(Some(current)).
+fn stars_sheet(cx: &mut kit::Ctx, title: &str, on: Option<u8>) -> Option<Option<u8>> {
+    let words = ["5 stars", "4 stars", "3 stars", "2 stars", "1 star"];
+    let mut items: Vec<(&str, bool)> = words.iter().enumerate().map(|(i, w)| (*w, on == Some(5 - i as u8))).collect();
+    if on.is_some() {
+        items.push(("No rating", false));
+    }
+    match kit::choices(cx, title, Some("Yours alone: picks lean on it, one or two stars lead none"), &items)? {
+        i if i < 5 => Some(Some(5 - i as u8)),
+        5 => Some(None),
+        _ => Some(on),
+    }
+}
+
+/// The pictures saved from a series: a row of them under its story.
+const PANEL_H: f32 = 112.0;
+const PANEL_W: f32 = 84.0;
+
 /// A chapter's row, its picture, and a gap's row.
 pub const ROW_H: f32 = 70.0;
 const GAP_H: f32 = 48.0;
@@ -119,7 +150,7 @@ pub const PIC: (f32, f32) = (72.0, 54.0);
 /// The paid episodes' row.
 const PAID_H: f32 = 70.0;
 /// The row under it, for a series only Webtoon has: tell me when another source has it.
-const WATCH_H: f32 = 56.0;
+pub const WATCH_H: f32 = 56.0;
 /// The fixed key at the bottom, and the band it sits on.
 const KEY_H: f32 = 50.0;
 const BAR_H: f32 = KEY_H + 24.0;
@@ -138,6 +169,8 @@ enum Act {
     Paid(String),
     /// Hear once when a source other than Webtoon has it.
     Watch(bool),
+    /// Every chapter before this one read: the holes progress brought from elsewhere left.
+    FillHoles(f64),
 }
 
 /// What the selection's bar asked for.
@@ -155,7 +188,9 @@ fn mark_read_verb(d: &SeriesDetail, sel: &BTreeSet<i64>) -> bool {
 pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     if app.fresh {
         app.st.series = State::default();
-        if !app.series.get(&id).is_some_and(|l| l.loading) {
+        // Not again when it opened held for the answer it has (App::open_held).
+        let just_answered = app.opened_asked.take() == Some(id);
+        if !just_answered && !app.series.get(&id).is_some_and(|l| l.loading) {
             app.ask(Job::Series(id));
         }
     }
@@ -163,7 +198,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let preview = id < 0;
     // What the library knows stands in until the series itself arrives. Offline, the chapters
     // downloaded to this phone are the list.
-    let saved_n = app.saver.saved_of(id).len();
+    let saved_n = app.saver.saved_count(id);
     let saved_only = saved_n > 0 && app.offline_for(id);
     let detail: Option<SeriesDetail> = app.detail_for(id);
     let from_library = app.library.data.as_ref().and_then(|l| l.iter().find(|s| s.id == id).cloned());
@@ -182,16 +217,27 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let paid = app.paid.get(&id).cloned();
     let watch = app.watch.get(&id).copied();
     let selecting = app.st.series.select.clone();
+    let extra = app.more.get(&id).cloned();
+    let panels = if id > 0 { app.panels_of(id) } else { Vec::new() };
     let pg = app.page_begin(dt, 0.0);
     let now = app.now_ns;
     let mut cx = cx!(app);
     let held = if covered { kit::hold(&mut cx) } else { None };
-    let series = detail.as_ref().map(|d| d.series.clone()).or(from_library);
+    // A pick not yet answered for: what the pick knows, so the page shows at once.
+    let series = detail.as_ref().map(|d| d.series.clone()).or(from_library).or_else(|| app.previews.get(&id).map(|p| p.stand_in(id)));
     let x0 = PAD;
     let w = WIDTH - PAD * 2.0;
     let top = cx.c.inset_top;
-    let of = CoverOf::Series(id);
-    let has_cover = app.images.cover(cx.c, of, now);
+    let mut of = CoverOf::Series(id);
+    let mut has_cover = app.images.cover(cx.c, of, now);
+    // A pick's own cover is on the phone already: it stands in until the entry's comes.
+    if !has_cover
+        && let Some(a) = app.previews.get(&id).and_then(|p| p.anilist)
+        && app.images.cover(cx.c, CoverOf::Rec(a), now)
+    {
+        of = CoverOf::Rec(a);
+        has_cover = true;
+    }
     // A wash of the cover's own colours behind the poster, fading into the ground.
     let wash_h = top + 56.0 + POSTER.1 + 40.0;
     if cx.c.has_image(&of.banner_key()) {
@@ -206,6 +252,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         cx.c.image_cover(&of.key(), px, py, pw, ph, COVER_R, Rgba::WHITE);
     }
     cx.c.outline(px, py, pw, ph, COVER_R, 1.0, t::INK.a(0.08));
+    // A tap on the cover: it, full screen.
+    let zoom_cover = (has_cover && !covered && cx.tap(px, py, pw, ph)).then_some(of);
     let mut y = py + ph + 22.0;
     let mut act: Option<Act> = None;
     let mut sweep_rows: Vec<crate::sweep::Row> = Vec::new();
@@ -213,6 +261,9 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let mut flip = false;
     let mut set_also = None;
     let mut open_info = false;
+    let mut set_about: Option<bool> = None;
+    let mut open_stars = false;
+    let mut zoom_panel: Option<CoverOf> = None;
     let mut also_hit: Option<(crate::recs::Hit, Vec<leaf_proto::Rec>)> = None;
     let mut spinning_any = false;
     if let Some(s) = &series {
@@ -221,41 +272,121 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             cx.c.text(&l, x0, y, tt);
             y += tt.lh();
         }
-        if let Some(a) = s.author.as_deref().map(|a| logic::showable(a, |c| cx.c.can_show(c))).filter(|a| !a.is_empty()) {
-            y += 4.0;
-            let at = Text::new(13.5, t::INK2);
-            cx.c.text_fit(&a, x0, y, w, at);
-            y += at.lh();
+        // One line of readings: the source's rating and bookmarks, where it stands, your shelf.
+        let about = detail.as_ref().and_then(|d| d.description.as_deref()).map(logic::about).or_else(|| app.previews.get(&id).and_then(|p| p.about.as_deref()).map(logic::about)).unwrap_or_default();
+        y += 8.0;
+        let mut items: Vec<(Option<&str>, String, bool)> = Vec::new();
+        if let Some(r) = &about.rating {
+            items.push((Some("star"), r.clone(), true));
         }
-        y += 16.0;
-        // The synopsis, three lines; the info key (or a tap here) shows it all.
-        if let Some(d) = &detail {
-            let body = d.description.as_deref().map(logic::clean_description).filter(|s| !s.is_empty());
-            if let Some(body) = body {
-                let bt = Text::new(14.5, t::INK2).line(1.5);
-                let h = cx.c.para(&body, x0, y, w, bt, 3);
-                if !covered && cx.tap(x0, y, w, h) {
-                    open_info = true;
-                }
-                y += h + 16.0;
-            }
+        if let Some(bk) = &about.bookmarks {
+            items.push((None, format!("{bk} bookmarks"), false));
         }
-        // A few tags: where it stands, the shelf you put it on.
-        let mut tags: Vec<String> = Vec::new();
-        tags.extend(logic::status_word(&s.status));
+        items.extend(logic::status_word(&s.status).map(|w| (None, w, false)));
         if s.shelf.is_some() {
-            tags.push(logic::shelf_of(s).words().to_string());
+            items.push((None, logic::shelf_of(s).words().to_string(), false));
         }
-        let mut tx = x0;
-        for tg in &tags {
-            let tt = Text::new(12.5, t::INK2).medium();
-            let tw = cx.c.measure(tg, tt) + 20.0;
-            cx.c.rect(tx, y, tw, 28.0, 6.0, t::S2);
-            cx.c.text(tg, tx + 10.0, y + (28.0 - tt.lh()) / 2.0, tt);
-            tx += tw + 8.0;
+        // Yours, after the source's: "You gave 4", or "Rate" (a tap on the line opens the sheet).
+        let rate = id > 0 && !preview;
+        let mine = extra.as_ref().and_then(|m| m.stars);
+        let line_y = y;
+        if !items.is_empty() || rate {
+            let mut mx = x0;
+            let lh = Text::new(14.0, t::INK).lh();
+            for (icon, words, strong) in &items {
+                let tt = if *strong { Text::new(14.0, t::INK).semi() } else { Text::new(14.0, t::INK2) };
+                if let Some(ic) = icon {
+                    cx.c.icon(ic, mx + 7.0, y + tt.lh() / 2.0, 14.0, t::WARN);
+                    mx += 18.0;
+                }
+                cx.c.text(words, mx, y, tt);
+                mx += cx.c.measure(words, tt) + 14.0;
+            }
+            if rate {
+                let (words, tt) = match mine {
+                    Some(n) => (format!("You gave {n}"), Text::new(14.0, t::INK).semi()),
+                    None => ("Rate".to_string(), Text::new(14.0, t::ACCENT).semi()),
+                };
+                let ww = 18.0 + cx.c.measure(&words, tt);
+                // A line too full puts yours under it.
+                if mx + ww > x0 + w && mx > x0 {
+                    mx = x0;
+                    y += lh + 6.0;
+                }
+                cx.c.icon("star", mx + 7.0, y + tt.lh() / 2.0, 14.0, if mine.is_some() { t::ACCENT } else { t::INK3 });
+                cx.c.text(&words, mx + 18.0, y, tt);
+            }
+            y += lh;
+            if rate && !covered && cx.tap(x0 - 8.0, line_y - 10.0, w + 16.0, y - line_y + 20.0) {
+                open_stars = true;
+            }
+            // When its chapters come: the usual day, due today, or a break.
+            if let Some(words) = extra.as_ref().and_then(|m| crate::rhythm::words(&m.uploads, &s.status, crate::shelf::now_ms(), crate::shelf::zone_offset())) {
+                y += 6.0;
+                cx.c.text(&words, x0, y, Text::new(13.0, t::INK3));
+                y += Text::new(13.0, t::INK3).lh();
+            }
+            y += 16.0;
+        } else {
+            y += 8.0;
         }
-        if !tags.is_empty() {
-            y += 28.0 + 20.0;
+        // The tagline, then the story: two lines and More, or all of it, a quote standing alone.
+        if let Some(tg) = &about.tagline {
+            y += cx.c.para(tg, x0, y, w, Text::new(15.0, t::INK).semi().line(1.4), 3) + 8.0;
+        }
+        if !about.paras.is_empty() {
+            let bt = Text::new(15.0, t::INK2).line(1.6);
+            let open = app.st.series.about_open;
+            let start_y = y;
+            if open {
+                for p in &about.paras {
+                    y += match p {
+                        logic::Para::Text(tx) => cx.c.para(tx, x0, y, w, bt, 40),
+                        logic::Para::Quote(q) => cx.c.para(q, x0, y, w, Text::new(17.0, t::INK).semi().line(1.4), 6),
+                    } + 10.0;
+                }
+            } else {
+                y += cx.c.para(&about.story(), x0, y, w, bt, 2) + 2.0;
+            }
+            let mt = Text::new(14.0, t::ACCENT).semi();
+            cx.c.text(if open { "Less" } else { "More" }, x0, y, mt);
+            y += mt.lh();
+            if !covered && cx.tap(x0, start_y, w, y - start_y) {
+                set_about = Some(!open);
+            }
+            if open {
+                let names: Vec<String> = about.also.iter().map(|a| logic::showable(a, |c| cx.c.can_show(c))).filter(|a| !a.is_empty()).take(3).collect();
+                if !names.is_empty() {
+                    y += 14.0;
+                    y += cx.c.para(&format!("Also known as {}", names.join(", ")), x0, y, w, Text::new(13.0, t::INK3).line(1.5), 3);
+                }
+            }
+            y += 22.0;
+        } else {
+            y += 8.0;
+        }
+        // Pictures saved from it, newest first: a tap opens one full screen.
+        if !panels.is_empty() {
+            cx.c.text("SAVED PICTURES", x0, y, Text::new(ty::SMALL, t::INK3).semi());
+            y += 22.0;
+            let fit = ((w + 10.0) / (PANEL_W + 10.0)).floor().max(1.0) as usize;
+            for (i, p) in panels.iter().take(fit).enumerate() {
+                let px = x0 + i as f32 * (PANEL_W + 10.0);
+                let pof = CoverOf::Panel(p.id);
+                cx.c.rect(px, y, PANEL_W, PANEL_H, 8.0, t::S1);
+                if app.images.cover(cx.c, pof, now) {
+                    cx.c.image_cover(&pof.key(), px, y, PANEL_W, PANEL_H, 8.0, Rgba::WHITE);
+                }
+                if !covered && cx.tap(px, y, PANEL_W, PANEL_H) {
+                    zoom_panel = Some(pof);
+                }
+            }
+            if panels.len() > fit {
+                let more_t = Text::new(12.5, t::INK3);
+                cx.c.text(&format!("{} more", panels.len() - fit), x0, y + PANEL_H + 6.0, more_t);
+                y += more_t.lh() + 6.0;
+            }
+            y += PANEL_H + 24.0;
         }
     }
     let mut cont: Option<logic::Continue> = None;
@@ -342,6 +473,27 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                     flip = true;
                 }
                 y += ht.lh() + 12.0;
+                // Unread chapters before the furthest read: holes left by progress brought from
+                // elsewhere, filled with one tap.
+                if id > 0
+                    && let Some((n, at)) = logic::holes(&d.chapters)
+                {
+                    cx.c.icon("check", x0 + PIC.0 / 2.0, y + WATCH_H / 2.0, 18.0, t::INK3);
+                    let (kw, tapped) = kit::pill(&mut cx, WIDTH - PAD, y + (WATCH_H - 32.0) / 2.0, "Mark read", false);
+                    let tx = x0 + PIC.0 + 14.0;
+                    let tt = Text::new(ty::UI, t::INK2).line(1.3);
+                    let words = format!("{} before {} {} unread", logic::chapters_words(n), logic::num(at), if n == 1 { "is" } else { "are" });
+                    let lines = cx.c.wrap(&words, WIDTH - PAD - kw - 12.0 - tx, tt, 2);
+                    let mut ty0 = y + (WATCH_H - lines.len() as f32 * tt.lh()) / 2.0;
+                    for l in &lines {
+                        cx.c.text(l, tx, ty0, tt);
+                        ty0 += tt.lh();
+                    }
+                    if (tapped || cx.tap(0.0, y, WIDTH, WATCH_H)) && !covered && selecting.is_none() {
+                        act = Some(Act::FillHoles(at));
+                    }
+                    y += WATCH_H;
+                }
                 let mut rows = logic::chapter_rows(&d.chapters, &d.series.gaps);
                 if oldest {
                     rows.reverse();
@@ -636,6 +788,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     // The fixed top: Back, the bell as Follow, info and ⋯ (or, selecting: how many, and the range).
     let mut back = false;
     let mut more = false;
+    let mut to_lists = false;
     let mut open_download = false;
     let mut stop_select = false;
     let mut to_range = false;
@@ -700,8 +853,13 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 if kit::icon_key(&mut cx, info_x, top + 6.0, "info") {
                     open_info = true;
                 }
-                if !preview && kit::icon_key(&mut cx, WIDTH - 6.0 - 44.0, top + 6.0, "more") {
-                    more = true;
+                // A preview's ⋯ holds one thing: Add to list (it is added to your library first).
+                if kit::icon_key(&mut cx, WIDTH - 6.0 - 44.0, top + 6.0, "more") {
+                    if preview {
+                        to_lists = true;
+                    } else {
+                        more = true;
+                    }
                 }
                 if offline && scrolled <= 0.5 {
                     kit::tag(cx.c, 58.0, top + 18.0, "Offline");
@@ -718,37 +876,65 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let mut ask_alternatives = false;
     let mut repin: Option<i64> = None;
     let mut range_act: Option<(f64, f64, bool)> = None;
+    let mut upto_act: Option<f64> = None;
     let mut rec_act = None;
     let on_shelf = series.as_ref().map_or(logic::Shelf::Plan, logic::shelf_of);
+    let mut removed_panel: Option<i64> = None;
+    let mut new_stars: Option<Option<u8>> = None;
     if covered {
         kit::release(&mut cx, held);
-        if let Some(s) = &app.st.recs.sheet {
+        if let Some(z) = &mut st.zoom {
+            if crate::zoom::draw(&mut cx, &mut app.images, z, now) {
+                if let (true, CoverOf::Panel(p)) = (z.removed, z.of) {
+                    removed_panel = Some(p);
+                }
+                st.zoom = None;
+            }
+        } else if st.stars {
+            let title = series.as_ref().map_or("This series", |s| s.title.as_str());
+            if let Some(picked) = stars_sheet(&mut cx, title, extra.as_ref().and_then(|m| m.stars)) {
+                st.stars = false;
+                if picked != extra.as_ref().and_then(|m| m.stars) {
+                    new_stars = Some(picked);
+                }
+            }
+        } else if let Some(s) = &app.st.recs.sheet {
             rec_act = crate::recs::sheet(&mut cx, &mut app.images, s, now);
         } else if st.menu {
             let shelf_words = format!("Shelf: {}", on_shelf.words());
-            match kit::menu(&mut cx, top + 52.0, &["Select chapters", "Download next 5", "Download all unread", &shelf_words, "Wrong series?", "Remove from My space"]) {
+            match kit::menu(&mut cx, top + 52.0, &["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, "Wrong series?", "Remove from My space"]) {
                 Some(0) => {
                     st.menu = false;
                     st.select = Some(BTreeSet::new());
                 }
                 Some(1) => {
                     st.menu = false;
-                    next5 = true;
+                    st.upto = true;
+                    // Filled in with the furthest chapter read.
+                    st.upto_text = detail.as_ref().and_then(|d| d.chapters.iter().filter(|c| c.read).map(|c| c.number).reduce(f64::max)).map(logic::num).unwrap_or_default();
                 }
                 Some(2) => {
                     st.menu = false;
-                    all_unread = true;
+                    to_lists = true;
                 }
                 Some(3) => {
                     st.menu = false;
-                    st.shelf = true;
+                    next5 = true;
                 }
                 Some(4) => {
+                    st.menu = false;
+                    all_unread = true;
+                }
+                Some(5) => {
+                    st.menu = false;
+                    st.shelf = true;
+                }
+                Some(6) => {
                     st.menu = false;
                     st.alternatives = true;
                     ask_alternatives = true;
                 }
-                Some(5) => {
+                Some(7) => {
                     st.menu = false;
                     st.confirm = true;
                 }
@@ -768,6 +954,15 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                     range_act = Some(r);
                 }
                 Some(None) => st.range = false,
+                None => {}
+            }
+        } else if st.upto {
+            match upto_sheet(&mut cx, &mut st.upto_text) {
+                Some(Some(n)) => {
+                    st.upto = false;
+                    upto_act = Some(n);
+                }
+                Some(None) => st.upto = false,
                 None => {}
             }
         } else if st.info {
@@ -821,8 +1016,18 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         st.download = true;
     } else if open_info {
         st.info = true;
+    } else if open_stars {
+        st.stars = true;
+    } else if let Some(of) = zoom_panel {
+        st.zoom = Some(crate::zoom::Zoom::new(of));
     } else if stop_select {
         st.select = None;
+    }
+    if let Some(o) = set_about {
+        st.about_open = o;
+    }
+    if let Some(of) = zoom_cover {
+        st.zoom = Some(crate::zoom::Zoom::new(of));
     }
     if to_range {
         st.range = true;
@@ -869,6 +1074,20 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     if let Some(sh) = new_shelf {
         app.set_shelf(id, sh);
     }
+    if let Some(n) = new_stars {
+        app.set_stars(id, n);
+    }
+    if let Some(p) = removed_panel {
+        crate::panels::remove(&app.data, p);
+        if let Some(all) = app.panels.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            all.retain(|x| x.id != p);
+        }
+        app.toast("Removed from Leaf; your gallery keeps its copy");
+    }
+    if let Some(n) = upto_act {
+        app.read_upto(id, n);
+        app.toast(&format!("Read up to chapter {}", logic::num(n)));
+    }
     if let Some((from, to, download)) = range_act
         && let Some(d) = &detail
     {
@@ -909,6 +1128,11 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     }
     if flip {
         app.flip_order(id);
+    }
+    if to_lists {
+        let title = app.series_title(id);
+        let title = if title.is_empty() { app.previews.get(&id).map(|p| p.title.clone()).unwrap_or_default() } else { title };
+        crate::lists::pick(app, id, &title);
     }
     if remove {
         app.st.series.busy = true;
@@ -972,6 +1196,11 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             }
         }
         Some(Act::Watch(on)) => app.set_watch(id, on),
+        Some(Act::FillHoles(at)) => {
+            let n = detail.as_ref().and_then(|d| logic::holes(&d.chapters)).map_or(0, |h| h.0);
+            app.read_before(id, at);
+            app.toast(&format!("{} marked read", logic::chapters_words(n)));
+        }
         Some(Act::Paid(url)) => {
             if !app.host.open_url(&url) {
                 app.toast("Nothing on this phone opens that link");
@@ -1070,50 +1299,150 @@ fn range_sheet(cx: &mut kit::Ctx, from: &mut String, to: &mut String) -> Option<
     out
 }
 
-/// The synopsis in full and the facts (the info key). True when it closes.
+/// "I've read up to…": one chapter number; every chapter to it is marked read and every one after
+/// it unread, to set right progress brought from elsewhere. Some(None) for a tap outside.
+fn upto_sheet(cx: &mut kit::Ctx, text: &mut String) -> Option<Option<f64>> {
+    let (top, outside) = kit::sheet(cx, 30.0 + 26.0 + 24.0 + 72.0 + 20.0 + 48.0 + 16.0);
+    if outside {
+        return Some(None);
+    }
+    let x = PAD + 4.0;
+    let w = WIDTH - 2.0 * x;
+    cx.c.text("I've read up to", x, top + 26.0, Text::new(ty::SECTION, t::INK).semi());
+    cx.c.text_fit("Chapters to it are marked read, the ones after unread", x, top + 52.0, w, Text::new(ty::CAPTION, t::INK3));
+    let fy = top + 30.0 + 26.0 + 24.0;
+    kit::field(cx, "upto", x, fy, w, "Chapter", "", text, Kb::Text);
+    let ky = fy + 72.0 + 20.0;
+    let n = text.trim().replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0);
+    let mut out = None;
+    if kit::primary(cx, x, ky, w, 48.0, "Mark read", Some("check"))
+        && let Some(n) = n
+    {
+        out = Some(Some(n));
+    }
+    if out.is_some() && cx.focus.id == Some("upto") {
+        cx.focus.id = None;
+        cx.host.keyboard(false, "", Kb::Text);
+    }
+    cx.ui.tap = None;
+    out
+}
+
+/// About the series (the info key, the owner's pick A, 2026-11-25): its author and status, the
+/// readings on one line (the source's rating and bookmarks, how far you are), the tagline, the
+/// story in its paragraphs with a quote standing alone, and the other titles it goes by. True
+/// when it closes.
 fn info_sheet(cx: &mut kit::Ctx, d: Option<&SeriesDetail>) -> bool {
     let Some(d) = d else { return true };
     let x = PAD + 4.0;
     let w = WIDTH - 2.0 * x;
-    let body = d.description.as_deref().map(logic::clean_description).filter(|s| !s.is_empty()).unwrap_or_else(|| "No description came with this series.".into());
-    let bt = Text::new(ty::UI, t::INK2).line(1.5);
     let s = &d.series;
-    let mut rows: Vec<(&str, String)> = Vec::new();
-    if let Some(a) = s.author.as_deref().map(|a| logic::showable(a, |c| cx.c.can_show(c))).filter(|a| !a.is_empty()) {
-        rows.push(("Author", a));
+    let a = d.description.as_deref().map(logic::about).unwrap_or_default();
+    let title_t = Text::new(20.0, t::INK).semi().line(1.2);
+    let meta_t = Text::new(14.0, t::INK3);
+    let value_t = Text::new(22.0, t::INK).semi();
+    let label_t = Text::new(12.0, t::INK3).medium();
+    let tag_t = Text::new(15.0, t::INK).semi().line(1.4);
+    let body_t = Text::new(15.0, t::INK2).line(1.6);
+    let quote_t = Text::new(17.0, t::INK).semi().line(1.4);
+    let head_t = Text::new(11.0, t::INK3).semi();
+    let also_t = Text::new(13.0, t::INK3).line(1.5);
+    let author = s.author.as_deref().map(|a| logic::showable(a, |c| cx.c.can_show(c))).filter(|a| !a.is_empty());
+    let meta: Vec<String> = author.into_iter().chain(logic::status_word(&s.status)).collect();
+    let read = d.chapters.iter().filter(|c| c.read).count();
+    let mut readings: Vec<(Option<&str>, String, &str)> = Vec::new();
+    if let Some(r) = &a.rating {
+        readings.push((Some("star"), r.clone(), "Rating"));
     }
-    if let Some(sw) = logic::status_word(&s.status) {
-        rows.push(("Status", sw));
+    if let Some(b) = &a.bookmarks {
+        readings.push((None, b.clone(), "Bookmarks"));
     }
-    rows.push(("Chapters", match s.latest {
-        Some(l) => format!("{}, up to {}", d.chapters.len(), logic::num(l)),
-        None => d.chapters.len().to_string(),
-    }));
-    if s.read_upto.is_some() {
-        rows.push(("Read", format!("{} of {}", d.chapters.iter().filter(|c| c.read).count(), d.chapters.len())));
+    if !d.chapters.is_empty() {
+        readings.push((None, format!("{read} / {}", d.chapters.len()), "Read"));
     }
-    if s.updated_at > 0 {
-        rows.push(("Updated", logic::local_date(s.updated_at)));
+    let also: Vec<String> = a.also.iter().map(|n| logic::showable(n, |c| cx.c.can_show(c))).filter(|n| !n.is_empty() && *n != s.title).collect();
+    let also_words = match also.len() {
+        0 => String::new(),
+        n if n > 3 => format!("{}  +{}", also[..3].join(", "), n - 3),
+        _ => also.join(", "),
+    };
+    // Its height, the story cut to what the screen holds.
+    let room = cx.c.h - cx.c.inset_top - 60.0;
+    let mut h = 30.0 + cx.c.para_h(&s.title, w, title_t, 3) + 4.0;
+    if !meta.is_empty() {
+        h += meta_t.lh();
     }
-    if s.added_at > 0 {
-        rows.push(("Added", logic::local_date(s.added_at)));
+    if !readings.is_empty() {
+        h += 20.0 + value_t.lh() + 2.0 + label_t.lh();
     }
-    let max_lines = ((cx.c.h * 0.42) / bt.lh()).floor().max(4.0) as usize;
-    let body_h = cx.c.para_h(&body, w, bt, max_lines);
-    let rh = 26.0;
-    let (top, outside) = kit::sheet(cx, 30.0 + 30.0 + body_h + 20.0 + rh * rows.len() as f32 + 16.0);
+    h += 22.0;
+    if let Some(tg) = &a.tagline {
+        h += cx.c.para_h(tg, w, tag_t, 3) + 12.0;
+    }
+    let mut paras: Vec<(&logic::Para, usize)> = Vec::new();
+    let tail = if also_words.is_empty() { 16.0 } else { 20.0 + head_t.lh() + 6.0 + cx.c.para_h(&also_words, w, also_t, 3) + 16.0 };
+    for p in &a.paras {
+        let (tx, tt) = match p {
+            logic::Para::Text(tx) => (tx, body_t),
+            logic::Para::Quote(q) => (q, quote_t),
+        };
+        let full = cx.c.para_h(tx, w, tt, 40);
+        let left = room - h - tail;
+        if left < tt.lh() * 2.0 {
+            break;
+        }
+        let lines = if full <= left { 40 } else { (left / tt.lh()).floor() as usize };
+        h += cx.c.para_h(tx, w, tt, lines) + 12.0;
+        paras.push((p, lines));
+    }
+    if a.paras.is_empty() {
+        h += body_t.lh() + 12.0;
+    }
+    h += tail;
+    let (top, outside) = kit::sheet(cx, h);
     if outside {
         return true;
     }
-    cx.c.text_fit(&s.title, x, top + 26.0, w, Text::new(ty::SECTION, t::INK).semi());
-    let mut y = top + 60.0;
-    y += cx.c.para(&body, x, y, w, bt, max_lines) + 20.0;
-    let lt = Text::new(ty::UI, t::INK3);
-    let vt = Text::new(ty::UI, t::INK);
-    for (l, v) in rows {
-        cx.c.text(l, x, y, lt);
-        cx.c.text_fit(&v, x + 100.0, y, w - 100.0, vt);
-        y += rh;
+    let mut y = top + 30.0;
+    y += cx.c.para(&s.title, x, y, w, title_t, 3) + 4.0;
+    if !meta.is_empty() {
+        cx.c.text_fit(&meta.join(" \u{00B7} "), x, y, w, meta_t);
+        y += meta_t.lh();
+    }
+    if !readings.is_empty() {
+        y += 20.0;
+        let cw = w / readings.len().max(3) as f32;
+        for (i, (icon, value, label)) in readings.iter().enumerate() {
+            let rx = x + i as f32 * cw;
+            let mut vx = rx;
+            if let Some(ic) = icon {
+                cx.c.icon(ic, vx + 8.0, y + value_t.lh() / 2.0, 16.0, t::WARN);
+                vx += 22.0;
+            }
+            cx.c.text(value, vx, y, value_t);
+            cx.c.text(label, rx, y + value_t.lh() + 2.0, label_t);
+        }
+        y += value_t.lh() + 2.0 + label_t.lh();
+    }
+    y += 22.0;
+    if let Some(tg) = &a.tagline {
+        y += cx.c.para(tg, x, y, w, tag_t, 3) + 12.0;
+    }
+    for (p, lines) in paras {
+        y += match p {
+            logic::Para::Text(tx) => cx.c.para(tx, x, y, w, body_t, lines),
+            logic::Para::Quote(q) => cx.c.para(q, x, y, w, quote_t, lines),
+        } + 12.0;
+    }
+    if a.paras.is_empty() {
+        cx.c.text("No description came with this series.", x, y, Text::new(15.0, t::INK3));
+        y += body_t.lh() + 12.0;
+    }
+    if !also_words.is_empty() {
+        y += 8.0;
+        cx.c.text("ALSO KNOWN AS", x, y, head_t);
+        y += head_t.lh() + 6.0;
+        cx.c.para(&also_words, x, y, w, also_t, 3);
     }
     cx.ui.tap = None;
     false

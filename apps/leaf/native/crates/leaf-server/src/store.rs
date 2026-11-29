@@ -10,6 +10,71 @@ pub struct Store {
     db: Connection,
 }
 
+/// The store behind its one lock. A thread that asks for it while it holds it already panics
+/// rather than waiting for itself for good: `watch::guard` logs that, the watch tells it, and the
+/// other threads go on (2026-11-28: one such wait froze every request on the live server).
+pub struct Shared {
+    m: std::sync::Mutex<Store>,
+    /// The thread holding it now (0: none), by [`thread_mark`].
+    owner: std::sync::atomic::AtomicU64,
+}
+
+/// The store, held. Lets go when dropped.
+pub struct Held<'a> {
+    owner: &'a std::sync::atomic::AtomicU64,
+    g: std::sync::MutexGuard<'a, Store>,
+}
+
+/// A number for this thread, never 0 and never another live thread's.
+fn thread_mark() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    thread_local! { static MARK: u64 = NEXT.fetch_add(1, Ordering::Relaxed); }
+    MARK.with(|m| *m)
+}
+
+/// Page hashes kept (`promo.rs`): about 7 a chapter read, so a few years' reading.
+pub const PAGE_HASHES_KEPT: usize = 20_000;
+
+pub const HELD_TWICE: &str = "the store's lock was asked for by the thread already holding it";
+
+impl Shared {
+    pub fn new(s: Store) -> Shared {
+        Shared { m: std::sync::Mutex::new(s), owner: Default::default() }
+    }
+
+    pub fn lock(&self) -> Held<'_> {
+        use std::sync::atomic::Ordering;
+        let me = thread_mark();
+        if self.owner.load(Ordering::Acquire) == me {
+            panic!("{HELD_TWICE}");
+        }
+        let g = self.m.lock().unwrap_or_else(|p| p.into_inner());
+        self.owner.store(me, Ordering::Release);
+        Held { owner: &self.owner, g }
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        // Before the guard itself lets go (fields drop after this).
+        self.owner.store(0, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl std::ops::Deref for Held<'_> {
+    type Target = Store;
+    fn deref(&self) -> &Store {
+        &self.g
+    }
+}
+
+impl std::ops::DerefMut for Held<'_> {
+    fn deref_mut(&mut self) -> &mut Store {
+        &mut self.g
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Work {
     pub id: i64,
@@ -65,6 +130,38 @@ CREATE TABLE IF NOT EXISTS page_hash (chapter_id INTEGER NOT NULL, page INTEGER 
 CREATE TABLE IF NOT EXISTS page_hidden (chapter_id INTEGER NOT NULL, page INTEGER NOT NULL, hash INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chapter_id, page));
 ";
 
+/// `kv` keys kept per series as `<prefix><id>`, gone with the series.
+const PER_WORK: [&str; 9] = ["stars:", "status:", "paid:", "paid_at:", "al_sent:", "al_id:", "aliases_at:", "fail_since:", "watch:"];
+
+/// Puts a snapshot (`Store::snapshot`) in place of the live store at `live`, keeping the store
+/// that was there beside it (`leaf.db.before-<ms>`). Run with leaf-server stopped
+/// (`leaf-server restore <file>`). Answers what it put in place.
+pub fn restore(snapshot: &Path, live: &Path, now: i64) -> Result<String, String> {
+    let staged = live.with_extension("restoring");
+    std::fs::copy(snapshot, &staged).map_err(|e| format!("{}: {e}", snapshot.display()))?;
+    // Opened as the server opens it: a file that isn't a store (or is from a broken copy) stops here.
+    let works = {
+        let s = Store::open(&staged)?;
+        let n = s.works().len();
+        s.db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;").map_err(|e| e.to_string())?;
+        n
+    };
+    let aside = live.with_extension(format!("db.before-{now}"));
+    if live.exists() {
+        std::fs::rename(live, &aside).map_err(|e| format!("{}: {e}", live.display()))?;
+    }
+    for ext in ["db-wal", "db-shm"] {
+        let side = live.with_extension(ext);
+        if side.exists() {
+            let _ = std::fs::rename(&side, live.with_extension(format!("{ext}.before-{now}")));
+        }
+    }
+    let _ = std::fs::remove_file(staged.with_extension("restoring-wal"));
+    let _ = std::fs::remove_file(staged.with_extension("restoring-shm"));
+    std::fs::rename(&staged, live).map_err(|e| format!("{}: {e}", live.display()))?;
+    Ok(format!("restored {works} series from {} (the store before is {})", snapshot.display(), aside.display()))
+}
+
 /// The `kv` key of the next work id ([`Store::add_work`]).
 const WORK_NEXT_ID: &str = "work_next_id";
 
@@ -112,6 +209,42 @@ impl Store {
             db.execute_batch("ALTER TABLE work ADD COLUMN shelf TEXT").map_err(|e| e.to_string())?;
         }
         Ok(Store { db })
+    }
+
+    /// A whole, consistent copy of the store in one file (`VACUUM INTO`), safe to take while
+    /// the server runs: the copy to restore from (`restore`).
+    pub fn snapshot(&self, to: &Path) -> Result<(), String> {
+        let _ = std::fs::remove_file(to);
+        self.db.execute("VACUUM INTO ?1", [to.to_string_lossy()]).map(|_| ()).map_err(|e| format!("snapshot: {e}"))
+    }
+
+    /// The rows a backup must carry beside the series: everything kept in `kv` that the owner
+    /// made (lists, stars, chapters read elsewhere, pairs that are not duplicates, the PC's
+    /// settings), and the hidden picks and pages. Caches and timestamps are left out.
+    pub fn owned_rows(&self) -> serde_json::Value {
+        // Never the AniList token: a backup goes to the share sheet.
+        const OWNED: [&str; 6] = ["lists", "stars:", "elsewhere:", "notdup:", "watch:", "disk_cap_gb"];
+        let mut kv = serde_json::Map::new();
+        if let Ok(mut st) = self.db.prepare_cached("SELECT k, v FROM kv ORDER BY k") {
+            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)));
+            for (k, v) in rows.into_iter().flatten().flatten() {
+                if OWNED.iter().any(|p| if p.ends_with(':') { k.starts_with(p) } else { k == *p }) {
+                    kv.insert(k, serde_json::Value::String(v));
+                }
+            }
+        }
+        let ints = |sql: &str| -> Vec<serde_json::Value> {
+            let Ok(mut st) = self.db.prepare(sql) else { return Vec::new() };
+            let n = st.column_count();
+            st.query_map([], |r| Ok((0..n).map(|i| r.get::<_, i64>(i).unwrap_or(0)).collect::<Vec<i64>>()))
+                .map(|rows| rows.flatten().map(|v| serde_json::json!(v)).collect())
+                .unwrap_or_default()
+        };
+        serde_json::json!({
+            "kv": kv,
+            "hidden_picks": ints("SELECT anilist_id, at FROM rec_hidden ORDER BY anilist_id"),
+            "hidden_pages": ints("SELECT chapter_id, page, hash, at FROM page_hidden ORDER BY chapter_id, page"),
+        })
     }
 
     pub fn works(&self) -> Vec<Work> {
@@ -162,6 +295,10 @@ impl Store {
 
     pub fn remove_work(&self, id: i64) {
         let _ = self.db.execute("DELETE FROM work WHERE id = ?1", [id]);
+        // What was kept about it alone goes with it (its id is never given again).
+        for prefix in PER_WORK {
+            let _ = self.db.execute("DELETE FROM kv WHERE k = ?1", [format!("{prefix}{id}")]);
+        }
         let _ = self.db.execute("DELETE FROM alias WHERE work_id = ?1", [id]);
         let _ = self.db.execute("DELETE FROM link WHERE work_id = ?1", [id]);
     }
@@ -205,6 +342,12 @@ impl Store {
     pub fn aliases(&self, id: i64) -> Vec<String> {
         let mut st = self.db.prepare_cached("SELECT title FROM alias WHERE work_id = ?1 ORDER BY rowid").expect("a statement");
         st.query_map([id], |r| r.get(0)).expect("aliases").filter_map(Result::ok).collect()
+    }
+
+    /// Every series off its manga id (to minus its own id) and every linked copy dropped: a
+    /// Suwayomi about to be rebuilt hands out ids anew (`rebuild.rs`).
+    pub fn park_works(&self) {
+        let _ = self.db.execute_batch("BEGIN; UPDATE work SET manga_id = -id; DELETE FROM link; COMMIT;");
     }
 
     pub fn move_work(&self, id: i64, manga_id: i64, source: &str, now: i64) -> Result<(), String> {
@@ -317,6 +460,23 @@ impl Store {
         let _ = self.db.execute("DELETE FROM kv WHERE k = ?1", [k]);
     }
 
+    /// Forgets every key starting with `prefix` whose rest is not in `keep`; answers how many
+    /// went. One transaction.
+    pub fn keep_only(&mut self, prefix: &str, keep: &std::collections::HashSet<String>) -> usize {
+        let gone: Vec<String> = self.with_prefix(prefix).into_iter().map(|(k, _)| k).filter(|k| !keep.contains(&k[prefix.len()..])).collect();
+        if gone.is_empty() {
+            return 0;
+        }
+        let Ok(tx) = self.db.transaction() else { return 0 };
+        for k in &gone {
+            let _ = tx.execute("DELETE FROM kv WHERE k = ?1", [k]);
+        }
+        if tx.commit().is_err() {
+            return 0;
+        }
+        gone.len()
+    }
+
     /// Every (key, value) whose key starts with `prefix`.
     pub fn with_prefix(&self, prefix: &str) -> Vec<(String, String)> {
         let mut st = self.db.prepare_cached("SELECT k, v FROM kv WHERE substr(k, 1, length(?1)) = ?1 ORDER BY k").expect("a statement");
@@ -369,12 +529,24 @@ impl Store {
         };
     }
 
-    /// A page near a chapter's start or end, by its picture's hash (`promo.rs`), kept for good.
+    /// A page near a chapter's start or end, by its picture's hash (`promo.rs`), kept among the
+    /// newest [`PAGE_HASHES_KEPT`] ([`Store::trim_page_hashes`]).
     pub fn add_page_hash(&self, chapter_id: i64, page: u32, hash: u64, source: &str, at: i64) {
         let _ = self.db.execute(
             "INSERT OR REPLACE INTO page_hash (chapter_id, page, hash, source, at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![chapter_id, page, hash as i64, source, at],
         );
+    }
+
+    /// Keeps the newest [`PAGE_HASHES_KEPT`] page hashes; answers how many went. A promo page
+    /// let go of is learnt again after it shows in a few more chapters.
+    pub fn trim_page_hashes(&self) -> usize {
+        self.db
+            .execute(
+                "DELETE FROM page_hash WHERE rowid NOT IN (SELECT rowid FROM page_hash ORDER BY at DESC, rowid DESC LIMIT ?1)",
+                [PAGE_HASHES_KEPT as i64],
+            )
+            .unwrap_or(0)
     }
 
     /// Every page hash kept: (chapter, page, hash).
@@ -412,6 +584,92 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marks_of_pages_gone_and_the_oldest_page_hashes_are_let_go() {
+        let mut s = Store::in_memory();
+        for k in ["a", "b", "c"] {
+            s.set(&format!("sq:/d/{k}.webp"), "1");
+        }
+        s.set("stars:1", "4");
+        let keep: std::collections::HashSet<String> = ["/d/b.webp".to_string()].into();
+        assert_eq!(s.keep_only("sq:", &keep), 2);
+        assert_eq!(s.with_prefix("sq:"), vec![("sq:/d/b.webp".to_string(), "1".to_string())]);
+        assert_eq!(s.get("stars:1").as_deref(), Some("4"), "other keys stay");
+        for i in 0..(PAGE_HASHES_KEPT as i64 + 3) {
+            s.add_page_hash(i, 0, 9, "MangaDex", i);
+        }
+        assert_eq!(s.trim_page_hashes(), 3);
+        let left = s.page_hashes();
+        assert_eq!(left.len(), PAGE_HASHES_KEPT);
+        assert!(!left.iter().any(|(c, _, _)| *c < 3), "the oldest went");
+    }
+
+    #[test]
+    fn the_lock_asked_for_twice_on_one_thread_panics_and_other_threads_wait_their_turn() {
+        let shared = std::sync::Arc::new(Shared::new(Store::in_memory()));
+        let held = shared.lock();
+        let twice = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _again = shared.lock();
+        }));
+        let words = twice.expect_err("asked twice: a panic, not a wait for good");
+        assert_eq!(words.downcast_ref::<String>().map(String::as_str), Some(HELD_TWICE));
+        held.set("k", "1");
+        // Another thread waits until it is let go, then has it.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = shared.clone();
+        let t = std::thread::spawn(move || {
+            let v = other.lock().get("k");
+            tx.send(v).unwrap();
+        });
+        assert!(rx.try_recv().is_err(), "still held here");
+        drop(held);
+        assert_eq!(rx.recv().unwrap().as_deref(), Some("1"));
+        t.join().unwrap();
+        // Let go, it can be taken again on this thread, and the panic left it usable.
+        assert_eq!(shared.lock().get("k").as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn a_nightly_store_restores_with_everything_the_owner_made() {
+        let dir = std::env::temp_dir().join(format!("leaf-restore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join("leaf.db");
+        let snap = dir.join("leaf-store-1.db");
+        {
+            let s = Store::open(&live).unwrap();
+            let a = s.add_work("Nano Machine", 10, "A", 3.0, 1).unwrap();
+            s.add_work("Omniscient Reader", 11, "B", 5.0, 1).unwrap();
+            s.set("lists", r#"[{"id":1,"name":"Next","series":[2]}]"#);
+            s.set(&format!("stars:{a}"), "5");
+            s.set("elsewhere:77", "B");
+            s.set("anilist_token", "secret");
+            s.set("pass_at", "123");
+            s.hide_rec(42, 9);
+            s.hide_page(77, 3, 0xABCD, 9);
+            let owned = s.owned_rows();
+            assert_eq!(owned["kv"]["lists"], r#"[{"id":1,"name":"Next","series":[2]}]"#);
+            assert_eq!(owned["kv"][format!("stars:{a}")], "5");
+            assert!(owned["kv"].get("anilist_token").is_none(), "a backup is shared: never the token");
+            assert!(owned["kv"].get("pass_at").is_none(), "timestamps are not the owner's");
+            assert_eq!(owned["hidden_picks"][0][0], 42);
+            assert_eq!(owned["hidden_pages"][0], serde_json::json!([77, 3, 0xABCD, 9]));
+            s.snapshot(&snap).unwrap();
+            // The live store goes on changing after the copy.
+            s.remove_work(a);
+            assert!(s.get(&format!("stars:{a}")).is_none(), "what was kept about a removed series goes with it");
+        }
+        let words = restore(&snap, &live, 500).unwrap();
+        assert!(words.contains("restored 2 series"), "{words}");
+        let s = Store::open(&live).unwrap();
+        assert_eq!(s.works().len(), 2);
+        assert_eq!(s.get("stars:1").as_deref(), Some("5"));
+        assert_eq!(s.get("elsewhere:77").as_deref(), Some("B"));
+        assert!(dir.join("leaf.db.before-500").exists(), "the store before is kept beside it");
+        assert!(restore(&dir.join("nothing.db"), &live, 600).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_removed_works_id_is_never_given_again() {

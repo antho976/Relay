@@ -429,8 +429,8 @@ pub fn chip(cx: &mut Ctx, x: f32, y: f32, words: &str, on: bool, dot: Option<Rgb
     (w, cx.tap(x, y - 6.0, w, h + 12.0))
 }
 
-/// The tabs along the bottom: Home, Search, My space. Returns the one tapped. Drawn over the
-/// page (call last).
+/// The tabs along the bottom: Home, Search, My space. Returns the one tapped, the one showing
+/// too (it goes back to its top: [`crate::app::App::go_tab`]). Drawn over the page (call last).
 pub fn tabs(cx: &mut Ctx, on: usize) -> Option<usize> {
     let saved = cx.c.dy;
     cx.c.dy = 0.0;
@@ -453,7 +453,35 @@ pub fn tabs(cx: &mut Ctx, on: usize) -> Option<usize> {
         }
     }
     cx.c.dy = saved;
-    hit.filter(|i| *i != on)
+    hit
+}
+
+/// Pull to refresh's mark, over the page under its fixed top (`top`, screen units): a disc that
+/// comes down with the finger, its arc filling toward the line ([`crate::ui::PULL_REFRESH`]) and
+/// turning while the refresh runs. The page itself never moves (the owner: no page pulled past
+/// its top). Nothing drawn when `pull` is 0 and nothing runs.
+pub fn pull_mark(c: &mut crate::draw::Canvas, top: f32, pull: f32, running: bool, now_ns: u64) {
+    let line = crate::ui::PULL_REFRESH;
+    let shown = if running { 1.0 } else { (pull / line).min(1.0) };
+    if shown <= 0.0 {
+        return;
+    }
+    let saved = c.dy;
+    c.dy = 0.0;
+    let r = 18.0;
+    let y = top - r + shown * (r + 22.0);
+    // It comes out from under the fixed top.
+    c.push_clip(-1000.0, top, WIDTH + 2000.0, 4.0 * r + 40.0);
+    c.circle(WIDTH / 2.0, y, r, t::S3);
+    if running {
+        let turn = (now_ns as f64 / 1e9 * 1.1).fract() as f32;
+        c.arc(WIDTH / 2.0, y, 8.0, 2.0, turn, turn + 0.72, t::ACCENT, false);
+    } else {
+        let ink = if pull >= line { t::ACCENT } else { t::INK2 };
+        c.arc(WIDTH / 2.0, y, 8.0, 2.0, 0.0, 0.9 * shown, ink, false);
+    }
+    c.pop_clip();
+    c.dy = saved;
 }
 
 /// The bottom tabs' height, above the gesture bar.

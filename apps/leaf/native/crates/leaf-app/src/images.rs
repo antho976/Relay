@@ -31,6 +31,8 @@ const HERO_ASPECT: f32 = 720.0 / 860.0;
 /// A cover is never drawn bigger than this times its own pixels: one too small to fill the
 /// spotlight at that is shown sharp as a poster over a blurred, darkened copy of itself.
 pub const MAX_UPSCALE: f32 = 1.3;
+/// A cover looked at full screen is kept no bigger than this on its longer side (pixels).
+pub const FULL_MAX: u32 = 2000;
 /// The poster is kept at most this wide (it is drawn far narrower than the screen).
 const POSTER_MAX_W: u32 = 600;
 /// The blurred copy behind a poster: this wide, blurred, then drawn across the whole spotlight.
@@ -46,6 +48,8 @@ pub enum CoverOf {
     Book(i64),
     /// A recommendation's, by its AniList id (`/v1/recs/cover/{id}`).
     Rec(i64),
+    /// A picture saved from the reader ([`crate::panels`]), only ever its file.
+    Panel(i64),
 }
 
 impl CoverOf {
@@ -55,6 +59,7 @@ impl CoverOf {
             CoverOf::Manga(id) => format!("c:m{id}"),
             CoverOf::Book(id) => format!("c:k{id}"),
             CoverOf::Rec(id) => format!("c:r{id}"),
+            CoverOf::Panel(id) => format!("c:p{id}"),
         }
     }
     pub fn banner_key(self) -> String {
@@ -64,6 +69,10 @@ impl CoverOf {
     /// for that ([`Images::hero_poster`]), a blurred, darkened copy to draw behind its poster.
     pub fn hero_key(self) -> String {
         format!("h:{}", self.key())
+    }
+    /// The cover at its own size ([`Images::full`]).
+    pub fn full_key(self) -> String {
+        format!("f:{}", self.key())
     }
     /// The cover itself, at its own size, drawn sharp over [`CoverOf::hero_key`]'s blur.
     pub fn poster_key(self) -> String {
@@ -75,12 +84,20 @@ impl CoverOf {
             CoverOf::Series(id) if id < 0 => format!("/v1/covers/{}", -id),
             CoverOf::Series(id) => format!("/v1/series/{id}/cover"),
             CoverOf::Manga(id) => format!("/v1/covers/{id}"),
-            CoverOf::Book(_) => String::new(),
+            CoverOf::Book(_) | CoverOf::Panel(_) => String::new(),
             CoverOf::Rec(id) => format!("/v1/recs/cover/{id}"),
         }
     }
     pub fn file(self, data: &Path) -> PathBuf {
-        data.join("covers").join(self.key().replace(':', "-"))
+        match self {
+            CoverOf::Panel(id) => crate::panels::file(data, id),
+            _ => data.join("covers").join(self.key().replace(':', "-")),
+        }
+    }
+
+    /// Only ever its own file: never asked of the server.
+    fn local(self) -> bool {
+        matches!(self, CoverOf::Book(_) | CoverOf::Panel(_))
     }
 }
 
@@ -148,6 +165,8 @@ enum Want {
     Local { key: String, book: PathBuf, entry: String },
     /// A cover at the spotlight's size.
     Hero(CoverOf),
+    /// A cover at its own size, to look at full screen ([`Images::full`]).
+    Full(CoverOf),
     /// A chapter's picture, from disk or the server.
     Thumb { chapter: i64 },
     /// A collection's picture, by its tag's slug.
@@ -182,6 +201,7 @@ enum Fetched {
 }
 
 enum Got {
+    Full { of: CoverOf, img: Option<Pixels> },
     /// `src`: the cover's own size in pixels, which says whether it can fill the spotlight.
     Cover { of: CoverOf, img: Option<Pixels>, banner: Option<Pixels>, src: Option<(u32, u32)> },
     Page { chapter: i64, n: u32, decode: bool, result: Result<Fetched, String> },
@@ -242,6 +262,12 @@ pub struct Images {
     decoded: HashMap<(i64, u32), PageImg>,
     /// Pages that would not load when they were to be shown: drawn with a Retry.
     failed: HashMap<(i64, u32), String>,
+    /// Chapters saved on this phone found broken ([`SAVED_BROKEN`]), for the app to drop.
+    broken_saved: std::collections::HashSet<i64>,
+    /// Pages being fetched when their chapter was let go of ([`Images::forget_chapter`]).
+    stale: std::collections::HashSet<(i64, u32)>,
+    /// Chapters a page of which the source sent blank ([`BLANK_PAGE`]): read from another source.
+    blank: std::collections::HashSet<i64>,
     /// Pages that would not load when only kept ahead on disk: not kept ahead again, but fetched
     /// when they come near, as any other (the server tries another source for them meanwhile).
     ahead_failed: HashSet<(i64, u32)>,
@@ -260,6 +286,9 @@ pub struct Images {
     local_sizes: HashMap<String, (u32, u32)>,
     local_failed: HashSet<String>,
     hero_failed: HashMap<CoverOf, u64>,
+    /// Covers at their own size in the atlas, with that size; and when one could not be had.
+    full_sizes: HashMap<CoverOf, (u32, u32)>,
+    full_failed: HashMap<CoverOf, u64>,
     /// Covers too small to fill the spotlight: their poster's size (pixels).
     posters: HashMap<CoverOf, (u32, u32)>,
     /// Covers' own sizes, as they were decoded.
@@ -296,6 +325,8 @@ impl Images {
         }
         Images {
             hero_failed: HashMap::new(),
+            full_sizes: HashMap::new(),
+            full_failed: HashMap::new(),
             posters: HashMap::new(),
             cover_src: HashMap::new(),
             thumb_failed: HashMap::new(),
@@ -310,6 +341,9 @@ impl Images {
             sizes: HashMap::new(),
             decoded: HashMap::new(),
             failed: HashMap::new(),
+            broken_saved: Default::default(),
+            stale: Default::default(),
+            blank: Default::default(),
             ahead_failed: HashSet::new(),
             soft: HashSet::new(),
             last_firm: 0,
@@ -455,6 +489,22 @@ impl Images {
         false
     }
 
+    /// A cover at its own size (to look at full screen): its size once in the atlas, else asked for
+    /// (from the copy on disk, or the server) and None meanwhile.
+    pub fn full(&mut self, c: &Canvas, of: CoverOf, now_ns: u64) -> Option<(u32, u32)> {
+        if c.has_image(&of.full_key()) {
+            return self.full_sizes.get(&of).copied();
+        }
+        if c.image_waiting(&of.full_key()) || self.asked.contains(&Want::Full(of)) {
+            return None;
+        }
+        if self.full_failed.get(&of).is_some_and(|t| now_ns.saturating_sub(*t) < COVER_RETRY_NS) {
+            return None;
+        }
+        self.push(95, Want::Full(of));
+        None
+    }
+
     /// A collection's picture: in the atlas, on its way (asked for now if need be), or none on the
     /// server. Kept on disk once fetched; a 404 is remembered a day.
     pub fn art(&mut self, c: &Canvas, slug: &str, now_ns: u64) -> Art {
@@ -569,8 +619,10 @@ impl Images {
                 self.soft.remove(&k);
             }
             let want = Want::Page { chapter, n, decode };
-            // Being fetched already (or, for a decode, a plain fetch of it is: the decode waits).
-            if self.asked.contains(&want) {
+            // Being fetched already, or, for a decode, a plain fetch of it is (the page is coming
+            // to disk): the decode waits for it rather than asking the server a second time, and
+            // is asked once it arrives (`drain` clears `last_wants`).
+            if self.asked.contains(&want) || (decode && self.asked.contains(&Want::Page { chapter, n, decode: false })) {
                 continue;
             }
             self.asked.insert(want.clone());
@@ -612,6 +664,12 @@ impl Images {
                 Got::Page { chapter, n, decode, result } => {
                     self.asked.remove(&Want::Page { chapter, n, decode });
                     let k = (chapter, n);
+                    // Fetched for a copy let go of meanwhile (another source now): not this one's.
+                    if self.stale.remove(&k) {
+                        let _ = std::fs::remove_file(chapter_dir(&self.data, chapter).join(n.to_string()));
+                        self.last_wants.clear();
+                        continue;
+                    }
                     match result {
                         Ok(Fetched::Img(Some(img))) => {
                             self.sizes.insert(k, (img.w, img.h));
@@ -626,7 +684,13 @@ impl Images {
                         Ok(Fetched::Skip) => {
                             self.skipped.insert(k);
                         }
+                        Err(e) if e == SAVED_BROKEN => {
+                            self.broken_saved.insert(chapter);
+                        }
                         Err(e) if decode && !self.soft.contains(&k) => {
+                            if e.contains(BLANK_PAGE) {
+                                self.blank.insert(chapter);
+                            }
                             self.failed.insert(k, e);
                         }
                         Err(_) => {
@@ -636,6 +700,20 @@ impl Images {
                     self.soft.remove(&k);
                     // The reader's list may now ask for something it skipped while this was out.
                     self.last_wants.clear();
+                }
+                Got::Full { of, img } => {
+                    self.asked.remove(&Want::Full(of));
+                    match img {
+                        Some(p) => {
+                            self.full_sizes.insert(of, (p.w, p.h));
+                            if !c.add_image(&of.full_key(), p.w, p.h, p.px) && !c.image_waiting(&of.full_key()) {
+                                self.full_failed.insert(of, now_ns);
+                            }
+                        }
+                        None => {
+                            self.full_failed.insert(of, now_ns);
+                        }
+                    }
                 }
                 Got::Hero { of, img } => {
                     self.asked.remove(&Want::Hero(of));
@@ -770,10 +848,26 @@ impl Images {
         self.shared.fake_pages.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Tests: a page that would not load, and why.
+    #[cfg(test)]
+    pub fn fake_failed(&mut self, chapter: i64, n: u32, why: &str) {
+        self.failed.insert((chapter, n), why.to_string());
+    }
+
     /// Tests: a page the server said to skip.
     #[cfg(test)]
     pub fn fake_skip(&mut self, chapter: i64, n: u32) {
         self.skipped.insert((chapter, n));
+    }
+
+    /// The chapters a page of which came blank from its source, since last asked.
+    pub fn take_blank(&mut self) -> Vec<i64> {
+        self.blank.drain().collect()
+    }
+
+    /// The chapters saved on this phone found broken since last asked.
+    pub fn take_broken_saved(&mut self) -> Vec<i64> {
+        self.broken_saved.drain().collect()
     }
 
     /// Why a page could not be had, if it could not.
@@ -784,6 +878,50 @@ impl Images {
     /// The atlas key of tile `i` of page `n` of a chapter.
     pub fn tile_key(&self, chapter: i64, n: u32, i: usize) -> String {
         tile_key(chapter, n, i, self.cut)
+    }
+
+    /// Let go of every page of a chapter, here and on disk, so each is fetched anew (it is read
+    /// from another source now). A copy downloaded to this phone is left alone.
+    pub fn forget_chapter(&mut self, c: &mut Canvas, chapter: i64) {
+        let pages: Vec<(u32, (u32, u32))> = self.sizes.iter().filter(|((ch, _), _)| *ch == chapter).map(|((_, n), s)| (*n, *s)).collect();
+        for (n, (_, h)) in pages {
+            for i in 0..h.div_ceil(crate::logic::TILE_H) as usize {
+                c.forget_image(&self.tile_key(chapter, n, i));
+            }
+            self.sizes.remove(&(chapter, n));
+            self.decoded.remove(&(chapter, n));
+            self.failed.remove(&(chapter, n));
+            self.ahead_failed.remove(&(chapter, n));
+        }
+        self.failed.retain(|(ch, _), _| *ch != chapter);
+        self.skipped.retain(|(ch, _)| *ch != chapter);
+        self.last_wants.clear();
+        // Pages of it still being fetched are the old copy's: what they bring is thrown away
+        // when it comes ([`Images::drain`]), not kept as the new copy's. Those only queued are
+        // asked again from the new copy.
+        {
+            let mut q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
+            let mut dropped = Vec::new();
+            q.items.retain(|(_, _, w)| {
+                let ours = matches!(w, Want::Page { chapter: ch, .. } if *ch == chapter);
+                if ours {
+                    dropped.push(w.clone());
+                }
+                !ours
+            });
+            for w in dropped {
+                self.asked.remove(&w);
+            }
+        }
+        for w in &self.asked {
+            if let Want::Page { chapter: ch, n, .. } = w
+                && *ch == chapter
+            {
+                self.stale.insert((*ch, *n));
+            }
+        }
+        // Out of the way at once (a rename), deleted on a thread.
+        crate::offline::discard(&self.data, &chapter_dir(&self.data, chapter));
     }
 
     /// Try the pages that failed again (Retry, or the server came back).
@@ -870,6 +1008,7 @@ fn worker(shared: &Shared, tx: &Sender<Got>, client: &Client, data: &Path) {
                 result: page(client, server.as_ref(), data, *chapter, *n, *decode, shared.trim.load(std::sync::atomic::Ordering::Relaxed), shared.promo.load(std::sync::atomic::Ordering::Relaxed)),
             },
             Want::Local { key, book, entry } => Got::Local { key: key.clone(), book: book.clone(), entry: entry.clone(), img: local_picture(book, entry) },
+            Want::Full(of) => Got::Full { of: *of, img: full(client, server.as_ref(), data, *of) },
             Want::Hero(of) => Got::Hero { of: *of, img: hero(client, server.as_ref(), data, *of, shared.screen_w.load(std::sync::atomic::Ordering::Relaxed)) },
             Want::Thumb { chapter } => Got::Thumb { chapter: *chapter, img: thumb(client, server.as_ref(), data, *chapter) },
             Want::Art(slug) => art(client, server.as_ref(), data, slug),
@@ -879,6 +1018,7 @@ fn worker(shared: &Shared, tx: &Sender<Got>, client: &Client, data: &Path) {
             Want::Page { chapter, n, decode } => Got::Page { chapter, n, decode, result: Err("This page didn't decode".into()) },
             Want::Local { key, book, entry } => Got::Local { key, book, entry, img: None },
             Want::Hero(of) => Got::Hero { of, img: None },
+            Want::Full(of) => Got::Full { of, img: None },
             Want::Thumb { chapter } => Got::Thumb { chapter, img: None },
             Want::Art(slug) => Got::Art { slug, img: None, none: false },
         });
@@ -909,10 +1049,13 @@ fn fetch(client: &Client, server: Option<&Server>, file: &Path, path: &str) -> R
 fn cover(client: &Client, server: Option<&Server>, data: &Path, of: CoverOf) -> Got {
     let file = of.file(data);
     // A book's cover is only ever its file's.
-    let server = if matches!(of, CoverOf::Book(_)) { None } else { server };
+    let server = if of.local() { None } else { server };
     let Ok(bytes) = fetch(client, server, &file, &of.path()) else { return Got::Cover { of, img: None, banner: None, src: None } };
     let Ok(img) = image::load_from_memory(&bytes) else {
-        let _ = std::fs::remove_file(&file);
+        // A saved picture is the only copy there is: kept, whatever happened.
+        if !matches!(of, CoverOf::Panel(_)) {
+            let _ = std::fs::remove_file(&file);
+        }
         return Got::Cover { of, img: None, banner: None, src: None };
     };
     let src = Some((img.width(), img.height()));
@@ -933,10 +1076,27 @@ fn cover(client: &Client, server: Option<&Server>, data: &Path, of: CoverOf) -> 
 /// its own size, and a blurred, darkened copy to fill the spotlight behind it.
 fn hero(client: &Client, server: Option<&Server>, data: &Path, of: CoverOf, screen_w: u32) -> Option<HeroPics> {
     let file = of.file(data);
-    let server = if matches!(of, CoverOf::Book(_)) { None } else { server };
+    let server = if of.local() { None } else { server };
     let bytes = fetch(client, server, &file, &of.path()).ok()?;
     let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
     Some(hero_pics(&img, screen_w))
+}
+
+/// A cover at its own size, no bigger than [`FULL_MAX`] on its longer side.
+fn full(client: &Client, server: Option<&Server>, data: &Path, of: CoverOf) -> Option<Pixels> {
+    let file = of.file(data);
+    let server = if of.local() { None } else { server };
+    let bytes = fetch(client, server, &file, &of.path()).ok()?;
+    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let (w0, h0) = img.dimensions();
+    let img = if w0.max(h0) > FULL_MAX {
+        let s = FULL_MAX as f32 / w0.max(h0) as f32;
+        image::imageops::resize(&img, ((w0 as f32 * s) as u32).max(1), ((h0 as f32 * s) as u32).max(1), image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let (w, h) = img.dimensions();
+    Some(Pixels { w, h, px: img.into_raw() })
 }
 
 fn hero_pics(img: &image::RgbaImage, screen_w: u32) -> HeroPics {
@@ -959,8 +1119,8 @@ fn hero_pics(img: &image::RgbaImage, screen_w: u32) -> HeroPics {
     let mut back = resize(img, bw, bh, FilterType::Triangle);
     blur(&mut back, 7, 3);
     for p in back.pixels_mut() {
-        for c in 0..3 {
-            p.0[c] = (p.0[c] as f32 * 0.6) as u8;
+        for v in &mut p.0[..3] {
+            *v = (*v as f32 * 0.6) as u8;
         }
         p.0[3] = 255;
     }
@@ -1130,12 +1290,23 @@ fn page(client: &Client, server: Option<&Server>, data: &Path, chapter: i64, n: 
     if !promo && mark.is_file() && !file.is_file() {
         return Ok(Fetched::Skip);
     }
-    // Downloaded to this phone: read from there, with no network at all.
+    // Downloaded to this phone: read from there, with no network at all. A saved page that is
+    // blank (a source that sent zeros, saved before that was caught, 2026-11-26) means the copy
+    // is broken: the app drops it and reads the chapter from the server (once it is in reach). A
+    // page that only won't decode is read from the server alone: the rest of the copy stays.
     let saved = crate::offline::chapter_dir(data, chapter);
     if let Ok(b) = std::fs::read(saved.join(n.to_string()))
         && !b.is_empty()
     {
-        return if decode { decode_page(&b, trim).map(|p| Fetched::Img(Some(p))) } else { Ok(Fetched::Img(None)) };
+        if blank(&b) {
+            return Err(SAVED_BROKEN.into());
+        }
+        if !decode {
+            return Ok(Fetched::Img(None));
+        }
+        if let Ok(p) = decode_page(&b, trim) {
+            return Ok(Fetched::Img(Some(p)));
+        }
     }
     if !promo && saved.join(format!("{n}.skip")).is_file() {
         return Ok(Fetched::Skip);
@@ -1199,6 +1370,17 @@ fn made_up_page(chapter: i64, n: u32) -> PageImg {
     let row = (w * 4) as usize;
     let tiles = crate::logic::tile_rows(h).into_iter().map(|(y, th)| raw[y as usize * row..(y + th) as usize * row].to_vec()).collect();
     PageImg { w, h, tiles }
+}
+
+/// What the server says of a page its source sent blank (`leaf-server`'s `BLANK_PAGE`).
+pub const BLANK_PAGE: &str = "The source sent this page blank";
+
+/// A page saved on this phone that is blank or won't decode: the saved chapter is dropped.
+pub const SAVED_BROKEN: &str = "This chapter was saved broken on this phone";
+
+/// A picture that is only zeros at its start: what a source that failed leaves in its place.
+pub fn blank(bytes: &[u8]) -> bool {
+    !bytes.is_empty() && bytes.iter().take(4096).all(|b| *b == 0)
 }
 
 /// The most one page's decode may allocate: a 1600 × 30000 webtoon strip fits, a malformed
@@ -1384,6 +1566,61 @@ mod tests {
         assert!(!queued(&im).contains(&Want::Page { chapter: 1, n: 0, decode: true }));
         im.leave_pages();
         drop(listener);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_page_on_its_way_to_disk_is_not_asked_for_again_to_decode() {
+        // A server that takes requests and never answers: the plain fetch stays out.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let dir = std::env::temp_dir().join(format!("leaf-images-twice-{}", std::process::id()));
+        let mut im = Images::new(dir.clone());
+        im.set_server(Some(Server { base, token: None, alt: None }));
+        let queued = |im: &Images| -> Vec<Want> { im.shared.q.lock().unwrap().items.iter().map(|i| i.2.clone()).collect() };
+        im.want_pages(&[(3, 7, false)]);
+        assert!((0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            queued(&im).is_empty()
+        }), "a worker took the plain fetch");
+        // The reader came nearer: the same page is now wanted decoded.
+        im.want_pages(&[(3, 7, true)]);
+        assert!(!queued(&im).contains(&Want::Page { chapter: 3, n: 7, decode: true }), "the decode waits for the page coming to disk");
+        assert!(!im.asked.contains(&Want::Page { chapter: 3, n: 7, decode: true }));
+        im.leave_pages();
+        drop(listener);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_page_fetched_for_a_copy_let_go_of_is_not_kept() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let dir = std::env::temp_dir().join(format!("leaf-images-stale-{}", std::process::id()));
+        let mut im = Images::new(dir.clone());
+        im.set_server(Some(Server { base, token: None, alt: None }));
+        let queued = |im: &Images| -> usize { im.shared.q.lock().unwrap().items.len() };
+        im.want_pages(&[(4, 0, true)]);
+        assert!((0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            queued(&im) == 0
+        }));
+        // The chapter moves to another source while its page is being fetched.
+        let mut c = Canvas::new(crate::app::FONTS);
+        im.forget_chapter(&mut c, 4);
+        assert!(im.stale.contains(&(4, 0)));
+        // The old fetch ends (here: the server goes away); what it brought is not the new copy's.
+        drop(listener);
+        for _ in 0..400 {
+            im.drain(&mut c, 0);
+            if im.stale.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(im.stale.is_empty());
+        assert!(im.failed(4, 0).is_none(), "the old copy's answer says nothing of the new one");
+        im.leave_pages();
         let _ = std::fs::remove_dir_all(dir);
     }
 

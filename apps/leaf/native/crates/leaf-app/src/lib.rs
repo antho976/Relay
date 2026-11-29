@@ -13,6 +13,7 @@
 
 pub mod app;
 pub mod book;
+pub mod booksync;
 pub mod clock;
 pub mod connect;
 pub mod draw;
@@ -24,20 +25,24 @@ pub mod images;
 pub mod kit;
 pub mod known;
 pub mod library;
+pub mod lists;
 pub mod logic;
 pub mod net;
 pub mod notes;
 pub mod notices;
 pub mod offline;
 pub mod online;
+pub mod panels;
 pub mod places;
 pub mod reader;
+pub mod rhythm;
 pub mod saved;
 pub mod recs;
 pub mod search;
 pub mod series;
 pub mod settings;
 pub mod shelf;
+pub mod smart;
 pub mod space;
 pub mod stats;
 pub mod strip;
@@ -47,6 +52,9 @@ pub mod typeset;
 pub mod ui;
 pub mod update;
 pub mod wake;
+pub mod wrapped;
+pub mod wrapped_stats;
+pub mod zoom;
 
 #[cfg(target_os = "android")]
 mod android;

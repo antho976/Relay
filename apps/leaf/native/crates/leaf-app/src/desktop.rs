@@ -19,7 +19,10 @@
 //!   down the strip; `--overlay 1`; `--auto 1` auto-scroll on; `--dim 0..0.85`; `--fake-pages 1`
 //!   draws made-up pages instead of asking the server for any; `--sheet hide` the long press's
 //!   sheet on the page at the top), `settings` (the
-//!   Settings page, `--scroll UNITS`, `--backup 1` to export the latest backup).
+//!   Settings page, `--scroll UNITS`, `--backup 1` to export the latest backup, `--part reading|downloads|auto downloads|notifications|server|sources|anilist|backups` one of its pages
+//!   (`--smart 1`: Auto downloads on),
+//!   `--fold server,anilist` the address and AniList steps
+//!   folded out).
 //!   `--fake-recs 1` makes Home's picks (and a series' Readers also like) from the library, for the
 //!   days the server has none (covers are the series' own, fetched once into `--data`);
 //!   `--sheet rec` on `home` opens the first pick's sheet (`--sheet drag`: pulled down by a finger
@@ -32,6 +35,8 @@
 //!   `space`; a few of `--id`'s on `series` and `saved`), their manifests written to the shot's
 //!   folder with no page, so a later shot with `--data` and no server finds them;
 //!   `--fake-saving 1` puts the next few in line, the first part way.
+//!   Lists: `--fake-lists "*Wait list=100,98;Weekend=23"` (a * puts it on Home), screens `list`
+//!   and `list-add` (`--id` the list), `space --tab lists`, `--list-sheet pick:ID|name|menu:ID|home:ID|row:LIST:ID`.
 //!   `--size WxH` (default 1080x2340). `--bell ID` and `--seen ID` mark a series on the shot's own
 //!   copy only (its bell on; read up to two chapters before its newest). Nothing is written to the server: no progress is reported.
 //! - `--data DIR` keeps Leaf's files somewhere else than `~/.local/share/leaf` (and, with
@@ -390,7 +395,7 @@ fn fake_saved(app: &mut App, dir: &std::path::Path, n: usize, only: Option<i64>)
         for (j, c) in d.chapters[from..k.saturating_sub(1)].iter().enumerate() {
             let pages = if c.pages > 0 { c.pages } else { 30 + (c.number as u32 * 7) % 25 };
             let bytes = 4_200_000 + (c.number * 137_000.0) as u64 % 3_100_000;
-            list.push(crate::offline::Manifest { series: *id, title: d.series.title.clone(), chapter: c.clone(), pages, skipped: vec![], bytes, saved_at: now - (i as i64) * 3 * 3_600_000 - j as i64 * 60_000 });
+            list.push(crate::offline::Manifest { series: *id, title: d.series.title.clone(), chapter: c.clone(), pages, skipped: vec![], bytes, saved_at: now - (i as i64) * 3 * 3_600_000 - j as i64 * 60_000, auto: false });
         }
     }
     for m in &list {
@@ -409,7 +414,7 @@ fn fake_saving(app: &mut App, id: i64) {
         .filter(|c| !app.saver.is_saved(c.id))
         .skip(1)
         .take(3)
-        .map(|c| crate::offline::Item { series: id, title: d.series.title.clone(), chapter: c.clone(), asked: true, failed: None })
+        .map(|c| crate::offline::Item { series: id, title: d.series.title.clone(), chapter: c.clone(), asked: true, failed: None, auto: false })
         .collect();
     app.saver.shot_line(items, 12, 40);
 }
@@ -466,17 +471,18 @@ fn fake_recs(app: &mut App, series: i64) -> Result<(), String> {
             hits: vec![leaf_proto::Hit { manga_id: -1, source: String::new() }; 1 + i % 3],
             cover: format!("/v1/recs/cover/{anilist}"),
             in_space: None,
+            description: None,
         });
     }
     let pick = |from: usize, n: usize| -> Vec<leaf_proto::Rec> { recs.iter().skip(from).take(n).cloned().collect() };
     let read: Vec<&leaf_proto::Series> = app.library.data.as_ref().map(|l| l.iter().filter(|s| s.last_read_at > 0).collect()).unwrap_or_default();
-    let because: Vec<leaf_proto::Because> = read.iter().take(2).enumerate().map(|(k, s)| leaf_proto::Because { series: s.id, title: s.title.clone(), recs: pick(6 + k * 4, 5) }).collect();
+    let because: Vec<leaf_proto::Because> = read.iter().take(2).enumerate().map(|(k, s)| leaf_proto::Because { series: s.id, title: s.title.clone(), recs: pick(6 + k * 4, 5), finished: false }).collect();
     let collections = ["Murim", "Magic", "Hunters", "Necromancy"].iter().enumerate().map(|(k, tag)| leaf_proto::Collection { tag: tag.to_string(), recs: pick(k * 3, 6) }).collect();
     let mut binge = recs.iter().find(|r| r.status == "completed").cloned().or_else(|| recs.last().cloned());
     if let Some(b) = &mut binge {
         b.reason = "Finished, and 9 in 10 of its readers rate it well".into();
     }
-    app.recs.data = Some(leaf_proto::Recs { top: pick(0, 9), because, collections, binge, made_at: crate::shelf::now_ms() });
+    app.recs.data = Some(leaf_proto::Recs { top: pick(0, 9), because, collections, binge, popular: pick(9, 9), made_at: crate::shelf::now_ms() });
     app.recs.loading = false;
     let mut also = pick(3, 9);
     for (k, r) in also.iter_mut().enumerate() {
@@ -511,6 +517,32 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     let base = arg(args, "--server").unwrap_or_else(|| "http://127.0.0.1:4580".into());
     let server = Server { base: crate::logic::normalize_server(&base).map_err(|e| e.to_string())?, token: arg(args, "--token"), alt: None };
     let id = arg(args, "--id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
+    // `--fake-lists "*Wait list=100,98;Weekend=23"`: lists on the shot's own copy (a * shows it on
+    // Home); `--list-sheet pick:ID|name|menu:ID|row:LIST:ID` opens a list's sheet over the page.
+    if let Some(spec) = arg(args, "--fake-lists") {
+        let lists = spec
+            .split(';')
+            .enumerate()
+            .map(|(i, part)| {
+                let (name, ids) = part.split_once('=').unwrap_or((part, ""));
+                let home = name.starts_with('*');
+                let series = ids.split(',').filter_map(|v| v.trim().parse::<i64>().ok()).collect();
+                leaf_proto::List { id: i as i64 + 1, name: name.trim_start_matches('*').to_string(), series, home, made_at: 0 }
+            })
+            .collect();
+        app.lists.data = Some(lists);
+    }
+    if let Some(sheet) = arg(args, "--list-sheet") {
+        let parts: Vec<&str> = sheet.split(':').collect();
+        let n = |i: usize| parts.get(i).and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
+        app.st.lists.sheet = Some(match parts[0] {
+            "pick" => crate::lists::Sheet::Pick(n(1), "This series".into()),
+            "name" => crate::lists::Sheet::Name { rename: None, add: None },
+            "menu" => crate::lists::Sheet::Menu(n(1)),
+            "home" => crate::lists::Sheet::Home(n(1)),
+            _ => crate::lists::Sheet::Row(n(1), n(2)),
+        });
+    }
     match screen.as_str() {
         "connect-empty" => {}
         "connect" => {
@@ -527,7 +559,19 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             app.set_server(server);
             app.reset_to(Route::Home);
             app.push(Route::Connect);
+            // `--part server`: one of its pages instead of the index.
+            if let Some(part) = arg(args, "--part").and_then(|p| crate::settings::Part::named(&p)) {
+                app.push(Route::Setting(part));
+            }
             app.st.connect.load(app.server.as_ref());
+            // `--fold server,anilist`: the server's fields and AniList's steps folded out.
+            let fold = arg(args, "--fold").unwrap_or_default();
+            app.st.connect.editing = fold.contains("server");
+            app.st.connect.anilist_open = fold.contains("anilist");
+            // `--smart 1`: Auto downloads on (the shot keeps nothing).
+            if arg(args, "--smart").is_some() {
+                app.prefs.smart.on = true;
+            }
         }
         "saved" => {
             app.set_server(server);
@@ -540,6 +584,7 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
                 Some("updates") => crate::space::UPDATES,
                 Some("following") => crate::space::FOLLOWING,
                 Some("downloads") => crate::space::DOWNLOADS,
+                Some("lists") => crate::space::LISTS,
                 _ => crate::space::RECENT,
             };
             app.st.space.query = arg(args, "--filter").unwrap_or_default();
@@ -547,6 +592,11 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             app.updates_all = arg(args, "--all").is_some();
             app.following_sort = arg(args, "--sort").and_then(|v| v.parse::<u8>().ok()).unwrap_or(0).min(2);
             app.reset_to(Route::Space);
+        }
+        "list" | "list-add" => {
+            app.set_server(server);
+            app.reset_to(Route::Space);
+            app.push(if screen == "list" { Route::List(id) } else { Route::ListAdd(id) });
         }
         "search" => {
             app.set_server(server);
@@ -577,6 +627,15 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             app.set_server(server);
             app.reset_to(Route::Home);
             app.push(Route::Picks(arg(args, "--of").unwrap_or_else(|| "top".into())));
+        }
+        // `--period month:2026-11|year:2026 --card N`: one of Wrapped's cards.
+        "wrapped" => {
+            app.set_server(server);
+            app.reset_to(Route::Home);
+            let key = arg(args, "--period").unwrap_or_else(|| "month:2026-11".into());
+            app.st.wrapped.period = crate::wrapped_stats::Period::parse(&key);
+            app.st.wrapped.at = arg(args, "--card").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+            app.push(Route::Wrapped(key));
         }
         _ if BOOK_SCREENS.contains(&screen.as_str()) => {
             books_shot(&mut app, &gfx, &mut clock, args, &screen)?;
@@ -692,7 +751,7 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
         if let Ok(b) = std::fs::read(crate::images::CoverOf::Series(id).file(&dir)) {
             let _ = crate::net::write_atomic(&crate::images::CoverOf::Series(pid).file(&dir), &b);
         }
-        app.previews.insert(pid, crate::app::Preview { title: d.series.title.clone(), hits: vec![leaf_proto::Hit { manga_id: 1_000_000 + id, source: String::new() }], anilist: None });
+        app.previews.insert(pid, crate::app::Preview { title: d.series.title.clone(), hits: vec![leaf_proto::Hit { manga_id: 1_000_000 + id, source: String::new() }], anilist: None, ..Default::default() });
         app.series.insert(pid, crate::app::Loaded { data: Some(d), live: true, error: None, loading: false });
         app.push(Route::Series(pid));
         settle(&mut app, &gfx, &mut clock, 20.0);
@@ -750,6 +809,7 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
                 app.ask(crate::net::Job::Alternatives(id));
             }
             "info" => st.info = true,
+            "zoom" => st.zoom = Some(crate::zoom::Zoom::new(crate::images::CoverOf::Series(id))),
             "range" => {
                 st.range = true;
                 st.range_from = "12".into();
@@ -779,6 +839,14 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
         if fake {
             r.shot_counts(12);
         }
+        // Next up at the strip's end, from the library (as `App::open_chapter` does).
+        if app.library.data.is_none() {
+            app.ask(crate::net::Job::Library);
+            settle(&mut app, &gfx, &mut clock, 30.0);
+        }
+        if let Some(list) = &app.library.data {
+            r.next_up = crate::logic::next_up(list, id, |s| crate::logic::in_space(s, false)).map(|(s, n)| (s.clone(), n));
+        }
         app.reader = Some(r);
         app.push(Route::Reader);
         settle(&mut app, &gfx, &mut clock, 30.0);
@@ -804,6 +872,15 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             && let Some(r) = &mut app.reader
         {
             r.auto = true;
+        }
+        // `--back-cue DAYS`: opened after a break, the place 160 units below the top marked.
+        if let Some(days) = arg(args, "--back-cue").and_then(|v| v.parse::<i64>().ok())
+            && let Some(r) = &mut app.reader
+            && let Some(mut p) = r.place_now()
+        {
+            p.off += 160.0;
+            r.saved = Some(p);
+            r.back_cue = Some((days, 0));
         }
         if arg(args, "--sheet").as_deref() == Some("hide")
             && let Some(r) = &mut app.reader

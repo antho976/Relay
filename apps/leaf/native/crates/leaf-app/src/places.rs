@@ -121,6 +121,11 @@ impl Places {
         self.map.get(&series)
     }
 
+    /// The chapter of every place kept.
+    pub fn chapters(&self) -> Vec<i64> {
+        self.map.values().map(|p| p.chapter).collect()
+    }
+
     /// Forget a series' place (its id now names another series: [`crate::known`]).
     pub fn forget(&mut self, series: i64) {
         if self.map.remove(&series).is_some() {

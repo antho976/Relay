@@ -6,6 +6,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+/// A chapter in Suwayomi's download queue, with its source's name.
+pub type Queued = (i64, String);
+
 pub struct Suwa {
     base: String,
     agent: ureq::Agent,
@@ -38,6 +41,8 @@ pub struct Manga {
     pub author: Option<String>,
     pub description: Option<String>,
     pub status: String,
+    /// The source's genres and tags, as it lists them.
+    pub genres: Vec<String>,
     pub source_id: String,
     pub source_name: String,
     pub chapters: Vec<Ch>,
@@ -58,7 +63,7 @@ pub struct Ch {
     pub last_read_at: i64,
 }
 
-const MANGA_FIELDS: &str = "id title author description status source { id displayName }";
+const MANGA_FIELDS: &str = "id title author description status genre source { id displayName }";
 const CHAPTER_FIELDS: &str = "id chapterNumber name scanlator pageCount isRead lastPageRead isDownloaded uploadDate lastReadAt";
 
 /// Images a page conversion turns to WebP. No quality is given: Suwayomi 2.4 refuses its own
@@ -209,16 +214,28 @@ impl Suwa {
     }
 
     /// Chapters in Suwayomi's download queue still to download (queued or downloading), with
-    /// their source.
-    pub fn download_queue(&self) -> Result<Vec<(i64, String)>, String> {
+    /// their source, and apart those its downloader gave up on (`ERROR`: the source refused).
+    pub fn download_queue(&self) -> Result<(Vec<Queued>, Vec<Queued>), String> {
         let d = self.gql("{ downloadStatus { queue { state chapter { id } manga { source { displayName } } } } }", json!({}))?;
-        Ok(d["downloadStatus"]["queue"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|q| matches!(q["state"].as_str(), Some("QUEUED") | Some("DOWNLOADING")))
-            .map(|q| (q["chapter"]["id"].as_i64().unwrap_or(0), source_name(&q["manga"]["source"]["displayName"])))
-            .collect())
+        let (mut busy, mut failed) = (Vec::new(), Vec::new());
+        for q in d["downloadStatus"]["queue"].as_array().into_iter().flatten() {
+            let item = (q["chapter"]["id"].as_i64().unwrap_or(0), source_name(&q["manga"]["source"]["displayName"]));
+            match q["state"].as_str() {
+                Some("QUEUED") | Some("DOWNLOADING") => busy.push(item),
+                Some("ERROR") => failed.push(item),
+                _ => {}
+            }
+        }
+        Ok((busy, failed))
+    }
+
+    /// Takes chapters out of the download queue.
+    pub fn dequeue(&self, chapter_ids: &[i64]) -> Result<(), String> {
+        if chapter_ids.is_empty() {
+            return Ok(());
+        }
+        self.gql("mutation($i:[Int!]!){ dequeueChapterDownloads(input:{ids:$i}){ clientMutationId } }", json!({ "i": chapter_ids }))?;
+        Ok(())
     }
 
     /// The chapter's page addresses on Suwayomi (each one fetched with [`Suwa::bytes`]).
@@ -333,6 +350,7 @@ fn manga_of(m: &Value, chapters: &Value) -> Manga {
         author: text(&m["author"]),
         description: text(&m["description"]),
         status: status_of(m["status"].as_str().unwrap_or("")).to_string(),
+        genres: m["genre"].as_array().into_iter().flatten().filter_map(|g| g.as_str()).map(str::trim).filter(|g| !g.is_empty()).map(String::from).collect(),
         source_id: m["source"]["id"].as_str().unwrap_or_default().to_string(),
         source_name: source_name(&m["source"]["displayName"]),
         chapters: chapters

@@ -266,6 +266,12 @@ impl Budget {
     /// 12 h at most); answers the new pause when one began, to be kept and told.
     pub fn answer(&self, source: &str, err: Option<&str>, now: i64) -> Option<Pause> {
         let e = err.filter(|e| looks_limited(e))?;
+        self.pause(source, e, now)
+    }
+
+    /// Pauses the source's background work as a rate limit does (`why` is kept to be told);
+    /// answers the new pause, or `None` when it was paused already.
+    pub fn pause(&self, source: &str, e: &str, now: i64) -> Option<Pause> {
         let mut lines = self.lines();
         let line = lines.entry(source.to_string()).or_default();
         if line.pause.until > now {

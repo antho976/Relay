@@ -88,12 +88,26 @@ pub struct Ui {
     pub dt: f32,
     /// The finger now down sweeps a selection ([`crate::sweep`]): no list scrolls with it.
     claimed: bool,
+    /// A second finger down beside the first (a pinch): its id and where it is (units).
+    second: Option<(u64, (f32, f32))>,
 }
 
 impl Ui {
     /// Feed a touch, already converted to units.
     pub fn touch(&mut self, t: Touch, x: f32, y: f32) {
         match t.phase {
+            // A second finger: a pinch. The first is no longer a tap, a press or a drag of the page.
+            Phase::Down if self.id.is_some_and(|id| id != t.id) && self.second.is_none() => {
+                self.second = Some((t.id, (x, y)));
+                self.down = None;
+                self.caught.set(true);
+            }
+            Phase::Move if self.second.is_some_and(|(id, _)| id == t.id) => {
+                self.second = Some((t.id, (x, y)));
+            }
+            Phase::Up | Phase::Cancel if self.second.is_some_and(|(id, _)| id == t.id) => {
+                self.second = None;
+            }
             Phase::Down if self.id.is_none() => {
                 self.id = Some(t.id);
                 self.start = (x, y);
@@ -153,8 +167,10 @@ impl Ui {
                 self.id = None;
                 self.down = None;
                 self.dragging = false;
+                self.second = None;
             }
             Phase::Cancel if self.id == Some(t.id) => {
+                self.second = None;
                 self.id = None;
                 self.down = None;
                 self.dragging = false;
@@ -200,6 +216,11 @@ impl Ui {
     /// Where the finger is now, while one is down (units).
     pub fn finger(&self) -> Option<(f32, f32)> {
         self.id.map(|_| self.pos)
+    }
+
+    /// Both fingers of a pinch, while two are down (units).
+    pub fn pinch(&self) -> Option<((f32, f32), (f32, f32))> {
+        Some((self.finger()?, self.second?.1))
     }
 
     /// A finger resting without moving: where, and for how long (ns) by `now`.
@@ -403,7 +424,15 @@ pub struct Scroll {
     vel: f32,
     /// Content height less the viewport's, from the last frame drawn.
     pub max: f32,
+    /// How far a finger has pulled down past the top (units; the page itself never moves: the
+    /// pull-to-refresh mark comes down over it, [`crate::kit::pull_mark`]).
+    pub pull: f32,
+    /// The finger let go past [`PULL_REFRESH`]: a refresh to start (taken by [`Scroll::pulled`]).
+    released: bool,
 }
+
+/// How far down past the top a pull must go to refresh, in units.
+pub const PULL_REFRESH: f32 = 72.0;
 
 impl Scroll {
     /// Stop coasting (the reader's strip reached an end the scroller cannot see).
@@ -426,7 +455,19 @@ impl Scroll {
             self.vel = 0.0;
         }
         if mine {
-            self.off -= ui.drag_dy;
+            // At the top, a drag down pulls (each unit counts half, as a spring would) and a
+            // drag back up takes the pull back first.
+            let mut dy = ui.drag_dy;
+            if self.pull > 0.0 && dy < 0.0 {
+                let back = (-dy * 0.5).min(self.pull);
+                self.pull -= back;
+                dy += back * 2.0;
+            }
+            if self.off - dy < 0.0 && dy > 0.0 && self.off <= 0.0 {
+                self.pull = (self.pull + dy * 0.5).min(PULL_REFRESH * 1.6);
+                dy = 0.0;
+            }
+            self.off -= dy;
             self.vel = 0.0;
             if let Some(v) = ui.fling {
                 self.vel = -v;
@@ -437,12 +478,24 @@ impl Scroll {
         } else {
             self.vel = 0.0;
         }
+        // Let go: past the line it refreshes; the mark goes back up either way.
+        if !mine && self.pull > 0.0 {
+            if self.pull >= PULL_REFRESH && ui.drag_from.is_none() {
+                self.released = true;
+            }
+            self.pull = if ui.drag_from.is_none() { (self.pull - dt * 900.0).max(0.0) } else { self.pull };
+        }
         // Stop at either end: the owner does not want a page pulled past its top or bottom.
         let max = self.max.max(0.0);
         if self.off <= 0.0 || self.off >= max {
             self.off = self.off.clamp(0.0, max);
             self.vel = 0.0;
         }
-        self.vel != 0.0 || (mine && ui.busy())
+        self.vel != 0.0 || (mine && ui.busy()) || self.pull > 0.0
+    }
+
+    /// The pull was let go past the line: true once.
+    pub fn pulled(&mut self) -> bool {
+        std::mem::take(&mut self.released)
     }
 }

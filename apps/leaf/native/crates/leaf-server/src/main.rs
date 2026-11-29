@@ -29,12 +29,17 @@ mod anilist;
 mod api;
 mod autopilot;
 mod budget;
+mod disk;
+mod lists;
+mod phone;
 mod promo;
+mod rebuild;
 mod recs;
 mod squeeze;
 mod store;
 mod suwa;
 mod thumbs;
+mod watch;
 mod webtoon;
 
 use std::collections::{HashMap, HashSet};
@@ -57,6 +62,25 @@ fn is_loopback(bind: &str) -> bool {
 }
 
 fn main() {
+    // `leaf-server restore <leaf-store-….db>`: a nightly store put back in place, with the server
+    // stopped (in Docker: `docker compose stop leaf-server`, then
+    // `docker compose run --rm leaf-server leaf-server restore /data/backups/leaf-store-….db`).
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("restore") {
+        let Some(from) = args.get(2) else {
+            eprintln!("leaf-server restore <backups/leaf-store-….db>");
+            std::process::exit(2);
+        };
+        let data = PathBuf::from(var("LEAF_DATA", "leaf-data"));
+        match store::restore(std::path::Path::new(from), &data.join("leaf.db"), autopilot::now_ms()) {
+            Ok(words) => println!("leaf-server: {words}"),
+            Err(e) => {
+                eprintln!("leaf-server: restore: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let bind = var("LEAF_BIND", "127.0.0.1:4580");
     // Trimmed as the phone's is: a token pasted with a newline into .env still matches.
     let token = std::env::var("LEAF_TOKEN").ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
@@ -80,7 +104,7 @@ fn main() {
     let downloads = std::env::var("LEAF_DOWNLOADS").ok().filter(|v| !v.trim().is_empty()).map(PathBuf::from);
     let ctx = Arc::new(Ctx {
         suwa: suwa::Suwa::new(&var("SUWAYOMI_URL", "http://127.0.0.1:4567")),
-        store: Mutex::new(store),
+        store: store::Shared::new(store),
         lang: var("LEAF_LANG", "en"),
         prefs: var("LEAF_SOURCES", "Asura Scans,MangaDex").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
         ahead: var("LEAF_AHEAD", "1").parse().unwrap_or(1),
@@ -99,6 +123,9 @@ fn main() {
         preview_cache: Mutex::new(HashMap::new()),
         suggest_cache: Mutex::new(HashMap::new()),
         tagart: std::env::var("LEAF_TAGART").ok().filter(|v| !v.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| data.join("tagart")),
+        started: autopilot::now_ms(),
+        beat: Default::default(),
+        suwa_down_since: Default::default(),
     });
     ctx.restore_pauses();
     ctx.load_thumbs();
@@ -110,18 +137,73 @@ fn main() {
     let quality: f32 = var("LEAF_WEBP_QUALITY", "60").parse().unwrap_or(60.0);
     let flaresolverr = std::env::var("LEAF_FLARESOLVERR").ok().filter(|v| !v.trim().is_empty());
     let repo = var("LEAF_EXTENSIONS_REPO", "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json");
+    // `leaf-server rebuild <leaf-backup-….json> [--force]`: a lost Suwayomi built again from a
+    // nightly backup (`rebuild.rs`), with the server stopped.
+    if args.get(1).map(String::as_str) == Some("rebuild") {
+        let Some(from) = args.get(2) else {
+            eprintln!("leaf-server rebuild <backups/leaf-backup-….json> [--force]");
+            std::process::exit(2);
+        };
+        let force = args.iter().any(|a| a == "--force");
+        let backup: serde_json::Value = match std::fs::read(from).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("leaf-server: {from}: {e}");
+                std::process::exit(2);
+            }
+        };
+        // Suwayomi set up as the autopilot sets it up: answering, its settings, the extensions.
+        let mut tries = 0;
+        while let Err(e) = ctx.suwa.version().and_then(|_| ctx.suwa.ensure_settings(flaresolverr.as_deref())) {
+            tries += 1;
+            if tries > 40 {
+                eprintln!("leaf-server: Suwayomi isn't answering: {e}");
+                std::process::exit(1);
+            }
+            log(&format!("waiting for Suwayomi: {e}"));
+            std::thread::sleep(Duration::from_secs(15));
+        }
+        match ctx.suwa.ensure_extensions(&ctx.prefs, &ctx.lang, &repo) {
+            Ok((added, _)) if !added.is_empty() => log(&format!("installed {}", added.join(", "))),
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("leaf-server: extensions: {e}");
+                std::process::exit(1);
+            }
+        }
+        match ctx.rebuild(&backup, force) {
+            Ok(r) => {
+                println!("leaf-server: {} series found again, {} chapters marked read", r.found, r.marked);
+                for m in &r.missing {
+                    println!("  not rebuilt: {m}");
+                }
+            }
+            Err(e) => {
+                eprintln!("leaf-server: rebuild: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     std::thread::spawn(move || {
         let mut ready = false;
         let mut extensions_in = false;
         let mut next_pass = std::time::Instant::now();
         loop {
+            pilot.beat();
+            // Suwayomi went away during a pass (`Ctx::suwa_down`): wait for it and set it up again.
+            if ready && pilot.suwa_down() {
+                ready = false;
+            }
             if !ready {
                 match pilot.suwa.version().and_then(|v| pilot.suwa.ensure_settings(flaresolverr.as_deref()).map(|_| v)) {
                     Ok(v) => {
                         log(&format!("Suwayomi {v} is ready"));
+                        pilot.suwa_answered(true);
                         ready = true;
                     }
                     Err(e) => {
+                        pilot.suwa_answered(false);
                         log(&format!("waiting for Suwayomi: {e}"));
                         std::thread::sleep(Duration::from_secs(15));
                         continue;
@@ -148,16 +230,32 @@ fn main() {
             // The pass keeps its own pace while the extensions are retried every minute: a source
             // down for a while must not count three failures in three minutes.
             if std::time::Instant::now() >= next_pass {
-                pilot.tick();
+                // A panic in the pass is told and the next pass comes as usual (`watch::guard`).
+                watch::guard(&pilot, "the pass", || pilot.tick());
                 if let Some(root) = &downloads {
-                    let st = &pilot.store;
-                    let lock = || st.lock().unwrap_or_else(|p| p.into_inner());
-                    let s = squeeze::pass(root, quality, &mut |k| lock().get(&format!("sq:{k}")).is_some(), &mut |k| lock().set(&format!("sq:{k}"), "1"));
-                    if s.pages > 0 {
-                        log(&format!("pages re-encoded: {} ({} MB to {} MB)", s.pages, s.before >> 20, s.after >> 20));
-                    }
+                    watch::guard(&pilot, "re-encoding pages", || {
+                        let st = &pilot.store;
+                        let lock = || st.lock();
+                        let s = squeeze::pass(root, quality, &mut |k| lock().get(&format!("sq:{k}")).is_some(), &mut |k| lock().set(&format!("sq:{k}"), "1"));
+                        if s.pages > 0 {
+                            log(&format!("pages re-encoded: {} ({} MB to {} MB)", s.pages, s.before >> 20, s.after >> 20));
+                        }
+                        // Marks of pages deleted since. Never on an empty walk: a folder not
+                        // mounted would otherwise send every page through again.
+                        if !s.seen.is_empty() {
+                            let gone = lock().keep_only("sq:", &s.seen);
+                            if gone > 0 {
+                                log(&format!("re-encode marks of {gone} pages gone let go of"));
+                            }
+                        }
+                    });
                 }
+                pilot.beat();
                 next_pass = std::time::Instant::now() + tick;
+                // Suwayomi gone: ask for it again within a minute rather than an hour.
+                if pilot.suwa_down() {
+                    next_pass = std::time::Instant::now() + Duration::from_secs(60);
+                }
             }
             let wait = next_pass.saturating_duration_since(std::time::Instant::now());
             std::thread::sleep(if extensions_in { wait } else { wait.min(Duration::from_secs(60)) });
@@ -169,8 +267,23 @@ fn main() {
     std::thread::spawn(move || {
         loop {
             line.wait_for_work(Duration::from_secs(60));
-            line.drain();
-            line.wanted_thumbs();
+            watch::guard(&line, "the download line", || line.drain());
+            watch::guard(&line, "chapter pictures", || line.wanted_thumbs());
+        }
+    });
+
+    // The watch: every five minutes, what went wrong is posted once as a notice (`watch.rs`); an
+    // autopilot stuck for hours ends the process, and Docker starts it again.
+    let watcher = ctx.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_secs(300));
+            let mut stuck = false;
+            watch::guard(&watcher, "the watch", || stuck = watcher.watch_pass());
+            if stuck {
+                log("the autopilot hasn't moved in hours: ending, to be started again");
+                std::process::exit(3);
+            }
         }
     });
 
@@ -189,7 +302,8 @@ fn main() {
             let (server, api) = (server.clone(), api.clone());
             std::thread::spawn(move || {
                 for req in server.incoming_requests() {
-                    api.handle(req);
+                    // A request that panics is dropped (tiny_http answers 500); the worker lives.
+                    watch::guard(&api.ctx, "a request", || api.handle(req));
                 }
             })
         })

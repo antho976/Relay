@@ -15,6 +15,9 @@ const MIN_SAVING: f64 = 0.05;
 const PER_PASS: usize = 4000;
 
 pub struct Squeezed {
+    /// Every page under the folder this pass (its `done` key): a mark for any other is of a page
+    /// gone, and is let go of.
+    pub seen: std::collections::HashSet<String>,
     pub pages: usize,
     pub before: u64,
     pub after: u64,
@@ -45,7 +48,7 @@ pub fn pass(root: &Path, quality: f32, done: &mut dyn FnMut(&str) -> bool, mark:
     let mut all = Vec::new();
     pages_under(root, &mut all);
     let fresh = SystemTime::now() - Duration::from_secs(60);
-    let mut s = Squeezed { pages: 0, before: 0, after: 0 };
+    let mut s = Squeezed { seen: all.iter().map(|p| p.to_string_lossy().to_string()).collect(), pages: 0, before: 0, after: 0 };
     for p in all {
         if s.pages >= PER_PASS {
             break;
@@ -81,6 +84,22 @@ pub fn pass(root: &Path, quality: f32, done: &mut dyn FnMut(&str) -> bool, mark:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pass_names_every_page_under_the_folder_even_those_it_left() {
+        let root = std::env::temp_dir().join(format!("leaf-squeeze-{}", std::process::id()));
+        let ch = root.join("mangas/MangaDex/Nano/ch1");
+        std::fs::create_dir_all(&ch).unwrap();
+        for n in ["1.webp", "2.webp", "note.txt"] {
+            std::fs::write(ch.join(n), b"x").unwrap();
+        }
+        // Both pages marked already: nothing re-encoded, both still named.
+        let s = pass(&root, 60.0, &mut |_| true, &mut |_| {});
+        assert_eq!(s.pages, 0);
+        assert_eq!(s.seen.len(), 2);
+        assert!(s.seen.contains(&ch.join("1.webp").to_string_lossy().to_string()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_page_is_only_replaced_when_clearly_smaller() {

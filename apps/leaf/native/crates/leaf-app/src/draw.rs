@@ -161,11 +161,17 @@ struct ImageAtlas {
     pics: HashMap<String, Picture>,
     /// The frame being drawn (counted by [`Canvas::begin`]).
     frame: u64,
+    /// A picture found no room while pictures not drawn lately held it, in slots of another
+    /// size that could not take it (Home's covers when a chapter's tiles come): the atlas starts
+    /// over at the next frame's start ([`Canvas::begin`]), and what is on screen goes up again.
+    crowded: bool,
+    /// The frame it last started over so, so it never does every frame.
+    crowded_at: u64,
 }
 
 impl ImageAtlas {
     fn new(size: u32) -> ImageAtlas {
-        ImageAtlas { size, shelf: (1, 1, 0), free: Vec::new(), pics: HashMap::new(), frame: 0 }
+        ImageAtlas { size, shelf: (1, 1, 0), free: Vec::new(), pics: HashMap::new(), frame: 0, crowded: false, crowded_at: 0 }
     }
 
     fn reset(&mut self) {
@@ -217,6 +223,12 @@ impl ImageAtlas {
             self.reset();
             self.shelf_place(sw, sh)
         } else {
+            // Room held by pictures not drawn lately, none of whose slots fits this one: only
+            // starting over frees it (2026-11-27: covers left from Home kept a webtoon to one tile
+            // slot, so each page coming on screen pushed out the one above).
+            if self.pics.values().any(|p| p.used < keep_from) {
+                self.crowded = true;
+            }
             None
         }?;
         let s = self.size as f32;
@@ -255,6 +267,8 @@ type Waiting = (String, u32, u32, (u32, u32), Vec<u8>);
 
 /// How many decoded pictures may wait for room in the atlas.
 const MAX_WAITING: usize = 6;
+/// The picture atlas starts over for crowding at most once in this many frames.
+const PICTURES_START_OVER_EVERY: u64 = 120;
 
 pub struct Canvas {
     pub insts: Vec<Inst>,
@@ -345,6 +359,13 @@ impl Canvas {
         if self.shelf_y > GLYPHS_START_OVER {
             self.reset_glyphs();
         }
+        // The same for pictures crowded out by ones not drawn lately: what this frame draws goes
+        // up again in it (a page's tiles from their decoded pixels, a cover from disk).
+        if self.images.crowded && (self.images.crowded_at == 0 || self.images.frame >= self.images.crowded_at + PICTURES_START_OVER_EVERY) {
+            self.images.reset();
+            self.images.crowded_at = self.images.frame;
+        }
+        self.images.crowded = false;
     }
 
     /// Forget every glyph and icon in the atlas; they are rasterised again as they are asked for.
@@ -897,6 +918,11 @@ fn own_glyph(name: &str) -> Option<&'static glyphs::Glyph> {
             ],
         }),
         // A ribbon bookmark, filled (on the reader's bookmark tag).
+        // A filled star: a source's rating.
+        "star" => Some(&Glyph {
+            scale: 1.0,
+            shapes: &[Shape { d: "M8.00 1.60L9.76 6.17L14.66 6.44L10.85 9.53L12.11 14.26L8.00 11.60L3.89 14.26L5.15 9.53L1.34 6.44L6.24 6.17z", fill: true, stroke: true, rotate: 0.0 }],
+        }),
         "bookmark" => Some(&Glyph {
             scale: 1.0,
             shapes: &[Shape { d: "M4 1.75h8a.75.75 0 0 1 .75.75v11.5l-4.75-3-4.75 3V2.5A.75.75 0 0 1 4 1.75z", fill: true, stroke: true, rotate: 0.0 }],
@@ -908,6 +934,30 @@ fn own_glyph(name: &str) -> Option<&'static glyphs::Glyph> {
                 Shape { d: "M1.75 1.75l12.5 12.5", fill: false, stroke: true, rotate: 0.0 },
                 Shape { d: "M3.9 3.9A4.6 4.6 0 0 0 6 12.5h5.6a3 3 0 0 0 .85-.12", fill: false, stroke: true, rotate: 0.0 },
                 Shape { d: "M14.3 10.9A3 3 0 0 0 11.6 6.6h-1.15A4.6 4.6 0 0 0 6.7 3.45", fill: false, stroke: true, rotate: 0.0 },
+            ],
+        }),
+        // Settings' rows: an open book (Reading), the server's two units, a backup box.
+        "book-open" => Some(&Glyph {
+            scale: 1.0,
+            shapes: &[
+                Shape { d: "M8 4.25C6.75 3.25 4.75 2.75 1.75 2.75v9.75c3 0 5 .5 6.25 1.5 1.25-1 3.25-1.5 6.25-1.5V2.75c-3 0-5 .5-6.25 1.5z", fill: false, stroke: true, rotate: 0.0 },
+                Shape { d: "M8 4.25V14", fill: false, stroke: true, rotate: 0.0 },
+            ],
+        }),
+        "server" => Some(&Glyph {
+            scale: 1.0,
+            shapes: &[
+                Shape { d: "M3.25 2.25h9.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z", fill: false, stroke: true, rotate: 0.0 },
+                Shape { d: "M3.25 8.75h9.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z", fill: false, stroke: true, rotate: 0.0 },
+                Shape { d: "M5 4.75h.5M5 11.25h.5", fill: false, stroke: true, rotate: 0.0 },
+            ],
+        }),
+        "archive" => Some(&Glyph {
+            scale: 1.0,
+            shapes: &[
+                Shape { d: "M1.75 2.75h12.5v3H1.75z", fill: false, stroke: true, rotate: 0.0 },
+                Shape { d: "M2.75 5.75v7.5h10.5v-7.5", fill: false, stroke: true, rotate: 0.0 },
+                Shape { d: "M6.25 8.5h3.5", fill: false, stroke: true, rotate: 0.0 },
             ],
         }),
         _ => None,
@@ -1051,6 +1101,47 @@ mod tests {
             assert!(a.place("p12", PW, PH, frame - 1).is_none());
             assert_eq!(a.pics.len(), 12);
         }
+    }
+
+    #[test]
+    fn covers_left_from_another_page_make_room_for_a_chapters_tiles() {
+        // Home's covers fill most of the atlas, then a chapter opens: its tiles, drawn every
+        // frame, must not take turns in the one slot left (2026-11-27: each page coming on screen
+        // pushed out the one above, which went dark).
+        let mut c = Canvas::new(crate::app::FONTS);
+        let cover = vec![90u8; (240 * 360 * 4) as usize];
+        c.begin(1080.0, 2340.0, 0.0, 0.0);
+        let mut n = 0;
+        while c.add_image_slot(&format!("cover{n}"), 240, 360, (240, 360), cover.clone()) {
+            n += 1;
+        }
+        assert!(n > 100, "{n} covers");
+        c.image_waiting.clear();
+        // In the reader: one picture is still drawn every frame (the page sliding away, then the
+        // tiles themselves), so the atlas never finds itself unused and starts over on its own.
+        let tile = vec![10u8; (800 * 1020 * 4) as usize];
+        for frame in 0..80 {
+            c.begin(1080.0, 2340.0, 0.0, 0.0);
+            // A picture gone from the atlas is sent again, as `images.rs` does.
+            if !c.has_image("cover0") {
+                c.add_image_slot("cover0", 240, 360, (240, 360), cover.clone());
+            }
+            c.image_tile("cover0", 0.0, 0.0, 10.0, 10.0);
+            for i in 0..4 {
+                let k = format!("t{i}");
+                if !c.has_image(&k) {
+                    c.add_image_slot(&k, 800, 1020, (800, 1020), tile.clone());
+                }
+                c.image_tile(&k, 0.0, 0.0, 10.0, 10.0);
+            }
+            c.finish();
+            if frame > 40 {
+                for i in 0..4 {
+                    assert!(c.has_image(&format!("t{i}")), "t{i} on screen at frame {frame}");
+                }
+            }
+        }
+        assert!(c.has_image("cover0"), "what is drawn goes up again");
     }
 
     #[test]

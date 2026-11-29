@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use crate::autopilot::{Ctx, log, now_ms};
 use crate::budget::Lane;
 
-const MEDIA: &str = "id title{romaji english} synonyms format countryOfOrigin isAdult status chapters genres tags{name rank} averageScore popularity coverImage{large}";
+const MEDIA: &str = "id title{romaji english} synonyms format countryOfOrigin isAdult status chapters genres tags{name rank} averageScore popularity coverImage{large} description(asHtml:false)";
 /// Series asked about per request: ten, each with ten recommendations.
 const BATCH: usize = 10;
 /// Top picks sent: Home shows six at a time, a different six every few hours. The first 30
@@ -33,10 +33,15 @@ const BECAUSE_SERIES: usize = 3;
 const BECAUSE_EACH: usize = 8;
 const COLLECTIONS: usize = 4;
 const COLLECTION_EACH: usize = 10;
+/// Search's "Popular now": this many, of AniList's 30 trending.
+const POPULAR: usize = 12;
 /// A tag counts for a title when AniList ranks it this relevant (0 to 100).
 const TAG_RANK: u32 = 60;
 const DAY: i64 = 86_400_000;
 const HITS_KEPT: i64 = 7 * DAY;
+/// How many of each Because rail's picks have their pages asked for ahead.
+const WARM_PER_RAIL: usize = 6;
+
 pub const NO_COVER: &str = "no cover known";
 
 /// A title as AniList describes it.
@@ -57,6 +62,31 @@ pub struct Media {
     pub score: Option<u32>,
     pub popularity: u64,
     pub cover: Option<String>,
+    /// AniList's description, in plain words ([`plain_description`]).
+    pub description: Option<String>,
+}
+
+/// AniList's description as plain words: its line breaks (`<br>`) kept as paragraphs, other tags
+/// and spoiler marks taken out, and the "(Source: …)" credit at its end dropped.
+pub fn plain_description(d: &str) -> Option<String> {
+    let t = d.replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n");
+    // Any other tag (<i>, <b>) goes, its words kept.
+    let mut out = String::with_capacity(t.len());
+    let mut in_tag = false;
+    for c in t.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    let mut t = out.replace("~!", "").replace("!~", "").replace("&quot;", "\"").replace("&#039;", "\u{2019}").replace("&amp;", "&");
+    if let Some(i) = t.rfind("(Source:") {
+        t.truncate(i);
+    }
+    let paras: Vec<String> = t.split("\n\n").map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|p| !p.is_empty()).collect();
+    (!paras.is_empty()).then(|| paras.join("\n\n"))
 }
 
 impl Media {
@@ -88,6 +118,7 @@ impl Media {
             score: v["averageScore"].as_u64().map(|s| s as u32),
             popularity: v["popularity"].as_u64().unwrap_or(0),
             cover: v["coverImage"]["large"].as_str().map(String::from),
+            description: v["description"].as_str().and_then(plain_description),
         })
     }
 
@@ -143,6 +174,20 @@ pub struct Mine {
     /// Finished and read to its end.
     pub finished: bool,
     pub last_read_at: i64,
+    /// Your own rating, 1 to 5 stars.
+    pub stars: Option<u8>,
+}
+
+/// How much a series of yours counts toward picks: by your stars (none counts as three), more
+/// when finished; one or two stars point nowhere.
+pub fn weight(s: &Mine) -> f64 {
+    let by_stars = match s.stars {
+        Some(1) | Some(2) => 0.0,
+        Some(4) => 1.4,
+        Some(5) => 2.0,
+        _ => 1.0,
+    };
+    by_stars * if s.finished { 1.5 } else { 1.0 }
 }
 
 /// What you read most, and what you asked to see less of.
@@ -231,7 +276,10 @@ pub fn score(read: &[(&Mine, &WithRecs)], mine: &[Mine], t: &Taste, hidden: &Has
     type Pointers = Vec<(f64, i64, String)>;
     let mut by_id: HashMap<i64, (Media, f64, Pointers)> = HashMap::new();
     for (s, wr) in read {
-        let weight = if s.finished { 1.5 } else { 1.0 };
+        let weight = weight(s);
+        if weight == 0.0 {
+            continue;
+        }
         for (rating, m) in &wr.recs {
             if unwanted(m, hidden) || in_space(m, mine).is_some() {
                 continue;
@@ -278,14 +326,25 @@ pub fn rec_of(m: &Media, reason: String, hits: Vec<Hit>, in_space: Option<i64>) 
         hits,
         cover: format!("/v1/recs/cover/{}", m.id),
         in_space,
+        description: m.description.clone(),
     }
 }
 
-/// Your `n` most recently read series, for "Because you read X".
+/// Your `n` most recently read series, for "Because you read X", then the one you finished last
+/// if it isn't among them ("Because you finished X", the owner, 2026-11-25). Its recommendations
+/// came in the same AniList answer as the rest, and its titles are looked for on the sources
+/// within the same daily allowance (`LEAF_REC_SEARCHES`): no request more. A series you gave one
+/// or two stars leads no rail.
 pub fn recent<'a>(read: &[(&'a Mine, &'a WithRecs)], n: usize) -> Vec<(&'a Mine, &'a WithRecs)> {
-    let mut v = read.to_vec();
+    let mut v: Vec<(&Mine, &WithRecs)> = read.iter().copied().filter(|(s, _)| weight(s) > 0.0).collect();
     v.sort_by_key(|(s, _)| std::cmp::Reverse(s.last_read_at));
+    let finished = v.iter().copied().find(|(s, _)| s.finished);
     v.truncate(n);
+    if let Some(f) = finished
+        && !v.iter().any(|(s, _)| s.work == f.0.work)
+    {
+        v.push(f);
+    }
     v
 }
 
@@ -323,7 +382,7 @@ pub fn assemble(scored: &[Scored], because: &[(&Mine, &WithRecs)], collections: 
                 .filter_map(|(_, m)| Some(rec_of(m, format!("More like {}", s.title), carried(m.id)?, None)))
                 .take(BECAUSE_EACH)
                 .collect();
-            (!recs.is_empty()).then(|| Because { series: s.work, title: s.title.clone(), recs })
+            (!recs.is_empty()).then(|| Because { series: s.work, title: s.title.clone(), recs, finished: s.finished })
         })
         .collect();
     let collections: Vec<Collection> = collections
@@ -338,7 +397,18 @@ pub fn assemble(scored: &[Scored], because: &[(&Mine, &WithRecs)], collections: 
             (!recs.is_empty()).then(|| Collection { tag: title_case(tag), recs })
         })
         .collect();
-    Recs { top, because, collections, binge, made_at: 0 }
+    Recs { top, because, collections, binge, popular: Vec::new(), made_at: 0 }
+}
+
+/// Search's "Popular now": AniList's trending this week, less what is yours, hidden, adult or
+/// not carried by your sources; the side of the world you read first (Korean and Chinese titles
+/// when you read mostly those), in AniList's order within each side.
+pub fn popular_of(trending: &[Media], mine: &[Mine], t: &Taste, hidden: &HashSet<i64>, hits: &HashMap<i64, Vec<Hit>>) -> Vec<Rec> {
+    let mut list: Vec<&Media> = trending.iter().filter(|m| !unwanted(m, hidden) && in_space(m, mine).is_none()).collect();
+    if t.east {
+        list.sort_by_key(|m| !m.east());
+    }
+    list.into_iter().filter_map(|m| Some(rec_of(m, "Popular now".into(), hits.get(&m.id).filter(|h| !h.is_empty())?.clone(), None))).take(POPULAR).collect()
 }
 
 fn title_case(tag: &str) -> String {
@@ -383,6 +453,7 @@ pub fn still_wanted(mut r: Recs, hidden: &HashSet<i64>, less: &HashSet<String>, 
     }
     r.collections.retain(|c| !c.recs.is_empty());
     r.binge = r.binge.filter(keep);
+    r.popular.retain(keep);
     r
 }
 
@@ -444,6 +515,7 @@ impl Ctx {
                 read,
                 finished: d.series.status == "completed" && d.series.unread == 0,
                 last_read_at: d.series.last_read_at,
+                stars: self.stars(w.id),
             });
         }
         out
@@ -533,6 +605,19 @@ impl Ctx {
         }
     }
 
+    /// The pages of the picks the phone shows first (Top picks, and the first few of each Because
+    /// rail) asked for now, in the background lane, and kept a day: a pick opens at once. About two
+    /// requests to a source each, once a day.
+    fn warm_previews(&self, r: &Recs) {
+        let picks = r.top.iter().chain(r.because.iter().flat_map(|b| b.recs.iter().take(WARM_PER_RAIL)));
+        for rec in picks.filter(|rec| rec.in_space.is_none() && !rec.hits.is_empty()) {
+            let ids: Vec<i64> = rec.hits.iter().map(|h| h.manga_id).collect();
+            if let Err(e) = self.preview_as(&ids, Lane::Back, crate::autopilot::WARM_KEEP_MS) {
+                log(&format!("warming {}: {e}", rec.title));
+            }
+        }
+    }
+
     /// Makes the day's recommendations (slow: AniList and the sources are asked, in turn).
     pub fn make_recs(&self) -> Result<Recs, String> {
         let now = now_ms();
@@ -570,12 +655,29 @@ impl Ctx {
                 Err(e) => log(&format!("recommendations, {name}: {e}")),
             }
         }
-        let want = wanted(&scored, &recent, &collections, &mine, &hidden, usize::MAX);
+        // What is popular this week: one more AniList request a day, its titles looked for on
+        // the sources within the same daily allowance (the recommendations first).
+        let pq = format!("query{{ Page(perPage:30){{ media(type:MANGA,format:MANGA,isAdult:false,sort:TRENDING_DESC){{ {MEDIA} }} }} }}");
+        let trending = match self.al(&pq, json!({}), Lane::Back) {
+            Ok(d) => parse_page(&d),
+            Err(e) => {
+                log(&format!("recommendations, popular: {e}"));
+                Vec::new()
+            }
+        };
+        let mut want = wanted(&scored, &recent, &collections, &mine, &hidden, usize::MAX);
+        for m in trending.iter().filter(|m| !unwanted(m, &hidden) && in_space(m, &mine).is_none()).take(20) {
+            if !want.iter().any(|w| w.id == m.id) {
+                want.push(m.clone());
+            }
+        }
         let hits = self.availability(&want, now);
-        let r = Recs { made_at: now, ..assemble(&scored, &recent, &collections, &mine, &t, &hidden, &hits) };
+        let mut r = Recs { made_at: now, ..assemble(&scored, &recent, &collections, &mine, &t, &hidden, &hits) };
+        r.popular = popular_of(&trending, &mine, &t, &hidden, &hits);
         let shown: Vec<&Media> = want.iter().collect();
         self.remember_covers(&shown);
         self.store().set("recs", &serde_json::to_string(&r).unwrap_or_default());
+        self.warm_previews(&r);
         Ok(r)
     }
 
@@ -678,6 +780,14 @@ impl Ctx {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn anilists_description_comes_as_plain_paragraphs() {
+        let d = "In a world of <i>hunters</i>,<br><br>one man ~!wins!~ &amp; lives.<br>\n<br>(Source: Webtoon)";
+        assert_eq!(plain_description(d).as_deref(), Some("In a world of hunters,\n\none man wins & lives."));
+        assert_eq!(plain_description("<br>"), None);
+    }
+
     use super::*;
 
     /// Shaped as AniList answers `Page(media(id_in:...)){ ... recommendations }` (trimmed).
@@ -706,9 +816,9 @@ mod tests {
 
     fn mine() -> Vec<Mine> {
         vec![
-            Mine { work: 101, title: "Nano Machine".into(), names: vec!["Nano Machine".into()], al: Some(1), read: true, finished: false, last_read_at: 50 },
-            Mine { work: 102, title: "Murim Login".into(), names: vec!["Murim Login".into()], al: Some(2), read: true, finished: true, last_read_at: 90 },
-            Mine { work: 103, title: "Junk to King".into(), names: vec!["Junk to King".into(), "Became the King by Scavenging".into()], al: None, read: false, finished: false, last_read_at: 0 },
+            Mine { work: 101, title: "Nano Machine".into(), names: vec!["Nano Machine".into()], al: Some(1), read: true, finished: false, last_read_at: 50, stars: None },
+            Mine { work: 102, title: "Murim Login".into(), names: vec!["Murim Login".into()], al: Some(2), read: true, finished: true, last_read_at: 90, stars: None },
+            Mine { work: 103, title: "Junk to King".into(), names: vec!["Junk to King".into(), "Became the King by Scavenging".into()], al: None, read: false, finished: false, last_read_at: 0, stars: None },
         ]
     }
 
@@ -760,6 +870,24 @@ mod tests {
     }
 
     #[test]
+    fn the_series_finished_last_leads_a_rail_and_one_you_rated_low_leads_none() {
+        let w = parse_with_recs(&fixture());
+        let mut m = mine();
+        // Murim Login (finished) read before Nano Machine: one rail of the last read, and the
+        // finished one after it.
+        m[1].last_read_at = 10;
+        let read: Vec<(&Mine, &WithRecs)> = vec![(&m[0], &w[0]), (&m[1], &w[1])];
+        let r = recent(&read, 1);
+        assert_eq!(r.iter().map(|(s, _)| s.work).collect::<Vec<_>>(), vec![101, 102]);
+        let mut low = m.clone();
+        low[0].stars = Some(2);
+        let read: Vec<(&Mine, &WithRecs)> = vec![(&low[0], &w[0]), (&low[1], &w[1])];
+        assert_eq!(recent(&read, 3).iter().map(|(s, _)| s.work).collect::<Vec<_>>(), vec![102], "two stars: no rail");
+        assert_eq!(weight(&low[0]), 0.0);
+        assert_eq!(weight(&Mine { stars: Some(5), finished: true, ..Default::default() }), 3.0);
+    }
+
+    #[test]
     fn the_page_keeps_only_what_the_sources_carry() {
         let w = parse_with_recs(&fixture());
         let m = mine();
@@ -799,5 +927,17 @@ mod tests {
         assert_eq!(later.collections[0].recs.len(), 1);
         let fewer = still_wanted(r, &HashSet::new(), &["murim".to_string()].into(), &m);
         assert!(fewer.collections.is_empty());
+        // Popular now: the same trending list, yours and the uncarried left out, Korean first.
+        let trending = vec![
+            Media { id: 20, title: "Popular Murim".into(), names: vec!["Popular Murim".into()], format: "MANGA".into(), country: "JP".into(), ..Default::default() },
+            Media { id: 14, title: "Nowhere".into(), names: vec!["Nowhere".into()], format: "MANGA".into(), country: "KR".into(), ..Default::default() },
+            Media { id: 1, title: "Nano Machine".into(), names: vec!["Nano Machine".into()], format: "MANGA".into(), country: "KR".into(), ..Default::default() },
+            Media { id: 21, title: "Korean Murim".into(), names: vec!["Korean Murim".into()], format: "MANGA".into(), country: "KR".into(), ..Default::default() },
+        ];
+        let pop = popular_of(&trending, &m, &t, &hidden, &hits);
+        assert_eq!(pop.iter().map(|x| x.anilist_id).collect::<Vec<_>>(), vec![21, 20]);
+        assert_eq!(pop[0].reason, "Popular now");
+        let r2 = Recs { popular: pop, ..Default::default() };
+        assert!(still_wanted(r2, &[21].into(), &HashSet::new(), &m).popular.iter().all(|x| x.anilist_id != 21), "hidden since: gone");
     }
 }

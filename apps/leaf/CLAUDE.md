@@ -29,6 +29,26 @@ keeps chapters downloaded ahead, and moves a series to another source when its o
 stops answering, carrying the place across. It moves only for a clear gain (`decide` in
 `autopilot.rs`, with tests): never trade places between sources that keep pace, and keep the
 translation being read until it runs out. A change there keeps those tests and adds one.
+Failures count toward moving (or "blocked") only once the source has failed for a day
+(`counted_fails`, `fail_since:{id}`), and a pass in which Suwayomi itself stops answering counts
+nothing and stops (2026-11-28): an afternoon's outage, or a Suwayomi restart, never moves a series.
+
+The server watches itself (`watch.rs`, 2026-11-28): background work runs under `watch::guard`, so
+a panic is logged and told rather than ending the pass for good; every five minutes the watch posts
+each new problem (no pass for 3 h, Suwayomi down 30 min, the disk nearly full or the room stuck, no
+backup in 2 days, the PC's copy 3 days old, a panic) once as a "server" event, which the phone
+posts as a notice and Settings shows on the server's card; an autopilot that hasn't moved in 4 h
+ends the process so Docker starts it again. The phone's chapters job says once when the server
+itself hasn't answered for 6 h (a server that is down can't post).
+
+The store is behind `store::Shared` (2026-11-28): a thread that asks for it while it holds it
+panics instead of waiting for itself for good (the first deploy of the watch froze every request
+so). Keep a guard out of struct literals and call arguments where a later part asks again; read
+under one `let st = self.store();` instead. `api::tests` runs every request that needs no site on
+a whole `Ctx` (`Ctx::for_test`): a new route goes in its list. Deploy with
+`tools/deploy-server.sh`, never by hand: it tries the server here, keeps the running image, and
+puts it back when the new one doesn't answer. Data kept per page or chapter is let go of when the
+page or series goes (re-encode marks, page hashes kept to 20,000, chapter pictures).
 
 Suwayomi is never exposed: leaf-server is the only door, and it needs `LEAF_TOKEN` to listen
 anywhere but loopback.
@@ -127,6 +147,105 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   waits until the reader closes); not again until the server answered and was lost again; "Back
   online" is a toast. While out of reach the server is tried every 20 s and on coming back to the
   front; the platform's network state is not read (2026-11-23).
+- Recent (2026-11-25): what was read here, last read first; then series partway through but never
+  opened here (progress that came with them), fewest chapters left first, saying "2 chapters left"
+  and Continue rather than "Not started"; then caught up; then not started (`logic::recent_key`).
+- Next up (2026-11-25): under the end of the newest chapter, the series in My space with the
+  fewest chapters left (not On hold, Dropped or Done), opened where you are (`logic::next_up`).
+- Imported progress (2026-11-25): a series page with unread chapters below the furthest read shows
+  "N chapters before X are unread · Mark read" (`logic::holes`); ⋯ → "I've read up to…" marks every
+  chapter to N read and every one after unread (`ReadBefore::unread_after`).
+- Books are copied to the server once a day (`booksync.rs`, `leaf-server/src/phone.rs`): the
+  books, covers and a `VACUUM INTO` copy of `shelf.db`, under `<LEAF_DATA>/phone/`. A phone that
+  never made a copy never sends its shelf over one already there: Settings offers Restore (or "Use
+  this phone's"). Restore replaces the shelf's rows in one transaction (`shelf::Op::Restore`).
+  Files over 95 MB stay on the phone (Cloudflare takes 100 MB at most).
+- Followed twice (2026-11-25): the server pairs followed series whose titles or aliases name one
+  work (`GET /v1/duplicates`, `duplicate_pairs`); My space's Recent and Following show "N series are
+  in My space twice", and Merge keeps the one read further (`logic::merge_keep`, `POST
+  /v1/series/{id}/merge`: the other's copies become links, its bell, shelf and progress carried).
+  "Not the same" is kept for good (`notdup:` in kv).
+- Auto downloads (Settings › Auto downloads, off by default, 2026-11-27; `smart.rs`) replaced
+  "Download Next up on Wi-Fi" (a phone that had that on gets this on). Series are ranked by how
+  much you read them *lately*: each chapter read counts e^(-days/7) from `/v1/history` (the owner:
+  50 chapters in 2 days beats 300 read 3 months ago). Settings: room on this phone, chapters per
+  series, only on Wi-Fi, series just started (<10 read), series slowed down on (21 days, or read
+  only before Leaf). Once a night after midnight the read ones go and newer ones take their place
+  (`LeafNightJob`, hourly, while Leaf is closed; the app does it itself when open; one run at a
+  time, `offline/smart.json`). It only ever deletes its own (`auto` in the manifest); one saver
+  per data folder per process (`Saver::shared`). Pages come through the server's line as any
+  download, within each source's budget.
+- Blank pages (2026-11-26: MangaFire sent zeros for a chapter): the server checks each downloaded
+  chapter as it cuts its picture (`thumbs::blank_chapter`) and moves a blank one to another copy
+  (`elsewhere:{id}`, which downloads and the detail's `downloaded` follow); a page served blank is
+  an error (`BLANK_PAGE`) on which the reader moves the chapter itself, once; a phone copy saved
+  blank is dropped (`SAVED_BROKEN`) and downloads refuse blank pages.
+- A series' description (2026-11-25, design 42 page 18: B on the page, A in the sheet) is taken
+  apart by `logic::about`: the source's rating and bookmarks become readings (★ 9.29 · 41.1K
+  bookmarks · Ongoing under the title), a bracketed tagline its own line, a quotation standing as
+  its own sentence a pull quote, "Alternative Titles" a list. The page shows the tagline, two lines
+  and More (opening in place); ⓘ shows it all with the readings in a row.
+- A tap on the series page's cover opens it full screen (`zoom.rs`): at its own size (never past
+  the screen), two fingers zoom to 5x, a double tap zooms in and back, a pull down closes. The
+  picture is the cover's own file (`Images::full`). `Ui` follows a second finger for this
+  (`Ui::pinch`); nothing else uses it yet.
+- A pick opens with what it knows (2026-11-25): `Preview::stand_in` (title, status) and AniList's
+  description (`Rec::description`, from the picks' own AniList query: no extra request) show at
+  once, the pick's cover stands in for the entry's, and the chapters fill in as the server answers.
+  The server asks for Top picks' pages (and the first six of each Because rail) as it makes the
+  day's picks, in the background lane, and keeps them a day (`warm_previews`, `WARM_KEEP_MS`).
+- Your stars (2026-11-25): a series' readings line ends with "You gave 4" or "Rate"; a tap opens
+  the sheet (`POST /v1/series/{id}/rating`, kept as `stars:{id}` on the server). Picks weigh a
+  series by them (`recs::weight`: 1–2 stars point nowhere and lead no rail, 4 counts 1.4, 5
+  counts 2), and "Because you finished X" is the series finished last (`recs::recent`), from the
+  same AniList answer and within the same daily search allowance: no request more.
+- When chapters come (`rhythm.rs`): the server sends each series' newest upload dates beside it
+  (`uploads`, one a day, 12 at most) and its genres (`genres`, Suwayomi's own); the phone says
+  "New chapter usually Wednesday" under the readings, lists "Due today" atop Updates, and a series
+  six weeks without a chapter says "On a break" in Following (`leaf_proto::BREAK_MS`). Following
+  has genre chips under the shelves (`logic::top_genres`).
+- The reader (2026-11-25): two fingers zoom the strip (to `reader::ZOOM_MAX`, one finger then
+  moves it across; no double tap: a tap still only shows the overlay); Warmth, an amber veil, sits
+  under Brightness (books too). A long press on a page offers Save picture (what of the page is
+  on screen, kept in `panels/` and put in Pictures/Leaf, `panels.rs`; the series page shows
+  "Saved pictures", the viewer's trash key lets one go from Leaf), "This page is broken: read it
+  elsewhere" (`POST /v1/chapters/{id}/elsewhere`: the chapter is read from another copy from then
+  on, `elsewhere:{chapter}`), and Hide.
+- Search lists what is in My space first ("In My space"); the very title of one of yours asks no
+  source until "Search your sources too". Searches that led to a page are kept (8) and shown under
+  the field. Words shared to Leaf (a link or a title, Android's share sheet) open Search with the
+  title (`logic::shared_title`).
+- Settings: "Delete downloads once read" (when leaving the reader), "Open where I left off"
+  (`reading_now` in config), and Server: the last pass, the download line, the room chapters take
+  and its size (`POST /v1/settings/disk`; `disk.rs`: at 90% of it the chapters read longest ago
+  go down to 80%, never an unread one nor the last two read of a series), the nightly backup and
+  the copy on the owner's PC (`tools/pull-backup.sh`, installed by `tools/install-offsite.sh` as a
+  user timer; the server learns of it from `offsite_at`).
+- Your lists (the owner, 2026-11-26: "a wait list for the next series"; `lists.rs`, server
+  `lists.rs`, `GET`/`POST /v1/lists` with the whole set, `leaf_proto::tidy_lists`): a name and
+  series in your order. My space has a fifth tab, Lists, with every list, on Home or not; a list
+  put on Home is a rail of its own under Continue reading (its name opens it, a long press offers
+  Remove from Home). A series' ⋯ has "Add to list…"; a preview's ⋯ is that alone (it is added to
+  the library first, nothing more). A list's page: Add series (a picker of your library), a long
+  press for Move to top / Remove, ⋯ for Home, Rename, Delete. The sheets are drawn over any page
+  (`lists::draw_sheet`, as the update sheet). A merge carries a series' place on lists over; a
+  series removed leaves them. The five tab names shrink a step only when they don't fit.
+- Settings is an index like a phone's settings page (the owner, 2026-11-26, pointing at Claude's
+  app; it replaced one long page the same day): the server on a card at the top (address, how it
+  answered), then rows in groups, each opening its own page (`Route::Setting(Part)`): This phone
+  (Reading, Downloads, Notifications), Your server (Sources with "9 working"/"1 failing", AniList
+  "Connected"/"Off", Backups with when the last was made); the build last. The Server page holds
+  the address with Change (folding out the address and token) and the pass, line and room. The
+  full Connect form is the first run's alone (`connect.rs`).
+- Notices: "finished" (a belled series the source now calls completed) and "blocked" (no source
+  answers) post on their own; new chapters of one series carry Read now and Download keys
+  (`LeafChaptersJob`, `App::launched`). No source's name in either.
+- Wrapped (design 45, 2026-11-25; `wrapped.rs`, numbers in `wrapped_stats.rs`): the month's, and
+  the year's, as cards tapped through. The only place reading numbers show. From
+  `/v1/history` (Suwayomi's own read times, chapters marked in bulk left out) and the books'
+  clocked time; a comic's time is told from the gaps between chapters ("about"). Home shows a card
+  in a month's first week (the year's in January's first two), first until opened; My space's ⋯
+  has last month's; a notice on the 1st at 9 says it is ready. Share sends the readings as text.
 - Every select mode selects in bulk by sweeping (`sweep.rs`, the owner, 2026-11-23): a long press on
   a row and a drag without lifting selects the range from that row to the finger, dragging back lets
   go, a long press on a selected row de-selects, the list scrolls by itself in a 72-unit band at its
@@ -150,6 +269,27 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   on a slow network (2026-11-23).
 - Series ids are never reused by the server (`work_next_id` in `kv`); the phone still lets go of
   what it kept for an id that comes back naming another series (`known.rs`, 2026-11-23).
+
+- Round of 2026-11-28 (the owner: "do everything" from the review, books left for later):
+  - Each tab keeps its scroll while another shows; the tab showing tapped again goes to its top
+    (`App::go_tab`).
+  - Pull to refresh on Home and My space (not Downloads): the page never moves past its top; a
+    mark comes down over it under the fixed top and turns while it asks (`Scroll::pull`,
+    `App::pull_refresh`, `kit::pull_mark`).
+  - The reader: a finger along the overlay's progress line moves through the chapter ("Page 8
+    of 40" above it); a heading after chapters no source has says so ("Chapters 23–44 aren't on
+    any source yet", `Reader::gap_before`); a page on its way turns a small mark; offline, a chapter
+    not on the phone says it opens once you're back online. A place 3 days old or more opens 160
+    units above it, marked "YOU STOPPED HERE 12 DAYS AGO" for 5 s (`Reader::back_cue`).
+  - Settings › Reading › Dimmer and warmer at night (off until turned on, 21:00 to 07:00): in
+    those hours the page keeps its own dim and warmth, set by the sliders while it is night
+    (`ReadPrefs::tint`), comics and books.
+  - Search with nothing typed shows "Popular now": AniList's trending this week that your sources
+    carry, made with the day's picks (one AniList request more, titles looked for within the same
+    daily allowance; `recs::popular_of`, `Recs::popular`).
+  - Downloads asked for keep saving while Leaf is closed: `LeafLineJob`, asked for when Leaf
+    leaves the screen with chapters in its line, runs `smart::line` for most of a job's ten
+    minutes, again while chapters were still saving.
 
 ## Developing against a real Suwayomi
 

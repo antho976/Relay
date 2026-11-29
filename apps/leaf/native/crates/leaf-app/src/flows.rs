@@ -145,7 +145,9 @@ fn tab_over_content(app: &mut App, t: &mut u64, from: Route, off: f32, to: usize
     };
     go(app, t);
     tap(app, t, x, top - 3.0);
-    assert_ne!(app.route(), &from, "something under the tab bar at {x},{} opens", top - 3.0);
+    // A pick opens once its page has come (App::open_held), within a quarter second.
+    let opened = until(app, t, 1.0, |a| a.route() != &from);
+    assert!(opened, "something under the tab bar at {x},{} opens", top - 3.0);
     go(app, t);
     tap(app, t, x, y);
     assert_eq!(app.route(), &want, "the tab took the tap");
@@ -155,6 +157,83 @@ fn tab_over_content(app: &mut App, t: &mut u64, from: Route, off: f32, to: usize
     tap(app, t, x, top + kit::TABS_H - 4.0);
     assert_eq!(app.route(), &want);
     assert_eq!(app.nav.len(), 1);
+}
+
+#[test]
+fn each_tab_keeps_its_scroll_and_its_own_tab_tapped_goes_to_the_top() {
+    let (mut app, mut t, dir) = app_with("tabs-keep", 12, 2340.0);
+    nowhere(&mut app);
+    app.recs.data = Some(picks(9, Some(5)));
+    app.reset_to(Route::Home);
+    step(&mut app, &mut t);
+    app.scroll().off = 300.0;
+    step(&mut app, &mut t);
+    let (x, y) = tab_at(&app, 2);
+    tap(&mut app, &mut t, x, y);
+    assert_eq!(app.route(), &Route::Space);
+    assert_eq!(app.scroll().off, 0.0, "My space opens at its top the first time");
+    let (x, y) = tab_at(&app, 0);
+    tap(&mut app, &mut t, x, y);
+    assert_eq!(app.route(), &Route::Home);
+    assert!((app.scroll().off - 300.0).abs() < 1.0, "Home is where it was left: {}", app.scroll().off);
+    // Home tapped again: its top.
+    tap(&mut app, &mut t, x, y);
+    assert_eq!(app.route(), &Route::Home);
+    assert_eq!(app.scroll().off, 0.0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn home_pulled_down_at_its_top_asks_again_and_never_moves() {
+    let fake = fake::Fake::start();
+    let (mut app, mut t, dir) = app_with("pull-refresh", 6, 2340.0);
+    app.server = Some(fake.server());
+    app.st.online.off = true;
+    app.reset_to(Route::Home);
+    assert!(until(&mut app, &mut t, 5.0, |a| a.library.live && !a.library.loading));
+    let asked = |fake: &fake::Fake| fake.state.lock().unwrap().hits.iter().filter(|h| h.starts_with("GET /v1/library")).count();
+    let before = asked(&fake);
+    // A short pull, not past the line: nothing asked.
+    slide(&mut app, &mut t, (200.0, 300.0), (0.0, 60.0), 6);
+    for _ in 0..20 {
+        step(&mut app, &mut t);
+    }
+    assert_eq!(app.scroll().off, 0.0, "the page itself never moves past its top");
+    assert_eq!(asked(&fake), before);
+    // A long one: the library is asked again.
+    slide(&mut app, &mut t, (200.0, 300.0), (0.0, 260.0), 12);
+    assert_eq!(app.scroll().off, 0.0);
+    assert!(until(&mut app, &mut t, 5.0, |_| asked(&fake) > before), "asked again: {:?}", fake.state.lock().unwrap().hits);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn search_with_nothing_typed_shows_whats_popular_and_a_tap_opens_its_page() {
+    let fake = fake::Fake::start();
+    let (mut app, mut t, dir) = app_with("search-popular", 3, 2340.0);
+    app.server = Some(fake.server());
+    app.st.online.off = true;
+    let mut r = picks(0, None);
+    r.popular = picks(6, None).top.into_iter().map(|mut p| {
+        p.reason = "Popular now".into();
+        p
+    }).collect();
+    app.recs.data = Some(r);
+    app.reset_to(Route::Search);
+    step(&mut app, &mut t);
+    app.recs.loading = false;
+    // Down the first column until a pick takes the tap.
+    let mut opened = false;
+    for y in (120..900).step_by(24) {
+        tap(&mut app, &mut t, crate::theme::PAD + 30.0, y as f32);
+        if matches!(app.route(), Route::Series(_)) {
+            opened = true;
+            break;
+        }
+    }
+    assert!(opened, "a pick under Popular now opens its page");
+    assert!(matches!(app.route(), Route::Series(id) if *id < 0), "as a preview, nothing added: {:?}", app.route());
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -196,6 +275,31 @@ fn a_tap_on_a_fixed_top_never_reaches_what_scrolled_under_it() {
     assert_eq!(app.route(), &Route::Home, "the band over the rail takes a tap for nothing");
     tap(&mut app, &mut t, WIDTH - 6.0 - 22.0, 28.0);
     assert_eq!(app.route(), &Route::Connect, "the gear, not the cover under it");
+    assert_eq!(app.nav.len(), 2);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn settings_is_an_index_whose_rows_open_their_pages_and_back_returns_to_it() {
+    let (mut app, mut t, dir) = app("settings");
+    nowhere(&mut app);
+    app.push(Route::Connect);
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    // The server's card first, then the groups: This phone (4 rows), Your server (3).
+    let top = app.canvas.inset_top + 56.0 + 8.0;
+    tap(&mut app, &mut t, 200.0, top + 36.0);
+    assert_eq!(app.route(), &Route::Setting(crate::settings::Part::Server), "the server's card");
+    app.back();
+    step(&mut app, &mut t);
+    assert_eq!(app.route(), &Route::Connect, "Back returns to the index");
+    let group2 = top + 72.0 + 26.0 + 26.0 + 4.0 * 56.0 + 6.0 + 26.0 + 26.0;
+    tap(&mut app, &mut t, 200.0, group2 + 58.0 + 28.0);
+    assert_eq!(app.route(), &Route::Setting(crate::settings::Part::Anilist), "the second row of Your server");
+    // The page's own Back key.
+    let inset = app.canvas.inset_top;
+    tap(&mut app, &mut t, 28.0, inset + 28.0);
+    assert_eq!(app.route(), &Route::Connect);
     assert_eq!(app.nav.len(), 2);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -281,6 +385,7 @@ fn picks(n: i64, in_space: Option<i64>) -> leaf_proto::Recs {
         hits: vec![leaf_proto::Hit { manga_id: 500 + i, source: "S".into() }],
         cover: String::new(),
         in_space,
+        description: None,
     };
     leaf_proto::Recs { top: (1..=n).map(rec).collect(), made_at: 1, ..Default::default() }
 }
@@ -451,7 +556,9 @@ fn a_long_press_on_a_chapter_selects_it_and_the_bar_marks_the_selection() {
     assert!(!d.chapters.iter().find(|c| c.id == 1006).unwrap().read, "and nothing else");
     assert_eq!(app.st.series.select, None, "the selection is done");
     assert_eq!(app.route(), &Route::Series(1));
-    // Back stops selecting before it leaves the page.
+    // Back stops selecting before it leaves the page. (Chapters 1 to 6 are now unread below a
+    // read one: their row sits above the list.)
+    let y0 = y0 + crate::series::WATCH_H;
     hold(&mut app, &mut t, 200.0, y0 + row / 2.0);
     assert!(app.st.series.select.is_some());
     assert!(app.back());
@@ -549,6 +656,138 @@ fn an_update_sheet_holds_the_page_and_later_puts_that_build_off() {
 }
 
 #[test]
+fn a_chapter_saved_blank_on_the_phone_is_dropped_and_read_from_the_server() {
+    let (mut app, mut t, dir) = app("saved-blank");
+    let d = detail(1, 3);
+    let c = d.chapters[1].clone();
+    // MangaFire's chapter 58 as the phone saved it (2026-11-26): every page zeros. Written once
+    // the saver has read its folder (it clears half-done ones).
+    for _ in 0..200 {
+        if app.saver.scanned() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let folder = crate::offline::chapter_dir(&app.data, c.id);
+    std::fs::create_dir_all(&folder).unwrap();
+    for n in 0..5 {
+        std::fs::write(folder.join(n.to_string()), vec![0u8; 5000]).unwrap();
+    }
+    let m = crate::offline::Manifest { series: 1, title: "Series 1".into(), chapter: c.clone(), pages: 5, skipped: vec![], bytes: 25_000, saved_at: 0, auto: false };
+    std::fs::write(folder.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+    app.saver.shot_saved(vec![m]);
+    app.open_chapter(&d, 1, 0);
+    let mut dropped = false;
+    for _ in 0..40 {
+        step(&mut app, &mut t);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        if app.saver.manifest(c.id).is_none() {
+            dropped = true;
+            break;
+        }
+    }
+    assert!(dropped, "the broken copy is dropped");
+    assert!(!folder.exists(), "its folder goes at once");
+    assert_eq!(app.toast_words(), Some("The copy saved on this phone was broken: reading it from your server"));
+    assert!(app.images.failed(c.id, 0).is_none_or(|w| !w.contains("decode")), "no page says it didn't decode");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A chapter saved on this phone with these page bytes, the saver told of it.
+fn saved_with(app: &mut App, c: &leaf_proto::Chapter, page: impl Fn(u32) -> Vec<u8>) -> std::path::PathBuf {
+    for _ in 0..200 {
+        if app.saver.scanned() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let folder = crate::offline::chapter_dir(&app.data, c.id);
+    std::fs::create_dir_all(&folder).unwrap();
+    for n in 0..5 {
+        std::fs::write(folder.join(n.to_string()), page(n)).unwrap();
+    }
+    let m = crate::offline::Manifest { series: 1, title: "Series 1".into(), chapter: c.clone(), pages: 5, skipped: vec![], bytes: 25_000, saved_at: 0, auto: false };
+    std::fs::write(folder.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+    app.saver.shot_saved(vec![m]);
+    folder
+}
+
+#[test]
+fn a_broken_download_is_kept_while_offline_and_dropped_once_back() {
+    let (mut app, mut t, dir) = app("saved-blank-offline");
+    let d = detail(1, 3);
+    let c = d.chapters[1].clone();
+    let folder = saved_with(&mut app, &c, |_| vec![0u8; 5000]);
+    app.st.online.off = true;
+    app.st.online.reach = Some(false);
+    app.open_chapter(&d, 1, 0);
+    for _ in 0..40 {
+        step(&mut app, &mut t);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.saver.manifest(c.id).is_some(), "offline, the copy stays: its other pages still open");
+    assert!(folder.exists());
+    assert_eq!(app.toast_words(), Some("A page of this download is broken: it's read from your server once you're online"));
+    app.st.online.reach = Some(true);
+    step(&mut app, &mut t);
+    assert!(app.saver.manifest(c.id).is_none(), "back online, it goes");
+    assert!(!folder.exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_saved_page_that_wont_decode_keeps_the_rest_of_the_download() {
+    let (mut app, mut t, dir) = app("saved-undecodable");
+    let d = detail(1, 3);
+    let c = d.chapters[1].clone();
+    // Page 0 is not a picture (cut short, or a format the phone can't read); the rest are.
+    let folder = saved_with(&mut app, &c, |n| if n == 0 { b"not a picture at all".to_vec() } else { png() });
+    app.st.online.off = true;
+    app.open_chapter(&d, 1, 0);
+    for _ in 0..60 {
+        step(&mut app, &mut t);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.saver.manifest(c.id).is_some(), "one page is no reason to drop the copy");
+    assert!(folder.join("1").exists());
+    assert!(app.images.failed(c.id, 0).is_some(), "the page itself says it didn't open");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_page_that_did_not_load_offers_another_source_beside_retry() {
+    let (mut app, mut t, dir) = app("blank-page");
+    let d = detail(1, 3);
+    let id = d.chapters[1].id;
+    app.open_chapter(&d, 1, 0);
+    // With no server here the pages fail as out of reach first (no other source helps that),
+    // then as the source's.
+    for _ in 0..20 {
+        step(&mut app, &mut t);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.images.failed(id, 0).is_some_and(|w| w.starts_with("Can't reach")), "out of reach first");
+    for n in 0..30 {
+        app.images.fake_failed(id, n, "Your server says: The source sent this page blank");
+    }
+    step(&mut app, &mut t);
+    // Down the right of the middle, where "Other source" sits beside Retry, until it takes a tap.
+    let mut found = false;
+    let mut y = 60.0;
+    while y < 700.0 && !found {
+        tap(&mut app, &mut t, WIDTH / 2.0 + 65.0, y);
+        found = app.toast_words() == Some("Looking for this chapter on another source");
+        if app.reader.as_ref().is_some_and(|r| r.overlay) {
+            let mid = app.canvas.h * 0.5;
+            tap(&mut app, &mut t, 200.0, mid);
+        }
+        y += 8.0;
+    }
+    assert!(found, "the failed page's Other source asks the server for another copy");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_tap_in_the_reader_only_shows_the_overlay_and_auto_scrolls_until_tapped() {
     let (mut app, mut t, dir) = app("reader");
     let d = detail(1, 3);
@@ -578,7 +817,7 @@ fn a_tap_in_the_reader_only_shows_the_overlay_and_auto_scrolls_until_tapped() {
     // The middle shows the overlay; its play key starts auto-scroll and puts the overlay away.
     tap(&mut app, &mut t, 200.0, h * 0.5);
     assert!(app.reader.as_ref().unwrap().overlay);
-    let bar_top = h - 112.0;
+    let bar_top = h - 156.0;
     tap(&mut app, &mut t, WIDTH / 2.0, bar_top + 10.0 + 22.0);
     let r = app.reader.as_ref().unwrap();
     assert!(r.auto && !r.overlay, "playing");
@@ -615,6 +854,8 @@ mod fake {
         pub counts: HashMap<i64, u32>,
         pub fail_counts: HashSet<i64>,
         pub fail_pages: HashSet<i64>,
+        /// Chapters whose pages the source sent blank (`502`, the server's words).
+        pub blank_pages: HashSet<i64>,
         /// Pages answered as a scanlator's promo page: `204`, `x-leaf-skip: 1`.
         pub skip_pages: HashSet<(i64, u32)>,
         /// Series answered by `/v1/series/{id}`.
@@ -634,6 +875,10 @@ mod fake {
         pub bells: Vec<(i64, bool)>,
         /// Collections' pictures, by slug (the rest are a 404).
         pub tagart: HashSet<String>,
+        /// Chapters read and when (`/v1/history`).
+        pub history: Vec<leaf_proto::HistoryRead>,
+        /// The phone's copy of its books (`/v1/phone/files`), by (kind, name).
+        pub phone: std::collections::BTreeMap<(String, String), Vec<u8>>,
     }
 
     pub struct Fake {
@@ -713,6 +958,8 @@ mod fake {
                     if st.skip_pages.contains(&page) {
                         extra.push_str("x-leaf-skip: 1\r\n");
                         (204, "image/png", Vec::new())
+                    } else if st.blank_pages.contains(&page.0) {
+                        (502, "application/json", br#"{"error":"The source sent this page blank"}"#.to_vec())
                     } else if st.fail_pages.contains(&page.0) {
                         (503, "text/plain", b"busy".to_vec())
                     } else {
@@ -733,6 +980,7 @@ mod fake {
                     }
                     (200, "application/json", format!("{{\"ok\":true,\"count\":{}}}", ids.len()).into_bytes())
                 }
+                ("GET", ["v1", q]) if q.starts_with("history") => (200, "application/json", serde_json::to_vec(&st.history).unwrap()),
                 ("GET", ["v1", "library"]) => {
                     let list: Vec<&leaf_proto::Series> = st.details.values().map(|d| &d.series).collect();
                     (200, "application/json", serde_json::to_vec(&list).unwrap())
@@ -773,6 +1021,25 @@ mod fake {
                     }
                     (200, "application/json", b"{\"ok\":true}".to_vec())
                 }
+                ("POST", ["v1", "chapters", id, "elsewhere"]) => {
+                    let id: i64 = id.parse().unwrap_or(0);
+                    st.blank_pages.remove(&id);
+                    (200, "application/json", br#"{"ok":true,"count":2}"#.to_vec())
+                }
+                ("GET", ["v1", "duplicates"]) => (200, "application/json", b"[]".to_vec()),
+                ("POST", ["v1", "series", _, "merge"]) | ("POST", ["v1", "duplicates", "dismiss"]) => (200, "application/json", b"{\"ok\":true}".to_vec()),
+                ("GET", ["v1", "phone", "files"]) => {
+                    let list: Vec<leaf_proto::PhoneFile> = st.phone.iter().map(|((k, n), b)| leaf_proto::PhoneFile { kind: k.clone(), name: n.clone(), size: b.len() as u64, at_ms: 1_700_000_000_000 }).collect();
+                    (200, "application/json", serde_json::to_vec(&list).unwrap())
+                }
+                ("PUT", ["v1", "phone", "files", kind, name]) => {
+                    st.phone.insert((kind.to_string(), name.to_string()), body.clone());
+                    (200, "application/json", b"{\"ok\":true}".to_vec())
+                }
+                ("GET", ["v1", "phone", "files", kind, name]) => match st.phone.get(&(kind.to_string(), name.to_string())) {
+                    Some(b) => (200, "application/octet-stream", b.clone()),
+                    None => (404, "text/plain", b"no".to_vec()),
+                },
                 _ => (404, "text/plain", b"no".to_vec()),
             }
         };
@@ -860,6 +1127,27 @@ fn chapters_read_through_are_finished_and_a_peek_at_the_one_before_is_not() {
 }
 
 #[test]
+fn a_chapter_reopened_partway_down_its_last_page_is_finished_from_there() {
+    let (mut app, mut t, dir) = app("reader-done-reopened");
+    app.shot = false;
+    let d = comic(1, &[3, 3]);
+    measure(&mut app, &d);
+    // Closed last time 500 units down chapter 1's last page (780 tall): its top was read then.
+    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 2, head: false, off: 500.0, at_ms: i64::MAX / 2 });
+    app.open_chapter(&d, 0, 2);
+    step(&mut app, &mut t);
+    assert!(matches!(reader(&app).pos.item, crate::strip::Item::Page(0, 2)), "{:?}", reader(&app).pos);
+    for _ in 0..4 {
+        scroll(&mut app, &mut t, 300.0);
+    }
+    t += 10_000_000_000;
+    step(&mut app, &mut t);
+    assert!(reader(&app).chapters[0].read, "its bottom came on screen: chapter 1 is read");
+    assert!(app.reported.iter().any(|(c, p)| *c == 1001 && p.done), "{:?}", app.reported);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn the_reader_never_reports_a_chapter_it_has_left() {
     let (mut app, mut t, dir) = app("reader-order");
     app.shot = false;
@@ -876,7 +1164,7 @@ fn the_reader_never_reports_a_chapter_it_has_left() {
     let h = app.canvas.h;
     tap(&mut app, &mut t, 200.0, h * 0.5);
     assert!(reader(&app).overlay);
-    tap(&mut app, &mut t, WIDTH - crate::theme::PAD - 20.0, h - 112.0 + 10.0 + 22.0);
+    tap(&mut app, &mut t, WIDTH - crate::theme::PAD - 20.0, h - 156.0 + 10.0 + 22.0);
     assert!(matches!(reader(&app).pos.item, crate::strip::Item::Head(1)), "{:?}", reader(&app).pos);
     for _ in 0..3 {
         scroll(&mut app, &mut t, 780.0);
@@ -892,6 +1180,78 @@ fn the_reader_never_reports_a_chapter_it_has_left() {
 }
 
 #[test]
+fn back_after_a_break_the_strip_opens_a_little_above_the_place_and_says_how_long() {
+    let (mut app, mut t, dir) = app("reader-back-cue");
+    app.shot = false;
+    let d = comic(1, &[3, 3]);
+    measure(&mut app, &d);
+    let twelve_days = crate::shelf::now_ms() - 12 * 86_400_000;
+    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 1, head: false, off: 300.0, at_ms: twelve_days });
+    app.open_chapter(&d, 0, 1);
+    step(&mut app, &mut t);
+    let r = reader(&app);
+    assert!(matches!(r.pos.item, crate::strip::Item::Page(0, 1)), "{:?}", r.pos);
+    assert!((r.pos.off - 140.0).abs() < 1.0, "160 units above the place: {:?}", r.pos);
+    assert_eq!(r.back_cue.map(|c| c.0), Some(12));
+    assert_eq!(crate::logic::days_ago_words(12), "12 days ago");
+    t += 6_000_000_000;
+    step(&mut app, &mut t);
+    assert!(reader(&app).back_cue.is_none(), "it says so a moment, then goes");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn night_hours_keep_their_own_brightness_and_warmth() {
+    let mut p = crate::app::ReadPrefs { night: true, night_from: 21 * 60, night_to: 7 * 60, ..Default::default() };
+    assert!(p.is_night(23 * 60) && p.is_night(3 * 60) && !p.is_night(7 * 60) && !p.is_night(12 * 60), "across midnight");
+    p.night_from = 13 * 60;
+    p.night_to = 15 * 60;
+    assert!(p.is_night(14 * 60) && !p.is_night(16 * 60), "within a day");
+    p.night = false;
+    assert!(!p.is_night(14 * 60), "off is never night");
+    // Every hour is night: what the sliders set goes to the night's pair, the day's untouched.
+    let mut all = crate::app::ReadPrefs { night: true, night_from: 0, night_to: 1439, warm: 0.1, ..Default::default() };
+    all.night_to = 0;
+    assert!(!all.is_night(600), "from and to the same is no night");
+    all.night_to = 1439;
+    all.night_from = 0;
+    if all.is_night(crate::app::local_minute()) {
+        all.set_tint(Some(0.5), Some(0.9));
+        assert_eq!((all.night_dim, all.night_warm, all.warm), (0.5, 0.9, 0.1));
+        assert_eq!(all.tint(), (0.5, 0.9));
+    }
+}
+
+#[test]
+fn the_strip_says_which_chapters_no_source_has_where_it_skips_them() {
+    let mut d = comic(1, &[2, 2, 2]);
+    d.chapters[2].number = 7.0;
+    let r = crate::reader::Reader::open(&d, 0, 0);
+    assert_eq!(r.gap_before(1), None);
+    assert_eq!(r.gap_before(2), Some(leaf_proto::Gap { from: 3.0, to: 6.0 }));
+    let words = crate::logic::gap_words(&r.gap_before(2).unwrap()).replace(" available in English", " on any source yet");
+    assert_eq!(words, "Chapters 3–6 aren't on any source yet");
+}
+
+#[test]
+fn a_finger_along_the_progress_line_moves_through_the_chapter() {
+    let (mut app, mut t, dir) = app("reader-scrub");
+    let d = comic(1, &[10, 5]);
+    measure(&mut app, &d);
+    app.open_chapter(&d, 0, 0);
+    step(&mut app, &mut t);
+    let h = app.canvas.h;
+    tap(&mut app, &mut t, 200.0, h * 0.5);
+    assert!(reader(&app).overlay);
+    // Along the line from its start to three quarters across: page 8 of 10 comes to the top.
+    let by = h - crate::reader::BAR_H - app.canvas.inset_bottom;
+    slide(&mut app, &mut t, (40.0, by - 4.0), (WIDTH * 0.75 - 40.0, 0.0), 10);
+    assert!(matches!(reader(&app).pos.item, crate::strip::Item::Page(0, 7)), "{:?}", reader(&app).pos);
+    assert!(reader(&app).overlay, "moving along the line keeps the overlay");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_chapter_key_lands_on_the_chapter_heading() {
     let (mut app, mut t, dir) = app("reader-jump");
     let d = comic(1, &[5, 5]);
@@ -900,7 +1260,7 @@ fn a_chapter_key_lands_on_the_chapter_heading() {
     step(&mut app, &mut t);
     let h = app.canvas.h;
     tap(&mut app, &mut t, 200.0, h * 0.5);
-    tap(&mut app, &mut t, WIDTH - crate::theme::PAD - 20.0, h - 112.0 + 10.0 + 22.0);
+    tap(&mut app, &mut t, WIDTH - crate::theme::PAD - 20.0, h - 156.0 + 10.0 + 22.0);
     for _ in 0..40 {
         step(&mut app, &mut t);
     }
@@ -909,7 +1269,7 @@ fn a_chapter_key_lands_on_the_chapter_heading() {
     assert!(!r.overlay);
     // And the previous key, back to chapter 1's.
     tap(&mut app, &mut t, 200.0, h * 0.5);
-    tap(&mut app, &mut t, crate::theme::PAD + 20.0, h - 112.0 + 10.0 + 22.0);
+    tap(&mut app, &mut t, crate::theme::PAD + 20.0, h - 156.0 + 10.0 + 22.0);
     assert_eq!(reader(&app).pos, crate::strip::Pos { item: crate::strip::Item::Head(0), off: 0.0 });
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -1036,6 +1396,11 @@ fn a_page_whose_early_fetch_failed_still_loads_when_reached() {
     // Chapter 2's pages are kept ahead on disk while chapter 1 is read; the server can't yet.
     fake.state.lock().unwrap().fail_pages.insert(1002);
     let d = comic(1, &[6, 3]);
+    // Chapter 1's pages are measured, so chapter 2 is far ahead from the start (on a slow run,
+    // pages not yet measured put it near, and its failure would be one shown).
+    for n in 0..6 {
+        app.images.fake_size(1001, n, 800, 1600);
+    }
     app.open_chapter(&d, 0, 0);
     assert!(until(&mut app, &mut t, 5.0, |_| fake.hits("/v1/chapters/1002/pages/2") > 0 && !fake.state.lock().unwrap().hits.is_empty()));
     assert!(until(&mut app, &mut t, 5.0, |a| !a.images.pending()));
@@ -1044,7 +1409,27 @@ fn a_page_whose_early_fetch_failed_still_loads_when_reached() {
     if let Some(r) = &mut app.reader {
         r.pos = crate::strip::Pos { item: crate::strip::Item::Head(1), off: 0.0 };
     }
-    assert!(until(&mut app, &mut t, 5.0, |a| (0..3).all(|n| a.images.size(1002, n).is_some())), "its pages load: {:?}", app.images.failed(1002, 0));
+    assert!(until(&mut app, &mut t, 5.0, |a| (0..3).all(|n| a.images.size(1002, n).is_some())), "its pages load: {:?}", (0..3).map(|n| app.images.failed(1002, n)).collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_page_its_source_sent_blank_moves_the_chapter_to_another_source_by_itself() {
+    let (mut app, mut t, dir) = app("reader-blank");
+    // Not a shot: the request for another source is sent.
+    app.shot = false;
+    let fake = fake::Fake::start();
+    app.server = Some(fake.server());
+    app.images.set_server(app.server.clone());
+    fake.state.lock().unwrap().blank_pages.insert(1001);
+    let d = comic(1, &[2]);
+    app.open_chapter(&d, 0, 0);
+    assert!(until(&mut app, &mut t, 5.0, |_| fake.hits("/v1/chapters/1001/elsewhere") == 1), "asked for another source without a tap");
+    assert!(until(&mut app, &mut t, 5.0, |a| a.images.size(1001, 0).is_some()), "and its pages load from there");
+    for _ in 0..20 {
+        step(&mut app, &mut t);
+    }
+    assert_eq!(fake.hits("/v1/chapters/1001/elsewhere"), 1, "once");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1112,7 +1497,7 @@ fn auto_scroll_waits_at_a_chapter_still_opening_and_goes_on_into_it() {
     step(&mut app, &mut t);
     let h = app.canvas.h;
     tap(&mut app, &mut t, 200.0, h * 0.5);
-    tap(&mut app, &mut t, WIDTH / 2.0, h - 112.0 + 10.0 + 22.0);
+    tap(&mut app, &mut t, WIDTH / 2.0, h - 156.0 + 10.0 + 22.0);
     assert!(reader(&app).auto);
     // At full speed for a while: it reaches chapter 2's heading and waits there.
     app.set_speed(1, crate::logic::SPEEDS);
@@ -1150,6 +1535,8 @@ fn back_to_the_series_at_the_end_goes_to_the_series_wherever_the_reader_was_open
     let d = comic(1, &[2, 2]);
     measure(&mut app, &d);
     app.series.insert(1, loaded(d.clone()));
+    // Nothing else to offer next: the end is its key alone.
+    app.library.data = Some(vec![series(1, "Series 1")]);
     // Continue from Home: the series page is not under the reader.
     app.continue_series(1);
     assert_eq!(app.route(), &Route::Reader);
@@ -1167,6 +1554,38 @@ fn back_to_the_series_at_the_end_goes_to_the_series_wherever_the_reader_was_open
     tap(&mut app, &mut t, WIDTH / 2.0, h - 240.0 + 124.0 + 22.0);
     assert_eq!(app.nav.len(), 2);
     assert_eq!(app.route(), &Route::Series(1));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_end_of_the_newest_chapter_offers_the_series_nearest_its_end_and_opens_it() {
+    let (mut app, mut t, dir) = app_with("next-up", 8, 2340.0);
+    let d = comic(1, &[2, 2]);
+    measure(&mut app, &d);
+    app.series.insert(1, loaded(d.clone()));
+    // Series 7 has one chapter left; the rest six.
+    if let Some(l) = &mut app.library.data {
+        let s = l.iter_mut().find(|s| s.id == 7).unwrap();
+        s.read_upto = Some(9.0);
+        s.unread = 1;
+    }
+    let mut next = comic(7, &[2; 10]);
+    for c in &mut next.chapters {
+        c.read = c.number <= 9.0;
+    }
+    measure(&mut app, &next);
+    app.series.insert(7, loaded(next));
+    app.open_chapter(&d, 0, 0);
+    assert_eq!(reader(&app).next_up.as_ref().map(|(s, n)| (s.id, *n)), Some((7, 1)));
+    step(&mut app, &mut t);
+    scroll(&mut app, &mut t, 1e5);
+    // The row under the end's key, the strip's last 352 units: Next up's row is 232 to 304 of them.
+    let h = app.canvas.h;
+    tap(&mut app, &mut t, WIDTH / 2.0, h - 352.0 + 268.0);
+    assert_eq!(app.route(), &Route::Reader, "it opened in the reader");
+    let r = reader(&app);
+    assert_eq!(r.series, 7);
+    assert!(matches!(r.pos.item, crate::strip::Item::Head(9) | crate::strip::Item::Page(9, _)), "at chapter 10, where reading got to: {:?}", r.pos);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1305,7 +1724,8 @@ fn a_long_press_on_a_page_offers_to_hide_it_and_the_sheet_holds_every_tap() {
     let below = on_screen(&app, crate::strip::Item::Page(0, 3)).unwrap();
     hold(&mut app, &mut t, 200.0, 300.0);
     assert!(reader(&app).hide_sheet.is_some());
-    tap(&mut app, &mut t, 200.0, h - 192.0 + 76.0 + 26.0);
+    // Save picture, Read it elsewhere, Hide, Cancel: Hide is the third.
+    tap(&mut app, &mut t, 200.0, h - 278.0 + 58.0 + 104.0 + 26.0);
     assert!(reader(&app).hide_sheet.is_none());
     assert!(app.images.skipped(1001, 2), "hidden");
     let moved = on_screen(&app, crate::strip::Item::Page(0, 3)).unwrap();
@@ -1340,7 +1760,7 @@ fn saved_on_disk(dir: &std::path::Path, series: i64, chapter: i64, number: f64, 
     }
     let bytes = p.len() as u64 * pages as u64;
     let chapter = leaf_proto::Chapter { id: chapter, number, name: String::new(), group: None, pages, read, last_page: 0, downloaded: false, uploaded_at: 0, from: None };
-    let m = crate::offline::Manifest { series, title: format!("Series {series}"), chapter, pages, skipped: vec![], bytes, saved_at: 1_700_000_000_000 + series * 1000 + number as i64 };
+    let m = crate::offline::Manifest { series, title: format!("Series {series}"), chapter, pages, skipped: vec![], bytes, saved_at: 1_700_000_000_000 + series * 1000 + number as i64, auto: false };
     std::fs::write(d.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
     bytes
 }
@@ -1559,6 +1979,148 @@ fn the_phones_bars_show_with_the_overlay_and_hide_with_it() {
 }
 
 #[test]
+fn a_series_followed_twice_is_merged_into_the_one_read_further() {
+    let (mut app, mut t, dir) = app("dupes");
+    let fake = fake::Fake::start();
+    app.shot = false;
+    app.server = Some(fake.server());
+    // Series 2 is read further than series 1: it is the one kept. The server's library says so.
+    if let Some(l) = &mut app.library.data {
+        l[1].read_upto = Some(8.0);
+        for sr in l.iter() {
+            fake.state.lock().unwrap().details.insert(sr.id, leaf_proto::SeriesDetail { series: sr.clone(), description: None, chapters: vec![] });
+        }
+    }
+    app.duplicates.data = Some(vec![[1, 2]]);
+    app.st.space.tab = crate::space::RECENT;
+    app.reset_to(Route::Space);
+    step(&mut app, &mut t);
+    app.st.space.dupes = true;
+    step(&mut app, &mut t);
+    // The sheet: its head 104, the two rows 120 and 8, then Merge at the left.
+    let top = app.canvas.h - app.canvas.inset_bottom - (104.0 + 196.0 + 8.0);
+    tap(&mut app, &mut t, 100.0, top + 104.0 + 128.0 + 22.0);
+    assert!(until(&mut app, &mut t, 5.0, |_| fake.hits("/v1/series/2/merge") == 1), "{:?}", fake.state.lock().unwrap().hits);
+    assert_eq!(app.duplicates.data, Some(vec![]), "the pair is gone at once");
+    assert!(!app.st.space.dupes, "and the sheet with it");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn auto_downloads_keep_the_series_read_lately_and_swap_read_chapters_for_newer_ones() {
+    let (mut app, mut t, dir) = app("auto-downloads");
+    let fake = fake::Fake::start();
+    app.shot = false;
+    app.server = Some(fake.server());
+    app.st.online.reach = Some(true);
+    let now = crate::shelf::now_ms();
+    // Series 2: chapters 1 to 8 read yesterday. Series 3: read far, long ago (its last read in 2023).
+    let mut d = comic(2, &[3; 20]);
+    for c in &mut d.chapters {
+        c.read = c.number <= 8.0;
+    }
+    d.series.read_upto = Some(8.0);
+    d.series.latest = Some(20.0);
+    let mut old = comic(3, &[3; 20]);
+    old.series.read_upto = Some(15.0);
+    old.series.latest = Some(20.0);
+    for c in &mut old.chapters {
+        c.id += 100;
+    }
+    {
+        let mut st = fake.state.lock().unwrap();
+        st.details.insert(2, d.clone());
+        st.details.insert(3, old);
+        st.history = (1..=8).map(|n| leaf_proto::HistoryRead { series: 2, number: n as f64, at: now - 86_400_000 }).collect();
+    }
+    let kept = |app: &App, id: i64| !matches!(app.saver.state(id), crate::offline::Kept::None);
+    for _ in 0..30 {
+        step(&mut app, &mut t);
+    }
+    assert!(!kept(&app, 1009), "off until turned on");
+    app.prefs.smart = crate::smart::SmartPrefs { on: true, per_series: 3, wifi_only: false, ..Default::default() };
+    app.smart_now = true;
+    assert!(until(&mut app, &mut t, 5.0, |a| kept(a, 1009) && kept(a, 1010) && kept(a, 1011)), "chapters 9 to 11 in the line");
+    assert!(!kept(&app, 1012) && !kept(&app, 1008), "three, none read");
+    assert!(!(1101..=1120).any(|id| kept(&app, id)), "not the one slowed down on");
+    // 9 and 10 read since: tonight they go and 12 and 13 come.
+    {
+        let mut st = fake.state.lock().unwrap();
+        let s2 = st.details.get_mut(&2).unwrap();
+        s2.series.read_upto = Some(10.0);
+        for c in &mut s2.chapters {
+            c.read = c.number <= 10.0;
+        }
+    }
+    app.smart_now = true;
+    app.smart_at = 0;
+    let swapped = until(&mut app, &mut t, 5.0, |a| !kept(a, 1009) && !kept(a, 1010) && kept(a, 1012) && kept(a, 1013));
+    assert!(swapped, "read ones swapped for newer ones: {:?} {:?}", (1009..=1014).map(|id| app.saver.state(id)).collect::<Vec<_>>(), crate::smart::last_night(&app.data));
+    assert!(kept(&app, 1011));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_cover_opens_full_screen_and_two_fingers_zoom_it() {
+    let (mut app, mut t, dir) = app("zoom");
+    app.series.insert(50, loaded(detail(50, 10)));
+    app.push(Route::Series(50));
+    // The cover, as if fetched: 400 x 600.
+    let of = crate::images::CoverOf::Series(50);
+    std::fs::create_dir_all(app.data.join("covers")).unwrap();
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(400, 600, image::Rgba([200, 80, 60, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    std::fs::write(of.file(&app.data), &png).unwrap();
+    assert!(until(&mut app, &mut t, 5.0, |a| a.canvas.has_image(&of.key())), "the cover is in");
+    // The cover sits under the top row, in the middle.
+    let cover_y = app.canvas.inset_top + 56.0 + 6.0 + 100.0;
+    tap(&mut app, &mut t, WIDTH / 2.0, cover_y);
+    assert!(app.st.series.zoom.is_some(), "a tap on the cover opens it");
+    assert!(until(&mut app, &mut t, 5.0, |a| a.canvas.has_image(&of.full_key())), "at its own size");
+    // Two fingers spread apart: it zooms in.
+    let u = app.canvas.u;
+    let x0 = ((app.canvas.px_w - WIDTH * u) * 0.5).max(0.0);
+    let at = |x: f32, y: f32| (x0 + x * u, y * u);
+    let (cx_, cy_) = (WIDTH / 2.0, app.canvas.h / 2.0);
+    let (a, b) = (at(cx_ - 30.0, cy_), at(cx_ + 30.0, cy_));
+    app.touch(Touch { id: 1, phase: Phase::Down, x: a.0, y: a.1, t_ns: t });
+    app.touch(Touch { id: 2, phase: Phase::Down, x: b.0, y: b.1, t_ns: t });
+    step(&mut app, &mut t);
+    for k in 1..=10 {
+        let d = 30.0 + 6.0 * k as f32;
+        let (a, b) = (at(cx_ - d, cy_), at(cx_ + d, cy_));
+        app.touch(Touch { id: 1, phase: Phase::Move, x: a.0, y: a.1, t_ns: t });
+        app.touch(Touch { id: 2, phase: Phase::Move, x: b.0, y: b.1, t_ns: t });
+        step(&mut app, &mut t);
+    }
+    let z = app.st.series.zoom.as_ref().unwrap().z;
+    assert!((z - 3.0).abs() < 0.05, "60 apart to 180: three times, {z}");
+    app.touch(Touch { id: 2, phase: Phase::Up, x: b.0, y: b.1, t_ns: t });
+    app.touch(Touch { id: 1, phase: Phase::Up, x: a.0, y: a.1, t_ns: t });
+    step(&mut app, &mut t);
+    assert!(app.st.series.zoom.is_some(), "lifting the fingers is not a tap that closes it");
+    assert!(app.back());
+    assert!(app.st.series.zoom.is_none() && app.route() == &Route::Series(50), "Back puts it away, the page stays");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_pick_opens_with_what_it_knows_before_the_server_answers() {
+    let (mut app, mut t, dir) = app("pick-now");
+    let mut rec = picks(1, None).top.remove(0);
+    rec.description = Some("A hunter wakes up ten years in the past.".into());
+    app.open_pick(&rec);
+    step(&mut app, &mut t);
+    let id = -rec.hits[0].manga_id;
+    assert_eq!(app.route(), &Route::Series(id));
+    let p = &app.previews[&id];
+    assert_eq!(p.stand_in(id).title, "Pick 1", "the title shows at once");
+    assert_eq!(p.about.as_deref(), Some("A hunter wakes up ten years in the past."), "and AniList's description");
+    assert_eq!(p.stand_in(id).status, "ongoing");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn the_place_moves_only_down_the_strip() {
     let (mut app, mut t, dir) = app("place-forward");
     app.shot = false;
@@ -1604,7 +2166,7 @@ fn a_swipe_home_over_the_brightness_slider_leaves_it_alone() {
     app.reader.as_mut().unwrap().overlay = true;
     step(&mut app, &mut t);
     let (h, inset) = (app.canvas.h, app.canvas.inset_bottom);
-    let slider_y = h - inset - 40.0;
+    let slider_y = h - inset - 84.0;
     let before = app.prefs.dim;
     // Up from the phone's gesture strip, across the slider, a little to the side as thumbs go.
     slide(&mut app, &mut t, (300.0, h - 4.0), (-30.0, -260.0), 12);
@@ -1624,6 +2186,77 @@ fn a_swipe_home_over_the_brightness_slider_leaves_it_alone() {
     slide(&mut app, &mut t, (300.0, slider_y), (-120.0, 4.0), 8);
     assert!(app.prefs.dim > before, "dragged left along it, darker: {} after {before}", app.prefs.dim);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A book on this app's shelf: its file in `books/`, its row, and one highlight.
+fn shelve_book(app: &mut App, t: &mut u64, file: &str, title: &str) -> i64 {
+    std::fs::write(app.data.join("books").join(file), format!("the words of {title}")).unwrap();
+    let book = crate::shelf::Book {
+        id: 0,
+        kind: crate::shelf::Kind::Txt,
+        title: title.into(),
+        author: String::new(),
+        file: file.into(),
+        added_ms: 1,
+        opened_ms: 0,
+        place: Default::default(),
+        progress: 0.0,
+        cpm: 0.0,
+        pages: 0,
+        has_cover: false,
+        chapter: String::new(),
+        chars: 0,
+    };
+    let before = app.shelf.books.len();
+    app.shelf.send(crate::shelf::Op::Add { import: 0, book, cover: None });
+    assert!(until(app, t, 5.0, |a| a.shelf.books.len() > before), "added");
+    let id = app.shelf.books.iter().find(|b| b.title == title).unwrap().id;
+    let p = crate::shelf::Place { section: 0, block: 1, byte: 0 };
+    let h = crate::shelf::Highlight { id: 0, book: id, from: p, to: crate::shelf::Place { byte: 5, ..p }, text: "words".into(), colour: 0, note: "kept".into(), chapter: String::new(), created_ms: 1, due_ms: 1, interval_d: 0, retired: false };
+    app.shelf.send(crate::shelf::Op::AddHighlight(h));
+    assert!(until(app, t, 5.0, |a| a.shelf.highlights.iter().any(|h| h.book == id)), "highlighted");
+    id
+}
+
+#[test]
+fn books_copied_from_one_phone_come_back_on_a_new_one_and_never_the_other_way() {
+    let fake = fake::Fake::start();
+    // The first phone: a book and a highlight, copied once the server has answered.
+    let (mut a, mut t, dir_a) = app("books-a");
+    a.shot = false;
+    a.server = Some(fake.server());
+    assert!(until(&mut a, &mut t, 5.0, |a| a.shelf.loaded));
+    shelve_book(&mut a, &mut t, "1-Dune.txt", "Dune");
+    a.st.online.reach = Some(true);
+    assert!(until(&mut a, &mut t, 10.0, |a| a.books_copied.at_ms > 1), "the day's copy made: {:?}", a.booksync.error);
+    {
+        let st = fake.state.lock().unwrap();
+        let kept: Vec<_> = st.phone.keys().cloned().collect();
+        assert_eq!(kept, vec![("books".to_string(), "1-Dune.txt".to_string()), ("shelf".to_string(), "shelf.db".to_string())]);
+    }
+    // A new phone with a book of its own: it finds the copy and sends nothing over it.
+    let (mut b, mut tb, dir_b) = app("books-b");
+    b.shot = false;
+    b.server = Some(fake.server());
+    assert!(until(&mut b, &mut tb, 5.0, |b| b.shelf.loaded));
+    shelve_book(&mut b, &mut tb, "2-Emma.txt", "Emma");
+    let shelf_before = fake.state.lock().unwrap().phone[&("shelf".to_string(), "shelf.db".to_string())].clone();
+    b.st.online.reach = Some(true);
+    assert!(until(&mut b, &mut tb, 10.0, |b| b.booksync.found.is_some()), "found: {:?}", b.booksync.error);
+    assert_eq!(fake.state.lock().unwrap().phone[&("shelf".to_string(), "shelf.db".to_string())], shelf_before, "the first phone's copy stands");
+    assert!(!fake.state.lock().unwrap().phone.contains_key(&("books".to_string(), "2-Emma.txt".to_string())));
+    // Restore: asked twice, as Emma is replaced; then Dune, its highlight and its file are here.
+    b.restore_books();
+    assert!(b.restore_asked && !b.booksync.busy(), "the first tap only asks");
+    b.restore_books();
+    assert!(until(&mut b, &mut tb, 10.0, |b| b.shelf.books.iter().any(|x| x.title == "Dune")), "restored: {:?}", b.booksync.error);
+    assert_eq!(b.shelf.books.iter().map(|x| x.title.as_str()).collect::<Vec<_>>(), vec!["Dune"]);
+    assert!(b.shelf.highlights.iter().any(|h| h.note == "kept"));
+    assert_eq!(std::fs::read_to_string(b.data.join("books").join("1-Dune.txt")).unwrap(), "the words of Dune");
+    // From then on this phone's copies are the ones kept.
+    assert!(until(&mut b, &mut tb, 10.0, |b| b.books_copied.at_ms > 1), "copied after the restore");
+    let _ = std::fs::remove_dir_all(dir_a);
+    let _ = std::fs::remove_dir_all(dir_b);
 }
 
 #[test]
@@ -1933,6 +2566,46 @@ fn a_preview_followed_is_added_with_its_bell_on() {
 }
 
 #[test]
+fn home_asks_its_top_picks_pages_ahead_two_at_a_time_and_a_tap_opens_one_whole() {
+    let fake = fake::Fake::start();
+    fake.state.lock().unwrap().preview = Some(comic(0, &[20; 5]));
+    let (mut app, mut t, dir) = app("pick-ahead");
+    app.server = Some(fake.server());
+    app.recs.data = Some(picks(6, None));
+    app.reset_to(Route::Home);
+    step(&mut app, &mut t);
+    let asked = app.series.keys().filter(|id| **id < 0).count();
+    assert_eq!(asked, crate::app::PREFETCH_AT_ONCE, "two at a time, so a tap's own request never waits behind them");
+    assert!(until(&mut app, &mut t, 5.0, |a| a.series.iter().filter(|(id, l)| **id < 0 && !l.loading).count() == 6), "then the rest, as each answers");
+    let id = -501;
+    assert_eq!(app.series[&id].data.as_ref().map(|d| d.chapters.len()), Some(5), "its chapters, ahead of any tap");
+    let rec = picks(6, None).top.remove(0);
+    app.open_pick(&rec);
+    assert_eq!(app.route(), &Route::Series(id), "the tap opens it at once, whole");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_pick_not_in_hand_waits_for_its_page_but_never_long() {
+    let (mut app, mut t, dir) = app("pick-hold");
+    // A server that takes the connection and never answers.
+    let quiet = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    app.server = Some(crate::net::Server { base: format!("http://{}", quiet.local_addr().unwrap()), token: None, alt: None });
+    app.reset_to(Route::Home);
+    step(&mut app, &mut t);
+    let rec = picks(1, None).top.remove(0);
+    app.open_pick(&rec);
+    step(&mut app, &mut t);
+    assert_eq!(app.route(), &Route::Home, "held while its page comes");
+    for _ in 0..(crate::app::OPEN_HOLD_NS / 16_000_000 + 1) {
+        step(&mut app, &mut t);
+    }
+    assert_eq!(app.route(), &Route::Series(-rec.hits[0].manga_id), "and opened with what the pick knows when it doesn't");
+    drop(quiet);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_pick_tapped_opens_its_page_and_held_opens_its_sheet() {
     let (mut app, mut t, dir) = app("pick-tap");
     nowhere(&mut app);
@@ -1942,7 +2615,7 @@ fn a_pick_tapped_opens_its_page_and_held_opens_its_sheet() {
     step(&mut app, &mut t);
     let grid_top = app.canvas.inset_top + 56.0 + 4.0 + 412.0 + 14.0 + 32.0 + 22.5 + 14.0;
     tap(&mut app, &mut t, 60.0, grid_top + 60.0);
-    assert_eq!(app.route(), &Route::Series(-501), "its page, a preview of its first entry");
+    assert!(until(&mut app, &mut t, 1.0, |a| a.route() == &Route::Series(-501)), "its page, a preview of its first entry");
     assert!(app.st.recs.sheet.is_none());
     assert_eq!(app.previews.get(&-501).and_then(|p| p.anilist), Some(101));
     app.pop();
@@ -2062,7 +2735,7 @@ fn home_shows_no_binge_and_no_because_rail_of_one() {
     nowhere(&mut app);
     let mut r = picks(3, None);
     let one = r.top[0].clone();
-    r.because = vec![leaf_proto::Because { series: 1, title: "Series 1".into(), recs: vec![one.clone()] }, leaf_proto::Because { series: 2, title: "Series 2".into(), recs: r.top.clone() }];
+    r.because = vec![leaf_proto::Because { series: 1, title: "Series 1".into(), recs: vec![one.clone()], finished: false }, leaf_proto::Because { series: 2, title: "Series 2".into(), recs: r.top.clone(), finished: false }];
     r.binge = Some(one);
     app.recs.data = Some(r);
     app.reset_to(Route::Home);
@@ -2422,4 +3095,43 @@ fn a_server_out_of_reach_is_asked_at_its_second_address() {
     // With no second address, out of reach stays out of reach.
     let lone = crate::net::Server { alt: None, ..s.clone() };
     assert_eq!(client.get(&lone, "/v1/library").err(), Some(crate::net::Fail::Unreachable));
+}
+
+#[test]
+fn a_list_is_named_filled_ordered_and_put_on_home() {
+    let (mut app, mut t, dir) = app("lists");
+    app.lists.data = Some(Vec::new());
+    app.st.space.tab = crate::space::LISTS;
+    app.reset_to(Route::Space);
+    step(&mut app, &mut t);
+    // New list: the name is typed, and Done on the keyboard makes it and opens its page.
+    crate::lists::ask_name(&mut app, None, None);
+    step(&mut app, &mut t);
+    app.focus.text = "Next up".into();
+    step(&mut app, &mut t);
+    app.done_typing();
+    step(&mut app, &mut t);
+    assert_eq!(app.route(), &Route::List(1), "its page");
+    assert_eq!(app.lists.data.as_ref().unwrap()[0].name, "Next up");
+    assert!(app.st.lists.sheet.is_none() && app.focus.id.is_none(), "the sheet and the keyboard went");
+    app.toggle_in_list(1, 2);
+    app.toggle_in_list(1, 3);
+    // A series held: Move to top. A tap outside a sheet only closes it.
+    app.st.lists.sheet = Some(crate::lists::Sheet::Row(1, 3));
+    step(&mut app, &mut t);
+    let top = app.canvas.h - (76.0 + 52.0 * 2.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 26.0);
+    assert_eq!(app.lists.data.as_ref().unwrap()[0].series, vec![3, 2], "moved to the top");
+    app.st.lists.sheet = Some(crate::lists::Sheet::Row(1, 3));
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 200.0, 200.0);
+    assert!(app.st.lists.sheet.is_none());
+    assert_eq!((app.route(), app.lists.data.as_ref().unwrap()[0].series.len()), (&Route::List(1), 2), "the page under it took no tap");
+    // On Home, and still in My space's Lists.
+    crate::lists::tab_act(&mut app, crate::lists::TabAct::Home(1, true));
+    assert!(app.lists.data.as_ref().unwrap()[0].home);
+    app.reset_to(Route::Home);
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    let _ = std::fs::remove_dir_all(dir);
 }

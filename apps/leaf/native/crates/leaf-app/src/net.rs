@@ -274,6 +274,20 @@ impl Client {
         Ok(hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect())
     }
 
+    /// A file on disk sent as the body of a `PUT`, streamed; slow networks get the time they need.
+    pub fn put_file(&self, s: &Server, path: &str, file: &Path) -> Result<(), Fail> {
+        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(10))).timeout_global(Some(Duration::from_secs(20 * 60))).http_status_as_error(false).build().into();
+        let r = self.go(s, path, |url| {
+            let f = std::fs::File::open(file).map_err(ureq::Error::Io)?;
+            let mut req = agent.put(url).header("content-type", "application/octet-stream");
+            if let Some(t) = &s.token {
+                req = req.header("Authorization", format!("Bearer {t}"));
+            }
+            req.send(&f)
+        })?;
+        Client::read(Ok(r)).map(|_| ())
+    }
+
     pub fn json<T: for<'de> Deserialize<'de>>(&self, s: &Server, path: &str) -> Result<T, Fail> {
         serde_json::from_slice(&self.get(s, path)?).map_err(|_| Fail::Garbled)
     }
@@ -322,12 +336,18 @@ pub enum Job {
     Bell(i64, bool),
     /// Hear once when a source other than Webtoon has it (`POST /v1/series/{id}/watch`).
     Watch(i64, bool),
+    /// Followed series that look like one work (`GET /v1/duplicates`).
+    Duplicates,
+    /// The second series made part of the first (`POST /v1/series/{id}/merge`).
+    Merge(i64, i64),
+    /// "Not the same" (`POST /v1/duplicates/dismiss`).
+    NotSame(i64, i64),
     /// Chapters that came lately for series in My space, over this many days (`/v1/updates`).
     Updates(u32),
     /// A chapter read or unread (`POST /v1/chapters/{id}/read`).
     ChapterRead(i64, bool),
     /// Every chapter of a series numbered below this, read (`POST /v1/series/{id}/read`).
-    ReadBefore(i64, f64),
+    ReadBefore(i64, f64, bool),
     /// A series put on a shelf (`POST /v1/series/{id}/shelf`).
     Shelf(i64, Option<String>),
     /// How each source is doing (`/v1/health`).
@@ -358,6 +378,46 @@ pub enum Job {
     HiddenPages,
     /// Every page hidden by hand shown again (`DELETE /v1/pages/hide`, `all`).
     ClearHidden,
+    /// A page was broken: the chapter read from another source (`POST /v1/chapters/{id}/elsewhere`).
+    Elsewhere(i64),
+    /// Your stars for a series, or none (`POST /v1/series/{id}/rating`).
+    Stars(i64, Option<u8>),
+    /// What the server says of itself for Settings (`GET /v1/server`).
+    ServerInfo,
+    /// Every chapter read and when, for Wrapped (`GET /v1/history`).
+    History,
+    /// The room its chapters may take, in GB, or no limit (`POST /v1/settings/disk`).
+    DiskCap(Option<u32>),
+    /// Your lists (`GET /v1/lists`), the copy on disk first.
+    Lists,
+    /// Every list kept as it is now (`POST /v1/lists`), with the edit's number.
+    SaveLists(u64, Vec<leaf_proto::List>),
+}
+
+/// `GET /v1/server`: the last pass, the download line, the room chapters take and the backups.
+#[derive(Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(default)]
+pub struct ServerInfo {
+    pub pass_at: i64,
+    pub queued: u32,
+    pub series: u32,
+    pub room: Room,
+    pub backup_at: i64,
+    /// When this PC last took a copy of the server's data (0: never).
+    pub offsite_at: i64,
+    /// What the server's watch says is wrong now, in words (leaf-server's `watch.rs`).
+    pub alarms: Vec<String>,
+}
+
+/// The room the server's chapters take (`disk.rs` there).
+#[derive(Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(default)]
+pub struct Room {
+    pub used: Option<u64>,
+    pub cap_gb: Option<u32>,
+    pub cleaned_at: i64,
+    pub cleaned: u32,
+    pub stuck: bool,
 }
 
 /// The recommendations on disk are asked for again after this long (they are made once a day).
@@ -376,6 +436,20 @@ pub struct SeriesExtra {
     /// Only Webtoon has it: whether you asked to hear when another source does (None: one does).
     #[serde(default)]
     pub watch: Option<bool>,
+    #[serde(flatten)]
+    pub more: More,
+}
+
+/// What a series carries beside its struct for the page and My space: your stars, when its newest
+/// chapters came out (newest first, ms), and its genres.
+#[derive(Deserialize, Serialize, Debug, Clone, Default, PartialEq)]
+pub struct More {
+    #[serde(default)]
+    pub stars: Option<u8>,
+    #[serde(default)]
+    pub uploads: Vec<i64>,
+    #[serde(default)]
+    pub genres: Vec<String>,
 }
 
 #[derive(Deserialize, Debug, Clone, Default, PartialEq)]
@@ -400,12 +474,13 @@ pub struct Extras {
     pub paid: Option<PaidAhead>,
     pub watch: Option<bool>,
     pub thumbs: Vec<(i64, bool)>,
+    pub more: More,
 }
 
 /// The extras of a `/v1/series/{id}` answer.
 pub fn detail_extras(bytes: &[u8]) -> Extras {
     let d: DetailExtra = serde_json::from_slice(bytes).unwrap_or_default();
-    Extras { paid: d.series.paid, watch: d.series.watch, thumbs: d.chapters.into_iter().map(|c| (c.id, c.thumb)).collect() }
+    Extras { paid: d.series.paid, watch: d.series.watch, thumbs: d.chapters.into_iter().map(|c| (c.id, c.thumb)).collect(), more: d.series.more }
 }
 
 /// Each series' paid episodes ahead, from a `/v1/library` answer.
@@ -423,6 +498,8 @@ impl Job {
                 | Job::Progress(..)
                 | Job::Bell(..)
                 | Job::Watch(..)
+                | Job::Merge(..)
+                | Job::NotSame(..)
                 | Job::ChapterRead(..)
                 | Job::ReadBefore(..)
                 | Job::Shelf(..)
@@ -433,6 +510,10 @@ impl Job {
                 | Job::RecTag(..)
                 | Job::HidePage(..)
                 | Job::ClearHidden
+                | Job::Elsewhere(_)
+                | Job::Stars(..)
+                | Job::DiskCap(_)
+                | Job::SaveLists(..)
         )
     }
 }
@@ -453,6 +534,9 @@ pub enum Done {
     PageCount(i64, Result<u32, Fail>),
     Bell(i64, bool, Result<(), Fail>),
     Watch(i64, bool, Result<(), Fail>),
+    Duplicates(Result<Vec<[i64; 2]>, Fail>),
+    Merged(i64, i64, Result<(), Fail>),
+    NotSame(Result<(), Fail>),
     Updates { cached: bool, result: Result<Vec<Update>, Fail> },
     ChapterRead(i64, bool, Result<(), Fail>),
     ReadBefore(i64, Result<(), Fail>),
@@ -473,6 +557,15 @@ pub enum Done {
     HidePage(i64, u32, bool, Result<u32, Fail>),
     /// The count of pages hidden by hand (asked, or after Clear).
     HiddenPages(Result<u32, Fail>),
+    /// The chapter's new page count, read from another source.
+    Elsewhere(i64, Result<u32, Fail>),
+    Stars(i64, Option<u8>, Result<(), Fail>),
+    ServerInfo(Result<ServerInfo, Fail>),
+    History(Result<Vec<leaf_proto::HistoryRead>, Fail>),
+    DiskCap(Result<Room, Fail>),
+    Lists { cached: bool, result: Result<Vec<leaf_proto::List>, Fail> },
+    /// The edit's number, and the lists as the server kept them.
+    SavedLists(u64, Result<Vec<leaf_proto::List>, Fail>),
 }
 
 impl Done {
@@ -488,7 +581,7 @@ impl Done {
         }
         match self {
             Done::Status(s, r) => server.filter(|mine| mine.base == s.base).and_then(|_| of(r)),
-            Done::Library { cached: true, .. } | Done::Series { cached: true, .. } | Done::Updates { cached: true, .. } | Done::Recs { cached: true, .. } => None,
+            Done::Library { cached: true, .. } | Done::Series { cached: true, .. } | Done::Updates { cached: true, .. } | Done::Recs { cached: true, .. } | Done::Lists { cached: true, .. } => None,
             Done::Library { result, .. } => of(result),
             Done::Series { result, .. } => of(result),
             Done::Search { result, .. } => of(result),
@@ -499,6 +592,9 @@ impl Done {
             Done::PageCount(_, r) => of(r),
             Done::Bell(_, _, r) => of(r),
             Done::Watch(_, _, r) => of(r),
+            Done::Duplicates(r) => of(r),
+            Done::Merged(_, _, r) => of(r),
+            Done::NotSame(r) => of(r),
             Done::Updates { result, .. } => of(result),
             Done::ChapterRead(_, _, r) => of(r),
             Done::ReadBefore(_, r) => of(r),
@@ -515,6 +611,13 @@ impl Done {
             Done::AppLatest(r) => of(r),
             Done::HidePage(_, _, _, r) => of(r),
             Done::HiddenPages(r) => of(r),
+            Done::Elsewhere(_, r) => of(r),
+            Done::Stars(_, _, r) => of(r),
+            Done::ServerInfo(r) => of(r),
+            Done::History(r) => of(r),
+            Done::DiskCap(r) => of(r),
+            Done::Lists { result, .. } => of(result),
+            Done::SavedLists(_, r) => of(r),
         }
     }
 }
@@ -606,6 +709,11 @@ impl Jobs {
 
 fn library_file(data: &Path) -> PathBuf {
     data.join("library.json")
+}
+
+/// The lists as last known, for opening with no server.
+pub fn lists_file(data: &Path) -> PathBuf {
+    data.join("lists.json")
 }
 
 // Progress, in order and never lost
@@ -884,6 +992,21 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
             };
             send(Done::Bell(id, on, r));
         }
+        Job::Duplicates => {
+            let r = match &server {
+                Some(s) => client.json(s, "/v1/duplicates"),
+                None => no_server(),
+            };
+            send(Done::Duplicates(r));
+        }
+        Job::Merge(keep, other) => {
+            let r = post_json(client, &server, &format!("/v1/series/{keep}/merge"), &leaf_proto::Merge { other }).map(|_| ());
+            send(Done::Merged(keep, other, r));
+        }
+        Job::NotSame(a, b) => {
+            let r = post_json(client, &server, "/v1/duplicates/dismiss", &[a, b]).map(|_| ());
+            send(Done::NotSame(r));
+        }
         Job::Watch(id, on) => {
             let r = match &server {
                 Some(s) => serde_json::to_string(&Bell { on }).map_err(|_| Fail::Garbled).and_then(|body| client.post(s, &format!("/v1/series/{id}/watch"), body)).map(|_| ()),
@@ -909,8 +1032,8 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
             let r = post_json(client, &server, &format!("/v1/chapters/{chapter}/read"), &ChapterRead { read }).map(|_| ());
             send(Done::ChapterRead(chapter, read, r));
         }
-        Job::ReadBefore(id, before) => {
-            let r = post_json(client, &server, &format!("/v1/series/{id}/read"), &ReadBefore { before }).map(|_| ());
+        Job::ReadBefore(id, before, unread_after) => {
+            let r = post_json(client, &server, &format!("/v1/series/{id}/read"), &ReadBefore { before, unread_after }).map(|_| ());
             send(Done::ReadBefore(id, r));
         }
         Job::Shelf(id, shelf) => {
@@ -940,6 +1063,53 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
                 None => no_server(),
             };
             send(Done::HiddenPages(r));
+        }
+        Job::Elsewhere(chapter) => {
+            let r = match &server {
+                Some(s) => client.post(s, &format!("/v1/chapters/{chapter}/elsewhere"), "{}".into()).map(|b| count_of(&b)),
+                None => no_server(),
+            };
+            send(Done::Elsewhere(chapter, r));
+        }
+        Job::Stars(id, stars) => {
+            let r = post_json(client, &server, &format!("/v1/series/{id}/rating"), &leaf_proto::Stars { stars }).map(|_| ());
+            send(Done::Stars(id, stars, r));
+        }
+        Job::ServerInfo => {
+            let r = match &server {
+                Some(s) => client.json::<ServerInfo>(s, "/v1/server"),
+                None => no_server(),
+            };
+            send(Done::ServerInfo(r));
+        }
+        Job::History => {
+            let r = match &server {
+                Some(s) => client.json::<Vec<leaf_proto::HistoryRead>>(s, "/v1/history?since=0"),
+                None => no_server(),
+            };
+            send(Done::History(r));
+        }
+        Job::Lists => {
+            let file = lists_file(data);
+            if let Some(v) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Vec<leaf_proto::List>>(&b).ok()) {
+                send(Done::Lists { cached: true, result: Ok(v) });
+            }
+            let r = match &server {
+                Some(s) => client.json::<Vec<leaf_proto::List>>(s, "/v1/lists"),
+                None => no_server(),
+            };
+            if let Ok(v) = &r {
+                let _ = write_atomic(&file, &serde_json::to_vec(v).unwrap_or_default());
+            }
+            send(Done::Lists { cached: false, result: r });
+        }
+        Job::SaveLists(rev, lists) => {
+            let r = post_json(client, &server, "/v1/lists", &lists).and_then(|b| serde_json::from_slice::<Vec<leaf_proto::List>>(&b).map_err(|_| Fail::Garbled));
+            send(Done::SavedLists(rev, r));
+        }
+        Job::DiskCap(cap_gb) => {
+            let r = post_json(client, &server, "/v1/settings/disk", &leaf_proto::DiskCap { cap_gb }).and_then(|b| serde_json::from_slice::<Room>(&b).map_err(|_| Fail::Garbled));
+            send(Done::DiskCap(r));
         }
         Job::Health => {
             let r = match &server {

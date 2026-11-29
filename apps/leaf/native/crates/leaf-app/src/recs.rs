@@ -50,8 +50,8 @@ pub fn hit(app: &mut App, rec: &Rec, tag: Option<&str>, held: bool) {
             let tag = tag.map(str::to_string).or_else(|| rec.genres.first().cloned());
             app.st.recs.sheet = Some(Sheet { rec: rec.clone(), tag });
         }
-        Some(id) => app.push(Route::Series(id)),
-        None => app.open_preview(&rec.title, &rec.hits, Some(rec.anilist_id)),
+        Some(id) => app.open_held(id),
+        None => app.open_pick(rec),
     }
 }
 
@@ -345,7 +345,8 @@ pub fn picks_of(app: &App, of: &str) -> (String, Vec<Rec>, Option<String>) {
     }
     if let Some(id) = of.strip_prefix("because:").and_then(|v| v.parse::<i64>().ok()) {
         let b = d.and_then(|d| d.because.iter().find(|b| b.series == id));
-        return (b.map_or("Because you read".into(), |b| format!("Because you read {}", b.title)), b.map(|b| b.recs.clone()).unwrap_or_default(), None);
+        let words = |b: &leaf_proto::Because| format!("Because you {} {}", if b.finished { "finished" } else { "read" }, b.title);
+        return (b.map_or("Because you read".into(), words), b.map(|b| b.recs.clone()).unwrap_or_default(), None);
     }
     if of == "binge" {
         return ("Finished, to binge".into(), d.and_then(|d| d.binge.clone()).into_iter().collect(), None);
@@ -467,6 +468,7 @@ mod tests {
             hits: vec![],
             cover: "/v1/recs/cover/1".into(),
             in_space: None,
+            description: None,
         };
         assert_eq!(facts(&r), "Action · Murim · 125 chapters · finished");
         assert_eq!(grid_h(0), 0.0);

@@ -79,6 +79,53 @@ impl Host for AndroidHost {
         with_activity(&self.app, |env, activity| env.call_method(activity, "setImmersive", "(Z)V", &[JValue::Bool(on as u8)]).map(|_| ()));
     }
 
+    fn share_text(&self, text: &str) -> Option<String> {
+        let done = with_activity(&self.app, |env, activity| {
+            let ts = env.new_string(text)?;
+            env.call_method(activity, "shareText", "(Ljava/lang/String;)V", &[JValue::Object(&ts)]).map(|_| ())
+        });
+        if done.is_none() { Some("The share sheet didn't open".into()) } else { None }
+    }
+
+    fn take_launch(&self) -> Option<String> {
+        with_activity(&self.app, |env, activity| {
+            let v = env.call_method(activity, "takeLaunch", "()Ljava/lang/String;", &[])?.l()?;
+            if v.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(env.get_string(&JString::from(v))?.into()))
+        })
+        .flatten()
+    }
+
+    fn save_picture(&self, name: &str, jpeg: &[u8]) -> Option<String> {
+        // Through a file, so the picture's bytes don't cross JNI.
+        let path = self.cache_dir().join("picture.jpg");
+        if let Err(e) = std::fs::create_dir_all(self.cache_dir()).and_then(|_| std::fs::write(&path, jpeg)) {
+            return Some(format!("Couldn't save it: {e}"));
+        }
+        let p = path.to_string_lossy().into_owned();
+        let said = with_activity(&self.app, |env, activity| {
+            let ps = env.new_string(&p)?;
+            let ns = env.new_string(name)?;
+            let v = env.call_method(activity, "savePicture", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&ps), JValue::Object(&ns)])?.l()?;
+            if v.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(env.get_string(&JString::from(v))?.into()))
+        });
+        let _ = std::fs::remove_file(&path);
+        match said {
+            Some(None) => Some("Saved to your pictures, in Leaf".into()),
+            Some(Some(why)) => Some(why),
+            None => Some("The gallery didn't take it".into()),
+        }
+    }
+
+    fn unmetered(&self) -> bool {
+        with_activity(&self.app, |env, activity| env.call_method(activity, "unmetered", "()Z", &[])?.z()).unwrap_or(false)
+    }
+
     fn reading(&self, on: bool) {
         with_activity(&self.app, |env, activity| env.call_method(activity, "setReading", "(Z)V", &[JValue::Bool(on as u8)]).map(|_| ()));
     }
@@ -250,6 +297,33 @@ pub extern "system" fn Java_com_quietsoftware_leaf_LeafChaptersJob_nativePlan<'l
     let mut read = |s: &JString<'local>| -> String { if s.is_null() { String::new() } else { env.get_string(s).map(Into::into).unwrap_or_default() } };
     let (n, st, ev) = (read(&notify), read(&state), read(&events));
     let out = std::panic::catch_unwind(|| crate::notices::plan_json(&n, &st, &ev, now_ms, offset_min)).unwrap_or_else(|_| "{}".into());
+    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+/// Auto downloads' night run (`LeafNightJob`): what it did, in words for the log.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_quietsoftware_leaf_LeafNightJob_nativeNight<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    files: JString<'local>,
+    now_ms: jni::sys::jlong,
+    offset_min: jni::sys::jint,
+    unmetered: jni::sys::jboolean,
+) -> jni::sys::jstring {
+    let dir: String = if files.is_null() { String::new() } else { env.get_string(&files).map(Into::into).unwrap_or_default() };
+    let out = if dir.is_empty() {
+        "no folder".to_string()
+    } else {
+        std::panic::catch_unwind(|| crate::smart::night(std::path::Path::new(&dir), now_ms, offset_min as i64 * 60, unmetered != 0)).unwrap_or_else(|_| "failed".into())
+    };
+    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+/// The download line while Leaf is closed (`LeafLineJob`, [`crate::smart::line`]).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_quietsoftware_leaf_LeafLineJob_nativeLine<'local>(mut env: JNIEnv<'local>, _class: JClass<'local>, files: JString<'local>) -> jni::sys::jstring {
+    let dir: String = if files.is_null() { String::new() } else { env.get_string(&files).map(Into::into).unwrap_or_default() };
+    let out = if dir.is_empty() { "no folder".to_string() } else { std::panic::catch_unwind(|| crate::smart::line(std::path::Path::new(&dir))).unwrap_or_else(|_| "failed".into()) };
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 

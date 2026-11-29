@@ -628,7 +628,10 @@ pub fn prune(target: &Path, local: &[String]) -> Result<()> {
         for kind in [".fingerprint", "build"] {
             let Ok(entries) = std::fs::read_dir(profile.join(kind)) else { continue };
             for entry in entries.flatten() {
-                if is_local_unit(&entry.file_name().to_string_lossy(), local) {
+                let name = entry.file_name().to_string_lossy().to_string();
+                // Cargo 1.100's layout keeps a package's units together, `build/<package>/<hash>/`
+                // (fingerprint and output both), where older ones had `<package>-<hash>` units.
+                if is_local_unit(&name, local) || (kind == "build" && local.contains(&name)) {
                     std::fs::remove_dir_all(entry.path()).with_context(|| format!("pruning {}", entry.path().display()))?;
                 }
             }
@@ -645,8 +648,8 @@ pub fn prune(target: &Path, local: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Every directory holding a `.fingerprint/`: `target/<profile>`, and `target/<triple>/<profile>`
-/// for a build with `--target` or `build.target`. A local package's units under either must go.
+/// Every profile directory: `target/<profile>`, and `target/<triple>/<profile>` for a build with
+/// `--target` or `build.target`. A local package's units under either must go.
 fn profile_dirs(target: &Path) -> Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     for child in std::fs::read_dir(target)?.flatten() {
@@ -654,17 +657,23 @@ fn profile_dirs(target: &Path) -> Result<Vec<PathBuf>> {
         if !child.is_dir() {
             continue;
         }
-        if child.join(".fingerprint").is_dir() {
+        if is_profile(&child) {
             found.push(child);
             continue;
         }
         for grandchild in std::fs::read_dir(&child).into_iter().flatten().flatten() {
-            if grandchild.path().join(".fingerprint").is_dir() {
+            if is_profile(&grandchild.path()) {
                 found.push(grandchild.path());
             }
         }
     }
     Ok(found)
+}
+
+/// A profile directory holds `.fingerprint/`, or, in Cargo 1.100's layout, which has none,
+/// `build/` beside Cargo's `.cargo-lock`.
+fn is_profile(dir: &Path) -> bool {
+    dir.join(".fingerprint").is_dir() || (dir.join("build").is_dir() && dir.join(".cargo-lock").is_file())
 }
 
 /// `<package>-<16 hex>`: a unit directory of one of `local`.
@@ -841,6 +850,22 @@ mod tests {
         assert!(!nested.join(".fingerprint/app-0123456789abcdef").exists());
         assert!(nested.join(".fingerprint/serde-0123456789abcdef").exists());
         assert!(!target.join("debug/.fingerprint/app-0123456789abcdef").exists());
+    }
+
+    #[test]
+    fn cargo_1_100s_layout_loses_the_projects_own_units_too() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("target");
+        let debug = target.join("debug");
+        for dir in ["build/app/0123456789abcdef/fingerprint", "build/app/0123456789abcdef/out", "build/itoa/fedcba9876543210/out", "build/app-extra/1111111111111111/out", "incremental"] {
+            std::fs::create_dir_all(debug.join(dir)).unwrap();
+        }
+        std::fs::write(debug.join(".cargo-lock"), b"").unwrap();
+        prune(&target, &["app".to_string()]).unwrap();
+        assert!(!debug.join("build/app").exists());
+        assert!(!debug.join("incremental").exists());
+        assert!(debug.join("build/itoa/fedcba9876543210/out").is_dir());
+        assert!(debug.join("build/app-extra/1111111111111111/out").is_dir());
     }
 
     #[test]

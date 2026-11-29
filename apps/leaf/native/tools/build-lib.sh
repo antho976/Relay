@@ -21,13 +21,21 @@ ABIS=("$@"); [ ${#ABIS[@]} -eq 0 ] && ABIS=(arm64-v8a)
 export LEAF_BUILD="${LEAF_BUILD:-$(git rev-list --count HEAD)}"
 echo "LEAF_BUILD=$LEAF_BUILD"
 # The server's second address (its Tailscale one), asked when the first can't be reached: from
-# LEAF_ALT_BASE, else the one-line file apps/leaf/.dev/alt-base (gitignored, the owner's own).
-alt_file="$(cd "$(dirname "$0")/../.." && pwd)/.dev/alt-base"
-if [[ -z "${LEAF_ALT_BASE:-}" && -f "$alt_file" ]]; then
-    LEAF_ALT_BASE="$(tr -d '[:space:]' < "$alt_file")"
-fi
+# LEAF_ALT_BASE, else the one-line file apps/leaf/.dev/alt-base (gitignored, the owner's own), in
+# this checkout or the main one (a worktree has no copy of gitignored files: 0.2714 was built
+# without it, and the phone said it was offline on a network that blocks the first address).
+main_dev="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)/apps/leaf/.dev"
+for alt_file in "$(cd "$(dirname "$0")/../.." && pwd)/.dev/alt-base" "$main_dev/alt-base"; do
+    if [[ -z "${LEAF_ALT_BASE:-}" && -f "$alt_file" ]]; then
+        LEAF_ALT_BASE="$(tr -d '[:space:]' < "$alt_file")"
+    fi
+done
 export LEAF_ALT_BASE="${LEAF_ALT_BASE:-}"
-[[ -n "$LEAF_ALT_BASE" ]] && echo "LEAF_ALT_BASE set"
+if [[ -n "$LEAF_ALT_BASE" ]]; then
+    echo "LEAF_ALT_BASE set"
+else
+    echo "warning: no LEAF_ALT_BASE (nor $main_dev/alt-base): this build has no second address" >&2
+fi
 
 
 for abi in "${ABIS[@]}"; do
