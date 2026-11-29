@@ -13,6 +13,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.util.Log;
+import android.net.NetworkCapabilities;
+import android.net.Network;
+import android.net.ConnectivityManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -74,6 +78,9 @@ public class LeafChaptersJob extends JobService {
     /** The server's second address (over Tailscale), built in; "" when there is none. */
     private static native String nativeAltBase();
 
+    /** Chapters that arrived for series Auto downloads ranked, put in line (arrivals.rs). */
+    private static native String nativeArrived(String filesDir, long nowMs, boolean unmetered);
+
     /** Keeps the hourly job scheduled; a job already there is left alone, so its hour holds. */
     public static void schedule(Context c) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
@@ -101,6 +108,7 @@ public class LeafChaptersJob extends JobService {
             } catch (Exception e) {
                 retry = true;
             }
+            arrive();
             jobFinished(params, retry);
         }, "leaf-chapters");
         worker.start();
@@ -192,6 +200,32 @@ public class LeafChaptersJob extends JobService {
         String at = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(since));
         boolean today = now - since < 20 * 3_600_000L;
         notify(0x5200_0000, "Leaf can't reach your server: no answer since " + (today ? at : new java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(new java.util.Date(since))), 0, false);
+    }
+
+    /**
+     * Auto downloads take chapters that came for the series they ranked now rather than tonight
+     * (arrivals.rs decides, within the room and the Wi-Fi rule); the line job saves them while Leaf
+     * is closed.
+     */
+    private void arrive() {
+        if (!NATIVE) return;
+        try {
+            String did = nativeArrived(getFilesDir().getAbsolutePath(), System.currentTimeMillis(), unmetered());
+            Log.i("leaf", "arrivals: " + did);
+            LeafLineJob.scheduleIfWaiting(this);
+        } catch (Throwable e) {
+            Log.w("leaf", "arrivals: " + e);
+        }
+    }
+
+    /** Whether the network now is not metered (Wi-Fi), as the night job reads it. */
+    private boolean unmetered() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        Network n = cm.getActiveNetwork();
+        if (n == null) return false;
+        NetworkCapabilities c = cm.getNetworkCapabilities(n);
+        return c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
     }
 
     /** The events since {@code since} from one address; throws when it can't be reached or a

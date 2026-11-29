@@ -234,6 +234,11 @@ pub struct Night {
     pub added: u32,
     pub removed: u32,
     pub error: Option<String>,
+    /// The series the last run ranked, best first: chapters of these that arrive in the day are
+    /// put in line at once ([`crate::arrivals`]).
+    pub ranked: Vec<i64>,
+    /// When chapters that arrived were last put in line (ms; 0: never).
+    pub topped_at: i64,
 }
 
 pub fn day_of(ms: i64, offset_s: i64) -> i64 {
@@ -274,7 +279,7 @@ pub fn refresh(client: &Client, server: &Server, saver: &Saver, data: &Path, pre
     }
     let mut n = Night { day: day_of(now_ms, offset_s), at: now_ms, ..Night::default() };
     match run(client, server, saver, prefs, now_ms) {
-        Ok((added, removed)) => (n.added, n.removed) = (added, removed),
+        Ok((added, removed, ranked)) => (n.added, n.removed, n.ranked) = (added, removed, ranked),
         Err(e) => {
             // Not counted as tonight's: the next look tries again.
             n.day = last_night(data).day;
@@ -286,7 +291,24 @@ pub fn refresh(client: &Client, server: &Server, saver: &Saver, data: &Path, pre
     n
 }
 
-fn run(client: &Client, server: &Server, saver: &Saver, prefs: &SmartPrefs, now_ms: i64) -> Result<(u32, u32), String> {
+/// Chapters that arrived for a ranked series, put in line now rather than tonight
+/// ([`crate::arrivals`]): the same run, keeping tonight's record but for the ranking and when.
+/// None while another run is going.
+pub fn top_up(client: &Client, server: &Server, saver: &Saver, data: &Path, prefs: &SmartPrefs, now_ms: i64) -> Option<Result<u32, String>> {
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let done = run(client, server, saver, prefs, now_ms).map(|(added, _, ranked)| {
+        let mut n = last_night(data);
+        (n.ranked, n.topped_at) = (ranked, now_ms);
+        keep_night(data, &n);
+        added
+    });
+    RUNNING.store(false, Ordering::SeqCst);
+    Some(done)
+}
+
+fn run(client: &Client, server: &Server, saver: &Saver, prefs: &SmartPrefs, now_ms: i64) -> Result<(u32, u32, Vec<i64>), String> {
     let words = |f: crate::net::Fail| f.words("your server");
     let lib: Vec<Series> = client.json(server, "/v1/library").map_err(words)?;
     let reads: Vec<HistoryRead> = client.json(server, &format!("/v1/history?since={}", now_ms - 60 * DAY_MS)).map_err(words)?;
@@ -303,22 +325,22 @@ fn run(client: &Client, server: &Server, saver: &Saver, prefs: &SmartPrefs, now_
     for (series, title, chapters) in picks {
         added += saver.add_auto(series, &title, &chapters) as u32;
     }
-    Ok((added, removed))
+    Ok((added, removed, ranked.iter().map(|r| r.id).collect()))
 }
 
 /// What the night job reads of `config.json`.
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct JobConfig {
-    server: Option<Server>,
-    reading: JobReading,
+pub(crate) struct JobConfig {
+    pub(crate) server: Option<Server>,
+    pub(crate) reading: JobReading,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct JobReading {
-    smart: SmartPrefs,
-    skip_promo: bool,
+pub(crate) struct JobReading {
+    pub(crate) smart: SmartPrefs,
+    pub(crate) skip_promo: bool,
 }
 
 /// Android's night job (`LeafNightJob`, about hourly while Leaf is closed): tonight's run when it
