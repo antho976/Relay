@@ -251,6 +251,23 @@ pub fn health_words(h: &SourceHealth, now_ms: i64) -> (&'static str, Rgba, Strin
     (state, ink, line)
 }
 
+/// A source's last error in words ("HTTP 429 Too Many Requests" is "Asked too often"). None for
+/// one not known, which is then shown as the server said it.
+pub fn error_words(e: &str) -> Option<&'static str> {
+    let l = e.to_ascii_lowercase();
+    let code = l.split(|c: char| !c.is_ascii_digit()).find_map(|w| w.parse::<u16>().ok().filter(|n| (400..600).contains(n)));
+    Some(match code {
+        _ if l.contains("cloudflare") => "Stopped by Cloudflare's check",
+        Some(429) => "Asked too often",
+        Some(401 | 403) => "The site turned your server away",
+        Some(404 | 410) => "The site no longer has it",
+        Some(500..=599) => "The site is down",
+        _ if l.contains("timed out") || l.contains("timeout") => "The site didn't answer in time",
+        _ if l.contains("dns") || l.contains("resolve") || l.contains("connect") => "Your server couldn't reach the site",
+        _ => return None,
+    })
+}
+
 /// Draw one page of Settings from `y` down; returns where it ends and what to do.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(cx: &mut Ctx, p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_ns: u64) -> (f32, Vec<Act>) {
@@ -467,10 +484,12 @@ pub fn draw(cx: &mut Ctx, p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_
                         cx.c.text_fit(&hl.name, x + 18.0, ty0, w - 18.0 - sw - 12.0, tt);
                         cx.c.text(state, x + w, ty0 + (tt.lh() - st_t.lh()) / 2.0, st_t);
                         let mut l = line;
+                        // Blocked says its why in the state already.
                         if !hl.ok
+                            && !hl.blocked
                             && let Some(e) = &hl.last_error
                         {
-                            l = format!("{l} · {e}");
+                            l = format!("{l} · {}", error_words(e).unwrap_or(e));
                         }
                         cx.c.text_fit(&l, x + 18.0, ty0 + tt.lh() + 3.0, w - 18.0, lt);
                         y += rh;
@@ -980,5 +999,14 @@ mod tests {
         assert_eq!(health_words(&h(false, true, 0), now).0, "Blocked by a check");
         assert_eq!(health_words(&h(false, false, 0), now).0, "Failing");
         assert_eq!(health_words(&h(false, false, 0), now).2, "Hasn't worked since your server started");
+    }
+
+    #[test]
+    fn a_source_error_is_said_in_words() {
+        assert_eq!(error_words("HTTP 429 Too Many Requests"), Some("Asked too often"));
+        assert_eq!(error_words("Cloudflare check failed"), Some("Stopped by Cloudflare's check"));
+        assert_eq!(error_words("HTTP 503 Service Unavailable"), Some("The site is down"));
+        assert_eq!(error_words("request timed out"), Some("The site didn't answer in time"));
+        assert_eq!(error_words("parse error at chapter list"), None, "an unknown one is shown as the server said it");
     }
 }
