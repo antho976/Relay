@@ -1119,8 +1119,8 @@ fn hero_pics(img: &image::RgbaImage, screen_w: u32) -> HeroPics {
     let mut back = resize(img, bw, bh, FilterType::Triangle);
     blur(&mut back, 7, 3);
     for p in back.pixels_mut() {
-        for c in 0..3 {
-            p.0[c] = (p.0[c] as f32 * 0.6) as u8;
+        for v in &mut p.0[..3] {
+            *v = (*v as f32 * 0.6) as u8;
         }
         p.0[3] = 255;
     }
