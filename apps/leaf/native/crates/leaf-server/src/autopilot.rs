@@ -280,6 +280,21 @@ pub fn decide(cur: &Offer, fails: u32, alts: &[Offer], read_upto: Option<f64>, p
     Move::Stay
 }
 
+/// Where reading has got to, as the autopilot weighs it: the furthest chapter read whose whole
+/// number before it (as the series numbers them) is read too, or that is the first. A peek at the
+/// newest chapter, read out of turn, is not the place (the phone is still told the furthest read,
+/// `read_upto`): the chapters between are still to read. With no chapter so placed, the furthest
+/// read.
+pub fn reading_place(chapters: &[Chapter]) -> Option<f64> {
+    let floor = |n: f64| n.floor() as i64;
+    let mut whole: Vec<i64> = chapters.iter().filter(|c| c.number >= 0.0).map(|c| floor(c.number)).collect();
+    whole.sort_unstable();
+    whole.dedup();
+    let read: HashSet<i64> = chapters.iter().filter(|c| c.read && c.number >= 0.0).map(|c| floor(c.number)).collect();
+    let placed = (0..whole.len()).rev().find(|&i| read.contains(&whole[i]) && (i == 0 || read.contains(&whole[i - 1]))).map(|i| whole[i]);
+    chapters.iter().filter(|c| c.read && placed.is_none_or(|w| c.number >= 0.0 && floor(c.number) == w)).map(|c| c.number).fold(None, |a: Option<f64>, n| Some(a.map_or(n, |a| a.max(n))))
+}
+
 /// The latest chapter worth announcing: the highest number that has another within
 /// [`LONE_NUMBER`] of it (the highest of all when every number stands alone).
 pub fn plausible_latest(numbers: &[f64]) -> Option<f64> {
@@ -1283,7 +1298,7 @@ impl Ctx {
     /// you get there. Nothing for a series you have not started: downloads are otherwise yours to
     /// ask for.
     fn keep_ahead(&self, d: &SeriesDetail) {
-        let Some(upto) = d.series.read_upto else { return };
+        let Some(upto) = reading_place(&d.chapters) else { return };
         let want: Vec<(i64, String)> = d
             .chapters
             .iter()
@@ -1298,7 +1313,7 @@ impl Ctx {
     /// Removes downloads of chapters `KEEP_BEHIND` or more behind the last one read, on the
     /// series' own source and its linked copies.
     fn trim_behind(&self, w: &Work, m: &Manga, d: &SeriesDetail) {
-        let Some(upto) = d.series.read_upto else { return };
+        let Some(upto) = reading_place(&d.chapters) else { return };
         let extras = self.extras(w);
         let old: Vec<i64> = m
             .chapters
@@ -1783,7 +1798,7 @@ impl Ctx {
             }
         }
         let offers: Vec<Offer> = alts.iter().map(Offer::of).collect();
-        let Move::Switch { to, why } = decide(&Offer::of(m), fails, &offers, d.series.read_upto, &self.prefs, NEED_LEFT) else { return false };
+        let Move::Switch { to, why } = decide(&Offer::of(m), fails, &offers, reading_place(&d.chapters), &self.prefs, NEED_LEFT) else { return false };
         let Some(new) = alts.iter().find(|a| a.id == to.manga_id) else { return false };
         if let Err(e) = self.switch(w, d, new, now) {
             log(&format!("move {} to {}: {e}", w.title, new.source_name));
@@ -2308,6 +2323,29 @@ mod tests {
         assert_eq!(plausible_latest(&[200.0]), Some(200.0), "a source with one chapter still has a latest");
         assert_eq!(plausible_latest(&(300..=350).chain(1..=10).map(f64::from).collect::<Vec<_>>()), Some(350.0));
         assert_eq!(plausible_latest(&[]), None);
+    }
+
+    #[test]
+    fn a_peek_at_the_newest_chapter_is_not_where_reading_got_to() {
+        // Chapter 11 of 54 read in turn, 54 opened once: the reader isn't caught up, and the
+        // translation still has 43 chapters to read (review 2026-11-28, #4).
+        let own: Vec<f64> = (1..=54).map(f64::from).collect();
+        let read: Vec<f64> = (1..=10).map(f64::from).chain([54.0]).collect();
+        let m = manga(1, "MangaDex", &own, &read);
+        let d = detail_of(&work(), &m, &[], &prefs());
+        assert_eq!(d.series.read_upto, Some(54.0), "the phone is still told the furthest read");
+        assert_eq!(reading_place(&d.chapters), Some(10.0));
+        let ahead = offer(2, "Asura Scans", 1..=60);
+        assert_eq!(decide(&Offer::of(&m), 0, &[ahead], reading_place(&d.chapters), &prefs(), NEED_LEFT), Move::Stay, "chapters 11 to 53 are still to read here");
+        let place = |read: Vec<f64>| reading_place(&detail_of(&work(), &manga(1, "MangaDex", &own, &read), &[], &prefs()).chapters);
+        assert_eq!(place((40..=45).map(f64::from).collect()), Some(45.0), "reading begun midway (progress from before Leaf) is a place");
+        assert_eq!(place(vec![1.0, 2.0, 3.0, 5.0]), Some(3.0), "a chapter skipped is still to read");
+        assert_eq!(place(vec![54.0]), Some(54.0), "one chapter read, wherever: there");
+        assert_eq!(place(vec![]), None);
+        // The chapter kept downloaded ahead is the next from the place, not one past the peek.
+        let c = Ctx::for_test(std::env::temp_dir().join(format!("leaf-ahead-{}", std::process::id())));
+        c.keep_ahead(&d);
+        assert_eq!(c.store().queued_downloads(), vec![(1010, "MangaDex".to_string())], "chapter 11");
     }
 
     #[test]
