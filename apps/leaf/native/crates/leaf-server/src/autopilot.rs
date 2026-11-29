@@ -574,7 +574,8 @@ impl Ctx {
             let st = self.store();
             works.iter().map(|w| st.links(w.id)).collect()
         };
-        let ids: Vec<i64> = works.iter().zip(&links).flat_map(|(w, l)| std::iter::once(w.manga_id).chain(l.iter().copied())).collect();
+        // A series a rebuild didn't find again has no manga (a negative id): never asked for.
+        let ids: Vec<i64> = works.iter().zip(&links).flat_map(|(w, l)| std::iter::once(w.manga_id).chain(l.iter().copied())).filter(|id| *id > 0).collect();
         let got = self.suwa.mangas(&ids);
         let moved = self.moved();
         Value::Array(
