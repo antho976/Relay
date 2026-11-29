@@ -1091,11 +1091,15 @@ impl Shelf {
     }
 }
 
-/// The shelf a series shows on: the one chosen, else Reading once a chapter was read or opened,
-/// else Plan to read.
+/// The shelf a series shows on: the one chosen, else Done once its source calls it completed and
+/// nothing is left to read (features.md #7: no long press needed; a new chapter or status takes
+/// it back), else Reading once a chapter was read or opened, else Plan to read.
 pub fn shelf_of(s: &Series) -> Shelf {
     if let Some(sh) = s.shelf.as_deref().and_then(Shelf::from_key) {
         return sh;
+    }
+    if s.status == "completed" && s.read_upto.is_some() && s.unread == 0 {
+        return Shelf::Done;
     }
     if s.read_upto.is_some() || s.last_read_at > 0 { Shelf::Reading } else { Shelf::Plan }
 }
@@ -1760,6 +1764,24 @@ mod tests {
         assert!(title_matches("Solo  Leveling", "o lev"));
         assert!(!title_matches("Nano Machine", "nano king"));
         assert_eq!(fold("  Straße  Œuvre "), "strasse oeuvre");
+    }
+
+    #[test]
+    fn a_finished_series_read_to_its_end_shelves_itself_as_done_unless_one_was_chosen() {
+        let mut s = Series { status: "completed".into(), ..series(Some(80.0), 0, 0, 5) };
+        assert_eq!(shelf_of(&s), Shelf::Done);
+        s.unread = 2;
+        assert_eq!(shelf_of(&s), Shelf::Reading, "chapters left");
+        s.unread = 0;
+        s.status = "ongoing".into();
+        assert_eq!(shelf_of(&s), Shelf::Reading, "caught up on one still coming out");
+        s.status = "completed".into();
+        s.shelf = Some("hold".into());
+        assert_eq!(shelf_of(&s), Shelf::Hold, "your choice wins");
+        s.shelf = None;
+        s.read_upto = None;
+        s.last_read_at = 0;
+        assert_eq!(shelf_of(&s), Shelf::Plan, "not started");
     }
 
     #[test]
