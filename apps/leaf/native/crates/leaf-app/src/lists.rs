@@ -309,7 +309,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             let last = if s.last_read_at > 0 {
                 format!("Last read {}", logic::ago(s.last_read_at, now_ms))
             } else {
-                let mut parts = vec![logic::chapters_words(s.chapters as usize)];
+                // Where you are already says "of 177": the count isn't said twice.
+                let mut parts = if s.read_upto.is_some() { vec![] } else { vec![logic::chapters_words(s.chapters as usize)] };
                 parts.extend(logic::status_word(&s.status));
                 parts.join(" · ")
             };
