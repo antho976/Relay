@@ -281,7 +281,10 @@ pub struct Canvas {
     /// A waiting picture was placed after the frame was drawn, or the glyph atlas started over
     /// mid-frame: draw another.
     image_late: bool,
-    fonts: [fontdue::Font; FACES],
+    /// Each face parsed when first set ([`Canvas::font`]): the books' faces (Literata, 9 of the
+    /// 11 ms parsing all seven took on the desktop) never on a start that opens no book.
+    fonts: [std::cell::OnceCell<fontdue::Font>; FACES],
+    font_bytes: [&'static [u8]; FACES],
     glyphs: HashMap<(u8, u16, u16), Glyph>,
     icons: HashMap<(&'static str, u16), Glyph>,
     shelf_x: u32,
@@ -306,11 +309,7 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    pub fn new(fonts: [&[u8]; FACES]) -> Canvas {
-        let load = |bytes: &[u8]| {
-            fontdue::Font::from_bytes(bytes, fontdue::FontSettings { scale: 48.0, ..Default::default() })
-                .expect("the bundled font is valid")
-        };
+    pub fn new(fonts: [&'static [u8]; FACES]) -> Canvas {
         Canvas {
             insts: Vec::with_capacity(4096),
             batches: Vec::with_capacity(16),
@@ -319,7 +318,8 @@ impl Canvas {
             images: ImageAtlas::new(gfx::IMAGES_SIZE),
             image_waiting: Vec::new(),
             image_late: false,
-            fonts: fonts.map(load),
+            fonts: Default::default(),
+            font_bytes: fonts,
             glyphs: HashMap::with_capacity(512),
             icons: HashMap::with_capacity(64),
             shelf_x: 1,
@@ -694,11 +694,18 @@ impl Canvas {
         [x as f32 / s, y as f32 / s, (x + w) as f32 / s, (y + h) as f32 / s]
     }
 
+    /// The face `i`, parsed the first time it is asked for.
+    fn font(&self, i: usize) -> &fontdue::Font {
+        self.fonts[i].get_or_init(|| {
+            fontdue::Font::from_bytes(self.font_bytes[i], fontdue::FontSettings { scale: 48.0, ..Default::default() }).expect("the bundled font is valid")
+        })
+    }
+
     fn glyph(&mut self, font: usize, index: u16, px: u16) -> Glyph {
         if let Some(g) = self.glyphs.get(&(font as u8, index, px)) {
             return *g;
         }
-        let (metrics, pixels) = self.fonts[font].rasterize_indexed(index, px as f32);
+        let (metrics, pixels) = self.font(font).rasterize_indexed(index, px as f32);
         let (w, h) = (metrics.width as u32, metrics.height as u32);
         let uv = self.atlas_put(w, h, pixels);
         let g = Glyph {
@@ -719,7 +726,7 @@ impl Canvas {
 
     /// Width of `s` set in `style`, in units.
     pub fn measure(&mut self, s: &str, style: Text) -> f32 {
-        let font = &self.fonts[style.weight as usize];
+        let font = self.font(style.weight as usize);
         let px = self.px_size(style.size) as f32;
         let mut width = 0f32;
         let mut prev: Option<u16> = None;
@@ -750,7 +757,8 @@ impl Canvas {
             Align::Center => x - width * 0.5,
             Align::Right => x - width,
         };
-        let (asc, desc) = self.fonts[font]
+        let (asc, desc) = self
+            .font(font)
             .horizontal_line_metrics(px as f32)
             .map(|m| (m.ascent, m.descent))
             .unwrap_or((px as f32 * 0.9, -(px as f32) * 0.25));
@@ -760,12 +768,12 @@ impl Canvas {
         let colour = self.col(style.color);
         let mut prev: Option<u16> = None;
         for ch in s.chars() {
-            let index = self.fonts[font].lookup_glyph_index(ch);
+            let index = self.font(font).lookup_glyph_index(ch);
             if index == 0 {
                 continue;
             }
             if let Some(p) = prev {
-                pen += self.fonts[font].horizontal_kern_indexed(p, index, px as f32).unwrap_or(0.0);
+                pen += self.font(font).horizontal_kern_indexed(p, index, px as f32).unwrap_or(0.0);
             }
             let g = self.glyph(font, index, px);
             if g.w > 0.0 {
@@ -786,7 +794,7 @@ impl Canvas {
 
     /// The faces draw every character of `c` (Geist has no CJK, for one).
     pub fn can_show(&self, c: char) -> bool {
-        c.is_whitespace() || self.fonts[0].lookup_glyph_index(c) != 0
+        c.is_whitespace() || self.font(0).lookup_glyph_index(c) != 0
     }
 
     /// `s` cut to fit `max_w`, with an ellipsis when it had to be cut.
@@ -1013,6 +1021,19 @@ pub fn ease_out(t: f32) -> f32 {
 mod tests {
     use super::{Canvas, ImageAtlas, Rgba, Text, GLYPHS_START_OVER};
     use crate::gfx::ATLAS_SIZE;
+
+    #[test]
+    fn a_face_is_parsed_only_once_something_is_set_in_it() {
+        let mut c = Canvas::new(crate::app::FONTS);
+        assert!(c.fonts.iter().all(|f| f.get().is_none()), "nothing parsed at start");
+        c.begin(1080.0, 2340.0, 0.0, 0.0);
+        c.text("Home", 0.0, 0.0, Text::new(16.0, Rgba::WHITE).semi());
+        let parsed = |c: &Canvas| c.fonts.iter().map(|f| f.get().is_some()).collect::<Vec<_>>();
+        assert_eq!(parsed(&c), [false, false, true, false, false, false, false], "the books' faces wait for a book");
+        let w = c.measure("Chapter", Text::new(18.0, Rgba::WHITE).face(super::Weight::Serif));
+        assert!(w > 0.0);
+        assert_eq!(parsed(&c), [false, false, true, false, true, false, false]);
+    }
 
     #[test]
     fn a_filling_glyph_atlas_starts_over_between_frames() {
