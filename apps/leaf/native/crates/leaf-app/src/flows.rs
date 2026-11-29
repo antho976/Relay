@@ -3252,3 +3252,32 @@ fn reading_downloads_offline_never_says_the_chapters_between_are_on_no_source() 
     assert_eq!(app.reader.as_ref().unwrap().gap_before(1), Some(leaf_proto::Gap { from: 7.0, to: 7.0 }));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// "Only on Wi-Fi" holds Auto downloads past the start of a run: the chapters it put in line wait
+/// while the phone is on mobile data (none of their pages asked for), chapters asked for by hand go
+/// on, and the line counts as done for a job. Back on Wi-Fi, they save.
+#[test]
+fn on_mobile_data_auto_downloads_wait_in_line_and_yours_go_on() {
+    let dir = std::env::temp_dir().join(format!("leaf-flows-wifi-wait-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let fake = fake::Fake::start();
+    {
+        let mut st = fake.state.lock().unwrap();
+        st.details.insert(1, comic(1, &[2, 2]));
+        st.counts.extend([(1001, 2), (1002, 2)]);
+    }
+    let chapters = comic(1, &[2, 2]).chapters;
+    let saver = crate::offline::Saver::with_timing(dir.clone(), crate::offline::quick());
+    assert!(eventually(5.0, || saver.scanned()));
+    saver.set_wifi_wait(true);
+    assert_eq!(saver.add_auto(1, "Series 1", &chapters[1..]), 1);
+    assert_eq!(saver.add(1, "Series 1", &chapters[..1]), 1);
+    saver.set_server(Some(fake.server()));
+    assert!(eventually(10.0, || saver.is_saved(1001)), "yours saved on mobile data: {:?}", saver.state(1001));
+    assert!(saver.wait_idle(5.0), "the line is done for now");
+    assert_eq!((saver.state(1002), saver.waiting_for_wifi()), (crate::offline::Kept::Waiting, 1));
+    assert_eq!(fake.hits("/v1/chapters/1002/pages/0"), 0, "an Auto downloads page fetched over mobile data");
+    saver.set_wifi_wait(false);
+    assert!(eventually(10.0, || saver.is_saved(1002)), "on Wi-Fi: {:?}", saver.state(1002));
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -495,6 +495,9 @@ pub struct App {
     /// When "Download Next up" looks again (ms).
     /// Auto downloads look again then (ms); `smart_now`: a setting changed, run at once.
     pub smart_at: i64,
+    /// When "Only on Wi-Fi" looks at the network again (ms): Auto downloads' chapters in line wait
+    /// while the phone is on mobile data.
+    pub wifi_at: i64,
     /// Chapters already sent to another source for a blank page (once each).
     pub moved_blank: std::collections::HashSet<i64>,
     /// Chapters saved broken found while out of reach: dropped once the server is back.
@@ -659,6 +662,7 @@ impl App {
             booksync: Default::default(),
             restore_asked: false,
             smart_at: 0,
+            wifi_at: 0,
             moved_blank: Default::default(),
             broken_later: Default::default(),
             smart_now: false,
@@ -835,6 +839,7 @@ impl App {
     /// out of reach before, the server is tried again at once.
     pub fn resumed(&mut self) {
         self.back = true;
+        self.wifi_at = 0;
         self.check_update();
         crate::online::probe(self, true);
     }
@@ -1611,6 +1616,12 @@ impl App {
     fn smart_tick(&mut self) {
         let now = crate::shelf::now_ms();
         let s = self.prefs.smart;
+        // The chapters a run queued go through the line: on mobile data they wait (looked at every
+        // 30 s and on coming back to the front), so "Only on Wi-Fi" holds past a run's start.
+        if now >= self.wifi_at {
+            self.wifi_at = now + 30_000;
+            self.saver.set_wifi_wait(s.wifi_only && !self.host.unmetered());
+        }
         if !s.on || self.shot || now < self.smart_at || self.st.online.reach != Some(true) || crate::smart::running() {
             return;
         }

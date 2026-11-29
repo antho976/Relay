@@ -136,6 +136,8 @@ struct Inner {
     timing: Timing,
     /// Each change to the line, so its writes land in order.
     queue_seq: u64,
+    /// Auto downloads' chapters wait: "Only on Wi-Fi", and the phone is on mobile data.
+    wifi_wait: bool,
 }
 
 struct Shared {
@@ -221,7 +223,7 @@ impl Saver {
 
     pub fn with_timing(data: PathBuf, timing: Timing) -> Saver {
         let sh = Arc::new(Shared {
-            m: Mutex::new(Inner { queue: Vec::new(), saved: HashMap::new(), scanned: false, now: None, server: None, show_promo: false, rest_until: None, timing, queue_seq: 0 }),
+            m: Mutex::new(Inner { queue: Vec::new(), saved: HashMap::new(), scanned: false, now: None, server: None, show_promo: false, rest_until: None, timing, queue_seq: 0, wifi_wait: false }),
             cv: Condvar::new(),
             data,
             written: Mutex::new(0),
@@ -239,6 +241,22 @@ impl Saver {
             g.rest_until = None;
             self.sh.cv.notify_all();
         }
+    }
+
+    /// Auto downloads' chapters wait in line (they stop at the next page): "Only on Wi-Fi" is on
+    /// and the phone is on mobile data. Chapters you asked for go on.
+    pub fn set_wifi_wait(&self, on: bool) {
+        let mut g = self.sh.lock();
+        if g.wifi_wait != on {
+            g.wifi_wait = on;
+            self.sh.cv.notify_all();
+        }
+    }
+
+    /// Auto downloads' chapters waiting for Wi-Fi.
+    pub fn waiting_for_wifi(&self) -> usize {
+        let g = self.sh.lock();
+        if g.wifi_wait { g.queue.iter().filter(|i| i.auto && i.failed.is_none()).count() } else { 0 }
     }
 
     /// Promo pages are saved too (the setting "Skip scanlator promo pages" off).
@@ -506,7 +524,7 @@ impl Saver {
         while std::time::Instant::now() < until {
             {
                 let g = self.sh.lock();
-                if g.scanned && g.now.is_none() && g.queue.iter().all(|i| i.failed.is_some()) {
+                if g.scanned && g.now.is_none() && g.queue.iter().all(|i| i.failed.is_some() || (g.wifi_wait && i.auto)) {
                     return true;
                 }
             }
@@ -590,6 +608,8 @@ enum End {
     Failed(String),
     /// Removed from the line meanwhile.
     Gone,
+    /// An Auto downloads chapter, and the phone went onto mobile data: it waits in line.
+    Held,
 }
 
 fn worker(sh: &Arc<Shared>) {
@@ -616,7 +636,7 @@ fn worker(sh: &Arc<Shared>) {
             loop {
                 let resting = g.rest_until.is_some_and(|t| std::time::Instant::now() < t);
                 if let (Some(s), false) = (&g.server, resting)
-                    && let Some(i) = g.queue.iter().find(|i| i.failed.is_none())
+                    && let Some(i) = g.queue.iter().find(|i| i.failed.is_none() && !(g.wifi_wait && i.auto))
                 {
                     break (i.clone(), s.clone(), g.show_promo, g.timing);
                 }
@@ -655,6 +675,8 @@ fn worker(sh: &Arc<Shared>) {
                     }
                 }
                 End::Gone => discard(&sh.data, &chapter_dir(&sh.data, id)),
+                // Taken up where it stopped once on Wi-Fi.
+                End::Held => {}
             }
         }
         if let Some(m) = owned {
@@ -670,6 +692,12 @@ fn worker(sh: &Arc<Shared>) {
 
 fn in_line(sh: &Shared, id: i64) -> bool {
     sh.lock().queue.iter().any(|i| i.chapter.id == id)
+}
+
+/// An Auto downloads chapter while only Wi-Fi will do and the phone is on mobile data.
+fn held(sh: &Shared, id: i64) -> bool {
+    let g = sh.lock();
+    g.wifi_wait && g.queue.iter().any(|i| i.chapter.id == id && i.auto)
 }
 
 fn words(f: Fail) -> String {
@@ -749,6 +777,9 @@ fn save(sh: &Arc<Shared>, client: &Client, s: &Server, item: &Item, promo: bool,
     for n in 0..all {
         if !in_line(sh, id) {
             return End::Gone;
+        }
+        if held(sh, id) {
+            return End::Held;
         }
         progress(sh, id, n, all);
         let (file, mark) = (dir.join(n.to_string()), dir.join(format!("{n}.skip")));

@@ -321,9 +321,9 @@ pub extern "system" fn Java_com_quietsoftware_leaf_LeafNightJob_nativeNight<'loc
 
 /// The download line while Leaf is closed (`LeafLineJob`, [`crate::smart::line`]).
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_quietsoftware_leaf_LeafLineJob_nativeLine<'local>(mut env: JNIEnv<'local>, _class: JClass<'local>, files: JString<'local>) -> jni::sys::jstring {
+pub extern "system" fn Java_com_quietsoftware_leaf_LeafLineJob_nativeLine<'local>(mut env: JNIEnv<'local>, _class: JClass<'local>, files: JString<'local>, unmetered: jni::sys::jboolean) -> jni::sys::jstring {
     let dir: String = if files.is_null() { String::new() } else { env.get_string(&files).map(Into::into).unwrap_or_default() };
-    let out = if dir.is_empty() { "no folder".to_string() } else { std::panic::catch_unwind(|| crate::smart::line(std::path::Path::new(&dir))).unwrap_or_else(|_| "failed".into()) };
+    let out = if dir.is_empty() { "no folder".to_string() } else { std::panic::catch_unwind(|| crate::smart::line(std::path::Path::new(&dir), unmetered != 0)).unwrap_or_else(|_| "failed".into()) };
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 

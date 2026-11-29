@@ -6,6 +6,9 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.util.Log;
 
 import java.io.File;
@@ -20,6 +23,8 @@ import java.nio.charset.StandardCharsets;
  */
 public class LeafLineJob extends JobService {
     private static final int JOB_ID = 0x4c4c;
+    /** The same line, once the phone is on Wi-Fi: Auto downloads' chapters wait for it. */
+    private static final int WIFI_JOB_ID = 0x4c57;
 
     private static final boolean NATIVE;
 
@@ -34,8 +39,8 @@ public class LeafLineJob extends JobService {
         NATIVE = ok;
     }
 
-    /** What it did, in words for the log ("line done", "still saving"). */
-    private static native String nativeLine(String filesDir);
+    /** What it did, in words for the log ("line done", "still saving", "waiting for Wi-Fi"). */
+    private static native String nativeLine(String filesDir, boolean unmetered);
 
     /** Chapters wait in the line: the file the saver keeps holds at least one. */
     static boolean waiting(Context c) {
@@ -66,6 +71,20 @@ public class LeafLineJob extends JobService {
         }
     }
 
+    /** Only Auto downloads' chapters are left, and "Only on Wi-Fi" holds them: again on Wi-Fi. */
+    static void scheduleOnWifi(Context c) {
+        JobScheduler js = c.getSystemService(JobScheduler.class);
+        if (js == null || js.getPendingJob(WIFI_JOB_ID) != null) return;
+        JobInfo job = new JobInfo.Builder(WIFI_JOB_ID, new ComponentName(c, LeafLineJob.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+                .build();
+        try {
+            js.schedule(job);
+        } catch (RuntimeException ignored) {
+            // Too many jobs: tonight's run or Leaf opening takes them up.
+        }
+    }
+
     private Thread worker;
 
     @Override
@@ -74,11 +93,13 @@ public class LeafLineJob extends JobService {
         worker = new Thread(() -> {
             boolean again = false;
             try {
-                String did = nativeLine(getFilesDir().getAbsolutePath());
+                String did = nativeLine(getFilesDir().getAbsolutePath(), unmetered());
                 Log.i("leaf", "line: " + did);
                 // Again only while chapters were still saving: one that didn't save waits for
-                // Retry in the app, not for this job.
+                // Retry in the app, not for this job. Auto downloads' held off mobile data wait for
+                // Wi-Fi.
                 again = "still saving".equals(did);
+                if ("waiting for Wi-Fi".equals(did)) scheduleOnWifi(this);
             } catch (Throwable e) {
                 Log.w("leaf", "line: " + e);
             }
@@ -92,5 +113,14 @@ public class LeafLineJob extends JobService {
     public boolean onStopJob(JobParameters params) {
         // Out of time: a half-saved chapter is taken up where it stopped next time.
         return true;
+    }
+
+    private boolean unmetered() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        Network n = cm.getActiveNetwork();
+        if (n == null) return false;
+        NetworkCapabilities c = cm.getNetworkCapabilities(n);
+        return c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
     }
 }
