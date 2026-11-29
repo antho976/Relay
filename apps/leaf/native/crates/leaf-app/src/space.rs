@@ -467,8 +467,11 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                         cx.ui.swallow();
                         act = Some(Act::Shelve(u.series));
                     } else if cx.tap(0.0, y, WIDTH, rh) {
-                        // A folded row opens the series: one chapter of 86 is not the one meant.
-                        act = Some(if folded { Act::Series(u.series) } else { Act::Chapter(u.series, u.chapter) });
+                        // A folded row of a few opens its oldest unread; a long one, the series.
+                        act = Some(match logic::run_opens(&updates, &run) {
+                            Some(j) => Act::Chapter(u.series, updates[j].chapter),
+                            None => Act::Series(u.series),
+                        });
                     }
                     y += rh;
                 }
