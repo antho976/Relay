@@ -170,8 +170,8 @@ fn held_on(held: Option<(f32, f32)>, y: f32, h: f32, dy: f32) -> bool {
 fn cover(cx: &mut kit::Ctx, im: &mut crate::images::Images, s: &Series, x: f32, y: f32, w: f32, h: f32, r: f32, now: u64) {
     let of = CoverOf::Series(s.id);
     cx.c.rect(x, y, w, h, r, t::S1);
-    if im.cover(cx.c, of, now) {
-        cx.c.image_cover(&of.key(), x, y, w, h, r, Rgba::WHITE);
+    if let Some(key) = im.row(cx.c, of, now) {
+        cx.c.image_cover(&key, x, y, w, h, r, Rgba::WHITE);
     }
 }
 
@@ -442,8 +442,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                     let cw = rh;
                     let of = CoverOf::Series(u.series);
                     cx.c.rect(0.0, y, cw, rh, 0.0, t::S1);
-                    if app.images.cover(cx.c, of, now) {
-                        cx.c.image_cover(&of.key(), 0.0, y, cw, rh, 0.0, Rgba::WHITE.a(if read { 0.5 } else { 1.0 }));
+                    if let Some(key) = app.images.row(cx.c, of, now) {
+                        cx.c.image_cover(&key, 0.0, y, cw, rh, 0.0, Rgba::WHITE.a(if read { 0.5 } else { 1.0 }));
                     }
                     let tx = cw + 14.0;
                     let time = logic::clock_words(run.iter().map(|&j| updates[j].at).max().unwrap_or(u.at), offset);
@@ -792,8 +792,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 let cw = rh;
                 let of = CoverOf::Series(g.series);
                 cx.c.rect(0.0, y, cw, rh, 0.0, t::S1);
-                if app.images.cover(cx.c, of, now) {
-                    cx.c.image_cover(&of.key(), 0.0, y, cw, rh, 0.0, Rgba::WHITE);
+                if let Some(key) = app.images.row(cx.c, of, now) {
+                    cx.c.image_cover(&key, 0.0, y, cw, rh, 0.0, Rgba::WHITE);
                 }
                 let tx = cw + 14.0;
                 let right = if selecting.is_some() { WIDTH - PAD - 34.0 } else { WIDTH - PAD };
