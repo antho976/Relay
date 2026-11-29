@@ -48,6 +48,8 @@ pub struct Readings {
     pub offsite_at: i64,
     /// The last panic: when, and in what.
     pub panic: Option<(i64, String)>,
+    /// Series a rebuild didn't find again (`rebuild.rs`), waiting for "Wrong series?".
+    pub lost: usize,
     /// Sources failing for a day while series still read from them ([`sources_down`]).
     pub sources_down: Vec<SourceDown>,
     /// How many of the sources the server is set to use the extension list lacks.
@@ -144,6 +146,10 @@ pub fn alarms(r: &Readings) -> Vec<Alarm> {
     {
         out.push(Alarm { key: format!("panic:{at}"), text: format!("Something in Leaf's server broke ({what}); it carried on") });
     }
+    if r.lost > 0 {
+        let (n, s) = if r.lost == 1 { ("1 series".to_string(), "it") } else { (format!("{} series", r.lost), "each") };
+        out.push(Alarm { key: "lost".into(), text: format!("{n} weren't found again after Leaf's server was rebuilt: open {s} and use Wrong series?") });
+    }
     // Not while Suwayomi is down: then every source looks down, and that alarm says it already.
     if !suwa_down {
         for d in &r.sources_down {
@@ -237,19 +243,20 @@ impl Ctx {
         // Read under one lock, let go before the struct is built: a `self.store()` inside the
         // struct's fields would hold the lock while the next field asks for it (2026-11-28: that
         // froze every request on the live server).
-        let (pass_at, backup_at, disk_stuck, panic, health, on, ext_missing, ext_failing_since, anilist_bad_since) = {
+        let (pass_at, backup_at, disk_stuck, panic, lost, health, on, ext_missing, ext_failing_since, anilist_bad_since) = {
             let st = self.store();
             let get = |k: &str| st.get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
             let panic = st.get("panic").and_then(|v| {
                 let (at, what) = v.split_once('|')?;
                 Some((at.parse().ok()?, what.to_string()))
             });
+            let lost = st.works().iter().filter(|w| w.manga_id < 0).count();
             let mut on: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
             for w in st.works() {
                 *on.entry(w.source).or_default() += 1;
             }
             let ext_missing = st.get("ext_missing").map_or(0, |v| v.split('\n').filter(|n| !n.is_empty()).count() as u32);
-            (get("pass_at"), get("backup_at"), st.get("disk_stuck").is_some(), panic, st.health(), on, ext_missing, get("ext_failing"), get("anilist_bad"))
+            (get("pass_at"), get("backup_at"), st.get("disk_stuck").is_some(), panic, lost, st.health(), on, ext_missing, get("ext_failing"), get("anilist_bad"))
         };
         let sources_down = sources_down(&health, &on, |name| self.budget.paused(name, now).is_some(), now);
         Readings {
@@ -262,6 +269,7 @@ impl Ctx {
             backup_at,
             offsite_at: self.offsite_at(),
             panic,
+            lost,
             sources_down,
             ext_missing,
             ext_failing_since,

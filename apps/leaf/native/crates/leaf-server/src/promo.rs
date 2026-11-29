@@ -177,7 +177,10 @@ impl Ctx {
     pub fn page_out(&self, chapter: i64, n: u32, skip: bool) -> Result<PageOut, String> {
         let list = self.pages(chapter)?;
         let edge = near_edge(n, list.urls.len() as u32);
-        let known = self.seen().known(chapter, n);
+        // Hashes are kept by the chapter the pages are (another copy's, for a chapter read
+        // elsewhere): what page 0 was on the first source says nothing of page 0 on another.
+        let key = list.chapter;
+        let known = self.seen().known(key, n);
         if skip && let Some(h) = known {
             let promo = self.seen().is_promo(h);
             if promo {
@@ -189,23 +192,25 @@ impl Ctx {
             // A source that sent zeros for a picture (MangaFire's chapter 58 of Return of the
             // Frozen Player, 2026-11-26): an error the phone can act on, not a page it can't
             // decode; a copy downloaded blank goes, so the next ask is the source's again.
+            // The download is the list's own chapter's: another copy's for a chapter read elsewhere.
             if list.local {
-                let _ = self.download(chapter, false);
+                let _ = self.download(list.chapter, false);
+                self.forget_pages(chapter);
             }
             return Err(BLANK_PAGE.to_string());
         }
         if edge && known.is_none() {
             match dhash(&bytes) {
                 Some(h) => {
-                    self.seen().record(chapter, n, h);
-                    self.store().add_page_hash(chapter, n, h, &list.source, now_ms());
+                    self.seen().record(key, n, h);
+                    self.store().add_page_hash(key, n, h, &list.source, now_ms());
                     let promo = self.seen().is_promo(h);
                     if skip && promo {
                         return Ok(PageOut::Skip);
                     }
                 }
                 // Plain: remembered as such, so it is not decoded again.
-                None => self.seen().record(chapter, n, PLAIN_PAGE),
+                None => self.seen().record(key, n, PLAIN_PAGE),
             }
         }
         Ok(PageOut::Bytes(bytes, kind))
@@ -214,7 +219,8 @@ impl Ctx {
     /// `POST /v1/pages/hide`: the page's hash (kept, else from one fetch of the page through its
     /// source's budget) joins the pages hidden by hand. Answers how many there are.
     pub fn hide_page(&self, chapter: i64, n: u32) -> Result<u32, String> {
-        let known = self.seen().known(chapter, n).filter(|h| *h != PLAIN_PAGE);
+        let key = self.listed_as(chapter);
+        let known = self.seen().known(key, n).filter(|h| *h != PLAIN_PAGE);
         let h = match known {
             Some(h) => h,
             None => {
@@ -222,16 +228,22 @@ impl Ctx {
                 dhash(&bytes).ok_or("That page is too plain to recognise others by")?
             }
         };
-        self.seen().hide(chapter, n, h);
-        self.store().hide_page(chapter, n, h, now_ms());
+        self.seen().hide(key, n, h);
+        self.store().hide_page(key, n, h, now_ms());
         Ok(self.seen().hidden_count())
     }
 
     /// `DELETE /v1/pages/hide`: one page's hiding undone, or (None) every one.
     pub fn unhide_page(&self, which: Option<(i64, u32)>) -> u32 {
+        let which = which.map(|(c, n)| (self.listed_as(c), n));
         self.seen().unhide(which);
         self.store().unhide_page(which);
         self.seen().hidden_count()
+    }
+
+    /// The chapter whose pages a chapter's kept list is (itself when none is kept): asks nothing.
+    fn listed_as(&self, chapter: i64) -> i64 {
+        self.pages.lock().unwrap_or_else(|p| p.into_inner()).get(&chapter).map_or(chapter, |l| l.chapter)
     }
 
     pub fn hidden_count(&self) -> u32 {
@@ -240,7 +252,7 @@ impl Ctx {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -248,6 +260,61 @@ mod tests {
         assert!(blank(&vec![0u8; 404_770]));
         assert!(!blank(b"RIFF\x00\x00\x00\x00WEBP"));
         assert!(!blank(&[]));
+    }
+
+    /// A Suwayomi that answers every page with `page` and keeps each GraphQL request it is sent.
+    pub(crate) fn fake_suwayomi(page: Vec<u8>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = asked.clone();
+        std::thread::spawn(move || {
+            for mut rq in server.incoming_requests() {
+                let mut body = String::new();
+                let _ = std::io::Read::read_to_string(rq.as_reader(), &mut body);
+                let answer = if rq.url() == "/api/graphql" {
+                    kept.lock().unwrap().push(body);
+                    br#"{"data":{}}"#.to_vec()
+                } else {
+                    page.clone()
+                };
+                let _ = rq.respond(tiny_http::Response::from_data(answer));
+            }
+        });
+        (addr, asked)
+    }
+
+    /// Chapter 10 read elsewhere: its pages are chapter 20's, another copy of the same number,
+    /// downloaded there.
+    fn moved_ctx(page: Vec<u8>, name: &str) -> (Ctx, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let (addr, asked) = fake_suwayomi(page);
+        let c = Ctx { suwa: crate::suwa::Suwa::new(&addr), ..Ctx::for_test(std::env::temp_dir().join(format!("leaf-{name}-{}", std::process::id()))) };
+        let list = crate::autopilot::PageList { urls: vec!["/api/v1/manga/2/chapter/5/page/0".into()], source: "Asura Scans".into(), local: true, chapter: 20 };
+        c.pages.lock().unwrap().insert(10, list);
+        (c, asked)
+    }
+
+    #[test]
+    fn what_a_page_was_on_one_source_is_not_said_of_another_copys_page() {
+        // Page 0 of chapter 10 was a scanlator's credits page on its first source, hidden by
+        // hand; read elsewhere, page 0 is the story's (review 2026-11-28, #8).
+        let story = encode(&page(720, 1100, 2), image::ImageFormat::Png);
+        let credits = dhash(&encode(&page(720, 1100, 4), image::ImageFormat::Png)).unwrap();
+        assert!(hamming(credits, dhash(&story).unwrap()) > NEAR);
+        let (c, _) = moved_ctx(story, "promo");
+        c.seen().hide(10, 0, credits);
+        assert!(matches!(c.page_out(10, 0, true), Ok(PageOut::Bytes(..))), "the other copy's page 0 is shown");
+        assert!(c.seen().known(20, 0).is_some(), "and hashed as chapter 20's, the chapter it is");
+    }
+
+    #[test]
+    fn a_blank_page_of_a_chapter_read_elsewhere_deletes_the_copy_it_came_from() {
+        let (c, asked) = moved_ctx(vec![0; 2048], "blank");
+        assert_eq!(c.page_out(10, 0, false).err().as_deref(), Some(BLANK_PAGE));
+        let asked = asked.lock().unwrap();
+        let deletes: Vec<&String> = asked.iter().filter(|b| b.contains("deleteDownloadedChapters")).collect();
+        assert!(deletes.len() == 1 && deletes[0].contains(r#""i":[20]"#), "the copy's download goes, not chapter 10's: {asked:?}");
+        assert!(c.pages.lock().unwrap().get(&10).is_none(), "and the list with it: the next ask is the source's again");
     }
 
     /// A comic-ish page: bands and blocks of colour, `seed` choosing which.
