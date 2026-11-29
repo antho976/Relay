@@ -260,6 +260,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let zoom_cover = (has_cover && !covered && cx.tap(px, py, pw, ph)).then_some(of);
     let mut y = py + ph + 22.0;
     let mut act: Option<Act> = None;
+    // Your place in the chapters, to scroll to (content units).
+    let mut jump: Option<f32> = None;
     let mut sweep_rows: Vec<crate::sweep::Row> = Vec::new();
     let mut retry = false;
     let mut flip = false;
@@ -476,6 +478,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 if !covered && cx.tap(WIDTH - PAD - 34.0 - ow, y - 12.0, ow + 34.0 + PAD, ht.lh() + 24.0) {
                     flip = true;
                 }
+                // Where a jump to your place goes in this line, drawn once the rows say where it is.
+                let jump_at = (x0 + cx.c.measure(&logic::chapters_words(n), ht) + 12.0, y, WIDTH - PAD - 34.0 - ow - 12.0);
                 y += ht.lh() + 12.0;
                 // Unread chapters before the furthest read: holes left by progress brought from
                 // elsewhere, filled with one tap.
@@ -506,6 +510,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 let view_bottom = -cx.c.dy + cx.c.h + 60.0;
                 let current = cont.as_ref().map(|c| c.index);
                 let mut thumbs: Vec<(i64, bool)> = Vec::new();
+                let mut here_y: Option<f32> = None;
                 // Paid episodes ahead: a row at the newest end.
                 let paid_row = |cx: &mut kit::Ctx, y: f32, p: &leaf_proto::PaidAhead| -> Option<String> {
                     let (px, py) = (x0, y + (PAID_H - PIC.1) / 2.0);
@@ -554,6 +559,9 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                     let h = if matches!(row, Row::Gap(_)) { GAP_H } else { ROW_H };
                     if let Row::Chapter(i) = &row {
                         sweep_rows.push(crate::sweep::Row { id: d.chapters[*i].id, y, h });
+                        if current == Some(*i) {
+                            here_y = Some(y);
+                        }
                     }
                     if y + h < view_top || y > view_bottom {
                         y += h;
@@ -705,6 +713,24 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                         }
                     }
                     y += h;
+                }
+                // A long list, your place off the screen: "Ch. 1241 ↓" by the count takes you there.
+                if let Some(hy) = here_y.filter(|hy| n > 40 && (*hy + ROW_H < -cx.c.dy + 120.0 || *hy > -cx.c.dy + cx.c.h - BAR_H))
+                    && let Some(k) = cont.as_ref()
+                {
+                    let (jx, jy, room) = jump_at;
+                    let jt = Text::new(13.0, t::INK).medium();
+                    let words = format!("Ch. {}", logic::num(d.chapters[k.index].number));
+                    let jw = cx.c.measure(&words, jt) + 12.0 + 24.0;
+                    if jw <= room - jx {
+                        let (bx, by) = (jx, jy + (ht.lh() - 28.0) / 2.0);
+                        cx.c.rect(bx, by, jw, 28.0, 14.0, if cx.pressed(bx, by, jw, 28.0) { t::S3 } else { t::S2 });
+                        cx.c.text(&words, bx + 12.0, by + (28.0 - jt.lh()) / 2.0, jt);
+                        cx.c.icon(if hy < -cx.c.dy { "arrow-up" } else { "arrow-down" }, bx + jw - 16.0, by + 14.0, 13.0, t::INK2);
+                        if !covered && selecting.is_none() && cx.tap(bx, by - 8.0, jw, 44.0) {
+                            jump = Some(hy);
+                        }
+                    }
                 }
                 if oldest && let Some(p) = &paid {
                     if let Some(u) = paid_row(&mut cx, y, p).filter(|_| !covered && selecting.is_none()) {
@@ -1048,6 +1074,10 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     }
     let waiting_alts = st.alternatives && app.alternatives.get(&id).is_some_and(|l| l.loading) || st.repinning;
     app.page_end(&pg, bottom);
+    if let Some(hy) = jump {
+        let sc = app.scroll();
+        sc.off = (hy - 240.0).clamp(0.0, sc.max.max(0.0));
+    }
     // A long press and drag on the chapters selects (or lets go of) every one it passes; not while
     // Readers also like shows.
     let swept = if also_tab {
