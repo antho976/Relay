@@ -344,7 +344,10 @@ pub fn preview_of(m: &Manga, prefs: &[String]) -> Value {
 pub fn detail_of(w: &Work, m: &Manga, extras: &[Manga], prefs: &[String]) -> SeriesDetail {
     use std::collections::HashSet;
     let floor = |n: f64| n.floor() as i64;
-    let own: HashSet<i64> = m.chapters.iter().filter(|c| c.number >= 0.0).map(|c| floor(c.number)).collect();
+    // The whole numbers the own source has (a part, 23.5, is not chapter 23), and every number
+    // it has: a linked copy fills a whole number it lacks, and a part it lacks of one it lacks.
+    let own: HashSet<i64> = m.chapters.iter().filter(|c| c.number >= 0.0 && c.number.fract() == 0.0).map(|c| floor(c.number)).collect();
+    let own_exact: HashSet<u64> = m.chapters.iter().map(|c| c.number.to_bits()).collect();
     let mut from: HashMap<i64, &str> = HashMap::new();
     let mut pool: Vec<&crate::suwa::Ch> = m.chapters.iter().collect();
     let mut taken: HashSet<i64> = HashSet::new();
@@ -355,7 +358,7 @@ pub fn detail_of(w: &Work, m: &Manga, extras: &[Manga], prefs: &[String]) -> Ser
         let mut added: HashSet<i64> = HashSet::new();
         for c in pick_copies(&copies) {
             let f = floor(c.number);
-            if own.contains(&f) || (taken.contains(&f) && !added.contains(&f)) {
+            if own.contains(&f) || own_exact.contains(&c.number.to_bits()) || (taken.contains(&f) && !added.contains(&f)) {
                 continue;
             }
             if let Some(ch) = e.chapters.iter().find(|x| x.id == c.id) {
@@ -2360,6 +2363,20 @@ mod tests {
         assert_eq!(plausible_latest(&[200.0]), Some(200.0), "a source with one chapter still has a latest");
         assert_eq!(plausible_latest(&(300..=350).chain(1..=10).map(f64::from).collect::<Vec<_>>()), Some(350.0));
         assert_eq!(plausible_latest(&[]), None);
+    }
+
+    #[test]
+    fn a_part_chapter_on_its_own_source_does_not_hide_the_whole_one_a_linked_copy_has() {
+        // 22, 23.5, 24: chapter 23 is on the linked copy, and was never shown, nor a gap
+        // (review 2026-11-28, #6).
+        let own: Vec<f64> = (1..=22).map(f64::from).chain([23.5]).chain((24..=30).map(f64::from)).collect();
+        let other: Vec<f64> = (1..=30).map(f64::from).chain([23.5, 24.5]).collect();
+        let d = detail_of(&work(), &manga(1, "MangaDex", &own, &[]), &[manga(2, "Asura Scans", &other, &[])], &prefs());
+        let numbers: Vec<f64> = d.chapters.iter().map(|c| c.number).collect();
+        assert_eq!(numbers.iter().filter(|n| **n == 23.0).count(), 1, "{numbers:?}");
+        assert_eq!(numbers.iter().filter(|n| **n == 23.5).count(), 1, "the part is the own source's alone: {numbers:?}");
+        assert!(!numbers.contains(&24.5), "a part of a whole number the own source has stays its business");
+        assert_eq!(d.chapters.iter().find(|c| c.number == 23.0).and_then(|c| c.from.as_deref()), Some("Asura Scans"));
     }
 
     #[test]
