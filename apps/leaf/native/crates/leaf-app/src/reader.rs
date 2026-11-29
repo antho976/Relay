@@ -49,6 +49,43 @@ const END_H: f32 = 240.0;
 /// "Next up" under the end's key (which ends 168 down it): its label, the row and room after.
 const NEXT_AT: f32 = 204.0;
 const NEXT_H: f32 = NEXT_AT - END_H + 28.0 + 72.0 + 48.0;
+/// Under the end's key (which ends 168 down it), the rows [`EndExtras`] adds: the bell's, then the
+/// chapters sold on Webtoon.
+const EXTRA_AT: f32 = 192.0;
+const BELL_ROW_H: f32 = 56.0;
+const PAID_ROW_H: f32 = 64.0;
+
+/// What the end of the newest chapter says beside "That's the latest chapter" (features.md #4):
+/// when the next one usually comes, a key for the bell when it is off, and the chapters sold ahead
+/// on Webtoon. From what the app already holds: nothing is asked for it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EndExtras {
+    /// "New chapter usually Wednesday" ([`crate::rhythm::words`]).
+    pub usual: Option<String>,
+    /// The bell is off: the key offers the chapter after the newest ("Tell me when 85 comes").
+    pub bell_for: Option<f64>,
+    pub paid: Option<leaf_proto::PaidAhead>,
+}
+
+impl EndExtras {
+    /// The height its rows add to the end.
+    pub fn h(&self) -> f32 {
+        let bell = if self.bell_for.is_some() { BELL_ROW_H } else { 0.0 };
+        bell + if self.paid.is_some() { PAID_ROW_H } else { 0.0 }
+    }
+
+    /// For the series `r` reads, from the library, the series' extras and its paid row.
+    pub fn of(app: &App, r: &Reader, now_ms: i64) -> EndExtras {
+        if r.local.is_some() || r.series <= 0 {
+            return EndExtras::default();
+        }
+        let s = app.library.data.as_ref().and_then(|l| l.iter().find(|s| s.id == r.series));
+        let ongoing = s.is_some_and(|s| s.status != "completed");
+        let usual = s.and_then(|s| app.more.get(&s.id).and_then(|m| crate::rhythm::words(&m.uploads, &s.status, now_ms, crate::shelf::zone_offset())));
+        let bell_for = s.filter(|s| ongoing && !s.bell).and_then(|_| r.chapters.last()).map(|c| c.number.floor() + 1.0);
+        EndExtras { usual, bell_for, paid: app.paid.get(&r.series).cloned() }
+    }
+}
 /// A chapter whose length did not come is asked again after this long, doubling each time up to
 /// [`COUNT_RETRY_MAX_NS`]: never once a frame.
 const COUNT_RETRY_NS: u64 = 5_000_000_000;
@@ -81,6 +118,9 @@ pub struct Reader {
     /// ([`logic::next_up`]); its chapters were asked for once the end came near.
     pub next_up: Option<(leaf_proto::Series, u32)>,
     next_asked: bool,
+    /// What the end says beside its key, looked at again at most once a second.
+    pub end: EndExtras,
+    end_ns: Option<u64>,
     gate: ProgressGate,
     /// The status bar's height (with the bars hidden, the camera cut-out's): headings keep clear of it.
     top_pad: f32,
@@ -163,7 +203,7 @@ impl Book for View<'_> {
                     _ => PLACEHOLDER_H,
                 }
             }
-            Item::End => END_H + if self.r.next_up.is_some() { NEXT_H } else { 0.0 },
+            Item::End => END_H + self.r.end.h() + if self.r.next_up.is_some() { NEXT_H } else { 0.0 },
         }
     }
 }
@@ -205,6 +245,8 @@ impl Reader {
             overlay: false,
             next_up: None,
             next_asked: false,
+            end: EndExtras::default(),
+            end_ns: None,
             gate,
             top_pad: 0.0,
             top_read: false,
@@ -255,6 +297,8 @@ impl Reader {
             overlay: false,
             next_up: None,
             next_asked: false,
+            end: EndExtras::default(),
+            end_ns: None,
             gate: ProgressGate::default(),
             top_pad: 0.0,
             top_read: false,
@@ -562,6 +606,10 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     let now = app.now_ns;
     r.top_pad = if r.top_read { r.top_pad.min(app.canvas.inset_top) } else { app.canvas.inset_top };
     r.top_read = true;
+    if r.end_ns.is_none_or(|at| now.saturating_sub(at) >= 1_000_000_000) {
+        r.end = EndExtras::of(app, r, crate::shelf::now_ms());
+        r.end_ns = Some(now);
+    }
     let mut page_act: Option<PageAct> = None;
     // The sheet after a long press holds every tap and drag from the strip under it.
     let sheet_open = r.hide_sheet.is_some();
@@ -884,7 +932,11 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                         None => "No chapters yet".into(),
                     };
                     c.text(&words, WIDTH / 2.0, y + 56.0, Text::new(ty::BODY, t::INK).semi().center());
-                    let sub = if r.local.is_some() { "Back to your library when you're done." } else { "New ones arrive in your library as your server finds them." };
+                    let sub = match &r.end.usual {
+                        _ if r.local.is_some() => "Back to your library when you're done.",
+                        Some(words) => words.as_str(),
+                        None => "New ones arrive in your library as your server finds them.",
+                    };
                     c.text(sub, WIDTH / 2.0, y + 84.0, Text::new(ty::CAPTION, t::INK3).center());
                     let (kw, kh) = (180.0, 44.0);
                     let (kx, ky) = (WIDTH / 2.0 - kw / 2.0, y + 124.0);
@@ -904,13 +956,61 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     if waiting_shown {
         app.wake_at(now + 33_000_000);
     }
+    // Under the end's key: the bell's key when it is off, and the chapters sold on Webtoon.
+    let mut bell = false;
+    let mut paid_url: Option<String> = None;
+    if let Some(ey) = end_at {
+        let cx = cx!(app);
+        let mut y = ey + EXTRA_AT;
+        let tappable = !overlay_tap && !zoomed;
+        if let Some(n) = r.end.bell_for {
+            let words = format!("Tell me when {} comes", logic::num(n));
+            let kt = Text::new(ty::UI, t::INK).semi();
+            let (kw, kh) = (cx.c.measure(&words, kt) + 24.0 + 26.0, 40.0);
+            let (kx, ky) = (WIDTH / 2.0 - kw / 2.0, y + (BELL_ROW_H - kh) / 2.0);
+            if tappable && cx.pressed(kx, ky, kw, kh) {
+                cx.c.rect(kx, ky, kw, kh, t::KEY_R, t::WASH);
+            }
+            cx.c.outline(kx, ky, kw, kh, t::KEY_R, 1.0, t::INK.a(0.28));
+            cx.c.icon("bell", kx + 12.0 + 8.0, ky + kh / 2.0, 16.0, t::INK2);
+            cx.c.text(&words, kx + 12.0 + 26.0, ky + (kh - kt.lh()) / 2.0, kt);
+            if tappable && cx.ui.tapped(kx, ky, kw, kh) {
+                bell = true;
+            }
+            y += BELL_ROW_H;
+        }
+        if let Some(p) = &r.end.paid {
+            let range = if p.from == p.to { format!("Chapter {}", logic::num(p.from)) } else { format!("Chapters {}–{}", logic::num(p.from), logic::num(p.to)) };
+            let kt = Text::new(13.0, t::INK).semi();
+            let (kw, kh) = (cx.c.measure("Open", kt) + 24.0, 34.0);
+            let (kx, ky) = (WIDTH - PAD - kw, y + (PAID_ROW_H - kh) / 2.0);
+            cx.c.icon("coins", PAD + 10.0, y + PAID_ROW_H / 2.0, 18.0, t::WARN);
+            let tx = PAD + 32.0;
+            let tt = Text::new(ty::UI, t::INK2);
+            cx.c.text_fit(&format!("{range} are on Webtoon (paid)"), tx, y + (PAID_ROW_H - tt.lh()) / 2.0, kx - 12.0 - tx, tt);
+            cx.c.outline(kx, ky, kw, kh, 8.0, 1.0, t::INK.a(0.28));
+            cx.c.text("Open", kx + 12.0, ky + (kh - kt.lh()) / 2.0, kt);
+            if tappable && cx.ui.tapped(0.0, y, WIDTH, PAID_ROW_H) {
+                paid_url = Some(p.url.clone());
+            }
+        }
+    }
+    if bell {
+        app.set_bell(r.series, true);
+        r.end_ns = None;
+    }
+    if let Some(u) = paid_url
+        && !app.host.open_url(&u)
+    {
+        app.toast("Nothing on this phone opens that link");
+    }
     if let (Some(ey), Some((s, left))) = (end_at, r.next_up.as_ref()) {
         if !r.next_asked && app.detail_for(s.id).is_none() {
             r.next_asked = true;
             app.ask(Job::Series(s.id));
         }
         let cx = cx!(app);
-        let y = ey + NEXT_AT;
+        let y = ey + NEXT_AT + r.end.h();
         cx.c.text("NEXT UP", PAD, y, Text::new(ty::SMALL, t::INK3).semi());
         let (ry, ch) = (y + 28.0, 72.0);
         if !overlay_tap && cx.pressed(0.0, ry, WIDTH, ch) {
