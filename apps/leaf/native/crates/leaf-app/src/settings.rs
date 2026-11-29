@@ -291,7 +291,7 @@ pub fn draw(cx: &mut Ctx, p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_
                 y,
                 w,
                 "Skip scanlator promo pages",
-                "The \u{201C}join our Discord\u{201D} and \u{201C}read only at\u{201D} pages groups put at a chapter's start or end are left out. A long press on a page hides it and the ones like it.",
+                "\u{201C}Join our Discord\u{201D} pages are left out. Hold a page to hide ones like it.",
                 p.prefs.skip_promo,
             );
             if tap {
@@ -610,6 +610,10 @@ pub fn draw(cx: &mut Ctx, p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_
 pub struct Index<'a> {
     pub label: &'a str,
     pub smart: crate::smart::SmartPrefs,
+    pub prefs: &'a ReadPrefs,
+    pub notify: &'a Notify,
+    /// What the chapters downloaded to this phone take, in bytes.
+    pub on_phone: u64,
     pub status: &'a Loaded<Status>,
     pub health: &'a Loaded<Vec<SourceHealth>>,
     pub server: &'a Loaded<crate::net::ServerInfo>,
@@ -623,10 +627,6 @@ pub fn index(cx: &mut Ctx, ix: Index, x: f32, mut y: f32, w: f32, now_ns: u64) -
     // The server, as an account would be: where it is and how it answered.
     let tt = Text::new(ty::BODY, t::INK).semi();
     let lt = Text::new(ty::CAPTION, t::INK3);
-    pub prefs: &'a ReadPrefs,
-    pub notify: &'a Notify,
-    /// What the chapters downloaded to this phone take, in bytes.
-    pub on_phone: u64,
     let (mut mark, mut line, mut ink) = status_line(ix.status);
     // The server's watch has something to say: the card says so, the Server page what.
     let alarms = ix.server.data.as_ref().map_or(0, |i| i.alarms.len());
@@ -715,19 +715,6 @@ fn row_value(part: Part, ix: &Index) -> (String, Rgba) {
             Some(false) => ("Off".into(), t::INK3),
             None => (String::new(), t::INK3),
         },
-        Part::Auto if ix.smart.on => (format!("On, {}", crate::space::size_words(ix.smart.room_mb as u64 * 1_000_000)), t::INK3),
-        Part::Auto => ("Off".into(), t::INK3),
-        Part::Backups => match &ix.server.data {
-            Some(i) if i.backup_at > 0 => (logic::ago(i.backup_at, ix.now_ms), t::INK3),
-            Some(_) => ("None yet".into(), t::WARN),
-            None => (String::new(), t::INK3),
-        },
-        _ => (String::new(), t::INK3),
-    }
-}
-
-/// How the server answered, in a line: a mark, the words, their colour. Empty while asking.
-fn status_line(status: &Loaded<Status>) -> (Option<Rgba>, String, Rgba) {
         // Every row says where it stands, as the server's rows do.
         Part::Reading => {
             let words = match (ix.prefs.trim_gutters, ix.prefs.skip_promo) {
@@ -743,6 +730,19 @@ fn status_line(status: &Loaded<Status>) -> (Option<Rgba>, String, Rgba) {
         Part::Notifications if ix.notify.summary => (format!("Daily at {}", logic::minute_words(ix.notify.summary_at)), t::INK3),
         Part::Notifications if ix.notify.quiet => (format!("Quiet {}\u{2013}{}", logic::minute_words(ix.notify.quiet_from), logic::minute_words(ix.notify.quiet_to)), t::INK3),
         Part::Notifications => ("As they come".into(), t::INK3),
+        Part::Auto if ix.smart.on => (format!("On, {}", crate::space::size_words(ix.smart.room_mb as u64 * 1_000_000)), t::INK3),
+        Part::Auto => ("Off".into(), t::INK3),
+        Part::Backups => match &ix.server.data {
+            Some(i) if i.backup_at > 0 => (logic::ago(i.backup_at, ix.now_ms), t::INK3),
+            Some(_) => ("None yet".into(), t::WARN),
+            None => (String::new(), t::INK3),
+        },
+        _ => (String::new(), t::INK3),
+    }
+}
+
+/// How the server answered, in a line: a mark, the words, their colour. Empty while asking.
+fn status_line(status: &Loaded<Status>) -> (Option<Rgba>, String, Rgba) {
     match (&status.data, &status.error) {
         (Some(s), _) => {
             let sources = match s.sources.len() {
@@ -883,9 +883,9 @@ fn server_part(cx: &mut Ctx, s: &Loaded<crate::net::ServerInfo>, x: f32, y0: f32
     }
     y += h;
     let rule = if r.cap_gb.is_some() {
-        "At 90% full, your server deletes the chapters you read longest ago, down to 80%. Never one you haven't read, nor the last two read of a series; a chapter deleted still opens, from its source."
+        "Past 90%, the chapters you read longest ago go, down to 80%. Unread ones stay, and a deleted one still opens."
     } else {
-        "No limit set: your server only deletes chapters 20 or more behind where you are in a series. Set a size, and at 90% full the ones you read longest ago go first."
+        "No limit: only chapters 20 or more behind your place are deleted."
     };
     y += cx.c.para(rule, x, y, w, small, 5) + 8.0;
     if r.cleaned_at > 0 && r.cleaned > 0 {

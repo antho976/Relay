@@ -434,7 +434,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             if also_tab {
                 y += 14.0;
                 let title = d.series.title.as_str();
-                let line = format!("From readers of {title} on AniList; only what your sources carry.");
+                let line = format!("From AniList readers of {title}");
                 y += cx.c.para(&line, x0, y, w, Text::new(12.5, t::INK3).line(1.4), 2) + 14.0;
                 match &also {
                     Some((Some(list), _, _)) if !list.is_empty() => {
