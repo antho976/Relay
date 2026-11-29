@@ -187,7 +187,10 @@ fn mark_read_verb(d: &SeriesDetail, sel: &BTreeSet<i64>) -> bool {
 
 pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     if app.fresh {
-        app.st.series = State::default();
+        // Opened (not back to the front: a screen timeout keeps the selection, a sheet, the tab).
+        if !app.back {
+            app.st.series = State::default();
+        }
         // Not again when it opened held for the answer it has (App::open_held).
         let just_answered = app.opened_asked.take() == Some(id);
         if !just_answered && !app.series.get(&id).is_some_and(|l| l.loading) {

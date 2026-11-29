@@ -104,7 +104,7 @@ enum Act {
 }
 
 pub fn draw(app: &mut App, series: i64, dt: f32) -> bool {
-    if app.fresh {
+    if app.fresh && !app.back {
         app.st.saved = State::default();
     }
     let list: Vec<Manifest> = app.saver.saved_of(series);

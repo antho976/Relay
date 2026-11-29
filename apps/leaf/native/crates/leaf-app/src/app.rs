@@ -451,6 +451,9 @@ pub struct App {
     pub refreshing: Option<Route>,
     /// True on the first frame a page shows (opened, or uncovered by Back).
     pub fresh: bool,
+    /// True on the first frame after Leaf came back to the front ([`App::resumed`]): `fresh` too, so
+    /// the page reads the server again, but what was open on it (a selection, a sheet) stays.
+    pub back: bool,
     pub server: Option<Server>,
     pub data: PathBuf,
     pub jobs: Jobs,
@@ -619,6 +622,7 @@ impl App {
             tab_scroll: Default::default(),
             refreshing: None,
             fresh: true,
+            back: false,
             server: config.server,
             jobs: Jobs::new(data.clone()),
             images,
@@ -824,6 +828,7 @@ impl App {
     /// The app came back to the front: a newer app is asked for (at most every 15 minutes), and,
     /// out of reach before, the server is tried again at once.
     pub fn resumed(&mut self) {
+        self.back = true;
         self.check_update();
         crate::online::probe(self, true);
     }
@@ -2456,6 +2461,7 @@ impl App {
 
     fn shown(&mut self) {
         self.fresh = true;
+        self.back = false;
         self.ui.reset();
         self.sweep.reset();
         // An update tapped before its series came opens only if the person is still where they
@@ -2876,6 +2882,7 @@ impl App {
         if self.route() == &route {
             self.fresh = false;
         }
+        self.back = false;
         self.typed_done = None;
         // With no waker (a test, the screenshot), frames keep coming while work is out.
         let working = self.images.pending() || self.jobs.running() > 0 || self.shelf.busy();

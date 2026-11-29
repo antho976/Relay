@@ -3135,3 +3135,40 @@ fn a_list_is_named_filled_ordered_and_put_on_home() {
     step(&mut app, &mut t);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Coming back to the front (`MainEvent::Resume`: `fresh`, then `resumed`) reads the series again
+/// but keeps what was open on its page: a screen timeout or a look at another app doesn't drop a
+/// selection made for Download/Delete/Mark read, a sheet, the full-screen cover or the tab. Opened
+/// again, the page starts afresh. The same holds for a series' Downloads page.
+#[test]
+fn coming_back_to_the_front_keeps_a_selection_on_the_series_page() {
+    let (mut app, mut t, dir) = app("resume-select");
+    app.series.insert(1, loaded(detail(1, 10)));
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    app.st.series.select = Some([1007, 1008].into_iter().collect());
+    app.st.series.also = true;
+    step(&mut app, &mut t);
+    // The screen went off and on: Pause, then Resume, as android.rs has them.
+    app.paused();
+    app.fresh = true;
+    app.resumed();
+    step(&mut app, &mut t);
+    assert_eq!(app.st.series.select.as_ref().map(|s| s.len()), Some(2), "the selection was dropped coming back to the front");
+    assert!(app.st.series.also, "the tab flipped back");
+    assert!(!app.back && !app.fresh, "for one frame only");
+    // Back to it from another page: a page opened again starts afresh.
+    app.push(Route::Saved(1));
+    step(&mut app, &mut t);
+    app.st.saved.select = Some([1005].into_iter().collect());
+    app.fresh = true;
+    app.resumed();
+    step(&mut app, &mut t);
+    assert_eq!(app.st.saved.select.as_ref().map(|s| s.len()), Some(1), "Downloads dropped its selection coming back to the front");
+    while app.route() != &Route::Series(1) {
+        assert!(app.back());
+    }
+    step(&mut app, &mut t);
+    assert_eq!((app.st.series.select.clone(), app.st.series.also), (None, false), "shown again, it starts afresh");
+    let _ = std::fs::remove_dir_all(dir);
+}
