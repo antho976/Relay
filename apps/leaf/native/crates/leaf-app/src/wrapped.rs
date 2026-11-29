@@ -117,8 +117,7 @@ fn cover(cx: &mut kit::Ctx, im: &mut crate::images::Images, id: i64, x: f32, y: 
 
 fn day_words(d: i64) -> String {
     const WD: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-    let (_, m, dd) = ws::date_of_day(d);
-    format!("{} {} {dd}", WD[crate::rhythm::weekday(d) as usize], ws::MONTHS[(m - 1) as usize])
+    format!("{}, {}", WD[crate::rhythm::weekday(d) as usize], short_date(d))
 }
 
 fn short_date(d: i64) -> String {
@@ -320,7 +319,7 @@ fn draw_card(cx: &mut kit::Ctx, im: &mut crate::images::Images, p: &Period, s: &
             y += words(cx.c, "You read", y, 20.0, true) + 4.0;
             y += big(cx.c, &group(s.chapters), y, 112.0) + 4.0;
             y += words(cx.c, if p.month.is_some() { "chapters" } else { "chapters this year" }, y, 26.0, false) + 8.0;
-            let per = s.chapters as f32 / p.days().max(1) as f32;
+            let per = s.chapters as f32 / s.counted_days(p, crate::shelf::day_of(crate::shelf::now_ms())) as f32;
             let mut line = format!("{per:.1} a day.");
             if let Some(v) = ws::versus_words(s.chapters, s.before, &p.before().name()) {
                 line = format!("{line} {v}.");
@@ -490,7 +489,9 @@ fn draw_card(cx: &mut kit::Ctx, im: &mut crate::images::Images, p: &Period, s: &
             let mut y = y0;
             let total = s.comic_secs + s.book_secs;
             y += words(cx.c, "Time reading", y, 20.0, true) + 4.0;
-            y += big(cx.c, &format!("About {}", ws::hours_words(total)), y, 64.0) + 10.0;
+            // From 10 hours the figure is whole hours already, said plainly so it holds one line.
+            let figure = if total >= 10 * 3600 { ws::hours_words(total) } else { format!("About {}", ws::hours_words(total)) };
+            y += big(cx.c, &figure, y, 64.0) + 10.0;
             if let Some(w) = ws::hour_words(&s.hours) {
                 words(cx.c, &w, y, 22.0, false);
             }
