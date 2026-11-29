@@ -257,7 +257,14 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     let updates_state = (app.updates.loading && app.updates.data.is_none(), app.updates.error.clone().filter(|_| app.updates.data.is_none()));
     let belled_only = !app.updates_all;
     let query = app.st.space.query.clone();
-    let filtered = tab != DOWNLOADS;
+    // The find field, only with something to find in.
+    let nothing = query.trim().is_empty()
+        && match tab {
+            UPDATES => updates.is_empty(),
+            LISTS => app.lists.data.as_ref().is_some_and(|l| l.is_empty()),
+            _ => series.is_empty() && app.shelf.books.is_empty(),
+        };
+    let filtered = tab != DOWNLOADS && !nothing;
     let top_h = if filtered { TOP + FIELD } else { TOP };
     let today = shelf::day_of(now_ms_());
     let offset = shelf::zone_offset();
@@ -491,8 +498,11 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             if !query.trim().is_empty() {
                 words = vec![format!("{found} of {} found", series.len() + books.len())];
             }
+            // Said as Following says its count; nothing at all, the empty state says so alone.
             y += 12.0;
-            cx.c.text_fit(&words.join(" · ").to_uppercase(), x0, y, w, Text::new(ty::SMALL, t::INK3).semi());
+            if !(series.is_empty() && books.is_empty()) {
+                cx.c.text_fit(&words.join(" · "), x0, y, w, Text::new(ty::UI, t::INK2));
+            }
             y += 30.0;
             // What is being read here, last read first (a belled series' new chapter as of when it
             // came); then what is partway through but never opened here, fewest chapters left
@@ -711,7 +721,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 let paused = app.more.get(&s.id).filter(|m| crate::rhythm::on_break(&m.uploads, &s.status, crate::shelf::now_ms())).and_then(|m| crate::rhythm::words(&m.uploads, &s.status, crate::shelf::now_ms(), offset));
                 let updated = match paused {
                     Some(w) => w,
-                    None if s.updated_at > 0 => format!("{} Updated", logic::local_date(s.updated_at)),
+                    None if s.updated_at > 0 => format!("Updated {}", logic::local_date(s.updated_at)),
                     None => format!("Added {}", logic::local_date(s.added_at)),
                 };
                 cx.c.text_fit(&updated, tx, ty0 + title_t.lh() + 5.0, tw, line_t);
@@ -896,7 +906,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             let mut q = st.query.clone();
             let clear_w = if q.is_empty() { 0.0 } else { 40.0 };
             let hint = match tab {
-                UPDATES => "Find in updates",
+                UPDATES => "Find in Updates",
                 RECENT => "Find in Recent",
                 LISTS => "Find in Lists",
                 _ => "Find in Following",

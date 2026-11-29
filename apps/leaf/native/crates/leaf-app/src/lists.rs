@@ -162,8 +162,8 @@ pub fn tab(cx: &mut Ctx, im: &mut crate::images::Images, lists: &Loaded, library
         (n, true) => format!("{n} lists"),
         (n, false) => format!("{} of {n} found", shown.len()),
     };
-    cx.c.text(&words, x0, y + (head_h - ht.lh()) / 2.0, ht);
     if !all.is_empty() {
+        cx.c.text(&words, x0, y + (head_h - ht.lh()) / 2.0, ht);
         let (_, tapped) = kit::pill(cx, WIDTH - PAD, y + (head_h - 32.0) / 2.0, "New list", false);
         if tapped {
             *act = Some(TabAct::New);
