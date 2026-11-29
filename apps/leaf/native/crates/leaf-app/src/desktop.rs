@@ -695,6 +695,27 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             let key = arg(args, "--period").unwrap_or_else(|| "month:2026-11".into());
             app.st.wrapped.period = crate::wrapped_stats::Period::parse(&key);
             app.st.wrapped.at = arg(args, "--card").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+            // `--fake-history 1`: a made-up month of reading (series 1 to 3), no server needed.
+            if arg(args, "--fake-history").is_some()
+                && let Some(p) = app.st.wrapped.period
+            {
+                fake_comic(&mut app, 1, 80);
+                if let Some(l) = &mut app.library.data {
+                    let base = l[0].clone();
+                    l.push(leaf_proto::Series { id: 2, title: "Return of the Mount Hua Sect".into(), ..base.clone() });
+                    l.push(leaf_proto::Series { id: 3, title: "Nano Machine".into(), ..base });
+                }
+                let day = 86_400_000;
+                let mut reads = Vec::new();
+                for d in 0..24i64 {
+                    for k in 0..(1 + d % 4) {
+                        let series = 1 + (d + k) % 3;
+                        reads.push(leaf_proto::HistoryRead { series, number: (d * 3 + k) as f64, at: (p.from + d) * day + 20 * 3_600_000 + k * 1_200_000 });
+                    }
+                }
+                app.history.data = Some(reads);
+                app.history.live = true;
+            }
             app.push(Route::Wrapped(key));
         }
         _ if BOOK_SCREENS.contains(&screen.as_str()) => {
@@ -1031,6 +1052,13 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     gfx.upload_glyphs(&mut app.canvas.uploads);
     gfx.upload_images(&mut app.canvas.image_uploads);
     let pixels = gfx.render_to_pixels(w, h, &app.canvas.globals, app.clear_colour(), &app.canvas.insts, &app.canvas.batches);
+    // `--share 1` on Wrapped's Share card: the picture Share makes, saved under the data folder's
+    // exports/ as the desktop's share does.
+    if arg(args, "--share").is_some() {
+        let y0 = app.canvas.inset_top + 96.0;
+        app.capture = Some(crate::app::Capture { rect: crate::wrapped::share_panel(app.canvas.h, y0), name: "leaf-wrapped-shot.png".into(), text: String::new() });
+        app.captured(&pixels, w, h, gfx.bgra());
+    }
     if kept.is_none() {
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1151,6 +1179,12 @@ impl ApplicationHandler<()> for Windowed {
                 let (globals, clear) = (app.canvas.globals, app.clear_colour());
                 if !screen.frame(gfx, &globals, clear, &app.canvas.insts, &app.canvas.batches) {
                     self.next = Next::At(now_ns() + 16_000_000);
+                }
+                // A part of this frame to share as a picture (Wrapped): drawn again off screen.
+                if app.capture.is_some() {
+                    let (w, h) = (app.canvas.px_w as u32, app.canvas.px_h as u32);
+                    let pixels = gfx.render_to_pixels(w, h, &globals, clear, &app.canvas.insts, &app.canvas.batches);
+                    app.captured(&pixels, w, h, gfx.bgra());
                 }
                 return;
             }

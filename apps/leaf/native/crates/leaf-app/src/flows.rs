@@ -1674,6 +1674,35 @@ fn back_from_webtoon_its_page_asks_once_and_mark_read_counts_what_was_read_there
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn wrapped_share_asks_for_the_summary_as_a_picture_and_it_is_cut_from_the_frame() {
+    let (mut app, mut t, dir) = app("wrapped-share");
+    app.st.online.off = true;
+    let key = "month:2026-11".to_string();
+    let p = crate::wrapped_stats::Period::parse(&key).unwrap();
+    let day = 86_400_000;
+    app.history.data = Some((0..20).map(|d| leaf_proto::HistoryRead { series: 1 + d % 3, number: d as f64, at: (p.from + d) * day + 72_000_000 }).collect());
+    app.history.live = true;
+    app.st.wrapped.period = Some(p);
+    app.st.wrapped.at = 99;
+    app.push(Route::Wrapped(key));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    // The Share key, on the last card: the left half of the keys 112 units above the bottom.
+    let h = app.canvas.h;
+    let ky = h - app.canvas.inset_bottom - 112.0;
+    tap(&mut app, &mut t, crate::theme::PAD + 40.0, ky + 24.0);
+    let c = app.capture.clone().expect("Share asked for a picture of the summary");
+    assert_eq!(c.name, "leaf-wrapped-2026-11.png");
+    assert!(!c.text.is_empty(), "the words kept for when no picture can be made");
+    // The platform's frame, read back: the summary cut out and shared as a PNG.
+    let (w, hp) = (app.canvas.px_w as u32, app.canvas.px_h as u32);
+    let pixels = vec![200u8; (w * hp * 4) as usize];
+    app.captured(&pixels, w, hp, false);
+    assert!(app.capture.is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The places kept in a data folder, once the writer's thread has written one for `series`.
 fn kept_place(dir: &std::path::Path, series: i64, done: impl Fn(&crate::places::Place) -> bool) -> Option<crate::places::Place> {
     for _ in 0..400 {

@@ -654,6 +654,12 @@ fn android_main(android: AndroidApp) {
             if !s.frame(g, &globals, clear, &app.canvas.insts, &app.canvas.batches) {
                 next = Next::At(now_ns() + RETRY_NS);
             }
+            // A part of this frame to share as a picture (Wrapped): drawn again off screen, read back.
+            if app.capture.is_some() {
+                let (w, h) = (app.canvas.px_w as u32, app.canvas.px_h as u32);
+                let pixels = g.render_to_pixels(w, h, &globals, clear, &app.canvas.insts, &app.canvas.batches);
+                app.captured(&pixels, w, h, g.bgra());
+            }
         }
     }
 }
