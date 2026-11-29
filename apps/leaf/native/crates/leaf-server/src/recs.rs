@@ -176,16 +176,48 @@ pub struct Mine {
     pub last_read_at: i64,
     /// Your own rating, 1 to 5 stars.
     pub stars: Option<u8>,
+    /// The shelf you put it on ("dropped", "hold", …), if you chose one.
+    pub shelf: Option<String>,
+    /// How much you are into it now: each chapter read counts e^(−days ago / 7) ([`momentum`]).
+    pub momentum: f64,
+    /// Begun and left early: under [`EARLY_CHAPTERS`] read, nothing for [`LEFT_DAYS`], not finished.
+    pub left_early: bool,
 }
 
-/// How much a series of yours counts toward picks: by your stars (none counts as three), more
-/// when finished; one or two stars point nowhere.
+/// Momentum this high is a binge (ten chapters this week): it counts as five stars do.
+pub const BINGE: f64 = 6.0;
+/// This high (a few chapters lately): as four stars.
+pub const KEEN: f64 = 2.5;
+/// Fewer chapters read than this, and nothing for [`LEFT_DAYS`]: left early.
+pub const EARLY_CHAPTERS: f64 = 10.0;
+pub const LEFT_DAYS: i64 = 30;
+
+/// How much you are into a series now, from when its chapters were read (ms): each counts
+/// e^(−days ago / 7), as Auto downloads rank them on the phone (`smart::momentum`).
+pub fn momentum(read_at: impl IntoIterator<Item = i64>, now_ms: i64) -> f64 {
+    read_at.into_iter().filter(|at| *at > 0).map(|at| (-((now_ms - at).max(0) as f64 / 86_400_000.0) / 7.0).exp()).sum()
+}
+
+/// Whether a series read up to `upto`, last read at `last_read_at`, was left early.
+pub fn left_early(upto: Option<f64>, finished: bool, last_read_at: i64, now_ms: i64) -> bool {
+    upto.is_some_and(|u| u < EARLY_CHAPTERS) && !finished && last_read_at > 0 && now_ms - last_read_at >= LEFT_DAYS * 86_400_000
+}
+
+/// How much a series of yours counts toward picks. Your stars when you gave some (one or two
+/// point nowhere, four count 1.4, five 2); else what you did (features.md #5, 2026-11-28: the
+/// owner reads, and rarely rates): Dropped points nowhere, a binge counts as five stars, reading
+/// it lately as four, one left early half. More when finished.
 pub fn weight(s: &Mine) -> f64 {
     let by_stars = match s.stars {
         Some(1) | Some(2) => 0.0,
         Some(4) => 1.4,
         Some(5) => 2.0,
-        _ => 1.0,
+        Some(_) => 1.0,
+        None if s.shelf.as_deref() == Some("dropped") => 0.0,
+        None if s.momentum >= BINGE => 2.0,
+        None if s.momentum >= KEEN => 1.4,
+        None if s.left_early => 0.5,
+        None => 1.0,
     };
     by_stars * if s.finished { 1.5 } else { 1.0 }
 }
@@ -507,15 +539,23 @@ impl Ctx {
             };
             let mut names = vec![w.title.clone()];
             names.extend(self.store().aliases(w.id));
+            let now = now_ms();
+            let finished = d.series.status == "completed" && d.series.unread == 0;
+            // Suwayomi's own read times of the last two months: no site asked.
+            let extras = if read { self.extras(&w) } else { Vec::new() };
+            let reads = crate::autopilot::history_of(w.id, std::iter::once(&m).chain(extras.iter()), now - 60 * 86_400_000);
             out.push(Mine {
                 work: w.id,
                 title: w.title.clone(),
                 names,
                 al,
                 read,
-                finished: d.series.status == "completed" && d.series.unread == 0,
+                finished,
                 last_read_at: d.series.last_read_at,
                 stars: self.stars(w.id),
+                shelf: w.shelf.clone(),
+                momentum: momentum(reads.iter().map(|r| r.at), now),
+                left_early: left_early(d.series.read_upto, finished, d.series.last_read_at, now),
             });
         }
         out
@@ -816,9 +856,9 @@ mod tests {
 
     fn mine() -> Vec<Mine> {
         vec![
-            Mine { work: 101, title: "Nano Machine".into(), names: vec!["Nano Machine".into()], al: Some(1), read: true, finished: false, last_read_at: 50, stars: None },
-            Mine { work: 102, title: "Murim Login".into(), names: vec!["Murim Login".into()], al: Some(2), read: true, finished: true, last_read_at: 90, stars: None },
-            Mine { work: 103, title: "Junk to King".into(), names: vec!["Junk to King".into(), "Became the King by Scavenging".into()], al: None, read: false, finished: false, last_read_at: 0, stars: None },
+            Mine { work: 101, title: "Nano Machine".into(), names: vec!["Nano Machine".into()], al: Some(1), read: true, finished: false, last_read_at: 50, ..Default::default() },
+            Mine { work: 102, title: "Murim Login".into(), names: vec!["Murim Login".into()], al: Some(2), read: true, finished: true, last_read_at: 90, ..Default::default() },
+            Mine { work: 103, title: "Junk to King".into(), names: vec!["Junk to King".into(), "Became the King by Scavenging".into()], al: None, read: false, finished: false, last_read_at: 0, ..Default::default() },
         ]
     }
 
@@ -885,6 +925,35 @@ mod tests {
         assert_eq!(recent(&read, 3).iter().map(|(s, _)| s.work).collect::<Vec<_>>(), vec![102], "two stars: no rail");
         assert_eq!(weight(&low[0]), 0.0);
         assert_eq!(weight(&Mine { stars: Some(5), finished: true, ..Default::default() }), 3.0);
+    }
+
+    #[test]
+    fn without_stars_picks_weigh_what_you_did_with_a_series() {
+        let day = 86_400_000;
+        let now = 1000 * day;
+        // Ten chapters these last two days: a binge.
+        let binge = momentum((0..10).map(|i| now - (i % 2) * day), now);
+        assert!(binge >= BINGE, "{binge}");
+        // Four, three days ago: reading it lately, not a binge.
+        let lately = momentum([now - 3 * day; 4], now);
+        assert!((KEEN..BINGE).contains(&lately), "{lately}");
+        // Three hundred, three months ago: nothing now.
+        assert!(momentum([now - 90 * day; 300], now) < 1.0);
+        let m = |shelf: Option<&str>, momentum: f64, left_early: bool| Mine { shelf: shelf.map(str::to_string), momentum, left_early, ..Default::default() };
+        assert_eq!(weight(&m(Some("dropped"), binge, false)), 0.0, "dropped points nowhere, however it was read");
+        assert_eq!(weight(&m(None, binge, false)), 2.0);
+        assert_eq!(weight(&m(None, lately, false)), 1.4);
+        assert_eq!(weight(&m(None, 0.0, true)), 0.5);
+        assert_eq!(weight(&m(None, 0.0, false)), 1.0);
+        assert_eq!(weight(&Mine { stars: Some(3), ..m(Some("dropped"), 0.0, false) }), 1.0, "your stars come first");
+        assert!(left_early(Some(4.0), false, now - 40 * day, now));
+        assert!(!left_early(Some(4.0), false, now - 10 * day, now), "read lately");
+        assert!(!left_early(Some(40.0), false, now - 40 * day, now), "read far");
+        assert!(!left_early(Some(4.0), true, now - 40 * day, now), "a short series finished");
+        // A dropped series leads no "Because you read" rail.
+        let dropped = m(Some("dropped"), binge, false);
+        let w = WithRecs { media: Media::default(), recs: vec![] };
+        assert!(recent(&[(&dropped, &w)], 3).is_empty());
     }
 
     #[test]

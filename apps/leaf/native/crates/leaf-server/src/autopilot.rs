@@ -450,7 +450,7 @@ impl Ctx {
     }
 
     /// The work's linked copies on other sources, as Suwayomi last stored them.
-    fn extras(&self, w: &Work) -> Vec<Manga> {
+    pub(crate) fn extras(&self, w: &Work) -> Vec<Manga> {
         let links = self.store().links(w.id);
         links.into_iter().filter(|id| *id != w.manga_id).filter_map(|id| self.suwa.manga(id).ok()).collect()
     }
