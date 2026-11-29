@@ -177,7 +177,10 @@ impl Ctx {
     pub fn page_out(&self, chapter: i64, n: u32, skip: bool) -> Result<PageOut, String> {
         let list = self.pages(chapter)?;
         let edge = near_edge(n, list.urls.len() as u32);
-        let known = self.seen().known(chapter, n);
+        // Hashes are kept by the chapter the pages are (another copy's, for a chapter read
+        // elsewhere): what page 0 was on the first source says nothing of page 0 on another.
+        let key = list.chapter;
+        let known = self.seen().known(key, n);
         if skip && let Some(h) = known {
             let promo = self.seen().is_promo(h);
             if promo {
@@ -199,15 +202,15 @@ impl Ctx {
         if edge && known.is_none() {
             match dhash(&bytes) {
                 Some(h) => {
-                    self.seen().record(chapter, n, h);
-                    self.store().add_page_hash(chapter, n, h, &list.source, now_ms());
+                    self.seen().record(key, n, h);
+                    self.store().add_page_hash(key, n, h, &list.source, now_ms());
                     let promo = self.seen().is_promo(h);
                     if skip && promo {
                         return Ok(PageOut::Skip);
                     }
                 }
                 // Plain: remembered as such, so it is not decoded again.
-                None => self.seen().record(chapter, n, PLAIN_PAGE),
+                None => self.seen().record(key, n, PLAIN_PAGE),
             }
         }
         Ok(PageOut::Bytes(bytes, kind))
@@ -216,7 +219,8 @@ impl Ctx {
     /// `POST /v1/pages/hide`: the page's hash (kept, else from one fetch of the page through its
     /// source's budget) joins the pages hidden by hand. Answers how many there are.
     pub fn hide_page(&self, chapter: i64, n: u32) -> Result<u32, String> {
-        let known = self.seen().known(chapter, n).filter(|h| *h != PLAIN_PAGE);
+        let key = self.listed_as(chapter);
+        let known = self.seen().known(key, n).filter(|h| *h != PLAIN_PAGE);
         let h = match known {
             Some(h) => h,
             None => {
@@ -224,16 +228,22 @@ impl Ctx {
                 dhash(&bytes).ok_or("That page is too plain to recognise others by")?
             }
         };
-        self.seen().hide(chapter, n, h);
-        self.store().hide_page(chapter, n, h, now_ms());
+        self.seen().hide(key, n, h);
+        self.store().hide_page(key, n, h, now_ms());
         Ok(self.seen().hidden_count())
     }
 
     /// `DELETE /v1/pages/hide`: one page's hiding undone, or (None) every one.
     pub fn unhide_page(&self, which: Option<(i64, u32)>) -> u32 {
+        let which = which.map(|(c, n)| (self.listed_as(c), n));
         self.seen().unhide(which);
         self.store().unhide_page(which);
         self.seen().hidden_count()
+    }
+
+    /// The chapter whose pages a chapter's kept list is (itself when none is kept): asks nothing.
+    fn listed_as(&self, chapter: i64) -> i64 {
+        self.pages.lock().unwrap_or_else(|p| p.into_inner()).get(&chapter).map_or(chapter, |l| l.chapter)
     }
 
     pub fn hidden_count(&self) -> u32 {
@@ -282,6 +292,19 @@ mod tests {
         let list = crate::autopilot::PageList { urls: vec!["/api/v1/manga/2/chapter/5/page/0".into()], source: "Asura Scans".into(), local: true, chapter: 20 };
         c.pages.lock().unwrap().insert(10, list);
         (c, asked)
+    }
+
+    #[test]
+    fn what_a_page_was_on_one_source_is_not_said_of_another_copys_page() {
+        // Page 0 of chapter 10 was a scanlator's credits page on its first source, hidden by
+        // hand; read elsewhere, page 0 is the story's (review 2026-11-28, #8).
+        let story = encode(&page(720, 1100, 2), image::ImageFormat::Png);
+        let credits = dhash(&encode(&page(720, 1100, 4), image::ImageFormat::Png)).unwrap();
+        assert!(hamming(credits, dhash(&story).unwrap()) > NEAR);
+        let (c, _) = moved_ctx(story, "promo");
+        c.seen().hide(10, 0, credits);
+        assert!(matches!(c.page_out(10, 0, true), Ok(PageOut::Bytes(..))), "the other copy's page 0 is shown");
+        assert!(c.seen().known(20, 0).is_some(), "and hashed as chapter 20's, the chapter it is");
     }
 
     #[test]
