@@ -416,6 +416,30 @@ pub struct SourceHealth {
     pub blocked: bool,
 }
 
+/// A source in the order you prefer them, and whether it is on (`POST /v1/sources`, the whole
+/// list; features.md #3). A source turned off is neither searched nor compared: series on it stay
+/// until it fails.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SourcePref {
+    pub name: String,
+    pub on: bool,
+}
+
+/// `GET /v1/sources`: your sources in your order, then the others installed. `installed` false:
+/// one you listed that the extension list lacks.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SourceRow {
+    pub name: String,
+    pub on: bool,
+    pub installed: bool,
+}
+
+/// `POST /v1/sources/add`: a source from the extension list (`GET /v1/sources/catalog`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SourceAdd {
+    pub name: String,
+}
+
 /// `POST /v1/settings/anilist`: an AniList access token (None removes it).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AnilistToken {

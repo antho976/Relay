@@ -305,6 +305,27 @@ fn settings_is_an_index_whose_rows_open_their_pages_and_back_returns_to_it() {
 }
 
 #[test]
+fn a_tap_on_a_source_shows_its_keys_and_turn_off_and_move_change_the_list_sent() {
+    let (mut app, mut t, dir) = app("sources");
+    nowhere(&mut app);
+    let row = |name: &str, on: bool| leaf_proto::SourceRow { name: name.into(), on, installed: true };
+    app.push(Route::Connect);
+    app.push(Route::Setting(crate::settings::Part::Sources));
+    step(&mut app, &mut t);
+    app.sources.data = Some(vec![row("Asura Scans", true), row("MangaDex", true), row("Dead Site", true)]);
+    step(&mut app, &mut t);
+    let top = app.canvas.inset_top + 56.0 + 8.0;
+    tap(&mut app, &mut t, 200.0, top + 29.0);
+    assert_eq!(app.st.connect.source_open.as_deref(), Some("Asura Scans"), "its keys show");
+    // The keys under it, right to left: Turn off, Move down (the first has no Move up).
+    tap(&mut app, &mut t, WIDTH - crate::theme::PAD - 20.0, top + 58.0 + 4.0 + 16.0);
+    let on: Vec<(String, bool)> = app.sources.data.as_ref().unwrap().iter().map(|r| (r.name.clone(), r.on)).collect();
+    assert_eq!(on[0], ("Asura Scans".to_string(), false), "turned off at once, before the server answers");
+    assert_eq!(app.route(), &Route::Setting(crate::settings::Part::Sources), "a key is not a tap on the row under it");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn the_spotlight_cannot_be_dragged_and_a_vertical_drag_on_it_scrolls_the_page() {
     let (mut app, mut t, dir) = app_with("swipe", 12, 2340.0);
     // Picks under it, so the page is long enough to scroll.

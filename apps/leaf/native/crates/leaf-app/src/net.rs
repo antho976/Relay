@@ -352,6 +352,12 @@ pub enum Job {
     Shelf(i64, Option<String>),
     /// How each source is doing (`/v1/health`).
     Health,
+    /// Your sources in your order, on or off (`GET /v1/sources`), or that list kept (`POST`).
+    Sources(Option<Vec<leaf_proto::SourcePref>>),
+    /// The sources that can be added (`GET /v1/sources/catalog`).
+    SourceCatalog,
+    /// One added from that list (`POST /v1/sources/add`).
+    AddSource(String),
     /// The latest backup (`GET /v1/backup`), or one made now (`POST`).
     Backup(bool),
     /// An AniList token kept on the server, or removed (`POST /v1/settings/anilist`).
@@ -544,6 +550,10 @@ pub enum Done {
     ReadBefore(i64, Result<(), Fail>),
     Shelf(i64, Result<(), Fail>),
     Health(Result<Vec<SourceHealth>, Fail>),
+    /// Whether the list was being kept (a POST), and the list the server holds.
+    Sources(bool, Result<Vec<leaf_proto::SourceRow>, Fail>),
+    SourceCatalog(Result<Vec<String>, Fail>),
+    SourceAdded(String, Result<Vec<leaf_proto::SourceRow>, Fail>),
     Backup(Result<BackupFile, Fail>),
     /// Whether a token was set (true) or removed.
     Anilist(bool, Result<(), Fail>),
@@ -602,6 +612,9 @@ impl Done {
             Done::ReadBefore(_, r) => of(r),
             Done::Shelf(_, r) => of(r),
             Done::Health(r) => of(r),
+            Done::Sources(_, r) => of(r),
+            Done::SourceCatalog(r) => of(r),
+            Done::SourceAdded(_, r) => of(r),
             Done::Backup(r) => of(r),
             Done::Anilist(_, r) => of(r),
             Done::Alternatives(_, r) => of(r),
@@ -1119,6 +1132,26 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
                 None => no_server(),
             };
             send(Done::Health(r));
+        }
+        Job::Sources(list) => {
+            let kept = list.is_some();
+            let r = match (&server, list) {
+                (None, _) => no_server(),
+                (Some(s), None) => client.json(s, "/v1/sources"),
+                (Some(_), Some(l)) => post_json(client, &server, "/v1/sources", &l).and_then(|b| serde_json::from_slice(&b).map_err(|_| Fail::Garbled)),
+            };
+            send(Done::Sources(kept, r));
+        }
+        Job::SourceCatalog => {
+            let r = match &server {
+                Some(s) => client.json(s, "/v1/sources/catalog"),
+                None => no_server(),
+            };
+            send(Done::SourceCatalog(r));
+        }
+        Job::AddSource(name) => {
+            let r = post_json(client, &server, "/v1/sources/add", &leaf_proto::SourceAdd { name: name.clone() }).and_then(|b| serde_json::from_slice(&b).map_err(|_| Fail::Garbled));
+            send(Done::SourceAdded(name, r));
         }
         Job::Backup(now) => {
             let r = match &server {

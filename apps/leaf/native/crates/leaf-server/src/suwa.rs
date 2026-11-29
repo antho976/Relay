@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 /// A chapter in Suwayomi's download queue, with its source's name.
 pub type Queued = (i64, String);
 
+/// The extension list Mihon's community keeps, added when Suwayomi has none (`LEAF_EXTENSIONS_REPO`).
+pub const KEIYOUSHI: &str = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json";
+
 pub struct Suwa {
     base: String,
     agent: ureq::Agent,
@@ -288,6 +291,23 @@ impl Suwa {
             return Err("the extension list is empty".into());
         }
         Ok((done, missing))
+    }
+
+    /// The extension list (Suwayomi asks its repo, on GitHub: no manga site): the names of those in
+    /// `lang` or for all languages, not installed, not adult and not obsolete.
+    pub fn extension_names(&self, lang: &str) -> Result<Vec<String>, String> {
+        let d = self.gql("mutation{ fetchExtensions(input:{}){ extensions { name lang isInstalled isNsfw isObsolete } } }", json!({}))?;
+        let mut out: Vec<String> = d["fetchExtensions"]["extensions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| matches!(e["lang"].as_str(), Some(l) if l == lang || l == "all"))
+            .filter(|e| e["isInstalled"].as_bool() != Some(true) && e["isNsfw"].as_bool() != Some(true) && e["isObsolete"].as_bool() != Some(true))
+            .filter_map(|e| e["name"].as_str().map(str::to_string))
+            .collect();
+        out.sort_by_key(|n| n.to_lowercase());
+        out.dedup();
+        Ok(out)
     }
 
     pub fn delete_downloads(&self, chapter_ids: &[i64]) -> Result<(), String> {

@@ -564,7 +564,7 @@ impl Ctx {
     /// The sources searched for availability: `LEAF_REC_SOURCES` that are installed, else the
     /// first three installed.
     fn rec_sources(&self) -> Vec<crate::suwa::Source> {
-        let all = self.suwa.sources(&self.lang).unwrap_or_default();
+        let all = self.active_sources().unwrap_or_default();
         let picked: Vec<_> = all.iter().filter(|s| self.rec_source_names.iter().any(|r| r.eq_ignore_ascii_case(&s.name))).cloned().collect();
         if picked.is_empty() { all.into_iter().take(3).collect() } else { picked }
     }

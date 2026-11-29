@@ -35,6 +35,7 @@ mod phone;
 mod promo;
 mod rebuild;
 mod recs;
+mod sources;
 mod squeeze;
 mod store;
 mod suwa;
@@ -107,6 +108,7 @@ fn main() {
         store: store::Shared::new(store),
         lang: var("LEAF_LANG", "en"),
         prefs: var("LEAF_SOURCES", "Asura Scans,MangaDex").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+        roster: Mutex::new(Vec::new()),
         ahead: var("LEAF_AHEAD", "1").parse().unwrap_or(1),
         pages: Mutex::new(HashMap::new()),
         data: data.clone(),
@@ -128,6 +130,8 @@ fn main() {
         suwa_down_since: Default::default(),
     });
     ctx.restore_pauses();
+    // Your sources as set from the phone (`sources.rs`), else LEAF_SOURCES.
+    ctx.load_roster();
     ctx.load_thumbs();
     ctx.load_promo();
     let tick = Duration::from_secs(var("LEAF_TICK_SECS", "3600").parse().unwrap_or(3600).max(60));
@@ -136,7 +140,7 @@ fn main() {
     let pilot = ctx.clone();
     let quality: f32 = var("LEAF_WEBP_QUALITY", "60").parse().unwrap_or(60.0);
     let flaresolverr = std::env::var("LEAF_FLARESOLVERR").ok().filter(|v| !v.trim().is_empty());
-    let repo = var("LEAF_EXTENSIONS_REPO", "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json");
+    let repo = var("LEAF_EXTENSIONS_REPO", suwa::KEIYOUSHI);
     // `leaf-server rebuild <leaf-backup-….json> [--force]`: a lost Suwayomi built again from a
     // nightly backup (`rebuild.rs`), with the server stopped.
     if args.get(1).map(String::as_str) == Some("rebuild") {
@@ -163,7 +167,7 @@ fn main() {
             log(&format!("waiting for Suwayomi: {e}"));
             std::thread::sleep(Duration::from_secs(15));
         }
-        match ctx.suwa.ensure_extensions(&ctx.prefs, &ctx.lang, &repo) {
+        match ctx.suwa.ensure_extensions(&ctx.listed(), &ctx.lang, &repo) {
             Ok((added, _)) if !added.is_empty() => log(&format!("installed {}", added.join(", "))),
             Ok(_) => {}
             Err(e) => {
@@ -213,7 +217,7 @@ fn main() {
             // Until every preferred source's extension is in: a list that failed to load (no
             // network yet) is tried again a minute later rather than an hour.
             if !extensions_in {
-                match pilot.suwa.ensure_extensions(&pilot.prefs, &pilot.lang, &repo) {
+                match pilot.suwa.ensure_extensions(&pilot.listed(), &pilot.lang, &repo) {
                     Ok((added, missing)) => {
                         if !added.is_empty() {
                             log(&format!("installed {}", added.join(", ")));

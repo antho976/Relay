@@ -32,6 +32,9 @@
 //! | `POST /v1/series/{id}/merge` [`Merge`] | the other series made part of this one (its copies, bell, shelf and progress) |
 //! | `POST /v1/series/{id}/repin` [`Repin`] | reads it from another entry; answers [`Series`] |
 //! | `GET /v1/health` | `[SourceHealth]` |
+//! | `GET` / `POST /v1/sources` `[SourcePref]` | `[SourceRow]`: your sources in your order, on or off; a POST keeps the whole list sent (`sources.rs`) |
+//! | `GET /v1/sources/catalog` | `[name]`: sources the extension list has that can be added, kept an hour |
+//! | `POST /v1/sources/add` [`SourceAdd`] | installs it and puts it last, on; answers `[SourceRow]` |
 //! | `GET` / `POST /v1/backup` | the latest nightly backup / one made now (JSON) |
 //! | `POST /v1/settings/anilist` [`AnilistToken`] | sets or removes the AniList token |
 //! | `POST` / `DELETE /v1/chapters/{id}/download` | downloads a chapter on the server now, or removes it |
@@ -311,6 +314,10 @@ impl Api {
                 None => Err("search for what?".into()),
             },
             (Method::Get, ["v1", "search", "sources"]) => ctx.search_names(&Scope::Broad).map(|(broad, all)| json(&SearchSources { broad, all })),
+            (Method::Get, ["v1", "sources"]) => ctx.source_rows().map(|r| json(&r)),
+            (Method::Post, ["v1", "sources"]) => serde_json::from_str::<Vec<leaf_proto::SourcePref>>(body).map_err(|e| format!("sources: {e}")).and_then(|l| ctx.set_sources(&l)).map(|r| json(&r)),
+            (Method::Get, ["v1", "sources", "catalog"]) => ctx.source_catalog().map(|r| json(&r)),
+            (Method::Post, ["v1", "sources", "add"]) => serde_json::from_str::<leaf_proto::SourceAdd>(body).map_err(|e| format!("add: {e}")).and_then(|a| ctx.add_source(&a.name)).map(|r| json(&r)),
             (Method::Get, ["v1", "search", "suggest"]) => match query_param(url, "q").filter(|q| !q.trim().is_empty()) {
                 Some(q) => ctx.suggest(q.trim()).map(|t| json(&serde_json::json!({ "title": t }))),
                 None => Err("suggest for what?".into()),
@@ -458,7 +465,7 @@ mod tests {
             "/v1/status", "/v1/library", "/v1/events", "/v1/events?since=0", "/v1/updates", "/v1/health", "/v1/server", "/v1/lists",
             "/v1/history", "/v1/series/1/alternatives", "/v1/backup", "/v1/series/1", "/v1/duplicates", "/v1/series/1/cover",
             "/v1/covers/7", "/v1/search/sources", "/v1/pages/hidden", "/v1/chapters/1/pages", "/v1/chapters/1/pages/0",
-            "/v1/chapters/1/thumb", "/v1/recs", "/v1/recs/tagart/x", "/v1/app/latest",
+            "/v1/chapters/1/thumb", "/v1/recs", "/v1/recs/tagart/x", "/v1/app/latest", "/v1/sources", "/v1/sources/catalog",
         ];
         let post = [
             ("/v1/lists", r#"{"v":1,"lists":[]}"#), ("/v1/settings/disk", r#"{"gb":20}"#), ("/v1/series/1/rating", r#"{"stars":4}"#),
@@ -467,6 +474,7 @@ mod tests {
             ("/v1/chapters/1/download", "{}"), ("/v1/duplicates/dismiss", "[1,2]"), ("/v1/series/1/merge", r#"{"other":1}"#),
             ("/v1/pages/hide", "{}"), ("/v1/follow", "{}"), ("/v1/series/1/read", "{}"), ("/v1/chapters/1/progress", r#"{"page":1}"#),
             ("/v1/downloads", "[]"), ("/v1/series/1/download", "{}"), ("/v1/recs/1/hide", "{}"),
+            ("/v1/sources", r#"[{"name":"MangaDex","on":true}]"#), ("/v1/sources/add", r#"{"name":"X"}"#),
         ];
         let calls: Vec<(Method, String, String)> = get
             .iter()

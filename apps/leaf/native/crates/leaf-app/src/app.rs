@@ -502,6 +502,10 @@ pub struct App {
     /// The server's status, as Settings shows it (AniList).
     pub status: Loaded<Status>,
     pub health: Loaded<Vec<SourceHealth>>,
+    /// Your sources in your order, on or off (Settings › Sources, `sources.rs` on the server).
+    pub sources: Loaded<Vec<leaf_proto::SourceRow>>,
+    /// The sources that can be added, once Add a source asked.
+    pub source_catalog: Loaded<Vec<String>>,
     /// What the server says of itself (Settings › Server).
     pub server_info: Loaded<crate::net::ServerInfo>,
     /// Your lists ([`crate::lists`]), as edited here: each edit is numbered and sent whole; an
@@ -661,6 +665,8 @@ impl App {
             updates: Loaded::default(),
             status: Loaded::default(),
             health: Loaded::default(),
+            sources: Loaded::default(),
+            source_catalog: Loaded::default(),
             server_info: Loaded::default(),
             lists: Loaded::default(),
             lists_rev: 0,
@@ -1534,6 +1540,8 @@ impl App {
             Job::Series(id) => self.series.entry(*id).or_default().loading = true,
             Job::Updates(_) => self.updates.loading = true,
             Job::Health => self.health.loading = true,
+            Job::Sources(_) => self.sources.loading = true,
+            Job::SourceCatalog => self.source_catalog.loading = true,
             Job::Duplicates => self.duplicates.loading = true,
             Job::Alternatives(id) => self.alternatives.entry(*id).or_default().loading = true,
             _ => {}
@@ -2069,6 +2077,45 @@ impl App {
                         Err(f) => l.error = Some(f.words(&label)),
                     }
                 }
+                Done::Sources(kept, r) => {
+                    let l = &mut self.sources;
+                    l.loading = false;
+                    match r {
+                        Ok(list) => {
+                            l.data = Some(list);
+                            l.live = true;
+                            l.error = None;
+                        }
+                        // A list not kept: the one shown goes back to the server's.
+                        Err(f) if kept => {
+                            self.toast(&format!("Not changed: {}", lower_first(&f.words(&label))));
+                            self.ask(Job::Sources(None));
+                        }
+                        Err(f) => l.error = Some(f.words(&label)),
+                    }
+                }
+                Done::SourceCatalog(r) => {
+                    let l = &mut self.source_catalog;
+                    l.loading = false;
+                    match r {
+                        Ok(list) => {
+                            l.data = Some(list);
+                            l.error = None;
+                        }
+                        Err(f) => l.error = Some(f.words(&label)),
+                    }
+                }
+                Done::SourceAdded(name, r) => match r {
+                    Ok(list) => {
+                        self.sources.data = Some(list);
+                        if let Some(c) = &mut self.source_catalog.data {
+                            c.retain(|n| n != &name);
+                        }
+                        self.toast(&format!("{name} added. Your server looks for your series there today"));
+                        self.ask(Job::Health);
+                    }
+                    Err(f) => self.toast(&format!("Not added: {}", lower_first(&f.words(&label)))),
+                },
                 Done::Backup(r) => {
                     self.backing_up = false;
                     match r {

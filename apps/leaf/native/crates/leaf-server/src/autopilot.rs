@@ -74,8 +74,11 @@ pub struct Ctx {
     pub suwa: Suwa,
     pub store: crate::store::Shared,
     pub lang: String,
-    /// Source names in the order you prefer them ("Asura Scans", "MangaDex").
+    /// Source names in the order `LEAF_SOURCES` gives them ("Asura Scans", "MangaDex"): the list
+    /// until you change it from the phone; ask [`Ctx::prefs`] for the one in use (`sources.rs`).
     pub prefs: Vec<String>,
+    /// Your sources as you set them from the phone, in order, on or off (`sources.rs`).
+    pub roster: std::sync::Mutex<Vec<leaf_proto::SourcePref>>,
     /// How many unread chapters to keep downloaded per series.
     pub ahead: usize,
     /// Page addresses per chapter, so a page asks Suwayomi once for the list.
@@ -456,7 +459,7 @@ impl Ctx {
     }
 
     pub(crate) fn detail_now(&self, w: &Work, m: &Manga) -> SeriesDetail {
-        let mut d = detail_of(w, m, &self.extras(w), &self.prefs);
+        let mut d = detail_of(w, m, &self.extras(w), &self.prefs());
         // A chapter moved to another copy is downloaded when that copy is.
         let moved = self.moved();
         if !moved.is_empty() {
@@ -627,14 +630,15 @@ impl Ctx {
 
     /// The names a search in `scope` asks (`GET /v1/search/sources` lists the broad ones).
     pub fn search_names(&self, scope: &Scope) -> Result<(Vec<String>, u32), String> {
-        let installed: Vec<String> = self.suwa.sources(&self.lang)?.into_iter().map(|s| s.name).collect();
+        // Sources turned off are not searched (`sources.rs`).
+        let installed: Vec<String> = self.active_sources()?.into_iter().map(|s| s.name).collect();
         Ok((search_scope(&installed, &self.search_sources, scope), installed.len() as u32))
     }
 
     /// A search: the sources in `scope` asked at once (each answer kept ten minutes), only titles
     /// that name the search, grouped by work, found on more sources first, at most [`SEARCH_MAX`].
     pub fn search(&self, query: &str, scope: &Scope) -> Result<Vec<Candidate>, String> {
-        let installed = self.suwa.sources(&self.lang)?;
+        let installed = self.active_sources()?;
         let names = search_scope(&installed.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), &self.search_sources, scope);
         let sources: Vec<&crate::suwa::Source> = installed.iter().filter(|s| names.contains(&s.name)).collect();
         let now = now_ms();
@@ -664,9 +668,10 @@ impl Ctx {
                 }
             }
         }
+        let prefs = self.prefs();
         for c in &mut out {
             c.followed = works.iter().find(|w| c.hits.iter().any(|h| h.manga_id == w.manga_id) || same_work(&w.title, &c.title)).map(|w| w.id);
-            c.hits.sort_by_key(|h| rank(&h.source, &self.prefs));
+            c.hits.sort_by_key(|h| rank(&h.source, &prefs));
         }
         // Found on more sources first: more likely the work you meant.
         out.sort_by_key(|c| std::cmp::Reverse(c.hits.len()));
@@ -734,7 +739,7 @@ impl Ctx {
             match self.refresh(m, None, lane) {
                 Ok(manga) if !manga.chapters.is_empty() => {
                     self.note_source(&manga.source_name, None);
-                    let mut v = preview_of(&manga, &self.prefs);
+                    let mut v = preview_of(&manga, &self.prefs());
                     // Only on Webtoon: its paid episodes ahead, and the watch for another source.
                     if manga_ids.len() == 1 && manga.source_name.eq_ignore_ascii_case(WEBTOONS) {
                         let numbers: Vec<f64> = manga.chapters.iter().map(|c| c.number).collect();
@@ -808,7 +813,7 @@ impl Ctx {
                 .collect()
         });
         let offers: Vec<Offer> = mangas.iter().map(Offer::of).collect();
-        let pick = best(&offers, None, &self.prefs).ok_or("no source has chapters of it")?;
+        let pick = best(&offers, None, &self.prefs()).ok_or("no source has chapters of it")?;
         let m = mangas.iter().find(|m| m.id == pick.manga_id).expect("the offer's manga");
         self.suwa.set_in_library(m.id, true)?;
         let now = now_ms();
@@ -1755,7 +1760,8 @@ impl Ctx {
     /// Looks at the other sources; moves the series when one is clearly better. True if moved.
     fn compare(&self, w: &Work, m: &Manga, d: &SeriesDetail, fails: u32, now: i64) -> bool {
         self.store().compared(w.id, now);
-        let Ok(sources) = self.suwa.sources(&self.lang) else { return false };
+        // Sources turned off are not compared (`sources.rs`).
+        let Ok(sources) = self.active_sources() else { return false };
         let names = self.names(w, now, Lane::Back);
         let names = &names;
         let alts: Vec<Manga> = std::thread::scope(|s| {
@@ -1795,7 +1801,7 @@ impl Ctx {
             }
         }
         let offers: Vec<Offer> = alts.iter().map(Offer::of).collect();
-        let Move::Switch { to, why } = decide(&Offer::of(m), fails, &offers, d.series.read_upto, &self.prefs, NEED_LEFT) else { return false };
+        let Move::Switch { to, why } = decide(&Offer::of(m), fails, &offers, d.series.read_upto, &self.prefs(), NEED_LEFT) else { return false };
         let Some(new) = alts.iter().find(|a| a.id == to.manga_id) else { return false };
         if let Err(e) = self.switch(w, d, new, now) {
             log(&format!("move {} to {}: {e}", w.title, new.source_name));
@@ -1986,6 +1992,7 @@ impl Ctx {
             store: crate::store::Shared::new(crate::store::Store::in_memory()),
             lang: "en".into(),
             prefs: Vec::new(),
+            roster: Default::default(),
             ahead: 1,
             pages: Default::default(),
             tagart: data.join("tagart"),

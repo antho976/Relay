@@ -45,6 +45,58 @@ pub enum Act {
     Connect,
     /// An Auto downloads setting changed: keep it, and run now.
     Smart,
+    /// Your sources kept in this order, on or off (`POST /v1/sources`).
+    SetSources(Vec<leaf_proto::SourcePref>),
+    /// Ask which sources can be added.
+    Catalog,
+    /// Add this one from the extension list.
+    AddSource(String),
+}
+
+/// Settings › Sources: your list, the source whose keys show and the ones that can be added.
+pub struct SourcesPart<'a> {
+    pub rows: &'a Loaded<Vec<leaf_proto::SourceRow>>,
+    pub catalog: &'a Loaded<Vec<String>>,
+    pub open: &'a mut Option<String>,
+    pub catalog_open: &'a mut bool,
+}
+
+/// What a Sources key does to the list: the list to send.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SourceKey {
+    Up,
+    Down,
+    /// Turn on or off.
+    Toggle,
+    /// A source the extension list lacks, taken off your list.
+    Remove,
+}
+
+/// The list to send after `key` on row `i`; None when it would do nothing, or turn the last one
+/// on off (the server would refuse it).
+pub fn source_list(rows: &[leaf_proto::SourceRow], i: usize, key: SourceKey) -> Option<Vec<leaf_proto::SourcePref>> {
+    let mut l: Vec<leaf_proto::SourcePref> = rows.iter().map(|r| leaf_proto::SourcePref { name: r.name.clone(), on: r.on }).collect();
+    match key {
+        SourceKey::Up if i > 0 && i < l.len() => l.swap(i - 1, i),
+        SourceKey::Down if i + 1 < l.len() => l.swap(i, i + 1),
+        SourceKey::Toggle if i < l.len() => {
+            l[i].on = !l[i].on;
+            if !l.iter().any(|p| p.on) {
+                return None;
+            }
+        }
+        SourceKey::Remove if i < l.len() => {
+            l.remove(i);
+        }
+        _ => return None,
+    }
+    Some(l)
+}
+
+/// The rows shown once `list` is sent, before the server answers: in its order, each keeping
+/// whether it is installed.
+pub fn rows_as(rows: &[leaf_proto::SourceRow], list: &[leaf_proto::SourcePref]) -> Vec<leaf_proto::SourceRow> {
+    list.iter().map(|p| leaf_proto::SourceRow { name: p.name.clone(), on: p.on, installed: rows.iter().find(|r| r.name == p.name).is_none_or(|r| r.installed) }).collect()
 }
 
 /// A page of Settings, opened from its row.
@@ -187,6 +239,7 @@ pub struct Parts<'a> {
     pub anilist: &'a mut String,
     /// AniList's setup steps are showing.
     pub anilist_open: &'a mut bool,
+    pub sources: SourcesPart<'a>,
     pub conn: Conn<'a>,
     pub now_ms: i64,
 }
@@ -253,7 +306,7 @@ pub fn health_words(h: &SourceHealth, now_ms: i64) -> (&'static str, Rgba, Strin
 
 /// Draw one page of Settings from `y` down; returns where it ends and what to do.
 #[allow(clippy::too_many_arguments)]
-pub fn draw(cx: &mut Ctx, p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_ns: u64) -> (f32, Vec<Act>) {
+pub fn draw(cx: &mut Ctx, mut p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_ns: u64) -> (f32, Vec<Act>) {
     let mut acts = Vec::new();
     match part {
         Part::Reading => {
@@ -451,6 +504,10 @@ pub fn draw(cx: &mut Ctx, p: Parts, part: Part, x: f32, mut y: f32, w: f32, now_
             y += conn_part(cx, p.conn, p.status, x, y, w, now_ns, &mut acts) + GAP;
             y += heading(cx, x, y, "CHAPTERS ON YOUR SERVER");
             y += server_part(cx, p.server, x, y, w, p.now_ms, now_ns, &mut acts);
+        }
+        // Your list in your order (an older server answers none: its health alone, below).
+        Part::Sources if p.sources.rows.data.as_ref().is_some_and(|r| !r.is_empty()) => {
+            y += sources_part(cx, &mut p, x, y, w, now_ns, &mut acts);
         }
         Part::Sources => {
             match (&p.health.data, &p.health.error) {
@@ -733,6 +790,124 @@ fn asking(cx: &mut Ctx, x: f32, y: f32, now_ns: u64) -> f32 {
     40.0
 }
 
+/// Settings › Sources with your list: each source in the order your server prefers it, a tap on
+/// one showing its keys (Move up, Move down, Turn off or on; Remove for one the extension list
+/// lacks), then Add a source with the ones that can be added. Returns its height.
+fn sources_part(cx: &mut Ctx, p: &mut Parts, x: f32, y0: f32, w: f32, now_ns: u64, acts: &mut Vec<Act>) -> f32 {
+    let mut y = y0;
+    let rows = p.sources.rows.data.as_deref().unwrap_or_default();
+    let open = p.sources.open.clone();
+    let mut tapped: Option<String> = None;
+    let rh = 58.0;
+    let tt = Text::new(ty::BODY, t::INK).medium();
+    let lt = Text::new(ty::CAPTION, t::INK3);
+    for (i, r) in rows.iter().enumerate() {
+        let health = p.health.data.as_ref().and_then(|l| l.iter().find(|h| h.name.eq_ignore_ascii_case(&r.name)));
+        let (state, ink, line): (String, Rgba, String) = if !r.installed {
+            ("Not in the list".into(), t::WARN, "Gone from your server's extension list".into())
+        } else if !r.on {
+            ("Off".into(), t::INK3, "Not searched or compared. Series on it stay".into())
+        } else if let Some(h) = health {
+            let (s, ink, line) = health_words(h, p.now_ms);
+            (s.to_string(), ink, line)
+        } else {
+            (String::new(), t::INK3, String::new())
+        };
+        let is_open = open.as_deref() == Some(r.name.as_str());
+        let keys_h = if is_open { 48.0 } else { 0.0 };
+        if cx.pressed(0.0, y, WIDTH, rh) {
+            cx.c.rect(0.0, y, WIDTH, rh, 0.0, t::WASH);
+        }
+        let ty0 = y + (rh - tt.lh() - 3.0 - lt.lh()) / 2.0;
+        let st_t = Text::new(ty::UI, ink).medium().right();
+        let sw = cx.c.measure(&state, st_t);
+        let dot = if r.on && r.installed { ink } else { t::INK3 };
+        cx.c.circle(x + 4.0, ty0 + tt.lh() / 2.0, 4.0, dot);
+        let name_ink = if r.on { tt } else { Text::new(ty::BODY, t::INK2).medium() };
+        cx.c.text_fit(&r.name, x + 18.0, ty0, w - 18.0 - sw - 12.0, name_ink);
+        cx.c.text(&state, x + w, ty0 + (tt.lh() - st_t.lh()) / 2.0, st_t);
+        cx.c.text_fit(&line, x + 18.0, ty0 + tt.lh() + 3.0, w - 18.0, lt);
+        if cx.tap(0.0, y, WIDTH, rh) {
+            tapped = Some(r.name.clone());
+        }
+        y += rh;
+        if is_open {
+            // The keys, right to left: what it is, then where it goes.
+            let ky = y + 4.0;
+            let mut right = x + w;
+            let mut key: Option<SourceKey> = None;
+            let mut put = |cx: &mut Ctx, words: &str, k: SourceKey, right: &mut f32| {
+                let (kw, hit) = kit::pill(cx, *right, ky, words, false);
+                *right -= kw + 8.0;
+                if hit {
+                    key = Some(k);
+                }
+            };
+            // The last source on can't be turned off: the server reads from it.
+            let last_on = r.on && rows.iter().filter(|o| o.on).count() == 1;
+            if r.installed && !last_on {
+                put(cx, if r.on { "Turn off" } else { "Turn on" }, SourceKey::Toggle, &mut right);
+            } else if !r.installed {
+                put(cx, "Remove", SourceKey::Remove, &mut right);
+            }
+            if i + 1 < rows.len() {
+                put(cx, "Move down", SourceKey::Down, &mut right);
+            }
+            if i > 0 {
+                put(cx, "Move up", SourceKey::Up, &mut right);
+            }
+            if let Some(list) = key.and_then(|k| source_list(rows, i, k)) {
+                acts.push(Act::SetSources(list));
+            }
+            y += keys_h;
+        }
+    }
+    if let Some(name) = tapped {
+        *p.sources.open = if open.as_deref() == Some(name.as_str()) { None } else { Some(name) };
+    }
+    y += 8.0;
+    let cap = Text::new(ty::CAPTION, t::INK3).line(1.4);
+    y += cx.c.para("Your server reads each series from the first of these that has it. One turned off isn't searched or compared; series on it stay.", x, y, w, cap, 3) + 18.0;
+    if !*p.sources.catalog_open {
+        if kit::plain(cx, x, y, w, 44.0, "Add a source", Some("plus")) {
+            *p.sources.catalog_open = true;
+            acts.push(Act::Catalog);
+        }
+        return y + 44.0 - y0;
+    }
+    y += heading(cx, x, y, "FROM YOUR SERVER'S EXTENSION LIST");
+    y += cx.c.para("Each source you add is searched once a day for every series you follow.", x, y, w, cap, 3) + 10.0;
+    match (&p.sources.catalog.data, &p.sources.catalog.error) {
+        (Some(list), _) if list.is_empty() => {
+            y += cx.c.para("Every source in the list is installed already.", x, y + 6.0, w, Text::new(ty::UI, t::INK2).line(1.4), 3) + 12.0;
+        }
+        (Some(list), _) => {
+            let row = 52.0;
+            for name in list {
+                if cx.pressed(0.0, y, WIDTH, row) {
+                    cx.c.rect(0.0, y, WIDTH, row, 0.0, t::WASH);
+                }
+                let bt = Text::new(ty::BODY, t::INK);
+                let (kw, hit) = kit::pill(cx, x + w, y + (row - 32.0) / 2.0, "Add", false);
+                cx.c.text_fit(name, x, y + (row - bt.lh()) / 2.0, w - kw - 12.0, bt);
+                if hit || cx.tap(0.0, y, WIDTH, row) {
+                    acts.push(Act::AddSource(name.clone()));
+                }
+                y += row;
+            }
+        }
+        (None, Some(e)) => {
+            y += cx.c.para(e, x, y + 6.0, w, Text::new(ty::UI, t::DANGER).line(1.4), 3) + 12.0;
+            if kit::plain(cx, x, y, 120.0, 40.0, "Retry", None) {
+                acts.push(Act::Catalog);
+            }
+            y += 48.0;
+        }
+        (None, None) => y += asking(cx, x, y, now_ns),
+    }
+    y - y0
+}
+
 /// Where the server is: its address and how it answered, with Change at the right; Change folds
 /// out the address and token, Connect and Cancel. Returns its height.
 #[allow(clippy::too_many_arguments)]
@@ -974,6 +1149,23 @@ fn made_words(ms: i64, now_ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn source_keys_send_the_whole_list_moved_or_turned_and_never_all_off() {
+        use leaf_proto::{SourcePref, SourceRow};
+        let r = |n: &str, on: bool| SourceRow { name: n.into(), on, installed: n != "Gone" };
+        let p = |n: &str, on: bool| SourcePref { name: n.into(), on };
+        let rows = [r("A", true), r("B", false), r("Gone", true)];
+        assert_eq!(source_list(&rows, 1, SourceKey::Up), Some(vec![p("B", false), p("A", true), p("Gone", true)]));
+        assert_eq!(source_list(&rows, 0, SourceKey::Down), Some(vec![p("B", false), p("A", true), p("Gone", true)]));
+        assert_eq!(source_list(&rows, 0, SourceKey::Up), None, "the first goes no higher");
+        assert_eq!(source_list(&rows, 2, SourceKey::Down), None);
+        assert_eq!(source_list(&rows, 1, SourceKey::Toggle), Some(vec![p("A", true), p("B", true), p("Gone", true)]));
+        assert_eq!(source_list(&rows, 2, SourceKey::Remove), Some(vec![p("A", true), p("B", false)]));
+        assert_eq!(source_list(&[r("A", true), r("B", false)], 0, SourceKey::Toggle), None, "the last one on stays on");
+        let shown = rows_as(&rows, &[p("Gone", true), p("A", false)]);
+        assert_eq!(shown, [r("Gone", true), r("A", false)], "each keeps whether it is installed");
+    }
+
     use super::*;
 
     #[test]

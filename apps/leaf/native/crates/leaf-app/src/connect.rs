@@ -32,6 +32,10 @@ pub struct State {
     pub editing: bool,
     /// Settings: AniList's setup steps are showing.
     pub anilist_open: bool,
+    /// Settings › Sources: the source whose keys show (a tap on its row), and whether the list of
+    /// sources to add is open.
+    pub source_open: Option<String>,
+    pub catalog_open: bool,
 }
 
 impl State {
@@ -78,6 +82,7 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
         }
         if health {
             app.ask(Job::Health);
+            app.ask(Job::Sources(None));
         }
         if info {
             app.ask(Job::ServerInfo);
@@ -96,6 +101,8 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
         if part.is_some() && !app.shot {
             app.st.connect.editing = false;
             app.st.connect.anilist_open = false;
+            app.st.connect.source_open = None;
+            app.st.connect.catalog_open = false;
         }
     }
     let pg = app.page_begin(dt, 56.0);
@@ -211,6 +218,7 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
             server: &app.server_info,
             anilist: &mut st.anilist,
             anilist_open: &mut st.anilist_open,
+            sources: crate::settings::SourcesPart { rows: &app.sources, catalog: &app.source_catalog, open: &mut st.source_open, catalog_open: &mut st.catalog_open },
             conn: crate::settings::Conn {
                 label: label.clone(),
                 editing: &mut st.editing,
@@ -244,7 +252,7 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
     }
     let done = app.typed_done;
     app.page_end(&pg, y);
-    let busy = app.health.loading || app.backing_up;
+    let busy = app.health.loading || app.backing_up || app.sources.loading || app.source_catalog.loading;
     for a in acts {
         use crate::settings::Act;
         match a {
@@ -263,6 +271,18 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
                 app.ask(Job::Anilist(token));
             }
             Act::Health => app.ask(Job::Health),
+            Act::SetSources(list) => {
+                // Shown at once; the server's answer replaces it.
+                if let Some(rows) = &mut app.sources.data {
+                    *rows = crate::settings::rows_as(rows, &list);
+                }
+                app.ask(Job::Sources(Some(list)));
+            }
+            Act::Catalog => app.ask(Job::SourceCatalog),
+            Act::AddSource(name) => {
+                app.toast(&format!("Adding {name}…"));
+                app.ask(Job::AddSource(name));
+            }
             Act::ServerInfo => app.ask(Job::ServerInfo),
             Act::DiskCap(gb) => {
                 if let Some(i) = &mut app.server_info.data {
