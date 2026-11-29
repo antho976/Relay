@@ -1762,6 +1762,13 @@ impl App {
                     {
                         self.forget_series(id);
                     }
+                    // Moved to another source (new chapter ids): its downloads follow, by number.
+                    if let Ok((d, _)) = &result
+                        && !cached
+                        && id > 0
+                    {
+                        self.saver.follow(d);
+                    }
                     // What the server adds beside the series (paid episodes, pictures), from the
                     // copy on disk only when nothing better is in hand.
                     if let Ok((_, extras)) = &result

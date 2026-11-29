@@ -458,6 +458,74 @@ impl Saver {
         }
     }
 
+    /// The series' chapters as the server lists them now. After a move to another source its
+    /// chapters have new ids: a download or a chapter in line whose id the list no longer has is
+    /// kept under the chapter of the same number (in memory now, its folder and manifest on a
+    /// thread), so the series page finds it and the line can still save it. How many moved.
+    pub fn follow(&self, d: &SeriesDetail) -> usize {
+        let series = d.series.id;
+        let listed: std::collections::HashSet<i64> = d.chapters.iter().map(|c| c.id).collect();
+        let mut g = self.sh.lock();
+        if g.now.is_some_and(|(id, _, _)| !listed.contains(&id) && g.queue.iter().any(|i| i.chapter.id == id && i.series == series)) {
+            // The worker is on one of them: next time.
+            return 0;
+        }
+        let mut taken: std::collections::HashSet<i64> = g.saved.keys().copied().chain(g.queue.iter().map(|i| i.chapter.id)).collect();
+        let to = |old: &Chapter, taken: &mut std::collections::HashSet<i64>| {
+            let c = d.chapters.iter().find(|c| c.number == old.number && !taken.contains(&c.id))?;
+            taken.insert(c.id);
+            Some(c.clone())
+        };
+        let mut moved = Vec::new();
+        let stale: Vec<i64> = g.saved.values().filter(|m| m.series == series && !listed.contains(&m.chapter.id)).map(|m| m.chapter.id).collect();
+        for old in stale {
+            let Some(mut m) = g.saved.remove(&old) else { continue };
+            match to(&m.chapter, &mut taken) {
+                Some(c) => {
+                    m.chapter = Chapter { pages: m.pages, downloaded: false, read: m.chapter.read || c.read, ..c };
+                    moved.push((old, m.clone()));
+                    g.saved.insert(m.chapter.id, m);
+                }
+                None => {
+                    g.saved.insert(old, m);
+                }
+            }
+        }
+        let mut half = Vec::new();
+        for i in g.queue.iter_mut().filter(|i| i.series == series && !listed.contains(&i.chapter.id)) {
+            if let Some(c) = to(&i.chapter, &mut taken) {
+                half.push(i.chapter.id);
+                *i = Item { chapter: c, asked: false, failed: None, ..i.clone() };
+            }
+        }
+        drop(g);
+        // A half-saved folder starts afresh under the new id (another scan's pages).
+        for old in &half {
+            discard(&self.sh.data, &chapter_dir(&self.sh.data, *old));
+        }
+        let n = moved.len() + half.len();
+        if !moved.is_empty() {
+            let sh = self.sh.clone();
+            let _ = std::thread::Builder::new().name("leaf-follow".into()).spawn(move || {
+                for (old, m) in moved {
+                    let (from, to) = (chapter_dir(&sh.data, old), chapter_dir(&sh.data, m.chapter.id));
+                    discard(&sh.data, &to);
+                    if std::fs::rename(&from, &to).is_ok() {
+                        let _ = write_atomic(&to.join("manifest.json"), &serde_json::to_vec(&m).unwrap_or_default());
+                    }
+                    // Deleted meanwhile: gone.
+                    if !sh.lock().saved.contains_key(&m.chapter.id) {
+                        discard(&sh.data, &to);
+                    }
+                }
+            });
+        }
+        if n > 0 {
+            self.changed();
+        }
+        n
+    }
+
     /// Every series with a chapter on this phone or in the line.
     pub fn series_ids(&self) -> std::collections::HashSet<i64> {
         let g = self.sh.lock();
@@ -906,4 +974,50 @@ mod tests {
         assert!(s.autos().0.is_empty() && s.autos().1.is_empty());
         let _ = std::fs::remove_dir_all(data);
     }
+
+    /// After a move to another source the series' chapters have new ids. A download, and a chapter
+    /// in line, whose id the server no longer lists follows the chapter of the same number: the
+    /// series page finds it downloaded (no second copy offered), Read opens the phone's copy, and
+    /// the line saves the new one rather than fail for good with "doesn't list this chapter".
+    #[test]
+    fn downloads_follow_their_chapters_to_new_ids_after_a_source_move() {
+        let data = std::env::temp_dir().join(format!("leaf-offline-follow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let old = |id: i64, number: f64| Chapter { number, ..chapter(id) };
+        for (id, number) in [(905, 5.0), (907, 7.0)] {
+            let dir = chapter_dir(&data, id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("0"), b"page").unwrap();
+            let m = Manifest { series: 1, title: "S".into(), chapter: old(id, number), pages: 1, skipped: vec![], bytes: 4, saved_at: 1, auto: false };
+            std::fs::write(dir.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+        }
+        let saver = scanned(&data);
+        // Chapter 6 in line under its old id (no server yet).
+        saver.add(1, "S", &[old(906, 6.0)]);
+        // The new source lists 5 and 6 under new ids; chapter 7's old copy still fills its place.
+        let new = |id: i64, number: f64| Chapter { number, ..chapter(id) };
+        let d = SeriesDetail {
+            series: Series { id: 1, title: "S".into(), author: None, source: "New".into(), status: "ongoing".into(), chapters: 3, read_upto: None, unread: 3, latest: Some(7.0), gaps: vec![], updated_at: 0, note: None, bell: false, added_at: 0, last_read_at: 0, shelf: None },
+            description: None,
+            chapters: vec![new(1005, 5.0), new(1006, 6.0), old(907, 7.0)],
+        };
+        assert_eq!(saver.follow(&d), 2);
+        assert_eq!((saver.state(1005), saver.state(905)), (Kept::Saved, Kept::None), "the download is under the new id");
+        assert_eq!((saver.state(1006), saver.state(906)), (Kept::Waiting, Kept::None), "in line under the new id");
+        assert_eq!(saver.state(907), Kept::Saved, "a chapter still listed stays");
+        assert_eq!(saver.follow(&d), 0, "once");
+        // On disk too: after a restart it is still the new chapter's.
+        let mut found = false;
+        for _ in 0..1000 {
+            if std::fs::read(chapter_dir(&data, 1005).join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<Manifest>(&b).ok()).is_some_and(|m| m.chapter.id == 1005) {
+                found = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(found, "the folder and its manifest moved");
+        assert!(chapter_dir(&data, 1005).join("0").is_file() && !chapter_dir(&data, 905).exists());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
 }
