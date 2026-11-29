@@ -346,6 +346,9 @@ docker tag leaf-server:previous leaf-server:local && docker compose -f server/co
 - Books: the Book page (design 42 page 2), recaps, look-up and "ask", syncing through the server,
   reading time for comics and PDFs (only EPUB and text count), and full-text search across every
   book (Find searches titles, authors and your notes).
+- Find a series from a screenshot (`outputs/leaf-2026-11-28/features.md` #10): waits for a hand
+  test of a reverse-image service's hit rate on real manhwa screenshots (and a key for it in the
+  server's `.env`).
 - leaf-server is tested by CI (`leaf.yml`) but not published as an image.
 - `paid` and `thumb` are read by the phone beside leaf-proto's `Series` and `Chapter`
   (`net::Extras`): leaf-server builds those structs field by field, so they gain the fields only
