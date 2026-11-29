@@ -291,6 +291,34 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
     leaves the screen with chapters in its line, runs `smart::line` for most of a job's ten
     minutes, again while chapters were still saving.
 
+- Features of 2026-11-28 (the owner approved all of `outputs/leaf-2026-11-28/features.md`):
+  - Auto downloads take new chapters as they arrive (`arrivals.rs`): the night run keeps its ranking
+    in `smart.json`; the chapters job, about hourly, puts chapters that came since for a ranked
+    series in line (same room, chapters per series and Wi-Fi rules), and `LeafLineJob` saves them.
+  - One notice when a source dies (`watch.rs`: failing a day with series still on it, not paused,
+    not while Suwayomi is down), its series' own "blocked" notices left to it; alarms too for an
+    extension the list lacks, installs failing an hour, AniList refusing the token (Settings ›
+    AniList then says Reconnect), and a PC copy that wouldn't restore (`tools/check-backup.sh`, run
+    by `pull-backup.sh`, told in `offsite_check`; Backups says "checked").
+  - Sources from the phone (`leaf-server/src/sources.rs`, Settings › Sources): order, on or off,
+    added from Suwayomi's own extension list. Ask `Ctx::prefs()` for the order and
+    `Ctx::active_sources()` for what may be searched or compared; the `prefs` field is only
+    `LEAF_SOURCES`, the default until the owner changes the list.
+  - The end of the newest chapter says when the next one usually comes, offers "Tell me when 85
+    comes" while the bell is off, and shows the paid row (`reader::EndExtras`).
+  - Picks weigh behaviour without stars (`recs::weight`): Dropped 0, a binge as five stars, lately
+    as four, left early half; and "From the artist of X" (`recs_staff.rs`, one AniList request a
+    day, three at most, among Top picks).
+  - A finished series read to its end shelves itself as Done (`logic::shelf_of`); a chosen shelf wins.
+  - Back from Webtoon's paid chapters, the series page asks "Read up to 23 on Webtoon?" (20 s to 2 h
+    after Open); Mark read keeps `wt_read:{id}` on the server, so those chapters come in read and
+    are no news (`news_floor`).
+  - Chapter notices carry the series' cover from the phone's own `covers/c-s<id>` (never fetched).
+  - Wrapped's Share sends the summary card as a picture (`app::Capture`: the platform's loop reads
+    the frame back after drawing it; the words when that fails).
+  - Not built: find a series from a screenshot (features.md #10): its hit rate was to be tried by
+    hand on real screenshots with a SauceNAO key first, and neither was at hand.
+
 ## Developing against a real Suwayomi
 
 `apps/leaf/.dev/` (gitignored) holds a local Suwayomi jar and data. Run it with its root dir there

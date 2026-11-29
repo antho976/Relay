@@ -13,6 +13,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Log;
+import android.net.NetworkCapabilities;
+import android.net.Network;
+import android.net.ConnectivityManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -74,6 +80,9 @@ public class LeafChaptersJob extends JobService {
     /** The server's second address (over Tailscale), built in; "" when there is none. */
     private static native String nativeAltBase();
 
+    /** Chapters that arrived for series Auto downloads ranked, put in line (arrivals.rs). */
+    private static native String nativeArrived(String filesDir, long nowMs, boolean unmetered);
+
     /** Keeps the hourly job scheduled; a job already there is left alone, so its hour holds. */
     public static void schedule(Context c) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
@@ -101,6 +110,7 @@ public class LeafChaptersJob extends JobService {
             } catch (Exception e) {
                 retry = true;
             }
+            arrive();
             jobFinished(params, retry);
         }, "leaf-chapters");
         worker.start();
@@ -194,6 +204,32 @@ public class LeafChaptersJob extends JobService {
         notify(0x5200_0000, "Leaf can't reach your server: no answer since " + (today ? at : new java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(new java.util.Date(since))), 0, false);
     }
 
+    /**
+     * Auto downloads take chapters that came for the series they ranked now rather than tonight
+     * (arrivals.rs decides, within the room and the Wi-Fi rule); the line job saves them while Leaf
+     * is closed.
+     */
+    private void arrive() {
+        if (!NATIVE) return;
+        try {
+            String did = nativeArrived(getFilesDir().getAbsolutePath(), System.currentTimeMillis(), unmetered());
+            Log.i("leaf", "arrivals: " + did);
+            LeafLineJob.scheduleIfWaiting(this);
+        } catch (Throwable e) {
+            Log.w("leaf", "arrivals: " + e);
+        }
+    }
+
+    /** Whether the network now is not metered (Wi-Fi), as the night job reads it. */
+    private boolean unmetered() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        Network n = cm.getActiveNetwork();
+        if (n == null) return false;
+        NetworkCapabilities c = cm.getNetworkCapabilities(n);
+        return c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+    }
+
     /** The events since {@code since} from one address; throws when it can't be reached or a
      *  proxy in front of it says it is down. */
     private static HttpURLConnection ask(String base, long since, String token) throws Exception {
@@ -254,6 +290,8 @@ public class LeafChaptersJob extends JobService {
                 .setContentIntent(tap)
                 .setAutoCancel(true);
         if (series != 0) {
+            Bitmap c = cover(series);
+            if (c != null) b.setLargeIcon(c);
             b.setContentIntent(opening(EXTRA_READ, series, id * 4 + 1, chapters));
             if (chapters) {
                 b.addAction(new Notification.Action.Builder(null, "Read now", opening(EXTRA_READ, series, id * 4 + 2, true)).build());
@@ -261,6 +299,29 @@ public class LeafChaptersJob extends JobService {
             }
         }
         nm.notify(id, b.build());
+    }
+
+    /**
+     * The series' cover as the app keeps it on this phone (images.rs, {@code CoverOf::file}:
+     * {@code covers/c-s<id>}; notices.rs tests the name), decoded small for a notice. Never
+     * fetched: none kept, none shown.
+     */
+    private Bitmap cover(long series) {
+        if (series <= 0) return null;
+        File f = new File(new File(getFilesDir(), "covers"), "c-s" + series);
+        if (!f.isFile()) return null;
+        try {
+            BitmapFactory.Options size = new BitmapFactory.Options();
+            size.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getPath(), size);
+            int sample = 1;
+            while (Math.max(size.outWidth, size.outHeight) / (sample * 2) >= 256) sample *= 2;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = sample;
+            return BitmapFactory.decodeFile(f.getPath(), o);
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     /** Wrapped is ready: a tap opens it. */

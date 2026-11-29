@@ -74,8 +74,11 @@ pub struct Ctx {
     pub suwa: Suwa,
     pub store: crate::store::Shared,
     pub lang: String,
-    /// Source names in the order you prefer them ("Asura Scans", "MangaDex").
+    /// Source names in the order `LEAF_SOURCES` gives them ("Asura Scans", "MangaDex"): the list
+    /// until you change it from the phone; ask [`Ctx::prefs`] for the one in use (`sources.rs`).
     pub prefs: Vec<String>,
+    /// Your sources as you set them from the phone, in order, on or off (`sources.rs`).
+    pub roster: std::sync::Mutex<Vec<leaf_proto::SourcePref>>,
     /// How many unread chapters to keep downloaded per series.
     pub ahead: usize,
     /// Page addresses per chapter, so a page asks Suwayomi once for the list.
@@ -450,13 +453,13 @@ impl Ctx {
     }
 
     /// The work's linked copies on other sources, as Suwayomi last stored them.
-    fn extras(&self, w: &Work) -> Vec<Manga> {
+    pub(crate) fn extras(&self, w: &Work) -> Vec<Manga> {
         let links = self.store().links(w.id);
         links.into_iter().filter(|id| *id != w.manga_id).filter_map(|id| self.suwa.manga(id).ok()).collect()
     }
 
     pub(crate) fn detail_now(&self, w: &Work, m: &Manga) -> SeriesDetail {
-        let mut d = detail_of(w, m, &self.extras(w), &self.prefs);
+        let mut d = detail_of(w, m, &self.extras(w), &self.prefs());
         // A chapter moved to another copy is downloaded when that copy is.
         let moved = self.moved();
         if !moved.is_empty() {
@@ -481,7 +484,8 @@ impl Ctx {
         let (manga_id, number) = self.suwa.chapter_place(chapter_id).ok()?;
         let work = self.store().work_of_any(manga_id)?;
         let mut copies: Vec<Manga> = std::iter::once(work.manga_id).chain(self.store().links(work.id)).filter(|id| *id != manga_id).filter_map(|id| self.suwa.manga(id).ok()).collect();
-        copies.sort_by_key(|m| (m.source_name != to, rank(&m.source_name, &self.prefs)));
+        let prefs = self.prefs();
+        copies.sort_by_key(|m| (m.source_name != to, rank(&m.source_name, &prefs)));
         copies.iter().find_map(|m| m.chapters.iter().find(|c| c.number == number).map(|c| (c.id, m.source_name.clone(), c.downloaded)))
     }
 
@@ -627,14 +631,15 @@ impl Ctx {
 
     /// The names a search in `scope` asks (`GET /v1/search/sources` lists the broad ones).
     pub fn search_names(&self, scope: &Scope) -> Result<(Vec<String>, u32), String> {
-        let installed: Vec<String> = self.suwa.sources(&self.lang)?.into_iter().map(|s| s.name).collect();
+        // Sources turned off are not searched (`sources.rs`).
+        let installed: Vec<String> = self.active_sources()?.into_iter().map(|s| s.name).collect();
         Ok((search_scope(&installed, &self.search_sources, scope), installed.len() as u32))
     }
 
     /// A search: the sources in `scope` asked at once (each answer kept ten minutes), only titles
     /// that name the search, grouped by work, found on more sources first, at most [`SEARCH_MAX`].
     pub fn search(&self, query: &str, scope: &Scope) -> Result<Vec<Candidate>, String> {
-        let installed = self.suwa.sources(&self.lang)?;
+        let installed = self.active_sources()?;
         let names = search_scope(&installed.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), &self.search_sources, scope);
         let sources: Vec<&crate::suwa::Source> = installed.iter().filter(|s| names.contains(&s.name)).collect();
         let now = now_ms();
@@ -664,9 +669,10 @@ impl Ctx {
                 }
             }
         }
+        let prefs = self.prefs();
         for c in &mut out {
             c.followed = works.iter().find(|w| c.hits.iter().any(|h| h.manga_id == w.manga_id) || same_work(&w.title, &c.title)).map(|w| w.id);
-            c.hits.sort_by_key(|h| rank(&h.source, &self.prefs));
+            c.hits.sort_by_key(|h| rank(&h.source, &prefs));
         }
         // Found on more sources first: more likely the work you meant.
         out.sort_by_key(|c| std::cmp::Reverse(c.hits.len()));
@@ -734,7 +740,7 @@ impl Ctx {
             match self.refresh(m, None, lane) {
                 Ok(manga) if !manga.chapters.is_empty() => {
                     self.note_source(&manga.source_name, None);
-                    let mut v = preview_of(&manga, &self.prefs);
+                    let mut v = preview_of(&manga, &self.prefs());
                     // Only on Webtoon: its paid episodes ahead, and the watch for another source.
                     if manga_ids.len() == 1 && manga.source_name.eq_ignore_ascii_case(WEBTOONS) {
                         let numbers: Vec<f64> = manga.chapters.iter().map(|c| c.number).collect();
@@ -808,7 +814,7 @@ impl Ctx {
                 .collect()
         });
         let offers: Vec<Offer> = mangas.iter().map(Offer::of).collect();
-        let pick = best(&offers, None, &self.prefs).ok_or("no source has chapters of it")?;
+        let pick = best(&offers, None, &self.prefs()).ok_or("no source has chapters of it")?;
         let m = mangas.iter().find(|m| m.id == pick.manga_id).expect("the offer's manga");
         self.suwa.set_in_library(m.id, true)?;
         let now = now_ms();
@@ -851,6 +857,24 @@ impl Ctx {
     /// Marks every chapter numbered below `before` read, on the series' own source and its linked
     /// copies; the chapter you're on is then the one downloaded ahead. With `unread_after`, every
     /// chapter from `before` on is marked unread too: progress set right by hand.
+    /// Chapters up to this number were read on Webtoon (`wt_read:{id}`).
+    pub fn webtoon_read(&self, id: i64) -> Option<f64> {
+        self.store().get(&format!("wt_read:{id}")).and_then(|v| v.parse().ok())
+    }
+
+    /// `POST /v1/series/{id}/webtoon`: read on Webtoon up to `upto`; the chapters here already are
+    /// marked read, and the ones another source brings later come in read.
+    pub fn set_webtoon_read(&self, id: i64, upto: f64) -> Result<u32, String> {
+        if !upto.is_finite() || upto < 0.0 {
+            return Err("up to which chapter?".into());
+        }
+        self.store().work(id).ok_or("no such series")?;
+        let key = format!("wt_read:{id}");
+        let before = self.webtoon_read(id).unwrap_or(0.0);
+        self.store().set(&key, &upto.max(before).to_string());
+        self.read_before(id, upto + 0.5, false)
+    }
+
     pub fn read_before(&self, id: i64, before: f64, unread_after: bool) -> Result<u32, String> {
         let w = self.store().work(id).ok_or("no such series")?;
         let m = self.suwa.manga(w.manga_id)?;
@@ -1140,7 +1164,8 @@ impl Ctx {
         let work = self.store().work_of_any(manga_id)?;
         let mut copies: Vec<Manga> = std::iter::once(work.manga_id).chain(self.store().links(work.id)).filter(|id| *id != manga_id).filter_map(|id| self.suwa.manga(id).ok()).collect();
         // The source the chapter already moved to first: its pages stay one source's.
-        copies.sort_by_key(|m| (prefer != Some(m.source_name.as_str()), rank(&m.source_name, &self.prefs)));
+        let prefs = self.prefs();
+        copies.sort_by_key(|m| (prefer != Some(m.source_name.as_str()), rank(&m.source_name, &prefs)));
         for m in copies {
             for c in m.chapters.iter().filter(|c| c.number == number) {
                 if let Ok(p) = self.ask_as(&m.source_name, Lane::Fore, Kind::Pages, || self.suwa.pages(c.id))
@@ -1193,6 +1218,8 @@ impl Ctx {
             "backup_at": get("backup_at"),
             "offsite_at": offsite,
             "alarms": self.alarm_words(),
+            "anilist_refused": self.anilist_refused(),
+            "offsite_checked": self.offsite_checked(),
         })
     }
 
@@ -1535,6 +1562,8 @@ impl Ctx {
             Some(t) => self.store().set("anilist_token", t),
             None => self.store().set("anilist_token", ""),
         }
+        // A new token (or none) is not the one AniList refused.
+        self.note_anilist(false);
     }
 
     pub fn anilist_on(&self) -> bool {
@@ -1561,10 +1590,17 @@ impl Ctx {
             }
             let Some(media) = self.anilist_id(w.id, &w.title, Lane::Back) else { continue };
             match self.ask("AniList", Lane::Back, || crate::anilist::save_progress(&token, media, progress, done)) {
-                Ok(()) => self.store().set(&sent_key, &want),
+                Ok(()) => {
+                    self.store().set(&sent_key, &want);
+                    self.note_anilist(false);
+                }
                 Err(e) => {
                     log(&format!("anilist {}: {e}", w.title));
-                    if e.contains("Invalid token") || e.contains("Unauthorized") || e.starts_with(PAUSED) {
+                    let refused = e.contains("Invalid token") || e.contains("Unauthorized");
+                    if refused {
+                        self.note_anilist(true);
+                    }
+                    if refused || e.starts_with(PAUSED) {
                         return;
                     }
                 }
@@ -1683,9 +1719,20 @@ impl Ctx {
             let arrived: Vec<f64> = numbers.iter().copied().filter(|n| *n > w.latest && *n <= l).collect();
             self.store().add_arrivals(w.id, &arrived, now);
         }
+        // Read on Webtoon (bought there, `wt_read:{id}`): those that came are read here too, and
+        // no news.
+        let wt = self.webtoon_read(w.id).filter(|u| *u > w.latest);
+        if ok
+            && let Some(upto) = wt
+            && d.chapters.iter().any(|c| c.number > w.latest && c.number <= upto && !c.read)
+            && let Err(e) = self.read_before(w.id, upto + 0.5, false)
+        {
+            log(&format!("{}: marking what was read on Webtoon: {e}", w.title));
+        }
+        let floor = news_floor(w.latest, wt);
         // Announced only for a series with its bell on; after a break, saying so.
-        if ok && w.bell && let Some(l) = latest.filter(|l| *l > w.latest && w.latest >= 0.0) {
-            let n = d.chapters.iter().filter(|c| c.number > w.latest && c.number <= l).count();
+        if ok && w.bell && let Some(l) = latest.filter(|l| *l > floor && w.latest >= 0.0) {
+            let n = d.chapters.iter().filter(|c| c.number > floor && c.number <= l).count();
             let prev = d.chapters.iter().filter(|c| c.number <= w.latest).map(|c| c.uploaded_at).max().unwrap_or(0);
             let new = d.chapters.iter().filter(|c| c.number > w.latest).map(|c| c.uploaded_at).max().unwrap_or(0);
             let back = leaf_proto::back_after(prev, new).map(|wk| format!(" · back after {wk} weeks")).unwrap_or_default();
@@ -1714,7 +1761,10 @@ impl Ctx {
             // No source's name: the page and the notice show these words.
             let note = format!("Its source hasn't answered the last {fails} checks, and no other has it yet");
             self.store().set_note(w.id, Some(&note));
-            self.store().event(now, Some(w.id), "blocked", &format!("{} isn't updating: its source stopped answering", w.title));
+            // A source down for all its series is one notice (`watch.rs`), not one per series.
+            if !self.source_down_now(&w.source, now) {
+                self.store().event(now, Some(w.id), "blocked", &format!("{} isn't updating: its source stopped answering", w.title));
+            }
         } else if ok && w.note.is_some() {
             self.store().set_note(w.id, None);
         }
@@ -1742,7 +1792,8 @@ impl Ctx {
     /// Looks at the other sources; moves the series when one is clearly better. True if moved.
     fn compare(&self, w: &Work, m: &Manga, d: &SeriesDetail, fails: u32, now: i64) -> bool {
         self.store().compared(w.id, now);
-        let Ok(sources) = self.suwa.sources(&self.lang) else { return false };
+        // Sources turned off are not compared (`sources.rs`).
+        let Ok(sources) = self.active_sources() else { return false };
         let names = self.names(w, now, Lane::Back);
         let names = &names;
         let alts: Vec<Manga> = std::thread::scope(|s| {
@@ -1782,7 +1833,7 @@ impl Ctx {
             }
         }
         let offers: Vec<Offer> = alts.iter().map(Offer::of).collect();
-        let Move::Switch { to, why } = decide(&Offer::of(m), fails, &offers, d.series.read_upto, &self.prefs, NEED_LEFT) else { return false };
+        let Move::Switch { to, why } = decide(&Offer::of(m), fails, &offers, d.series.read_upto, &self.prefs(), NEED_LEFT) else { return false };
         let Some(new) = alts.iter().find(|a| a.id == to.manga_id) else { return false };
         if let Err(e) = self.switch(w, d, new, now) {
             log(&format!("move {} to {}: {e}", w.title, new.source_name));
@@ -1926,6 +1977,11 @@ pub fn history_of<'a>(series: i64, copies: impl Iterator<Item = &'a Manga>, sinc
     v
 }
 
+/// Chapters above this are news: above the newest seen, and above what was read on Webtoon.
+pub fn news_floor(latest_seen: f64, webtoon_read: Option<f64>) -> f64 {
+    webtoon_read.map_or(latest_seen, |u| u.max(latest_seen))
+}
+
 /// When the newest chapters came out (ms), newest first: one per day at most, 12 at most. The
 /// phone reads a series' usual day and its breaks from these.
 pub fn uploads(chapters: &[Chapter]) -> Vec<i64> {
@@ -1973,6 +2029,7 @@ impl Ctx {
             store: crate::store::Shared::new(crate::store::Store::in_memory()),
             lang: "en".into(),
             prefs: Vec::new(),
+            roster: Default::default(),
             ahead: 1,
             pages: Default::default(),
             tagart: data.join("tagart"),
@@ -2289,6 +2346,13 @@ mod tests {
         assert_eq!(plausible_latest(&[200.0]), Some(200.0), "a source with one chapter still has a latest");
         assert_eq!(plausible_latest(&(300..=350).chain(1..=10).map(f64::from).collect::<Vec<_>>()), Some(350.0));
         assert_eq!(plausible_latest(&[]), None);
+    }
+
+    #[test]
+    fn chapters_read_on_webtoon_are_no_news_when_another_source_brings_them() {
+        assert_eq!(news_floor(8.0, None), 8.0);
+        assert_eq!(news_floor(8.0, Some(23.0)), 23.0, "9 to 23 come in read: only 24 on is news");
+        assert_eq!(news_floor(30.0, Some(23.0)), 30.0);
     }
 
     #[test]

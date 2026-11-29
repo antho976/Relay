@@ -12,6 +12,7 @@
 //! `desktop` and `android` the two front ends.
 
 pub mod app;
+pub mod arrivals;
 pub mod book;
 pub mod booksync;
 pub mod clock;

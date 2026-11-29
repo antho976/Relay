@@ -14,7 +14,8 @@
 //!   answers with N works made from the library instead of asking the server's sources; `--meant
 //!   TITLE` offers "Did you mean TITLE?"), `series` (`--id`, default 1; `--preview 1` shows it as a
 //!   title not added yet; `--tab also`; `--sheet shelf|wrong|menu|info|range|rec`; `--select N` selects N
-//!   chapters from where you are; `--paid FROM-TO` shows paid episodes ahead on the shot's copy),
+//!   chapters from where you are; `--paid FROM-TO` shows paid episodes ahead on the shot's copy,
+//!   `--webtoon-asked 1` with it the question back from Webtoon),
 //!   `picks` (`--of top|binge|tag:<tag>|because:<id>`), `reader` (`--id`, `--chapter` number, default 1; `--scroll UNITS`
 //!   down the strip; `--overlay 1`; `--auto 1` auto-scroll on; `--dim 0..0.85`; `--fake-pages 1`
 //!   draws made-up pages instead of asking the server for any; `--sheet hide` the long press's
@@ -22,7 +23,9 @@
 //!   Settings page, `--scroll UNITS`, `--backup 1` to export the latest backup, `--part reading|downloads|auto downloads|notifications|server|sources|anilist|backups` one of its pages
 //!   (`--smart 1`: Auto downloads on),
 //!   `--fold server,anilist` the address and AniList steps
-//!   folded out).
+//!   folded out; `--fake-sources 1` a made-up Sources list, `--open NAME` its keys, `--fold catalog`
+//!   the ones to add). `--fake-comic N` (`series`, `reader`): a made-up series `--id` of N chapters,
+//!   no server needed (with `--server http://127.0.0.1:9`).
 //!   `--fake-recs 1` makes Home's picks (and a series' Readers also like) from the library, for the
 //!   days the server has none (covers are the series' own, fetched once into `--data`);
 //!   `--sheet rec` on `home` opens the first pick's sheet (`--sheet drag`: pulled down by a finger
@@ -354,6 +357,52 @@ fn seed(app: &mut App, gfx: &Gfx, clock: &mut u64, id: i64) -> Result<(), String
 
 /// Updates made up from the library for a shot (the server only records arrivals from the day it
 /// learnt to): each series' newest chapters, spread over the last few days, the older ones read.
+/// `--fake-comic N`: series `id` in the library with N chapters, two read, new ones each week.
+fn fake_comic(app: &mut App, id: i64, n: u32) {
+    // No server behind it: no offline prompt over the shot.
+    app.st.online.off = true;
+    let now = crate::shelf::now_ms();
+    let week = 7 * 86_400_000;
+    let series = leaf_proto::Series {
+        id,
+        title: "The Knight Who Only Lives Today".into(),
+        author: Some("Kim Hyun".into()),
+        source: String::new(),
+        status: "ongoing".into(),
+        chapters: n,
+        read_upto: Some(2.0),
+        unread: n.saturating_sub(2),
+        latest: Some(n as f64),
+        gaps: vec![],
+        updated_at: now - 86_400_000,
+        note: None,
+        bell: false,
+        added_at: now - 40 * 86_400_000,
+        last_read_at: now - 86_400_000,
+        shelf: None,
+    };
+    let chapters = (1..=n)
+        .map(|i| leaf_proto::Chapter { id: id * 1000 + i as i64, number: i as f64, name: String::new(), group: None, pages: 12, read: i <= 2, last_page: 0, downloaded: true, uploaded_at: now - (n - i) as i64 * week, from: None })
+        .collect();
+    app.library.data = Some(vec![series.clone()]);
+    app.series.insert(id, crate::app::Loaded { data: Some(leaf_proto::SeriesDetail { series, description: None, chapters }), live: true, ..Default::default() });
+    app.more.insert(id, crate::net::More { uploads: (0..8).map(|i| now - 86_400_000 - i * week).collect(), ..Default::default() });
+}
+
+/// `--fake-sources 1`: Settings › Sources with a list of its own (and the ones to add).
+fn fake_sources(app: &mut App, catalog: bool) {
+    app.st.online.off = true;
+    let row = |name: &str, on: bool, installed: bool| leaf_proto::SourceRow { name: name.into(), on, installed };
+    app.sources.data = Some(vec![row("Asura Scans", true, true), row("Flame Comics", true, true), row("MangaDex", true, true), row("Rizz Comic", false, true), row("Reaper Scans", true, false), row("Weeb Central", true, true)]);
+    let now = crate::shelf::now_ms();
+    let h = |name: &str, ok: bool| leaf_proto::SourceHealth { name: name.into(), ok, last_ok_at: now - if ok { 3_600_000 } else { 3 * 86_400_000 }, last_error: None, blocked: false };
+    app.health.data = Some(vec![h("Asura Scans", true), h("Flame Comics", false), h("MangaDex", true), h("Rizz Comic", true), h("Weeb Central", true)]);
+    if catalog {
+        app.st.connect.catalog_open = true;
+        app.source_catalog.data = Some(["Comick", "Hive Scans", "Kingofshojo", "Manhwa Clan", "Thunder Scans"].iter().map(|s| s.to_string()).collect());
+    }
+}
+
 /// `--fake-search N`: the search answered with N works named after the library's series (none
 /// of the server's sources asked), the broad sources' answer, so "Search all sources" shows.
 fn fake_search(app: &mut App, n: usize, gfx: &Gfx, clock: &mut u64) {
@@ -572,6 +621,12 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             if arg(args, "--smart").is_some() {
                 app.prefs.smart.on = true;
             }
+            // `--fake-sources 1`: a made-up list of sources (one off, one gone from the extension
+            // list) and, with `--fold catalog`, the ones that can be added; `--open NAME` its keys.
+            if arg(args, "--fake-sources").is_some() {
+                fake_sources(&mut app, fold.contains("catalog"));
+                app.st.connect.source_open = arg(args, "--open");
+            }
         }
         "saved" => {
             app.set_server(server);
@@ -618,6 +673,11 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
         }
         "series" | "reader" => {
             app.set_server(server);
+            // `--fake-comic N`: a made-up series `--id` of N chapters (and its weekly uploads), so
+            // the series page and the reader's end can be shot with no server.
+            if let Some(n) = arg(args, "--fake-comic").and_then(|v| v.parse::<u32>().ok()) {
+                fake_comic(&mut app, id, n);
+            }
             app.reset_to(Route::Home);
             app.push(Route::Series(id));
             app.frame(clock);
@@ -635,6 +695,27 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             let key = arg(args, "--period").unwrap_or_else(|| "month:2026-11".into());
             app.st.wrapped.period = crate::wrapped_stats::Period::parse(&key);
             app.st.wrapped.at = arg(args, "--card").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+            // `--fake-history 1`: a made-up month of reading (series 1 to 3), no server needed.
+            if arg(args, "--fake-history").is_some()
+                && let Some(p) = app.st.wrapped.period
+            {
+                fake_comic(&mut app, 1, 80);
+                if let Some(l) = &mut app.library.data {
+                    let base = l[0].clone();
+                    l.push(leaf_proto::Series { id: 2, title: "Return of the Mount Hua Sect".into(), ..base.clone() });
+                    l.push(leaf_proto::Series { id: 3, title: "Nano Machine".into(), ..base });
+                }
+                let day = 86_400_000;
+                let mut reads = Vec::new();
+                for d in 0..24i64 {
+                    for k in 0..(1 + d % 4) {
+                        let series = 1 + (d + k) % 3;
+                        reads.push(leaf_proto::HistoryRead { series, number: (d * 3 + k) as f64, at: (p.from + d) * day + 20 * 3_600_000 + k * 1_200_000 });
+                    }
+                }
+                app.history.data = Some(reads);
+                app.history.live = true;
+            }
             app.push(Route::Wrapped(key));
         }
         _ if BOOK_SCREENS.contains(&screen.as_str()) => {
@@ -710,6 +791,10 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     }
     if let Some((from, to)) = arg(args, "--paid").and_then(|v| v.split_once('-').and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?)))) {
         app.paid.insert(id, leaf_proto::PaidAhead { from, to, url: "https://www.webtoons.com/".into() });
+        // `--webtoon-asked 1`: back from Webtoon a minute ago, the page asks whether they were read.
+        if arg(args, "--webtoon-asked").is_some() {
+            app.webtoon_opened = Some((id, to, crate::shelf::now_ms() - 60_000));
+        }
     }
     if arg(args, "--update").is_some() {
         let build = crate::update::BUILD + 3;
@@ -967,6 +1052,13 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     gfx.upload_glyphs(&mut app.canvas.uploads);
     gfx.upload_images(&mut app.canvas.image_uploads);
     let pixels = gfx.render_to_pixels(w, h, &app.canvas.globals, app.clear_colour(), &app.canvas.insts, &app.canvas.batches);
+    // `--share 1` on Wrapped's Share card: the picture Share makes, saved under the data folder's
+    // exports/ as the desktop's share does.
+    if arg(args, "--share").is_some() {
+        let y0 = app.canvas.inset_top + 96.0;
+        app.capture = Some(crate::app::Capture { rect: crate::wrapped::share_panel(app.canvas.h, y0), name: "leaf-wrapped-shot.png".into(), text: String::new() });
+        app.captured(&pixels, w, h, gfx.bgra());
+    }
     if kept.is_none() {
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1087,6 +1179,12 @@ impl ApplicationHandler<()> for Windowed {
                 let (globals, clear) = (app.canvas.globals, app.clear_colour());
                 if !screen.frame(gfx, &globals, clear, &app.canvas.insts, &app.canvas.batches) {
                     self.next = Next::At(now_ns() + 16_000_000);
+                }
+                // A part of this frame to share as a picture (Wrapped): drawn again off screen.
+                if app.capture.is_some() {
+                    let (w, h) = (app.canvas.px_w as u32, app.canvas.px_h as u32);
+                    let pixels = gfx.render_to_pixels(w, h, &globals, clear, &app.canvas.insts, &app.canvas.batches);
+                    app.captured(&pixels, w, h, gfx.bgra());
                 }
                 return;
             }

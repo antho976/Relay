@@ -140,7 +140,20 @@ fn time_words(ms: i64, offset_s: i64) -> String {
     format!("{h12}:{mm:02} {part}")
 }
 
-/// The text a Share sends: the period's readings in a few lines.
+/// The summary card on the Share card (x, y, width, height in units): what Share sends as a picture.
+pub fn share_panel(h: f32, y0: f32) -> [f32; 4] {
+    [PAD, y0 - 20.0, WIDTH - 2.0 * PAD, 480.0_f32.min(h - y0 - 140.0)]
+}
+
+/// "leaf-wrapped-2026-11.png", "leaf-wrapped-2026.png".
+pub fn share_file_name(p: &Period) -> String {
+    match p.month {
+        Some(m) => format!("leaf-wrapped-{}-{m:02}.png", p.year),
+        None => format!("leaf-wrapped-{}.png", p.year),
+    }
+}
+
+/// The text a Share sends when no picture can be made: the period's readings in a few lines.
 pub fn share_words(p: &Period, s: &Stats, title: &dyn Fn(i64) -> String) -> String {
     let what = if p.month.is_some() { format!("My {} in Leaf", p.name()) } else { format!("My {} in Leaf", p.year) };
     let mut lines = vec![what, format!("{} chapters · {} reading", s.chapters, ws::hours_words(s.comic_secs + s.book_secs))];
@@ -272,11 +285,12 @@ pub fn draw(app: &mut App, key: &str) -> bool {
         st.since = now;
         st.held = None;
     }
+    // Share: the summary card as a picture, cut from the next frame (the words when that fails).
     if share && let Some(s) = &stats {
         let text = share_words(&p, s, &title);
-        if let Some(said) = app.host.share_text(&text) {
-            app.toast(&said);
-        }
+        let y0 = app.canvas.inset_top + 96.0;
+        app.capture = Some(crate::app::Capture { rect: share_panel(app.canvas.h, y0), name: share_file_name(&p), text });
+        app.wake_at(now);
     }
     if close {
         app.pop();
@@ -546,7 +560,7 @@ fn draw_card(cx: &mut kit::Ctx, im: &mut crate::images::Images, p: &Period, s: &
         }
         Card::Share => {
             // The summary, as it is shared, and the keys.
-            let (x, y, w, ph) = (PAD, y0 - 20.0, WIDTH - 2.0 * PAD, 480.0_f32.min(h - y0 - 140.0));
+            let [x, y, w, ph] = share_panel(h, y0);
             cx.c.rect_grad(x, y, w, ph, 22.0, Rgba::hex(0x0F3B27), Rgba::hex(0x1F2A5C));
             for (k, (id, ..)) in s.top.iter().take(5).enumerate() {
                 cover(cx, im, *id, x + 18.0 + k as f32 * 62.0, y + 22.0, 54.0, 76.0, 8.0, now);

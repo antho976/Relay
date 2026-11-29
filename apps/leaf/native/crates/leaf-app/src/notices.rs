@@ -175,6 +175,13 @@ pub fn plan_json(notify: &str, state: &str, events: &str, now_ms: i64, offset_mi
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_chapters_job_finds_a_series_cover_where_the_app_keeps_it() {
+        // LeafChaptersJob.cover reads `covers/c-s<id>` under the files folder for a notice's picture.
+        let dir = std::path::Path::new("/files");
+        assert_eq!(crate::images::CoverOf::Series(7).file(dir), dir.join("covers").join("c-s7"));
+    }
+
     const H: i64 = 3_600_000;
 
     fn ev(at: i64, series: i64, text: &str) -> Event {

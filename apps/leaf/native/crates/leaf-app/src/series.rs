@@ -171,6 +171,8 @@ enum Act {
     Watch(bool),
     /// Every chapter before this one read: the holes progress brought from elsewhere left.
     FillHoles(f64),
+    /// Read on Webtoon up to this chapter, or not (Not yet).
+    WebtoonRead(Option<f64>),
 }
 
 /// What the selection's bar asked for.
@@ -215,6 +217,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let covered = app.st.series.covered() || app.st.recs.sheet.is_some();
     let oldest = app.oldest_first.contains(&id);
     let paid = app.paid.get(&id).cloned();
+    let webtoon_ask = app.webtoon_asks(id, crate::shelf::now_ms()).filter(|_| id > 0);
     let watch = app.watch.get(&id).copied();
     let selecting = app.st.series.select.clone();
     let extra = app.more.get(&id).cloned();
@@ -534,11 +537,38 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                     }
                     tapped || cx.tap(0.0, y, WIDTH, WATCH_H)
                 };
+                // Back from Webtoon (its paid chapters opened there a while ago): read there? Under
+                // the paid row; × lets it go.
+                let ask_row = |cx: &mut kit::Ctx, y: f32, to: f64| -> Option<Act> {
+                    cx.c.icon("check", x0 + PIC.0 / 2.0, y + WATCH_H / 2.0, 18.0, t::INK3);
+                    let (kw, tapped) = kit::pill(cx, WIDTH - PAD, y + (WATCH_H - 32.0) / 2.0, "Mark read", false);
+                    let cx_x = WIDTH - PAD - kw - 6.0 - 44.0;
+                    let close = kit::icon_key_ink(cx, cx_x, y + (WATCH_H - 44.0) / 2.0, "close", t::INK3);
+                    let tx = x0 + PIC.0 + 14.0;
+                    let tt = Text::new(ty::UI, t::INK2).line(1.3);
+                    let lines = cx.c.wrap(&format!("Read up to {} on Webtoon?", logic::num(to)), cx_x - 8.0 - tx, tt, 2);
+                    let mut ty0 = y + (WATCH_H - lines.len() as f32 * tt.lh()) / 2.0;
+                    for l in &lines {
+                        cx.c.text(l, tx, ty0, tt);
+                        ty0 += tt.lh();
+                    }
+                    if close {
+                        Some(Act::WebtoonRead(None))
+                    } else {
+                        tapped.then_some(Act::WebtoonRead(Some(to)))
+                    }
+                };
                 if !oldest && let Some(p) = &paid {
                     if let Some(u) = paid_row(&mut cx, y, p).filter(|_| !covered && selecting.is_none()) {
                         act = Some(Act::Paid(u));
                     }
                     y += PAID_H;
+                    if let Some(to) = webtoon_ask {
+                        if let Some(a) = ask_row(&mut cx, y, to).filter(|_| !covered && selecting.is_none()) {
+                            act = Some(a);
+                        }
+                        y += WATCH_H;
+                    }
                 }
                 if !oldest && let Some(on) = watch {
                     if watch_row(&mut cx, y, on) && !covered && selecting.is_none() {
@@ -706,6 +736,12 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                         act = Some(Act::Paid(u));
                     }
                     y += PAID_H;
+                    if let Some(to) = webtoon_ask {
+                        if let Some(a) = ask_row(&mut cx, y, to).filter(|_| !covered && selecting.is_none()) {
+                            act = Some(a);
+                        }
+                        y += WATCH_H;
+                    }
                 }
                 if oldest && let Some(on) = watch {
                     if watch_row(&mut cx, y, on) && !covered && selecting.is_none() {
@@ -1202,10 +1238,14 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             app.toast(&format!("{} marked read", logic::chapters_words(n)));
         }
         Some(Act::Paid(url)) => {
-            if !app.host.open_url(&url) {
+            if app.host.open_url(&url) {
+                app.opened_webtoon(id);
+            } else {
                 app.toast("Nothing on this phone opens that link");
             }
         }
+        Some(Act::WebtoonRead(Some(upto))) => app.read_on_webtoon(id, upto),
+        Some(Act::WebtoonRead(None)) => app.webtoon_opened = None,
         None => {
             if let Some((index, page)) = open_cont.filter(|_| !covered)
                 && let Some(d) = &detail

@@ -48,6 +48,51 @@ pub struct Readings {
     pub offsite_at: i64,
     /// The last panic: when, and in what.
     pub panic: Option<(i64, String)>,
+    /// Sources failing for a day while series still read from them ([`sources_down`]).
+    pub sources_down: Vec<SourceDown>,
+    /// How many of the sources the server is set to use the extension list lacks.
+    pub ext_missing: u32,
+    /// Since when installing the sources' extensions has failed (0: it works).
+    pub ext_failing_since: i64,
+    /// Since when AniList has refused the token (0: it takes it, or there is none).
+    pub anilist_bad_since: i64,
+    /// The PC's last copy would not restore, and why (`tools/check-backup.sh`, told in
+    /// `offsite_check`).
+    pub offsite_failed: Option<String>,
+}
+
+/// What the PC said of its last copy (`offsite_check`: "ok …" or "failed why"): `Some(why)` when
+/// it would not restore, `None` when it would or nothing was said.
+pub fn offsite_verdict(said: &str) -> Option<String> {
+    let said = said.trim();
+    said.strip_prefix("failed").map(|why| why.trim().to_string()).map(|why| if why.is_empty() { "no reason given".into() } else { why })
+}
+
+/// A source that stopped answering: since when, and how many series still read from it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceDown {
+    pub name: String,
+    pub since: i64,
+    pub series: u32,
+}
+
+/// A source failing this long, with series still on it, is told as one notice.
+pub const SOURCE_DOWN_MS: i64 = DAY;
+/// Extensions failing to install this long are told.
+pub const EXT_FAILING_MS: i64 = HOUR;
+
+/// The sources that stopped answering: their last answer was an error, their last success is
+/// [`SOURCE_DOWN_MS`] old or more, series still read from them, and they are not merely paused
+/// for asking too much. `health` is the store's (name, last ok, last error time, last error);
+/// `series` counts the series on each source.
+pub fn sources_down(health: &[(String, i64, i64, Option<String>)], series: &std::collections::HashMap<String, u32>, paused: impl Fn(&str) -> bool, now: i64) -> Vec<SourceDown> {
+    let mut out: Vec<SourceDown> = health
+        .iter()
+        .filter(|(name, ok_at, err_at, _)| *ok_at > 0 && err_at > ok_at && now - ok_at >= SOURCE_DOWN_MS && !paused(name))
+        .filter_map(|(name, ok_at, _, _)| series.get(name).copied().filter(|n| *n > 0).map(|n| SourceDown { name: name.clone(), since: *ok_at, series: n }))
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
 }
 
 /// One thing wrong: a key it is remembered by, and the words of the notice.
@@ -98,6 +143,29 @@ pub fn alarms(r: &Readings) -> Vec<Alarm> {
         && r.now - at < PANIC_KEPT_MS
     {
         out.push(Alarm { key: format!("panic:{at}"), text: format!("Something in Leaf's server broke ({what}); it carried on") });
+    }
+    // Not while Suwayomi is down: then every source looks down, and that alarm says it already.
+    if !suwa_down {
+        for d in &r.sources_down {
+            let n = if d.series == 1 { "1 series still reads".to_string() } else { format!("{} series still read", d.series) };
+            out.push(Alarm {
+                key: format!("source:{}", d.name),
+                text: format!("A source stopped answering {} ago: {n} from it. Leaf moves each one another source has; Settings › Sources says which", ago(r.now - d.since)),
+            });
+        }
+    }
+    if r.ext_missing > 0 {
+        let (n, verb) = if r.ext_missing == 1 { ("1 of the sources".to_string(), "isn't") } else { (format!("{} of the sources", r.ext_missing), "aren't") };
+        out.push(Alarm { key: "ext_missing".into(), text: format!("{n} your server is set to use {verb} in the extension list: Settings › Sources") });
+    }
+    if r.ext_failing_since > 0 && r.now - r.ext_failing_since >= EXT_FAILING_MS {
+        out.push(Alarm { key: "ext_failing".into(), text: format!("Leaf's server hasn't been able to install its sources for {}", ago(r.now - r.ext_failing_since)) });
+    }
+    if let Some(why) = &r.offsite_failed {
+        out.push(Alarm { key: "offsite_check".into(), text: format!("Your PC's copy of Leaf's backup wouldn't restore: {why}") });
+    }
+    if r.anilist_bad_since > 0 {
+        out.push(Alarm { key: "anilist".into(), text: "AniList stopped taking your server's updates: connect it again in Settings › AniList".into() });
     }
     out
 }
@@ -169,15 +237,21 @@ impl Ctx {
         // Read under one lock, let go before the struct is built: a `self.store()` inside the
         // struct's fields would hold the lock while the next field asks for it (2026-11-28: that
         // froze every request on the live server).
-        let (pass_at, backup_at, disk_stuck, panic) = {
+        let (pass_at, backup_at, disk_stuck, panic, health, on, ext_missing, ext_failing_since, anilist_bad_since) = {
             let st = self.store();
             let get = |k: &str| st.get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
             let panic = st.get("panic").and_then(|v| {
                 let (at, what) = v.split_once('|')?;
                 Some((at.parse().ok()?, what.to_string()))
             });
-            (get("pass_at"), get("backup_at"), st.get("disk_stuck").is_some(), panic)
+            let mut on: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+            for w in st.works() {
+                *on.entry(w.source).or_default() += 1;
+            }
+            let ext_missing = st.get("ext_missing").map_or(0, |v| v.split('\n').filter(|n| !n.is_empty()).count() as u32);
+            (get("pass_at"), get("backup_at"), st.get("disk_stuck").is_some(), panic, st.health(), on, ext_missing, get("ext_failing"), get("anilist_bad"))
         };
+        let sources_down = sources_down(&health, &on, |name| self.budget.paused(name, now).is_some(), now);
         Readings {
             now,
             started: self.started,
@@ -188,7 +262,62 @@ impl Ctx {
             backup_at,
             offsite_at: self.offsite_at(),
             panic,
+            sources_down,
+            ext_missing,
+            ext_failing_since,
+            anilist_bad_since,
+            offsite_failed: self.offsite_failed(),
         }
+    }
+
+    /// The PC's last copy would not restore, and why (`offsite_check`, written by
+    /// `tools/pull-backup.sh`).
+    pub fn offsite_failed(&self) -> Option<String> {
+        std::fs::read_to_string(self.data.join("offsite_check")).ok().and_then(|s| offsite_verdict(&s))
+    }
+
+    /// The PC's last copy was checked and would restore.
+    pub fn offsite_checked(&self) -> bool {
+        std::fs::read_to_string(self.data.join("offsite_check")).is_ok_and(|s| s.trim_start().starts_with("ok"))
+    }
+
+    /// Whether `source` stopped answering for every series on it ([`sources_down`]): its series'
+    /// "blocked" notices are left to that one alarm.
+    pub fn source_down_now(&self, source: &str, now: i64) -> bool {
+        let health = self.store().health();
+        let n = self.store().works().iter().filter(|w| w.source == source).count() as u32;
+        let on = std::collections::HashMap::from([(source.to_string(), n)]);
+        let paused = |name: &str| self.budget.paused(name, now).is_some();
+        sources_down(&health.into_iter().filter(|h| h.0 == source).collect::<Vec<_>>(), &on, paused, now).iter().any(|d| d.name == source)
+    }
+
+    /// The extensions `LEAF_SOURCES` names that the list lacks (`missing`), kept for the watch;
+    /// `failed` when installing them didn't work at all this time.
+    pub fn note_extensions(&self, missing: Option<&[String]>, failed: bool) {
+        let st = self.store();
+        if let Some(m) = missing {
+            if m.is_empty() { st.del("ext_missing") } else { st.set("ext_missing", &m.join("\n")) }
+        }
+        if !failed {
+            st.del("ext_failing");
+        } else if st.get("ext_failing").is_none() {
+            st.set("ext_failing", &now_ms().to_string());
+        }
+    }
+
+    /// AniList refused the token (`true`), or took an update (`false`).
+    pub fn note_anilist(&self, refused: bool) {
+        let st = self.store();
+        if !refused {
+            st.del("anilist_bad");
+        } else if st.get("anilist_bad").is_none() {
+            st.set("anilist_bad", &now_ms().to_string());
+        }
+    }
+
+    /// AniList refused the token kept now: Settings says Reconnect, not Connected.
+    pub fn anilist_refused(&self) -> bool {
+        self.store().get("anilist_bad").is_some()
     }
 
     /// The alarms standing now, for Settings (`/v1/server`).
@@ -298,6 +427,64 @@ mod tests {
         assert!(keep.is_empty(), "cleared");
         let (fresh, _) = to_tell(&[a("pass")], &keep);
         assert_eq!(fresh.len(), 1, "told again after it cleared");
+    }
+
+    #[test]
+    fn a_source_down_for_a_day_with_series_on_it_is_one_alarm() {
+        let now = 100 * DAY;
+        let h = |name: &str, ok_ago: i64, err_ago: i64| (name.to_string(), now - ok_ago, now - err_ago, Some("no answer".to_string()));
+        let health = vec![h("Dead", 30 * HOUR, MIN), h("Blip", 3 * HOUR, MIN), h("Back", 30 * HOUR, 31 * HOUR), h("Empty", 30 * HOUR, MIN), h("Slowed", 30 * HOUR, MIN)];
+        let series = std::collections::HashMap::from([("Dead".to_string(), 4), ("Blip".to_string(), 9), ("Back".to_string(), 2), ("Slowed".to_string(), 3)]);
+        let down = sources_down(&health, &series, |n| n == "Slowed", now);
+        assert_eq!(down, [SourceDown { name: "Dead".into(), since: now - 30 * HOUR, series: 4 }], "an afternoon's failure, an answer since, no series left or a pause is not a dead source");
+        let r = Readings { sources_down: down.clone(), ..well(now) };
+        let a = alarms(&r);
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].key, "source:Dead");
+        assert!(a[0].text.contains("30 hours ago: 4 series still read from it"), "{}", a[0].text);
+        assert!(!a[0].text.contains("Dead"), "the words name no source");
+        let suwa = Readings { suwa_down_since: now - HOUR, sources_down: down, ..well(now) };
+        assert_eq!(keys(&suwa), ["suwayomi"], "Suwayomi down makes every source look down: one alarm for it");
+    }
+
+    #[test]
+    fn missing_extensions_failed_installs_and_a_refused_anilist_token_are_told() {
+        let now = 100 * DAY;
+        let r = Readings { ext_missing: 2, ext_failing_since: now - 2 * HOUR, anilist_bad_since: now - MIN, ..well(now) };
+        assert_eq!(keys(&r), ["ext_missing", "ext_failing", "anilist"]);
+        assert!(alarms(&r)[0].text.starts_with("2 of the sources your server is set to use aren't"));
+        let brief = Readings { ext_failing_since: now - 10 * MIN, ..well(now) };
+        assert!(keys(&brief).is_empty(), "an install retried a few minutes is no alarm");
+    }
+
+    #[test]
+    fn the_extensions_and_anilist_notes_keep_when_they_began() {
+        let dir = std::env::temp_dir().join(format!("leaf-watch-notes-{}", std::process::id()));
+        let c = Ctx::for_test(dir.clone());
+        c.note_extensions(Some(&["Gone".to_string()]), true);
+        let first = c.store().get("ext_failing");
+        c.note_extensions(None, true);
+        assert_eq!(c.store().get("ext_failing"), first, "kept from the first failure");
+        assert_eq!(c.readings(now_ms(), false).ext_missing, 1);
+        c.note_extensions(Some(&[]), false);
+        assert!(c.store().get("ext_failing").is_none() && c.store().get("ext_missing").is_none());
+        c.note_anilist(true);
+        assert!(c.anilist_refused());
+        c.note_anilist(false);
+        assert!(!c.anilist_refused());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_pc_copy_that_would_not_restore_is_told_with_why() {
+        assert_eq!(offsite_verdict("ok 165 series\n"), None);
+        assert_eq!(offsite_verdict("failed the store holds 2 series, the JSON 1\n").as_deref(), Some("the store holds 2 series, the JSON 1"));
+        assert_eq!(offsite_verdict("failed").as_deref(), Some("no reason given"));
+        assert_eq!(offsite_verdict(""), None);
+        let now = 100 * DAY;
+        let r = Readings { offsite_failed: Some("the archive holds no backups".into()), ..well(now) };
+        assert_eq!(keys(&r), ["offsite_check"]);
+        assert!(alarms(&r)[0].text.ends_with("wouldn't restore: the archive holds no backups"));
     }
 
     #[test]

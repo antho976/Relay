@@ -484,6 +484,11 @@ impl Gfx {
         self.queue.submit(Some(encoder.finish()));
     }
 
+    /// The frame's bytes come back blue first (a BGRA target).
+    pub fn bgra(&self) -> bool {
+        matches!(self.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb)
+    }
+
     /// Draw one frame into a texture and read it back as RGBA rows. For screenshots.
     pub fn render_to_pixels(&mut self, width: u32, height: u32, globals: &Globals, clear: [f32; 3], instances: &[Inst], batches: &[Batch]) -> Vec<u8> {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {

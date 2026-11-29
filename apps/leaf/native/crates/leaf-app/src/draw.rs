@@ -404,7 +404,7 @@ impl Canvas {
     }
 
     /// Left edge of the layout column, in pixels: centred when the target is wider.
-    fn x0(&self) -> f32 {
+    pub fn x0(&self) -> f32 {
         ((self.px_w - WIDTH * self.u) * 0.5).max(0.0)
     }
 

@@ -428,6 +428,61 @@ pub const SEARCHES_KEPT: usize = 8;
 pub const DIM_MAX: f32 = 0.85;
 
 /// The last backup exported: its file name, and when the server made it (ms; 0 if unknown).
+/// A part of the screen to share as a picture once the next frame is drawn (Wrapped's summary,
+/// features.md #12): the platform's loop reads the frame back and hands it to [`App::captured`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Capture {
+    /// x, y, width, height in layout units, as drawn (no scroll).
+    pub rect: [f32; 4],
+    /// The file's name ("leaf-wrapped-2026-11.png").
+    pub name: String,
+    /// Shared as words instead when no picture can be made.
+    pub text: String,
+}
+
+/// RGBA rows of `w` × `h` pixels (BGRA when `bgra`), cut to `rect` (pixels) and made a PNG.
+pub fn png_of(pixels: &[u8], w: u32, h: u32, bgra: bool, rect: [u32; 4]) -> Option<Vec<u8>> {
+    let [x, y, cw, ch] = rect;
+    if cw == 0 || ch == 0 || x + cw > w || y + ch > h || pixels.len() < (w * h * 4) as usize {
+        return None;
+    }
+    let mut out = Vec::with_capacity((cw * ch * 4) as usize);
+    for row in y..y + ch {
+        let start = ((row * w + x) * 4) as usize;
+        out.extend_from_slice(&pixels[start..start + (cw * 4) as usize]);
+    }
+    for p in out.as_chunks_mut::<4>().0 {
+        if bgra {
+            p.swap(0, 2);
+        }
+        // A picture to share is opaque.
+        p[3] = 255;
+    }
+    let mut png = Vec::new();
+    image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut png), &out, cw, ch, image::ExtendedColorType::Rgba8).ok()?;
+    Some(png)
+}
+
+#[cfg(test)]
+mod capture_tests {
+    #[test]
+    fn a_part_of_a_frame_is_cut_out_in_rgba_and_made_a_png() {
+        // A 4 × 2 frame of BGRA pixels, each its own blue; the middle 2 × 1 of the second row.
+        let (w, h) = (4u32, 2u32);
+        let px: Vec<u8> = (0..w * h).flat_map(|i| [i as u8, 0, 9, 7]).collect();
+        let png = super::png_of(&px, w, h, true, [1, 1, 2, 1]).expect("a picture");
+        let img = image::load_from_memory(&png).unwrap().to_rgba8();
+        assert_eq!(img.dimensions(), (2, 1));
+        assert_eq!(img.get_pixel(0, 0).0, [9, 0, 5, 255], "blue first read back as red first, opaque");
+        assert_eq!(super::png_of(&px, w, h, false, [3, 0, 2, 1]), None, "a part past the frame's edge");
+    }
+}
+
+/// The Webtoon question shows from this long after Webtoon was opened (the owner went there)...
+pub const WEBTOON_ASK_AFTER_MS: i64 = 20_000;
+/// ...until this long after.
+pub const WEBTOON_ASK_FOR_MS: i64 = 2 * 3_600_000;
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct BackupInfo {
     pub name: String,
@@ -502,6 +557,15 @@ pub struct App {
     /// The server's status, as Settings shows it (AniList).
     pub status: Loaded<Status>,
     pub health: Loaded<Vec<SourceHealth>>,
+    /// Your sources in your order, on or off (Settings › Sources, `sources.rs` on the server).
+    pub sources: Loaded<Vec<leaf_proto::SourceRow>>,
+    /// The sources that can be added, once Add a source asked.
+    pub source_catalog: Loaded<Vec<String>>,
+    /// A series' paid chapters were opened on Webtoon: (series, the last one sold, when, ms). Back
+    /// on its page a while later, a row asks whether they were read there ([`App::webtoon_asks`]).
+    pub webtoon_opened: Option<(i64, f64, i64)>,
+    /// A part of the screen to share as a picture after this frame ([`Capture`]).
+    pub capture: Option<Capture>,
     /// What the server says of itself (Settings › Server).
     pub server_info: Loaded<crate::net::ServerInfo>,
     /// Your lists ([`crate::lists`]), as edited here: each edit is numbered and sent whole; an
@@ -661,6 +725,10 @@ impl App {
             updates: Loaded::default(),
             status: Loaded::default(),
             health: Loaded::default(),
+            sources: Loaded::default(),
+            source_catalog: Loaded::default(),
+            webtoon_opened: None,
+            capture: None,
             server_info: Loaded::default(),
             lists: Loaded::default(),
             lists_rev: 0,
@@ -1534,6 +1602,8 @@ impl App {
             Job::Series(id) => self.series.entry(*id).or_default().loading = true,
             Job::Updates(_) => self.updates.loading = true,
             Job::Health => self.health.loading = true,
+            Job::Sources(_) => self.sources.loading = true,
+            Job::SourceCatalog => self.source_catalog.loading = true,
             Job::Duplicates => self.duplicates.loading = true,
             Job::Alternatives(id) => self.alternatives.entry(*id).or_default().loading = true,
             _ => {}
@@ -2069,6 +2139,45 @@ impl App {
                         Err(f) => l.error = Some(f.words(&label)),
                     }
                 }
+                Done::Sources(kept, r) => {
+                    let l = &mut self.sources;
+                    l.loading = false;
+                    match r {
+                        Ok(list) => {
+                            l.data = Some(list);
+                            l.live = true;
+                            l.error = None;
+                        }
+                        // A list not kept: the one shown goes back to the server's.
+                        Err(f) if kept => {
+                            self.toast(&format!("Not changed: {}", lower_first(&f.words(&label))));
+                            self.ask(Job::Sources(None));
+                        }
+                        Err(f) => l.error = Some(f.words(&label)),
+                    }
+                }
+                Done::SourceCatalog(r) => {
+                    let l = &mut self.source_catalog;
+                    l.loading = false;
+                    match r {
+                        Ok(list) => {
+                            l.data = Some(list);
+                            l.error = None;
+                        }
+                        Err(f) => l.error = Some(f.words(&label)),
+                    }
+                }
+                Done::SourceAdded(name, r) => match r {
+                    Ok(list) => {
+                        self.sources.data = Some(list);
+                        if let Some(c) = &mut self.source_catalog.data {
+                            c.retain(|n| n != &name);
+                        }
+                        self.toast(&format!("{name} added. Your server looks for your series there today"));
+                        self.ask(Job::Health);
+                    }
+                    Err(f) => self.toast(&format!("Not added: {}", lower_first(&f.words(&label)))),
+                },
                 Done::Backup(r) => {
                     self.backing_up = false;
                     match r {
@@ -2091,6 +2200,10 @@ impl App {
                     Ok(()) => {
                         if let Some(st) = &mut self.status.data {
                             st.anilist = on;
+                        }
+                        // The server let go of the refusal with the token it had.
+                        if let Some(i) = &mut self.server_info.data {
+                            i.anilist_refused = false;
                         }
                         self.st.connect.anilist.clear();
                         self.toast(if on { "AniList connected. Chapters you finish count there now" } else { "AniList disconnected" });
@@ -2406,6 +2519,52 @@ impl App {
     /// whole), every one after it unread.
     pub fn read_upto(&mut self, series: i64, n: f64) {
         self.read_until(series, logic::past(n), true);
+    }
+
+    /// The frame asked for by [`App::capture`], read back (`pixels`, `w` × `h`): its part cut out
+    /// and shared as a PNG, or the words when that fails.
+    pub fn captured(&mut self, pixels: &[u8], w: u32, h: u32, bgra: bool) {
+        let Some(c) = self.capture.take() else { return };
+        let (u, ox) = (self.canvas.u, self.canvas.x0());
+        let px = |v: f32| v.max(0.0).round() as u32;
+        let rect = [px(ox + c.rect[0] * u), px(c.rect[1] * u), px(c.rect[2] * u), px(c.rect[3] * u)];
+        let said = match png_of(pixels, w, h, bgra, rect) {
+            Some(png) => self.host.share_file(&c.name, "image/png", &png),
+            None => self.host.share_text(&c.text),
+        };
+        if let Some(said) = said {
+            self.toast(&said);
+        }
+    }
+
+    /// The paid chapters of `series` handed to Webtoon now: remembered to ask on its page.
+    pub fn opened_webtoon(&mut self, series: i64) {
+        if let Some(p) = self.paid.get(&series) {
+            self.webtoon_opened = Some((series, p.to, crate::shelf::now_ms()));
+        }
+    }
+
+    /// On `series`' page at `now_ms`: the chapter its question asks about ("Read up to 23 on
+    /// Webtoon?"), from a minute after Webtoon was opened for it until two hours after.
+    pub fn webtoon_asks(&self, series: i64, now_ms: i64) -> Option<f64> {
+        let (id, to, at) = self.webtoon_opened?;
+        (id == series && (WEBTOON_ASK_AFTER_MS..WEBTOON_ASK_FOR_MS).contains(&(now_ms - at))).then_some(to)
+    }
+
+    /// Read on Webtoon up to `upto`: the chapters here to it read at once, and the server keeps the
+    /// number so the ones another source brings later come in read (features.md #8).
+    pub fn read_on_webtoon(&mut self, series: i64, upto: f64) {
+        self.webtoon_opened = None;
+        if let Some(d) = self.series.get(&series).and_then(|l| l.data.clone()) {
+            let mut undo = Vec::new();
+            for c in d.chapters.iter().filter(|c| c.number <= upto && !c.read) {
+                undo.push((c.id, c.read));
+                self.mark_read(c.id, true);
+            }
+            self.read_undo.insert(series, undo);
+        }
+        self.ask(Job::WebtoonRead(series, upto));
+        self.toast(&format!("Chapters to {} count as read", logic::num(upto)));
     }
 
     fn read_until(&mut self, series: i64, before: f64, unread_after: bool) {

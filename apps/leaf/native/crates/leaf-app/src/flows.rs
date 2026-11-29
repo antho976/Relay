@@ -305,6 +305,27 @@ fn settings_is_an_index_whose_rows_open_their_pages_and_back_returns_to_it() {
 }
 
 #[test]
+fn a_tap_on_a_source_shows_its_keys_and_turn_off_and_move_change_the_list_sent() {
+    let (mut app, mut t, dir) = app("sources");
+    nowhere(&mut app);
+    let row = |name: &str, on: bool| leaf_proto::SourceRow { name: name.into(), on, installed: true };
+    app.push(Route::Connect);
+    app.push(Route::Setting(crate::settings::Part::Sources));
+    step(&mut app, &mut t);
+    app.sources.data = Some(vec![row("Asura Scans", true), row("MangaDex", true), row("Dead Site", true)]);
+    step(&mut app, &mut t);
+    let top = app.canvas.inset_top + 56.0 + 8.0;
+    tap(&mut app, &mut t, 200.0, top + 29.0);
+    assert_eq!(app.st.connect.source_open.as_deref(), Some("Asura Scans"), "its keys show");
+    // The keys under it, right to left: Turn off, Move down (the first has no Move up).
+    tap(&mut app, &mut t, WIDTH - crate::theme::PAD - 20.0, top + 58.0 + 4.0 + 16.0);
+    let on: Vec<(String, bool)> = app.sources.data.as_ref().unwrap().iter().map(|r| (r.name.clone(), r.on)).collect();
+    assert_eq!(on[0], ("Asura Scans".to_string(), false), "turned off at once, before the server answers");
+    assert_eq!(app.route(), &Route::Setting(crate::settings::Part::Sources), "a key is not a tap on the row under it");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn the_spotlight_cannot_be_dragged_and_a_vertical_drag_on_it_scrolls_the_page() {
     let (mut app, mut t, dir) = app_with("swipe", 12, 2340.0);
     // Picks under it, so the page is long enough to scroll.
@@ -1535,8 +1556,8 @@ fn back_to_the_series_at_the_end_goes_to_the_series_wherever_the_reader_was_open
     let d = comic(1, &[2, 2]);
     measure(&mut app, &d);
     app.series.insert(1, loaded(d.clone()));
-    // Nothing else to offer next: the end is its key alone.
-    app.library.data = Some(vec![series(1, "Series 1")]);
+    // Nothing else to offer next, and the bell already on: the end is its key alone.
+    app.library.data = Some(vec![Series { bell: true, ..series(1, "Series 1") }]);
     // Continue from Home: the series page is not under the reader.
     app.continue_series(1);
     assert_eq!(app.route(), &Route::Reader);
@@ -1563,8 +1584,9 @@ fn the_end_of_the_newest_chapter_offers_the_series_nearest_its_end_and_opens_it(
     let d = comic(1, &[2, 2]);
     measure(&mut app, &d);
     app.series.insert(1, loaded(d.clone()));
-    // Series 7 has one chapter left; the rest six.
+    // Series 7 has one chapter left; the rest six. Series 1's bell is on: no bell key at its end.
     if let Some(l) = &mut app.library.data {
+        l[0].bell = true;
         let s = l.iter_mut().find(|s| s.id == 7).unwrap();
         s.read_upto = Some(9.0);
         s.unread = 1;
@@ -1586,6 +1608,98 @@ fn the_end_of_the_newest_chapter_offers_the_series_nearest_its_end_and_opens_it(
     let r = reader(&app);
     assert_eq!(r.series, 7);
     assert!(matches!(r.pos.item, crate::strip::Item::Head(9) | crate::strip::Item::Page(9, _)), "at chapter 10, where reading got to: {:?}", r.pos);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_end_of_the_newest_chapter_offers_the_bell_says_when_the_next_comes_and_shows_paid_chapters() {
+    let (mut app, mut t, dir) = app("end-extras");
+    let d = comic(1, &[2, 2]);
+    measure(&mut app, &d);
+    app.series.insert(1, loaded(d.clone()));
+    app.library.data = Some(vec![series(1, "Series 1")]);
+    // Chapters each Wednesday for weeks, the last one this week.
+    let now = crate::shelf::now_ms();
+    let week = 7 * 86_400_000;
+    let uploads: Vec<i64> = (0..8).map(|i| now - 86_400_000 - i * week).collect();
+    app.more.insert(1, crate::net::More { uploads, ..Default::default() });
+    app.paid.insert(1, leaf_proto::PaidAhead { from: 3.0, to: 9.0, url: "https://webtoons.example/s".into() });
+    app.open_chapter(&d, 0, 0);
+    step(&mut app, &mut t);
+    let e = reader(&app).end.clone();
+    assert_eq!(e.bell_for, Some(3.0), "the chapter after the newest");
+    assert!(e.usual.as_deref().is_some_and(|w| w.starts_with("New chapter")), "{:?}", e.usual);
+    assert!(e.paid.is_some());
+    scroll(&mut app, &mut t, 1e5);
+    // The end's last 240 + 56 + 64 units: the bell's row is 192 to 248 of them, the paid row next.
+    let h = app.canvas.h;
+    let end_top = h - (240.0 + 56.0 + 64.0);
+    let overlay = reader(&app).overlay;
+    tap(&mut app, &mut t, WIDTH / 2.0, end_top + 192.0 + 28.0);
+    assert!(app.library.data.as_ref().unwrap()[0].bell, "the key turned the bell on");
+    assert_eq!(reader(&app).overlay, overlay, "a tap on the key is not a tap on the strip");
+    step(&mut app, &mut t);
+    for _ in 0..70 {
+        step(&mut app, &mut t);
+    }
+    assert_eq!(reader(&app).end.bell_for, None, "the key goes once the bell is on");
+    // A finished series offers no bell and no day.
+    if let Some(l) = &mut app.library.data {
+        l[0].bell = false;
+        l[0].status = "completed".into();
+    }
+    let r = reader(&app);
+    let e = crate::reader::EndExtras::of(&app, r, now);
+    assert_eq!((e.bell_for, e.usual.is_some()), (None, false));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn back_from_webtoon_its_page_asks_once_and_mark_read_counts_what_was_read_there() {
+    let (mut app, mut t, dir) = app("webtoon-read");
+    let d = comic(1, &[2; 8]);
+    app.series.insert(1, loaded(d.clone()));
+    app.paid.insert(1, leaf_proto::PaidAhead { from: 6.0, to: 23.0, url: "https://webtoons.example/s".into() });
+    app.opened_webtoon(1);
+    let at = app.webtoon_opened.unwrap().2;
+    assert_eq!(app.webtoon_asks(1, at + 5_000), None, "not while still going there");
+    assert_eq!(app.webtoon_asks(1, at + 60_000), Some(23.0));
+    assert_eq!(app.webtoon_asks(2, at + 60_000), None, "another series' page");
+    assert_eq!(app.webtoon_asks(1, at + 3 * 3_600_000), None, "hours later it doesn't ask");
+    app.read_on_webtoon(1, 23.0);
+    step(&mut app, &mut t);
+    let d = app.series.get(&1).and_then(|l| l.data.as_ref()).unwrap();
+    assert!(d.chapters.iter().all(|c| c.read), "the chapters here to 23 read at once");
+    assert_eq!(app.webtoon_opened, None, "asked once");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn wrapped_share_asks_for_the_summary_as_a_picture_and_it_is_cut_from_the_frame() {
+    let (mut app, mut t, dir) = app("wrapped-share");
+    app.st.online.off = true;
+    let key = "month:2026-11".to_string();
+    let p = crate::wrapped_stats::Period::parse(&key).unwrap();
+    let day = 86_400_000;
+    app.history.data = Some((0..20).map(|d| leaf_proto::HistoryRead { series: 1 + d % 3, number: d as f64, at: (p.from + d) * day + 72_000_000 }).collect());
+    app.history.live = true;
+    app.st.wrapped.period = Some(p);
+    app.st.wrapped.at = 99;
+    app.push(Route::Wrapped(key));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    // The Share key, on the last card: the left half of the keys 112 units above the bottom.
+    let h = app.canvas.h;
+    let ky = h - app.canvas.inset_bottom - 112.0;
+    tap(&mut app, &mut t, crate::theme::PAD + 40.0, ky + 24.0);
+    let c = app.capture.clone().expect("Share asked for a picture of the summary");
+    assert_eq!(c.name, "leaf-wrapped-2026-11.png");
+    assert!(!c.text.is_empty(), "the words kept for when no picture can be made");
+    // The platform's frame, read back: the summary cut out and shared as a PNG.
+    let (w, hp) = (app.canvas.px_w as u32, app.canvas.px_h as u32);
+    let pixels = vec![200u8; (w * hp * 4) as usize];
+    app.captured(&pixels, w, hp, false);
+    assert!(app.capture.is_none());
     let _ = std::fs::remove_dir_all(dir);
 }
 
