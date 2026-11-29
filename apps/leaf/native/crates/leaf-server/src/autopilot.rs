@@ -489,9 +489,15 @@ impl Ctx {
     }
 
     pub(crate) fn detail_now(&self, w: &Work, m: &Manga) -> SeriesDetail {
-        let mut d = detail_of(w, m, &self.extras(w), &self.prefs());
+        let extras = self.extras(w);
+        self.detail_with(w, m, &extras, &self.moved())
+    }
+
+    /// [`Self::detail_now`] from copies and moved chapters already in hand (`/v1/library` reads
+    /// them once for every series).
+    fn detail_with(&self, w: &Work, m: &Manga, extras: &[Manga], moved: &HashMap<i64, String>) -> SeriesDetail {
+        let mut d = detail_of(w, m, extras, &self.prefs());
         // A chapter moved to another copy is downloaded when that copy is.
-        let moved = self.moved();
         if !moved.is_empty() {
             for c in &mut d.chapters {
                 if let Some(to) = moved.get(&c.id) {
@@ -610,15 +616,27 @@ impl Ctx {
         Ok(())
     }
 
-    /// `GET /v1/library`.
+    /// `GET /v1/library`. Every series and its linked copies come from Suwayomi in a few
+    /// requests (not one per series and per copy), and the moved chapters are read once.
     pub fn library_json(&self) -> Value {
         let works = self.store().works();
+        let links: Vec<Vec<i64>> = {
+            let st = self.store();
+            works.iter().map(|w| st.links(w.id)).collect()
+        };
+        // A series a rebuild didn't find again has no manga (a negative id): never asked for.
+        let ids: Vec<i64> = works.iter().zip(&links).flat_map(|(w, l)| std::iter::once(w.manga_id).chain(l.iter().copied())).filter(|id| *id > 0).collect();
+        let got = self.suwa.mangas(&ids);
+        let moved = self.moved();
         Value::Array(
             works
                 .iter()
-                .filter_map(|w| {
-                    let m = self.manga_of(w).ok()?;
-                    Some(self.series_json(&self.detail_now(w, &m), &m))
+                .zip(&links)
+                .filter_map(|(w, l)| {
+                    // A series a rebuild didn't find again stands in from its own row (`manga_of`).
+                    let m = if w.manga_id < 0 { self.manga_of(w).ok()? } else { got.get(&w.manga_id)?.clone() };
+                    let extras: Vec<Manga> = l.iter().filter(|id| **id != w.manga_id).filter_map(|id| got.get(id).cloned()).collect();
+                    Some(self.series_json(&self.detail_with(w, &m, &extras, &moved), &m))
                 })
                 .collect(),
         )
