@@ -218,14 +218,22 @@ fn search_with_nothing_typed_shows_whats_popular_and_a_tap_opens_its_page() {
         p.reason = "Popular now".into();
         p
     }).collect();
-    app.recs.data = Some(r);
+    app.recs.data = Some(r.clone());
     app.reset_to(Route::Search);
     step(&mut app, &mut t);
-    app.recs.loading = false;
+    // Opened, Search asks for the day's picks; this server has none (404). Once that answer is in,
+    // the picks are put back, so it can't land mid-way through the taps.
+    assert!(until(&mut app, &mut t, 5.0, |a| !a.recs.loading), "the picks were asked for");
+    app.recs = crate::app::Loaded { data: Some(r), live: true, error: None, loading: false };
+    step(&mut app, &mut t);
     // Down the first column until a pick takes the tap.
     let mut opened = false;
     for y in (120..900).step_by(24) {
         tap(&mut app, &mut t, crate::theme::PAD + 30.0, y as f32);
+        // A pick's page opens once its answer is in or its hold ran out (App::open_held).
+        while app.opening.is_some() {
+            step(&mut app, &mut t);
+        }
         if matches!(app.route(), Route::Series(_)) {
             opened = true;
             break;
