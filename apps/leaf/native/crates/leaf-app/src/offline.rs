@@ -956,20 +956,22 @@ mod tests {
         assert_eq!(saver.add(1, "S", &[chapter(7), chapter(8)]), 0, "both on this phone or in line already");
         let (saved, queued) = saver.autos();
         assert!(saved.is_empty() && queued.is_empty(), "still Auto downloads' to delete: {saved:?} {queued:?}");
-        // Kept so after a restart.
+        // Kept so after a restart (the line and the manifest written on threads: once both landed).
         drop(saver);
         let mut again = None;
         for _ in 0..1000 {
-            let s = scanned(&data);
-            if s.autos().0.is_empty() && s.autos().1.is_empty() {
-                again = Some(s);
+            let q = std::fs::read_to_string(queue_file(&data)).unwrap_or_default();
+            let m = std::fs::read(dir.join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<Manifest>(&b).ok());
+            if q.contains("\"auto\":false") && m.is_some_and(|m| !m.auto) {
+                again = Some(scanned(&data));
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(again.is_some(), "Auto downloads' again after a restart");
+        let s = again.expect("the owner's on disk");
+        assert!(s.autos().0.is_empty() && s.autos().1.is_empty(), "Auto downloads' again after a restart");
+        assert_eq!(s.state(8), Kept::Waiting);
         // Auto downloads asking again doesn't take them back.
-        let s = again.unwrap();
         s.add_auto(1, "S", &[chapter(7), chapter(8)]);
         assert!(s.autos().0.is_empty() && s.autos().1.is_empty());
         let _ = std::fs::remove_dir_all(data);
