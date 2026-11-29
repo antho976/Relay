@@ -345,8 +345,10 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 };
                 cx.c.rect(x, card_y, card_w, CARD_H, CARD_R, tone);
             }
-            // Dark under the words, so they read over any picture.
-            cx.c.rect_grad(x, card_y + CARD_H * 0.42, card_w, CARD_H * 0.58, CARD_R, t::BG.a(0.0), t::BG.a(0.9));
+            // Dark under the words, so they read over any picture (and the cover's own painted
+            // title fades out under the drawn one): a ramp, then a flat dark from the title down.
+            cx.c.rect_grad(x, card_y + CARD_H * 0.30, card_w, CARD_H * 0.28, 0.0, t::BG.a(0.0), t::BG.a(0.94));
+            cx.c.rect(x, card_y + CARD_H * 0.58, card_w, CARD_H * 0.42, 0.0, t::BG.a(0.94));
         }
         cx.c.pop_clip();
         for k in [first, first + 1.0] {
