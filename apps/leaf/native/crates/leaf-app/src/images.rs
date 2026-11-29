@@ -78,6 +78,11 @@ impl CoverOf {
     pub fn poster_key(self) -> String {
         format!("hp:{}", self.key())
     }
+    /// The cover as a list row draws it ([`Images::row`]): the square of its middle, at the row's
+    /// pixels.
+    pub fn row_key(self) -> String {
+        format!("r:{}", self.key())
+    }
     fn path(self) -> String {
         match self {
             // A title not added yet (a preview, `-manga_id`): its entry's cover.
@@ -99,6 +104,12 @@ impl CoverOf {
     fn local(self) -> bool {
         matches!(self, CoverOf::Book(_) | CoverOf::Panel(_))
     }
+}
+
+/// The side of a row's cover in pixels on a screen `screen_w` wide: the biggest row's
+/// ([`crate::space::ROW_H`] units), never more than the cover's own width.
+fn row_side(screen_w: u32) -> u32 {
+    ((screen_w.clamp(320, 1440) as f32 * crate::space::ROW_H / crate::draw::WIDTH).ceil() as u32).min(COVER_W)
 }
 
 /// A collection's picture (`/v1/recs/tagart/{slug}`, 640 × 360 WebP), kept in the atlas this size.
@@ -165,6 +176,8 @@ enum Want {
     Local { key: String, book: PathBuf, entry: String },
     /// A cover at the spotlight's size.
     Hero(CoverOf),
+    /// A cover at a list row's size ([`Images::row`]).
+    Row(CoverOf),
     /// A cover at its own size, to look at full screen ([`Images::full`]).
     Full(CoverOf),
     /// A chapter's picture, from disk or the server.
@@ -207,6 +220,7 @@ enum Got {
     Page { chapter: i64, n: u32, decode: bool, result: Result<Fetched, String> },
     Local { key: String, book: PathBuf, entry: String, img: Option<Pixels> },
     Hero { of: CoverOf, img: Option<HeroPics> },
+    Row { of: CoverOf, img: Option<Pixels>, src: Option<(u32, u32)> },
     Thumb { chapter: i64, img: Option<Pixels> },
     /// `none`: the server has no picture for the tag (not a failure to reach it).
     Art { slug: String, img: Option<Pixels>, none: bool },
@@ -293,6 +307,7 @@ pub struct Images {
     posters: HashMap<CoverOf, (u32, u32)>,
     /// Covers' own sizes, as they were decoded.
     cover_src: HashMap<CoverOf, (u32, u32)>,
+    row_failed: HashMap<CoverOf, u64>,
     /// Pictures the server had none of: when, and whether it said then that it had one.
     thumb_failed: HashMap<i64, (u64, bool)>,
     /// Tags with no picture on the server, and pictures that failed (when, ns).
@@ -329,6 +344,7 @@ impl Images {
             full_failed: HashMap::new(),
             posters: HashMap::new(),
             cover_src: HashMap::new(),
+            row_failed: HashMap::new(),
             thumb_failed: HashMap::new(),
             art_none: HashSet::new(),
             art_failed: HashMap::new(),
@@ -456,6 +472,23 @@ impl Images {
         }
         self.push(100, Want::Cover(of));
         false
+    }
+
+    /// A cover for a list row, square: its own small copy ([`CoverOf::row_key`], about a third of
+    /// a cover's pixels), so a whole library scrolled fits the atlas instead of pushing out the
+    /// rows above and decoding them again when they come back (2026-11-28: 165 rows of Following
+    /// did). The key to draw now, if any: the cover itself while the row's copy is on its way.
+    pub fn row(&mut self, c: &mut Canvas, of: CoverOf, now_ns: u64) -> Option<String> {
+        let key = of.row_key();
+        if c.has_image(&key) {
+            return Some(key);
+        }
+        let failed = self.row_failed.get(&of).is_some_and(|t| now_ns.saturating_sub(*t) < COVER_RETRY_NS);
+        if !failed && !c.image_waiting(&key) && !self.asked.contains(&Want::Row(of)) {
+            self.push(100, Want::Row(of));
+        }
+        let cover = of.key();
+        c.has_image(&cover).then_some(cover)
     }
 
     /// Let go of a cover: its copy on disk, its pictures in the atlas, and what was learnt of it
@@ -700,6 +733,17 @@ impl Images {
                     self.soft.remove(&k);
                     // The reader's list may now ask for something it skipped while this was out.
                     self.last_wants.clear();
+                }
+                Got::Row { of, img, src } => {
+                    self.asked.remove(&Want::Row(of));
+                    if let Some(wh) = src {
+                        self.cover_src.insert(of, wh);
+                    }
+                    let side = row_side(self.shared.screen_w.load(std::sync::atomic::Ordering::Relaxed));
+                    let added = img.is_some_and(|p| c.add_image_slot(&of.row_key(), p.w, p.h, (side, side), p.px) || c.image_waiting(&of.row_key()));
+                    if !added {
+                        self.row_failed.insert(of, now_ns);
+                    }
                 }
                 Got::Full { of, img } => {
                     self.asked.remove(&Want::Full(of));
@@ -1010,6 +1054,7 @@ fn worker(shared: &Shared, tx: &Sender<Got>, client: &Client, data: &Path) {
             Want::Local { key, book, entry } => Got::Local { key: key.clone(), book: book.clone(), entry: entry.clone(), img: local_picture(book, entry) },
             Want::Full(of) => Got::Full { of: *of, img: full(client, server.as_ref(), data, *of) },
             Want::Hero(of) => Got::Hero { of: *of, img: hero(client, server.as_ref(), data, *of, shared.screen_w.load(std::sync::atomic::Ordering::Relaxed)) },
+            Want::Row(of) => row_cover(client, server.as_ref(), data, *of, row_side(shared.screen_w.load(std::sync::atomic::Ordering::Relaxed))),
             Want::Thumb { chapter } => Got::Thumb { chapter: *chapter, img: thumb(client, server.as_ref(), data, *chapter) },
             Want::Art(slug) => art(client, server.as_ref(), data, slug),
         }));
@@ -1018,6 +1063,7 @@ fn worker(shared: &Shared, tx: &Sender<Got>, client: &Client, data: &Path) {
             Want::Page { chapter, n, decode } => Got::Page { chapter, n, decode, result: Err("This page didn't decode".into()) },
             Want::Local { key, book, entry } => Got::Local { key, book, entry, img: None },
             Want::Hero(of) => Got::Hero { of, img: None },
+            Want::Row(of) => Got::Row { of, img: None, src: None },
             Want::Full(of) => Got::Full { of, img: None },
             Want::Thumb { chapter } => Got::Thumb { chapter, img: None },
             Want::Art(slug) => Got::Art { slug, img: None, none: false },
@@ -1068,6 +1114,21 @@ fn cover(client: &Client, server: Option<&Server>, data: &Path, of: CoverOf) -> 
         banner: Some(Pixels { w: BANNER.0, h: BANNER.1, px: small.into_raw() }),
         src,
     }
+}
+
+/// A cover as a list row draws it: the square [`Canvas::image_cover`] crops from the middle of the
+/// cover cut to [`COVER_W`] × [`COVER_H`], at `side` pixels or the cover's own, whichever is less.
+fn row_cover(client: &Client, server: Option<&Server>, data: &Path, of: CoverOf, side: u32) -> Got {
+    let file = of.file(data);
+    let server = if of.local() { None } else { server };
+    let Ok(img) = fetch(client, server, &file, &of.path()).map_err(|_| ()).and_then(|b| image::load_from_memory(&b).map_err(|_| ())) else {
+        return Got::Row { of, img: None, src: None };
+    };
+    let (w0, h0) = (img.width().max(1), img.height().max(1));
+    let s = ((w0 as f32).min(h0 as f32 * COVER_W as f32 / COVER_H as f32).floor() as u32).clamp(1, w0.min(h0));
+    let side = side.min(s);
+    let sq = img.crop_imm((w0 - s) / 2, (h0 - s) / 2, s, s).resize_exact(side, side, image::imageops::FilterType::Triangle).to_rgba8();
+    Got::Row { of, img: Some(Pixels { w: side, h: side, px: sq.into_raw() }), src: Some((w0, h0)) }
 }
 
 /// A cover for the spotlight on a screen `screen_w` pixels wide. Big enough to fill it within
@@ -1621,6 +1682,35 @@ mod tests {
         assert!(im.stale.is_empty());
         assert!(im.failed(4, 0).is_none(), "the old copy's answer says nothing of the new one");
         im.leave_pages();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_rows_cover_is_the_square_it_shows() {
+        let dir = std::env::temp_dir().join(format!("leaf-images-rows-{}", std::process::id()));
+        let of = CoverOf::Series(7);
+        // 600 × 1200 with its top quarter red: the middle square (rows 300 to 900) has none.
+        let img = image::RgbaImage::from_fn(600, 1200, |_, y| image::Rgba([if y < 300 { 255 } else { 0 }, 0, 0, 255]));
+        std::fs::create_dir_all(of.file(&dir).parent().unwrap()).unwrap();
+        img.save_with_format(of.file(&dir), image::ImageFormat::Png).unwrap();
+        let side = row_side(1080);
+        assert_eq!(side, 244, "an 88-unit row on a 1080 px screen");
+        let Got::Row { img: Some(p), src, .. } = row_cover(&Client::new(), None, &dir, of, side) else { panic!("a row cover") };
+        assert_eq!((p.w, p.h, src), (244, 244, Some((600, 1200))));
+        assert!(p.px.chunks(4).all(|px| px[0] < 8), "only the middle square");
+        // Asked for by a row, it comes.
+        let mut im = Images::new(dir.clone());
+        im.set_screen_w(1080.0);
+        let mut c = Canvas::new(crate::app::FONTS);
+        assert_eq!(im.row(&mut c, of, 0), None);
+        for _ in 0..500 {
+            im.drain(&mut c, 0);
+            if c.has_image(&of.row_key()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(im.row(&mut c, of, 0), Some(of.row_key()));
         let _ = std::fs::remove_dir_all(dir);
     }
 
