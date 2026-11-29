@@ -51,11 +51,15 @@ fn a_seeded_worktree_rebuilds_only_its_own_crates() {
     assert_eq!(current.meta.commit, commit);
     assert_eq!(published.first().unwrap().0.step, "cargo test --no-run");
     assert!(published.first().unwrap().0.ok, "{}", std::fs::read_to_string(dir.join("last-build.log")).unwrap_or_default());
-    // The workspace's own crate left no unit behind to be judged fresh.
-    let fingerprints: Vec<String> = std::fs::read_dir(current.target().join("debug/.fingerprint")).unwrap()
-        .flatten().map(|entry| entry.file_name().to_string_lossy().to_string()).collect();
-    assert!(fingerprints.iter().any(|name| name.starts_with("itoa-")), "{fingerprints:?}");
-    assert!(!fingerprints.iter().any(|name| name.starts_with("app-")), "{fingerprints:?}");
+    // The workspace's own crate left no unit behind to be judged fresh: `.fingerprint/<package>-<hash>`
+    // before Cargo 1.100, `build/<package>/<hash>/fingerprint` from it on.
+    let debug = current.target().join("debug");
+    let units: Vec<String> = ["build", ".fingerprint"].iter()
+        .flat_map(|kind| std::fs::read_dir(debug.join(kind)).into_iter().flatten().flatten())
+        .map(|entry| entry.file_name().to_string_lossy().to_string()).collect();
+    let of = |package: &str| units.iter().any(|name| name == package || name.starts_with(&format!("{package}-")));
+    assert!(of("itoa"), "{units:?}");
+    assert!(!of("app"), "{units:?}");
     // The export it was built from is gone; only the seed's own state remains.
     assert!(!dir.join("src").exists());
 
