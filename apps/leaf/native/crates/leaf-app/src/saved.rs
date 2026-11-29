@@ -169,7 +169,7 @@ pub fn draw(app: &mut App, series: i64, dt: f32) -> bool {
                 cx.c.outline(cxx - 11.0, cyy - 11.0, 22.0, 22.0, 11.0, 1.5, t::INK3);
             }
         } else {
-            let (kw, tapped) = kit::pill(&mut cx, WIDTH - PAD, y + (h - 32.0) / 2.0, "Read", *read);
+            let (kw, tapped) = kit::pill(&mut cx, WIDTH - PAD, y + (h - 32.0) / 2.0, if *read { "Again" } else { "Read" }, *read);
             key_w = kw;
             key_tap = tapped;
         }
@@ -184,7 +184,7 @@ pub fn draw(app: &mut App, series: i64, dt: f32) -> bool {
         cx.c.text_fit(&words, tx, ty0, tw, title_t);
         let size = crate::space::size_words(m.bytes);
         let line = if *read {
-            format!("Read · {size}")
+            format!("Finished · {size}")
         } else if c.last_page > 0 {
             format!("page {} of {} · {size}", c.last_page + 1, m.pages.max(c.last_page + 1))
         } else {

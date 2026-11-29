@@ -634,7 +634,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                                 cx.c.text("Continue", kx + 14.0, ky + (32.0 - kt.lh()) / 2.0, kt);
                                 key_w = kw;
                             } else {
-                                let (kw, tapped) = kit::pill(&mut cx, WIDTH - PAD, ky, "Read", dim);
+                                // A finished chapter's key reads it again: "Read" there would look like its state.
+                                let (kw, tapped) = kit::pill(&mut cx, WIDTH - PAD, ky, if dim { "Again" } else { "Read" }, dim);
                                 key_w = kw;
                                 key_tap = tapped;
                             }
