@@ -1133,7 +1133,7 @@ fn a_chapter_reopened_partway_down_its_last_page_is_finished_from_there() {
     let d = comic(1, &[3, 3]);
     measure(&mut app, &d);
     // Closed last time 500 units down chapter 1's last page (780 tall): its top was read then.
-    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 2, head: false, off: 500.0, at_ms: i64::MAX / 2 });
+    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 2, head: false, off: 500.0, at_ms: i64::MAX / 2, pages: 0 });
     app.open_chapter(&d, 0, 2);
     step(&mut app, &mut t);
     assert!(matches!(reader(&app).pos.item, crate::strip::Item::Page(0, 2)), "{:?}", reader(&app).pos);
@@ -1186,7 +1186,7 @@ fn back_after_a_break_the_strip_opens_a_little_above_the_place_and_says_how_long
     let d = comic(1, &[3, 3]);
     measure(&mut app, &d);
     let twelve_days = crate::shelf::now_ms() - 12 * 86_400_000;
-    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 1, head: false, off: 300.0, at_ms: twelve_days });
+    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 1, head: false, off: 300.0, at_ms: twelve_days, pages: 0 });
     app.open_chapter(&d, 0, 1);
     step(&mut app, &mut t);
     let r = reader(&app);
@@ -2707,7 +2707,7 @@ fn an_id_given_to_another_series_lets_go_of_what_was_kept_for_the_old_one() {
     let cover = crate::images::CoverOf::Series(172).file(&app.data);
     std::fs::create_dir_all(cover.parent().unwrap()).unwrap();
     std::fs::write(&cover, png()).unwrap();
-    app.places.put(crate::places::Place { series: 172, chapter: 172_002, number: 2.0, page: 4, head: false, off: 0.0, at_ms: 1 });
+    app.places.put(crate::places::Place { series: 172, chapter: 172_002, number: 2.0, page: 4, head: false, off: 0.0, at_ms: 1, pages: 0 });
     app.oldest_first.insert(172);
     // The server now names 172 The Awakening Contract.
     let mut new = detail(172, 3);
@@ -3070,7 +3070,7 @@ fn a_chapter_opened_by_mistake_does_not_move_continue() {
     let mut d = comic(1, &[30, 30, 30, 30, 30]);
     d.chapters[0].read = true;
     d.chapters[1].read = true;
-    let place = |chapter: i64, number: f64, page: u32| crate::places::Place { series: 1, chapter, number, page, head: false, off: 40.0, at_ms: i64::MAX / 2 };
+    let place = |chapter: i64, number: f64, page: u32| crate::places::Place { series: 1, chapter, number, page, head: false, off: 40.0, at_ms: i64::MAX / 2, pages: 0 };
     // Chapter 5 tapped by mistake and left on its first page: Continue stays on chapter 3.
     places.put(place(1005, 5.0, 0));
     assert_eq!(crate::places::resume(&places, &d).unwrap().index, 2);
@@ -3170,5 +3170,35 @@ fn coming_back_to_the_front_keeps_a_selection_on_the_series_page() {
     }
     step(&mut app, &mut t);
     assert_eq!((app.st.series.select.clone(), app.st.series.also), (None, false), "shown again, it starts afresh");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The autopilot moves a series to another source: its chapters get new ids and, from other
+/// scans, other page counts. The phone's place, matched by number, opens inside the chapter as far
+/// through as it was: never on a page past its end (each fetched, each "didn't load", between the
+/// real last page and the next chapter).
+#[test]
+fn a_place_carried_across_a_source_move_stays_inside_the_chapter() {
+    let (mut app, _t, dir) = app("moved-place");
+    let mut d = detail(1, 10);
+    for c in &mut d.chapters {
+        c.pages = 25;
+    }
+    d.chapters[4].last_page = 24;
+    // Chapter 5 was being read on the old source (id 999), page 41 of its 60.
+    app.places.put(crate::places::Place { series: 1, chapter: 999, number: 5.0, page: 40, head: false, off: 10.0, at_ms: i64::MAX / 2, pages: 60 });
+    let c = crate::places::resume(&app.places, &d).expect("somewhere to continue");
+    assert_eq!((c.index, c.page), (4, 16), "two thirds through chapter 5");
+    app.open_chapter(&d, c.index, c.page);
+    let r = app.reader.as_ref().expect("the reader opened");
+    assert_eq!(r.pos.item, crate::strip::Item::Page(4, 16));
+    assert_eq!(r.place_now().map(|p| (p.chapter, p.page)), Some((1005, 16)), "kept under the chapter's new id");
+    // A place kept before lengths were, and the server's own page: inside the chapter at least.
+    app.places.put(crate::places::Place { series: 1, chapter: 999, number: 5.0, page: 40, head: false, off: 10.0, at_ms: i64::MAX / 2, pages: 0 });
+    let c = crate::places::resume(&app.places, &d).unwrap();
+    app.open_chapter(&d, c.index, c.page);
+    assert_eq!(app.reader.as_ref().unwrap().pos.item, crate::strip::Item::Page(4, 24));
+    app.open_chapter(&d, 4, 40);
+    assert_eq!(app.reader.as_ref().unwrap().pos.item, crate::strip::Item::Page(4, 24));
     let _ = std::fs::remove_dir_all(dir);
 }

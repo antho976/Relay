@@ -38,6 +38,10 @@ pub struct Place {
     pub off: f32,
     /// When it was kept, ms since the epoch.
     pub at_ms: i64,
+    /// The chapter's length then (0: not known), so a page carried to the same chapter from
+    /// another source lands as far through it ([`carry`]).
+    #[serde(default)]
+    pub pages: u32,
 }
 
 impl Place {
@@ -157,9 +161,10 @@ pub fn resume(places: &Places, d: &leaf_proto::SeriesDetail) -> Option<crate::lo
         return Some(cp);
     }
     // Another chapter than the server's next, only opened (a tap by mistake): the server's next.
-    if i != cp.index && !d.chapters[i].read && !crate::logic::read_into(if p.head { 0 } else { p.page }, d.chapters[i].pages) {
+    if i != cp.index && !d.chapters[i].read && !crate::logic::read_into(if p.head { 0 } else { carry(p, &d.chapters[i]).page }, d.chapters[i].pages) {
         return Some(cp);
     }
+    let p = carry(p, &d.chapters[i]);
     let page = if p.head { 0 } else { p.page };
     Some(crate::logic::Continue { index: i, page, label: format!("Continue ch. {}", crate::logic::num(d.chapters[i].number)) })
 }
@@ -171,8 +176,30 @@ pub fn exact(places: &Places, d: &leaf_proto::SeriesDetail, index: usize, page: 
     let c = d.chapters.get(index)?;
     let p = places.get(d.series.id)?;
     let same = p.chapter == c.id || (p.number == c.number && !d.chapters.iter().any(|o| o.id == p.chapter));
+    if !same || !fresh(p, d.series.last_read_at) {
+        return None;
+    }
+    let p = carry(p, c);
     let asked = page == p.page || (!c.read && page == crate::logic::resume_page(c));
-    (same && asked && fresh(p, d.series.last_read_at)).then_some(*p)
+    asked.then_some(p)
+}
+
+/// A place kept in chapter `c`, or in the same chapter on another source (the series moved: new
+/// ids, and scans split pages their own way): there, the page as far through the chapter as it
+/// was, never past its end, and its offset only on the very same page.
+pub fn carry(p: &Place, c: &leaf_proto::Chapter) -> Place {
+    if p.chapter == c.id && (c.pages == 0 || p.page < c.pages) {
+        return *p;
+    }
+    let mut page = p.page;
+    if p.chapter != c.id && p.pages > 0 && c.pages > 0 && p.pages != c.pages {
+        page = (p.page as u64 * c.pages as u64 / p.pages as u64) as u32;
+    }
+    if c.pages > 0 {
+        page = page.min(c.pages - 1);
+    }
+    let off = if page == p.page && (p.pages == c.pages || p.pages == 0) { p.off } else { 0.0 };
+    Place { chapter: c.id, page, off, pages: c.pages, ..*p }
 }
 
 #[cfg(test)]
@@ -180,7 +207,7 @@ mod tests {
     use super::*;
 
     fn at(chapter: i64, page: u32, off: f32) -> Place {
-        Place { series: 1, chapter, number: 1.0, page, head: false, off, at_ms: 0 }
+        Place { series: 1, chapter, number: 1.0, page, head: false, off, at_ms: 0, pages: 0 }
     }
 
     #[test]
@@ -227,5 +254,27 @@ mod tests {
         assert_eq!(back.get(4).map(|p| (p.chapter, p.page, p.off)), Some((40, 8, 12.0)));
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    fn ch(id: i64, pages: u32) -> leaf_proto::Chapter {
+        leaf_proto::Chapter { id, number: 1.0, name: String::new(), group: None, pages, read: false, last_page: 0, downloaded: true, uploaded_at: 0, from: None }
+    }
+
+    /// The series moved to another source: the same chapter has a new id and, from another scan,
+    /// another length. The place lands as far through it as it was, never past its end.
+    #[test]
+    fn a_place_carried_to_another_source_lands_as_far_through_the_chapter() {
+        let kept = Place { pages: 60, ..at(999, 40, 300.0) };
+        let p = carry(&kept, &ch(5, 25));
+        assert_eq!((p.chapter, p.page, p.off, p.pages), (5, 16, 0.0, 25), "two thirds through, its offset gone with the page");
+        // Kept before lengths were: inside the chapter at least.
+        assert_eq!(carry(&at(999, 40, 300.0), &ch(5, 25)).page, 24);
+        // The same length: the very same spot.
+        let same = carry(&Place { pages: 25, ..at(999, 7, 300.0) }, &ch(5, 25));
+        assert_eq!((same.page, same.off), (7, 300.0));
+        // Its own chapter, inside it: untouched; a length not known yet: untouched too.
+        assert_eq!(carry(&Place { pages: 30, ..at(5, 20, 9.0) }, &ch(5, 30)), Place { pages: 30, ..at(5, 20, 9.0) });
+        assert_eq!(carry(&at(5, 40, 9.0), &ch(5, 0)).page, 40);
+    }
+
 }
 

@@ -189,6 +189,8 @@ impl Reader {
             gate.known(c.id, c.last_page, c.read);
         }
         let index = index.min(chapters.len().saturating_sub(1));
+        // Never past a length already known: pages beyond it don't exist.
+        let page = chapters.get(index).filter(|c| c.pages > 0).map_or(page, |c| page.min(c.pages - 1));
         let item = if page > 0 { Item::Page(index, page) } else { Item::Head(index) };
         Reader {
             series: d.series.id,
@@ -298,6 +300,10 @@ impl Reader {
     /// Open at a place kept on the phone, in chapter `index`: its page (or heading), then its
     /// offset once that page's height is known.
     pub fn restore(&mut self, index: usize, p: crate::places::Place) {
+        let p = match self.chapters.get(index) {
+            Some(c) => crate::places::carry(&p, &Chapter { pages: self.counts[index].unwrap_or(0), ..c.clone() }),
+            None => p,
+        };
         let item = if p.head { Item::Head(index) } else { Item::Page(index, p.page) };
         self.pos = Pos { item, off: 0.0 };
         self.opened_in = (!p.head && p.off > 0.0).then_some((index, p.page));
@@ -329,7 +335,7 @@ impl Reader {
             Item::End => return None,
         };
         let ch = &self.chapters[c];
-        Some(crate::places::Place { series: self.series, chapter: ch.id, number: ch.number, page, head, off: self.pos.off.max(0.0), at_ms: crate::shelf::now_ms() })
+        Some(crate::places::Place { series: self.series, chapter: ch.id, number: ch.number, page, head, off: self.pos.off.max(0.0), at_ms: crate::shelf::now_ms(), pages: self.counts[c].unwrap_or(0) })
     }
 
     /// The place kept now, whatever the gate says (the app goes to the background, the reader
