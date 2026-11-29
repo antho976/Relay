@@ -68,6 +68,9 @@ pub struct PageList {
     pub urls: Vec<String>,
     pub source: String,
     pub local: bool,
+    /// The chapter the pages are: the one asked for, or another copy's of the same number (a
+    /// chapter read elsewhere). Its download is the one served, and its pages the ones hashed.
+    pub chapter: i64,
 }
 
 pub struct Ctx {
@@ -1162,7 +1165,7 @@ impl Ctx {
                     && !p.is_empty()
                 {
                     log(&format!("chapter {chapter_id}: read from {} instead", m.source_name));
-                    return Some(PageList { urls: p, source: m.source_name.clone(), local: c.downloaded });
+                    return Some(PageList { urls: p, source: m.source_name.clone(), local: c.downloaded, chapter: c.id });
                 }
             }
         }
@@ -1250,7 +1253,7 @@ impl Ctx {
         let info = self.suwa.chapter_info(chapter_id)?;
         let asked = if info.downloaded { self.suwa.pages(chapter_id) } else { self.ask_as(&info.source, Lane::Fore, Kind::Pages, || self.suwa.pages(chapter_id)) };
         let p = match asked {
-            Ok(urls) => PageList { urls, source: info.source, local: info.downloaded },
+            Ok(urls) => PageList { urls, source: info.source, local: info.downloaded, chapter: chapter_id },
             Err(e) => {
                 log(&format!("chapter {chapter_id}: {e}; trying its other sources"));
                 self.pages_elsewhere(chapter_id, None).ok_or(e)?

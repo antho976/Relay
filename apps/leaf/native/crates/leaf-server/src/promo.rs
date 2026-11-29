@@ -189,8 +189,10 @@ impl Ctx {
             // A source that sent zeros for a picture (MangaFire's chapter 58 of Return of the
             // Frozen Player, 2026-11-26): an error the phone can act on, not a page it can't
             // decode; a copy downloaded blank goes, so the next ask is the source's again.
+            // The download is the list's own chapter's: another copy's for a chapter read elsewhere.
             if list.local {
-                let _ = self.download(chapter, false);
+                let _ = self.download(list.chapter, false);
+                self.forget_pages(chapter);
             }
             return Err(BLANK_PAGE.to_string());
         }
@@ -248,6 +250,48 @@ mod tests {
         assert!(blank(&vec![0u8; 404_770]));
         assert!(!blank(b"RIFF\x00\x00\x00\x00WEBP"));
         assert!(!blank(&[]));
+    }
+
+    /// A Suwayomi that answers every page with `page` and keeps each GraphQL request it is sent.
+    fn fake_suwayomi(page: Vec<u8>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = asked.clone();
+        std::thread::spawn(move || {
+            for mut rq in server.incoming_requests() {
+                let mut body = String::new();
+                let _ = std::io::Read::read_to_string(rq.as_reader(), &mut body);
+                let answer = if rq.url() == "/api/graphql" {
+                    kept.lock().unwrap().push(body);
+                    br#"{"data":{}}"#.to_vec()
+                } else {
+                    page.clone()
+                };
+                let _ = rq.respond(tiny_http::Response::from_data(answer));
+            }
+        });
+        (addr, asked)
+    }
+
+    /// Chapter 10 read elsewhere: its pages are chapter 20's, another copy of the same number,
+    /// downloaded there.
+    fn moved_ctx(page: Vec<u8>, name: &str) -> (Ctx, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let (addr, asked) = fake_suwayomi(page);
+        let c = Ctx { suwa: crate::suwa::Suwa::new(&addr), ..Ctx::for_test(std::env::temp_dir().join(format!("leaf-{name}-{}", std::process::id()))) };
+        let list = crate::autopilot::PageList { urls: vec!["/api/v1/manga/2/chapter/5/page/0".into()], source: "Asura Scans".into(), local: true, chapter: 20 };
+        c.pages.lock().unwrap().insert(10, list);
+        (c, asked)
+    }
+
+    #[test]
+    fn a_blank_page_of_a_chapter_read_elsewhere_deletes_the_copy_it_came_from() {
+        let (c, asked) = moved_ctx(vec![0; 2048], "blank");
+        assert_eq!(c.page_out(10, 0, false).err().as_deref(), Some(BLANK_PAGE));
+        let asked = asked.lock().unwrap();
+        let deletes: Vec<&String> = asked.iter().filter(|b| b.contains("deleteDownloadedChapters")).collect();
+        assert!(deletes.len() == 1 && deletes[0].contains(r#""i":[20]"#), "the copy's download goes, not chapter 10's: {asked:?}");
+        assert!(c.pages.lock().unwrap().get(&10).is_none(), "and the list with it: the next ask is the source's again");
     }
 
     /// A comic-ish page: bands and blocks of colour, `seed` choosing which.
