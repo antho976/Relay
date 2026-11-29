@@ -458,6 +458,12 @@ impl Images {
         false
     }
 
+    /// The server had no cover for it, or it could not be fetched, the last time it was asked: a
+    /// cover drawn from the title stands in ([`crate::book::drawn_cover`]) instead of a blank box.
+    pub fn cover_missing(&self, of: CoverOf) -> bool {
+        self.cover_failed.contains_key(&of)
+    }
+
     /// Let go of a cover: its copy on disk, its pictures in the atlas, and what was learnt of it
     /// (its id now names another series: [`crate::known`]).
     pub fn forget_cover(&mut self, c: &mut Canvas, of: CoverOf) {

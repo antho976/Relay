@@ -172,6 +172,8 @@ fn cover(cx: &mut kit::Ctx, im: &mut crate::images::Images, s: &Series, x: f32, 
     cx.c.rect(x, y, w, h, r, t::S1);
     if im.cover(cx.c, of, now) {
         cx.c.image_cover(&of.key(), x, y, w, h, r, Rgba::WHITE);
+    } else if im.cover_missing(of) {
+        crate::book::drawn_cover(cx.c, &s.title, x, y, w, h, r);
     }
 }
 

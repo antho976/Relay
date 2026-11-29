@@ -219,6 +219,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             cx.c.rect(x0, y + (rh - ch) / 2.0, cw, ch, 6.0, t::S1);
             if app.images.cover(cx.c, of, now) {
                 cx.c.image_cover(&of.key(), x0, y + (rh - ch) / 2.0, cw, ch, 6.0, Rgba::WHITE);
+            } else if app.images.cover_missing(of) {
+                crate::book::drawn_cover(cx.c, &s.title, x0, y + (rh - ch) / 2.0, cw, ch, 6.0);
             }
             let tx = x0 + cw + 14.0;
             let tw = WIDTH - PAD - 24.0 - tx;
@@ -336,11 +338,12 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                     cx.c.rect(0.0, y, WIDTH, ROW_H, 0.0, t::WASH);
                 }
                 cx.c.rect(x0, cy, cw, ch, COVER_R - 2.0, t::S1);
-                if let Some(m) = c.cover_of {
-                    let of = CoverOf::Manga(m);
-                    if app.images.cover(cx.c, of, now) {
+                match c.cover_of.map(CoverOf::Manga) {
+                    Some(of) if app.images.cover(cx.c, of, now) => {
                         cx.c.image_cover(&of.key(), x0, cy, cw, ch, COVER_R - 2.0, Rgba::WHITE);
                     }
+                    Some(of) if !app.images.cover_missing(of) => {}
+                    _ => crate::book::drawn_cover(cx.c, &c.title, x0, cy, cw, ch, COVER_R - 2.0),
                 }
                 // Added already: said quietly. Any row opens the title's page.
                 let pw = if c.followed.is_some() {

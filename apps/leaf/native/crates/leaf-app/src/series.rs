@@ -250,6 +250,10 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     cx.c.rect(px, py, pw, ph, COVER_R, t::S1);
     if has_cover {
         cx.c.image_cover(&of.key(), px, py, pw, ph, COVER_R, Rgba::WHITE);
+    } else if app.images.cover_missing(of)
+        && let Some(s) = &series
+    {
+        crate::book::drawn_cover(cx.c, &s.title, px, py, pw, ph, COVER_R);
     }
     cx.c.outline(px, py, pw, ph, COVER_R, 1.0, t::INK.a(0.08));
     // A tap on the cover: it, full screen.
