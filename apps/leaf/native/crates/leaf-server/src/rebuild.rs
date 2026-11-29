@@ -96,6 +96,9 @@ pub struct Rebuilt {
     pub missing: Vec<String>,
 }
 
+/// The note on a series a rebuild didn't find again (no source named: the page shows it).
+pub const LOST_NOTE: &str = "Not found again after the server was rebuilt: use Wrong series? to choose its entry";
+
 /// Results looked at per search.
 const PER_SEARCH: usize = 8;
 
@@ -112,6 +115,40 @@ impl Ctx {
                 r => return r,
             }
         }
+    }
+
+    /// One series found again and pinned: how many chapters were marked read. Else why not, and
+    /// whether it was pinned all the same (its read chapters not marked).
+    fn rebuild_one(&self, w: &crate::store::Work, e: &Entry, sources: &[(String, String)]) -> Result<usize, (String, bool)> {
+        let Some(source_id) = sources.iter().find(|(name, _)| *name == w.source).map(|(_, id)| id.clone()) else {
+            return Err((format!("its source ({}) isn't installed", w.source), false));
+        };
+        let mut new_id = None;
+        for q in std::iter::once(&e.title).chain(e.aliases.iter()).take(3) {
+            let found = match self.patient(&w.source, || self.suwa.search(&source_id, q)) {
+                Ok(f) => f,
+                Err(err) => {
+                    log(&format!("rebuild: searching {} for {q}: {err}", w.source));
+                    continue;
+                }
+            };
+            // Addresses come from Suwayomi's own record of each result: no site is asked.
+            let cands: Vec<Candidate> = found.into_iter().take(PER_SEARCH).map(|f| Candidate { url: self.suwa.manga_url(f.id).ok(), id: f.id, title: f.title }).collect();
+            new_id = pick(e, &cands);
+            if new_id.is_some() {
+                break;
+            }
+        }
+        let id = new_id.ok_or_else(|| (format!("not found on {}", w.source), false))?;
+        self.suwa.set_in_library(id, true).map_err(|err| (err, false))?;
+        let m = self.patient(&w.source, || self.suwa.refresh(id)).map_err(|err| (format!("its chapters didn't load: {err}"), false))?;
+        self.store().move_work(w.id, id, &w.source, now_ms()).map_err(|err| (err, false))?;
+        self.store().del(&format!("parked:{}", w.id));
+        let read: Vec<i64> = m.chapters.iter().filter(|c| e.read.contains(&c.number)).map(|c| c.id).collect();
+        if !read.is_empty() {
+            self.suwa.mark(&read, Some(true), None).map_err(|err| (format!("found, but its read chapters weren't marked: {err}"), true))?;
+        }
+        Ok(read.len())
     }
 
     pub fn rebuild(&self, backup: &Value, force: bool) -> Result<Rebuilt, String> {
@@ -131,54 +168,21 @@ impl Ctx {
                 .or_else(|| entries.iter().find(|e| e.source == w.source && leaf_proto::norm_title(&e.title) == leaf_proto::norm_title(&w.title)))
                 .cloned()
                 .unwrap_or_else(|| Entry { title: w.title.clone(), source: w.source.clone(), aliases: self.store().aliases(w.id), ..Default::default() });
-            let Some(source_id) = sources.iter().find(|(name, _)| *name == w.source).map(|(_, id)| id.clone()) else {
-                out.missing.push(format!("{}: its source ({}) isn't installed", w.title, w.source));
-                continue;
-            };
-            let mut new_id = None;
-            for q in std::iter::once(&e.title).chain(e.aliases.iter()).take(3) {
-                let found = match self.patient(&w.source, || self.suwa.search(&source_id, q)) {
-                    Ok(f) => f,
-                    Err(err) => {
-                        log(&format!("rebuild: searching {} for {q}: {err}", w.source));
-                        continue;
+            match self.rebuild_one(w, &e, &sources) {
+                Ok(read) => {
+                    out.found += 1;
+                    out.marked += read;
+                    log(&format!("rebuild {}/{}: {} ({read} read)", n + 1, works.len(), w.title));
+                }
+                Err((why, moved)) => {
+                    out.missing.push(format!("{}: {why}", w.title));
+                    // Still parked: kept listed, with what was read, for "Wrong series?".
+                    if !moved {
+                        self.store().set(&format!("parked:{}", w.id), &serde_json::to_string(&e.read).unwrap_or_default());
+                        self.store().set_note(w.id, Some(LOST_NOTE));
                     }
-                };
-                // Addresses come from Suwayomi's own record of each result: no site is asked.
-                let cands: Vec<Candidate> = found.into_iter().take(PER_SEARCH).map(|f| Candidate { url: self.suwa.manga_url(f.id).ok(), id: f.id, title: f.title }).collect();
-                new_id = pick(&e, &cands);
-                if new_id.is_some() {
-                    break;
                 }
             }
-            let Some(id) = new_id else {
-                out.missing.push(format!("{}: not found on {}", w.title, w.source));
-                continue;
-            };
-            if let Err(err) = self.suwa.set_in_library(id, true) {
-                out.missing.push(format!("{}: {err}", w.title));
-                continue;
-            }
-            let m = match self.patient(&w.source, || self.suwa.refresh(id)) {
-                Ok(m) => m,
-                Err(err) => {
-                    out.missing.push(format!("{}: its chapters didn't load: {err}", w.title));
-                    continue;
-                }
-            };
-            if let Err(err) = self.store().move_work(w.id, id, &w.source, now_ms()) {
-                out.missing.push(format!("{}: {err}", w.title));
-                continue;
-            }
-            let read: Vec<i64> = m.chapters.iter().filter(|c| e.read.contains(&c.number)).map(|c| c.id).collect();
-            if !read.is_empty() {
-                match self.suwa.mark(&read, Some(true), None) {
-                    Ok(()) => out.marked += read.len(),
-                    Err(err) => out.missing.push(format!("{}: found, but its read chapters weren't marked: {err}", w.title)),
-                }
-            }
-            out.found += 1;
-            log(&format!("rebuild {}/{}: {} ({} read)", n + 1, works.len(), w.title, read.len()));
         }
         Ok(out)
     }
@@ -226,6 +230,27 @@ mod tests {
         assert!(still_there(150, 176));
         assert!(!still_there(3, 176), "a few found by chance among new ids: lost");
         assert!(!still_there(0, 0), "nothing followed: nothing to keep");
+    }
+
+    #[test]
+    fn a_series_not_found_again_stays_listed_with_what_was_read_and_is_told() {
+        // A Suwayomi with no source installed: nothing is found again (review 2026-11-28, N3:
+        // such a series was left at minus its id, gone from the library and failing every pass).
+        let (addr, _) = crate::promo::tests::fake_suwayomi(Vec::new());
+        let dir = std::env::temp_dir().join(format!("leaf-rebuild-{}", std::process::id()));
+        let c = Ctx { suwa: crate::suwa::Suwa::new(&addr), ..Ctx::for_test(dir) };
+        let a = c.store().add_work("Nano Machine", 7, "Asura Scans", 12.0, 1).unwrap();
+        let backup = serde_json::json!({ "leaf_backup": 2, "series": [{ "title": "Nano Machine", "source": "Asura Scans", "manga_id": 7, "read": [1.0, 2.0] }] });
+        let r = c.rebuild(&backup, false).unwrap();
+        assert_eq!((r.found, r.missing.len()), (0, 1), "{:?}", r.missing);
+        // Listed with its note, and its page opens: "Wrong series?" can pin it again.
+        let lib = c.library_json();
+        assert_eq!((lib[0]["id"].as_i64(), lib[0]["note"].as_str()), (Some(a), Some(LOST_NOTE)));
+        assert!(c.detail_json(a).is_ok());
+        assert_eq!(c.parked_read(a), vec![1.0, 2.0], "what was read, for the move to carry");
+        // The next backup still says what was read, and the watch tells it.
+        assert_eq!(c.backup_json().unwrap()["series"][0]["read"], serde_json::json!([1.0, 2.0]));
+        assert!(crate::watch::alarms(&c.readings(now_ms(), false)).iter().any(|al| al.key == "lost"));
     }
 
     #[test]

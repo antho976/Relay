@@ -519,8 +519,24 @@ impl Ctx {
 
     pub fn detail(&self, id: i64) -> Result<SeriesDetail, String> {
         let w = self.store().work(id).ok_or("no such series")?;
-        let m = self.suwa.manga(w.manga_id)?;
+        let m = self.manga_of(&w)?;
         Ok(self.detail_now(&w, &m))
+    }
+
+    /// The series' manga: Suwayomi's, or for one a rebuild didn't find again (parked at minus its
+    /// own id, `rebuild.rs`) one standing in, its title and source with no chapters, so it is
+    /// still listed and "Wrong series?" can pin it again.
+    pub(crate) fn manga_of(&self, w: &Work) -> Result<Manga, String> {
+        if w.manga_id < 0 {
+            return Ok(Manga { id: w.manga_id, title: w.title.clone(), source_name: w.source.clone(), ..Default::default() });
+        }
+        self.suwa.manga(w.manga_id)
+    }
+
+    /// What the backup said was read of a series a rebuild didn't find again (`parked:{id}`).
+    pub(crate) fn parked_read(&self, id: i64) -> Vec<f64> {
+        let kept = self.store().get(&format!("parked:{id}"));
+        kept.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
     }
 
     /// Paid episodes ahead on Webtoons.com, as the daily look found them, less what the series
@@ -585,7 +601,7 @@ impl Ctx {
             works
                 .iter()
                 .filter_map(|w| {
-                    let m = self.suwa.manga(w.manga_id).ok()?;
+                    let m = self.manga_of(w).ok()?;
                     Some(self.series_json(&self.detail_now(w, &m), &m))
                 })
                 .collect(),
@@ -595,7 +611,7 @@ impl Ctx {
     /// `GET /v1/series/{id}`: with `paid` on the series and `thumb` on each chapter.
     pub fn detail_json(&self, id: i64) -> Result<Value, String> {
         let w = self.store().work(id).ok_or("no such series")?;
-        let m = self.suwa.manga(w.manga_id)?;
+        let m = self.manga_of(&w)?;
         let d = self.detail_now(&w, &m);
         let mut v = serde_json::to_value(&d).map_err(|e| e.to_string())?;
         v["series"] = self.series_json(&d, &m);
@@ -1485,8 +1501,13 @@ impl Ctx {
         if w.manga_id == manga_id {
             return self.detail(id).map(|d| d.series);
         }
-        let m = self.suwa.manga(w.manga_id)?;
-        let d = self.detail_now(&w, &m);
+        let m = self.manga_of(&w)?;
+        let mut d = self.detail_now(&w, &m);
+        // One a rebuild didn't find again carries what its backup said was read.
+        if w.manga_id < 0 {
+            let read = |n| Chapter { id: 0, number: n, name: String::new(), group: None, pages: 0, read: true, last_page: 0, downloaded: false, uploaded_at: 0, from: None };
+            d.chapters = self.parked_read(w.id).into_iter().map(read).collect();
+        }
         let new = self.refresh(manga_id, None, Lane::Fore)?;
         let now = now_ms();
         self.switch(&w, &d, &new, now)?;
@@ -1498,15 +1519,20 @@ impl Ctx {
     /// read, its bell and shelf, its other titles and copies, and what else you made (lists,
     /// stars, hidden picks and pages: `Store::owned_rows`). No backup while Suwayomi doesn't
     /// answer: one would say nothing was read.
-    fn backup_json(&self) -> Result<serde_json::Value, String> {
+    pub(crate) fn backup_json(&self) -> Result<serde_json::Value, String> {
         let works = self.store().works();
         let mut list = Vec::new();
         for w in &works {
-            let read: Vec<f64> = match self.suwa.manga(w.manga_id) {
-                Ok(m) => self.detail_now(w, &m).chapters.iter().filter(|c| c.read).map(|c| c.number).collect(),
-                Err(e) if self.suwa.version().is_err() => return Err(format!("Suwayomi isn't answering: {e}")),
-                // A manga gone from Suwayomi: the series is still kept, with nothing to say read.
-                Err(_) => Vec::new(),
+            // One a rebuild didn't find again: what its backup said, kept for the next.
+            let read: Vec<f64> = if w.manga_id < 0 {
+                self.parked_read(w.id)
+            } else {
+                match self.suwa.manga(w.manga_id) {
+                    Ok(m) => self.detail_now(w, &m).chapters.iter().filter(|c| c.read).map(|c| c.number).collect(),
+                    Err(e) if self.suwa.version().is_err() => return Err(format!("Suwayomi isn't answering: {e}")),
+                    // A manga gone from Suwayomi: the series is still kept, with nothing to say read.
+                    Err(_) => Vec::new(),
+                }
             };
             let aliases = self.store().aliases(w.id);
             let links = self.store().links(w.id);
@@ -1602,7 +1628,9 @@ impl Ctx {
             }
             self.store().set("extensions_at", &now.to_string());
         }
-        let works = self.store().works();
+        // A series a rebuild didn't find again waits for the owner's "Wrong series?": it has no
+        // manga to check, and its failures would mean nothing.
+        let works: Vec<Work> = self.store().works().into_iter().filter(|w| w.manga_id >= 0).collect();
         let due: Vec<Due> = works.iter().map(|w| Due { id: w.id, checked_at: w.checked_at, compared_at: w.compared_at, fails: w.fails, paused: self.paused(&w.source) }).collect();
         let p = plan(&due, now);
         for w in works.iter().filter(|w| p.check.contains(&w.id)) {
@@ -1855,10 +1883,14 @@ impl Ctx {
             }
             return Err(e);
         }
-        let _ = self.suwa.set_in_library(w.manga_id, false);
-        // The old source stays linked: it may still fill a chapter the new one lacks.
         self.store().remove_link(new.id);
-        self.store().add_link(w.id, w.manga_id, &w.source);
+        if w.manga_id >= 0 {
+            let _ = self.suwa.set_in_library(w.manga_id, false);
+            // The old source stays linked: it may still fill a chapter the new one lacks.
+            self.store().add_link(w.id, w.manga_id, &w.source);
+        } else {
+            self.store().del(&format!("parked:{}", w.id));
+        }
         let moved = self.store().work(w.id);
         if let Some(w2) = moved
             && let Ok(m) = self.suwa.manga(new.id)

@@ -48,6 +48,8 @@ pub struct Readings {
     pub offsite_at: i64,
     /// The last panic: when, and in what.
     pub panic: Option<(i64, String)>,
+    /// Series a rebuild didn't find again (`rebuild.rs`), waiting for "Wrong series?".
+    pub lost: usize,
 }
 
 /// One thing wrong: a key it is remembered by, and the words of the notice.
@@ -98,6 +100,10 @@ pub fn alarms(r: &Readings) -> Vec<Alarm> {
         && r.now - at < PANIC_KEPT_MS
     {
         out.push(Alarm { key: format!("panic:{at}"), text: format!("Something in Leaf's server broke ({what}); it carried on") });
+    }
+    if r.lost > 0 {
+        let (n, s) = if r.lost == 1 { ("1 series".to_string(), "it") } else { (format!("{} series", r.lost), "each") };
+        out.push(Alarm { key: "lost".into(), text: format!("{n} weren't found again after Leaf's server was rebuilt: open {s} and use Wrong series?") });
     }
     out
 }
@@ -169,14 +175,15 @@ impl Ctx {
         // Read under one lock, let go before the struct is built: a `self.store()` inside the
         // struct's fields would hold the lock while the next field asks for it (2026-11-28: that
         // froze every request on the live server).
-        let (pass_at, backup_at, disk_stuck, panic) = {
+        let (pass_at, backup_at, disk_stuck, panic, lost) = {
             let st = self.store();
             let get = |k: &str| st.get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
             let panic = st.get("panic").and_then(|v| {
                 let (at, what) = v.split_once('|')?;
                 Some((at.parse().ok()?, what.to_string()))
             });
-            (get("pass_at"), get("backup_at"), st.get("disk_stuck").is_some(), panic)
+            let lost = st.works().iter().filter(|w| w.manga_id < 0).count();
+            (get("pass_at"), get("backup_at"), st.get("disk_stuck").is_some(), panic, lost)
         };
         Readings {
             now,
@@ -188,6 +195,7 @@ impl Ctx {
             backup_at,
             offsite_at: self.offsite_at(),
             panic,
+            lost,
         }
     }
 

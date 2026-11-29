@@ -133,7 +133,7 @@ CREATE TABLE IF NOT EXISTS page_hidden (chapter_id INTEGER NOT NULL, page INTEGE
 ";
 
 /// `kv` keys kept per series as `<prefix><id>`, gone with the series.
-const PER_WORK: [&str; 9] = ["stars:", "status:", "paid:", "paid_at:", "al_sent:", "al_id:", "aliases_at:", "fail_since:", "watch:"];
+const PER_WORK: [&str; 10] = ["stars:", "status:", "paid:", "paid_at:", "al_sent:", "al_id:", "aliases_at:", "fail_since:", "watch:", "parked:"];
 
 /// Puts a snapshot (`Store::snapshot`) in place of the live store at `live`, keeping the store
 /// that was there beside it (`leaf.db.before-<ms>`). Run with leaf-server stopped

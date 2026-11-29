@@ -252,7 +252,7 @@ impl Ctx {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -263,7 +263,7 @@ mod tests {
     }
 
     /// A Suwayomi that answers every page with `page` and keeps each GraphQL request it is sent.
-    fn fake_suwayomi(page: Vec<u8>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    pub(crate) fn fake_suwayomi(page: Vec<u8>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let addr = format!("http://{}", server.server_addr().to_ip().unwrap());
         let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
