@@ -326,19 +326,27 @@ fn main() {
                 rig.app.reset_to(Route::Space);
             }
             let open_ms = rig.settle(30.0, hz);
-            rig.frames.clear();
             let x = w as f32 * 0.5;
-            let c0 = cpu_us();
-            for i in 0..6 {
-                rig.drag(x, h as f32 * 0.85, h as f32 * 0.15, 120.0, hz, 10 + i);
-                rig.run(400.0, hz);
+            // `--passes N`: the same scroll N times in one process; only the last is measured
+            // (a list scrolled again while the app stays open, as on a phone).
+            let passes: u64 = arg(&a, "--passes").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
+            let mut c0 = 0;
+            let mut up0 = 0;
+            for pass in 0..passes {
+                rig.frames.clear();
+                (c0, up0) = (cpu_us(), rig.uploaded);
+                for i in 0..6 {
+                    rig.drag(x, h as f32 * 0.85, h as f32 * 0.15, 120.0, hz, 10 + i + 100 * pass);
+                    rig.run(400.0, hz);
+                }
+                for i in 0..6 {
+                    rig.drag(x, h as f32 * 0.15, h as f32 * 0.85, 120.0, hz, 30 + i + 100 * pass);
+                    rig.run(400.0, hz);
+                }
             }
-            for i in 0..6 {
-                rig.drag(x, h as f32 * 0.15, h as f32 * 0.85, 120.0, hz, 30 + i);
-                rig.run(400.0, hz);
-            }
+            rig.uploaded -= up0;
             let n = rig.app.library.data.as_ref().map(|l| l.len()).unwrap_or(0);
-            format!("\"page\":\"{page}\",\"series\":{n},\"open_settle_ms\":{open_ms:.1},\"scroll_cpu_ms\":{:.1}", (cpu_us() - c0) as f64 / 1e3)
+            format!("\"page\":\"{page}\",\"series\":{n},\"passes\":{passes},\"open_settle_ms\":{open_ms:.1},\"scroll_cpu_ms\":{:.1}", (cpu_us() - c0) as f64 / 1e3)
         }
         "space-tabs" => {
             rig.settle(30.0, hz);
