@@ -820,7 +820,8 @@ impl Ctx {
                 if !(host == "anilist.co" || host.ends_with(".anilist.co")) {
                     return Err("not an AniList picture".into());
                 }
-                let b = crate::anilist::picture(&url)?;
+                // The phone waits on it: AniList's pictures, counted as such, in the phone's lane.
+                let b = self.ask_as("AniList", Lane::Fore, crate::budget::Kind::Images, || crate::anilist::picture(&url))?;
                 let _ = std::fs::create_dir_all(&dir);
                 let tmp = path.with_extension("tmp");
                 if std::fs::write(&tmp, &b).is_ok() {
@@ -842,6 +843,17 @@ impl Ctx {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picks_cover_is_asked_within_anilists_budget() {
+        // It was fetched straight from AniList's CDN, past every ceiling (review 2026-11-28, #1).
+        let c = crate::autopilot::Ctx::for_test(std::env::temp_dir().join(format!("leaf-rec-cover-{}", std::process::id())));
+        c.store().set("rec_cover:7", "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx7.jpg");
+        while c.budget.fore("AniList", crate::budget::Kind::Images, crate::autopilot::now_ms()).is_ok() {}
+        let e = c.rec_cover(7).unwrap_err();
+        assert!(e.ends_with(crate::autopilot::BUSY), "the ceiling is AniList's, and nothing was fetched: {e}");
+    }
 
     #[test]
     fn anilists_description_comes_as_plain_paragraphs() {
@@ -849,8 +861,6 @@ mod tests {
         assert_eq!(plain_description(d).as_deref(), Some("In a world of hunters,\n\none man wins & lives."));
         assert_eq!(plain_description("<br>"), None);
     }
-
-    use super::*;
 
     /// Shaped as AniList answers `Page(media(id_in:...)){ ... recommendations }` (trimmed).
     fn fixture() -> Value {

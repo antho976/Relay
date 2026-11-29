@@ -129,21 +129,27 @@ struct Line {
 }
 
 impl Line {
-    /// The first moment from `at` when one more request of `kind` stays under `rate`.
+    /// The first moment from `at` when one more request of `kind` stays under `rate`, counting
+    /// the requests sent and those booked to go later (a background request sleeping until its
+    /// slot): every second and every minute that would hold it stays under its ceiling.
     fn free_at(&mut self, kind: Kind, rate: Rate, at: i64) -> i64 {
-        let sent = self.sent.entry(kind).or_default();
+        let mut sent = self.sent.entry(kind).or_default().clone();
+        sent.sort_unstable();
         let mut at = at;
-        // Each step moves past the oldest request that keeps it over, so this ends.
-        for _ in 0..(rate.per_min + rate.per_sec + 2) {
-            let late = |span: i64, max: usize| -> Option<i64> {
-                let mut inside: Vec<i64> = sent.iter().copied().filter(|t| *t > at - span && *t <= at).collect();
-                if inside.len() < max.max(1) {
-                    return None;
-                }
-                inside.sort_unstable();
-                Some(inside[inside.len() - max.max(1)] + span)
-            };
-            match late(1_000, rate.per_sec).or_else(|| late(60_000, rate.per_min)) {
+        // A window of `span` holding `at` that is full already: the moment past it. The fullest
+        // such window starts at a request, or at `at` itself.
+        let from = |t: i64| sent.partition_point(|s| *s < t);
+        let full = |at: i64, span: i64, max: usize| -> Option<i64> {
+            let starts = sent[from(at - span + 1)..from(at + 1)].iter().copied().chain([at]);
+            // In order, so the first full window is the one ending soonest.
+            starts.into_iter().find_map(|w| {
+                let (a, b) = (from(w), from(w + span));
+                (b - a >= max.max(1)).then(|| sent[a] + span)
+            })
+        };
+        // Each step moves later, past a request's window, so this ends.
+        for _ in 0..(2 * sent.len() + 2) {
+            match full(at, 1_000, rate.per_sec).or_else(|| full(at, 60_000, rate.per_min)) {
                 Some(t) => at = t,
                 None => break,
             }
@@ -331,6 +337,20 @@ mod tests {
         assert_eq!(b.book("MangaDex", t), Ok(1_500), "MangaDex every 1.5 s");
         assert_eq!(b.book("Asura Scans", t + 60_000), Ok(0), "a quiet source goes at once");
         assert_eq!(b.today("Asura Scans", t + 60_000), Count { fore: 0, back: 4 });
+    }
+
+    #[test]
+    fn the_two_lanes_together_stay_under_the_per_second_ceiling() {
+        // The phone's request was placed only against requests already sent, so it went 500 ms
+        // before a background slot booked for later (review 2026-11-28, #5).
+        let b = Budget::new(None);
+        let t = 50_000_000;
+        assert_eq!(b.book("Asura Scans", t), Ok(0));
+        assert_eq!(b.book("Asura Scans", t), Ok(3_000), "the next background request sleeps until t + 3 s");
+        let at = t + 2_500 + b.fore("Asura Scans", Kind::Api, t + 2_500).unwrap();
+        assert!((at - (t + 3_000)).abs() >= 1_000, "fore at {} and back at 3000: two inside one second (1 a second)", at - t);
+        // Between two slots with room, the phone still goes at once.
+        assert_eq!(b.fore("Asura Scans", Kind::Api, t + 1_500), Ok(0));
     }
 
     #[test]

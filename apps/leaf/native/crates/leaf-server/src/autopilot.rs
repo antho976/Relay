@@ -50,6 +50,9 @@ const LONE_NUMBER: f64 = 50.0;
 /// The start of the error a background request answers while its source is paused: not the
 /// source's failure, so it never counts toward moving a series.
 pub const PAUSED: &str = "paused: ";
+/// The end of the error a phone's request answers when its source's ceilings are full: our own
+/// refusal, not the source's failure.
+pub const BUSY: &str = "is busy: too many requests this minute, try again shortly";
 /// Chapters of one source in Suwayomi's download queue at a time.
 const DOWNLOADING_PER_SOURCE: usize = 2;
 /// Chapter pictures made per hourly pass (more when asked for by the phone, a few a minute).
@@ -68,6 +71,9 @@ pub struct PageList {
     pub urls: Vec<String>,
     pub source: String,
     pub local: bool,
+    /// The chapter the pages are: the one asked for, or another copy's of the same number (a
+    /// chapter read elsewhere). Its download is the one served, and its pages the ones hashed.
+    pub chapter: i64,
 }
 
 pub struct Ctx {
@@ -220,8 +226,10 @@ impl Offer {
     pub fn of(m: &Manga) -> Offer {
         Offer { manga_id: m.id, source: m.source_name.clone(), numbers: m.chapters.iter().map(|c| c.number).collect() }
     }
+    /// The furthest chapter it reaches: a misread lone number ("chapter 20241105") is not one
+    /// ([`plausible_latest`]).
     fn latest(&self) -> f64 {
-        self.numbers.iter().copied().fold(-1.0, f64::max)
+        plausible_latest(&self.numbers).unwrap_or(-1.0)
     }
 }
 
@@ -283,6 +291,21 @@ pub fn decide(cur: &Offer, fails: u32, alts: &[Offer], read_upto: Option<f64>, p
     Move::Stay
 }
 
+/// Where reading has got to, as the autopilot weighs it: the furthest chapter read whose whole
+/// number before it (as the series numbers them) is read too, or that is the first. A peek at the
+/// newest chapter, read out of turn, is not the place (the phone is still told the furthest read,
+/// `read_upto`): the chapters between are still to read. With no chapter so placed, the furthest
+/// read.
+pub fn reading_place(chapters: &[Chapter]) -> Option<f64> {
+    let floor = |n: f64| n.floor() as i64;
+    let mut whole: Vec<i64> = chapters.iter().filter(|c| c.number >= 0.0).map(|c| floor(c.number)).collect();
+    whole.sort_unstable();
+    whole.dedup();
+    let read: HashSet<i64> = chapters.iter().filter(|c| c.read && c.number >= 0.0).map(|c| floor(c.number)).collect();
+    let placed = (0..whole.len()).rev().find(|&i| read.contains(&whole[i]) && (i == 0 || read.contains(&whole[i - 1]))).map(|i| whole[i]);
+    chapters.iter().filter(|c| c.read && placed.is_none_or(|w| c.number >= 0.0 && floor(c.number) == w)).map(|c| c.number).fold(None, |a: Option<f64>, n| Some(a.map_or(n, |a| a.max(n))))
+}
+
 /// The latest chapter worth announcing: the highest number that has another within
 /// [`LONE_NUMBER`] of it (the highest of all when every number stands alone).
 pub fn plausible_latest(numbers: &[f64]) -> Option<f64> {
@@ -327,7 +350,10 @@ pub fn preview_of(m: &Manga, prefs: &[String]) -> Value {
 pub fn detail_of(w: &Work, m: &Manga, extras: &[Manga], prefs: &[String]) -> SeriesDetail {
     use std::collections::HashSet;
     let floor = |n: f64| n.floor() as i64;
-    let own: HashSet<i64> = m.chapters.iter().filter(|c| c.number >= 0.0).map(|c| floor(c.number)).collect();
+    // The whole numbers the own source has (a part, 23.5, is not chapter 23), and every number
+    // it has: a linked copy fills a whole number it lacks, and a part it lacks of one it lacks.
+    let own: HashSet<i64> = m.chapters.iter().filter(|c| c.number >= 0.0 && c.number.fract() == 0.0).map(|c| floor(c.number)).collect();
+    let own_exact: HashSet<u64> = m.chapters.iter().map(|c| c.number.to_bits()).collect();
     let mut from: HashMap<i64, &str> = HashMap::new();
     let mut pool: Vec<&crate::suwa::Ch> = m.chapters.iter().collect();
     let mut taken: HashSet<i64> = HashSet::new();
@@ -338,7 +364,7 @@ pub fn detail_of(w: &Work, m: &Manga, extras: &[Manga], prefs: &[String]) -> Ser
         let mut added: HashSet<i64> = HashSet::new();
         for c in pick_copies(&copies) {
             let f = floor(c.number);
-            if own.contains(&f) || (taken.contains(&f) && !added.contains(&f)) {
+            if own.contains(&f) || own_exact.contains(&c.number.to_bits()) || (taken.contains(&f) && !added.contains(&f)) {
                 continue;
             }
             if let Some(ch) = e.chapters.iter().find(|x| x.id == c.id) {
@@ -413,7 +439,7 @@ impl Ctx {
     /// [`Ctx::ask`] for a kind of request counted apart (a page list, a picture).
     pub(crate) fn ask_as<T>(&self, source: &str, lane: Lane, kind: Kind, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
         let wait = match lane {
-            Lane::Fore => self.budget.fore(source, kind, now_ms()).map_err(|_| format!("{source} is busy: too many requests this minute, try again shortly"))?,
+            Lane::Fore => self.budget.fore(source, kind, now_ms()).map_err(|_| format!("{source} {BUSY}"))?,
             Lane::Back => self.budget.book_as(source, kind, now_ms()).map_err(|until| format!("{PAUSED}{source} asked for fewer requests (until {until})"))?,
         };
         if wait > 0 {
@@ -426,7 +452,11 @@ impl Ctx {
             log(&format!("{source}: background work paused for {} min: {e}", (p.until - p.last_at) / 60_000));
             self.store().set(&format!("pause:{source}"), &p.encode());
         }
-        r
+        // The source asking for fewer requests is not its failure: never counted toward a move.
+        match r {
+            Err(e) if lane == Lane::Back && crate::budget::looks_limited(&e) => Err(format!("{PAUSED}{source} asked for fewer requests: {e}")),
+            r => r,
+        }
     }
 
     /// Pauses kept from before a restart.
@@ -505,8 +535,24 @@ impl Ctx {
 
     pub fn detail(&self, id: i64) -> Result<SeriesDetail, String> {
         let w = self.store().work(id).ok_or("no such series")?;
-        let m = self.suwa.manga(w.manga_id)?;
+        let m = self.manga_of(&w)?;
         Ok(self.detail_now(&w, &m))
+    }
+
+    /// The series' manga: Suwayomi's, or for one a rebuild didn't find again (parked at minus its
+    /// own id, `rebuild.rs`) one standing in, its title and source with no chapters, so it is
+    /// still listed and "Wrong series?" can pin it again.
+    pub(crate) fn manga_of(&self, w: &Work) -> Result<Manga, String> {
+        if w.manga_id < 0 {
+            return Ok(Manga { id: w.manga_id, title: w.title.clone(), source_name: w.source.clone(), ..Default::default() });
+        }
+        self.suwa.manga(w.manga_id)
+    }
+
+    /// What the backup said was read of a series a rebuild didn't find again (`parked:{id}`).
+    pub(crate) fn parked_read(&self, id: i64) -> Vec<f64> {
+        let kept = self.store().get(&format!("parked:{id}"));
+        kept.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
     }
 
     /// Paid episodes ahead on Webtoons.com, as the daily look found them, less what the series
@@ -571,7 +617,7 @@ impl Ctx {
             works
                 .iter()
                 .filter_map(|w| {
-                    let m = self.suwa.manga(w.manga_id).ok()?;
+                    let m = self.manga_of(w).ok()?;
                     Some(self.series_json(&self.detail_now(w, &m), &m))
                 })
                 .collect(),
@@ -581,7 +627,7 @@ impl Ctx {
     /// `GET /v1/series/{id}`: with `paid` on the series and `thumb` on each chapter.
     pub fn detail_json(&self, id: i64) -> Result<Value, String> {
         let w = self.store().work(id).ok_or("no such series")?;
-        let m = self.suwa.manga(w.manga_id)?;
+        let m = self.manga_of(&w)?;
         let d = self.detail_now(&w, &m);
         let mut v = serde_json::to_value(&d).map_err(|e| e.to_string())?;
         v["series"] = self.series_json(&d, &m);
@@ -621,7 +667,10 @@ impl Ctx {
             return Ok(v);
         }
         let r = self.ask(&src.name, Lane::Fore, || self.suwa.search(&src.id, query));
-        self.note_source(&src.name, r.as_ref().err());
+        // Our own budget's refusal says nothing of the source.
+        if !matches!(&r, Err(e) if e.ends_with(BUSY)) {
+            self.note_source(&src.name, r.as_ref().err());
+        }
         let found = keep_matching(r?, query);
         let mut cache = self.search_cache.lock().unwrap_or_else(|p| p.into_inner());
         cache.retain(|_, (at, _)| now - *at < SEARCH_KEEP_MS);
@@ -1172,7 +1221,7 @@ impl Ctx {
                     && !p.is_empty()
                 {
                     log(&format!("chapter {chapter_id}: read from {} instead", m.source_name));
-                    return Some(PageList { urls: p, source: m.source_name.clone(), local: c.downloaded });
+                    return Some(PageList { urls: p, source: m.source_name.clone(), local: c.downloaded, chapter: c.id });
                 }
             }
         }
@@ -1262,7 +1311,7 @@ impl Ctx {
         let info = self.suwa.chapter_info(chapter_id)?;
         let asked = if info.downloaded { self.suwa.pages(chapter_id) } else { self.ask_as(&info.source, Lane::Fore, Kind::Pages, || self.suwa.pages(chapter_id)) };
         let p = match asked {
-            Ok(urls) => PageList { urls, source: info.source, local: info.downloaded },
+            Ok(urls) => PageList { urls, source: info.source, local: info.downloaded, chapter: chapter_id },
             Err(e) => {
                 log(&format!("chapter {chapter_id}: {e}; trying its other sources"));
                 self.pages_elsewhere(chapter_id, None).ok_or(e)?
@@ -1310,7 +1359,7 @@ impl Ctx {
     /// you get there. Nothing for a series you have not started: downloads are otherwise yours to
     /// ask for.
     fn keep_ahead(&self, d: &SeriesDetail) {
-        let Some(upto) = d.series.read_upto else { return };
+        let Some(upto) = reading_place(&d.chapters) else { return };
         let want: Vec<(i64, String)> = d
             .chapters
             .iter()
@@ -1325,7 +1374,7 @@ impl Ctx {
     /// Removes downloads of chapters `KEEP_BEHIND` or more behind the last one read, on the
     /// series' own source and its linked copies.
     fn trim_behind(&self, w: &Work, m: &Manga, d: &SeriesDetail) {
-        let Some(upto) = d.series.read_upto else { return };
+        let Some(upto) = reading_place(&d.chapters) else { return };
         let extras = self.extras(w);
         let old: Vec<i64> = m
             .chapters
@@ -1494,8 +1543,13 @@ impl Ctx {
         if w.manga_id == manga_id {
             return self.detail(id).map(|d| d.series);
         }
-        let m = self.suwa.manga(w.manga_id)?;
-        let d = self.detail_now(&w, &m);
+        let m = self.manga_of(&w)?;
+        let mut d = self.detail_now(&w, &m);
+        // One a rebuild didn't find again carries what its backup said was read.
+        if w.manga_id < 0 {
+            let read = |n| Chapter { id: 0, number: n, name: String::new(), group: None, pages: 0, read: true, last_page: 0, downloaded: false, uploaded_at: 0, from: None };
+            d.chapters = self.parked_read(w.id).into_iter().map(read).collect();
+        }
         let new = self.refresh(manga_id, None, Lane::Fore)?;
         let now = now_ms();
         self.switch(&w, &d, &new, now)?;
@@ -1507,15 +1561,20 @@ impl Ctx {
     /// read, its bell and shelf, its other titles and copies, and what else you made (lists,
     /// stars, hidden picks and pages: `Store::owned_rows`). No backup while Suwayomi doesn't
     /// answer: one would say nothing was read.
-    fn backup_json(&self) -> Result<serde_json::Value, String> {
+    pub(crate) fn backup_json(&self) -> Result<serde_json::Value, String> {
         let works = self.store().works();
         let mut list = Vec::new();
         for w in &works {
-            let read: Vec<f64> = match self.suwa.manga(w.manga_id) {
-                Ok(m) => self.detail_now(w, &m).chapters.iter().filter(|c| c.read).map(|c| c.number).collect(),
-                Err(e) if self.suwa.version().is_err() => return Err(format!("Suwayomi isn't answering: {e}")),
-                // A manga gone from Suwayomi: the series is still kept, with nothing to say read.
-                Err(_) => Vec::new(),
+            // One a rebuild didn't find again: what its backup said, kept for the next.
+            let read: Vec<f64> = if w.manga_id < 0 {
+                self.parked_read(w.id)
+            } else {
+                match self.suwa.manga(w.manga_id) {
+                    Ok(m) => self.detail_now(w, &m).chapters.iter().filter(|c| c.read).map(|c| c.number).collect(),
+                    Err(e) if self.suwa.version().is_err() => return Err(format!("Suwayomi isn't answering: {e}")),
+                    // A manga gone from Suwayomi: the series is still kept, with nothing to say read.
+                    Err(_) => Vec::new(),
+                }
             };
             let aliases = self.store().aliases(w.id);
             let links = self.store().links(w.id);
@@ -1620,7 +1679,9 @@ impl Ctx {
             }
             self.store().set("extensions_at", &now.to_string());
         }
-        let works = self.store().works();
+        // A series a rebuild didn't find again waits for the owner's "Wrong series?": it has no
+        // manga to check, and its failures would mean nothing.
+        let works: Vec<Work> = self.store().works().into_iter().filter(|w| w.manga_id >= 0).collect();
         let due: Vec<Due> = works.iter().map(|w| Due { id: w.id, checked_at: w.checked_at, compared_at: w.compared_at, fails: w.fails, paused: self.paused(&w.source) }).collect();
         let p = plan(&due, now);
         for w in works.iter().filter(|w| p.check.contains(&w.id)) {
@@ -1819,6 +1880,7 @@ impl Ctx {
                 .collect();
             hs.into_iter().filter_map(|h| h.join().ok().flatten()).collect()
         });
+        let alts = self.free_copies(w.id, alts);
         let linked = self.store().links(w.id);
         for a in &alts {
             self.store().add_link(w.id, a.id, &a.source_name);
@@ -1833,7 +1895,7 @@ impl Ctx {
             }
         }
         let offers: Vec<Offer> = alts.iter().map(Offer::of).collect();
-        let Move::Switch { to, why } = decide(&Offer::of(m), fails, &offers, d.series.read_upto, &self.prefs(), NEED_LEFT) else { return false };
+        let Move::Switch { to, why } = decide(&Offer::of(m), fails, &offers, reading_place(&d.chapters), &self.prefs(), NEED_LEFT) else { return false };
         let Some(new) = alts.iter().find(|a| a.id == to.manga_id) else { return false };
         if let Err(e) = self.switch(w, d, new, now) {
             log(&format!("move {} to {}: {e}", w.title, new.source_name));
@@ -1857,22 +1919,44 @@ impl Ctx {
         }
     }
 
+    /// The series other than `work_id` that holds `manga_id`, as its own copy or a linked one.
+    fn held_by_other(&self, work_id: i64, manga_id: i64) -> Option<Work> {
+        self.store().work_of_any(manga_id).filter(|o| o.id != work_id)
+    }
+
+    /// The copies found that no other series holds: a series followed twice under two names would
+    /// otherwise find the other's copies and move onto them.
+    fn free_copies(&self, work_id: i64, found: Vec<Manga>) -> Vec<Manga> {
+        found.into_iter().filter(|m| self.held_by_other(work_id, m.id).is_none()).collect()
+    }
+
     fn switch(&self, w: &Work, d: &SeriesDetail, new: &Manga, now: i64) -> Result<(), String> {
+        // Never onto another series' copy: its chapters would be marked read with this one's
+        // place. The owner can merge the two (`merge`).
+        if let Some(other) = self.held_by_other(w.id, new.id) {
+            return Err(format!("That copy is {} in your library: merge the two instead", other.title));
+        }
         self.suwa.set_in_library(new.id, true)?;
         let (read, part) = carried(d, new);
         self.suwa.mark(&read, Some(true), None)?;
         for (id, page) in part {
             self.suwa.mark(&[id], None, Some(page))?;
         }
-        // Unfollowed meanwhile: the new copy goes back out of the library.
+        // Unfollowed meanwhile: the new copy goes back out of the library (and for nothing else).
         if let Err(e) = self.store().move_work(w.id, new.id, &new.source_name, now) {
-            let _ = self.suwa.set_in_library(new.id, false);
+            if e == crate::store::NOT_FOLLOWED {
+                let _ = self.suwa.set_in_library(new.id, false);
+            }
             return Err(e);
         }
-        let _ = self.suwa.set_in_library(w.manga_id, false);
-        // The old source stays linked: it may still fill a chapter the new one lacks.
         self.store().remove_link(new.id);
-        self.store().add_link(w.id, w.manga_id, &w.source);
+        if w.manga_id >= 0 {
+            let _ = self.suwa.set_in_library(w.manga_id, false);
+            // The old source stays linked: it may still fill a chapter the new one lacks.
+            self.store().add_link(w.id, w.manga_id, &w.source);
+        } else {
+            self.store().del(&format!("parked:{}", w.id));
+        }
         let moved = self.store().work(w.id);
         if let Some(w2) = moved
             && let Ok(m) = self.suwa.manga(new.id)
@@ -2346,6 +2430,100 @@ mod tests {
         assert_eq!(plausible_latest(&[200.0]), Some(200.0), "a source with one chapter still has a latest");
         assert_eq!(plausible_latest(&(300..=350).chain(1..=10).map(f64::from).collect::<Vec<_>>()), Some(350.0));
         assert_eq!(plausible_latest(&[]), None);
+    }
+
+    #[test]
+    fn a_rate_limit_and_our_own_busy_refusal_are_not_the_sources_failure() {
+        // A 429 came back as the source's own error, so the pass counted it toward moving the
+        // series (once the source had failed for a day); a search refused by our budget was
+        // kept as the source's error in health (review 2026-11-28, #7).
+        let c = Ctx::for_test(std::env::temp_dir().join(format!("leaf-limited-{}", std::process::id())));
+        let e = c.ask("MangaFire", Lane::Back, || Err::<(), _>("HTTP 429 Too Many Requests".to_string())).unwrap_err();
+        assert!(e.starts_with(PAUSED), "{e}");
+        let e = c.ask("Flame", Lane::Back, || Err::<(), _>("connection refused".to_string())).unwrap_err();
+        assert!(!e.starts_with(PAUSED), "a real failure still counts: {e}");
+        let e = c.ask("Comick", Lane::Fore, || Err::<(), _>("HTTP 429".to_string())).unwrap_err();
+        assert_eq!(e, "HTTP 429", "the phone is told what the source said");
+        while c.budget.fore("Asura Scans", Kind::Api, now_ms()).is_ok() {}
+        let src = crate::suwa::Source { id: "1".into(), name: "Asura Scans".into() };
+        assert!(c.search_one(&src, "Nano Machine", now_ms()).unwrap_err().ends_with(BUSY));
+        assert!(c.store().health().iter().all(|(name, _, _, err)| name != "Asura Scans" || err.is_none()), "{:?}", c.store().health());
+    }
+
+    #[test]
+    fn a_part_chapter_on_its_own_source_does_not_hide_the_whole_one_a_linked_copy_has() {
+        // 22, 23.5, 24: chapter 23 is on the linked copy, and was never shown, nor a gap
+        // (review 2026-11-28, #6).
+        let own: Vec<f64> = (1..=22).map(f64::from).chain([23.5]).chain((24..=30).map(f64::from)).collect();
+        let other: Vec<f64> = (1..=30).map(f64::from).chain([23.5, 24.5]).collect();
+        let d = detail_of(&work(), &manga(1, "MangaDex", &own, &[]), &[manga(2, "Asura Scans", &other, &[])], &prefs());
+        let numbers: Vec<f64> = d.chapters.iter().map(|c| c.number).collect();
+        assert_eq!(numbers.iter().filter(|n| **n == 23.0).count(), 1, "{numbers:?}");
+        assert_eq!(numbers.iter().filter(|n| **n == 23.5).count(), 1, "the part is the own source's alone: {numbers:?}");
+        assert!(!numbers.contains(&24.5), "a part of a whole number the own source has stays its business");
+        assert_eq!(d.chapters.iter().find(|c| c.number == 23.0).and_then(|c| c.from.as_deref()), Some("Asura Scans"));
+    }
+
+    #[test]
+    fn a_failing_source_is_not_left_for_one_whose_only_reach_is_a_misread_number() {
+        // Caught up on 100 chapters of a source down for a day; another has 1-5 and a misread
+        // "20241105", which reached further as a raw number (review 2026-11-28, #3).
+        let cur = offer(1, "MangaDex", 1..=100);
+        let behind = Offer { numbers: (1..=5).map(f64::from).chain([20241105.0]).collect(), ..offer(2, "Behind", []) };
+        assert_eq!(decide(&cur, FAILS_BEFORE_MOVING, std::slice::from_ref(&behind), Some(100.0), &prefs(), NEED_LEFT), Move::Stay);
+        // One that really reaches as far still takes over.
+        let level = offer(3, "Level", 1..=101);
+        assert!(matches!(decide(&cur, FAILS_BEFORE_MOVING, &[behind.clone(), level], Some(100.0), &prefs(), NEED_LEFT), Move::Switch { to, .. } if to.manga_id == 3));
+    }
+
+    #[test]
+    fn a_peek_at_the_newest_chapter_is_not_where_reading_got_to() {
+        // Chapter 11 of 54 read in turn, 54 opened once: the reader isn't caught up, and the
+        // translation still has 43 chapters to read (review 2026-11-28, #4).
+        let own: Vec<f64> = (1..=54).map(f64::from).collect();
+        let read: Vec<f64> = (1..=10).map(f64::from).chain([54.0]).collect();
+        let m = manga(1, "MangaDex", &own, &read);
+        let d = detail_of(&work(), &m, &[], &prefs());
+        assert_eq!(d.series.read_upto, Some(54.0), "the phone is still told the furthest read");
+        assert_eq!(reading_place(&d.chapters), Some(10.0));
+        let ahead = offer(2, "Asura Scans", 1..=60);
+        assert_eq!(decide(&Offer::of(&m), 0, &[ahead], reading_place(&d.chapters), &prefs(), NEED_LEFT), Move::Stay, "chapters 11 to 53 are still to read here");
+        let place = |read: Vec<f64>| reading_place(&detail_of(&work(), &manga(1, "MangaDex", &own, &read), &[], &prefs()).chapters);
+        assert_eq!(place((40..=45).map(f64::from).collect()), Some(45.0), "reading begun midway (progress from before Leaf) is a place");
+        assert_eq!(place(vec![1.0, 2.0, 3.0, 5.0]), Some(3.0), "a chapter skipped is still to read");
+        assert_eq!(place(vec![54.0]), Some(54.0), "one chapter read, wherever: there");
+        assert_eq!(place(vec![]), None);
+        // The chapter kept downloaded ahead is the next from the place, not one past the peek.
+        let c = Ctx::for_test(std::env::temp_dir().join(format!("leaf-ahead-{}", std::process::id())));
+        c.keep_ahead(&d);
+        assert_eq!(c.store().queued_downloads(), vec![(1010, "MangaDex".to_string())], "chapter 11");
+    }
+
+    #[test]
+    fn a_series_never_moves_onto_a_copy_another_series_holds() {
+        // The same work followed twice: A's comparison can find B's own copy, or one B links.
+        // Moving onto it marked B's chapters read with A's place, then took B's copy out of the
+        // library when the store refused the move (review 2026-11-28, #2).
+        let c = Ctx::for_test(std::env::temp_dir().join(format!("leaf-move-{}", std::process::id())));
+        let a = c.store().add_work("Solo Leveling", 1, "MangaDex", 10.0, 1).unwrap();
+        let b = c.store().add_work("Na Honjaman Level Up", 2, "Asura Scans", 10.0, 1).unwrap();
+        c.store().add_link(b, 3, "MangaFire");
+        let wa = c.store().work(a).unwrap();
+        let d = detail_of(&wa, &manga(1, "MangaDex", &[1.0, 2.0], &[1.0]), &[], &prefs());
+        // Refused before Suwayomi is asked anything (nothing answers it here).
+        for (id, src) in [(2, "Asura Scans"), (3, "MangaFire")] {
+            let e = c.switch(&wa, &d, &manga(id, src, &[1.0, 2.0, 3.0], &[]), 5).unwrap_err();
+            assert!(e.contains("Na Honjaman Level Up"), "{e}");
+        }
+        assert_eq!(c.store().work(b).unwrap().manga_id, 2);
+        assert_eq!(c.store().links(b), vec![3]);
+        // The comparison leaves them out before weighing, so another copy can still win.
+        let found = vec![manga(2, "Asura Scans", &[1.0], &[]), manga(3, "MangaFire", &[1.0], &[]), manga(4, "Flame", &[1.0], &[])];
+        assert_eq!(c.free_copies(a, found).iter().map(|m| m.id).collect::<Vec<_>>(), vec![4]);
+        // Only a series gone meanwhile reads as gone: the copy is taken back out of the library
+        // for that alone.
+        assert_eq!(c.store().move_work(99, 5, "Flame", 1), Err(crate::store::NOT_FOLLOWED.to_string()));
+        assert_ne!(c.store().move_work(a, 2, "Asura Scans", 1), Err(crate::store::NOT_FOLLOWED.to_string()));
     }
 
     #[test]
