@@ -218,14 +218,22 @@ fn search_with_nothing_typed_shows_whats_popular_and_a_tap_opens_its_page() {
         p.reason = "Popular now".into();
         p
     }).collect();
-    app.recs.data = Some(r);
+    app.recs.data = Some(r.clone());
     app.reset_to(Route::Search);
     step(&mut app, &mut t);
-    app.recs.loading = false;
+    // Opened, Search asks for the day's picks; this server has none (404). Once that answer is in,
+    // the picks are put back, so it can't land mid-way through the taps.
+    assert!(until(&mut app, &mut t, 5.0, |a| !a.recs.loading), "the picks were asked for");
+    app.recs = crate::app::Loaded { data: Some(r), live: true, error: None, loading: false };
+    step(&mut app, &mut t);
     // Down the first column until a pick takes the tap.
     let mut opened = false;
     for y in (120..900).step_by(24) {
         tap(&mut app, &mut t, crate::theme::PAD + 30.0, y as f32);
+        // A pick's page opens once its answer is in or its hold ran out (App::open_held).
+        while app.opening.is_some() {
+            step(&mut app, &mut t);
+        }
         if matches!(app.route(), Route::Series(_)) {
             opened = true;
             break;
@@ -1154,7 +1162,7 @@ fn a_chapter_reopened_partway_down_its_last_page_is_finished_from_there() {
     let d = comic(1, &[3, 3]);
     measure(&mut app, &d);
     // Closed last time 500 units down chapter 1's last page (780 tall): its top was read then.
-    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 2, head: false, off: 500.0, at_ms: i64::MAX / 2 });
+    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 2, head: false, off: 500.0, at_ms: i64::MAX / 2, pages: 0 });
     app.open_chapter(&d, 0, 2);
     step(&mut app, &mut t);
     assert!(matches!(reader(&app).pos.item, crate::strip::Item::Page(0, 2)), "{:?}", reader(&app).pos);
@@ -1207,7 +1215,7 @@ fn back_after_a_break_the_strip_opens_a_little_above_the_place_and_says_how_long
     let d = comic(1, &[3, 3]);
     measure(&mut app, &d);
     let twelve_days = crate::shelf::now_ms() - 12 * 86_400_000;
-    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 1, head: false, off: 300.0, at_ms: twelve_days });
+    app.places.put(crate::places::Place { series: 1, chapter: 1001, number: 1.0, page: 1, head: false, off: 300.0, at_ms: twelve_days, pages: 0 });
     app.open_chapter(&d, 0, 1);
     step(&mut app, &mut t);
     let r = reader(&app);
@@ -2821,7 +2829,7 @@ fn an_id_given_to_another_series_lets_go_of_what_was_kept_for_the_old_one() {
     let cover = crate::images::CoverOf::Series(172).file(&app.data);
     std::fs::create_dir_all(cover.parent().unwrap()).unwrap();
     std::fs::write(&cover, png()).unwrap();
-    app.places.put(crate::places::Place { series: 172, chapter: 172_002, number: 2.0, page: 4, head: false, off: 0.0, at_ms: 1 });
+    app.places.put(crate::places::Place { series: 172, chapter: 172_002, number: 2.0, page: 4, head: false, off: 0.0, at_ms: 1, pages: 0 });
     app.oldest_first.insert(172);
     // The server now names 172 The Awakening Contract.
     let mut new = detail(172, 3);
@@ -3184,7 +3192,7 @@ fn a_chapter_opened_by_mistake_does_not_move_continue() {
     let mut d = comic(1, &[30, 30, 30, 30, 30]);
     d.chapters[0].read = true;
     d.chapters[1].read = true;
-    let place = |chapter: i64, number: f64, page: u32| crate::places::Place { series: 1, chapter, number, page, head: false, off: 40.0, at_ms: i64::MAX / 2 };
+    let place = |chapter: i64, number: f64, page: u32| crate::places::Place { series: 1, chapter, number, page, head: false, off: 40.0, at_ms: i64::MAX / 2, pages: 0 };
     // Chapter 5 tapped by mistake and left on its first page: Continue stays on chapter 3.
     places.put(place(1005, 5.0, 0));
     assert_eq!(crate::places::resume(&places, &d).unwrap().index, 2);
@@ -3247,5 +3255,151 @@ fn a_list_is_named_filled_ordered_and_put_on_home() {
     app.reset_to(Route::Home);
     step(&mut app, &mut t);
     step(&mut app, &mut t);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Coming back to the front (`MainEvent::Resume`: `fresh`, then `resumed`) reads the series again
+/// but keeps what was open on its page: a screen timeout or a look at another app doesn't drop a
+/// selection made for Download/Delete/Mark read, a sheet, the full-screen cover or the tab. Opened
+/// again, the page starts afresh. The same holds for a series' Downloads page.
+#[test]
+fn coming_back_to_the_front_keeps_a_selection_on_the_series_page() {
+    let (mut app, mut t, dir) = app("resume-select");
+    app.series.insert(1, loaded(detail(1, 10)));
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    app.st.series.select = Some([1007, 1008].into_iter().collect());
+    app.st.series.also = true;
+    step(&mut app, &mut t);
+    // The screen went off and on: Pause, then Resume, as android.rs has them.
+    app.paused();
+    app.fresh = true;
+    app.resumed();
+    step(&mut app, &mut t);
+    assert_eq!(app.st.series.select.as_ref().map(|s| s.len()), Some(2), "the selection was dropped coming back to the front");
+    assert!(app.st.series.also, "the tab flipped back");
+    assert!(!app.back && !app.fresh, "for one frame only");
+    // Back to it from another page: a page opened again starts afresh.
+    app.push(Route::Saved(1));
+    step(&mut app, &mut t);
+    app.st.saved.select = Some([1005].into_iter().collect());
+    app.fresh = true;
+    app.resumed();
+    step(&mut app, &mut t);
+    assert_eq!(app.st.saved.select.as_ref().map(|s| s.len()), Some(1), "Downloads dropped its selection coming back to the front");
+    while app.route() != &Route::Series(1) {
+        assert!(app.back());
+    }
+    step(&mut app, &mut t);
+    assert_eq!((app.st.series.select.clone(), app.st.series.also), (None, false), "shown again, it starts afresh");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The autopilot moves a series to another source: its chapters get new ids and, from other
+/// scans, other page counts. The phone's place, matched by number, opens inside the chapter as far
+/// through as it was: never on a page past its end (each fetched, each "didn't load", between the
+/// real last page and the next chapter).
+#[test]
+fn a_place_carried_across_a_source_move_stays_inside_the_chapter() {
+    let (mut app, _t, dir) = app("moved-place");
+    let mut d = detail(1, 10);
+    for c in &mut d.chapters {
+        c.pages = 25;
+    }
+    d.chapters[4].last_page = 24;
+    // Chapter 5 was being read on the old source (id 999), page 41 of its 60.
+    app.places.put(crate::places::Place { series: 1, chapter: 999, number: 5.0, page: 40, head: false, off: 10.0, at_ms: i64::MAX / 2, pages: 60 });
+    let c = crate::places::resume(&app.places, &d).expect("somewhere to continue");
+    assert_eq!((c.index, c.page), (4, 16), "two thirds through chapter 5");
+    app.open_chapter(&d, c.index, c.page);
+    let r = app.reader.as_ref().expect("the reader opened");
+    assert_eq!(r.pos.item, crate::strip::Item::Page(4, 16));
+    assert_eq!(r.place_now().map(|p| (p.chapter, p.page)), Some((1005, 16)), "kept under the chapter's new id");
+    // A place kept before lengths were, and the server's own page: inside the chapter at least.
+    app.places.put(crate::places::Place { series: 1, chapter: 999, number: 5.0, page: 40, head: false, off: 10.0, at_ms: i64::MAX / 2, pages: 0 });
+    let c = crate::places::resume(&app.places, &d).unwrap();
+    app.open_chapter(&d, c.index, c.page);
+    assert_eq!(app.reader.as_ref().unwrap().pos.item, crate::strip::Item::Page(4, 24));
+    app.open_chapter(&d, 4, 40);
+    assert_eq!(app.reader.as_ref().unwrap().pos.item, crate::strip::Item::Page(4, 24));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A page hidden by hand (its mark beside it in the page cache) and then the chapter downloaded:
+/// the download leaves it out as it does a promo page, rather than copy it from the cache.
+#[test]
+fn a_page_hidden_by_hand_stays_out_of_a_download_made_after() {
+    let dir = std::env::temp_dir().join(format!("leaf-flows-hidden-saved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let fake = fake::Fake::start();
+    {
+        let mut st = fake.state.lock().unwrap();
+        st.details.insert(1, comic(1, &[3]));
+        st.counts.insert(1001, 3);
+    }
+    let cache = crate::images::chapter_dir(&dir, 1001);
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("1"), png()).unwrap();
+    std::fs::write(cache.join("1.skip"), b"").unwrap();
+    let saver = crate::offline::Saver::with_timing(dir.clone(), crate::offline::quick());
+    saver.set_server(Some(fake.server()));
+    saver.add(1, "Series 1", &comic(1, &[3]).chapters);
+    assert!(eventually(10.0, || saver.is_saved(1001)), "{:?}", saver.state(1001));
+    let m = saver.manifest(1001).unwrap();
+    assert_eq!(m.skipped, vec![1], "the page hidden by hand is in the download");
+    let saved = crate::offline::chapter_dir(&dir, 1001);
+    assert!(!saved.join("1").exists() && saved.join("1.skip").is_file());
+    assert_eq!(fake.hits("/v1/chapters/1001/pages/1"), 0, "not asked for either");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Reading downloads offline, the strip is the chapters on this phone alone. With 5 and 9
+/// downloaded, chapter 9's heading never says "Chapters 6–8 aren't on any source yet": they are on
+/// the source, just not on this phone. The series' own gaps still say which really are missing.
+#[test]
+fn reading_downloads_offline_never_says_the_chapters_between_are_on_no_source() {
+    let (mut app, _t, dir) = app_on("gap-offline", |d| {
+        saved_on_disk(d, 1, 1005, 5.0, 2, false);
+        saved_on_disk(d, 1, 1009, 9.0, 2, false);
+    });
+    crate::saved::open(&mut app, 1, 1005);
+    let r = app.reader.as_ref().expect("the reader opened");
+    assert_eq!(r.chapters.iter().map(|c| c.number).collect::<Vec<_>>(), vec![5.0, 9.0], "the strip is the downloads");
+    assert_eq!(r.gap_before(1), None, "chapter 9's heading says chapters 6–8 are on no source");
+    // The series says chapter 7 is on no source: that much is said.
+    let mut s = series(1, "Series 1");
+    s.gaps = vec![leaf_proto::Gap { from: 7.0, to: 7.0 }, leaf_proto::Gap { from: 12.0, to: 14.0 }];
+    app.library.data = Some(vec![s]);
+    crate::saved::open(&mut app, 1, 1005);
+    assert_eq!(app.reader.as_ref().unwrap().gap_before(1), Some(leaf_proto::Gap { from: 7.0, to: 7.0 }));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// "Only on Wi-Fi" holds Auto downloads past the start of a run: the chapters it put in line wait
+/// while the phone is on mobile data (none of their pages asked for), chapters asked for by hand go
+/// on, and the line counts as done for a job. Back on Wi-Fi, they save.
+#[test]
+fn on_mobile_data_auto_downloads_wait_in_line_and_yours_go_on() {
+    let dir = std::env::temp_dir().join(format!("leaf-flows-wifi-wait-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let fake = fake::Fake::start();
+    {
+        let mut st = fake.state.lock().unwrap();
+        st.details.insert(1, comic(1, &[2, 2]));
+        st.counts.extend([(1001, 2), (1002, 2)]);
+    }
+    let chapters = comic(1, &[2, 2]).chapters;
+    let saver = crate::offline::Saver::with_timing(dir.clone(), crate::offline::quick());
+    assert!(eventually(5.0, || saver.scanned()));
+    saver.set_wifi_wait(true);
+    assert_eq!(saver.add_auto(1, "Series 1", &chapters[1..]), 1);
+    assert_eq!(saver.add(1, "Series 1", &chapters[..1]), 1);
+    saver.set_server(Some(fake.server()));
+    assert!(eventually(10.0, || saver.is_saved(1001)), "yours saved on mobile data: {:?}", saver.state(1001));
+    assert!(saver.wait_idle(5.0), "the line is done for now");
+    assert_eq!((saver.state(1002), saver.waiting_for_wifi()), (crate::offline::Kept::Waiting, 1));
+    assert_eq!(fake.hits("/v1/chapters/1002/pages/0"), 0, "an Auto downloads page fetched over mobile data");
+    saver.set_wifi_wait(false);
+    assert!(eventually(10.0, || saver.is_saved(1002)), "on Wi-Fi: {:?}", saver.state(1002));
     let _ = std::fs::remove_dir_all(dir);
 }

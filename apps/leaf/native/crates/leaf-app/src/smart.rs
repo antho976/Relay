@@ -357,6 +357,7 @@ pub fn night(data: &Path, now_ms: i64, offset_s: i64, unmetered: bool) -> String
         return "waiting for Wi-Fi".into();
     }
     let saver = Saver::shared(data.to_path_buf());
+    saver.set_wifi_wait(false);
     saver.set_server(Some(server.clone()));
     saver.set_show_promo(!config.reading.skip_promo);
     let n = refresh(&Client::new(), &server, &saver, data, &prefs, now_ms, offset_s);
@@ -368,14 +369,22 @@ pub fn night(data: &Path, now_ms: i64, offset_s: i64, unmetered: bool) -> String
 /// The download line while Leaf is closed (`LeafLineJob`): chapters you asked for keep saving.
 /// Runs the line for most of the job's ten minutes; answers what it did, in words for the log.
 /// While the app's process is alive the saver is the app's own (`Saver::shared`), so nothing
-/// saves twice.
-pub fn line(data: &Path) -> String {
+/// saves twice. On mobile data with "Only on Wi-Fi" (`unmetered` false), Auto downloads' chapters
+/// wait: "waiting for Wi-Fi" asks for the job again once the phone is on Wi-Fi.
+pub fn line(data: &Path, unmetered: bool) -> String {
     let config: JobConfig = std::fs::read(data.join("config.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let Some(server) = config.server else { return "no server".into() };
     let saver = Saver::shared(data.to_path_buf());
+    saver.set_wifi_wait(config.reading.smart.wifi_only && !unmetered);
     saver.set_server(Some(server));
     saver.set_show_promo(!config.reading.skip_promo);
-    if saver.wait_idle(8.0 * 60.0) { "line done".into() } else { "still saving".into() }
+    if !saver.wait_idle(8.0 * 60.0) {
+        "still saving".into()
+    } else if saver.waiting_for_wifi() > 0 {
+        "waiting for Wi-Fi".into()
+    } else {
+        "line done".into()
+    }
 }
 
 #[cfg(test)]

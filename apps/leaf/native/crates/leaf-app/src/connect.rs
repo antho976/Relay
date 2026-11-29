@@ -309,6 +309,7 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
                 app.save_config();
                 app.smart_now = true;
                 app.smart_at = 0;
+                app.wifi_at = 0;
             }
         }
     }

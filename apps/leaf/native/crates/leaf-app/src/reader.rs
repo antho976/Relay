@@ -130,6 +130,9 @@ pub struct Reader {
     /// A PDF from the shelf (its book id), not a series: pages come from the platform's renderer
     /// and the place is kept on the phone, never sent to the server.
     pub local: Option<i64>,
+    /// The strip is the chapters on this phone alone (read offline): a jump in numbers between two
+    /// is only chapters not downloaded, and the chapters no source has are the series' own gaps.
+    pub saved_gaps: Option<Vec<leaf_proto::Gap>>,
     /// Auto-scroll is on, at this speed (1 to [`logic::SPEEDS`]).
     pub auto: bool,
     pub speed: u8,
@@ -229,6 +232,8 @@ impl Reader {
             gate.known(c.id, c.last_page, c.read);
         }
         let index = index.min(chapters.len().saturating_sub(1));
+        // Never past a length already known: pages beyond it don't exist.
+        let page = chapters.get(index).filter(|c| c.pages > 0).map_or(page, |c| page.min(c.pages - 1));
         let item = if page > 0 { Item::Page(index, page) } else { Item::Head(index) };
         Reader {
             series: d.series.id,
@@ -251,6 +256,7 @@ impl Reader {
             top_pad: 0.0,
             top_read: false,
             local: None,
+            saved_gaps: None,
             auto: false,
             speed: logic::DEFAULT_SPEED,
             waiting: false,
@@ -303,6 +309,7 @@ impl Reader {
             top_pad: 0.0,
             top_read: false,
             local: Some(b.id),
+            saved_gaps: None,
             auto: false,
             speed: logic::DEFAULT_SPEED,
             waiting: false,
@@ -325,6 +332,9 @@ impl Reader {
             return None;
         }
         let (prev, cur) = (self.chapters.get(c - 1)?.number.floor(), self.chapters.get(c)?.number.floor());
+        if let Some(gaps) = &self.saved_gaps {
+            return gaps.iter().map(|g| leaf_proto::Gap { from: g.from.max(prev + 1.0), to: g.to.min(cur - 1.0) }).find(|g| g.from <= g.to);
+        }
         (cur - prev > 1.0).then_some(leaf_proto::Gap { from: prev + 1.0, to: cur - 1.0 })
     }
 
@@ -342,6 +352,10 @@ impl Reader {
     /// Open at a place kept on the phone, in chapter `index`: its page (or heading), then its
     /// offset once that page's height is known.
     pub fn restore(&mut self, index: usize, p: crate::places::Place) {
+        let p = match self.chapters.get(index) {
+            Some(c) => crate::places::carry(&p, &Chapter { pages: self.counts[index].unwrap_or(0), ..c.clone() }),
+            None => p,
+        };
         let item = if p.head { Item::Head(index) } else { Item::Page(index, p.page) };
         self.pos = Pos { item, off: 0.0 };
         self.opened_in = (!p.head && p.off > 0.0).then_some((index, p.page));
@@ -373,7 +387,7 @@ impl Reader {
             Item::End => return None,
         };
         let ch = &self.chapters[c];
-        Some(crate::places::Place { series: self.series, chapter: ch.id, number: ch.number, page, head, off: self.pos.off.max(0.0), at_ms: crate::shelf::now_ms() })
+        Some(crate::places::Place { series: self.series, chapter: ch.id, number: ch.number, page, head, off: self.pos.off.max(0.0), at_ms: crate::shelf::now_ms(), pages: self.counts[c].unwrap_or(0) })
     }
 
     /// The place kept now, whatever the gate says (the app goes to the background, the reader

@@ -506,6 +506,9 @@ pub struct App {
     pub refreshing: Option<Route>,
     /// True on the first frame a page shows (opened, or uncovered by Back).
     pub fresh: bool,
+    /// True on the first frame after Leaf came back to the front ([`App::resumed`]): `fresh` too, so
+    /// the page reads the server again, but what was open on it (a selection, a sheet) stays.
+    pub back: bool,
     pub server: Option<Server>,
     pub data: PathBuf,
     pub jobs: Jobs,
@@ -547,6 +550,9 @@ pub struct App {
     /// When "Download Next up" looks again (ms).
     /// Auto downloads look again then (ms); `smart_now`: a setting changed, run at once.
     pub smart_at: i64,
+    /// When "Only on Wi-Fi" looks at the network again (ms): Auto downloads' chapters in line wait
+    /// while the phone is on mobile data.
+    pub wifi_at: i64,
     /// Chapters already sent to another source for a blank page (once each).
     pub moved_blank: std::collections::HashSet<i64>,
     /// Chapters saved broken found while out of reach: dropped once the server is back.
@@ -683,6 +689,7 @@ impl App {
             tab_scroll: Default::default(),
             refreshing: None,
             fresh: true,
+            back: false,
             server: config.server,
             jobs: Jobs::new(data.clone()),
             images,
@@ -719,6 +726,7 @@ impl App {
             booksync: Default::default(),
             restore_asked: false,
             smart_at: 0,
+            wifi_at: 0,
             moved_blank: Default::default(),
             broken_later: Default::default(),
             smart_now: false,
@@ -840,6 +848,12 @@ impl App {
     /// Back would (its held-back place sent), and the new one takes its place on the stack.
     pub fn open_chapter(&mut self, d: &SeriesDetail, index: usize, page: u32) {
         let mut r = crate::reader::Reader::open(d, index, page);
+        // Every chapter in the strip on this phone (read offline, it is the downloads alone): only
+        // the series' own gaps are chapters no source has.
+        if d.chapters.iter().all(|c| self.saver.is_saved(c.id)) {
+            let known = self.series.get(&d.series.id).and_then(|l| l.data.as_ref()).map(|l| &l.series).or_else(|| self.library.data.as_ref().and_then(|l| l.iter().find(|s| s.id == d.series.id)));
+            r.saved_gaps = Some(known.map_or_else(|| d.series.gaps.clone(), |s| s.gaps.clone()));
+        }
         // Downloaded chapters know their length: the server is not asked.
         for c in &d.chapters {
             if let Some(m) = self.saver.manifest(c.id) {
@@ -892,6 +906,8 @@ impl App {
     /// The app came back to the front: a newer app is asked for (at most every 15 minutes), and,
     /// out of reach before, the server is tried again at once.
     pub fn resumed(&mut self) {
+        self.back = true;
+        self.wifi_at = 0;
         self.check_update();
         crate::online::probe(self, true);
     }
@@ -1670,6 +1686,12 @@ impl App {
     fn smart_tick(&mut self) {
         let now = crate::shelf::now_ms();
         let s = self.prefs.smart;
+        // The chapters a run queued go through the line: on mobile data they wait (looked at every
+        // 30 s and on coming back to the front), so "Only on Wi-Fi" holds past a run's start.
+        if now >= self.wifi_at {
+            self.wifi_at = now + 30_000;
+            self.saver.set_wifi_wait(s.wifi_only && !self.host.unmetered());
+        }
         if !s.on || self.shot || now < self.smart_at || self.st.online.reach != Some(true) || crate::smart::running() {
             return;
         }
@@ -1809,6 +1831,13 @@ impl App {
                         && self.known.see(&d.series, !cached)
                     {
                         self.forget_series(id);
+                    }
+                    // Moved to another source (new chapter ids): its downloads follow, by number.
+                    if let Ok((d, _)) = &result
+                        && !cached
+                        && id > 0
+                    {
+                        self.saver.follow(d);
                     }
                     // What the server adds beside the series (paid episodes, pictures), from the
                     // copy on disk only when nothing better is in hand.
@@ -2615,6 +2644,7 @@ impl App {
 
     fn shown(&mut self) {
         self.fresh = true;
+        self.back = false;
         self.ui.reset();
         self.sweep.reset();
         // An update tapped before its series came opens only if the person is still where they
@@ -3035,6 +3065,7 @@ impl App {
         if self.route() == &route {
             self.fresh = false;
         }
+        self.back = false;
         self.typed_done = None;
         // With no waker (a test, the screenshot), frames keep coming while work is out.
         let working = self.images.pending() || self.jobs.running() > 0 || self.shelf.busy();

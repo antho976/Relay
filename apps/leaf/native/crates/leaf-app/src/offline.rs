@@ -136,6 +136,8 @@ struct Inner {
     timing: Timing,
     /// Each change to the line, so its writes land in order.
     queue_seq: u64,
+    /// Auto downloads' chapters wait: "Only on Wi-Fi", and the phone is on mobile data.
+    wifi_wait: bool,
 }
 
 struct Shared {
@@ -221,7 +223,7 @@ impl Saver {
 
     pub fn with_timing(data: PathBuf, timing: Timing) -> Saver {
         let sh = Arc::new(Shared {
-            m: Mutex::new(Inner { queue: Vec::new(), saved: HashMap::new(), scanned: false, now: None, server: None, show_promo: false, rest_until: None, timing, queue_seq: 0 }),
+            m: Mutex::new(Inner { queue: Vec::new(), saved: HashMap::new(), scanned: false, now: None, server: None, show_promo: false, rest_until: None, timing, queue_seq: 0, wifi_wait: false }),
             cv: Condvar::new(),
             data,
             written: Mutex::new(0),
@@ -239,6 +241,22 @@ impl Saver {
             g.rest_until = None;
             self.sh.cv.notify_all();
         }
+    }
+
+    /// Auto downloads' chapters wait in line (they stop at the next page): "Only on Wi-Fi" is on
+    /// and the phone is on mobile data. Chapters you asked for go on.
+    pub fn set_wifi_wait(&self, on: bool) {
+        let mut g = self.sh.lock();
+        if g.wifi_wait != on {
+            g.wifi_wait = on;
+            self.sh.cv.notify_all();
+        }
+    }
+
+    /// Auto downloads' chapters waiting for Wi-Fi.
+    pub fn waiting_for_wifi(&self) -> usize {
+        let g = self.sh.lock();
+        if g.wifi_wait { g.queue.iter().filter(|i| i.auto && i.failed.is_none()).count() } else { 0 }
     }
 
     /// Promo pages are saved too (the setting "Skip scanlator promo pages" off).
@@ -260,12 +278,23 @@ impl Saver {
     fn add_as(&self, series: i64, title: &str, chapters: &[Chapter], auto: bool) -> usize {
         let mut g = self.sh.lock();
         let mut n = 0;
+        // Asked for by hand, one Auto downloads holds becomes the owner's: it only deletes its own.
+        let mut owned = Vec::new();
+        let mut line = false;
         for c in chapters {
-            if g.saved.contains_key(&c.id) {
+            if let Some(m) = g.saved.get_mut(&c.id) {
+                if !auto && m.auto {
+                    m.auto = false;
+                    owned.push(m.clone());
+                }
                 continue;
             }
             match g.queue.iter_mut().find(|i| i.chapter.id == c.id) {
                 Some(i) => {
+                    if !auto && i.auto {
+                        i.auto = false;
+                        line = true;
+                    }
                     if i.failed.take().is_some() {
                         n += 1;
                     }
@@ -278,7 +307,20 @@ impl Saver {
         }
         if n > 0 {
             g.rest_until = None;
-            drop(g);
+        }
+        drop(g);
+        if !owned.is_empty() {
+            let data = self.sh.data.clone();
+            let _ = std::thread::Builder::new().name("leaf-owned".into()).spawn(move || {
+                for m in owned {
+                    let file = chapter_dir(&data, m.chapter.id).join("manifest.json");
+                    if file.is_file() {
+                        let _ = write_atomic(&file, &serde_json::to_vec(&m).unwrap_or_default());
+                    }
+                }
+            });
+        }
+        if n > 0 || line {
             self.changed();
         }
         n
@@ -416,6 +458,74 @@ impl Saver {
         }
     }
 
+    /// The series' chapters as the server lists them now. After a move to another source its
+    /// chapters have new ids: a download or a chapter in line whose id the list no longer has is
+    /// kept under the chapter of the same number (in memory now, its folder and manifest on a
+    /// thread), so the series page finds it and the line can still save it. How many moved.
+    pub fn follow(&self, d: &SeriesDetail) -> usize {
+        let series = d.series.id;
+        let listed: std::collections::HashSet<i64> = d.chapters.iter().map(|c| c.id).collect();
+        let mut g = self.sh.lock();
+        if g.now.is_some_and(|(id, _, _)| !listed.contains(&id) && g.queue.iter().any(|i| i.chapter.id == id && i.series == series)) {
+            // The worker is on one of them: next time.
+            return 0;
+        }
+        let mut taken: std::collections::HashSet<i64> = g.saved.keys().copied().chain(g.queue.iter().map(|i| i.chapter.id)).collect();
+        let to = |old: &Chapter, taken: &mut std::collections::HashSet<i64>| {
+            let c = d.chapters.iter().find(|c| c.number == old.number && !taken.contains(&c.id))?;
+            taken.insert(c.id);
+            Some(c.clone())
+        };
+        let mut moved = Vec::new();
+        let stale: Vec<i64> = g.saved.values().filter(|m| m.series == series && !listed.contains(&m.chapter.id)).map(|m| m.chapter.id).collect();
+        for old in stale {
+            let Some(mut m) = g.saved.remove(&old) else { continue };
+            match to(&m.chapter, &mut taken) {
+                Some(c) => {
+                    m.chapter = Chapter { pages: m.pages, downloaded: false, read: m.chapter.read || c.read, ..c };
+                    moved.push((old, m.clone()));
+                    g.saved.insert(m.chapter.id, m);
+                }
+                None => {
+                    g.saved.insert(old, m);
+                }
+            }
+        }
+        let mut half = Vec::new();
+        for i in g.queue.iter_mut().filter(|i| i.series == series && !listed.contains(&i.chapter.id)) {
+            if let Some(c) = to(&i.chapter, &mut taken) {
+                half.push(i.chapter.id);
+                *i = Item { chapter: c, asked: false, failed: None, ..i.clone() };
+            }
+        }
+        drop(g);
+        // A half-saved folder starts afresh under the new id (another scan's pages).
+        for old in &half {
+            discard(&self.sh.data, &chapter_dir(&self.sh.data, *old));
+        }
+        let n = moved.len() + half.len();
+        if !moved.is_empty() {
+            let sh = self.sh.clone();
+            let _ = std::thread::Builder::new().name("leaf-follow".into()).spawn(move || {
+                for (old, m) in moved {
+                    let (from, to) = (chapter_dir(&sh.data, old), chapter_dir(&sh.data, m.chapter.id));
+                    discard(&sh.data, &to);
+                    if std::fs::rename(&from, &to).is_ok() {
+                        let _ = write_atomic(&to.join("manifest.json"), &serde_json::to_vec(&m).unwrap_or_default());
+                    }
+                    // Deleted meanwhile: gone.
+                    if !sh.lock().saved.contains_key(&m.chapter.id) {
+                        discard(&sh.data, &to);
+                    }
+                }
+            });
+        }
+        if n > 0 {
+            self.changed();
+        }
+        n
+    }
+
     /// Every series with a chapter on this phone or in the line.
     pub fn series_ids(&self) -> std::collections::HashSet<i64> {
         let g = self.sh.lock();
@@ -482,7 +592,7 @@ impl Saver {
         while std::time::Instant::now() < until {
             {
                 let g = self.sh.lock();
-                if g.scanned && g.now.is_none() && g.queue.iter().all(|i| i.failed.is_some()) {
+                if g.scanned && g.now.is_none() && g.queue.iter().all(|i| i.failed.is_some() || (g.wifi_wait && i.auto)) {
                     return true;
                 }
             }
@@ -566,6 +676,8 @@ enum End {
     Failed(String),
     /// Removed from the line meanwhile.
     Gone,
+    /// An Auto downloads chapter, and the phone went onto mobile data: it waits in line.
+    Held,
 }
 
 fn worker(sh: &Arc<Shared>) {
@@ -592,7 +704,7 @@ fn worker(sh: &Arc<Shared>) {
             loop {
                 let resting = g.rest_until.is_some_and(|t| std::time::Instant::now() < t);
                 if let (Some(s), false) = (&g.server, resting)
-                    && let Some(i) = g.queue.iter().find(|i| i.failed.is_none())
+                    && let Some(i) = g.queue.iter().find(|i| i.failed.is_none() && !(g.wifi_wait && i.auto))
                 {
                     break (i.clone(), s.clone(), g.show_promo, g.timing);
                 }
@@ -606,12 +718,18 @@ fn worker(sh: &Arc<Shared>) {
         sh.lock().now = Some((id, 0, 0));
         crate::wake::wake();
         let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| save(sh, &client, &server, &item, promo, &timing))).unwrap_or_else(|_| End::Failed("Something went wrong saving it".into()));
+        let mut owned = None;
         {
             let mut g = sh.lock();
             g.now = None;
             match end {
-                End::Saved(m) => {
-                    if g.queue.iter().any(|i| i.chapter.id == id) {
+                End::Saved(mut m) => {
+                    if let Some(i) = g.queue.iter().find(|i| i.chapter.id == id) {
+                        // Asked for by hand while Auto downloads was saving it: the owner's now.
+                        if m.auto && !i.auto {
+                            m.auto = false;
+                            owned = Some(m.clone());
+                        }
                         g.queue.retain(|i| i.chapter.id != id);
                         g.saved.insert(id, m);
                     } else {
@@ -625,7 +743,12 @@ fn worker(sh: &Arc<Shared>) {
                     }
                 }
                 End::Gone => discard(&sh.data, &chapter_dir(&sh.data, id)),
+                // Taken up where it stopped once on Wi-Fi.
+                End::Held => {}
             }
+        }
+        if let Some(m) = owned {
+            let _ = write_atomic(&chapter_dir(&sh.data, id).join("manifest.json"), &serde_json::to_vec(&m).unwrap_or_default());
         }
         persist(sh);
         crate::wake::wake();
@@ -637,6 +760,12 @@ fn worker(sh: &Arc<Shared>) {
 
 fn in_line(sh: &Shared, id: i64) -> bool {
     sh.lock().queue.iter().any(|i| i.chapter.id == id)
+}
+
+/// An Auto downloads chapter while only Wi-Fi will do and the phone is on mobile data.
+fn held(sh: &Shared, id: i64) -> bool {
+    let g = sh.lock();
+    g.wifi_wait && g.queue.iter().any(|i| i.chapter.id == id && i.auto)
 }
 
 fn words(f: Fail) -> String {
@@ -717,9 +846,13 @@ fn save(sh: &Arc<Shared>, client: &Client, s: &Server, item: &Item, promo: bool,
         if !in_line(sh, id) {
             return End::Gone;
         }
+        if held(sh, id) {
+            return End::Held;
+        }
         progress(sh, id, n, all);
         let (file, mark) = (dir.join(n.to_string()), dir.join(format!("{n}.skip")));
-        if mark.is_file() {
+        // Left out already, or hidden by hand on this phone while reading (`cache/<chapter>/<n>.skip`).
+        if mark.is_file() || (!promo && cache.join(format!("{n}.skip")).is_file() && std::fs::write(&mark, b"").is_ok()) {
             skipped.push(n);
             continue;
         }
@@ -781,4 +914,112 @@ fn save(sh: &Arc<Shared>, client: &Client, s: &Server, item: &Item, promo: bool,
 #[cfg(test)]
 pub fn quick() -> Timing {
     Timing { between: Duration::from_millis(5), poll: Duration::from_millis(20), give_up: Duration::from_secs(5), rest: Duration::from_millis(200) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chapter(id: i64) -> Chapter {
+        Chapter { id, number: id as f64, name: String::new(), group: None, pages: 2, read: false, last_page: 0, downloaded: true, uploaded_at: 0, from: None }
+    }
+
+    fn scanned(data: &Path) -> Saver {
+        let s = Saver::with_timing(data.to_path_buf(), quick());
+        for _ in 0..1000 {
+            if s.scanned() {
+                return s;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the folder was never read");
+    }
+
+    /// Auto downloads only ever delete their own. A chapter it holds, in line or saved, that the
+    /// owner downloads by hand (Select → Download, Download all unread, the row's key) is the
+    /// owner's from then on: the night run never deletes it.
+    #[test]
+    fn a_chapter_you_download_yourself_is_not_auto_downloads_to_delete() {
+        let data = std::env::temp_dir().join(format!("leaf-offline-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        // Chapter 7 saved by Auto downloads, on disk.
+        let dir = chapter_dir(&data, 7);
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = Manifest { series: 1, title: "S".into(), chapter: chapter(7), pages: 2, skipped: vec![], bytes: 2, saved_at: 1, auto: true };
+        std::fs::write(dir.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+        let saver = scanned(&data);
+        // Chapter 8 put in line by Auto downloads, with no server to save it yet.
+        assert_eq!(saver.add_auto(1, "S", &[chapter(8)]), 1);
+        assert_eq!(saver.autos().0.len(), 1);
+        assert_eq!(saver.autos().1.len(), 1);
+        // The owner downloads both.
+        assert_eq!(saver.add(1, "S", &[chapter(7), chapter(8)]), 0, "both on this phone or in line already");
+        let (saved, queued) = saver.autos();
+        assert!(saved.is_empty() && queued.is_empty(), "still Auto downloads' to delete: {saved:?} {queued:?}");
+        // Kept so after a restart (the line and the manifest written on threads: once both landed).
+        drop(saver);
+        let mut again = None;
+        for _ in 0..1000 {
+            let q = std::fs::read_to_string(queue_file(&data)).unwrap_or_default();
+            let m = std::fs::read(dir.join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<Manifest>(&b).ok());
+            if q.contains("\"auto\":false") && m.is_some_and(|m| !m.auto) {
+                again = Some(scanned(&data));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let s = again.expect("the owner's on disk");
+        assert!(s.autos().0.is_empty() && s.autos().1.is_empty(), "Auto downloads' again after a restart");
+        assert_eq!(s.state(8), Kept::Waiting);
+        // Auto downloads asking again doesn't take them back.
+        s.add_auto(1, "S", &[chapter(7), chapter(8)]);
+        assert!(s.autos().0.is_empty() && s.autos().1.is_empty());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    /// After a move to another source the series' chapters have new ids. A download, and a chapter
+    /// in line, whose id the server no longer lists follows the chapter of the same number: the
+    /// series page finds it downloaded (no second copy offered), Read opens the phone's copy, and
+    /// the line saves the new one rather than fail for good with "doesn't list this chapter".
+    #[test]
+    fn downloads_follow_their_chapters_to_new_ids_after_a_source_move() {
+        let data = std::env::temp_dir().join(format!("leaf-offline-follow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let old = |id: i64, number: f64| Chapter { number, ..chapter(id) };
+        for (id, number) in [(905, 5.0), (907, 7.0)] {
+            let dir = chapter_dir(&data, id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("0"), b"page").unwrap();
+            let m = Manifest { series: 1, title: "S".into(), chapter: old(id, number), pages: 1, skipped: vec![], bytes: 4, saved_at: 1, auto: false };
+            std::fs::write(dir.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+        }
+        let saver = scanned(&data);
+        // Chapter 6 in line under its old id (no server yet).
+        saver.add(1, "S", &[old(906, 6.0)]);
+        // The new source lists 5 and 6 under new ids; chapter 7's old copy still fills its place.
+        let new = |id: i64, number: f64| Chapter { number, ..chapter(id) };
+        let d = SeriesDetail {
+            series: Series { id: 1, title: "S".into(), author: None, source: "New".into(), status: "ongoing".into(), chapters: 3, read_upto: None, unread: 3, latest: Some(7.0), gaps: vec![], updated_at: 0, note: None, bell: false, added_at: 0, last_read_at: 0, shelf: None },
+            description: None,
+            chapters: vec![new(1005, 5.0), new(1006, 6.0), old(907, 7.0)],
+        };
+        assert_eq!(saver.follow(&d), 2);
+        assert_eq!((saver.state(1005), saver.state(905)), (Kept::Saved, Kept::None), "the download is under the new id");
+        assert_eq!((saver.state(1006), saver.state(906)), (Kept::Waiting, Kept::None), "in line under the new id");
+        assert_eq!(saver.state(907), Kept::Saved, "a chapter still listed stays");
+        assert_eq!(saver.follow(&d), 0, "once");
+        // On disk too: after a restart it is still the new chapter's.
+        let mut found = false;
+        for _ in 0..1000 {
+            if std::fs::read(chapter_dir(&data, 1005).join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<Manifest>(&b).ok()).is_some_and(|m| m.chapter.id == 1005) {
+                found = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(found, "the folder and its manifest moved");
+        assert!(chapter_dir(&data, 1005).join("0").is_file() && !chapter_dir(&data, 905).exists());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
 }
