@@ -149,13 +149,21 @@ pub fn restore(snapshot: &Path, live: &Path, now: i64) -> Result<String, String>
         n
     };
     let aside = live.with_extension(format!("db.before-{now}"));
+    // The server is stopped with no checkpoint (SIGTERM), so the store's last writes are in its
+    // WAL, which SQLite reads only beside the file it belongs to: folded in first, and what is
+    // left kept under the names that pair with the copy aside.
+    if live.exists()
+        && let Ok(db) = Connection::open(live)
+    {
+        let _ = db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
     if live.exists() {
         std::fs::rename(live, &aside).map_err(|e| format!("{}: {e}", live.display()))?;
     }
-    for ext in ["db-wal", "db-shm"] {
-        let side = live.with_extension(ext);
+    for ext in ["wal", "shm"] {
+        let side = std::path::PathBuf::from(format!("{}-{ext}", live.display()));
         if side.exists() {
-            let _ = std::fs::rename(&side, live.with_extension(format!("{ext}.before-{now}")));
+            let _ = std::fs::rename(&side, format!("{}-{ext}", aside.display()));
         }
     }
     let _ = std::fs::remove_file(staged.with_extension("restoring-wal"));
@@ -670,6 +678,25 @@ mod tests {
         assert_eq!(s.get("elsewhere:77").as_deref(), Some("B"));
         assert!(dir.join("leaf.db.before-500").exists(), "the store before is kept beside it");
         assert!(restore(&dir.join("nothing.db"), &live, 600).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_store_kept_aside_by_a_restore_has_its_last_writes() {
+        // A server stopped by SIGTERM never checkpoints: its last writes were in leaf.db-wal,
+        // renamed where SQLite never looks, so the copy kept aside lacked them (review 2026-11-28, N5).
+        let dir = std::env::temp_dir().join(format!("leaf-restore-wal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (live, snap) = (dir.join("leaf.db"), dir.join("leaf-store-1.db"));
+        let s = Store::open(&live).unwrap();
+        s.snapshot(&snap).unwrap();
+        s.add_work("Written last", 10, "A", 3.0, 1).unwrap();
+        // The server's connection, never closed.
+        std::mem::forget(s);
+        restore(&snap, &live, 500).unwrap();
+        let before = Store::open(&dir.join("leaf.db.before-500")).unwrap();
+        assert_eq!(before.works().iter().map(|w| w.title.as_str()).collect::<Vec<_>>(), ["Written last"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
