@@ -167,6 +167,18 @@ const WORK_NEXT_ID: &str = "work_next_id";
 
 const WORK_COLS: &str = "id, title, manga_id, source, followed_at, fails, checked_at, compared_at, latest, updated_at, note, bell, shelf";
 
+/// The first key past every key starting with `prefix` (keys compare byte by byte): its last
+/// byte one up. None for an empty prefix, or one that ends past ASCII.
+fn prefix_end(prefix: &str) -> Option<String> {
+    let mut b = prefix.as_bytes().to_vec();
+    let last = b.pop()?;
+    if last >= 0x7f {
+        return None;
+    }
+    b.push(last + 1);
+    String::from_utf8(b).ok()
+}
+
 fn work_of(r: &rusqlite::Row) -> rusqlite::Result<Work> {
     Ok(Work {
         id: r.get(0)?,
@@ -477,10 +489,16 @@ impl Store {
         gone.len()
     }
 
-    /// Every (key, value) whose key starts with `prefix`.
+    /// Every (key, value) whose key starts with `prefix`: a range of the key's index, not a look
+    /// at every row (a scan took 0.6 ms at 20,000 rows, and `/v1/library` asked once per series).
     pub fn with_prefix(&self, prefix: &str) -> Vec<(String, String)> {
-        let mut st = self.db.prepare_cached("SELECT k, v FROM kv WHERE substr(k, 1, length(?1)) = ?1 ORDER BY k").expect("a statement");
-        st.query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?))).expect("kv").filter_map(Result::ok).collect()
+        let row = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?));
+        let Some(end) = prefix_end(prefix) else {
+            let mut st = self.db.prepare_cached("SELECT k, v FROM kv WHERE substr(k, 1, length(?1)) = ?1 ORDER BY k").expect("a statement");
+            return st.query_map([prefix], row).expect("kv").filter_map(Result::ok).collect();
+        };
+        let mut st = self.db.prepare_cached("SELECT k, v FROM kv WHERE k >= ?1 AND k < ?2 ORDER BY k").expect("a statement");
+        st.query_map(params![prefix, end], row).expect("kv").filter_map(Result::ok).collect()
     }
 
     /// The linked copies with their sources.
@@ -603,6 +621,30 @@ mod tests {
         let left = s.page_hashes();
         assert_eq!(left.len(), PAGE_HASHES_KEPT);
         assert!(!left.iter().any(|(c, _, _)| *c < 3), "the oldest went");
+    }
+
+    #[test]
+    fn keys_by_prefix_come_from_a_range_of_the_index() {
+        let s = Store::in_memory();
+        for k in ["elsewhere:1", "elsewhere:22", "elsewhere;", "elsewhere", "elsewherf:1", "else", "pause:Asura", "zz:é"] {
+            s.set(k, "v");
+        }
+        let keys = |p: &str| s.with_prefix(p).into_iter().map(|(k, _)| k).collect::<Vec<_>>();
+        assert_eq!(keys("elsewhere:"), ["elsewhere:1", "elsewhere:22"]);
+        assert_eq!(keys("elsewhere"), ["elsewhere", "elsewhere:1", "elsewhere:22", "elsewhere;"]);
+        assert_eq!(keys("zz:é"), ["zz:é"], "past ASCII: the scan still answers");
+        assert_eq!(keys("").len(), 8);
+        assert_eq!(prefix_end("sq:").as_deref(), Some("sq;"));
+        assert_eq!(prefix_end(""), None);
+        let plan: String = s
+            .db
+            .prepare("EXPLAIN QUERY PLAN SELECT k, v FROM kv WHERE k >= ?1 AND k < ?2 ORDER BY k")
+            .unwrap()
+            .query_map(params!["sq:", "sq;"], |r| r.get::<_, String>(3))
+            .unwrap()
+            .filter_map(Result::ok)
+            .collect();
+        assert!(plan.contains("SEARCH") && plan.contains("(k>? AND k<?)"), "{plan}");
     }
 
     #[test]
