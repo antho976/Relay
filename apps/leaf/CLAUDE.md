@@ -290,6 +290,18 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   - Downloads asked for keep saving while Leaf is closed: `LeafLineJob`, asked for when Leaf
     leaves the screen with chapters in its line, runs `smart::line` for most of a job's ten
     minutes, again while chapters were still saving.
+- Polish round of 2026-11-28 (vivid-llama's review, every item approved but chapter
+  pictures):
+  - A comic with no cover gets one drawn from its title, as books do (`book::drawn_cover`; a
+    row-sized one shows the first letter), only once the server said it has none
+    (`Images::cover_missing`).
+  - What takes something away is never the green primary: Delete N is `kit::danger` (danger ink
+    on a quiet key); a menu's Remove sits apart at its end (`kit::menu_ending`).
+  - Undo over confirm: Mark read N and Not interested toast with Undo for 5 s (`App::toast_undo`);
+    Not interested reaches the server only once the Undo is over (it has no way back).
+  - The reader's bars are opaque (`t::S1`). The spotlight's scrim is flat from its title down.
+  - Every Settings index row says its value. Errors from sources are said in words
+    (`settings::error_words`). Auto downloads says why without numbers (Wrapped keeps those).
 
 ## Developing against a real Suwayomi
 
