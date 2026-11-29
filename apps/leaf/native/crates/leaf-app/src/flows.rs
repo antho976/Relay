@@ -3202,3 +3202,31 @@ fn a_place_carried_across_a_source_move_stays_inside_the_chapter() {
     assert_eq!(app.reader.as_ref().unwrap().pos.item, crate::strip::Item::Page(4, 24));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A page hidden by hand (its mark beside it in the page cache) and then the chapter downloaded:
+/// the download leaves it out as it does a promo page, rather than copy it from the cache.
+#[test]
+fn a_page_hidden_by_hand_stays_out_of_a_download_made_after() {
+    let dir = std::env::temp_dir().join(format!("leaf-flows-hidden-saved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let fake = fake::Fake::start();
+    {
+        let mut st = fake.state.lock().unwrap();
+        st.details.insert(1, comic(1, &[3]));
+        st.counts.insert(1001, 3);
+    }
+    let cache = crate::images::chapter_dir(&dir, 1001);
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("1"), png()).unwrap();
+    std::fs::write(cache.join("1.skip"), b"").unwrap();
+    let saver = crate::offline::Saver::with_timing(dir.clone(), crate::offline::quick());
+    saver.set_server(Some(fake.server()));
+    saver.add(1, "Series 1", &comic(1, &[3]).chapters);
+    assert!(eventually(10.0, || saver.is_saved(1001)), "{:?}", saver.state(1001));
+    let m = saver.manifest(1001).unwrap();
+    assert_eq!(m.skipped, vec![1], "the page hidden by hand is in the download");
+    let saved = crate::offline::chapter_dir(&dir, 1001);
+    assert!(!saved.join("1").exists() && saved.join("1.skip").is_file());
+    assert_eq!(fake.hits("/v1/chapters/1001/pages/1"), 0, "not asked for either");
+    let _ = std::fs::remove_dir_all(dir);
+}

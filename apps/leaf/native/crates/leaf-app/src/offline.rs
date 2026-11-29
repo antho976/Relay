@@ -752,7 +752,8 @@ fn save(sh: &Arc<Shared>, client: &Client, s: &Server, item: &Item, promo: bool,
         }
         progress(sh, id, n, all);
         let (file, mark) = (dir.join(n.to_string()), dir.join(format!("{n}.skip")));
-        if mark.is_file() {
+        // Left out already, or hidden by hand on this phone while reading (`cache/<chapter>/<n>.skip`).
+        if mark.is_file() || (!promo && cache.join(format!("{n}.skip")).is_file() && std::fs::write(&mark, b"").is_ok()) {
             skipped.push(n);
             continue;
         }

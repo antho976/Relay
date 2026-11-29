@@ -801,10 +801,15 @@ impl Images {
     pub fn skip(&mut self, chapter: i64, n: u32) {
         self.skipped.insert((chapter, n));
         self.decoded.remove(&(chapter, n));
-        // One empty file, on a tap: written here, so an Undo right after finds it to remove.
+        // One empty file, on a tap: written here, so an Undo right after finds it to remove. In a
+        // download too, so it stays out there (the saved page kept, for an Undo).
         let dir = chapter_dir(&self.data, chapter);
         let _ = std::fs::create_dir_all(&dir);
         let _ = std::fs::write(dir.join(format!("{n}.skip")), b"");
+        let saved = crate::offline::chapter_dir(&self.data, chapter);
+        if saved.is_dir() {
+            let _ = std::fs::write(saved.join(format!("{n}.skip")), b"");
+        }
     }
 
     /// A page hidden by hand is shown again (Undo): fetched anew.
@@ -813,6 +818,11 @@ impl Images {
         self.last_wants.clear();
         // Removed before the page is asked for again (the fetch reads it).
         let _ = std::fs::remove_file(chapter_dir(&self.data, chapter).join(format!("{n}.skip")));
+        // In a download, only a mark beside its saved page (a promo page left out has none).
+        let saved = crate::offline::chapter_dir(&self.data, chapter);
+        if saved.join(n.to_string()).is_file() {
+            let _ = std::fs::remove_file(saved.join(format!("{n}.skip")));
+        }
     }
 
     /// Every page left out is asked for again (the pages hidden by hand cleared, the setting
@@ -825,6 +835,17 @@ impl Images {
             for d in std::fs::read_dir(data.join("cache")).into_iter().flatten().flatten() {
                 for f in std::fs::read_dir(d.path()).into_iter().flatten().flatten() {
                     if f.file_name().to_string_lossy().ends_with(".skip") {
+                        let _ = std::fs::remove_file(f.path());
+                    }
+                }
+            }
+            // In downloads, the pages hidden by hand: a mark beside a saved page.
+            for d in std::fs::read_dir(data.join("offline")).into_iter().flatten().flatten() {
+                for f in std::fs::read_dir(d.path()).into_iter().flatten().flatten() {
+                    let name = f.file_name().to_string_lossy().into_owned();
+                    if let Some(n) = name.strip_suffix(".skip")
+                        && d.path().join(n).is_file()
+                    {
                         let _ = std::fs::remove_file(f.path());
                     }
                 }
@@ -1287,7 +1308,8 @@ fn page(client: &Client, server: Option<&Server>, data: &Path, chapter: i64, n: 
     let dir = chapter_dir(data, chapter);
     let file = dir.join(n.to_string());
     let mark = dir.join(format!("{n}.skip"));
-    if !promo && mark.is_file() && !file.is_file() {
+    // A promo page the server skipped (no file), or a page hidden by hand (its file kept).
+    if !promo && mark.is_file() {
         return Ok(Fetched::Skip);
     }
     // Downloaded to this phone: read from there, with no network at all. A saved page that is
@@ -1295,6 +1317,9 @@ fn page(client: &Client, server: Option<&Server>, data: &Path, chapter: i64, n: 
     // is broken: the app drops it and reads the chapter from the server (once it is in reach). A
     // page that only won't decode is read from the server alone: the rest of the copy stays.
     let saved = crate::offline::chapter_dir(data, chapter);
+    if !promo && saved.join(format!("{n}.skip")).is_file() {
+        return Ok(Fetched::Skip);
+    }
     if let Ok(b) = std::fs::read(saved.join(n.to_string()))
         && !b.is_empty()
     {
@@ -1307,9 +1332,6 @@ fn page(client: &Client, server: Option<&Server>, data: &Path, chapter: i64, n: 
         if let Ok(p) = decode_page(&b, trim) {
             return Ok(Fetched::Img(Some(p)));
         }
-    }
-    if !promo && saved.join(format!("{n}.skip")).is_file() {
-        return Ok(Fetched::Skip);
     }
     if !decode && file.is_file() {
         return Ok(Fetched::Img(None));
@@ -1648,5 +1670,55 @@ mod tests {
         assert!(im.failed(5, 0).is_some());
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    fn hidden_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("leaf-images-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn png() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        image::RgbaImage::from_pixel(400, 600, image::Rgba([90, 30, 160, 255])).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        bytes
+    }
+
+    fn fetch(data: &Path, chapter: i64) -> Fetched {
+        page(&Client::new(), None, data, chapter, 0, true, true, false).expect("an answer from disk")
+    }
+
+    /// "Hide this page and ones like it" keeps the page in the cache (for an Undo), and the mark
+    /// beside it. After a restart (nothing in memory) the page stays out, there and in a
+    /// download, saved before it was hidden or after. Undo brings it back.
+    #[test]
+    fn a_page_hidden_by_hand_stays_hidden_after_a_restart_and_in_a_download() {
+        let data = hidden_dir("hidden");
+        // Read (so in the page cache), then hidden by hand.
+        let cache = chapter_dir(&data, 4242);
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("0"), png()).unwrap();
+        let mut im = Images::new(data.clone());
+        im.skip(4242, 0);
+        assert!(matches!(fetch(&data, 4242), Fetched::Skip), "the page hidden by hand is back after a restart");
+        // Downloaded before it was hidden: the saved page stays out too.
+        let saved = crate::offline::chapter_dir(&data, 4343);
+        std::fs::create_dir_all(&saved).unwrap();
+        std::fs::write(saved.join("0"), png()).unwrap();
+        std::fs::create_dir_all(chapter_dir(&data, 4343)).unwrap();
+        std::fs::write(chapter_dir(&data, 4343).join("0"), png()).unwrap();
+        im.skip(4343, 0);
+        assert!(matches!(fetch(&data, 4343), Fetched::Skip), "the page hidden by hand shows in the download");
+        // Undo: back in both.
+        im.unskip(4242, 0);
+        im.unskip(4343, 0);
+        assert!(matches!(fetch(&data, 4242), Fetched::Img(Some(_))));
+        assert!(matches!(fetch(&data, 4343), Fetched::Img(Some(_))));
+        // A promo page left out of a download (its mark, no page) stays out after an Undo elsewhere.
+        std::fs::write(saved.join("1.skip"), b"").unwrap();
+        im.unskip(4343, 1);
+        assert!(saved.join("1.skip").is_file());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
 }
 
