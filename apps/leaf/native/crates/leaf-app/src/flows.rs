@@ -596,6 +596,58 @@ fn a_long_press_on_a_chapter_selects_it_and_the_bar_marks_the_selection() {
 }
 
 #[test]
+fn a_long_list_with_your_place_off_screen_jumps_to_it_from_the_count() {
+    let (mut app, mut t, dir) = app("jump");
+    app.series.insert(1, loaded(detail(1, 200)));
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    // Newest first, chapter 5 (after the four read) is 195 rows down: "Ch. 5 ↓" by "200 chapters".
+    let ht = crate::draw::Text::new(crate::theme::ty::UI, crate::theme::INK).semi();
+    let x = crate::theme::PAD + app.canvas.measure("200 chapters", ht) + 12.0 + 20.0;
+    let y = first_row(&app) - 12.0 - ht.lh() / 2.0;
+    assert_eq!(app.scroll().off, 0.0);
+    tap(&mut app, &mut t, x, y);
+    assert_eq!(app.route(), &Route::Series(1), "the jump stays on the page");
+    let row = crate::series::ROW_H;
+    let place = first_row(&app) + 195.0 * row;
+    let off = app.scroll().off;
+    assert!(place > off && place + row < off + app.canvas.h, "chapter 5's row is on screen: row at {place}, scrolled {off}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn mark_read_on_a_selection_says_so_with_undo_and_undo_puts_it_back() {
+    let (mut app, mut t, dir) = app("mark-undo");
+    app.series.insert(1, loaded(detail(1, 10)));
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    let y0 = first_row(&app);
+    let row = crate::series::ROW_H;
+    // Chapters 8 and 7 selected, then the bar's Mark read.
+    hold(&mut app, &mut t, 200.0, y0 + row * 2.0 + row / 2.0);
+    tap(&mut app, &mut t, 200.0, y0 + row * 3.0 + row / 2.0);
+    let h = app.canvas.h;
+    let gw = (WIDTH - 2.0 * crate::theme::PAD - 16.0) / 3.0;
+    tap(&mut app, &mut t, crate::theme::PAD + 2.0 * (gw + 8.0) + gw / 2.0, h - (50.0 + 24.0) + 8.0 + 25.0);
+    let read = |app: &App, id: i64| app.series[&1].data.as_ref().unwrap().chapters.iter().find(|c| c.id == id).unwrap().read;
+    assert!(read(&app, 1007) && read(&app, 1008));
+    let words = app.toast_words().expect("a toast").to_string();
+    assert_eq!(words, "2 chapters marked read");
+    // Undo, at the toast's end: the rows under it never take the tap.
+    let bottom = app.canvas.h - app.canvas.inset_bottom;
+    let (_, _, _, key) = crate::kit::toast_layout(&mut app.canvas, &words, Some("Undo"), bottom);
+    let [kx, ky, kw, kh] = key.unwrap();
+    tap(&mut app, &mut t, kx + kw / 2.0, ky + kh / 2.0);
+    assert!(!read(&app, 1007) && !read(&app, 1008), "both unread again");
+    assert!(read(&app, 1004), "and the four read before stay read");
+    assert_eq!(app.route(), &Route::Series(1));
+    assert_eq!(app.toast_words(), None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn the_continue_key_at_the_bottom_takes_its_tap_not_the_row_under_it() {
     let (mut app, mut t, dir) = app("continue-key");
     app.series.insert(1, loaded(detail(1, 10)));

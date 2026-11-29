@@ -210,15 +210,18 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         cx.c.text("IN MY SPACE", x0, y, Text::new(ty::SMALL, t::INK3).semi());
         y += 22.0;
         for s in &mine {
-            let rh = 64.0;
+            // The results' row and cover sizes: one list, one size.
+            let rh = ROW_H;
             if cx.pressed(0.0, y, WIDTH, rh) {
                 cx.c.rect(0.0, y, WIDTH, rh, 0.0, t::WASH);
             }
             let of = CoverOf::Series(s.id);
-            let (cw, ch) = (40.0, 56.0);
-            cx.c.rect(x0, y + (rh - ch) / 2.0, cw, ch, 6.0, t::S1);
+            let (cw, ch) = (64.0, 92.0);
+            cx.c.rect(x0, y + (rh - ch) / 2.0, cw, ch, COVER_R - 2.0, t::S1);
             if app.images.cover(cx.c, of, now) {
-                cx.c.image_cover(&of.key(), x0, y + (rh - ch) / 2.0, cw, ch, 6.0, Rgba::WHITE);
+                cx.c.image_cover(&of.key(), x0, y + (rh - ch) / 2.0, cw, ch, COVER_R - 2.0, Rgba::WHITE);
+            } else if app.images.cover_missing(of) {
+                crate::book::drawn_cover(cx.c, &s.title, x0, y + (rh - ch) / 2.0, cw, ch, COVER_R - 2.0);
             }
             let tx = x0 + cw + 14.0;
             let tw = WIDTH - PAD - 24.0 - tx;
@@ -274,18 +277,14 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
             }
         }
         (None, _) if !mine.is_empty() => {}
-        (None, _) => {
+        // Nothing typed: the field's own words say what it is for, and Popular now follows.
+        // Too short to search yet: said in one line, so the quiet doesn't read as "nothing found".
+        (None, _) if !typed.is_empty() && typed.chars().count() < MIN_CHARS => {
             y += 24.0;
-            y += cx.c.para(
-                "Type a title: Leaf searches your server's main sources as you type. A title opens its page; reading a chapter, following it or downloading one puts it in My space.",
-                x0 + 8.0,
-                y,
-                w - 16.0,
-                Text::new(ty::UI, t::INK2).center().line(1.45),
-                4,
-            );
-            y += 16.0;
+            cx.c.text_fit(&format!("Keep typing: a search starts at {MIN_CHARS} letters"), WIDTH / 2.0, y, w, Text::new(ty::UI, t::INK3).center());
+            y += 40.0;
         }
+        (None, _) => {}
         (Some(q), None) => {
             y += 24.0;
             cx.c.text_fit(&format!("Searching your sources for \u{201C}{q}\u{201D}"), WIDTH / 2.0, y, w, Text::new(ty::UI, t::INK2).center());
@@ -336,11 +335,12 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                     cx.c.rect(0.0, y, WIDTH, ROW_H, 0.0, t::WASH);
                 }
                 cx.c.rect(x0, cy, cw, ch, COVER_R - 2.0, t::S1);
-                if let Some(m) = c.cover_of {
-                    let of = CoverOf::Manga(m);
-                    if app.images.cover(cx.c, of, now) {
+                match c.cover_of.map(CoverOf::Manga) {
+                    Some(of) if app.images.cover(cx.c, of, now) => {
                         cx.c.image_cover(&of.key(), x0, cy, cw, ch, COVER_R - 2.0, Rgba::WHITE);
                     }
+                    Some(of) if !app.images.cover_missing(of) => {}
+                    _ => crate::book::drawn_cover(cx.c, &c.title, x0, cy, cw, ch, COVER_R - 2.0),
                 }
                 // Added already: said quietly. Any row opens the title's page.
                 let pw = if c.followed.is_some() {
@@ -429,7 +429,16 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         let (fy, fw, fh) = (top + 8.0, WIDTH - fx - PAD, 44.0);
         cx.c.rect(fx, fy, fw, fh, t::KEY_R, t::S1);
         cx.c.icon("search", fx + 20.0, fy + fh / 2.0, 17.0, t::INK3);
-        kit::inline(&mut cx, "search", fx + 38.0, fy, fw - 52.0, fh, "Search a title", &mut query, Kb::Text, Text::new(ty::BODY, t::INK));
+        let clear_w = if query.is_empty() { 0.0 } else { 40.0 };
+        kit::inline(&mut cx, "search", fx + 38.0, fy, fw - 52.0 - clear_w, fh, "Search a title", &mut query, Kb::Text, Text::new(ty::BODY, t::INK));
+        // An × while it holds words: empties it and keeps the keyboard up for the next title.
+        if !query.is_empty() && kit::icon_key_ink(&mut cx, fx + fw - 44.0, fy, "close", t::INK2) {
+            query.clear();
+            if cx.focus.is("search") {
+                cx.focus.text.clear();
+                cx.host.keyboard(true, "", Kb::Text);
+            }
+        }
     }
     st.query = query;
     let tab = if tabbed { kit::tabs(&mut cx, 1) } else { None };

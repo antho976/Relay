@@ -120,6 +120,8 @@ fn cover(cx: &mut Ctx, im: &mut crate::images::Images, it: &Item, x: f32, y: f32
             cx.c.rect(x, y, w, h, r, t::S1);
             if im.cover(cx.c, of, now) {
                 cx.c.image_cover(&of.key(), x, y, w, h, r, Rgba::WHITE);
+            } else if im.cover_missing(of) {
+                crate::book::drawn_cover(cx.c, &s.title, x, y, w, h, r);
             }
         }
     }
@@ -237,10 +239,13 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     let rail_new: Vec<u32> = rail.iter().map(|(_, it)| if let Item::Series(s) = it { logic::new_chapters(s, app.series.get(&s.id).and_then(|l| l.data.as_ref())) } else { 0 }).collect();
     let (loading, offline) = (app.library.loading && app.library.data.is_none(), app.library.offline());
     let error = app.library.error.clone().filter(|_| !offline);
+    // Never loaded, and the server out of reach: the library isn't empty, it is unheard.
+    let unreached = app.server.is_some() && app.library.data.is_none() && (app.st.online.offline() || error.as_deref().is_some_and(|e| e.starts_with("Can't reach")));
     let shot = app.shot;
     // Picks: shown once comics are part of the app (a server, and something in My space or picks).
     let recs: Option<Recs> = app.recs.data.clone();
-    let picks_shown = app.server.is_some() && (!all_series.is_empty() || recs.as_ref().is_some_and(|r| !r.top.is_empty()));
+    // Offline with none in hand: left out, as the Offline chip and its sheet already say why.
+    let picks_shown = app.server.is_some() && (!all_series.is_empty() || recs.as_ref().is_some_and(|r| !r.top.is_empty())) && !(offline && recs.is_none());
     let recs_loading = app.recs.loading && recs.is_none();
     let recs_error = app.recs.error.clone().filter(|_| recs.is_none());
     let covered = app.st.recs.sheet.is_some();
@@ -275,6 +280,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     let mut add_books = false;
     let mut to_search = false;
     let mut to_connect = false;
+    let mut retry = false;
     let mut to_picks: Option<String> = None;
     let mut rec_hit: Option<(crate::recs::Hit, Vec<Rec>, Option<String>)> = None;
     // The Top picks on screen, whose pages are asked ahead (App::prefetch_picks).
@@ -343,8 +349,10 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 };
                 cx.c.rect(x, card_y, card_w, CARD_H, CARD_R, tone);
             }
-            // Dark under the words, so they read over any picture.
-            cx.c.rect_grad(x, card_y + CARD_H * 0.42, card_w, CARD_H * 0.58, CARD_R, t::BG.a(0.0), t::BG.a(0.9));
+            // Dark under the words, so they read over any picture (and the cover's own painted
+            // title fades out under the drawn one): a ramp, then a flat dark from the title down.
+            cx.c.rect_grad(x, card_y + CARD_H * 0.30, card_w, CARD_H * 0.28, 0.0, t::BG.a(0.0), t::BG.a(0.94));
+            cx.c.rect(x, card_y + CARD_H * 0.58, card_w, CARD_H * 0.42, 0.0, t::BG.a(0.94));
         }
         cx.c.pop_clip();
         for k in [first, first + 1.0] {
@@ -473,6 +481,33 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     } else if loading {
         cx.c.rect(card_x, card_y, card_w, CARD_H, CARD_R, t::S1);
         y = card_bottom + 32.0;
+    } else if unreached {
+        // Out of reach before anything came: said as such, with the address, and a way to try
+        // again or fix the address. "Nothing to read yet" would read as a library gone.
+        y = top + 140.0;
+        let x0 = PAD + 24.0;
+        let w = WIDTH - 2.0 * x0;
+        let (sw, sh) = (78.0, 112.0);
+        for i in 0..3 {
+            let sx = WIDTH / 2.0 - sw * 1.5 - 10.0 + i as f32 * (sw + 10.0);
+            cx.c.outline(sx, y + if i == 1 { 0.0 } else { 14.0 }, sw, sh, COVER_R, 1.0, t::INK3.a(0.5));
+        }
+        y += sh + 40.0;
+        cx.c.text("Can't reach your server", WIDTH / 2.0, y, Text::new(ty::HEADING, t::INK).semi().center());
+        y += 32.0;
+        let words = match &error {
+            Some(e) => format!("{e}. Your library shows as soon as it answers."),
+            None => "Your library shows as soon as it answers.".to_string(),
+        };
+        y += cx.c.para(&words, x0, y, w, Text::new(ty::UI, t::INK2).center().line(1.45), 4) + 24.0;
+        if kit::primary(&mut cx, x0, y, w, 50.0, "Try again", None) {
+            retry = true;
+        }
+        y += 62.0;
+        if kit::plain(&mut cx, x0, y, w, 46.0, "Server settings", None) {
+            to_connect = true;
+        }
+        y += 46.0 + 32.0;
     } else {
         // Honest at zero: nothing to read yet, and where things come from.
         y = top + 140.0;
@@ -697,7 +732,6 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     let bottom = y + kit::TABS_H;
     // The fixed top: the name and the gear, on the ground.
     let mut settings = false;
-    let mut retry = false;
     {
         cx.c.dy = 0.0;
         cx.c.rect(-1000.0, 0.0, WIDTH + 2000.0, top + TOP_H, 0.0, t::BG);

@@ -64,8 +64,8 @@ pub fn delete(app: &mut App, ids: &[i64]) {
     app.toast(&format!("Deleted {} · {} freed", logic::chapters_words(n), crate::space::size_words(bytes)));
 }
 
-/// The bar at the bottom while selecting: fixed chrome, its keys `(words, live, primary)` side by
-/// side. Returns the one tapped.
+/// The bar at the bottom while selecting: fixed chrome, its keys `(words, live, first)` side by
+/// side, the first one (Delete N) in the danger colour. Returns the one tapped.
 pub fn select_bar(cx: &mut kit::Ctx, keys: &[(&str, bool, bool)]) -> Option<usize> {
     let saved = cx.c.dy;
     cx.c.dy = 0.0;
@@ -86,7 +86,7 @@ pub fn select_bar(cx: &mut kit::Ctx, keys: &[(&str, bool, bool)]) -> Option<usiz
             cx.c.text_fit(words, kx + kw / 2.0, ky + (50.0 - tt.lh()) / 2.0, kw - 12.0, tt);
             false
         } else if *primary {
-            kit::primary(cx, kx, ky, kw, 50.0, words, None)
+            kit::danger(cx, kx, ky, kw, 50.0, words, None)
         } else {
             kit::plain(cx, kx, ky, kw, 50.0, words, None)
         };
@@ -169,7 +169,7 @@ pub fn draw(app: &mut App, series: i64, dt: f32) -> bool {
                 cx.c.outline(cxx - 11.0, cyy - 11.0, 22.0, 22.0, 11.0, 1.5, t::INK3);
             }
         } else {
-            let (kw, tapped) = kit::pill(&mut cx, WIDTH - PAD, y + (h - 32.0) / 2.0, "Read", *read);
+            let (kw, tapped) = kit::pill(&mut cx, WIDTH - PAD, y + (h - 32.0) / 2.0, if *read { "Again" } else { "Read" }, *read);
             key_w = kw;
             key_tap = tapped;
         }
@@ -184,7 +184,7 @@ pub fn draw(app: &mut App, series: i64, dt: f32) -> bool {
         cx.c.text_fit(&words, tx, ty0, tw, title_t);
         let size = crate::space::size_words(m.bytes);
         let line = if *read {
-            format!("Read · {size}")
+            format!("Finished · {size}")
         } else if c.last_page > 0 {
             format!("page {} of {} · {size}", c.last_page + 1, m.pages.max(c.last_page + 1))
         } else {

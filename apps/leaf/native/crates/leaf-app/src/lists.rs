@@ -162,8 +162,8 @@ pub fn tab(cx: &mut Ctx, im: &mut crate::images::Images, lists: &Loaded, library
         (n, true) => format!("{n} lists"),
         (n, false) => format!("{} of {n} found", shown.len()),
     };
-    cx.c.text(&words, x0, y + (head_h - ht.lh()) / 2.0, ht);
     if !all.is_empty() {
+        cx.c.text(&words, x0, y + (head_h - ht.lh()) / 2.0, ht);
         let (_, tapped) = kit::pill(cx, WIDTH - PAD, y + (head_h - 32.0) / 2.0, "New list", false);
         if tapped {
             *act = Some(TabAct::New);
@@ -193,7 +193,17 @@ pub fn tab(cx: &mut Ctx, im: &mut crate::images::Images, lists: &Loaded, library
         let ids: Vec<i64> = on.iter().map(|s| s.id).collect();
         collage(cx, im, &ids, 0.0, y, rh, 0.0, now);
         let tx = rh + 14.0;
-        let (pw, home_tap) = kit::pill(cx, WIDTH - PAD, y + (rh - 32.0) / 2.0, if l.home { "On Home" } else { "Show on Home" }, l.home);
+        // On Home is a state, said with a check; Show on Home is the act, a pill.
+        let (pw, home_tap) = if l.home {
+            let ot = Text::new(13.0, t::INK2).medium();
+            let ow = cx.c.measure("On Home", ot) + 22.0;
+            let ox = WIDTH - PAD - ow;
+            cx.c.icon("check", ox + 7.0, y + rh / 2.0, 14.0, t::ACCENT);
+            cx.c.text("On Home", ox + 22.0, y + (rh - ot.lh()) / 2.0, ot);
+            (ow, cx.tap(ox - 8.0, y + (rh - 44.0) / 2.0, ow + 8.0 + PAD, 44.0))
+        } else {
+            kit::pill(cx, WIDTH - PAD, y + (rh - 32.0) / 2.0, "Show on Home", false)
+        };
         let tw = WIDTH - PAD - pw - 12.0 - tx;
         let title_t = Text::new(15.5, t::INK).semi();
         let line_t = Text::new(13.0, t::INK2);
@@ -299,7 +309,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             let last = if s.last_read_at > 0 {
                 format!("Last read {}", logic::ago(s.last_read_at, now_ms))
             } else {
-                let mut parts = vec![logic::chapters_words(s.chapters as usize)];
+                // Where you are already says "of 177": the count isn't said twice.
+                let mut parts = if s.read_upto.is_some() { vec![] } else { vec![logic::chapters_words(s.chapters as usize)] };
                 parts.extend(logic::status_word(&s.status));
                 parts.join(" · ")
             };

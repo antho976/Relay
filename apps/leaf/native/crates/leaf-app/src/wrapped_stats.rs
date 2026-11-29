@@ -239,6 +239,17 @@ pub struct Stats {
     pub first: Option<(i64, i64)>,
     /// The most chapters of one series in two days running: (series, chapters).
     pub binge: Option<(i64, usize)>,
+    /// The period's first day Leaf knew of your reading (its first day, or the first read ever
+    /// when that came later): a day's average counts from here, not from days before Leaf.
+    pub since: i64,
+}
+
+impl Stats {
+    /// The days a "a day" figure divides by: from [`Stats::since`] to the period's end or
+    /// `today`, whichever is first. At least one.
+    pub fn counted_days(&self, p: &Period, today: i64) -> usize {
+        (p.to.min(today + 1) - self.since).max(1) as usize
+    }
 }
 
 /// Work out a period's numbers. `reads` are every read kept ([`clean`]ed), `book_days` (local
@@ -247,7 +258,8 @@ pub fn compute(p: &Period, reads: &[HistoryRead], book_days: &[(i64, i64)], know
     let day = |ms: i64| (ms.div_euclid(1000) + offset_s).div_euclid(DAY_S);
     let inside = |d: i64| d >= p.from && d < p.to;
     let here: Vec<HistoryRead> = reads.iter().copied().filter(|r| inside(day(r.at))).collect();
-    let mut s = Stats { chapters: here.len(), per_day: vec![0; p.days()], ..Default::default() };
+    let first_ever = reads.iter().map(|r| day(r.at)).min().unwrap_or(p.from);
+    let mut s = Stats { chapters: here.len(), per_day: vec![0; p.days()], since: p.from.max(first_ever), ..Default::default() };
     let before = p.before();
     s.before = reads.iter().filter(|r| day(r.at) >= before.from && day(r.at) < before.to).count();
     for r in &here {
@@ -328,11 +340,12 @@ pub fn compute(p: &Period, reads: &[HistoryRead], book_days: &[(i64, i64)], know
     s
 }
 
-/// "31 h 20 m", "45 m", "0 m".
+/// "4 h 20 m", "45 m", "0 m"; from 10 hours, whole hours ("31 h"): minutes past that are noise.
 pub fn hours_words(secs: i64) -> String {
     let m = (secs.max(0) + 30) / 60;
     match (m / 60, m % 60) {
         (0, m) => format!("{m} m"),
+        (h, _) if h >= 10 => format!("{} h", (m + 30) / 60),
         (h, 0) => format!("{h} h"),
         (h, m) => format!("{h} h {m} m"),
     }
@@ -358,8 +371,9 @@ pub fn hour_words(hours: &[usize; 24]) -> Option<String> {
     })
 }
 
-/// "Up 43% on October", "Down 12% on October", "As much as October": None when the month before
-/// had nothing.
+/// "Up 43% on October", "Down 12% on October", "As much as October"; past three times as much,
+/// the count before instead ("Up from 12 in October"): a percentage that big says little. None
+/// when the month before had nothing.
 pub fn versus_words(now: usize, before: usize, name: &str) -> Option<String> {
     if before == 0 {
         return None;
@@ -367,6 +381,7 @@ pub fn versus_words(now: usize, before: usize, name: &str) -> Option<String> {
     let pct = ((now as f64 / before as f64 - 1.0) * 100.0).round() as i64;
     Some(match pct {
         0 => format!("As much as {name}"),
+        p if p > 200 => format!("Up from {before} in {name}"),
         p if p > 0 => format!("Up {p}% on {name}"),
         p => format!("Down {}% on {name}", -p),
     })
@@ -449,11 +464,15 @@ mod tests {
 
     #[test]
     fn words_for_the_cards() {
-        assert_eq!(hours_words(31 * 3600 + 20 * 60), "31 h 20 m");
+        assert_eq!(hours_words(31 * 3600 + 20 * 60), "31 h");
+        assert_eq!(hours_words(481 * 3600 + 41 * 60), "482 h");
+        assert_eq!(hours_words(4 * 3600 + 20 * 60), "4 h 20 m");
         assert_eq!(hours_words(45 * 60), "45 m");
         assert_eq!(hours_words(2 * 3600), "2 h");
         assert_eq!(versus_words(412, 288, "October").as_deref(), Some("Up 43% on October"));
         assert_eq!(versus_words(100, 0, "October"), None);
+        assert_eq!(versus_words(4535, 12, "October").as_deref(), Some("Up from 12 in October"));
+        assert_eq!(versus_words(36, 12, "October").as_deref(), Some("Up 200% on October"));
         let mut h = [0usize; 24];
         h[23] = 8;
         h[14] = 4;

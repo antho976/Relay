@@ -65,6 +65,16 @@ pub fn plain(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, words: &str, glyph: O
     cx.tap(x, y, w, h)
 }
 
+/// A key that takes something away (Delete): a quiet surface, its words in the danger colour, so
+/// the accent stays for what goes forward.
+#[allow(clippy::too_many_arguments)]
+pub fn danger(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, words: &str, glyph: Option<&'static str>) -> bool {
+    let pressed = cx.pressed(x, y, w, h);
+    cx.c.rect(x, y, w, h, t::KEY_R, if pressed { t::S3 } else { t::S2 });
+    key_words(cx, x, y, w, h, words, glyph, t::DANGER);
+    cx.tap(x, y, w, h)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn key_words(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, words: &str, glyph: Option<&'static str>, ink: Rgba) {
     let tt = Text::new(ty::BODY, ink).semi();
@@ -324,22 +334,33 @@ pub fn confirm(cx: &mut Ctx, title: &str, body: &str, act: &str) -> Option<bool>
 /// A small menu dropped from a key at the top right: one row per item. Some(i) for a row,
 /// Some(usize::MAX) for a tap outside (it closes).
 pub fn menu(cx: &mut Ctx, top: f32, items: &[&str]) -> Option<usize> {
+    menu_ending(cx, top, items, false)
+}
+
+/// A menu whose last item takes something away ("Remove from My space"): set apart by a gap and
+/// said in the danger colour, so it isn't hit for its neighbour.
+pub fn menu_ending(cx: &mut Ctx, top: f32, items: &[&str], danger_last: bool) -> Option<usize> {
     let saved_dy = cx.c.dy;
     cx.c.dy = 0.0;
     cx.ui.cover();
     let w = 200.0;
     let rh = 48.0;
-    let h = rh * items.len() as f32 + 8.0;
+    let gap = if danger_last { 9.0 } else { 0.0 };
+    let h = rh * items.len() as f32 + 8.0 + gap;
     let x = WIDTH - 12.0 - w;
     cx.c.shadow(x, top, w, h, 12.0, 18.0, Rgba::hex(0x000000).a(0.5));
     cx.c.rect(x, top, w, h, 12.0, t::S2);
     let mut out = None;
     for (i, item) in items.iter().enumerate() {
-        let y = top + 4.0 + rh * i as f32;
+        let last = danger_last && i + 1 == items.len();
+        let y = top + 4.0 + rh * i as f32 + if last { gap } else { 0.0 };
+        if last {
+            cx.c.rect(x + 12.0, y - gap / 2.0 - 0.5, w - 24.0, 1.0, 0.0, t::INK.a(0.08));
+        }
         if cx.pressed(x, y, w, rh) {
             cx.c.rect(x + 4.0, y, w - 8.0, rh, 8.0, t::WASH);
         }
-        let tt = Text::new(ty::BODY, t::INK);
+        let tt = Text::new(ty::BODY, if last { t::DANGER } else { t::INK });
         cx.c.text(item, x + 16.0, y + (rh - tt.lh()) / 2.0, tt);
         if cx.tap(x, y, w, rh) {
             out = Some(i);
@@ -558,15 +579,29 @@ pub fn choices(cx: &mut Ctx, title: &str, sub: Option<&str>, items: &[(&str, boo
     out
 }
 
-/// A short message at the bottom of the screen ("Copied").
-pub fn toast(c: &mut Canvas, words: &str, bottom: f32) {
+/// Where a toast lies on the screen: its box (x, y, w) and, with a key ("Undo"), the key's
+/// [x, y, w, h], so its tap can be taken before the page's.
+pub fn toast_layout(c: &mut Canvas, words: &str, key: Option<&str>, bottom: f32) -> (f32, f32, f32, Option<[f32; 4]>) {
+    let tt = Text::new(ty::UI, t::INK).medium();
+    let key_w = key.map_or(0.0, |k| c.measure(k, tt.semi()) + 32.0);
+    let w = (c.measure(words, tt) + 32.0 + key_w).min(WIDTH - 32.0);
+    let (x, y) = ((WIDTH - w) / 2.0, bottom - 44.0 - 16.0);
+    (x, y, w, key.map(|_| [x + w - key_w, y - 4.0, key_w, 52.0]))
+}
+
+/// A short message at the bottom of the screen ("Copied"), with a key at its end when there is
+/// something to undo.
+pub fn toast(c: &mut Canvas, words: &str, key: Option<&str>, bottom: f32) {
     let saved = c.dy;
     c.dy = 0.0;
     let tt = Text::new(ty::UI, t::INK).medium();
-    let w = (c.measure(words, tt) + 32.0).min(WIDTH - 32.0);
-    let (x, y) = ((WIDTH - w) / 2.0, bottom - 44.0 - 16.0);
+    let (x, y, w, kb) = toast_layout(c, words, key, bottom);
     c.rect(x, y, w, 44.0, 12.0, t::S3);
-    c.text_fit(words, x + 16.0, y + (44.0 - tt.lh()) / 2.0, w - 32.0, tt);
+    let words_w = w - 32.0 - kb.map_or(0.0, |k| k[2]);
+    c.text_fit(words, x + 16.0, y + (44.0 - tt.lh()) / 2.0, words_w, tt);
+    if let (Some(k), Some([kx, _, kw, _])) = (key, kb) {
+        c.text(k, kx + kw / 2.0, y + (44.0 - tt.lh()) / 2.0, tt.semi().color(t::ACCENT).center());
+    }
     c.dy = saved;
 }
 

@@ -1133,7 +1133,7 @@ pub fn group_updates(list: &[leaf_proto::Update], belled_only: bool, query: &str
     out
 }
 
-/// A day's updates as rows: a series with more than two chapters that day is one row (its
+/// A day's updates as rows: a series with two or more chapters that day is one row (its
 /// chapters, lowest number first), the others one row per chapter; in the day's order, a series'
 /// row where its newest chapter was.
 pub fn fold_updates(list: &[leaf_proto::Update], day: &[usize]) -> Vec<Vec<usize>> {
@@ -1146,7 +1146,7 @@ pub fn fold_updates(list: &[leaf_proto::Update], day: &[usize]) -> Vec<Vec<usize
     }
     let mut out = Vec::new();
     for (_, mut v) in of {
-        if v.len() > 2 {
+        if v.len() > 1 {
             v.sort_by(|&a, &b| list[a].number.total_cmp(&list[b].number));
             out.push(v);
         } else {
@@ -1154,6 +1154,12 @@ pub fn fold_updates(list: &[leaf_proto::Update], day: &[usize]) -> Vec<Vec<usize
         }
     }
     out
+}
+
+/// The chapter a folded row of a few opens: the oldest unread (else its newest). None for a long
+/// run, which opens the series: one chapter of 86 is not the one meant.
+pub fn run_opens(list: &[leaf_proto::Update], run: &[usize]) -> Option<usize> {
+    (run.len() <= 3).then(|| run.iter().copied().find(|&i| !list[i].read).unwrap_or(run[run.len() - 1]))
 }
 
 /// A folded row's line: "Chapters 1–86 · 86 new", "· 3 new of 86", or "· read".
@@ -1882,16 +1888,18 @@ mod fold_tests {
         leaf_proto::Update { series, title: format!("S{series}"), chapter: (series * 1000) + number as i64, number, name: String::new(), at: 0, read, bell: true }
     }
     #[test]
-    fn more_than_two_of_a_series_fold_into_one_row() {
+    fn two_or_more_of_a_series_fold_into_one_row() {
         let mut list: Vec<_> = (1..=86).rev().map(|n| u(1, n as f64, false)).collect();
         list.push(u(2, 5.0, false));
         list.push(u(2, 4.0, true));
         let day: Vec<usize> = (0..list.len()).collect();
         let rows = fold_updates(&list, &day);
-        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].len(), 86);
         assert_eq!(run_words(&list, &rows[0]), "Chapters 1\u{2013}86 · 86 new");
-        assert_eq!((rows[1].len(), rows[2].len()), (1, 1));
+        assert_eq!(run_opens(&list, &rows[0]), None, "a long run opens the series");
+        assert_eq!(run_words(&list, &rows[1]), "Chapters 4\u{2013}5 · 1 new of 2");
+        assert_eq!(run_opens(&list, &rows[1]).map(|i| list[i].number), Some(5.0), "the oldest unread");
         list[0].read = true;
         assert_eq!(run_words(&list, &rows[0]), "Chapters 1\u{2013}86 · 85 new of 86");
     }
