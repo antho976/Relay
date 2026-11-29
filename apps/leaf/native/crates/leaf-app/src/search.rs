@@ -210,17 +210,18 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         cx.c.text("IN MY SPACE", x0, y, Text::new(ty::SMALL, t::INK3).semi());
         y += 22.0;
         for s in &mine {
-            let rh = 64.0;
+            // The results' row and cover sizes: one list, one size.
+            let rh = ROW_H;
             if cx.pressed(0.0, y, WIDTH, rh) {
                 cx.c.rect(0.0, y, WIDTH, rh, 0.0, t::WASH);
             }
             let of = CoverOf::Series(s.id);
-            let (cw, ch) = (40.0, 56.0);
-            cx.c.rect(x0, y + (rh - ch) / 2.0, cw, ch, 6.0, t::S1);
+            let (cw, ch) = (64.0, 92.0);
+            cx.c.rect(x0, y + (rh - ch) / 2.0, cw, ch, COVER_R - 2.0, t::S1);
             if app.images.cover(cx.c, of, now) {
-                cx.c.image_cover(&of.key(), x0, y + (rh - ch) / 2.0, cw, ch, 6.0, Rgba::WHITE);
+                cx.c.image_cover(&of.key(), x0, y + (rh - ch) / 2.0, cw, ch, COVER_R - 2.0, Rgba::WHITE);
             } else if app.images.cover_missing(of) {
-                crate::book::drawn_cover(cx.c, &s.title, x0, y + (rh - ch) / 2.0, cw, ch, 6.0);
+                crate::book::drawn_cover(cx.c, &s.title, x0, y + (rh - ch) / 2.0, cw, ch, COVER_R - 2.0);
             }
             let tx = x0 + cw + 14.0;
             let tw = WIDTH - PAD - 24.0 - tx;
