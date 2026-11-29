@@ -1523,6 +1523,8 @@ fn alternatives_sheet(cx: &mut kit::Ctx, alts: Option<&crate::app::Loaded<Vec<le
         cx.c.para("No other entry for this title was found.", x, y0 + 12.0, w, Text::new(ty::UI, t::INK2).line(1.4), 3);
     }
     let mut out = None;
+    // What another entry gains over the one read: more chapters, said as a number.
+    let reading = list.and_then(|l| l.iter().find(|a| a.current)).map(|a| a.chapters);
     for (i, a) in list.into_iter().flatten().take(6).enumerate() {
         let y = y0 + rh * i as f32;
         if !a.current && cx.pressed(0.0, y, WIDTH, rh) {
@@ -1533,11 +1535,14 @@ fn alternatives_sheet(cx: &mut kit::Ctx, alts: Option<&crate::app::Loaded<Vec<le
         let ty0 = y + (rh - tt.lh() - 4.0 - lt.lh()) / 2.0;
         cx.c.text_fit(&a.title, x, ty0, w - 40.0, tt);
         let mut line = logic::chapters_words(a.chapters as usize);
-        if let Some(l) = a.latest {
+        // "Up to" only when it says more than the count (gaps, parts).
+        if let Some(l) = a.latest.filter(|l| *l != a.chapters as f64) {
             line.push_str(&format!(", up to {}", logic::num(l)));
         }
         if a.current {
             line.push_str(" · reading this one");
+        } else if let Some(more) = reading.map(|r| a.chapters as i64 - r as i64).filter(|m| *m > 0) {
+            line.push_str(&format!(" · {more} more"));
         }
         cx.c.text_fit(&line, x, ty0 + tt.lh() + 4.0, w - 40.0, lt.color(if a.current { t::ACCENT } else { t::INK3 }));
         if a.current {
