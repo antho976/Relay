@@ -59,7 +59,8 @@ pub fn available(engine: &Engine, settings: &Settings, model: Option<&str>, host
         Host::Claude => claude_ready(engine),
         Host::Pc => {
             claude_ready(engine)?;
-            crate::local_models::server_bin(engine).map(|_| ())
+            let runtime = model.and_then(crate::local_models::find).map_or(crate::local_models::Runtime::LlamaCpp, |m| m.runtime);
+            crate::local_models::server_bin(engine, runtime).map(|_| ())
         }
         Host::Server => {
             claude_ready(engine)?;
@@ -80,10 +81,9 @@ pub fn options(engine: &Engine, settings: &Settings, probe: bool) -> Vec<ModelOp
         note: claude.clone().err(),
     }).collect();
     let dir = crate::local_models::dir(engine);
-    let server = crate::local_models::server_bin(engine);
     for m in crate::local_models::MODELS {
         let present = dir.join(m.file).is_file();
-        let note = if !present { Some(format!("{} is not in {}", m.file, dir.display())) } else { server.clone().err() };
+        let note = if !present { Some(format!("{} is not in {}", m.file, dir.display())) } else { crate::local_models::server_bin(engine, m.runtime).err() };
         out.push(ModelOption { id: m.id.into(), name: format!("{} (this PC)", m.name), host: Host::Pc.as_str().into(), available: note.is_none(), note });
     }
     for e in &settings.endpoints {

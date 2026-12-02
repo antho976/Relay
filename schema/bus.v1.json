@@ -20789,6 +20789,11 @@
         },
         "auto_post": {
           "type": "boolean"
+        },
+        "every": {
+          "type": "string",
+          "description": "How often it repeats, in words: \"monthly\", \"every 2 weeks\", \"yearly\". Empty from a ledger\nthat did not say.",
+          "default": ""
         }
       },
       "required": [
@@ -20835,6 +20840,13 @@
         },
         "line": {
           "type": "string"
+        },
+        "target_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The day it is to be reached by (YYYY-MM-DD), when it has one."
         }
       },
       "required": [
@@ -23576,6 +23588,13 @@
             "null"
           ],
           "description": "`assistant` for the Dev space's assistant; absent or `money`, a Threads conversation."
+        },
+        "app": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The app shown beside the thread as the person writes: `tally`, `avex` or `arbiter`. An\nagent on a model on this PC that starts on this message is handed that app's summary\nalone (none for Arbiter); Tally's and Avex's both when absent."
         }
       }
     },
@@ -23600,6 +23619,13 @@
             "type": "string"
           },
           "description": "Pictures, by the ids `thread.upload` gave, at most 4. Refused with\n`thread.images_unsupported` in a thread on a model on this PC, which cannot read them."
+        },
+        "app": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The app shown beside the thread as the person writes: `tally`, `avex` or `arbiter`. An\nagent on a model on this PC that starts on this message is handed that app's summary\nalone (none for Arbiter); Tally's and Avex's both when absent."
         }
       },
       "required": [
@@ -23791,7 +23817,7 @@
             "string",
             "null"
           ],
-          "description": "The `llama-server` that runs them; absent when it cannot be found, with `server_error`."
+          "description": "llama.cpp's own `llama-server`, which runs all but a model of another build (Bonsai runs\non PrismML's, `threads.local.prism_server`); absent when it cannot be found, with\n`server_error`."
         },
         "server_error": {
           "type": [
@@ -23822,7 +23848,7 @@
         },
         "present": {
           "type": "boolean",
-          "description": "The file is in the models folder, so the model can run."
+          "description": "The file, or its MTP copy, is in the models folder, so the model can run."
         }
       },
       "required": [

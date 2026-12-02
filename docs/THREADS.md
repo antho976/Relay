@@ -423,13 +423,14 @@ The agent is still Claude Code, given the same tools and prompt. It talks to a l
 Claude Code would use, its background one included, is pointed there (`ANTHROPIC_BASE_URL`,
 `ANTHROPIC_*_MODEL`).
 
-- **The models** are Qwen3.5 9B (`qwen35-9b`, Q5_K_M) and Qwen3.5 4B (`qwen35-4b`, Q8_0), in
-  `local_models::MODELS`. Each appears in the model picker, under "On this PC", once its GGUF
+- **The models** are Ternary Bonsai 2.5 27B (`bonsai25-27b`, PTQ1_0; see "Ternary Bonsai" below),
+  Qwen3.5 9B (`qwen35-9b`, Q5_K_M) and Qwen3.5 4B (`qwen35-4b`, Q8_0), in `local_models::MODELS`. Each appears in the model picker, under "On this PC", once its GGUF
   file is in the models folder: `threads.local.dir`, or `~/models` when that is unset.
   `thread.models` lists them, with the one running.
 - **Picking one loads it** (`thread.pick`). Relay starts `llama-server` on a free local port with
-  that model, a 32k context, one slot and thinking off. It lets the server fit the layers to the
-  card's free memory. Picking any other model, or Default, stops the server. A thread on a local
+  that model, a 64k context (32k until 2026-11-30; see "A 64k context" below), and one slot. The
+  cache is at 16 bits, or 8 for a model whose 64k would not otherwise fit a 12 GB card beside its
+  weights (Bonsai; `Model::cache`). It lets the server fit the layers to the card's free memory. Picking any other model, or Default, stops the server. A thread on a local
   model whose server is not running starts it on its next message, and that turn waits for the
   model to load.
 - **Only one model runs at a time.** Starting one stops the other, and stopping the server also
@@ -438,8 +439,11 @@ Claude Code would use, its background one included, is pointed there (`ANTHROPIC
   0 = never) with no message to a local thread. A reply in progress counts as use. The picker
   sets the minutes ("Turn off after"). The server runs in its own process group with the
   parent-death signal set, so it also stops with Relay.
-- **Locating the server:** Relay finds `llama-server` from `threads.local.server`, else on PATH,
-  else in `~/.local/bin`. Its log is `local-model.log` beside the store.
+- **Locating the server:** each model names the llama.cpp build that loads it
+  (`local_models::Runtime`). Relay finds llama.cpp's `llama-server` from `threads.local.server`,
+  else on PATH, else in `~/.local/bin`; PrismML's build, which only Bonsai needs, the same way
+  from `threads.local.prism_server` and `llama-server-prism`. A model whose build is missing fails
+  when it is picked, saying which. Its log is `local-model.log` beside the store.
 - **Effort does not apply:** a local model takes no `--effort`, and the effort picker is disabled
   while one is shown.
 - **Status events:** `thread.local {model, name, state, error}` reports `loading`, `ready`,
@@ -486,7 +490,9 @@ profile of its own (`threads::LocalStyle`), each part kept for what it did on th
   which account "cash" is, and wrote to the wrong one.
 - **Prefetch** (`prefetch`): a fresh agent's first message carries Tally's and Avex's summaries as
   readings ahead of the person's words, read by the engine outside any handler, so an easy
-  question needs no tool call. The thread stores the person's words alone. Claude Code cuts an MCP
+  question needs no tool call. Since 2026-11-30 it carries only the summary of the app shown beside
+  the thread (`app` on `thread.create` and `thread.send`): Tally's or Avex's, none for Arbiter, and
+  both when the client names none (the phone app, for now). The thread stores the person's words alone. Claude Code cuts an MCP
   server's instructions at about 4,000 characters, so they cannot carry it.
 - **Docs** (`docs`, off): tool descriptions in plain words with an example call each, and no
   `today` or `limit` field to set wrongly. It moved nothing on the bench.
@@ -494,8 +500,9 @@ profile of its own (`threads::LocalStyle`), each part kept for what it did on th
 The agent's environment for a local model also drops Claude Code's billing line
 (`CLAUDE_CODE_ATTRIBUTION_HEADER=0`: it changed with each conversation and was the first thing in
 the prompt, so the server could reuse none of a prompt it had already read) and tells Claude Code
-the real window (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`, with replies up to 4,096 tokens), so it compacts
-before the server refuses.
+a window (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`, with replies up to 4,096 tokens), so it compacts
+before the server refuses: the server's own and 8k of slack since 2026-12-01 ("What the server
+already has read").
 
 On the bench's dev split (82 tasks, the frozen binary three times, each candidate twice;
 bootstrap 95% intervals over tasks against the frozen binary; the default was run twice, the
@@ -582,6 +589,243 @@ v1 with it 97.6% (base 98.5%, noise). On by default since then.
 `RELAY_THREADS_LOCAL` in the engine's environment, a comma list of those parts or `classic` for
 none, overrides the default, to measure a new model or a change (`bench/threads/variants.json`).
 A thread on Claude is unchanged.
+
+## Ternary Bonsai (2026-11-29)
+
+Ternary Bonsai 2.5 27B (prism-ml, Apache-2.0) is Qwen3.8 27B with its weights in three values
+(−1, 0, +1) and a scale per 128, 1.75 bits each: the file is 6 GB where the 4B's is 4.5. Only
+PrismML's fork of llama.cpp (github.com/PrismML-Eng/llama.cpp) loads its PTQ1_0 format; its Q2_0
+file (7.7 GB) loads in llama.cpp from b11556, slower. Relay runs it with its own template and the
+one change Qwen3.5's has (`local_models/bonsai2.5.jinja`), not Qwen3.5's: Bonsai's tells the model
+to think hard ("Reasoning effort is set to xhigh") and keeps its earlier thinking in the
+conversation.
+
+On the bench's v3 (51 tasks, one pass, the default profile, relay `7e09896`), against the 4B's
+three passes with the figure check (`c077360`):
+
+| | Qwen3.5 4B | Bonsai 2.5 27B |
+|---|---|---|
+| v3 | 85.0% [78.5, 89.8] | **96.1%** [86.8, 98.9] |
+| Holdout | 61.5% | 100% (13/13) |
+| Both apps | 72.2% | 100% (6/6) |
+| Avex · Tally | 77.1% · 92.0% | 93.8% · 96.6% |
+| Median seconds a task | 21.1 | 17.6 |
+
++11.1 points [+2.0, +20.3] over tasks. Its two misses ran out of room, not facts: Claude Code's
+"Prompt is too long" on one Avex question, and the 240 s turn limit after five tool calls on one
+Tally question. Not yet measured: passes two and three, the 4B on the same build, v1.
+
+On an RTX 4070 it reads 1,360 tokens a second and writes 61 (52 twenty thousand tokens in), and
+holds about 8–9 GB with its one 32k conversation. The server fits the layers to the card's free
+memory without saying so: two 32k slots do not fit beside the weights, and with some layers on the
+processor it wrote at about 12 tokens a second. A game holding the card does the same to it.
+
+## A 64k context (2026-11-30)
+
+A local agent's first request is about 19,500 tokens before the person's question (Qwen's
+tokenizer, the bench's `seen --measure`): Claude Code's own system prompt 2,300, the tool schemas
+5,400 (`thread.propose` alone 1,500), and the first user message 11,800, most of it the two
+prefetched summaries (Tally's about 6,100, Avex's about 5,300). In a 32k window Claude Code
+compacts at about 23,000 tokens in, so a question needing three or four tool answers stopped
+halfway to summarise itself (a "TEXT ONLY" request writing about 2,700 tokens, some 50 seconds on
+Bonsai), or ran into "Prompt is too long". Both of Bonsai's misses at 32k were that.
+
+Each local model now runs with a 64k context. Bonsai's cache is at 8 bits (`q8_0`): at 16 its 64k
+does not fit beside the weights on a 12 GB card, and the server would put layers on the processor
+without saying so. At 8 bits it holds 8.2 GB, reads 1,315 tokens a second and writes 59, as at 32k.
+The Qwen models keep 16 bits; their caches are small.
+
+On v3, relay `7e09896` plus this change (one pass for Bonsai, three for the 4B):
+
+| | Score | Median s | Summaries mid-question |
+|---|---|---|---|
+| Bonsai, 32k | 96.1% | 17.6 | 2 misses from room |
+| Bonsai, 64k at 8 bits | 96.1% | 16.1 | 0 of 115 requests |
+| 4B, 32k (control) | 87.6% [81.4, 91.9] | 20.1 | |
+| 4B, 64k at 8 bits | 83.7% [77.0, 88.7] | 15.1 | |
+| 4B, 64k at 16 bits | 85.6% [79.2, 90.3] | 48.4* | |
+
+The 4B moved by no more than the bench can tell (−3.9 [−9.8, +1.3] at 8 bits, −2.0 [−7.2, +3.3] at
+16), the 8-bit cache maybe costing it a little, so it kept 16. *The bench ran it with three slots,
+which at 64k and 16 bits did not fit the card; the product runs one.
+
+**Preload by app.** With the summaries the person is not looking at left out, the first request is
+about 13,000 tokens for one app and 7,800 with none. Bonsai, one pass each:
+
+| Prefetch | Score | First request | Median s | Tool calls a task |
+|---|---|---|---|---|
+| Both summaries | 96.1% | 19,500 | 16.1 | 1.65 |
+| **The app shown (the default)** | **96.1%** | ~13,000 | 16.1 | 1.65 |
+| None (`no-prefetch` variant) | 92.2% [81.5, 96.9] | 7,800 | 19.6 | 2.84 |
+
+Without a preload Bonsai reads what it needs itself, one more tool call a question; Tally held
+(96.6%), and its four misses were Avex and both-app questions, three of them about dates. The app's
+summary stays until models use the tools well enough to need none: dropping `prefetch` from
+`RELAY_THREADS_LOCAL` and one v3 pass (`--variant no-prefetch`) is the check. What the summaries
+hold is bounded (six periods, twelve months of this year, ten notes, fourteen sessions); the lists
+of lifts, accounts, categories, bills and goals grow with use.
+
+Tally's transaction reading also gained a line totalling the days asked for by day of the week,
+largest first, when they span more than a week ("which day do I spend most on").
+
+## Bench v4, v5 and v6 (2026-12-01)
+
+With Bonsai at 96.1% on v3, the bench gained two harder suites (`bench/threads/README.md`, "v4"):
+days named by an event the other app holds, every entry of a kind under different names, long
+ranges, traps in the sum, follow-ups that point back, and writes that need a lookup first. v1 and
+v2 are retired, kept for their results. What Bonsai missed on v4 changed the product for every
+model, not for Bonsai:
+
+- **Two rules in the local prompt** ("How to answer"): a day named by something in the other app is
+  read there first; and when the data leaves something open (a booking paid weeks before a trip),
+  answer with the likeliest reading and say it, instead of reading on to rule out the rest. Bonsai
+  read the Airbnb charged in April as an April trip and spent its four minutes proving it.
+- **A search names what else went in its categories.** money.tx.list with a query reads the same
+  days unsearched and adds one line: the other notes in the matched entries' categories, with their
+  counts and totals ("Not matched by "pharma" …: Health: Jean Coutu 9, $107.07; …"). "The pharmacy"
+  searched as "pharma" had found Pharmaprix and left Jean Coutu out.
+- **Bills say how often, goals say by when.** `money.summary`'s bills carry `every` ("every 2 weeks")
+  and its goals `target_date` (`relay-money` views), and the reading says both: a projection of the
+  biweekly savings had counted them twice a month, and "by its deadline" had no day to go by.
+- **Breaks of 5 days or more.** `gym.summary`'s longest breaks start at 5 days, not 8, and the line
+  says so: the six days over Christmas, the longest outside the trip, were left out, and Bonsai read
+  every workout to find them.
+- **Whole weeks.** The "since the first workout" line also gives whole weeks, Monday to Sunday, and
+  this week apart ("39 from Mon Dec 15 2025 to Sun Sep 13, with 137 counted workouts in them"):
+  "39.7 weeks" times a plan is no whole number, and a model counted them again from every workout.
+
+On v5 (77.1% on its first pass), more of the same kind, for every model:
+
+- **A typical entry.** Every money.tx.list of four expenses or more names its median and the middle
+  half ("Typical expense (the median of these 87 …): $16.75; the middle half from …"). Asked for
+  the median restaurant bill, Bonsai sorted 87 amounts by hand again and again until it timed out.
+- **The weeks and days that cost the most.** Over a long range, where the list adds up by month
+  instead of by week, it still names the three weeks (Monday to Sunday) and the three days that
+  cost the most. "The week I spent the most this year" had sent it back to every month.
+- **Workouts, the weeks they were lifted in.** gym.sessions over more than ten weeks names the five
+  lightest and three heaviest weeks by weight lifted. "The week I lifted the least" had it read
+  every lift's history to add them up.
+- **Asked for days that end before today, the whole-weeks line ends there too**, and a list cut at
+  50 workouts names the older ones it leaves out and their days. "Showing 1 to 51" over 50 lines,
+  and 50 workouts spread over the 39 weeks up to today, sent it looking for one that was there.
+- **Workouts by day of the week**, beside "by kind", in gym.summary and gym.sessions ("Monday 38;
+  Tuesday 38; Thursday 33; Saturday 30"). "Which of my training days do I skip most" had it list
+  142 workouts one by one, though the kinds already showed it.
+- **An offset past the end says so**: "50 workouts in all; none after the first 50: offset 50 is
+  past the end." It read "showing 0 to 50", which the model took for the same 50 again.
+
+v5 then sat at 81 to 83% (r2 83.3%, r3 81.2%, r4 81.2%), five of r4's nine misses 240-second
+timeouts. Those passes, and v4's, ran Bonsai with a 16-bit cache, which the product never does: the
+bench starts every GGUF as the 4B, and at 16 bits Bonsai's 64k left 14 of its 66 layers on the
+processor. Run as the product runs it (8-bit cache, and the MTP head below), r4's relay scored
+**85.4%** (dev 86.8%, holdout 80.0%) with a median of 16.3 seconds a task against 43.3, and one
+timeout. The bench now gives a PTQ1_0 file the 8-bit cache itself. v6 (42 questions, README) followed.
+
+On v6 (81.0% on its first pass, with MTP):
+
+- **"The month before my 10k" is not the month before last.** Relay's check of the figures read
+  "month before" as the budget month before last, and told a model that had answered for April
+  that the question asked about Jul 15 to Aug 14, which it then answered. "Before" followed by
+  "my", "the", a pronoun, a number or a month leads to a day of its own (`figures.rs`); "last month
+  against the month before" still means the month before last.
+- **Workouts by kind carry their weight**: "Lower A 35, 39.8 min on average, 410,183 kg lifted
+  (55.3% of these); ... Lower B 29, 36.7 min on average, 135,645 kg lifted (18.3% of these)", this year. "What share of my volume came from my lower-body days" added up 134 workouts
+  by hand until its time ran out.
+- **A week the days asked for cut is not ranked** among the lightest and heaviest: from Jan 1, the
+  week of Mon Dec 29 ranked lightest on its Saturday alone, and the model, which had seen its
+  Monday elsewhere, re-read every workout to check. The line names the weeks it left out.
+
+## A shorter first request (2026-12-01)
+
+A local model reads its first request at about 1,200 tokens a second before it writes a word, so
+what Relay sends it at the start of every thread was cut, for a model on this PC only (Claude's
+threads are unchanged). Bonsai's first request, counted with its tokenizer (bench `seen.json`):
+
+| | Before | After |
+|---|---:|---:|
+| Tool definitions | 5,407 | 4,250 |
+| Relay's prompt | 2,399 | 2,228 |
+| The app's summary and the question | 5,662 | 5,366 |
+| **First request** | **13,521** | **11,913** (−12%) |
+
+- **The tools** (`relay_cli::mcp::slim`): `thread.propose`'s action as one line of examples in
+  place of its six schemas (4,300 of the tools' 16,600 characters), and the schema notes a model
+  does nothing with (`"format": "int64"`, `"additionalProperties": false`). The door still checks
+  every call against the whole schema.
+- **The prompt**: "Which tool" in one paragraph; each tool's own description says the rest.
+- **Avex's summary**: each lift's change over 4 weeks once, in "Most improved first", not again on
+  its own line; the lifts' names once, not a second time in "the only lifts ever logged".
+- **Tally's summary**: each budget month's days once, in the heading of spending by category month
+  by month, not on all of its rows.
+
+On v6: before, two passes, 81.0% and 78.6%; after, three, 73.8%, 78.6% and 81.0%. The first two
+after lost the pharmacy question twice: the shorter "Which tool" no longer said that `money.lists`
+tells what goes in each category, and the model stopped looking a pharmacy up there. Said again,
+the third pass answered it. On v3 (everyday questions) it scored 94.1% against 96.1% before, one
+question apart, a median of 9.1 seconds a question and no timeout; its two missed writes asked or
+held back where it could have recorded (an ATM withdrawal with three accounts it could come from, a
+second purchase the day of a similar one).
+
+## Bonsai's MTP head (2026-12-01)
+
+PrismML also publishes Bonsai with its multi-token-prediction head kept
+(`Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf`, 6.2 GB against 6.0). With it the server drafts a few
+tokens ahead and the model checks them in one step, keeping those it would have written itself: the
+same answer, sooner. When that file is in the models folder Relay loads it in place of the plain one
+(`Model::mtp`), drafting up to 3 tokens (`MTP_DRAFT`); either file is enough for the picker.
+
+Twenty of v5's requests replayed in the same order, 8-bit cache, one slot:
+
+| | Writes (tokens/s) | Drafts kept | 20 requests | Card |
+|---|---:|---:|---:|---:|
+| Plain | 58 | | 387 s | 9.8 GB |
+| MTP, 3 ahead | **118** | 71% | **305 s** | 10.8 GB |
+| MTP, 2 ahead | 109 | 77% | 310 s | 10.7 GB |
+
+Reading the prompt (1,150 to 1,200 tokens a second either way) is most of a request, so writing
+twice as fast takes a fifth off the whole. All 66 layers stay on the card at 8 bits; at 16 bits
+with the head, 52 do. On v5 it scored 85.4%, above every 16-bit pass without it.
+
+## What the server already has read (2026-12-01)
+
+llama-server keeps what it has read. Within a thread it reads only what is new since the last
+request, and it keeps earlier prompts in memory (`--cache-ram`, 8 GB by default), so a new thread
+on the same app reads only the question: the tools, Relay's prompt and the summary are the same
+text. After threads on the other app, or on both, the summary may have been let go, and only the
+tools and prompt are reused. The bench's captures say so in each reply's `cache_read_input_tokens` (`requests.jsonl` of a
+`--capture` folder):
+
+| v6, the trimmed build | Requests | Read from cache | Read fresh |
+|---|---:|---:|---:|
+| A thread's first, after one on the same app | 35 | 11,393 to 17,332 | 435 to 586 (the question) |
+| A thread's first, after ones with other summaries | 6 | 6,249 (tools and prompt) | 5,660 to 11,587 |
+| The run's very first | 1 | 0 | 11,913 |
+| Later in a thread | 147 | 3,558,346 | 402,254 (10%) |
+
+What is read fresh later in a thread is the model's last reply and the tool's answer: a table of
+amounts is about 1.7 tokens for every 4 characters, as numbers are read a digit at a time. The
+first request after the server starts (it stops after `idle_minutes`, 15 by default) reads
+everything, about 10 seconds; nothing else rereads.
+
+What did cost time was Claude Code summarising a thread. Told the server's 64k, it compacts about
+13,000 tokens and a reply short of it, some 48,000 tokens in, and Bonsai rarely wrote the summary:
+it called a tool though told not to, or wrote until it ran out of room (4,608 tokens, about 47
+seconds). The thread then went on whole, and the next request tried again.
+
+| Run | Attempts | Worked | Seconds | Of the run | Largest prompt |
+|---|---:|---:|---:|---:|---:|
+| v6 r1 | 9 | 1 | 217 | 12.7% | 59,872 |
+| v6 lean2 | 8 | 3 | 225 | 12.2% | 62,375 |
+| v6 lean3 | 10 | 2 | 265 | 16.6% | 58,958 |
+| v5 MTP | 4 | 2 | 152 | 11.1% | 53,557 |
+| v3, v4 | 0 | | | | 35,483 |
+
+No thread reached the server's 65,536. Claude Code is now told 8k more (`COMPACT_SLACK`), so it
+compacts at about 56,000, still in time for a thread truly running out: a tool's answer has been
+as large as 23,000 tokens, so leaving none would risk a refusal. On those runs, the requests past
+56,000 were 0 to 3, against 4 to 12 past 48,000.
+
+<!-- compact-result -->
 
 ## Amounts for models (2026-10-11)
 

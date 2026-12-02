@@ -449,26 +449,21 @@ sum you did, and call a projection a projection.
 3. Lead with the answer in one or two short sentences, speaking to the person as \"you\". Write money \
 like $1,234.56.
 4. A question about money and training together (a cost per workout, spending on a trip and the \
-workouts then) needs a figure from each: read both, for the same days.
+workouts then) needs a figure from each: read both, for the same days. A day named by something in \
+the other app (\"the week of my race\", \"since I bought the TV\") is that app's: read its date there first.
+5. When the data leaves something open (a booking paid weeks before the trip, which days a week \
+covers), answer with the likeliest reading and say what you took it to mean. Do not keep reading to \
+rule out every other one.
 
-Which tool:
-- money.summary: start here for money. This month's spending, income, budgets and pace; today, \
-yesterday, this week and last week; spending by category and month by month; the biggest expenses; \
-last month; accounts and net worth; bills and goals.
-- money.tx.list: the entries of one month with their totals. period_offset 0 is this month, -1 last \
-month, -2 the month before (\"last month\" and \"the month before\" are always these, never from and to); \
-from and to (YYYY-MM-DD) in place of it only for other days (a calendar month they name, since a \
-payday, one day). It adds them up by category, week and day. query finds entries by \
-note, category or account.
-- money.lists: the names of accounts and categories, and what goes in each category.
-- money.invest.summary: investments (value, gain, holdings, contribution room). money.invest.list: \
-their buys, sells and dividends.
-- gym.summary: start here for training. Totals, this week and last week, week by week and month by \
-month, recent workouts and the last one in detail, every lift's best set and how it improved, cardio \
-and goals.
-- gym.sessions: workouts, newest first; from and to (YYYY-MM-DD) count the workouts between two days. gym.session.get: one workout's sets, by its id. gym.lifts and \
-gym.lift.get: each lift's best set and history. gym.cardio: runs and other cardio.
-- money.series and gym.series: the numbers behind a chart.
+Which tool (each one's description says more): money.summary first for money and gym.summary first \
+for training. money.tx.list: one month's entries and their totals; period_offset 0 is this month, -1 \
+last month, -2 the month before (\"last month\" and \"the month before\" are always these, never from \
+and to); from and to (YYYY-MM-DD) only for other days; query finds entries by note, category or \
+account. money.lists: account and category names, and what goes in each category, \
+for a kind of shop no note names. money.invest.summary and money.invest.list: \
+investments. gym.sessions: workouts between two days (from and to); gym.session.get: one workout's \
+sets; gym.lifts and gym.lift.get: a lift's best and history; gym.cardio: cardio. money.series and \
+gym.series: a chart's numbers.
 
 What words mean:
 - Over budget: more spent than the budget. Over pace: spending faster than an even pace for the days \
@@ -1118,6 +1113,28 @@ fn view(engine: &Engine, t: Stored) -> ThreadView {
     }
 }
 
+/// The app shown beside a Threads conversation as the person writes (`thread.create` and
+/// `thread.send`, `app`): a fresh agent on a model on this PC is handed that app's summary alone
+/// ([`LocalStyle::prefetch`]), not every app's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum App {
+    Tally,
+    Avex,
+    Arbiter,
+}
+
+/// An app as given: absent (the phone, a script) is none, and a fresh local agent is handed
+/// Tally's and Avex's summaries both.
+pub fn checked_app(app: Option<&str>) -> Result<Option<App>, BusError> {
+    match app.map(str::trim).filter(|a| !a.is_empty()) {
+        None => Ok(None),
+        Some("tally") => Ok(Some(App::Tally)),
+        Some("avex") => Ok(Some(App::Avex)),
+        Some("arbiter") => Ok(Some(App::Arbiter)),
+        Some(a) => Err(BusError::invalid("thread.invalid", format!("An app is tally, avex or arbiter, not {a:?}"))),
+    }
+}
+
 /// A kind as given: absent is [`MONEY`].
 pub fn checked_kind(kind: Option<&str>) -> Result<&'static str, BusError> {
     match kind.map(str::trim).filter(|k| !k.is_empty()) {
@@ -1394,9 +1411,9 @@ fn fail(engine: &Engine, id: Id, token: u64, why: &str) {
 /// Give the agent the person's message and its pictures: to the running agent, or to one started
 /// for it. Runs after the handler that stored the message has returned; a message whose turn was
 /// stopped in between is not given.
-pub fn deliver(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &[ImageView]) {
+pub fn deliver(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &[ImageView], app: Option<App>) {
     if pictures.is_empty() {
-        hand_on(engine, id, token, text, &[]);
+        hand_on(engine, id, token, text, &[], app);
         return;
     }
     // Reading the pictures, and writing megabytes of them to an agent that may still be starting,
@@ -1404,7 +1421,7 @@ pub fn deliver(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &
     let (waiting, text, pictures) = (engine.clone(), text.to_string(), pictures.to_vec());
     let started = std::thread::Builder::new().name(format!("thread-{id}-pictures")).spawn(move || {
         match images::encoded(&waiting, &pictures) {
-            Ok(encoded) => hand_on(&waiting, id, token, &text, &encoded),
+            Ok(encoded) => hand_on(&waiting, id, token, &text, &encoded, app),
             Err(why) => fail(&waiting, id, token, &why),
         }
     });
@@ -1414,7 +1431,7 @@ pub fn deliver(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &
 }
 
 /// [`deliver`], with the pictures read: `(media_type, base64)` each.
-fn hand_on(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &[(String, String)]) {
+fn hand_on(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &[(String, String)], app: Option<App>) {
     // How the person answered its proposals and asks since it last heard goes first, so it never
     // takes a change for done that was declined, or asks again for one that was approved.
     let (heard, answers) = heard(engine, id);
@@ -1478,7 +1495,7 @@ fn hand_on(engine: &Arc<Engine>, id: Id, token: u64, text: &str, pictures: &[(St
         let line = match LocalStyle::from_env().prefetch {
             true if aide => line,
             true if assistant => user_line(&relay_now(&waiting, &content)),
-            true => user_line(&prefetched(&waiting, &content)),
+            true => user_line(&prefetched(&waiting, &content, app)),
             false => line,
         };
         start(&waiting, id, token, &line, Some(model), &answers)
@@ -1532,16 +1549,26 @@ fn message_line(text: &str, pictures: &[(String, String)]) -> String {
 }
 
 /// The person's first message to a fresh agent on a local model, after what their data says now
-/// ([`LocalStyle::prefetch`]): Tally's and Avex's summaries as readings (`readings.rs`). Read
-/// here, on the thread that starts the agent and outside any handler; the message stored in the
-/// thread is the person's own.
-fn prefetched(engine: &Engine, text: &str) -> String {
+/// ([`LocalStyle::prefetch`]): the summary of the app beside the thread as readings
+/// (`readings.rs`), Tally's and Avex's both when none is named, none beside Arbiter. Read here, on
+/// the thread that starts the agent and outside any handler; the message stored in the thread is
+/// the person's own.
+fn prefetched(engine: &Engine, text: &str, app: Option<App>) -> String {
     let read = |op: &str, payload: Value| {
         engine.dispatch(relay_bus::Request::new(relay_bus::Actor::User, op, payload), crate::engine::Door::InProcess).into_result().ok()
     };
     let currency = read("money.lists", json!({})).and_then(|l| l["currency"].as_str().map(str::to_string)).unwrap_or_else(|| "CAD".into());
     let ctx = crate::readings::Ctx { today: jiff::Zoned::now().date(), currency };
-    let mut briefs: Vec<String> = ["money.summary", "gym.summary"].into_iter().filter_map(|op| {
+    // Both were 11,400 tokens of a 19,500-token first prompt (bench v3, 2026-11-30): the person who
+    // picked Avex is handed Avex's.
+    let ops: &[&str] = match app {
+        None => &["money.summary", "gym.summary"],
+        Some(App::Tally) => &["money.summary"],
+        Some(App::Avex) => &["gym.summary"],
+        Some(App::Arbiter) => &[],
+    };
+    let money = ops.contains(&"money.summary");
+    let mut briefs: Vec<String> = ops.iter().filter_map(|&op| {
         let result = read(op, json!({}))?;
         let extras: Vec<Option<Value>> = crate::readings::extras(op, &json!({}), &result, ctx.today).into_iter().map(|(extra, with)| read(extra, with)).collect();
         crate::readings::render(op, &json!({}), &result, &extras, &ctx)
@@ -1553,9 +1580,11 @@ fn prefetched(engine: &Engine, text: &str) -> String {
     // and since the last pay.
     // The month before last too: "last month against the month before" took Avex's calendar
     // month for the one not here (bench v3, 2026-10-30).
-    let pages: Vec<(&str, Value)> = [("this month", 0), ("last month", -1), ("the month before last", -2)].into_iter()
-        .filter_map(|(name, offset)| read("money.tx.list", json!({"period_offset": offset})).map(|page| (name, page)))
-        .collect();
+    let pages: Vec<(&str, Value)> = if !money { Vec::new() } else {
+        [("this month", 0), ("last month", -1), ("the month before last", -2)].into_iter()
+            .filter_map(|(name, offset)| read("money.tx.list", json!({"period_offset": offset})).map(|page| (name, page)))
+            .collect()
+    };
     let mut periods: Vec<(&str, Value)> = pages.iter().map(|(name, page)| (*name, page["period"].clone())).collect();
     let pay = crate::readings::last_pay(pages.iter().take(2).map(|(_, page)| page)).and_then(|t| t["date"].as_str()).map(str::to_string);
     let held = periods[..periods.len().min(2)].last().map(|(_, p)| p["start"].clone());
@@ -1573,14 +1602,22 @@ fn prefetched(engine: &Engine, text: &str) -> String {
     // A month the person names whose entries are not attached: said where they will read it.
     let held_from = held.as_ref().and_then(Value::as_str).and_then(|d| d.parse::<jiff::civil::Date>().ok()).unwrap_or(ctx.today);
     let named: Vec<String> = crate::readings::months_named(text, ctx.today, held_from).into_iter()
-        .map(|(name, first, last)| format!("{name} is not in it (its entries start {}): read those days with money.tx.list or gym.sessions, from {first} to {last}", held_from.strftime("%b %-d")))
+        .map(|(name, first, last)| match app {
+            Some(App::Avex) => format!("{name} is not in it: read those days with gym.sessions, from {first} to {last}"),
+            Some(App::Tally) => format!("{name} is not in it (its entries start {}): read those days with money.tx.list, from {first} to {last}", held_from.strftime("%b %-d")),
+            _ => format!("{name} is not in it (its entries start {}): read those days with money.tx.list or gym.sessions, from {first} to {last}", held_from.strftime("%b %-d")),
+        })
         .collect();
     let end = if named.is_empty() { "[End of the data. My message:]".to_string() } else { format!("[End of the data. {}. My message:]", named.join("; ")) };
+    let (holds, other) = match app {
+        Some(App::Tally) => ("this budget month and last month", "money.tx.list"),
+        Some(App::Avex) => ("recent training", "gym.sessions"),
+        _ => ("this budget month, last month and recent training", "money.tx.list or gym.sessions"),
+    };
     format!(
         "[Relay attached my data as it is now, read as this conversation started. Answer from it when it has the answer; \
-         call a tool for anything it does not give, or after a change. It holds this budget month, last month and recent \
-         training: for other days (a trip, a month by name, since a date, between two days), call money.tx.list or \
-         gym.sessions with from and to.]\n\n{}\n\n{end}\n{text}",
+         call a tool for anything it does not give, or after a change. It holds {holds}: for other days (a trip, a month \
+         by name, since a date, between two days), call {other} with from and to.]\n\n{}\n\n{end}\n{text}",
         briefs.join("\n\n")
     )
 }
@@ -2105,7 +2142,7 @@ mod tests {
         assert_ne!(first, second);
 
         // The first message, handed on late, is not given in the second's turn.
-        deliver(&engine, id, first, "first", &[]);
+        deliver(&engine, id, first, "first", &[], None);
         assert!(!lock(&engine.threads.live).working[&id].delivered);
         // Its model failing to load ends nothing of the second, and says nothing.
         fail(&engine, id, first, "The model did not load");
@@ -2427,7 +2464,7 @@ mod tests {
     fn a_prefetched_first_message_carries_the_readings_then_the_persons_words() {
         let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
         engine.dispatch(relay_bus::Request::new(relay_bus::Actor::User, "money.sample", json!({})), crate::engine::Door::InProcess).into_result().unwrap();
-        let text = prefetched(&engine, "How much have I spent this month?");
+        let text = prefetched(&engine, "How much have I spent this month?", None);
         assert!(text.starts_with("[Relay attached my data as it is now"), "{text}");
         assert!(text.ends_with("[End of the data. My message:]\nHow much have I spent this month?"), "{text}");
         for part in ["TALLY (budget app). Today is ", "THIS MONTH: ", "BUDGETS BY CATEGORY", "NET WORTH, all accounts together: $", "AVEX (gym app", "Nothing has been imported yet"] {
@@ -2436,8 +2473,27 @@ mod tests {
         assert!(!text.contains("\"amount\""), "readings, not JSON");
         assert!(!text.contains("BOTH APPS"), "no workouts imported: {text}");
         // A month whose entries are not attached is named, with the days to read.
-        let text = prefetched(&engine, "what did I spend in june 2020?");
+        let text = prefetched(&engine, "what did I spend in june 2020?", None);
         assert!(text.contains(": read those days with money.tx.list or gym.sessions, from 2020-06-01 to 2020-06-30. My message:]\nwhat did I spend in june 2020?"), "{text}");
+    }
+
+    /// The person picked one app: its summary alone, and the tool for other days is its own.
+    #[test]
+    fn a_prefetch_hands_over_the_app_beside_the_thread_alone() {
+        let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
+        engine.dispatch(relay_bus::Request::new(relay_bus::Actor::User, "money.sample", json!({})), crate::engine::Door::InProcess).into_result().unwrap();
+        let tally = prefetched(&engine, "what did I spend in june 2020?", Some(App::Tally));
+        assert!(tally.contains("TALLY (budget app)") && !tally.contains("AVEX (gym app"), "{tally}");
+        assert!(tally.contains("It holds this budget month and last month: for other days") && tally.contains("call money.tx.list with from and to"), "{tally}");
+        assert!(tally.contains("read those days with money.tx.list, from 2020-06-01 to 2020-06-30"), "{tally}");
+        let avex = prefetched(&engine, "did I train in june 2020?", Some(App::Avex));
+        assert!(avex.contains("AVEX (gym app") && !avex.contains("TALLY (budget app)"), "{avex}");
+        assert!(avex.contains("It holds recent training") && avex.contains("read those days with gym.sessions, from 2020-06-01 to 2020-06-30"), "{avex}");
+        assert!(!avex.contains("money.tx.list"), "{avex}");
+        assert_eq!(prefetched(&engine, "how is my bot doing?", Some(App::Arbiter)), "how is my bot doing?");
+        assert_eq!(checked_app(Some(" avex ")).unwrap(), Some(App::Avex));
+        assert_eq!(checked_app(Some("")).unwrap(), None);
+        assert!(checked_app(Some("gym")).is_err());
     }
 
     #[test]

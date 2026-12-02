@@ -98,6 +98,10 @@ payload!(#[schemars(rename = "ThreadCreateIn")] CreateIn {
     pub effort: Option<String>,
     /// `assistant` for the Dev space's assistant; absent or `money`, a Threads conversation.
     pub kind: Option<String>,
+    /// The app shown beside the thread as the person writes: `tally`, `avex` or `arbiter`. An
+    /// agent on a model on this PC that starts on this message is handed that app's summary
+    /// alone (none for Arbiter); Tally's and Avex's both when absent.
+    pub app: Option<String>,
 });
 op!(Create, "thread.create", CreateIn => ThreadView,
     OpMeta::mutation(Scope::Global, 5, "Start a thread, optionally with its first message").actors(Actors::UserOnly).emits(&["thread.changed", "thread.message"]));
@@ -109,6 +113,10 @@ payload!(#[schemars(rename = "ThreadSendIn")] SendIn {
     /// Pictures, by the ids `thread.upload` gave, at most 4. Refused with
     /// `thread.images_unsupported` in a thread on a model on this PC, which cannot read them.
     pub images: Option<Vec<String>>,
+    /// The app shown beside the thread as the person writes: `tally`, `avex` or `arbiter`. An
+    /// agent on a model on this PC that starts on this message is handed that app's summary
+    /// alone (none for Arbiter); Tally's and Avex's both when absent.
+    pub app: Option<String>,
 });
 op!(Send, "thread.send", SendIn => MessageView,
     OpMeta::mutation(Scope::Global, 5, "Send a message in a thread; the agent answers in thread.delta and thread.message events")
@@ -177,7 +185,7 @@ result!(#[schemars(rename = "ThreadLocalModel")] LocalModel {
     pub name: String,
     /// Its GGUF file.
     pub file: String,
-    /// The file is in the models folder, so the model can run.
+    /// The file, or its MTP copy, is in the models folder, so the model can run.
     pub present: bool,
 });
 result!(#[schemars(rename = "ThreadModelsOut")] ModelsOut {
@@ -189,7 +197,9 @@ result!(#[schemars(rename = "ThreadModelsOut")] ModelsOut {
     pub ready: bool,
     /// Minutes unused before the server stops; 0 never (`threads.local.idle_minutes`).
     pub idle_minutes: u64,
-    /// The `llama-server` that runs them; absent when it cannot be found, with `server_error`.
+    /// llama.cpp's own `llama-server`, which runs all but a model of another build (Bonsai runs
+    /// on PrismML's, `threads.local.prism_server`); absent when it cannot be found, with
+    /// `server_error`.
     pub server: Option<String>,
     pub server_error: Option<String>,
 });

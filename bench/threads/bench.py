@@ -26,6 +26,9 @@ from relaybench import engine as eng  # noqa: E402
 from relaybench import fixtures, grade, model, report, runner, seen, truths  # noqa: E402
 from relaybench import truths_v2  # noqa: E402,F401  (registers the v2 truths in truths.TRUTHS)
 from relaybench import truths_v3  # noqa: E402,F401  (and v3's)
+from relaybench import truths_v4  # noqa: E402,F401  (and v4's)
+from relaybench import truths_v5  # noqa: E402,F401  (and v5's)
+from relaybench import truths_v6  # noqa: E402,F401  (and v6's)
 from relaybench import truths_cov  # noqa: E402,F401  (and the coverage suite's)
 
 DEFAULT_GGUF = Path.home() / "models" / "Qwen3.5-4B-Q8_0.gguf"
@@ -193,8 +196,16 @@ def cmd_run(args):
     if args.check:
         return cmd_check(args, variant, tasks, world)
 
+    if args.cache_type is None and args.gguf and "PTQ1_0" in Path(args.gguf).name:
+        # The product gives Bonsai (its only PTQ1_0 model) an 8-bit cache: at 16 bits its 64k does
+        # not fit a 12 GB card and the server quietly puts 14 of its 66 layers on the processor.
+        # v4 and v5 ran that way by mistake until 2026-12-01.
+        args.cache_type = "q8_0"
+        log("cache: q8_0, as the product runs a PTQ1_0 model (--cache-type f16 for the other)")
     spec = model.ModelSpec(args.gguf, name=args.name, template=args.template, keep_template=args.keep_template,
-                           server=args.server, parallel=args.parallel, capture=args.capture)
+                           server=args.server, parallel=args.parallel, capture=args.capture,
+                           extra_args=(["--cache-type-k", args.cache_type, "--cache-type-v", args.cache_type] if args.cache_type else [])
+                           + [a for arg in args.server_arg or [] for a in arg.split()])
     model_info = spec.describe()
     relay_bin = Path(variant.get("relay_bin") or args.relay_bin or default_relay_bin())
     relay_info = relay_provenance(relay_bin)
@@ -218,7 +229,7 @@ def cmd_run(args):
             if n < args.parallel:
                 log(f"{gpu['free_mib']} MiB free on the GPU: {n} slot(s) instead of {args.parallel}")
             spec.parallel = n
-        log(f"model {spec.gguf.name}, template {spec.template_mode()}, {spec.parallel} slot(s) × {model.SLOT_CONTEXT}")
+        log(f"model {spec.gguf.name}, template {spec.template_mode()}, {spec.parallel} slot(s) of the product's context")
         e = setup_engine(args, variant, spec)
         result = None
         try:
@@ -236,7 +247,7 @@ def cmd_run(args):
             log(f"model ready in {load_s}s: {json.dumps({k: v for k, v in llama.items() if k != 'argv'})}")
             r = runner.Runner(e, tasks, truths=truths.TRUTHS, runs=args.runs, parallel=spec.parallel,
                               currency=manifest["currency"], fingerprint=manifest["fingerprint"],
-                              turn_timeout=args.turn_timeout, raw_path=raw)
+                              turn_timeout=args.turn_timeout, raw_path=raw, app_from_source=variant.get("app") == "source")
             started = time.time()
             # A copy: after an interruption, task-runs still in flight end when the engine stops,
             # with errors that are the bench's, not the model's; they are left out.
@@ -295,7 +306,7 @@ def cmd_regrade(args):
     """Grade a result's replies again with the checks as they are now: for a fixed grader, or a
     task whose check was wrong. An effect check keeps the verdict it had (it needs the engine)."""
     result = json.loads(Path(args.result).read_text())
-    tasks = {t["id"]: t for suite in ("all", "v2", "v3") for t in runner.load_tasks(suite)}
+    tasks = {t["id"]: t for suite in ("all", "v2", "v3", "v4", "v5", "v6") for t in runner.load_tasks(suite)}
     flipped = []
     for rec in result["records"]:
         task = tasks.get(rec["id"])
@@ -401,10 +412,14 @@ def main(argv=None):
     r.add_argument("--server", help="llama-server (default: on PATH, else ~/.local/bin/llama-server)")
     r.add_argument("--name", help="a name for this run (default: <gguf>-<variant>)")
     r.add_argument("--runs", type=int, default=1, help="runs of each task (default 1)")
-    r.add_argument("--suite", default="all", help="tasks/<suite>.json, a comma list, or all (default); v2 for tasks/v2/ in the v2 world; v3 for tasks/v3/, the harder suite, in the v2 world; cov[:seed[:count]] for the generated coverage questions (300, seed 1)")
+    r.add_argument("--suite", default="v4", help="v4 (default) for tasks/v4/, the current suite, in the v2 world; v5 for tasks/v5/, harder still; v6 for tasks/v6/, harder again; v3 for tasks/v3/; the retired v1 (all, or a name in tasks/v1/) and v2 (tasks/v2/), kept for their results; cov[:seed[:count]] for the generated coverage questions (300, seed 1)")
     r.add_argument("--tasks", action="append", help="task ids or globs, comma separated (repeatable)")
     r.add_argument("--split", choices=["dev", "holdout", "all"], default="all")
     r.add_argument("--variant", default="baseline", help="a product variant from variants.json")
+    r.add_argument("--cache-type", help="the cache's key and value type in place of the product's for the 4B the bench runs every GGUF as "
+                                        "(f16); a PTQ1_0 file (Bonsai) gets the product's q8_0 unless this says otherwise (local_models::MODELS)")
+    r.add_argument("--server-arg", action="append", help="more llama-server arguments, split on spaces, after the product's "
+                                                          "(repeatable): e.g. MTP's \"--spec-type draft-mtp --spec-draft-n-max 3\"")
     r.add_argument("--parallel", type=int, default=3, help="llama-server slots, so tasks side by side (default 3)")
     r.add_argument("--relay-bin", help=f"the relay binary under test (default {default_relay_bin()})")
     r.add_argument("--turn-timeout", type=float, default=runner.TURN_TIMEOUT)

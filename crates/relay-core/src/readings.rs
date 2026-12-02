@@ -72,7 +72,9 @@ pub fn extras(op: &str, payload: &Value, result: &Value, today: Date) -> Vec<(&'
             let mut reads = vec![("money.lists", json!({}))];
             let period = &result["period"];
             let last = date(s(period, "end_exclusive")).and_then(|d| d.yesterday().ok());
-            if let (true, Some(last)) = (money_back_search(payload, result), last) {
+            // A search's days unsearched: what else went in the same categories, under another
+            // name ("pharma" finds Pharmaprix, not Jean Coutu; bench v4, 2026-12-01).
+            if let (true, Some(last)) = (unsearched_read(payload, result), last) {
                 reads.push(("money.tx.list", json!({"from": s(period, "start"), "to": last.to_string()})));
             }
             // A search with no days reads this budget month alone: "Costco this year" and an entry
@@ -103,10 +105,10 @@ pub fn render(op: &str, payload: &Value, result: &Value, extras: &[Option<Value>
     let text = match op {
         "money.summary" => money_summary(result, [extra(0), extra(1), extra(2)], [extra(3), extra(4)], extra(5), extra(6), extra(7), ctx),
         "money.tx.list" => {
-            // In the order `extras` read them: money back only when the period has an end.
-            let back = money_back_search(payload, result) && date(s(&result["period"], "end_exclusive")).is_some();
-            let ledger = if ledger_search(payload) { extra(if back { 2 } else { 1 }) } else { None };
-            tx_list(payload, result, extra(0), extra(1).filter(|_| back), ledger, ctx)
+            // In the order `extras` read them: the days unsearched only when the period has an end.
+            let unsearched = unsearched_read(payload, result) && date(s(&result["period"], "end_exclusive")).is_some();
+            let ledger = if ledger_search(payload) { extra(if unsearched { 2 } else { 1 }) } else { None };
+            tx_list(payload, result, extra(0), extra(1).filter(|_| unsearched), ledger, ctx)
         }
         "money.lists" => money_lists(result, [extra(0), extra(1), extra(2)], ctx),
         "money.series" => money_series(payload, result, ctx),
@@ -1003,7 +1005,7 @@ fn money_summary(r: &Value, pages: [Option<&Value>; 3], series: [Option<&Value>;
     } else {
         let _ = writeln!(o, "\nBILLS TO PAY (expenses only, next first):");
         for b in &to_pay {
-            let _ = writeln!(o, "- {}: {} on {} ({})", s(b, "name"), m.fmt(int(b, "amount")), day_of(s(b, "next_date"), today), ago_of(s(b, "next_date"), today));
+            let _ = writeln!(o, "- {}: {} on {} ({}{})", s(b, "name"), m.fmt(int(b, "amount")), day_of(s(b, "next_date"), today), ago_of(s(b, "next_date"), today), repeats(b));
         }
         let _ = writeln!(o, "Total of these bills: {}.", m.fmt(to_pay.iter().map(|b| int(b, "amount")).sum()));
         // "If I pay the bills still coming this month": the budget month ends on its own day, not
@@ -1023,7 +1025,7 @@ fn money_summary(r: &Value, pages: [Option<&Value>; 3], series: [Option<&Value>;
         }
     }
     let others: Vec<String> = bills.iter().filter(|b| s(b, "type") != "EXPENSE")
-        .map(|b| format!("{} {} {} on {} ({})", s(b, "name"), m.fmt(int(b, "amount")), word(s(b, "type")), day_of(s(b, "next_date"), today), ago_of(s(b, "next_date"), today)))
+        .map(|b| format!("{} {} {} on {} ({}{})", s(b, "name"), m.fmt(int(b, "amount")), word(s(b, "type")), day_of(s(b, "next_date"), today), ago_of(s(b, "next_date"), today), repeats(b)))
         .collect();
     if !others.is_empty() {
         let _ = writeln!(o, "Scheduled but not bills (income and transfers): {}.", others.join("; "));
@@ -1035,11 +1037,24 @@ fn money_summary(r: &Value, pages: [Option<&Value>; 3], series: [Option<&Value>;
     } else {
         let _ = writeln!(o, "\nGOALS:");
         for g in goals {
-            let _ = writeln!(o, "- {} ({} goal): {} of {}. {}", s(g, "name"), word(s(g, "kind")), m.fmt(int(g, "saved")), m.fmt(int(g, "target")), s(g, "line"));
+            // Its day, so "will I make it by then" has one (bench v4, 2026-12-01: a model without
+            // it read "by the end of June" as a June already gone).
+            let by = date(s(g, "target_date")).map(|d| format!(", by {}", day(d, today))).unwrap_or_default();
+            let _ = writeln!(o, "- {} ({} goal): {} of {}{by}. {}", s(g, "name"), word(s(g, "kind")), m.fmt(int(g, "saved")), m.fmt(int(g, "target")), s(g, "line"));
         }
     }
     let _ = writeln!(o, "\nSingle entries are in money.tx.list.");
     o
+}
+
+/// ", every 2 weeks": how often a scheduled bill repeats, when the ledger says. A projection over
+/// months needs it: a model given only the next date counted a biweekly transfer twice a month
+/// (bench v4, 2026-12-01).
+fn repeats(b: &Value) -> String {
+    match s(b, "every") {
+        "" => String::new(),
+        every => format!(", {every}"),
+    }
 }
 
 /// The last months' spending and income, and each category over the last three months. `start`
@@ -1086,14 +1101,16 @@ fn month_by_month(o: &mut String, pages: [Option<&Value>; 3], series: [Option<&V
     }
     // Oldest first, as a person reads months; each a budget month, named as one ("July" was read
     // as July 1 to 31).
+    // Each month's days are said once, in the heading: on every row they were a fifth of the
+    // preload's Tally part.
+    let mut spans: Vec<String> = Vec::new();
     let months: Vec<(String, Entries)> = pages.iter().enumerate().rev().filter_map(|(i, p)| p.map(|p| (i, p)))
         .map(|(i, p)| {
             let name = ["this month", "last month", "the month before last"][i];
-            let span = match (date(s(&p["period"], "start")), date(s(&p["period"], "end_exclusive")).and_then(|d| d.yesterday().ok())) {
-                (Some(a), Some(b)) => format!(" ({} to {})", a.strftime("%b %-d"), b.strftime("%b %-d")),
-                _ => String::new(),
-            };
-            (format!("{name}{span}"), Entries::of(p))
+            if let (Some(a), Some(b)) = (date(s(&p["period"], "start")), date(s(&p["period"], "end_exclusive")).and_then(|d| d.yesterday().ok())) {
+                spans.push(format!("{name} {} to {}", a.strftime("%b %-d"), b.strftime("%b %-d")));
+            }
+            (name.to_string(), Entries::of(p))
         })
         .collect();
     let mut names: Vec<&str> = months.iter().flat_map(|(_, e)| e.by_category.iter().map(|(n, _, _)| n.as_str())).collect();
@@ -1102,7 +1119,7 @@ fn month_by_month(o: &mut String, pages: [Option<&Value>; 3], series: [Option<&V
     if names.is_empty() {
         return;
     }
-    let _ = writeln!(o, "SPENT BY CATEGORY, BUDGET MONTH BY BUDGET MONTH (oldest first):");
+    let _ = writeln!(o, "SPENT BY CATEGORY, BUDGET MONTH BY BUDGET MONTH (oldest first; {}):", spans.join(", "));
     let n = months.len() as i64;
     for name in names {
         let cells: Vec<String> = months.iter().enumerate().map(|(i, (month, e))| {
@@ -1169,6 +1186,8 @@ fn is_cash(account: &Value) -> bool {
 
 /// A range of days longer than this is added up by month, not by week and day.
 const LONG_RANGE_DAYS: i64 = 62;
+/// Over a long range, the weeks and the days that cost the most: how many of each.
+const TOP_SPANS: usize = 3;
 /// The most entries a list of them writes out one by one: a range of a year would fill a small
 /// model's context with lines its figures already add up.
 const LISTED_ENTRIES: usize = 80;
@@ -1224,10 +1243,59 @@ fn put_aside(rows: &[Value], lists: Option<&Value>, m: &Money) -> Option<String>
 const MONEY_BACK_WORDS: &[&str] = &["refund", "return", "rembours", "retour", "money back", "reimburs", "cashback", "remise"];
 
 /// A list searched for money back: by one of [`MONEY_BACK_WORDS`], or the Refunds category.
+/// Whether a money.tx.list page is read again without its query: a search for money back, or any
+/// search by words.
+fn unsearched_read(payload: &Value, result: &Value) -> bool {
+    money_back_search(payload, result) || payload["query"].as_str().is_some_and(|q| !q.trim().is_empty())
+}
+
 fn money_back_search(payload: &Value, result: &Value) -> bool {
     let query = payload["query"].as_str().unwrap_or("").to_lowercase();
     MONEY_BACK_WORDS.iter().any(|w| query.contains(w))
         || (payload["category_id"].is_i64() && list(result, "transactions").iter().any(|t| s(t, "category").eq_ignore_ascii_case("Refunds")))
+}
+
+/// "- Not matched by "pharma", these days' other Health spending, by note: Jean Coutu 9, $107.07; …":
+/// what a search by one name leaves out of the same kind of spending. A model asked for the
+/// pharmacy searched "pharma", found Pharmaprix and gave its total alone (bench v4, 2026-12-01).
+/// None when the matches have no category or nothing else shares one.
+fn same_category_others(query: &str, matched: &[Value], all: &[Value], m: &Money) -> Option<String> {
+    const MOST_CATEGORIES: usize = 3;
+    const MOST_NOTES: usize = 8;
+    let ids: Vec<i64> = matched.iter().map(|t| int(t, "id")).collect();
+    let mut cats: Vec<&str> = Vec::new();
+    for t in matched.iter().filter(|t| s(t, "type") == "EXPENSE" && !s(t, "category").is_empty()) {
+        if !cats.contains(&s(t, "category")) {
+            cats.push(s(t, "category"));
+        }
+    }
+    let mut cells = Vec::new();
+    for cat in cats.into_iter().take(MOST_CATEGORIES) {
+        let mut notes: Vec<(String, i64, i64)> = Vec::new();
+        for t in all.iter().filter(|t| s(t, "type") == "EXPENSE" && s(t, "category") == cat && !ids.contains(&int(t, "id"))) {
+            let note = s(t, "note").trim();
+            let note = if note.is_empty() { "(no note)" } else { note };
+            match notes.iter_mut().find(|n| n.0 == note) {
+                Some(n) => {
+                    n.1 += 1;
+                    n.2 += int(t, "amount");
+                }
+                None => notes.push((note.to_string(), 1, int(t, "amount"))),
+            }
+        }
+        if notes.is_empty() {
+            continue;
+        }
+        notes.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+        let more = notes.len().saturating_sub(MOST_NOTES);
+        let mut shown: Vec<String> = notes.iter().take(MOST_NOTES).map(|(n, c, a)| format!("{n} {c}, {}", m.fmt(*a))).collect();
+        if more > 0 {
+            shown.push(format!("{more} more"));
+        }
+        cells.push(format!("{cat}: {}", shown.join("; ")));
+    }
+    (!cells.is_empty()).then(|| format!("- Not matched by \"{query}\", these days' other spending in the same categories, by note (another name may be the same kind of place): {}.",
+        cells.join(" | ")))
 }
 
 /// Money back among `rows`: income in Tally's Refunds category, or filed under a spending one
@@ -1372,6 +1440,11 @@ fn tx_list(payload: &Value, r: &Value, lists: Option<&Value>, unsearched: Option
     }
     let e = Entries::of(r);
     let query = payload["query"].as_str().unwrap_or("").trim();
+    if let Some(all) = unsearched.filter(|_| !query.is_empty()) {
+        if let Some(line) = same_category_others(query, list(r, "transactions"), list(all, "transactions"), &m) {
+            let _ = writeln!(o, "{line}");
+        }
+    }
     if e.rows.is_empty() {
         let _ = writeln!(o, "No entries: {NONE_LOGGED} in {}{}.", period_name(&r["period"], today), if filters.is_empty() { "" } else { " that matches" });
         if let Some(all) = ledger {
@@ -1430,6 +1503,16 @@ fn tx_list(payload: &Value, r: &Value, lists: Option<&Value>, unsearched: Option
             let _ = writeln!(o, "- Smallest expense: {small}.");
         }
     }
+    // "My typical restaurant bill, the median": a model sorted 87 amounts by hand, again and again,
+    // until it ran out of time (bench v5, 2026-12-01).
+    if e.expenses.len() >= 4 {
+        let mut amounts: Vec<i64> = e.expenses.iter().map(|t| int(t, "amount")).collect();
+        amounts.sort_unstable();
+        let n = amounts.len();
+        let median = if n % 2 == 1 { amounts[n / 2] } else { (amounts[n / 2 - 1] + amounts[n / 2] + 1) / 2 };
+        let _ = writeln!(o, "- Typical expense (the median of these {n}: half cost less, half more): {}; the middle half from {} to {}.",
+            m.fmt(median), m.fmt(amounts[n / 4]), m.fmt(amounts[(3 * n) / 4]));
+    }
     // Weeks run Monday to Sunday, cut to the period.
     let mut weeks: Vec<(Date, i64, i64)> = Vec::new();
     let mut days: Vec<(Date, i64, i64)> = Vec::new();
@@ -1447,6 +1530,25 @@ fn tx_list(payload: &Value, r: &Value, lists: Option<&Value>, unsearched: Option
     }
     weeks.sort_by_key(|w| w.0);
     days.sort_by_key(|d| std::cmp::Reverse(d.0));
+    // "Which day of the week do I spend the most": a model grouped 130 entries by hand and ran
+    // out of time (bench v3, 2026-11-29). Only over more than one week, where a weekday is many days.
+    if weeks.len() > 1 {
+        // Weekday (Monday 0) → (sum, entries).
+        let mut weekdays = [(0i64, 0i64); 7];
+        for (d, sum, n) in &days {
+            let w = &mut weekdays[d.weekday().to_monday_zero_offset() as usize];
+            w.0 += sum;
+            w.1 += n;
+        }
+        let mut order: Vec<usize> = (0..7).filter(|&i| weekdays[i].1 > 0).collect();
+        order.sort_by_key(|&i| (std::cmp::Reverse(weekdays[i].0), i));
+        let monday = jiff::civil::date(2024, 1, 1);
+        let shown: Vec<String> = order.iter().map(|&i| {
+            let name = monday.checked_add(jiff::Span::new().days(i as i64)).unwrap_or(monday).strftime("%A").to_string();
+            format!("{name} {} ({})", m.fmt(weekdays[i].0), weekdays[i].1)
+        }).collect();
+        let _ = writeln!(o, "- Spent by day of the week, largest first (all the days asked for added up): {}.", shown.join("; "));
+    }
     // Over a long range of days, weeks and days run to hundreds of figures: months instead.
     let span = match (date(s(&r["period"], "start")), date(s(&r["period"], "end_exclusive"))) {
         (Some(a), Some(b)) => i64::from((b - a).get_days()),
@@ -1491,6 +1593,23 @@ fn tx_list(payload: &Value, r: &Value, lists: Option<&Value>, unsearched: Option
         }).collect();
         if !shown.is_empty() {
             let _ = writeln!(o, "- Income by calendar month, oldest first (entries in brackets, then each category's): {}.", shown.join("; "));
+        }
+        // "The week I spent the most this year": by month alone, a model listed every month again to
+        // add up its weeks, and ran out of time (bench v5, 2026-12-01).
+        let mut top: Vec<&(Date, i64, i64)> = weeks.iter().collect();
+        top.sort_by_key(|w| (std::cmp::Reverse(w.1), w.0));
+        let shown: Vec<String> = top.iter().take(TOP_SPANS).map(|(start, sum, n)| {
+            let end = start.checked_add(jiff::Span::new().days(6)).unwrap_or(*start);
+            format!("{} to {}: {} ({n})", day(*start, today), day(end, today), m.fmt(*sum))
+        }).collect();
+        if !shown.is_empty() {
+            let _ = writeln!(o, "- Weeks (Monday to Sunday, cut to the days asked for) that cost the most, largest first: {}.", shown.join("; "));
+        }
+        let mut top: Vec<&(Date, i64, i64)> = days.iter().collect();
+        top.sort_by_key(|d| (std::cmp::Reverse(d.1), d.0));
+        let shown: Vec<String> = top.iter().take(TOP_SPANS).map(|(d, sum, n)| format!("{} {} ({n})", day(*d, today), m.fmt(*sum))).collect();
+        if !shown.is_empty() {
+            let _ = writeln!(o, "- Days that cost the most, largest first: {}.", shown.join("; "));
         }
         weeks.clear();
         days.clear();
@@ -1927,7 +2046,9 @@ fn session_line(x: &Value, unit: &str, today: Date) -> String {
 }
 
 /// A lift's line: its best set, how often, and its trend.
-fn lift_line(l: &Value, unit: &str, today: Date) -> String {
+/// One lift: its best set, heaviest weight and use; with `change`, its estimated max over the last
+/// 4 weeks against the 4 before, which a list of lifts gives once for all of them instead.
+fn lift_line(l: &Value, unit: &str, today: Date, change: bool) -> String {
     let mut line = format!("- {}:", s(l, "name"));
     match l.get("best").filter(|b| b.is_object()) {
         Some(b) => {
@@ -1965,7 +2086,7 @@ fn lift_line(l: &Value, unit: &str, today: Date) -> String {
         },
     }
     let _ = write!(line, "; done in {} ({}), last on {}", plural(int(l, "sessions"), "workout", "workouts"), plural(int(l, "sets"), "set", "sets"), day_of(s(l, "last_day"), today));
-    if let Some(c) = l["change_pct"].as_f64() {
+    if let Some(c) = l["change_pct"].as_f64().filter(|_| change) {
         let _ = write!(line, "; estimated max over the last 4 weeks vs the 4 before: {}", signed_pct(c));
     }
     line
@@ -2034,11 +2155,12 @@ fn gym_summary(r: &Value, lifts: Option<&Value>, cardio: Option<&Value>, months:
         };
         let counted: Vec<&Value> = rows.iter().filter(|x| x["untracked"] != true).collect();
         let _ = writeln!(o, "THIS YEAR ({}, Jan 1 to today): {}{excluded}.", today.year(), plural(counted.iter().filter(|x| in_year(x)).count() as i64, "counted workout", "counted workouts"));
-        if let Some(line) = weeks_line(&counted, "the first workout", today) {
+        if let Some(line) = weeks_line(&counted, "the first workout", today, None) {
             let _ = writeln!(o, "{line}");
         }
         if counted.len() >= 6 {
-            let _ = writeln!(o, "Counted workouts by kind, all of them: {}.", kinds(&counted));
+            let _ = writeln!(o, "Counted workouts by kind, all of them: {}.", kinds(&counted, unit));
+            let _ = writeln!(o, "Counted workouts by day of the week, all of them: {}.", weekdays(&counted));
         }
     }
     let week = |w: &Value| {
@@ -2086,7 +2208,7 @@ fn gym_summary(r: &Value, lifts: Option<&Value>, cardio: Option<&Value>, months:
         day_of(s(b, "last_before"), today), day_of(s(b, "first_after"), today), int(b, "days"), plural(int(b, "streak_before_weeks"), "week", "weeks"),
     )).collect();
     if !breaks.is_empty() {
-        let _ = writeln!(o, "Longest breaks (last workout before, first one back): {}.", breaks.join("; "));
+        let _ = writeln!(o, "Longest breaks, of {} days or more (last workout before, first one back): {}.", relay_gym::views::MIN_BREAK_DAYS, breaks.join("; "));
     }
     let marked: Vec<String> = list(r, "marked").iter().map(|m| {
         let days: Vec<String> = list(m, "days").iter().filter_map(|d| d.as_str()).map(|d| day_of(d, today)).collect();
@@ -2168,8 +2290,8 @@ fn gym_summary(r: &Value, lifts: Option<&Value>, cardio: Option<&Value>, months:
         let _ = writeln!(o, "\nEVERY LIFT, done most first (best set ever, by estimated 1-rep max):");
         lift_lines(&mut o, all, unit, today);
         if lifts.is_some() {
-            let names: Vec<&str> = all.iter().map(|l| s(l, "name")).collect();
-            let _ = writeln!(o, "These are the only lifts ever logged: {}. Any other lift has never been logged.", names.join(", "));
+            // Named once, above: a second list of the same names was 300 characters of the preload.
+            let _ = writeln!(o, "These {} are the only lifts ever logged: any other lift has never been logged.", all.len());
         }
     }
     let records = list(r, "records");
@@ -2253,18 +2375,32 @@ fn gym_sessions(payload: &Value, r: &Value, unit: &str, ctx: &Ctx) -> String {
         } else {
             String::new()
         };
-        let _ = writeln!(o, "{} in all{counted}; showing {} to {}.", plural(total, "workout", "workouts"), if rows.is_empty() { 0 } else { from + 1 }, from + rows.len() as i64);
+        if rows.is_empty() && from > 0 {
+            // An offset at or past the end read "showing 0 to 50", which a model took for the
+            // same 50 again: say plainly that nothing is past it.
+            let _ = writeln!(o, "{} in all{counted}; none after the first {from}: offset {from} is past the end.", plural(total, "workout", "workouts"));
+        } else {
+            let _ = writeln!(o, "{} in all{counted}; showing {} to {}.", plural(total, "workout", "workouts"), if rows.is_empty() { 0 } else { from + 1 }, from + rows.len() as i64);
+        }
     }
     let counted: Vec<&Value> = rows.iter().filter(|x| x["untracked"] != true).collect();
     if counted.len() >= 6 {
         // "How long does Upper A usually take": each kind added up over every one read, not left
         // to a model averaging the ones it could see (bench v3, 2026-10-30).
-        let _ = writeln!(o, "Counted workouts by kind, every one of these {} read: {}.", rows.len(), kinds(&counted));
+        let _ = writeln!(o, "Counted workouts by kind, every one of these {} read: {}.", rows.len(), kinds(&counted, unit));
+        let _ = writeln!(o, "Counted workouts by day of the week, these {} read: {}.", rows.len(), weekdays(&counted));
         // "I planned 4 a week since I started": the weeks since the first one read.
         if from == 0 && rows.len() as i64 == total {
-            if let Some(line) = weeks_line(&counted, "the first of these", today) {
+            if let Some(line) = weeks_line(&counted, "the first of these", today, last) {
                 let _ = writeln!(o, "{line}");
             }
+        }
+    }
+    // "Which week did I lift the least": with no week's total, a model read every lift's history to
+    // add them up, and ran out of time (bench v5, 2026-12-01).
+    if from == 0 && rows.len() as i64 == total {
+        if let Some(line) = lifted_weeks(&counted, unit, today, first, last) {
+            let _ = writeln!(o, "{line}");
         }
     }
     // A year of workouts one per line filled a small model's context before it could answer
@@ -2282,7 +2418,16 @@ fn gym_sessions(payload: &Value, r: &Value, unit: &str, ctx: &Ctx) -> String {
             format!("{} {n}", if *y == today.year() { first.strftime("%B").to_string() } else { first.strftime("%B %Y").to_string() })
         }).collect();
         let _ = writeln!(o, "Counted workouts by calendar month, these {} read: {}.", rows.len(), cells.join("; "));
-        let _ = writeln!(o, "The newest {shown} of them (fewer days, from and to, list the others):");
+        // "Showing 1 to 51" over 50 lines sent a model looking for the one it could not see (bench v5).
+        let rest = &rows[shown..];
+        let (newest, oldest) = (date(s(&rest[0], "day")), date(s(&rest[rest.len() - 1], "day")));
+        let span = match (oldest, newest) {
+            (Some(a), Some(b)) if a == b => format!(", on {}", day(a, today)),
+            (Some(a), Some(b)) => format!(", from {} to {}", day(a, today), day(b, today)),
+            _ => String::new(),
+        };
+        let _ = writeln!(o, "Listed below: the newest {shown}. Counted above but not listed: {}{span} (from and to over those days list {}):",
+            if rest.len() == 1 { "the oldest one".to_string() } else { format!("the oldest {}", rest.len()) }, if rest.len() == 1 { "it" } else { "them" });
     }
     for x in &rows[..shown] {
         let _ = writeln!(o, "{}", session_line(x, unit, today));
@@ -2291,29 +2436,133 @@ fn gym_sessions(payload: &Value, r: &Value, unit: &str, ctx: &Ctx) -> String {
     o
 }
 
-/// Each kind of workout among `counted`, the most done first: "Upper A 24, 37.9 min on average".
-fn kinds(counted: &[&Value]) -> String {
-    let mut titles: Vec<(&str, i64, i64)> = Vec::new();
+/// Over more than a month of weeks, those with the least and the most lifted (counted workouts
+/// only; a week with none is not one of them): "Lightest weeks ...: Mon Apr 13 8,010 kg (4); ...".
+fn lifted_weeks(counted: &[&Value], unit: &str, today: Date, from: Option<Date>, to: Option<Date>) -> Option<String> {
+    let mut weeks: BTreeMap<Date, (f64, i64)> = BTreeMap::new();
+    for x in counted {
+        let Some(d) = date(s(x, "day").get(..10).unwrap_or("")) else { continue };
+        let w = weeks.entry(monday(d)).or_default();
+        w.0 += x["volume"].as_f64().unwrap_or(0.0);
+        w.1 += 1;
+    }
+    // A week the days asked for cut (from a Thursday, to a Tuesday before today) is not that
+    // week's weight: "from Jan 1" ranked the week of Mon Dec 29 lightest on its Saturday alone, and
+    // a model that saw the Monday elsewhere re-read every workout to check (bench v6, 2026-12-01).
+    let sunday = |m: Date| m.checked_add(jiff::Span::new().days(6)).unwrap_or(m);
+    let cut: Vec<Date> = weeks.keys().copied()
+        .filter(|m| from.is_some_and(|f| *m < f) || to.is_some_and(|t| t < today && sunday(*m) > t)).collect();
+    for m in &cut {
+        weeks.remove(m);
+    }
+    if weeks.len() <= LIFTED_WEEKS * 2 {
+        return None;
+    }
+    let mut order: Vec<(&Date, &(f64, i64))> = weeks.iter().collect();
+    order.sort_by(|a, b| a.1 .0.total_cmp(&b.1 .0).then_with(|| a.0.cmp(b.0)));
+    let cell = |(d, (v, n)): &(&Date, &(f64, i64))| {
+        let now = if monday(today) == **d { ", this week so far" } else { "" };
+        format!("{} {}{}{unit} ({}{now})", day(**d, today), weight(*v), if unit.is_empty() { "" } else { " " }, plural(*n, "workout", "workouts"))
+    };
+    let light: Vec<String> = order.iter().take(LIFTED_WEEKS).map(cell).collect();
+    let heavy: Vec<String> = order.iter().rev().take(3).map(cell).collect();
+    let mut line = format!("Weeks by weight lifted (Monday to Sunday, counted workouts; a week with none is not listed): the lightest {}; the heaviest {}.",
+        light.join("; "), heavy.join("; "));
+    if !cut.is_empty() {
+        let _ = write!(line, " Not ranked, as the days asked for cut {}: {} (from and to over the whole week weigh it).",
+            if cut.len() == 1 { "it" } else { "them" }, cut.iter().map(|m| format!("the week of {}", day(*m, today))).collect::<Vec<_>>().join(", "));
+    }
+    Some(line)
+}
+
+/// Each day of the week among `counted`, Monday first, days with none left out: "which of my
+/// training days do I skip most" read 142 workouts one by one and timed out (bench v5).
+fn weekdays(counted: &[&Value]) -> String {
+    let mut by = [0i64; 7];
+    for x in counted {
+        if let Some(d) = date(s(x, "day").get(..10).unwrap_or("")) {
+            by[d.weekday().to_monday_zero_offset() as usize] += 1;
+        }
+    }
+    let monday = jiff::civil::date(2024, 1, 1);
+    (0..7).filter(|&i| by[i] > 0).map(|i| {
+        format!("{} {}", monday.checked_add(jiff::Span::new().days(i as i64)).unwrap_or(monday).strftime("%A"), by[i])
+    }).collect::<Vec<_>>().join("; ")
+}
+
+/// How many of the lightest weeks a long list of workouts names.
+const LIFTED_WEEKS: usize = 5;
+
+/// Each kind of workout among `counted`, the most done first: "Upper A 24, 37.9 min on average,
+/// 241,320 kg lifted (31.2% of these)". The weight and its share answer "what share of my volume
+/// came from my lower-body days", which had a model add up 134 workouts by hand until its time ran
+/// out (bench v6, 2026-12-01).
+fn kinds(counted: &[&Value], unit: &str) -> String {
+    let mut titles: Vec<(&str, i64, i64, f64)> = Vec::new();
     for x in counted {
         match titles.iter_mut().find(|t| t.0 == s(x, "title")) {
             Some(t) => {
                 t.1 += 1;
                 t.2 += int(x, "minutes");
+                t.3 += num(x, "volume");
             }
-            None => titles.push((s(x, "title"), 1, int(x, "minutes"))),
+            None => titles.push((s(x, "title"), 1, int(x, "minutes"), num(x, "volume"))),
         }
     }
     titles.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    titles.iter().map(|(title, n, minutes)| format!("{title} {n}, {:.1} min on average", *minutes as f64 / *n as f64)).collect::<Vec<_>>().join("; ")
+    let all: f64 = titles.iter().map(|t| t.3).sum();
+    let unit = if unit.is_empty() { String::new() } else { format!(" {unit}") };
+    titles.iter().map(|(title, n, minutes, volume)| {
+        let mut cell = format!("{title} {n}, {:.1} min on average", *minutes as f64 / *n as f64);
+        if all > 0.0 {
+            let _ = write!(cell, ", {}{unit} lifted ({:.1}% of these)", weight(*volume), volume * 100.0 / all);
+        }
+        cell
+    }).collect::<Vec<_>>().join("; ")
 }
 
 /// "From the first of these, Mon Dec 15 2025, to today: 279 days (39.9 weeks), 139 counted
-/// workouts, 3.5 a week": for "I planned 4 a week since I started".
-fn weeks_line(counted: &[&Value], first_is: &str, today: Date) -> Option<String> {
-    let first = counted.iter().filter_map(|x| date(s(x, "day"))).min()?;
+/// workouts, 3.5 a week": for "I planned 4 a week since I started". Then the same in whole weeks,
+/// Monday to Sunday, and this week apart: "39.7 weeks" times a plan is no whole number, and a model
+/// given only that read every workout again to count the weeks itself (bench v3, 2026-11-30).
+fn weeks_line(counted: &[&Value], first_is: &str, today: Date, until: Option<Date>) -> Option<String> {
+    let days_of: Vec<Date> = counted.iter().filter_map(|x| date(s(x, "day"))).collect();
+    let first = *days_of.iter().min()?;
+    // Asked for days that end before today ("from Dec 15 to Mar 22"), the weeks end there too: up
+    // to today, a model read 50 workouts over 39 weeks and went looking for the rest (bench v5).
+    if let Some(end) = until.filter(|e| *e < today && *e >= first) {
+        let days = days_since(first, end) + 1;
+        let mut line = format!("From {first_is}, {}, to {} (the last day asked for): {days} days ({:.1} weeks), {}, {:.1} a week.", day(first, today), day(end, today),
+            days as f64 / 7.0, plural(counted.len() as i64, "counted workout", "counted workouts"), counted.len() as f64 * 7.0 / days as f64);
+        let start = monday(first);
+        let stop = monday(end.checked_add(jiff::Span::new().days(1)).unwrap_or(end));
+        let whole = days_since(start, stop) / 7;
+        if whole > 0 {
+            let before = days_of.iter().filter(|d| **d < stop).count() as i64;
+            let sunday = stop.checked_sub(jiff::Span::new().days(1)).unwrap_or(stop);
+            let _ = write!(line, " In whole weeks, Monday to Sunday: {} from {} to {}, with {} in them", whole, day(start, today), day(sunday, today),
+                plural(before, "counted workout", "counted workouts"));
+            let _ = if stop <= end {
+                write!(line, "; the days after, {} to {}, {}.", day(stop, today), day(end, today), counted.len() as i64 - before)
+            } else {
+                write!(line, ".")
+            };
+        }
+        return Some(line);
+    }
     let days = days_since(first, today) + 1;
-    Some(format!("From {first_is}, {}, to today: {days} days ({:.1} weeks), {}, {:.1} a week.", day(first, today), days as f64 / 7.0,
-        plural(counted.len() as i64, "counted workout", "counted workouts"), counted.len() as f64 * 7.0 / days as f64))
+    let mut line = format!("From {first_is}, {}, to today: {days} days ({:.1} weeks), {}, {:.1} a week.", day(first, today), days as f64 / 7.0,
+        plural(counted.len() as i64, "counted workout", "counted workouts"), counted.len() as f64 * 7.0 / days as f64);
+    let (start, this) = (monday(first), monday(today));
+    let whole = days_since(start, this) / 7;
+    if whole > 0 {
+        let before = days_of.iter().filter(|d| **d < this).count() as i64;
+        let sunday = this.checked_sub(jiff::Span::new().days(1)).unwrap_or(this);
+        let _ = write!(line, " In whole weeks, Monday to Sunday: {} from {} to {}, with {} in them; this week so far (from {}), {}.",
+            whole, day(start, today), day(sunday, today), plural(before, "counted workout", "counted workouts"), day(this, today),
+            counted.len() as i64 - before);
+    }
+    Some(line)
 }
 
 fn gym_session(r: &Value, ctx: &Ctx) -> String {
@@ -2411,7 +2660,8 @@ fn moved_line(o: &mut String, pairs: &[(&Value, &Value)], today: Date) {
 
 fn lift_lines(o: &mut String, rows: &[Value], unit: &str, today: Date) {
     for l in rows {
-        let _ = writeln!(o, "{}", lift_line(l, unit, today));
+        // Each lift's change is in "Most improved first" below, all of them in one line.
+        let _ = writeln!(o, "{}", lift_line(l, unit, today, false));
     }
     moved_line(o, &moved_to(rows), today);
     let heaviest = rows.iter().filter_map(|l| l.get("heaviest").or(l.get("best")).filter(|b| b.is_object()).map(|b| (l, b))).max_by(|a, b| num(a.1, "weight").total_cmp(&num(b.1, "weight")));
@@ -2435,7 +2685,7 @@ fn gym_lift(r: &Value, lifts: Option<&Value>, ctx: &Ctx) -> String {
     let unit = s(r, "unit");
     let mut o = String::new();
     let _ = writeln!(o, "AVEX LIFT HISTORY (weights in {unit}), from their Avex export. {}", today_line(today));
-    let _ = writeln!(o, "{}", lift_line(&r["row"], unit, today));
+    let _ = writeln!(o, "{}", lift_line(&r["row"], unit, today, true));
     let name = s(&r["row"], "name");
     let moved: Vec<_> = lifts.map(|l| moved_to(list(l, "lifts"))).unwrap_or_default().into_iter().filter(|(from, _)| s(from, "name") == name).collect();
     moved_line(&mut o, &moved, today);
@@ -2777,7 +3027,8 @@ mod tests {
         found["transactions"] = json!([tx(132, "INCOME", 8640, "2026-10-03", Some("Refunds"), "Air Transat")]);
         let asked = json!({"from": "2026-10-01", "query": "refund"});
         assert_eq!(extras("money.tx.list", &asked, &found, ctx().today)[1], ("money.tx.list", json!({"from": "2026-10-01", "to": "2026-10-31"})));
-        assert_eq!(extras("money.tx.list", &json!({"query": "metro", "from": "2026-10-01"}), &found, ctx().today).len(), 1, "only a search for money back");
+        assert_eq!(extras("money.tx.list", &json!({"query": "metro", "from": "2026-10-01"}), &found, ctx().today).len(), 2, "any search reads its days again");
+        assert_eq!(extras("money.tx.list", &json!({"from": "2026-10-01"}), &found, ctx().today).len(), 1, "not a page with no search");
         let lists = json!({"categories": [{"id": 7, "name": "Shopping", "kind": "EXPENSE"}, {"id": 9, "name": "Refunds", "kind": "INCOME"}]});
         let text = render("money.tx.list", &asked, &found, &[Some(lists), Some(all)], &ctx()).unwrap();
         let line = "- Money back over these days, whatever the search matched (refunds and returns: income in Refunds, or filed under a spending category, noted in any language): \
@@ -2852,10 +3103,28 @@ mod tests {
         let text = render("money.tx.list", &json!({"from": "2026-01-01"}), &r, &[], &ctx()).unwrap();
         assert!(text.contains("- Spent (all expenses added up): $1,000.00"), "{text}");
         assert!(text.contains("- Spent by calendar month, oldest first (cut to the days asked for): January $160.00 (16); February $140.00 (14);"), "{text}");
-        assert!(!text.contains("Spent by week") && !text.contains("Spent by day"), "{text}");
+        assert!(!text.contains("Spent by week") && !text.contains("Spent by day,"), "{text}");
+        // Every other day from a Thursday: Thursdays and Saturdays come round once more.
+        assert!(text.contains("- Spent by day of the week, largest first (all the days asked for added up): Thursday $150.00 (15); Saturday $150.00 (15); \
+                               Monday $140.00 (14); Tuesday $140.00 (14); Wednesday $140.00 (14); Friday $140.00 (14); Sunday $140.00 (14).\n"), "{text}");
         assert!(text.contains("- Income by calendar month, oldest first (entries in brackets, then each category's): January $4,825.00 (2: Salary $4,825.00 (2))."), "{text}");
         assert!(text.contains("ENTRIES, the newest 80 of 102"), "{text}");
         assert!(text.contains("- #1099 ") && !text.contains("- #1019 "), "the newest are listed: {text}");
+        // The weeks and days that cost the most, though not every week is listed: Thu Jan 1 and Sat
+        // Jan 3 make a week of two, and the first full week (Mon Jan 5) holds Mon, Wed, Fri, Sun.
+        assert!(text.contains("- Weeks (Monday to Sunday, cut to the days asked for) that cost the most, largest first: Mon Jan 5 to Sun Jan 11: $40.00 (4); "), "{text}");
+        assert!(text.contains("- Days that cost the most, largest first: Thu Jan 1 $10.00 (1); Sat Jan 3 $10.00 (1); Mon Jan 5 $10.00 (1).\n"), "{text}");
+        assert!(text.contains("- Typical expense (the median of these 100: half cost less, half more): $10.00; the middle half from $10.00 to $10.00.\n"), "{text}");
+    }
+
+    /// "My typical restaurant bill": the median, not left to a model sorting them by hand.
+    #[test]
+    fn entries_name_their_median() {
+        let rows: Vec<Value> = [500, 1200, 1675, 2300, 9000].iter().enumerate()
+            .map(|(i, a)| tx(10 + i as i64, "EXPENSE", *a, &format!("2026-10-0{}", i + 1), Some("Dining"), "")).collect();
+        let r = json!({"period": {"start": "2026-10-01", "end_exclusive": "2026-11-01"}, "income": 0, "spent": 14675, "transactions": rows});
+        let text = render("money.tx.list", &json!({}), &r, &[], &ctx()).unwrap();
+        assert!(text.contains("- Typical expense (the median of these 5: half cost less, half more): $16.75; the middle half from $12.00 to $23.00.\n"), "{text}");
     }
 
     fn summary() -> Value {
@@ -2876,9 +3145,9 @@ mod tests {
                          {"id": 2, "name": "Visa", "type": "CREDIT", "balance": -307867, "archived": false, "registration": null, "institution": ""},
                          {"id": 6, "name": "Old", "type": "CASH", "balance": 0, "archived": true, "registration": null, "institution": ""}],
             "bills": [{"id": 2, "name": "Hydro", "amount": 7840, "type": "EXPENSE", "next_date": "2026-10-18", "days_until": 3},
-                      {"id": 7, "name": "Salary", "amount": 215000, "type": "INCOME", "next_date": "2026-10-28", "days_until": 13},
+                      {"id": 7, "name": "Salary", "amount": 215000, "type": "INCOME", "next_date": "2026-10-28", "days_until": 13, "every": "every 2 weeks"},
                       {"id": 1, "name": "Rent", "amount": 135000, "type": "EXPENSE", "next_date": "2026-11-01", "days_until": 17}],
-            "goals": [{"id": 2, "name": "Lisbon trip", "kind": "SAVINGS", "target": 240000, "saved": 70000, "line": "$283 a month for 6 months"}],
+            "goals": [{"id": 2, "name": "Lisbon trip", "kind": "SAVINGS", "target": 240000, "saved": 70000, "line": "$283 a month for 6 months", "target_date": "2027-04-15"}],
         })
     }
 
@@ -2937,7 +3206,7 @@ mod tests {
         assert!(text.contains("MORE ENTRIES THAN ARE LISTED: only the newest 2000 are listed.") && text.contains("- Spent (all expenses added up): $99,999.00\n- Income: $88,888.00\n"), "{text}");
         assert!(!render("money.tx.list", &asked, &page(), &[None], &ctx()).unwrap().contains("MORE ENTRIES"), "a page under its limit is whole");
         // And a whole-ledger search that matches more than it lists.
-        let text = render("money.tx.list", &json!({"query": "café"}), &json!({"period": page()["period"], "transactions": []}), &[None, Some(all)], &ctx()).unwrap();
+        let text = render("money.tx.list", &json!({"query": "café"}), &json!({"period": page()["period"], "transactions": []}), &[None, None, Some(all)], &ctx()).unwrap();
         assert!(text.contains("matching \"café\": more than 2000 entries. Spent: $99,999.00. Income: $88,888.00."), "{text}");
     }
 
@@ -2976,16 +3245,36 @@ mod tests {
         assert!(text.contains("- Pay (Salary) per pay, the whole ledger: $2,412.50 since Tue Mar 10 (every month, 12 a year): no raise or cut logged.\n"), "{text}");
     }
 
+    /// "The pharmacy" searched as "pharma" finds Pharmaprix: the same days' other Health spending
+    /// is named beside it, so Jean Coutu is not left out.
+    #[test]
+    fn a_search_names_what_else_went_in_its_categories() {
+        let found = json!({"period": {"start": "2026-01-01", "end_exclusive": "2026-09-19"},
+                           "transactions": [tx(1, "EXPENSE", 1503, "2026-02-01", Some("Health"), "Pharmaprix")]});
+        let all = json!({"transactions": [tx(1, "EXPENSE", 1503, "2026-02-01", Some("Health"), "Pharmaprix"),
+                                          tx(2, "EXPENSE", 2210, "2026-03-04", Some("Health"), "Jean Coutu"),
+                                          tx(3, "EXPENSE", 1000, "2026-04-04", Some("Health"), "Jean Coutu"),
+                                          tx(4, "EXPENSE", 7200, "2026-04-05", Some("Health"), "Bloc Shop"),
+                                          tx(5, "EXPENSE", 9000, "2026-04-06", Some("Dining"), "Damas")]});
+        let asked = json!({"query": "pharma", "from": "2026-01-01"});
+        let text = render("money.tx.list", &asked, &found, &[None, Some(all)], &ctx()).unwrap();
+        assert!(text.contains("- Not matched by \"pharma\", these days' other spending in the same categories, by note (another name may be the same kind of place): \
+            Health: Bloc Shop 1, $72.00; Jean Coutu 2, $32.10.\n"), "{text}");
+        assert!(!text.contains("Damas"), "{text}");
+        let alone = json!({"transactions": [tx(1, "EXPENSE", 1503, "2026-02-01", Some("Health"), "Pharmaprix")]});
+        assert!(!render("money.tx.list", &asked, &found, &[None, Some(alone)], &ctx()).unwrap().contains("Not matched by"));
+    }
+
     /// "Costco this year" and an entry from months ago: a search with no days reads this budget
     /// month, and the same search over the whole ledger beside it.
     #[test]
     fn a_search_with_no_days_also_reads_the_whole_ledger() {
         let asked = json!({"query": "costco"});
-        assert_eq!(extras("money.tx.list", &asked, &page(), ctx().today)[1], ("money.tx.list", json!({"from": "1970-01-01", "query": "costco"})));
+        assert_eq!(extras("money.tx.list", &asked, &page(), ctx().today)[2], ("money.tx.list", json!({"from": "1970-01-01", "query": "costco"})));
         let none = json!({"period": page()["period"], "transactions": []});
         let all = json!({"transactions": [tx(150, "EXPENSE", 17168, "2026-09-06", Some("Groceries"), "Costco"), tx(120, "EXPENSE", 23019, "2026-01-04", Some("Groceries"), "Costco"),
                                           tx(40, "EXPENSE", 19000, "2025-12-07", Some("Groceries"), "Costco")]});
-        let text = render("money.tx.list", &asked, &none, &[None, Some(all)], &ctx()).unwrap();
+        let text = render("money.tx.list", &asked, &none, &[None, None, Some(all)], &ctx()).unwrap();
         for want in [
             "No entries: none logged in Tally in October 2026 (Oct 1 to Oct 31) that matches.\n",
             "IN THE WHOLE LEDGER (every entry ever, not only this budget month), matching \"costco\": 3 entries: 3 expenses, 0 incomes, 0 transfers.\n",
@@ -2996,7 +3285,7 @@ mod tests {
         ] {
             assert!(text.contains(want), "missing {want:?} in\n{text}");
         }
-        let nothing = render("money.tx.list", &asked, &none, &[None, Some(json!({"transactions": []}))], &ctx()).unwrap();
+        let nothing = render("money.tx.list", &asked, &none, &[None, None, Some(json!({"transactions": []}))], &ctx()).unwrap();
         assert!(nothing.contains("no entry matches \"costco\" either. Notes are as the person typed them, often in French"), "{nothing}");
     }
 
@@ -3067,15 +3356,15 @@ mod tests {
              Oct 1 to Oct 31 2026 (period_offset 0) so far: spent $2,425.26, income $2,150.00.",
             "HOLIDAYS 2026 (Canada, Québec): New Year's Day Thu Jan 1; Good Friday Fri Apr 3; Easter Monday Mon Apr 6; Victoria Day (Journée des patriotes) Mon May 18; \
              Fête nationale (Saint-Jean) Wed Jun 24; Canada Day Wed Jul 1; Labour Day Mon Sep 7; Thanksgiving Mon Oct 12; Remembrance Day Wed Nov 11; Christmas Fri Dec 25; Boxing Day Sat Dec 26.",
-            "- Dining: last month (Sep 1 to Sep 30) $90.00; this month (Oct 1 to Oct 31) so far $41.12; these 2 months together $131.12, $65.56 a month on average",
-            "- Housing: last month (Sep 1 to Sep 30) none logged in Tally; this month (Oct 1 to Oct 31) so far $1,350.00",
+            "SPENT BY CATEGORY, BUDGET MONTH BY BUDGET MONTH (oldest first; last month Sep 1 to Sep 30, this month Oct 1 to Oct 31):\n- Dining: last month $90.00; this month so far $41.12; these 2 months together $131.12, $65.56 a month on average",
+            "- Housing: last month none logged in Tally; this month so far $1,350.00",
             "- Visa (credit card): -$3,078.67 owed",
             "- NET WORTH, all accounts together: $22,264.30",
             "- Hydro: $78.40 on Sun Oct 18 (in 3 days)",
             "Total of these bills: $1,428.40.",
             "Still to pay before this budget month ends (Sat Oct 31), each at its next date: $78.40 (1 bill). Left to spend after them: $474.74 − $78.40 = $396.34.",
-            "Scheduled but not bills (income and transfers): Salary $2,150.00 income on Wed Oct 28 (in 13 days).",
-            "- Lisbon trip (savings goal): $700.00 of $2,400.00. $283 a month for 6 months",
+            "Scheduled but not bills (income and transfers): Salary $2,150.00 income on Wed Oct 28 (in 13 days, every 2 weeks).",
+            "- Lisbon trip (savings goal): $700.00 of $2,400.00, by Thu Apr 15 2027. $283 a month for 6 months",
         ] {
             assert!(text.contains(want), "missing {want:?} in\n{text}");
         }
@@ -3286,10 +3575,10 @@ mod tests {
             "THIS WEEK (Mon Oct 12 to today), so far: no workouts in this Avex copy, no cardio.",
             "LAST WEEK (Mon Oct 5 to Sun Oct 11): 3 workouts, 36 sets, 46,405 lb lifted, 129 active minutes, no cardio. Workouts: Mon Oct 5 Legs A; Thu Oct 8 Legs A.",
             "TODAY: no workout in this copy. It was exported on Thu Oct 8 at 21:14 (7 days ago), so a workout logged after that would not be here.",
-            "These are the only lifts ever logged: Bench Press, Deadlift, Dips, Pull-up. Any other lift has never been logged.",
+            "These 4 are the only lifts ever logged: any other lift has never been logged.",
             "Last workout: Thu Oct 8 (7 days ago).",
             "Streak: 13 weeks in a row",
-            "Longest breaks (last workout before, first one back): Thu Aug 20 to Sat Sep 5, 16 days, after 6 weeks in a row with a workout.",
+            "Longest breaks, of 5 days or more (last workout before, first one back): Thu Aug 20 to Sat Sep 5, 16 days, after 6 weeks in a row with a workout.",
             "Workouts Avex marks with a type (a deload, a test day…), how many and when: deload 2 (Mon Sep 28, Tue Sep 29; the week of Mon Sep 28 had 2 workouts, 9,000 lb lifted; the week before 3 workouts, 25,344 lb, so 16,344 lb less (64.5% less)); first back 1 (Sat Sep 5).",
             "What the person wrote in Avex (a workout's journal or a lift's note), newest first, the why behind a change: Sat Sep 5, on Dumbbell Bench Press: \"Switched to dumbbells (shoulder).\"; Thu Aug 20, the newest of 2 workouts with it, an untracked workout: \"Hotel gym\".",
             "- Thu Oct 8 18:32 (7 days ago): Legs A, 44 min, 12 sets, 26,185 lb lifted, 4 records; lifts: Back Squat, Leg Press; felt good [id 149]",
@@ -3331,8 +3620,9 @@ mod tests {
         let text = render("gym.summary", &json!({}), &r, &year, &ctx()).unwrap();
         for want in [
             "\nTHIS YEAR (2026, Jan 1 to today): 7 counted workouts, and 1 the person excluded (untracked, not counted).\n",
-            "From the first workout, Mon Dec 15 2025, to today: 305 days (43.6 weeks), 8 counted workouts, 0.2 a week.\n",
-            "Counted workouts by kind, all of them: Legs A 8, 44.0 min on average.\n",
+            "From the first workout, Mon Dec 15 2025, to today: 305 days (43.6 weeks), 8 counted workouts, 0.2 a week. \
+             In whole weeks, Monday to Sunday: 43 from Mon Dec 15 2025 to Sun Oct 11, with 8 counted workouts in them; this week so far (from Mon Oct 12), 0.\n",
+            "Counted workouts by kind, all of them: Legs A 8, 44.0 min on average, 209,480 lb lifted (100.0% of these).\nCounted workouts by day of the week, all of them: Monday 1; Tuesday 2; Wednesday 1; Friday 2; Saturday 1; Sunday 1.\n",
         ] {
             assert!(text.contains(want), "missing {want:?} in\n{text}");
         }
@@ -3354,6 +3644,9 @@ mod tests {
         let r = json!({"sessions": [session(149, "2026-10-08")], "total": 48});
         let text = render("gym.sessions", &json!({"limit": 1}), &r, &[], &ctx()).unwrap();
         assert!(text.contains("48 workouts in all; showing 1 to 1."), "{text}");
+        let r = json!({"sessions": [], "total": 50});
+        let text = render("gym.sessions", &json!({"offset": 50}), &r, &[], &ctx()).unwrap();
+        assert!(text.contains("50 workouts in all; none after the first 50: offset 50 is past the end."), "{text}");
         let r = json!({"sessions": [session(149, "2026-10-08")], "total": 5, "untracked": 1});
         let text = render("gym.sessions", &json!({"from": "2026-10-01", "to": "2026-10-14"}), &r, &[], &ctx()).unwrap();
         assert!(text.contains("Only workouts from Thu Oct 1 to Wed Oct 14.\n5 workouts in all (4 counted, 1 the person excluded in Avex: untracked, marked below, not counted)"), "{text}");
@@ -3361,10 +3654,29 @@ mod tests {
         let mut year: Vec<Value> = (0..60).map(|i| session(100 + i, &jiff::civil::date(2026, 10, 14).checked_sub(jiff::Span::new().days(3 * i)).unwrap().to_string())).collect();
         year[0]["untracked"] = json!(true);
         let text = render("gym.sessions", &json!({"from": "2026-01-01", "limit": 500}), &json!({"sessions": year, "total": 60, "untracked": 1}), &[], &ctx()).unwrap();
-        assert!(text.contains("Counted workouts by calendar month, these 60 read: April 4; May 10; June 10; July 11; August 10; September 10; October 4.\nThe newest 50 of them"), "{text}");
+        assert!(text.contains("Counted workouts by calendar month, these 60 read: April 4; May 10; June 10; July 11; August 10; September 10; October 4.\nListed below: the newest 50. Counted above but not listed: the oldest 10, from Mon Apr 20 to Sun May 17 (from and to over those days list them):"), "{text}");
         assert_eq!(text.matches("[id ").count(), 50, "{text}");
-        assert!(text.contains("Counted workouts by kind, every one of these 60 read: Legs A 59, 44.0 min on average.\n"), "{text}");
-        assert!(text.contains("From the first of these, Mon Apr 20, to today: 179 days (25.6 weeks), 59 counted workouts, 2.3 a week.\n"), "{text}");
+        // Every third day: two workouts a week or three, the untracked one (Oct 14) not counted.
+        assert!(text.contains("Weeks by weight lifted (Monday to Sunday, counted workouts; a week with none is not listed): the lightest \
+            Mon Apr 27 52,370 (2 workouts); Mon May 4 52,370 (2 workouts); Mon May 18 52,370 (2 workouts); Mon May 25 52,370 (2 workouts); \
+            Mon Jun 8 52,370 (2 workouts); the heaviest Mon Oct 5 78,555 (3 workouts); "), "{text}");
+        // From a Wednesday, that week is not ranked on its last days alone.
+        let text = render("gym.sessions", &json!({"from": "2026-04-22", "limit": 500}), &json!({"sessions": year.iter().filter(|x| s(x, "day") >= "2026-04-22").cloned().collect::<Vec<_>>(), "total": 59, "untracked": 1}), &[], &ctx()).unwrap();
+        assert!(text.contains(" Not ranked, as the days asked for cut it: the week of Mon Apr 20 (from and to over the whole week weigh it).\n"), "{text}");
+        assert!(!text.contains("lightest Mon Apr 20"), "{text}");
+        let text = render("gym.sessions", &json!({"from": "2026-01-01", "limit": 500}), &json!({"sessions": year, "total": 60, "untracked": 1}), &[], &ctx()).unwrap();
+        assert!(text.contains("Counted workouts by kind, every one of these 60 read: Legs A 59, 44.0 min on average, 1,544,915 lifted (100.0% of these).\n"), "{text}");
+        assert!(text.contains("From the first of these, Mon Apr 20, to today: 179 days (25.6 weeks), 59 counted workouts, 2.3 a week. \
+            In whole weeks, Monday to Sunday: 25 from Mon Apr 20 to Sun Oct 11, with 59 counted workouts in them; this week so far (from Mon Oct 12), 0.\n"), "{text}");
+        // Asked for days that end before today, the weeks end with them.
+        let spring: Vec<Value> = year.iter().filter(|x| s(x, "day") < "2026-06-01").cloned().collect();
+        let n = spring.len();
+        let text = render("gym.sessions", &json!({"from": "2026-04-01", "to": "2026-05-31", "limit": 500}), &json!({"sessions": spring, "total": n}), &[], &ctx()).unwrap();
+        assert!(text.contains("From the first of these, Mon Apr 20, to Sun May 31 (the last day asked for): 42 days (6.0 weeks), 14 counted workouts, 2.3 a week. \
+            In whole weeks, Monday to Sunday: 6 from Mon Apr 20 to Sun May 31, with 14 counted workouts in them.\n"), "{text}");
+        let text = render("gym.sessions", &json!({"from": "2026-04-01", "to": "2026-05-28", "limit": 500}), &json!({"sessions": spring, "total": n}), &[], &ctx()).unwrap();
+        assert!(text.contains("In whole weeks, Monday to Sunday: 5 from Mon Apr 20 to Sun May 24, with "), "{text}");
+        assert!(text.contains("; the days after, Mon May 25 to Thu May 28, "), "{text}");
         let detail = json!({"row": session(149, "2026-10-08"), "unit": "lb", "journal": "Gym was packed",
                             "exercises": [{"name": "Back Squat", "skipped": false, "was_pr": true, "difficulty": "EASY", "volume": 3990.0, "best_e1rm": 332.5,
                                            "sets": [{"weight": 142.0, "reps": 8, "rpe": null, "kind": "warmup", "best": false}, {"weight": 285.0, "reps": 5, "rpe": 8.0, "kind": "work", "best": true}]},
