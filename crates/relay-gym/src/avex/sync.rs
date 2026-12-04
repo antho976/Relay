@@ -158,7 +158,7 @@ pub const SYNCED_SETTINGS: &[&str] = &[
     // Rest and effort.
     "rest_compound_seconds", "rest_isolation_seconds", "effort_prompt",
     // The schedule.
-    "schedule_weekly", "schedule_mode", "first_day_monday",
+    "schedule_weekly", "schedule_mode", "first_day_monday", "plan_since",
     // Cardio.
     "cardio_weekly_target_min", "cardio_in_plan",
     // The owner.

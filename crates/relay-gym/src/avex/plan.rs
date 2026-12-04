@@ -162,6 +162,10 @@ pub(crate) fn facts(id: &str) -> (String, ExerciseUnit, Option<MuscleGroup>, Str
     }
 }
 
+/// The day the plan has stood since, `YYYY-MM-DD`, when it was read from the history
+/// ([`Avex::adopt_week_from_history`]); empty or absent, the first program's day is used.
+pub const PLAN_SINCE_KEY: &str = "plan_since";
+
 /// The week a history was trained on: each program day on the weekday it was most often done,
 /// the busiest pairing placed first and no weekday given twice. `done` is every finished workout
 /// of the stretch read as (day key, weekday with Monday 0). `None` unless every program day finds
@@ -194,7 +198,10 @@ impl Avex {
     /// The weekly schedule the history itself shows ([`week_from_history`]) over the eight weeks up
     /// to the newest finished workout of the active program's days, for a store that has a program
     /// and workouts but no weekdays (a backup from an app that trained "next day up"). Read only.
-    pub fn schedule_from_history(&self, tz: &jiff::tz::TimeZone) -> Result<Option<[String; 7]>> {
+    ///
+    /// With the week, the day of the first workout it was read from: the plan is taken to have
+    /// stood since then ([`Avex::adopt_week_from_history`]).
+    pub fn schedule_from_history(&self, tz: &jiff::tz::TimeZone) -> Result<Option<([String; 7], jiff::civil::Date)>> {
         let Some(p) = self.program()? else { return Ok(None) };
         let days: Vec<String> = p.days.iter().map(|d| d.day_key.clone()).collect();
         let rows: Vec<(String, i64)> = self.conn.prepare_cached(
@@ -202,11 +209,29 @@ impl Avex {
              WHERE finished_at IS NOT NULL AND is_untracked = 0 AND deleted = 0
                AND started_at >= (SELECT MAX(started_at) FROM session WHERE finished_at IS NOT NULL AND is_untracked = 0 AND deleted = 0) - 56 * 86400000",
         )?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        let done: Vec<(String, usize)> = rows.into_iter().filter_map(|(k, at)| {
-            let d = jiff::Timestamp::from_millisecond(at).ok()?.to_zoned(tz.clone()).date();
-            Some((k, d.weekday().to_monday_zero_offset() as usize))
+        let dated: Vec<(String, jiff::civil::Date)> = rows.into_iter().filter(|(k, _)| days.contains(k)).filter_map(|(k, at)| {
+            Some((k, jiff::Timestamp::from_millisecond(at).ok()?.to_zoned(tz.clone()).date()))
         }).collect();
-        Ok(week_from_history(&days, &done))
+        let done: Vec<(String, usize)> = dated.iter().map(|(k, d)| (k.clone(), d.weekday().to_monday_zero_offset() as usize)).collect();
+        let first = dated.iter().map(|(_, d)| *d).min();
+        Ok(week_from_history(&days, &done).zip(first))
+    }
+
+    /// A store with a program and workouts but no weekdays takes the week its history shows:
+    /// the schedule is written, and [`PLAN_SINCE_KEY`] says the plan has stood since the first
+    /// workout the week was read from, so the calendar and the "N of M planned" counts hold the
+    /// earlier days against it too (without it they start at the day the program row was made,
+    /// the day of the import). Returns the week it set, `None` when it had one or none could be
+    /// read. A schedule written later ([`Avex::set_schedule`]) clears the key: a week picked by
+    /// hand is not held against days trained before it.
+    pub fn adopt_week_from_history(&mut self, tz: &jiff::tz::TimeZone, now: i64) -> Result<Option<[String; 7]>> {
+        if self.schedule()?.is_some() {
+            return Ok(None);
+        }
+        let Some((week, first)) = self.schedule_from_history(tz)? else { return Ok(None) };
+        self.set_schedule(&week, now)?;
+        self.set_setting(PLAN_SINCE_KEY, &first.to_string(), now)?;
+        Ok(Some(week))
     }
 
     /// Writes the weekly schedule: `schedule_weekly` in Kotlin's format, and each active-program
@@ -215,6 +240,11 @@ impl Avex {
     pub fn set_schedule(&mut self, week: &[String; 7], now: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         Avex::set_setting_in(&tx, SCHEDULE_KEY, &encode_schedule(week), now)?;
+        // A week read from the history stood since its first workout; this one stands from now.
+        let held: Option<String> = tx.prepare_cached("SELECT value FROM settings WHERE key = ?1")?.query_row([PLAN_SINCE_KEY], |r| r.get(0)).optional()?;
+        if held.is_some_and(|v| !v.is_empty()) {
+            Avex::set_setting_in(&tx, PLAN_SINCE_KEY, "", now)?;
+        }
         let days: Vec<(i64, String)> = tx.prepare_cached(
             "SELECT pd.id, pd.day_key FROM program_day pd JOIN program p ON p.id = pd.program_id
              WHERE p.id = (SELECT id FROM program WHERE active = 1 AND deleted = 0 ORDER BY updated_at DESC, uid DESC LIMIT 1) AND p.deleted = 0 AND pd.deleted = 0",

@@ -334,14 +334,10 @@ pub struct Summary {
 }
 
 /// After an import: a store with a program and workouts but no weekdays takes the week its history
-/// shows (`Avex::schedule_from_history`), kept as its schedule. Returns the week it set, if any.
+/// shows, with the day the plan has stood since (`Avex::adopt_week_from_history`). Returns the week
+/// it set, if any.
 pub fn week_from_history(a: &mut Avex, tz: &jiff::tz::TimeZone, now: i64) -> Result<Option<[String; 7]>, String> {
-    if a.schedule().map_err(|e| e.to_string())?.is_some() {
-        return Ok(None);
-    }
-    let Some(w) = a.schedule_from_history(tz).map_err(|e| e.to_string())? else { return Ok(None) };
-    a.set_schedule(&w, now).map_err(|e| e.to_string())?;
-    Ok(Some(w))
+    a.adopt_week_from_history(tz, now).map_err(|e| e.to_string())
 }
 
 /// The summary's line for a week read from the history: "Your week: Mon, Wed and Fri, read from
