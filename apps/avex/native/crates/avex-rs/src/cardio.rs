@@ -469,9 +469,9 @@ fn week(cx: &mut Ctx, col: &mut Col, d: &CardioData, tz: &jiff::tz::TimeZone) ->
             col.gap(18.0);
         }
     }
-    // The one key: red, dark words, a plus at its right.
+    // The one key: red, dark words.
     col.gap(22.0);
-    let (kh, tapped) = log_key(cx, X, col.y, W);
+    let (kh, tapped) = kit::light(cx, X, col.y, W, "Log cardio");
     cx.mark("log-cardio", X, col.y, W, kh);
     col.take(kh);
     if tapped {
@@ -503,7 +503,7 @@ fn session_row(cx: &mut Ctx, col: &mut Col, e: &CardioEntry, d: &CardioData, tz:
     let my = y0 + (h - tt.lh() - 3.0 - ln.lh()) / 2.0;
     let nw = cx.c.text_fit(&type_name(&e.kind), mx, my, mw, tt);
     if holds_best(e, &d.progress) {
-        tag(cx.c, mx + nw + 8.0, my + (tt.lh() - tag_h()) / 2.0, "Best");
+        kit::tag(cx.c, mx + nw + 8.0, my + (tt.lh() - kit::tag_h()) / 2.0, "Best");
     }
     cx.c.text_fit(&session_summary(e), mx, my + tt.lh() + 3.0, mw, ln);
     if let Some((v, u)) = &fig {
@@ -518,32 +518,6 @@ fn session_row(cx: &mut Ctx, col: &mut Col, e: &CardioEntry, d: &CardioData, tz:
     cx.tap(X - t::PAD, top, W + 2.0 * t::PAD, col.y - top).then_some(Act::Open(e.id))
 }
 
-/// A filled red tag in dark mono capitals ("BEST", "NEW"), its top-left at (x, y). Returns its width.
-pub fn tag(c: &mut Canvas, x: f32, y: f32, word: &str) -> f32 {
-    let s = tag_style();
-    let w = c.measure(&upper(word), s) + 10.0;
-    c.rect(x, y, w, tag_h(), 3.0, t::ACCENT);
-    c.text(&upper(word), x + 5.0, y + 2.0, s);
-    w
-}
-
-fn tag_style() -> crate::draw::Text { ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::ON_ACCENT) }
-
-fn tag_h() -> f32 { tag_style().lh() + 4.0 }
-
-/// The page's one filled key: the accent, "Log cardio" semibold in dark ink at its left, a drawn
-/// plus at its right. Returns its height and whether it was tapped.
-fn log_key(cx: &mut Ctx, x: f32, y: f32, w: f32) -> (f32, bool) {
-    let tt = ty::t_m().semi().color(t::ON_ACCENT);
-    let h = tt.lh() + 2.0 * kit::KEY_PAD_Y;
-    let body = if cx.pressed(x, y, w, h) { t::ACCENT.mix(t::GROUND, 0.14) } else { t::ACCENT };
-    cx.c.rect(x, y, w, h, t::KEY_R, body);
-    cx.c.text("Log cardio", x + 18.0, y + kit::KEY_PAD_Y, tt);
-    let (pcx, pcy) = (x + w - 18.0 - 7.0, y + h / 2.0);
-    cx.c.rect(pcx - 7.0, pcy - 0.9, 14.0, 1.8, 0.9, t::ON_ACCENT);
-    cx.c.rect(pcx - 0.9, pcy - 7.0, 1.8, 14.0, 0.9, t::ON_ACCENT);
-    (h, cx.tap(x, y, w, h))
-}
 
 fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jiff::tz::TimeZone) -> Option<Act> {
     let empty = d.progress.is_empty();
@@ -641,13 +615,13 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
             .and_then(|f| w.points.iter().position(|q| q.0 == f.date));
         if let Some(i) = best_at {
             let (px, py) = at(&pts[i]);
-            let tw = tag_w(cx.c, "Best");
+            let tw = kit::tag_w(cx.c, "Best");
             let tx = (px - tw / 2.0).clamp(X, X + W - tw);
             // Above the dot when it sits low in the box, else under it.
-            let ty_ = if pts[i].1 > 0.5 { py - 12.0 - tag_h() } else { py + 12.0 };
+            let ty_ = if pts[i].1 > 0.5 { py - 12.0 - kit::tag_h() } else { py + 12.0 };
             // Cut out of the line, so the tag reads as a label and not a crossing.
-            cx.c.rect(tx - 3.0, ty_ - 3.0, tw + 6.0, tag_h() + 6.0, 5.0, t::GROUND);
-            tag(cx.c, tx, ty_, "Best");
+            cx.c.rect(tx - 3.0, ty_ - 3.0, tw + 6.0, kit::tag_h() + 6.0, 5.0, t::GROUND);
+            kit::tag(cx.c, tx, ty_, "Best");
         }
     } else {
         cx.c.dashed(cx0, cy + ch / 2.0, cx0 + cw, cy + ch / 2.0, 3.0, 4.0, 1.0, t::OUTLINE);
@@ -746,9 +720,6 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
     None
 }
 
-/// The width a tag takes.
-fn tag_w(c: &mut Canvas, word: &str) -> f32 { c.measure(&upper(word), tag_style()) + 10.0 }
-
 /// A best: its label over the figure and unit, the date under it with a red NEW tag when it was
 /// set this month. `when` is `(ms, new)`. Returns the column's bottom.
 #[allow(clippy::too_many_arguments)]
@@ -758,7 +729,7 @@ fn best_stat(c: &mut Canvas, x: f32, y: f32, label: &str, figure: &str, unit: &s
     let ls = ty::lab_m().size_to(12.0);
     let dw = c.text(&upper(&day_month(ms, tz)), x, bottom + 6.0, ls);
     if new {
-        tag(c, x + dw + 6.0, bottom + 6.0 + (ls.lh() - tag_h()) / 2.0, "New");
+        kit::tag(c, x + dw + 6.0, bottom + 6.0 + (ls.lh() - kit::tag_h()) / 2.0, "New");
     }
     bottom + 6.0 + ls.lh()
 }

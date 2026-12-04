@@ -184,7 +184,7 @@ pub enum Page {
     Session,
     /// The Coach page (`coach.rs`), over the tabs.
     Coach,
-    /// The Gear page (`gear.rs`), over Train or the Coach page.
+    /// The Gear page (`gear.rs`), over the tabs, the Coach page or Settings.
     Gear,
     /// A lesson (`academy.rs`), over the Academy tab, the Coach page or the Gear page.
     Lesson,
@@ -507,7 +507,7 @@ impl App {
 
     /// Open the Gear page (from Train, or over the Coach page).
     pub fn open_gear(&mut self) {
-        self.gear = Some(crate::gear::Local { from_coach: self.page == Page::Coach, ..Default::default() });
+        self.gear = Some(crate::gear::Local { from: (self.page != Page::Tabs).then_some(self.page), ..Default::default() });
         self.page = Page::Gear;
         self.focus.blur();
         self.ui.reset();
@@ -1042,8 +1042,12 @@ impl App {
             return true;
         }
         if self.page == Page::Gear {
-            let to_coach = self.gear.take().is_some_and(|g| g.from_coach) && self.coach.is_some();
-            self.page = if to_coach { Page::Coach } else { Page::Tabs };
+            // Back where it was opened from, while that page is still open.
+            self.page = match self.gear.take().and_then(|g| g.from) {
+                Some(Page::Coach) if self.coach.is_some() => Page::Coach,
+                Some(Page::Settings) if self.settings.is_some() => Page::Settings,
+                _ => Page::Tabs,
+            };
             self.ui.reset();
             return true;
         }
