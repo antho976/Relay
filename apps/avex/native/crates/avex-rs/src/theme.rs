@@ -26,8 +26,9 @@ pub struct Palette {
     pub accent_wash: Rgba,
     /// Words and glyphs on a filled accent.
     pub on_accent: Rgba,
-    /// The accent as words on the page: the accent itself when it reads (4.5:1), else lifted toward
-    /// the ink until it does. Fills keep the accent.
+    /// The accent as words: the accent itself when it reads at 4.5:1 on the surface (sheets and
+    /// confirms, a step lighter than the page), else lifted toward the ink in tenths until it does.
+    /// Fills keep the accent. Red takes one tenth (#E44F4E: 4.25:1 on the surface before).
     pub accent_text: Rgba,
     /// The page.
     pub ground: Rgba,
@@ -55,7 +56,7 @@ impl Palette {
             accent,
             accent_wash: accent.a(0.15),
             on_accent: ink_on(accent),
-            accent_text: readable_on(accent, ground, 4.5),
+            accent_text: readable_on(accent, surface, 4.5),
             ground,
             surface,
             tile,
@@ -314,12 +315,13 @@ mod palette_tests {
         for (hex, dark) in [(0xE23D3D, true), (0xD4761F, true), (0x8B5A35, false), (0x7A6435, false), (0x6B4535, false)] {
             let p = Palette::new(Rgba::hex(hex), false);
             assert_eq!(p.on_accent == ON_ACCENT_DARK, dark, "{hex:06X}");
-            assert!(contrast(p.accent_text, p.ground) >= 4.5, "{hex:06X} as words");
+            assert!(contrast(p.accent_text, p.surface) >= 4.5, "{hex:06X} as words on a sheet");
             assert!(contrast(p.on_accent, p.accent) >= 3.0, "{hex:06X}'s ink on the button");
         }
-        // Red reads as itself; copper is lifted for words and kept for fills.
+        // Red is lifted a tenth for words (4.25:1 on a sheet as it is); copper more; fills keep both.
         let red = Palette::new(RED, false);
-        assert_eq!(red.accent_text, red.accent);
+        assert_eq!(red.accent_text, RED.mix(INK, 0.1));
+        assert_eq!(Palette::new(Rgba::hex(0xD4761F), false).accent_text, Rgba::hex(0xD4761F), "ember reads as itself");
         let copper = Palette::new(Rgba::hex(0x8B5A35), false);
         assert_ne!(copper.accent_text, copper.accent);
         assert_eq!(copper.accent, Rgba::hex(0x8B5A35));
@@ -334,6 +336,6 @@ mod palette_tests {
         assert_eq!(text_colour(INK), INK, "other colours are left alone");
         assert_eq!(std::thread::spawn(accent).join().unwrap(), RED, "another thread keeps its own");
         set_palette(Palette::default());
-        assert_eq!(text_colour(accent()), accent(), "red reads as itself");
+        assert_eq!(text_colour(accent()), RED.mix(INK, 0.1), "red words are lifted a tenth");
     }
 }

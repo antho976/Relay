@@ -136,6 +136,8 @@ pub struct Local {
     pub connected: bool,
     /// The category open (`None`: the index).
     pub sub: Option<Cat>,
+    /// The Appearance row's summary (the app's look, set each frame).
+    pub look: String,
 }
 
 #[derive(Default, Debug)]
@@ -154,6 +156,8 @@ pub struct Out {
     pub sync: Option<SyncAct>,
     /// Open the Gear page.
     pub gear: bool,
+    /// Open the Appearance page.
+    pub appearance: bool,
     /// A group reset: the group, what puts it back (Undo), the snackbar's words.
     pub reset: Option<(SettingsGroup, Vec<SettingEdit>, String)>,
     /// Write this export and offer it.
@@ -492,6 +496,11 @@ fn index(cx: &mut Ctx, d: &ProfileData, l: &mut Local, phone: Option<Phone>, ser
             y += h;
             if tap {
                 out.gear = true;
+            }
+            let (h, tap) = nav_row(cx, y, "image", "Appearance", &l.look.clone(), "cat:appearance");
+            y += h;
+            if tap {
+                out.appearance = true;
             }
         }
         let (h, tap) = nav_row(cx, y, c.icon(), c.title(), &summary(c, d, phone, server), c.mark());

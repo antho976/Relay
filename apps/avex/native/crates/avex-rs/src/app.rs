@@ -65,6 +65,9 @@ pub trait Host: Send + Sync {
     fn read_health(&self, _request: &str) {}
     /// Hand the shell the week's reminders (`relay_gym::reminder::encode`'s lines; empty: none).
     fn reminders(&self, _list: &str) {}
+    /// The launcher icon to show (`appearance::SKINS`' alias key): Android enables its alias once
+    /// the app goes to the background. Shots and tests record it.
+    fn set_icon(&self, _alias: &str) {}
 }
 
 /// When the host should draw the next frame.
@@ -204,6 +207,8 @@ pub enum Page {
     Photo,
     /// Then and now with the slider, over Profile.
     Compare,
+    /// Appearance (`appearance.rs`), over Settings.
+    Appearance,
 }
 
 /// The coach's snackbar: what was said, Undo's way back (a change that can be put back), its end.
@@ -292,6 +297,12 @@ pub struct App {
     pub lift: Option<crate::lift::Local>,
     lift_from: Page,
     pub settings: Option<crate::settings::Local>,
+    /// The look (accent, theme, icon) and the palette it makes, set in force at each frame;
+    /// Appearance's page; a hue-strip drag's look not kept yet (kept when the finger lifts).
+    pub look: crate::appearance::Look,
+    palette: crate::theme::Palette,
+    pub appearance: Option<crate::appearance::Local>,
+    look_unsaved: bool,
     /// The settings sheet's typed text, by field.
     pub typed: std::collections::HashMap<String, String>,
     /// The photo open full screen; Then and now's slider; their page's scroll.
@@ -395,6 +406,10 @@ impl App {
             lift: None,
             lift_from: Page::Tabs,
             settings: None,
+            look: crate::appearance::Look::default(),
+            palette: crate::theme::Palette::default(),
+            appearance: None,
+            look_unsaved: false,
             typed: std::collections::HashMap::new(),
             photo_open: None,
             compare: crate::photo_view::Compare::default(),
@@ -416,6 +431,8 @@ impl App {
             last_ns: now,
         };
         // Opening is coming to the front: the coach runs, then everything is read.
+        // The look first, so a kept accent is in force before the first frame with data.
+        app.send(Cmd::Look(None));
         app.front();
         app
     }
@@ -508,6 +525,28 @@ impl App {
         self.page = Page::Lift;
         self.ui.reset();
         self.send(Cmd::Lift(id.to_string()));
+    }
+
+    /// Appearance, from Settings' row.
+    pub fn open_appearance(&mut self) {
+        self.appearance = Some(crate::appearance::Local::default());
+        self.page = Page::Appearance;
+        self.notice = None;
+        self.ui.reset();
+    }
+
+    /// A look picked: in force now, kept by the store unless a drag is still going.
+    fn set_look(&mut self, l: crate::appearance::Look, live: bool) {
+        if l.icon != self.look.icon {
+            self.host.set_icon(l.skin().key);
+        }
+        self.palette = l.palette();
+        crate::theme::set_palette(self.palette);
+        self.look = l;
+        self.look_unsaved = live;
+        if !live {
+            self.send(Cmd::Look(Some(self.look.clone())));
+        }
     }
 
     /// On Settings, open the category whose page holds this mark (tests and shot steps name a
@@ -877,6 +916,16 @@ impl App {
                     }
                 }
             }
+            Reply::Look(l) => {
+                // A drag under way wins over an older answer.
+                if !self.look_unsaved {
+                    if l.icon != self.look.icon {
+                        self.host.set_icon(l.skin().key);
+                    }
+                    self.palette = l.palette();
+                    self.look = l;
+                }
+            }
             Reply::Profile(p) => {
                 if self.photos.dir != p.data_dir {
                     self.set_photo_dir(p.data_dir.clone());
@@ -910,6 +959,8 @@ impl App {
                 self.setup.importing = false;
                 self.setup.step = None;
                 self.imported = Some(done.summary);
+                // The import clears the settings: the look on this phone is kept again.
+                self.send(Cmd::Look(Some(self.look.clone())));
                 self.ui.reset();
                 self.answer(Reply::State(s));
             }
@@ -934,6 +985,9 @@ impl App {
             Reply::Erased(s) => {
                 // Nothing of the erased store is put back by a snackbar still up (a reset's Undo).
                 self.snack = None;
+                // The look as the store now holds it (an erase may have taken it with the rest).
+                self.send(Cmd::Look(None));
+                self.appearance = None;
                 self.settings = None;
                 self.page = Page::Tabs;
                 self.tab = Tab::Train;
@@ -1036,6 +1090,8 @@ impl App {
             &mut l.scroll
         } else if let (Page::Settings, Some(l)) = (self.page, &mut self.settings) {
             &mut l.scroll
+        } else if let (Page::Appearance, Some(l)) = (self.page, &mut self.appearance) {
+            &mut l.scroll
         } else if matches!(self.page, Page::Photo | Page::Compare) {
             &mut self.pscroll
         } else if matches!(self.page, Page::Workout | Page::Summary) {
@@ -1083,6 +1139,13 @@ impl App {
         }
         if self.pose_sheet.is_some() {
             self.pose_sheet = None;
+            return true;
+        }
+        if self.page == Page::Appearance {
+            self.appearance = None;
+            self.focus.blur();
+            self.page = if self.settings.is_some() { Page::Settings } else { Page::Tabs };
+            self.ui.reset();
             return true;
         }
         if self.page == Page::Settings {
@@ -1481,6 +1544,7 @@ impl App {
             match self.page {
                 Page::Lift if self.lift.is_some() => return Showing::Lift,
                 Page::Settings if self.settings.is_some() => return Showing::Settings,
+                Page::Appearance if self.appearance.is_some() => return Showing::Appearance,
                 Page::Photo => return Showing::Photo,
                 Page::Compare => return Showing::Compare,
                 _ => {}
@@ -1514,6 +1578,7 @@ impl App {
         self.frame_ns.store(now, std::sync::atomic::Ordering::Relaxed);
         let synced = self.sync_step();
         let answered = self.take_replies() || synced;
+        crate::theme::set_palette(self.palette);
         self.photos.pump(&mut self.canvas);
         if let Some(n) = self.photos.cover_note.take() {
             self.notice = Some(n);
@@ -1556,10 +1621,13 @@ impl App {
         let on_lesson = showing == Showing::Lesson;
         let on_lift = showing == Showing::Lift;
         let on_settings = showing == Showing::Settings;
+        let on_appearance = showing == Showing::Appearance;
         let on_photo = matches!(showing, Showing::Photo | Showing::Compare);
         let scroll = if let (true, Some(l)) = (on_lift, &mut self.lift) {
             &mut l.scroll
         } else if let (true, Some(l)) = (on_settings, &mut self.settings) {
+            &mut l.scroll
+        } else if let (true, Some(l)) = (on_appearance, &mut self.appearance) {
             &mut l.scroll
         } else if on_photo {
             &mut self.pscroll
@@ -1617,6 +1685,7 @@ impl App {
         let mut lesson_out = crate::academy::Out::default();
         let mut lift_out = crate::lift::Out::default();
         let mut set_out = crate::settings::Out::default();
+        let mut ap_out = crate::appearance::Out::default();
         let mut pv_out = crate::photo_view::Out::default();
         let mut profile_act: Option<crate::profile::Act> = None;
         let phone = self.host.phone();
@@ -1646,7 +1715,24 @@ impl App {
                 (Showing::Settings, _) => match self.settings.as_mut() {
                     Some(l) => {
                         l.connected = server.as_ref().is_some_and(|v| v.connected);
+                        l.look = format!("Accent {} · {}", self.look.accent_words(), if self.look.amoled { "AMOLED" } else { "Pearl" });
                         crate::settings::page(&mut cx, pdata.as_ref(), l, phone, health.as_ref(), server.as_ref(), notice.as_deref(), &mut set_out)
+                    }
+                    None => 0.0,
+                },
+                (Showing::Appearance, st) => match self.appearance.as_mut() {
+                    Some(l) => {
+                        let train = match st {
+                            Some(State::Ready { train, .. }) => Some(&**train),
+                            _ => None,
+                        };
+                        let pv = crate::appearance::Preview {
+                            date: train.map_or("", |t| t.date.as_str()),
+                            title: train.map_or("Upper A", |t| t.title.as_str()),
+                            key: train.map_or("Start workout", |t| t.key_words),
+                            week: train.map(|t| &t.week),
+                        };
+                        crate::appearance::page(&mut cx, &self.look, l, &pv, &mut ap_out)
                     }
                     None => 0.0,
                 },
@@ -1804,6 +1890,8 @@ impl App {
         } else if let (true, Some(l)) = (on_lift, &mut self.lift) {
             l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_settings, &mut self.settings) {
+            l.scroll.max = height - view[3];
+        } else if let (true, Some(l)) = (on_appearance, &mut self.appearance) {
             l.scroll.max = height - view[3];
         } else if on_photo {
             self.pscroll.max = height - view[3];
@@ -1988,6 +2076,19 @@ impl App {
                 self.back();
             }
         }
+        if on_appearance {
+            if let Some(l) = ap_out.set.take() {
+                self.set_look(l, ap_out.live);
+            }
+            if ap_out.back {
+                self.back();
+            }
+        }
+        // A hue drag's look is kept once the finger lifts.
+        if self.look_unsaved && !self.ui.busy() {
+            self.look_unsaved = false;
+            self.send(Cmd::Look(Some(self.look.clone())));
+        }
         if on_lift {
             if let Some(id) = lift_out.lesson.take() {
                 self.open_lesson(&id, crate::academy::From::Academy);
@@ -2066,7 +2167,9 @@ impl App {
                 }
                 self.send(Cmd::EraseAll);
             }
-            if set_out.gear {
+            if set_out.appearance {
+                self.open_appearance();
+            } else if set_out.gear {
                 self.open_gear();
             } else if set_out.back {
                 self.back();
@@ -2330,7 +2433,7 @@ impl App {
         // shown or hidden as the frame asked.
         if (tapped && !self.focus.hit)
             || self.focus.enter
-            || (self.focus.id.is_some() && !on_workout && !on_history && !on_gear && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && !on_settings)
+            || (self.focus.id.is_some() && !on_workout && !on_history && !on_gear && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && !on_settings && !on_appearance)
         {
             self.focus.blur();
         }
@@ -2448,6 +2551,7 @@ fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
 enum Showing {
     Lift,
     Settings,
+    Appearance,
     Photo,
     Compare,
     Lesson,

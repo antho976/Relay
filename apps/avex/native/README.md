@@ -238,6 +238,19 @@ window reads nothing again.
   from Avex behind "Replace everything"). Left out per RS_SPEC 9 and the drawing's rows that need
   later stages: haptics, the reminder and quiet hours, holidays, the PC and server link, sore
   spots, likes.
+- **Appearance** (`appearance.rs`, Relay design 52 "ap", opened from Settings by
+  `App::open_appearance`): a live preview of today's card; the accent (the Kotlin app's twelve
+  presets, five showing and "More · 7", or a custom colour from a hue strip or a hex field; no
+  wheel); Match accent to icon (Kotlin `iconAccent`); Monochrome; Pearl or AMOLED; the launcher
+  icon's 24 skins (Avex RS's own, then the Kotlin app's 23 under its `AppIcon` names, art copied
+  from `forge-android/tools/app-icons`). The theme's tokens are functions of one `theme::Palette`,
+  set at start and on each change; words in the accent take its 4.5:1 tint on the surface, and
+  the ink on a filled accent is dark (red, ember) or white (copper, gold, rust) by contrast. Kept
+  under the Kotlin keys (`accent_color_hex`, `accent_enabled`, `amoled_mode`, `app_icon`,
+  `accent_from_icon`), none synced; written back after an import, which clears settings. The
+  icon: one `.icon.<key>` activity-alias each, `Rs` enabled; `AvexActivity.setIcon` keeps the
+  pick and `LauncherIcons.java` swaps aliases in `onStop` after `onUserLeaveHint`, as the Kotlin
+  app's AppIconManager. Step: `appearance`; tests: `flows_appearance.rs`.
 - **Android**: `AvexActivity.takePhoto` (`ActivityResultContracts.TakePicture` into
   `files/progress_photos/cam-*.jpg` through a FileProvider limited to that folder; no CAMERA
   permission, since the app declares none), `pickPhoto` (`PickVisualMedia`, images only; no storage
