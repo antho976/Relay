@@ -69,6 +69,8 @@ pub enum Undo {
     Photo(i64),
     /// A group of settings just reset: what they held.
     Settings(Vec<relay_gym::avex::SettingEdit>),
+    /// A holiday just taken away: its first and last day.
+    Holiday(Date, Date),
 }
 
 #[derive(Clone, Debug, PartialEq)]

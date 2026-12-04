@@ -168,6 +168,8 @@ pub struct Out {
     pub clear: Option<(ClearKind, u32)>,
     /// "Erase everything", confirmed.
     pub erase: bool,
+    /// A holiday taken away: its row, first and last day (the snackbar's Undo sets it again).
+    pub holiday_removed: Option<(i64, jiff::civil::Date, jiff::civil::Date)>,
 }
 
 pub const NAME_FIELD: &str = "set-name";
@@ -314,11 +316,36 @@ pub fn day_words(d: jiff::civil::Date) -> String {
     format!("{} {} {}", SHORT[d.weekday().to_monday_zero_offset() as usize], MONTHS[d.month() as usize - 1], d.day())
 }
 
+/// Whether a holiday's day needs its year said: not this year's, unless it is next January and
+/// the holiday began this year ("Dec 28 to Jan 3").
+fn says_year(d: jiff::civil::Date, start: jiff::civil::Date, today: jiff::civil::Date) -> bool {
+    d.year() != today.year() && !(d.year() == today.year() + 1 && start.year() == today.year())
+}
+
+/// "Dec 24" or "Dec 1 2027" ([`says_year`]).
+fn month_day(d: jiff::civil::Date, start: jiff::civil::Date, today: jiff::civil::Date) -> String {
+    let m = format!("{} {}", MONTHS[d.month() as usize - 1], d.day());
+    if says_year(d, start, today) { format!("{m} {}", d.year()) } else { m }
+}
+
+/// "Dec 24 to Jan 2", each day with its year only when it needs one.
+pub fn range_words(a: jiff::civil::Date, b: jiff::civil::Date, today: jiff::civil::Date) -> String {
+    format!("{} to {}", month_day(a, a, today), month_day(b, a, today))
+}
+
+/// [`day_words`] with the year when [`says_year`] asks for it.
+fn day_words_in(d: jiff::civil::Date, start: jiff::civil::Date, today: jiff::civil::Date) -> String {
+    if says_year(d, start, today) { format!("{} {}", day_words(d), d.year()) } else { day_words(d) }
+}
+
 /// The Holidays row's value: the one running or next, and how many more.
 pub fn holidays_words(h: &[relay_gym::avex::Holiday], today: jiff::civil::Date) -> String {
     let Some(first) = h.first() else { return "None set".into() };
-    let m = |d: jiff::civil::Date| format!("{} {}", MONTHS[d.month() as usize - 1], d.day());
-    let one = if first.start <= today { format!("On holiday to {}", m(first.end)) } else { format!("{} to {}", m(first.start), m(first.end)) };
+    let one = if first.start <= today {
+        format!("On holiday to {}", month_day(first.end, first.start, today))
+    } else {
+        range_words(first.start, first.end, today)
+    };
     match h.len() {
         1 => one,
         n => format!("{one} · {} more", n - 1),
@@ -862,10 +889,11 @@ fn chip(cx: &mut Ctx, x: f32, y: f32, words: &str, on: bool, mark: String) -> (f
     let s = ty::t_s().size_to(15.0);
     let w = cx.c.measure(words, s) + 28.0;
     let h = 36.0;
+    // The one chosen lifted with an ink edge: a sheet's red is its key.
     if on {
-        cx.c.rect(x, y, w, h, t::KEY_R, t::accent_wash());
+        cx.c.rect(x, y, w, h, t::KEY_R, t::tile2());
     }
-    cx.c.outline(x, y, w, h, t::KEY_R, t::HAIR, if on { t::accent() } else { t::outline() });
+    cx.c.outline(x, y, w, h, t::KEY_R, if on { 1.5 } else { t::HAIR }, if on { t::INK } else { t::outline() });
     cx.c.text(words, x + w / 2.0, y + (h - s.lh()) / 2.0, s.center().color(if on { t::INK } else { t::MUTED }));
     cx.mark(mark, x, y - 4.0, w, h + 8.0);
     (w, cx.tap(x, y - 4.0, w, h + 8.0))
@@ -964,8 +992,12 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             for i in 0..7 {
                 let dx = x + i as f32 * (dw + 8.0);
                 let on = days[i];
-                cx.c.rect(dx, y, dw, 44.0, t::KEY_R, if on { t::accent() } else { t::tile() });
-                cx.c.text(LETTERS[i], dx + dw / 2.0, y + (44.0 - ty::t_m().lh()) / 2.0, ty::t_m().semi().center().color(if on { t::on_accent() } else { t::MUTED }));
+                // A day on: lifted with an ink edge, as the chips (the sheet's red is its key).
+                cx.c.rect(dx, y, dw, 44.0, t::KEY_R, if on { t::tile2() } else { t::tile() });
+                if on {
+                    cx.c.outline(dx, y, dw, 44.0, t::KEY_R, 1.5, t::INK);
+                }
+                cx.c.text(LETTERS[i], dx + dw / 2.0, y + (44.0 - ty::t_m().lh()) / 2.0, ty::t_m().semi().center().color(if on { t::INK } else { t::CAP }));
                 cx.mark(format!("weekday:{}", SHORT[i].to_lowercase()), dx, y, dw, 44.0);
                 if cx.tap(dx, y, dw, 44.0) {
                     days[i] = !days[i];
@@ -1144,14 +1176,16 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             let key = ty::t_s().size_to(14.0);
             for h in &d.holidays {
                 let n = (h.end - h.start).get_days() + 1;
-                let words = format!("{} to {} · {n} day{}", day_words(h.start), day_words(h.end), if n == 1 { "" } else { "s" });
+                let words = format!("{} to {} · {n} day{}", day_words_in(h.start, h.start, d.today), day_words_in(h.end, h.start, d.today), if n == 1 { "" } else { "s" });
                 let kh = key.lh() + 14.0;
                 let kw = cx.c.measure("Remove", key) + 26.0;
                 cx.c.text_fit(&words, x + 8.0, y + (52.0 - ns.lh()) / 2.0, w - kw - 24.0, ns);
                 let (_, tapped) = kit::pill(cx, x + w - 8.0, y + (52.0 - kh) / 2.0, "Remove", key);
                 cx.mark(format!("holiday-remove:{}", h.id), x, y, w, 52.0);
                 if tapped || cx.tap(x, y, w, 52.0) {
-                    out.cmds.push(Cmd::RemoveHoliday(h.id));
+                    // The sheet closes so the snackbar, with its Undo, can show.
+                    out.holiday_removed = Some((h.id, h.start, h.end));
+                    l.sheet = None;
                 }
                 y += 52.0;
             }
@@ -1176,7 +1210,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             };
             let mut from = from;
             let mut days = days;
-            let df = step(cx, y, "From", &day_words(from), "holiday-from");
+            let df = step(cx, y, "From", &day_words_in(from, from, d.today), "holiday-from");
             if df != 0 {
                 from = from.checked_add(jiff::Span::new().days(df)).unwrap_or(from).max(d.today);
             }
@@ -1185,7 +1219,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             days = (days + dd).clamp(1, relay_gym::avex::HOLIDAY_MAX_DAYS);
             y += 56.0;
             let to = from.checked_add(jiff::Span::new().days(days - 1)).unwrap_or(from);
-            y += cx.c.para(&format!("To {}. No reminder comes on these days, and the coach reads them as a break, not missed training.", day_words(to)), x + 8.0, y, w - 16.0, cap, 3);
+            y += cx.c.para(&format!("To {}. No reminder comes on these days, and the coach reads them as a break, not missed training.", day_words_in(to, from, d.today)), x + 8.0, y, w - 16.0, cap, 3);
             if Sheet::Holidays(from, days) != sh {
                 l.sheet = Some(Sheet::Holidays(from, days));
             }
@@ -1384,5 +1418,22 @@ mod tests {
         assert_eq!(super::plural(1, "workout"), "1 workout");
         assert_eq!(super::plural(0, "session"), "0 sessions");
         assert_eq!(super::plural(12, "weigh-in"), "12 weigh-ins");
+    }
+}
+
+#[cfg(test)]
+mod holiday_words_tests {
+    use super::*;
+    use jiff::civil::date;
+
+    #[test]
+    fn a_holidays_year_is_said_only_when_it_is_needed() {
+        let today = date(2026, 12, 3);
+        assert_eq!(range_words(date(2026, 12, 24), date(2027, 1, 2), today), "Dec 24 to Jan 2", "into next January from this year");
+        assert_eq!(range_words(date(2026, 12, 1), date(2027, 2, 28), today), "Dec 1 to Feb 28");
+        assert_eq!(range_words(date(2027, 12, 1), date(2027, 12, 8), today), "Dec 1 2027 to Dec 8 2027");
+        assert_eq!(range_words(date(2027, 3, 1), date(2027, 3, 8), today), "Mar 1 2027 to Mar 8 2027");
+        assert_eq!(day_words_in(date(2027, 1, 2), date(2026, 12, 24), today), "Sat Jan 2");
+        assert_eq!(day_words_in(date(2027, 12, 1), date(2027, 12, 1), today), "Wed Dec 1 2027");
     }
 }

@@ -248,12 +248,13 @@ fn chip_style() -> Text { ty::t_m().size_to(15.0).color(t::MUTED) }
 
 fn chip_w(cx: &mut Ctx, words: &str) -> f32 { cx.c.measure(words, chip_style()) + 26.0 }
 
-/// A chip: outlined, the one chosen washed red with an accent edge. Returns its width and tap.
+/// A chip: outlined, the one chosen lifted with an ink edge (the sheet's red is its Save key).
+/// Returns its width and tap.
 fn chip(cx: &mut Ctx, x: f32, y: f32, words: &str, on: bool, mark: &str) -> (f32, bool) {
     let w = chip_w(cx, words);
     if on {
-        cx.c.rect(x, y, w, CHIP_H, t::KEY_R, t::accent().mix(t::surface(), 0.78));
-        cx.c.outline(x, y, w, CHIP_H, t::KEY_R, 1.5, t::accent());
+        cx.c.rect(x, y, w, CHIP_H, t::KEY_R, t::tile2());
+        cx.c.outline(x, y, w, CHIP_H, t::KEY_R, 1.5, t::INK);
     } else {
         cx.c.outline(x, y, w, CHIP_H, t::KEY_R, t::HAIR, t::outline().mix(t::CAP, 0.35));
     }

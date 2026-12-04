@@ -660,8 +660,8 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
     let (fv, fu) = match fastest {
         Some(e) if speed => (rc::speed_per_hour(e.duration_min, e.distance_km, true).map_or("0.0".into(), rc::fmt1), "mph"),
         Some(e) => (rc::pace_per_unit(e.duration_min, e.distance_km, true).unwrap_or_else(|| "0:00".into()), "/mi"),
-        None if speed => ("0.0".into(), "mph"),
-        None => ("0:00".into(), "/mi"),
+        // No session: a pace of 0:00 would be a figure nobody ran; "None" is the honest one.
+        None => ("None".into(), ""),
     };
     let dim = |on: bool| if on { fig } else { fig.color(t::CAP) };
     let b0 = best_stat(cx.c, xs[0], top, if speed { "Best speed" } else { "Best pace" }, &fv, fu, fastest.map(|e| (e.date, month(e.date) == this_month)), dim(fastest.is_some()), tz);

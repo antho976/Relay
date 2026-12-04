@@ -316,9 +316,10 @@ fn stack(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut Out) 
         cx.c.text(&upper(&format!("{} lb each", trim_decimal(plate))), X + W, y + (fs.lh() - ls.lh()) / 2.0, ls.right());
     }
     y += fs.lh() + 12.0;
-    // The plates, one cell each; uncounted, a dozen empty ones.
+    // The plates, one cell each, in ink (the rack above holds the page's red); uncounted, a dozen
+    // empty ones.
     let cells: Vec<Rgba> = match shown {
-        Some(n) if n > 0 => vec![t::accent(); n.min(40) as usize],
+        Some(n) if n > 0 => vec![t::MUTED; n.min(40) as usize],
         _ => vec![t::track(); 12],
     };
     let gap = if cells.len() > 24 { 2.0 } else { 3.0 };

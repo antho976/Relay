@@ -699,6 +699,14 @@ fn a_holiday_is_set_in_settings_listed_and_taken_away() {
     step(&mut a, &mut now, "tap:set:holidays");
     step(&mut a, &mut now, &format!("tap:holiday-remove:{}", h[0].id));
     assert!(a.pdata.as_ref().unwrap().holidays.is_empty());
+    // Not silent: the snackbar says it, and its Undo sets the holiday again.
+    let sn = a.snack.clone().expect("a snackbar");
+    assert_eq!(sn.text, "Holiday removed: Dec 2 to Dec 9");
+    assert!(matches!(sn.undo_profile, Some(crate::profile::Undo::Holiday(..))));
+    step(&mut a, &mut now, "tap:undo");
+    let back = &a.pdata.as_ref().unwrap().holidays;
+    assert_eq!(back.len(), 1);
+    assert_eq!((back[0].start, back[0].end), (date(2026, 12, 2), date(2026, 12, 9)));
 }
 
 #[test]

@@ -2275,6 +2275,11 @@ impl App {
                     self.notice = Some(NO_PICKER.into());
                 }
             }
+            if let Some((id, a, b)) = set_out.holiday_removed.take() {
+                self.send(Cmd::RemoveHoliday(id));
+                let words = format!("Holiday removed: {}", crate::settings::range_words(a, b, self.clock.when(self.last_ns).today));
+                self.snack = Some(Snack { text: words, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Holiday(a, b)), until_ms: now_ms + SNACK_MS });
+            }
             if let Some((g, undo, words)) = set_out.reset.take() {
                 self.send(Cmd::ResetSettings(g));
                 self.snack = Some(Snack { text: words, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Settings(undo)), until_ms: now_ms + SNACK_MS });
@@ -2658,6 +2663,7 @@ fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
                 crate::profile::Undo::Weight(d, lb) => Cmd::LogWeight(*d, *lb),
                 crate::profile::Undo::Photo(id) => Cmd::RestorePhoto(*id),
                 crate::profile::Undo::Settings(list) => Cmd::Settings(list.clone()),
+                crate::profile::Undo::Holiday(a, b) => Cmd::AddHoliday(*a, *b),
             });
         }
     }
