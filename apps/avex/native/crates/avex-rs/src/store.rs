@@ -646,8 +646,8 @@ fn write_one(a: &Avex, data: Option<&std::path::Path>, k: ExportKind, when: &Whe
     let e = |e: relay_gym::avex::AvexError| format!("The export was not made: {}", words(e));
     match k {
         ExportKind::Backup => a.copy_to(&to).map_err(e)?,
-        ExportKind::Workouts => std::fs::write(&to, a.csv_workouts().map_err(e)?).map_err(fail)?,
-        ExportKind::Cardio => std::fs::write(&to, a.csv_cardio().map_err(e)?).map_err(fail)?,
+        ExportKind::Workouts => std::fs::write(&to, a.csv_workouts(&when.tz).map_err(e)?).map_err(fail)?,
+        ExportKind::Cardio => std::fs::write(&to, a.csv_cardio(&when.tz).map_err(e)?).map_err(fail)?,
         ExportKind::Body => std::fs::write(&to, a.csv_body().map_err(e)?).map_err(fail)?,
         ExportKind::Relay => {
             let at = jiff::Timestamp::from_millisecond(when.now).map(|t| t.to_string()).unwrap_or_default();
