@@ -71,9 +71,10 @@ fn num(v: Option<f64>) -> String {
     v.map_or(String::new(), |v| if v.fract() == 0.0 { format!("{v:.0}") } else { format!("{v}") })
 }
 
-/// A millisecond instant as `YYYY-MM-DD HH:MM` in UTC (a spreadsheet reads it as a date).
-fn when(ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ms).map(|t| t.strftime("%Y-%m-%d %H:%M").to_string()).unwrap_or_default()
+/// A millisecond instant as `YYYY-MM-DD HH:MM` on the phone's clock (a spreadsheet reads it as a
+/// date, and an evening session stays on its own day).
+fn when(ms: i64, tz: &jiff::tz::TimeZone) -> String {
+    jiff::Timestamp::from_millisecond(ms).map(|t| t.to_zoned(tz.clone()).strftime("%Y-%m-%d %H:%M").to_string()).unwrap_or_default()
 }
 
 impl Avex {
@@ -128,7 +129,7 @@ impl Avex {
     }
 
     /// Every logged set of every finished workout, oldest first: one row a set.
-    pub fn csv_workouts(&self) -> Result<String> {
+    pub fn csv_workouts(&self, tz: &jiff::tz::TimeZone) -> Result<String> {
         let mut out = String::from("date,workout,exercise,set,weight,weight_lb,reps,rpe,warmup,pr,note\n");
         let mut q = self.conn.prepare_cached(
             "SELECT s.started_at, s.day_key, le.name, ls.set_index, ls.weight_text, ls.weight_lb, ls.reps, ls.rpe, ls.set_type, ls.is_pr, le.note
@@ -155,7 +156,7 @@ impl Avex {
             let (at, day, name, idx, wt, lb, reps, rpe, kind, pr, note) = row?;
             out.push_str(&format!(
                 "{},{},{},{},{},{},{},{},{},{},{}\n",
-                when(at),
+                when(at, tz),
                 field(&day),
                 field(&name),
                 idx + 1,
@@ -172,7 +173,7 @@ impl Avex {
     }
 
     /// Every cardio session, oldest first.
-    pub fn csv_cardio(&self) -> Result<String> {
+    pub fn csv_cardio(&self, tz: &jiff::tz::TimeZone) -> Result<String> {
         let mut out = String::from("date,type,minutes,distance_km,effort,hr_zone,incline_pct,laps,elevation_m,source,note\n");
         let mut q = self.conn.prepare_cached(
             "SELECT date, type, duration_min, distance_km, effort, hr_zone, incline_pct, laps, elevation_m, source, note
@@ -197,7 +198,7 @@ impl Avex {
             let (at, kind, min, km, effort, zone, incline, laps, elev, source, note) = row?;
             out.push_str(&format!(
                 "{},{},{},{},{},{},{},{},{},{},{}\n",
-                when(at),
+                when(at, tz),
                 field(&kind),
                 min,
                 num(km),
@@ -297,8 +298,20 @@ mod tests {
         for k in ClearKind::ALL {
             assert_eq!(a.clear_kind(k, 1_000).unwrap(), 0);
         }
-        assert_eq!(a.csv_workouts().unwrap().lines().count(), 1);
-        assert_eq!(a.csv_cardio().unwrap().lines().count(), 1);
+        assert_eq!(a.csv_workouts(&jiff::tz::TimeZone::UTC).unwrap().lines().count(), 1);
+        assert_eq!(a.csv_cardio(&jiff::tz::TimeZone::UTC).unwrap().lines().count(), 1);
         assert_eq!(a.csv_body().unwrap().lines().count(), 1);
+    }
+
+    #[test]
+    fn an_evening_session_exports_on_its_own_day_in_the_phones_zone() {
+        use super::super::CardioInput;
+        let mut a = Avex::open_in_memory().unwrap();
+        // 23:30 on Saturday 28 November at UTC-5 is 04:30 on the 29th in UTC.
+        let at = jiff::Timestamp::from_second(1_795_926_600).unwrap().as_millisecond();
+        a.log_cardio(&CardioInput { date: at, kind: "run".into(), duration_min: 30, ..Default::default() }, at).unwrap();
+        let tz = jiff::tz::TimeZone::fixed(jiff::tz::offset(-5));
+        let csv = a.csv_cardio(&tz).unwrap();
+        assert!(csv.lines().nth(1).is_some_and(|l| l.starts_with("2026-11-28 23:30,")), "{csv}");
     }
 }
