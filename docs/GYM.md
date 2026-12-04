@@ -44,6 +44,25 @@ its own mutex; the store's lock is never held for it. Tables `meta`, `session`, 
 import replaces every row in one transaction. The engine keeps the loaded history in memory
 (`crate::gym::Shelf`) and every reading is computed from it; the file is what survives a restart.
 
+### The live store: `avex.db` (Avex RS)
+
+Avex RS syncs its own store, row by row, with `gym.sync` (apps/avex/docs/RS_SYNC.md). The PC keeps
+that copy as `avex.db` beside the store (in memory when the store is), behind its own mutex
+(`engine.avex`); only `gym.sync` writes it. **The readings switch to it** once it holds a finished
+workout and at least one device has synced it (`crate::gym::live`, the one function that decides);
+until then they read `gym.db` as before. The history built from it (`Avex::history()`) is kept
+and built again after the next `gym.sync`. From `avex.db`, `gym.summary`'s `imported` names the
+last sync: `exported_at` and `imported_at` are its time (RFC 3339), `file` is `avex.db`,
+`app_version` is empty; `goals` is always empty and `unit` always `lb`. **Session ids change at
+the switch-over**: `gym.session.get` then takes the PC's own `avex.db` ids, so an id kept from
+before (by a thread or an agent) stops resolving. `gym.upload`, `gym.raw`, `gym.import` and
+`gym.reset` stay and still act on `gym.db`, which is then no longer read: harmless.
+
+On the PC, the device that fills `avex.db` is the cloud link (docs/CLOUD.md), listed there as
+`Cloud (<name>)`. It starts merging the store, and stops bringing exports home, once the cloud
+copy's `avex.db` holds a workout or a cardio session; the readings then switch on the first round
+that brings a finished workout.
+
 Weights are kept as Avex keeps them, in pounds, and shown in the person's unit (`unit`, from
 Avex's `useKg`), weights to a tenth and volumes whole.
 
@@ -91,9 +110,12 @@ Avex's `useKg`), weights to a tenth and volumes whole.
 | `gym.series` | any | a chart's numbers (below) |
 | `gym.import` | the person | read an export from a path on the PC; replaces the copy; emits `gym.changed` |
 | `gym.reset` | the person | forget the copy; emits `gym.changed` |
+| `gym.sync` | the person | Avex RS's two-way sync into `avex.db`, as `money.sync`: paged with `limit`, `gym.sync_stale` for a store that changed, `replace` keeps a copy in `avex-backups/` first; emits `gym.changed` when something changed |
 
 Reads are `register_unlocked`. The import is staged: the file is read, parsed and written to
-`gym.db` in `prepare`, outside the store's lock.
+`gym.db` in `prepare`, outside the store's lock. `gym.sync` is staged the same way: the whole
+`Avex::sync_page` (a replace's `VACUUM INTO` included) runs under `avex.db`'s mutex before the
+store's transaction opens, and `finish` only emits.
 
 `gym.series` takes `measure` (`volume`, `sessions`, `sets`, `minutes`, `e1rm`, `top_weight`,
 `cardio_minutes`, `distance`), `by` (`week`, `month`, `session`), `periods` (weeks or months, 12 by

@@ -6,6 +6,7 @@
 //! `gym.changed`, and are the person's alone; a thread's agent reads.
 use crate::registry::{Actors, OpMeta, Scope};
 use crate::{op, Empty};
+use relay_gym::sync_wire::{Change, SyncOut};
 use relay_gym::views::{CardioRow, LiftDetail, LiftRow, Series, SeriesQuery, SessionDetail, SessionRow, Summary};
 
 payload!(#[schemars(rename = "GymSummaryIn")] SummaryIn {
@@ -110,4 +111,27 @@ op!(Raw, "gym.raw", RawIn => RawOut,
 op!(Reset, "gym.reset", Empty => Empty,
     OpMeta::mutation(Scope::Global, 12, "Forget the imported Avex history on this PC; Avex itself is untouched").actors(Actors::UserOnly).emits(&["gym.changed"]));
 
-entries!(SummaryOp, Sessions, SessionGet, Lifts, LiftGet, Cardio, SeriesOp, Import, Upload, Raw, Reset);
+payload!(#[schemars(rename = "GymSyncIn")] SyncIn {
+    /// The device's name, recorded with the time it last synced.
+    pub device: String,
+    /// Erase this copy of Avex's store and take the device's (a copy is kept first): only on the
+    /// owner's explicit choice (apps/avex/docs/RS_SYNC.md, "First sync").
+    pub replace: Option<bool>,
+    /// The cursor this copy returned last time; 0 the first time.
+    pub since: i64,
+    /// The generation this copy returned last time; absent the first time. When this copy is no
+    /// longer that one, the sync is refused with `gym.sync_stale`, and the device takes this copy
+    /// whole (`since: 0`, no generation, no changes).
+    pub generation: Option<String>,
+    /// The device's rows changed since its last sync, and its tombstones.
+    pub changes: Vec<Change>,
+    /// At most this many changes in the answer (1 or more). When more are left, the answer says
+    /// `more: true` and its `cursor` is where this page ended: ask again from there, and apply
+    /// the pages together once `more` is false. Absent, the whole answer at once. A probe
+    /// (`since: 0`, no generation, no changes, `limit: 1`) is answered with `holds` too.
+    pub limit: Option<u32>,
+});
+op!(Sync, "gym.sync", SyncIn => SyncOut,
+    OpMeta::mutation(Scope::Global, 12, "Avex RS's two-way sync (apps/avex/docs/RS_SYNC.md): apply the device's changes, newest edit winning per row, and answer with this copy's changes since the device's cursor").actors(Actors::UserOnly).emits(&["gym.changed"]));
+
+entries!(SummaryOp, Sessions, SessionGet, Lifts, LiftGet, Cardio, SeriesOp, Import, Upload, Raw, Reset, Sync);

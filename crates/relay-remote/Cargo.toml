@@ -11,6 +11,9 @@ relay-bus.workspace = true
 relay-core.workspace = true
 # `Change` and `SyncOut`, the shape of `money.sync`, for the PC's cloud link (cloud.rs).
 relay-money = { workspace = true, features = ["ledger"] }
+# `gym.sync`'s wire and apply order, for the link carrying Avex RS's store (cloud.rs). relay-core
+# already builds relay-gym with `avex`, so this adds no crate to the build.
+relay-gym = { workspace = true, features = ["avex"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
