@@ -285,10 +285,11 @@ pub fn release(cx: &mut Ctx, held: Option<(f32, f32)>) {
 
 // Keys
 
-/// The light primary key: an ink body, its words semibold in the ground's colour, padded 15 above
+/// The primary key (design 52, the old app's heat): an accent body, its words semibold in dark ink
+/// (4.7:1 on the red), padded 15 above
 /// and below. Returns its height and whether it was tapped.
 pub fn light(cx: &mut Ctx, x: f32, y: f32, w: f32, words: &str) -> (f32, bool) {
-    let tt = ty::t_m().semi().color(t::GROUND).center();
+    let tt = ty::t_m().semi().color(t::ON_ACCENT).center();
     let h = tt.lh() + 2.0 * KEY_PAD_Y;
     let pressed = cx.pressed(x, y, w, h);
     cx.c.rect(
@@ -298,9 +299,9 @@ pub fn light(cx: &mut Ctx, x: f32, y: f32, w: f32, words: &str) -> (f32, bool) {
         h,
         t::KEY_R,
         if pressed {
-            t::INK.mix(t::GROUND, 0.12)
+            t::ACCENT.mix(t::GROUND, 0.18)
         } else {
-            t::INK
+            t::ACCENT
         },
     );
     cx.c.text(words, x + w / 2.0, y + KEY_PAD_Y, tt);
@@ -435,6 +436,26 @@ pub fn tabs(cx: &mut Ctx, on: usize) -> Option<usize> {
     }
     cx.c.dy = saved;
     hit.filter(|i| *i != on)
+}
+
+/// A count on tab `i`'s glyph (the Academy's new lessons), filled red with dark ink; nothing at
+/// zero. Draw it after [`tabs`], over the bar: it takes no tap.
+pub fn tab_badge(cx: &mut Ctx, i: usize, n: usize) {
+    if n == 0 {
+        return;
+    }
+    let saved = cx.c.dy;
+    cx.c.dy = 0.0;
+    let y = tabs_area(cx.c)[1];
+    let iw = WIDTH / TABS.len() as f32;
+    let (bx, by) = (iw * i as f32 + iw / 2.0 + 11.0, y + TAB_PAD_TOP + 1.0);
+    let s = ty::lab_s().face(crate::draw::Weight::MonoMedium).color(t::ON_ACCENT).center();
+    let words = if n > 9 { "9+".to_string() } else { n.to_string() };
+    let r = 8.0f32.max(cx.c.measure(&words, s) / 2.0 + 4.0);
+    cx.c.circle(bx, by, r + 2.0, t::GROUND);
+    cx.c.circle(bx, by, r, t::ACCENT);
+    cx.c.text(&words, bx, by - s.lh() / 2.0, s);
+    cx.c.dy = saved;
 }
 
 /// Room over a tab's glyph, and between the glyph and its label.

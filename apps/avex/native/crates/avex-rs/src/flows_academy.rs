@@ -89,8 +89,17 @@ fn on_academy(source: Source) -> (App, u64) {
     (a, now)
 }
 
+/// The first lesson row whose middle is on screen above the tab bar.
+fn row_on_screen(a: &App) -> String {
+    a.ui.marks
+        .iter()
+        .find(|m| m.0.starts_with("lesson:") && m.1[1] > 0.0 && m.1[1] + m.1[3] / 2.0 < 760.0)
+        .map(|m| m.0.clone())
+        .unwrap_or_else(|| panic!("a lesson row on screen: {:?}", marks(a)))
+}
+
 #[test]
-fn the_tab_shows_for_you_from_the_coachs_changes_and_the_course() {
+fn the_tab_opens_on_for_you_then_lists_every_track_with_its_lessons() {
     let (mut a, mut now) = on_academy(Source::CoachDemo(48, 5));
     let r = reads(&a);
     assert_eq!(r.events.iter().filter(|e| e.kind == "completed").count(), 9);
@@ -102,37 +111,78 @@ fn the_tab_shows_for_you_from_the_coachs_changes_and_the_course() {
     for f in &fy {
         assert!(changes.iter().any(|c| crate::coach::lesson_of(c).map(|l| l.id) == Some(f.lesson.id)), "{}", f.lesson.id);
     }
-    // The course picks up at its fourth lesson.
-    assert_eq!(ac::next_course(&r.events).map(|(i, l)| (i, l.id)), Some((3, "training.form")));
+    // The opening slot leads with what the coach points to, then what is unopened, four at most.
+    let feat = d.featured();
+    assert_eq!(feat[0].id, fy[0].lesson.id);
+    assert!(feat.len() <= academy::FEATURE_CAP && feat.len() > 1);
+    // New: pointed to and never opened. The badge counts them.
+    let fresh = d.fresh();
+    assert!(!fresh.is_empty());
+    for l in &fresh {
+        assert!(fy.iter().any(|f| f.lesson.id == l.id) && !ac::state_of(l.id, &r.events).opened, "{}", l.id);
+    }
+    assert_eq!(academy::badge(d), fresh.len());
+    // Every lesson has its row, under its track.
     let m = marks(&a);
-    assert!(m.contains(&"for-you".to_string()) && m.contains(&"course-next".to_string()), "{m:?}");
-    // The card opens its lesson, marked opened through the store; Back returns to the tab.
-    let first = fy[0].lesson.id;
-    tap_mark(&mut a, &mut now, "for-you");
+    assert!(m.contains(&"featured".to_string()), "{m:?}");
+    for l in &ac::LESSONS {
+        assert!(m.contains(&format!("lesson:{}", l.id)), "{}", l.id);
+    }
+    // The opening block opens its lesson, marked opened through the store, and it is new no
+    // more; Back returns to the tab.
+    let first = feat[0].id;
+    let was_fresh = fresh.iter().any(|l| l.id == first);
+    tap_mark(&mut a, &mut now, "featured");
     assert_eq!(a.page, Page::Lesson);
     assert_eq!(a.lesson.as_ref().map(|r| r.id), Some(first));
     frame(&mut a, &mut now);
-    assert!(ac::state_of(first, &reads(&a).events).opened);
+    let r = reads(&a);
+    assert!(ac::state_of(first, &r.events).opened);
+    let d = Data { reads: Some(&r), coach: a.coach_data() };
+    assert_eq!(academy::badge(d), fresh.len() - usize::from(was_fresh));
     assert!(a.back());
     assert_eq!((a.page, a.tab), (Page::Tabs, Tab::Academy));
-    // The course's row opens "Form, range and warming up".
+    // A row opens its own lesson.
     frame(&mut a, &mut now);
-    tap_mark(&mut a, &mut now, "course-next");
-    assert_eq!(a.lesson.as_ref().map(|r| r.id), Some("training.form"));
+    let row = row_on_screen(&a);
+    tap_mark(&mut a, &mut now, &row);
+    assert_eq!(a.lesson.as_ref().map(|r| format!("lesson:{}", r.id)), Some(row));
 }
 
 #[test]
-fn a_fresh_academy_starts_the_course_and_has_nothing_for_you() {
+fn a_fresh_academy_opens_on_the_first_lessons_and_has_nothing_new() {
     let (a, _) = on_academy(Source::CoachDemo(48, 6));
     let r = reads(&a);
     assert!(r.events.is_empty());
+    let d = Data { reads: Some(&r), coach: a.coach_data() };
+    assert!(d.fresh().is_empty());
+    assert_eq!(academy::badge(d), 0);
+    let ids: Vec<&str> = d.featured().iter().map(|l| l.id).collect();
+    let first4: Vec<&str> = ac::LESSONS.iter().take(4).map(|l| l.id).collect();
+    assert_eq!(ids, first4, "unopened, in page order");
     let m = marks(&a);
-    assert!(!m.contains(&"for-you".to_string()), "nothing for you yet: {m:?}");
-    assert!(m.contains(&"course-next".to_string()));
-    assert_eq!(ac::next_course(&r.events).map(|(i, _)| i), Some(0));
-    for t in ["track:training", "track:your-coach", "track:cardio", "track:your-gear"] {
-        assert!(m.contains(&t.to_string()), "{t}");
-    }
+    assert!(m.contains(&"featured".to_string()));
+    assert_eq!(m.iter().filter(|k| k.starts_with("lesson:")).count(), ac::LESSONS.len());
+}
+
+#[test]
+fn the_opening_slot_turns_every_ten_seconds_and_holds_while_scrolled() {
+    let mut h = academy::Hub::default();
+    let s = 1_000_000_000u64;
+    assert_eq!(h.turn(5 * s, 4, false), (0, Some(15 * s)));
+    assert_eq!(h.turn(14 * s, 4, false), (0, Some(15 * s)));
+    assert_eq!(h.turn(15 * s, 4, false), (1, Some(25 * s)));
+    assert_eq!(h.turn(25 * s, 4, false), (2, Some(35 * s)));
+    // Held: it stays, asks for no frame, and gives the lesson a whole turn once let go.
+    assert_eq!(h.turn(30 * s, 4, true), (2, None));
+    assert_eq!(h.turn(36 * s, 4, true), (2, None));
+    assert_eq!(h.turn(37 * s, 4, false), (2, Some(46 * s)));
+    assert_eq!(h.turn(46 * s, 4, false), (3, Some(56 * s)));
+    assert_eq!(h.turn(56 * s, 4, false), (0, Some(66 * s)));
+    // Left for longer than a turn: it starts again on the first.
+    assert_eq!(h.turn(120 * s, 4, false), (0, Some(130 * s)));
+    // One lesson never turns.
+    assert_eq!(h.turn(200 * s, 1, false), (0, None));
 }
 
 #[test]
@@ -230,10 +280,14 @@ fn every_figure_and_drawing_draws_with_ink() {
     let mut keys = 0;
     for l in &ac::LESSONS {
         let hero = crate::sketches::for_lesson(l.id).unwrap_or_else(|| panic!("{} has a drawing", l.id));
-        for (k, place) in [("hero", sketch::FULL), ("thumb", sketch::THUMB)] {
+        let thumb = crate::sketches::thumb(l.id).unwrap_or_else(|| panic!("{} has a miniature", l.id));
+        // A miniature has no words: it is drawn for its tile, not stripped from the hero.
+        assert!(thumb.marks.iter().all(|m| !matches!(m, sketch::Mark::Label { .. })), "{}", l.id);
+        assert_ne!(thumb, hero, "{}", l.id);
+        for (k, s, place, w, h) in [("hero", &hero, sketch::FULL, 342.0, 200.0), ("thumb", &thumb, sketch::THUMB, 72.0, academy::THUMB_H - 16.0)] {
             let before = c.insts.len();
-            sketch::draw(&mut c, &format!("{k}:{}", l.id), &hero, 24.0, 0.0, 342.0, 200.0, place);
-            assert!(c.insts.len() > before, "{k} {} drew nothing", l.id);
+            sketch::draw(&mut c, &format!("{k}:{}", l.id), s, 24.0, 0.0, w, h, place);
+            assert!(c.insts.len() >= before + 3, "{k} {} drew too little", l.id);
         }
         for key in l.figures() {
             keys += 1;
@@ -299,7 +353,8 @@ fn a_figure_slider_moves_by_touch_and_stops_on_whole_values() {
 #[test]
 fn an_open_lesson_asks_for_no_frame_while_nothing_moves() {
     let (mut a, mut now) = on_academy(Source::CoachDemo(48, 5));
-    assert_eq!(frame(&mut a, &mut now), Next::OnInput);
+    // The tab asks for one frame, when its opening slot turns.
+    assert!(matches!(frame(&mut a, &mut now), Next::At(at) if at > now + 9_000_000_000), "the slot's next turn");
     a.script("lesson:training.volume").unwrap();
     frame(&mut a, &mut now);
     frame(&mut a, &mut now);

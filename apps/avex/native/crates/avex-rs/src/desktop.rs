@@ -29,7 +29,7 @@
 //!   `--demo academy` is the coach's demo with the Academy part read (nine lessons, the course at
 //!   three of seven) and `--demo academy-zero` a fresh one (a week of history, no lesson read, no
 //!   coach change yet). The Academy's steps: `academy` (the tab), `lesson:ID` (a lesson open, a
-//!   retired id too), `tap:NAME` on its controls (`for-you`, `course-next`, `track:training`,
+//!   retired id too), `tap:NAME` on its controls (`featured`, a row's `lesson:ID`,
 //!   `next`, `previous`, `figure-slider:N`, `lesson:ID` on the Coach page, `lesson:buy-heavier` on
 //!   the Gear page), and `scroll:N`.
 //! - `--demo watch` (stage 9): `--demo profile` with five weeks of Health Connect readings brought
@@ -219,6 +219,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("--then", true),
     ("--health", true),
     ("--sync", true),
+    ("--insets", true),
 ];
 
 /// `Ok(true)` when help was asked for. `--demo` may be followed by its seed, a bare number.
@@ -388,7 +389,12 @@ fn shot(args: &[String], out: &str, clock: Clock, source: Source) -> Result<(), 
             net: crate::sync_net::Net { dial: Arc::new(crate::sync_net::Offline), http: Arc::new(crate::sync_net::Offline) },
         }),
     );
-    app.resize(w as f32, h as f32, 0.0, 0.0);
+    // `--insets TOP,BOTTOM` (units): a phone's status bar and gesture bar, so a shot shows what
+    // scrolls under them.
+    let (it, ib) = arg(args, "--insets")
+        .and_then(|v| v.split_once(',').map(|(a, b)| (a.trim().parse::<f32>().ok(), b.trim().parse::<f32>().ok())))
+        .map_or((0.0, 0.0), |(a, b)| (a.unwrap_or(0.0), b.unwrap_or(0.0)));
+    app.resize(w as f32, h as f32, it * scale, ib * scale);
     app.tab = tab;
     if let Some(state) = sync_shot.as_deref() {
         pretend_sync(&mut app, state)?;

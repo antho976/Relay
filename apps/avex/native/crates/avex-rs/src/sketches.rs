@@ -633,3 +633,308 @@ pub fn buy_heavier(g: &GearThresholds) -> Sketch {
     s.add(label("lifts past it", 32.0, 16.0, Start));
     s
 }
+
+// ── The contents list's miniatures (Kotlin `AcademyThumbs`) ──────────────────
+//
+// Each lesson's own composition for the row's 84-unit tile, made for its size the way an app icon
+// is: one idea, heavy strokes, the accent in one place, nothing that needs a word. Kotlin's first
+// cut drew the hero with its words stripped, and the owner found that "off": a drawing that only
+// makes sense finished reads as half-loaded without its labels. Ported mark for mark; the three
+// gear lessons are new, in the same grammar.
+
+const INK_W: f32 = 1.9;
+const ACCENT_W: f32 = 1.6;
+const GUIDE_W: f32 = 2.2;
+
+fn t_ink(p: Path) -> Mark {
+    stroke_w(p, Inked, INK_W)
+}
+fn t_accent(p: Path) -> Mark {
+    stroke_w(p, Accent, ACCENT_W)
+}
+fn t_guide(p: Path) -> Mark {
+    stroke_w(p, Guide, GUIDE_W)
+}
+
+fn still(description: &str, marks: impl IntoIterator<Item = Mark>) -> Sketch {
+    let mut s = Sketch::new(description);
+    s.all(marks);
+    s
+}
+
+/// A lesson's miniature (current or retired id); `None` for an unknown one.
+pub fn thumb(id: &str) -> Option<Sketch> {
+    let l = ac::lesson(id)?;
+    Some(match l.id {
+        "training.getting_stronger" => t_stairs(),
+        "training.effort" => t_reserve(),
+        "training.volume" => t_dose_curve(),
+        "training.form" => t_ramp(),
+        "training.recovery" => t_waves(),
+        "training.soreness" => t_two_pains(),
+        "training.protein" => t_plateau(),
+        "coach.how_it_decides" => t_loop(),
+        "coach.readiness" => t_band(),
+        "coach.blocks" => t_phases(),
+        "cardio.zone2" => t_zone(),
+        "cardio.intervals" => t_pulses(),
+        "cardio.your_week" => t_week(),
+        "training.swaps" => t_overlap(),
+        "training.plateaus" => t_stall(),
+        "training.coming_back" => t_rebound(),
+        "training.losing_weight" => t_holding(),
+        "training.body_parts" => t_levels(),
+        ac::GEAR_LIGHT => t_continuum(),
+        ac::GEAR_FIXED => t_ladder(),
+        ac::GEAR_BUY => t_past_line(),
+        _ => return None,
+    })
+}
+
+fn t_stairs() -> Sketch {
+    let steps = line(&[16.0, 88.0, 48.0, 88.0, 48.0, 68.0, 80.0, 68.0, 80.0, 48.0, 112.0, 48.0, 112.0, 26.0, 146.0, 26.0]);
+    still("A staircase climbing to a dot.", [
+        t_guide(line(&[12.0, 96.0, 150.0, 96.0])),
+        area(under(&steps, 16.0, 146.0, 96.0), Inked),
+        t_ink(steps),
+        halo(146.0, 26.0, 6.0),
+    ])
+}
+
+fn t_reserve() -> Sketch {
+    let mut m: Vec<Mark> = (0..7).map(|i| column(22.0 + i as f32 * 14.0, 22.0 + i as f32 * 8.0, 92.0, 9.0, Inked)).collect();
+    m.extend((0..2).map(|i| column(124.0 + i as f32 * 14.0, 78.0 + i as f32 * 6.0, 92.0, 9.0, Guide)));
+    m.push(t_accent(line(&[114.0, 12.0, 114.0, 98.0])));
+    still("Falling columns, a line, two short columns left.", m)
+}
+
+fn t_dose_curve() -> Sketch {
+    let g = |x: f32| 92.0 - 70.0 * (1.0 - (-(x - 16.0) / 36.0).exp());
+    let c = curve(16.0, 148.0, g);
+    still("A curve that rises and flattens, a band where it bends.", [
+        t_guide(line(&[16.0, 12.0, 16.0, 92.0, 148.0, 92.0])),
+        band(56.0, 14.0, 100.0, 92.0, Accent),
+        area(under(&c, 16.0, 148.0, 92.0), Inked),
+        t_ink(c),
+        halo(56.0, g(56.0), 6.0),
+    ])
+}
+
+fn t_ramp() -> Sketch {
+    let xs = [26.0, 54.0, 82.0, 110.0, 138.0];
+    let tops = [76.0, 62.0, 48.0, 35.0, 18.0];
+    let mut m = vec![t_guide(line(&[12.0, 92.0, 150.0, 92.0]))];
+    m.extend((0..5).map(|i| column(xs[i], tops[i], 92.0, 17.0, if i == 4 { Accent } else { Inked })));
+    still("Five columns, each taller.", m)
+}
+
+fn t_waves() -> Sketch {
+    let w = smooth(&[12.0, 74.0, 22.0, 74.0, 38.0, 94.0, 54.0, 58.0, 70.0, 80.0, 90.0, 42.0, 106.0, 64.0, 126.0, 24.0, 148.0, 36.0]);
+    still("A line that dips and climbs higher each time.", [
+        dotted(line(&[12.0, 74.0, 150.0, 74.0])),
+        area(under(&w, 12.0, 148.0, 100.0), Inked),
+        t_ink(w),
+        halo(126.0, 24.0, 6.0),
+    ])
+}
+
+fn t_two_pains() -> Sketch {
+    let hump = smooth(&[14.0, 90.0, 24.0, 70.0, 34.0, 30.0, 44.0, 38.0, 58.0, 76.0, 72.0, 88.0]);
+    let sharp = line(&[88.0, 90.0, 91.0, 34.0, 108.0, 36.0, 114.0, 16.0, 120.0, 34.0, 136.0, 34.0, 142.0, 16.0, 148.0, 32.0]);
+    still("A soft hump beside a sharp spiky line.", [
+        t_guide(line(&[12.0, 92.0, 74.0, 92.0])),
+        t_guide(line(&[86.0, 92.0, 150.0, 92.0])),
+        area(under(&hump, 14.0, 72.0, 92.0), Inked),
+        t_ink(hump),
+        area(under(&sharp, 88.0, 148.0, 92.0), Accent),
+        t_accent(sharp),
+    ])
+}
+
+fn t_plateau() -> Sketch {
+    let b = |x: f32| 92.0 - 68.0 * (1.0 - (-(x - 16.0) / 24.0).exp());
+    let c = curve(16.0, 148.0, b);
+    still("A curve that climbs and goes flat, marked where it flattens.", [
+        t_guide(line(&[16.0, 12.0, 16.0, 92.0, 148.0, 92.0])),
+        area(under(&c, 16.0, 148.0, 92.0), Inked),
+        t_accent(line(&[86.0, 92.0, 86.0, 16.0])),
+        t_ink(c),
+        halo(86.0, b(86.0), 6.0),
+    ])
+}
+
+fn t_loop() -> Sketch {
+    let (cx, cy, r) = (80.0f32, 55.0f32, 38.0f32);
+    let on = |deg: f32| (cx + r * deg.to_radians().cos(), cy + r * deg.to_radians().sin());
+    let mut arcs = Path::default();
+    for from in [-90.0f32, 0.0, 90.0, 180.0] {
+        let (a0, a1) = (from + 16.0, from + 74.0);
+        arcs.arc(cx - r, cy - r, cx + r, cy + r, a0, a1 - a0, true);
+        let (tip, back) = (on(a1), on(a1 - 6.0));
+        arcs.add(&arrow_head(tip.0, tip.1, tip.0 - back.0, tip.1 - back.1, 5.0));
+    }
+    let (top, right, bottom, left) = (on(-90.0), on(0.0), on(90.0), on(180.0));
+    still("Four arrows round a circle, one stop lit.", [
+        t_ink(arcs),
+        ring(top.0, top.1, 5.5, Inked),
+        ring(right.0, right.1, 5.5, Inked),
+        ring(left.0, left.1, 5.5, Inked),
+        halo(bottom.0, bottom.1, 7.0),
+    ])
+}
+
+fn t_band() -> Sketch {
+    let ys = [44.0, 36.0, 48.0, 38.0, 34.0, 46.0, 40.0, 50.0, 78.0];
+    let pts: Vec<f32> = ys.iter().enumerate().flat_map(|(i, y)| [18.0 + i as f32 * 15.5, *y]).collect();
+    let (lx, ly) = (pts[pts.len() - 2], pts[pts.len() - 1]);
+    still("A line inside a band until its last point drops out of it.", [
+        band_r(12.0, 26.0, 150.0, 58.0, Guide, 4.0),
+        t_ink(smooth(&pts)),
+        halo(lx, ly, 6.0),
+    ])
+}
+
+fn t_phases() -> Sketch {
+    let fitness = smooth(&[14.0, 84.0, 60.0, 74.0, 104.0, 64.0, 148.0, 56.0]);
+    let shows = smooth(&[14.0, 94.0, 90.0, 94.0, 118.0, 90.0, 134.0, 70.0, 148.0, 44.0]);
+    still("Four phases over a line that rises at the end.", [
+        band_r(14.0, 14.0, 58.0, 22.0, Guide, 3.0),
+        band_r(62.0, 14.0, 104.0, 22.0, Guide, 3.0),
+        band_r(108.0, 14.0, 124.0, 22.0, Guide, 3.0),
+        band_r(128.0, 14.0, 148.0, 22.0, Accent, 3.0),
+        t_ink(fitness),
+        area(under(&shows, 14.0, 148.0, 98.0), Accent),
+        t_accent(shows),
+        halo(148.0, 44.0, 6.0),
+    ])
+}
+
+fn t_zone() -> Sketch {
+    let hr = smooth(&[14.0, 90.0, 30.0, 80.0, 44.0, 60.0, 64.0, 56.0, 90.0, 58.0, 116.0, 55.0, 148.0, 56.0]);
+    still("A heart-rate line that rises into a band and stays there.", [
+        t_guide(grid_h(&[24.0, 48.0, 64.0, 88.0], 12.0, 150.0)),
+        band(12.0, 48.0, 150.0, 64.0, Accent),
+        area(under(&hr, 14.0, 148.0, 96.0), Inked),
+        t_ink(hr),
+    ])
+}
+
+fn t_pulses() -> Sketch {
+    let mut wave = Path::default();
+    wave.move_to(12.0, 88.0).line_to(26.0, 70.0);
+    let mut fills = Path::default();
+    let mut x = 30.0;
+    for _ in 0..4 {
+        wave.line_to(x, 70.0).line_to(x, 22.0).line_to(x + 14.0, 22.0).line_to(x + 14.0, 70.0);
+        fills.move_to(x, 22.0).line_to(x + 14.0, 22.0).line_to(x + 14.0, 92.0).line_to(x, 92.0).close();
+        x += 28.0;
+        wave.line_to(x, 70.0);
+    }
+    wave.line_to(150.0, 88.0);
+    still("Four hard efforts with easy gaps between.", [
+        t_guide(line(&[12.0, 92.0, 150.0, 92.0])),
+        area(fills, Accent),
+        t_accent(wave),
+    ])
+}
+
+fn t_week() -> Sketch {
+    let day = |i: usize| 22.0 + i as f32 * 19.4;
+    let mut m = vec![t_guide(line(&[12.0, 92.0, 150.0, 92.0]))];
+    for i in [0, 1, 3, 4] {
+        m.push(column(day(i), if i == 1 || i == 4 { 30.0 } else { 44.0 }, 92.0, 9.0, Inked));
+    }
+    let d2 = day(2);
+    m.push(t_accent(smooth(&[d2 - 7.0, 70.0, d2 - 2.5, 60.0, d2 + 2.5, 70.0, d2 + 7.0, 60.0])));
+    let d6 = day(6);
+    m.push(t_accent(line(&[d6 - 6.0, 88.0, d6 - 6.0, 40.0, d6, 40.0, d6, 88.0, d6 + 6.0, 88.0, d6 + 6.0, 40.0])));
+    m.push(ring(day(5), 66.0, 5.0, Inked));
+    still("Seven days: lifting columns, two cardio marks, one day open.", m)
+}
+
+fn t_overlap() -> Sketch {
+    let mut a = Path::default();
+    a.oval(28.0, 24.0, 96.0, 92.0);
+    let mut b = Path::default();
+    b.oval(64.0, 24.0, 132.0, 92.0);
+    still("Two circles and the lens they share.", [t_ink(a), t_ink(b), area(lens(), Accent), halo(80.0, 58.0, 6.0)])
+}
+
+fn t_stall() -> Sketch {
+    let restart = smooth(&[98.0, 52.0, 108.0, 64.0, 122.0, 52.0, 146.0, 26.0]);
+    still("A climb that goes flat, then the step back that gets past it.", [
+        t_guide(line(&[12.0, 96.0, 150.0, 96.0])),
+        t_ink(line(&[16.0, 86.0, 52.0, 52.0, 98.0, 52.0])),
+        area(under(&restart, 98.0, 146.0, 96.0), Accent),
+        t_accent(restart),
+        halo(108.0, 64.0, 6.0),
+    ])
+}
+
+fn t_rebound() -> Sketch {
+    let rebuilt = smooth(&[88.0, 68.0, 98.0, 52.0, 112.0, 40.0, 146.0, 30.0]);
+    still("Built slowly, a dip, rebuilt steeply.", [
+        t_guide(line(&[12.0, 96.0, 150.0, 96.0])),
+        t_ink(smooth(&[16.0, 88.0, 36.0, 72.0, 60.0, 50.0])),
+        dashed(line(&[60.0, 50.0, 88.0, 68.0]), Guide, GUIDE_W),
+        area(under(&rebuilt, 88.0, 146.0, 96.0), Accent),
+        t_accent(rebuilt),
+        halo(101.0, 50.0, 6.0),
+    ])
+}
+
+fn t_holding() -> Sketch {
+    let lift = line(&[16.0, 70.0, 146.0, 70.0]);
+    still("One line coming down, one holding level.", [
+        dashed(line(&[16.0, 24.0, 146.0, 52.0]), Guide, GUIDE_W),
+        area(under(&lift, 16.0, 146.0, 96.0), Inked),
+        t_ink(lift),
+        halo(146.0, 70.0, 6.0),
+    ])
+}
+
+fn t_levels() -> Sketch {
+    still("Four columns: none, a little, the usual, and more.", [
+        t_guide(line(&[12.0, 92.0, 150.0, 92.0])),
+        ghost(30.0, 62.0, 92.0, 20.0),
+        column(64.0, 76.0, 92.0, 20.0, Inked),
+        column(98.0, 54.0, 92.0, 20.0, Inked),
+        column(132.0, 22.0, 92.0, 20.0, Accent),
+        halo(132.0, 22.0, 6.0),
+    ])
+}
+
+/// New: the load falls as the reps rise, and a wide band in the middle builds the same.
+fn t_continuum() -> Sketch {
+    let load = |x: f32| 90.0 - 72.0 * (-((x - 18.0) / 40.0)).exp();
+    let c = curve(18.0, 148.0, load);
+    still("A falling curve with a wide band across its middle.", [
+        t_guide(line(&[12.0, 92.0, 150.0, 92.0])),
+        band(46.0, 14.0, 112.0, 92.0, Accent),
+        area(under(&c, 18.0, 148.0, 92.0), Inked),
+        t_ink(c),
+        halo(80.0, load(80.0), 6.0),
+    ])
+}
+
+/// New: the pair stays level while the lift climbs a ladder of harder steps.
+fn t_ladder() -> Sketch {
+    let stair = line(&[16.0, 84.0, 42.0, 84.0, 42.0, 70.0, 68.0, 70.0, 68.0, 56.0, 94.0, 56.0, 94.0, 42.0, 120.0, 42.0, 120.0, 28.0, 146.0, 28.0]);
+    still("A level line and a ladder climbing above it.", [
+        dashed(line(&[12.0, 92.0, 150.0, 92.0]), Guide, GUIDE_W),
+        area(under(&stair, 16.0, 146.0, 92.0), Accent),
+        t_accent(stair),
+        halo(146.0, 28.0, 6.0),
+    ])
+}
+
+/// New: four lifts against the line; three are past it.
+fn t_past_line() -> Sketch {
+    let xs = [34.0, 66.0, 98.0, 130.0];
+    let tops = [34.0, 40.0, 24.0, 64.0];
+    let mut m = vec![t_guide(line(&[12.0, 92.0, 150.0, 92.0]))];
+    m.extend((0..4).map(|i| column(xs[i], tops[i], 92.0, 18.0, if tops[i] < 48.0 { Accent } else { Inked })));
+    m.push(dashed(line(&[12.0, 48.0, 150.0, 48.0]), Guide, GUIDE_W));
+    m.push(halo(98.0, 24.0, 6.0));
+    still("Four columns against a line; three reach past it.", m)
+}

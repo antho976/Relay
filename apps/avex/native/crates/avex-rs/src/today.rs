@@ -61,6 +61,8 @@ pub struct CardioData {
     pub recent: Vec<relay_gym::cardio::CardioEntry>,
     /// The types logged lately, newest first (the log sheet's first chips).
     pub recent_types: Vec<String>,
+    /// Minutes a week, every type, the last 12 weeks, the newest (this one) last.
+    pub weekly_minutes: Vec<i32>,
 }
 
 /// What the coach's pages read, as the worker took it from the store at `now` (RS_STORE.md, "As

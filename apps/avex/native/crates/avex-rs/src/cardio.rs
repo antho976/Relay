@@ -1,10 +1,13 @@
-//! The Cardio tab (RS_SPEC 4; Relay design 48, "cardio--cardio" and "cardio--cardio-progress"):
-//! Week (this week's minutes against the goal, the day bars, what the coach planned and its state,
-//! what was logged, the one key) and Progress (a type's pace over twelve weeks, its bests, the
-//! aerobic base, the minutes a week). Everything comes from [`today::CardioData`], read by the
-//! store's worker; the words are made here, by pure functions the tests read.
+//! The Cardio tab (RS_SPEC 4; Relay design 48, "cardio--cardio" and "cardio--cardio-progress",
+//! with the old app's heat from design 52, "Cardio · mix"): Week (this week's minutes against the
+//! goal, the day bars, the sessions with their pace and BEST tags, the red key) and Progress (a
+//! type's pace over twelve weeks with a dot on each session, its bests with NEW tags, the aerobic
+//! base, the minutes a week as red columns against the goal). What the coach planned is not on the
+//! page: [`planned_feed`] words it for the notifications feed. Everything comes from
+//! [`today::CardioData`], read by the store's worker; the words are made here, by pure functions
+//! the tests read.
 
-use relay_gym::avex::{CardioProgress, PlannedCardio, PlannedState};
+use relay_gym::avex::{CardioProgress, CardioWeek, PlannedCardio, PlannedState};
 use relay_gym::cardio::plan::Structure;
 use relay_gym::cardio::{self as rc, CardioEntry, CardioType};
 
@@ -38,6 +41,8 @@ pub enum Act {
     Log(Option<Box<PlannedCardio>>),
     /// A logged session's sheet.
     Open(i64),
+    /// The log sheet set to a type and its minutes (the ways in before a first session).
+    Idea(CardioType, i32),
     /// History, on its Cardio lens.
     History,
 }
@@ -152,6 +157,124 @@ pub fn planned_tag(p: &PlannedCardio) -> &'static str {
         _ if p.finisher => "Finisher",
         _ => "Steady",
     }
+}
+
+/// One planned session, worded. The coach's plan left the Cardio page for the notifications feed
+/// (Relay design 52, "Cardio · mix"); the feed draws these.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlannedNotice {
+    /// "Wed 2".
+    pub day: String,
+    /// "30 min easy", "Intervals, 8 × 1 min".
+    pub title: String,
+    /// "Zone 2 · 128 to 140 bpm".
+    pub line: String,
+    /// "Steady", "Hard", "Done", "Missed".
+    pub tag: &'static str,
+    /// The plan itself: `Act::Log(Some(plan))` logs against it, `plan.logged` opens what was.
+    pub plan: PlannedCardio,
+}
+
+/// The week's planned cardio, worded for the feed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlannedFeed {
+    /// "2 to come", "All done".
+    pub heading: String,
+    /// The cardio days (finishers are in `finishers`), Monday first.
+    pub rows: Vec<PlannedNotice>,
+    /// The finishers after lifting, in one line ("Plus 15 min easy after lifting on Mon and Thu").
+    pub finishers: Option<String>,
+}
+
+/// What the coach planned this week, worded for the notifications feed; `None` when nothing is
+/// planned (no schedule, or cardio taken out of the plan).
+pub fn planned_feed(w: &CardioWeek) -> Option<PlannedFeed> {
+    if w.planned.is_empty() {
+        return None;
+    }
+    let open_n = w.planned.iter().filter(|p| matches!(p.state, PlannedState::Today | PlannedState::ToCome)).count();
+    let rows = w.planned.iter().filter(|p| !p.finisher).map(|p| PlannedNotice {
+        day: format!("{} {}", SHORT[p.weekday], p.date.day()),
+        title: planned_title(p),
+        line: planned_line(p),
+        tag: planned_tag(p),
+        plan: p.clone(),
+    }).collect();
+    let fin: Vec<&PlannedCardio> = w.planned.iter().filter(|p| p.finisher).collect();
+    Some(PlannedFeed {
+        heading: if open_n == 0 { "All done".into() } else { format!("{open_n} to come") },
+        rows,
+        finishers: (!fin.is_empty()).then(|| finisher_line(&fin)),
+    })
+}
+
+/// A session row's line under its type: "30 min · 2.9 mi" (the pace stands at the right), a rest
+/// day's reason.
+pub fn session_summary(e: &CardioEntry) -> String {
+    if e.kind == "rest" {
+        return session_line(e);
+    }
+    match e.distance_km.filter(|k| *k > 0.0) {
+        Some(km) => format!("{} min · {}", e.duration_min, rc::format_miles(km)),
+        None => format!("{} min", e.duration_min),
+    }
+}
+
+/// A row's figure at the right, split for the type: ("10:20", "/mi"), ("14.1", "mph").
+pub fn figure_parts(e: &CardioEntry) -> Option<(String, &'static str)> {
+    if rc::reads_as_speed(&e.kind) {
+        return rc::speed_per_hour(e.duration_min, e.distance_km, true).map(|s| (rc::fmt1(s), "mph"));
+    }
+    rc::pace_per_unit(e.duration_min, e.distance_km, true).map(|p| (p, "/mi"))
+}
+
+/// The word over a row's day number: the weekday inside this week, else the month, so "28" is
+/// never ambiguous (Kotlin `CardioSessionRow`).
+pub fn day_word(d: jiff::civil::Date, today: jiff::civil::Date) -> &'static str {
+    let monday = |d: jiff::civil::Date| d.checked_sub(jiff::Span::new().days(today::weekday(d) as i64)).unwrap_or(d);
+    if monday(d) == monday(today) && d <= today { SHORT[today::weekday(d)] } else { MONTHS[d.month() as usize - 1] }
+}
+
+/// The Week lens's sessions, newest first: the whole week (rest days too), topped up from the
+/// latest sessions to three, as the old app's list read.
+pub fn session_rows(d: &CardioData) -> Vec<&CardioEntry> {
+    let mut v: Vec<&CardioEntry> = d.week.entries.iter().collect();
+    for e in &d.recent {
+        if v.len() >= 3 {
+            break;
+        }
+        if !v.iter().any(|x| x.id == e.id) {
+            v.push(e);
+        }
+    }
+    v.sort_by_key(|e| std::cmp::Reverse((e.date, e.id)));
+    v
+}
+
+/// Whether a session holds its type's best (the fastest or the longest): the row's BEST tag.
+pub fn holds_best(e: &CardioEntry, progress: &[CardioProgress]) -> bool {
+    progress.iter().find(|p| p.kind == e.kind).and_then(|p| p.bests.as_ref())
+        .is_some_and(|b| [&b.fastest, &b.longest].iter().any(|x| x.as_ref().is_some_and(|x| x.id == e.id)))
+}
+
+/// The three ways in before a first session (Kotlin `CardioFirstIdeas`): the type, its minutes,
+/// why.
+pub const IDEAS: [(CardioType, i32, &str); 3] = [
+    (CardioType::Walk, 20, "The easiest way in"),
+    (CardioType::Run, 25, "Easy pace, you can still talk"),
+    (CardioType::Cycle, 30, "Outside or on a bike at the gym"),
+];
+
+/// The weeks that reached the goal among `weekly`, and the caption under the columns.
+pub fn weeks_caption(weekly: &[i32], goal: i32) -> (usize, String) {
+    let n = weekly.iter().filter(|m| **m >= goal).count();
+    let running = weekly.last().is_some_and(|m| *m < goal);
+    let words = match (n, running) {
+        (0, _) => format!("No week reached {goal} yet"),
+        (_, true) => format!("Red weeks reached {goal} · this week still running"),
+        (_, false) => format!("Red weeks reached {goal}"),
+    };
+    (n, words)
 }
 
 /// The figure the Progress lens leads with: the newest session's pace ("9:31", "/mi") or speed.
@@ -285,6 +408,9 @@ fn week(cx: &mut Ctx, col: &mut Col, d: &CardioData, tz: &jiff::tz::TimeZone) ->
         if *m > 0 {
             let h = (BARS_H * *m as f32 / max).max(4.0);
             cx.c.rect(cxx - 13.5, bars_top + BARS_H - h, 27.0, h, 3.0, t::ACCENT);
+        } else {
+            // A day with nothing keeps its place: a stub on the base line.
+            cx.c.rect(cxx - 13.5, bars_top + BARS_H - 2.0, 27.0, 2.0, 1.0, t::TRACK);
         }
         cx.c.text(today::LETTERS[i], cxx, bars_top + BARS_H + 8.0, ty::lab_m().size_to(11.0).center());
     }
@@ -299,92 +425,124 @@ fn week(cx: &mut Ctx, col: &mut Col, d: &CardioData, tz: &jiff::tz::TimeZone) ->
     col.gap(10.0);
     col.text(cx.c, &upper(&meter_caption(a.minutes, w.target)), ty::lab_m().size_to(11.0));
     col.gap(30.0);
-    // What the coach planned.
-    let open_n = w.planned.iter().filter(|p| matches!(p.state, PlannedState::Today | PlannedState::ToCome)).count();
-    heading(cx.c, col, "Planned by the coach", &if w.planned.is_empty() { String::new() } else if open_n == 0 { "All done".into() } else { format!("{open_n} to come") });
-    col.gap(16.0);
-    if w.planned.is_empty() {
-        col.para(cx.c, "No cardio is planned this week: the plan needs your lifting days on a schedule.", ty::b_m().size_to(14.0).color(t::MUTED), 2);
-    }
-    for p in w.planned.iter().filter(|p| !p.finisher) {
-        let y0 = col.y;
-        let wl = ty::lab_m().size_to(11.0);
-        let dn = ty::h_s().size_to(24.0);
-        let tt = ty::t_m().size_to(16.0);
-        let ln = ty::b_m().size_to(13.0).color(t::MUTED);
-        let h = (tt.lh() + 4.0 + ln.lh()).max(wl.lh() + dn.lh());
-        let dim = p.state == PlannedState::Missed;
-        cx.c.text(&upper(SHORT[p.weekday]), X, y0, wl.color(if p.state == PlannedState::Today { t::ACCENT } else { t::CAP }));
-        cx.c.text(&p.date.day().to_string(), X, y0 + wl.lh(), dn.color(if dim { t::DIM } else { t::INK }));
-        let tx = X + 44.0;
-        let tag = planned_tag(p);
-        let tagc = match p.state { PlannedState::Done => t::ACCENT, PlannedState::Missed => t::DIM, _ => t::MUTED };
-        let tagw = cx.c.measure(&upper(tag), ty::lab_m().size_to(11.0)) + 12.0;
-        cx.c.text_fit(&planned_title(p), tx, y0 + 2.0, W - 44.0 - tagw, tt.color(if dim { t::MUTED } else { t::INK }));
-        cx.c.text_fit(&planned_line(p), tx, y0 + 2.0 + tt.lh() + 4.0, W - 44.0 - tagw, ln);
-        if p.state == PlannedState::Done {
-            cx.c.icon("check", X + W - tagw - 4.0, y0 + h / 2.0, 14.0, t::ACCENT);
+    // The sessions (the coach's plan went to the notifications feed: `planned_feed`).
+    let rows = session_rows(d);
+    let hy = col.y;
+    let hs = ty::lab_l().size_to(14.0).color(t::INK);
+    cx.c.text(&upper("Sessions"), X, hy, hs);
+    if !rows.is_empty() {
+        let ls = ty::lab_m().size_to(12.0).color(t::ACCENT);
+        let words = upper("View all");
+        let ww = cx.c.measure(&words, ls);
+        let ax = X + W - 12.0;
+        cx.c.text(&words, ax - 10.0 - ww, hy + (hs.lh() - ls.lh()) / 2.0, ls);
+        cx.c.icon("arrow-right", ax, hy + hs.lh() / 2.0, 13.0, t::ACCENT);
+        cx.mark("cardio-view-all", ax - 10.0 - ww - 8.0, hy - 12.0, ww + 30.0, hs.lh() + 24.0);
+        if cx.tap(ax - 10.0 - ww - 8.0, hy - 12.0, ww + 30.0 + t::PAD, hs.lh() + 24.0) {
+            act = Some(Act::History);
         }
-        cx.c.text(&upper(tag), X + W, y0 + (h - wl.lh()) / 2.0, ty::lab_m().size_to(11.0).color(tagc).right());
-        cx.mark(format!("plan:{}", p.weekday), X, y0 - 8.0, W, h + 16.0);
-        if cx.tap(X - t::PAD, y0 - 8.0, W + 2.0 * t::PAD, h + 16.0) {
-            act = Some(match p.logged { Some(id) => Act::Open(id), None => Act::Log(Some(Box::new(p.clone()))) });
-        }
-        col.y = y0 + h;
-        col.gap(16.0);
     }
-    // The finishers after lifting, in one line: the next one owed logs against the plan.
-    let fin: Vec<&PlannedCardio> = w.planned.iter().filter(|p| p.finisher).collect();
-    if !fin.is_empty() {
-        let ln = ty::b_m().size_to(13.0).color(t::MUTED);
-        let words = finisher_line(&fin);
-        let y0 = col.y;
-        col.para(cx.c, &words, ln, 2);
-        let hh = col.y - y0;
-        cx.mark("plan:finisher", X, y0 - 6.0, W, hh + 12.0);
-        let next = fin.iter().find(|p| matches!(p.state, PlannedState::Today | PlannedState::ToCome));
-        if let Some(p) = next
-            && cx.tap(X - t::PAD, y0 - 6.0, W + 2.0 * t::PAD, hh + 12.0)
-        {
-            act = Some(Act::Log(Some(Box::new((*p).clone()))));
+    col.take(hs.lh());
+    col.gap(8.0);
+    for e in &rows {
+        if let Some(a) = session_row(cx, col, e, d, tz) {
+            act = Some(a);
         }
-        col.gap(16.0);
     }
-    // The one key, under the plan (the drawing's place).
-    col.gap(10.0);
-    let (kh, tapped) = kit::light(cx, X, col.y, W, "Log cardio");
+    if rows.is_empty() {
+        // Before a first session: three ways in, each opening the sheet set to it.
+        col.gap(8.0);
+        for (k, min, why) in IDEAS {
+            let y0 = col.y;
+            let tt = ty::t_s();
+            let ln = ty::b_s().color(t::MUTED);
+            let h = tt.lh() + 3.0 + ln.lh();
+            cx.c.text(&format!("{} · {min} min", k.name()), X, y0, tt);
+            cx.c.text(why, X, y0 + tt.lh() + 3.0, ln);
+            cx.c.icon("chevron-right", X + W - 8.0, y0 + h / 2.0, 16.0, t::CAP);
+            let name = format!("idea:{}", k.code());
+            cx.mark(name, X, y0 - 9.0, W, h + 18.0);
+            if cx.tap(X - t::PAD, y0 - 9.0, W + 2.0 * t::PAD, h + 18.0) {
+                act = Some(Act::Idea(k, min));
+            }
+            col.y = y0 + h;
+            col.gap(18.0);
+        }
+    }
+    // The one key: red, dark words, a plus at its right.
+    col.gap(22.0);
+    let (kh, tapped) = log_key(cx, X, col.y, W);
     cx.mark("log-cardio", X, col.y, W, kh);
     col.take(kh);
     if tapped {
         let today = w.planned.iter().find(|p| p.state == PlannedState::Today).cloned().map(Box::new);
         act = Some(Act::Log(today));
     }
-    col.gap(36.0);
-    // What was logged this week.
-    heading(cx.c, col, "Logged", &if w.entries.is_empty() { "None yet".to_string() } else { format!("{} this week", w.entries.len()) });
-    col.gap(16.0);
-    if w.entries.is_empty() {
-        col.para(cx.c, "Nothing logged yet this week. A session you log lands here and fills the bars.", ty::b_m().size_to(14.0).color(t::MUTED), 2);
-        col.gap(10.0);
-    }
-    for e in w.entries.iter().rev() {
-        let y0 = col.y;
-        let tt = ty::t_m();
-        let ln = ty::b_m().size_to(13.0).color(t::MUTED);
-        let wl = ty::lab_m().size_to(11.0);
-        let h = tt.lh() + 2.0 + ln.lh();
-        cx.c.text(&upper(SHORT[today::weekday(today::date_of(e.date, tz))]), X, y0 + 3.0, wl);
-        cx.c.text_fit(&type_name(&e.kind), X + 44.0, y0, W - 80.0, tt);
-        cx.c.text_fit(&session_line(e), X + 44.0, y0 + tt.lh() + 2.0, W - 80.0, ln);
-        cx.c.icon("chevron-right", X + W - 8.0, y0 + h / 2.0, 16.0, t::CAP);
-        cx.mark(format!("logged:{}", e.id), X, y0 - 7.0, W, h + 14.0);
-        if cx.tap(X - t::PAD, y0 - 7.0, W + 2.0 * t::PAD, h + 14.0) {
-            act = Some(Act::Open(e.id));
-        }
-        col.y = y0 + h;
-        col.gap(16.0);
-    }
     act
+}
+
+/// One session: the day over its number in serif, the type (a BEST tag when it holds its type's
+/// best) over "30 min · 2.9 mi", the pace or speed in serif at the right with its unit muted.
+fn session_row(cx: &mut Ctx, col: &mut Col, e: &CardioEntry, d: &CardioData, tz: &jiff::tz::TimeZone) -> Option<Act> {
+    let y0 = col.y + 9.0;
+    let tt = ty::t_s();
+    let ln = ty::b_s().color(t::MUTED);
+    let ws = ty::lab_s();
+    let dn = ty::h_s();
+    let h = (tt.lh() + 3.0 + ln.lh()).max(ws.lh() + 1.0 + dn.lh());
+    let date = today::date_of(e.date, tz);
+    let dx = X + 17.0;
+    let dt = y0 + (h - ws.lh() - 1.0 - dn.lh()) / 2.0;
+    cx.c.text(&upper(day_word(date, d.today)), dx, dt, ws.center());
+    cx.c.text(&date.day().to_string(), dx, dt + ws.lh() + 1.0, dn.center());
+    let mx = X + 34.0 + 14.0;
+    let fig = figure_parts(e);
+    let (fs, us) = (ty::h_s().size_to(20.0), ty::b_s().color(t::MUTED));
+    let fw = fig.as_ref().map_or(0.0, |(v, u)| cx.c.measure(v, fs) + 5.0 + cx.c.measure(u, us));
+    let mw = W - 48.0 - fw - 12.0;
+    let my = y0 + (h - tt.lh() - 3.0 - ln.lh()) / 2.0;
+    let nw = cx.c.text_fit(&type_name(&e.kind), mx, my, mw, tt);
+    if holds_best(e, &d.progress) {
+        tag(cx.c, mx + nw + 8.0, my + (tt.lh() - tag_h()) / 2.0, "Best");
+    }
+    cx.c.text_fit(&session_summary(e), mx, my + tt.lh() + 3.0, mw, ln);
+    if let Some((v, u)) = &fig {
+        let uw = cx.c.measure(u, us);
+        let fy = y0 + (h - fs.lh()) / 2.0;
+        cx.c.text(u, X + W, fy + cx.c.baseline(fs) - cx.c.baseline(us), us.right());
+        cx.c.text(v, X + W - uw - 5.0, fy, fs.right());
+    }
+    let top = col.y;
+    col.y = y0 + h + 9.0;
+    cx.mark(format!("logged:{}", e.id), X, top, W, col.y - top);
+    cx.tap(X - t::PAD, top, W + 2.0 * t::PAD, col.y - top).then_some(Act::Open(e.id))
+}
+
+/// A filled red tag in dark mono capitals ("BEST", "NEW"), its top-left at (x, y). Returns its width.
+pub fn tag(c: &mut Canvas, x: f32, y: f32, word: &str) -> f32 {
+    let s = tag_style();
+    let w = c.measure(&upper(word), s) + 10.0;
+    c.rect(x, y, w, tag_h(), 3.0, t::ACCENT);
+    c.text(&upper(word), x + 5.0, y + 2.0, s);
+    w
+}
+
+fn tag_style() -> crate::draw::Text { ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::ON_ACCENT) }
+
+fn tag_h() -> f32 { tag_style().lh() + 4.0 }
+
+/// The page's one filled key: the accent, "Log cardio" semibold in dark ink at its left, a drawn
+/// plus at its right. Returns its height and whether it was tapped.
+fn log_key(cx: &mut Ctx, x: f32, y: f32, w: f32) -> (f32, bool) {
+    let tt = ty::t_m().semi().color(t::ON_ACCENT);
+    let h = tt.lh() + 2.0 * kit::KEY_PAD_Y;
+    let body = if cx.pressed(x, y, w, h) { t::ACCENT.mix(t::GROUND, 0.14) } else { t::ACCENT };
+    cx.c.rect(x, y, w, h, t::KEY_R, body);
+    cx.c.text("Log cardio", x + 18.0, y + kit::KEY_PAD_Y, tt);
+    let (pcx, pcy) = (x + w - 18.0 - 7.0, y + h / 2.0);
+    cx.c.rect(pcx - 7.0, pcy - 0.9, 14.0, 1.8, 0.9, t::ON_ACCENT);
+    cx.c.rect(pcx - 0.9, pcy - 7.0, 1.8, 14.0, 0.9, t::ON_ACCENT);
+    (h, cx.tap(x, y, w, h))
 }
 
 fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jiff::tz::TimeZone) -> Option<Act> {
@@ -435,7 +593,9 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
         None => {
             col.text(cx.c, "None yet", ty::display().size_to(40.0).color(t::DIM));
             col.gap(8.0);
-            col.para(cx.c, "Log a run, a walk or a treadmill session with its distance and its pace shows here, week by week.", ty::b_m().size_to(14.0).color(t::MUTED), 3);
+            let words = if p.is_some() { "Two sessions with a distance draw the line, week by week." }
+                else { "Log a run, a walk or a treadmill session with its distance and its pace shows here, week by week." };
+            col.para(cx.c, words, ty::b_m().size_to(14.0).color(t::MUTED), 3);
         }
     }
     if let Some((better, words)) = p.and_then(|p| against_month(p, tz)) {
@@ -446,33 +606,62 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
         cx.c.icon(if pace_down { "arrow-down" } else { "arrow-up" }, X + 5.0, y + ls.lh() / 2.0, 12.0, ls.color);
         cx.c.text(&upper(&words), X + 18.0, y, ls);
     }
-    // The line through the sessions, 12 weeks marked under it.
-    if let Some(w) = p.and_then(|p| p.window.as_ref()) {
-        col.gap(26.0);
-        let ch = 64.0;
-        let cy = col.take(ch);
+    // The line through the sessions, a dot on each, the newest ringed and the best tagged; 12
+    // weeks marked under it. With no line yet, its box drawn empty.
+    col.gap(26.0);
+    let ch = 72.0;
+    let cy = col.take(ch);
+    let (cx0, cw) = (X + 14.0, W - 28.0);
+    let window = p.and_then(|p| p.window.as_ref());
+    if let Some(w) = window {
         let span = (w.end_ms - w.start_ms).max(1) as f32;
         let (lo, hi) = w.points.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
         let rng = (hi - lo).max(if w.speed { 0.5 } else { 10.0 });
         let mid = (hi + lo) / 2.0;
         // The value falls down the box: a faster pace (fewer seconds a mile) sits lower, as the
-        // drawing has it; a faster ride (more miles an hour) higher.
+        // drawing has it; a faster ride (more miles an hour) higher. Kept inside 0.12 to 0.88 so
+        // the dots and the tag stay in the box.
         let pts: Vec<(f32, f32)> = w.points.iter().map(|q| (((q.0 - w.start_ms) as f32 / span).clamp(0.0, 1.0),
-            (0.5 + (mid - q.1) / rng) as f32)).collect();
+            (0.5 + 0.76 * (mid - q.1) / rng) as f32)).collect();
         let smooth = open::smooth(&pts, 0.0, 1.0);
         let key = format!("pace:{}:{}:{}", p.map(|p| p.kind.as_str()).unwrap_or(""), w.points.len(), w.points.iter().map(|q| q.1 as i64 + q.0 / 1000).sum::<i64>());
-        cx.c.stroke_path(&key, &smooth, X + 14.0, cy, W - 28.0, ch, 2.0, t::ACCENT);
-        col.gap(18.0);
-        let ty0 = col.take(ty::lab_s().lh());
-        if !w.all_time {
-            for k in 0..12 {
-                let x = X + 14.0 + (W - 28.0) * (k as f32 + 0.5) / 12.0;
-                cx.c.text(&(k + 1).to_string(), x, ty0, ty::mono_s().color(t::CAP).center());
-            }
-        } else {
-            cx.c.text(&upper(&day_month(w.start_ms, tz)), X, ty0, ty::lab_s());
-            cx.c.text(&upper(&day_month(w.end_ms - 86_400_000, tz)), X + W, ty0, ty::lab_s().right());
+        cx.c.stroke_path(&key, &smooth, cx0, cy, cw, ch, 2.0, t::ACCENT);
+        let at = |q: &(f32, f32)| (cx0 + q.0 * cw, cy + q.1 * ch);
+        for q in &pts[..pts.len() - 1] {
+            let (px, py) = at(q);
+            cx.c.circle(px, py, 2.5, t::ACCENT);
         }
+        if let Some(q) = pts.last() {
+            let (px, py) = at(q);
+            cx.c.circle(px, py, 8.0, t::ACCENT_WASH);
+            cx.c.circle(px, py, 4.5, t::ACCENT);
+        }
+        // The best: the type's fastest, when it is on the line.
+        let best_at = p.and_then(|p| p.bests.as_ref()).and_then(|b| b.fastest.as_ref())
+            .and_then(|f| w.points.iter().position(|q| q.0 == f.date));
+        if let Some(i) = best_at {
+            let (px, py) = at(&pts[i]);
+            let tw = tag_w(cx.c, "Best");
+            let tx = (px - tw / 2.0).clamp(X, X + W - tw);
+            // Above the dot when it sits low in the box, else under it.
+            let ty_ = if pts[i].1 > 0.5 { py - 12.0 - tag_h() } else { py + 12.0 };
+            // Cut out of the line, so the tag reads as a label and not a crossing.
+            cx.c.rect(tx - 3.0, ty_ - 3.0, tw + 6.0, tag_h() + 6.0, 5.0, t::GROUND);
+            tag(cx.c, tx, ty_, "Best");
+        }
+    } else {
+        cx.c.dashed(cx0, cy + ch / 2.0, cx0 + cw, cy + ch / 2.0, 3.0, 4.0, 1.0, t::OUTLINE);
+    }
+    col.gap(14.0);
+    let ty0 = col.take(ty::lab_s().lh());
+    if window.is_none_or(|w| !w.all_time) {
+        for k in 0..12 {
+            let x = cx0 + cw * (k as f32 + 0.5) / 12.0;
+            cx.c.text(&(k + 1).to_string(), x, ty0, ty::mono_s().color(if window.is_some() { t::CAP } else { t::DIM }).center());
+        }
+    } else if let Some(w) = window {
+        cx.c.text(&upper(&day_month(w.start_ms, tz)), X, ty0, ty::lab_s());
+        cx.c.text(&upper(&day_month(w.end_ms - 86_400_000, tz)), X + W, ty0, ty::lab_s().right());
     }
     // Bests.
     col.gap(40.0);
@@ -483,28 +672,25 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
     let this_month = month(d.now);
     let fig = ty::display().size_to(29.0);
     let top = col.y;
-    let xs = [X, X + 111.0, X + 194.0];
+    // Even thirds, so a date with its NEW tag fits under any of them.
+    let xs = [X, X + 118.0, X + 236.0];
     let speed = p.is_some_and(|p| rc::reads_as_speed(&p.kind));
     let fastest = b.and_then(|b| b.fastest.as_ref());
+    // Nothing yet reads as an honest zero in the figure's own shape, dimmed.
     let (fv, fu) = match fastest {
-        Some(e) if speed => (rc::speed_per_hour(e.duration_min, e.distance_km, true).map_or("—".into(), rc::fmt1), "mph"),
-        Some(e) => (rc::pace_per_unit(e.duration_min, e.distance_km, true).unwrap_or_else(|| "—".into()), "/mi"),
-        None => ("—".into(), ""),
+        Some(e) if speed => (rc::speed_per_hour(e.duration_min, e.distance_km, true).map_or("0.0".into(), rc::fmt1), "mph"),
+        Some(e) => (rc::pace_per_unit(e.duration_min, e.distance_km, true).unwrap_or_else(|| "0:00".into()), "/mi"),
+        None if speed => ("0.0".into(), "mph"),
+        None => ("0:00".into(), "/mi"),
     };
-    let new = |e: &CardioEntry| month(e.date) == this_month;
-    let under = |e: Option<&CardioEntry>| -> Option<(String, crate::draw::Rgba)> {
-        e.map(|e| if new(e) { (format!("{} · new", day_month(e.date, tz)), t::ACCENT) } else { (day_month(e.date, tz), t::CAP) })
-    };
-    let u0 = under(fastest);
-    let b0 = stat(cx.c, xs[0], top, if speed { "Best speed" } else { "Best pace" }, &fv, fu, u0.as_ref().map(|(s, c)| (s.as_str(), *c)), fig);
+    let dim = |on: bool| if on { fig } else { fig.color(t::DIM) };
+    let b0 = best_stat(cx.c, xs[0], top, if speed { "Best speed" } else { "Best pace" }, &fv, fu, fastest.map(|e| (e.date, month(e.date) == this_month)), dim(fastest.is_some()), tz);
     let longest = b.and_then(|b| b.longest.as_ref());
-    let u1 = under(longest);
-    let b1 = stat(cx.c, xs[1], top, "Longest", &longest.and_then(|e| e.distance_km).map_or("—".into(), rc::miles_number), if longest.is_some() { "mi" } else { "" },
-        u1.as_ref().map(|(s, c)| (s.as_str(), *c)), fig);
+    let b1 = best_stat(cx.c, xs[1], top, "Longest", &longest.and_then(|e| e.distance_km).map_or("0".into(), rc::miles_number), "mi",
+        longest.map(|e| (e.date, month(e.date) == this_month)), dim(longest.is_some()), tz);
     let wk = b.and_then(|b| b.best_week_start_ms.map(|m| (b.best_week_km, m)));
-    let u2 = wk.map(|(_, m)| (day_month(m, tz), t::CAP));
-    let b2 = stat(cx.c, xs[2], top, "Best week", &wk.map_or("—".into(), |(km, _)| rc::miles_number(km)), if wk.is_some() { "mi" } else { "" },
-        u2.as_ref().map(|(s, c)| (s.as_str(), *c)), fig);
+    let b2 = best_stat(cx.c, xs[2], top, "Best week", &wk.map_or("0".into(), |(km, _)| rc::miles_number(km)), "mi", wk.map(|(_, m)| (m, false)),
+        dim(wk.is_some()), tz);
     col.y = b0.max(b1).max(b2);
     // The aerobic base.
     col.gap(40.0);
@@ -515,26 +701,64 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
     col.text(cx.c, base.trend.word(), ty::h_m().size_to(27.0).color(if base.trend == relay_gym::cardio::base::Trend::Unknown { t::DIM } else { t::INK }));
     col.gap(8.0);
     col.para(cx.c, &base.reading, ty::b_l().size_to(16.0).color(t::MUTED), 3);
-    // Minutes a week.
-    if let Some(p) = p.or(d.progress.first()) {
-        col.gap(36.0);
-        let total: i32 = p.weekly_minutes.iter().sum();
-        heading(cx.c, col, "Minutes a week", &if total == 0 { "None in 12 weeks".into() } else { format!("goal {}", d.week.goal) });
-        col.gap(18.0);
-        let bh = 40.0;
-        let by = col.take(bh);
-        let max = p.weekly_minutes.iter().copied().max().unwrap_or(0).max(d.week.goal).max(1) as f32;
-        let gy = by + bh - bh * d.week.goal as f32 / max;
-        cx.c.dashed(X, gy, X + W, gy, 3.0, 3.0, 1.0, t::OUTLINE);
-        let n = p.weekly_minutes.len().max(1) as f32;
-        let cw = W / n;
-        for (k, m) in p.weekly_minutes.iter().enumerate() {
-            let h = (bh * *m as f32 / max).max(if *m > 0 { 3.0 } else { 1.0 });
-            let last = k + 1 == p.weekly_minutes.len();
-            cx.c.rect(X + cw * k as f32 + cw * 0.2, by + bh - h, cw * 0.6, h, 2.0, if *m == 0 { t::TRACK } else if last { t::ACCENT } else { t::BAR });
+    // Minutes a week, every type: red where the week reached the goal, this week a darker red
+    // while it runs short, the figure over each column and its Monday under it.
+    col.gap(36.0);
+    let weekly = &d.weekly_minutes;
+    let goal = d.week.goal;
+    let total: i32 = weekly.iter().sum();
+    let (_, caption) = weeks_caption(weekly, goal);
+    heading(cx.c, col, "Minutes a week", &if total == 0 { "None in 12 weeks".into() } else { format!("goal {goal}") });
+    col.gap(14.0);
+    let vs = ty::lab_s().color(t::MUTED);
+    let bh = 84.0;
+    let by = col.take(vs.lh() + 4.0 + bh) + vs.lh() + 4.0;
+    let max = weekly.iter().copied().max().unwrap_or(0).max(goal).max(1) as f32;
+    let gy = by + bh - bh * goal as f32 / max;
+    cx.c.dashed(X, gy, X + W, gy, 3.0, 3.0, 1.0, t::DIM);
+    let n = weekly.len().max(1) as f32;
+    let cw = W / n;
+    let monday = d.today.checked_sub(jiff::Span::new().days(today::weekday(d.today) as i64)).unwrap_or(d.today);
+    for (k, m) in weekly.iter().enumerate() {
+        let h = (bh * *m as f32 / max).max(if *m > 0 { 3.0 } else { 1.0 });
+        let last = k + 1 == weekly.len();
+        let fill = if *m == 0 { t::TRACK } else if *m >= goal { t::ACCENT } else if last { t::ACCENT.mix(t::GROUND, 0.55) } else { t::BAR };
+        let x = X + cw * k as f32;
+        cx.c.rect(x + cw * 0.18, by + bh - h, cw * 0.64, h, 2.0, fill);
+        if *m > 0 {
+            // Cut out of the goal line where the figure crosses it.
+            let fw = cx.c.measure(&m.to_string(), vs);
+            let fy = by + bh - h - 4.0 - vs.lh();
+            cx.c.rect(x + (cw - fw) / 2.0 - 2.0, fy, fw + 4.0, vs.lh(), 0.0, t::GROUND);
+            cx.c.text(&m.to_string(), x + cw / 2.0, fy, vs.center());
         }
-    } else if empty {
+        let wk = monday.checked_sub(jiff::Span::new().days(7 * (weekly.len() - 1 - k) as i64)).unwrap_or(monday);
+        cx.c.text(&wk.day().to_string(), x + cw / 2.0, by + bh + 8.0, ty::lab_s().center());
+    }
+    col.gap(8.0 + ty::lab_s().lh());
+    if total > 0 {
+        col.gap(10.0);
+        col.text(cx.c, &upper(&caption), ty::lab_s());
+    }
+    if empty {
         col.gap(4.0);
     }
     None
+}
+
+/// The width a tag takes.
+fn tag_w(c: &mut Canvas, word: &str) -> f32 { c.measure(&upper(word), tag_style()) + 10.0 }
+
+/// A best: its label over the figure and unit, the date under it with a red NEW tag when it was
+/// set this month. `when` is `(ms, new)`. Returns the column's bottom.
+#[allow(clippy::too_many_arguments)]
+fn best_stat(c: &mut Canvas, x: f32, y: f32, label: &str, figure: &str, unit: &str, when: Option<(i64, bool)>, big: crate::draw::Text, tz: &jiff::tz::TimeZone) -> f32 {
+    let bottom = stat(c, x, y, label, figure, unit, None, big);
+    let Some((ms, new)) = when else { return bottom };
+    let ls = ty::lab_m().size_to(12.0);
+    let dw = c.text(&upper(&day_month(ms, tz)), x, bottom + 6.0, ls);
+    if new {
+        tag(c, x + dw + 6.0, bottom + 6.0 + (ls.lh() - tag_h()) / 2.0, "New");
+    }
+    bottom + 6.0 + ls.lh()
 }

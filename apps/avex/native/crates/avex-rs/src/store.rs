@@ -1045,6 +1045,7 @@ pub fn cardio_data(a: &Avex, when: &When) -> Result<today::CardioData, String> {
         progress,
         recent,
         recent_types: relay_gym::cardio::recent_types(&all, 3),
+        weekly_minutes: relay_gym::cardio::weekly_minutes(&all, tz, when.today, 12),
     })
 }
 
