@@ -99,6 +99,18 @@ impl Sheet {
         s
     }
 
+    /// A new session set to `kind` and `minutes` (Cardio's ways in before a first session).
+    pub fn idea(d: Option<&CardioData>, kind: CardioType, minutes: i32, now: i64, tz: &TimeZone) -> Sheet {
+        let mut s = Sheet::new(d, None, now, tz);
+        if !s.first.contains(&kind) {
+            s.first.insert(0, kind);
+            s.first.truncate(3);
+        }
+        s.kind = kind;
+        s.duration = minutes.to_string();
+        s
+    }
+
     /// A logged session, to change.
     pub fn from_entry(e: &CardioEntry, d: Option<&CardioData>, now: i64, tz: &TimeZone) -> Sheet {
         let mut s = Sheet::new(d, None, now, tz);

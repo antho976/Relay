@@ -153,17 +153,24 @@ The second tab, as Relay design 48 draws it (`cardio--cardio`, `cardio--cardio-p
 `cardio--cardio-log`), on `store::cardio_data` (the store's `cardio_week`, `cardio_progress` per
 type, the latest sessions), read with the coach's data after every command.
 
-- **Week**: this week's minutes against the goal (150 unless set), the distance in miles against
-  last week's to the same weekday, the days and the week streak, the day bars, the meter and "N min
-  to go", the coach's planned cardio days (the day, "30 min easy" or "Intervals, 8 × 1 min", the zone
-  in bpm or in words, Steady / Hard / Done / Missed), the week's finishers after lifting in one line,
-  the one key "Log cardio", then what was logged. A planned row opens the sheet against the plan (its
-  minutes and effort filled in, `planned_uid` set); a done one, or a logged row, opens that session.
-  The glyph at the top opens History on its Cardio lens.
+- **Week** (design 52, "Cardio · mix"): this week's minutes against the goal (150 unless set), the
+  distance in miles against last week's to the same weekday, the days and the week streak, the red
+  day bars, the meter and "N min to go"; then Sessions: the week's, topped up from the latest to
+  three, newest first (the day over its date in serif, the type with a red BEST tag when it holds
+  its type's fastest or longest, "30 min · 2.9 mi", the pace or speed in serif at the right), "View
+  all →" opening History on its Cardio lens; before a first session, three ways in (Walk 20, Run
+  25, Cycle 30) that open the sheet set to them. Then the one red key, "Log cardio" in dark ink,
+  against today's planned session when there is one. What the coach planned is not on the page:
+  `cardio::planned_feed` words it (the day, "30 min easy", the zone, Steady / Hard / Done / Missed,
+  the finishers in one line) for the notifications feed. The old app's "1 from watch" chip is not
+  drawn: Health Connect sessions land in the store at once, so none ever wait.
 - **Progress**: a type (the list under its name), its newest pace a mile (a ride's speed), against
-  the earliest month in the window ("0:27 faster than October"), the line over 12 weeks, the bests
-  (pace, longest, best week; "new" this month), the aerobic base, the minutes a week against the
-  goal.
+  the earliest month in the window ("0:27 faster than October"), the red line over 12 weeks with a
+  dot on each session, the newest ringed and the fastest tagged BEST, the bests (pace, longest,
+  best week; a red NEW tag this month), the aerobic base, the minutes a week (every type) as
+  columns against the dashed goal: red where the week reached it, this week a darker red while it
+  runs short, the figure over each and its Monday under it. With nothing yet each section keeps
+  its shape: the line's empty box, the bests at zero, dimmed.
 - **The sheet**: the day (a tap steps back a day, a week at most) and the time (back half an hour),
   the type (the last three logged, then More with all twelve), the duration (20, 30, 45, 60, or the
   figure typed), the distance in miles, the effort; behind one row the zone, the type's own field
