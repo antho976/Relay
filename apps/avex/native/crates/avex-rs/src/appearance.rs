@@ -308,10 +308,11 @@ pub fn page(cx: &mut Ctx, look: &Look, l: &mut Local, pv: &Preview, out: &mut Ou
     if open::bar_icon(cx, "arrow-left", "back", open::ICON_IN, y + open::BAR_H / 2.0) {
         out.back = true;
     }
-    y += open::BAR_H + 6.0;
-    let title = ty::h_l();
+    // Settings' own header for a category (settings.rs): the title at 36.
+    y += open::BAR_H + 26.0;
+    let title = open::ty::title().size_to(36.0);
     cx.c.text("Appearance", X, y, title);
-    y += title.lh() + 20.0;
+    y += title.lh() + 24.0;
     y = preview(cx, pv, y) + 32.0;
     y = accent_section(cx, look, l, y, out) + 32.0;
     y = theme_section(cx, look, y, out) + 32.0;
