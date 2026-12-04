@@ -40,6 +40,12 @@ import java.io.OutputStream;
  * Nothing here decides what a workout shows or when a rest ends.
  */
 public class AvexActivity extends GameActivity {
+    // Loaded here too, not only through android.app.lib_name: a launch through one of the
+    // .icon.* aliases names the alias, and GameActivity reads the library from its meta-data.
+    static {
+        System.loadLibrary("avex");
+    }
+
     private static final int ASK_NOTIFY = 42;
 
     /** The Back gesture or key, to Rust. */

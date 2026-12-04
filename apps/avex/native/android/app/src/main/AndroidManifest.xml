@@ -66,6 +66,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.Default"
@@ -78,6 +80,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.AvexSignal"
@@ -90,6 +94,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.SolidRed"
@@ -102,6 +108,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.SolidEmber"
@@ -114,6 +122,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.SolidGold"
@@ -126,6 +136,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.SolidOlive"
@@ -138,6 +150,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.SolidNavy"
@@ -150,6 +164,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.SolidPaper"
@@ -162,6 +178,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.MetalGold"
@@ -174,6 +192,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.MetalChrome"
@@ -186,6 +206,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.MetalCopper"
@@ -198,6 +220,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.StealthCrimson"
@@ -210,6 +234,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.StealthCyan"
@@ -222,6 +248,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.MoltenEmber"
@@ -234,6 +262,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.MoltenPlasma"
@@ -246,6 +276,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.NebulaViolet"
@@ -258,6 +290,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.NebulaTeal"
@@ -270,6 +304,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.AuroraNorthern"
@@ -282,6 +318,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.AuroraDusk"
@@ -294,6 +332,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.GemEmerald"
@@ -306,6 +346,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.GemHolo"
@@ -318,6 +360,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.GymChalk"
@@ -330,6 +374,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
         <activity-alias
             android:name="com.quietsoftware.avex.rs.icon.GymIron"
@@ -342,6 +388,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
         </activity-alias>
 
         <!-- Keeps the process and its rest up with the phone locked while a workout is open. Not
