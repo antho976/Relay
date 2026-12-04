@@ -58,7 +58,8 @@ fn profile_rows_hold_workouts_sets_and_the_body_in_a_fixed_number_of_statements(
     let (_, small) = statements(&a, |a| a.profile_rows(&utc()).unwrap());
     let big = store(30);
     let (_, large) = statements(&big, |a| a.profile_rows(&utc()).unwrap());
-    assert_eq!((small, large), (11, 11), "a page costs the same however long the history");
+    // Twelve since the plan's "since" day may come from a setting (one more read, still fixed).
+    assert_eq!((small, large), (12, 12), "a page costs the same however long the history");
 }
 
 #[test]

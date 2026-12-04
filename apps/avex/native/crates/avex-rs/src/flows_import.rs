@@ -382,6 +382,39 @@ fn a_backup_with_no_weekdays_gets_its_week_from_when_it_was_trained() {
 }
 
 #[test]
+fn a_week_read_from_the_history_has_stood_since_its_first_workout() {
+    use relay_gym::avex::PLAN_SINCE_KEY;
+    use relay_gym::stats;
+    let t0 = Temp::new("since");
+    let (_t, data) = imported(&t0, &room_fixture::prefs());
+    let tz = jiff::tz::TimeZone::UTC;
+    let mut store = relay_gym::avex::Avex::open(&data.join("avex.db")).unwrap();
+    // The fixture's last workout is Fri 7 Aug 2026; eight weeks before it is Fri 12 Jun, and the
+    // first workout from then on is that day's.
+    let since: Date = store.setting(PLAN_SINCE_KEY).unwrap().expect("the import says since when").parse().unwrap();
+    assert_eq!(since, date(2026, 6, 12));
+    let rows = store.profile_rows(&tz).unwrap();
+    assert_eq!(rows.plan_since, Some(since), "Profile holds the earlier days against the plan");
+    assert_eq!(rows.plan, [true, false, true, false, true, false, false]);
+    // July, seen the day after the import: every Monday, Wednesday and Friday is a planned day,
+    // and the ones trained count. Before, none did: the plan started on the import's day.
+    let seen = date(2026, 12, 1);
+    let july = stats::consistency(date(2026, 7, 1), rows.plan, &rows.workouts, seen, rows.plan_since);
+    assert_eq!(july.planned, 14, "five Wednesdays and Fridays, four Mondays");
+    assert!(july.hit >= 12 && july.hit <= july.planned, "{} of {}", july.hit, july.planned);
+    // May was before the stretch: nothing planned, nothing missed.
+    assert_eq!(stats::consistency(date(2026, 5, 1), rows.plan, &rows.workouts, seen, rows.plan_since).planned, 0);
+    // A week picked by hand later stands from the program's day, as it always did: its weekdays
+    // are not held against workouts done before it.
+    store.move_days([false, true, false, true, false, true, false], 1_795_000_000_000).unwrap();
+    assert_eq!(store.setting(PLAN_SINCE_KEY).unwrap().unwrap_or_default(), "", "cleared by the hand-set week");
+    let rows = store.profile_rows(&tz).unwrap();
+    assert_eq!(rows.plan, [false, true, false, true, false, true, false]);
+    assert!(rows.plan_since.is_some_and(|d| d > date(2026, 8, 7)), "the program's own day: {:?}", rows.plan_since);
+    assert_eq!(stats::consistency(date(2026, 7, 1), rows.plan, &rows.workouts, seen, rows.plan_since).planned, 0);
+}
+
+#[test]
 fn a_week_with_no_training_days_draws_them_unset_and_says_where_to_pick_them() {
     use crate::today::{Mark, NO_WEEK};
     let t0 = Temp::new("noweek");

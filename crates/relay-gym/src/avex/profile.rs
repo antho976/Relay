@@ -236,7 +236,8 @@ impl Avex {
         let gear = self.gear()?;
         Ok(ProfileRows {
             name,
-            plan_since: since.map(|m| date_of(m, tz)),
+            // A week read from the history says since when it stood; else the first program's day.
+            plan_since: self.setting(super::PLAN_SINCE_KEY)?.and_then(|v| v.parse().ok()).or(since.map(|m| date_of(m, tz))),
             plan,
             workouts,
             sets,
