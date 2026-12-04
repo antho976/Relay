@@ -1289,3 +1289,35 @@ fn the_weight_box_says_the_reps_that_make_it_a_record() {
     assert!(after.iter().any(|(r, w)| *r == reps && *w >= lb - 1e-6), "{after:?} holds {lb} x {reps}");
     assert!(relay_gym::records::reps_for_pr(&after, lb).is_none_or(|n| n > reps), "the same set again is no record");
 }
+
+#[test]
+fn a_note_template_starts_the_note_and_then_its_next_line() {
+    use crate::workout::{NOTE_TEMPLATES, note_with};
+    assert_eq!(NOTE_TEMPLATES, ["form felt:", "energy:", "pain/discomfort:", "focus cue:"], "Kotlin's default set, in its order");
+    assert_eq!(note_with("", "energy:"), "energy: ");
+    assert_eq!(note_with("  ", "energy:"), "energy: ");
+    assert_eq!(note_with("form felt: tight \n", "energy:"), "form felt: tight\nenergy: ");
+    // On the card: the chips sit over the note well; a tap fills the note, takes the keyboard with
+    // the caret after the words, and what is typed after it is saved with the template.
+    let mut t = T::lifting();
+    t.press("note");
+    assert!(t.has("note-well"));
+    for tpl in NOTE_TEMPLATES {
+        assert!(t.has(&format!("note-tpl:{tpl}")), "{tpl}: {:?}", t.names());
+    }
+    t.press("note-tpl:form felt:");
+    let ex = t.a.wk.shown.clone().unwrap();
+    assert!(t.a.focus.is(&format!("note:{ex}")), "the note has the keyboard");
+    assert_eq!(t.a.focus.text, "form felt: ");
+    t.a.type_text("solid");
+    t.frame();
+    t.press("note-tpl:energy:");
+    assert_eq!(t.a.focus.text, "form felt: solid\nenergy: ");
+    t.a.type_text("low");
+    t.frame();
+    t.a.back();
+    t.frame();
+    t.settle();
+    let slot = t.w().day.slots.iter().find(|s| s.exercise_id == ex).unwrap().clone();
+    assert_eq!(slot.logged.as_ref().map(|e| e.note.as_str()), Some("form felt: solid\nenergy: low"));
+}
