@@ -1,10 +1,10 @@
 # Avex RS
 
-Avex, the gym app, in Rust drawn with wgpu (`../docs/RS_PLAN.md`, `../docs/RS_SPEC.md`). Stage 3 adds
-the coach's screens, stage 4 the watch (below). Stage 2:
-the four tabs, Train, the workout screen, History, the rest kept with the phone locked and the
-Kotlin backup brought in on the phone, on the real store (`crates/relay-gym`), on the desktop and as
-an Android APK.
+Avex, the gym app, in Rust drawn with wgpu (`../docs/RS_PLAN.md`, `../docs/RS_SPEC.md`), on the real
+store (`crates/relay-gym`), on the desktop and as an Android APK. Every stage of the plan is built
+(the sections below, by stage); on 2026-12-04 the screens took Relay design 52 ("Avex · old + new
+mix": the old app's red on the RS layouts, the coach behind a bell, Settings as an index of
+categories, the accent and icon picked at run time). Nothing has run on a phone or a watch yet.
 
 ## What it is made of
 
@@ -17,8 +17,8 @@ One crate, `crates/avex-rs` (library `avex`, binary `avex-rs`):
 | `draw.rs` | The canvas: boxes, outlines, arcs, text (fontdue), icons, stroked paths (zeno) and pictures (Relay Code's picture atlas, stage 7). Units are 1/390 of the phone's width. Relay Code's, trimmed (no rich runs or text-size setting) and given letter spacing, Avex's faces and `stroke_path` for sparklines. |
 | `ui.rs` | The finger: taps, presses, drags, scrolling, and the layers that keep a tap from falling through an overlay. Unchanged from Relay Code. |
 | `kit.rs` | Shared controls (the light key, a quiet key, the Undo pill, the meter, the tab bar, `above`/`hold`/`release`) and `Col`, the column layout every page is placed by. Relay Code's kit, trimmed. |
-| `theme.rs` | Avex's colour tokens and type ramp. No hex anywhere else. |
-| `glyphs.rs` | The drawn icons (24-unit grid, 1.75-unit stroke): dumbbell, pulse, academy, person, moon. Relay Code's mechanism, hand-written paths. |
+| `theme.rs` | Avex's colour tokens and type ramp. No hex anywhere else. The accent-bearing tokens are functions of one `Palette`, set at start and on each Appearance change. |
+| `glyphs.rs` | The drawn icons (24-unit grid, 1.75-unit stroke), 32 of them (`glyphs::NAMES`): the tabs' four, arrows and chevrons, the workout's keys, the wrench, the cog, the bell. Relay Code's mechanism, hand-written paths. |
 | `store.rs` | The store's worker thread: it owns the one `Avex` (`avex.db`), takes `Cmd`s, answers with the whole worded `State`, and wakes the loop. The UI thread never touches SQLite. One worker per process (`store::process`, a `Shared` both doors send `Job`s to): the screen's `Link` and the watch's listener. |
 | `watch.rs` | The watch's phone end (stage 4): the wrist's messages handled on the worker (each command once per id, its ack kept in the store), what the wrist is sent worked out from the screen's own `State` and sent only when it changes, the buzz ack carried to the shell. Below. |
 | `today.rs` | What the pages say, from a snapshot of the store: today's answer, the week, the readings, Recent, the interim workout's lifts. Pure; "today" is passed in. |
@@ -31,19 +31,23 @@ One crate, `crates/avex-rs` (library `avex`, binary `avex-rs`):
 | `day.rs` | The workout screen's rules, pure: the lines it prints, the comparison, the stepper's owned weights, the rest between rows, when the effort row asks, VIDEO's YouTube search (`video_link`). |
 | `chart.rs` | The lift's chart sheet (`ExerciseChartSheet`): the bests, the logged line with dots, the dashed two-session projection (`projection`, never under zero), RECENT SESSIONS. |
 | `summary.rs` | The finish summary (`SessionSummarySheet`): built by the worker at the finish (`build`), drawn over the screen until Complete; the effort question for each lift with none (`unrated_set`). |
+| `haptic.rs` | Which workout moments buzz the phone (Kotlin's `SetLogHapticCues` and `RestTimerHapticCues`), a pure tracker fed after every frame; `Host::haptic` plays it. |
 | `body.rs`, `anatomy.rs` | The body map: Kotlin's front and back figures as path data (`anatomy.rs`, generated from `BodyAnatomy.kt`, its 155 region paths and two outlines unchanged), each region lit by `heat` (faint to the accent by sets over the busiest muscle's), and "less ⟶ more sets". |
 | `train.rs` | Train (Relay design 52, page 1, frame A: design 48's layout A without the coach section and "Different day"): the answer, the red key, the week, the two readings (Last workout with its PR tag and volume bars), Recent, and the bell with its count. |
 | `notify.rs` | The notifications feed behind Train's bell (the Kotlin app's page, holding what Train's coach section held): Needs you (the check-in), Coach · this week (changes with Undo, days left or outcome, the hold reason, the gear advice, the block's meter, the way into the Coach page), Cardio · planned. `groups` words it, `waiting` is the bell's count, `page` draws it. |
 | `profile.rs`, `lift.rs`, `photo_view.rs`, `photos.rs`, `settings.rs` | Profile (stage 7, below): the tab and its four lenses, the Log and pose sheets; one lift's page; a photo full screen and then and now; the photos' decoder (JPEG by `jpeg-decoder`, PNG, EXIF orientation, demo placeholders); Settings with its sheets and confirms. |
-| `cardio.rs`, `cardio_log.rs` | The Cardio tab (stage 5): Week and Progress, and the log sheet (new, edit, delete). Below. |
+| `cardio.rs`, `cardio_log.rs`, `cardio_page.rs` | The Cardio tab (stage 5): Week and Progress, the log sheet (new, edit, delete), and one session's page. Below. |
+| `academy.rs`, `sketch.rs`, `sketches.rs`, `figures.rs` | The Academy (stage 6): the tab as the old app's hub and the reader; the drawings' grammar, each lesson's drawing and thumbnail, the figures inside the lessons. Below. |
+| `appearance.rs` | Appearance (Settings): the accent, Monochrome, Pearl or AMOLED, the launcher icon. Below, under Profile and Settings. |
 | `history.rs`, `session.rs`, `open.rs` | History (paged from the store, the lenses, search; since design 52 the last 30 days as a strip of cells with "14 of 16 planned", `history::heat`, and rows under This week, Last week and then each month) and a finished workout's page (figures, heart rate or the no-watch line, the lenses with Bars / Line, lifts opening in place, late effort, ALL-TIME TREND opening the lift's page), ports of the Kotlin pages, drawn with `open.rs` (Kotlin's Open-panel type rungs, tabs, delta bars, columns; the red tag is `kit::tag`, the one every page draws). Opened from Train's Recent rows and ALL HISTORY; pushed over the tabs. Shots: `--then history`, `row:N`, `session:ID`, `tap:NAME` (any control the frame names), `wait:0` to let a page load. |
 | `app.rs` | State and one frame; frames are drawn on demand (`Next::OnInput` when nothing moves). |
+| `wake.rs` | How a worker thread wakes the loop when its answer lands, so a sleeping app draws it at once. |
 | `desktop.rs` | A phone-shaped window (winit) and `--shot` with no window. |
 | `android.rs` | The Android front end (GameActivity through android-activity 0.6 and jni 0.21, as Relay Code, Leaf and Tally RS): the surface made, resized and dropped with the window, frames only on demand, touches to the finger, Back to `App::back` (Train leaves the app), the status bar's or cut-out's and the gesture bar's insets, the density cap; the backup picker's answer (`nativePicked`) and the shell handed to Java (`applyShell`), with the worker's answers taken in the background (`App::idle`). Relay Code's, trimmed. |
 | `coach.rs` | The coach on screen (stage 3): a change's words (row title, figure, reading, outcome word), the words the notifications feed lists them with (`notify.rs`: the days left or the outcome, the hold reason on a week with none, the standing gear advice, the block's line and meter), and the Coach page with This week, Record and Readings. |
 | `checkin.rs` | The check-in sheet: four sliders (drag, tap, arrow keys), Feeling unwell, the weight, the store's line, Later and Save. |
-| `gear.rs` | The Gear page (design 52's heat): the pairs on a drawn rack (owned in red, the sizes sold between them empty, the advised one outlined red with NEXT), "Add a pair" typed in place, the stack as its top weight and a row of plates (tap to count them), then the coach's advice with Bought them (the red key) and Not now. Back returns to the page it was opened over (Profile, Train, the Coach page or Settings). |
-| `flows.rs`, `flows_workout.rs`, `flows_import.rs`, `flows_coach.rs`, `flows_cardio.rs` | Tests that drive the app with taps (the workout page names its controls in `Ui::marks`); the host in them records links, picker opens and shells, and opens nothing. `flows_import.rs` zips relay-gym's Room v40 fixture into a backup. |
+| `gear.rs` | The Gear page (design 52's heat): the pairs on a drawn rack (owned in red, the sizes sold between them empty, the advised one outlined red with NEXT), "Add a pair" typed in place, the stack as its top weight and a row of plates (tap to count them), then the coach's advice with Bought them (the red key) and Not now, then Hidden: the lifts hidden from swaps, each with Show again. Back returns to the page it was opened over (Profile, Train, the Coach page or Settings). |
+| `flows*.rs` (workout, import, coach, cardio, history, academy, profile, appearance, health, sync) | Tests that drive the app with taps (the workout page names its controls in `Ui::marks`); the host in them records links, picker opens and shells, and opens nothing. `flows_import.rs` zips relay-gym's Room v40 fixture into a backup. |
 | `sync_wire.rs`, `sync_net.rs` | The link to the owner's server, copied from Tally RS: the door's lines and the request to connect (`sync_wire`), the WebSocket and HTTPS behind the `Dial` and `Http` traits, pairing, the request and its claim, the key (`Creds`) (`sync_net`). Below. |
 | `sync_store.rs` | The store's side of sync, on the worker: what a sync asks (`Ask`, `ReplaceServer`), the first-sync table, the exchange in batches and pages, the apply with `settle`. |
 | `sync.rs` | Sync's state on the UI thread: connecting, the key's file, the triggers, the retry, sync's own thread, the Settings section's words. |
@@ -66,6 +70,12 @@ cargo run -- --shot train.png   # offscreen: --tab train|cardio|academy|profile,
 cargo run -- --shot t.png --demo --today 2026-11-30 --then start,lift,log,wait:36   # Upper A, mid-rest
 cargo run -- --data DIR --import BACKUP.zip   # the Kotlin backup (its ZIP, or the ZIP unzipped) into DIR/avex.db, then the window
 ```
+
+A shot takes `--insets TOP,BOTTOM` to draw the phone's status and gesture bars' room (40,24 is
+the S21 Ultra's), so what scrolls under them shows. `tap:NAME` on a Settings row opens the category
+that holds it first (`App::reveal`). Steps added with design 52: `feed` (the bell's feed),
+`appearance`, `hide:ID` (a lift hidden, for Gear's Hidden list); the calendar's `month-prev`,
+`month-next` and `day:N`, and a cardio page's `edit` and `delete`, are `tap:` marks.
 
 The store is `avex.db` in `--data` (default `~/.local/share/avex-rs`) on the desktop and in the
 app's internal data folder on Android. A shot reads an empty store in memory unless `--demo` or
@@ -98,12 +108,25 @@ What it now has, besides the above:
   "· n skipped"), WHAT YOU WORKED (the body map and a row per lift with its PR tag), COACH (Kotlin's
   `SessionOpinion` line, from `relay_gym::opinion`, and the effort question for each lift with none,
   its answer an RPE on that lift's last working set), and Complete, which lands on Train. A swipe, a
-  tap outside and Back do nothing. Left out: the PR confetti and haptic, and the PR-milestone
-  notification. The coach line's "lighter than before the break" case needs the coach (stage 3).
+  tap outside and Back do nothing. "New PRs" names the lifts. Left out: the PR confetti and the
+  PR-milestone notification. The coach line's "lighter than before the break" case needs the coach (stage 3).
 - **VIDEO** under the card and on folded rows: Kotlin's YouTube search (the machine words for a stack
   lift), handed to the host (`Host::open_link`): on Android an `ACTION_VIEW` intent from
   `AvexActivity.openLink` (no permission is needed to hand a link over; the app still holds none), on
   the desktop `xdg-open` only in the real window. A shot prints the link and opens nothing.
+- **Finishing short**: "Done, finish workout" on the last lift asks "Finish the workout?" with what
+  is logged ("5 of 6 lifts have sets, this one 1 of 2") before it ends anything, and stands 22 units
+  clear of LOG SET. Lifts with no sets still ask through the dialog they had.
+- **"PR at 9 reps"** under the weight in the next set's box (and the stack's, in plates): the fewest
+  reps at that load that would be a record (Kotlin `repsNeededForPr`, `relay_gym::records::reps_for_pr`
+  over the lift's per-rep bests, read with the workout's snapshot). None on a lift's first workout.
+- **The warm-up page** says "Skip warm-up today" and "Skip this week" (Kotlin's "Not today" and
+  "Not this week" read as skipping the workout).
+- **The phone in the hand**: an open workout keeps the screen on (`FLAG_KEEP_SCREEN_ON`, set and
+  cleared with the workout's notification), and the phone buzzes on a logged set (the hold to
+  repeat included), long on a record, once as the rest enters its last ten seconds and at its end
+  (`haptic.rs`, Kotlin's Strong mapping through `performHapticFeedback`). In the background only the
+  alarm and the watch buzz. No setting for either; Kotlin's Feedback strength is not ported.
 - **"Different day"** was removed on 2026-12-04 at the owner's word (design 52): the row under
   Train's key, its sheet, `Cmd::TodayDay` and the `today_day` setting's read. A store that still
   holds that setting ignores it.
@@ -120,8 +143,6 @@ What it now has, besides the above:
 
 Still to come:
 
-- The 10-second warning tick (`RestCues`) and a buzz drawn by the screen itself; at zero the alarm
-  buzzes (below), with the app open or not.
 - The workout clock in the strip moves only when a frame is drawn (the rest ticks it each second);
   Kotlin ticks it every second.
 
@@ -139,14 +160,18 @@ fixture, which the workout's tests were written against) does not run the coach;
 `--demo new` (one week: the pass holds and says why) are `seed::coach_demo`, whose weekly passes are
 the store's own `run_weekly_pass` at 07:00 each Monday.
 
-- Train: today's answer is `Avex::today`'s (headline, reason, its second line, the deload's line);
-  the coach section lists this week's changes. A change no workout has trained yet offers Undo; once
-  trained it shows the days left of its 14; settled or undone, its outcome (Held, On watch, Put back,
-  Not followed). Undo answers with a snackbar ("Undone: …", with "Put back" when the store can redo
-  it); a refusal says so in the snackbar.
-- The check-in's row sits above the week until today's check-in is saved or put off with Later (for
+- Train: today's answer is `Avex::today`'s (headline, reason, its second line, the deload's line),
+  the red key, the week, the two readings (Last workout with its PR tag and volume bars), Recent,
+  and the bell at the top right with its count (design 52; `train.rs`).
+- The bell's feed (`notify.rs`) holds what Train's coach section held: Needs you (the check-in),
+  Coach · this week, Cardio · planned. A change no workout has trained yet offers Undo; once
+  trained it shows the days left of its 14; settled or undone, its outcome (Held, On watch, Put
+  back, Not followed). Undo answers with a snackbar ("Undone: …", with "Put back" when the store can
+  redo it); a refusal says so in the snackbar. The bell counts the check-in while it is due and
+  what the coach did since the feed was last opened.
+- The check-in is the feed's first row until today's check-in is saved or put off with Later (for
   that day, in memory). Its last line is asked of the worker (`checkin_preview`) as the answers move.
-- Shots: `--then coach`, `record`, `readings`, `gear`, `checkin`, `slider:I=V`, `tap:NAME`.
+- Shots: `--then feed`, `coach`, `record`, `readings`, `gear`, `checkin`, `slider:I=V`, `tap:NAME`.
 
 ## Cardio (stage 5)
 
@@ -191,11 +216,27 @@ type, the latest sessions), read with the coach's data after every command.
   week's marks show cardio done (the pulse in the accent) and planned (quiet); Recent lists cardio
   beside workouts. History's cardio rows open their page, and read in miles.
 - Demo: `--demo coach` (and its variants) does cardio across its weeks and has this week planned;
-  `--demo cardio-zero` is the same with none. Steps: `tab:NAME`, `cardio-log`, `cardio-open:N`, and
-  `tap:` on the named controls (desktop.rs lists them).
+  `--demo cardio-zero` is the same with none. Steps: `tab:NAME`, `cardio-log`, `cardio-open:N` (the
+  session's page), and `tap:` on the named controls (desktop.rs lists them).
 
 Not on a phone yet: the sheet's fields with the soft keyboard up (the sheet does not scroll; with
 its details open it is about 820 units tall).
+
+## Academy (stage 6)
+
+The third tab, the old app's hub as design 52 has it (`academy.rs`): the masthead with lessons,
+minutes and how many are new; one large drawing turning through up to four featured lessons every
+ten seconds (what the coach points to, then unopened in page order), held still while the page
+scrolls or a finger is down, with its title, answer, "FOR YOU", "N OF 4 · M MIN" and the red Read
+key; then each track under its name, its lessons as rows with a drawn thumbnail (Kotlin's
+`AcademyThumbs`, `sketches::thumb`, three new for the gear lessons), title, answer, a red NEW tag
+and the minutes. The tab carries a count of lessons new for you. The reader is stage 6's: the
+lesson's drawing, its blocks and figures, "Your numbers", its sources, the next lesson; opened
+when it shows, finished when its end is on screen. Left out: Kotlin's draw-in animation, the
+course meter and track bars (gone with the old layout), a page per track.
+
+Demo: `--demo academy`, `--demo academy-zero`. Steps: `academy`, `lesson:ID`, `tap:featured`,
+`tap:lesson:ID`, `figure-slider:N`. Tests: `flows_academy.rs`.
 
 ## Profile and Settings (stage 7)
 
@@ -218,7 +259,7 @@ window reads nothing again.
   the best; the month against the plan, cardio days lit as lifting days are (Kotlin's
   `buildActivityByDay`), stepped with ‹ › back to the month of the first thing logged and forward
   to this month (last month on a month's first days until stepped); a lit day opens its workout or
-  its cardio session's sheet.
+  its cardio session's page.
 - **Red data** (design 52): lines carry a faint red area, bars that are not the lit one are a quieter
   red (`profile::red_quiet`), and a record shows a red mono tag (`profile::tag`): PR on a lift
   whose last workout beat every one before it in the window's last four weeks (Strength's lead and
@@ -231,8 +272,11 @@ window reads nothing again.
   deloads named; sets per muscle this week against `stats::MUSCLE_GROUPS`' ranges), Effort (the
   average RPE and its weeks, reps left by set, the sets with none).
 - **One lift** (`lift.rs`, `Cmd::Lift`): best set, estimated max, the coach's next (the program's
-  slot through `day_with_targets_at`), the last eight workouts as bars, at the heaviest pair how far
-  from the gear advice's 20 with the lesson, the last three workouts with reps left. History's and
+  slot through `day_with_targets_at`), the last eight workouts as bars (a bodyweight lift's reps),
+  at the heaviest pair how far from the gear advice's 20 with the lesson, the last three workouts
+  with reps left; its records (heaviest set, most reps, best estimated max) on the day each was
+  first reached, NEW on one from the last 30 days; what the coach changed on it and how each call
+  ended. History's and
   a workout page's ALL-TIME TREND open it now (the chart sheet is left on the workout screen).
 - **Body**: the weight's seven-day average with its trend and Log (weight, body fat, waist, one
   sheet), composition and size over 30 days, the last four weigh-ins with delete and Undo. Train's
@@ -241,14 +285,31 @@ window reads nothing again.
   gallery by month (All shows every one), a photo full screen with Delete and Undo. Files are copied
   into `<data>/progress_photos/` (`photos::bring_in`, refusing what is not JPEG or PNG), decoded on
   their own threads, shrunk to 900 px. Photos never leave the phone: nothing sends or shares them.
-- **Settings** (`settings.rs`): name; week (moved with the program kept when the count is the
-  same, else rebuilt); session length; goal and experience (both rebuild, behind a confirm naming
-  the days replaced); effort; rest; rest alert and warm-up (on the row); the cardio goal; age and
-  max heart rate; notifications and alarms (Android, a key to the system page when off; "Not on
-  this computer" on the desktop); the store's path; the export's time; "Old Avex backup" (Import
-  from Avex behind "Replace everything"). Left out per RS_SPEC 9 and the drawing's rows that need
-  later stages: haptics, the reminder and quiet hours, holidays, the PC and server link, sore
-  spots, likes.
+- **Gear** (`gear.rs`, the wrench on Profile, or Settings): the rack, the stack, the advice, and
+  Hidden, the lifts "Hide" on the swap prompt took out of swaps, each with Show again (Kotlin's
+  Settings › Exercise likes; `Avex::hidden_lifts`). No section when none is hidden.
+- **Settings** (`settings.rs`, the cog): an index of categories, each a row with its summary:
+  Training (name; week, moved with the program kept when the count is the same, else rebuilt;
+  session length; goal and experience, both rebuild behind a confirm naming the days replaced;
+  Holidays), In a workout (effort, rest, rest alert, warm-up), Cardio (weekly goal, age and max
+  heart rate), Gear (the page above), Appearance (below), Phone (the reminder, Health Connect,
+  notifications and alarms, with a key to the system page when off; "Not on this computer" on the
+  desktop), Your server (sync, below), Your data. Each category page ends with its reset, Undo on
+  the snackbar; Training's rebuilds the program, so it asks first. Counts read singular at one
+  ("1 workout").
+- **Holidays** (Training): the row reads "Dec 24 to Jan 2 · 1 more", "On holiday to Jan 2" or "None
+  set"; its sheet lists the ones not over, each with Remove, and sets a new one by its first day and
+  length with − and + (both days included, 90 at most; `Avex::add_holiday`, `remove_holiday`). The
+  reminder, readiness and the weekly pass already read them.
+- **Your data**: the store's path; five exports through Android's Save to sheet (the full SQLite
+  backup, workouts, cardio and body as CSV dated on the phone's clock, the Relay JSON), an export
+  that would be its header only reads "None yet" and is not offered; "Old Avex backup" (Import from
+  Avex behind "Replace everything"); a delete per kind (workouts, cardio, body, photos, the coach's
+  history, lessons read), each behind a confirm naming it, with its count and a store copy kept
+  first, the snackbar coming with the store's answer; and Erase everything, which disconnects sync
+  first so the server's copy is never touched, drops a snackbar still up, and lands on the first
+  run with a copy kept. On the desktop an export says "Saved to exports/<name>". Left out per
+  RS_SPEC 9: sore spots, a haptics setting.
 - **Appearance** (`appearance.rs`, Relay design 52 "ap", opened from Settings by
   `App::open_appearance`): a live preview of today's card; the accent (the Kotlin app's twelve
   presets, five showing and "More · 7", or a custom colour from a hue strip or a hex field; no
@@ -266,10 +327,11 @@ window reads nothing again.
   `files/progress_photos/cam-*.jpg` through a FileProvider limited to that folder; no CAMERA
   permission, since the app declares none), `pickPhoto` (`PickVisualMedia`, images only; no storage
   permission), `phoneState`, `openSystem`; answers through `nativePhoto`. No permission was added.
+- **Overview's calendar** steps with `tap:month-prev` and `tap:month-next`; `tap:day:N` opens a day.
 - Demo: `--demo profile` (16 weeks, 90 days of weigh-ins, metrics, 18 generated placeholder photos,
   the name), `--demo profile-zero` (a program and nothing else). Steps: `tap:lens:progress`,
   `tap:prog:volume`, `tap:window:4w`, `tap:lift:ID`, `tap:log`, `tap:settings`, `tap:set:NAME`,
-  `nth:PREFIX:N`. Tests: `flows_profile.rs`.
+  `nth:PREFIX:N`, `hide:ID`. Tests: `flows_profile.rs`.
 
 ## The rest with the phone locked (stage 2f)
 
@@ -310,7 +372,8 @@ notification texts come from Rust (`shell.rs`).
 
 | Java | Lines | What |
 |---|---|---|
-| `AvexActivity` | 337 | GameActivity: edge to edge, Back to Rust, `openLink`, `pickBackup` (the system's document picker, the file copied into `cache/import/picked.zip` off the UI thread, its path handed to Rust), `applyShell` (through `Shell`), the notification permission asked once, the one-time note when alarms cannot be exact, and `WatchLink.start`. Stage 7: `takePhoto`, `pickPhoto` (answered by `nativePhoto`), `phoneState`, `openSystem`. Stage 9: `healthState`, `askHealth` (the permission sheet, answered by `nativeHealthChanged`), `openHealth`, `readHealth` (answered by `nativeHealth`), `setReminders`. |
+| `AvexActivity` | 435 | GameActivity: edge to edge, Back to Rust, `openLink`, `pickBackup` (the system's document picker, the file copied into `cache/import/picked.zip` off the UI thread, its path handed to Rust), `applyShell` (through `Shell`), the notification permission asked once, the one-time note when alarms cannot be exact, and `WatchLink.start`. Stage 7: `takePhoto`, `pickPhoto` (answered by `nativePhoto`), `phoneState`, `openSystem`. Stage 9: `healthState`, `askHealth` (the permission sheet, answered by `nativeHealthChanged`), `openHealth`, `readHealth` (answered by `nativeHealth`), `setReminders`. Design 52: `saveFile` (Android's Save to sheet for an export, answered by `nativeSaved`), `haptic`, the screen kept on in `applyShell`, `setIcon`. |
+| `LauncherIcons` | 57 | Swaps the launcher icon's activity-alias (`.icon.<key>`, `Rs` enabled by default) in `onStop` after `onUserLeaveHint`, as the Kotlin app's AppIconManager. |
 | `Shell` | 53 | Carries out shell.rs's decision: starts or stops `WorkoutService`, arms or cancels `RestAlarm`; ignores a call equal to the last (process-wide). From the activity, or from `WatchLink` when the watch changed a workout with no screen. |
 | `WatchLink` | 92 | The watch's door: loads `libavex.so` and starts the process's worker (`nativeStart`), hands in the wrist's messages (`nativeMessage`, waited for) and whether a watch with the wear app is paired and in reach (`nativeNodes`, from the `avex_wear_app` capability); Rust calls its `put`, `delete` (Data Layer items) and `shell` back. |
 | `WatchListener` | 23 | `WearableListenerService` for `/cmd`, `/haptic`, `/hr` messages: the system starts it, and the process, with the app closed. Bytes to `WatchLink`. |
@@ -378,7 +441,8 @@ ZIP is left where it is).
 
 ## Not tried on a phone
 
-None of stage 2f has run on a device: the service, the notifications, the alarm in Doze, the
+Nor have design 52's phone pieces: the haptics, the screen kept on, Save to for the exports, the
+launcher icon swap. None of stage 2f has run on a device: the service, the notifications, the alarm in Doze, the
 permission dialogs, the picker and the copy, the import of the real backup. The Rust decisions and
 the import are tested off the phone; the Java compiles and passes lint. The owner's checklist on
 the S21 Ultra:
@@ -590,7 +654,7 @@ later" and read nothing (the Health Connect APK's own API is Kotlin-only).
 4. A weigh-in from the scale or typed in Samsung Health appears once in Body's weigh-ins (open the
    app twice, 3 hours apart: still once); a date typed in Avex RS keeps its figure.
 5. A walk recorded on the watch appears once in Cardio, marked as from Health Connect.
-6. Settings › Reminder: on, set the hour to the next hour; on a planned training day not yet
+6. Settings › Phone › Reminder: on, set the hour to the next hour; on a planned training day not yet
    trained the reminder comes at that hour, naming the day's workout; none on a rest day.
 7. Reboot the phone before that hour: the reminder still comes.
 
@@ -630,7 +694,7 @@ phone; only their rows travel, and the Photos page leaves out a row whose file i
 **The permission:** `INTERNET`, for this only. Nothing else in the app uses the network.
 
 **Shots:** `--shot … --tab profile --sync off|waiting|connected|question|unreachable|after-workout
---then tap:settings,wait:0,scroll:3000,wait:0,scroll:3000` draws the section in that state with no
+--then tap:settings,wait:0,tap:cat:server,wait:0` draws Settings › Your server in that state with no
 network.
 
 **Never tried:** a real server, a real Discord Allow, a real rendezvous, TLS to a real host, the
