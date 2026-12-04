@@ -417,6 +417,42 @@ fn the_feeds_rows_go_where_they_say_and_back_returns_to_the_feed() {
 }
 
 #[test]
+fn todays_planned_cardio_is_logged_from_the_feed_and_then_opens_what_was_logged() {
+    use crate::notify::{self, Act, End};
+    use relay_gym::avex::PlannedState;
+    // Wednesday of the cardio demo: today's answer is the planned session.
+    let wed = date(2026, 12, 2);
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 4), wed);
+    let plan = train(&a).cardio.unwrap().week.planned.into_iter().find(|p| p.state == PlannedState::Today).expect("today is planned");
+    let mark = format!("planned:{}", plan.uid);
+    let row = |a: &App| {
+        let t = train(a);
+        notify::groups(t.coach.as_deref(), t.cardio.as_deref(), false).into_iter().find(|g| g.label == notify::CARDIO).unwrap().rows.into_iter().find(|r| r.mark == mark).unwrap()
+    };
+    let r = row(&a);
+    assert!(r.title.starts_with("Today · "), "{}", r.title);
+    assert_eq!(r.end, End::Key("Log", Act::LogPlanned(plan.uid.clone())), "today's session carries its verb");
+    // Its key opens the sheet on the plan, over the feed; saving it marks the plan done.
+    open_feed(&mut a, &mut now);
+    tap_mark(&mut a, &mut now, &format!("key:{mark}"));
+    assert_eq!(a.clog.as_ref().and_then(|s| s.planned.clone()).map(|p| p.0), Some(plan.uid.clone()));
+    tap_mark(&mut a, &mut now, "c-save");
+    settle(&mut a, &mut now);
+    assert!(a.clog.is_none());
+    assert_eq!(a.page, Page::Feed, "still on the feed");
+    let done = train(&a).cardio.unwrap().week.planned.into_iter().find(|p| p.uid == plan.uid).unwrap();
+    let id = done.logged.expect("logged against the plan");
+    assert_eq!(done.state, PlannedState::Done);
+    let r = row(&a);
+    assert_eq!((r.end.clone(), r.goes.clone()), (End::Word("Done".into(), false), Some(Act::OpenCardio(id))));
+    // The done row opens what was logged.
+    tap_mark(&mut a, &mut now, &mark);
+    settle(&mut a, &mut now);
+    assert_eq!(a.clog.as_ref().and_then(|s| s.edit), Some(id));
+    assert_eq!(a.page, Page::Feed);
+}
+
+#[test]
 fn train_draws_the_last_workouts_bars_and_its_record() {
     let (a, _) = app_on(Source::CoachDemo(48, 0), TUE);
     let t = train(&a);
