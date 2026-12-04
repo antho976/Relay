@@ -182,9 +182,10 @@ decision and shows the rest in Profile.
 
 ## 2. Gear, and the advice to buy more (new)
 
-**The gear page** (in Profile) lists what the owner has: each dumbbell pair by weight, the bench,
+**The gear page** (in Profile, and in Settings since 2026-12-04) lists what the owner has: each dumbbell pair by weight, the bench,
 the stack's plate weight and how many plates it holds. It is the only place weights can come from.
-Adding a pair is one key.
+Adding a pair is one key. It ends with the lifts hidden from swaps, each with Show again (as built,
+2026-12-04: Kotlin had this under Settings › Exercise likes).
 
 **Gear advice.** The Kotlin coach only ever says "you are at your heaviest dumbbell, add reps". It
 never says the dumbbell has stopped being enough. Avex RS does, as a call like any other, with its
@@ -343,6 +344,16 @@ What changes, all in what the screen prints and none in how it looks:
   prescribes them ("3 second lowering").
 - **The plate calculator goes.** It only works for a barbell, and there is none.
 
+Changed in the build on 2026-12-04 (the owner's gym-day review and design 52):
+
+- **Finishing short asks first.** "Done, finish workout" on the last lift used to end the workout
+  on one tap; it now asks "Finish the workout?" with what is logged, since a finished workout
+  cannot be reopened.
+- **The warm-up's skips say what they skip:** "Skip warm-up today" and "Skip this week", where
+  Kotlin's "Not today" and "Not this week" read as skipping the workout.
+- **The finish sheet names the lifts** under "New PRs".
+- **The keys wear the accent with dark words** (design 52), as Train's does.
+
 ## 4. Cardio (the second tab)
 
 Kept (`domain/cardio`, `ui/cardio`):
@@ -356,12 +367,15 @@ Kept (`domain/cardio`, `ui/cardio`):
 - **The week:** minutes against the goal (150 a week unless set), distance, active days, the seven
   day cells, day and week streaks.
 - **Progress:** pace per type over time, records per type (longest, fastest), and each session
-  against the best and the previous one of its type.
+  against the best and the previous one of its type. As built (2026-12-04), a tap on a session opens
+  its page first, each figure read against the type's usual and its longest (Kotlin's
+  `CardioReadings`), with Edit and Delete under it; the standings strips are not ported.
 - **Planned cardio.** The coach lays cardio into the week (1.4) as one of three sessions: steady
   (easy, zone 2), intervals (8 one-minute efforts in zone 4 with a warm-up and cool-down, only
   after two weeks holding 150 minutes, never in a deload, never the day before legs), or a short
   finisher after lifting. Week to week the minutes may rise 10% at most, and a deload halves them.
-  Starting one from Train opens the log filled in.
+  Starting one from Train opens the log filled in. Since 2026-12-04 the week's plan is listed in
+  the notifications feed, not on the Cardio tab.
 - **Zones** come from age and resting heart rate, with the talk test in words for a day without
   the watch.
 
@@ -412,6 +426,10 @@ What changes, since the app's first job is to teach:
   where it stops), getting more from a fixed weight (one side at a time, slow lowering, pauses),
   and when to buy heavier (what the gear advice reads). They are written with sources like the rest.
 - **Weights in lessons are pounds.** The unit switch in the lesson text goes.
+- **The drawings are drawn finished**, not assembled over three seconds.
+- **The tab is the old app's hub** (design 52, 2026-12-04): one large drawing turning through up to
+  four featured lessons, then each track's lessons as rows with a drawn thumbnail and a NEW tag.
+  The course meter and track bars of design 48 are gone.
 
 ## 6. Profile (the fourth tab)
 
@@ -420,7 +438,8 @@ Strength, Volume, Effort and Body. In Avex RS, one page with four parts:
 
 - **Overview:** the cover and name, total weight lifted with the last 30 days, counts of workouts,
   sets and records, the lifetime curve, and the consistency month grid (trained, deload, missed),
-  where a day opens that day's workout. Current and longest streak are shown; the Kotlin app works
+  where a day opens that day's workout. As built: cardio days are lit too and open the session,
+  and ‹ › step back to the month of the first thing logged. Current and longest streak are shown; the Kotlin app works
   them out and never draws them.
 - **Progress:** each lift's estimated max over 4 weeks, 12 weeks, 6 months or all time, and a page
   per lift (its history, every top set, the coach's next target). Sets per muscle a week against
@@ -431,10 +450,15 @@ Strength, Volume, Effort and Body. In Avex RS, one page with four parts:
   period before.
 - **Photos:** take or bring in a photo, a gallery by month, and "then and now" with a slider.
 
-Behind two keys on Profile: **Gear** (section 2) and **Settings**, one page: training days and
-their weekdays, session length, goal, a muscle to focus on, sore spots and injuries, liked and
-disliked movements, when to ask for effort, rest times, haptics, the reminder's hour and quiet
-hours, holidays, the PC and server link, and bringing in the old app's backup.
+Behind two keys on Profile: **Gear** (section 2) and **Settings**. Planned as one page; built
+(2026-12-04, design 52) as an index of categories, each its own page ending in a reset with Undo:
+Training (name, week and weekdays, session length, goal and experience, holidays), In a workout
+(when to ask for effort, rest times, the rest alert, the warm-up), Cardio (the weekly goal, age and
+max heart rate), Gear, Appearance (the accent, Monochrome, AMOLED, the launcher icon), Phone (the
+reminder's hour and quiet hours, Health Connect, notifications and alarms), Your server (the
+link), Your data (exports, bringing in the old app's backup, a delete per kind, Erase everything).
+Not built: a muscle to focus on, sore spots and injuries, liked movements, a haptics setting.
+Disliked movements are Gear's Hidden list.
 
 ## 7. The watch
 
@@ -488,9 +512,9 @@ weight, and the app is rebuilt under Avex RS's package.
 | The full exercise library beyond the owner's 58 movements, custom exercises | other gyms |
 | Importing from Strong, Hevy, FitNotes and CSV | arriving from other apps |
 | Kilograms and stones, distance and length units, clock formats | other countries |
-| Themes (Pearl, AMOLED), accent colours, the accent switched off, the app-icon picker | taste |
+| Themes (Pearl, AMOLED), accent colours, the accent switched off, the app-icon picker | taste. **Back since 2026-12-04** at the owner's word (Appearance, design 52 page 2) |
 | App lock, the photo gallery lock, the privacy-mode flag, backup password | a shared or lost phone |
-| Weekly backup ZIP, export to JSON, CSV and PDF, storage page, reset options | the phone being the only copy |
+| Weekly backup ZIP, export to JSON, CSV and PDF, storage page, reset options | the phone being the only copy. **Partly back since 2026-12-04**: Your data exports the SQLite store, CSVs and the Relay JSON, and each Settings category has a reset; the weekly ZIP, PDF and storage page stay out |
 | Writing workouts, calories and weight back to Health Connect | other health apps |
 | TalkBack, 200% text, right-to-left, monochrome as requirements, and the tests that hold them | Play users |
 | No-internet promise, privacy policy, Play release steps, baseline profile, What's new | publishing |
@@ -501,10 +525,10 @@ step, the 2.5 lb progression grid, barbell and rack movements.
 **Trophies, XP and the 30 ranks stay out of this version** (settled 2026-12-01). A small badge
 beside the owner's name on Profile may come later.
 
-**Left out unless the owner asks:** monthly and yearly recaps; the share cards; goals set by hand (six kinds, pinned to Home); the home screen widget; the
-notification bell and its feed; custom cardio types; the guided photo camera (ghost overlay and
+**Left out unless the owner asks:** monthly and yearly recaps; the share cards; goals set by hand (six kinds, pinned to Home); the home screen widget; custom cardio types; the guided photo camera (ghost overlay and
 timer), photo albums, tags and the before/after share card; strength standards; the PR milestone
-notification.
+notification. (The notification bell and its feed were on this list until the owner asked for them
+on 2026-12-04; they hold the coach's report now.)
 
 **Not carried over because it is already dead in the Kotlin app.** These are written but nothing
 on screen reaches them: set types in a workout (warm-up, AMRAP, failure, assisted, drop have fields
@@ -536,3 +560,4 @@ thing on the canvas.
 Two places where the old workout screen breaks this project's own contrast rule and were kept as
 they are, because the screen is kept: the accent set count on a done lift ("3 / 3", 4.0:1 on its
 tile) and the white label on the accent keys Start lifting and Complete (4.2:1, large bold text).
+The second no longer holds: since 2026-12-04 every accent key has dark words (4.7:1 on the red).
