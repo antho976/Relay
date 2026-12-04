@@ -564,3 +564,66 @@ fn a_record_is_the_last_workout_beating_every_one_before() {
     assert!(!crate::profile::is_record(&[bout(9, 12)], Measure::RepsAt(20.0), since), "one workout is no record");
     assert!(!crate::profile::is_record(&[bout(2, 10), bout(9, 12)], Measure::RepsAt(20.0), date(2026, 11, 10)), "too long ago");
 }
+
+#[test]
+fn a_category_reset_has_undo_and_your_data_exports_and_deletes() {
+    let d = Disk::new("settings-data", 7);
+    let mut t = T::on(&d);
+    t.tap("settings");
+    t.frame();
+    // In a workout: change the rest, reset, then Undo puts it back.
+    t.tap("set:rest");
+    t.tap("rest-compound:plus");
+    t.tap("sheet-save");
+    t.frame();
+    let changed = t.settings().rest_compound;
+    t.tap("reset");
+    t.frame();
+    assert_ne!(t.settings().rest_compound, changed, "reset to the default");
+    assert!(t.a.snack.as_ref().is_some_and(|s| matches!(s.undo_profile, Some(crate::profile::Undo::Settings(_)))), "{:?}", t.a.snack);
+    t.tap("undo");
+    t.frame();
+    assert_eq!(t.settings().rest_compound, changed, "Undo put it back");
+    // Your data: each export lands in the data folder's exports/ (no Save to sheet here).
+    assert!(t.a.back());
+    t.frame();
+    t.tap("cat:data");
+    t.frame();
+    for k in ["export:full-backup", "export:workouts", "export:cardio", "export:body", "export:training-history"] {
+        t.tap(k);
+        t.frame();
+        assert!(t.a.snack.as_ref().is_some_and(|s| s.text.starts_with("Saved to")), "{k}: {:?} {:?}", t.a.snack, t.a.notice);
+    }
+    let files: Vec<_> = std::fs::read_dir(d.0.join("exports")).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+    assert_eq!(files.len(), 1, "only the last export stays: {files:?}");
+    // Deleting the workouts asks first, then the count reads zero.
+    let before = t.a.pdata.as_ref().unwrap().counts.iter().find(|c| c.0 == relay_gym::avex::ClearKind::Workouts).unwrap().1;
+    assert!(before > 0);
+    t.tap("clear:workouts");
+    assert!(matches!(t.a.settings.as_ref().unwrap().confirm, Some(crate::settings::Confirm::Clear(..))));
+    t.tap("Delete");
+    t.frame();
+    t.frame();
+    let after = t.a.pdata.as_ref().unwrap().counts.iter().find(|c| c.0 == relay_gym::avex::ClearKind::Workouts).unwrap().1;
+    assert_eq!(after, 0);
+    assert!(std::fs::read_dir(d.0.join("avex-backups")).unwrap().count() >= 1, "a copy was kept first");
+}
+
+#[test]
+fn erase_everything_asks_keeps_a_copy_and_starts_again() {
+    let d = Disk::new("settings-erase", 7);
+    let mut t = T::on(&d);
+    t.tap("settings");
+    t.frame();
+    t.tap("erase");
+    assert!(matches!(t.a.settings.as_ref().unwrap().confirm, Some(crate::settings::Confirm::Erase)));
+    t.tap("Erase everything");
+    t.frame();
+    t.frame();
+    assert_eq!(t.a.page, Page::Tabs);
+    assert!(t.a.settings.is_none());
+    assert!(std::fs::read_dir(d.0.join("avex-backups")).unwrap().count() >= 1, "a copy was kept first");
+    let a = relay_gym::avex::Avex::open(&d.0.join("avex.db")).unwrap();
+    assert!(a.program().unwrap().is_none(), "the program went");
+    assert_eq!(a.clear_count(relay_gym::avex::ClearKind::Workouts).unwrap(), 0);
+}
