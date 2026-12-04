@@ -660,7 +660,14 @@ impl App {
         if cmd.writes() && self.workout().is_none() {
             self.sync.edited(when.now);
         }
-        self.store.send(cmd, when);
+        // A cardio session logged, edited, deleted or put back (from its page over History, the
+        // sheet, or Undo): History, if open, reads its rows again after it, in order.
+        let again = matches!(cmd, Cmd::LogCardio(_) | Cmd::EditCardio(..) | Cmd::DeleteCardio(_) | Cmd::RestoreCardio(_));
+        self.store.send(cmd, when.clone());
+        if again && let Some(h) = &mut self.hist {
+            let c = h.fresh();
+            self.store.send(c, when);
+        }
     }
 
     /// The time now (epoch ms) on the app's clock ([`Clock::when`]).
@@ -1028,8 +1035,12 @@ impl App {
                 self.setup.importing = false;
                 self.setup.step = None;
                 self.imported = Some(done.summary);
-                // The import clears the settings: the look on this phone is kept again.
-                self.send(Cmd::Look(Some(self.look.clone())));
+                // The import clears the settings. A backup that carried a look (the Kotlin app's
+                // accent, theme and icon) brings it: it is read from the store. One that carried
+                // none leaves this phone's look, kept again.
+                self.send(Cmd::Look(if done.look { None } else { Some(self.look.clone()) }));
+                // The backup's profile picture is the cover now.
+                self.photos.forget_cover();
                 self.ui.reset();
                 self.answer(Reply::State(s));
             }
@@ -1056,6 +1067,8 @@ impl App {
                 self.snack = None;
                 // The look as the store now holds it (an erase may have taken it with the rest).
                 self.send(Cmd::Look(None));
+                // The cover was put aside with the store's copy.
+                self.photos.forget_cover();
                 self.appearance = None;
                 self.settings = None;
                 self.page = Page::Tabs;

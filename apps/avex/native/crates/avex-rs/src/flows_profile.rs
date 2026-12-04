@@ -866,3 +866,74 @@ fn back_closes_the_import_summary() {
     assert!(t.a.imported.is_none());
     assert_eq!((t.a.page, t.a.tab), (Page::Tabs, Tab::Train));
 }
+
+/// Not a check: the Profile tab's frame on a store with three years more than the demo (about 470
+/// workouts and 470 cardio days in front of the demo's sixteen weeks), and the part Consistency
+/// spends on its own (`with_cardio`, then up to three months read). Run in release:
+/// `cargo test --release --locked profile_frame_on_a_big_store -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn profile_frame_on_a_big_store() {
+    use std::time::Instant;
+    let d = Disk::new("bench", 7);
+    let mut t = T::on(&d);
+    {
+        let pd = t.a.pdata.as_mut().unwrap();
+        let first = pd.rows.workouts.iter().map(|w| w.date).min().unwrap();
+        let (mut ws, mut cd) = (Vec::new(), Vec::new());
+        let mut day = first.checked_sub(jiff::ToSpan::days(3 * 365)).unwrap();
+        let mut id = 1_000_000;
+        while day < first {
+            let wd = day.weekday().to_monday_zero_offset();
+            if matches!(wd, 0 | 2 | 4) {
+                ws.push(stats::Workout { id, date: day, volume_lb: 9_000.0, sets: 17, records: 0, deload: false });
+            }
+            // Cardio on the days between, and a walk after one lifting day a week.
+            if matches!(wd, 1 | 3 | 6 | 4) {
+                cd.push((day, id + 500_000));
+            }
+            id += 1;
+            day = day.tomorrow().unwrap();
+        }
+        ws.append(&mut pd.rows.workouts);
+        pd.rows.workouts = ws;
+        cd.append(&mut pd.cardio_days);
+        pd.cardio_days = cd;
+        eprintln!("workouts {}, cardio days {}", pd.rows.workouts.len(), pd.cardio_days.len());
+    }
+    let time = |t: &mut T, month: Option<Date>, label: &str| {
+        t.a.profile.month = month;
+        for _ in 0..50 {
+            t.a.frame(t.now);
+            t.now += 16_000_000;
+        }
+        let mut v: Vec<f64> = (0..500)
+            .map(|_| {
+                let at = Instant::now();
+                t.a.frame(t.now);
+                t.now += 16_000_000;
+                at.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        v.sort_by(f64::total_cmp);
+        eprintln!("{label}: frame p50 {:.3} ms, p95 {:.3} ms, max {:.3} ms (500 frames)", v[250], v[475], v[499]);
+    };
+    time(&mut t, None, "this month");
+    time(&mut t, Some(date(2025, 3, 1)), "stepped to March 2025");
+    // Consistency's part alone, as the page runs it with a month stepped to: the merge, then
+    // this month, last month (the first days' rule) and the month shown.
+    let pd = t.a.pdata.clone().unwrap();
+    let off = |day: Date| crate::today::away(&pd.breaks, day);
+    let mut v: Vec<f64> = (0..500)
+        .map(|_| {
+            let at = Instant::now();
+            let ws = crate::profile::with_cardio(&pd.rows.workouts, &pd.cardio_days);
+            for m in [SAT, date(2026, 10, 1), date(2025, 3, 1)] {
+                std::hint::black_box(stats::consistency_off(m, pd.rows.plan, &ws, SAT, pd.rows.plan_since, &off));
+            }
+            at.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    v.sort_by(f64::total_cmp);
+    eprintln!("with_cardio + 3 months: p50 {:.3} ms, p95 {:.3} ms, max {:.3} ms", v[250], v[475], v[499]);
+}

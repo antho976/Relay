@@ -344,6 +344,35 @@ fn historys_cardio_lens_lists_the_sessions_and_a_row_opens_its_sheet() {
 }
 
 #[test]
+fn a_session_deleted_or_edited_from_historys_page_leaves_history_reading_the_store() {
+    use relay_gym::avex::HistoryRow;
+    let disk = Disk::new("history-delete", 0, |_| {});
+    let mut t = T::on(&disk);
+    t.cardio_tab();
+    t.tap("cardio-history");
+    t.frame();
+    let id = t.data().week.entries.last().unwrap().id;
+    let listed = |t: &T| t.a.hist.as_ref().unwrap().rows.iter().find_map(|r| match r { HistoryRow::Cardio(c) if c.id == id => Some(c.duration_min), _ => None });
+    assert!(listed(&t).is_some());
+    // Edited over its page: History reads the new minutes.
+    t.tap(&format!("cardio:{id}"));
+    t.tap("edit");
+    t.tap("c-min:45");
+    t.tap("c-save");
+    assert!(t.a.back());
+    t.frame();
+    assert_eq!(t.a.page, Page::History);
+    assert_eq!(listed(&t), Some(45), "the row reads the edit");
+    // Deleted from its page: the row goes; Undo puts it back.
+    t.tap(&format!("cardio:{id}"));
+    t.tap("delete");
+    assert_eq!(t.a.page, Page::History);
+    assert_eq!(listed(&t), None, "the deleted row goes");
+    t.tap("undo-cardio");
+    assert_eq!(listed(&t), Some(45), "Undo brings the row back");
+}
+
+#[test]
 fn the_export_carries_the_cardio_logged() {
     let disk = Disk::new("export", 4, |_| {});
     let mut t = T::on(&disk);

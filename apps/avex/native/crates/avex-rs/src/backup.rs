@@ -333,6 +333,29 @@ pub struct Summary {
     pub lines: Vec<String>,
 }
 
+/// After an import: a store with a program and workouts but no weekdays takes the week its history
+/// shows (`Avex::schedule_from_history`), kept as its schedule. Returns the week it set, if any.
+pub fn week_from_history(a: &mut Avex, tz: &jiff::tz::TimeZone, now: i64) -> Result<Option<[String; 7]>, String> {
+    if a.schedule().map_err(|e| e.to_string())?.is_some() {
+        return Ok(None);
+    }
+    let Some(w) = a.schedule_from_history(tz).map_err(|e| e.to_string())? else { return Ok(None) };
+    a.set_schedule(&w, now).map_err(|e| e.to_string())?;
+    Ok(Some(w))
+}
+
+/// The summary's line for a week read from the history: "Your week: Mon, Wed and Fri, read from
+/// when you trained. Settings changes it."
+pub fn week_line(week: &[String; 7]) -> String {
+    let days: Vec<&str> = week.iter().enumerate().filter(|(_, k)| !k.is_empty()).map(|(i, _)| crate::today::SHORT[i]).collect();
+    let said = match days.as_slice() {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    };
+    format!("Your week: {said}, read from when you trained. Settings changes it.")
+}
+
 pub fn summary(d: &Done, first_ms: Option<i64>) -> Summary {
     let r = &d.report;
     let mut lines = vec![format!(

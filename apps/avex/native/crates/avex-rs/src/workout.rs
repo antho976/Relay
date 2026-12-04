@@ -1000,10 +1000,13 @@ fn note_well(
     let ls = lab(10.0, t::MUTED);
     let bs = sans(14.0, 20.0, t::INK);
     let ph = sans(12.0, 16.0, t::MUTED.a(0.6));
+    // Four lines at rest; while typing, every line (the chips make a fifth easy to reach), so the
+    // caret and what is typed never go under the "…".
+    let cap = if focused { 24 } else { 4 };
     let body_h = if text.is_empty() {
         ph.lh()
     } else {
-        cx.c.para_h(&text, W - 2.0 * ROW_H, bs, 4)
+        cx.c.para_h(&text, W - 2.0 * ROW_H, bs, cap)
     };
     let h = (12.0 + ls.lh() + 4.0 + body_h + 12.0).max(56.0);
     cx.c.rect(X, y, W, h, 4.0, t::tile());
@@ -1021,9 +1024,9 @@ fn note_well(
             kit::caret(cx, "", X + ROW_H, ty, bs.lh(), bs);
         }
     } else {
-        cx.c.para(&text, X + ROW_H, ty, W - 2.0 * ROW_H, bs, 4);
+        cx.c.para(&text, X + ROW_H, ty, W - 2.0 * ROW_H, bs, cap);
         if focused {
-            let lines = cx.c.wrap(&text, W - 2.0 * ROW_H, bs, 4);
+            let lines = cx.c.wrap(&text, W - 2.0 * ROW_H, bs, cap);
             let last = lines.last().cloned().unwrap_or_default();
             let ly = ty + (lines.len().max(1) - 1) as f32 * bs.lh();
             kit::caret(cx, &last, X + ROW_H, ly, bs.lh(), bs);

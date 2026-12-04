@@ -283,6 +283,14 @@ impl Loader {
         }
     }
 
+    /// The cover file may have changed behind the loader (an import brought one, an erase put it
+    /// aside): the next [`Self::cover`] reads the folder again. A job already out lands first.
+    pub fn forget_cover(&mut self) {
+        if !self.cover_pending && self.cover != Cover::Busy {
+            self.cover = Cover::Unread;
+        }
+    }
+
     /// Whether a cover is being read or replaced (the page keeps what it showed meanwhile).
     pub fn cover_busy(&self) -> bool {
         self.cover == Cover::Busy || self.cover_pending

@@ -126,9 +126,13 @@ impl Avex {
     /// nothing tells a server to delete), and the store takes a new generation, so a server this
     /// phone synced with refuses it until it is set up again. The caller keeps a copy first
     /// ([`Avex::snapshot`]) and disconnects sync.
+    ///
+    /// The owner's dumbbells are seeded again exactly as a new store's are (`schema.rs`): the first
+    /// run builds its plan round the weights owned, and tells the owner which they are.
     pub fn erase_all(&mut self, now: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         Avex::clear(&tx, true, now)?;
+        tx.execute("INSERT INTO dumbbell (uid, weight_lb, pairs, updated_at) VALUES ('db:10', 10, 1, 0), ('db:20', 20, 1, 0)", [])?;
         tx.commit()?;
         Ok(())
     }
@@ -295,6 +299,18 @@ mod tests {
         assert_eq!(back.age, None);
         assert_eq!(back.cardio_goal, fresh.cardio_goal);
         assert_eq!(back.reminder, fresh.reminder);
+    }
+
+    #[test]
+    fn erasing_everything_leaves_the_gear_a_new_store_has() {
+        let fresh = Avex::open_in_memory().unwrap().gear().unwrap();
+        assert_eq!(fresh.dumbbells(), [10.0, 20.0], "a new store owns the two pairs");
+        let mut a = Avex::open_in_memory().unwrap();
+        a.add_dumbbells(25.0, 1_000).unwrap();
+        a.set_setting("user_name", "Antho", 1_000).unwrap();
+        a.erase_all(2_000).unwrap();
+        assert_eq!(a.gear().unwrap(), fresh, "the first run after an erase builds round the same weights");
+        assert_eq!(a.setting("user_name").unwrap(), None);
     }
 
     #[test]

@@ -191,6 +191,11 @@ fn import(args: &[String], dir: &Path, clock: &Clock) -> Result<(), String> {
     )
     .map_err(|e| format!("import from {}: {e}", from.display()))?;
     print!("{}", done.report);
+    // As the app's own import does: a backup with no weekdays takes its week from the history.
+    let when = clock.when(0);
+    if let Some(w) = crate::backup::week_from_history(&mut a, &when.tz, when.now)? {
+        println!("{}", crate::backup::week_line(&w));
+    }
     println!(
         "{} photos copied{} into {}",
         done.photos,
