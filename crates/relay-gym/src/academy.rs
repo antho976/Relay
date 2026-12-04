@@ -478,6 +478,8 @@ impl Rules {
             "band_low" => g.bands.first().map_or(0, |b| b.min).to_string(),
             "band_top" => last.map_or(0, |b| b.max).to_string(),
             "jump" => g.min_jump_reps.to_string(),
+            "try_at" => g.step_up_from_reps.to_string(),
+            "hold" => words(g.too_heavy_reps as i64),
             "quiet" => g.advice_quiet_weeks.to_string(),
             "tempo" => g.tempo_cue.clone(),
             "ease_small" => words(g.small_ease_reps as i64),

@@ -385,7 +385,8 @@ impl Avex {
                 None => (1.0, None),
             };
             let day = crate::coach::Day { intensity, readiness: readiness.clone(), phase, life_scale, life_note };
-            let plan = crate::coach::plan_lift(&crate::coach::LiftInput { unit, reps_text: reps, last: bout.as_ref(), sets: n }, &day, &gear, &thresholds, &gear_thresholds);
+            let compound = !crate::library::pattern_of(exercise_id).is_isolation();
+            let plan = crate::coach::plan_lift(&crate::coach::LiftInput { unit, reps_text: reps, last: bout.as_ref(), sets: n, compound }, &day, &gear, &thresholds, &gear_thresholds);
             Ok(SlotView {
                 slot_key, position, planned_exercise_id: planned.into(), exercise_id: exercise_id.into(), swapped_today: planned != exercise_id,
                 name, unit, muscle, library_note, form_cue, timed, sets, reps: reps.into(), cue: cue.into(), source: source.into(), locked, original,
@@ -466,7 +467,7 @@ mod tests {
     /// The coach's plan for `last` (one earlier bout, no rating), as the store turns it into set `i`.
     fn target(unit: ExerciseUnit, reps: &str, i: usize, last: &[LoggedSet], gear: &Gear) -> SetTarget {
         let bout = (!last.is_empty()).then(|| crate::progression::Bout::new(0, None, last.iter().map(LoggedSet::prog).collect()));
-        let plan = crate::coach::plan_lift(&crate::coach::LiftInput { unit, reps_text: reps, last: bout.as_ref(), sets: i + 1 },
+        let plan = crate::coach::plan_lift(&crate::coach::LiftInput { unit, reps_text: reps, last: bout.as_ref(), sets: i + 1, compound: true },
             &crate::coach::Day::default(), gear, &Default::default(), &Default::default());
         set_target(&plan.sets[i], unit, reps, i, last)
     }
@@ -499,13 +500,13 @@ mod tests {
             }
         }
         let g = Gear::default();
-        assert_eq!(target(ExerciseUnit::Dumbbell, "8-12", 0, &[], &g), SetTarget { load: Some(Load::Lb(10.0)), reps: Some(8), duration_seconds: None }, "lightest pair, low end");
-        assert_eq!(target(ExerciseUnit::Plates, "10-12", 2, &[], &g).load, Some(Load::Plates(1.0)));
+        assert_eq!(target(ExerciseUnit::Dumbbell, "8-12", 0, &[], &g), SetTarget { load: Some(Load::Lb(20.0)), reps: Some(8), duration_seconds: None }, "a first time: the starting guess, low end");
+        assert_eq!(target(ExerciseUnit::Plates, "10-12", 2, &[], &g).load, Some(Load::Plates(3.0)));
         assert_eq!(target(ExerciseUnit::Bodyweight, "AMRAP", 0, &[], &g).reps, None);
         assert_eq!(target(ExerciseUnit::Bodyweight, "30-60s", 0, &[], &g).duration_seconds, Some(30));
         let last = [logged(Some(20.0), 11), logged(Some(15.0), 9)];
-        assert_eq!(target(ExerciseUnit::Dumbbell, "8-12", 1, &last, &g), SetTarget { load: Some(Load::Lb(20.0)), reps: Some(10), duration_seconds: None }, "the top weight, a rep more");
-        assert_eq!(target(ExerciseUnit::Dumbbell, "8-12", 3, &last, &g).reps, Some(10), "past last time's sets: its last one, a rep more");
+        assert_eq!(target(ExerciseUnit::Dumbbell, "8-12", 1, &last, &g), SetTarget { load: Some(Load::Lb(20.0)), reps: Some(12), duration_seconds: None }, "the top weight, a rep more than its set");
+        assert_eq!(target(ExerciseUnit::Dumbbell, "8-12", 3, &last, &g).reps, Some(12), "past last time's sets: the top weight's last one, a rep more");
         assert_eq!(target(ExerciseUnit::Dumbbell, "8-12", 0, &[], &Gear { dumbbells_lb: vec![], ..g }).load, None);
     }
 
@@ -592,7 +593,7 @@ mod tests {
         assert_eq!(v.session, Some(today));
         assert_eq!(v.slots[0].logged.as_ref().unwrap().sets.len(), 1);
         assert_eq!(v.slots[0].last.as_ref().map(|l| l.session), Some(s));
-        assert_eq!(a.day_with_targets("push").unwrap().unwrap().slots[1].targets[0].load, Some(Load::Plates(1.0)), "no history: one plate");
+        assert_eq!(a.day_with_targets("push").unwrap().unwrap().slots[1].targets[0].load, Some(Load::Plates(3.0)), "no history: a compound lift's starting guess");
     }
 
     /// The first workout back after a break eases the reps, never the pair (the layoff ramp read

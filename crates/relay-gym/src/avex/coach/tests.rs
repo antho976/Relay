@@ -35,7 +35,8 @@ pub(crate) fn owner() -> Avex {
 }
 
 /// How the simulated owner trains: the coach's targets, except the bench, which stays at 10, 10, 9
-/// reps at RPE 9 (a stall), and the lateral raise at 15 reps at RPE 9 (a stall). `skip` names lifts
+/// reps at RPE 9 (a stall), the lateral raise at 15 reps at RPE 9 (a stall), and the two stack
+/// lifts, which are gaining: two reps more than asked, with two in hand. `skip` names lifts
 /// skipped in this workout.
 pub(crate) fn workout(a: &mut Avex, at: i64, skip: &[&str]) {
     let s = a.start_workout("full", at).unwrap();
@@ -51,7 +52,7 @@ pub(crate) fn workout(a: &mut Avex, at: i64, skip: &[&str]) {
             let (reps, rpe) = match c.planned_exercise_id.as_str() {
                 BENCH => ([10, 10, 9][i.min(2)], 9.0),
                 RAISE => (15, 9.0),
-                STACK | PULL => (12, 8.0),
+                STACK | PULL => (target.reps.unwrap_or(10) + 2, 8.0),
                 _ => (target.reps.unwrap_or(10), 8.0),
             };
             t += 1_000;

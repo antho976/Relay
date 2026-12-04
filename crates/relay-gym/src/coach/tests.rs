@@ -14,7 +14,7 @@ fn sr(w: f64, reps: i32, rpe: f64) -> ProgSet { ProgSet { rpe: Some(rpe), ..s(w,
 fn bout(at: i64, effort: Option<EffortRating>, sets: Vec<ProgSet>) -> Bout { Bout::new(at, effort, sets) }
 
 fn plan(unit: ExerciseUnit, reps: &str, last: Option<&Bout>, day: &Day, gear: &Gear) -> LiftPlan {
-    plan_lift(&LiftInput { unit, reps_text: reps, last, sets: 3 }, day, gear, &t(), &gt())
+    plan_lift(&LiftInput { unit, reps_text: reps, last, sets: 3, compound: true }, day, gear, &t(), &gt())
 }
 fn loads(p: &LiftPlan) -> Vec<Option<TargetLoad>> { p.sets.iter().map(|x| x.load).collect() }
 fn reps(p: &LiftPlan) -> Vec<i32> { p.sets.iter().map(|x| x.reps.unwrap()).collect() }
@@ -25,11 +25,21 @@ fn reps(p: &LiftPlan) -> Vec<i32> { p.sets.iter().map(|x| x.reps.unwrap()).colle
 #[test]
 fn example_stack_lift_progresses_a_plate_then_stalls() {
     let g = stack(10);
-    let b = bout(0, Some(EffortRating::JustRight), vec![s(60.0, 12), s(60.0, 12), s(60.0, 12)]);
+    // The top of the range with two reps in hand: 12 at 4 plates (14 in them) predicts 5 at 5.
+    let b = bout(0, None, vec![sr(60.0, 12, 8.0); 3]);
     let p = plan(Plates, "8-12", Some(&b), &Day::default(), &g);
     assert_eq!(loads(&p), [Some(TargetLoad::Plates(5)); 3]);
-    assert_eq!(reps(&p), [8, 8, 8], "12 at 4 plates predicts 7 at 5: the bottom of the range");
-    assert_eq!((p.reason.as_str(), p.cue.as_deref()), ("hit top of range", Some("try 5 plates")));
+    assert_eq!((reps(&p), p.range), (vec![5, 5, 5], Some(RepRange { min: 8, max: 12 })), "the plate lands on the reps it predicts, under the range");
+    assert_eq!((p.reason.as_str(), p.cue.as_deref()), ("hit top of range, and 4 plates × 12 with reps in hand predicts 5 reps at 5 plates", Some("try 5 plates")));
+    // The same 12 with nothing said of effort predicts 3: the plate waits, the range widens.
+    let b = bout(0, Some(EffortRating::JustRight), vec![s(60.0, 12); 3]);
+    let p = plan(Plates, "8-12", Some(&b), &Day::default(), &g);
+    assert_eq!((loads(&p)[0], reps(&p), p.range), (Some(TargetLoad::Plates(4)), vec![13, 13, 13], Some(RepRange { min: 12, max: 15 })));
+    assert_eq!(p.reason, "hit top of range; 4 plates × 12 predicts 3 at 5 plates, so the range moves up to 12-15");
+    // On the new plate under the range: it is built into a rep a workout, not sent back.
+    let b = bout(0, Some(EffortRating::JustRight), vec![s(75.0, 5); 3]);
+    let p = plan(Plates, "8-12", Some(&b), &Day::default(), &g);
+    assert_eq!((loads(&p)[0], reps(&p), p.cue.as_deref()), (Some(TargetLoad::Plates(5)), vec![6, 6, 6], Some("try 6 reps")));
     // Mid-range: keep the plate, one more rep a set.
     let b = bout(0, Some(EffortRating::JustRight), vec![s(75.0, 9), s(75.0, 8), s(75.0, 8)]);
     let p = plan(Plates, "8-12", Some(&b), &Day::default(), &g);
@@ -45,24 +55,54 @@ fn example_stack_lift_progresses_a_plate_then_stalls() {
     assert!(w.reason.contains("Drop ~20%"), "{}", w.reason);
 }
 
-/// 2. DB bench press at 10 lb: the range widens; the move to 20 waits for a prediction of 8.
+/// 2. DB bench press at 10 lb: the range widens to 15, then the 20s are tried a set at a time.
 #[test]
 fn example_db_bench_press_from_10_toward_20() {
     let g = Gear::default();
+    let (ten, twenty) = (Some(TargetLoad::Lb(10.0)), Some(TargetLoad::Lb(20.0)));
     let at10 = |r: i32| bout(0, Some(EffortRating::JustRight), vec![s(10.0, r); 3]);
     let p = plan(Dumbbell, "8-12", Some(&at10(12)), &Day::default(), &g);
-    assert_eq!((loads(&p)[0], reps(&p), p.range), (Some(TargetLoad::Lb(10.0)), vec![13, 13, 13], Some(RepRange { min: 12, max: 15 })));
+    assert_eq!((loads(&p)[0], reps(&p), p.range), (ten, vec![13, 13, 13], Some(RepRange { min: 12, max: 15 })));
     assert!(p.reason.contains("hit top of range; 10 lb × 12 predicts not one rep at 20 lb, so the range moves up to 12-15"), "{}", p.reason);
+    // 15 reps: Epley still says not one rep at 20, and Epley is wrong that far out. Set 1 tries it.
     let p = plan(Dumbbell, "8-12", Some(&at10(15)), &Day::default(), &g);
-    assert_eq!((reps(&p), p.range), (vec![16, 16, 16], Some(RepRange { min: 15, max: 20 })));
+    assert_eq!((loads(&p), reps(&p), p.range), (vec![twenty, ten, ten], vec![5, 16, 16], Some(RepRange { min: 15, max: 20 })));
+    assert_eq!(p.reason, "10 lb × 15, and 20 lb is a big step: try it on set 1 for as many clean reps as you can, then 10 lb");
+    assert_eq!(p.cue.as_deref(), Some("try 20 lb on set 1"));
+    // It held for 6: a second set at 20, then every set, then a rep a workout from there.
+    let tried = |r: i32| bout(0, None, vec![sr(20.0, r, 10.0), s(10.0, 16), s(10.0, 16)]);
+    let p = plan(Dumbbell, "8-12", Some(&tried(6)), &Day::default(), &g);
+    assert_eq!((loads(&p), reps(&p)), (vec![twenty, twenty, ten], vec![6, 6, 16]));
+    assert_eq!((p.reason.as_str(), p.cue.as_deref()), ("20 lb × 6 held, so 2 sets at 20 lb today and the rest at 10 lb", Some("try 20 lb on 2 sets")));
+    let p = plan(Dumbbell, "8-12", Some(&bout(0, None, vec![s(20.0, 6), s(20.0, 6), s(10.0, 16)])), &Day::default(), &g);
+    assert_eq!((loads(&p), reps(&p), p.range), (vec![twenty; 3], vec![6, 6, 6], Some(RepRange { min: 8, max: 12 })));
+    assert_eq!(p.cue.as_deref(), Some("try 20 lb on every set"));
+    let p = plan(Dumbbell, "8-12", Some(&bout(0, Some(EffortRating::JustRight), vec![s(20.0, 6); 3])), &Day::default(), &g);
+    assert_eq!((loads(&p), reps(&p), p.cue.as_deref()), (vec![twenty; 3], vec![7, 7, 7], Some("try 7 reps")));
+    // It did not hold: back to 10 for more reps, and the next try is at 20 of them.
+    let p = plan(Dumbbell, "8-12", Some(&tried(2)), &Day::default(), &g);
+    assert_eq!((loads(&p), reps(&p), p.range), (vec![ten; 3], vec![17, 17, 17], Some(RepRange { min: 15, max: 20 })));
+    assert_eq!(p.reason, "20 lb × 2 is not there yet, so back to 10 lb for more reps");
+    let p = plan(Dumbbell, "8-12", Some(&at10(17)), &Day::default(), &g);
+    assert_eq!((loads(&p), reps(&p)), (vec![ten; 3], vec![18, 18, 18]), "no try between the tops of two bands");
     let p = plan(Dumbbell, "8-12", Some(&at10(20)), &Day::default(), &g);
-    assert_eq!((loads(&p)[0], reps(&p)), (Some(TargetLoad::Lb(10.0)), vec![20, 20, 20]), "top band, nothing to move to: hold 20");
-    // Epley needs 46 reps at 10 lb to predict 8 at 20; when the reps get there, the pair moves.
-    let p = plan(Dumbbell, "8-12", Some(&bout(0, None, vec![s(10.0, 46); 3])), &Day::default(), &g);
-    assert_eq!((loads(&p)[0], reps(&p), p.cue.as_deref()), (Some(TargetLoad::Lb(20.0)), vec![8, 8, 8], Some("try 20 lb")));
+    assert_eq!((loads(&p), reps(&p)), (vec![twenty, ten, ten], vec![5, 20, 20]));
+    // A try the owner did not log leaves the other sets, which went on a rep: nothing is lost.
+    let p = plan(Dumbbell, "8-12", Some(&bout(0, Some(EffortRating::JustRight), vec![s(10.0, 16); 2])), &Day::default(), &g);
+    assert_eq!((loads(&p), reps(&p)), (vec![ten; 3], vec![17, 17, 17]));
+    // No try, no new pair and no wider range on an eased day: last time's reps, eased.
+    let deload = Day { phase: Some(BlockPhase::Deload), ..Day::default() };
+    let p = plan(Dumbbell, "8-12", Some(&at10(15)), &deload, &g);
+    assert_eq!((loads(&p), reps(&p), p.range), (vec![ten; 3], vec![13, 13, 13], Some(RepRange { min: 12, max: 15 })));
+    assert_eq!(p.reason, "top of the range reached; the step up waits for a full day · 2 reps easier: deload phase");
+    let p = plan(Plates, "8-12", Some(&bout(0, None, vec![sr(60.0, 12, 8.0); 3])), &deload, &stack(10));
+    assert_eq!((loads(&p)[0], reps(&p)), (Some(TargetLoad::Plates(4)), vec![10, 10, 10]), "the plate waits too");
+    // Reps that do predict a set at 20 move the pair outright (Epley: 40 at 10 lb is 5 at 20).
+    let p = plan(Dumbbell, "8-12", Some(&bout(0, None, vec![s(10.0, 40); 3])), &Day::default(), &g);
+    assert_eq!((loads(&p)[0], reps(&p), p.cue.as_deref()), (twenty, vec![5, 5, 5], Some("try 20 lb")));
     // The owner can log 20 himself; the next target then plans from 20.
     let p = plan(Dumbbell, "8-12", Some(&bout(0, Some(EffortRating::JustRight), vec![s(20.0, 9), s(20.0, 8), s(20.0, 7)])), &Day::default(), &g);
-    assert_eq!((loads(&p)[0], reps(&p)), (Some(TargetLoad::Lb(20.0)), vec![10, 9, 8]));
+    assert_eq!((loads(&p)[0], reps(&p)), (twenty, vec![10, 9, 8]));
 }
 
 /// 3. DB lateral raise stuck at 10: reps, then the ladder (no one-arm variant in the pool).
@@ -211,14 +251,73 @@ fn easing_is_reps_on_the_stack_too_never_under_the_range() {
 }
 
 #[test]
-fn back_off_on_dumbbells_drops_a_rep_and_a_pair_only_under_the_range() {
+fn a_hard_day_drops_a_rep_and_a_step_down_is_for_a_load_too_heavy() {
     let g = Gear::default();
     let p = plan(Dumbbell, "8-12", Some(&bout(0, Some(EffortRating::Brutal), vec![s(20.0, 10); 3])), &Day::default(), &g);
     assert_eq!((loads(&p)[0], reps(&p)), (Some(TargetLoad::Lb(20.0)), vec![9, 9, 9]));
     assert_eq!(p.reason, "last rated brutal, so one rep less at the same weight");
+    // Under the range and brutal: still the pair, and the reps are matched, not cut.
     let p = plan(Dumbbell, "8-12", Some(&bout(0, Some(EffortRating::Brutal), vec![s(20.0, 6); 3])), &Day::default(), &g);
-    assert_eq!(loads(&p)[0], Some(TargetLoad::Lb(10.0)));
-    assert_eq!(reps(&p), [12, 12, 12], "6 at 20 predicts 18 at 10: the top of the range");
+    assert_eq!((loads(&p)[0], reps(&p)), (Some(TargetLoad::Lb(20.0)), vec![6, 6, 6]));
+    assert_eq!(p.reason, "last rated brutal: match these reps until they come easier");
+    // The stack too: an all-out set on a new plate does not send the plate back (it used to, and
+    // the plate came back the workout after: 5, 6, 5, 6).
+    let p = plan(Plates, "6-10", Some(&bout(0, None, vec![sr(90.0, 6, 9.0), sr(90.0, 6, 10.0), sr(90.0, 5, 10.0)])), &Day::default(), &stack(10));
+    assert_eq!((loads(&p), reps(&p)), (vec![Some(TargetLoad::Plates(6)); 3], vec![6, 6, 5]));
+    assert_eq!(p.reason, "last RPE hit 10: match these reps until they come easier");
+    // Two reps is a load too heavy, whatever the effort said: the step under it, at the reps it predicts.
+    let p = plan(Dumbbell, "8-12", Some(&bout(0, None, vec![s(20.0, 2); 3])), &Day::default(), &g);
+    assert_eq!((loads(&p)[0], reps(&p)), (Some(TargetLoad::Lb(10.0)), vec![20, 20, 20]), "2 at 20 predicts 34 at 10: the top of the widest band");
+    assert_eq!(p.reason, "20 lb × 2 is too heavy for now, so 10 lb at the reps it predicts");
+    let p = plan(Plates, "12-15", Some(&bout(0, None, vec![sr(45.0, 2, 10.0), sr(45.0, 1, 10.0)])), &Day::default(), &stack(10));
+    assert_eq!((loads(&p)[0], reps(&p)[0]), (Some(TargetLoad::Plates(2)), 18), "2 at 3 plates predicts 18 at 2");
+}
+
+/// A light stack lift: two plates to three is half again as much, so it is tried, not assumed.
+#[test]
+fn a_big_plate_step_is_tried_on_the_first_set() {
+    let g = stack(10);
+    let (two, three) = (Some(TargetLoad::Plates(2)), Some(TargetLoad::Plates(3)));
+    let p = plan(Plates, "12-15", Some(&bout(0, None, vec![sr(30.0, 15, 8.0); 3])), &Day::default(), &g);
+    assert_eq!((loads(&p), reps(&p)), (vec![three, two, two], vec![5, 16, 16]), "15 at 2 plates, two in hand, predicts 1 at 3");
+    assert_eq!(p.cue.as_deref(), Some("try 3 plates on set 1"));
+    // The owner's own first workout (2026-11-20): 3 plates × 10, then 4 × 10 twice. Every set at 4.
+    let p = plan(Plates, "6-10", Some(&bout(0, None, vec![s(45.0, 10), s(60.0, 10), s(60.0, 10)])), &Day::default(), &g);
+    assert_eq!((loads(&p), reps(&p)), (vec![Some(TargetLoad::Plates(4)); 3], vec![10, 10, 10]));
+    assert_eq!(p.reason, "4 plates × 10 held, so every set is at 4 plates today");
+}
+
+/// A lifter whose strength is what Epley says, gaining 1% a workout, doing what the card asks
+/// and logging the effort honestly: the load never comes back down, and it does go up.
+#[test]
+fn an_honest_lifter_never_yo_yos() {
+    let follow = |unit: ExerciseUnit, text: &str, compound: bool, mut e1rm: f64, g: &Gear| -> Vec<f64> {
+        let mut last: Option<Bout> = None;
+        let mut tops = Vec::new();
+        for i in 0..40 {
+            let p = plan_lift(&LiftInput { unit, reps_text: text, last: last.as_ref(), sets: 3, compound }, &Day::default(), g, &t(), &gt());
+            let sets: Vec<ProgSet> = p.sets.iter().filter_map(|x| {
+                let lb = match x.load? { TargetLoad::Lb(lb) => lb, TargetLoad::Plates(n) => n as f64 * g.plate_lb, TargetLoad::Bodyweight => return None };
+                let can = predicted_reps(e1rm, lb);
+                let done = x.reps?.min(can);
+                (done > 0).then(|| sr(lb, done, (10 - (can - done)).max(5) as f64))
+            }).collect();
+            tops.push(sets.iter().filter_map(|s| s.weight_lb).fold(0.0, f64::max));
+            last = Some(bout(i, None, sets));
+            e1rm *= 1.01;
+        }
+        tops
+    };
+    // A bench press on the stack: 10 clean reps at 5 plates on day one (the owner's).
+    let tops = follow(Plates, "6-10", true, 100.0, &stack(10));
+    assert!(tops.windows(2).all(|w| w[1] >= w[0]), "{tops:?}");
+    assert!((tops[0], *tops.last().unwrap()) == (45.0, 105.0), "from the starting guess to 7 plates: {tops:?}");
+    // A pushdown: two plates to three is +50%, and it gets there.
+    let tops = follow(Plates, "12-15", false, 50.0, &stack(10));
+    assert!(tops.windows(2).all(|w| w[1] >= w[0]) && (tops[0], tops[4]) == (30.0, 45.0), "{tops:?}");
+    // A curl that starts on the 10s and can do the 20s for six.
+    let tops = follow(Dumbbell, "12-15", false, 24.0, &Gear::default());
+    assert!(tops.windows(2).all(|w| w[1] >= w[0]) && tops[0] == 10.0 && tops[6] == 20.0, "{tops:?}");
 }
 
 #[test]
@@ -233,12 +332,30 @@ fn a_load_the_owner_no_longer_has_plans_from_the_pair_under_it() {
 #[test]
 fn first_time_and_bodyweight() {
     let g = Gear::default();
-    let p = plan(Dumbbell, "8-12", None, &Day::default(), &g);
-    assert_eq!((loads(&p)[0], reps(&p)), (Some(TargetLoad::Lb(10.0)), vec![8, 8, 8]));
-    let p = plan(Plates, "10-12", None, &Day::default(), &g);
-    assert_eq!(loads(&p)[0], Some(TargetLoad::Plates(1)));
+    let first = |unit, reps: &str, compound, g: &Gear| plan_lift(&LiftInput { unit, reps_text: reps, last: None, sets: 3, compound }, &Day::default(), g, &t(), &gt());
+    // A guess near what a beginner uses, not the lightest thing owned: 20 lb and 3 plates for a
+    // compound lift, 10 lb and 2 plates for an isolation one.
+    let p = first(Dumbbell, "8-12", true, &g);
+    assert_eq!((loads(&p)[0], reps(&p)), (Some(TargetLoad::Lb(20.0)), vec![8, 8, 8]));
+    assert_eq!(p.reason, "first time: a starting guess. Go heavier or lighter until 8-12 reps leave about two in hand");
+    assert_eq!(loads(&first(Dumbbell, "12-15", false, &g))[0], Some(TargetLoad::Lb(10.0)));
+    assert_eq!(loads(&first(Plates, "10-12", true, &g))[0], Some(TargetLoad::Plates(3)));
+    assert_eq!(loads(&first(Plates, "12-15", false, &g))[0], Some(TargetLoad::Plates(2)));
+    assert_eq!(loads(&first(Plates, "6-10", true, &stack(1)))[0], Some(TargetLoad::Plates(1)), "never past the stack");
+    assert_eq!(loads(&first(Dumbbell, "8-12", true, &Gear { dumbbells_lb: vec![35.0, 50.0], ..Gear::default() }))[0], Some(TargetLoad::Lb(35.0)));
     let p = plan(Bodyweight, "8-12", Some(&bout(0, Some(EffortRating::JustRight), vec![ProgSet::new(None, 12); 3])), &Day::default(), &g);
     assert_eq!((reps(&p), p.cue.as_deref()), (vec![13, 13, 13], Some("try 13 reps")));
+}
+
+#[test]
+fn bands_leave_no_rep_count_between_them() {
+    let seq = |text: &str| band_seq(RepRange::parse(text).unwrap(), &gt()).iter().map(|b| (b.min, b.max)).collect::<Vec<_>>();
+    assert_eq!(seq("8-12"), [(8, 12), (12, 15), (15, 20)]);
+    assert_eq!(seq("6-10"), [(6, 10), (10, 12), (12, 15), (15, 20)], "10 used to go straight to 12");
+    assert_eq!(seq("4-6"), [(4, 6), (6, 12), (12, 15), (15, 20)]);
+    assert_eq!(seq("15-20"), [(15, 20)]);
+    let p = plan(Dumbbell, "6-10", Some(&bout(0, Some(EffortRating::JustRight), vec![s(20.0, 10); 3])), &Day::default(), &Gear::default());
+    assert_eq!((reps(&p), p.range), (vec![11, 11, 11], Some(RepRange { min: 10, max: 12 })));
 }
 
 #[test]
@@ -310,15 +427,16 @@ fn nothing_the_coach_names_is_a_load_the_owner_does_not_have() {
             phase: [None, Some(BlockPhase::Deload), Some(BlockPhase::Peak)][r.n(3)],
             life_scale: [1.0, 0.9][r.n(2)], life_note: None,
         };
-        let input = LiftInput { unit, reps_text: text, last: hist.last(), sets: 1 + r.n(5) };
+        let input = LiftInput { unit, reps_text: text, last: hist.last(), sets: 1 + r.n(5), compound: r.n(2) == 0 };
         let a = plan_lift(&input, &day, g, &t, &gt());
         assert_eq!(a, plan_lift(&input, &day, g, &t, &gt()), "deterministic");
         plans += 1;
         for x in &a.sets {
             assert!(owned(g, unit, x.load), "case {case}: {unit:?} {g:?} {x:?}");
             if let (Some(range), Some(reps), true) = (a.range, x.reps, unit != Bodyweight) {
-                assert!(reps >= range.min && reps <= range.max, "case {case}: {reps} outside {range:?}");
-                assert!(Some(range) == RepRange::parse(text) || gt().bands.contains(&range), "case {case}: {range:?} from {text}");
+                // Inside the band, or under it on a load being built into, never under the floor.
+                assert!(reps >= range.min.min(gt().too_heavy_reps) && reps <= range.max, "case {case}: {reps} outside {range:?}");
+                assert!(band_seq(RepRange::parse(text).unwrap(), &gt()).contains(&range) || gt().bands.contains(&range), "case {case}: {range:?} from {text}");
             }
         }
         if let Some(c) = &a.cue { assert!(c.starts_with("try ")); }
@@ -332,7 +450,7 @@ fn nothing_the_coach_names_is_a_load_the_owner_does_not_have() {
             }
             Some(LadderCall::Fixed { rung: FixedRung::Widen { to, .. }, .. }) => {
                 let to = RepRange::parse(to).unwrap();
-                assert!(gt().bands.contains(&to));
+                assert!(band_seq(RepRange::parse(text).unwrap(), &gt()).contains(&to));
             }
             Some(LadderCall::Fixed { rung: FixedRung::Harder { to_id, .. }, .. }) => {
                 assert_eq!(library::by_id(to_id).map(|d| d.unit), Some(Dumbbell));

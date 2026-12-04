@@ -766,13 +766,20 @@ fn the_cards_cue_fills_the_box() {
     a.script("lift").unwrap();
     a.frame(now);
     now += 16_000_000;
-    a.script("next").unwrap();
-    a.frame(now);
-    now += 16_000_000;
+    // The first of the day's lifts whose card has a cue (which lift that is moves with the demo's
+    // history: the coach's passes over it decide the plan).
     let w = a.workout().unwrap().clone();
-    let shown = a.wk.shown.clone().unwrap();
-    let slot = w.day.slots.iter().find(|s| s.exercise_id == shown).unwrap().clone();
-    assert!(slot.target_cue.is_some(), "the demo's Stiff-Leg Deadlift has a cue");
+    let slot = loop {
+        let shown = a.wk.shown.clone().unwrap();
+        let slot = w.day.slots.iter().find(|s| s.exercise_id == shown).unwrap().clone();
+        if slot.target_cue.is_some() {
+            break slot;
+        }
+        assert_ne!(w.day.slots.last().map(|s| &s.exercise_id), Some(&shown), "a lift of the demo's day has a cue");
+        a.script("next").unwrap();
+        a.frame(now);
+        now += 16_000_000;
+    };
     // Another number in the box, then the cue.
     if let Some(i) = &mut a.wk.input {
         i.reps = 3;

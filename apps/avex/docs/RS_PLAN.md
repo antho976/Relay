@@ -171,16 +171,16 @@ Open questions from the port, each with the default in use:
    compares it with the heaviest single dumbbell). It decides how old history imports.
 3. A rule landing exactly between two owned weights. Default: the lighter.
 4. Where a new program's first target weight comes from. The Kotlin generator names no weight; the
-   progression does, from history. Default: the same, with the lightest owned load when a lift has
-   no history.
+   progression does, from history. With no history the target is a starting guess that says so
+   (3 plates or 20 lb for a compound lift, 2 plates or 10 lb for an isolation one; 2026-12-04, it
+   was the lightest owned load, one plate on a bench press).
 5. Two focused muscles: Kotlin applies them in the order chosen, the port in a fixed muscle order.
    Default: left as it is until it matters.
-6. **The gap between 10 and 20 lb.** By the standard estimate, ten pounds for twenty reps predicts
-   about three reps at 15 and none at 20: a lift needs about 46 reps at 10 lb to predict 8 at 20,
-   and 27 to make 15s "usable" by the 8-rep line. So by rule a lift at 10 lb never moves to 20,
-   and the advice to buy 15s almost never fires. Default until the owner decides: as built (reps
-   to 20, a harder variation, slow reps, and the owner can still log 20 lb himself). Every number
-   is in `coach::GearThresholds`.
+6. **The gap between 10 and 20 lb.** Decided 2026-12-04 (the owner asked for the coach's defects
+   to be fixed; RS_SPEC 1.2 has the rules). By the standard estimate a lift needs about 46 reps at
+   10 lb to predict 8 at 20, so by rule it never moved. Now the 20s are tried on set 1 at 15
+   reps and taken a set at a time if they hold; the same rule covers a light stack lift's
+   two-plates-to-three. Still open: the advice to buy 15s almost never fires.
 7. The changes-per-week cap. Kotlin's is 1 for a beginner and 2 otherwise, read from the program's
    experience; the spec says two. Default: Kotlin's.
 8. A deload falling due while a workout is open. Kotlin deferred it; the port applies it. Default:
