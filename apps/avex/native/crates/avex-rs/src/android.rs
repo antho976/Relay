@@ -177,6 +177,15 @@ impl Host for AndroidHost {
         });
     }
 
+    /// `AvexActivity.setIcon`: the launcher icon's alias, enabled by `LauncherIcons.java` once the
+    /// app has left the foreground.
+    fn set_icon(&self, alias: &str) {
+        with_activity(&self.app, |env, activity| {
+            let s = env.new_string(alias)?;
+            env.call_method(activity, "setIcon", "(Ljava/lang/String;)V", &[JValue::Object(&s)]).map(|_| ())
+        });
+    }
+
     /// `AvexActivity.setReminders`: the week's reminders, kept and armed by `Reminders.java`.
     fn reminders(&self, list: &str) {
         with_activity(&self.app, |env, activity| {

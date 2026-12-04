@@ -318,6 +318,38 @@ public class AvexActivity extends GameActivity {
         Reminders.set(this, list);
     }
 
+    /** The launcher icon Appearance picked (a SKINS key), set from Rust; swapped on leaving. */
+    private volatile String iconWanted;
+    /** The person left with Home or Recents (not a dialog or the camera over the app). */
+    private boolean leaving;
+
+    /** Called from Rust when the icon picked changes (and once at start with the kept one). */
+    public void setIcon(String key) {
+        iconWanted = key;
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        leaving = true;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        leaving = false;
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        String key = iconWanted;
+        if (leaving && key != null) {
+            leaving = false;
+            LauncherIcons.apply(getApplicationContext(), key);
+        }
+    }
+
     @Override
     protected void onCreate(android.os.Bundle saved) {
         super.onCreate(saved);

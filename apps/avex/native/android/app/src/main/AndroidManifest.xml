@@ -47,11 +47,302 @@
             android:screenOrientation="portrait"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|density|uiMode|navigation|fontScale|fontWeightAdjustment|locale|layoutDirection|colorMode|touchscreen|mcc|mnc|grammaticalGender">
             <meta-data android:name="android.app.lib_name" android:value="avex" />
+            <!-- MAIN/LAUNCHER is on the .icon.* aliases below, not here: the enabled alias is the
+                 home-screen icon (Appearance's App icon, LauncherIcons.java). -->
+        </activity>
+
+        <!-- The launcher icons, one alias each, all opening AvexActivity. Exactly one is enabled;
+             Rs (Avex RS's own) ships enabled. Names are appearance.rs's SKINS keys (the Kotlin
+             app's AppIcon names, whose Default is Pearl), so never rename one: a phone whose
+             enabled alias vanished would lose its launcher entry. -->
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.Rs"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.Default"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_default"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.AvexSignal"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_avex_signal"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidRed"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_red"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidEmber"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_ember"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidGold"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_gold"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidOlive"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_olive"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidNavy"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_navy"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidPaper"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_paper"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.MetalGold"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_metal_gold"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.MetalChrome"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_metal_chrome"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.MetalCopper"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_metal_copper"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.StealthCrimson"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_stealth_crimson"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.StealthCyan"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_stealth_cyan"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.MoltenEmber"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_molten_ember"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.MoltenPlasma"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_molten_plasma"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.NebulaViolet"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_nebula_violet"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.NebulaTeal"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_nebula_teal"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.AuroraNorthern"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_aurora_northern"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.AuroraDusk"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_aurora_dusk"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.GemEmerald"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gem_emerald"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.GemHolo"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gem_holo"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.GymChalk"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gym_chalk"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.GymIron"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gym_iron"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Keeps the process and its rest up with the phone locked while a workout is open. Not
              "health": that type needs a body-sensor permission this app does not hold. -->
