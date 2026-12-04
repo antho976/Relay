@@ -464,3 +464,102 @@ fn the_import_waits_behind_its_confirm_and_the_gear_key_opens_gear() {
     assert!(!t.a.import_from_settings);
     assert!(d.store().program().unwrap().is_some());
 }
+
+/// A PNG of `w` × `h` in one grey, for a pretended picker answer.
+fn png_file(path: &std::path::Path, w: u32, h: u32) {
+    let mut out = Vec::new();
+    {
+        let mut e = png::Encoder::new(&mut out, w, h);
+        e.set_color(png::ColorType::Rgb);
+        e.write_header().unwrap().write_image_data(&vec![120; (w * h * 3) as usize]).unwrap();
+    }
+    std::fs::write(path, &out).unwrap();
+}
+
+/// Waits for the cover's thread and draws what it brought.
+fn settle_cover(t: &mut T) {
+    for _ in 0..200 {
+        t.frame();
+        if !t.a.photos.cover_busy() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    t.frame();
+}
+
+#[test]
+fn the_cover_band_picks_a_photo_kept_as_avatar_jpg_and_a_bad_one_keeps_it() {
+    let d = Disk::new("cover", 8);
+    let mut t = T::on(&d);
+    settle_cover(&mut t);
+    assert!(t.a.photos.cover().is_none(), "no cover yet: the band shows its empty state");
+    t.tap("cover");
+    assert_eq!(t.rec.picks.load(Ordering::SeqCst), 1, "the photo picker was asked for");
+    assert_eq!(t.a.pose_sheet, None, "no pose sheet for the cover");
+    // The shell's copy lands in the photos folder; the cover takes it over and deletes the copy.
+    std::fs::create_dir_all(d.0.join(crate::photos::DIR)).unwrap();
+    let pick = d.0.join(crate::photos::DIR).join("pick-1.img");
+    png_file(&pick, 8, 4);
+    t.a.photo(Some(pick.clone()), None);
+    settle_cover(&mut t);
+    assert!(t.a.photos.cover().is_some(), "the cover shows");
+    assert!(d.0.join(crate::photos::COVER).is_file() && !pick.exists());
+    assert!(t.rows().photos.is_empty(), "the cover is not a progress photo");
+    let first = t.a.photos.cover().map(str::to_string);
+    // Not a photo: refused in words, the cover kept.
+    t.tap("cover");
+    std::fs::write(&pick, b"hello").unwrap();
+    t.a.photo(Some(pick.clone()), None);
+    settle_cover(&mut t);
+    assert_eq!(t.a.photos.cover().map(str::to_string), first, "the old cover stays");
+    assert!(t.a.notice.as_deref().is_some_and(|n| n.contains("JPEG and PNG")), "{:?}", t.a.notice);
+    // A picker closed with nothing changes nothing; the next answer is a progress photo again.
+    t.tap("cover");
+    t.a.photo(None, None);
+    t.frame();
+    assert_eq!(t.a.photos.cover().map(str::to_string), first);
+    // Reopened, the app reads the cover from the data folder.
+    drop(t);
+    let mut t = T::on(&d);
+    settle_cover(&mut t);
+    assert!(t.a.photos.cover().is_some(), "read back from avatar.jpg");
+}
+
+#[test]
+fn the_overview_tags_a_recent_record_and_charts_all_time_by_month() {
+    let d = Disk::new("tags", 7);
+    let t = T::on(&d);
+    let rows = t.rows();
+    let recent = crate::profile::records_in_30_days(&rows.workouts, SAT);
+    assert_eq!(t.has("tag:records"), recent > 0, "{recent} records in 30 days");
+    let m = crate::profile::lifted_by_month(&rows.workouts, SAT);
+    let life = stats::lifetime(&rows.workouts, SAT);
+    assert_eq!(m.last().map(|x| x.0), Some(11), "ends on November");
+    assert!((m.last().unwrap().1 - life.volume_lb).abs() < 1e-6, "the last point is the all-time figure");
+    assert!(m.windows(2).all(|w| w[1].1 >= w[0].1), "it only climbs");
+    // The zero store: no tag, six months at zero.
+    let z = Disk::new("tags-zero", 8);
+    let t = T::on(&z);
+    assert!(!t.has("tag:records"));
+    let m = crate::profile::lifted_by_month(&t.rows().workouts, SAT);
+    assert_eq!(m.iter().map(|x| x.0).collect::<Vec<_>>(), [6, 7, 8, 9, 10, 11]);
+    assert!(m.iter().all(|x| x.1 == 0.0));
+}
+
+#[test]
+fn a_record_is_the_last_workout_beating_every_one_before() {
+    let w = |day: i8, vol: f64, records: u32| stats::Workout { id: day as i64, date: date(2026, 11, day), volume_lb: vol, sets: 1, records, deload: false };
+    let ws = [w(1, 100.0, 1), w(20, 50.0, 2), w(28, 25.0, 0)];
+    assert_eq!(crate::profile::records_in_30_days(&ws, SAT), 3);
+    assert_eq!(crate::profile::records_in_30_days(&ws, date(2026, 12, 25)), 0, "past 30 days");
+    // One month of training is led by the month before at zero.
+    let m = crate::profile::lifted_by_month(&ws, SAT);
+    assert_eq!(m, vec![(10, 0.0), (11, 175.0)]);
+    let bout = |day: i8, reps: i32| stats::Bout { session: day as i64, date: date(2026, 11, day), sets: vec![stats::WorkSet { weight_lb: Some(20.0), reps, rpe: None, to_failure: false }] };
+    let since = date(2026, 11, 1);
+    assert!(crate::profile::is_record(&[bout(2, 10), bout(9, 12)], Measure::RepsAt(20.0), since));
+    assert!(!crate::profile::is_record(&[bout(2, 12), bout(9, 12)], Measure::RepsAt(20.0), since), "a tie is no record");
+    assert!(!crate::profile::is_record(&[bout(9, 12)], Measure::RepsAt(20.0), since), "one workout is no record");
+    assert!(!crate::profile::is_record(&[bout(2, 10), bout(9, 12)], Measure::RepsAt(20.0), date(2026, 11, 10)), "too long ago");
+}

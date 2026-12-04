@@ -197,10 +197,23 @@ where the store is and when the export was written), asked when Profile, Setting
 and something changed since. Every figure is `relay_gym::stats` over those rows, so a lens or a
 window reads nothing again.
 
-- **Header**: the name (`user_name`, "You" without one), "Training since <month>", the wrench
-  (Gear, the stage 3 page) and the cog (Settings).
-- **Overview**: all time with the last 30 days, workouts, sets, records with this week's, the
-  streak in weeks with the best, the month against the plan (a trained day opens its workout).
+- **Header** (Relay design 52, "pf"): the cover band (260 units) behind the name, fading into the
+  page: `<data>/avatar.jpg`, the Kotlin app's cover, which the import already copies in. Empty, it
+  shows an image glyph and "Your cover photo". A tap above the name opens the photo picker with no
+  pose sheet (`Act::Cover`, `App::cover_pick`). The answer is checked, written over `avatar.jpg`
+  through a `.part` file and decoded on its own thread (`photos::Loader::set_cover`); a file that is
+  not a JPEG or PNG keeps the old cover and says so. Then the name (`user_name`, "You" without one),
+  "Training since <month>", the wrench (Gear, the stage 3 page) and the cog (Settings) over the band.
+- **Overview**: all time with the last 30 days and the red area of all time lifted by the end of
+  each month (`profile::lifted_by_month`, the last 12 months, flat at zero); workouts, sets, records
+  with this week's and a red PR tag when one was set in the last 30 days, the streak in weeks with
+  the best; the month against the plan (a trained day opens its workout).
+- **Red data** (design 52): lines carry a faint red area, bars that are not the lit one are a quieter
+  red (`profile::red_quiet`), and a record shows a red mono tag (`profile::tag`): PR on a lift
+  whose last workout beat every one before it in the window's last four weeks (Strength's lead and
+  its row, the lift page's best set), BEST on Volume's last full week when it is the window's
+  heaviest. Tests and shots find them as `tag:records`, `tag:lift:ID`, `tag:lead:pr`,
+  `tag:lead:best`, `tag:best-set`.
 - **Progress**: Strength (one lift's line over 4W, 12W, 6M or All: the estimated max, or for a
   dumbbell lift at the heaviest pair the reps at it, or a bodyweight lift's reps; every lift with
   its change, each opening its page), Volume (each week, the last full week with the one before,

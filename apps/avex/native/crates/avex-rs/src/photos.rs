@@ -201,6 +201,30 @@ pub fn placeholder(name: &str) -> Pixels {
 
 type Done = Arc<Mutex<Vec<(String, Result<Pixels, String>)>>>;
 
+/// The cover photo behind Profile's name: the Kotlin app's `avatar.jpg` (its "cover"), kept in the
+/// data folder beside the store, where the backup's import puts it.
+pub const COVER: &str = crate::backup::AVATAR_ENTRY;
+
+/// A cover read or set on its thread: the pixels, none (no cover), or why it failed.
+enum CoverGot {
+    Read(Option<Pixels>),
+    Set(Result<Pixels, String>),
+}
+
+/// Where the cover stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Cover {
+    /// Not asked yet.
+    #[default]
+    Unread,
+    /// Being read or replaced.
+    Busy,
+    /// None in the data folder (or no data folder).
+    None,
+    /// In the atlas under this key.
+    Shown(String),
+}
+
 /// Photos asked for by the pages, decoded on their own threads and handed to the canvas.
 #[derive(Default)]
 pub struct Loader {
@@ -208,6 +232,12 @@ pub struct Loader {
     pending: HashSet<String>,
     failed: HashSet<String>,
     done: Done,
+    cover: Cover,
+    /// Each cover put in the atlas takes a new key: a replaced one is never drawn stale.
+    cover_rev: u32,
+    cover_done: Arc<Mutex<Option<CoverGot>>>,
+    /// Why the last cover picked was not kept, for the page's notice; taken once.
+    pub cover_note: Option<String>,
 }
 
 impl Loader {
@@ -234,10 +264,77 @@ impl Loader {
         false
     }
 
+    /// The cover's atlas key when it can be drawn now; the first call reads it (off this thread).
+    pub fn cover(&mut self) -> Option<&str> {
+        if self.cover == Cover::Unread {
+            match self.dir.clone() {
+                Some(dir) => {
+                    self.cover = Cover::Busy;
+                    self.cover_job(move || CoverGot::Read(read_cover(&dir)));
+                }
+                None => self.cover = Cover::None,
+            }
+        }
+        match &self.cover {
+            Cover::Shown(k) => Some(k),
+            _ => None,
+        }
+    }
+
+    /// Whether a cover is being read or replaced (the page keeps what it showed meanwhile).
+    pub fn cover_busy(&self) -> bool {
+        self.cover == Cover::Busy
+    }
+
+    /// A photo picked for the cover: checked, copied over `avatar.jpg` and decoded on its own
+    /// thread. False when there is no data folder to keep it in.
+    pub fn set_cover(&mut self, from: PathBuf) -> bool {
+        let Some(dir) = self.dir.clone() else { return false };
+        // What showed stays until the new one lands.
+        if !matches!(self.cover, Cover::Shown(_)) {
+            self.cover = Cover::Busy;
+        }
+        self.cover_job(move || CoverGot::Set(bring_in_cover(&dir, &from)));
+        true
+    }
+
+    fn cover_job(&self, job: impl FnOnce() -> CoverGot + Send + 'static) {
+        let done = self.cover_done.clone();
+        let _ = std::thread::Builder::new().name("avex-cover".into()).spawn(move || {
+            let got = job();
+            *done.lock().unwrap_or_else(|e| e.into_inner()) = Some(got);
+            crate::wake::wake();
+        });
+    }
+
     /// Hands decoded photos to the canvas. True when one arrived (a frame should follow).
     pub fn pump(&mut self, c: &mut Canvas) -> bool {
+        let cover = self.cover_done.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let mut any_cover = false;
+        if let Some(got) = cover {
+            any_cover = true;
+            let px = match got {
+                CoverGot::Read(p) => p,
+                CoverGot::Set(Ok(p)) => Some(p),
+                CoverGot::Set(Err(e)) => {
+                    self.cover_note = Some(e);
+                    if self.cover == Cover::Busy {
+                        self.cover = Cover::None;
+                    }
+                    None
+                }
+            };
+            if let Some(p) = px {
+                self.cover_rev += 1;
+                let k = format!("cover:{}", self.cover_rev);
+                c.add_image(&k, p.w, p.h, p.rgba);
+                self.cover = Cover::Shown(k);
+            } else if self.cover == Cover::Busy {
+                self.cover = Cover::None;
+            }
+        }
         let got = std::mem::take(&mut *self.done.lock().unwrap_or_else(|e| e.into_inner()));
-        let any = !got.is_empty();
+        let any = !got.is_empty() || any_cover;
         for (file, r) in got {
             self.pending.remove(&file);
             match r {
@@ -255,8 +352,49 @@ impl Loader {
 
     /// Decodes still running.
     pub fn busy(&self) -> bool {
-        !self.pending.is_empty()
+        !self.pending.is_empty() || self.cover == Cover::Busy
     }
+}
+
+/// The cover in the data folder, decoded; none when there is none or it does not read.
+pub fn read_cover(dir: &Path) -> Option<Pixels> {
+    let path = dir.join(COVER);
+    let len = std::fs::metadata(&path).ok()?.len();
+    if len > MAX_BYTES {
+        return None;
+    }
+    match decode(&std::fs::read(&path).ok()?) {
+        Ok(p) => Some(p),
+        Err(e) => {
+            eprintln!("avex-rs: {COVER}: {e}");
+            None
+        }
+    }
+}
+
+/// A file picked for the cover: decoded first (a file that is not a JPEG or PNG is refused and the
+/// cover kept), then written over `avatar.jpg` through a `.part` file, so a cut-short write never
+/// leaves half a cover. The shell's copy in the photos folder is deleted either way; a file
+/// elsewhere is not ours to delete.
+pub fn bring_in_cover(dir: &Path, from: &Path) -> Result<Pixels, String> {
+    let ours = from.parent() == Some(dir.join(DIR).as_path());
+    let out = (|| {
+        let len = std::fs::metadata(from).map_err(|_| "The photo could not be read".to_string())?.len();
+        if len > MAX_BYTES {
+            return Err("The photo is over 64 MB".to_string());
+        }
+        let bytes = std::fs::read(from).map_err(|_| "The photo could not be read".to_string())?;
+        let px = decode(&bytes)?;
+        let to = dir.join(COVER);
+        let part = to.with_extension("part");
+        std::fs::write(&part, &bytes).map_err(|e| format!("The cover was not saved: {e}"))?;
+        std::fs::rename(&part, &to).map_err(|e| format!("The cover was not saved: {e}"))?;
+        Ok(px)
+    })();
+    if ours {
+        let _ = std::fs::remove_file(from);
+    }
+    out
 }
 
 /// Reads one photo: a demo's is made, a file's is read from the photos folder.
@@ -388,6 +526,42 @@ mod tests {
         assert_eq!(bring_in(&dir, &dir.join(DIR).join("rs-5.png"), 6).unwrap(), "rs-5.png", "already in place");
         std::fs::write(dir.join("not.jpg"), b"hello").unwrap();
         assert!(bring_in(&dir, &dir.join("not.jpg"), 7).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cover_replaces_avatar_jpg_and_a_bad_file_keeps_the_old_one() {
+        let dir = std::env::temp_dir().join(format!("avex-cover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(DIR)).unwrap();
+        assert!(read_cover(&dir).is_none(), "no cover yet");
+        let png = |w: u32| {
+            let mut out = Vec::new();
+            {
+                let mut e = png::Encoder::new(&mut out, w, 1);
+                e.set_color(png::ColorType::Rgba);
+                e.write_header().unwrap().write_image_data(&vec![7; (w * 4) as usize]).unwrap();
+            }
+            out
+        };
+        // The shell's copy in the photos folder: brought in, then gone.
+        let pick = dir.join(DIR).join("pick-1.img");
+        std::fs::write(&pick, png(2)).unwrap();
+        assert_eq!(bring_in_cover(&dir, &pick).unwrap().w, 2);
+        assert!(!pick.exists(), "the shell's copy is deleted");
+        assert_eq!(read_cover(&dir).unwrap().w, 2);
+        assert!(!dir.join(COVER).with_extension("part").exists());
+        // Not a photo: refused, the cover kept, the shell's copy still deleted.
+        std::fs::write(&pick, b"hello").unwrap();
+        assert!(bring_in_cover(&dir, &pick).is_err());
+        assert!(!pick.exists());
+        assert_eq!(read_cover(&dir).unwrap().w, 2, "the old cover stays");
+        // A file outside the photos folder is read, never deleted.
+        let outside = dir.join("mine.png");
+        std::fs::write(&outside, png(3)).unwrap();
+        assert_eq!(bring_in_cover(&dir, &outside).unwrap().w, 3);
+        assert!(outside.exists());
+        assert_eq!(read_cover(&dir).unwrap().w, 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
