@@ -1093,6 +1093,9 @@ fn the_effort_question_asks_only_for_the_unrated_lift_and_lands_as_rpe() {
     t.settle();
     let s = t.summary().clone();
     assert_eq!(s.unrated.iter().map(|u| u.0.clone()).collect::<Vec<_>>(), vec![first]);
+    // The question is one row until it is opened: its keys took the sheet's whole height.
+    assert!(t.has("sum-effort") && !t.has("sum-effort:1"));
+    t.press("sum-effort");
     assert!(t.has("sum-effort:1"));
     t.press("sum-effort:1");
     t.settle();

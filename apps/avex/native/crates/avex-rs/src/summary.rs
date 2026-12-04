@@ -161,8 +161,21 @@ pub struct Open {
     pub s: Summary,
     /// The effort answers given on the sheet: set → reps left.
     pub picks: HashMap<i64, u32>,
+    /// The effort question is open: it starts as one row (a key per lift under the summary
+    /// pushed Complete far down the sheet), and a tap on the row opens or closes it.
+    pub asking: bool,
     /// When it opened (ms), for the volume counting up; `None` shows it at rest (a pinned clock).
     pub at: Option<i64>,
+}
+
+/// The question over the effort keys, once the row is open.
+pub const EFFORT_ASK: &str = "How many more could you have done on the last set?";
+
+/// The effort row's words and its tail: what is missing, then how many are answered.
+pub fn effort_row(lifts: usize, answered: usize) -> (String, String) {
+    let words = if lifts == 1 { "1 lift has no effort yet".to_string() } else { format!("{lifts} lifts have no effort yet") };
+    let tail = if answered == 0 { "RATE".to_string() } else { format!("{answered} OF {lifts}") };
+    (words, tail)
 }
 
 /// How long the volume takes to count up (Kotlin's `CountUpText`).
@@ -300,17 +313,25 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
             cx.mark("coach", x, y - 20.0, w, 20.0);
         }
         if !s.unrated.is_empty() {
-            y += 6.0 + 10.0;
+            y += 6.0;
+            // The row that opens the question: what is missing, how many are answered, a chevron.
+            let rh = 48.0;
+            let (words, tail) = effort_row(s.unrated.len(), s.unrated.iter().filter(|u| o.picks.contains_key(&u.1)).count());
+            let hs = Text::new(14.0, t::INK).line(20.0 / 14.0);
+            cx.c.text(&words, x, y + (rh - hs.lh()) / 2.0, hs);
+            let ts = mono(11.0, 15.0, 1.2, t::MUTED);
+            let tw = cx.c.measure(&tail, ts);
+            cx.c.text(&tail, x + w - 24.0 - tw, y + (rh - ts.lh()) / 2.0, ts);
+            cx.c.icon(if o.asking { "chevron-up" } else { "chevron-down" }, x + w - 8.0, y + rh / 2.0, 16.0, t::MUTED);
+            cx.mark("sum-effort", x, y, w, rh);
+            if cx.tap(x, y, w, rh) {
+                o.asking = !o.asking;
+            }
+            y += rh;
+        }
+        if !s.unrated.is_empty() && o.asking {
             let bs = Text::new(13.0, t::MUTED).line(19.0 / 13.0);
-            let ask = if s.unrated.len() == 1 {
-                "One lift has no effort yet. How many more could you have done on its last set?".to_string()
-            } else {
-                format!(
-                    "{} lifts have no effort yet. How many more could you have done on each last set?",
-                    s.unrated.len()
-                )
-            };
-            y += cx.c.para(&ask, x, y, w, bs, 4);
+            y += cx.c.para(EFFORT_ASK, x, y, w, bs, 2);
             for (name, set) in s.unrated.clone() {
                 y += 14.0;
                 y += cx.c.para(&name, x, y, w, bs, 2) + 8.0;
