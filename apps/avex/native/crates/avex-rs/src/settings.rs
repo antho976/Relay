@@ -608,13 +608,37 @@ fn plural(n: u32, one: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 
+/// A delete's confirm title, naming what goes.
+pub fn clear_title(k: ClearKind) -> &'static str {
+    match k {
+        ClearKind::Workouts => "Delete every workout?",
+        ClearKind::Cardio => "Delete every cardio session?",
+        ClearKind::Body => "Delete body readings?",
+        ClearKind::Photos => "Delete every progress photo?",
+        ClearKind::Coach => "Delete the coach's history?",
+        ClearKind::Lessons => "Forget the lessons read?",
+    }
+}
+
+/// The rows an export would hold past its header (the backup always holds the settings).
+pub fn export_rows(k: ExportKind, d: &ProfileData) -> u32 {
+    match k {
+        ExportKind::Backup => 1,
+        ExportKind::Workouts => count(d, ClearKind::Workouts),
+        ExportKind::Cardio => count(d, ClearKind::Cardio),
+        ExportKind::Body => count(d, ClearKind::Body),
+        ExportKind::Relay => count(d, ClearKind::Workouts) + count(d, ClearKind::Cardio),
+    }
+}
+
 /// What each export is, in a few words.
 fn export_words(k: ExportKind, d: &ProfileData) -> (&'static str, String) {
     match k {
         ExportKind::Backup => ("Full backup", "Everything in one file · SQLite".into()),
         ExportKind::Workouts => ("Workouts", format!("{}, one row a set · CSV", plural(count(d, ClearKind::Workouts), "workout"))),
         ExportKind::Cardio => ("Cardio", format!("{} · CSV", plural(count(d, ClearKind::Cardio), "session"))),
-        ExportKind::Body => ("Body", format!("{} and the measurements · CSV", plural(count(d, ClearKind::Body), "weigh-in"))),
+        // Its count also holds check-ins, which the CSV leaves out: no figure here.
+        ExportKind::Body => ("Body", "Weigh-ins and measurements · CSV".into()),
         ExportKind::Relay => ("Training history", "The file Relay reads · JSON".into()),
     }
 }
@@ -625,9 +649,9 @@ fn clear_words(k: ClearKind, n: u32) -> (&'static str, String) {
     match k {
         ClearKind::Workouts => ("Workouts", w("workout", "workouts") + " · their sets and records"),
         ClearKind::Cardio => ("Cardio", w("session", "sessions")),
-        ClearKind::Body => ("Body", w("weigh-in", "weigh-ins") + ", measurements and check-ins"),
+        ClearKind::Body => ("Body", w("reading", "readings") + " · weigh-ins and check-ins"),
         ClearKind::Photos => ("Progress photos", w("photo", "photos")),
-        ClearKind::Coach => ("Coach history", w("change", "changes") + " and the weekly passes"),
+        ClearKind::Coach => ("Coach history", w("entry", "entries") + " · changes and weekly passes"),
         ClearKind::Lessons => ("Lessons read", if n == 0 { "None".into() } else { "Which lessons you opened and finished".into() }),
     }
 }
@@ -638,8 +662,12 @@ fn data_page(cx: &mut Ctx, d: &ProfileData, l: &mut Local, mut y: f32, out: &mut
     for k in ExportKind::ALL {
         let (name, what) = export_words(k, d);
         let key = format!("export:{}", name.to_lowercase().replace(' ', "-"));
-        let (h, tap) = value_row(cx, y, name, &what, true, &key);
-        cx.c.icon("arrow-down", X + W - 8.0, y + h / 2.0, 18.0, t::CAP);
+        // A file of headers only is not offered: the row reads "None yet", as a delete row does.
+        let some = export_rows(k, d) > 0;
+        let (h, tap) = value_row(cx, y, name, if some { &what } else { "None yet" }, some, &key);
+        if some {
+            cx.c.icon("arrow-down", X + W - 8.0, y + h / 2.0, 18.0, t::CAP);
+        }
         y += h;
         if tap {
             out.export = Some(k);
@@ -1205,7 +1233,7 @@ pub fn confirm(cx: &mut Ctx, d: &ProfileData, l: &mut Local, bottom: f32, out: &
             "Replace everything",
         ),
         Confirm::Clear(k, n) => {
-            let (name, _) = clear_words(*k, *n);
+            let title = clear_title(*k);
             let what = match k {
                 ClearKind::Workouts => format!("Every workout ({n}) goes, with its sets, rests and records."),
                 ClearKind::Cardio => format!("Every cardio session ({n}) goes."),
@@ -1215,7 +1243,7 @@ pub fn confirm(cx: &mut Ctx, d: &ProfileData, l: &mut Local, bottom: f32, out: &
                 ClearKind::Lessons => "Which lessons you opened and finished is forgotten; they read as new.".to_string(),
             };
             let there = if l.connected { " Your server's copy loses them too at the next sync." } else { "" };
-            (format!("Delete {}?", name.to_lowercase()), format!("{what}{there} A copy of the store is kept on this phone first."), "Delete")
+            (title.to_string(), format!("{what}{there} A copy of the store is kept on this phone first."), if *k == ClearKind::Lessons { "Forget" } else { "Delete" })
         }
         Confirm::Erase => (
             "Erase everything?".to_string(),

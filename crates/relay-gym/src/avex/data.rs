@@ -38,15 +38,16 @@ impl ClearKind {
         }
     }
 
-    /// The table whose live rows are counted for the row's reading.
-    fn counted(self) -> &'static str {
+    /// The tables whose live rows are counted for the row's reading: every one a person would
+    /// miss, so a kind holding only check-ins, or only weekly passes, is not read as empty.
+    fn counted(self) -> &'static [&'static str] {
         match self {
-            ClearKind::Workouts => "session",
-            ClearKind::Cardio => "cardio",
-            ClearKind::Body => "bodyweight",
-            ClearKind::Photos => "photo",
-            ClearKind::Coach => "coach_change",
-            ClearKind::Lessons => "lesson_event",
+            ClearKind::Workouts => &["session"],
+            ClearKind::Cardio => &["cardio"],
+            ClearKind::Body => &["bodyweight", "body_metric", "checkin"],
+            ClearKind::Photos => &["photo"],
+            ClearKind::Coach => &["coach_change", "coach_pass"],
+            ClearKind::Lessons => &["lesson_event"],
         }
     }
 }
@@ -78,15 +79,19 @@ fn when(ms: i64, tz: &jiff::tz::TimeZone) -> String {
 }
 
 impl Avex {
-    /// How many live rows of this kind there are (finished workouts for `Workouts`).
+    /// How many live rows of this kind there are (finished workouts for `Workouts`; weigh-ins,
+    /// measurements and check-ins for `Body`; changes and weekly passes for `Coach`).
     pub fn clear_count(&self, k: ClearKind) -> Result<u32> {
         let extra = if k == ClearKind::Workouts { " AND finished_at IS NOT NULL" } else { "" };
-        let n: i64 = self.conn.prepare_cached(&format!("SELECT COUNT(*) FROM {} WHERE deleted = 0{extra}", k.counted()))?.query_row([], |r| r.get(0))?;
+        let mut n = 0i64;
+        for t in k.counted() {
+            n += self.conn.prepare_cached(&format!("SELECT COUNT(*) FROM {t} WHERE deleted = 0{extra}"))?.query_row([], |r| r.get::<_, i64>(0))?;
+        }
         Ok(n as u32)
     }
 
     /// Soft-deletes every live row of this kind in one transaction. Returns how many rows of the
-    /// counted table went. An open workout goes with `Workouts` (its draft too).
+    /// counted tables went. An open workout goes with `Workouts` (its draft too).
     pub fn clear_kind(&mut self, k: ClearKind, now: i64) -> Result<u32> {
         let n = self.clear_count(k)?;
         let tx = self.conn.transaction()?;
@@ -313,5 +318,17 @@ mod tests {
         let tz = jiff::tz::TimeZone::fixed(jiff::tz::offset(-5));
         let csv = a.csv_cardio(&tz).unwrap();
         assert!(csv.lines().nth(1).is_some_and(|l| l.starts_with("2026-11-28 23:30,")), "{csv}");
+    }
+
+    #[test]
+    fn a_kind_holding_only_check_ins_is_counted_and_cleared() {
+        use super::super::CheckinInput;
+        let mut a = Avex::open_in_memory().unwrap();
+        let day = jiff::civil::date(2026, 11, 30);
+        a.log_checkin(day, &CheckinInput { sleep_quality: Some(4), ..Default::default() }, 1_000).unwrap();
+        assert_eq!(a.clear_count(ClearKind::Body).unwrap(), 1, "a check-in with no weigh-in is something to delete");
+        assert_eq!(a.clear_kind(ClearKind::Body, 2_000).unwrap(), 1);
+        assert_eq!(a.clear_count(ClearKind::Body).unwrap(), 0);
+        assert!(a.checkin(day).unwrap().is_none());
     }
 }

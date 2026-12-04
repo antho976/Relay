@@ -926,6 +926,7 @@ impl App {
                     },
                     crate::store::Said::Redone(what) => Snack { text: format!("Put back: {what}"), redo: None, undo_cardio: None, undo_profile: None, until_ms },
                     crate::store::Said::Refused(words) => Snack { text: words, redo: None, undo_cardio: None, undo_profile: None, until_ms },
+                    crate::store::Said::Cleared(k, n) => Snack { text: crate::settings::Cat::cleared(k, n), redo: None, undo_cardio: None, undo_profile: None, until_ms },
                 });
             }
             Reply::Preview(n, line) => {
@@ -1012,7 +1013,7 @@ impl App {
                 // in the data folder and the snackbar says where.
                 if !self.host.save_file(&path, &name, mime) {
                     let now = self.now_ms();
-                    self.snack = Some(Snack { text: format!("Saved to {}", path.display()), redo: None, undo_cardio: None, undo_profile: None, until_ms: now + SNACK_MS });
+                    self.snack = Some(Snack { text: format!("Saved to exports/{name}"), redo: None, undo_cardio: None, undo_profile: None, until_ms: now + SNACK_MS });
                 }
             }
             Reply::Erased(s) => {
@@ -1144,6 +1145,15 @@ impl App {
         }
         // The summary has no way out but Complete (Kotlin's `onDismissRequest = {}`).
         if self.page == Page::Summary {
+            return true;
+        }
+        // The import's summary: Back closes it as its own key does, onto Train.
+        if self.imported.is_some() {
+            self.imported = None;
+            self.page = Page::Tabs;
+            self.tab = Tab::Train;
+            self.scroll[Tab::Train as usize] = Scroll::default();
+            self.ui.reset();
             return true;
         }
         if self.clog.is_some() {
@@ -2191,10 +2201,9 @@ impl App {
             if let Some(k) = set_out.export.take() {
                 self.send(Cmd::Export(k));
             }
-            if let Some((k, n)) = set_out.clear.take() {
+            // The snackbar comes with the store's answer (`Said::Cleared`); a refusal is a notice.
+            if let Some((k, _)) = set_out.clear.take() {
                 self.send(Cmd::ClearData(k));
-                let what = crate::settings::Cat::cleared(k, n);
-                self.snack = Some(Snack { text: what, redo: None, undo_cardio: None, undo_profile: None, until_ms: now_ms + SNACK_MS });
             }
             if set_out.erase {
                 // Off the server first, so no sync runs against the store being erased; its copy
