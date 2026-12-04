@@ -451,7 +451,8 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: Date, tz: &TimeZone, out: &mut O
         } else {
             "Finish a workout or log cardio and it shows up here."
         };
-        y += cx.c.para(&words.to_uppercase(), x, y, w, ms, 3);
+        // A sentence in the body's voice, as Train's empty answer reads.
+        y += cx.c.para(words, x, y, w, crate::theme::ty::b_l().size_to(15.0).color(t::MUTED), 3);
         return y + 56.0;
     }
     // What the two named weeks hold, counted over the rows in hand: a week's heading says it,
@@ -567,7 +568,10 @@ fn sub_lines(c: &mut crate::draw::Canvas, r: &HistoryRow, plate_lb: f64) -> Vec<
         HistoryRow::Workout(w) => workout_sub(w, plate_lb),
         HistoryRow::Cardio(c) => cardio_sub(c),
     };
-    c.wrap(&sub, TEXT_W, ty::body_s(), 3)
+    // One line, fitted where it is drawn: a long top lift never wraps, so same-kind rows keep
+    // even gaps.
+    let _ = c;
+    vec![sub]
 }
 
 /// A row's height: the text column (the name, its second line, a cardio note) or the date
@@ -614,7 +618,7 @@ fn row(cx: &mut Ctx, r: &HistoryRow, d: Date, x: f32, y: f32, w: f32, h: f32, pl
     }
     ty0 += ns.lh() + 2.0;
     for line in &sub {
-        cx.c.text(line, tx, ty0, ss);
+        cx.c.text_fit(line, tx, ty0, tw, ss);
         ty0 += ss.lh();
     }
     if let Some(n) = note {

@@ -286,7 +286,8 @@ fn one(cx: &mut Ctx, col: &mut Col, r: &Row) -> Option<Act> {
     col.y += cx.c.para(&r.title, tx, col.y, tw, title, 2);
     if !r.detail.is_empty() {
         col.y += 3.0;
-        col.y += cx.c.para(&r.detail, tx, col.y, tw, detail, 3);
+        let d = ended_on_a_word(cx.c, &r.detail, tw, detail, 4);
+        col.y += cx.c.para(&d, tx, col.y, tw, detail, 4);
     }
     if !r.meter.is_empty() {
         col.y += 12.0;
@@ -328,4 +329,20 @@ fn one(cx: &mut Ctx, col: &mut Col, r: &Row) -> Option<Act> {
         cx.mark(r.mark.clone(), col.x, y0, col.w, h);
     }
     act
+}
+
+/// `s` as it fits in `lines` lines of `w`: whole, or cut after its last word that fits, with "…".
+/// Never mid-word ("Changing the rep rang…").
+fn ended_on_a_word(c: &mut crate::draw::Canvas, s: &str, w: f32, style: crate::draw::Text, lines: usize) -> String {
+    if c.wrap(s, w, style, usize::MAX).len() <= lines {
+        return s.to_string();
+    }
+    let words: Vec<&str> = s.split(' ').collect();
+    for n in (1..words.len()).rev() {
+        let cut = format!("{}…", words[..n].join(" ").trim_end_matches([',', ';', ':', '.', ' ']));
+        if c.wrap(&cut, w, style, usize::MAX).len() <= lines {
+            return cut;
+        }
+    }
+    s.to_string()
 }

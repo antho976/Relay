@@ -84,7 +84,10 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     // Today's answer.
     col.text(cx.c, &upper(&d.date), ty::lab_m());
     col.gap(gap::ANSWER);
-    col.text(cx.c, &d.title, ty::display());
+    // The title wraps to two lines rather than ending in "…"; past two, it steps down a size.
+    let big = ty::display();
+    let fits = cx.c.wrap(&d.title, col.w, big, usize::MAX).len() <= 2;
+    col.para(cx.c, &d.title, if fits { big } else { big.size_to(36.0) }, 2);
     col.gap(gap::ANSWER);
     col.para(cx.c, &d.reason, ty::b_l().size_to(15.0).color(t::MUTED), 3);
     if !d.plan.is_empty() {

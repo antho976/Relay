@@ -728,6 +728,33 @@ fn trains_week_draws_days_away_and_leaves_them_off_the_count() {
     assert_eq!(t.week[0].1, before.week[0].1, "Monday as it was");
 }
 
+#[test]
+fn holidays_side_by_side_are_one_time_away_and_next_is_the_first_day_back() {
+    // Wednesday, a rest day in the demo's week, inside two holidays that touch.
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), date(2026, 12, 2));
+    a.send(crate::store::Cmd::AddHoliday(date(2026, 11, 28), date(2026, 12, 3)));
+    a.send(crate::store::Cmd::AddHoliday(date(2026, 12, 4), date(2026, 12, 10)));
+    for _ in 0..2 {
+        settle(&mut a, &mut now);
+    }
+    let t = train(&a);
+    assert_eq!(t.title, "On holiday");
+    assert!(t.reason.contains("until Thu 10 Dec"), "{}", t.reason);
+    // Monday and Tuesday were trained inside the holiday: still on the count, never "2 of 0".
+    assert_eq!(t.week_count, "2 of 2");
+    // The demo lifts Monday: the first day back is Friday 11, and Monday 14 is the next Monday.
+    assert!(t.plan.starts_with("Next: ") && (t.plan.contains("Fri 11 Dec") || t.plan.contains("Mon 14 Dec")), "{}", t.plan);
+}
+
+#[test]
+fn away_until_joins_holidays_that_touch_or_overlap() {
+    use crate::today::away_until;
+    let b = [(date(2026, 11, 28), date(2026, 12, 3)), (date(2026, 12, 4), date(2026, 12, 10)), (date(2026, 12, 20), date(2026, 12, 22))];
+    assert_eq!(away_until(&b, date(2026, 12, 1)), Some(date(2026, 12, 10)));
+    assert_eq!(away_until(&b, date(2026, 12, 21)), Some(date(2026, 12, 22)), "a gap keeps them apart");
+    assert_eq!(away_until(&b, date(2026, 12, 15)), None);
+}
+
 // The card
 
 #[test]

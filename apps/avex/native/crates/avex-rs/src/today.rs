@@ -23,6 +23,16 @@ pub fn away(breaks: &[(Date, Date)], d: Date) -> bool {
     breaks.iter().any(|(a, b)| *a <= d && d <= *b)
 }
 
+/// The last day of the time away that `d` falls in, holidays that touch or overlap joined into
+/// one ("Nov 28 to Dec 3" and "Dec 4 to Dec 10" are away until Dec 10). None when `d` is not away.
+pub fn away_until(breaks: &[(Date, Date)], d: Date) -> Option<Date> {
+    let mut to = breaks.iter().filter(|(a, b)| *a <= d && d <= *b).map(|(_, b)| *b).max()?;
+    while let Some(b) = breaks.iter().filter(|(a, b)| to.tomorrow().is_ok_and(|n| *a <= n) && *b > to).map(|(_, b)| *b).max() {
+        to = b;
+    }
+    Some(to)
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     /// Every holiday set, past ones included: their days are never missed training.
@@ -445,6 +455,24 @@ fn next_in_sequence(s: &Snapshot) -> Option<String> {
     p.days.get(i).map(|d| d.day_key.clone())
 }
 
+/// On holiday: the first lifting day after it ends, its key and "Next: Upper A · Mon 7 Dec ·
+/// about 50 min" (the date said, as it may be weeks off).
+fn after_away(s: &Snapshot, p: &Program, to: Date) -> Option<(String, String)> {
+    let back = to.tomorrow().ok()?;
+    let (d, k) = match &s.schedule {
+        Some(sch) => (0..7).find_map(|i| {
+            let d = back.checked_add(jiff::Span::new().days(i)).ok()?;
+            let k = &sch[weekday(d)];
+            (!k.is_empty()).then(|| (d, k.clone()))
+        })?,
+        None => (back, next_in_sequence(s)?),
+    };
+    let name = name_of(Some(p), &k);
+    let min = day_named(Some(p), &k).map(minutes_of).unwrap_or_default();
+    let line = format!("Next: {name} · {} {} {} · {min}", SHORT[weekday(d)], d.day(), MONTHS[d.month() as usize - 1]);
+    Some((k, line))
+}
+
 /// On a day off: the next lifting day's key and "Next: Upper B · Thu · about 50 min".
 fn rest_next(s: &Snapshot, p: &Program, wd: usize) -> (String, String) {
     let next = match &s.schedule {
@@ -509,7 +537,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
     let done_today = trained_on(today);
     let (title, reason, plan, key, key_words);
     // A holiday set over today: nothing is owed; the day's workout stays one tap away.
-    let away_to = s.breaks.iter().filter(|(a, b)| *a <= today && today <= *b).map(|(_, b)| *b).max();
+    let away_to = away_until(&s.breaks, today);
     if let (None, Some(to), false) = (&s.active, away_to, done_today) {
         title = "On holiday".into();
         let back = if to == today { "today".to_string() } else { format!("until {} {} {}", SHORT[weekday(to)], to.day(), MONTHS[to.month() as usize - 1]) };
@@ -519,7 +547,9 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
                 let line = day_named(Some(p), &k).map(plan_line).unwrap_or_default();
                 (k, line)
             }
-            None => rest_next(s, p, wd),
+            // A day off: the next lifting day is the first one after the time away, not one
+            // inside it.
+            None => after_away(s, p, to).unwrap_or_else(|| rest_next(s, p, wd)),
         };
         plan = line;
         key = Key::Anyway(k);
@@ -670,7 +700,8 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
             None => false,
         };
         let off = away(&s.breaks, d);
-        planned += (lifting && !off) as usize;
+        // A lifting day away is off the count, unless you trained it anyway ("2 of 0" otherwise).
+        planned += (lifting && (!off || trained_on(d))) as usize;
         let mark = if trained_on(d) {
             trained += 1;
             Mark::Trained
