@@ -162,7 +162,53 @@ pub(crate) fn facts(id: &str) -> (String, ExerciseUnit, Option<MuscleGroup>, Str
     }
 }
 
+/// The week a history was trained on: each program day on the weekday it was most often done,
+/// the busiest pairing placed first and no weekday given twice. `done` is every finished workout
+/// of the stretch read as (day key, weekday with Monday 0). `None` unless every program day finds
+/// a weekday of its own: a day never trained in the stretch cannot be placed, and half a week is
+/// worse than asking.
+pub fn week_from_history(days: &[String], done: &[(String, usize)]) -> Option<[String; 7]> {
+    let mut counts: Vec<(usize, usize, usize)> = Vec::new(); // (count, day index, weekday)
+    for (d, key) in days.iter().enumerate() {
+        for wd in 0..7 {
+            let n = done.iter().filter(|(k, w)| k == key && *w == wd).count();
+            if n > 0 {
+                counts.push((n, d, wd));
+            }
+        }
+    }
+    // Most often first; ties to the earlier program day, then the earlier weekday.
+    counts.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let mut week: [String; 7] = Default::default();
+    let mut placed = vec![false; days.len()];
+    for (_, d, wd) in counts {
+        if !placed[d] && week[wd].is_empty() {
+            week[wd] = days[d].clone();
+            placed[d] = true;
+        }
+    }
+    (!days.is_empty() && placed.iter().all(|p| *p)).then_some(week)
+}
+
 impl Avex {
+    /// The weekly schedule the history itself shows ([`week_from_history`]) over the eight weeks up
+    /// to the newest finished workout of the active program's days, for a store that has a program
+    /// and workouts but no weekdays (a backup from an app that trained "next day up"). Read only.
+    pub fn schedule_from_history(&self, tz: &jiff::tz::TimeZone) -> Result<Option<[String; 7]>> {
+        let Some(p) = self.program()? else { return Ok(None) };
+        let days: Vec<String> = p.days.iter().map(|d| d.day_key.clone()).collect();
+        let rows: Vec<(String, i64)> = self.conn.prepare_cached(
+            "SELECT day_key, started_at FROM session
+             WHERE finished_at IS NOT NULL AND is_untracked = 0 AND deleted = 0
+               AND started_at >= (SELECT MAX(started_at) FROM session WHERE finished_at IS NOT NULL AND is_untracked = 0 AND deleted = 0) - 56 * 86400000",
+        )?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let done: Vec<(String, usize)> = rows.into_iter().filter_map(|(k, at)| {
+            let d = jiff::Timestamp::from_millisecond(at).ok()?.to_zoned(tz.clone()).date();
+            Some((k, d.weekday().to_monday_zero_offset() as usize))
+        }).collect();
+        Ok(week_from_history(&days, &done))
+    }
+
     /// Writes the weekly schedule: `schedule_weekly` in Kotlin's format, and each active-program
     /// day's `weekday` (1 = Monday) to the first weekday naming its key, null when none does. One
     /// transaction, so the two never disagree.
@@ -337,6 +383,26 @@ impl Avex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_week_is_read_from_when_each_day_was_trained() {
+        let days: Vec<String> = ["push", "pull", "legs"].map(String::from).to_vec();
+        let d = |k: &str, wd: usize| (k.to_string(), wd);
+        // Mon, Wed, Fri, with a push moved to a Tuesday once and a legs day done on a Saturday.
+        let done = [d("push", 0), d("pull", 2), d("legs", 4), d("push", 0), d("pull", 2), d("legs", 5), d("push", 1), d("pull", 2), d("legs", 4)];
+        let week = week_from_history(&days, &done).expect("every day was trained");
+        assert_eq!(week, ["push", "", "pull", "", "legs", "", ""].map(String::from));
+        // Two days most often on the same weekday: the busier pairing keeps it, the other takes its next.
+        let done = [d("push", 0), d("push", 0), d("push", 0), d("pull", 0), d("pull", 0), d("pull", 3), d("legs", 4)];
+        assert_eq!(week_from_history(&days, &done).unwrap(), ["push", "", "", "pull", "legs", "", ""].map(String::from));
+        // A day never trained in the stretch cannot be placed: no week, not half of one.
+        assert_eq!(week_from_history(&days, &[d("push", 0), d("pull", 2)]), None);
+        assert_eq!(week_from_history(&days, &[]), None);
+        assert_eq!(week_from_history(&[], &done), None);
+        // Workouts of days the program no longer has are passed over.
+        assert_eq!(week_from_history(&days, &[d("push", 0), d("pull", 2), d("legs", 4), d("arms", 6)]).unwrap()[6], "");
+    }
+
     use crate::avex::workout::tests::{set, with_program, DB, STACK};
     use crate::gear::Gear;
     use crate::generator::{GenerationParams, Preferences};

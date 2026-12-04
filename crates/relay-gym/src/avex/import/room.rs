@@ -54,6 +54,9 @@ pub const KEPT_SETTINGS: &[&str] = &[
     "quiet_hours_schedule",
     "user_name", "user_age_years", "max_hr_override", "member_since_ms", "warmup_disabled_until_ms", "haptic_strength",
     "keep_screen_on", "rest_timer_alert_enabled",
+    // The look (Avex RS's Appearance keeps it under the same keys; never synced): the accent, the
+    // theme and the launcher icon come over with the rest.
+    "accent_color_hex", "accent_enabled", "amoled_mode", "app_icon", "accent_from_icon",
 ];
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
