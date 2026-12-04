@@ -814,6 +814,6 @@ fn consistency_steps_back_to_the_first_month_logged_and_a_cardio_day_opens_its_s
         .find(|(day, _)| day.first_of_month() == SAT.first_of_month() && !pd.rows.workouts.iter().any(|w| w.date == *day))
         .expect("a cardio-only day in November");
     t.tap(&format!("day:{}", day.day()));
-    assert!(t.a.clog.is_some(), "the cardio session's sheet opened");
-    assert_eq!(t.a.clog.as_ref().and_then(|s| s.edit), Some(id));
+    assert_eq!(t.a.page, Page::CardioSession, "the cardio session's page opened");
+    assert_eq!(t.a.cpage.as_ref().map(|l| l.id), Some(id));
 }

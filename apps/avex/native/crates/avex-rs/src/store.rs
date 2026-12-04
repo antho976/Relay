@@ -155,6 +155,8 @@ pub enum Cmd {
     RestoreCardio(i64),
     /// One cardio session for its sheet (answered with [`Reply::Cardio`], the state untouched).
     OpenCardio(i64),
+    /// One cardio session's page with its type's other sessions ([`Reply::CardioPage`]).
+    CardioPage(i64),
     /// Profile's rows and the settings (answered with [`Reply::Profile`], the state untouched).
     Profile,
     /// One lift's page (answered with [`Reply::Lift`]).
@@ -208,7 +210,7 @@ impl Cmd {
             self,
             Cmd::Load | Cmd::Export(_) | Cmd::EraseAll | Cmd::History(_) | Cmd::Session(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_) | Cmd::Profile
                 | Cmd::Lift(_) | Cmd::HealthFront(_) | Cmd::Import(_) | Cmd::Stall(_) | Cmd::OpenLift(..) | Cmd::Timer(..)
-                | Cmd::Look(_)
+                | Cmd::Look(_) | Cmd::CardioPage(_)
         )
     }
 }
@@ -306,6 +308,8 @@ pub enum Reply {
     HealthAsk(String),
     /// The look as the store keeps it.
     Look(crate::appearance::Look),
+    /// A cardio session's page (`None`: gone).
+    CardioPage(i64, Option<Box<CardioPage>>),
     /// An export written: the file, the name to offer, its type.
     Exported(PathBuf, String, &'static str),
     /// Everything was erased (a copy kept first): the state after it.
@@ -759,6 +763,10 @@ fn work(source: Source, export: Option<PathBuf>, rx: Receiver<Job>, ui: UiSlot, 
                     Ok(p) => Reply::Preview(*k, p.line),
                     Err(e) => Reply::Failed(e.to_string()),
                 },
+                Cmd::CardioPage(id) => match cardio_page(a, *id) {
+                    Ok(p) => Reply::CardioPage(*id, p.map(Box::new)),
+                    Err(e) => Reply::Failed(e),
+                },
                 Cmd::OpenCardio(id) => match a.cardio_entry(*id) {
                     Ok(e) => Reply::Cardio(*id, Some(Box::new(e))),
                     Err(relay_gym::avex::AvexError::NotFound(_)) => Reply::Cardio(*id, None),
@@ -907,6 +915,24 @@ fn sync_job(a: &mut Avex, job: SyncJob, when: &When, export: Option<&std::path::
     }
 }
 
+/// One cardio session and every other of its type, for its page (`cardio_page.rs`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CardioPage {
+    pub entry: relay_gym::cardio::CardioEntry,
+    /// The type's other sessions, oldest first.
+    pub same: Vec<relay_gym::cardio::CardioEntry>,
+}
+
+fn cardio_page(a: &Avex, id: i64) -> Result<Option<CardioPage>, String> {
+    let entry = match a.cardio_entry(id) {
+        Ok(e) => e,
+        Err(relay_gym::avex::AvexError::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let same = a.cardio_between(i64::MIN, i64::MAX).map_err(|e| e.to_string())?.into_iter().filter(|x| x.kind == entry.kind && x.id != id).collect();
+    Ok(Some(CardioPage { entry, same }))
+}
+
 /// Keeps `set` (when given) in the settings under the Kotlin app's keys, then reads the look back.
 fn look(a: &mut Avex, set: Option<&crate::appearance::Look>, now: i64) -> Result<crate::appearance::Look, String> {
     if let Some(l) = set {
@@ -922,7 +948,7 @@ fn look(a: &mut Avex, set: Option<&crate::appearance::Look>, now: i64) -> Result
 fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), String> {
     match cmd {
         Cmd::Load | Cmd::History(_) | Cmd::Session(_) | Cmd::Import(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_)
-        | Cmd::Profile | Cmd::Lift(_) | Cmd::AddPhoto(..) | Cmd::HealthFront(_) | Cmd::Look(_) | Cmd::Export(_) | Cmd::EraseAll => Ok(()),
+        | Cmd::Profile | Cmd::Lift(_) | Cmd::AddPhoto(..) | Cmd::HealthFront(_) | Cmd::Look(_) | Cmd::Export(_) | Cmd::EraseAll | Cmd::CardioPage(_) => Ok(()),
         Cmd::HealthIn(text) => {
             let rows = relay_gym::health::rows(&relay_gym::health::parse(text), &when.tz);
             a.apply_health(&rows, when.now).map(|_| ()).map_err(|e| format!("Health Connect's readings were not saved: {e}"))

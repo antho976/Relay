@@ -172,6 +172,14 @@ type, the latest sessions), read with the coach's data after every command.
   columns against the dashed goal: red where the week reached it, this week a darker red while it
   runs short, the figure over each and its Monday under it. With nothing yet each section keeps
   its shape: the line's empty box, the bests at zero, dimmed.
+- **A session's page** (`cardio_page.rs`, Kotlin `CardioSessionDetailSheet` 286-392): every tap on a
+  logged session (Cardio's list, Train's Recent, the feed, History, Profile's calendar) opens it
+  first. The date and time, the type as the title with BEST when it is the type's longest or
+  fastest; Time, Distance and Pace (a ride's Speed), each against the type's other sessions
+  ("Longest yet", "Best in 6 wk", "↑ 5 vs usual", "Your usual"; Kotlin `CardioReadings`); effort,
+  zone and the rest of its tags; the note; Edit (outlined: the sheet below, over the page) and
+  Delete (gone at once, the page closes, Undo on the snackbar). A rest day shows its reason. Left
+  out: Kotlin's standing strips, the watch's heart rate and route, the day's steps.
 - **The sheet**: the day (a tap steps back a day, a week at most) and the time (back half an hour),
   the type (the last three logged, then More with all twelve), the duration (20, 30, 45, 60, or the
   figure typed), the distance in miles, the effort; behind one row the zone, the type's own field
@@ -181,7 +189,7 @@ type, the latest sessions), read with the coach's data after every command.
 - **Train**: a free day the coach planned cardio on answers with it ("37 min easy", Log cardio); an
   upper day says "Then 15 min easy cardio."; a rest day offers "Log cardio" under Train anyway; the
   week's marks show cardio done (the pulse in the accent) and planned (quiet); Recent lists cardio
-  beside workouts. History's cardio rows open their sheet, and read in miles.
+  beside workouts. History's cardio rows open their page, and read in miles.
 - Demo: `--demo coach` (and its variants) does cardio across its weeks and has this week planned;
   `--demo cardio-zero` is the same with none. Steps: `tab:NAME`, `cardio-log`, `cardio-open:N`, and
   `tap:` on the named controls (desktop.rs lists them).
