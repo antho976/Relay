@@ -2194,6 +2194,7 @@ impl App {
             Some(crate::profile::Act::Gear) => self.open_gear(),
             Some(crate::profile::Act::Settings) => self.open_settings(),
             Some(crate::profile::Act::Session(id)) => self.open_session(id),
+            Some(crate::profile::Act::Cardio(id)) => self.open_cardio(id),
             Some(crate::profile::Act::Lift(id)) => self.open_lift(&id),
             Some(crate::profile::Act::Log) => {
                 self.log_sheet = Some(crate::profile::LogSheet::default());

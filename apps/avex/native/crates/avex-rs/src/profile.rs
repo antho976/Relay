@@ -34,6 +34,9 @@ pub struct ProfileData {
     pub counts: Vec<(relay_gym::avex::ClearKind, u32)>,
     /// The gear owned (the Settings index's Gear row).
     pub gear: relay_gym::gear::Gear,
+    /// Days with a cardio session (rest days left out), oldest first, each with its first
+    /// session: Consistency lights them as Kotlin's `buildActivityByDay` does, and a tap opens it.
+    pub cardio_days: Vec<(Date, i64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -67,6 +70,8 @@ pub enum Act {
     Gear,
     Settings,
     Session(i64),
+    /// A cardio session's sheet (a cardio day on Consistency).
+    Cardio(i64),
     Lift(String),
     /// The Log sheet.
     Log,
@@ -89,6 +94,9 @@ pub struct Local {
     pub lifts_open: bool,
     /// Every photo of each month, not three.
     pub gallery_all: bool,
+    /// Consistency's month stepped to with ‹ › (its first day); `None`: the default rule (this
+    /// month, or last month on a month's first days).
+    pub month: Option<Date>,
 }
 
 pub const X: f32 = t::PAD;
@@ -265,7 +273,7 @@ pub fn page(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, today: Date, p
         return (col.y + 24.0, act);
     };
     let a = match l.lens {
-        Lens::Overview => overview(cx, &mut col, d, today),
+        Lens::Overview => overview(cx, &mut col, d, l, today),
         Lens::Progress => progress(cx, &mut col, d, l, today),
         Lens::Body => body(cx, &mut col, d, health),
         Lens::Photos => photos_lens(cx, &mut col, d, l, photos),
@@ -275,7 +283,7 @@ pub fn page(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, today: Date, p
 
 // ── Overview ──────────────────────────────────────────────────────────────────────────────────
 
-fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option<Act> {
+fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: Date) -> Option<Act> {
     let r = &d.rows;
     let life = stats::lifetime(&r.workouts, today);
     col.text(cx.c, &upper("All time"), ty::lab_l().color(t::INK));
@@ -342,20 +350,41 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
     // The month against the plan.
     // On a month's first days, before any planned day has come, the grid is last month's: an empty
     // grid under "no planned day has come yet" says nothing.
+    // Cardio days count as trained (Kotlin's activityByDay): each one with no workout goes in as a
+    // workout of its own whose id is the session's, negated, so a tap knows which page to open.
+    let ws = with_cardio(&r.workouts, &d.cardio_days);
     let mut of = today;
-    let mut m = stats::consistency(today, r.plan, &r.workouts, today, r.plan_since);
+    let mut m = stats::consistency(today, r.plan, &ws, today, r.plan_since);
     if m.planned == 0
         && r.plan.iter().any(|p| *p)
         && let Ok(last) = today.first_of_month().yesterday()
     {
-        let before = stats::consistency(last, r.plan, &r.workouts, today, r.plan_since);
+        let before = stats::consistency(last, r.plan, &ws, today, r.plan_since);
         // Only a month that was trained in: someone a day into the app has no last month to read.
         if before.hit > 0 {
             m = before;
             of = last;
         }
     }
-    heading(cx.c, col, "Consistency", FULL_MONTHS[of.month() as usize - 1]);
+    // A month stepped to with ‹ › wins over the rule, kept within what can be shown.
+    let (first, newest) = (first_month(&ws), today.first_of_month());
+    if let Some(mo) = l.month.map(|mo| mo.max(first.unwrap_or(newest)).min(newest)) {
+        of = mo;
+        m = stats::consistency(mo, r.plan, &ws, today, r.plan_since);
+    }
+    let shown = of.first_of_month();
+    let can_back = first.is_some_and(|f| shown > f);
+    let can_next = shown < newest;
+    let name = if of.year() == today.year() {
+        FULL_MONTHS[of.month() as usize - 1].to_string()
+    } else {
+        format!("{} {}", MONTHS[of.month() as usize - 1], of.year())
+    };
+    match month_steps(cx, col, &name, can_back, can_next) {
+        Some(-1) => l.month = shown.yesterday().ok().map(|d| d.first_of_month()),
+        Some(_) => l.month = shown.checked_add(jiff::ToSpan::months(1)).ok(),
+        None => {}
+    }
     col.gap(14.0);
     let line = match (m.planned, m.on_plan_pct()) {
         (0, _) if r.plan.iter().all(|p| !p) => "No weekdays planned · set them in Settings".to_string(),
@@ -386,7 +415,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
             let day = i + 1 - (m.cells.len() - days_in(of));
             cx.mark(format!("day:{day}"), x, y - 2.0, cw, ch + 4.0);
             if cx.tap(x, y - 2.0, cw, ch + 4.0) {
-                act = Some(Act::Session(*id));
+                act = Some(if *id < 0 { Act::Cardio(-*id) } else { Act::Session(*id) });
             }
         }
     }
@@ -400,6 +429,51 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
         lx += 14.0 + ww + 24.0;
     }
     act
+}
+
+/// The workouts with each cardio day that has none as a workout of its own, its id the session's
+/// negated (Consistency's grid lights both; `stats::consistency` reads workouts only).
+pub fn with_cardio(ws: &[stats::Workout], cardio: &[(Date, i64)]) -> Vec<stats::Workout> {
+    let mut out = ws.to_vec();
+    for (date, id) in cardio {
+        if !ws.iter().any(|w| w.date == *date) && !out.iter().any(|w| w.date == *date) {
+            out.push(stats::Workout { id: -*id, date: *date, volume_lb: 0.0, sets: 0, records: 0, deload: false });
+        }
+    }
+    out
+}
+
+/// The month of the first thing logged (a workout or a cardio session), its first day.
+pub fn first_month(ws: &[stats::Workout]) -> Option<Date> {
+    ws.iter().map(|w| w.date).min().map(|d| d.first_of_month())
+}
+
+/// Consistency's heading with the month between ‹ and › at the right (Kotlin `MonthStep`: a step
+/// that cannot be taken is drawn in the track and does nothing). Returns -1 or 1 for a step taken.
+fn month_steps(cx: &mut Ctx, col: &mut Col, month: &str, back: bool, next: bool) -> Option<i32> {
+    let (ls, ms) = (ty::lab_l().color(t::INK), ty::lab_m().color(t::INK));
+    let h = ls.lh().max(ms.lh());
+    let top = col.take(h);
+    cx.c.text(&upper("Consistency"), X, top + (h - ls.lh()) / 2.0, ls);
+    let mid = top + h / 2.0;
+    let (icon, pad) = (14.0, 10.0);
+    let rx = X + W - icon / 2.0;
+    let word = upper(month);
+    let mw = cx.c.measure(&word, ms);
+    let lx = rx - icon / 2.0 - pad - mw - pad - icon / 2.0;
+    cx.c.icon("chevron-right", rx, mid, icon, if next { t::INK } else { t::track() });
+    cx.c.text(&word, rx - icon / 2.0 - pad, top + (h - ms.lh()) / 2.0, ms.right());
+    cx.c.icon("chevron-left", lx, mid, icon, if back { t::INK } else { t::track() });
+    let mut step = None;
+    for (name, x, ok, dir) in [("month-back", lx, back, -1), ("month-next", rx, next, 1)] {
+        // The touch reaches past the glyph, as Kotlin's touchSlop does.
+        let r = [x - icon / 2.0 - pad, mid - 24.0, icon + 2.0 * pad, 48.0];
+        cx.mark(name, r[0], r[1], r[2], r[3]);
+        if cx.tap(r[0], r[1], r[2], r[3]) && ok {
+            step = Some(dir);
+        }
+    }
+    step
 }
 
 /// Records set in the 30 days up to today, today included: the PR tag beside Records.

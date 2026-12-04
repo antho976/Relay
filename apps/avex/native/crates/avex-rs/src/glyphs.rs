@@ -24,7 +24,7 @@ const fn line(d: &'static str) -> Shape {
 }
 
 /// Every glyph's name (tests draw each).
-pub const NAMES: [&str; 31] = [
+pub const NAMES: [&str; 32] = [
     "wrench",
     "settings",
     "camera",
@@ -52,6 +52,7 @@ pub const NAMES: [&str; 31] = [
     "body",
     "video",
     "chevron-right",
+    "chevron-left",
     "history",
     "arrow-up",
     "arrow-down",
@@ -77,6 +78,7 @@ pub fn get(name: &str) -> &'static Glyph {
         "chevron-down" => &CHEVRON_DOWN,
         "chevron-up" => &CHEVRON_UP,
         "chevron-right" => &CHEVRON_RIGHT,
+        "chevron-left" => &CHEVRON_LEFT,
         "skip" => &SKIP,
         "check" => &CHECK,
         "close" => &CLOSE,
@@ -140,6 +142,10 @@ const MOON: Glyph = Glyph {
 /// A chevron pointing right (Kotlin `OpenIcons.ChevronRight`: "All-time trend ›").
 const CHEVRON_RIGHT: Glyph = Glyph {
     shapes: &[line("M9 6l6 6-6 6")],
+};
+/// [`CHEVRON_RIGHT`] mirrored: Consistency's earlier month.
+const CHEVRON_LEFT: Glyph = Glyph {
+    shapes: &[line("M15 6l-6 6 6 6")],
 };
 /// A chevron pointing left: Back.
 const BACK: Glyph = Glyph {

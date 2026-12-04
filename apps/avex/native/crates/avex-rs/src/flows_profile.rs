@@ -770,3 +770,50 @@ fn erase_everything_asks_then_lands_on_the_first_run_with_a_copy_kept() {
     // Nothing of the erased store can be put back from a snackbar left over.
     assert!(t.a.snack.is_none(), "{:?}", t.a.snack);
 }
+
+#[test]
+fn consistency_steps_back_to_the_first_month_logged_and_a_cardio_day_opens_its_session() {
+    let d = Disk::new("months", 7);
+    let mut t = T::on(&d);
+    let pd = t.a.pdata.clone().unwrap();
+    let ws = crate::profile::with_cardio(&pd.rows.workouts, &pd.cardio_days);
+    let first = crate::profile::first_month(&ws).unwrap();
+    assert!(first < SAT.first_of_month(), "the demo goes back months: {first}");
+    // Not forward past this month.
+    t.tap("month-next");
+    assert_eq!(t.a.profile.month, None, "this month has no next");
+    // Back one month at a time to the first thing logged, and no further.
+    let mut steps = 0;
+    loop {
+        let before = t.a.profile.month;
+        t.tap("month-back");
+        if t.a.profile.month == before {
+            break;
+        }
+        steps += 1;
+        assert!(steps < 24, "stepping never stopped");
+    }
+    assert_eq!(t.a.profile.month, Some(first));
+    let span = (SAT.year() as i32 - first.year() as i32) * 12 + SAT.month() as i32 - first.month() as i32;
+    assert_eq!(steps, span, "one step a month");
+    // A day of that month opens what was done on it.
+    let w = pd.rows.workouts.iter().find(|w| w.date.first_of_month() == first).expect("a workout that month");
+    t.tap(&format!("day:{}", w.date.day()));
+    assert_eq!(t.a.page, Page::Session, "a lifting day opens its workout");
+    assert!(t.a.back());
+    t.frame();
+    // Forward again to November, where a cardio-only day opens the cardio sheet.
+    for _ in 0..span {
+        t.tap("month-next");
+    }
+    assert_eq!(t.a.profile.month, Some(SAT.first_of_month()));
+    let (day, id) = *pd
+        .cardio_days
+        .iter()
+        .rev()
+        .find(|(day, _)| day.first_of_month() == SAT.first_of_month() && !pd.rows.workouts.iter().any(|w| w.date == *day))
+        .expect("a cardio-only day in November");
+    t.tap(&format!("day:{}", day.day()));
+    assert!(t.a.clog.is_some(), "the cardio session's sheet opened");
+    assert_eq!(t.a.clog.as_ref().and_then(|s| s.edit), Some(id));
+}

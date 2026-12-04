@@ -1130,7 +1130,24 @@ pub fn profile_data(a: &Avex, data: Option<&std::path::Path>, when: &When) -> Re
         export_at,
         data_dir: data.map(|d| d.to_path_buf()),
         watch: a.watch_week(when.today, &when.tz).map_err(e)?,
+        cardio_days: cardio_days(a, when)?,
     })
+}
+
+/// Days with a cardio session (rest days left out), oldest first, each with its first session.
+fn cardio_days(a: &Avex, when: &When) -> Result<Vec<(jiff::civil::Date, i64)>, String> {
+    let mut out: Vec<(jiff::civil::Date, i64)> = Vec::new();
+    for c in a.cardio_between(i64::MIN, when.now.saturating_add(86_400_000)).map_err(|e| e.to_string())? {
+        if c.rest_reason.is_some() {
+            continue;
+        }
+        let Ok(t) = jiff::Timestamp::from_millisecond(c.date) else { continue };
+        let d = t.to_zoned(when.tz.clone()).date();
+        if out.last().is_none_or(|l| l.0 != d) {
+            out.push((d, c.id));
+        }
+    }
+    Ok(out)
 }
 
 /// A photo picked or taken: copied into the photos folder (`photos::bring_in`, which refuses a
