@@ -675,7 +675,8 @@ fn week_ticks(c: &mut Canvas, y: f32, x0: f32, w: f32, weeks: &[Date]) {
 }
 
 fn progress(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: Date) -> Option<Act> {
-    // The three lens keys: outlined, the chosen one washed in the accent.
+    // The three lens keys: outlined, the chosen one lifted with an ink edge (the selected chip of
+    // the log sheet and Settings' sheets); the page's red stays with its data.
     let ks = ty::t_s().size_to(14.0);
     let mut kx = X;
     let ky = col.y;
@@ -684,9 +685,11 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
         let kw = cx.c.measure(word, ks) + 28.0;
         let on = l.prog as usize == i;
         if on {
-            cx.c.rect(kx, ky, kw, kh, t::KEY_R, t::accent_wash());
+            cx.c.rect(kx, ky, kw, kh, t::KEY_R, t::tile2());
+            cx.c.outline(kx, ky, kw, kh, t::KEY_R, 1.5, t::INK);
+        } else {
+            cx.c.outline(kx, ky, kw, kh, t::KEY_R, t::HAIR, t::outline().mix(t::CAP, 0.35));
         }
-        cx.c.outline(kx, ky, kw, kh, t::KEY_R, t::HAIR, if on { t::accent() } else { t::outline() });
         cx.c.text(word, kx + kw / 2.0, ky + (kh - ks.lh()) / 2.0, ks.center().color(if on { t::INK } else { t::MUTED }));
         cx.mark(format!("prog:{}", word.to_lowercase()), kx, ky - 4.0, kw, kh + 8.0);
         if cx.tap(kx, ky - 4.0, kw, kh + 8.0) {
@@ -1091,10 +1094,20 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
                 let lp = line_points(&vals, 2.0);
                 r.series.iter().zip(lp).map(|((d, _), (_, y))| (((*d - start).get_days() as f32 / 90.0).clamp(0.0, 1.0), y)).collect()
             };
-            let sm = open::smooth(&pts, 0.0, 1.0);
-            let key = format!("bw:{}:{}", r.series.len(), (r.avg_lb * 10.0) as i64);
-            red_area(cx, &key, &sm, X + 14.0, cy, W - 28.0, ch);
-            cx.c.stroke_path(&key, &sm, X + 14.0, cy, W - 28.0, ch, 2.0, t::accent());
+            if let [(px, _)] = pts[..] {
+                // One weigh-in is a point, not a line: a dot on its day, and when the line comes.
+                cx.c.circle(X + 14.0 + (W - 28.0) * px, cy + ch / 2.0, 4.0, t::accent());
+                cx.mark("bw:dot", X + 14.0 + (W - 28.0) * px - 4.0, cy + ch / 2.0 - 4.0, 8.0, 8.0);
+                let ns = ty::mono_s().color(t::CAP);
+                let nx = if px > 0.5 { X + 14.0 } else { X + W - 14.0 };
+                let tt = if px > 0.5 { ns } else { ns.right() };
+                cx.c.text(&upper("The line starts at the second weigh-in"), nx, cy + ch / 2.0 - ns.lh() - 10.0, tt);
+            } else {
+                let sm = open::smooth(&pts, 0.0, 1.0);
+                let key = format!("bw:{}:{}", r.series.len(), (r.avg_lb * 10.0) as i64);
+                red_area(cx, &key, &sm, X + 14.0, cy, W - 28.0, ch);
+                cx.c.stroke_path(&key, &sm, X + 14.0, cy, W - 28.0, ch, 2.0, t::accent());
+            }
             col.gap(18.0);
             // The months the 90 days run through, each under its first day.
             let ty0 = col.take(ty::mono_s().lh());
@@ -1134,7 +1147,8 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
                 };
                 stat(cx.c, x, top, label, &format!("{:.1}", m.latest * f), unit, Some((&under, true, t::MUTED)), fig)
             }
-            None => stat(cx.c, x, top, label, "0", unit, Some(("Not logged", false, t::CAP)), fig.color(t::DIM)),
+            // Nothing logged: "None", a size down so three of them do not run together.
+            None => stat(cx.c, x, top, label, "None", "", Some(("Not logged", false, t::CAP)), fig.size_to(24.0).color(t::DIM)),
         };
         bottom = bottom.max(b);
     }

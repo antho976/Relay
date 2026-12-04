@@ -14,7 +14,7 @@ use crate::today::{self, Mark};
 pub const TOP: f32 = 58.0;
 
 /// The gaps down the page, in units, as Relay design 48 lays the page out.
-mod gap {
+pub mod gap {
     /// Between the page's sections (the answer, the week, the readings, Recent).
     pub const SECTION: f32 = 30.0;
     /// Between today's answer and its key.
@@ -33,8 +33,8 @@ mod gap {
 }
 
 /// A day's column and its mark's box.
-const DAY_W: f32 = 40.0;
-const MARK_BOX: f32 = 32.0;
+pub const DAY_W: f32 = 40.0;
+pub const MARK_BOX: f32 = 32.0;
 const SPARK_W: f32 = 126.0;
 const SPARK_H: f32 = 20.0;
 const SPARK_STROKE: f32 = 1.75;
@@ -195,7 +195,7 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     (col.y + 24.0, act)
 }
 
-fn day_mark(c: &mut Canvas, x: f32, y: f32, mark: Mark) {
+pub fn day_mark(c: &mut Canvas, x: f32, y: f32, mark: Mark) {
     match mark {
         Mark::Trained => c.circle(x, y, 6.0, t::accent()),
         Mark::Today => c.outline(x - 8.0, y - 8.0, 16.0, 16.0, 8.0, 2.0, t::accent()),
