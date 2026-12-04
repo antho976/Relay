@@ -224,8 +224,7 @@ fn reading(c: &mut Canvas, col: &mut Col, r: &today::Reading) {
             let drop = c.baseline(vs) - c.baseline(us);
             let uw = c.text(r.unit, col.x + vw + gap_w, top + drop, us);
             if r.pr {
-                let (_, bh) = pr_size(c);
-                pr_tag(c, col.x + vw + gap_w + uw + 8.0, top + (vs.lh() - bh) / 2.0);
+                kit::tag(c, col.x + vw + gap_w + uw + 8.0, top + (vs.lh() - kit::tag_h()) / 2.0, "PR");
             }
         }
         None => {
@@ -273,22 +272,6 @@ fn bars(c: &mut Canvas, x: f32, y: f32, v: &[f32]) {
     }
 }
 
-/// The record tag: the accent with "PR" in the dark ink, mono capitals.
-fn pr_style() -> crate::draw::Text {
-    ty::lab_s().color(t::ON_ACCENT).face(crate::draw::Weight::MonoMedium).center()
-}
-
-fn pr_size(c: &mut Canvas) -> (f32, f32) {
-    let bs = pr_style();
-    (c.measure("PR", bs) + 10.0, bs.lh() + 4.0)
-}
-
-fn pr_tag(c: &mut Canvas, x: f32, y: f32) {
-    let (bw, bh) = pr_size(c);
-    c.rect(x, y, bw, bh, 3.0, t::ACCENT);
-    c.text("PR", x + bw / 2.0, y + 2.0, pr_style());
-}
-
 /// The bell with what is waiting in the feed on it: a count on the accent, never a bare dot, and
 /// nothing at zero. 48 units to the finger. True when tapped.
 fn bell(cx: &mut Ctx, x: f32, y: f32, waiting: usize) -> bool {
@@ -321,8 +304,7 @@ fn recent(c: &mut Canvas, col: &mut Col, r: &today::Recent) {
     let w = col.w - DATE_W;
     let nw = c.text_fit(&r.name, x, top, w - 50.0, name);
     if r.pr {
-        let (_, bh) = pr_size(c);
-        pr_tag(c, x + nw + 10.0, top + (name.lh() - bh) / 2.0);
+        kit::tag(c, x + nw + 10.0, top + (name.lh() - kit::tag_h()) / 2.0, "PR");
     }
     c.text_fit(&r.note, x, top + name.lh() + gap::RECENT_LINES, w - if r.cardio { 40.0 } else { 0.0 }, note);
     if r.cardio {

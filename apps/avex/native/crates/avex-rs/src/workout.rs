@@ -1071,16 +1071,16 @@ fn set_row(
     let x0 = X + dx;
     let mid = top + h / 2.0;
     let ns = lab(9.0, muted);
-    let nw =
-        cx.c.text(&format!("{:02}", k + 1), x0, mid - ns.lh() / 2.0, ns);
-    if s.is_pr {
-        cx.c.text("★", x0 + nw + 2.0, mid - ns.lh() / 2.0, lab(9.0, t::GOLD));
-    }
+    cx.c.text(&format!("{:02}", k + 1), x0, mid - ns.lh() / 2.0, ns);
     let mut cy = mid - col_h / 2.0;
     let wx = x0 + SET_W;
+    // A record carries the red PR tag after its weight (Relay design 52; Kotlin drew a gold star
+    // by the set's number), on the figure's line while it fits before the reps.
+    let figure_y = cy;
+    let figure_w;
     if plates {
         let lb = s.weight_lb.unwrap_or(0.0);
-        cx.c.text(
+        figure_w = cx.c.text(
             &format!(
                 "{} plates",
                 relay_gym::units::format_plate_count(lb / plate)
@@ -1099,8 +1099,15 @@ fn set_row(
         cy += pound.lh();
     } else {
         let words = relay_gym::units::set_row_weight(s.weight_lb, &s.weight_text, unit, plate);
-        cx.c.text(&words, wx, cy, ws);
+        figure_w = cx.c.text(&words, wx, cy, ws);
         cy += ws.lh();
+    }
+    let rx = x0 + W - DELTA_W - RPE_W - REPS_W;
+    if s.is_pr {
+        let (tw, th) = kit::tag_size(cx.c, "PR");
+        let tx = (wx + figure_w + 8.0).min(rx - 8.0 - tw);
+        kit::tag(cx.c, tx, figure_y + (ws.lh() - th) / 2.0 + 1.0, "PR");
+        cx.mark(format!("pr:{k}"), tx, figure_y, tw, ws.lh());
     }
     if let Some(p) = prior {
         let g = if c.slot.timed {
@@ -1114,7 +1121,6 @@ fn set_row(
         };
         cx.c.text(&format!("last {g}"), wx, cy, ghost);
     }
-    let rx = x0 + W - DELTA_W - RPE_W - REPS_W;
     let rs = serif(22.0, 28.0);
     let reps = if c.slot.timed {
         day::clock_text(s.duration_seconds.unwrap_or(0) as i64)

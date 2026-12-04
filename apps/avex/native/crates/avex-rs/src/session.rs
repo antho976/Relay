@@ -434,7 +434,7 @@ fn header(cx: &mut Ctx, d: &SessionDetail, muscles: &[(relay_gym::library::Muscl
     let tags = tags(d);
     let (ms, ts, ds) = (ty::mono_xs(), ty::title_m(), ty::date_line());
     let pr = d.session.pr_count > 0;
-    let tag_w = if pr { open::pr_tag_w(cx.c) + 10.0 } else { 0.0 };
+    let tag_w = if pr { crate::kit::tag_size(cx.c, "PR").0 + 10.0 } else { 0.0 };
     let title_lines = cx.c.wrap(&d.name, lw - tag_w, ts, 2);
     let date = date_line(d, today, tz);
     let left_h = if tags.is_empty() { 0.0 } else { ms.lh() + 6.0 } + title_lines.len() as f32 * ts.lh() + 6.0 + ds.lh();
@@ -448,8 +448,7 @@ fn header(cx: &mut Ctx, d: &SessionDetail, muscles: &[(relay_gym::library::Muscl
     for (k, line) in title_lines.iter().enumerate() {
         let w = cx.c.text(line, X, y, ts);
         if pr && k + 1 == title_lines.len() {
-            let th = ty::tag().lh() + 6.0;
-            open::pr_tag(cx.c, X + w + 10.0, y + (ts.lh() - th) / 2.0);
+            crate::kit::tag(cx.c, X + w + 10.0, y + (ts.lh() - crate::kit::tag_h()) / 2.0, "PR");
         }
         y += ts.lh();
     }

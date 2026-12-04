@@ -50,10 +50,6 @@ pub mod ty {
     pub fn body_s() -> Text {
         at(13.0, 19.0, 0.0, Weight::Regular, t::MUTED)
     }
-    /// `tag`: the PR tag's word, 10/10 (Kotlin's ExtraBold; Geist's boldest bundled face).
-    pub fn tag() -> Text {
-        at(10.0, 10.0, 0.6, Weight::Bold, t::ON_ACCENT)
-    }
     /// `chartLabel`: 10/12 sans.
     pub fn chart_label() -> Text {
         at(10.0, 12.0, 0.0, Weight::Regular, t::MUTED)
@@ -115,21 +111,6 @@ pub fn tabs(cx: &mut Ctx, x: f32, y: f32, words: &[&str], on: usize, mark: &str)
         tx += ww + 26.0;
     }
     (h, hit)
-}
-
-/// `OpenPrTag`: red, 2-unit corners, "PR" padded 5 and 3. Its width and height.
-pub fn pr_tag(c: &mut Canvas, x: f32, y: f32) -> (f32, f32) {
-    let s = ty::tag();
-    let w = c.measure("PR", s) + 10.0;
-    let h = s.lh() + 6.0;
-    c.rect(x, y, w, h, 2.0, t::ACCENT);
-    c.text("PR", x + 5.0, y + 3.0, s);
-    (w, h)
-}
-
-/// The width a PR tag takes.
-pub fn pr_tag_w(c: &mut Canvas) -> f32 {
-    c.measure("PR", ty::tag()) + 10.0
 }
 
 /// `OpenDeltaBars`: one bar per lift on a baseline two thirds down; a gain rises, a loss hangs, a
