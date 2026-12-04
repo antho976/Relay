@@ -194,6 +194,8 @@ pub enum Page {
     History,
     /// One finished workout's page (`session.rs`), over Train or History.
     Session,
+    /// One cardio session's page (`cardio_page.rs`), over the tabs, History or the feed.
+    CardioSession,
     /// The notifications feed (`notify.rs`), over Train.
     Feed,
     /// The Coach page (`coach.rs`), over the feed.
@@ -267,6 +269,8 @@ pub struct App {
     pub hist: Option<crate::history::Local>,
     /// The workout's page's state while it is open.
     pub sess: Option<crate::session::Local>,
+    /// The cardio session's page while it shows.
+    pub cpage: Option<crate::cardio_page::Local>,
     /// The first run's import is done: its summary, drawn until Continue.
     pub imported: Option<crate::backup::Summary>,
     /// What the shell was last handed ([`App::update_shell`]).
@@ -393,6 +397,7 @@ impl App {
             feed: None,
             hist: None,
             sess: None,
+            cpage: None,
             imported: None,
             last_shell: None,
             cues: Default::default(),
@@ -828,8 +833,19 @@ impl App {
         self.focus.blur();
     }
 
-    /// A logged cardio session's sheet: asked of the worker, opened when it answers.
+    /// A logged cardio session's page (Edit on it opens the sheet); read by the worker.
     pub fn open_cardio(&mut self, id: i64) {
+        let from = if self.page == Page::CardioSession { self.cpage.as_ref().map_or(Page::Tabs, |l| l.from) } else { self.page };
+        self.cpage = Some(crate::cardio_page::Local::new(id, from));
+        self.page = Page::CardioSession;
+        self.clog = None;
+        self.focus.blur();
+        self.ui.reset();
+        self.send(Cmd::CardioPage(id));
+    }
+
+    /// A logged cardio session's sheet: asked of the worker, opened when it answers.
+    pub fn open_cardio_sheet(&mut self, id: i64) {
         self.want_cardio = Some(id);
         self.send(Cmd::OpenCardio(id));
     }
@@ -848,6 +864,11 @@ impl App {
                 self.clog = None;
                 self.focus.blur();
                 self.send(cmd);
+                // Edited over its page: the page reads it again (after the edit, in order).
+                if let Some(l) = &mut self.cpage {
+                    let id = l.id;
+                    self.send(Cmd::CardioPage(id));
+                }
             }
             Err(e) => s.error = Some(e),
         }
@@ -860,6 +881,10 @@ impl App {
         self.focus.blur();
         self.send(Cmd::DeleteCardio(id));
         self.snack = Some(Snack { text: format!("Deleted: {what}"), redo: None, undo_cardio: Some(id), undo_profile: None, until_ms: self.now_ms() + SNACK_MS });
+        // Deleted from the sheet over its page: the page goes too.
+        if self.page == Page::CardioSession {
+            self.back();
+        }
     }
 
     /// Take the worker's answers that have arrived. Never waits.
@@ -948,6 +973,13 @@ impl App {
                         }
                         None => self.notice = Some("That session was deleted.".into()),
                     }
+                }
+            }
+            Reply::CardioPage(id, p) => {
+                if let Some(l) = &mut self.cpage
+                    && l.id == id
+                {
+                    l.page = Some(p);
                 }
             }
             Reply::Look(l) => {
@@ -1110,6 +1142,8 @@ impl App {
     pub fn wheel(&mut self, dy: f32) {
         let s = if let (Page::History, Some(h)) = (self.page, &mut self.hist) {
             &mut h.scroll
+        } else if let (Page::CardioSession, Some(l)) = (self.page, &mut self.cpage) {
+            &mut l.scroll
         } else if let (Page::Session, Some(l)) = (self.page, &mut self.sess) {
             &mut l.scroll
         } else if let (Page::Coach, Some(l)) = (self.page, &mut self.coach) {
@@ -1182,6 +1216,16 @@ impl App {
         }
         if self.pose_sheet.is_some() {
             self.pose_sheet = None;
+            return true;
+        }
+        if self.page == Page::CardioSession {
+            let from = self.cpage.take().map_or(Page::Tabs, |l| l.from);
+            self.page = match from {
+                Page::History if self.hist.is_some() => Page::History,
+                Page::Feed if self.feed.is_some() => Page::Feed,
+                _ => Page::Tabs,
+            };
+            self.ui.reset();
             return true;
         }
         if self.page == Page::Appearance {
@@ -1582,6 +1626,9 @@ impl App {
         if self.page == Page::History && self.hist.is_some() {
             return Showing::History;
         }
+        if self.page == Page::CardioSession && self.cpage.is_some() {
+            return Showing::CardioSession;
+        }
         if self.page == Page::Session && self.sess.is_some() {
             return Showing::Session;
         }
@@ -1663,6 +1710,7 @@ impl App {
         let on_summary = showing == Showing::Summary;
         let on_history = showing == Showing::History;
         let on_session = showing == Showing::Session;
+        let on_cpage = showing == Showing::CardioSession;
         let on_coach = showing == Showing::Coach;
         let on_feed = showing == Showing::Feed;
         let on_gear = showing == Showing::Gear;
@@ -1681,6 +1729,8 @@ impl App {
             &mut self.pscroll
         } else if let (true, Some(h)) = (on_history, &mut self.hist) {
             &mut h.scroll
+        } else if let (true, Some(l)) = (on_cpage, &mut self.cpage) {
+            &mut l.scroll
         } else if let (true, Some(l)) = (on_session, &mut self.sess) {
             &mut l.scroll
         } else if let (true, Some(l)) = (on_coach, &mut self.coach) {
@@ -1707,7 +1757,7 @@ impl App {
         self.wk.animate = self.clock.today.is_none();
         let held = if (on_workout && (self.wk.dialog.is_some() || self.wk.sheet.is_some()))
             || ((tabs || on_feed) && self.checkin.is_some())
-            || ((tabs || on_history || on_feed) && self.clog.is_some())
+            || ((tabs || on_history || on_feed || on_cpage) && self.clog.is_some())
             || (on_session && self.sess.as_ref().is_some_and(|l| l.sheet.is_some()))
             || (tabs && (self.log_sheet.is_some() || self.pose_sheet.is_some()))
             || (on_settings && self.settings.as_ref().is_some_and(|l| l.sheet.is_some() || l.confirm.is_some()))
@@ -1727,6 +1777,7 @@ impl App {
         let mut sum_out = crate::summary::Out::default();
         let mut hist_out = crate::history::Out::default();
         let mut sess_out = crate::session::Out::default();
+        let mut cpage_out = crate::cardio_page::Out::default();
         let mut coach_out = crate::coach::Out::default();
         let mut feed_out = crate::notify::Out::default();
         let mut gear_out = crate::gear::Out::default();
@@ -1794,6 +1845,10 @@ impl App {
                 }
                 (Showing::History, _) => match self.hist.as_mut() {
                     Some(h) => crate::history::page(&mut cx, h, when.today, &when.tz, &mut hist_out),
+                    None => 0.0,
+                },
+                (Showing::CardioSession, _) => match self.cpage.as_mut() {
+                    Some(l) => crate::cardio_page::page(&mut cx, l, when.today, &when.tz, &mut cpage_out),
                     None => 0.0,
                 },
                 (Showing::Session, _) => match self.sess.as_mut() {
@@ -1925,6 +1980,8 @@ impl App {
         }
         if let (true, Some(h)) = (on_history, &mut self.hist) {
             h.scroll.max = height - view[3];
+        } else if let (true, Some(l)) = (on_cpage, &mut self.cpage) {
+            l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_session, &mut self.sess) {
             l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_coach, &mut self.coach) {
@@ -1992,6 +2049,20 @@ impl App {
                 self.back();
             }
         }
+        if on_cpage {
+            if let Some(e) = cpage_out.edit.take() {
+                let w = self.clock.when(self.last_ns);
+                let data = self.cardio_data().cloned();
+                self.clog = Some(crate::cardio_log::Sheet::from_entry(&e, data.as_ref(), w.now, &w.tz));
+                self.focus.blur();
+            } else if let Some((id, what)) = cpage_out.delete.take() {
+                self.send(Cmd::DeleteCardio(id));
+                self.snack = Some(Snack { text: format!("Deleted: {what}"), redo: None, undo_cardio: Some(id), undo_profile: None, until_ms: self.now_ms() + SNACK_MS });
+                self.back();
+            } else if cpage_out.back {
+                self.back();
+            }
+        }
         if on_session {
             for c in sess_out.cmds.drain(..) {
                 self.send(c);
@@ -2052,7 +2123,7 @@ impl App {
             None => {}
         }
         // The cardio log sheet, over the tabs or History, to the screen's foot.
-        if (tabs || on_history || on_feed) && self.clog.is_some() {
+        if (tabs || on_history || on_feed || on_cpage) && self.clog.is_some() {
             let mut cx = crate::cx!(self);
             if let Some(held) = held {
                 kit::release(&mut cx, held);
@@ -2600,6 +2671,7 @@ fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Showing {
+    CardioSession,
     Lift,
     Settings,
     Appearance,

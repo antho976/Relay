@@ -18,6 +18,7 @@ pub mod backup;
 pub mod body;
 pub mod cardio;
 pub mod cardio_log;
+pub mod cardio_page;
 pub mod chart;
 pub mod checkin;
 pub mod coach;

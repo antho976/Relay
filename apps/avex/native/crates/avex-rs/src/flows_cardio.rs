@@ -13,7 +13,7 @@ use jiff::tz::TimeZone;
 use relay_gym::avex::{Avex, PlannedState};
 use relay_gym::cardio::{CardioField, CardioType};
 
-use crate::app::{App, Clock, Host, Tab};
+use crate::app::{App, Clock, Host, Page, Tab};
 use crate::store::{Link, Source};
 use crate::today::{CardioData, Key, Mark, State};
 use crate::ui::{Phase, Touch};
@@ -243,15 +243,21 @@ fn a_logged_session_opens_to_edit_and_delete_has_undo() {
     let mut t = T::on(&disk);
     t.cardio_tab();
     let first = t.data().week.entries.last().cloned().expect("the demo logged this week");
+    // A tap opens the session's page; Edit on it, the sheet as before.
     t.tap(&format!("logged:{}", first.id));
+    assert_eq!(t.a.page, Page::CardioSession);
+    assert_eq!(t.a.cpage.as_ref().and_then(|l| l.page.clone()).flatten().map(|p| p.entry.id), Some(first.id));
+    assert!(t.a.clog.is_none(), "no sheet before Edit");
+    t.tap("edit");
     assert_eq!(t.a.clog.as_ref().and_then(|s| s.edit), Some(first.id));
     t.tap("c-min:45");
     t.tap("c-save");
     assert_eq!(disk.store().cardio_entry(first.id).unwrap().duration_min, 45);
-    t.a.ui.reset();
-    t.frame();
-    t.tap(&format!("logged:{}", first.id));
-    t.tap("c-delete");
+    assert_eq!(t.a.page, Page::CardioSession, "saved over the page, the page stays");
+    assert_eq!(t.a.cpage.as_ref().and_then(|l| l.page.clone()).flatten().map(|p| p.entry.duration_min), Some(45), "and reads the edit");
+    // Delete on the page: gone at once, the page closes, Undo on the snackbar.
+    t.tap("delete");
+    assert_eq!(t.a.page, Page::Tabs);
     assert!(t.a.clog.is_none());
     assert!(disk.store().cardio_entry(first.id).is_err(), "deleted");
     assert!(!t.data().week.entries.iter().any(|e| e.id == first.id));
@@ -328,7 +334,13 @@ fn historys_cardio_lens_lists_the_sessions_and_a_row_opens_its_sheet() {
     assert_eq!(h.kind, relay_gym::avex::HistoryKind::Cardio);
     let id = t.data().week.entries.last().unwrap().id;
     t.tap(&format!("cardio:{id}"));
+    assert_eq!(t.a.page, Page::CardioSession);
+    t.tap("edit");
     assert_eq!(t.a.clog.as_ref().and_then(|s| s.edit), Some(id));
+    assert!(t.a.back());
+    assert!(t.a.clog.is_none() && t.a.page == Page::CardioSession, "Back closes the sheet first");
+    assert!(t.a.back());
+    assert_eq!(t.a.page, Page::History, "then the page, back to History");
 }
 
 #[test]

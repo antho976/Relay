@@ -445,10 +445,12 @@ fn todays_planned_cardio_is_logged_from_the_feed_and_then_opens_what_was_logged(
     assert_eq!(done.state, PlannedState::Done);
     let r = row(&a);
     assert_eq!((r.end.clone(), r.goes.clone()), (End::Word("Done".into(), false), Some(Act::OpenCardio(id))));
-    // The done row opens what was logged.
+    // The done row opens what was logged: its page, over the feed.
     tap_mark(&mut a, &mut now, &mark);
     settle(&mut a, &mut now);
-    assert_eq!(a.clog.as_ref().and_then(|s| s.edit), Some(id));
+    assert_eq!(a.page, Page::CardioSession);
+    assert_eq!(a.cpage.as_ref().map(|l| l.id), Some(id));
+    assert!(a.back());
     assert_eq!(a.page, Page::Feed);
 }
 
