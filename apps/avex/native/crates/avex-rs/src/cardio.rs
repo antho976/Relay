@@ -328,7 +328,7 @@ pub fn page(cx: &mut Ctx, d: Option<&CardioData>, l: &mut Local, tz: &jiff::tz::
         act = Some(Act::History);
     }
     let mut col = Col::page(TITLE_TOP);
-    col.text(cx.c, "Cardio", ty::display().size_to(37.0));
+    col.text(cx.c, "Cardio", ty::display().size_to(42.0));
     col.gap(22.0);
     let (th, hit) = open::tabs(cx, X, col.y, &["Week", "Progress"], l.lens as usize, "cardio-lens");
     if let Some(i) = hit {
@@ -380,15 +380,21 @@ fn week(cx: &mut Ctx, col: &mut Col, d: &CardioData, tz: &jiff::tz::TimeZone) ->
     // Minutes against the goal, distance against last week, days and the week streak.
     let top = col.y;
     let big = ty::display().size_to(40.0);
-    let cols = [X, X + 97.0, X + 188.0];
     let ls = ty::lab_m().size_to(12.0);
+    let us = ty::b_m().size_to(14.0).color(t::MUTED);
+    // The columns start at the drawing's places, pushed right when a figure needs the room.
+    let of = format!("of {}", w.target);
+    let mins_w = cx.c.measure(&a.minutes.to_string(), big) + 6.0 + cx.c.measure(&of, us);
+    let dist = rc::miles_number(a.distance_km);
+    let dist_w = cx.c.measure(&dist, big) + 6.0 + cx.c.measure("mi", ty::b_m().size_to(14.0));
+    let c1 = (X + 97.0).max(X + mins_w + 18.0);
+    let cols = [X, c1, (X + 188.0).max(c1 + dist_w + 18.0)];
     cx.c.text(&upper("Minutes"), cols[0], top, ls);
     let fy = top + ls.lh() + 4.0;
     let fw = cx.c.text(&a.minutes.to_string(), cols[0], fy, big);
-    let us = ty::b_m().size_to(14.0).color(t::MUTED);
-    cx.c.text(&format!("of {}", w.target), cols[0] + fw + 6.0, fy + cx.c.baseline(big) - cx.c.baseline(us), us);
+    cx.c.text(&of, cols[0] + fw + 6.0, fy + cx.c.baseline(big) - cx.c.baseline(us), us);
     let vs = distance_vs_last(a.distance_km, w.last_week_km);
-    let b1 = stat(cx.c, cols[1], top, "Distance", &rc::miles_number(a.distance_km), "mi", None, big);
+    let b1 = stat(cx.c, cols[1], top, "Distance", &dist, "mi", None, big);
     if let Some((up, words)) = &vs {
         let y = b1 + 6.0;
         // Up is the accent; down is said, quietly.
@@ -398,8 +404,8 @@ fn week(cx: &mut Ctx, col: &mut Col, d: &CardioData, tz: &jiff::tz::TimeZone) ->
     }
     let streak = (w.week_streak > 0).then(|| format!("{} wk streak", w.week_streak));
     let b2 = stat(cx.c, cols[2], top, "Days", &a.days.to_string(), "", streak.as_deref().map(|s| (s, t::CAP)), big);
-    col.y = b1.max(b2) + 6.0 + ls.lh();
-    col.gap(24.0);
+    col.y = (b1 + if vs.is_some() { 6.0 + ls.lh() } else { 0.0 }).max(b2);
+    col.gap(20.0);
     // The day bars.
     let bars_top = col.take(BARS_H);
     let max = a.per_day_minutes.iter().copied().max().unwrap_or(0).max(30) as f32;
@@ -565,7 +571,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
             cx.c.text(unit, X + fw + 8.0, fy + cx.c.baseline(big) - cx.c.baseline(us), us);
         }
         None => {
-            col.text(cx.c, "None yet", ty::display().size_to(40.0).color(t::DIM));
+            col.text(cx.c, "None yet", ty::display().size_to(40.0).color(t::CAP));
             col.gap(8.0);
             let words = if p.is_some() { "Two sessions with a distance draw the line, week by week." }
                 else { "Log a run, a walk or a treadmill session with its distance and its pace shows here, week by week." };
@@ -631,7 +637,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
     if window.is_none_or(|w| !w.all_time) {
         for k in 0..12 {
             let x = cx0 + cw * (k as f32 + 0.5) / 12.0;
-            cx.c.text(&(k + 1).to_string(), x, ty0, ty::mono_s().color(if window.is_some() { t::CAP } else { t::DIM }).center());
+            cx.c.text(&(k + 1).to_string(), x, ty0, ty::mono_s().color(t::CAP).center());
         }
     } else if let Some(w) = window {
         cx.c.text(&upper(&day_month(w.start_ms, tz)), X, ty0, ty::lab_s());
@@ -657,7 +663,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
         None if speed => ("0.0".into(), "mph"),
         None => ("0:00".into(), "/mi"),
     };
-    let dim = |on: bool| if on { fig } else { fig.color(t::DIM) };
+    let dim = |on: bool| if on { fig } else { fig.color(t::CAP) };
     let b0 = best_stat(cx.c, xs[0], top, if speed { "Best speed" } else { "Best pace" }, &fv, fu, fastest.map(|e| (e.date, month(e.date) == this_month)), dim(fastest.is_some()), tz);
     let longest = b.and_then(|b| b.longest.as_ref());
     let b1 = best_stat(cx.c, xs[1], top, "Longest", &longest.and_then(|e| e.distance_km).map_or("0".into(), rc::miles_number), "mi",
@@ -672,7 +678,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
     col.gap(14.0);
     let base = p.map(|p| p.base.clone()).unwrap_or(relay_gym::cardio::base::BaseRead {
         trend: relay_gym::cardio::base::Trend::Unknown, reading: "Not enough comparable sessions yet.".into(), confident: false });
-    col.text(cx.c, base.trend.word(), ty::h_m().size_to(27.0).color(if base.trend == relay_gym::cardio::base::Trend::Unknown { t::DIM } else { t::INK }));
+    col.text(cx.c, base.trend.word(), ty::h_m().size_to(27.0).color(if base.trend == relay_gym::cardio::base::Trend::Unknown { t::CAP } else { t::INK }));
     col.gap(8.0);
     col.para(cx.c, &base.reading, ty::b_l().size_to(16.0).color(t::MUTED), 3);
     // Minutes a week, every type: red where the week reached the goal, this week a darker red

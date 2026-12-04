@@ -192,8 +192,18 @@ pub fn meta(groups: &[Group]) -> String {
     let needs = groups.iter().find(|g| g.label == NEEDS_YOU).map_or(0, |g| g.rows.len());
     let needs = if needs == 0 { "Nothing needs you".to_string() } else { format!("{needs} needs you") };
     match groups.iter().find(|g| g.label == COACH) {
-        Some(g) => format!("{needs} · coach: {}", g.count.to_lowercase()),
+        Some(g) => format!("{needs} · {}", coach_count(&g.count)),
         None => needs,
+    }
+}
+
+/// The coach group's count as the meta line says it: "2 changes" reads "2 coach changes", "No
+/// changes" reads "no coach changes".
+fn coach_count(count: &str) -> String {
+    let c = count.to_lowercase();
+    match c.strip_suffix("changes").or_else(|| c.strip_suffix("change")) {
+        Some(n) => format!("{n}coach {}", if c.ends_with("changes") { "changes" } else { "change" }),
+        None => format!("coach: {c}"),
     }
 }
 
