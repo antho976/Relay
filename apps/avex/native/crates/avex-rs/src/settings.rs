@@ -46,6 +46,8 @@ pub enum Sheet {
     Effort,
     /// The training reminder as it is being set (saved whole).
     Reminder(relay_gym::reminder::Prefs),
+    /// A holiday as it is being set: its first day and how many days.
+    Holidays(jiff::civil::Date, i64),
 }
 
 /// A category of the index: each opens its own page.
@@ -284,6 +286,7 @@ pub fn rows(d: &ProfileData, phone: Option<Phone>, health: Option<&relay_gym::he
             ("Week", week),
             ("Session length", length),
             ("Goal and experience", format!("{} · {}", goal_word(&s.goal), exp_word(&s.experience))),
+            ("Holidays", holidays_words(&d.holidays, d.today)),
         ]),
         ("In a workout", vec![
             ("Effort", effort.into()),
@@ -304,6 +307,22 @@ pub fn rows(d: &ProfileData, phone: Option<Phone>, health: Option<&relay_gym::he
             ("Old Avex backup", import),
         ]),
     ]
+}
+
+/// A day as the holidays say it: "Thu Dec 24".
+pub fn day_words(d: jiff::civil::Date) -> String {
+    format!("{} {} {}", SHORT[d.weekday().to_monday_zero_offset() as usize], MONTHS[d.month() as usize - 1], d.day())
+}
+
+/// The Holidays row's value: the one running or next, and how many more.
+pub fn holidays_words(h: &[relay_gym::avex::Holiday], today: jiff::civil::Date) -> String {
+    let Some(first) = h.first() else { return "None set".into() };
+    let m = |d: jiff::civil::Date| format!("{} {}", MONTHS[d.month() as usize - 1], d.day());
+    let one = if first.start <= today { format!("On holiday to {}", m(first.end)) } else { format!("{} to {}", m(first.start), m(first.end)) };
+    match h.len() {
+        1 => one,
+        n => format!("{one} · {} more", n - 1),
+    }
 }
 
 /// One category row of the index: its drawn icon, its name over its mono summary, a chevron.
@@ -820,6 +839,11 @@ fn open_row(name: &str, d: &ProfileData, l: &mut Local, out: &mut Out) {
         "Rest alert" => out.cmds.push(Cmd::Setting(SettingEdit::RestAlert(!s.rest_alert))),
         "Warm-up" => out.cmds.push(Cmd::Setting(SettingEdit::Warmup(!s.warmup_on))),
         "Weekly goal" => l.sheet = Some(Sheet::Cardio),
+        "Holidays" => {
+            // The next free day after the last one set, from tomorrow.
+            let from = d.holidays.iter().map(|h| h.end.tomorrow().unwrap_or(h.end)).max().unwrap_or(d.today).max(d.today.tomorrow().unwrap_or(d.today));
+            l.sheet = Some(Sheet::Holidays(from, 7));
+        }
         "Heart rate" => l.sheet = Some(Sheet::Body),
         "Notifications" => out.system = Some("notifications"),
         "Alarms" => out.system = Some("alarms"),
@@ -914,6 +938,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
         Sheet::Rest(..) => ("Rest", 150.0),
         Sheet::Effort => ("When to ask for effort", 170.0),
         Sheet::Reminder(_) => ("Reminder", 230.0),
+        Sheet::Holidays(..) => ("Holidays", 186.0 + 52.0 * d.holidays.len() as f32),
     };
     let err_h = if l.error.is_some() { 44.0 } else { 0.0 };
     let h = 22.0 + hs.lh() + 16.0 + body_h + err_h + 70.0 + 24.0;
@@ -1104,7 +1129,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             let note = if p.quiet_at(p.hour) {
                 "That hour is inside quiet hours: no reminder comes."
             } else {
-                "Only on a training day you have not trained yet, naming the day's workout. Never on a rest day or a holiday."
+                "Only on a training day you have not trained yet, naming the day's workout. Never on a rest day, or on a holiday set in Training."
             };
             y += cx.c.para(note, x + 8.0, y, w - 16.0, cap, 3);
             y = y.max(top + 22.0 + hs.lh() + 16.0 + 230.0 - 10.0);
@@ -1112,6 +1137,60 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
                 l.sheet = Some(Sheet::Reminder(p));
             }
             save = Some(Cmd::Setting(SettingEdit::Reminder(p.enabled)));
+        }
+        Sheet::Holidays(from, days) => {
+            // The ones set, each with Remove (the row is the tap).
+            let ns = ty::t_m().size_to(16.0);
+            let key = ty::t_s().size_to(14.0);
+            for h in &d.holidays {
+                let n = (h.end - h.start).get_days() + 1;
+                let words = format!("{} to {} · {n} day{}", day_words(h.start), day_words(h.end), if n == 1 { "" } else { "s" });
+                let kh = key.lh() + 14.0;
+                let kw = cx.c.measure("Remove", key) + 26.0;
+                cx.c.text_fit(&words, x + 8.0, y + (52.0 - ns.lh()) / 2.0, w - kw - 24.0, ns);
+                let (_, tapped) = kit::pill(cx, x + w - 8.0, y + (52.0 - kh) / 2.0, "Remove", key);
+                cx.mark(format!("holiday-remove:{}", h.id), x, y, w, 52.0);
+                if tapped || cx.tap(x, y, w, 52.0) {
+                    out.cmds.push(Cmd::RemoveHoliday(h.id));
+                }
+                y += 52.0;
+            }
+            if !d.holidays.is_empty() {
+                y += 10.0;
+            }
+            // A new one: its first day and its length, each stepped with − and +.
+            let lab = ty::lab_m().size_to(12.0);
+            let step = |cx: &mut Ctx, y: f32, label: &str, value: &str, mark: &str| -> i64 {
+                cx.c.text(&upper(label), x + 8.0, y + (44.0 - lab.lh()) / 2.0, lab);
+                cx.c.text(value, x + 88.0, y + (44.0 - ty::t_m().lh()) / 2.0, ty::t_m());
+                let mut moved = 0;
+                for (dx, by, word) in [(w - 100.0, -1i64, "minus"), (w - 48.0, 1, "plus")] {
+                    cx.c.outline(x + dx, y, 44.0, 44.0, t::KEY_R, t::HAIR, t::outline());
+                    cx.c.text(if by < 0 { "−" } else { "+" }, x + dx + 22.0, y + (44.0 - ty::t_l().lh()) / 2.0, ty::t_l().center());
+                    cx.mark(format!("{mark}:{word}"), x + dx, y, 44.0, 44.0);
+                    if cx.tap(x + dx, y, 44.0, 44.0) {
+                        moved = by;
+                    }
+                }
+                moved
+            };
+            let mut from = from;
+            let mut days = days;
+            let df = step(cx, y, "From", &day_words(from), "holiday-from");
+            if df != 0 {
+                from = from.checked_add(jiff::Span::new().days(df)).unwrap_or(from).max(d.today);
+            }
+            y += 52.0;
+            let dd = step(cx, y, "Days", &days.to_string(), "holiday-days");
+            days = (days + dd).clamp(1, relay_gym::avex::HOLIDAY_MAX_DAYS);
+            y += 56.0;
+            let to = from.checked_add(jiff::Span::new().days(days - 1)).unwrap_or(from);
+            y += cx.c.para(&format!("To {}. No reminder comes on these days, and the coach reads them as a break, not missed training.", day_words(to)), x + 8.0, y, w - 16.0, cap, 3);
+            if Sheet::Holidays(from, days) != sh {
+                l.sheet = Some(Sheet::Holidays(from, days));
+            }
+            save_words = "Add the holiday";
+            save = Some(Cmd::AddHoliday(from, to));
         }
     }
     if let Some(e) = &l.error {

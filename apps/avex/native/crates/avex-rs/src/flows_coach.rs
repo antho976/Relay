@@ -668,6 +668,37 @@ fn a_hidden_lift_is_listed_on_gear_and_shown_again() {
     assert!(!a.ui.marks.iter().any(|m| m.0.starts_with("show:")));
 }
 
+#[test]
+fn a_holiday_is_set_in_settings_listed_and_taken_away() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    let step = |a: &mut App, now: &mut u64, s: &str| {
+        a.script(s).unwrap();
+        // The tap, the write's answer, then Profile's read again.
+        for _ in 0..3 {
+            settle(a, now);
+        }
+    };
+    a.tab = crate::app::Tab::Profile;
+    settle(&mut a, &mut now);
+    a.open_settings();
+    // Settings asks for Profile's read when it shows; its rows come with the answer.
+    for _ in 0..3 {
+        settle(&mut a, &mut now);
+    }
+    assert!(a.pdata.is_some(), "Profile's read came");
+    for s in ["tap:cat:training", "tap:set:holidays", "tap:holiday-days:plus", "tap:sheet-save"] {
+        step(&mut a, &mut now, s);
+    }
+    let h = a.pdata.as_ref().unwrap().holidays.clone();
+    assert_eq!(h.len(), 1);
+    // From tomorrow, eight days with both ends.
+    assert_eq!((h[0].start, h[0].end), (date(2026, 12, 2), date(2026, 12, 9)));
+    assert_eq!(crate::settings::holidays_words(&h, TUE), "Dec 2 to Dec 9");
+    step(&mut a, &mut now, "tap:set:holidays");
+    step(&mut a, &mut now, &format!("tap:holiday-remove:{}", h[0].id));
+    assert!(a.pdata.as_ref().unwrap().holidays.is_empty());
+}
+
 // The card
 
 #[test]

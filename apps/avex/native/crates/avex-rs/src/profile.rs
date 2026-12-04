@@ -37,6 +37,10 @@ pub struct ProfileData {
     /// Days with a cardio session (rest days left out), oldest first, each with its first
     /// session: Consistency lights them as Kotlin's `buildActivityByDay` does, and a tap opens it.
     pub cardio_days: Vec<(Date, i64)>,
+    /// The holidays not over yet, earliest first (Settings ▸ Training ▸ Holidays).
+    pub holidays: Vec<relay_gym::avex::Holiday>,
+    /// The day it was read.
+    pub today: jiff::civil::Date,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

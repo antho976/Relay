@@ -112,6 +112,10 @@ pub enum Cmd {
     NeverAskDislike,
     /// "Show again" on Gear's Hidden list: the lift is neither liked nor disliked.
     ShowAgain(String),
+    /// Settings ▸ Training ▸ Holidays: set one, first and last day.
+    AddHoliday(jiff::civil::Date, jiff::civil::Date),
+    /// Take a holiday away (its row).
+    RemoveHoliday(i64),
     /// The notifications feed was opened: what the coach did before now no longer counts on the
     /// bell.
     FeedSeen,
@@ -992,6 +996,8 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
         },
         Cmd::GearNotNow => a.quiet_gear_advice(when.now).map_err(|e| e.to_string()),
         Cmd::StackPlates(n) => a.set_stack_plates(*n, when.now).map_err(|e| e.to_string()),
+        Cmd::AddHoliday(from, to) => a.add_holiday(*from, *to, when.now).map(|_| ()).map_err(|e| format!("The holiday was not set: {}", words(e))),
+        Cmd::RemoveHoliday(id) => a.remove_holiday(*id, when.now).map_err(|e| e.to_string()),
         Cmd::AddPair(lb) => a.add_dumbbells(*lb, when.now).map_err(|e| format!("The pair was not added: {e}")),
         Cmd::Stall(d) => {
             std::thread::sleep(*d);
@@ -1139,6 +1145,8 @@ pub fn profile_data(a: &Avex, data: Option<&std::path::Path>, when: &When) -> Re
         data_dir: data.map(|d| d.to_path_buf()),
         watch: a.watch_week(when.today, &when.tz).map_err(e)?,
         cardio_days: cardio_days(a, when)?,
+        holidays: a.holidays(when.today).map_err(e)?,
+        today: when.today,
     })
 }
 

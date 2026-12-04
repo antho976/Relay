@@ -125,6 +125,49 @@ impl Avex {
     }
 }
 
+/// A holiday the owner set: its row and its first and last days. The reminder stays quiet on its
+/// days and the coach reads them (readiness, the weekly pass).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Holiday {
+    pub id: i64,
+    pub start: Date,
+    pub end: Date,
+}
+
+/// The longest holiday, in days.
+pub const HOLIDAY_MAX_DAYS: i64 = 90;
+
+impl Avex {
+    /// The holidays not over by `today`, earliest first.
+    pub fn holidays(&self, today: Date) -> Result<Vec<Holiday>> {
+        let rows = self.conn.prepare_cached("SELECT id, start_date, end_date FROM vacation WHERE deleted = 0")?
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut v: Vec<Holiday> = rows.into_iter()
+            .filter_map(|(id, a, b)| Some(Holiday { id, start: a.parse().ok()?, end: b.parse().ok()? }))
+            .filter(|h| h.end >= today)
+            .collect();
+        v.sort_by_key(|h| (h.start, h.id));
+        Ok(v)
+    }
+
+    /// Set a holiday from `start` to `end`, both days included.
+    pub fn add_holiday(&mut self, start: Date, end: Date, now: i64) -> Result<i64> {
+        if end < start { return super::invalid("A holiday ends on or after its first day"); }
+        if (end - start).get_days() as i64 >= HOLIDAY_MAX_DAYS { return super::invalid(format!("A holiday is {HOLIDAY_MAX_DAYS} days at most")); }
+        self.conn.prepare_cached("INSERT INTO vacation (uid, start_date, end_date, updated_at) VALUES (?1, ?2, ?3, ?4)")?
+            .execute(params![super::new_uid(), start.to_string(), end.to_string(), now])?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Take a holiday away.
+    pub fn remove_holiday(&mut self, id: i64, now: i64) -> Result<()> {
+        self.conn.prepare_cached(&format!("UPDATE vacation SET deleted = 1, {} WHERE id = ?1 AND deleted = 0", super::records::stamp("?2")))?
+            .execute(params![id, now])?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +176,23 @@ mod tests {
     use jiff::civil::date;
 
     const TUE: Date = date(2026, 12, 1);
+
+    #[test]
+    fn a_holiday_set_is_listed_quiets_the_reminder_and_is_taken_away() {
+        let mut a = Avex::open_in_memory().unwrap();
+        assert!(a.add_holiday(date(2026, 12, 24), date(2026, 12, 23), 1).is_err(), "ends before it starts");
+        assert!(a.add_holiday(TUE, date(2027, 6, 1), 1).is_err(), "too long");
+        let id = a.add_holiday(date(2026, 12, 24), date(2027, 1, 2), 1).unwrap();
+        let past = a.add_holiday(date(2026, 11, 1), date(2026, 11, 3), 1).unwrap();
+        let h = a.holidays(TUE).unwrap();
+        assert_eq!(h, vec![Holiday { id, start: date(2026, 12, 24), end: date(2027, 1, 2) }], "the one over is not listed");
+        let r = a.reminder_week(at(TUE, 9.0), &tz()).unwrap();
+        assert!(r.week.holidays.contains(&(date(2026, 12, 24), date(2027, 1, 2))));
+        a.remove_holiday(id, 2).unwrap();
+        a.remove_holiday(past, 2).unwrap();
+        assert!(a.holidays(TUE).unwrap().is_empty());
+        assert!(a.reminder_week(at(TUE, 9.0), &tz()).unwrap().week.holidays.is_empty());
+    }
     fn tz() -> TimeZone { TimeZone::UTC }
     fn at(d: Date, h: f64) -> i64 { start_of_day_ms(d, &tz()) + (h * HOUR_MS as f64) as i64 }
     fn done(k: Kind, from: Date) -> String {
