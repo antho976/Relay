@@ -501,6 +501,59 @@ fn the_week_moves_with_the_program_kept_or_rebuilds_it_behind_a_confirm() {
     assert_eq!(d.store().profile_rows(&utc()).unwrap().workouts.len(), t.rows().workouts.len(), "the history stays");
 }
 
+/// Settings ▸ Training ▸ Leave out: the legs out for the week from the sheet. The store's plan is
+/// the week's variant, Settings still reads the plan that comes back, Train says why the week is
+/// short, and "In the plan" puts the plan itself back.
+#[test]
+fn a_body_part_is_left_out_for_the_week_and_put_back_from_settings() {
+    use relay_gym::avex::SkipFor;
+    fn note(t: &T) -> Option<&'static str> {
+        match &t.a.state {
+            Some(State::Ready { train, .. }) => train.week_note,
+            other => panic!("not on Train: {other:?}"),
+        }
+    }
+    let d = Disk::new("leave-out", 7);
+    let mut t = T::on(&d);
+    let before = d.store().program().unwrap().unwrap();
+    assert!(before.days.len() >= 2);
+    t.tap("settings");
+    t.frame();
+    t.tap("set:leave-out");
+    assert!(t.has("skip:core:for-good"), "both parts, three lengths each");
+    t.tap("skip:legs:this-week");
+    t.tap("sheet-save");
+    t.frame();
+    let s = d.store().skips().unwrap();
+    assert_eq!((s.legs, s.core), (SkipFor::Week, SkipFor::No));
+    assert!(s.week_until.is_some());
+    let now = d.store().program().unwrap().unwrap();
+    assert_ne!(now.id, before.id, "the week's variant is the active program");
+    assert_eq!(t.settings().skips.legs, SkipFor::Week);
+    assert_eq!(t.settings().day_names.len(), before.days.len(), "Settings reads the plan that comes back");
+    assert_eq!(crate::settings::leave_out_words(&t.settings().skips), "Legs this week");
+    assert_eq!(note(&t), Some("Legs are left out this week. They are back on Monday."));
+    // Back in the plan: the program it replaced, itself.
+    t.tap("set:leave-out");
+    t.tap("skip:legs:in-the-plan");
+    t.tap("sheet-save");
+    t.frame();
+    assert_eq!(d.store().program().unwrap().unwrap().id, before.id);
+    assert_eq!(d.store().skips().unwrap(), relay_gym::avex::Skips::default());
+    assert_eq!(note(&t), None);
+}
+
+#[test]
+fn the_leave_out_row_says_what_is_out_and_for_how_long() {
+    use relay_gym::avex::{SkipFor::*, Skips};
+    let w = |legs, core| crate::settings::leave_out_words(&Skips { legs, core, week_until: None });
+    assert_eq!(w(No, No), "Nothing");
+    assert_eq!(w(Week, No), "Legs this week");
+    assert_eq!(w(No, Always), "Core for good");
+    assert_eq!(w(Week, Week), "Legs and core this week");
+    assert_eq!(w(Always, Week), "Core this week · Legs for good");
+}
+
 #[test]
 fn the_import_waits_behind_its_confirm_and_the_gear_key_opens_gear() {
     let d = Disk::new("import", 7);

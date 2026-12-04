@@ -155,6 +155,9 @@ pub struct ProfileSettings {
     pub imported: Option<(i64, i64)>,
     /// The training reminder (stage 9; Kotlin's keys).
     pub reminder: crate::reminder::Prefs,
+    /// The body parts left out, this week or for good (`skip.rs`). While one is out for the week
+    /// the fields above read the plan it comes back to, not the week's variant.
+    pub skips: super::Skips,
 }
 
 /// A change to one setting. Each is validated; a refusal says what is allowed.
@@ -367,11 +370,16 @@ impl Avex {
 
     pub fn profile_settings(&self, now: i64) -> Result<ProfileSettings> {
         let num = |k: &str| -> Result<Option<i32>> { Ok(self.setting(k)?.and_then(|v| v.trim().parse().ok())) };
-        let p = self.program()?;
+        // Settings are the plan's: under a week's variant (a body part left out until Monday) they
+        // read the program and schedule that come back.
+        let (p, schedule) = match self.week_skip_base()? {
+            Some((p, week)) => (Some(p), Some(week)),
+            None => (self.program()?, self.schedule()?),
+        };
         let (rest, _) = self.rest_inputs()?;
         Ok(ProfileSettings {
             name: self.setting("user_name")?.unwrap_or_default(),
-            schedule: self.schedule()?,
+            schedule,
             days_per_week: p.as_ref().map(|p| p.params.days_per_week),
             goal: p.as_ref().map(|p| p.params.goal.clone()).unwrap_or_else(|| "build_muscle".into()),
             experience: p.as_ref().map(|p| p.params.experience.clone()).unwrap_or_else(|| "intermediate".into()),
@@ -394,6 +402,7 @@ impl Avex {
                 Some((a.parse().ok()?, b.parse().ok()?))
             }),
             reminder: self.reminder_prefs()?,
+            skips: self.skips()?,
         })
     }
 
@@ -461,6 +470,9 @@ impl Avex {
     /// Keeps the program and moves its days to these weekdays (Monday first): the program's days
     /// in order onto the days chosen. Refused unless as many days are chosen as the program has.
     pub fn move_days(&mut self, days: [bool; 7], now: i64) -> Result<()> {
+        if self.skips()?.week_until.is_some() {
+            return invalid("A body part is left out this week. Move the days once the week is over, or put it back first.");
+        }
         let p = self.program()?.ok_or_else(|| AvexError::NotFound("There is no program".into()))?;
         let n = days.iter().filter(|d| **d).count();
         if n != p.days.len() {
@@ -482,6 +494,8 @@ impl Avex {
         if !GOALS.iter().any(|g| g.0 == goal) { return invalid("No such goal"); }
         if !EXPERIENCE.iter().any(|g| g.0 == experience) { return invalid("No such experience"); }
         if session_minutes.is_some_and(|m| !(20..=120).contains(&m)) { return invalid("A session is 20 to 120 minutes, or any length"); }
+        // A body part left out for this week only does not go into the new plan (`skip.rs`).
+        self.end_week_skip(now)?;
         let old = self.program()?;
         let mut params = old.as_ref().map(|p| p.params.clone()).unwrap_or_else(|| GenerationParams::new(n as i32));
         params.days_per_week = n as i32;

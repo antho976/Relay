@@ -317,10 +317,19 @@ impl Avex {
 
     /// The active program: its days in order, each with its slots, and the inputs it was made from.
     pub fn program(&self) -> Result<Option<Program>> {
-        let head = self.conn.prepare_cached(
-            "SELECT id, uid, created_at, seed, params FROM program WHERE active = 1 AND deleted = 0 ORDER BY updated_at DESC, uid DESC LIMIT 1",
-        )?.query_row([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?)))
-            .optional()?;
+        self.program_by(None)
+    }
+
+    /// The program with this uid (active or not), or the active one with none.
+    pub(crate) fn program_by(&self, uid: Option<&str>) -> Result<Option<Program>> {
+        let row = |r: &Row| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?));
+        let head = match uid {
+            None => self.conn.prepare_cached(
+                "SELECT id, uid, created_at, seed, params FROM program WHERE active = 1 AND deleted = 0 ORDER BY updated_at DESC, uid DESC LIMIT 1",
+            )?.query_row([], row).optional()?,
+            Some(uid) => self.conn.prepare_cached("SELECT id, uid, created_at, seed, params FROM program WHERE uid = ?1 AND deleted = 0")?
+                .query_row([uid], row).optional()?,
+        };
         let Some((id, uid, created_at, seed, params)) = head else { return Ok(None) };
         let (params, prefs) = params_from(&params)?;
         let mut days: Vec<ProgramDay> = self.conn.prepare_cached(

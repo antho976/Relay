@@ -180,6 +180,8 @@ pub enum Cmd {
     Setting(relay_gym::avex::SettingEdit),
     /// Keep the program and move its days to these weekdays (Monday first).
     MoveDays([bool; 7]),
+    /// Leave a body part out of the plan for this long, or put it back (Settings ▸ Training).
+    LeaveOut(relay_gym::avex::SkipPart, relay_gym::avex::SkipFor),
     /// Build a new program: weekdays, goal, experience, session minutes, seed.
     Rebuild([bool; 7], String, String, Option<i32>, i64),
     /// Several settings at once (Undo of a reset puts back what the group held).
@@ -996,6 +998,7 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
             Ok(())
         }
         Cmd::MoveDays(days) => a.move_days(*days, when.now).map_err(|e| format!("{}.", words(e))),
+        Cmd::LeaveOut(part, how) => a.set_skip(*part, *how, when.now, &when.tz).map_err(|e| format!("{} stayed as they were: {}", part.name(), words(e))),
         Cmd::Rebuild(days, goal, exp, minutes, seed) => a
             .rebuild_program(*days, goal, exp, *minutes, *seed, when.now)
             .map(|_| ())
@@ -1264,6 +1267,8 @@ pub fn front(a: &mut Avex, when: &When) -> Result<(), String> {
     a.watch_outcomes(when.now, &when.tz).map_err(e)?;
     a.run_weekly_pass(when.now, &when.tz).map_err(e)?;
     a.restore_deload(when.now, &when.tz).map_err(e)?;
+    // After the deload: one may have replaced the week's variant (relay-gym's skip.rs).
+    a.restore_week_skip(when.now, &when.tz).map_err(e)?;
     Ok(())
 }
 
@@ -1685,6 +1690,11 @@ pub fn snapshot(
         breaks: a.holidays(jiff::civil::Date::MIN).map_err(|e| e.to_string())?.iter().map(|h| (h.start, h.end)).collect(),
         weights,
         feed_seen,
+        skips: a.skips().map_err(e)?,
+        names: {
+            let keys: Vec<&str> = week.iter().map(|s| s.day_key.as_str()).chain(recent.iter().map(|r| r.session.day_key.as_str())).collect();
+            a.day_names_of(&keys).map_err(e)?
+        },
         coach: None,
         cardio: None,
         academy: None,

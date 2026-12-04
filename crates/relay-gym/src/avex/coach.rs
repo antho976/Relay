@@ -539,8 +539,10 @@ impl Avex {
         let t = AdaptThresholds::default();
         let gt = GearThresholds::default();
 
-        // A deload whose week is over goes back to the program it replaced.
+        // A deload whose week is over goes back to the program it replaced, then a body part left
+        // out for one week comes back (in that order: a deload may have replaced that week's plan).
         self.restore_deload_if_due(&tx, now, tz)?;
+        self.restore_week_skip_in(&tx, now, tz)?;
 
         // The block: started when none runs, advanced to this week, its deload served on entry.
         let c0 = self.coach_read(now, tz)?;
@@ -724,7 +726,7 @@ impl Avex {
         Ok(true)
     }
 
-    fn reactivate(&self, c: &Connection, program: i64, now: i64) -> Result<()> {
+    pub(super) fn reactivate(&self, c: &Connection, program: i64, now: i64) -> Result<()> {
         c.prepare_cached(&format!("UPDATE program SET active = 0, {} WHERE active = 1 AND id != ?2", stamp("?1")))?.execute(params![now, program])?;
         c.prepare_cached(&format!("UPDATE program SET active = 1, {} WHERE id = ?2 AND active = 0", stamp("?1")))?.execute(params![now, program])?;
         Ok(())

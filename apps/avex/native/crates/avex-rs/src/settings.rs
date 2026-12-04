@@ -19,7 +19,7 @@ use crate::store::Cmd;
 use crate::theme::{self as t, ty, upper};
 use crate::today::{LETTERS, MONTHS, SHORT};
 use crate::store::ExportKind;
-use relay_gym::avex::{ClearKind, SettingEdit, SettingsGroup, EXPERIENCE, GOALS};
+use relay_gym::avex::{ClearKind, SettingEdit, SettingsGroup, SkipFor, SkipPart, Skips, EXPERIENCE, GOALS};
 
 const X: f32 = t::PAD;
 const W: f32 = WIDTH - 2.0 * t::PAD;
@@ -48,6 +48,8 @@ pub enum Sheet {
     Reminder(relay_gym::reminder::Prefs),
     /// A holiday as it is being set: its first day and how many days.
     Holidays(jiff::civil::Date, i64),
+    /// What is left out of the plan, as it is being set: the legs, the core.
+    LeaveOut(SkipFor, SkipFor),
 }
 
 /// A category of the index: each opens its own page.
@@ -172,6 +174,9 @@ pub struct Out {
     pub holiday_removed: Option<(i64, jiff::civil::Date, jiff::civil::Date)>,
 }
 
+/// Under the Leave out sheet's chips: what each length does.
+pub const LEAVE_OUT_WORDS: &str = "This week takes those lifts off your workouts until Monday; a day with nothing left rests. For good rebuilds the plan without them.";
+
 pub const NAME_FIELD: &str = "set-name";
 pub const CARDIO_FIELD: &str = "set-cardio";
 pub const AGE_FIELD: &str = "set-age";
@@ -288,6 +293,7 @@ pub fn rows(d: &ProfileData, phone: Option<Phone>, health: Option<&relay_gym::he
             ("Week", week),
             ("Session length", length),
             ("Goal and experience", format!("{} · {}", goal_word(&s.goal), exp_word(&s.experience))),
+            ("Leave out", leave_out_words(&s.skips)),
             ("Holidays", holidays_words(&d.holidays, d.today)),
         ]),
         ("In a workout", vec![
@@ -309,6 +315,24 @@ pub fn rows(d: &ProfileData, phone: Option<Phone>, health: Option<&relay_gym::he
             ("Old Avex backup", import),
         ]),
     ]
+}
+
+/// The Leave out row: "Nothing", "Legs this week", "Legs this week · Core for good".
+pub fn leave_out_words(s: &Skips) -> String {
+    let of = |how: SkipFor| -> Vec<&'static str> { SkipPart::ALL.into_iter().filter(|p| s.of(*p) == how).map(|p| p.name()).collect() };
+    let mut said = Vec::new();
+    for (how, tail) in [(SkipFor::Week, "this week"), (SkipFor::Always, "for good")] {
+        let parts = of(how);
+        if !parts.is_empty() {
+            // "Legs and core this week": the second name is a common noun inside the phrase.
+            let names = match parts.as_slice() {
+                [a, b] => format!("{a} and {}", b.to_lowercase()),
+                other => other.join(", "),
+            };
+            said.push(format!("{names} {tail}"));
+        }
+    }
+    if said.is_empty() { "Nothing".into() } else { said.join(" · ") }
 }
 
 /// A day as the holidays say it: "Thu Dec 24".
@@ -420,7 +444,7 @@ fn heading(cx: &mut Ctx, y: f32, words: &str) -> f32 {
 /// The category whose page holds a row's mark (`set:rest`, `sync:take`, `export:…`).
 pub fn cat_of(mark: &str) -> Option<Cat> {
     Some(match mark {
-        "set:name" | "set:week" | "set:session-length" | "set:goal-and-experience" | "set:holidays" => Cat::Training,
+        "set:name" | "set:week" | "set:session-length" | "set:goal-and-experience" | "set:leave-out" | "set:holidays" => Cat::Training,
         "set:effort" | "set:rest" | "set:rest-alert" | "set:warm-up" => Cat::Workout,
         "set:weekly-goal" | "set:heart-rate" => Cat::Cardio,
         "set:reminder" | "set:health-connect" | "set:notifications" | "set:alarms" => Cat::Phone,
@@ -863,6 +887,7 @@ fn open_row(name: &str, d: &ProfileData, l: &mut Local, out: &mut Out) {
         "Week" => l.sheet = Some(Sheet::Week(days_of(&s.schedule))),
         "Session length" => l.sheet = Some(Sheet::Length(s.session_minutes)),
         "Goal and experience" => l.sheet = Some(Sheet::Goal(s.goal.clone(), s.experience.clone())),
+        "Leave out" => l.sheet = Some(Sheet::LeaveOut(s.skips.legs, s.skips.core)),
         "Effort" => l.sheet = Some(Sheet::Effort),
         "Rest" => l.sheet = Some(Sheet::Rest(s.rest_compound, s.rest_isolation)),
         "Rest alert" => out.cmds.push(Cmd::Setting(SettingEdit::RestAlert(!s.rest_alert))),
@@ -969,6 +994,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
         Sheet::Effort => ("When to ask for effort", 170.0),
         Sheet::Reminder(_) => ("Reminder", 230.0),
         Sheet::Holidays(..) => ("Holidays", 186.0 + 52.0 * d.holidays.len() as f32),
+        Sheet::LeaveOut(..) => ("Leave out", 232.0),
     };
     let err_h = if l.error.is_some() { 44.0 } else { 0.0 };
     let h = 22.0 + hs.lh() + 16.0 + body_h + err_h + 70.0 + 24.0;
@@ -1172,6 +1198,29 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             }
             save = Some(Cmd::Setting(SettingEdit::Reminder(p.enabled)));
         }
+        Sheet::LeaveOut(legs, core) => {
+            let _ = &save;
+            let mut picked = [legs, core];
+            let lab = ty::lab_s();
+            for (i, part) in SkipPart::ALL.into_iter().enumerate() {
+                cx.c.text(&upper(part.name()), x + 8.0, y, lab);
+                y += lab.lh() + 10.0;
+                let mut cx_ = x;
+                for (how, word) in [(SkipFor::No, "In the plan"), (SkipFor::Week, "This week"), (SkipFor::Always, "For good")] {
+                    let (cw, hit) = chip(cx, cx_, y, word, picked[i] == how, format!("skip:{}:{}", part.code(), word.to_lowercase().replace(' ', "-")));
+                    if hit {
+                        picked[i] = how;
+                    }
+                    cx_ += cw + 8.0;
+                }
+                y += 36.0 + 20.0;
+            }
+            cx.c.para(LEAVE_OUT_WORDS, x + 8.0, y, w - 16.0, cap, 3);
+            y = top + 22.0 + hs.lh() + 16.0 + 232.0;
+            if Sheet::LeaveOut(picked[0], picked[1]) != sh {
+                l.sheet = Some(Sheet::LeaveOut(picked[0], picked[1]));
+            }
+        }
         Sheet::Holidays(from, days) => {
             // The ones set, each with Remove (the row is the tap).
             let ns = ty::t_m().size_to(16.0);
@@ -1296,6 +1345,14 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
                         }
                         (Err(e), _) | (_, Err(e)) => l.error = Some(e),
                     }
+                }
+                Some(Sheet::LeaveOut(legs, core)) => {
+                    for (part, how) in [(SkipPart::Legs, legs), (SkipPart::Core, core)] {
+                        if s.skips.of(part) != how {
+                            out.cmds.push(Cmd::LeaveOut(part, how));
+                        }
+                    }
+                    l.sheet = None;
                 }
                 Some(Sheet::Reminder(p)) => {
                     out.cmds.push(Cmd::Setting(SettingEdit::ReminderHour(p.hour)));

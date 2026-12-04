@@ -291,12 +291,18 @@ window reads nothing again.
 - **Settings** (`settings.rs`, the cog): an index of categories, each a row with its summary:
   Training (name; week, moved with the program kept when the count is the same, else rebuilt;
   session length; goal and experience, both rebuild behind a confirm naming the days replaced;
-  Holidays), In a workout (effort, rest, rest alert, warm-up), Cardio (weekly goal, age and max
+  Leave out; Holidays), In a workout (effort, rest, rest alert, warm-up), Cardio (weekly goal, age and max
   heart rate), Gear (the page above), Appearance (below), Phone (the reminder, Health Connect,
   notifications and alarms, with a key to the system page when off; "Not on this computer" on the
   desktop), Your server (sync, below), Your data. Each category page ends with its reset, Undo on
   the snackbar; Training's rebuilds the program, so it asks first. Counts read singular at one
   ("1 workout").
+- **Leave out** (Training): the legs or the core out of the plan, each "In the plan", "This week"
+  or "For good" (`Avex::set_skip`, relay-gym's `avex/skip.rs`). This week takes those lifts off the
+  week's workouts and moves nothing else; a day left with fewer than two lifts rests, Train says
+  why under the week, and the plan it replaced comes back on Monday. For good changes the plan
+  itself on its weekdays: without the core its slots come off, without the legs the week is made
+  again as push, pull and upper days. Refused in a deload week and while a workout is open.
 - **Holidays** (Training): the row reads "Dec 24 to Jan 2 · 1 more", "On holiday to Jan 2" or "None
   set"; its sheet lists the ones not over, each with Remove, and sets a new one by its first day and
   length with − and + (both days included, 90 at most; `Avex::add_holiday`, `remove_holiday`). The

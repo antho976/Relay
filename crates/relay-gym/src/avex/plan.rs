@@ -239,11 +239,20 @@ impl Avex {
     /// transaction, so the two never disagree.
     pub fn set_schedule(&mut self, week: &[String; 7], now: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
-        Avex::set_setting_in(&tx, SCHEDULE_KEY, &encode_schedule(week), now)?;
+        Avex::put_schedule_in(&tx, week, now, false)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The schedule written on a connection (the caller's transaction). `same_days` is for a plan
+    /// made again on the weekdays it already had (a body part left out, `skip.rs`): the week has
+    /// stood since it did, so [`PLAN_SINCE_KEY`] is kept.
+    pub(super) fn put_schedule_in(tx: &rusqlite::Connection, week: &[String; 7], now: i64, same_days: bool) -> Result<()> {
+        Avex::set_setting_in(tx, SCHEDULE_KEY, &encode_schedule(week), now)?;
         // A week read from the history stood since its first workout; this one stands from now.
         let held: Option<String> = tx.prepare_cached("SELECT value FROM settings WHERE key = ?1")?.query_row([PLAN_SINCE_KEY], |r| r.get(0)).optional()?;
-        if held.is_some_and(|v| !v.is_empty()) {
-            Avex::set_setting_in(&tx, PLAN_SINCE_KEY, "", now)?;
+        if !same_days && held.is_some_and(|v| !v.is_empty()) {
+            Avex::set_setting_in(tx, PLAN_SINCE_KEY, "", now)?;
         }
         let days: Vec<(i64, String)> = tx.prepare_cached(
             "SELECT pd.id, pd.day_key FROM program_day pd JOIN program p ON p.id = pd.program_id
@@ -254,7 +263,6 @@ impl Avex {
             tx.prepare_cached(&format!("UPDATE program_day SET weekday = ?1, {} WHERE id = ?2 AND weekday IS NOT ?1", stamp("?3")))?
                 .execute(params![weekday, id, now])?;
         }
-        tx.commit()?;
         Ok(())
     }
 

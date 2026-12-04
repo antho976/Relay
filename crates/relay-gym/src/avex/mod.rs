@@ -21,6 +21,7 @@ mod profile;
 mod read;
 mod records;
 mod schema;
+mod skip;
 pub mod sync;
 mod timer;
 mod train;
@@ -41,6 +42,7 @@ pub use history::{duration_minutes, month_range, CardioRow, ExerciseDetail, Hist
 pub use profile::{LiftPage, LiftTarget, Metric, ProfileRows, ProfileSettings, SetRow, SettingEdit, CM_PER_IN, EXPERIENCE, GOALS, IMPORTED_KEY, METRICS, REST_ALERT_KEY, WARMUP_OFF_FOREVER};
 pub use plan::{encode_schedule, parse_schedule, week_from_history, DayView, PLAN_SINCE_KEY, DumbbellPair, SetTarget, SlotView, WarmupItem, SCHEDULE_KEY};
 pub use schema::SYNCED_TABLES;
+pub use skip::{SkipFor, SkipPart, Skips, SKIP_FROM_PROGRAM, SKIP_FROM_SCHEDULE, SKIP_WEEK_PARTS, SKIP_WEEK_UNTIL};
 pub use timer::{fit_to_time, warmup_off_until, NewRest, RestEnd, TimeFit, TimedExercise, WarmupOff, MIN_FIT_EXERCISES, WARMUP_OFF_KEY};
 pub use train::{BodyWeight, CardioMark, RecentSession, SameDay, TopSet, WeekView};
 pub use workout::{ExercisePref, Liking, NoteTarget, SwapScope};

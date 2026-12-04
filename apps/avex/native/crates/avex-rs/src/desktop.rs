@@ -438,6 +438,11 @@ fn shot(args: &[String], out: &str, clock: Clock, source: Source) -> Result<(), 
             }),
             // Train's bell: the notifications feed.
             "feed" => app.open_feed(),
+            // `tab:NAME`: that tab's page, from any page (the tab bar has no named controls).
+            s if s.starts_with("tab:") => {
+                while app.back() {}
+                app.tab = Tab::parse(&s[4..]).ok_or_else(|| format!("--then {s}: unknown tab"))?;
+            }
             // `pick:PATH`: the file picker's answer, as the shell hands it over: a copy of the
             // ZIP at PATH (the app deletes what it is given), then the import, read to its end.
             s if s.starts_with("pick:") => {

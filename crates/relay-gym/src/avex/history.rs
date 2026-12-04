@@ -164,6 +164,14 @@ fn humanize(day_key: &str) -> String {
     if h.is_empty() { day_key.to_string() } else { h.join(" ") }
 }
 
+impl Avex {
+    /// The name of each day key as the newest program that had such a day called it, else the
+    /// key made readable: a past workout keeps its name after the plan changed under it.
+    pub fn day_names_of(&self, keys: &[&str]) -> Result<HashMap<String, String>> {
+        day_names(&self.conn, keys)
+    }
+}
+
 /// The newest program day's name for each key (one query), else the key made readable.
 fn day_names(conn: &rusqlite::Connection, keys: &[&str]) -> Result<HashMap<String, String>> {
     let json = to_json(keys)?;

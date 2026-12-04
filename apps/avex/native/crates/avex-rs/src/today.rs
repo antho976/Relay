@@ -55,6 +55,11 @@ pub struct Snapshot {
     /// When the notifications feed was last opened (ms, the `feed_seen` setting): what the coach
     /// did after it counts on Train's bell.
     pub feed_seen: Option<i64>,
+    /// The body parts left out of the plan (Settings ▸ Training ▸ Leave out).
+    pub skips: relay_gym::avex::Skips,
+    /// What each past workout's day was called (`Avex::day_names_of`), for the days the plan no
+    /// longer has.
+    pub names: std::collections::HashMap<String, String>,
     /// The coach's reads (`store::coach_data`); `None` where only the narrow reads were taken.
     pub coach: Option<Box<CoachData>>,
     /// Cardio's reads (`store::cardio_data`, stage 5).
@@ -318,6 +323,18 @@ pub fn short_date(ms: i64, tz: &TimeZone) -> String {
 pub const LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
 /// Under Train's week when the store has no training days (a backup whose week could not be read
 /// from its history, a schedule cleared).
+/// Under the week while a body part is left out until Monday: why a day rests or a workout is
+/// shorter this week. (A part left out for good is the plan itself and needs no word.)
+pub fn week_out_note(s: &relay_gym::avex::Skips) -> Option<&'static str> {
+    use relay_gym::avex::SkipFor::Week;
+    match (s.legs == Week, s.core == Week) {
+        (true, true) => Some("Legs and core are left out this week. They are back on Monday."),
+        (true, false) => Some("Legs are left out this week. They are back on Monday."),
+        (false, true) => Some("Core is left out this week. It is back on Monday."),
+        (false, false) => None,
+    }
+}
+
 pub const NO_WEEK: &str = "No training days are set. Pick your days in Settings.";
 
 pub const SHORT: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -382,9 +399,13 @@ fn day_named<'a>(p: Option<&'a Program>, key: &str) -> Option<&'a ProgramDay> {
 }
 
 /// A day key's name: the program's, or the key made readable ("upper-b" → "Upper b").
-fn name_of(p: Option<&Program>, key: &str) -> String {
+fn name_of(p: Option<&Program>, names: &std::collections::HashMap<String, String>, key: &str) -> String {
     if let Some(d) = day_named(p, key) {
         return d.name.clone();
+    }
+    // A day the plan no longer has (rebuilt since, or left out this week): what it was called.
+    if let Some(n) = names.get(key) {
+        return n.clone();
     }
     if key.is_empty() {
         return "Workout".into();
@@ -467,7 +488,7 @@ fn after_away(s: &Snapshot, p: &Program, to: Date) -> Option<(String, String)> {
         })?,
         None => (back, next_in_sequence(s)?),
     };
-    let name = name_of(Some(p), &k);
+    let name = name_of(Some(p), &s.names, &k);
     let min = day_named(Some(p), &k).map(minutes_of).unwrap_or_default();
     let line = format!("Next: {name} · {} {} {} · {min}", SHORT[weekday(d)], d.day(), MONTHS[d.month() as usize - 1]);
     Some((k, line))
@@ -484,7 +505,7 @@ fn rest_next(s: &Snapshot, p: &Program, wd: usize) -> (String, String) {
     };
     match next {
         Some((i, k)) => {
-            let name = name_of(Some(p), &k);
+            let name = name_of(Some(p), &s.names, &k);
             let min = day_named(Some(p), &k).map(minutes_of).unwrap_or_default();
             let line = format!("Next: {name} · {} · {min}", SHORT[(wd + i) % 7]);
             (k, line)
@@ -555,7 +576,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         key = Key::Anyway(k);
         key_words = "Train anyway";
     } else if let Some(a) = &s.active {
-        let name = name_of(Some(p), &a.session.day_key);
+        let name = name_of(Some(p), &s.names, &a.session.day_key);
         let at =
             jiff::Timestamp::from_millisecond(a.session.started_at).map(|t| t.to_zoned(tz.clone()));
         reason = match at {
@@ -610,9 +631,9 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
             }
         }
     } else if let Some(k) = slot.filter(|_| !done_today) {
-        title = name_of(Some(p), &k);
+        title = name_of(Some(p), &s.names, &k);
         reason = match last {
-            Some((d, x)) => format!("{} was {}.", name_of(Some(p), &x.day_key), ago(d, today)),
+            Some((d, x)) => format!("{} was {}.", name_of(Some(p), &s.names, &x.day_key), ago(d, today)),
             None => "Your first workout on this plan.".into(),
         };
         plan = day_named(Some(p), &k).map(plan_line).unwrap_or_default();
@@ -635,6 +656,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
                     "You trained {} today. ",
                     name_of(
                         Some(p),
+                        &s.names,
                         &dated
                             .last()
                             .map(|x| x.1.day_key.clone())
@@ -649,7 +671,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         };
         match next {
             Some((i, k)) => {
-                let name = name_of(Some(p), &k);
+                let name = name_of(Some(p), &s.names, &k);
                 let when = if i == 1 {
                     "tomorrow".to_string()
                 } else {
@@ -744,7 +766,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         headline: Some(title.clone()),
         reason: Some(reason.clone()),
         next_day: match &key {
-            Key::Start(k) | Key::Anyway(k) => (!k.is_empty()).then(|| name_of(Some(p), k)),
+            Key::Start(k) | Key::Anyway(k) => (!k.is_empty()).then(|| name_of(Some(p), &s.names, k)),
             Key::Resume => Some(title.clone()),
             Key::Cardio => None,
         },
@@ -763,7 +785,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         key,
         key_words,
         week_count: format!("{trained} of {planned}"),
-        week_note: s.schedule.is_none().then_some(NO_WEEK),
+        week_note: if s.schedule.is_none() { Some(NO_WEEK) } else { week_out_note(&s.skips) },
         week,
         today: wd,
         coach: s.coach.clone(),
@@ -792,7 +814,7 @@ fn recent_rows(s: &Snapshot, p: &Program, tz: &TimeZone) -> Vec<Recent> {
                 Recent {
                     weekday: SHORT[weekday(d)].to_uppercase(),
                     day: d.day().to_string(),
-                    name: name_of(Some(p), &x.day_key),
+                    name: name_of(Some(p), &s.names, &x.day_key),
                     note: format!(
                         "{min} min · {lifts} lift{} · {} sets",
                         if lifts == 1 { "" } else { "s" },

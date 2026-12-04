@@ -729,6 +729,18 @@ pub fn rebuild_program(&mut self, days, goal, experience, session_minutes, seed,
 - **The program** from Settings: `move_days` refuses a count unlike the program's; `rebuild_program`
   keeps the active program's other inputs and preferences (its lifts passed as `recent`), saves a
   new active program (the old one stays, inactive), and writes the schedule. History is untouched.
+- **A body part left out** (`avex/skip.rs`, `set_skip(part, No | Week | Always, now, tz)`, read by
+  `skips()` and `ProfileSettings::skips`). `Week` saves a variant of the plan without the part's
+  slots (every other slot copied as it is, a day under two slots dropped and its weekday resting)
+  and records what it replaced in four synced settings: `skip_from_program` (uid),
+  `skip_from_schedule`, `skip_week_parts` ("legs,core") and `skip_week_until` (ms, next Monday).
+  `restore_week_skip` (the weekly pass and `front`, after the deload's restore) reactivates that
+  program and schedule once the week is over; it waits while a deload served over the variant
+  runs or a workout is open. `Always` writes the part's muscles into the program's
+  `skip_muscles`: when the generator's week keeps the same days the program is edited in place
+  (slots removed, or the generator's slots for the part put back), otherwise the generator's week
+  is saved on the same weekdays. Under a variant `profile_settings` reads the plan that comes
+  back, `move_days` is refused, and `rebuild_program` ends the variant first. `plan_since` is kept.
 
 Tests: `stats/tests.rs` (Kotlin's ProfileReadingsTest and BodyweightAuditTest rules, ported, and
 the new figures), `avex/profile/tests.rs` (the batch and its statement count, a lift's page,
