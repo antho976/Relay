@@ -699,6 +699,25 @@ fn a_holiday_is_set_in_settings_listed_and_taken_away() {
     assert!(a.pdata.as_ref().unwrap().holidays.is_empty());
 }
 
+#[test]
+fn trains_week_draws_days_away_and_leaves_them_off_the_count() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    let before = train(&a);
+    let planned = |t: &crate::today::Train| t.week_count.split(" of ").nth(1).unwrap().parse::<u32>().unwrap();
+    // Away Wednesday to Sunday: Thursday and Friday's lifting is off the week.
+    a.send(crate::store::Cmd::AddHoliday(date(2026, 12, 2), date(2026, 12, 6)));
+    for _ in 0..2 {
+        settle(&mut a, &mut now);
+    }
+    let t = train(&a);
+    let lifting_away = [3, 4].iter().filter(|i| before.week[**i].1 != crate::today::Mark::Rest).count() as u32;
+    assert_eq!(planned(&t), planned(&before) - lifting_away);
+    for (i, (_, m)) in t.week.iter().enumerate().skip(2) {
+        assert_eq!(*m, crate::today::Mark::Holiday, "day {i}");
+    }
+    assert_eq!(t.week[0].1, before.week[0].1, "Monday as it was");
+}
+
 // The card
 
 #[test]

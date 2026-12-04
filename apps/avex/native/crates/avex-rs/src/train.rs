@@ -202,6 +202,7 @@ fn day_mark(c: &mut Canvas, x: f32, y: f32, mark: Mark) {
         Mark::Planned => c.outline(x - 6.0, y - 6.0, 12.0, 12.0, 6.0, 1.5, t::CAP),
         Mark::Missed => c.outline(x - 6.0, y - 6.0, 12.0, 12.0, 6.0, 1.5, t::DIM),
         Mark::Rest => c.icon("moon", x, y, 16.0, t::CAP),
+        Mark::Holiday => c.icon("sun", x, y, 16.0, t::CAP),
         Mark::RestToday => c.icon("moon", x, y, 16.0, t::INK),
         Mark::Cardio => c.icon_stroked("pulse", x, y, 18.0, t::accent(), 2.0),
         Mark::CardioPlanned => c.icon("pulse", x, y, 18.0, t::CAP),

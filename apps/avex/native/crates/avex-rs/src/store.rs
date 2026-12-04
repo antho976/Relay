@@ -1146,6 +1146,7 @@ pub fn profile_data(a: &Avex, data: Option<&std::path::Path>, when: &When) -> Re
         watch: a.watch_week(when.today, &when.tz).map_err(e)?,
         cardio_days: cardio_days(a, when)?,
         holidays: a.holidays(when.today).map_err(e)?,
+        breaks: a.holidays(jiff::civil::Date::MIN).map_err(e)?.iter().map(|h| (h.start, h.end)).collect(),
         today: when.today,
     })
 }
@@ -1361,7 +1362,8 @@ pub fn history_page(a: &Avex, ask: &HistoryAsk, when: &When) -> Result<HistoryPa
         let lifted: Vec<Date> = span.sessions.iter().filter(|s| !s.is_untracked).map(|s| today::date_of(s.started_at, &when.tz)).collect();
         let cardio: Vec<Date> = span.cardio.iter().filter(|c| c.kind != "rest").map(|c| today::date_of(c.date, &when.tz)).collect();
         let first = a.history_counts(&HistoryQuery::default()).map_err(e)?.first_at.map(|f| today::date_of(f, &when.tz));
-        Some(crate::history::heat(when.today, &lifted, &cardio, a.schedule().map_err(e)?.as_ref(), first))
+        let breaks: Vec<(Date, Date)> = a.holidays(Date::MIN).map_err(e)?.iter().map(|h| (h.start, h.end)).collect();
+        Some(crate::history::heat(when.today, &lifted, &cardio, a.schedule().map_err(e)?.as_ref(), first, &breaks))
     } else {
         None
     };
@@ -1632,6 +1634,7 @@ pub fn snapshot(
         .map(|b| (b.date.parse().unwrap_or(today), b.weight_lb))
         .collect();
     Ok(Snapshot {
+        breaks: a.holidays(jiff::civil::Date::MIN).map_err(|e| e.to_string())?.iter().map(|h| (h.start, h.end)).collect(),
         weights,
         feed_seen,
         coach: None,

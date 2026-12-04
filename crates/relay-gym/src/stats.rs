@@ -83,18 +83,34 @@ pub struct Streak {
 }
 
 pub fn streak_weeks(dates: &[Date], today: Date) -> Streak {
+    streak_weeks_off(dates, today, &|_| false)
+}
+
+/// [`streak_weeks`] with breaks: a week `off` says was a holiday (by its Monday) and that holds no
+/// workout neither counts nor breaks the run.
+pub fn streak_weeks_off(dates: &[Date], today: Date, off: &dyn Fn(Date) -> bool) -> Streak {
     let mut weeks: Vec<Date> = dates.iter().filter(|d| **d <= today).map(|d| monday(*d)).collect();
     weeks.sort();
     weeks.dedup();
+    // Every week strictly between `a` and `b` was off.
+    let bridged = |a: Date, b: Date| {
+        let mut w = days(a, 7);
+        while w < b {
+            if !off(w) { return false; }
+            w = days(w, 7);
+        }
+        true
+    };
     let (mut best, mut run, mut prev) = (0u32, 0u32, None::<Date>);
     for w in &weeks {
-        run = if prev.is_some_and(|p| days(p, 7) == *w) { run + 1 } else { 1 };
+        run = if prev.is_some_and(|p| bridged(p, *w)) { run + 1 } else { 1 };
         best = best.max(run);
         prev = Some(*w);
     }
+    // This week can still be trained: the run holds through last week.
     let this = monday(today);
     let current = match weeks.last() {
-        Some(l) if *l == this || *l == days(this, -7) => run,
+        Some(l) if *l == this || bridged(*l, this) => run,
         _ => 0,
     };
     Streak { current, best }
@@ -110,6 +126,8 @@ pub enum DayMark {
     Deload(i64),
     /// A planned day gone by without a workout.
     Missed,
+    /// A day of a holiday the owner set, with no workout: neither missed nor planned.
+    Holiday,
     /// Not a planned day (or before the plan began).
     Rest,
     /// Today, planned and not trained yet, or a day still to come.
@@ -136,6 +154,12 @@ impl Month {
 /// The month holding `first` (any day of it) against the plan's weekdays (`plan`, Monday first).
 /// Days before `since` (the program's start) are never missed.
 pub fn consistency(first: Date, plan: [bool; 7], ws: &[Workout], today: Date, since: Option<Date>) -> Month {
+    consistency_off(first, plan, ws, today, since, &|_| false)
+}
+
+/// [`consistency`] with holidays: a day `off` says is one is [`DayMark::Holiday`] when nothing was
+/// done, and is off the plan either way, so a trip never reads as missed.
+pub fn consistency_off(first: Date, plan: [bool; 7], ws: &[Workout], today: Date, since: Option<Date>, off: &dyn Fn(Date) -> bool) -> Month {
     let first = first.first_of_month();
     let lead = first.weekday().to_monday_zero_offset() as usize;
     let mut cells = vec![DayMark::Outside; lead];
@@ -143,10 +167,12 @@ pub fn consistency(first: Date, plan: [bool; 7], ws: &[Workout], today: Date, si
     let mut d = first;
     while d.month() == first.month() && d.year() == first.year() {
         let on = ws.iter().filter(|w| w.date == d).min_by_key(|w| w.id);
-        let is_plan = plan[d.weekday().to_monday_zero_offset() as usize] && since.is_none_or(|s| d >= s);
+        let away = off(d);
+        let is_plan = plan[d.weekday().to_monday_zero_offset() as usize] && since.is_none_or(|s| d >= s) && !away;
         let mark = match on {
             Some(w) if w.deload => DayMark::Deload(w.id),
             Some(w) => DayMark::Trained(w.id),
+            None if away => DayMark::Holiday,
             None if d >= today => DayMark::Ahead,
             None if is_plan => DayMark::Missed,
             None => DayMark::Rest,

@@ -236,3 +236,21 @@ fn the_gallery_runs_by_month_front_side_back() {
     assert_eq!(m[0].count, 4);
     assert_eq!(gallery_by_month(&p, true)[0].tiles.len(), 4);
 }
+
+#[test]
+fn a_holiday_is_its_own_day_and_breaks_no_streak() {
+    let today = date(2026, 12, 2);
+    let away = |d: Date| (date(2026, 11, 9)..=date(2026, 11, 22)).contains(&d);
+    // Workouts in the weeks of Oct 26, Nov 2, then away two weeks, then Nov 23 and Nov 30.
+    let ds = [date(2026, 10, 27), date(2026, 11, 3), date(2026, 11, 24), date(2026, 12, 1)];
+    assert_eq!(streak_weeks(&ds, today), Streak { current: 2, best: 2 });
+    assert_eq!(streak_weeks_off(&ds, today, &|m| away(m) && away(days(m, 6))), Streak { current: 4, best: 4 }, "the trip neither counts nor breaks it");
+    // The month: the trip's planned days are holidays, off the count.
+    let m = consistency_off(date(2026, 11, 1), PLAN, &[], today, None, &away);
+    let plain = consistency(date(2026, 11, 1), PLAN, &[], today, None);
+    let lead = date(2026, 11, 1).weekday().to_monday_zero_offset() as usize;
+    assert_eq!(m.cells[lead + 9], DayMark::Holiday, "Nov 10");
+    assert_eq!(m.cells[lead + 14], DayMark::Holiday, "a rest day of the trip is a holiday too");
+    let trip_plan_days = (9..=22).filter(|i| PLAN[date(2026, 11, *i as i8).weekday().to_monday_zero_offset() as usize]).count() as u32;
+    assert_eq!(m.planned, plain.planned - trip_plan_days);
+}
