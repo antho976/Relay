@@ -268,6 +268,8 @@ pub struct App {
     pub snack: Option<Snack>,
     /// The Cardio tab's state.
     pub cardio: crate::cardio::Local,
+    /// The Academy's opening slot, turning through its featured lessons.
+    pub hub: crate::academy::Hub,
     /// The cardio log sheet, while it is open (over the tabs or History).
     pub clog: Option<crate::cardio_log::Sheet>,
     /// A cardio session asked of the worker for its sheet.
@@ -373,6 +375,7 @@ impl App {
             checkin_later: None,
             snack: None,
             cardio: crate::cardio::Local::default(),
+            hub: crate::academy::Hub::default(),
             clog: None,
             want_cardio: None,
             profile: crate::profile::Local::default(),
@@ -1511,6 +1514,7 @@ impl App {
         let health = self.health.clone();
         let pdata = self.pdata.clone();
         let mut academy_act = None;
+        let mut academy_wake = None;
         let coach_data = self.coach_data().cloned();
         let offer = self.offer_checkin();
         let when = self.clock.when(self.last_ns);
@@ -1651,8 +1655,9 @@ impl App {
                     }
                     Tab::Academy => {
                         let d = crate::academy::Data { reads: train.academy.as_deref(), coach: train.coach.as_deref() };
-                        let (h, act) = crate::academy::tab(&mut cx, d);
+                        let (h, act, wake) = crate::academy::tab(&mut cx, d, &mut self.hub, now);
                         academy_act = act;
+                        academy_wake = wake;
                         h
                     }
                     Tab::Profile => {
@@ -1823,7 +1828,7 @@ impl App {
                 None => {}
             }
         }
-        let mut next_at = None;
+        let mut next_at: Option<u64> = academy_wake;
         // A sync due later (a quiet five seconds after an edit, a finish, a retry): a frame then.
         if let Some(at) = self.sync.wake_at() {
             let at = now + ((at - now_ms).max(0) as u64) * 1_000_000;
@@ -2207,8 +2212,14 @@ impl App {
         let pending_reveal = on_workout && self.focus.reveal && self.focus.id.is_some();
         let mut switched = self.showing() != showing;
         if tabs && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() {
+            let fresh = match &self.state {
+                Some(State::Ready { train, .. }) => crate::academy::badge(crate::academy::Data { reads: train.academy.as_deref(), coach: train.coach.as_deref() }),
+                _ => 0,
+            };
             let mut cx = crate::cx!(self);
-            if let Some(i) = kit::tabs(&mut cx, tab) {
+            let hit = kit::tabs(&mut cx, tab);
+            kit::tab_badge(&mut cx, Tab::Academy as usize, fresh);
+            if let Some(i) = hit {
                 self.tab = Tab::ALL[i];
                 self.ui.reset();
             }

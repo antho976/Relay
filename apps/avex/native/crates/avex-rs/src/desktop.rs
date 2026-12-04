@@ -29,7 +29,7 @@
 //!   `--demo academy` is the coach's demo with the Academy part read (nine lessons, the course at
 //!   three of seven) and `--demo academy-zero` a fresh one (a week of history, no lesson read, no
 //!   coach change yet). The Academy's steps: `academy` (the tab), `lesson:ID` (a lesson open, a
-//!   retired id too), `tap:NAME` on its controls (`for-you`, `course-next`, `track:training`,
+//!   retired id too), `tap:NAME` on its controls (`featured`, a row's `lesson:ID`,
 //!   `next`, `previous`, `figure-slider:N`, `lesson:ID` on the Coach page, `lesson:buy-heavier` on
 //!   the Gear page), and `scroll:N`.
 //! - `--demo watch` (stage 9): `--demo profile` with five weeks of Health Connect readings brought

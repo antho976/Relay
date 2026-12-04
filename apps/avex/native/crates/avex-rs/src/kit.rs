@@ -438,6 +438,26 @@ pub fn tabs(cx: &mut Ctx, on: usize) -> Option<usize> {
     hit.filter(|i| *i != on)
 }
 
+/// A count on tab `i`'s glyph (the Academy's new lessons), filled red with dark ink; nothing at
+/// zero. Draw it after [`tabs`], over the bar: it takes no tap.
+pub fn tab_badge(cx: &mut Ctx, i: usize, n: usize) {
+    if n == 0 {
+        return;
+    }
+    let saved = cx.c.dy;
+    cx.c.dy = 0.0;
+    let y = tabs_area(cx.c)[1];
+    let iw = WIDTH / TABS.len() as f32;
+    let (bx, by) = (iw * i as f32 + iw / 2.0 + 11.0, y + TAB_PAD_TOP + 1.0);
+    let s = ty::lab_s().face(crate::draw::Weight::MonoMedium).color(t::ON_ACCENT).center();
+    let words = if n > 9 { "9+".to_string() } else { n.to_string() };
+    let r = 8.0f32.max(cx.c.measure(&words, s) / 2.0 + 4.0);
+    cx.c.circle(bx, by, r + 2.0, t::GROUND);
+    cx.c.circle(bx, by, r, t::ACCENT);
+    cx.c.text(&words, bx, by - s.lh() / 2.0, s);
+    cx.c.dy = saved;
+}
+
 /// Room over a tab's glyph, and between the glyph and its label.
 const TAB_PAD_TOP: f32 = 11.0;
 const TAB_GAP: f32 = 5.0;

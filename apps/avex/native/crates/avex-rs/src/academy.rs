@@ -5,7 +5,7 @@
 //! lesson. A lesson is marked opened when the reader opens and finished when its end is on screen
 //! (`lesson_event`, through the worker).
 
-use crate::draw::{Canvas, Rgba, Text, WIDTH};
+use crate::draw::{Canvas, Text, WIDTH};
 use crate::kit::{Col, Ctx};
 use crate::sketch::{self, Sketch};
 use crate::store::Cmd;
@@ -73,7 +73,6 @@ pub enum Act {
     Open(&'static str),
 }
 
-
 /// Words in capitals with a drawn arrow after them (the faces have no "→"): a link. Its width.
 pub fn link(c: &mut Canvas, words: &str, x: f32, y: f32, max_w: f32, style: Text, back: bool) -> f32 {
     let size = style.size * 1.25;
@@ -89,150 +88,221 @@ pub fn link(c: &mut Canvas, words: &str, x: f32, y: f32, max_w: f32, style: Text
     w + gap + size
 }
 
-/// "Your gear · 5 min".
-fn meta(l: &Lesson) -> String {
-    upper(&format!("{} · {} min", l.track.name(), l.minutes()))
+/// How many lessons the opening drawing turns through (Kotlin `FEATURE_CAP`).
+pub const FEATURE_CAP: usize = 4;
+/// How long one lesson holds the opening slot (Kotlin `FEATURE_HOLD_MS`): time to read its title
+/// and answer under the drawing.
+pub const HOLD_NS: u64 = 10_000_000_000;
+
+/// The opening slot's turn: which featured lesson shows, since when, and the tab's last frame. A
+/// tab left for longer than a turn starts again on the first lesson. It holds still while the page
+/// is scrolled or a finger is down, so nothing below it moves under a reader.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Hub {
+    shown: usize,
+    at: Option<u64>,
+    last: u64,
 }
 
-/// The tab. Returns its height and what was tapped.
-pub fn tab(cx: &mut Ctx, d: Data) -> (f32, Option<Act>) {
+impl Hub {
+    /// Which of `n` featured lessons shows at `now`, and when the next one is due (`None` while
+    /// held or with one lesson).
+    pub fn turn(&mut self, now: u64, n: usize, hold: bool) -> (usize, Option<u64>) {
+        let gone = now.saturating_sub(self.last) > HOLD_NS + 2_000_000_000 || now < self.last;
+        if self.at.is_none() || gone {
+            self.shown = 0;
+            self.at = Some(now);
+        }
+        self.last = now;
+        if n < 2 {
+            self.shown = 0;
+            return (0, None);
+        }
+        self.shown %= n;
+        let mut at = self.at.unwrap_or(now);
+        if hold {
+            self.at = Some(now);
+            return (self.shown, None);
+        }
+        while now >= at + HOLD_NS {
+            self.shown = (self.shown + 1) % n;
+            at += HOLD_NS;
+        }
+        self.at = Some(at);
+        (self.shown, Some(at + HOLD_NS))
+    }
+}
+
+impl<'a> Data<'a> {
+    /// New for you (Kotlin `isNew`): the coach's changes point to it and it has not been opened.
+    /// The tab's badge counts these.
+    pub fn fresh(&self) -> Vec<&'static Lesson> {
+        let events = self.events();
+        self.for_you().into_iter().map(|f| f.lesson).filter(|l| !ac::state_of(l.id, events).opened).collect()
+    }
+
+    /// The lessons the page opens on, in order (Kotlin `featured`): what the coach points to, then
+    /// what has not been opened, in page order; with everything opened, each track's first.
+    pub fn featured(&self) -> Vec<&'static Lesson> {
+        let events = self.events();
+        let states = ac::states(events);
+        let mut out: Vec<&'static Lesson> = self.for_you().into_iter().map(|f| f.lesson).collect();
+        for (i, l) in ac::LESSONS.iter().enumerate() {
+            if out.len() >= FEATURE_CAP {
+                break;
+            }
+            if !states[i].opened && !out.iter().any(|x| x.id == l.id) {
+                out.push(l);
+            }
+        }
+        if out.is_empty() {
+            out.extend(Track::ALL.iter().filter_map(|t| ac::by_track(*t).next()));
+        }
+        out.truncate(FEATURE_CAP);
+        out
+    }
+}
+
+/// The badge on the Academy tab: lessons new for you.
+pub fn badge(d: Data) -> usize {
+    d.fresh().len()
+}
+
+/// A track's one line under its name (Kotlin `chapterLine`; Your gear is new).
+pub fn track_line(t: Track) -> &'static str {
+    match t {
+        Track::Training => "How lifting works. Best read in order.",
+        Track::Coach => "What the coach decides, and how to overrule it.",
+        Track::Cardio => "Conditioning that helps your lifting.",
+        Track::Gear => "Training with the weights you own.",
+    }
+}
+
+/// The opening drawing's box, and a row's tile (Kotlin `THUMB_WIDTH`, its padding 6 and 8).
+pub const FEATURE_H: f32 = 220.0;
+pub const THUMB_W: f32 = 84.0;
+pub const THUMB_H: f32 = (THUMB_W - 12.0) * sketch::BOX_H / sketch::BOX_W + 16.0;
+
+/// "NEW", filled red with dark ink, at (`x`, `y`). Its width and height.
+fn new_tag(c: &mut Canvas, x: f32, y: f32) -> (f32, f32) {
+    let s = ty::lab_s().face(crate::draw::Weight::MonoMedium).color(t::ON_ACCENT);
+    let w = c.measure("NEW", s) + 10.0;
+    let h = s.lh() + 4.0;
+    c.rect(x, y, w, h, 2.0, t::ACCENT);
+    c.text("NEW", x + 5.0, y + 2.0, s);
+    (w, h)
+}
+
+/// The tab: the masthead, the opening drawing turning through the featured lessons, then each
+/// track with its lessons as rows. Returns its height, what was tapped and when the opening slot
+/// turns next.
+pub fn tab(cx: &mut Ctx, d: Data, hub: &mut Hub, now: u64) -> (f32, Option<Act>, Option<u64>) {
     let mut act = None;
     let events = d.events();
     let rules = d.rules();
+    let states = ac::states(events);
+    let fresh: Vec<&str> = d.fresh().iter().map(|l| l.id).collect();
+    let for_you: Vec<&str> = d.for_you().iter().map(|f| f.lesson.id).collect();
     let mut col = Col::page(crate::train::TOP);
     col.text(cx.c, "Academy", ty::display().size_to(44.0));
     col.gap(8.0);
-    let read = ac::states(events).iter().filter(|s| s.finished).count();
-    col.text(cx.c, &upper(&format!("{} lessons · {read} read", ac::LESSONS.len())), ty::lab_m().size_to(12.0));
-
-    // For you: the lessons the coach's recent changes point to.
-    let fy = d.for_you();
-    if let Some(first) = fy.first() {
-        col.gap(32.0);
-        col.pair(cx.c, &upper("For you"), ty::lab_l(), &upper(first.reason), ty::lab_m().size_to(12.0));
-        col.gap(18.0);
-        if card(cx, &mut col, first.lesson, &rules) {
-            act = Some(Act::Open(first.lesson.id));
-        }
-        for f in fy.iter().skip(1).take(2) {
-            col.gap(14.0);
-            if also(cx, &mut col, f) {
-                act = Some(Act::Open(f.lesson.id));
-            }
-        }
+    let minutes: u32 = ac::LESSONS.iter().map(|l| l.minutes()).sum();
+    let mut line = format!("{} lessons · {minutes} min of reading", ac::LESSONS.len());
+    if !fresh.is_empty() {
+        line += &format!(" · {} new for you", fresh.len());
     }
+    col.text(cx.c, &line, ty::b_m().color(t::MUTED));
 
-    // The course.
-    col.gap(36.0);
-    let course = ac::course();
-    let states = ac::states(events);
-    let done = course.iter().enumerate().filter(|(i, _)| states[*i].finished).count();
-    col.pair(cx.c, &upper("The course"), ty::lab_l(), &upper(&format!("{done} of {}", course.len())), ty::lab_m().size_to(12.0));
-    col.gap(16.0);
-    let next = ac::next_course(events);
-    let cells: Vec<Rgba> = (0..course.len())
-        .map(|i| if states[i].finished { t::INK } else if next.is_some_and(|(n, _)| n == i) { t::ACCENT } else { t::TRACK })
-        .collect();
-    let my = col.take(4.0);
-    crate::kit::meter(cx.c, col.x, my, col.w, 4.0, 5.0, &cells);
-    col.gap(22.0);
-    match next {
-        Some((i, l)) => {
-            let top = col.y;
-            let ts = ty::t_l().size_to(16.5);
-            let rw = 70.0;
-            let h1 = cx.c.para(&format!("{} · {}", i + 1, l.title), col.x, top, col.w - rw - 10.0, ts, 2);
-            let sub = if done == 0 && !states[i].opened { "start here" } else { "picks up where you stopped" };
-            let ss = ty::b_m().size_to(14.0).color(t::MUTED);
-            cx.c.text(&format!("{} min · {sub}", l.minutes()), col.x, top + h1 + 4.0, ss);
-            let h = h1 + 4.0 + ss.lh();
-            let rs = ty::lab_m().size_to(12.0).color(t::ACCENT);
-            let rw = cx.c.measure("READ", rs) + 6.0 + rs.size * 1.25;
-            link(cx.c, "Read", col.x + col.w - rw, top + (h - rs.lh()) / 2.0, rw + 1.0, rs, false);
-            cx.mark("course-next", col.x, top - 8.0, col.w, h + 16.0);
-            if cx.tap(col.x, top - 8.0, col.w, h + 16.0) {
-                act = Some(Act::Open(l.id));
-            }
-            col.y = top + h;
-        }
-        None => {
-            col.para(cx.c, "All seven read. Each one stays open from the tracks below.", ty::b_m().color(t::MUTED), 2);
-        }
-    }
-
-    // The tracks: a tap opens the track's first lesson not finished (or its first).
-    col.gap(40.0);
-    col.text(cx.c, &upper("Tracks"), ty::lab_l());
-    for tr in Track::ALL {
-        col.gap(20.0);
-        let (n, all) = ac::track_progress(tr, events);
+    // The opening drawing, its title, its answer, and the line under them, turning while the page
+    // is at its top.
+    let feat = d.featured();
+    let hold = cx.c.dy < -1.0 || cx.ui.finger().is_some();
+    let (at, wake) = hub.turn(now, feat.len(), hold);
+    if let Some(l) = feat.get(at).copied() {
+        col.gap(28.0);
+        let title = ty::h_m().size_to(30.0);
+        let sum = ty::b_l().size_to(17.0).color(t::MUTED);
+        let meta = ty::lab_m().size_to(12.0);
         let top = col.y;
-        let name = ty::t_l().size_to(16.5);
-        cx.c.text(tr.name(), col.x, top, name);
-        let rs = ty::lab_m().size_to(12.0);
-        cx.c.text(&upper(&format!("{n} of {all} read")), col.x + col.w, top + (name.lh() - rs.lh()) / 2.0, rs.right());
-        let by = top + name.lh() + 10.0;
-        cx.c.rect(col.x, by, col.w, 4.0, 2.0, t::TRACK);
-        let f = n as f32 / all.max(1) as f32;
-        cx.c.rect(col.x, by, (col.w * f).max(4.0), 4.0, 2.0, if n == 0 { t::TRACK.mix(t::MUTED, 0.5) } else { t::MUTED });
-        let h = by + 4.0 - top;
-        let id = format!("track:{}", tr.name().to_lowercase().replace(' ', "-"));
-        cx.mark(id, col.x, top - 8.0, col.w, h + 16.0);
-        if cx.tap(col.x, top - 8.0, col.w, h + 16.0) {
-            let pick = ac::by_track(tr).zip(ac::LESSONS.iter().enumerate().filter(|(_, l)| l.track == tr).map(|(i, _)| i)).find(|(_, i)| !states[*i].finished);
-            let l = pick.map(|(l, _)| l).or_else(|| ac::by_track(tr).next());
-            if let Some(l) = l {
-                act = Some(Act::Open(l.id));
-            }
+        let pill_h = ty::t_s().lh() + 12.0;
+        let h = FEATURE_H + 18.0 + cx.c.para_h(l.title, col.w, title, 3) + 8.0 + cx.c.para_h(&rules.text(l.summary), col.w, sum, 5) + 14.0 + pill_h;
+        if let Some(s) = crate::sketches::for_lesson(l.id) {
+            sketch::draw(cx.c, &format!("hero:{}", l.id), &s, col.x, top, col.w, FEATURE_H, sketch::FULL);
+        }
+        let mut y = top + FEATURE_H + 18.0;
+        y += cx.c.para(l.title, col.x, y, col.w, title, 3) + 8.0;
+        y += cx.c.para(&rules.text(l.summary), col.x, y, col.w, sum, 5) + 14.0;
+        // ● FOR YOU   2 OF 4 · 2 MIN   (Read)
+        let mid = y + pill_h / 2.0;
+        let mut x = col.x;
+        if for_you.contains(&l.id) {
+            cx.c.circle(x + 3.0, mid, 3.0, t::ACCENT);
+            x += 12.0;
+            x += cx.c.text(&upper("For you"), x, mid - meta.lh() / 2.0, meta.color(t::MUTED)) + 16.0;
+        }
+        let place = if feat.len() > 1 { format!("{} of {} · ", at + 1, feat.len()) } else { String::new() };
+        x += cx.c.text(&upper(&format!("{place}{} min", l.minutes())), x, mid - meta.lh() / 2.0, meta) + 16.0;
+        // The page's one filled key: open this lesson.
+        let ps = ty::t_s().color(t::ON_ACCENT);
+        let pw = cx.c.measure("Read", ps) + 32.0;
+        let pressed = cx.pressed(col.x, top, col.w, h);
+        cx.c.rect(x, y, pw, pill_h, pill_h / 2.0, if pressed { t::ACCENT.mix(t::INK, 0.12) } else { t::ACCENT });
+        cx.c.text("Read", x + pw / 2.0, y + 6.0, ps.center());
+        cx.mark("featured", col.x, top, col.w, h);
+        if cx.tap(col.x, top, col.w, h) {
+            act = Some(Act::Open(l.id));
         }
         col.y = top + h;
     }
-    (col.y + 40.0, act)
-}
 
-/// "For you"'s card: the lesson's drawing, its title, its one line, its track and time.
-fn card(cx: &mut Ctx, col: &mut Col, l: &'static Lesson, rules: &Rules) -> bool {
-    let pad = 14.0;
-    let thumb = 64.0;
-    let tx = col.x + pad + thumb + 16.0;
-    let tw = col.x + col.w - pad - tx;
-    let title = ty::t_l().size_to(16.0);
-    let sum = ty::b_m().size_to(13.5).color(t::MUTED);
-    let meta_s = ty::lab_m();
-    let summary = rules.text(l.summary);
-    let th = cx.c.para_h(l.title, tw, title, 2);
-    let sh = cx.c.para_h(&summary, tw, sum, 3);
-    let inner = th + 4.0 + sh + 6.0 + meta_s.lh();
-    let h = (inner + 2.0 * pad + 8.0).max(thumb + 2.0 * pad);
-    let top = col.y;
-    let pressed = cx.pressed(col.x, top, col.w, h);
-    cx.c.rect(col.x, top, col.w, h, 12.0, if pressed { t::TILE2 } else { t::TILE });
-    let ty0 = top + (h - thumb) / 2.0;
-    cx.c.rect(col.x + pad, ty0, thumb, thumb, 8.0, t::GROUND);
-    if let Some(s) = crate::sketches::for_lesson(l.id) {
-        sketch::draw(cx.c, &format!("thumb:{}", l.id), &s, col.x + pad + 6.0, ty0 + 6.0, thumb - 12.0, thumb - 12.0, sketch::THUMB);
+    // Each track: its name, its line, then its lessons in page order (Training's is its reading
+    // order). A lesson opened steps back to muted, the visited-link convention.
+    for tr in Track::ALL {
+        col.gap(40.0);
+        col.text(cx.c, &upper(tr.name()), ty::lab_l().size_to(16.0).color(t::NAME_QUIET));
+        col.gap(2.0);
+        col.text(cx.c, track_line(tr), ty::b_m().size_to(13.5).color(t::MUTED));
+        col.gap(8.0);
+        for (i, l) in ac::LESSONS.iter().enumerate().filter(|(_, l)| l.track == tr) {
+            if row(cx, &mut col, l, &rules, states[i].opened, fresh.contains(&l.id)) {
+                act = Some(Act::Open(l.id));
+            }
+        }
     }
-    let y0 = top + (h - inner) / 2.0;
-    cx.c.para(l.title, tx, y0, tw, title, 2);
-    cx.c.para(&summary, tx, y0 + th + 4.0, tw, sum, 3);
-    cx.c.text(&meta(l), tx, y0 + th + 4.0 + sh + 6.0, meta_s);
-    cx.mark("for-you", col.x, top, col.w, h);
-    let tapped = cx.tap(col.x, top, col.w, h);
-    col.y = top + h;
-    tapped
+    (col.y + 40.0, act, wake)
 }
 
-/// A second or third "For you" lesson: its title and why, one line each.
-fn also(cx: &mut Ctx, col: &mut Col, f: &ac::ForYou) -> bool {
+/// One lesson's row: its miniature on a tile, its title, its answer, NEW and its minutes. The
+/// whole row is the tap.
+fn row(cx: &mut Ctx, col: &mut Col, l: &'static Lesson, rules: &Rules, opened: bool, fresh: bool) -> bool {
+    let pad = 12.0;
+    let tx = col.x + THUMB_W + 16.0;
+    let tw = col.x + col.w - tx;
+    let title = ty::t_l().size_to(16.0).color(if opened { t::MUTED } else { t::INK });
+    let sum = ty::b_m().size_to(13.0).line(1.4).color(if opened { t::CAP } else { t::MUTED });
+    let meta = ty::lab_m();
+    let summary = rules.text(l.summary);
     let top = col.y;
-    let ts = ty::t_m();
-    let rs = ty::lab_m();
-    cx.c.text_fit(f.lesson.title, col.x, top, col.w - 30.0, ts);
-    cx.c.text(&upper(f.reason), col.x, top + ts.lh() + 2.0, rs);
-    let h = ts.lh() + 2.0 + rs.lh();
-    cx.c.icon("chevron-right", col.x + col.w - 8.0, top + h / 2.0, 18.0, t::CAP);
-    cx.mark(format!("for-you:{}", f.lesson.id), col.x, top - 6.0, col.w, h + 12.0);
-    let tapped = cx.tap(col.x, top - 6.0, col.w, h + 12.0);
+    let th = cx.c.para_h(l.title, tw, title, 2);
+    let sh = cx.c.para_h(&summary, tw, sum, 5);
+    let inner = th + 4.0 + sh + 8.0 + meta.lh();
+    let h = inner.max(THUMB_H + 2.0) + 2.0 * pad;
+    let y0 = top + pad;
+    cx.c.rect(col.x, y0 + 2.0, THUMB_W, THUMB_H, 12.0, if cx.pressed(col.x, top, col.w, h) { t::TILE2 } else { t::TILE });
+    if let Some(s) = crate::sketches::thumb(l.id) {
+        sketch::draw(cx.c, &format!("thumb:{}", l.id), &s, col.x + 6.0, y0 + 2.0 + 8.0, THUMB_W - 12.0, THUMB_H - 16.0, sketch::THUMB);
+    }
+    cx.c.para(l.title, tx, y0, tw, title, 2);
+    cx.c.para(&summary, tx, y0 + th + 4.0, tw, sum, 5);
+    let my = y0 + th + 4.0 + sh + 8.0;
+    let mut mx = tx;
+    if fresh {
+        let (w, _) = new_tag(cx.c, mx, my + (meta.lh() - (ty::lab_s().lh() + 4.0)) / 2.0);
+        mx += w + 10.0;
+    }
+    cx.c.text(&upper(&format!("{} min", l.minutes())), mx, my, meta);
+    cx.mark(format!("lesson:{}", l.id), col.x, top, col.w, h);
+    let tapped = cx.tap(col.x, top, col.w, h);
     col.y = top + h;
     tapped
 }
