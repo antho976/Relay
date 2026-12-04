@@ -343,7 +343,7 @@ fn preview(cx: &mut Ctx, pv: &Preview, y0: f32) -> f32 {
                 cx.c.rect(cxk, y, cw, 28.0, 3.0, t::accent_wash());
                 cx.c.outline(cxk, y, cw, 28.0, 3.0, t::HAIR, t::accent());
             }
-            Some(Mark::Rest) | Some(Mark::RestToday) => {}
+            Some(Mark::Rest) | Some(Mark::RestToday) | Some(Mark::Unset) => {}
             Some(Mark::Planned) | Some(Mark::Missed) => cx.c.rect(cxk, y, cw, 28.0, 3.0, t::track()),
             Some(_) => cx.c.rect(cxk, y, cw, 28.0, 3.0, t::CAP),
             // No week yet: the design's own sample.

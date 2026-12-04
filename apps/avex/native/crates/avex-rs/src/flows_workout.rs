@@ -1363,6 +1363,15 @@ fn a_note_template_starts_the_note_and_then_its_next_line() {
     for tpl in NOTE_TEMPLATES {
         assert!(t.has(&format!("note-tpl:{tpl}")), "{tpl}: {:?}", t.names());
     }
+    // Each chip is 48 units to the finger, and no two share a point.
+    let rects: Vec<[f32; 4]> = t.a.ui.marks.iter().filter(|m| m.0.starts_with("note-tpl:")).map(|m| m.1).collect();
+    assert!(rects.iter().all(|r| r[3] >= 48.0), "{rects:?}");
+    for (i, a) in rects.iter().enumerate() {
+        for b in &rects[i + 1..] {
+            let apart = a[0] + a[2] <= b[0] + 0.01 || b[0] + b[2] <= a[0] + 0.01 || a[1] + a[3] <= b[1] + 0.01 || b[1] + b[3] <= a[1] + 0.01;
+            assert!(apart, "{a:?} and {b:?} overlap");
+        }
+    }
     t.press("note-tpl:form felt:");
     let ex = t.a.wk.shown.clone().unwrap();
     assert!(t.a.focus.is(&format!("note:{ex}")), "the note has the keyboard");

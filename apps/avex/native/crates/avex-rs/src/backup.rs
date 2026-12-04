@@ -378,18 +378,21 @@ pub fn summary(d: &Done, first_ms: Option<i64>) -> Summary {
         left.push(format!("{n} lift{} you added by hand", if n == 1 { "" } else { "s" }));
     }
     if r.orphans_dropped > 0 {
-        left.push(format!("{} rows that named no workout", r.orphans_dropped));
+        let n = r.orphans_dropped;
+        left.push(if n == 1 { "1 row that named no workout".to_string() } else { format!("{n} rows that named no workout") });
     }
     if !r.settings_dropped.is_empty() {
-        left.push(format!("{} settings Avex RS has no use for", r.settings_dropped.len()));
+        let n = r.settings_dropped.len();
+        left.push(if n == 1 { "1 setting Avex RS has no use for".to_string() } else { format!("{n} settings Avex RS has no use for") });
     }
     if !left.is_empty() {
         lines.push(format!("Left out: {}.", left.join(", ")));
     }
     if !r.plates_not_whole.is_empty() {
+        let n = r.plates_not_whole.len();
         lines.push(format!(
-            "{} stack sets are not a whole number of plates at {} lb a plate.",
-            r.plates_not_whole.len(),
+            "{} a whole number of plates at {} lb a plate.",
+            if n == 1 { "1 stack set is not".to_string() } else { format!("{n} stack sets are not") },
             relay_gym::units::trim_decimal(r.plate_lb)
         ));
     }
@@ -397,9 +400,8 @@ pub fn summary(d: &Done, first_ms: Option<i64>) -> Summary {
         lines.push("Sessions, sets, volume and records match what Avex stored.".into());
     } else {
         lines.push(format!(
-            "{} figure{} differ from what Avex stored. Avex: {} sessions, {} sets, {} records; Avex RS: {} sessions, {} sets, {} records.",
-            r.mismatches.len(),
-            if r.mismatches.len() == 1 { "" } else { "s" },
+            "{} from what Avex stored. Avex: {} sessions, {} sets, {} records; Avex RS: {} sessions, {} sets, {} records.",
+            if r.mismatches.len() == 1 { "1 figure differs".to_string() } else { format!("{} figures differ", r.mismatches.len()) },
             r.kotlin.sessions,
             r.kotlin.sets,
             r.kotlin.prs,

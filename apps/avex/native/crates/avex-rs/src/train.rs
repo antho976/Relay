@@ -145,6 +145,10 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
         );
         day_mark(cx.c, x, my + MARK_BOX / 2.0, *mark);
     }
+    if let Some(n) = d.week_note {
+        col.gap(gap::ANSWER);
+        col.para(cx.c, n, ty::b_s().size_to(13.0).color(t::MUTED), 2);
+    }
 
     // Two readings.
     col.gap(gap::SECTION);
@@ -201,6 +205,7 @@ fn day_mark(c: &mut Canvas, x: f32, y: f32, mark: Mark) {
         Mark::Today => c.outline(x - 8.0, y - 8.0, 16.0, 16.0, 8.0, 2.0, t::accent()),
         Mark::Planned => c.outline(x - 6.0, y - 6.0, 12.0, 12.0, 6.0, 1.5, t::CAP),
         Mark::Missed => c.outline(x - 6.0, y - 6.0, 12.0, 12.0, 6.0, 1.5, t::DIM),
+        Mark::Unset => c.circle(x, y, 2.5, t::DIM),
         Mark::Rest => c.icon("moon", x, y, 16.0, t::CAP),
         Mark::Holiday => c.icon("sun", x, y, 16.0, t::CAP),
         Mark::RestToday => c.icon("moon", x, y, 16.0, t::INK),

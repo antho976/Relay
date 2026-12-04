@@ -11,7 +11,8 @@
 //!   `swap-week`, `hold`, `ramp`, `add`, `chart` (the strip's sheet), `video` (the link is printed,
 //!   never opened), `swap-week-first` (the lift swapped for every week, for "Back to"); `all-rated`
 //!   (as `all`, the effort row answered on every lift but the first), `build` (the first run's key),
-//!   `feed` (the notifications feed behind Train's bell); typing: `field:ID` (`w`, `r`, `edit:w`, `edit:r`, `note`,
+//!   `feed` (the notifications feed behind Train's bell), `pick:PATH` (the file picker answered
+//!   with the backup ZIP at PATH: the first run's import, or Settings' after its confirm); typing: `field:ID` (`w`, `r`, `edit:w`, `edit:r`, `note`,
 //!   `session-note`, `search`, `ramp`) gives a field the keyboard, empty, `keys:TEXT` types into it
 //!   and `enter` presses Enter; `scroll:N` scrolls N units.
 //! - `--data DIR`: the folder `avex.db` lives in (default `$XDG_DATA_HOME/avex-rs`, else
@@ -437,6 +438,17 @@ fn shot(args: &[String], out: &str, clock: Clock, source: Source) -> Result<(), 
             }),
             // Train's bell: the notifications feed.
             "feed" => app.open_feed(),
+            // `pick:PATH`: the file picker's answer, as the shell hands it over: a copy of the
+            // ZIP at PATH (the app deletes what it is given), then the import, read to its end.
+            s if s.starts_with("pick:") => {
+                let from = PathBuf::from(&s[5..]);
+                let copy = std::env::temp_dir().join(format!("avex-rs-picked-{}.zip", std::process::id()));
+                std::fs::copy(&from, &copy).map_err(|e| format!("--then {s}: {e}"))?;
+                app.picked(Some(copy), None);
+                if !app.settle_store(wait) {
+                    return Err("the store did not answer in 30 s".into());
+                }
+            }
             // Settings' Appearance page.
             "appearance" => {
                 app.open_settings();

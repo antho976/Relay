@@ -140,6 +140,9 @@ pub enum Mark {
     Missed,
     /// A day of a holiday set, nothing done: the sun (not a miss, not owed).
     Holiday,
+    /// A day with nothing set, in a week with no training days picked: a dim dot. Not a rest day,
+    /// since no day was planned to rest from.
+    Unset,
     /// A rest day: the moon.
     Rest,
     /// Today, a rest day: the moon in ink.
@@ -209,6 +212,8 @@ pub struct Train {
     pub key_words: &'static str,
     /// "2 of 4".
     pub week_count: String,
+    /// Said once under the week when no training days are picked ([`NO_WEEK`]); `None` otherwise.
+    pub week_note: Option<&'static str>,
     /// Monday first.
     pub week: [(&'static str, Mark); 7],
     pub today: usize,
@@ -301,6 +306,10 @@ pub fn short_date(ms: i64, tz: &TimeZone) -> String {
 }
 
 pub const LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
+/// Under Train's week when the store has no training days (a backup whose week could not be read
+/// from its history, a schedule cleared).
+pub const NO_WEEK: &str = "No training days are set. Pick your days in Settings.";
+
 pub const SHORT: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 pub const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -674,6 +683,8 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
                 Mark::Cardio
             } else if key == Key::Cardio || cardio_planned(i) {
                 Mark::CardioToday
+            } else if s.schedule.is_none() {
+                Mark::Unset
             } else {
                 Mark::RestToday
             }
@@ -681,6 +692,8 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
             Mark::Cardio
         } else if !lifting && i > wd && cardio_planned(i) {
             Mark::CardioPlanned
+        } else if s.schedule.is_none() {
+            Mark::Unset
         } else if !lifting {
             Mark::Rest
         } else if i < wd {
@@ -719,6 +732,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         key,
         key_words,
         week_count: format!("{trained} of {planned}"),
+        week_note: s.schedule.is_none().then_some(NO_WEEK),
         week,
         today: wd,
         coach: s.coach.clone(),

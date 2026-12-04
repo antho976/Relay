@@ -130,7 +130,11 @@ fn a_backup_zip_imports_and_its_photos_and_avatar_are_copied_and_counted() {
     assert!(s.lines.iter().any(|l| l == "2 of 2 photos copied, and the profile picture."), "{:?}", s.lines);
     assert!(s.lines.iter().any(|l| l.starts_with("Left out: 1 unfinished workout")), "{:?}", s.lines);
     // The fixture's session 5 stores one record too many: the summary says the figures differ.
-    assert!(s.lines.iter().any(|l| l.starts_with("1 figure differ")), "{:?}", s.lines);
+    assert!(s.lines.iter().any(|l| l.starts_with("1 figure differs from")), "{:?}", s.lines);
+    // One of a thing reads as one: no "1 rows", no "1 settings", no "1 stack sets are".
+    assert!(s.lines.iter().any(|l| l.contains("1 row that named no workout")), "{:?}", s.lines);
+    assert!(s.lines.iter().any(|l| l.starts_with("1 stack set is not a whole number of plates")), "{:?}", s.lines);
+    assert!(!s.lines.iter().any(|l| l.contains("1 rows") || l.contains("1 settings") || l.contains("1 stack sets")), "{:?}", s.lines);
 }
 
 #[test]
@@ -375,6 +379,27 @@ fn a_backup_with_no_weekdays_gets_its_week_from_when_it_was_trained() {
     let marks: Vec<Mark> = train.week.iter().map(|w| w.1).collect();
     assert!(!matches!(marks[2], Mark::Rest | Mark::RestToday) && !matches!(marks[4], Mark::Rest | Mark::RestToday), "Wednesday and Friday are training days: {marks:?}");
     assert!(matches!(marks[1], Mark::Rest | Mark::Cardio | Mark::CardioPlanned), "Tuesday is not: {marks:?}");
+}
+
+#[test]
+fn a_week_with_no_training_days_draws_them_unset_and_says_where_to_pick_them() {
+    use crate::today::{Mark, NO_WEEK};
+    let t0 = Temp::new("noweek");
+    let (mut t, data) = imported(&t0, &room_fixture::prefs());
+    t.press("continue");
+    let State::Ready { train, .. } = t.a.state.clone().unwrap() else { panic!("a program") };
+    assert_eq!(train.week_note, None, "a week read from the history needs no word");
+    // The week cleared (as a backup whose days could not be placed leaves it).
+    let mut store = relay_gym::avex::Avex::open(&data.join("avex.db")).unwrap();
+    store.set_setting(relay_gym::avex::SCHEDULE_KEY, "", 1_790_000_000_001).unwrap();
+    drop(store);
+    t.a.send(crate::store::Cmd::Load);
+    t.settle();
+    let State::Ready { train, .. } = t.a.state.clone().unwrap() else { panic!("a program") };
+    assert_eq!(train.week_note, Some(NO_WEEK));
+    assert!(NO_WEEK.contains("Pick your days in Settings"));
+    assert!(train.week.iter().all(|w| !matches!(w.1, Mark::Rest | Mark::RestToday)), "no day is a rest day with none planned: {:?}", train.week);
+    assert!(train.week.iter().filter(|w| w.1 == Mark::Unset).count() >= 4, "{:?}", train.week);
 }
 
 #[test]
