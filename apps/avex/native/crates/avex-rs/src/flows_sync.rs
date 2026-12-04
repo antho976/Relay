@@ -258,6 +258,9 @@ impl T {
     }
 
     fn tap(&mut self, name: &str) {
+        if self.a.ui.marks.iter().all(|m| m.0 != name) && self.a.reveal(name) {
+            self.run();
+        }
         let r = self.a.ui.marks.iter().find(|m| m.0 == name).map(|m| m.1).unwrap_or_else(|| panic!("no {name} on screen: {:?} {:?} {}", self.a.page, self.a.ui.marks.iter().map(|m| &m.0).collect::<Vec<_>>(), self.a.pdata.is_some()));
         let (x, y) = ((r[0] + r[2] / 2.0) * 2.0, (r[1] + r[3] / 2.0) * 2.0);
         crate::clock::pin(self.now);
@@ -673,6 +676,8 @@ fn disconnect_forgets_where_sync_stood_and_leaves_both_copies() {
     assert!(!key.contains("t1"), "the key is gone");
     assert!(!t.view().connected);
     t.settings();
+    assert!(t.a.reveal("sync:connect"));
+    t.run();
     assert!(t.a.ui.marks.iter().any(|m| m.0 == "sync:connect"));
     assert_eq!(t.a.frame(t.now), Next::OnInput);
 }

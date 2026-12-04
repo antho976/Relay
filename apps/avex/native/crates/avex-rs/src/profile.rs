@@ -30,6 +30,10 @@ pub struct ProfileData {
     pub data_dir: Option<std::path::PathBuf>,
     /// "From the watch": the last seven dates of Health Connect's readings against the seven before.
     pub watch: relay_gym::health::WatchWeek,
+    /// How many rows of each kind Settings ▸ Your data can clear.
+    pub counts: Vec<(relay_gym::avex::ClearKind, u32)>,
+    /// The gear owned (the Settings index's Gear row).
+    pub gear: relay_gym::gear::Gear,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -54,6 +58,8 @@ pub enum Prog {
 pub enum Undo {
     Weight(Date, f64),
     Photo(i64),
+    /// A group of settings just reset: what they held.
+    Settings(Vec<relay_gym::avex::SettingEdit>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -150,30 +156,9 @@ pub fn arrow_line(c: &mut Canvas, x: f32, y: f32, words: &str, arrow: bool, s: T
     c.text(&upper(rest.trim()), tx, y, s);
 }
 
-/// The red mono tag (Relay design 52's "PR tag": PR, BEST): Geist Mono medium in capitals, dark
-/// ink on the accent, 3-unit corners, padded 5 and 2. Its width and height.
-pub fn tag(c: &mut Canvas, word: &str, x: f32, y: f32) -> (f32, f32) {
-    let s = tag_style();
-    let (w, h) = tag_size(c, word);
-    c.rect(x, y, w, h, 3.0, t::accent());
-    c.text(&upper(word), x + 5.0, y + 2.0, s);
-    (w, h)
-}
-
-/// A tag's width and height before it is drawn.
-pub fn tag_size(c: &mut Canvas, word: &str) -> (f32, f32) {
-    let s = tag_style();
-    (c.measure(&upper(word), s) + 10.0, s.lh() + 4.0)
-}
-
-fn tag_style() -> Text {
-    ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::on_accent())
-}
-
 /// A tag centred on a figure's line: `fx` is where the figure ends, `fy` its top.
 pub fn tag_after(c: &mut Canvas, word: &str, fx: f32, fy: f32, figure: Text) {
-    let (_, h) = tag_size(c, word);
-    tag(c, word, fx + 7.0, fy + (figure.lh() - h) / 2.0 + 1.0);
+    kit::tag(c, fx + 7.0, fy + (figure.lh() - kit::tag_h()) / 2.0 + 1.0, word);
 }
 
 /// The drawings' small mono lines (the change under a figure, "Training since", the legend): 10
@@ -320,13 +305,13 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
         if n > 0 { (format!("+{n}{words}"), true, t::MUTED) } else { (format!("0{words}"), false, t::CAP) }
     };
     let (u0, a0, c0) = wk(life.workouts_week, " this wk");
-    let (u1, a1, c1) = wk(life.sets_week, "");
-    let (u2, a2, c2) = wk(life.records_week, "");
+    let (u1, a1, c1) = wk(life.sets_week, " this wk");
+    let (u2, a2, c2) = wk(life.records_week, " this wk");
     let best = format!("Best {}", streak.best);
     let pr = records_in_30_days(&r.workouts, today) > 0;
     let figs = [life.workouts.to_string(), life.sets.to_string(), life.records.to_string(), streak.current.to_string()];
     let unders = [&u0, &u1, &u2, &best];
-    let tag_w = if pr { 7.0 + tag_size(cx.c, "PR").0 } else { 0.0 };
+    let tag_w = if pr { 7.0 + kit::tag_size(cx.c, "PR").0 } else { 0.0 };
     let widths: Vec<f32> = ["Workouts", "Sets", "Records", "Streak"]
         .iter()
         .enumerate()
@@ -353,8 +338,22 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
     col.y = b0.max(b1).max(b2).max(b3);
     col.gap(40.0);
     // The month against the plan.
-    let m = stats::consistency(today, r.plan, &r.workouts, today, r.plan_since);
-    heading(cx.c, col, "Consistency", FULL_MONTHS[today.month() as usize - 1]);
+    // On a month's first days, before any planned day has come, the grid is last month's: an empty
+    // grid under "no planned day has come yet" says nothing.
+    let mut of = today;
+    let mut m = stats::consistency(today, r.plan, &r.workouts, today, r.plan_since);
+    if m.planned == 0
+        && r.plan.iter().any(|p| *p)
+        && let Ok(last) = today.first_of_month().yesterday()
+    {
+        let before = stats::consistency(last, r.plan, &r.workouts, today, r.plan_since);
+        // Only a month that was trained in: someone a day into the app has no last month to read.
+        if before.hit > 0 {
+            m = before;
+            of = last;
+        }
+    }
+    heading(cx.c, col, "Consistency", FULL_MONTHS[of.month() as usize - 1]);
     col.gap(14.0);
     let line = match (m.planned, m.on_plan_pct()) {
         (0, _) if r.plan.iter().all(|p| !p) => "No weekdays planned · set them in Settings".to_string(),
@@ -382,7 +381,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
         };
         cx.c.rect(x, y, cw, ch, 4.0, fill);
         if let DayMark::Trained(id) | DayMark::Deload(id) = cell {
-            let day = i + 1 - (m.cells.len() - days_in(today));
+            let day = i + 1 - (m.cells.len() - days_in(of));
             cx.mark(format!("day:{day}"), x, y - 2.0, cw, ch + 4.0);
             if cx.tap(x, y - 2.0, cw, ch + 4.0) {
                 act = Some(Act::Session(*id));
@@ -638,9 +637,9 @@ fn lead_full(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str, size: f32, t
     let uw = cx.c.text(unit, X + fw + 8.0, fy + cx.c.baseline(big) - cx.c.baseline(us), us);
     if let Some(word) = tag_word {
         // On the unit's line, as the drawings set a tag beside a figure.
-        let (_, h) = tag_size(cx.c, word);
+        let h = kit::tag_h();
         let base = fy + cx.c.baseline(big);
-        tag(cx.c, word, X + fw + 8.0 + uw + 8.0, base - h + 1.0);
+        kit::tag(cx.c, X + fw + 8.0 + uw + 8.0, base - h + 1.0, word);
         cx.mark(format!("tag:lead:{}", word.to_lowercase()), X + fw + 8.0 + uw + 8.0, fy, 30.0, big.lh());
     }
 }
@@ -729,9 +728,9 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
         let fw = cx.c.measure(&r.figure, fs);
         let mut name_w = 190.0f32;
         if r.record {
-            let (tw, th) = tag_size(cx.c, "PR");
+            let (tw, th) = kit::tag_size(cx.c, "PR");
             let tx = X + 266.0 - fw - 8.0 - tw;
-            tag(cx.c, "PR", tx, y + (rh - th) / 2.0);
+            kit::tag(cx.c, tx, y + (rh - th) / 2.0, "PR");
             cx.mark(format!("tag:lift:{}", r.id), tx, y, tw, rh);
             name_w = name_w.min(tx - X - 10.0);
         }
@@ -825,7 +824,8 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
     col.gap(12.0);
     let bands = stats::muscle_bands(&d.rows.muscle_sets(stats::monday(today)));
     let scale = 24.0;
-    let (tx, tw) = (X + 156.0, 168.0);
+    // The track stops short of the count at the right.
+    let (tx, tw) = (X + 132.0, 148.0);
     let ns = ty::t_m().size_to(17.0);
     for b in &bands {
         let y = col.y;
@@ -994,9 +994,16 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
             red_area(cx, &key, &sm, X + 14.0, cy, W - 28.0, ch);
             cx.c.stroke_path(&key, &sm, X + 14.0, cy, W - 28.0, ch, 2.0, t::accent());
             col.gap(18.0);
+            // The months the 90 days run through, each under its first day.
             let ty0 = col.take(ty::mono_s().lh());
-            for k in 0..=13 {
-                cx.c.text(&k.to_string(), X + 14.0 + (W - 28.0) * k as f32 / 13.0, ty0, ty::mono_s().color(t::CAP).center());
+            let mut day = start;
+            while day <= r.latest {
+                if day.day() == 1 {
+                    let at = (day - start).get_days() as f32 / 90.0;
+                    cx.c.text(crate::today::MONTHS[day.month() as usize - 1], X + 14.0 + (W - 28.0) * at, ty0, ty::mono_s().color(t::CAP));
+                }
+                let Ok(next) = day.tomorrow() else { break };
+                day = next;
             }
         }
         None => {

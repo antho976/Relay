@@ -449,7 +449,7 @@ impl Avex {
     /// An unset setting reads as its default. A synced key is cleared by writing an empty value,
     /// stamped, so the clearing travels (RS_SYNC.md, review decision 6: sync carries no deleted
     /// setting, and every reader takes `""` as unset); a key of this device's own row goes.
-    fn clear_setting(&mut self, key: &str, now: i64) -> Result<()> {
+    pub(super) fn clear_setting(&mut self, key: &str, now: i64) -> Result<()> {
         if super::sync::is_synced_setting(key) {
             return self.set_setting(key, "", now);
         }

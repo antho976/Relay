@@ -35,6 +35,12 @@ pub trait Host: Send + Sync {
     fn take_photo(&self) -> bool {
         false
     }
+    /// Offer a file written in the data folder to be saved where the person picks (Android's
+    /// "Save to" sheet, `ACTION_CREATE_DOCUMENT`); the shell's words come back through
+    /// [`App::saved`]. False when there is none (the desktop: the file stays where it is).
+    fn save_file(&self, _path: &std::path::Path, _name: &str, _mime: &str) -> bool {
+        false
+    }
     /// Open the system photo picker; the copy comes back through [`App::photo`].
     fn pick_photo(&self) -> bool {
         false
@@ -189,7 +195,7 @@ pub enum Page {
     Feed,
     /// The Coach page (`coach.rs`), over the feed.
     Coach,
-    /// The Gear page (`gear.rs`), over Train or the Coach page.
+    /// The Gear page (`gear.rs`), over the tabs, the Coach page or Settings.
     Gear,
     /// A lesson (`academy.rs`), over the Academy tab, the Coach page or the Gear page.
     Lesson,
@@ -543,6 +549,21 @@ impl App {
         }
     }
 
+    /// On Settings, open the category whose page holds this mark (tests and shot steps name a
+    /// row; a person taps the category first). True when it opened one.
+    pub fn reveal(&mut self, mark: &str) -> bool {
+        let Some(c) = crate::settings::cat_of(mark) else { return false };
+        match &mut self.settings {
+            Some(l) if self.page == Page::Settings && l.sub != Some(c) => {
+                l.sub = Some(c);
+                l.scroll = Default::default();
+                self.ui.reset();
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn open_settings(&mut self) {
         self.settings = Some(crate::settings::Local::default());
         self.page = Page::Settings;
@@ -579,7 +600,7 @@ impl App {
 
     /// Open the Gear page (from Train, or over the Coach page).
     pub fn open_gear(&mut self) {
-        self.gear = Some(crate::gear::Local { from_coach: self.page == Page::Coach, ..Default::default() });
+        self.gear = Some(crate::gear::Local { from: (self.page != Page::Tabs).then_some(self.page), ..Default::default() });
         self.page = Page::Gear;
         self.focus.blur();
         self.ui.reset();
@@ -665,6 +686,14 @@ impl App {
                 self.setup.step = None;
                 self.notice = why;
             }
+        }
+    }
+
+    /// The "Save to" sheet's answer: what to say (empty: cancelled, nothing said).
+    pub fn saved(&mut self, words: String) {
+        if !words.is_empty() {
+            let now = self.now_ms();
+            self.snack = Some(Snack { text: words, redo: None, undo_cardio: None, undo_profile: None, until_ms: now + SNACK_MS });
         }
     }
 
@@ -945,6 +974,25 @@ impl App {
                 self.want_workout = false;
                 self.settle_workout();
             }
+            Reply::Exported(path, name, mime) => {
+                // Android asks where to save it (the system's "Save to" sheet); elsewhere it stays
+                // in the data folder and the snackbar says where.
+                if !self.host.save_file(&path, &name, mime) {
+                    let now = self.now_ms();
+                    self.snack = Some(Snack { text: format!("Saved to {}", path.display()), redo: None, undo_cardio: None, undo_profile: None, until_ms: now + SNACK_MS });
+                }
+            }
+            Reply::Erased(s) => {
+                // The look as the store now holds it (an erase may have taken it with the rest).
+                self.send(Cmd::Look(None));
+                self.appearance = None;
+                self.settings = None;
+                self.page = Page::Tabs;
+                self.tab = Tab::Train;
+                self.ui.reset();
+                self.answer(Reply::State(s));
+                self.profile_stale = true;
+            }
             Reply::HealthAsk(request) => {
                 if !request.is_empty() {
                     self.host.read_health(&request);
@@ -1110,6 +1158,13 @@ impl App {
                     self.typed.clear();
                     return true;
                 }
+                if l.sub.is_some() {
+                    l.sub = None;
+                    l.error = None;
+                    l.scroll = Default::default();
+                    self.ui.reset();
+                    return true;
+                }
             }
             self.settings = None;
             self.page = Page::Tabs;
@@ -1133,8 +1188,12 @@ impl App {
             return true;
         }
         if self.page == Page::Gear {
-            let to_coach = self.gear.take().is_some_and(|g| g.from_coach) && self.coach.is_some();
-            self.page = if to_coach { Page::Coach } else { self.under() };
+            // Back where it was opened from, while that page is still open.
+            self.page = match self.gear.take().and_then(|g| g.from) {
+                Some(Page::Coach) if self.coach.is_some() => Page::Coach,
+                Some(Page::Settings) if self.settings.is_some() => Page::Settings,
+                _ => self.under(),
+            };
             self.ui.reset();
             return true;
         }
@@ -1345,6 +1404,9 @@ impl App {
             return Ok(());
         }
         if let Some(name) = step.strip_prefix("tap:") {
+            if self.ui.marks.iter().all(|m| m.0 != name) && self.reveal(name) {
+                self.frame(crate::clock::now_ns());
+            }
             return self.tap_mark(name);
         }
         if let Some(rest) = step.strip_prefix("nth:") {
@@ -1605,7 +1667,10 @@ impl App {
         } else {
             None
         };
-        self.canvas.push_clip(view[0], view[1], view[2], view[3]);
+        // The summary is a sheet with its own scrim and clip: it reaches the screen's foot, over
+        // the gesture bar, as every other sheet does.
+        let clip_h = if on_summary { self.canvas.h } else { view[3] };
+        self.canvas.push_clip(view[0], view[1], view[2], clip_h);
         let notice = self.notice.clone();
         let mut sent = None;
         let mut pressed = None;
@@ -1801,7 +1866,7 @@ impl App {
             }
         };
         self.canvas.pop_clip();
-        if scrolled && !on_photo && self.canvas.inset_top > 0.0 {
+        if scrolled && !on_photo && !on_summary && self.canvas.inset_top > 0.0 {
             self.canvas.dy = 0.0;
             let w = crate::draw::WIDTH;
             let top = self.canvas.inset_top;
@@ -2078,7 +2143,30 @@ impl App {
                     self.notice = Some(NO_PICKER.into());
                 }
             }
-            if set_out.back {
+            if let Some((g, undo, words)) = set_out.reset.take() {
+                self.send(Cmd::ResetSettings(g));
+                self.snack = Some(Snack { text: words, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Settings(undo)), until_ms: now_ms + SNACK_MS });
+            }
+            if let Some(k) = set_out.export.take() {
+                self.send(Cmd::Export(k));
+            }
+            if let Some((k, n)) = set_out.clear.take() {
+                self.send(Cmd::ClearData(k));
+                let what = crate::settings::Cat::cleared(k, n);
+                self.snack = Some(Snack { text: what, redo: None, undo_cardio: None, undo_profile: None, until_ms: now_ms + SNACK_MS });
+            }
+            if set_out.erase {
+                // Off the server first, so no sync runs against the store being erased; its copy
+                // stays as it is.
+                if self.sync.on() {
+                    self.sync.disconnect();
+                    self.sync_step();
+                }
+                self.send(Cmd::EraseAll);
+            }
+            if set_out.gear {
+                self.open_gear();
+            } else if set_out.back {
                 self.back();
             }
         }
@@ -2246,7 +2334,7 @@ impl App {
             }
         }
         // The coach's snackbar, over Train, the feed and the Coach page.
-        if (tabs || on_feed || on_coach || on_history) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && let Some(sn) = self.snack.clone() {
+        if (tabs || on_feed || on_coach || on_history || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && let Some(sn) = self.snack.clone() {
             if now_ms >= sn.until_ms {
                 self.snack = None;
             } else {
@@ -2432,6 +2520,7 @@ fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
             out = Some(match u {
                 crate::profile::Undo::Weight(d, lb) => Cmd::LogWeight(*d, *lb),
                 crate::profile::Undo::Photo(id) => Cmd::RestorePhoto(*id),
+                crate::profile::Undo::Settings(list) => Cmd::Settings(list.clone()),
             });
         }
     }

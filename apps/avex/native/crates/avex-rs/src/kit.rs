@@ -356,6 +356,35 @@ pub fn pill(cx: &mut Ctx, right: f32, y: f32, words: &str, style: Text) -> ((f32
 
 // Data
 
+/// The red tag (Relay design 52's "PR tag": PR, BEST, NEW), the one every page draws: Geist Mono
+/// medium in capitals, dark ink on the accent, 3-unit corners, padded 5 and 2. Its top-left at
+/// (x, y). Returns its width.
+pub fn tag(c: &mut Canvas, x: f32, y: f32, words: &str) -> f32 {
+    let (w, h) = tag_size(c, words);
+    c.rect(x, y, w, h, 3.0, t::accent());
+    c.text(&t::upper(words), x + 5.0, y + 2.0, tag_style());
+    w
+}
+
+/// A tag's width and height before it is drawn.
+pub fn tag_size(c: &mut Canvas, words: &str) -> (f32, f32) {
+    (c.measure(&t::upper(words), tag_style()) + 10.0, tag_h())
+}
+
+/// A tag's width before it is drawn.
+pub fn tag_w(c: &mut Canvas, words: &str) -> f32 {
+    tag_size(c, words).0
+}
+
+/// Every tag's height.
+pub fn tag_h() -> f32 {
+    tag_style().lh() + 4.0
+}
+
+fn tag_style() -> Text {
+    ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::on_accent())
+}
+
 /// A meter of `cells` equal cells with `gap` between them, each its own colour.
 pub fn meter(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, gap: f32, cells: &[Rgba]) {
     let n = cells.len().max(1) as f32;

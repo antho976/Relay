@@ -174,6 +174,16 @@ pub enum Cmd {
     MoveDays([bool; 7]),
     /// Build a new program: weekdays, goal, experience, session minutes, seed.
     Rebuild([bool; 7], String, String, Option<i32>, i64),
+    /// Several settings at once (Undo of a reset puts back what the group held).
+    Settings(Vec<relay_gym::avex::SettingEdit>),
+    /// A group of settings back to the defaults.
+    ResetSettings(relay_gym::avex::SettingsGroup),
+    /// Settings ▸ Your data: delete every row of one kind (a copy of the store is kept first).
+    ClearData(relay_gym::avex::ClearKind),
+    /// Start over: a copy of the store is kept, then everything goes (`Avex::erase_all`).
+    EraseAll,
+    /// Write one export into the data folder's `exports/`; answered with [`Reply::Exported`].
+    Export(ExportKind),
     /// Stage 9: the app came to the front with Health Connect as the shell found it; answered by
     /// [`Reply::HealthAsk`] with what to read (`relay_gym::health::request`).
     HealthFront(relay_gym::health::Access),
@@ -194,7 +204,7 @@ impl Cmd {
     pub fn writes(&self) -> bool {
         !matches!(
             self,
-            Cmd::Load | Cmd::History(_) | Cmd::Session(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_) | Cmd::Profile
+            Cmd::Load | Cmd::Export(_) | Cmd::EraseAll | Cmd::History(_) | Cmd::Session(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_) | Cmd::Profile
                 | Cmd::Lift(_) | Cmd::HealthFront(_) | Cmd::Import(_) | Cmd::Stall(_) | Cmd::OpenLift(..) | Cmd::Timer(..)
                 | Cmd::Look(_)
         )
@@ -220,6 +230,8 @@ pub struct HistoryPage {
     pub offset: usize,
     pub rows: Vec<HistoryRow>,
     pub head: Option<(Vec<MonthCount>, HistoryCounts)>,
+    /// On the first page: the last 30 days for the strip (`history::heat`).
+    pub heat: Option<Vec<crate::history::Day>>,
     /// Fewer rows than asked: nothing more to page in.
     pub done: bool,
     pub plate_lb: f64,
@@ -292,13 +304,44 @@ pub enum Reply {
     HealthAsk(String),
     /// The look as the store keeps it.
     Look(crate::appearance::Look),
+    /// An export written: the file, the name to offer, its type.
+    Exported(PathBuf, String, &'static str),
+    /// Everything was erased (a copy kept first): the state after it.
+    Erased(State),
+}
+
+/// The exports Settings ▸ Your data offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportKind {
+    /// A whole copy of the store, one SQLite file.
+    Backup,
+    Workouts,
+    Cardio,
+    Body,
+    /// `avex_export.json`, the training history Relay reads.
+    Relay,
+}
+
+impl ExportKind {
+    pub const ALL: [ExportKind; 5] = [ExportKind::Backup, ExportKind::Workouts, ExportKind::Cardio, ExportKind::Body, ExportKind::Relay];
+
+    /// The file's name on a day (`2026-12-04`) and its type.
+    pub fn file(self, day: &str) -> (String, &'static str) {
+        match self {
+            ExportKind::Backup => (format!("avex-backup-{day}.db"), "application/vnd.sqlite3"),
+            ExportKind::Workouts => (format!("avex-workouts-{day}.csv"), "text/csv"),
+            ExportKind::Cardio => (format!("avex-cardio-{day}.csv"), "text/csv"),
+            ExportKind::Body => (format!("avex-body-{day}.csv"), "text/csv"),
+            ExportKind::Relay => (format!("avex-history-{day}.json"), "application/json"),
+        }
+    }
 }
 
 impl Reply {
     /// The state this reply carries, if any.
     pub fn state_mut(&mut self) -> Option<&mut State> {
         match self {
-            Reply::State(s) | Reply::Finished(_, s) | Reply::Imported(_, s) | Reply::Said(_, s) | Reply::Watched(s, _) | Reply::Synced(s) => Some(s),
+            Reply::State(s) | Reply::Finished(_, s) | Reply::Imported(_, s) | Reply::Said(_, s) | Reply::Watched(s, _) | Reply::Synced(s) | Reply::Erased(s) => Some(s),
             _ => None,
         }
     }
@@ -570,7 +613,8 @@ fn touches_history(a: &Avex, cmd: &Cmd) -> bool {
             .is_some_and(|w| w.exercises.iter().any(|e| e.sets.iter().any(|s| s.id == id)))
     };
     match cmd {
-        Cmd::Finish(_) | Cmd::LogCardio(_) | Cmd::EditCardio(..) | Cmd::DeleteCardio(_) | Cmd::RestoreCardio(_) | Cmd::HealthIn(_) => true,
+        Cmd::Finish(_) | Cmd::LogCardio(_) | Cmd::EditCardio(..) | Cmd::DeleteCardio(_) | Cmd::RestoreCardio(_) | Cmd::HealthIn(_)
+            | Cmd::ClearData(relay_gym::avex::ClearKind::Workouts | relay_gym::avex::ClearKind::Cardio) => true,
         Cmd::Rpe(id, _) | Cmd::Edit(id, _) | Cmd::Delete(id) | Cmd::Restore(id) => !live(*id),
         _ => false,
     }
@@ -588,6 +632,48 @@ pub fn write_export(a: &Avex, dir: &std::path::Path, now: i64) -> Result<(), Str
     let part = dir.join(format!("{EXPORT_FILE}.part"));
     std::fs::write(&part, json).map_err(|e| format!("{}: {e}", part.display()))?;
     std::fs::rename(&part, dir.join(EXPORT_FILE)).map_err(|e| format!("{}: {e}", part.display()))
+}
+
+/// One export written into `<data>/exports/` (emptied of older ones first, so the folder holds
+/// only what was asked for last): the file, the name to offer and its type.
+fn write_one(a: &Avex, data: Option<&std::path::Path>, k: ExportKind, when: &When) -> Result<(PathBuf, String, &'static str), String> {
+    let dir = data.ok_or("This store is in memory: there is nothing to export.")?.join("exports");
+    let fail = |e: std::io::Error| format!("The export was not made: {e}");
+    if dir.is_dir() {
+        for f in std::fs::read_dir(&dir).map_err(fail)?.flatten() {
+            let _ = std::fs::remove_file(f.path());
+        }
+    } else {
+        std::fs::create_dir_all(&dir).map_err(fail)?;
+    }
+    let day = format!("{}", when.today);
+    let (name, mime) = k.file(&day);
+    let to = dir.join(&name);
+    let e = |e: relay_gym::avex::AvexError| format!("The export was not made: {}", words(e));
+    match k {
+        ExportKind::Backup => a.copy_to(&to).map_err(e)?,
+        ExportKind::Workouts => std::fs::write(&to, a.csv_workouts().map_err(e)?).map_err(fail)?,
+        ExportKind::Cardio => std::fs::write(&to, a.csv_cardio().map_err(e)?).map_err(fail)?,
+        ExportKind::Body => std::fs::write(&to, a.csv_body().map_err(e)?).map_err(fail)?,
+        ExportKind::Relay => {
+            let at = jiff::Timestamp::from_millisecond(when.now).map(|t| t.to_string()).unwrap_or_default();
+            std::fs::write(&to, a.export_json(&at, env!("CARGO_PKG_VERSION")).map_err(e)?).map_err(fail)?
+        }
+    }
+    Ok((to, name, mime))
+}
+
+/// "Erase everything": a copy of the store kept first (refused without one), then every row and
+/// setting goes; the photo files stay in their folder. The Relay export is written again (empty).
+fn erase(a: &mut Avex, data: Option<&std::path::Path>, when: &When) -> Result<State, String> {
+    a.snapshot().map_err(|e| format!("Nothing was erased: {}", words(e)))?;
+    a.erase_all(when.now).map_err(|e| format!("Nothing was erased: {}", words(e)))?;
+    if let Some(d) = data
+        && let Err(e) = write_export(a, d, when.now)
+    {
+        eprintln!("avex-rs: {e}");
+    }
+    read(a, when)
 }
 
 /// Sends to the attached screen; a screen gone (its [`Link`] dropped) is forgotten, the worker goes
@@ -703,6 +789,14 @@ fn work(source: Source, export: Option<PathBuf>, rx: Receiver<Job>, ui: UiSlot, 
                 Cmd::Record(from) => match a.coach_record(from.as_deref(), today::RECORD_PAGE) {
                     Ok(r) => Reply::Record(from.clone(), r),
                     Err(e) => Reply::Failed(e.to_string()),
+                },
+                Cmd::Export(k) => match write_one(a, export.as_deref(), *k, &when) {
+                    Ok((path, name, mime)) => Reply::Exported(path, name, mime),
+                    Err(e) => Reply::Failed(e),
+                },
+                Cmd::EraseAll => match erase(a, export.as_deref(), &when) {
+                    Ok(s) => Reply::Erased(s),
+                    Err(e) => Reply::Failed(e),
                 },
                 Cmd::Import(from) => {
                     let mut step = |s| {
@@ -826,7 +920,7 @@ fn look(a: &mut Avex, set: Option<&crate::appearance::Look>, now: i64) -> Result
 fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), String> {
     match cmd {
         Cmd::Load | Cmd::History(_) | Cmd::Session(_) | Cmd::Import(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_)
-        | Cmd::Profile | Cmd::Lift(_) | Cmd::AddPhoto(..) | Cmd::HealthFront(_) | Cmd::Look(_) => Ok(()),
+        | Cmd::Profile | Cmd::Lift(_) | Cmd::AddPhoto(..) | Cmd::HealthFront(_) | Cmd::Look(_) | Cmd::Export(_) | Cmd::EraseAll => Ok(()),
         Cmd::HealthIn(text) => {
             let rows = relay_gym::health::rows(&relay_gym::health::parse(text), &when.tz);
             a.apply_health(&rows, when.now).map(|_| ()).map_err(|e| format!("Health Connect's readings were not saved: {e}"))
@@ -843,6 +937,12 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
         Cmd::DeletePhoto(id) => a.delete_photo(*id, when.now).map_err(|e| format!("The photo was not deleted: {}", words(e))),
         Cmd::RestorePhoto(id) => a.restore_photo(*id, when.now).map_err(|e| format!("The photo did not come back: {}", words(e))),
         Cmd::Setting(e) => a.set_profile(e, when.now).map_err(|e| format!("{}.", words(e))),
+        Cmd::Settings(list) => list.iter().try_for_each(|e| a.set_profile(e, when.now)).map_err(|e| format!("{}.", words(e))),
+        Cmd::ResetSettings(g) => a.reset_settings(*g, when.now).map_err(|e| format!("The settings were not reset: {}", words(e))),
+        Cmd::ClearData(k) => {
+            a.snapshot().map_err(|e| format!("Nothing was deleted: {}", words(e)))?;
+            a.clear_kind(*k, when.now).map(|_| ()).map_err(|e| format!("Nothing was deleted: {}", words(e)))
+        }
         Cmd::MoveDays(days) => a.move_days(*days, when.now).map_err(|e| format!("{}.", words(e))),
         Cmd::Rebuild(days, goal, exp, minutes, seed) => a
             .rebuild_program(*days, goal, exp, *minutes, *seed, when.now)
@@ -1020,9 +1120,12 @@ pub fn profile_data(a: &Avex, data: Option<&std::path::Path>, when: &When) -> Re
         .and_then(|m| m.modified().ok())
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64);
+    let counts = relay_gym::avex::ClearKind::ALL.iter().map(|k| a.clear_count(*k).map(|n| (*k, n))).collect::<Result<Vec<_>, _>>().map_err(e)?;
     Ok(crate::profile::ProfileData {
         rows,
         settings,
+        counts,
+        gear: a.gear().map_err(e)?,
         store_path: data.map(|d| d.join("avex.db").display().to_string()),
         export_at,
         data_dir: data.map(|d| d.to_path_buf()),
@@ -1201,12 +1304,26 @@ pub fn history_page(a: &Avex, ask: &HistoryAsk, when: &When) -> Result<HistoryPa
     } else {
         None
     };
+    // The strip: every workout and cardio session of the last 30 days, whatever the lens.
+    let heat = if ask.offset == 0 {
+        let ms = |d: Date| crate::seed::at(d, jiff::civil::Time::midnight(), &when.tz);
+        let from = when.today.checked_sub(jiff::Span::new().days(crate::history::HEAT_DAYS - 1)).unwrap_or(when.today);
+        let to = when.today.checked_add(jiff::Span::new().days(1)).unwrap_or(when.today);
+        let span = a.week(ms(from), ms(to)).map_err(e)?;
+        let lifted: Vec<Date> = span.sessions.iter().filter(|s| !s.is_untracked).map(|s| today::date_of(s.started_at, &when.tz)).collect();
+        let cardio: Vec<Date> = span.cardio.iter().filter(|c| c.kind != "rest").map(|c| today::date_of(c.date, &when.tz)).collect();
+        let first = a.history_counts(&HistoryQuery::default()).map_err(e)?.first_at.map(|f| today::date_of(f, &when.tz));
+        Some(crate::history::heat(when.today, &lifted, &cardio, a.schedule().map_err(e)?.as_ref(), first))
+    } else {
+        None
+    };
     Ok(HistoryPage {
         n: ask.n,
         offset: ask.offset,
         done: rows.len() < ask.limit,
         rows,
         head,
+        heat,
         plate_lb: a.gear().map_err(e)?.plate_lb,
     })
 }

@@ -50,10 +50,6 @@ pub mod ty {
     pub fn body_s() -> Text {
         at(13.0, 19.0, 0.0, Weight::Regular, t::MUTED)
     }
-    /// `tag`: the PR tag's word, 10/10 (Kotlin's ExtraBold; Geist's boldest bundled face).
-    pub fn tag() -> Text {
-        at(10.0, 10.0, 0.6, Weight::Bold, t::on_accent())
-    }
     /// `chartLabel`: 10/12 sans.
     pub fn chart_label() -> Text {
         at(10.0, 12.0, 0.0, Weight::Regular, t::MUTED)
@@ -117,21 +113,6 @@ pub fn tabs(cx: &mut Ctx, x: f32, y: f32, words: &[&str], on: usize, mark: &str)
     (h, hit)
 }
 
-/// `OpenPrTag`: red, 2-unit corners, "PR" padded 5 and 3. Its width and height.
-pub fn pr_tag(c: &mut Canvas, x: f32, y: f32) -> (f32, f32) {
-    let s = ty::tag();
-    let w = c.measure("PR", s) + 10.0;
-    let h = s.lh() + 6.0;
-    c.rect(x, y, w, h, 2.0, t::accent());
-    c.text("PR", x + 5.0, y + 3.0, s);
-    (w, h)
-}
-
-/// The width a PR tag takes.
-pub fn pr_tag_w(c: &mut Canvas) -> f32 {
-    c.measure("PR", ty::tag()) + 10.0
-}
-
 /// `OpenDeltaBars`: one bar per lift on a baseline two thirds down; a gain rises, a loss hangs, a
 /// match is a 2-unit stub, the biggest gain is the one red bar; `None` keeps its place, drawn not.
 pub fn delta_bars(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, deltas: &[Option<f64>]) {
@@ -190,7 +171,9 @@ pub fn chart_value(v: f64) -> String {
 }
 
 /// `OpenColumnChart` with value words over the columns and a word under each: `h` tall in all
-/// (18 for the words under, 16 over), columns 55% of their slot.
+/// (18 for the words under, 16 over), columns 55% of their slot. A slot is [`COLUMN_SLOT`] at
+/// most and a column [`COLUMN_W`], from the left: two or three sets draw as bars, not as blocks
+/// half the page wide.
 #[allow(clippy::too_many_arguments)]
 pub fn columns(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, values: &[f64], colors: &[Rgba], under: &[String], gap_fraction: f32) {
     if values.is_empty() {
@@ -199,8 +182,8 @@ pub fn columns(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, values: &[f64], c
     let bottom = y + h - 18.0;
     let top_room = 16.0;
     let n = values.len() as f32;
-    let slot = w / n;
-    let bw = slot * (1.0 - gap_fraction);
+    let slot = (w / n).min(COLUMN_SLOT);
+    let bw = (slot * (1.0 - gap_fraction)).min(COLUMN_W);
     let max = values.iter().copied().fold(0.0, f64::max);
     let max = if max > 0.0 { max } else { 1.0 };
     let ls = ty::chart_label().center();
@@ -216,6 +199,10 @@ pub fn columns(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, values: &[f64], c
         }
     }
 }
+
+/// The widest a column chart's slot and its column get.
+pub const COLUMN_SLOT: f32 = 52.0;
+pub const COLUMN_W: f32 = 26.0;
 
 /// SVG path data for a closed area under `pts` (units) down to `base`: a chart's fill.
 pub fn area_path(pts: &[(f32, f32)], base: f32) -> String {

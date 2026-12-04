@@ -672,7 +672,10 @@ pub fn reader(cx: &mut Ctx, r: &mut Reader, d: Data, view_h: f32, out: &mut Out)
 fn numbers_block(cx: &mut Ctx, col: &mut Col, n: &Numbers) {
     col.pair(cx.c, &upper("Your numbers"), ty::lab_l(), &n.right, ty::lab_m().size_to(12.0));
     let name = ty::t_m().size_to(17.0);
-    let fig = ty::figure().size_to(24.0);
+    // The figures step down a size when a lift's name would not fit beside one.
+    let fits = |c: &mut Canvas, fig: Text| n.rows.iter().all(|(k, v)| c.measure(k, name) + 16.0 + c.measure(v, fig) <= col.w);
+    let big = ty::figure().size_to(24.0);
+    let fig = if fits(cx.c, big) { big } else { ty::figure().size_to(18.0) };
     for (k, v) in &n.rows {
         col.gap(10.0);
         let top = col.y;

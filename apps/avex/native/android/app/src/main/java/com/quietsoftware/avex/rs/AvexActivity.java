@@ -74,6 +74,58 @@ public class AvexActivity extends GameActivity {
         });
     }
 
+    /** The "Save to" sheet's answer, to Rust: what to say ("" when cancelled). */
+    private static native void nativeSaved(String words);
+
+    /** The export waiting for the "Save to" sheet's answer: its file and name. */
+    private File saving;
+    private String savingName = "";
+
+    /** One "Save to" sheet per type: CreateDocument takes the type when it is made. */
+    private final androidx.activity.result.ActivityResultLauncher<String> saveCsv =
+        registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv"), this::copySaved);
+    private final androidx.activity.result.ActivityResultLauncher<String> saveJson =
+        registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"), this::copySaved);
+    private final androidx.activity.result.ActivityResultLauncher<String> saveBinary =
+        registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream"), this::copySaved);
+
+    /** Called from Rust (`save_file`): the system's "Save to" sheet for an export in the data folder. */
+    public void saveFile(String path, String name, String mime) {
+        runOnUiThread(() -> {
+            saving = new File(path);
+            savingName = name;
+            try {
+                if (mime.equals("text/csv")) saveCsv.launch(name);
+                else if (mime.equals("application/json")) saveJson.launch(name);
+                else saveBinary.launch(name);
+            } catch (android.content.ActivityNotFoundException e) {
+                nativeSaved(getString(R.string.save_none, path));
+            }
+        });
+    }
+
+    /** The export copied where the person chose, off the UI thread (a backup can be large). */
+    private void copySaved(Uri uri) {
+        File from = saving;
+        String name = savingName;
+        saving = null;
+        if (uri == null || from == null) {
+            nativeSaved("");
+            return;
+        }
+        new Thread(() -> {
+            try (InputStream in = new java.io.FileInputStream(from);
+                 OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) throw new java.io.IOException(uri.toString());
+                byte[] buf = new byte[1 << 16];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                nativeSaved(getString(R.string.saved, name));
+            } catch (java.io.IOException | SecurityException e) {
+                nativeSaved(getString(R.string.save_failed, name));
+            }
+        }, "avex-save").start();
+    }
+
     /** The file picked, copied into the cache for Rust, which deletes it after the import. */
     private void copyPicked(Uri uri) {
         if (uri == null) {

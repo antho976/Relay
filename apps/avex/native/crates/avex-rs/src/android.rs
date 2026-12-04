@@ -114,6 +114,24 @@ impl Host for AndroidHost {
         });
     }
 
+    /// The system's "Save to" sheet (`AvexActivity.saveFile`); its answer arrives through
+    /// `nativeSaved`.
+    fn save_file(&self, path: &std::path::Path, name: &str, mime: &str) -> bool {
+        with_activity(&self.app, |env, activity| {
+            let p = env.new_string(path.to_string_lossy())?;
+            let n = env.new_string(name)?;
+            let m = env.new_string(mime)?;
+            env.call_method(
+                activity,
+                "saveFile",
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+                &[JValue::Object(&p), JValue::Object(&n), JValue::Object(&m)],
+            )
+            .map(|_| ())
+        })
+        .is_some()
+    }
+
     /// The system's document picker (`AvexActivity.pickBackup`); its answer arrives through
     /// `nativePicked`.
     fn pick_backup(&self) -> bool {
@@ -409,6 +427,20 @@ pub extern "system" fn Java_com_quietsoftware_avex_rs_AvexActivity_nativePicked<
     };
     let got = (read(&path), read(&why));
     *PICKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(got);
+    wake();
+}
+
+/// The "Save to" sheet's answer, from `AvexActivity.nativeSaved`: what to say (empty: cancelled).
+static SAVED: Mutex<Option<String>> = Mutex::new(None);
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_quietsoftware_avex_rs_AvexActivity_nativeSaved<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    words: jni::objects::JString<'local>,
+) {
+    let w = if words.is_null() { String::new() } else { env.get_string(&words).map(String::from).unwrap_or_default() };
+    *SAVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
     wake();
 }
 
@@ -779,6 +811,10 @@ fn android_main(android: AndroidApp) {
         if let Some((path, why)) = PHOTO.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let file = (!path.is_empty()).then(|| std::path::PathBuf::from(path));
             app.photo(file, (!why.is_empty()).then_some(why));
+            dirty = true;
+        }
+        if let Some(words) = SAVED.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            app.saved(words);
             dirty = true;
         }
         if let Some((path, why)) = PICKED.lock().unwrap_or_else(|e| e.into_inner()).take() {

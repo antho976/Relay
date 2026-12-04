@@ -434,7 +434,7 @@ fn header(cx: &mut Ctx, d: &SessionDetail, muscles: &[(relay_gym::library::Muscl
     let tags = tags(d);
     let (ms, ts, ds) = (ty::mono_xs(), ty::title_m(), ty::date_line());
     let pr = d.session.pr_count > 0;
-    let tag_w = if pr { open::pr_tag_w(cx.c) + 10.0 } else { 0.0 };
+    let tag_w = if pr { crate::kit::tag_size(cx.c, "PR").0 + 10.0 } else { 0.0 };
     let title_lines = cx.c.wrap(&d.name, lw - tag_w, ts, 2);
     let date = date_line(d, today, tz);
     let left_h = if tags.is_empty() { 0.0 } else { ms.lh() + 6.0 } + title_lines.len() as f32 * ts.lh() + 6.0 + ds.lh();
@@ -448,8 +448,7 @@ fn header(cx: &mut Ctx, d: &SessionDetail, muscles: &[(relay_gym::library::Muscl
     for (k, line) in title_lines.iter().enumerate() {
         let w = cx.c.text(line, X, y, ts);
         if pr && k + 1 == title_lines.len() {
-            let th = ty::tag().lh() + 6.0;
-            open::pr_tag(cx.c, X + w + 10.0, y + (ts.lh() - th) / 2.0);
+            crate::kit::tag(cx.c, X + w + 10.0, y + (ts.lh() - crate::kit::tag_h()) / 2.0, "PR");
         }
         y += ts.lh();
     }
@@ -493,7 +492,8 @@ fn figure_row(cx: &mut Ctx, d: &SessionDetail, y: f32) -> f32 {
     y + vs.lh() + 4.0 + ls.lh()
 }
 
-/// HEART RATE: from the watch's samples, or "0 bpm" over a bare rule and what fills it.
+/// HEART RATE: from the watch's samples, or "None" over a bare rule and what fills it (Kotlin
+/// printed "0 bpm" there, a reading nobody has).
 fn heart(cx: &mut Ctx, d: &SessionDetail, mut y: f32) -> f32 {
     let (ls, xs) = (ty::mono_s(), ty::mono_xs());
     cx.c.text("HEART RATE", X, y, ls);
@@ -502,9 +502,16 @@ fn heart(cx: &mut Ctx, d: &SessionDetail, mut y: f32) -> f32 {
     let fs = ty::heart_figure();
     let us = ty::heart_figure().size_to(15.0).color(t::MUTED);
     let hr = d.hr.as_ref();
-    let fw = cx.c.text(&hr.map_or(0, |h| h.avg_bpm).to_string(), X, y, fs);
-    let drop = cx.c.baseline(fs) - cx.c.baseline(us);
-    cx.c.text(" bpm", X + fw, y + drop, us);
+    match hr {
+        Some(h) => {
+            let fw = cx.c.text(&h.avg_bpm.to_string(), X, y, fs);
+            let drop = cx.c.baseline(fs) - cx.c.baseline(us);
+            cx.c.text(" bpm", X + fw, y + drop, us);
+        }
+        None => {
+            cx.c.text("None", X, y, fs.color(t::DIM));
+        }
+    }
     y += fs.lh() + 6.0;
     let words = match hr {
         None => "Wear your watch while you train and it fills this".to_string(),

@@ -474,6 +474,9 @@ fn shot(args: &[String], out: &str, clock: Clock, source: Source) -> Result<(), 
             // `scroll-to:NAME`: the page scrolled so the named control's top sits 24 units down.
             s if s.starts_with("scroll-to:") => {
                 let name = &s[10..];
+                if app.reveal(name) {
+                    let _ = app.frame(crate::clock::now_ns());
+                }
                 let r = app.ui.marks.iter().find(|m| m.0 == name).map(|m| m.1).ok_or(format!("--then {s}: not on screen"))?;
                 app.wheel((r[1] - 24.0) * scale);
             }

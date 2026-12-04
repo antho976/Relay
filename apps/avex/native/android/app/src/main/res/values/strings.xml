@@ -22,6 +22,9 @@
 
     <!-- The backup picker. -->
     <string name="pick_none">This phone has no app to pick a file with.</string>
+    <string name="saved">Saved %1$s</string>
+    <string name="save_failed">%1$s could not be saved there. Nothing was written.</string>
+    <string name="save_none">This phone has no app to save a file with. The export is in %1$s</string>
     <string name="pick_unreadable">The file picked could not be read. Nothing was imported.</string>
 
     <!-- Progress photos (Profile). -->
