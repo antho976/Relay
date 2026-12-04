@@ -1,6 +1,6 @@
 //! The Academy (stage 6, RS_SPEC section 5, Relay design 48's `academy--academy` and
 //! `academy--lesson`): the tab, with "For you" (the lessons the coach's recent changes point to),
-//! the course and the tracks; and the reader, with the lesson's drawing, its blocks and figures,
+//! the hub and its tracks; and the reader, with the lesson's drawing, its blocks and figures,
 //! "Your numbers" (the owner's own readings for what it teaches), its sources, and the next
 //! lesson. A lesson is marked opened when the reader opens and finished when its end is on screen
 //! (`lesson_event`, through the worker).

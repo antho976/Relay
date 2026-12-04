@@ -23,7 +23,7 @@
 //!   `tap:NAME` for any named control (`undo:ID`, `put-back`, `bought`, `not-now`, `unwell`, ...).
 //!   `--demo coach` does cardio too (stage 5); `--demo cardio-zero` is the same with none. Cardio's
 //!   steps: `tab:NAME` (a tab), `cardio-log` (the sheet, against today's plan when there is one),
-//!   `cardio-open:N` (the Nth session logged this week, newest first, in its sheet), and `tap:` on
+//!   `cardio-open:N` (the Nth session logged this week, newest first, on its page), and `tap:` on
 //!   its controls (`cardio-lens:progress`, `log-cardio`, `plan:WEEKDAY`, `c-type:more`,
 //!   `c-type:swim`, `c-min:45`, `c-details`, `c-save`, `c-delete`, `cardio-kind`, `kind:CODE`).
 //!   `--demo academy` is the coach's demo with the Academy part read (nine lessons, the course at
