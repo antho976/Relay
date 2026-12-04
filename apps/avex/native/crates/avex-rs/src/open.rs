@@ -171,7 +171,9 @@ pub fn chart_value(v: f64) -> String {
 }
 
 /// `OpenColumnChart` with value words over the columns and a word under each: `h` tall in all
-/// (18 for the words under, 16 over), columns 55% of their slot.
+/// (18 for the words under, 16 over), columns 55% of their slot. A slot is [`COLUMN_SLOT`] at
+/// most and a column [`COLUMN_W`], from the left: two or three sets draw as bars, not as blocks
+/// half the page wide.
 #[allow(clippy::too_many_arguments)]
 pub fn columns(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, values: &[f64], colors: &[Rgba], under: &[String], gap_fraction: f32) {
     if values.is_empty() {
@@ -180,8 +182,8 @@ pub fn columns(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, values: &[f64], c
     let bottom = y + h - 18.0;
     let top_room = 16.0;
     let n = values.len() as f32;
-    let slot = w / n;
-    let bw = slot * (1.0 - gap_fraction);
+    let slot = (w / n).min(COLUMN_SLOT);
+    let bw = (slot * (1.0 - gap_fraction)).min(COLUMN_W);
     let max = values.iter().copied().fold(0.0, f64::max);
     let max = if max > 0.0 { max } else { 1.0 };
     let ls = ty::chart_label().center();
@@ -197,6 +199,10 @@ pub fn columns(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, values: &[f64], c
         }
     }
 }
+
+/// The widest a column chart's slot and its column get.
+pub const COLUMN_SLOT: f32 = 52.0;
+pub const COLUMN_W: f32 = 26.0;
 
 /// SVG path data for a closed area under `pts` (units) down to `base`: a chart's fill.
 pub fn area_path(pts: &[(f32, f32)], base: f32) -> String {

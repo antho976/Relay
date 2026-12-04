@@ -492,7 +492,8 @@ fn figure_row(cx: &mut Ctx, d: &SessionDetail, y: f32) -> f32 {
     y + vs.lh() + 4.0 + ls.lh()
 }
 
-/// HEART RATE: from the watch's samples, or "0 bpm" over a bare rule and what fills it.
+/// HEART RATE: from the watch's samples, or "None" over a bare rule and what fills it (Kotlin
+/// printed "0 bpm" there, a reading nobody has).
 fn heart(cx: &mut Ctx, d: &SessionDetail, mut y: f32) -> f32 {
     let (ls, xs) = (ty::mono_s(), ty::mono_xs());
     cx.c.text("HEART RATE", X, y, ls);
@@ -501,9 +502,16 @@ fn heart(cx: &mut Ctx, d: &SessionDetail, mut y: f32) -> f32 {
     let fs = ty::heart_figure();
     let us = ty::heart_figure().size_to(15.0).color(t::MUTED);
     let hr = d.hr.as_ref();
-    let fw = cx.c.text(&hr.map_or(0, |h| h.avg_bpm).to_string(), X, y, fs);
-    let drop = cx.c.baseline(fs) - cx.c.baseline(us);
-    cx.c.text(" bpm", X + fw, y + drop, us);
+    match hr {
+        Some(h) => {
+            let fw = cx.c.text(&h.avg_bpm.to_string(), X, y, fs);
+            let drop = cx.c.baseline(fs) - cx.c.baseline(us);
+            cx.c.text(" bpm", X + fw, y + drop, us);
+        }
+        None => {
+            cx.c.text("None", X, y, fs.color(t::DIM));
+        }
+    }
     y += fs.lh() + 6.0;
     let words = match hr {
         None => "Wear your watch while you train and it fills this".to_string(),

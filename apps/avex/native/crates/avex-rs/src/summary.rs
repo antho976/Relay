@@ -27,6 +27,8 @@ use crate::theme::{self as t, upper};
 pub struct Highlight {
     pub name: String,
     pub sets: u32,
+    /// Every rep of those sets: what a lift with no load is counted in.
+    pub reps: u32,
     pub volume_lb: f64,
     pub pr: bool,
 }
@@ -104,6 +106,7 @@ pub fn build(name: &str, day: &DayView, fin: &FinishSummary, before: Before) -> 
         highlights.push(Highlight {
             name: slot.name.clone(),
             sets: sets.len() as u32,
+            reps: sets.iter().map(|s| s.reps.max(0) as u32).sum(),
             volume_lb: sets.iter().map(|s| set_volume_lb(s.weight_lb, s.reps, s.duration_seconds)).sum(),
             pr: le.was_pr,
         });
@@ -255,21 +258,18 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
             let ry = y + 6.0;
             let tag_w = if h.pr { 30.0 } else { 0.0 };
             cx.c.text_fit(&h.name, x, ry, w - tag_w - 12.0, rt);
-            let line = format!(
-                "{} {} · {}",
-                h.sets,
-                if h.sets == 1 { "set" } else { "sets" },
+            // A lift with no load (bodyweight) moved no pounds: its reps are its reading.
+            let moved = if h.volume_lb > 0.0 || h.reps == 0 {
                 format_volume(h.volume_lb)
-            );
+            } else {
+                format!("{} rep{}", h.reps, if h.reps == 1 { "" } else { "s" })
+            };
+            let line = format!("{} {} · {moved}", h.sets, if h.sets == 1 { "set" } else { "sets" });
             cx.c.text(&upper(&line), x, ry + rt.lh() + 3.0, xs);
             let rh = rt.lh() + 3.0 + xs.lh();
             if h.pr {
-                // `OpenPrTag`: "PR" on the accent, 2 rounded.
-                let ts = mono(10.0, 12.0, 1.0, t::on_accent()).face(Weight::MonoMedium);
-                let tw = cx.c.measure("PR", ts) + 10.0;
-                let th = ts.lh() + 6.0;
-                cx.c.rect(x + w - tw, ry + (rh - th) / 2.0, tw, th, 2.0, t::accent());
-                cx.c.text("PR", x + w - tw + 5.0, ry + (rh - th) / 2.0 + 3.0, ts);
+                let (tw, th) = crate::kit::tag_size(cx.c, "PR");
+                crate::kit::tag(cx.c, x + w - tw, ry + (rh - th) / 2.0, "PR");
             }
             cx.mark(format!("lift:{}", h.name), x, ry, w, rh);
             y = ry + rh + 6.0;
