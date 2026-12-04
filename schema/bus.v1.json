@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 449,
+  "op_count": 450,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -6475,6 +6475,26 @@
       },
       "result": {
         "$ref": "#/$defs/Empty"
+      }
+    },
+    "gym.sync": {
+      "summary": "Avex RS's two-way sync (apps/avex/docs/RS_SYNC.md): apply the device's changes, newest edit winning per row, and answer with this copy's changes since the device's cursor",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "gym.changed"
+      ],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/GymSyncIn"
+      },
+      "result": {
+        "$ref": "#/$defs/GymSyncOut"
       }
     },
     "design.list": {
@@ -28195,6 +28215,175 @@
           "description": "The export text, unless the caller already holds it or nothing was uploaded."
         }
       }
+    },
+    "GymSyncIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "The device's name, recorded with the time it last synced."
+        },
+        "replace": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Erase this copy of Avex's store and take the device's (a copy is kept first): only on the\nowner's explicit choice (apps/avex/docs/RS_SYNC.md, \"First sync\")."
+        },
+        "since": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The cursor this copy returned last time; 0 the first time."
+        },
+        "generation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The generation this copy returned last time; absent the first time. When this copy is no\nlonger that one, the sync is refused with `gym.sync_stale`, and the device takes this copy\nwhole (`since: 0`, no generation, no changes)."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GymChange"
+          },
+          "description": "The device's rows changed since its last sync, and its tombstones."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "At most this many changes in the answer (1 or more). When more are left, the answer says\n`more: true` and its `cursor` is where this page ended: ask again from there, and apply\nthe pages together once `more` is false. Absent, the whole answer at once. A probe\n(`since: 0`, no generation, no changes, `limit: 1`) is answered with `holds` too."
+        }
+      },
+      "required": [
+        "device",
+        "since",
+        "changes"
+      ]
+    },
+    "GymChange": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "deleted": {
+          "type": "boolean",
+          "default": false
+        },
+        "row": {
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        }
+      },
+      "required": [
+        "table",
+        "uid",
+        "updated_at"
+      ],
+      "description": "One row's change. `row` holds the table's columns under their SQL names, references to other\nrows as uids; empty for a tombstone. `settings` rows travel as `table: \"settings\"`, the key as\n`uid` and `row: {\"value\": …}`."
+    },
+    "GymSyncOut": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Store it and send it back as `since` next time."
+        },
+        "generation": {
+          "type": "string",
+          "description": "Store it and send it back as `generation`: it changes when this store is erased, replaced\nor imported into, and a device holding an old one must take the store whole."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GymChange"
+          },
+          "description": "This store's changes the device has not seen."
+        },
+        "replaced": {
+          "type": "boolean",
+          "description": "This store was replaced by the device's."
+        },
+        "applied": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "The device's changes taken, and those older than what is here or not placeable."
+        },
+        "skipped": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "more": {
+          "type": "boolean",
+          "description": "Only when the device asked with a `limit`: `changes` is one page and more are left. Ask\nagain with `since` set to `cursor` (and the same generation), and apply the pages together\nonce this is false. Left out when false."
+        },
+        "holds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GymHolds"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only in the answer to a probe (`since: 0`, no generation, no changes, `limit: 1`, no\nreplace): what this store holds. Left out otherwise."
+        }
+      },
+      "required": [
+        "cursor",
+        "generation",
+        "changes",
+        "replaced",
+        "applied",
+        "skipped"
+      ]
+    },
+    "GymHolds": {
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Live workouts, open or finished."
+        },
+        "cardio": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Live cardio sessions."
+        },
+        "last_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The latest workout start or cardio date (ms), `None` when it holds neither."
+        }
+      },
+      "required": [
+        "sessions",
+        "cardio"
+      ],
+      "description": "What a store holds, for the first sync's question (RS_SYNC.md, \"First sync\")."
     },
     "DesignListIn": {
       "type": "object",

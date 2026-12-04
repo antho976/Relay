@@ -1,11 +1,14 @@
 //! Avex's training history across the bus: importing its export, the readings, what a wrong file
-//! says, and what an agent may not do.
+//! says, and what an agent may not do; Avex RS's `gym.sync` and the readings switching to the
+//! store it fills (apps/avex/docs/RS_SYNC.md, slice B).
 
 mod common;
 
 use common::{call_as, code, engine, ok};
 use relay_bus::Actor;
-use serde_json::json;
+use relay_core::engine::Engine;
+use relay_gym::avex::{Avex, CardioInput, Load, LogSet};
+use serde_json::{json, Value};
 
 const EXPORT: &str = include_str!("../../relay-gym/tests/avex_export.json");
 
@@ -164,4 +167,190 @@ fn an_export_is_only_ever_a_regular_file() {
     let not_text = dir.path().join("avex.json");
     std::fs::write(&not_text, b"{\"x\": \"caf\xe9\"}").unwrap();
     assert_eq!(code(call_as(&engine, Actor::User, "gym.import", json!({"path": not_text}))), "gym.import");
+}
+
+// ── gym.sync (apps/avex/docs/RS_SYNC.md, slice B) ────────────────────────────────────────────
+
+const DAY: i64 = 24 * 60 * 60 * 1000;
+
+fn now() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
+}
+
+/// A phone's store: `workouts` finished dumbbell bench workouts, a day apart and ending yesterday,
+/// heavier each time, and a walk.
+fn phone(workouts: i64) -> Avex {
+    let mut a = Avex::open_in_memory().unwrap();
+    let start = now() - (workouts + 1) * DAY;
+    for w in 0..workouts {
+        let at = start + w * DAY;
+        let s = a.start_workout("push", at).unwrap();
+        for (i, reps) in [10, 9, 8].into_iter().enumerate() {
+            a.log_set(&LogSet { session: s, exercise_id: "db-bench-press".into(), slot_key: None, uid: None, load: Load::Lb(if w % 2 == 0 { 10.0 } else { 20.0 }),
+                reps, rpe: None, to_failure: false, duration_seconds: None, assisted: false, warmup: false, completed_at: at + 60_000 * (i as i64 + 1) }).unwrap();
+        }
+        a.finish_workout(s, at + 3_600_000).unwrap();
+    }
+    a.log_cardio(&CardioInput { date: start, kind: "walk".into(), duration_min: 30, ..Default::default() }, start).unwrap();
+    a
+}
+
+/// Everything `a` holds, as the phone's first push sends it after a probe.
+fn changes(a: &Avex) -> Value {
+    serde_json::to_value(a.changes_since(0, None).unwrap().0).unwrap()
+}
+
+fn push(engine: &Engine, device: &str, a: &Avex) -> Value {
+    let probe = ok(engine, "gym.sync", json!({"device": device, "since": 0, "changes": [], "limit": 1}));
+    ok(engine, "gym.sync", json!({"device": device, "since": 0, "generation": probe["generation"], "changes": changes(a)}))
+}
+
+#[test]
+fn a_first_push_comes_in_and_the_readings_switch_to_it() {
+    let engine = engine();
+    ok(&engine, "gym.upload", json!({"json": EXPORT}));
+    let old = ok(&engine, "gym.sessions", json!({"limit": 1}))["total"].as_u64().unwrap();
+    assert!(old > 40);
+
+    // The probe: the PC's avex.db holds nothing. A device has synced now, but no finished
+    // workout is there, so the readings stay on gym.db.
+    let probe = ok(&engine, "gym.sync", json!({"device": "Avex (Pixel)", "since": 0, "changes": [], "limit": 1}));
+    assert_eq!(probe["holds"], json!({"sessions": 0, "cardio": 0, "last_at": null}));
+    assert_eq!(ok(&engine, "gym.summary", json!({}))["imported"]["file"], "avex_export.json");
+
+    let a = phone(3);
+    let first = ok(&engine, "gym.sync", json!({"device": "Avex (Pixel)", "since": 0, "generation": probe["generation"], "changes": changes(&a)}));
+    assert!(first["applied"].as_u64().unwrap() > 10, "{first}");
+    assert_eq!(first["replaced"], false);
+    assert!(first.get("holds").is_none() && first.get("more").is_none());
+
+    let summary = ok(&engine, "gym.summary", json!({}));
+    assert_eq!(summary["imported"]["file"], "avex.db");
+    assert_eq!(summary["imported"]["app_version"], "");
+    assert!(summary["imported"]["imported_at"].as_str().unwrap().ends_with('Z'), "{}", summary["imported"]);
+    assert_eq!(summary["imported"]["exported_at"], summary["imported"]["imported_at"]);
+    assert_eq!(summary["unit"], "lb");
+    assert_eq!(summary["goals"], json!([]));
+    assert_eq!(summary["totals"]["sessions"], 3);
+    assert_eq!(ok(&engine, "gym.sessions", json!({}))["total"], 3);
+    assert_eq!(ok(&engine, "gym.cardio", json!({}))["entries"].as_array().unwrap().len(), 1);
+
+    // A Kotlin upload now only replaces gym.db, which is no longer read: harmless.
+    ok(&engine, "gym.upload", json!({"json": EXPORT}));
+    assert_eq!(ok(&engine, "gym.sessions", json!({}))["total"], 3);
+    assert!(ok(&engine, "gym.raw", json!({}))["json"].is_string());
+
+    // The next sync from the cursor: nothing new either way, and a resend changes nothing.
+    let next = ok(&engine, "gym.sync", json!({"device": "Avex (Pixel)", "since": first["cursor"], "generation": first["generation"], "changes": changes(&a)}));
+    assert_eq!((next["applied"].as_u64(), next["changes"].as_array().map(Vec::len)), (Some(0), Some(0)), "{next}");
+
+    // A generation this copy never gave is stale: the phone takes this copy whole.
+    let stale = call_as(&engine, Actor::User, "gym.sync", json!({"device": "Avex (Pixel)", "since": next["cursor"], "generation": "another", "changes": []}));
+    assert_eq!(code(stale), "gym.sync_stale");
+}
+
+#[test]
+fn a_sync_answer_comes_in_pages_and_bad_asks_are_refused() {
+    let engine = engine();
+    push(&engine, "Avex (Pixel)", &phone(4));
+    let whole = ok(&engine, "gym.sync", json!({"device": "PC", "since": 0, "changes": []}));
+    let total = whole["changes"].as_array().unwrap().len();
+    let (mut since, mut generation, mut taken, mut pages) = (0, Value::Null, 0, 0);
+    loop {
+        let page = ok(&engine, "gym.sync", json!({"device": "PC", "since": since, "generation": generation, "changes": [], "limit": 5}));
+        let n = page["changes"].as_array().unwrap().len();
+        assert!(n <= 5);
+        (taken, pages) = (taken + n, pages + 1);
+        since = page["cursor"].as_i64().unwrap();
+        generation = page["generation"].clone();
+        if page.get("more").is_none() {
+            break;
+        }
+    }
+    assert_eq!(taken, total);
+    assert!(pages > 1);
+    for bad in [json!({"device": "PC", "since": 0, "changes": [], "limit": 0}), json!({"device": " ", "since": 0, "changes": []})] {
+        assert_eq!(code(call_as(&engine, Actor::User, "gym.sync", bad)), "gym.invalid");
+    }
+}
+
+#[test]
+fn a_replace_keeps_a_copy_first_and_the_readings_follow_it() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("store")).unwrap();
+    let store = relay_core::Store::open(&dir.path().join("store/store.db"), false).unwrap();
+    let engine = Engine::new(relay_core::Instance::Test, store);
+    push(&engine, "Avex (Pixel)", &phone(2));
+    assert_eq!(ok(&engine, "gym.summary", json!({}))["totals"]["sessions"], 2);
+    assert!(!dir.path().join("store/avex-backups").exists(), "a merge into an empty store keeps no copy");
+
+    let replaced = ok(&engine, "gym.sync", json!({"device": "Avex (Pixel)", "replace": true, "since": 0, "changes": changes(&phone(5))}));
+    assert_eq!(replaced["replaced"], true);
+    let copies: Vec<_> = std::fs::read_dir(dir.path().join("store/avex-backups")).unwrap().collect();
+    assert_eq!(copies.len(), 1, "the store held workouts, so a copy was kept first");
+    assert_eq!(ok(&engine, "gym.summary", json!({}))["totals"]["sessions"], 5);
+}
+
+#[test]
+fn an_agent_never_syncs() {
+    let engine = engine();
+    let agent = call_as(&engine, Actor::agent("brisk-otter"), "gym.sync", json!({"device": "x", "since": 0, "changes": []}));
+    assert!(agent.error.is_some());
+    let entry = relay_bus::registry::Registry::global().get("gym.sync").unwrap();
+    assert!(matches!(entry.meta.actors, relay_bus::registry::Actors::UserOnly));
+}
+
+/// `v` with what is allowed to differ between the two sources left out: the `Imported` block
+/// (it names the file or the sync) and session ids (gym.db's are the export's, avex.db's the PC's).
+fn masked(mut v: Value) -> Value {
+    fn walk(v: &mut Value) {
+        match v {
+            Value::Object(o) => {
+                o.remove("imported");
+                for k in ["id", "session_id", "older_id", "newer_id"] {
+                    if let Some(x) = o.get_mut(k) {
+                        if x.is_i64() {
+                            *x = json!("id");
+                        }
+                    }
+                }
+                o.values_mut().for_each(walk);
+            }
+            Value::Array(a) => a.iter_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    walk(&mut v);
+    v
+}
+
+#[test]
+fn every_reading_reads_the_same_from_either_source() {
+    let a = phone(6);
+    let export = a.export_json("2026-12-01 09:00", "rs").unwrap();
+    let from_file = engine();
+    ok(&from_file, "gym.upload", json!({"json": export}));
+    let live = engine();
+    push(&live, "Avex (Pixel)", &a);
+    assert_eq!(ok(&live, "gym.summary", json!({}))["imported"]["file"], "avex.db");
+    assert_eq!(ok(&from_file, "gym.summary", json!({}))["imported"]["file"], "avex_export.json");
+
+    let id = |e: &Engine| ok(e, "gym.sessions", json!({"limit": 1}))["sessions"][0]["id"].clone();
+    let readings = [
+        ("gym.summary", json!({})),
+        ("gym.sessions", json!({})),
+        ("gym.lifts", json!({})),
+        ("gym.lift.get", json!({"name": "bench"})),
+        ("gym.cardio", json!({})),
+        ("gym.series", json!({"measure": "volume", "periods": 4})),
+        ("gym.series", json!({"measure": "e1rm", "by": "session", "lift": "bench", "periods": 8})),
+    ];
+    for (op, p) in readings {
+        assert_eq!(masked(ok(&from_file, op, p.clone())), masked(ok(&live, op, p.clone())), "{op} {p}");
+    }
+    let (x, y) = (ok(&from_file, "gym.session.get", json!({"id": id(&from_file)})), ok(&live, "gym.session.get", json!({"id": id(&live)})));
+    assert_eq!(masked(x), masked(y));
+    // The Imported block keeps its fields, only their values name the sync.
+    let keys = |e: &Engine| ok(e, "gym.summary", json!({}))["imported"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&from_file), keys(&live));
 }

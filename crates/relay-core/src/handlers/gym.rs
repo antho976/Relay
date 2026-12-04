@@ -4,7 +4,7 @@
 //! Every read is `register_unlocked`: the history is its own file, never the store. The import
 //! is staged, reading and parsing the file and replacing `gym.db` in `prepare`, outside the
 //! store's lock; as with Tally's ledger, that write is kept whether or not the store
-//! transaction around `finish` commits.
+//! transaction around `finish` commits. `gym.sync` is staged the same way, on `avex.db`.
 
 use crate::engine::{Ctx, Engine};
 use crate::gym;
@@ -163,6 +163,31 @@ pub fn register(e: &mut Engine) {
         let digest = hex(&Sha256::digest(text.as_bytes()));
         let json = (p.have.as_deref() != Some(digest.as_str())).then_some(text);
         Ok(RawOut { digest: Some(digest), json })
+    });
+    // As money.sync: `avex.db` has its own mutex and needs nothing from the store, so the whole
+    // sync runs before the store's transaction opens. A replace's VACUUM INTO copies the whole
+    // avex.db, and a first push applies thousands of rows; neither holds every other request
+    // (keystrokes included) behind it. The device's name and a `limit` of 0 are refused by
+    // `sync_page` itself (gym.invalid), and a replace of a store that holds anything is copied to
+    // `avex-backups/` there first.
+    e.register_staged::<Sync, _>(|ctx, p| {
+        let device = p.device.trim();
+        let now = jiff::Timestamp::now().as_millisecond();
+        let out_of_range = p.changes.iter().filter(|c| !relay_gym::avex::stamp_ok(c.updated_at, now)).count();
+        if out_of_range > 0 {
+            tracing::warn!(device, out_of_range, "gym.sync: changes stamped below 0 or more than a day ahead were not applied");
+        }
+        let out = gym::avex(ctx.engine(), |a| {
+            a.sync_page(device, p.replace.unwrap_or(false), p.since, p.generation.as_deref(), &p.changes, p.limit.map(|l| l as usize), now)
+        })?;
+        // A device now synced, or rows applied: the readings decide their source again.
+        gym::synced(ctx.engine());
+        Ok(out)
+    }, |ctx: &mut Ctx, p, out: relay_gym::sync_wire::SyncOut| {
+        if out.applied > 0 || out.replaced {
+            ctx.emit("gym.changed", json!({"synced": p.device.trim(), "applied": out.applied}));
+        }
+        Ok(out)
     });
     e.register_staged::<Reset, _>(
         |ctx, _| gym::clear(ctx.engine()),

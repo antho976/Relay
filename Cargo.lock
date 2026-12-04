@@ -3180,6 +3180,7 @@ dependencies = [
  "rand 0.9.5",
  "relay-bus",
  "relay-core",
+ "relay-gym",
  "relay-money",
  "rustls",
  "serde",
