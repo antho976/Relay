@@ -200,7 +200,7 @@ fn the_week_counts_minutes_against_the_goal_in_miles_and_stores_kilometres() {
     t.cardio_tab();
     let w = t.data().week;
     assert_eq!((w.aggregate.minutes, w.target, w.entries.len()), (0, 150, 0));
-    assert!(t.has("plan:2"), "today's planned session shows");
+    assert!(crate::cardio::planned_feed(&w).is_some_and(|f| f.rows.iter().any(|r| r.plan.weekday == 2)), "today's planned session is in the feed");
     t.tap("log-cardio");
     t.tap("c-type:treadmill");
     t.tap("c-min:30");
@@ -222,7 +222,9 @@ fn a_planned_session_is_done_by_logging_against_it() {
     t.cardio_tab();
     let today = t.data().week.planned.into_iter().find(|p| p.weekday == 2).expect("Wednesday is planned");
     assert_eq!(today.state, PlannedState::Today);
-    t.tap("plan:2");
+    // The plan left the page for the notifications feed; the key logs against today's.
+    assert!(!t.has("plan:2"));
+    t.tap("log-cardio");
     let s = t.a.clog.clone().expect("the sheet opened on the plan");
     assert_eq!(s.planned.as_ref().map(|p| p.0.as_str()), Some(today.uid.as_str()));
     assert_eq!(s.duration, today.prescription.total_minutes().to_string());
@@ -345,4 +347,82 @@ fn the_export_carries_the_cardio_logged() {
     assert_eq!((h.cardio[0].kind.as_str(), h.cardio[0].duration_min, h.cardio[0].distance_km, h.cardio[0].date),
         ("treadmill", stored[0].duration_min as i64, stored[0].distance_km, stored[0].date));
     assert_eq!(stored[0].duration_min, 44, "the sheet opened on today's planned 44 minutes");
+}
+
+#[test]
+fn the_coachs_plan_is_worded_for_the_feed_and_left_off_the_page() {
+    let disk = Disk::new("feed", 4, |_| {});
+    let mut t = T::on(&disk);
+    t.cardio_tab();
+    let w = t.data().week;
+    let f = crate::cardio::planned_feed(&w).expect("the demo week is planned");
+    let open_n = w.planned.iter().filter(|p| matches!(p.state, PlannedState::Today | PlannedState::ToCome)).count();
+    assert_eq!(f.heading, format!("{open_n} to come"));
+    let wed = f.rows.iter().find(|r| r.plan.weekday == 2).expect("Wednesday");
+    assert_eq!(wed.day, "Wed 2");
+    assert_eq!(wed.title, crate::cardio::planned_title(&wed.plan));
+    assert!(f.rows.iter().all(|r| !r.plan.finisher));
+    assert_eq!(f.finishers.is_some(), w.planned.iter().any(|p| p.finisher));
+    assert!(!t.a.ui.marks.iter().any(|m| m.0.starts_with("plan:")), "no plan rows on the page");
+    // Nothing planned, nothing for the feed.
+    let off = Disk::new("feed-off", 4, |a| a.set_setting(relay_gym::avex::CARDIO_IN_PLAN_KEY, "false", 0).unwrap());
+    let t2 = T::on(&off);
+    assert_eq!(crate::cardio::planned_feed(&t2.data().week), None);
+}
+
+#[test]
+fn sessions_list_the_week_topped_up_to_three_with_best_tags_and_view_all() {
+    let disk = Disk::new("sessions", 0, |_| {});
+    let mut t = T::on(&disk);
+    t.cardio_tab();
+    let d = t.data();
+    let rows = crate::cardio::session_rows(&d);
+    assert!(rows.len() >= 3.min(d.week.entries.len() + d.recent.len()), "{}", rows.len());
+    assert!(d.week.entries.iter().all(|e| rows.iter().any(|r| r.id == e.id)), "every session of the week is listed");
+    assert!(rows.windows(2).all(|w| w[0].date >= w[1].date), "newest first");
+    for r in &rows {
+        assert!(t.has(&format!("logged:{}", r.id)), "row {} drawn", r.id);
+    }
+    // A session holding its type's fastest or longest carries BEST; one that holds neither not.
+    for p in &d.progress {
+        if let Some(f) = p.bests.as_ref().and_then(|b| b.fastest.as_ref()) {
+            assert!(crate::cardio::holds_best(f, &d.progress));
+        }
+    }
+    let mut other = rows[0].clone();
+    other.id = -1;
+    assert!(!crate::cardio::holds_best(&other, &d.progress));
+    // The day word: the weekday inside this week, else the month.
+    assert_eq!(crate::cardio::day_word(date(2026, 11, 30), WED), "Mon");
+    assert_eq!(crate::cardio::day_word(date(2026, 11, 29), WED), "Nov");
+    t.tap("cardio-view-all");
+    assert_eq!(t.a.hist.as_ref().map(|h| h.kind), Some(relay_gym::avex::HistoryKind::Cardio));
+}
+
+#[test]
+fn before_a_first_session_the_ways_in_open_the_sheet_set_to_them() {
+    let disk = Disk::new("ideas", 4, |_| {});
+    let mut t = T::on(&disk);
+    t.cardio_tab();
+    assert!(!t.has("cardio-view-all"), "nothing to view yet");
+    t.tap("idea:run");
+    let s = t.a.clog.clone().expect("the sheet opened");
+    assert_eq!((s.kind, s.duration.as_str(), s.planned.is_none()), (CardioType::Run, "25", true));
+    assert!(s.first.contains(&CardioType::Run), "its chip shows");
+    t.tap("c-save");
+    assert!(t.has(&format!("logged:{}", t.data().week.entries[0].id)), "the session replaced the ways in");
+    assert!(!t.has("idea:run"));
+}
+
+#[test]
+fn minutes_a_week_count_the_weeks_at_the_goal() {
+    use crate::cardio::weeks_caption;
+    assert_eq!(weeks_caption(&[0, 160, 90, 40], 150), (1, "Red weeks reached 150 · this week still running".into()));
+    assert_eq!(weeks_caption(&[150, 200], 150), (2, "Red weeks reached 150".into()));
+    assert_eq!(weeks_caption(&[0, 30], 150).0, 0);
+    let disk = Disk::new("weekly", 0, |_| {});
+    let t = T::on(&disk);
+    let d = t.data();
+    assert_eq!(d.weekly_minutes.len(), 12);
+    assert_eq!(*d.weekly_minutes.last().unwrap(), d.week.aggregate.minutes, "this week is the last column");
 }

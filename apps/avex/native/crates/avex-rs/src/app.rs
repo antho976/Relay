@@ -1787,6 +1787,12 @@ impl App {
                 self.focus.blur();
             }
             Some(crate::cardio::Act::Open(id)) => self.open_cardio(id),
+            Some(crate::cardio::Act::Idea(kind, min)) => {
+                let w = self.clock.when(self.last_ns);
+                let data = self.cardio_data().cloned();
+                self.clog = Some(crate::cardio_log::Sheet::idea(data.as_ref(), kind, min, w.now, &w.tz));
+                self.focus.blur();
+            }
             Some(crate::cardio::Act::History) => {
                 self.open_history();
                 if let Some(h) = &mut self.hist {
