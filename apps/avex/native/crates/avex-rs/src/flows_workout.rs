@@ -1256,3 +1256,36 @@ fn done_finish_workout_asks_before_it_ends_the_workout() {
     assert_eq!(body, "5 of 6 lifts have sets, this one 1 of 2. A finished workout can't be reopened.");
     assert!(crate::workout::finish_early_words(6, 6, 1, 2).1.starts_with("All 6 lifts have sets"));
 }
+
+#[test]
+fn the_weight_box_says_the_reps_that_make_it_a_record() {
+    use relay_gym::avex::Load;
+    // The words, and what has none.
+    let bests = vec![(12, 20.0), (15, 20.0), (22, 10.0)];
+    assert_eq!(crate::workout::pr_hint(Some(&bests), Some(Load::Lb(20.0)), 15.0).as_deref(), Some("PR at 16 reps"));
+    assert_eq!(crate::workout::pr_hint(Some(&bests), Some(Load::Lb(25.0)), 15.0).as_deref(), Some("PR at 1 rep"));
+    assert_eq!(crate::workout::pr_hint(Some(&bests), Some(Load::Plates(2.0)), 15.0).as_deref(), Some("PR at 1 rep"), "two plates are 30 lb");
+    assert_eq!(crate::workout::pr_hint(None, Some(Load::Lb(20.0)), 15.0), None, "a lift never logged before has nothing to beat");
+    assert_eq!(crate::workout::pr_hint(Some(&bests), Some(Load::Bodyweight), 15.0), None);
+    assert_eq!(crate::workout::pr_hint(Some(&bests), None, 15.0), None);
+    // On the card: the hint is the store's frontier for the lift on screen, read with the snapshot,
+    // and it follows a set logged today.
+    let mut t = T::lifting();
+    let ex = t.a.wk.shown.clone().expect("a lift is on the card");
+    let bests = t.w().pr_bests.get(&ex).cloned().expect("the demo has lifted it before");
+    let inp = t.a.wk.input.clone().expect("the box is filled");
+    let plate = t.w().gear.plate_lb;
+    let want = crate::workout::pr_hint(Some(&bests), inp.load, plate).expect("the demo's seeded load can make a record");
+    assert!(t.has("pr-hint"), "the hint is under the weight: {:?}", t.names());
+    assert!(want.starts_with("PR at "));
+    // Logging the set raises the bar by that set: the frontier holds it at once.
+    let (lb, reps) = match inp.load {
+        Some(Load::Lb(w)) => (w, inp.reps),
+        Some(Load::Plates(n)) => (n * plate, inp.reps),
+        _ => panic!("a loaded lift"),
+    };
+    t.log();
+    let after = t.w().pr_bests.get(&ex).cloned().unwrap();
+    assert!(after.iter().any(|(r, w)| *r == reps && *w >= lb - 1e-6), "{after:?} holds {lb} x {reps}");
+    assert!(relay_gym::records::reps_for_pr(&after, lb).is_none_or(|n| n > reps), "the same set again is no record");
+}

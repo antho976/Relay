@@ -1705,6 +1705,15 @@ fn workout(
             history.insert(sl.exercise_id.clone(), h);
         }
     }
+    // What each lift's next set has to beat to be a record ("PR at 9 reps" under the weight).
+    let mut pr_bests = std::collections::HashMap::new();
+    for sl in &day.slots {
+        if !pr_bests.contains_key(&sl.exercise_id)
+            && let Some(f) = a.pr_frontier(&sl.exercise_id, Some(s)).map_err(e)?
+        {
+            pr_bests.insert(sl.exercise_id.clone(), f);
+        }
+    }
     let dislike_prompt = a.setting(DISLIKE_PROMPT_KEY).map_err(e)?.as_deref() != Some("0");
     let any_set = w.exercises.iter().any(|x| !x.sets.is_empty());
     let off = a.warmup_off(w.session.started_at).map_err(e)?;
@@ -1718,6 +1727,7 @@ fn workout(
         rest_reason,
         rest_exercise: last,
         next_rest,
+        pr_bests: Box::new(pr_bests),
         prompt,
         gear: gear.clone(),
         warmup_open: !lifting && !any_set && !off,

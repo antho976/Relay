@@ -47,6 +47,34 @@ pub fn pr_flags(prior: &[LiftSet], has_prior_history: bool, current: &[LiftSet])
     (flags, any)
 }
 
+/// Beyond this many reps the hint stops being a nudge (Kotlin `MAX_PR_HINT_REPS`); it also bounds
+/// the search for a weight that never wins.
+pub const MAX_PR_HINT_REPS: i32 = 50;
+
+/// A lift's history as [`is_pr`] reads it, folded: the heaviest working strength set at each rep
+/// count, ascending by reps. [`reps_for_pr`] over it answers as [`is_pr`] does over the sets.
+pub fn frontier(history: &[LiftSet]) -> Vec<(i32, f64)> {
+    let mut by: std::collections::BTreeMap<i32, f64> = std::collections::BTreeMap::new();
+    for s in history.iter().filter(|s| s.is_working_strength_set()) {
+        let w = s.weight_lb.unwrap_or_default();
+        by.entry(s.reps).and_modify(|x| *x = x.max(w)).or_insert(w);
+    }
+    by.into_iter().collect()
+}
+
+/// Kotlin `repsNeededForPr`: the fewest reps at which `weight_lb` would be a record against
+/// `frontier` (the lift's earlier sets, [`frontier`]), up to [`MAX_PR_HINT_REPS`]; `None` when it
+/// never is, or is not a weight a record can be set with.
+pub fn reps_for_pr(frontier: &[(i32, f64)], weight_lb: f64) -> Option<i32> {
+    if weight_lb <= 0.0 {
+        return None;
+    }
+    (1..=MAX_PR_HINT_REPS).find(|n| {
+        let competing = frontier.iter().filter(|(reps, _)| reps >= n).map(|(_, w)| *w).reduce(f64::max);
+        competing.is_none_or(|max| weight_lb > max + HEAVIER_MARGIN_LB)
+    })
+}
+
 // Ported from domain/pr/PrDetectorTest.kt; the pr_flags tests at the end are new (Kotlin has no
 // unit test of computePrFlags) and follow its comments.
 #[cfg(test)]
@@ -151,5 +179,26 @@ mod tests {
         let prior = [set(Some(10.0), 5)];
         let (flags, _) = pr_flags(&prior, true, &[assisted(50.0, 5), hold(Some(45.0), 60)]);
         assert_eq!(flags, vec![false, false]);
+    }
+
+    // The hint's rule (Kotlin `repsNeededForPr`) over the folded history.
+    #[test]
+    fn the_reps_a_weight_needs_for_a_record_match_is_pr_over_the_sets() {
+        let history = [set(Some(20.0), 15), set(Some(20.0), 12), set(Some(25.0), 8), set(Some(10.0), 22), assisted(100.0, 30), hold(Some(50.0), 40), set(None, 30)];
+        let f = frontier(&history);
+        assert_eq!(f, [(8, 25.0), (12, 20.0), (15, 20.0), (22, 10.0)], "holds, assisted and bodyweight sets raise no bar");
+        for w in [5.0, 10.0, 10.1, 10.2, 15.0, 20.0, 20.1, 20.2, 25.0, 25.2, 30.0] {
+            let by_sets = (1..=MAX_PR_HINT_REPS).find(|n| pr(&history, Some(w), *n));
+            assert_eq!(reps_for_pr(&f, w), by_sets, "{w} lb");
+        }
+        assert_eq!(reps_for_pr(&f, 20.0), Some(16), "as heavy as 20 x 15 needs one more rep");
+        assert_eq!(reps_for_pr(&f, 30.0), Some(1), "heavier than anything is a record at one");
+        assert_eq!(reps_for_pr(&f, 10.0), Some(23));
+        assert_eq!(reps_for_pr(&f, 5.0), Some(23), "lighter than everything: past the most reps done");
+        // Never, inside the hint's reach.
+        let far = frontier(&[set(Some(50.0), 60)]);
+        assert_eq!(reps_for_pr(&far, 40.0), None);
+        assert_eq!(reps_for_pr(&f, 0.0), None);
+        assert_eq!(reps_for_pr(&[], 20.0), Some(1), "an empty frontier is a record at once, as is_pr says");
     }
 }
