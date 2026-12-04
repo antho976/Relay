@@ -29,6 +29,9 @@ pub trait Host: Send + Sync {
     /// Carry out what [`crate::shell::decide`] decided: the foreground service, its notification
     /// and the rest's alarm (Android). Called only when it changed.
     fn apply_shell(&self, _shell: &crate::shell::Shell) {}
+    /// Buzz once ([`crate::haptic`]): `View.performHapticFeedback` on Android, nothing on the
+    /// desktop. Tests record it.
+    fn haptic(&self, _kind: crate::haptic::Haptic) {}
     /// Open the system camera for a progress photo (Android's `ACTION_IMAGE_CAPTURE`, the file
     /// written into the photos folder); the answer comes back through [`App::photo`]. False when
     /// there is none (the desktop).
@@ -268,6 +271,8 @@ pub struct App {
     pub imported: Option<crate::backup::Summary>,
     /// What the shell was last handed ([`App::update_shell`]).
     pub last_shell: Option<crate::shell::Shell>,
+    /// The workout's buzzes, fed after every frame ([`crate::haptic`]).
+    cues: crate::haptic::Cues,
     /// The Coach page's state while it is open.
     pub coach: Option<crate::coach::Local>,
     /// The Gear page's state while it is open.
@@ -390,6 +395,7 @@ impl App {
             sess: None,
             imported: None,
             last_shell: None,
+            cues: Default::default(),
             coach: None,
             gear: None,
             lesson: None,
@@ -720,6 +726,33 @@ impl App {
             self.host.reminders(&list);
             self.last_reminders = Some(list);
         }
+    }
+
+    /// The workout's buzzes for this frame, played through the host, and when the rest next
+    /// crosses a cue (its last ten seconds, its end) as frame nanoseconds, so a frame comes then
+    /// even off the workout page. Frames only: the app in the background buzzes nothing here.
+    fn play_cues(&mut self, now_ns: u64) -> Option<u64> {
+        let boot = self.rest_ms();
+        let on_page = self.page == Page::Workout;
+        let (reading, wake) = match self.workout() {
+            Some(w) => {
+                let sets = w.day.slots.iter().filter_map(|s| s.logged.as_ref()).flat_map(|l| l.sets.iter());
+                let (n, prs) = sets.fold((0, 0), |(n, p), s| (n + 1, p + usize::from(s.is_pr)));
+                let timer = if on_page { self.wk.timer } else { w.timer };
+                let rest = timer.map(|t| (t.remaining_seconds(boot), t.is_finished(boot)));
+                let warn = crate::haptic::WARNING_SECONDS as i64 * 1000;
+                let wake = timer.filter(|t| !t.is_paused()).and_then(|t| {
+                    let left = t.remaining_ms(boot);
+                    [left - warn, left].into_iter().filter(|d| *d > 0).min()
+                });
+                (Some(crate::haptic::Reading { sets: n, prs, rest }), wake)
+            }
+            None => (None, None),
+        };
+        for h in self.cues.advance(reading) {
+            self.host.haptic(h);
+        }
+        wake.map(|d| now_ns.saturating_add((d as u64).saturating_mul(1_000_000)))
     }
 
     /// The app in the background: take the worker's answers and keep the shell up to date, with no
@@ -1403,6 +1436,11 @@ impl App {
             let n: usize = n.parse().map_err(|_| format!("--then {step}: a number"))?;
             let id = self.cardio_data().and_then(|d| d.week.entries.iter().rev().nth(n)).map(|e| e.id).ok_or(format!("--then {step}: no such session"))?;
             self.open_cardio(id);
+            return Ok(());
+        }
+        if let Some(id) = step.strip_prefix("hide:") {
+            // A lift hidden as "Hide" on the swap prompt hides it: Gear's Hidden list in a shot.
+            self.send(Cmd::Dislike(id.to_string()));
             return Ok(());
         }
         if let Some(name) = step.strip_prefix("tap:") {
@@ -2477,6 +2515,9 @@ impl App {
         self.canvas.finish();
         self.ui.end_frame();
         self.update_shell();
+        if let Some(at) = self.play_cues(now) {
+            next_at = Some(next_at.map_or(at, |n: u64| n.min(at)));
+        }
         if switched || moving || answered || revealed || pending_reveal || self.canvas.take_late() {
             Next::Now
         } else if let Some(at) = next_at {

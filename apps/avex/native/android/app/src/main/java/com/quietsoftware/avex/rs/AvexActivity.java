@@ -161,6 +161,11 @@ public class AvexActivity extends GameActivity {
     public void applyShell(boolean ongoing, String title, String text, int chrono, long chronoAt,
                            int alarm, long alarmAt, String doneTitle, String doneText,
                            String thenTitle, String thenText, int thenChrono, long thenAt, boolean ask) {
+        // A workout open keeps the screen on, as the Kotlin app does by default.
+        runOnUiThread(() -> {
+            if (ongoing) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
         int exact = Shell.apply(this, ongoing, title, text, chrono, chronoAt, alarm, alarmAt, doneTitle, doneText,
             thenTitle, thenText, thenChrono, thenAt);
         if (exact == Shell.UNCHANGED) return;
@@ -169,6 +174,15 @@ public class AvexActivity extends GameActivity {
                 ? new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName()))
                 : null);
         if (ask) askNotificationsOnce();
+    }
+
+    /**
+     * Called from Rust (`haptic`): one buzz, Kotlin's Strong mapping (HapticExt.kt): 0 a logged set
+     * or the rest's last ten seconds (VIRTUAL_KEY), 1 a record or the rest's end (LONG_PRESS).
+     */
+    public void haptic(int kind) {
+        runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(
+            kind == 1 ? android.view.HapticFeedbackConstants.LONG_PRESS : android.view.HapticFeedbackConstants.VIRTUAL_KEY));
     }
 
     private SharedPreferences prefs() {
