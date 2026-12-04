@@ -2,8 +2,10 @@
 //! best set, the estimated max and the coach's next target; the last eight workouts as bars (reps
 //! at the pair for a dumbbell lift at the heaviest pair, the estimated max otherwise); for a lift at
 //! the heaviest pair, how far it is from the gear advice's line ("15 of 20") with the lesson; and
-//! its last workouts with their reps left. Opened from Progress's rows, History's and a workout's
-//! "ALL-TIME TREND"; read by the store's `lift_page`.
+//! its last workouts with their reps left; its records with the day each was first reached (NEW
+//! on one from the last 30 days); and what the coach has changed on it, with how each call ended.
+//! Opened from Progress's rows, History's and a workout's "ALL-TIME TREND"; read by the store's
+//! `lift_page`.
 
 use crate::draw::WIDTH;
 use crate::kit::Ctx;
@@ -87,8 +89,60 @@ pub fn sets_line(p: &LiftPage, b: &stats::Bout) -> String {
     }
 }
 
-/// The page. Returns its height.
-pub fn page(cx: &mut Ctx, l: &mut Local, out: &mut Out) -> f32 {
+/// One of the lift's records: what it is, the set, and the day it was first reached.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Record {
+    pub label: &'static str,
+    pub figure: String,
+    pub date: jiff::civil::Date,
+}
+
+/// The lift's records over everything logged, each on the day it was first reached (a set that
+/// only matches it later is not a new record): the heaviest set and the best estimated max for a
+/// loaded lift, and the most reps in a set for any.
+pub fn records(p: &LiftPage) -> Vec<Record> {
+    let first_best = |f: &dyn Fn(&stats::WorkSet) -> Option<f64>| {
+        let mut best: Option<(f64, jiff::civil::Date, &stats::WorkSet)> = None;
+        for b in &p.bouts {
+            for s in b.sets.iter().filter(|s| s.reps > 0) {
+                if let Some(v) = f(s)
+                    && best.is_none_or(|x| v > x.0 + 1e-9)
+                {
+                    best = Some((v, b.date, s));
+                }
+            }
+        }
+        best
+    };
+    let mut out = Vec::new();
+    if let Some((_, date, s)) = first_best(&|s| s.weight_lb.filter(|w| *w > 0.0)) {
+        out.push(Record { label: "Heaviest", figure: format!("{} × {}", load_words(p, s.weight_lb), s.reps), date });
+    }
+    if let Some((_, date, s)) = first_best(&|s| Some(s.reps as f64)) {
+        let at = if s.weight_lb.is_some_and(|w| w > 0.0) { format!(" at {}", load_words(p, s.weight_lb)) } else { String::new() };
+        out.push(Record { label: "Most reps", figure: format!("{} reps{at}", s.reps), date });
+    }
+    if let Some((v, date, _)) = first_best(&|s| s.weight_lb.filter(|w| *w > 0.0).map(|w| relay_gym::e1rm::epley(w, s.reps))) {
+        out.push(Record { label: "Est. max", figure: format!("{} lb", v.round() as i64), date });
+    }
+    out
+}
+
+/// The coach's changes to this lift, newest first (the gear advice is the Gear page's).
+pub fn calls<'a>(p: &LiftPage, coach: Option<&'a crate::today::CoachData>) -> Vec<&'a relay_gym::avex::CoachChange> {
+    let Some(d) = coach else { return Vec::new() };
+    let mut v: Vec<&relay_gym::avex::CoachChange> = Vec::new();
+    for c in d.week.iter().flat_map(|w| &w.changes).chain(d.record.iter().flat_map(|w| &w.changes)) {
+        if c.target_key == p.exercise_id && c.kind != "gear_advice" && !v.iter().any(|x| x.id == c.id) {
+            v.push(c);
+        }
+    }
+    v.sort_by_key(|c| std::cmp::Reverse(c.applied_at.unwrap_or(0)));
+    v
+}
+
+/// The page. Returns its height. `coach`: what the coach has on record, for its calls on this lift.
+pub fn page(cx: &mut Ctx, l: &mut Local, today: jiff::civil::Date, tz: &jiff::tz::TimeZone, coach: Option<&crate::today::CoachData>, out: &mut Out) -> f32 {
     let mut y = cx.c.inset_top + 4.0;
     if open::bar_icon(cx, "arrow-left", "back", open::ICON_IN, y + open::BAR_H / 2.0) {
         out.back = true;
@@ -237,7 +291,63 @@ pub fn page(cx: &mut Ctx, l: &mut Local, out: &mut Out) -> f32 {
         cx.c.text(&upper(&left), X + W, y + (rh - lab.lh()) / 2.0, lab.right());
         y += rh;
     }
+
+    // Its records, each on the day it was first reached.
+    let recs = records(&p);
+    if !recs.is_empty() {
+        y += 28.0;
+        cx.c.text(&upper("Records"), X, y, hs);
+        cx.c.text(&upper("All time"), X + W, y + 1.0, lab.right());
+        y += hs.lh() + 12.0;
+        let month_ago = today.checked_sub(jiff::Span::new().days(30)).unwrap_or(today);
+        for r in &recs {
+            let rh = 35.0;
+            cx.c.text(&upper(r.label), X, y + (rh - lab.lh()) / 2.0, lab);
+            let new = r.date > month_ago;
+            let tag_w = if new { crate::kit::tag_size(cx.c, "New").0 + 8.0 } else { 0.0 };
+            let fw = cx.c.text_fit(&r.figure, X + 96.0, y + (rh - rs.lh()) / 2.0, W - 96.0 - 78.0 - tag_w, rs);
+            if new {
+                crate::kit::tag(cx.c, X + 96.0 + fw + 8.0, y + (rh - crate::kit::tag_h()) / 2.0, "New");
+            }
+            let year = if r.date.year() == today.year() { String::new() } else { format!(" {}", r.date.year()) };
+            cx.c.text(&upper(&format!("{} {}{year}", r.date.day(), MONTHS[r.date.month() as usize - 1])), X + W, y + (rh - lab.lh()) / 2.0, lab.right());
+            cx.mark(format!("record:{}", r.label.to_lowercase()), X, y, W, rh);
+            y += rh;
+        }
+    }
+
+    // What the coach changed on it, with how each call ended.
+    let calls = calls(&p, coach);
+    if !calls.is_empty() {
+        y += 28.0;
+        cx.c.text(&upper("The coach on this lift"), X, y, hs);
+        cx.c.text(&upper(&format!("{} call{}", calls.len(), if calls.len() == 1 { "" } else { "s" })), X + W, y + 1.0, lab.right());
+        y += hs.lh() + 14.0;
+        let (ts, ls) = (ty::t_m().size_to(15.5), ty::b_m().size_to(13.0).color(t::MUTED));
+        for c in calls.iter().take(4) {
+            let word = crate::coach::outcome_word(c);
+            let ws = lab.right().color(if word == "Held" { t::accent() } else { t::CAP });
+            let ww = cx.c.text(&upper(word), X + W, y + (ts.lh() - lab.lh()) / 2.0, ws);
+            let tw = W - ww - 12.0;
+            // The lift's own page does not repeat its name: "Slower reps", not "DB Curl, slower reps".
+            let title = crate::coach::row_title(c);
+            let title = title.strip_prefix(&format!("{}, ", p.name)).map(capital).unwrap_or(title);
+            y += cx.c.para(&title, X, y, tw, ts, 2) + 2.0;
+            let when = c.applied_at.map(|a| {
+                let d = crate::today::date_of(a, tz);
+                format!("{} {} · ", d.day(), MONTHS[d.month() as usize - 1])
+            });
+            y += cx.c.para(&format!("{}{}", when.unwrap_or_default(), crate::coach::short_reading(c)), X, y, tw, ls, 2);
+            cx.mark(format!("call:{}", c.id), X, y, W, 1.0);
+            y += 16.0;
+        }
+    }
     y + 40.0
+}
+
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
 fn number(n: usize) -> String {
@@ -246,5 +356,54 @@ fn number(n: usize) -> String {
         2 => "two".into(),
         3 => "three".into(),
         n => n.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jiff::civil::date;
+
+    fn set(lb: Option<f64>, reps: i32) -> stats::WorkSet {
+        stats::WorkSet { weight_lb: lb, reps, rpe: None, to_failure: false }
+    }
+
+    fn lift(unit: ExerciseUnit, bouts: Vec<(jiff::civil::Date, Vec<stats::WorkSet>)>) -> LiftPage {
+        LiftPage {
+            exercise_id: "x".into(),
+            name: "Lift".into(),
+            unit,
+            bouts: bouts.into_iter().enumerate().map(|(i, (date, sets))| stats::Bout { session: i as i64, date, sets }).collect(),
+            heaviest_pair: None,
+            plate_lb: 15.0,
+            target: None,
+        }
+    }
+
+    #[test]
+    fn a_record_is_dated_the_day_it_was_first_reached() {
+        let p = lift(ExerciseUnit::Dumbbell, vec![
+            (date(2026, 10, 5), vec![set(Some(10.0), 12), set(Some(10.0), 15)]),
+            (date(2026, 10, 12), vec![set(Some(20.0), 8), set(Some(10.0), 15)]),
+            (date(2026, 11, 2), vec![set(Some(20.0), 8), set(Some(20.0), 10)]),
+        ]);
+        let r = records(&p);
+        assert_eq!(r.iter().map(|x| x.label).collect::<Vec<_>>(), ["Heaviest", "Most reps", "Est. max"]);
+        // 20 lb was first lifted on the 12th; matching it later is not a new record.
+        assert_eq!((r[0].figure.as_str(), r[0].date), ("20 lb × 8", date(2026, 10, 12)));
+        // 15 reps first on the 5th, again on the 12th.
+        assert_eq!((r[1].figure.as_str(), r[1].date), ("15 reps at 10 lb", date(2026, 10, 5)));
+        // 20 × 10 is the best estimated max: 20 × (1 + 10 / 30).
+        assert_eq!((r[2].figure.as_str(), r[2].date), ("27 lb", date(2026, 11, 2)));
+    }
+
+    #[test]
+    fn a_bodyweight_lift_has_only_its_reps_and_none_logged_has_none() {
+        let p = lift(ExerciseUnit::Bodyweight, vec![(date(2026, 11, 2), vec![set(None, 12), set(None, 14)])]);
+        let r = records(&p);
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0].label, r[0].figure.as_str()), ("Most reps", "14 reps"));
+        assert!(records(&lift(ExerciseUnit::Dumbbell, Vec::new())).is_empty());
+        assert!(calls(&p, None).is_empty());
     }
 }

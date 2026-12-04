@@ -172,6 +172,7 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
         recent(cx.c, &mut col, r);
         let h = col.y - y0;
         let name = if r.cardio { format!("recent-cardio:{}", r.session) } else { format!("recent:{}", r.session) };
+        kit::row_wash(cx, col.x, y0 - 8.0, col.w, h + 16.0);
         cx.mark(name, col.x, y0 - 8.0, col.w, h + 16.0);
         if cx.tap(col.x - t::PAD, y0 - 8.0, col.w + 2.0 * t::PAD, h + 16.0) {
             act = Some(if r.cardio { Act::OpenCardio(r.session) } else { Act::Open(r.session) });

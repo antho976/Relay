@@ -1709,7 +1709,7 @@ impl App {
                 }
                 (Showing::Nothing, _) => 0.0,
                 (Showing::Lift, _) => match self.lift.as_mut() {
-                    Some(l) => crate::lift::page(&mut cx, l, &mut lift_out),
+                    Some(l) => crate::lift::page(&mut cx, l, when.today, &when.tz, coach_data.as_ref(), &mut lift_out),
                     None => 0.0,
                 },
                 (Showing::Settings, _) => match self.settings.as_mut() {

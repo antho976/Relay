@@ -317,6 +317,9 @@ fn one(cx: &mut Ctx, col: &mut Col, r: &Row) -> Option<Act> {
     // The row itself, when it goes somewhere: its words' width beside a key, the whole row else.
     if let Some(a) = &r.goes {
         let w = if matches!(r.end, End::Key(..)) { TEXT_IN + tw } else { col.w };
+        if cx.pressed(col.x, y0 - ROW_GAP / 2.0, w, h + ROW_GAP) {
+            cx.c.rect(col.x - 8.0, y0 - 6.0, w + 16.0, h + 12.0, t::TILE_R, t::WASH);
+        }
         cx.mark(r.mark.clone(), col.x, y0, w, h);
         if act.is_none() && cx.tap(col.x, y0 - ROW_GAP / 2.0, w, h + ROW_GAP) {
             act = Some(a.clone());

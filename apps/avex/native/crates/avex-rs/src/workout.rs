@@ -89,6 +89,9 @@ pub enum Dialog {
     Leave { nothing: bool },
     /// Finish with lifts that have no sets (`FinishUntouchedDialog`).
     Untouched(Vec<String>),
+    /// "Done, finish workout" on the last lift before its sets are all in (new: Kotlin finished
+    /// on the tap, and a finished workout cannot be reopened). The lift it was tapped on.
+    FinishEarly(String),
     /// The rest controls (`RestTimerControlsDialog`).
     Rest,
     /// The card's hold menu (`DayScreen`'s quick actions) for this lift.
@@ -310,6 +313,38 @@ fn untouched(cards: &[Card]) -> Vec<String> {
         .filter(|c| !c.slot.skipped && !c.slot.finished_early && c.sets.is_empty())
         .map(|c| c.slot.name.clone())
         .collect()
+}
+
+/// The lifts with no sets, neither skipped nor set aside, other than `ex`.
+fn others_untouched(cards: &[Card], ex: &str) -> Vec<String> {
+    cards
+        .iter()
+        .filter(|k| k.slot.exercise_id != ex && !k.slot.skipped && !k.slot.finished_early && k.sets.is_empty())
+        .map(|k| k.slot.name.clone())
+        .collect()
+}
+
+/// "Done, finish workout" carried out: the last lift counts as done with the sets it has, so only
+/// the others can stop the finish (they ask first).
+fn finish_early(w: &Workout, l: &mut Local, cards: &[Card], ex: &str, out: &mut Out) {
+    out.cmds.push(Cmd::DoneWith(w.session, ex.to_string(), true));
+    let u = others_untouched(cards, ex);
+    if u.is_empty() {
+        out.cmds.push(Cmd::Finish(w.session));
+        out.leave = true;
+    } else {
+        l.dialog = Some(Dialog::Untouched(u));
+    }
+}
+
+/// The confirm before a workout is finished short of its last lift's sets: the act named, what
+/// is logged, and that it cannot be taken back.
+pub fn finish_early_words(done: usize, total: usize, sets: usize, target: usize) -> (String, String) {
+    let lifts = if done == total { format!("All {total} lifts have sets") } else { format!("{done} of {total} lifts have sets") };
+    (
+        "Finish the workout?".into(),
+        format!("{lifts}, this one {sets} of {target}. A finished workout can't be reopened."),
+    )
 }
 
 /// Finish: straight away when every lift has sets or was set aside; otherwise Kotlin's dialogs.
@@ -717,10 +752,7 @@ fn card(
     let dot = lab(10.0, t::MUTED.a(0.65));
     for (k, (words, col)) in [
         (day::clock_text(elapsed), t::INK),
-        (
-            format!("{} lb", vols.iter().sum::<f64>().round() as i64),
-            t::INK,
-        ),
+        (strip_moved(vols.iter().sum(), c.sets.iter().map(|s| s.reps.max(0) as i64).sum(), c.slot.unit), t::INK),
         (format!("{} of {} sets", c.sets.len(), c.target), t::MUTED),
     ]
     .into_iter()
@@ -1899,28 +1931,20 @@ fn next_set(
         };
         let (h, tapped) = tile(cx, y, words, t::INK);
         if tapped {
-            out.cmds
-                .push(Cmd::DoneWith(w.session, slot.exercise_id.clone(), true));
-            if go_next(l, out) {
-                // The last lift: finished early counts it done, so only the others can stop Finish.
-                let rest: Vec<&Card> = cards
-                    .iter()
-                    .filter(|k| k.slot.exercise_id != slot.exercise_id)
-                    .collect();
-                let u: Vec<String> = rest
-                    .iter()
-                    .filter(|k| !k.slot.skipped && !k.slot.finished_early && k.sets.is_empty())
-                    .map(|k| k.slot.name.clone())
-                    .collect();
-                if u.is_empty() {
-                    out.cmds.push(Cmd::Finish(w.session));
-                    out.leave = true;
-                } else {
-                    l.dialog = Some(Dialog::Untouched(u));
-                }
+            if next.is_some() {
+                out.cmds
+                    .push(Cmd::DoneWith(w.session, slot.exercise_id.clone(), true));
+                go_next(l, out);
+            } else if others_untouched(cards, &slot.exercise_id).is_empty() {
+                // The last lift, cut short: one tap must not end the workout for good.
+                l.dialog = Some(Dialog::FinishEarly(slot.exercise_id.clone()));
+            } else {
+                // Lifts with no sets already ask before the finish.
+                finish_early(w, l, cards, &slot.exercise_id, out);
             }
         }
-        y += h + 10.0;
+        // The key that ends the workout stands clear of LOG SET.
+        y += h + if next.is_some() { 10.0 } else { 22.0 };
     }
     let can_submit = if slot.timed {
         hold_now > 0
@@ -2291,7 +2315,8 @@ fn sparkline(cx: &mut Ctx, cur: &[f64], prev: &[f64], x: f32, y: f32) {
     }
 }
 
-/// The warm-up page (`WarmupFlow`): the day's drills, "Start lifting", "Not today", "Not this week".
+/// The warm-up page (`WarmupFlow`): the day's drills, "Start lifting", and the two ways past it,
+/// worded as what they skip ("Not today" under Start lifting read as skipping the workout).
 fn warm_up(cx: &mut Ctx, w: &Workout, l: &mut Local, mut y: f32, out: &mut Out) -> f32 {
     let items = &w.day.warmup;
     let done = items
@@ -2382,12 +2407,12 @@ fn warm_up(cx: &mut Ctx, w: &Workout, l: &mut Local, mut y: f32, out: &mut Out) 
     }
     y += h + 8.0;
     let os = mono_s(t::MUTED);
-    let a = cx.c.measure("NOT TODAY", os) + 16.0;
-    let b = cx.c.measure("NOT THIS WEEK", os) + 16.0;
+    let a = cx.c.measure(SKIP_TODAY, os) + 16.0;
+    let b = cx.c.measure(SKIP_WEEK, os) + 16.0;
     let ax = X + (W - a - b - 24.0) / 2.0;
-    cx.c.text("NOT TODAY", ax + 8.0, y + (48.0 - os.lh()) / 2.0, os);
+    cx.c.text(SKIP_TODAY, ax + 8.0, y + (48.0 - os.lh()) / 2.0, os);
     cx.c.text(
-        "NOT THIS WEEK",
+        SKIP_WEEK,
         ax + a + 24.0 + 8.0,
         y + (48.0 - os.lh()) / 2.0,
         os,
@@ -2602,6 +2627,19 @@ pub fn overlay(
                 None => {}
             }
         }
+        Some(Dialog::FinishEarly(ex)) => {
+            let done = cards.iter().filter(|c| !c.sets.is_empty()).count();
+            let (sets, target) = cards.iter().find(|c| c.slot.exercise_id == ex).map_or((0, 0), |c| (c.sets.len(), c.target));
+            let (title, body) = finish_early_words(done, cards.len(), sets, target);
+            match alert(cx, &title, &body, &["Finish workout", "Keep going"], bottom, e) {
+                Some("Finish workout") => {
+                    l.dialog = None;
+                    finish_early(w, l, &cards, &ex, out);
+                }
+                Some(_) => l.dialog = None,
+                None => {}
+            }
+        }
         Some(Dialog::Untouched(names)) => {
             let (title, body) = day::untouched_words(&names);
             match alert(
@@ -2624,6 +2662,10 @@ pub fn overlay(
         None => {}
     }
 }
+
+/// The warm-up page's two ways past it.
+pub const SKIP_TODAY: &str = "SKIP WARM-UP TODAY";
+pub const SKIP_WEEK: &str = "SKIP THIS WEEK";
 
 /// The round bubble at the bottom right (`RestTimerBubble`).
 fn bubble(cx: &mut Ctx, l: &mut Local, tm: &RestTimer, now: i64, bottom: f32) {
@@ -2977,6 +3019,16 @@ pub fn outside(cx: &mut Ctx, r: [f32; 4]) -> bool {
     let out = cx.tap(-1000.0, -1000.0, 3000.0, 3000.0);
     cx.ui.layer = layer::CONTENT;
     out
+}
+
+/// What the strip says a lift has moved so far: its pounds, or its reps when it carries no load
+/// (a bodyweight lift moves no pounds, and "0 lb" under sets done read as nothing done).
+pub fn strip_moved(volume_lb: f64, reps: i64, unit: ExerciseUnit) -> String {
+    if volume_lb <= 0.0 && (reps > 0 || unit == ExerciseUnit::Bodyweight) {
+        format!("{reps} rep{}", if reps == 1 { "" } else { "s" })
+    } else {
+        format!("{} lb", volume_lb.round() as i64)
+    }
 }
 
 /// The card's hold menu (`DayScreen` quick actions): the lift's name, "Warm-up sets" on a loaded
