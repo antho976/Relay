@@ -387,7 +387,7 @@ pub fn summary(c: Cat, d: &ProfileData, phone: Option<Phone>, server: Option<&cr
             let days = days_of(&s.schedule);
             let n = days.iter().filter(|d| **d).count();
             let len = s.session_minutes.map_or(String::new(), |m| format!(" · {m} min"));
-            format!("{n} days · {}{len}", goal_word(&s.goal))
+            format!("{} · {}{len}", plural(n as u32, "day"), goal_word(&s.goal))
         }
         Cat::Workout => format!(
             "Rest {} / {} · {}",
@@ -417,7 +417,7 @@ pub fn summary(c: Cat, d: &ProfileData, phone: Option<Phone>, server: Option<&cr
         Cat::Data => {
             let w = count(d, ClearKind::Workouts);
             let c = count(d, ClearKind::Cardio);
-            format!("{w} workouts · {c} cardio")
+            format!("{} · {c} cardio", plural(w, "workout"))
         }
     }
 }
@@ -435,7 +435,7 @@ pub fn gear_summary(g: &relay_gym::gear::Gear) -> String {
         _ => "No dumbbells yet".into(),
     };
     match g.stack_plates {
-        Some(n) => format!("{pairs} · stack {n} plates"),
+        Some(n) => format!("{pairs} · stack {}", plural(n, "plate")),
         None => pairs,
     }
 }
@@ -594,16 +594,18 @@ fn category(cx: &mut Ctx, c: Cat, d: &ProfileData, l: &mut Local, phone: Option<
     y
 }
 
+/// "1 workout", "3 workouts".
+fn plural(n: u32, one: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+}
+
 /// What each export is, in a few words.
 fn export_words(k: ExportKind, d: &ProfileData) -> (&'static str, String) {
     match k {
         ExportKind::Backup => ("Full backup", "Everything in one file · SQLite".into()),
-        ExportKind::Workouts => ("Workouts", format!("{} workouts, one row a set · CSV", count(d, ClearKind::Workouts))),
-        ExportKind::Cardio => ("Cardio", format!("{} sessions · CSV", count(d, ClearKind::Cardio))),
-        ExportKind::Body => {
-            let n = count(d, ClearKind::Body);
-            ("Body", format!("{n} weigh-in{} and the measurements · CSV", if n == 1 { "" } else { "s" }))
-        }
+        ExportKind::Workouts => ("Workouts", format!("{}, one row a set · CSV", plural(count(d, ClearKind::Workouts), "workout"))),
+        ExportKind::Cardio => ("Cardio", format!("{} · CSV", plural(count(d, ClearKind::Cardio), "session"))),
+        ExportKind::Body => ("Body", format!("{} and the measurements · CSV", plural(count(d, ClearKind::Body), "weigh-in"))),
         ExportKind::Relay => ("Training history", "The file Relay reads · JSON".into()),
     }
 }
@@ -1243,5 +1245,15 @@ pub fn confirm(cx: &mut Ctx, d: &ProfileData, l: &mut Local, bottom: f32, out: &
         }
     } else if no {
         l.confirm = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_export_of_one_reads_in_the_singular() {
+        assert_eq!(super::plural(1, "workout"), "1 workout");
+        assert_eq!(super::plural(0, "session"), "0 sessions");
+        assert_eq!(super::plural(12, "weigh-in"), "12 weigh-ins");
     }
 }

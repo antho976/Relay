@@ -234,7 +234,9 @@ fn header(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, photos: &mut cra
     if open::bar_icon(cx, "wrench", "gear", 314.0, 61.0) {
         *act = Some(Act::Gear);
     }
-    if open::bar_icon(cx, "settings", "settings", 355.0, 61.0) {
+    // Settings reads what Profile reads: its key comes with the read, so a tap never lands on a
+    // page still waiting for it.
+    if d.is_some() && open::bar_icon(cx, "settings", "settings", 355.0, 61.0) {
         *act = Some(Act::Settings);
     }
     let mut col = Col::page(NAME_Y);

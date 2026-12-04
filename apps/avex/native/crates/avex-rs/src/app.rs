@@ -932,6 +932,8 @@ impl App {
                 }
             }
             Reply::Erased(s) => {
+                // Nothing of the erased store is put back by a snackbar still up (a reset's Undo).
+                self.snack = None;
                 self.settings = None;
                 self.page = Page::Tabs;
                 self.tab = Tab::Train;
