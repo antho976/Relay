@@ -144,6 +144,13 @@ pub fn page(cx: &mut Ctx, l: &mut Local, out: &mut Out) -> f32 {
         Some(s) => crate::profile::stat(cx.c, xs[0], y, "Best set", &s.reps.to_string(), "reps", Some((&format!("at {}", load_words(&p, s.weight_lb)), false, t::CAP)), fig),
         None => crate::profile::stat(cx.c, xs[0], y, "Best set", "0", "reps", None, fig.color(t::DIM)),
     };
+    // A PR tag beside "Best set" when the last workout beat every one before it.
+    if crate::profile::is_record(&p.bouts, m, jiff::civil::Date::MIN) {
+        let lx = xs[0] + cx.c.measure(&upper("Best set"), lab) + 7.0;
+        let (tw, th) = crate::profile::tag_size(cx.c, "PR");
+        crate::profile::tag(cx.c, "PR", lx, y + (lab.lh() - th) / 2.0);
+        cx.mark("tag:best-set", lx, y, tw, th);
+    }
     let max = all.iter().filter_map(|s| s.weight_lb.map(|w| relay_gym::e1rm::epley(w, s.reps))).reduce(f64::max);
     let b1 = match max {
         Some(v) => crate::profile::stat(cx.c, xs[1], y, "Est. max", &format!("{}", v.round() as i64), "lb", None, fig),
@@ -177,7 +184,7 @@ pub fn page(cx: &mut Ctx, l: &mut Local, out: &mut Out) -> f32 {
         let x = X + 8.0 + cw * k as f32 + cw * 0.17;
         let bw = cw * 0.66;
         let lastb = k + 1 == vals.len();
-        cx.c.rect(x, y + bh - h, bw, h, 3.0, if lastb { t::ACCENT } else { t::MUTED });
+        cx.c.rect(x, y + bh - h, bw, h, 3.0, if lastb { t::ACCENT } else { crate::profile::red_quiet() });
         cx.c.text(&format!("{}", v.round() as i64), x + bw / 2.0, y + bh - h - 18.0, ty::b_s().size_to(11.0).color(t::MUTED).center());
         if lastb {
             let d = last[k].date;

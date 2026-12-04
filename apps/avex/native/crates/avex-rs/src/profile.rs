@@ -69,6 +69,8 @@ pub enum Act {
     Photo(bool),
     OpenPhoto(i64),
     Compare,
+    /// The cover band: pick a photo for it.
+    Cover,
 }
 
 #[derive(Default, Debug)]
@@ -148,6 +150,32 @@ pub fn arrow_line(c: &mut Canvas, x: f32, y: f32, words: &str, arrow: bool, s: T
     c.text(&upper(rest.trim()), tx, y, s);
 }
 
+/// The red mono tag (Relay design 52's "PR tag": PR, BEST): Geist Mono medium in capitals, dark
+/// ink on the accent, 3-unit corners, padded 5 and 2. Its width and height.
+pub fn tag(c: &mut Canvas, word: &str, x: f32, y: f32) -> (f32, f32) {
+    let s = tag_style();
+    let (w, h) = tag_size(c, word);
+    c.rect(x, y, w, h, 3.0, t::ACCENT);
+    c.text(&upper(word), x + 5.0, y + 2.0, s);
+    (w, h)
+}
+
+/// A tag's width and height before it is drawn.
+pub fn tag_size(c: &mut Canvas, word: &str) -> (f32, f32) {
+    let s = tag_style();
+    (c.measure(&upper(word), s) + 10.0, s.lh() + 4.0)
+}
+
+fn tag_style() -> Text {
+    ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::ON_ACCENT)
+}
+
+/// A tag centred on a figure's line: `fx` is where the figure ends, `fy` its top.
+pub fn tag_after(c: &mut Canvas, word: &str, fx: f32, fy: f32, figure: Text) {
+    let (_, h) = tag_size(c, word);
+    tag(c, word, fx + 7.0, fy + (figure.lh() - h) / 2.0 + 1.0);
+}
+
 /// The drawings' small mono lines (the change under a figure, "Training since", the legend): 10
 /// units, tracked 1.2.
 pub fn small() -> Text {
@@ -177,35 +205,74 @@ fn windows(cx: &mut Ctx, y: f32, on: Window) -> Option<Window> {
     hit
 }
 
-/// The header every lens shares: Gear and Settings, the name, "Training since", the lenses.
-fn header(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, act: &mut Option<Act>) -> Col {
+/// The cover band's height: the photo behind the name, fading into the page.
+pub const COVER_H: f32 = 260.0;
+/// The name's top, inside the cover's fade.
+const NAME_Y: f32 = 182.0;
+
+/// The cover band (the old app's): the photo cut to the band, darkened under the keys and faded
+/// into the page under the name; with none, a warm wash with an image glyph and "Your cover photo".
+/// The band above the name is a tap that picks a photo (the wrench and cog keep their own).
+fn cover(cx: &mut Ctx, photos: &mut crate::photos::Loader, act: &mut Option<Act>) {
+    let h = COVER_H;
+    match photos.cover().map(str::to_string) {
+        Some(k) => {
+            cx.c.image_cover(&k, 0.0, 0.0, WIDTH, h, 0.0, Rgba::WHITE);
+            cx.c.rect_grad(0.0, 0.0, WIDTH, 110.0, 0.0, t::GROUND.a(0.55), t::GROUND.a(0.0));
+            cx.c.rect_grad(0.0, 96.0, WIDTH, 120.0, 0.0, t::GROUND.a(0.0), t::GROUND.a(0.86));
+            cx.c.rect_grad(0.0, 216.0, WIDTH, h - 216.0, 0.0, t::GROUND.a(0.86), t::GROUND);
+        }
+        None => {
+            let mid = h * 0.55;
+            // A warm wash, the old app's empty cover: brown at the top into the page.
+            let top = t::OUTLINE.mix(t::ACCENT, 0.04).mix(t::GOLD, 0.03);
+            cx.c.rect_grad(0.0, 0.0, WIDTH, mid, 0.0, top, t::TILE);
+            cx.c.rect_grad(0.0, mid - 1.0, WIDTH, h - mid + 1.0, 0.0, t::TILE, t::GROUND);
+            if !photos.cover_busy() {
+                cx.c.icon("image", WIDTH / 2.0, 94.0, 20.0, t::MUTED.a(0.6));
+                cx.c.text(&upper("Your cover photo"), WIDTH / 2.0, 112.0, small().color(t::MUTED).center());
+            }
+        }
+    }
+    // Clear of the wrench and the cog (their 48-unit targets end at 290 and 85).
+    let (a, b) = ([0.0, 0.0, 288.0, NAME_Y - 8.0], [288.0, 88.0, WIDTH - 288.0, NAME_Y - 96.0]);
+    cx.mark("cover", a[0], a[1], a[2], a[3]);
+    if cx.tap(a[0], a[1], a[2], a[3]) || cx.tap(b[0], b[1], b[2], b[3]) {
+        *act = Some(Act::Cover);
+    }
+}
+
+/// The header every lens shares: the cover, Gear and Settings, the name, "Training since", the
+/// lenses.
+fn header(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, photos: &mut crate::photos::Loader, act: &mut Option<Act>) -> Col {
+    cover(cx, photos, act);
     if open::bar_icon(cx, "wrench", "gear", 314.0, 61.0) {
         *act = Some(Act::Gear);
     }
     if open::bar_icon(cx, "settings", "settings", 355.0, 61.0) {
         *act = Some(Act::Settings);
     }
-    let mut col = Col::page(92.0);
+    let mut col = Col::page(NAME_Y);
     let name = d.map(|d| d.rows.name.trim()).filter(|n| !n.is_empty()).unwrap_or("You");
     col.text(cx.c, name, ty::display().size_to(42.0));
     col.gap(6.0);
     let since = d.map(|d| since_line(&d.rows)).unwrap_or_default();
     col.text(cx.c, &upper(&since), small());
-    col.gap(28.0);
+    col.gap(24.0);
     let (th, hit) = open::tabs(cx, X, col.y, &["Overview", "Progress", "Body", "Photos"], l.lens as usize, "lens");
     if let Some(i) = hit {
         l.lens = [Lens::Overview, Lens::Progress, Lens::Body, Lens::Photos][i];
         l.lifts_open = false;
     }
     col.take(th);
-    col.gap(30.0);
+    col.gap(26.0);
     col
 }
 
 /// The tab. Returns its height and what was tapped.
 pub fn page(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, today: Date, photos: &mut crate::photos::Loader, health: Option<&relay_gym::health::Access>) -> (f32, Option<Act>) {
     let mut act = None;
-    let mut col = header(cx, d, l, &mut act);
+    let mut col = header(cx, d, l, photos, &mut act);
     let Some(d) = d else {
         col.para(cx.c, "Reading your history…", ty::b_m().color(t::MUTED), 1);
         return (col.y + 24.0, act);
@@ -241,23 +308,48 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
     } else {
         cx.c.text(&upper("Nothing in the last 30 days"), X, y, ls);
     }
-    col.gap(34.0);
-    // The four counts: workouts, sets, records with this week's, the streak with its best.
+    col.gap(12.0);
+    lifted_chart(cx, col, &lifted_by_month(&r.workouts, today));
+    col.gap(26.0);
+    // The four counts: workouts, sets, records with this week's (a PR tag with one in the last 30
+    // days), the streak with its best. Each column hugs its widest line.
     let streak = stats::streak_weeks(&r.workouts.iter().map(|w| w.date).collect::<Vec<_>>(), today);
     let top = col.y;
     let fig = ty::display().size_to(32.0);
-    let xs = [X, X + 98.0, X + 165.0, X + 242.0];
     let wk = |n: u32, words: &str| -> (String, bool, Rgba) {
         if n > 0 { (format!("+{n}{words}"), true, t::MUTED) } else { (format!("0{words}"), false, t::CAP) }
     };
     let (u0, a0, c0) = wk(life.workouts_week, " this wk");
     let (u1, a1, c1) = wk(life.sets_week, "");
     let (u2, a2, c2) = wk(life.records_week, "");
-    let b0 = stat(cx.c, xs[0], top, "Workouts", &life.workouts.to_string(), "", Some((&u0, a0, c0)), fig);
-    let b1 = stat(cx.c, xs[1], top, "Sets", &life.sets.to_string(), "", Some((&u1, a1, c1)), fig);
-    let b2 = stat(cx.c, xs[2], top, "Records", &life.records.to_string(), "", Some((&u2, a2, c2)), fig);
     let best = format!("Best {}", streak.best);
-    let b3 = stat(cx.c, xs[3], top, "Streak", &streak.current.to_string(), "wk", Some((&best, false, t::CAP)), fig);
+    let pr = records_in_30_days(&r.workouts, today) > 0;
+    let figs = [life.workouts.to_string(), life.sets.to_string(), life.records.to_string(), streak.current.to_string()];
+    let unders = [&u0, &u1, &u2, &best];
+    let tag_w = if pr { 7.0 + tag_size(cx.c, "PR").0 } else { 0.0 };
+    let widths: Vec<f32> = ["Workouts", "Sets", "Records", "Streak"]
+        .iter()
+        .enumerate()
+        .map(|(k, label)| {
+            let f = cx.c.measure(&figs[k], fig) + if k == 3 { 5.0 + cx.c.measure("wk", ty::b_m().size_to(15.0)) } else { 0.0 } + if k == 2 { tag_w } else { 0.0 };
+            let u = cx.c.measure(&upper(unders[k].trim_start_matches('+')), small()) + if unders[k].starts_with('+') { 18.0 } else { 0.0 };
+            cx.c.measure(&upper(label), ty::lab_m()).max(f).max(u)
+        })
+        .collect();
+    let gap = ((W - widths.iter().sum::<f32>()) / 3.0).clamp(12.0, 26.0);
+    let mut xs = [X; 4];
+    for k in 1..4 {
+        xs[k] = xs[k - 1] + widths[k - 1] + gap;
+    }
+    let b0 = stat(cx.c, xs[0], top, "Workouts", &figs[0], "", Some((&u0, a0, c0)), fig);
+    let b1 = stat(cx.c, xs[1], top, "Sets", &figs[1], "", Some((&u1, a1, c1)), fig);
+    let b2 = stat(cx.c, xs[2], top, "Records", &figs[2], "", Some((&u2, a2, c2)), fig);
+    if pr {
+        let fw = cx.c.measure(&figs[2], fig);
+        tag_after(cx.c, "PR", xs[2] + fw, top + ty::lab_m().lh() + 4.0, fig);
+        cx.mark("tag:records", xs[2] + fw, top, tag_w, fig.lh());
+    }
+    let b3 = stat(cx.c, xs[3], top, "Streak", &figs[3], "wk", Some((&best, false, t::CAP)), fig);
     col.y = b0.max(b1).max(b2).max(b3);
     col.gap(40.0);
     // The month against the plan.
@@ -309,6 +401,65 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
     act
 }
 
+/// Records set in the 30 days up to today, today included: the PR tag beside Records.
+pub fn records_in_30_days(ws: &[stats::Workout], today: Date) -> u32 {
+    let from = today.checked_sub(jiff::Span::new().days(29)).unwrap_or(today);
+    ws.iter().filter(|w| w.date >= from && w.date <= today).map(|w| w.records).sum()
+}
+
+/// All time lifted by the end of each month (this month: to today), from the first workout's month
+/// to today's, the last 12 at most (each still counting everything before it). One month alone is
+/// led by the month before at zero, so the line rises from somewhere; no workouts gives the last
+/// six months at zero.
+pub fn lifted_by_month(ws: &[stats::Workout], today: Date) -> Vec<(i8, f64)> {
+    let month_of = |d: Date| d.year() as i32 * 12 + d.month() as i32 - 1;
+    let now = month_of(today);
+    let done: Vec<&stats::Workout> = ws.iter().filter(|w| w.date <= today).collect();
+    let first = done.iter().map(|w| month_of(w.date)).min();
+    let start = match first {
+        Some(f) if f == now => now - 1,
+        Some(f) => f.max(now - 11),
+        None => now - 5,
+    };
+    (start..=now)
+        .map(|m| (((m % 12) + 1) as i8, done.iter().filter(|w| month_of(w.date) <= m).map(|w| w.volume_lb).sum()))
+        .collect()
+}
+
+/// The red area of all time lifted by month, the months under it (Relay design 52, "pf").
+fn lifted_chart(cx: &mut Ctx, col: &mut Col, months: &[(i8, f64)]) {
+    let ch = 50.0;
+    let y = col.take(ch);
+    let n = months.len().max(1);
+    let cw = W / n as f32;
+    let max = months.iter().map(|m| m.1).fold(0.0, f64::max);
+    let pts: Vec<(f32, f32)> = months
+        .iter()
+        .enumerate()
+        .map(|(i, (_, v))| (cw * (i as f32 + 0.5), if max > 0.0 { ch * (1.0 - (v / max) as f32 * 0.92) } else { ch - 1.0 }))
+        .collect();
+    if max > 0.0 {
+        let sm = open::smooth(&pts, 0.0, ch);
+        let sig = format!("{}:{}", n, (max / 100.0).round() as i64);
+        cx.c.fill_paths(&format!("lifted-area:{sig}"), &[&open::area_path(&sm, ch)], 0.0, 1.0, X, y, None, t::ACCENT.a(0.2));
+        let norm: Vec<(f32, f32)> = sm.iter().map(|(a, b)| (a / W, b / ch)).collect();
+        cx.c.stroke_path(&format!("lifted-line:{sig}"), &norm, X, y, W, ch, 2.0, t::ACCENT);
+    } else {
+        // Honest at zero: the baseline the line will rise from.
+        let (a, b) = (pts.first().map_or(0.0, |p| p.0), pts.last().map_or(W, |p| p.0));
+        cx.c.rect(X + a, y + ch - 1.0, b - a, 2.0, 1.0, t::TRACK);
+    }
+    col.gap(7.0);
+    let ls = open::ty::chart_label().color(t::CAP).center();
+    let ly = col.take(ls.lh());
+    let every = if n > 7 { 2 } else { 1 };
+    for (i, (m, _)) in months.iter().enumerate() {
+        if (n - 1 - i).is_multiple_of(every) {
+            cx.c.text(MONTHS[*m as usize - 1], X + pts[i].0, ly, ls);
+        }
+    }
+}
+
 fn days_in(d: Date) -> usize {
     d.days_in_month() as usize
 }
@@ -325,6 +476,21 @@ pub struct LiftRow {
     pub change: Option<String>,
     pub trend: stats::LiftTrend,
     pub bouts: usize,
+    /// The last workout of it beat every one before it, in the window's last four weeks: a PR.
+    pub record: bool,
+}
+
+/// Whether the last of `bouts` beat every one before it (two at least), on or after `since`.
+pub fn is_record(bouts: &[stats::Bout], m: Measure, since: Date) -> bool {
+    let Some((last, before)) = bouts.split_last() else { return false };
+    let Some(v) = stats::bout_figure(last, m) else { return false };
+    let best = before.iter().filter_map(|b| stats::bout_figure(b, m)).reduce(f64::max);
+    last.date >= since && best.is_some_and(|b| v > b + 1e-9)
+}
+
+/// The data bars and cells that are not the one lit: the accent, quieter.
+pub fn red_quiet() -> Rgba {
+    t::ACCENT.mix(t::GROUND, 0.45)
 }
 
 fn is_dumbbell(id: &str, unit: &str) -> bool {
@@ -359,6 +525,7 @@ pub fn measure_change(m: Measure, d: f64) -> String {
 /// Every lift trained in the window, most recently trained first.
 pub fn lift_rows(r: &ProfileRows, weeks: &[Date]) -> Vec<LiftRow> {
     let mut out: Vec<(Date, LiftRow)> = Vec::new();
+    let since = weeks.len().checked_sub(4).and_then(|k| weeks.get(k)).or(weeks.first()).copied().unwrap_or_default();
     for (id, name, unit, bouts) in r.bouts() {
         let m = stats::measure_of(is_bodyweight(&id, &unit), is_dumbbell(&id, &unit), &bouts, r.heaviest_pair);
         let trend = stats::lift_trend(&bouts, m, weeks);
@@ -370,6 +537,7 @@ pub fn lift_rows(r: &ProfileRows, weeks: &[Date]) -> Vec<LiftRow> {
             change: trend.change.map(|c| measure_change(m, c)),
             name: relay_gym::library::by_id(&id).map_or(name, |d| d.name.to_string()),
             id,
+            record: is_record(&bouts, m, since),
             trend,
             bouts: n,
         }));
@@ -454,11 +622,36 @@ fn lead(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str) {
 }
 
 fn lead_at(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str, size: f32) {
+    lead_full(cx, col, figure, unit, size, None);
+}
+
+/// A lead figure with a red tag after its unit (PR, BEST) when it is a record.
+fn lead_tagged(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str, tag_word: Option<&str>) {
+    lead_full(cx, col, figure, unit, 40.0, tag_word);
+}
+
+fn lead_full(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str, size: f32, tag_word: Option<&str>) {
     let big = open::ty::title().size_to(size);
     let fy = col.take(big.lh());
     let fw = cx.c.text(figure, X, fy, big);
     let us = ty::b_l().size_to(15.0).color(t::MUTED);
-    cx.c.text(unit, X + fw + 8.0, fy + cx.c.baseline(big) - cx.c.baseline(us), us);
+    let uw = cx.c.text(unit, X + fw + 8.0, fy + cx.c.baseline(big) - cx.c.baseline(us), us);
+    if let Some(word) = tag_word {
+        // On the unit's line, as the drawings set a tag beside a figure.
+        let (_, h) = tag_size(cx.c, word);
+        let base = fy + cx.c.baseline(big);
+        tag(cx.c, word, X + fw + 8.0 + uw + 8.0, base - h + 1.0);
+        cx.mark(format!("tag:lead:{}", word.to_lowercase()), X + fw + 8.0 + uw + 8.0, fy, 30.0, big.lh());
+    }
+}
+
+/// A faint red area under a line through `pts` (0..1 across and down the box `x, y, w, h`).
+pub fn red_area(cx: &mut Ctx, key: &str, pts: &[(f32, f32)], x: f32, y: f32, w: f32, h: f32) {
+    if pts.len() < 2 {
+        return;
+    }
+    let units: Vec<(f32, f32)> = pts.iter().map(|(a, b)| (a * w, b * h)).collect();
+    cx.c.fill_paths(&format!("{key}:area"), &[&open::area_path(&units, h)], 0.0, 1.0, x, y, None, t::ACCENT.a(0.14));
 }
 
 fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: &[Date]) -> Option<Act> {
@@ -501,11 +694,12 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
     col.gap(14.0);
     let tr = &lead_row.trend;
     let now = tr.now.unwrap_or(0.0);
-    match tr.measure {
-        Measure::EstMax => lead(cx, col, &format!("{}", now.round() as i64), "lb est. max"),
-        Measure::RepsAt(p) => lead(cx, col, &format!("{}", now.round() as i64), &format!("reps at {} lb", trim_decimal(p))),
-        Measure::Reps => lead(cx, col, &format!("{}", now.round() as i64), "reps, best set"),
-    }
+    let unit = match tr.measure {
+        Measure::EstMax => "lb est. max".to_string(),
+        Measure::RepsAt(p) => format!("reps at {} lb", trim_decimal(p)),
+        Measure::Reps => "reps, best set".to_string(),
+    };
+    lead_tagged(cx, col, &format!("{}", now.round() as i64), &unit, lead_row.record.then_some("PR"));
     col.gap(10.0);
     match tr.change {
         Some(c) if c.abs() >= 0.5 => change_line(cx, col, &format!("{} {}", measure_change(tr.measure, c), l.window.words()), c > 0.0),
@@ -517,6 +711,7 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
     let cy = col.take(ch);
     let pts = line_points(&tr.weekly, if tr.measure == Measure::EstMax { 10.0 } else { 3.0 });
     let key = format!("str:{}:{}:{}", lead_row.id, l.window.label(), tr.weekly.iter().flatten().map(|v| (*v * 10.0) as i64).sum::<i64>());
+    red_area(cx, &key, &pts, X + 14.0, cy, W - 28.0, ch);
     cx.c.stroke_path(&key, &pts, X + 14.0, cy, W - 28.0, ch, 2.0, t::ACCENT);
     col.gap(18.0);
     let ty0 = col.take(ty::mono_s().lh());
@@ -531,7 +726,16 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
     for r in &rows {
         let y = col.y;
         let rh = 37.0;
-        cx.c.text_fit(&r.name, X, y + (rh - ns.lh()) / 2.0, 190.0, ns);
+        let fw = cx.c.measure(&r.figure, fs);
+        let mut name_w = 190.0f32;
+        if r.record {
+            let (tw, th) = tag_size(cx.c, "PR");
+            let tx = X + 266.0 - fw - 8.0 - tw;
+            tag(cx.c, "PR", tx, y + (rh - th) / 2.0);
+            cx.mark(format!("tag:lift:{}", r.id), tx, y, tw, rh);
+            name_w = name_w.min(tx - X - 10.0);
+        }
+        cx.c.text_fit(&r.name, X, y + (rh - ns.lh()) / 2.0, name_w, ns);
         cx.c.text(&r.figure, X + 266.0, y + (rh - fs.lh()) / 2.0, fs);
         if r.change.is_none() || r.change.as_deref().is_some_and(|c| c.starts_with("0")) {
             cx.c.text(&upper(if r.change.is_none() { "New" } else { "Level" }), X + W, y + (rh - cs.lh()) / 2.0, cs.color(t::CAP));
@@ -563,7 +767,10 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
         col.gap(8.0);
         col.para(cx.c, &format!("Nothing lifted {}. Each week's pounds stack up here as bars.", window.words()), ty::b_m().size_to(15.0).color(t::MUTED), 3);
     } else {
-        lead(cx, col, &compact(last.volume_lb), "lb last week");
+        // BEST when the last full week is the heaviest of the window (and not the only one).
+        let heaviest = v.iter().take(n.saturating_sub(1).max(1)).map(|w| w.volume_lb).fold(0.0, f64::max);
+        let best = v.iter().filter(|w| w.volume_lb > 0.0).count() >= 2 && last.volume_lb > 0.0 && last.volume_lb >= heaviest;
+        lead_tagged(cx, col, &compact(last.volume_lb), "lb last week", best.then_some("Best"));
         col.gap(10.0);
         let before = if n >= 3 { Some(&v[n - 3]) } else { None };
         match before {
@@ -585,7 +792,7 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
         for (k, w) in v.iter().enumerate() {
             let h = (bh * w.volume_lb as f32 / max).max(if w.volume_lb > 0.0 { 3.0 } else { 1.0 });
             let lead_bar = k + 2 == n || (n == 1 && k == 0);
-            let col_ = if w.volume_lb <= 0.0 { t::TRACK } else if lead_bar { t::ACCENT } else if w.deload { t::BAR } else { t::MUTED };
+            let col_ = if w.volume_lb <= 0.0 { t::TRACK } else if lead_bar { t::ACCENT } else if w.deload { t::BAR } else { red_quiet() };
             cx.c.rect(X + cw * k as f32 + cw * 0.18, by + bh - h, cw * 0.64, h, 2.0, col_);
         }
         col.gap(10.0);
@@ -687,6 +894,7 @@ fn effort(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
             let cy = col.take(ch);
             let pts = line_points(&weekly, 1.0);
             let key = format!("eff:{}:{}", window.label(), weekly.iter().flatten().map(|v| (*v * 10.0) as i64).sum::<i64>());
+            red_area(cx, &key, &pts, X + 14.0, cy, W - 28.0, ch);
             cx.c.stroke_path(&key, &pts, X + 14.0, cy, W - 28.0, ch, 2.0, t::ACCENT);
             for (px, py) in &pts {
                 cx.c.circle(X + 14.0 + (W - 28.0) * px, cy + ch * py, 3.5, t::ACCENT);
@@ -714,7 +922,7 @@ fn effort(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
         let bw = (W - 110.0) * shares[k] as f32 / 100.0;
         let lead_bar = shares[k] == top && top > 0;
         if all.rated() > 0 {
-            cx.c.rect(X + 34.0, y + rh / 2.0 - 5.0, bw.max(2.0), 10.0, 2.0, if lead_bar { t::ACCENT } else { t::BAR });
+            cx.c.rect(X + 34.0, y + rh / 2.0 - 5.0, bw.max(2.0), 10.0, 2.0, if lead_bar { t::ACCENT } else { red_quiet() });
         } else {
             cx.c.rect(X + 34.0, y + rh / 2.0 - 1.0, W - 110.0, 2.0, 1.0, t::TRACK);
         }
@@ -783,6 +991,7 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
             };
             let sm = open::smooth(&pts, 0.0, 1.0);
             let key = format!("bw:{}:{}", r.series.len(), (r.avg_lb * 10.0) as i64);
+            red_area(cx, &key, &sm, X + 14.0, cy, W - 28.0, ch);
             cx.c.stroke_path(&key, &sm, X + 14.0, cy, W - 28.0, ch, 2.0, t::ACCENT);
             col.gap(18.0);
             let ty0 = col.take(ty::mono_s().lh());
@@ -1000,7 +1209,7 @@ fn photos_lens(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, phot
     let (kh, took) = kit::light(cx, X, ky, kw, "Take photo");
     let tt = ty::t_m().semi().center();
     let tw_ = cx.c.measure("Take photo", tt);
-    cx.c.icon("camera", X + kw / 2.0 + tw_ / 2.0 + 18.0, ky + kh / 2.0, 20.0, t::GROUND);
+    cx.c.icon("camera", X + kw / 2.0 + tw_ / 2.0 + 18.0, ky + kh / 2.0, 20.0, t::ON_ACCENT);
     cx.mark("take-photo", X, ky, kw, kh);
     if took {
         act = Some(Act::Photo(true));

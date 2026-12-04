@@ -294,6 +294,8 @@ pub struct App {
     pub pose_sheet: Option<bool>,
     /// The pose chosen for the photo the camera or the picker is bringing.
     photo_pose: Option<String>,
+    /// The picker is open for Profile's cover, not a progress photo.
+    cover_pick: bool,
     /// Settings' "Import from Avex" opened the picker (its answer is the import, not a photo).
     pub import_from_settings: bool,
     /// Health Connect as the host last said (`None`: not a phone).
@@ -389,6 +391,7 @@ impl App {
             log_sheet: None,
             pose_sheet: None,
             photo_pose: None,
+            cover_pick: false,
             import_from_settings: false,
             health: None,
             last_reminders: None,
@@ -495,6 +498,17 @@ impl App {
     /// The camera's or the picker's answer: the file (in the photos folder on Android), or none
     /// and why. The photo is added with the pose chosen before.
     pub fn photo(&mut self, file: Option<std::path::PathBuf>, why: Option<String>) {
+        if std::mem::take(&mut self.cover_pick) {
+            match file {
+                Some(f) => {
+                    if !self.photos.set_cover(f) {
+                        self.notice = Some("The cover is kept beside the store, and this store is in memory.".into());
+                    }
+                }
+                None => self.notice = why,
+            }
+            return;
+        }
         let pose = self.photo_pose.take().unwrap_or_default();
         match file {
             Some(f) => self.send(Cmd::AddPhoto(f, pose)),
@@ -1411,6 +1425,9 @@ impl App {
         let synced = self.sync_step();
         let answered = self.take_replies() || synced;
         self.photos.pump(&mut self.canvas);
+        if let Some(n) = self.photos.cover_note.take() {
+            self.notice = Some(n);
+        }
         self.ui.marks.clear();
         let tapped = self.ui.tap.is_some();
         self.focus.hit = false;
@@ -1930,6 +1947,12 @@ impl App {
                 });
             }
             Some(crate::profile::Act::Photo(take)) => self.pose_sheet = Some(take),
+            Some(crate::profile::Act::Cover) => {
+                self.cover_pick = self.host.pick_photo();
+                if !self.cover_pick {
+                    self.snack = Some(Snack { text: "There is no photo picker here.".into(), redo: None, undo_cardio: None, undo_profile: None, until_ms: now_ms + SNACK_MS });
+                }
+            }
             Some(crate::profile::Act::OpenPhoto(id)) => {
                 self.photo_open = Some(id);
                 self.page = Page::Photo;
