@@ -1494,7 +1494,10 @@ impl App {
         } else {
             None
         };
-        self.canvas.push_clip(view[0], view[1], view[2], view[3]);
+        // The summary is a sheet with its own scrim and clip: it reaches the screen's foot, over
+        // the gesture bar, as every other sheet does.
+        let clip_h = if on_summary { self.canvas.h } else { view[3] };
+        self.canvas.push_clip(view[0], view[1], view[2], clip_h);
         let notice = self.notice.clone();
         let mut sent = None;
         let mut pressed = None;
@@ -1670,7 +1673,7 @@ impl App {
             }
         };
         self.canvas.pop_clip();
-        if scrolled && !on_photo && self.canvas.inset_top > 0.0 {
+        if scrolled && !on_photo && !on_summary && self.canvas.inset_top > 0.0 {
             self.canvas.dy = 0.0;
             let w = crate::draw::WIDTH;
             let top = self.canvas.inset_top;
@@ -2096,7 +2099,9 @@ impl App {
             if let Some(held) = held {
                 kit::release(&mut cx, held);
             }
-            match crate::train::day_sheet(&mut cx, &train, bottom) {
+            // Over the tab bar too, to the screen's foot, as the check-in and the cardio log are.
+            let foot = cx.c.h - cx.c.inset_bottom;
+            match crate::train::day_sheet(&mut cx, &train, foot) {
                 Some(crate::train::Pick::Day(k)) => {
                     self.day_sheet = false;
                     sent = Some(Cmd::TodayDay(k));
@@ -2211,7 +2216,7 @@ impl App {
         }
         let pending_reveal = on_workout && self.focus.reveal && self.focus.id.is_some();
         let mut switched = self.showing() != showing;
-        if tabs && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() {
+        if tabs && !self.day_sheet && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() {
             let fresh = match &self.state {
                 Some(State::Ready { train, .. }) => crate::academy::badge(crate::academy::Data { reads: train.academy.as_deref(), coach: train.coach.as_deref() }),
                 _ => 0,
