@@ -58,6 +58,10 @@ fn tap(a: &mut App, now: &mut u64, x: f32, y: f32) -> Next {
         y: py,
         t_ns: *now,
     });
+    // As on a phone: the finger rests for a frame or more before it lifts.
+    *now += 16_000_000;
+    crate::clock::pin(*now);
+    a.frame(*now);
     a.touch(Touch {
         id: 1,
         phase: Phase::Up,

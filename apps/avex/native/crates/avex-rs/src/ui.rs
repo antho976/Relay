@@ -11,7 +11,9 @@
 /// Movement beyond this (in units) turns a press into a drag.
 const SLOP: f32 = 8.0;
 /// A list coasting faster than this (units per second) is stopped by a touch, not tapped through.
-const CATCH: f32 = 40.0;
+/// Under it the list is only creeping to its stop (the coast has a long tail), and a tap on a
+/// key there is a tap: at 40 a key tapped within a second of a scroll did nothing.
+const CATCH: f32 = 120.0;
 
 /// The layers, bottom to top.
 pub mod layer {
@@ -182,6 +184,11 @@ impl Ui {
             return None;
         }
         self.down.map(|p| (p, now.saturating_sub(self.down_ns)))
+    }
+
+    /// The touch now down was taken: by a long press, or by stopping a coasting list.
+    pub fn caught(&self) -> bool {
+        self.caught.get()
     }
 
     /// The touch now down is taken (a long press): lifting it is not a tap.

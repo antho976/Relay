@@ -335,6 +335,46 @@ fn a_photo_comes_in_from_the_picker_is_deleted_and_restored() {
 }
 
 /// Settings' key waits for Profile's read: before it there is nothing to tap.
+/// A phone draws a frame only when one is asked for. A tap that changes what the page holds
+/// after its controls were drawn (a lens, a settings category) must ask for the frame that shows
+/// it: without that the change sat unseen until the next touch ("Settings needs two taps").
+#[test]
+fn a_tap_that_changes_the_page_asks_for_the_frame_that_shows_it() {
+    fn one(t: &mut T) -> Next {
+        assert!(t.a.settle_store(LIMIT));
+        crate::clock::pin(t.now);
+        let n = t.a.frame(t.now);
+        t.now += 16_000_000;
+        n
+    }
+    fn quiet(t: &mut T) {
+        for _ in 0..30 {
+            if !matches!(one(t), Next::Now) {
+                return;
+            }
+        }
+        panic!("the page never came to rest");
+    }
+    // A finger down, a frame, the finger up, and the frame that takes the tap: what it asks for.
+    fn tap(t: &mut T, name: &str) -> Next {
+        quiet(t);
+        let r = t.rect(name);
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        t.touch(Phase::Down, x, y);
+        one(t);
+        t.touch(Phase::Up, x, y);
+        one(t)
+    }
+    let d = Disk::new("tap-again", 7);
+    let mut t = T::on(&d);
+    assert!(matches!(tap(&mut t, "lens:progress"), Next::Now), "the lens is drawn again");
+    assert!(matches!(tap(&mut t, "settings"), Next::Now));
+    assert!(matches!(tap(&mut t, "cat:training"), Next::Now), "the category is drawn");
+    assert!(matches!(tap(&mut t, "back"), Next::Now), "and the index again");
+    quiet(&mut t);
+    assert!(t.has("cat:training"), "back on the index, at rest");
+}
+
 #[test]
 fn the_settings_key_comes_with_profiles_read() {
     let d = Disk::new("settings-key", 7);

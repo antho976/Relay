@@ -242,6 +242,11 @@ pub struct App {
     pub tab: Tab,
     pub page: Page,
     scroll: [Scroll; 4],
+    /// Input arrived since the last frame (a touch, a wheel turn, typing): the frame that takes
+    /// it changes what its own controls hold after they were drawn (a lens, a stepper's number,
+    /// a settings category), so one more frame follows to show it. Without it the change waited
+    /// for the next touch.
+    again: bool,
     /// The workout page's scroll.
     wscroll: Scroll,
     /// The workout page's own state.
@@ -383,6 +388,7 @@ impl App {
             tab: Tab::Train,
             page: Page::Tabs,
             scroll: [Scroll::default(); 4],
+            again: false,
             wscroll: Scroll::default(),
             wk: crate::workout::Local::default(),
             store,
@@ -941,6 +947,7 @@ impl App {
                 self.summary = Some(crate::summary::Open {
                     s: *sum,
                     picks: Default::default(),
+                    asking: false,
                     at,
                 });
                 self.page = Page::Summary;
@@ -1151,11 +1158,13 @@ impl App {
     pub fn touch(&mut self, t: Touch) {
         let u = self.canvas.u.max(0.01);
         let x0 = ((self.px.0 - crate::draw::WIDTH * u) * 0.5).max(0.0);
+        self.again = true;
         self.ui.touch(t, (t.x - x0) / u, t.y / u);
     }
 
     /// A mouse wheel, in pixels down.
     pub fn wheel(&mut self, dy: f32) {
+        self.again = true;
         let s = if let (Page::History, Some(h)) = (self.page, &mut self.hist) {
             &mut h.scroll
         } else if let (Page::CardioSession, Some(l)) = (self.page, &mut self.cpage) {
@@ -1368,6 +1377,7 @@ impl App {
     }
 
     pub fn backspace(&mut self) {
+        self.again = true;
         if self.focus.id.is_some() {
             self.focus.text.pop();
             self.focus.sel = None;
@@ -1376,6 +1386,7 @@ impl App {
 
     /// The keyboard's whole text and selection (Android's input state).
     pub fn set_text_sel(&mut self, text: &str, sel: Option<(usize, usize)>) {
+        self.again = true;
         if self.focus.id.is_some() {
             self.focus.text = text.chars().take(MAX_TYPED).collect();
             self.focus.sel = sel;
@@ -1388,6 +1399,7 @@ impl App {
         if self.focus.id.is_none() {
             return;
         }
+        self.again = true;
         if self.focus.kind == kit::Kb::Prose {
             self.type_text_raw("\n");
         } else {
@@ -1696,6 +1708,8 @@ impl App {
         self.frame_ns.store(now, std::sync::atomic::Ordering::Relaxed);
         let synced = self.sync_step();
         let answered = self.take_replies() || synced;
+        // A long press fires inside a frame no input asked for: it counts as input too.
+        let (again, caught) = (std::mem::take(&mut self.again), self.ui.caught());
         crate::theme::set_palette(self.palette);
         self.photos.pump(&mut self.canvas);
         if let Some(n) = self.photos.cover_note.take() {
@@ -2618,6 +2632,7 @@ impl App {
             }
             switched |= self.tab as usize != tab;
         }
+        let held = !caught && self.ui.caught();
         if switched {
             self.ui.reset();
         }
@@ -2627,7 +2642,7 @@ impl App {
         if let Some(at) = self.play_cues(now) {
             next_at = Some(next_at.map_or(at, |n: u64| n.min(at)));
         }
-        if switched || moving || answered || revealed || pending_reveal || self.canvas.take_late() {
+        if switched || moving || answered || again || held || revealed || pending_reveal || self.canvas.take_late() {
             Next::Now
         } else if let Some(at) = next_at {
             Next::At(at)
