@@ -33,7 +33,7 @@ pub struct Sheet {
     pub first: Vec<CardioType>,
     /// Every type shows.
     pub more: bool,
-    /// Days back from today (0 today).
+    /// Days back from today (0 today; below 0 a session dated ahead, kept on its own day).
     pub day: i64,
     /// Minutes after midnight.
     pub time: i32,
@@ -118,7 +118,8 @@ impl Sheet {
         let (today, _) = local(now, tz);
         s.edit = Some(e.id);
         s.kind = e.kind();
-        s.day = (today - date).get_days().max(0) as i64;
+        // A session dated after today keeps its day: Today would move it on Save.
+        s.day = (today - date).get_days() as i64;
         s.time = time;
         s.duration = e.duration_min.to_string();
         s.distance = e.distance_km.filter(|k| *k > 0.0).map(rc::distance_input).unwrap_or_default();
@@ -189,6 +190,10 @@ impl Sheet {
             None if self.kind.is_hiit() => Some("intervals"),
             None => None,
         };
+        // A rest day has no zone to set: its row names only what it shows.
+        if self.kind.is_rest() {
+            return "Conditions, note".into();
+        }
         let mut v = vec!["Zone"];
         v.extend(field);
         v.extend(["conditions", "note"]);
@@ -212,11 +217,12 @@ impl Sheet {
     }
 }
 
-/// The day chip's words: "Today", "Yesterday", "Mon 30".
+/// The day chip's words: "Today", "Yesterday", "Tomorrow", "Mon 30".
 pub fn day_words(day: i64, today: Date) -> String {
     match day {
         0 => "Today".into(),
         1 => "Yesterday".into(),
+        -1 => "Tomorrow".into(),
         n => {
             let d = today.checked_sub(jiff::Span::new().days(n)).unwrap_or(today);
             format!("{} {}", SHORT[today::weekday(d)], d.day())
@@ -589,5 +595,26 @@ mod tests {
         assert_eq!([time_words(18 * 60 + 30), time_words(0), time_words(12 * 60 + 5)], ["6:30 pm", "12:00 am", "12:05 pm"]);
         let today = Date::new(2026, 12, 2).unwrap();
         assert_eq!([day_words(0, today), day_words(1, today), day_words(2, today)], ["Today", "Yesterday", "Mon 30"]);
+        assert_eq!([day_words(-1, today), day_words(-3, today)], ["Tomorrow", "Sat 5"], "a session dated ahead keeps its day");
+    }
+
+    #[test]
+    fn a_session_dated_ahead_keeps_its_day_through_a_save() {
+        let tz = TimeZone::UTC;
+        let today = Date::new(2026, 12, 2).unwrap();
+        let now = crate::seed::at(today, jiff::civil::Time::new(12, 0, 0, 0).unwrap(), &tz);
+        let ahead = Date::new(2026, 12, 5).unwrap();
+        let e = CardioEntry { id: 1, date: crate::seed::at(ahead, jiff::civil::Time::new(9, 0, 0, 0).unwrap(), &tz), kind: "walk".into(), duration_min: 30, ..Default::default() };
+        let s = Sheet::from_entry(&e, None, now, &tz);
+        assert_eq!(s.day, -3);
+        assert_eq!(s.input(today, &tz).unwrap().date, e.date);
+    }
+
+    #[test]
+    fn a_rest_days_details_row_names_no_zone() {
+        let mut s = Sheet::from_entry(&CardioEntry { kind: "walk".into(), duration_min: 30, ..Default::default() }, None, 0, &TimeZone::UTC);
+        assert!(s.details_words().starts_with("Zone"));
+        s.kind = CardioType::ALL.into_iter().find(|k| k.is_rest()).unwrap();
+        assert_eq!(s.details_words(), "Conditions, note");
     }
 }
