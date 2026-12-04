@@ -355,12 +355,17 @@ fn the_feed_groups_what_needs_you_then_the_coach_then_cardio() {
     assert_eq!((block.title.clone(), block.detail.clone()), coach::block_words(&d).unwrap());
     assert_eq!(block.meter, coach::block_cells(&d));
     assert_eq!(rows.last().unwrap().goes, Some(Act::Coach), "the Coach page stays reachable");
-    // The planned cardio, in the Cardio tab's own words.
-    let planned = &t.cardio.as_ref().unwrap().week.planned;
-    let first = planned.iter().find(|p| !p.finisher).unwrap();
-    let r = g[1].rows.iter().find(|r| r.mark == format!("planned:{}", first.uid)).unwrap();
-    assert!(r.title.ends_with(&crate::cardio::planned_title(first)), "{}", r.title);
-    assert_eq!(r.detail, crate::cardio::planned_line(first));
+    // The planned cardio, in the Cardio tab's own words (`cardio::planned_feed`): a row logs
+    // against its plan, or opens what was logged against it.
+    let feed = crate::cardio::planned_feed(&t.cardio.as_ref().unwrap().week).expect("cardio is planned");
+    assert_eq!(g[1].count, feed.heading);
+    for n in &feed.rows {
+        let r = g[1].rows.iter().find(|r| r.mark == format!("planned:{}", n.plan.uid)).unwrap();
+        assert!(r.title.ends_with(&n.title), "{}", r.title);
+        assert_eq!(r.detail, n.line);
+        assert_eq!(r.goes, Some(n.plan.logged.map_or(Act::LogPlanned(n.plan.uid.clone()), Act::OpenCardio)));
+    }
+    assert_eq!(g[1].rows.iter().any(|r| r.mark == "finishers"), feed.finishers.is_some());
     // A week the coach held says why, and a deload's block row does not repeat its change's name.
     let (a, _) = app_on(Source::CoachDemo(48, 3), TUE);
     let t = train(&a);
@@ -393,8 +398,20 @@ fn the_feeds_rows_go_where_they_say_and_back_returns_to_the_feed() {
         a.frame(now);
         now += 16_000_000;
     }
+    // A planned session's row: the log sheet over the feed, filled in from its plan.
     let planned = a.ui.marks.iter().map(|m| m.0.clone()).find(|m| m.starts_with("planned:")).expect("the planned cardio");
+    let plan = train(&a).cardio.unwrap().week.planned.iter().find(|p| format!("planned:{}", p.uid) == planned).cloned().unwrap();
+    assert!(plan.logged.is_none(), "the demo's cardio days are still to come");
     tap_mark(&mut a, &mut now, &planned);
+    assert_eq!(a.page, Page::Feed);
+    let sheet = a.clog.as_ref().expect("the log sheet");
+    assert_eq!(sheet.planned.as_ref().map(|p| p.0.clone()), Some(plan.uid.clone()));
+    assert_eq!(sheet.duration, plan.prescription.total_minutes().to_string());
+    assert!(a.back());
+    assert!(a.clog.is_none());
+    assert_eq!(a.page, Page::Feed, "the sheet closes over the feed");
+    // The finishers go to the Cardio tab.
+    tap_mark(&mut a, &mut now, "finishers");
     assert_eq!((a.page, a.tab), (Page::Tabs, crate::app::Tab::Cardio));
     assert!(a.feed.is_none());
 }

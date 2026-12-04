@@ -96,7 +96,7 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     col.gap(gap::ANSWER_KEYS);
     let (kh, tapped) = match d.key {
         today::Key::Anyway(_) => kit::outlined(cx, col.x, col.y, col.w, d.key_words),
-        _ => primary(cx, col.x, col.y, col.w, d.key_words),
+        _ => kit::light(cx, col.x, col.y, col.w, d.key_words),
     };
     col.take(kh);
     if tapped {
@@ -287,18 +287,6 @@ fn pr_tag(c: &mut Canvas, x: f32, y: f32) {
     let (bw, bh) = pr_size(c);
     c.rect(x, y, bw, bh, 3.0, t::ACCENT);
     c.text("PR", x + bw / 2.0, y + 2.0, pr_style());
-}
-
-/// The page's primary key: the accent with its words in the dark ink (Relay design 52: "Start
-/// workout" is the one red block on the page). The light key's size. Returns its height and
-/// whether it was tapped.
-fn primary(cx: &mut Ctx, x: f32, y: f32, w: f32, words: &str) -> (f32, bool) {
-    let tt = ty::t_m().semi().color(t::ON_ACCENT).center();
-    let h = tt.lh() + 2.0 * kit::KEY_PAD_Y;
-    let fill = if cx.pressed(x, y, w, h) { t::ACCENT.mix(t::GROUND, 0.14) } else { t::ACCENT };
-    cx.c.rect(x, y, w, h, t::KEY_R, fill);
-    cx.c.text(words, x + w / 2.0, y + kit::KEY_PAD_Y, tt);
-    (h, cx.tap(x, y, w, h))
 }
 
 /// The bell with what is waiting in the feed on it: a count on the accent, never a bare dot, and

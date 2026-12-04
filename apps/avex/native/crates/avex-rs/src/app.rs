@@ -1513,7 +1513,7 @@ impl App {
         self.wk.animate = self.clock.today.is_none();
         let held = if (on_workout && (self.wk.dialog.is_some() || self.wk.sheet.is_some()))
             || ((tabs || on_feed) && self.checkin.is_some())
-            || ((tabs || on_history) && self.clog.is_some())
+            || ((tabs || on_history || on_feed) && self.clog.is_some())
             || (on_session && self.sess.as_ref().is_some_and(|l| l.sheet.is_some()))
             || (tabs && (self.log_sheet.is_some() || self.pose_sheet.is_some()))
             || (on_settings && self.settings.as_ref().is_some_and(|l| l.sheet.is_some() || l.confirm.is_some()))
@@ -1835,7 +1835,7 @@ impl App {
             None => {}
         }
         // The cardio log sheet, over the tabs or History, to the screen's foot.
-        if (tabs || on_history) && self.clog.is_some() {
+        if (tabs || on_history || on_feed) && self.clog.is_some() {
             let mut cx = crate::cx!(self);
             if let Some(held) = held {
                 kit::release(&mut cx, held);
@@ -1872,6 +1872,15 @@ impl App {
                     self.tab = Tab::Cardio;
                     self.ui.reset();
                 }
+                // The log sheet over the feed, against the planned session the row is.
+                Some(crate::notify::Act::LogPlanned(uid)) => {
+                    let w = self.clock.when(self.last_ns);
+                    let data = self.cardio_data().cloned();
+                    let plan = data.as_ref().and_then(|d| d.week.planned.iter().find(|p| p.uid == uid));
+                    self.clog = Some(crate::cardio_log::Sheet::new(data.as_ref(), plan, w.now, &w.tz));
+                    self.focus.blur();
+                }
+                Some(crate::notify::Act::OpenCardio(id)) => self.open_cardio(id),
                 None if feed_out.back => {
                     self.back();
                 }

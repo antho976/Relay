@@ -3,8 +3,9 @@
 //! coach section of Train held in Relay design 48. Rows are grouped by what they ask of you: the
 //! decisions first (Needs you: the check-in), then what the coach did this week (each change with
 //! Undo, the days left of its watch or how it ended; the gear advice; the block and its deload),
-//! then the cardio it planned. A decision made right here carries its verb as a small outlined
-//! key; a row that goes somewhere carries a chevron.
+//! then the cardio it planned (`cardio::planned_feed`, which the Cardio tab no longer draws: a row
+//! logs against its plan, a done one opens what was logged). A decision made right here carries
+//! its verb as a small outlined key; a row that goes somewhere carries a chevron.
 //!
 //! What the page says is worked out by [`groups`] from the store's reads, a pure function the
 //! tests read; [`page`] only draws it. The bell's count is [`waiting`].
@@ -14,8 +15,8 @@ use crate::draw::{Rgba, WIDTH};
 use crate::kit::{self, Col, Ctx};
 use crate::open;
 use crate::theme::{self as t, ty, upper};
-use crate::today::{CardioData, CoachData, SHORT};
-use relay_gym::avex::{PlannedCardio, PlannedState};
+use crate::today::{CardioData, CoachData};
+use relay_gym::avex::PlannedState;
 
 /// What a tap on the feed asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +31,10 @@ pub enum Act {
     Undo(i64),
     /// The Cardio tab.
     Cardio,
+    /// The log sheet against this planned session (its `uid`).
+    LogPlanned(String),
+    /// A logged cardio session's sheet.
+    OpenCardio(i64),
 }
 
 /// What sits at a row's right.
@@ -97,8 +102,8 @@ pub fn groups(coach: Option<&CoachData>, cardio: Option<&CardioData>, offer: boo
     if let Some(d) = coach {
         out.push(Group { label: COACH, count: co::count_words(d), rows: coach_rows(d) });
     }
-    if let Some(c) = cardio.filter(|c| !c.week.planned.is_empty()) {
-        out.push(cardio_group(&c.week.planned));
+    if let Some(f) = cardio.and_then(|c| crate::cardio::planned_feed(&c.week)) {
+        out.push(cardio_group(&f));
     }
     out
 }
@@ -139,26 +144,31 @@ fn coach_rows(d: &CoachData) -> Vec<Row> {
     rows
 }
 
-/// The cardio the coach planned this week: each session with how it went, the finishers in one row.
-fn cardio_group(planned: &[PlannedCardio]) -> Group {
-    let open = planned.iter().filter(|p| matches!(p.state, PlannedState::Today | PlannedState::ToCome)).count();
-    let mut rows: Vec<Row> = planned
+/// The cardio the coach planned this week, in the Cardio tab's words: each session with how it
+/// went, the finishers in one row. Today's carries "Log" on a key; any other logs against its plan
+/// by a tap, and one already done opens what was logged.
+fn cardio_group(f: &crate::cardio::PlannedFeed) -> Group {
+    let mut rows: Vec<Row> = f
+        .rows
         .iter()
-        .filter(|p| !p.finisher)
-        .map(|p| {
-            let day = if p.state == PlannedState::Today { "Today" } else { SHORT[p.weekday.min(6)] };
-            Row {
-                end: End::Word(crate::cardio::planned_tag(p).into(), false),
-                goes: Some(Act::Cardio),
-                ..row(format!("planned:{}", p.uid), "pulse", format!("{day} · {}", crate::cardio::planned_title(p)), crate::cardio::planned_line(p))
-            }
+        .map(|n| {
+            let p = &n.plan;
+            let log = Act::LogPlanned(p.uid.clone());
+            let (day, end) = match p.state {
+                PlannedState::Today => ("Today", End::Key("Log", log.clone())),
+                _ => (n.day.as_str(), End::Word(n.tag.into(), false)),
+            };
+            let goes = match p.logged {
+                Some(id) => Act::OpenCardio(id),
+                None => log,
+            };
+            Row { end, goes: Some(goes), ..row(format!("planned:{}", p.uid), "pulse", format!("{day} · {}", n.title), n.line.clone()) }
         })
         .collect();
-    let fin: Vec<&PlannedCardio> = planned.iter().filter(|p| p.finisher).collect();
-    if !fin.is_empty() {
-        rows.push(Row { goes: Some(Act::Cardio), ..row("finishers", "pulse", "Finishers", crate::cardio::finisher_line(&fin)) });
+    if let Some(line) = &f.finishers {
+        rows.push(Row { goes: Some(Act::Cardio), ..row("finishers", "pulse", "Finishers", line.clone()) });
     }
-    Group { label: CARDIO, count: if open == 0 { "All done".into() } else { format!("{open} to come") }, rows }
+    Group { label: CARDIO, count: f.heading.clone(), rows }
 }
 
 /// The count on Train's bell: the check-in while it is due, and what the coach did since the feed
