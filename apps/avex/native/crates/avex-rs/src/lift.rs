@@ -147,8 +147,8 @@ pub fn page(cx: &mut Ctx, l: &mut Local, out: &mut Out) -> f32 {
     // A PR tag beside "Best set" when the last workout beat every one before it.
     if crate::profile::is_record(&p.bouts, m, jiff::civil::Date::MIN) {
         let lx = xs[0] + cx.c.measure(&upper("Best set"), lab) + 7.0;
-        let (tw, th) = crate::profile::tag_size(cx.c, "PR");
-        crate::profile::tag(cx.c, "PR", lx, y + (lab.lh() - th) / 2.0);
+        let (tw, th) = crate::kit::tag_size(cx.c, "PR");
+        crate::kit::tag(cx.c, lx, y + (lab.lh() - th) / 2.0, "PR");
         cx.mark("tag:best-set", lx, y, tw, th);
     }
     let max = all.iter().filter_map(|s| s.weight_lb.map(|w| relay_gym::e1rm::epley(w, s.reps))).reduce(f64::max);

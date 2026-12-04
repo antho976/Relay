@@ -1,8 +1,11 @@
 //! History (RS_SPEC 3.2), ported from the Kotlin `SessionHistoryScreen` (2026-10-21 "Open panel"
-//! design): the back and search glyphs, the title and its count line, the lens row (All, Gym,
-//! Cardio, PRs), then every workout and cardio entry by month, newest first. A row is the weekday
-//! over the day, the name with its PR tag, "52 min · Squat 275×5", and each lift against its own
-//! last time as small bars (a pulse glyph on a cardio row). A tap opens the workout's page.
+//! design) and mixed with the RS look in Relay design 52 (page 3, frame "History · mixed"): the back
+//! and search glyphs, the title and its count line, the lens row (All, Gym, Cardio, PRs), the last
+//! 30 days as a strip of cells (red: lifted, half red: cardio only, light: a planned lifting day
+//! missed, dark: nothing planned) with "14 of 16 planned", then every workout and cardio entry,
+//! newest first, under This week, Last week and then each month. A row is the weekday over the
+//! day, the name with its PR tag, "52 min · Squat 275×5", and each lift against its own last time
+//! as small bars (a pulse glyph on a cardio row). A tap opens the workout's page.
 //!
 //! The store pages ([`PAGE`] rows a page): the first page brings the month headers and the count
 //! line for the whole query, and the next page is asked for while the list is scrolled, the rows
@@ -43,6 +46,8 @@ pub struct Local {
     pub rows: Vec<HistoryRow>,
     pub months: Vec<MonthCount>,
     pub counts: HistoryCounts,
+    /// The last [`HEAT_DAYS`] days, oldest first, the last one today (the strip under the lenses).
+    pub heat: Vec<Day>,
     /// The first answer is in (nothing is said before it, so "no sessions" never flashes).
     pub loaded: bool,
     /// The store has nothing past the rows held.
@@ -64,6 +69,7 @@ impl Default for Local {
             rows: Vec::new(),
             months: Vec::new(),
             counts: HistoryCounts::default(),
+            heat: Vec::new(),
             loaded: false,
             done: false,
             loading: false,
@@ -117,6 +123,9 @@ impl Local {
             self.months = m;
             self.counts = c;
         }
+        if let Some(h) = p.heat {
+            self.heat = h;
+        }
         self.plate_lb = p.plate_lb;
         self.done = p.done;
         self.loading = false;
@@ -137,6 +146,108 @@ pub struct Out {
     /// A cardio row: its sheet (stage 5).
     pub open_cardio: Option<i64>,
     pub back: bool,
+}
+
+// The strip
+
+/// The days the strip covers, today included.
+pub const HEAT_DAYS: i64 = 30;
+
+/// What a day of the strip was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heat {
+    /// A workout was finished that day.
+    Lifted,
+    /// Cardio and no workout.
+    Cardio,
+    /// A lifting day on the schedule, gone by with nothing done.
+    Missed,
+    /// Nothing planned, or a day still to be trained (today).
+    Rest,
+}
+
+/// One day of the strip: what it was, and whether the schedule had lifting on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Day {
+    pub heat: Heat,
+    pub planned: bool,
+}
+
+/// The last [`HEAT_DAYS`] days, oldest first. `schedule` is the week as it stands now (Monday
+/// first, "" for no lifting): a past week is read against it, the only schedule the store keeps.
+/// Days before `first` (the first thing ever logged) were not planned. Today is planned once it
+/// is trained, and is never a missed day.
+pub fn heat(today: Date, lifted: &[Date], cardio: &[Date], schedule: Option<&[String; 7]>, first: Option<Date>) -> Vec<Day> {
+    (0..HEAT_DAYS)
+        .rev()
+        .filter_map(|back| today.checked_sub(jiff::Span::new().days(back)).ok())
+        .map(|d| {
+            let on_plan = first.is_some_and(|f| d >= f) && schedule.is_some_and(|s| !s[today::weekday(d)].is_empty());
+            let done = lifted.contains(&d);
+            let heat = if done {
+                Heat::Lifted
+            } else if cardio.contains(&d) {
+                Heat::Cardio
+            } else if on_plan && d < today {
+                Heat::Missed
+            } else {
+                Heat::Rest
+            };
+            Day { heat, planned: on_plan && (d < today || done) }
+        })
+        .collect()
+}
+
+/// The strip's reading: "14 of 16 planned"; with no schedule to hold it against, "9 workouts".
+pub fn heat_words(days: &[Day]) -> String {
+    let planned = days.iter().filter(|d| d.planned).count();
+    if planned == 0 {
+        let n = days.iter().filter(|d| d.heat == Heat::Lifted).count();
+        return match n {
+            0 => "No workouts".into(),
+            1 => "1 workout".into(),
+            n => format!("{n} workouts"),
+        };
+    }
+    let done = days.iter().filter(|d| d.planned && d.heat == Heat::Lifted).count();
+    format!("{done} of {planned} planned")
+}
+
+fn heat_colour(h: Heat) -> crate::draw::Rgba {
+    match h {
+        Heat::Lifted => t::ACCENT,
+        Heat::Cardio => t::ACCENT.mix(t::GROUND, 0.5),
+        Heat::Missed => t::CAP,
+        Heat::Rest => t::TRACK,
+    }
+}
+
+// Groups
+
+/// Where a row sits on the page: the two newest weeks by name, then by month.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    ThisWeek,
+    LastWeek,
+    Month(i16, i8),
+}
+
+/// The group of a row done on `d` (weeks run Monday to Sunday).
+pub fn group_of(d: Date, today: Date) -> Group {
+    let monday = today.checked_sub(jiff::Span::new().days(today::weekday(today) as i64)).unwrap_or(today);
+    let last = monday.checked_sub(jiff::Span::new().days(7)).unwrap_or(monday);
+    if d >= monday {
+        Group::ThisWeek
+    } else if d >= last {
+        Group::LastWeek
+    } else {
+        Group::Month(d.year(), d.month())
+    }
+}
+
+/// A group's count as its heading says it, over the rows it holds: "3 sessions · 1 PR".
+pub fn group_meta(sessions: i64, prs: i64) -> String {
+    month_meta(&MonthCount { year: 0, month: 1, sessions, prs })
 }
 
 // Words
@@ -283,7 +394,7 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: Date, tz: &TimeZone, out: &mut O
     }
     // The head.
     y += 20.0;
-    let ts = ty::title();
+    let ts = ty::title().size_to(42.0);
     cx.c.text("History", x, y, ts);
     y += ts.lh() + 8.0;
     let ms = ty::mono_xs();
@@ -304,6 +415,21 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: Date, tz: &TimeZone, out: &mut O
     if !l.loaded {
         return y + 56.0;
     }
+    // The last 30 days, on the whole list only (a lens or a search is about its rows).
+    if !l.narrowed() && !l.heat.is_empty() {
+        y += 32.0;
+        let ls = ty::mono_s();
+        cx.c.text("LAST 30 DAYS", x, y, ls);
+        cx.c.text(&heat_words(&l.heat).to_uppercase(), x + w, y, ls.right());
+        y += ls.lh() + 10.0;
+        let n = l.heat.len() as f32;
+        let cw = (w - HEAT_GAP * (n - 1.0)) / n;
+        for (i, d) in l.heat.iter().enumerate() {
+            cx.c.rect(x + i as f32 * (cw + HEAT_GAP), y, cw, HEAT_H, 2.0, heat_colour(d.heat));
+        }
+        cx.mark("heat", x, y, w, HEAT_H);
+        y += HEAT_H;
+    }
     if l.rows.is_empty() {
         y += 40.0;
         let words = if l.narrowed() {
@@ -314,22 +440,48 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: Date, tz: &TimeZone, out: &mut O
         y += cx.c.para(&words.to_uppercase(), x, y, w, ms, 3);
         return y + 56.0;
     }
-    let mut month: Option<(i16, i8)> = None;
+    // What the two named weeks hold, counted over the rows in hand: a week's heading says it,
+    // and a month's heading counts only what is listed under it.
+    let mut held: Vec<(Group, i16, i8, i64, i64)> = Vec::new();
+    for r in &l.rows {
+        let d = today::date_of(r.date(), tz);
+        let g = group_of(d, today);
+        if matches!(g, Group::Month(..)) {
+            break;
+        }
+        let pr = i64::from(matches!(r, HistoryRow::Workout(w) if w.has_record));
+        match held.iter_mut().find(|h| h.0 == g && h.1 == d.year() && h.2 == d.month()) {
+            Some(h) => {
+                h.3 += 1;
+                h.4 += pr;
+            }
+            None => held.push((g, d.year(), d.month(), 1, pr)),
+        }
+    }
+    let mut group: Option<Group> = None;
     let (view_top, view_bottom) = (-cx.c.dy - 200.0, -cx.c.dy + cx.c.h + 200.0);
     for r in &l.rows {
         let d = today::date_of(r.date(), tz);
-        if month != Some((d.year(), d.month())) {
-            month = Some((d.year(), d.month()));
+        let g = group_of(d, today);
+        if group != Some(g) {
+            group = Some(g);
             y += 40.0;
-            let mc = l
-                .months
-                .iter()
-                .find(|m| m.year == d.year() && m.month == d.month())
-                .copied()
-                .unwrap_or(MonthCount { year: d.year(), month: d.month(), sessions: 0, prs: 0 });
+            let (label, meta) = match g {
+                Group::ThisWeek | Group::LastWeek => {
+                    let (n, prs) = held.iter().filter(|h| h.0 == g).fold((0, 0), |a, h| (a.0 + h.3, a.1 + h.4));
+                    (if g == Group::ThisWeek { "This week".to_string() } else { "Last week".to_string() }, group_meta(n, prs))
+                }
+                Group::Month(year, month) => {
+                    let mc = l.months.iter().find(|m| m.year == year && m.month == month).copied().unwrap_or(MonthCount { year, month, sessions: 0, prs: 0 });
+                    // Less what the weeks above already list of this month.
+                    let (n, prs) = held.iter().filter(|h| h.1 == year && h.2 == month).fold((0, 0), |a, h| (a.0 + h.3, a.1 + h.4));
+                    let rest = MonthCount { sessions: (mc.sessions - n).max(0), prs: (mc.prs - prs).max(0), ..mc };
+                    (month_label(&mc, today.year()), month_meta(&rest))
+                }
+            };
             let ls = ty::mono_s();
-            cx.c.text(&month_label(&mc, today.year()).to_uppercase(), x, y, ls);
-            cx.c.text(&month_meta(&mc).to_uppercase(), x + w, y, ls.right());
+            cx.c.text(&label.to_uppercase(), x, y, ls);
+            cx.c.text(&meta.to_uppercase(), x + w, y, ls.right());
             y += ls.lh() + 8.0;
         }
         let h = row_h(cx.c, r, l.plate_lb);
@@ -388,6 +540,10 @@ pub fn typed(l: &mut Local, focus: &kit::Focus) -> Option<Cmd> {
     None
 }
 
+/// The strip's cells: their height and the space between two.
+const HEAT_H: f32 = 22.0;
+const HEAT_GAP: f32 = 3.0;
+
 /// The text column's width: the row less the date column, the bars and their gaps.
 const TEXT_W: f32 = crate::draw::WIDTH - 2.0 * t::PAD - 34.0 - 14.0 - 14.0 - 64.0;
 
@@ -437,11 +593,10 @@ fn row(cx: &mut Ctx, r: &HistoryRow, d: Date, x: f32, y: f32, w: f32, h: f32, pl
     let sub = sub_lines(cx.c, r, plate_lb);
     let th = ns.lh() + 2.0 + ss.lh() * sub.len().max(1) as f32 + note.as_ref().map_or(0.0, |_| 2.0 + ws.lh());
     let mut ty0 = top + (inner - th) / 2.0;
-    let tag_w = if pr { open::pr_tag_w(cx.c) + 8.0 } else { 0.0 };
+    let tag_w = if pr { kit::tag_size(cx.c, "PR").0 + 8.0 } else { 0.0 };
     let nw = cx.c.text_fit(&name, tx, ty0, tw - tag_w, ns);
     if pr {
-        let th = ty::tag().lh() + 6.0;
-        open::pr_tag(cx.c, tx + nw + 8.0, ty0 + (ns.lh() - th) / 2.0);
+        kit::tag(cx.c, tx + nw + 8.0, ty0 + (ns.lh() - kit::tag_h()) / 2.0, "PR");
     }
     ty0 += ns.lh() + 2.0;
     for line in &sub {
@@ -487,6 +642,48 @@ mod tests {
         assert_eq!((month_label(&oct, 2026).as_str(), month_meta(&oct).as_str()), ("October", "5 sessions · 1 PR"));
         let old = MonthCount { year: 2025, month: 3, sessions: 1, prs: 0 };
         assert_eq!((month_label(&old, 2026).as_str(), month_meta(&old).as_str()), ("March 2025", "1 session"));
+    }
+
+    #[test]
+    fn the_strip_reads_thirty_days_against_the_schedule() {
+        use jiff::civil::date;
+        let today = date(2026, 12, 1); // a Tuesday
+        let sched: [String; 7] = ["a", "b", "", "a", "b", "", ""].map(String::from);
+        let first = date(2026, 11, 16);
+        let lifted = [date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 20), date(2026, 11, 22), date(2026, 11, 30)];
+        let cardio = [date(2026, 11, 18), date(2026, 11, 20), date(2026, 11, 19)];
+        let h = heat(today, &lifted, &cardio, Some(&sched), Some(first));
+        assert_eq!(h.len(), HEAT_DAYS as usize);
+        let at = |d: Date| h[h.len() - 1 - (today - d).get_days() as usize];
+        assert_eq!(at(today), Day { heat: Heat::Rest, planned: false }, "today is not missed while it can still be trained");
+        assert_eq!(at(date(2026, 11, 30)), Day { heat: Heat::Lifted, planned: true });
+        assert_eq!(at(date(2026, 11, 27)), Day { heat: Heat::Missed, planned: true }, "a planned Friday with nothing done");
+        assert_eq!(at(date(2026, 11, 22)), Day { heat: Heat::Lifted, planned: false }, "a workout on a rest day is red and off the count");
+        assert_eq!(at(date(2026, 11, 20)), Day { heat: Heat::Lifted, planned: true }, "lifting wins over cardio the same day");
+        assert_eq!(at(date(2026, 11, 19)), Day { heat: Heat::Cardio, planned: true }, "cardio on a missed lifting day shows the cardio");
+        assert_eq!(at(date(2026, 11, 18)), Day { heat: Heat::Cardio, planned: false });
+        assert_eq!(at(date(2026, 11, 13)), Day { heat: Heat::Rest, planned: false }, "before the first thing logged, nothing was planned");
+        // Planned since the 16th, before today: Mon Tue Thu Fri of two weeks and Mon 30 = 9; lifted on 4.
+        assert_eq!(heat_words(&h), "4 of 9 planned");
+        // Trained today: today joins both sides.
+        let h = heat(today, &[today], &[], Some(&sched), Some(first));
+        assert_eq!(heat_words(&h), "1 of 10 planned");
+        // No schedule to hold it against: the workouts are counted.
+        assert_eq!(heat_words(&heat(today, &lifted, &cardio, None, Some(first))), "5 workouts");
+        assert_eq!(heat_words(&heat(today, &[], &[], None, None)), "No workouts");
+    }
+
+    #[test]
+    fn rows_group_by_the_two_newest_weeks_then_by_month() {
+        use jiff::civil::date;
+        let today = date(2026, 12, 2); // a Wednesday
+        assert_eq!(group_of(today, today), Group::ThisWeek);
+        assert_eq!(group_of(date(2026, 11, 30), today), Group::ThisWeek, "Monday starts the week, across the month's end");
+        assert_eq!(group_of(date(2026, 11, 29), today), Group::LastWeek);
+        assert_eq!(group_of(date(2026, 11, 23), today), Group::LastWeek);
+        assert_eq!(group_of(date(2026, 11, 22), today), Group::Month(2026, 11));
+        assert_eq!(group_meta(2, 1), "2 sessions · 1 PR");
+        assert_eq!(group_meta(1, 0), "1 session");
     }
 
     #[test]

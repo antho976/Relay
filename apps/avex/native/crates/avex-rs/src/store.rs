@@ -216,6 +216,8 @@ pub struct HistoryPage {
     pub offset: usize,
     pub rows: Vec<HistoryRow>,
     pub head: Option<(Vec<MonthCount>, HistoryCounts)>,
+    /// On the first page: the last 30 days for the strip (`history::heat`).
+    pub heat: Option<Vec<crate::history::Day>>,
     /// Fewer rows than asked: nothing more to page in.
     pub done: bool,
     pub plate_lb: f64,
@@ -1179,12 +1181,26 @@ pub fn history_page(a: &Avex, ask: &HistoryAsk, when: &When) -> Result<HistoryPa
     } else {
         None
     };
+    // The strip: every workout and cardio session of the last 30 days, whatever the lens.
+    let heat = if ask.offset == 0 {
+        let ms = |d: Date| crate::seed::at(d, jiff::civil::Time::midnight(), &when.tz);
+        let from = when.today.checked_sub(jiff::Span::new().days(crate::history::HEAT_DAYS - 1)).unwrap_or(when.today);
+        let to = when.today.checked_add(jiff::Span::new().days(1)).unwrap_or(when.today);
+        let span = a.week(ms(from), ms(to)).map_err(e)?;
+        let lifted: Vec<Date> = span.sessions.iter().filter(|s| !s.is_untracked).map(|s| today::date_of(s.started_at, &when.tz)).collect();
+        let cardio: Vec<Date> = span.cardio.iter().filter(|c| c.kind != "rest").map(|c| today::date_of(c.date, &when.tz)).collect();
+        let first = a.history_counts(&HistoryQuery::default()).map_err(e)?.first_at.map(|f| today::date_of(f, &when.tz));
+        Some(crate::history::heat(when.today, &lifted, &cardio, a.schedule().map_err(e)?.as_ref(), first))
+    } else {
+        None
+    };
     Ok(HistoryPage {
         n: ask.n,
         offset: ask.offset,
         done: rows.len() < ask.limit,
         rows,
         head,
+        heat,
         plate_lb: a.gear().map_err(e)?.plate_lb,
     })
 }

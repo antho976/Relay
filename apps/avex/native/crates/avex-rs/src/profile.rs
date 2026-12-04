@@ -150,30 +150,9 @@ pub fn arrow_line(c: &mut Canvas, x: f32, y: f32, words: &str, arrow: bool, s: T
     c.text(&upper(rest.trim()), tx, y, s);
 }
 
-/// The red mono tag (Relay design 52's "PR tag": PR, BEST): Geist Mono medium in capitals, dark
-/// ink on the accent, 3-unit corners, padded 5 and 2. Its width and height.
-pub fn tag(c: &mut Canvas, word: &str, x: f32, y: f32) -> (f32, f32) {
-    let s = tag_style();
-    let (w, h) = tag_size(c, word);
-    c.rect(x, y, w, h, 3.0, t::ACCENT);
-    c.text(&upper(word), x + 5.0, y + 2.0, s);
-    (w, h)
-}
-
-/// A tag's width and height before it is drawn.
-pub fn tag_size(c: &mut Canvas, word: &str) -> (f32, f32) {
-    let s = tag_style();
-    (c.measure(&upper(word), s) + 10.0, s.lh() + 4.0)
-}
-
-fn tag_style() -> Text {
-    ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::ON_ACCENT)
-}
-
 /// A tag centred on a figure's line: `fx` is where the figure ends, `fy` its top.
 pub fn tag_after(c: &mut Canvas, word: &str, fx: f32, fy: f32, figure: Text) {
-    let (_, h) = tag_size(c, word);
-    tag(c, word, fx + 7.0, fy + (figure.lh() - h) / 2.0 + 1.0);
+    kit::tag(c, fx + 7.0, fy + (figure.lh() - kit::tag_h()) / 2.0 + 1.0, word);
 }
 
 /// The drawings' small mono lines (the change under a figure, "Training since", the legend): 10
@@ -326,7 +305,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
     let pr = records_in_30_days(&r.workouts, today) > 0;
     let figs = [life.workouts.to_string(), life.sets.to_string(), life.records.to_string(), streak.current.to_string()];
     let unders = [&u0, &u1, &u2, &best];
-    let tag_w = if pr { 7.0 + tag_size(cx.c, "PR").0 } else { 0.0 };
+    let tag_w = if pr { 7.0 + kit::tag_size(cx.c, "PR").0 } else { 0.0 };
     let widths: Vec<f32> = ["Workouts", "Sets", "Records", "Streak"]
         .iter()
         .enumerate()
@@ -638,9 +617,9 @@ fn lead_full(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str, size: f32, t
     let uw = cx.c.text(unit, X + fw + 8.0, fy + cx.c.baseline(big) - cx.c.baseline(us), us);
     if let Some(word) = tag_word {
         // On the unit's line, as the drawings set a tag beside a figure.
-        let (_, h) = tag_size(cx.c, word);
+        let h = kit::tag_h();
         let base = fy + cx.c.baseline(big);
-        tag(cx.c, word, X + fw + 8.0 + uw + 8.0, base - h + 1.0);
+        kit::tag(cx.c, X + fw + 8.0 + uw + 8.0, base - h + 1.0, word);
         cx.mark(format!("tag:lead:{}", word.to_lowercase()), X + fw + 8.0 + uw + 8.0, fy, 30.0, big.lh());
     }
 }
@@ -729,9 +708,9 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
         let fw = cx.c.measure(&r.figure, fs);
         let mut name_w = 190.0f32;
         if r.record {
-            let (tw, th) = tag_size(cx.c, "PR");
+            let (tw, th) = kit::tag_size(cx.c, "PR");
             let tx = X + 266.0 - fw - 8.0 - tw;
-            tag(cx.c, "PR", tx, y + (rh - th) / 2.0);
+            kit::tag(cx.c, tx, y + (rh - th) / 2.0, "PR");
             cx.mark(format!("tag:lift:{}", r.id), tx, y, tw, rh);
             name_w = name_w.min(tx - X - 10.0);
         }
