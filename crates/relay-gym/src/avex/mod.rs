@@ -9,6 +9,7 @@
 
 mod academy;
 mod cardio;
+mod data;
 mod coach;
 mod export_write;
 mod health;
@@ -28,6 +29,7 @@ mod watch;
 mod write;
 
 pub use academy::AcademyReads;
+pub use data::{ClearKind, SettingsGroup};
 pub use cardio::{planned_uid, CardioInput, CardioProgress, CardioWeek, ConditioningWeek, PlannedCardio, PlannedState, CARDIO_GOAL_KEY, CARDIO_IN_PLAN_KEY};
 pub use coach::{checkin_line, parse_json, BlockState, CheckinInput, CheckinPreview, CoachChange, FatigueReading, PassOutcome, Today, WeekReport, DELOAD_APPLIED_AT, DELOAD_FROM_PROGRAM, GEAR_QUIET_UNTIL, TIME_ZONE};
 pub use export_write::{write as write_export, Extras, Segment};
