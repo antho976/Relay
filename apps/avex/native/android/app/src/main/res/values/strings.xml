@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Avex RS</string>
+
+    <!-- Notification channels: Kotlin Avex's names and descriptions (WorkoutSessionService). -->
+    <string name="channel_session">Workout session</string>
+    <string name="channel_session_about">Shown while a workout is in progress</string>
+    <string name="channel_timer">Rest timer</string>
+    <string name="channel_timer_about">Alerts when the rest timer finishes</string>
+
+    <!-- Asked the first time a workout starts (Android 13 and later), before the system's prompt. -->
+    <string name="notify_title">Rest alerts</string>
+    <string name="notify_text">Avex RS can show the rest countdown on the lock screen and buzz when a rest ends. Android asks first whether it may post notifications. The workout works either way.</string>
+    <string name="notify_allow">Continue</string>
+    <string name="not_now">Not now</string>
+
+    <!-- Said once, when Android does not let the app set exact alarms. -->
+    <string name="inexact_title">Rest alerts may come late</string>
+    <string name="inexact_text">Android has not allowed Avex RS to set exact alarms, so with the phone locked the buzz at the end of a rest can come a few minutes late. Allow alarms and reminders for Avex RS in its settings to have it on time.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="ok">OK</string>
+
+    <!-- The backup picker. -->
+    <string name="pick_none">This phone has no app to pick a file with.</string>
+    <string name="pick_unreadable">The file picked could not be read. Nothing was imported.</string>
+
+    <!-- Progress photos (Profile). -->
+    <string name="camera_none">This phone has no camera app to take the photo with.</string>
+    <string name="photo_unreadable">The photo picked could not be read. Nothing was added.</string>
+
+    <!-- The training reminder (stage 9): Kotlin Avex's channel name and description. -->
+    <string name="channel_reminder">Training reminders</string>
+    <string name="channel_reminder_about">A daily nudge to train on your scheduled days</string>
+
+    <!-- Health Connect's "why this app wants your data" page (HealthRationale). -->
+    <string name="health_title">Avex RS and Health Connect</string>
+    <string name="health_rationale">Avex RS reads from Health Connect, on this phone only: your sleep, resting heart rate, heart rate variability, steps, weight and the workouts your watch recorded. The coach uses them to read how recovered you are (a short night, a raised resting heart rate, a drop in HRV, very long days on your feet), Profile shows the last week of them, weigh-ins land in your weight log and recorded walks and runs in Cardio.\n\nAvex RS never writes anything to Health Connect, and it has no internet permission: nothing it reads leaves the phone. You can take any permission back in Health Connect at any time; the app keeps working without them.</string>
+</resources>

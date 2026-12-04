@@ -1,0 +1,448 @@
+//! The coach's screens driven by taps (stage 3): the pass run when the app comes to the front,
+//! Train's section, Undo and its put-back, the Coach page's lenses, the check-in, the Gear page
+//! and the card's cue. A real store behind the real worker; "today" pinned, no clock read, no
+//! network.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use jiff::civil::{Date, Time, date};
+use jiff::tz::TimeZone;
+use relay_gym::avex::Avex;
+
+use crate::app::{App, Clock, Host, Next, Page};
+use crate::coach::{self, Trail};
+use crate::store::{Link, Source};
+use crate::today::CoachData;
+use crate::ui::{Phase, Touch};
+
+struct Quiet;
+impl Host for Quiet {
+    fn log(&self, _: &str) {}
+}
+
+const MON: Date = date(2026, 11, 30);
+const TUE: Date = date(2026, 12, 1);
+const LIMIT: Duration = Duration::from_secs(30);
+
+fn app_on(source: Source, today: Date) -> (App, u64) {
+    let mut a = App::new(Arc::new(Quiet), 0, Link::spawn(source), Clock::pinned(today));
+    a.resize(780.0, 1736.0, 0.0, 0.0);
+    assert!(a.settle_store(LIMIT), "the store answered");
+    let mut now = 16_000_000;
+    crate::clock::pin(now);
+    a.frame(now);
+    now += 16_000_000;
+    (a, now)
+}
+
+fn settle(a: &mut App, now: &mut u64) {
+    assert!(a.settle_store(LIMIT));
+    crate::clock::pin(*now);
+    a.frame(*now);
+    *now += 16_000_000;
+}
+
+fn touch(a: &mut App, now: &mut u64, phase: Phase, x: f32, y: f32) {
+    crate::clock::pin(*now);
+    a.touch(Touch { id: 1, phase, x: x * 2.0, y: y * 2.0, t_ns: *now });
+    *now += 20_000_000;
+}
+
+/// A tap at (x, y) units, then a frame.
+fn tap(a: &mut App, now: &mut u64, x: f32, y: f32) -> Next {
+    touch(a, now, Phase::Down, x, y);
+    touch(a, now, Phase::Up, x, y);
+    crate::clock::pin(*now);
+    let n = a.frame(*now);
+    *now += 16_000_000;
+    n
+}
+
+fn rect(a: &App, name: &str) -> [f32; 4] {
+    a.ui.marks.iter().find(|m| m.0 == name).map(|m| m.1).unwrap_or_else(|| panic!("no {name} on screen: {:?}", a.ui.marks.iter().map(|m| &m.0).collect::<Vec<_>>()))
+}
+
+fn tap_mark(a: &mut App, now: &mut u64, name: &str) -> Next {
+    // A page just opened draws its controls on its first frame.
+    if !a.ui.marks.iter().any(|m| m.0 == name) {
+        crate::clock::pin(*now);
+        a.frame(*now);
+        *now += 16_000_000;
+    }
+    let r = rect(a, name);
+    tap(a, now, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+}
+
+fn data(a: &App) -> CoachData {
+    a.coach_data().expect("the coach was read").clone()
+}
+
+/// A store on disk, seeded by `seed`, for a test that reads it back beside the app.
+struct Disk(PathBuf);
+impl Disk {
+    fn new(name: &str, seed: impl FnOnce(&mut Avex)) -> Disk {
+        let dir = std::env::temp_dir().join(format!("avex-coach-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = Avex::open(&dir.join("avex.db")).unwrap();
+        seed(&mut a);
+        Disk(dir)
+    }
+    fn store(&self) -> Avex {
+        Avex::open(&self.0.join("avex.db")).unwrap()
+    }
+    fn source(&self) -> Source {
+        Source::Dir(self.0.clone())
+    }
+}
+impl Drop for Disk {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn utc() -> TimeZone {
+    TimeZone::UTC
+}
+
+fn noon(d: Date) -> i64 {
+    crate::seed::at(d, Time::constant(12, 0, 0, 0), &utc())
+}
+
+// The pass when the app opens
+
+#[test]
+fn opening_on_a_monday_runs_the_pass_once_and_train_shows_its_changes() {
+    let disk = Disk::new("monday", |a| crate::seed::demo(a, MON, &utc(), 48).unwrap());
+    assert!(disk.store().coach_record(None, 50).unwrap().is_empty(), "no pass before the app opens");
+    let (mut a, mut now) = app_on(disk.source(), MON);
+    let d = data(&a);
+    let week = d.week.clone().expect("this week's pass ran");
+    assert_eq!(week.week_id, "2026-W49");
+    assert!(week.ran_at >= noon(MON), "run at the open's time, not the seed's");
+    let rows = coach::week_rows(&d);
+    assert_eq!(rows.len(), week.changes.iter().filter(|c| c.kind != "gear_advice").count());
+    assert!(!rows.is_empty(), "the demo's stalls make changes: {:?}", week.hold_reason);
+    for c in &rows {
+        assert!(a.ui.marks.iter().any(|m| m.0 == format!("change:{}", c.id)), "row {} is on Train", c.id);
+    }
+    assert_eq!(coach::count_words(&d), format!("{} change{}", rows.len(), if rows.len() == 1 { "" } else { "s" }));
+    // The zone was written.
+    assert_eq!(disk.store().setting(relay_gym::avex::TIME_ZONE).unwrap().as_deref(), Some("UTC"));
+    // Back to the front the same day, then a new open later in the week: nothing changes.
+    let before = disk.store().coach_record(None, 50).unwrap();
+    a.front();
+    settle(&mut a, &mut now);
+    drop(a);
+    let (b, _) = app_on(disk.source(), date(2026, 12, 3));
+    assert_eq!(disk.store().coach_record(None, 50).unwrap(), before, "a second open in the week writes nothing");
+    assert_eq!(data(&b).week.unwrap().ran_at, week.ran_at);
+}
+
+#[test]
+fn a_week_with_no_change_says_why_in_the_passs_words() {
+    let (a, _) = app_on(Source::CoachDemo(48, 3), TUE);
+    let d = data(&a);
+    let w = d.week.clone().unwrap();
+    assert!(coach::week_rows(&d).is_empty());
+    assert_eq!(coach::count_words(&d), "No changes");
+    let hold = w.hold_reason.clone().expect("a hold says why");
+    assert_eq!(coach::zero_line(&d), hold);
+}
+
+#[test]
+fn the_block_line_follows_block_state() {
+    let (a, _) = app_on(Source::CoachDemo(48, 0), TUE);
+    let d = data(&a);
+    let b = d.block.clone().expect("a block runs");
+    let (left, right) = coach::block_words(&d).unwrap();
+    assert_eq!(left, format!("Week {} of {}", b.block.week_index, b.block.planned_weeks));
+    assert_eq!(right, format!("Deload in {} weeks", b.weeks_to_deload));
+    let cells = coach::block_cells(&d);
+    assert_eq!(cells.len(), b.block.planned_weeks as usize);
+    assert_eq!(cells[b.block.week_index as usize - 1], crate::theme::ACCENT);
+    // The deload week says so.
+    let (a, _) = app_on(Source::CoachDemo(48, 2), TUE);
+    let d = data(&a);
+    assert!(d.block.as_ref().unwrap().deload_running);
+    assert_eq!(coach::block_words(&d).unwrap().0, "Deload week");
+    let train = match &a.state {
+        Some(crate::today::State::Ready { train, .. }) => train.clone(),
+        _ => panic!(),
+    };
+    assert!(train.reason.contains("Deload week"), "{}", train.reason);
+}
+
+// Undo
+
+#[test]
+fn undo_restores_the_slot_says_so_and_can_be_put_back() {
+    let disk = Disk::new("undo", |a| crate::seed::coach_demo(a, TUE, &utc(), 48, 0).unwrap());
+    let (mut a, mut now) = app_on(disk.source(), TUE);
+    let d = data(&a);
+    let c = coach::week_rows(&d).into_iter().find(|c| coach::trail(c, &d) == Trail::Undo).cloned().expect("an untried change");
+    let slot_of = |s: &Avex| {
+        s.program().unwrap().unwrap().days.iter().flat_map(|x| x.slots.clone()).find(|x| x.exercise_id == c.target_key)
+            .map(|x| (x.sets, x.reps, x.cue))
+    };
+    let applied = slot_of(&disk.store());
+    tap_mark(&mut a, &mut now, &format!("undo:{}", c.id));
+    settle(&mut a, &mut now);
+    let d = data(&a);
+    let after = d.week.as_ref().unwrap().changes.iter().find(|x| x.id == c.id).unwrap().clone();
+    assert_eq!(after.status, "reverted");
+    assert_eq!(coach::trail(&after, &d), Trail::Word("Put back"), "the row says so in place");
+    let snack = a.snack.clone().expect("a snackbar, never a confirm");
+    assert_eq!(snack.text, format!("Undone: {}", coach::row_title(&c)));
+    assert_eq!(snack.redo, Some(c.id), "the store can put it back");
+    let undone = slot_of(&disk.store());
+    assert_ne!(undone, applied, "the slot is as it was before the change");
+    let before = relay_gym::avex::parse_json(c.undo_data.as_deref().unwrap()).unwrap();
+    let b0 = &before["slots"][0];
+    assert_eq!(undone.clone().unwrap().1, b0["reps"].as_str().unwrap());
+    assert_eq!(undone.unwrap().2, b0["cue"].as_str().unwrap());
+    // "Put back" on the snackbar.
+    tap_mark(&mut a, &mut now, "put-back");
+    settle(&mut a, &mut now);
+    assert_eq!(slot_of(&disk.store()), applied);
+    assert_eq!(a.snack.as_ref().unwrap().text, format!("Put back: {}", coach::row_title(&c)));
+    let d = data(&a);
+    assert_eq!(d.week.unwrap().changes.iter().find(|x| x.id == c.id).unwrap().status, "applied");
+}
+
+#[test]
+fn an_undo_the_store_refuses_is_said_in_its_words() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 0), TUE);
+    let d = data(&a);
+    // A put-back is not undone; the store says no.
+    let c = d.record.iter().flat_map(|w| &w.changes).find(|c| c.kind == "revert").cloned().expect("the demo put one back");
+    a.send(crate::store::Cmd::UndoChange(c.id));
+    settle(&mut a, &mut now);
+    assert_eq!(a.snack.unwrap().text, coach::REFUSED.replace("{}", &coach::row_title(&c)));
+}
+
+#[test]
+fn a_change_past_its_14_days_shows_its_outcome() {
+    let disk = Disk::new("outcome", |a| crate::seed::coach_demo(a, TUE, &utc(), 48, 0).unwrap());
+    let ids: Vec<i64> = {
+        let (a, _) = app_on(disk.source(), TUE);
+        coach::week_rows(&data(&a)).iter().filter(|c| coach::watched(c)).map(|c| c.id).collect()
+    };
+    assert!(!ids.is_empty());
+    // Sixteen days on: the watch has settled them.
+    let (mut a, mut now) = app_on(disk.source(), date(2026, 12, 17));
+    let d = data(&a);
+    for id in &ids {
+        let c = d.record.iter().flat_map(|w| &w.changes).find(|c| c.id == *id).unwrap();
+        assert_ne!(c.outcome, "pending", "{c:?}");
+        assert!(["Held", "Put back", "Not followed"].contains(&coach::outcome_word(c)));
+    }
+    // On the record, under "Earlier", each with its tag.
+    a.open_coach();
+    a.frame(now);
+    now += 16_000_000;
+    tap_mark(&mut a, &mut now, "lens:record");
+    assert_eq!(a.coach.as_ref().unwrap().lens, coach::Lens::Record);
+    settle(&mut a, &mut now);
+}
+
+// The Coach page
+
+#[test]
+fn each_lens_equals_the_stores_read() {
+    let disk = Disk::new("lenses", |a| crate::seed::coach_demo(a, TUE, &utc(), 48, 0).unwrap());
+    let (mut a, mut now) = app_on(disk.source(), TUE);
+    let d = data(&a);
+    let s = disk.store();
+    assert_eq!(d.week, s.coach_week(d.now, &utc()).unwrap());
+    assert_eq!(d.record, s.coach_record(None, crate::today::RECORD_PAGE).unwrap());
+    assert_eq!(d.fatigue, s.fatigue_reading(d.now, &utc()).unwrap());
+    assert_eq!(d.block, s.block_state(d.now, &utc()).unwrap());
+    assert_eq!(d.today, s.today(d.now, &utc()).unwrap());
+    // Train's header opens the page; its lenses by tap; Back returns to Train.
+    tap_mark(&mut a, &mut now, "coach");
+    assert_eq!(a.page, Page::Coach);
+    for (name, lens) in [("lens:record", coach::Lens::Record), ("lens:readings", coach::Lens::Readings), ("lens:this week", coach::Lens::Week)] {
+        tap_mark(&mut a, &mut now, name);
+        assert_eq!(a.coach.as_ref().unwrap().lens, lens);
+    }
+    tap_mark(&mut a, &mut now, "back");
+    assert_eq!(a.page, Page::Tabs);
+}
+
+// The check-in
+
+#[test]
+fn the_checkin_saves_replaces_and_its_line_follows_the_sliders() {
+    let disk = Disk::new("checkin", |a| crate::seed::demo(a, TUE, &utc(), 48).unwrap());
+    let (mut a, mut now) = app_on(disk.source(), TUE);
+    assert!(a.offer_checkin(), "offered once a day");
+    tap_mark(&mut a, &mut now, "checkin");
+    settle(&mut a, &mut now);
+    let s = disk.store();
+    let at = |a: &App| a.clock.when(0).now;
+    let line = |s: &Avex, c: &relay_gym::avex::CheckinInput, now: i64| s.checkin_preview(TUE, c, now, &utc()).unwrap().line;
+    assert_eq!(a.checkin.as_ref().unwrap().line, line(&s, &Default::default(), at(&a)));
+    // A tap at the sleep slider's left end: Rough. A drag on soreness to its right end: Very.
+    let r = rect(&a, "slider:0");
+    tap(&mut a, &mut now, r[0] + 12.0, r[1] + r[3] / 2.0);
+    settle(&mut a, &mut now);
+    let r = rect(&a, "slider:1");
+    let y = r[1] + r[3] / 2.0;
+    touch(&mut a, &mut now, Phase::Down, r[0] + r[2] / 2.0, y);
+    for k in 1..=6 {
+        touch(&mut a, &mut now, Phase::Move, r[0] + r[2] / 2.0 + k as f32 * 30.0, y);
+        a.frame(now);
+    }
+    touch(&mut a, &mut now, Phase::Up, r[0] + r[2] - 12.0, y);
+    settle(&mut a, &mut now);
+    let sheet = a.checkin.clone().unwrap();
+    assert_eq!(sheet.answers[..2], [Some(1), Some(5)]);
+    let input = sheet.input();
+    assert_eq!(sheet.line, line(&s, &input, at(&a)), "the store's line for these answers");
+    assert!(sheet.line.starts_with("Today: targets ease"), "{}", sheet.line);
+    // Keys move the focused slider.
+    a.arrow(0, 1);
+    a.arrow(-1, 0);
+    assert_eq!(a.checkin.as_ref().unwrap().answers[2], Some(3), "an unanswered slider starts in the middle");
+    a.arrow(1, 0);
+    settle(&mut a, &mut now);
+    assert_eq!(a.checkin.as_ref().unwrap().answers[2], Some(4));
+    // The weight, typed, and Save.
+    tap_mark(&mut a, &mut now, "weight");
+    a.type_text("171.4");
+    a.frame(now);
+    now += 16_000_000;
+    tap_mark(&mut a, &mut now, "save");
+    settle(&mut a, &mut now);
+    assert!(a.checkin.is_none());
+    let (saved, _) = s.checkin(TUE).unwrap().unwrap();
+    assert_eq!((saved.sleep_quality, saved.soreness, saved.stress), (Some(1), Some(5), Some(4)));
+    assert_eq!(s.body_weights(TUE, TUE).unwrap().iter().map(|w| w.weight_lb).collect::<Vec<_>>(), [171.4]);
+    assert!(!a.offer_checkin(), "once a day");
+    // A second check-in the same day replaces the first.
+    a.open_checkin();
+    settle(&mut a, &mut now);
+    assert_eq!(a.checkin.as_ref().unwrap().answers[0], Some(1), "opened with today's answers");
+    a.arrow(0, -3);
+    a.arrow(1, 0);
+    a.frame(now);
+    now += 16_000_000;
+    tap_mark(&mut a, &mut now, "save");
+    settle(&mut a, &mut now);
+    let (again, _) = s.checkin(TUE).unwrap().unwrap();
+    assert_eq!(again.sleep_quality, Some(2));
+    // Later puts it off for the day.
+    let (mut b, mut now) = app_on(Source::CoachDemo(48, 3), TUE);
+    let _ = std::mem::take(&mut b.checkin_later);
+    b.open_checkin();
+    settle(&mut b, &mut now);
+    tap_mark(&mut b, &mut now, "later");
+    assert!(b.checkin.is_none());
+    assert_eq!(b.checkin_later, Some(TUE));
+}
+
+// Gear
+
+#[test]
+fn bought_them_adds_the_pair_and_the_advice_goes() {
+    let disk = Disk::new("bought", |a| crate::seed::coach_demo(a, TUE, &utc(), 48, 1).unwrap());
+    let (mut a, mut now) = app_on(disk.source(), TUE);
+    let size = data(&a).advice.clone().expect("a standing advice").size_lb.unwrap();
+    tap_mark(&mut a, &mut now, "advice");
+    assert_eq!(a.page, Page::Gear);
+    tap_mark(&mut a, &mut now, "bought");
+    settle(&mut a, &mut now);
+    let d = data(&a);
+    assert!(d.gear.dumbbells().contains(&size));
+    assert!(d.advice.as_ref().is_none_or(|x| x.size_lb != Some(size)), "{:?}", d.advice);
+    assert!(disk.store().gear().unwrap().dumbbells().contains(&size));
+}
+
+#[test]
+fn not_now_quiets_the_advice() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    assert!(data(&a).advice.is_some());
+    tap_mark(&mut a, &mut now, "advice");
+    tap_mark(&mut a, &mut now, "not-now");
+    settle(&mut a, &mut now);
+    let d = data(&a);
+    assert!(d.advice.is_none());
+    assert!(d.quiet_until.unwrap() > d.now + 50 * 86_400_000);
+}
+
+#[test]
+fn the_stack_and_a_pair_are_set_through_the_store() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 0), TUE);
+    a.open_gear();
+    a.frame(now);
+    now += 16_000_000;
+    tap_mark(&mut a, &mut now, "stack");
+    assert!(a.focus.is(crate::gear::PLATES_FIELD));
+    for _ in 0..4 {
+        a.backspace();
+    }
+    a.type_text("12");
+    a.enter();
+    a.frame(now);
+    now += 16_000_000;
+    settle(&mut a, &mut now);
+    assert_eq!(data(&a).gear.stack_plates, Some(12));
+    tap_mark(&mut a, &mut now, "add-pair");
+    a.type_text("25");
+    a.enter();
+    a.frame(now);
+    now += 16_000_000;
+    settle(&mut a, &mut now);
+    assert!(data(&a).gear.dumbbells().contains(&25.0));
+    assert!(a.back());
+    assert_eq!(a.page, Page::Tabs);
+}
+
+// The card
+
+#[test]
+fn the_cards_cue_fills_the_box() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 0), TUE);
+    let k = a.train_key().unwrap();
+    a.key(k);
+    settle(&mut a, &mut now);
+    a.script("lift").unwrap();
+    a.frame(now);
+    now += 16_000_000;
+    a.script("next").unwrap();
+    a.frame(now);
+    now += 16_000_000;
+    let w = a.workout().unwrap().clone();
+    let shown = a.wk.shown.clone().unwrap();
+    let slot = w.day.slots.iter().find(|s| s.exercise_id == shown).unwrap().clone();
+    assert!(slot.target_cue.is_some(), "the demo's Stiff-Leg Deadlift has a cue");
+    // Another number in the box, then the cue.
+    if let Some(i) = &mut a.wk.input {
+        i.reps = 3;
+        i.rtext = "3".into();
+    }
+    a.frame(now);
+    now += 16_000_000;
+    tap_mark(&mut a, &mut now, "cue");
+    let i = a.wk.input.clone().unwrap();
+    assert_eq!(Some(i.reps), slot.targets[0].reps);
+    assert_eq!(i.load, slot.targets[0].load);
+}
+
+#[test]
+fn no_frame_is_asked_for_while_nothing_moves() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 0), TUE);
+    assert_eq!(a.frame(now), Next::OnInput);
+    now += 16_000_000;
+    a.open_coach();
+    a.frame(now);
+    now += 16_000_000;
+    assert_eq!(a.frame(now), Next::OnInput);
+    a.open_gear();
+    a.frame(now);
+    now += 16_000_000;
+    assert_eq!(a.frame(now), Next::OnInput);
+}

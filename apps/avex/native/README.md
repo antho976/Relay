@@ -1,0 +1,600 @@
+# Avex RS
+
+Avex, the gym app, in Rust drawn with wgpu (`../docs/RS_PLAN.md`, `../docs/RS_SPEC.md`). Stage 3 adds
+the coach's screens, stage 4 the watch (below). Stage 2:
+the four tabs, Train, the workout screen, History, the rest kept with the phone locked and the
+Kotlin backup brought in on the phone, on the real store (`crates/relay-gym`), on the desktop and as
+an Android APK.
+
+## What it is made of
+
+Its own Cargo workspace and `Cargo.lock`, not a member of the root one, like `apps/tally/native`.
+One crate, `crates/avex-rs` (library `avex`, binary `avex-rs`):
+
+| File | What |
+|---|---|
+| `gfx.rs`, `shader.wgsl` | The GPU: one pipeline, instances of one quad with a signed-distance edge, a glyph atlas and an image atlas (progress photos). Unchanged from Relay Code. |
+| `draw.rs` | The canvas: boxes, outlines, arcs, text (fontdue), icons, stroked paths (zeno) and pictures (Relay Code's picture atlas, stage 7). Units are 1/390 of the phone's width. Relay Code's, trimmed (no rich runs or text-size setting) and given letter spacing, Avex's faces and `stroke_path` for sparklines. |
+| `ui.rs` | The finger: taps, presses, drags, scrolling, and the layers that keep a tap from falling through an overlay. Unchanged from Relay Code. |
+| `kit.rs` | Shared controls (the light key, a quiet key, the Undo pill, the meter, the tab bar, `above`/`hold`/`release`) and `Col`, the column layout every page is placed by. Relay Code's kit, trimmed. |
+| `theme.rs` | Avex's colour tokens and type ramp. No hex anywhere else. |
+| `glyphs.rs` | The drawn icons (24-unit grid, 1.75-unit stroke): dumbbell, pulse, academy, person, moon. Relay Code's mechanism, hand-written paths. |
+| `store.rs` | The store's worker thread: it owns the one `Avex` (`avex.db`), takes `Cmd`s, answers with the whole worded `State`, and wakes the loop. The UI thread never touches SQLite. One worker per process (`store::process`, a `Shared` both doors send `Job`s to): the screen's `Link` and the watch's listener. |
+| `watch.rs` | The watch's phone end (stage 4): the wrist's messages handled on the worker (each command once per id, its ack kept in the store), what the wrist is sent worked out from the screen's own `State` and sent only when it changes, the buzz ack carried to the shell. Below. |
+| `today.rs` | What the pages say, from a snapshot of the store: today's answer, the week, the readings, Recent, the interim workout's lifts. Pure; "today" is passed in. |
+| `seed.rs` | The demo store (`--demo`, tests): a program and five weeks of workouts made through the store's own calls from a fixed seed. |
+| `setup.rs` | The first run: the history question (bring in the Kotlin backup, or start empty), the import's steps and its summary, then the week and the gear; and the page that says the store did not open. |
+| `backup.rs` | The Kotlin app's backup on its way in: the ZIP unzipped (the `zip` crate) with Kotlin's caps, an encrypted file, a path out of the backup (zip slip) and a cut-short ZIP refused before the store is touched, `import_kotlin` run, the photos and the avatar copied after the commit, the work folder deleted on every path; the summary the page draws. |
+| `shell.rs` | What Android shows and schedules for a workout, decided in Rust (`decide`): the foreground service's notification (title, text, a countdown to an instant or a count-up), the exact alarm at the rest's end or none (or "leave it": the rest just reached zero), and what the alarm shows at zero. The Java shell only carries it out. |
+| `clock.rs` | The frame clock (`now_ns`, CLOCK_MONOTONIC, pinned in tests) and the rest's clock (`boot_ms`, CLOCK_BOOTTIME, Android's `elapsedRealtime`). |
+| `workout.rs` | The workout screen (RS_SPEC 3.2), ported from the Kotlin `DayContent`: bar and comparison line, the open card with its set table, rows edited in place and swiped away with Undo, the RPE picker, the reps-left row, the next set's box with owned-weight steppers, LOG SET with hold-to-repeat, the rest line, bubble and controls, SKIP, Up next, Done / skipped, the warm-up page and "Short on time?", the leave and finish dialogs. A set is drawn at once and settled when the worker answers. |
+| `day.rs` | The workout screen's rules, pure: the lines it prints, the comparison, the stepper's owned weights, the rest between rows, when the effort row asks, VIDEO's YouTube search (`video_link`). |
+| `chart.rs` | The lift's chart sheet (`ExerciseChartSheet`): the bests, the logged line with dots, the dashed two-session projection (`projection`, never under zero), RECENT SESSIONS. |
+| `summary.rs` | The finish summary (`SessionSummarySheet`): built by the worker at the finish (`build`), drawn over the screen until Complete; the effort question for each lift with none (`unrated_set`). |
+| `body.rs`, `anatomy.rs` | The body map: Kotlin's front and back figures as path data (`anatomy.rs`, generated from `BodyAnatomy.kt`, its 155 region paths and two outlines unchanged), each region lit by `heat` (faint to the accent by sets over the busiest muscle's), and "less ⟶ more sets". |
+| `train.rs` | Train (Relay design 48, page "1 · Train", layout A) with "Different day" and its sheet. |
+| `profile.rs`, `lift.rs`, `photo_view.rs`, `photos.rs`, `settings.rs` | Profile (stage 7, below): the tab and its four lenses, the Log and pose sheets; one lift's page; a photo full screen and then and now; the photos' decoder (JPEG by `jpeg-decoder`, PNG, EXIF orientation, demo placeholders); Settings with its sheets and confirms. |
+| `cardio.rs`, `cardio_log.rs` | The Cardio tab (stage 5): Week and Progress, and the log sheet (new, edit, delete). Below. |
+| `history.rs`, `session.rs`, `open.rs` | History (paged from the store, the lenses, search) and a finished workout's page (figures, heart rate or the no-watch line, the lenses with Bars / Line, lifts opening in place, late effort, ALL-TIME TREND opening the lift's page), ports of the Kotlin pages, drawn with `open.rs` (Kotlin's Open-panel type rungs, tabs, PR tag, delta bars, columns). Opened from Train's Recent rows and ALL HISTORY; pushed over the tabs. Shots: `--then history`, `row:N`, `session:ID`, `tap:NAME` (any control the frame names), `wait:0` to let a page load. |
+| `app.rs` | State and one frame; frames are drawn on demand (`Next::OnInput` when nothing moves). |
+| `desktop.rs` | A phone-shaped window (winit) and `--shot` with no window. |
+| `android.rs` | The Android front end (GameActivity through android-activity 0.6 and jni 0.21, as Relay Code, Leaf and Tally RS): the surface made, resized and dropped with the window, frames only on demand, touches to the finger, Back to `App::back` (Train leaves the app), the status bar's or cut-out's and the gesture bar's insets, the density cap; the backup picker's answer (`nativePicked`) and the shell handed to Java (`applyShell`), with the worker's answers taken in the background (`App::idle`). Relay Code's, trimmed. |
+| `coach.rs` | The coach on screen (stage 3): a change's words (row title, figure, reading, outcome word), Train's coach section (the week's changes with Undo, the days left or the outcome, the hold reason on a week with none, the standing gear advice, the block's line and meter, the check-in's row), and the Coach page with This week, Record and Readings. |
+| `checkin.rs` | The check-in sheet: four sliders (drag, tap, arrow keys), Feeling unwell, the weight, the store's line, Later and Save. |
+| `gear.rs` | The Gear page: the pairs and one added by hand, the stack's plates, the advice with Bought them and Not now. |
+| `flows.rs`, `flows_workout.rs`, `flows_import.rs`, `flows_coach.rs`, `flows_cardio.rs` | Tests that drive the app with taps (the workout page names its controls in `Ui::marks`); the host in them records links, picker opens and shells, and opens nothing. `flows_import.rs` zips relay-gym's Room v40 fixture into a backup. |
+| `sync_wire.rs`, `sync_net.rs` | The link to the owner's server, copied from Tally RS: the door's lines and the request to connect (`sync_wire`), the WebSocket and HTTPS behind the `Dial` and `Http` traits, pairing, the request and its claim, the key (`Creds`) (`sync_net`). Below. |
+| `sync_store.rs` | The store's side of sync, on the worker: what a sync asks (`Ask`, `ReplaceServer`), the first-sync table, the exchange in batches and pages, the apply with `settle`. |
+| `sync.rs` | Sync's state on the UI thread: connecting, the key's file, the triggers, the retry, sync's own thread, the Settings section's words. |
+| `flows_sync.rs` | Sync against a fake server running relay-gym's real `sync_page` in-process. |
+| `assets/fonts` | Noto Serif regular and italic, Noto Sans Italic (the aside: Geist has no italic), Geist 400/500/600/700, Geist Mono 400/500, with their OFL licences. |
+
+The renderer and kit come from Relay Code (`apps/relay-code/native/crates/relay-code`), the newer of
+the two candidate apps (Relay Code was started 2026-11-26 on Leaf's renderer, Leaf on 2026-11-22). It
+carries the layer rule (`ui.rs`, "Layers"; `kit::above`) that no tap falls through an overlay, and is
+the smaller of the two to trim. Names and structure are kept so later ports from it stay easy.
+
+## Running
+
+```fish
+cd apps/avex/native
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo run                       # the desktop window, 390 × 868
+cargo run -- --shot train.png   # offscreen: --tab train|cardio|academy|profile, --scale N (default 2)
+cargo run -- --shot t.png --demo --today 2026-11-30 --then start,lift,log,wait:36   # Upper A, mid-rest
+cargo run -- --data DIR --import BACKUP.zip   # the Kotlin backup (its ZIP, or the ZIP unzipped) into DIR/avex.db, then the window
+```
+
+The store is `avex.db` in `--data` (default `~/.local/share/avex-rs`) on the desktop and in the
+app's internal data folder on Android. A shot reads an empty store in memory unless `--demo` or
+`--data` is given. The chosen weekdays are kept in the `schedule_weekly` setting, in the Kotlin
+app's format (seven comma-joined day keys, Monday first), with `schedule_mode` = `weekday`.
+
+Train reads `week`, `recent_sessions`, `last_vs_same_day` and `schedule`; "Last workout" compares
+with the last workout of the same day.
+
+## What relay-gym lacks (the workout screen gets by without)
+
+- `fn add_warmup_item(&mut self, day_key: &str, label: &str, hint: &str, now: i64) -> Result<String>`:
+  nothing writes `warmup_item`; the warm-up page shows the day's drills by Kotlin's rule
+  (`plan::rule_warmup`), or an import's own.
+- `fn set_slot_plan(&mut self, slot_key: &str, sets: u32, reps: &str, now: i64) -> Result<()>`: the
+  demo cannot give Upper A the owner's sets and reps.
+
+## The workout screen (stage 2d)
+
+What it now has, besides the above:
+
+- **The chart sheet**: a tap on the card's strip opens the lift's chart (`lift_history`, eight
+  sessions at most): PERSONAL BESTS, the line of logged volume with dots and the dashed two-session
+  projection in the accent over three dashed grid lines, "solid = logged" / "┈ projected" (the ┈ is
+  drawn: Geist Mono has no such glyph), RECENT SESSIONS as one group of five, and Kotlin's two empty
+  lines. A tap outside closes it. Kotlin's draw-in sweep is left out.
+- **The finish summary**: Finish (or "Finish anyway") finishes the workout and the worker answers with
+  the summary, drawn over the screen: WORKOUT COMPLETE, the day, the figures (new PRs only with one,
+  the volume counting up over 0.9 s unless the clock is pinned, time, sets, exercises with
+  "· n skipped"), WHAT YOU WORKED (the body map and a row per lift with its PR tag), COACH (Kotlin's
+  `SessionOpinion` line, from `relay_gym::opinion`, and the effort question for each lift with none,
+  its answer an RPE on that lift's last working set), and Complete, which lands on Train. A swipe, a
+  tap outside and Back do nothing. Left out: the PR confetti and haptic, and the PR-milestone
+  notification. The coach line's "lighter than before the break" case needs the coach (stage 3).
+- **VIDEO** under the card and on folded rows: Kotlin's YouTube search (the machine words for a stack
+  lift), handed to the host (`Host::open_link`): on Android an `ACTION_VIEW` intent from
+  `AvexActivity.openLink` (no permission is needed to hand a link over; the app still holds none), on
+  the desktop `xdg-open` only in the real window. A shot prints the link and opens nothing.
+- **"Different day"** under Train's Start key: a sheet of the plan's other days ("6 lifts · 16
+  sets"); a pick is today's answer for today only, kept in the `today_day` setting as
+  `YYYY-MM-DD|day key` and ignored on any other date.
+- **"Back to <lift>"** on the swap sheet of a slot swapped for every week (`restore_slot`, migration
+  4), and Kotlin's "Hide <lift>?" prompt after an every-week swap (Hide dislikes it, "Never ask" sets
+  `swap_dislike_prompt` to 0, "Not this workout" mutes it until the screen is left). Its "Never ask"
+  message says "Turned off." (Settings has no row for it; RS_SPEC 9 leaves likes out of it).
+- **The export**: after a finish, or an effort answered or a set changed in a finished workout, the
+  worker writes `avex_export.json` beside `avex.db` (`Avex::export_json`, to `.part` then renamed),
+  for Relay's Avex pages.
+- **The keyboard over a field**: when a field takes the keyboard, or the keyboard's height grows
+  under it, the page scrolls so the field and its key (LOG SET under the weight and reps) sit 12
+  units above the keyboard (`app::reveal`).
+
+Still to come:
+
+- The 10-second warning tick (`RestCues`) and a buzz drawn by the screen itself; at zero the alarm
+  buzzes (below), with the app open or not.
+- The workout clock in the strip moves only when a frame is drawn (the rest ticks it each second);
+  Kotlin ticks it every second.
+
+## The coach's screens (stage 3)
+
+When the app opens (`App::new`) and each time it comes back to the front (`App::front`: Android's
+`Resume` after the first), the worker runs `store::front`: the device's zone into `time_zone` when it
+differs, `watch_outcomes`, `run_weekly_pass` (once per ISO week by itself), `restore_deload`, each at
+the time the command carries; nothing runs without a program. Then everything is read, the coach's
+reads with it (`store::coach_data`: `today`, `coach_week`, the record's first 12 weeks,
+`block_state`, `fatigue_reading`, `standing_gear_advice`, today's check-in and weigh-in, the gear),
+and Train redraws when the answer lands. The UI thread never waits on it. `Source::Demo` (stage 2's
+fixture, which the workout's tests were written against) does not run the coach; `--demo coach`,
+`--demo gear` (a standing gear advice), `--demo deload` (today in the block's deload week) and
+`--demo new` (one week: the pass holds and says why) are `seed::coach_demo`, whose weekly passes are
+the store's own `run_weekly_pass` at 07:00 each Monday.
+
+- Train: today's answer is `Avex::today`'s (headline, reason, its second line, the deload's line);
+  the coach section lists this week's changes. A change no workout has trained yet offers Undo; once
+  trained it shows the days left of its 14; settled or undone, its outcome (Held, On watch, Put back,
+  Not followed). Undo answers with a snackbar ("Undone: …", with "Put back" when the store can redo
+  it); a refusal says so in the snackbar.
+- The check-in's row sits above the week until today's check-in is saved or put off with Later (for
+  that day, in memory). Its last line is asked of the worker (`checkin_preview`) as the answers move.
+- Shots: `--then coach`, `record`, `readings`, `gear`, `checkin`, `slider:I=V`, `tap:NAME`.
+
+## Cardio (stage 5)
+
+The second tab, as Relay design 48 draws it (`cardio--cardio`, `cardio--cardio-progress`,
+`cardio--cardio-log`), on `store::cardio_data` (the store's `cardio_week`, `cardio_progress` per
+type, the latest sessions), read with the coach's data after every command.
+
+- **Week**: this week's minutes against the goal (150 unless set), the distance in miles against
+  last week's to the same weekday, the days and the week streak, the day bars, the meter and "N min
+  to go", the coach's planned cardio days (the day, "30 min easy" or "Intervals, 8 × 1 min", the zone
+  in bpm or in words, Steady / Hard / Done / Missed), the week's finishers after lifting in one line,
+  the one key "Log cardio", then what was logged. A planned row opens the sheet against the plan (its
+  minutes and effort filled in, `planned_uid` set); a done one, or a logged row, opens that session.
+  The glyph at the top opens History on its Cardio lens.
+- **Progress**: a type (the list under its name), its newest pace a mile (a ride's speed), against
+  the earliest month in the window ("0:27 faster than October"), the line over 12 weeks, the bests
+  (pace, longest, best week; "new" this month), the aerobic base, the minutes a week against the
+  goal.
+- **The sheet**: the day (a tap steps back a day, a week at most) and the time (back half an hour),
+  the type (the last three logged, then More with all twelve), the duration (20, 30, 45, 60, or the
+  figure typed), the distance in miles, the effort; behind one row the zone, the type's own field
+  (incline %, laps, elevation in feet, intervals), the conditions and a note; a rest day takes its
+  reason. One commit in the accent; an edited session has Delete under it, gone at once with Undo
+  on the snackbar.
+- **Train**: a free day the coach planned cardio on answers with it ("37 min easy", Log cardio); an
+  upper day says "Then 15 min easy cardio."; a rest day offers "Log cardio" under Train anyway; the
+  week's marks show cardio done (the pulse in the accent) and planned (quiet); Recent lists cardio
+  beside workouts. History's cardio rows open their sheet, and read in miles.
+- Demo: `--demo coach` (and its variants) does cardio across its weeks and has this week planned;
+  `--demo cardio-zero` is the same with none. Steps: `tab:NAME`, `cardio-log`, `cardio-open:N`, and
+  `tap:` on the named controls (desktop.rs lists them).
+
+Not on a phone yet: the sheet's fields with the soft keyboard up (the sheet does not scroll; with
+its details open it is about 820 units tall).
+
+## Profile and Settings (stage 7)
+
+The fourth tab (RS_SPEC 6; design 48's `profile--*`), read in one batch by the worker
+(`Cmd::Profile` → `store::profile_data`: `Avex::profile_rows`, eleven statements, the settings,
+where the store is and when the export was written), asked when Profile, Settings or a photo shows
+and something changed since. Every figure is `relay_gym::stats` over those rows, so a lens or a
+window reads nothing again.
+
+- **Header**: the name (`user_name`, "You" without one), "Training since <month>", the wrench
+  (Gear, the stage 3 page) and the cog (Settings).
+- **Overview**: all time with the last 30 days, workouts, sets, records with this week's, the
+  streak in weeks with the best, the month against the plan (a trained day opens its workout).
+- **Progress**: Strength (one lift's line over 4W, 12W, 6M or All: the estimated max, or for a
+  dumbbell lift at the heaviest pair the reps at it, or a bodyweight lift's reps; every lift with
+  its change, each opening its page), Volume (each week, the last full week with the one before,
+  deloads named; sets per muscle this week against `stats::MUSCLE_GROUPS`' ranges), Effort (the
+  average RPE and its weeks, reps left by set, the sets with none).
+- **One lift** (`lift.rs`, `Cmd::Lift`): best set, estimated max, the coach's next (the program's
+  slot through `day_with_targets_at`), the last eight workouts as bars, at the heaviest pair how far
+  from the gear advice's 20 with the lesson, the last three workouts with reps left. History's and
+  a workout page's ALL-TIME TREND open it now (the chart sheet is left on the workout screen).
+- **Body**: the weight's seven-day average with its trend and Log (weight, body fat, waist, one
+  sheet), composition and size over 30 days, the last four weigh-ins with delete and Undo. Train's
+  body-weight reading is the same average (`today::body_weight`).
+- **Photos**: then and now and Compare (a slider), Take photo and Import (a pose sheet first), the
+  gallery by month (All shows every one), a photo full screen with Delete and Undo. Files are copied
+  into `<data>/progress_photos/` (`photos::bring_in`, refusing what is not JPEG or PNG), decoded on
+  their own threads, shrunk to 900 px. Photos never leave the phone: nothing sends or shares them.
+- **Settings** (`settings.rs`): name; week (moved with the program kept when the count is the
+  same, else rebuilt); session length; goal and experience (both rebuild, behind a confirm naming
+  the days replaced); effort; rest; rest alert and warm-up (on the row); the cardio goal; age and
+  max heart rate; notifications and alarms (Android, a key to the system page when off; "Not on
+  this computer" on the desktop); the store's path; the export's time; "Old Avex backup" (Import
+  from Avex behind "Replace everything"). Left out per RS_SPEC 9 and the drawing's rows that need
+  later stages: haptics, the reminder and quiet hours, holidays, the PC and server link, sore
+  spots, likes.
+- **Android**: `AvexActivity.takePhoto` (`ActivityResultContracts.TakePicture` into
+  `files/progress_photos/cam-*.jpg` through a FileProvider limited to that folder; no CAMERA
+  permission, since the app declares none), `pickPhoto` (`PickVisualMedia`, images only; no storage
+  permission), `phoneState`, `openSystem`; answers through `nativePhoto`. No permission was added.
+- Demo: `--demo profile` (16 weeks, 90 days of weigh-ins, metrics, 18 generated placeholder photos,
+  the name), `--demo profile-zero` (a program and nothing else). Steps: `tap:lens:progress`,
+  `tap:prog:volume`, `tap:window:4w`, `tap:lift:ID`, `tap:log`, `tap:settings`, `tap:set:NAME`,
+  `nth:PREFIX:N`. Tests: `flows_profile.rs`.
+
+## The rest with the phone locked (stage 2f)
+
+The rest is timed on the boot clock (`clock::boot_ms`, CLOCK_BOOTTIME), the same number as
+Android's `SystemClock.elapsedRealtime()`: it keeps counting in deep sleep, so a rest across a
+locked phone ends on time, and the alarm is set on it (`ELAPSED_REALTIME_WAKEUP`) without a
+conversion. `Instant` (CLOCK_MONOTONIC), which stops in deep sleep, is only the frame clock. The
+draft keeps the rest's end on both clocks (relay-gym migration 5): reopened on the same boot it
+reads the boot end; after a reboot (the boot clock starts again) or a wall clock set, the time left
+is read from the wall clock and never exceeds the rest's total (`RestTimer::reclock`). On the
+desktop the boot clock is Linux's CLOCK_BOOTTIME; tests pin both clocks (`Clock::shift`).
+
+Every change (a frame, or an answer from the worker with the app in the background) runs
+`shell::decide` over the open workout, the lift shown and the rest as the page runs it, and hands
+the result to the shell when it differs from the last one:
+
+| State | Ongoing notification | Alarm |
+|---|---|---|
+| No workout (never opened, finished, thrown away) | none: the service stops | cancelled |
+| Workout, no rest | "Upper A", "Goblet Squat · set 3 of 4" (or "In progress"), counting up from the start | cancelled |
+| Resting | "Rest · Upper A", "2:00 rest · next Goblet Squat · set 3 of 4", counting down to the end | at the end: "Rest done" / "Next set · Upper A" with the buzz, then the notification as between rests |
+| Resting, alert off (`rest_timer_alert_enabled` = false, imported from Kotlin) | the same | at the end, no notification and no buzz; only the countdown ends |
+| Paused | "Rest paused · Upper A", "1:30 left", no clock | cancelled |
+| The rest just reached zero | as between rests | left alone (it has fired or is about to) |
+
+±30 s, a preset and resume move the alarm; a set logged while resting replaces the rest and its
+alarm; End rest cancels it. Reopened after the app was killed, the same rest decides the same
+shell, so nothing is re-armed twice.
+
+## Android
+
+`android/` is the Gradle project, on its own (`settings.gradle.kts`, wrapper, one `:app` module): run
+Gradle only from there, never from `../forge-android`, the Kotlin app's. Application id
+`com.quietsoftware.avex.rs`, label "Avex RS", min SDK 26, target 36, compile 37 (Relay Code's),
+debug-key signed in both build types. The fonts are `include_bytes!` in the library, so there are
+no Android assets. Every Java string a person sees is in `res/values/strings.xml`; the
+notification texts come from Rust (`shell.rs`).
+
+| Java | Lines | What |
+|---|---|---|
+| `AvexActivity` | 337 | GameActivity: edge to edge, Back to Rust, `openLink`, `pickBackup` (the system's document picker, the file copied into `cache/import/picked.zip` off the UI thread, its path handed to Rust), `applyShell` (through `Shell`), the notification permission asked once, the one-time note when alarms cannot be exact, and `WatchLink.start`. Stage 7: `takePhoto`, `pickPhoto` (answered by `nativePhoto`), `phoneState`, `openSystem`. Stage 9: `healthState`, `askHealth` (the permission sheet, answered by `nativeHealthChanged`), `openHealth`, `readHealth` (answered by `nativeHealth`), `setReminders`. |
+| `Shell` | 53 | Carries out shell.rs's decision: starts or stops `WorkoutService`, arms or cancels `RestAlarm`; ignores a call equal to the last (process-wide). From the activity, or from `WatchLink` when the watch changed a workout with no screen. |
+| `WatchLink` | 92 | The watch's door: loads `libavex.so` and starts the process's worker (`nativeStart`), hands in the wrist's messages (`nativeMessage`, waited for) and whether a watch with the wear app is paired and in reach (`nativeNodes`, from the `avex_wear_app` capability); Rust calls its `put`, `delete` (Data Layer items) and `shell` back. |
+| `WatchListener` | 23 | `WearableListenerService` for `/cmd`, `/haptic`, `/hr` messages: the system starts it, and the process, with the app closed. Bytes to `WatchLink`. |
+| `WorkoutService` | 41 | The foreground service (`specialUse`) while a workout is open: shows the notification it is started with. `START_NOT_STICKY`, as Kotlin's. |
+| `RestAlarm` | 68 | The alarm at the rest's end (`setExactAndAllowWhileIdle`, `ELAPSED_REALTIME_WAKEUP`; `setAndAllowWhileIdle` when exact alarms are not allowed) and its receiver, which shows "Rest done" with the buzz and puts the ongoing notification on the workout's clock. No native code runs in it, so it works with the app killed. |
+| `HealthReader` | 224 | Stage 9: Health Connect through the platform API (Android 14+): which kinds are granted, and the request Rust sent carried out on one background thread, kind by kind, every page; each record a line back, `done` or `fail` per kind. Reads only. |
+| `HealthRationale` | 27 | Stage 9: the page Health Connect opens for "why does this app want my data", in plain words. |
+| `Reminders` | 112 | Stage 9: keeps the week's reminders Rust hands it, arms an inexact alarm at the next, posts it on "Training reminders" and arms the one after; re-arms after a reboot or an update. |
+| `Notices` | 117 | The two channels (Kotlin's names: "Workout session", low; "Rest timer", high, with the channel's sound), the two notifications, and Kotlin's 0-300-100-300 buzz. |
+
+Permissions, each for one thing (`aapt2 dump badging` lists them):
+
+- `POST_NOTIFICATIONS`: the ongoing notification and "Rest done". Asked the first time a workout
+  starts (Android 13 and later), after a dialog in plain words; a refusal holds nothing up.
+- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`: `WorkoutService`, type `specialUse` with
+  its subtype property, as Kotlin's (the `health` type needs a body-sensor permission).
+- `VIBRATE`: the buzz at zero.
+- `SCHEDULE_EXACT_ALARM`: the alarm on time in Doze. Android 14 and later leave it off until the
+  person allows "Alarms and reminders"; until then the alarm is inexact (it can come minutes late)
+  and the app says so once, with a key to that setting.
+- `INTERNET` since stage 8 (sync, below): the only use of the network. (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` is AndroidX's own, added by its
+  manifest.) The watch needs no permission: `WatchListener` is guarded by Play services'
+  `BIND_WEARABLE_LISTENER`, as the Kotlin app's `WearSyncService`, and
+  `play-services-wearable:20.0.1` (the Kotlin app's version) adds none.
+
+Ported from Kotlin: the service and its type, the channels and their words, "Rest done" /
+"Next set · <day>", the buzz, the rest's titles ("Rest · ", "Rest paused · ", "<m:ss> left"), the
+countdown and count-up chronometers, `rest_timer_alert_enabled`, the watch handoff (stage 4,
+below). Left out: quiet hours (Kotlin buzzes without the notification then; the decision would
+need the quiet-hours settings, which nothing in Avex RS reads yet), the notifications feed row that
+reopens the system's notification settings. Kotlin's notification has no actions (+30s, End rest),
+so none were added. Kotlin re-arms nothing after a reboot (it has no boot receiver), so neither does
+this: after a reboot the rest comes back, from the wall clock, when the app is opened.
+
+```fish
+cd apps/avex/native
+tools/build-lib.sh              # arm64-v8a; `tools/build-lib.sh arm64-v8a x86_64` for an emulator too
+cd android && ./gradlew :app:assembleDebug
+# → android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+`build-lib.sh` (Relay Code's) builds with the official toolchain in `~/.local/share/rust-android`
+(`$AVEX_RUST`) and the newest NDK under `~/Android/Sdk` (`$ANDROID_HOME`), 16 KB page alignment,
+into `target/` here, then copies `libavex.so` to `android/app/src/main/jniLibs/<abi>/`. Gradle
+refuses to build without it.
+
+## The import on the phone
+
+First run asks the drawing's question (`profile--setup.png`): "Bring it all in" (chosen at first)
+or "Start empty". Continue with the first opens the system's file picker; the ZIP picked is copied
+into the app's cache and handed to Rust, whose worker unzips it beside the copy, refuses a
+password-protected backup and a database of another version in the store's own words, runs
+`import_kotlin` (the page draws "Unpacking the backup", "Reading your history into Avex RS",
+"Copying N photos"), copies the photos into `files/progress_photos/` and the avatar to
+`files/avatar.jpg` after the commit, writes the export for Relay, deletes the unpacked folder and the
+copy, and shows the report: workouts, sets, records, the month of the first workout and the volume,
+what came with it, what was left out, and whether the totals match what Kotlin stored. A refusal
+leaves the store as it was and says why under the question. Dumbbell loads are read as one dumbbell
+(`DumbbellLoad::PerDumbbell`, `ImportOptions`' default); the switch to `Pair` is that field, in
+`store.rs`'s `import` (and the desktop's in `desktop.rs`), with no control on the page.
+
+An import replaces everything. The first run offers it; later, Settings → "Old Avex backup"
+offers it again behind a confirm that says it replaces everything (stage 7). On the desktop `--import` takes the ZIP or its unzipped folder (the
+ZIP is left where it is).
+
+## Not tried on a phone
+
+None of stage 2f has run on a device: the service, the notifications, the alarm in Doze, the
+permission dialogs, the picker and the copy, the import of the real backup. The Rust decisions and
+the import are tested off the phone; the Java compiles and passes lint. The owner's checklist on
+the S21 Ultra:
+
+1. Install, open, Continue with "Bring it all in", pick the Kotlin backup ZIP: the steps show, then
+   the summary; Continue lands on Train with the program. Photos are in place (Profile, later).
+2. Start a workout: the plain-words dialog, then Android's notification prompt; allow it. The
+   "Upper A" notification counts up.
+3. Log a set: the notification turns to "Rest · …" counting down. Lock the phone and put it down:
+   at zero it buzzes twice and "Rest done" shows on the lock screen, on time. (If it came late,
+   Settings → Apps → Avex RS → Alarms and reminders; the app said so once.)
+4. Log a set, swipe the app away mid-rest: the buzz still comes at zero. Reopen: the workout is
+   there; the rest reads the same seconds left as it would have.
+5. Log a set, restart the phone mid-rest, reopen the app: the rest reads the time left by the
+   clock (or is over), never longer than it was.
+6. ±30 s, a preset, pause and resume on the rest: the countdown in the notification follows.
+   Finish or discard the workout: the notification goes.
+
+A shot is 390 × 868 units at `--scale` pixels per unit (780 × 1736 by default), drawn on a headless
+GPU device that is flushed after every frame. Hold it beside `../docs/rs-design-ref/train--train-a.png`.
+
+## The watch (stage 4)
+
+The Galaxy Watch 6 Classic keeps the Kotlin wear app (`../forge-android/wear`), unchanged, rebuilt
+under Avex RS's package (`com.quietsoftware.avex.rs`, debug-key signed): the Data Layer joins only
+apps with the same package and key. Avex RS is the phone end the Kotlin `WearSyncService`,
+`WearStatePublisher` and `WearCommandHandler` were, in Rust.
+
+**What the wrist does through Avex RS**
+
+- Shows the open workout: the lift the phone's screen has open while it has sets to go (the wrist
+  follows the screen), else Kotlin's rule (the last lift logged while short, else the next with sets
+  to go, past skipped and finished ones); "set 2 of 3", the ticks, and the coach's target for that
+  set in owned weights: pounds on a dumbbell lift, a plate count on the stack, no weight on a
+  bodyweight lift. The ± and the bezel step from one owned pair to the next (10 lb with 10s and 20s)
+  and by one plate. The rest's countdown (`/timer/state`), the config (pounds, Avex RS's red,
+  heart-rate acks understood), and the glance: Train's answer ("Upper A", "Rest today", "Done for
+  today") and its reason, the day it names, the week's count of the scheduled days and its volume,
+  the readiness adjustment.
+- Log set: written by the phone's own Log path (the rest that ran is logged, the set, the next rest
+  starts), on the lift the wrist showed (another one: "exercise moved on"), as the wrist set it or
+  as the coach prescribed. A load the owner does not have is refused in the store's words ("You have
+  no 30 lb dumbbells"). The big-jump confirm is RS_SPEC's rewritten rule: two plates or more over the
+  stack's best, or reps more than double and ten over the most ever logged (over 30 with no history);
+  never a move from 10 to 20 lb. Timed holds are refused ("log timed holds on the phone"), as in
+  Kotlin: the wire has no duration.
+- Undo (the set its log ack named, within 15 s), RPE (6 to 10 in halves, within 10 minutes, after
+  the finish too), the rest's Skip, +30 and Start, each as the screen's own controls do.
+- Every command once per id: its ack is kept (`wear_command`, migration 6, seven days) and a resend
+  is answered with it again, nothing done twice; each ack at its own path, the one that falls out
+  of the newest ten deleted. A command from a newer wear app is refused by its id ("Update Avex RS
+  on your phone"). Heart rate: stored for the open workout (25 to 240 bpm, not before its start,
+  once per instant, at most about four hours), acked on `/hr/ack`; it shows on the finished
+  workout's page with the per-lift averages the import's do.
+- At the rest's end the wrist buzzes and says so; with a watch in reach the phone's alarm waits 2.5 s
+  past the end, and once the wrist's ack for this very rest is in, it is set again with no alert:
+  one buzz, on the wrist. No ack: the phone buzzes late, never nobody.
+
+**One worker, two doors.** The worker that owns `avex.db` is the process's
+(`store::process(dir)`): the activity (`android_main`) and the watch's listener (`WatchLink`, the
+app closed) start it, whichever comes first, and both send it jobs. It handles them one at a time,
+so a wrist set and a screen set cannot interleave inside the store
+(`a_watch_command_and_a_screen_command_interleaved_never_lose_or_double_a_set`: twelve sets from
+the screen and twelve from the wrist, each wrist command sent twice, land as exactly 24). After a
+wrist command the worker reads the state again and sends the open screen a `Reply::Watched` (not an
+answer: numbered 0), which it draws at once, opened on the lift the wrist set went on; with no
+screen attached, the worker decides the shell itself and `WatchLink.shell` carries it out.
+`nativeMessage` returns only once its message is handled (up to ten seconds), so the listener keeps
+the process up for the write.
+
+**Building and installing the wear variant** (the owner; nothing was installed here):
+
+```fish
+cd apps/avex/forge-android
+./gradlew :wear:assembleRs
+# → wear/build/outputs/apk/rs/wear-rs.apk (com.quietsoftware.avex.rs, debug key)
+adb -s <watch> uninstall com.quietsoftware.avex      # the watch holds one or the other
+adb -s <watch> install -r wear/build/outputs/apk/rs/wear-rs.apk
+cd ../native && tools/build-lib.sh && cd android && ./gradlew :app:assembleDebug
+adb -s <phone> install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Both APKs must be built on the same machine (the same `~/.android/debug.keystore`): the watch link
+pairs only apps signed with one key. `adb connect` to the watch over Wi-Fi debugging (Developer
+options → Wireless debugging on the watch).
+
+**Not tried here.** No watch or phone was touched: the Data Layer, the listener waking a closed
+app, the capability lookups, the alarm's grace and silent re-arm, the foreground service started
+from the listener (Android may refuse a background start; the code then updates the notification in
+place), and the wear app built under the new package on a watch. The wire is held to the real
+Kotlin codec, and every decision is tested in Rust off the devices.
+
+**What the wear app cannot do with Avex RS as it stands** (it is unchanged):
+
+- Its ± and bezel add the step to whatever is shown, so they can go past the owned weights (30 lb,
+  0 lb, a seventeenth plate): the phone refuses such a set in words, and the wrist shows them. The
+  wire has no list of owned weights.
+- Timed holds cannot be logged from the wrist (no duration on the wire), as before.
+- Its tiles' age stamp counts from the last glance sent, and a glance is sent only when it changes
+  (Kotlin sent one at each app open and finish).
+
+**Checklist for the owner** (Watch 6 Classic and S21 Ultra):
+
+1. Pairing: uninstall the Play watch app, install `wear-rs.apk` on the watch and Avex RS on the
+   phone (above). Open Avex RS on the phone; open Avex on the watch: the idle screen shows today's
+   answer and the week ("2 of 4"), no "update the other app".
+2. Start a workout on the phone: the watch shows the lift, "SET 1 OF n" and the target (pounds, or
+   plates on the stack). Open another lift on the phone's screen: the watch follows.
+3. With the phone's screen open on the workout, log a set on the watch: it ticks, the phone's set
+   table shows it at once (opened on that lift), the rest starts on both.
+4. Swipe Avex RS away on the phone (the app closed), log a set on the watch: it ticks; open the app:
+   the set is there, the rest running. Do the same with the phone locked.
+5. After a logged set, rate it from the wrist (RPE): the phone's row shows the chip.
+6. Undo from the wrist within the 12 seconds: the set leaves the phone's table.
+7. Turn the bezel past 20 lb: the wrist says "You have no 30 lb dumbbells". Type 25 reps over a
+   lift of 10: "Big jump, tap to confirm"; confirm logs it.
+8. Rest: let a rest run out with the watch on the wrist and the phone locked: the wrist buzzes, the
+   phone stays quiet. Take the watch out of range (or turn its Bluetooth off) and let one run out:
+   the phone buzzes about 2.5 s late. Skip and +30 on the wrist move the phone's rest.
+9. Tiles: add the Avex "Today" and "Week" tiles; they show today's answer and the week's count.
+   Finish a workout: the week's count moves.
+10. Heart rate: let the watch read it through a workout (allow its heart-rate permission if asked),
+    finish, open the workout from History: the heart-rate figures and the per-lift averages show.
+
+## Typing
+
+The weight and reps of the next set, a row edited in place, the NOTE well, the session note,
+"Warm-up sets"' working load and the add-exercise search are text fields (`kit::Focus`, `kit::field`,
+Relay Code's). A tap gives a field the keyboard with the caret after its text (Kotlin's fields do
+not select all); a tap that reaches no field, Back, or LOG SET puts it away. In the weight, a number
+then "x" moves to the reps (empty), and a whole "20x12" fills both (Kotlin `onWeightChange`); Enter
+in the weight moves to the reps, Enter in the reps logs the set (in a row's edit, confirms it). The
+weight is read by `units::parse_weight`: a plate count on the stack, pounds otherwise, "BW" or
+nothing is no load. A load the owner does not have goes to the store, which refuses it in its own
+words ("You have no 15 lb dumbbells. The set was not logged."); the steppers stay.
+
+- Desktop: the physical keyboard types into the field (winit's text), Backspace deletes, Enter is
+  the field's Next or Done (a new line in a note), Escape goes back.
+- Android: GameActivity's text input, as Relay Code: `set_ime_editor_info` per field (the weight
+  `TYPE_CLASS_TEXT | NO_SUGGESTIONS` with Next, since "20x12" and "BW" need letters, as Kotlin's
+  `KeyboardType.Text`; the reps `TYPE_CLASS_NUMBER` with Done; notes multi-line), the whole text and
+  selection read back from `TextEvent`, the corner key from `TextAction`. The activity resizes for
+  the keyboard (`adjustResize`) and its inset is the page's foot while it shows. Not tried on a phone.
+
+## Health Connect and the reminder (stage 9)
+
+**What it reads, and never writes.** Through the platform API (`android.health.connect`, Android
+14 and later; `HealthReader.java`), no Kotlin and no library: sleep sessions, resting heart rate,
+HRV (RMSSD), steps (Health Connect's own daily total, so the phone and the watch count a walk
+once), weight, and exercise sessions. Nothing is ever written to Health Connect (RS_SPEC 9 leaves
+workouts, calories and weight out). Reads happen only when the app comes to the front, at most
+once every 3 hours per kind, on the shell's own thread, the answer handed to the store's worker.
+The first read reaches 45 days back; later ones two days before the last. Health Connect gives at
+most the 30 days before the first grant (no history permission is asked).
+
+**Where Rust decides.** `relay_gym::health::request` (what to ask for), `relay_gym::health::rows`
+(the records as rows: nights to the date they end, naps left out, two sources counted once),
+`Avex::apply_health` (the owner's own weigh-in or session always wins; a re-read writes nothing
+new), `relay_gym::reminder::plan` (the reminders). Java only carries data: `HealthReader` reads and
+serialises, `Reminders` keeps the list Rust hands it and arms an alarm. RS_STORE.md "As built:
+stage 9" has the rules.
+
+**Where it shows.** Profile › Body's "From the watch" (sleep, resting HR, HRV over the last seven
+nights against the seven before; one line saying what to do when there is nothing, tappable to
+Settings); the Coach's Readings lens (sleep debt, resting heart rate, HRV and daily movement read
+live once readings exist; until then folded into the footnote); Train's readiness line and the
+check-in sheet's last line ("short night (5h)" or "long night (8h)" when the check-in left sleep
+unanswered, Kotlin's rule); Settings › Phone: **Health Connect** (its state; a tap asks for the
+permissions, or once granted opens Health Connect's page for the app) and **Reminder** (on or off,
+its hour, quiet hours 10 PM to 7 AM on or off).
+
+**The reminder.** Kotlin's `TrainingReminder`: off by default, at 6 PM unless set, only on a
+planned training day not yet trained (an open workout counts), never on a holiday or in quiet
+hours, worded for the day ("Time to train · Upper A is on today", a three-day gap and a layoff
+named). Different from Kotlin: a rest day is silent (RS_SPEC 8; Kotlin posted "Rest day"), no
+streak wording, one quiet window for every day (Kotlin had one per day). Kotlin had no cardio or
+check-in reminder; none here. Rust hands the shell the next seven days' reminders whenever they
+change; `Reminders.java` arms an inexact alarm (`setAndAllowWhileIdle`, RTC) at the first, posts it
+when it fires (on its own channel, "Training reminders") and arms the next; after a reboot or an
+update it arms the kept list again. A list a week old with the app never opened runs out: the
+next opening hands a new one.
+
+**Permissions and why.**
+- `health.READ_SLEEP`, `READ_RESTING_HEART_RATE`, `READ_HEART_RATE_VARIABILITY`, `READ_STEPS`,
+  `READ_WEIGHT`, `READ_EXERCISE`: exactly the six record types read. Asked only from the Settings
+  row, never at launch; a refusal leaves the app as it is today.
+- `RECEIVE_BOOT_COMPLETED`: the reminder's alarm armed again after a reboot.
+- Health Connect's rationale: `HealthRationale` (plain words: what is read, what for, that nothing
+  is written or sent), behind `VIEW_PERMISSION_USAGE` + `HEALTH_PERMISSIONS`, guarded by
+  `START_VIEW_PERMISSION_USAGE`; Health Connect will not show the sheet to an app without it.
+- No `INTERNET` until stage 8's sync (below).
+
+**Shots.** `--demo watch` is `--demo profile` with five weeks of generated readings brought in
+through the phone's own path; `--health off|none|granted` pretends the phone's Health Connect.
+
+**Not tried** (none of this ran on a phone): the platform reads themselves (record shapes as
+Samsung Health writes them, whether it writes HRV and resting heart rate at all, the step
+aggregate's day boundaries), the permission sheet and the rationale page, the "open Health
+Connect" intent (`ACTION_MANAGE_HEALTH_PERMISSIONS`, then the settings action as a fallback), the
+reminder's alarm firing, the boot receiver, Doze. Android 13 and earlier say "Needs Android 14 or
+later" and read nothing (the Health Connect APK's own API is Kotlin-only).
+
+**The owner's checklist on the S21 Ultra:**
+1. Settings › Phone › Health Connect: tap, allow the six; the row lists them.
+2. Profile › Body: "From the watch" shows last night's sleep (after Samsung Health has synced the
+   watch), resting HR and HRV, with "7 nights" once a week is in.
+3. Train › Coach › Readings: sleep debt, resting heart rate, HRV and daily movement have readings,
+   not "no data".
+4. A weigh-in from the scale or typed in Samsung Health appears once in Body's weigh-ins (open the
+   app twice, 3 hours apart: still once); a date typed in Avex RS keeps its figure.
+5. A walk recorded on the watch appears once in Cardio, marked as from Health Connect.
+6. Settings › Reminder: on, set the hour to the next hour; on a planned training day not yet
+   trained the reminder comes at that hour, naming the day's workout; none on a rest day.
+7. Reboot the phone before that hour: the reminder still comes.
+
+## Sync with the owner's server (stage 8, slice D)
+
+What it is: Avex RS keeps its store (`avex.db`) in step with Relay's copy on the owner's server
+(`gym.sync`, `apps/avex/docs/RS_SYNC.md`), which the PC's Relay syncs with in turn. The phone is
+where the workouts are written; the server's copy is the backup and what Relay's Avex pages read.
+Everything works offline: a sync that fails leaves both stores as they were and is tried again.
+
+**Connecting.** Settings, "Your server", Connect. The phone asks the server's bot (`POST
+/api/tally/enroll`, `kind: "avex"`), the bot sends the owner a Discord message, the owner taps
+Allow, the phone collects a `relay://pair` link and pairs with Relay's door over the rendezvous
+(`wss://<server>/relay`). The key (device id and token) is kept in `sync-secret.json` beside the
+store (0600), never in the store and never logged. Avex RS never asks to connect by itself.
+Disconnect forgets the key and where sync stood (the cursor and generations); both copies stay.
+
+**The first sync** probes the server (`since` 0, no generation, `limit` 1) and goes by the
+design's table: this phone's rows pushed into a server holding nothing (no replace); a server's
+store taken whole into a phone holding nothing; both holding workouts or cardio, the section asks
+"Keep this phone's" (the server's is replaced, a copy kept there) or "Take your server's" (this
+phone's copied to `avex-backups/` first), with both sides' counts and last dates, and nothing is
+sent until the owner answers. A replace of the server's copy happens only on that answer or after
+"Import from Avex" confirmed while connected (its confirm says so).
+
+**When it syncs:** on launch and on coming to the front (then the coach's weekly pass, once the
+sync finished or failed), 5 s after a workout is finished, 5 s after the last edit outside a
+workout, and Sync now. Never per set; a whole copy is never taken while a workout is open (the
+section says it comes when the workout is finished). A failure is tried again after 30 s,
+doubling to 5 min. Watch commands queue on the store's worker with the sync's read and apply, so
+one arriving mid-sync lands once.
+
+**What travels:** every synced table and the synced settings (RS_SYNC.md); this phone's own
+settings (rest alert, reminder, quiet hours, the time zone) never leave. Photo files stay on the
+phone; only their rows travel, and the Photos page leaves out a row whose file is not here.
+
+**The permission:** `INTERNET`, for this only. Nothing else in the app uses the network.
+
+**Shots:** `--shot … --tab profile --sync off|waiting|connected|question|unreachable|after-workout
+--then tap:settings,wait:0,scroll:3000,wait:0,scroll:3000` draws the section in that state with no
+network.
+
+**Never tried:** a real server, a real Discord Allow, a real rendezvous, TLS to a real host, the
+phone on a real network, the APK on a phone with sync, the bot taking `kind: "avex"` at
+`/api/tally`, the cloud engine's `gym.sync` deployed, the PC's link carrying it home. Everything
+above was run against the fake in `flows_sync.rs` only.
+
+## Not yet
+
+- A release key.
+- The system text size.
+- A CI workflow (a new workflow under `.github/workflows/` needs the owner's approval).

@@ -1,0 +1,890 @@
+//! What the pages say, worked out from what the store holds (RS_SPEC.md 1.4 and 3.1). Pure: the
+//! worker reads a [`Snapshot`] from the store and calls [`state`], and the UI thread only draws
+//! what comes back. No clock here: "today" and the time zone are passed in.
+
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use relay_gym::avex::{
+    ActiveWorkout, DayView, Program, ProgramDay, RecentSession, SameDay, SessionRow,
+};
+use relay_gym::gear::Gear;
+use relay_gym::program::{GeneratedDay, GeneratedExercise};
+use relay_gym::rest::RestTimer;
+
+/// The setting the chosen weekdays live in: the Kotlin app's key and format (`WeeklySchedule`),
+/// seven comma-joined day keys, Monday first, an empty entry a rest day.
+pub const SCHEDULE_KEY: &str = "schedule_weekly";
+/// The Kotlin app's `schedule_mode` beside it: "weekday" when the schedule is followed.
+pub const MODE_KEY: &str = "schedule_mode";
+
+/// Everything the pages read, as the worker took it from the store.
+#[derive(Clone, Debug, Default)]
+pub struct Snapshot {
+    pub program: Option<Program>,
+    /// `schedule_weekly`, parsed; `None` when the store has none.
+    pub schedule: Option<[String; 7]>,
+    pub active: Option<ActiveWorkout>,
+    /// This week's finished workouts (Monday to Sunday, `week`), oldest first, untracked left out.
+    pub week: Vec<SessionRow>,
+    /// The newest finished workouts (`recent_sessions`), newest first, untracked left out.
+    pub recent: Vec<RecentSession>,
+    /// The last finished workout against the one before it of the same day (`last_vs_same_day`).
+    pub same_day: Option<SameDay>,
+    /// Volumes of the last workouts of that same day, oldest first, up to seven (the trend).
+    pub trend: Vec<f64>,
+    pub gear: Gear,
+    /// The open workout as the workout page draws it (made by the worker, `store::workout`).
+    pub workout: Option<Workout>,
+    /// Train's "Different day" for today: the plan day picked, when it was picked today (the
+    /// `today_day` setting, "YYYY-MM-DD|day key"; another date's is ignored).
+    pub today_day: Option<String>,
+    /// The coach's reads (`store::coach_data`); `None` where only the narrow reads were taken.
+    pub coach: Option<Box<CoachData>>,
+    /// Cardio's reads (`store::cardio_data`, stage 5).
+    pub cardio: Option<Box<CardioData>>,
+    /// The Academy's reads (stage 6): the lesson ledger, the last workouts, the week's sets.
+    pub academy: Option<Box<relay_gym::avex::AcademyReads>>,
+    /// Weigh-ins of the last 120 days, oldest first (Train's body-weight reading).
+    pub weights: Vec<(jiff::civil::Date, f64)>,
+}
+
+/// What the Cardio tab and Train's cardio read (stage 5), as the worker took it from the store at
+/// `now`. Worded by `cardio.rs`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CardioData {
+    pub now: i64,
+    pub today: Date,
+    pub week: relay_gym::avex::CardioWeek,
+    /// The Progress lens, one per type with a paced session, most-logged first.
+    pub progress: Vec<relay_gym::avex::CardioProgress>,
+    /// The latest sessions, newest first, rest days left out (Train's Recent).
+    pub recent: Vec<relay_gym::cardio::CardioEntry>,
+    /// The types logged lately, newest first (the log sheet's first chips).
+    pub recent_types: Vec<String>,
+}
+
+/// What the coach's pages read, as the worker took it from the store at `now` (RS_STORE.md, "As
+/// built: stage 3 pass"). Worded by `coach.rs`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CoachData {
+    pub now: i64,
+    /// Today's answer (`Avex::today`).
+    pub today: relay_gym::avex::Today,
+    /// This week's pass, once it has run.
+    pub week: Option<relay_gym::avex::WeekReport>,
+    /// The record's first page: up to [`RECORD_PAGE`] weeks, newest first (`coach_record`).
+    pub record: Vec<relay_gym::avex::WeekReport>,
+    pub block: Option<relay_gym::avex::BlockState>,
+    pub fatigue: relay_gym::avex::FatigueReading,
+    /// The standing gear advice (live), unless "Not now" keeps it quiet.
+    pub advice: Option<relay_gym::coach::GearAdvice>,
+    /// The pass's open advice change ("Bought them" / "Not now" settle it).
+    pub advice_change: Option<i64>,
+    /// Until when "Not now" keeps the advice quiet.
+    pub quiet_until: Option<i64>,
+    /// Today's check-in, when one was logged.
+    pub checkin: Option<relay_gym::avex::CheckinInput>,
+    /// Today's weigh-in.
+    pub weight: Option<f64>,
+    /// The gear the Gear page lists.
+    pub gear: Gear,
+    /// Changes a finished workout has trained since they were applied (the row shows the days
+    /// left, not Undo).
+    pub tried: Vec<i64>,
+    /// The training reminders of the next week, as the shell keeps them (`reminder::encode`;
+    /// empty when the reminder is off).
+    pub reminders: String,
+}
+
+/// Weeks of the record read at a time.
+pub const RECORD_PAGE: usize = 12;
+
+/// One day of the plan in the "Different day" sheet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DayPick {
+    pub key: String,
+    pub name: String,
+    /// "6 lifts · 17 sets".
+    pub line: String,
+}
+
+/// What the UI draws, all of it already worded.
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    /// No program yet: the first-run page.
+    Setup(Setup),
+    Ready {
+        train: Box<Train>,
+        workout: Option<Box<Workout>>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setup {
+    /// The owner's gear, as lines: (what, the detail).
+    pub gear: Vec<(String, String)>,
+}
+
+/// One day's mark in This week.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// Lifted that day: a filled accent dot.
+    Trained,
+    /// Today, a training day not done yet: an accent ring.
+    Today,
+    /// A lifting day still to come: a quiet ring.
+    Planned,
+    /// A lifting day gone by with no workout: a dim ring.
+    Missed,
+    /// A rest day: the moon.
+    Rest,
+    /// Today, a rest day: the moon in ink.
+    RestToday,
+    /// Cardio done that day (no lifting): the pulse in the accent.
+    Cardio,
+    /// A cardio day the coach planned, still to come (or today's): the pulse, quiet (in ink today).
+    CardioPlanned,
+    CardioToday,
+}
+
+/// What the page's one key does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// Start this program day (filled key).
+    Start(String),
+    /// Train another day on a rest day (outlined key).
+    Anyway(String),
+    /// Back into the open workout (filled key).
+    Resume,
+    /// Today's answer is the planned cardio: the log sheet, filled in from the plan (filled key).
+    Cardio,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reading {
+    pub label: &'static str,
+    /// `None`: nothing to show yet; the figure's line says so in words.
+    pub value: Option<String>,
+    pub unit: &'static str,
+    pub note: String,
+    /// Oldest first; fewer than two draws no line.
+    pub trend: Vec<f32>,
+    /// The least change the line's full height stands for.
+    pub span: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recent {
+    /// "MON".
+    pub weekday: String,
+    /// "30".
+    pub day: String,
+    pub name: String,
+    pub note: String,
+    pub pr: bool,
+    /// The workout's id (a tap opens its page), or the cardio session's (a tap opens its sheet).
+    pub session: i64,
+    /// The row is a cardio session.
+    pub cardio: bool,
+    /// When it was done (ms): Recent is newest first across both.
+    pub at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Train {
+    pub date: String,
+    pub title: String,
+    pub reason: String,
+    pub plan: String,
+    pub key: Key,
+    pub key_words: &'static str,
+    /// "2 of 4".
+    pub week_count: String,
+    /// Monday first.
+    pub week: [(&'static str, Mark); 7],
+    pub today: usize,
+    /// What the coach read (`None`: not read, the section's zero state).
+    pub coach: Option<Box<CoachData>>,
+    pub readings: [Reading; 2],
+    /// Newest first, at most three.
+    pub recent: Vec<Recent>,
+    /// "Different day": the plan's days other than today's answer (empty while a workout is open).
+    pub days: Vec<DayPick>,
+    /// Cardio's reads, for the Cardio tab and the log sheet.
+    pub cardio: Option<Box<CardioData>>,
+    /// The Academy's reads.
+    pub academy: Option<Box<relay_gym::avex::AcademyReads>>,
+    /// What the watch's idle screen, tiles and complications are sent (`/glance/today`): this
+    /// page's answer, the day it names, the week's count and volume, the readiness adjustment.
+    pub glance: relay_gym::watch::GlanceInputs,
+}
+
+/// When the card asks "How many more could you have done?" (the Kotlin `effort_prompt` setting).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prompt {
+    /// After a lift's last planned set (the default, "last").
+    LastSet,
+    /// After every working set ("every").
+    EverySet,
+    /// Never ("off").
+    Off,
+}
+
+impl Prompt {
+    pub fn from_code(c: Option<&str>) -> Prompt {
+        match c {
+            Some("every") => Prompt::EverySet,
+            Some("off") => Prompt::Off,
+            _ => Prompt::LastSet,
+        }
+    }
+}
+
+/// The open workout, as the store holds it, for the workout page (`workout.rs`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Workout {
+    pub session: i64,
+    pub started_at: i64,
+    pub name: String,
+    /// The day with every slot's targets, last time and today's sets (`day_with_targets`).
+    pub day: Box<DayView>,
+    /// The rest saved in the draft.
+    pub timer: Option<RestTimer>,
+    /// Why the rest is as long as it is (`rest_for_next_set`'s reason), for the controls.
+    pub rest_reason: String,
+    /// The lift the rest follows: the last set logged.
+    pub rest_exercise: Option<String>,
+    /// Each slot's next rest in seconds, as `rest_for_next_set` prices it now.
+    pub next_rest: Vec<u32>,
+    pub prompt: Prompt,
+    pub gear: Gear,
+    /// The warm-up page shows: warm-up not turned off, "Start lifting" not pressed, nothing logged.
+    pub warmup_open: bool,
+    /// The session note.
+    pub journal: String,
+    /// The swap sheet's candidates for each slot (`swap_options`), by slot key.
+    pub swap_options:
+        Box<std::collections::HashMap<String, Vec<&'static relay_gym::library::ExerciseDef>>>,
+    /// Each lift's finished sessions for its chart sheet (`lift_history`, newest first, eight at
+    /// most), each with its date as the sheet prints it ("Nov 28"), by library id.
+    pub history: Box<std::collections::HashMap<String, Vec<(relay_gym::avex::LiftPoint, String)>>>,
+    /// Kotlin's `swapDislikePromptEnabled` (the `swap_dislike_prompt` setting, on unless "0").
+    pub dislike_prompt: bool,
+    /// Kotlin's `restTimerAlertEnabled` (`rest_timer_alert_enabled`, on unless "false"): the buzz
+    /// and the "Rest done" notification at the rest's end.
+    pub rest_alert: bool,
+    /// The comparison line's word on an eased day (Kotlin's `easingBackNote`): "EASING BACK IN ·
+    /// FIRST WEEK BACK…" after a layoff, or the deload week's; `None` on an ordinary day.
+    pub easing: Option<String>,
+    /// The watch's part in the rest's end (filled by the worker, `watch::Side`).
+    pub handoff: crate::shell::Handoff,
+}
+
+/// "Nov 28": a chart row's date.
+pub fn short_date(ms: i64, tz: &TimeZone) -> String {
+    let d = date_of(ms, tz);
+    format!("{} {}", MONTHS[d.month() as usize - 1], d.day())
+}
+
+pub const LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
+pub const SHORT: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+pub const COACH_ZERO: &str = "The coach reads your week each time the app opens.";
+
+/// Monday 0 .. Sunday 6.
+pub fn weekday(d: Date) -> usize {
+    d.weekday().to_monday_zero_offset() as usize
+}
+
+/// The local date of an epoch-ms instant.
+pub fn date_of(ms: i64, tz: &TimeZone) -> Date {
+    jiff::Timestamp::from_millisecond(ms)
+        .map(|t| t.to_zoned(tz.clone()).date())
+        .unwrap_or_default()
+}
+
+/// Kotlin's `WeeklySchedule.parse`.
+pub fn parse_schedule(s: &str) -> [String; 7] {
+    let parts: Vec<&str> = if s.is_empty() {
+        Vec::new()
+    } else {
+        s.split(',').collect()
+    };
+    std::array::from_fn(|i| parts.get(i).map_or(String::new(), |p| p.trim().to_string()))
+}
+
+/// Kotlin's `WeeklySchedule.fromWeekdays`: the program's days in order land on the chosen
+/// weekdays in calendar order; extra weekdays stay rest.
+pub fn schedule_from(days: &[bool; 7], keys: &[String]) -> [String; 7] {
+    let mut out: [String; 7] = Default::default();
+    for (wd, key) in (0..7).filter(|i| days[*i]).zip(keys) {
+        out[wd] = key.clone();
+    }
+    out
+}
+
+pub fn encode_schedule(s: &[String; 7]) -> String {
+    s.join(",")
+}
+
+/// "1,234".
+pub fn thousands(v: f64) -> String {
+    let n = v.round().max(0.0) as u64;
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn day_named<'a>(p: Option<&'a Program>, key: &str) -> Option<&'a ProgramDay> {
+    p.and_then(|p| p.days.iter().find(|d| d.day_key == key))
+}
+
+/// A day key's name: the program's, or the key made readable ("upper-b" → "Upper b").
+fn name_of(p: Option<&Program>, key: &str) -> String {
+    if let Some(d) = day_named(p, key) {
+        return d.name.clone();
+    }
+    if key.is_empty() {
+        return "Workout".into();
+    }
+    let s = key.replace(['-', '_'], " ");
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+/// "6 exercises · 17 sets · about 50 min" for a program day.
+pub fn plan_line(d: &ProgramDay) -> String {
+    let gd = GeneratedDay {
+        key: d.day_key.clone(),
+        name: d.name.clone(),
+        word: d.word.clone(),
+        accent_hex: d.accent_hex.clone(),
+        archetype: d.archetype.clone(),
+        exercises: d
+            .slots
+            .iter()
+            .map(|s| GeneratedExercise {
+                lib_id: s.exercise_id.clone(),
+                sets: s.sets,
+                reps: s.reps.clone(),
+            })
+            .collect(),
+    };
+    let plan = &relay_gym::program::to_day_plans(&[gd])[0];
+    let min = relay_gym::session::estimate_minutes(plan, relay_gym::session::default_rest_seconds);
+    let sets: u32 = d.slots.iter().map(|s| s.sets).sum();
+    let n = d.slots.len();
+    format!(
+        "{n} exercise{} · {sets} sets · about {min} min",
+        if n == 1 { "" } else { "s" }
+    )
+}
+
+fn minutes_of(d: &ProgramDay) -> String {
+    plan_line(d)
+        .rsplit(" · ")
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// How a past date reads from today: "yesterday", "on Mon", "12 days ago".
+fn ago(day: Date, today: Date) -> String {
+    let n = (today - day).get_days();
+    match n {
+        0 => "today".into(),
+        1 => "yesterday".into(),
+        2..=6 => format!("on {}", SHORT[weekday(day)]),
+        _ => format!("{n} days ago"),
+    }
+}
+
+/// The day to train next when the store has no weekly schedule (an import without one): the
+/// Kotlin app's sequence mode, the day after the last one finished, cycling.
+fn next_in_sequence(s: &Snapshot) -> Option<String> {
+    let p = s.program.as_ref()?;
+    let last = s
+        .recent
+        .iter()
+        .find_map(|x| p.days.iter().position(|d| d.day_key == x.session.day_key));
+    let i = last.map_or(0, |i| (i + 1) % p.days.len().max(1));
+    p.days.get(i).map(|d| d.day_key.clone())
+}
+
+/// On a day off: the next lifting day's key and "Next: Upper B · Thu · about 50 min".
+fn rest_next(s: &Snapshot, p: &Program, wd: usize) -> (String, String) {
+    let next = match &s.schedule {
+        Some(sch) => (1..=7).find_map(|i| {
+            let k = &sch[(wd + i) % 7];
+            (!k.is_empty()).then(|| (i, k.clone()))
+        }),
+        None => next_in_sequence(s).map(|k| (1, k)),
+    };
+    match next {
+        Some((i, k)) => {
+            let name = name_of(Some(p), &k);
+            let min = day_named(Some(p), &k).map(minutes_of).unwrap_or_default();
+            let line = format!("Next: {name} · {} · {min}", SHORT[(wd + i) % 7]);
+            (k, line)
+        }
+        None => (
+            p.days.first().map(|d| d.day_key.clone()).unwrap_or_default(),
+            String::new(),
+        ),
+    }
+}
+
+/// Everything the UI draws.
+pub fn state(s: &Snapshot, today: Date, tz: &TimeZone) -> State {
+    let Some(program) = &s.program else {
+        return State::Setup(Setup {
+            gear: gear_lines(&s.gear),
+        });
+    };
+    let workout = s.workout.clone().map(Box::new);
+    State::Ready {
+        train: Box::new(train(s, program, today, tz)),
+        workout,
+    }
+}
+
+fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
+    let wd = weekday(today);
+    let dated: Vec<(Date, &SessionRow)> = s
+        .week
+        .iter()
+        .map(|x| (date_of(x.started_at, tz), x))
+        .collect();
+    let trained_on = |d: Date| dated.iter().any(|(x, _)| *x == d);
+    let last = s
+        .recent
+        .first()
+        .map(|r| (date_of(r.session.started_at, tz), &r.session));
+    let date = format!(
+        "Today · {} {} {}",
+        SHORT[wd],
+        today.day(),
+        MONTHS[today.month() as usize - 1]
+    );
+
+    // Today's answer: a day picked under "Different day" today, until a workout of it is done
+    // today; else the week's.
+    let picked = s.today_day.clone().filter(|k| {
+        p.days.iter().any(|d| d.day_key == *k)
+            && !dated.iter().any(|(d, x)| *d == today && x.day_key == *k)
+    });
+    let slot = match (&picked, &s.schedule) {
+        (Some(k), _) => Some(k.clone()),
+        (None, Some(sch)) => Some(sch[wd].clone()).filter(|k| !k.is_empty()),
+        (None, None) => next_in_sequence(s),
+    };
+    let done_today = trained_on(today) && picked.is_none();
+    let (title, reason, plan, key, key_words);
+    if let Some(a) = &s.active {
+        let name = name_of(Some(p), &a.session.day_key);
+        let at =
+            jiff::Timestamp::from_millisecond(a.session.started_at).map(|t| t.to_zoned(tz.clone()));
+        reason = match at {
+            Ok(z) if z.date() == today => {
+                format!("You started it at {:02}:{:02}.", z.hour(), z.minute())
+            }
+            Ok(z) => format!("You started it {}.", ago(z.date(), today)),
+            Err(_) => "It is still open.".into(),
+        };
+        plan = day_named(Some(p), &a.session.day_key)
+            .map(plan_line)
+            .unwrap_or_default();
+        title = name;
+        key = Key::Resume;
+        key_words = "Resume";
+    } else if let Some(c) = s.coach.as_deref().filter(|_| picked.is_none()) {
+        // The coach's answer (`Avex::today`): its headline and reason, the deload's line after it.
+        use relay_gym::week::directive::Kind;
+        let d = &c.today.directive;
+        title = d.headline.clone();
+        let mut why = d.reason.clone();
+        // A cardio day's second line is how hard (a zone, or the talk test): it goes on the plan's
+        // line under the reason, not into it.
+        if let Some(sec) = d.secondary.as_ref().filter(|_| d.kind != relay_gym::week::directive::Kind::Cardio || d.cardio.is_none()) {
+            why = format!("{why} {sec}");
+        }
+        if let Some(n) = &c.today.deload_note {
+            why = format!("{why} {n}");
+        }
+        reason = why;
+        match (&d.kind, &d.day_key) {
+            (Kind::Cardio, _) if d.cardio.is_some() => {
+                // The planned cardio (stage 5): logged from the sheet, filled in from the plan.
+                let p = d.cardio.as_ref().map(|p| p.total_minutes()).unwrap_or_default();
+                plan = match &d.secondary {
+                    Some(sec) => format!("{sec} · about {p} min"),
+                    None => format!("About {p} min"),
+                };
+                key = Key::Cardio;
+                key_words = "Log cardio";
+            }
+            (Kind::Train, Some(k)) => {
+                plan = day_named(Some(p), k).map(plan_line).unwrap_or_default();
+                key = Key::Start(k.to_string());
+                key_words = "Start workout";
+            }
+            _ => {
+                let (k, line) = rest_next(s, p, wd);
+                plan = line;
+                key = Key::Anyway(k);
+                key_words = "Train anyway";
+            }
+        }
+    } else if let Some(k) = slot.filter(|_| !done_today) {
+        title = name_of(Some(p), &k);
+        reason = match last {
+            Some((d, x)) => format!("{} was {}.", name_of(Some(p), &x.day_key), ago(d, today)),
+            None => "Your first workout on this plan.".into(),
+        };
+        plan = day_named(Some(p), &k).map(plan_line).unwrap_or_default();
+        key = Key::Start(k);
+        key_words = "Start workout";
+    } else {
+        // Rest: what is next.
+        let next = match &s.schedule {
+            Some(sch) => (1..=7).find_map(|i| {
+                let k = &sch[(wd + i) % 7];
+                (!k.is_empty()).then(|| (i, k.clone()))
+            }),
+            None => next_in_sequence(s).map(|k| (1, k)),
+        };
+        title = "Rest today".into();
+        let done = if done_today {
+            let n = dated.iter().filter(|(d, _)| *d == today).count();
+            if n == 1 {
+                format!(
+                    "You trained {} today. ",
+                    name_of(
+                        Some(p),
+                        &dated
+                            .last()
+                            .map(|x| x.1.day_key.clone())
+                            .unwrap_or_default()
+                    )
+                )
+            } else {
+                format!("You trained {n} times today. ")
+            }
+        } else {
+            String::new()
+        };
+        match next {
+            Some((i, k)) => {
+                let name = name_of(Some(p), &k);
+                let when = if i == 1 {
+                    "tomorrow".to_string()
+                } else {
+                    format!("on {}", SHORT[(wd + i) % 7])
+                };
+                reason = format!("{done}{name} is {when}.");
+                let min = day_named(Some(p), &k).map(minutes_of).unwrap_or_default();
+                plan = format!("Next: {name} · {} · {min}", SHORT[(wd + i) % 7]);
+                key = Key::Anyway(k);
+            }
+            None => {
+                reason = format!("{done}No lifting day is on your week.");
+                plan = String::new();
+                key = Key::Anyway(
+                    p.days
+                        .first()
+                        .map(|d| d.day_key.clone())
+                        .unwrap_or_default(),
+                );
+            }
+        }
+        key_words = "Train anyway";
+    }
+
+    // This week, Monday first.
+    let monday = today
+        .checked_sub(jiff::Span::new().days(wd as i64))
+        .unwrap_or(today);
+    let mut trained = 0;
+    let mut planned = 0;
+    // Cardio's days: done (active, no lifting that day), and the coach's cardio days still owed.
+    let cardio_on = |d: Date| {
+        s.cardio.as_deref().is_some_and(|c| c.week.entries.iter().any(|e| e.kind != "rest" && date_of(e.date, tz) == d))
+    };
+    let cardio_planned = |i: usize| {
+        s.cardio.as_deref().is_some_and(|c| {
+            c.week.planned.iter().any(|p| {
+                p.weekday == i && !p.finisher && p.state != relay_gym::avex::PlannedState::Done
+            })
+        })
+    };
+    let week = std::array::from_fn(|i| {
+        let d = monday
+            .checked_add(jiff::Span::new().days(i as i64))
+            .unwrap_or(today);
+        let lifting = match &s.schedule {
+            Some(sch) => !sch[i].is_empty(),
+            None => false,
+        };
+        planned += lifting as usize;
+        let mark = if trained_on(d) {
+            trained += 1;
+            Mark::Trained
+        } else if i == wd {
+            if matches!(key, Key::Start(_) | Key::Resume) {
+                Mark::Today
+            } else if cardio_on(d) {
+                Mark::Cardio
+            } else if key == Key::Cardio || cardio_planned(i) {
+                Mark::CardioToday
+            } else {
+                Mark::RestToday
+            }
+        } else if cardio_on(d) {
+            Mark::Cardio
+        } else if !lifting && i > wd && cardio_planned(i) {
+            Mark::CardioPlanned
+        } else if !lifting {
+            Mark::Rest
+        } else if i < wd {
+            Mark::Missed
+        } else {
+            Mark::Planned
+        };
+        (LETTERS[i], mark)
+    });
+    let planned = if s.schedule.is_some() {
+        planned
+    } else {
+        p.days.len()
+    };
+
+    let answer = match &key {
+        Key::Start(k) => Some(k.clone()),
+        _ => None,
+    };
+    let days = if s.active.is_some() {
+        Vec::new()
+    } else {
+        p.days
+            .iter()
+            .filter(|d| Some(&d.day_key) != answer.as_ref())
+            .map(|d| {
+                let sets: u32 = d.slots.iter().map(|x| x.sets).sum();
+                let n = d.slots.len();
+                DayPick {
+                    key: d.day_key.clone(),
+                    name: d.name.clone(),
+                    line: format!("{n} lift{} · {sets} sets", if n == 1 { "" } else { "s" }),
+                }
+            })
+            .collect()
+    };
+    let glance = relay_gym::watch::GlanceInputs {
+        headline: Some(title.clone()),
+        reason: Some(reason.clone()),
+        next_day: match &key {
+            Key::Start(k) | Key::Anyway(k) => (!k.is_empty()).then(|| name_of(Some(p), k)),
+            Key::Resume => Some(title.clone()),
+            Key::Cardio => None,
+        },
+        adjustment: s.coach.as_deref().and_then(|c| c.today.readiness.as_ref()).map(|r| r.percent),
+        done: trained as u32,
+        planned: s.schedule.is_some().then_some(planned as u32),
+        volume_lb: s.week.iter().map(|x| x.total_volume_lb).sum(),
+    };
+    Train {
+        glance,
+        days,
+        date,
+        title,
+        reason,
+        plan,
+        key,
+        key_words,
+        week_count: format!("{trained} of {planned}"),
+        week,
+        today: wd,
+        coach: s.coach.clone(),
+        readings: [last_workout(s.same_day.as_ref(), &s.trend), body_weight(&s.weights)],
+        cardio: s.cardio.clone(),
+        academy: s.academy.clone(),
+        recent: recent_rows(s, p, tz),
+    }
+}
+
+/// Recent (RS_SPEC 3.1, item 7): the last three workouts and cardio sessions, newest first.
+fn recent_rows(s: &Snapshot, p: &Program, tz: &TimeZone) -> Vec<Recent> {
+    let mut rows: Vec<Recent> = s
+            .recent
+            .iter()
+            .take(3)
+            .map(|r| {
+                let x = &r.session;
+                let d = date_of(x.started_at, tz);
+                let min = if x.active_seconds > 0 {
+                    x.active_seconds / 60
+                } else {
+                    x.finished_at.map_or(0, |f| (f - x.started_at) / 60_000)
+                };
+                let lifts = r.lifts;
+                Recent {
+                    weekday: SHORT[weekday(d)].to_uppercase(),
+                    day: d.day().to_string(),
+                    name: name_of(Some(p), &x.day_key),
+                    note: format!(
+                        "{min} min · {lifts} lift{} · {} sets",
+                        if lifts == 1 { "" } else { "s" },
+                        r.sets
+                    ),
+                    pr: r.has_record,
+                    session: x.id,
+                    cardio: false,
+                    at: x.started_at,
+                }
+            })
+            .collect();
+    for e in s.cardio.iter().flat_map(|c| c.recent.iter()).take(3) {
+        let d = date_of(e.date, tz);
+        rows.push(Recent {
+            weekday: SHORT[weekday(d)].to_uppercase(),
+            day: d.day().to_string(),
+            name: crate::cardio::type_name(&e.kind),
+            note: crate::cardio::session_line(e),
+            pr: false,
+            session: e.id,
+            cardio: true,
+            at: e.date,
+        });
+    }
+    rows.sort_by_key(|r| std::cmp::Reverse(r.at));
+    rows.truncate(3);
+    rows
+}
+
+/// Last workout's volume against the one before it of the same day (an upper day against the
+/// last upper day), with up to seven of that day's workouts as the trend.
+pub fn last_workout(same: Option<&SameDay>, trend: &[f64]) -> Reading {
+    let v: Vec<f64> = trend.to_vec();
+    let pair = same.map(|d| {
+        (
+            d.last.total_volume_lb,
+            d.previous.as_ref().map(|p| p.total_volume_lb),
+        )
+    });
+    let (value, note) = match pair {
+        None => (None, "No workout finished yet".to_string()),
+        Some((only, None)) => (Some(thousands(only)), "Your first on record".to_string()),
+        Some((last, Some(before))) => {
+            let (before, last) = (&before, &last);
+            let note = if *before <= 0.0 {
+                "The one before moved nothing".to_string()
+            } else {
+                let pct = ((last - before) / before * 100.0).round() as i64;
+                match pct {
+                    0 => "Level with the one before".to_string(),
+                    p if p > 0 => format!("{p}% over the one before"),
+                    p => format!("{}% under the one before", -p),
+                }
+            };
+            (Some(thousands(*last)), note)
+        }
+    };
+    let trend: Vec<f32> = v.iter().rev().take(7).rev().map(|x| *x as f32).collect();
+    let span = v.last().map_or(1.0, |l| (*l as f32 * 0.1).max(1.0));
+    let trend = if trend.len() >= 2 { trend } else { Vec::new() };
+    Reading {
+        label: "Last workout",
+        value,
+        unit: "lb",
+        note,
+        trend,
+        span,
+    }
+}
+
+/// Body weight as its seven-day average and its trend (`relay_gym::stats::weight_reading`), the
+/// line the averages of the last 30 days; its zero state until the first weigh-in.
+pub fn body_weight(weights: &[(jiff::civil::Date, f64)]) -> Reading {
+    let Some(r) = relay_gym::stats::weight_reading(weights) else {
+        return Reading {
+            label: "Body weight",
+            value: None,
+            unit: "lb",
+            note: "No weigh-ins yet".into(),
+            trend: Vec::new(),
+            span: 2.0,
+        };
+    };
+    let since = r.latest.checked_sub(jiff::Span::new().days(30)).unwrap_or(r.latest);
+    let trend: Vec<f32> = r.series.iter().filter(|(d, _)| *d >= since).map(|(_, v)| *v as f32).collect();
+    Reading {
+        label: "Body weight",
+        value: Some(format!("{:.1}", r.avg_lb)),
+        unit: "lb",
+        note: weight_change_words(&r),
+        trend: if trend.len() >= 2 { trend } else { Vec::new() },
+        span: 2.0,
+    }
+}
+
+/// "1.3 lb down in 30 days", "Level in 30 days", "2.0 lb up since 1 Sep", "7-day average".
+pub fn weight_change_words(r: &relay_gym::stats::WeightReading) -> String {
+    let Some((d, since)) = r.change else { return "7-day average".into() };
+    let when = match since {
+        relay_gym::stats::Since::Month => "in 30 days".to_string(),
+        relay_gym::stats::Since::First(f) => format!("since {} {}", f.day(), MONTHS[f.month() as usize - 1]),
+    };
+    if d.abs() < 0.05 {
+        format!("Level {when}")
+    } else {
+        format!("{:.1} lb {} {when}", d.abs(), if d < 0.0 { "down" } else { "up" })
+    }
+}
+
+fn gear_lines(g: &Gear) -> Vec<(String, String)> {
+    let dbs = g.dumbbells();
+    let db = match dbs.as_slice() {
+        [] => "None".to_string(),
+        [one] => format!("{} lb", relay_gym::units::trim_decimal(*one)),
+        [rest @ .., last] => format!(
+            "{} and {} lb",
+            rest.iter()
+                .map(|x| relay_gym::units::trim_decimal(*x))
+                .collect::<Vec<_>>()
+                .join(", "),
+            relay_gym::units::trim_decimal(*last)
+        ),
+    };
+    let plate = relay_gym::units::trim_decimal(g.plate_lb);
+    let stack = match g.stack_plates {
+        Some(n) => format!("{n} plates of {plate} lb"),
+        None => format!("{plate} lb plates, how many not set yet"),
+    };
+    vec![
+        ("Dumbbells".into(), format!("{db} pairs")),
+        ("The stack".into(), stack),
+    ]
+}
+
+/// The split a number of days gets (`splits::base`), in words for the first-run page.
+pub fn split_words(days: usize) -> &'static str {
+    match days {
+        0 => "Pick at least one day",
+        1..=3 => "Full body",
+        4 => "Upper and lower",
+        5 => "Push, pull, legs, upper, lower",
+        6 => "Push, pull, legs, twice",
+        _ => "Push, pull, legs, twice, and core",
+    }
+}

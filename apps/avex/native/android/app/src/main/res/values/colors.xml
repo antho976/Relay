@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Avex RS's ground (theme.rs GROUND). -->
+    <color name="ground">#FF110F0C</color>
+</resources>

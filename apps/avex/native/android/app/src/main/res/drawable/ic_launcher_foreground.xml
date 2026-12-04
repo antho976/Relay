@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A plain dumbbell in the accent (theme.rs ACCENT), inside the adaptive icon's 66 dp safe zone.
+     A placeholder, not Avex's published icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFE23D3D" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M34,42L34,66M44,36L44,72M64,36L64,72M74,42L74,66M44,54L64,54" />
+</vector>
