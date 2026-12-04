@@ -18,8 +18,15 @@ pub const SCHEDULE_KEY: &str = "schedule_weekly";
 pub const MODE_KEY: &str = "schedule_mode";
 
 /// Everything the pages read, as the worker took it from the store.
+/// Whether `d` falls in one of the holidays set (first and last day included).
+pub fn away(breaks: &[(Date, Date)], d: Date) -> bool {
+    breaks.iter().any(|(a, b)| *a <= d && d <= *b)
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
+    /// Every holiday set, past ones included: their days are never missed training.
+    pub breaks: Vec<(Date, Date)>,
     pub program: Option<Program>,
     /// `schedule_weekly`, parsed; `None` when the store has none.
     pub schedule: Option<[String; 7]>,
@@ -131,6 +138,8 @@ pub enum Mark {
     Planned,
     /// A lifting day gone by with no workout: a dim ring.
     Missed,
+    /// A day of a holiday set, nothing done: the sun (not a miss, not owed).
+    Holiday,
     /// A rest day: the moon.
     Rest,
     /// Today, a rest day: the moon in ink.
@@ -490,7 +499,23 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
     };
     let done_today = trained_on(today);
     let (title, reason, plan, key, key_words);
-    if let Some(a) = &s.active {
+    // A holiday set over today: nothing is owed; the day's workout stays one tap away.
+    let away_to = s.breaks.iter().filter(|(a, b)| *a <= today && today <= *b).map(|(_, b)| *b).max();
+    if let (None, Some(to), false) = (&s.active, away_to, done_today) {
+        title = "On holiday".into();
+        let back = if to == today { "today".to_string() } else { format!("until {} {} {}", SHORT[weekday(to)], to.day(), MONTHS[to.month() as usize - 1]) };
+        reason = format!("You're away {back}. Nothing is owed while you are, and the coach waits.");
+        let (k, line) = match slot.clone() {
+            Some(k) => {
+                let line = day_named(Some(p), &k).map(plan_line).unwrap_or_default();
+                (k, line)
+            }
+            None => rest_next(s, p, wd),
+        };
+        plan = line;
+        key = Key::Anyway(k);
+        key_words = "Train anyway";
+    } else if let Some(a) = &s.active {
         let name = name_of(Some(p), &a.session.day_key);
         let at =
             jiff::Timestamp::from_millisecond(a.session.started_at).map(|t| t.to_zoned(tz.clone()));
@@ -635,10 +660,13 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
             Some(sch) => !sch[i].is_empty(),
             None => false,
         };
-        planned += lifting as usize;
+        let off = away(&s.breaks, d);
+        planned += (lifting && !off) as usize;
         let mark = if trained_on(d) {
             trained += 1;
             Mark::Trained
+        } else if off && !cardio_on(d) {
+            Mark::Holiday
         } else if i == wd {
             if matches!(key, Key::Start(_) | Key::Resume) {
                 Mark::Today

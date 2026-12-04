@@ -162,6 +162,8 @@ pub enum Heat {
     Cardio,
     /// A lifting day on the schedule, gone by with nothing done.
     Missed,
+    /// A day of a holiday set, nothing done: drawn as an empty frame, never missed.
+    Holiday,
     /// Nothing planned, or a day still to be trained (today).
     Rest,
 }
@@ -177,17 +179,20 @@ pub struct Day {
 /// first, "" for no lifting): a past week is read against it, the only schedule the store keeps.
 /// Days before `first` (the first thing ever logged) were not planned. Today is planned once it
 /// is trained, and is never a missed day.
-pub fn heat(today: Date, lifted: &[Date], cardio: &[Date], schedule: Option<&[String; 7]>, first: Option<Date>) -> Vec<Day> {
+pub fn heat(today: Date, lifted: &[Date], cardio: &[Date], schedule: Option<&[String; 7]>, first: Option<Date>, breaks: &[(Date, Date)]) -> Vec<Day> {
     (0..HEAT_DAYS)
         .rev()
         .filter_map(|back| today.checked_sub(jiff::Span::new().days(back)).ok())
         .map(|d| {
-            let on_plan = first.is_some_and(|f| d >= f) && schedule.is_some_and(|s| !s[today::weekday(d)].is_empty());
+            let off = today::away(breaks, d);
+            let on_plan = first.is_some_and(|f| d >= f) && schedule.is_some_and(|s| !s[today::weekday(d)].is_empty()) && !off;
             let done = lifted.contains(&d);
             let heat = if done {
                 Heat::Lifted
             } else if cardio.contains(&d) {
                 Heat::Cardio
+            } else if off {
+                Heat::Holiday
             } else if on_plan && d < today {
                 Heat::Missed
             } else {
@@ -210,7 +215,10 @@ pub fn heat_words(days: &[Day]) -> String {
         };
     }
     let done = days.iter().filter(|d| d.planned && d.heat == Heat::Lifted).count();
-    format!("{done} of {planned} planned")
+    match days.iter().filter(|d| d.heat == Heat::Holiday).count() {
+        0 => format!("{done} of {planned} planned"),
+        n => format!("{done} of {planned} planned · {n} away"),
+    }
 }
 
 fn heat_colour(h: Heat) -> crate::draw::Rgba {
@@ -218,7 +226,7 @@ fn heat_colour(h: Heat) -> crate::draw::Rgba {
         Heat::Lifted => t::accent(),
         Heat::Cardio => t::accent().mix(t::ground(), 0.5),
         Heat::Missed => t::CAP,
-        Heat::Rest => t::track(),
+        Heat::Rest | Heat::Holiday => t::track(),
     }
 }
 
@@ -425,7 +433,13 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: Date, tz: &TimeZone, out: &mut O
         let n = l.heat.len() as f32;
         let cw = (w - HEAT_GAP * (n - 1.0)) / n;
         for (i, d) in l.heat.iter().enumerate() {
-            cx.c.rect(x + i as f32 * (cw + HEAT_GAP), y, cw, HEAT_H, 2.0, heat_colour(d.heat));
+            let cx0 = x + i as f32 * (cw + HEAT_GAP);
+            if d.heat == Heat::Holiday {
+                // Away: an empty frame, by shape as well as tone not a missed day.
+                cx.c.outline(cx0, y, cw, HEAT_H, 2.0, 1.25, t::CAP);
+            } else {
+                cx.c.rect(cx0, y, cw, HEAT_H, 2.0, heat_colour(d.heat));
+            }
         }
         cx.mark("heat", x, y, w, HEAT_H);
         y += HEAT_H;
@@ -652,7 +666,7 @@ mod tests {
         let first = date(2026, 11, 16);
         let lifted = [date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 20), date(2026, 11, 22), date(2026, 11, 30)];
         let cardio = [date(2026, 11, 18), date(2026, 11, 20), date(2026, 11, 19)];
-        let h = heat(today, &lifted, &cardio, Some(&sched), Some(first));
+        let h = heat(today, &lifted, &cardio, Some(&sched), Some(first), &[]);
         assert_eq!(h.len(), HEAT_DAYS as usize);
         let at = |d: Date| h[h.len() - 1 - (today - d).get_days() as usize];
         assert_eq!(at(today), Day { heat: Heat::Rest, planned: false }, "today is not missed while it can still be trained");
@@ -666,11 +680,30 @@ mod tests {
         // Planned since the 16th, before today: Mon Tue Thu Fri of two weeks and Mon 30 = 9; lifted on 4.
         assert_eq!(heat_words(&h), "4 of 9 planned");
         // Trained today: today joins both sides.
-        let h = heat(today, &[today], &[], Some(&sched), Some(first));
+        let h = heat(today, &[today], &[], Some(&sched), Some(first), &[]);
         assert_eq!(heat_words(&h), "1 of 10 planned");
         // No schedule to hold it against: the workouts are counted.
-        assert_eq!(heat_words(&heat(today, &lifted, &cardio, None, Some(first))), "5 workouts");
-        assert_eq!(heat_words(&heat(today, &[], &[], None, None)), "No workouts");
+        assert_eq!(heat_words(&heat(today, &lifted, &cardio, None, Some(first), &[])), "5 workouts");
+        assert_eq!(heat_words(&heat(today, &[], &[], None, None, &[])), "No workouts");
+    }
+
+    #[test]
+    fn a_holiday_is_away_not_missed() {
+        use jiff::civil::date;
+        let today = date(2026, 12, 2);
+        let sched: [String; 7] = std::array::from_fn(|i| if [0, 1, 3, 4].contains(&i) { "x".into() } else { String::new() });
+        let first = date(2026, 10, 1);
+        let lifted = [date(2026, 11, 30), date(2026, 12, 1)];
+        let plain = heat(today, &lifted, &[], Some(&sched), Some(first), &[]);
+        let away = heat(today, &lifted, &[], Some(&sched), Some(first), &[(date(2026, 11, 16), date(2026, 11, 29))]);
+        let at = |h: &[Day], d: Date| h[(29 - (today - d).get_days()) as usize];
+        assert_eq!(at(&plain, date(2026, 11, 19)), Day { heat: Heat::Missed, planned: true });
+        assert_eq!(at(&away, date(2026, 11, 19)), Day { heat: Heat::Holiday, planned: false }, "a planned day away is not missed");
+        assert_eq!(at(&away, date(2026, 11, 22)), Day { heat: Heat::Holiday, planned: false }, "a rest day away is away too");
+        assert_eq!(at(&away, date(2026, 11, 30)), Day { heat: Heat::Lifted, planned: true });
+        let planned = |h: &[Day]| h.iter().filter(|d| d.planned).count();
+        assert_eq!(planned(&away), planned(&plain) - 8, "two weeks of four lifting days off the count");
+        assert!(heat_words(&away).ends_with("· 14 away"), "{}", heat_words(&away));
     }
 
     #[test]

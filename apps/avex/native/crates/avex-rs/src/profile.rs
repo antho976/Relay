@@ -39,6 +39,8 @@ pub struct ProfileData {
     pub cardio_days: Vec<(Date, i64)>,
     /// The holidays not over yet, earliest first (Settings ▸ Training ▸ Holidays).
     pub holidays: Vec<relay_gym::avex::Holiday>,
+    /// Every holiday set, past ones included: Consistency's days away and the streak's breaks.
+    pub breaks: Vec<(Date, Date)>,
     /// The day it was read.
     pub today: jiff::civil::Date,
 }
@@ -312,7 +314,10 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
     col.gap(26.0);
     // The four counts: workouts, sets, records with this week's (a PR tag with one in the last 30
     // days), the streak with its best. Each column hugs its widest line.
-    let streak = stats::streak_weeks(&r.workouts.iter().map(|w| w.date).collect::<Vec<_>>(), today);
+    // A week whose every planned day (every day, with no plan) was a holiday neither counts nor breaks.
+    let away_week = |mon: Date| (0..7).filter(|i| r.plan[*i as usize] || r.plan.iter().all(|p| !p))
+        .all(|i| mon.checked_add(jiff::Span::new().days(i)).is_ok_and(|day| crate::today::away(&d.breaks, day)));
+    let streak = stats::streak_weeks_off(&r.workouts.iter().map(|w| w.date).collect::<Vec<_>>(), today, &away_week);
     let top = col.y;
     let fig = ty::display().size_to(32.0);
     let wk = |n: u32, words: &str| -> (String, bool, Rgba) {
@@ -357,13 +362,14 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
     // Cardio days count as trained (Kotlin's activityByDay): each one with no workout goes in as a
     // workout of its own whose id is the session's, negated, so a tap knows which page to open.
     let ws = with_cardio(&r.workouts, &d.cardio_days);
+    let off = |day: Date| crate::today::away(&d.breaks, day);
     let mut of = today;
-    let mut m = stats::consistency(today, r.plan, &ws, today, r.plan_since);
+    let mut m = stats::consistency_off(today, r.plan, &ws, today, r.plan_since, &off);
     if m.planned == 0
         && r.plan.iter().any(|p| *p)
         && let Ok(last) = today.first_of_month().yesterday()
     {
-        let before = stats::consistency(last, r.plan, &ws, today, r.plan_since);
+        let before = stats::consistency_off(last, r.plan, &ws, today, r.plan_since, &off);
         // Only a month that was trained in: someone a day into the app has no last month to read.
         if before.hit > 0 {
             m = before;
@@ -374,7 +380,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
     let (first, newest) = (first_month(&ws), today.first_of_month());
     if let Some(mo) = l.month.map(|mo| mo.max(first.unwrap_or(newest)).min(newest)) {
         of = mo;
-        m = stats::consistency(mo, r.plan, &ws, today, r.plan_since);
+        m = stats::consistency_off(mo, r.plan, &ws, today, r.plan_since, &off);
     }
     let shown = of.first_of_month();
     let can_back = first.is_some_and(|f| shown > f);
@@ -411,10 +417,14 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
             DayMark::Trained(_) => t::accent(),
             DayMark::Deload(_) => t::accent().mix(t::ground(), 0.42),
             DayMark::Missed => t::tile2().mix(t::INK, 0.06),
-            DayMark::Rest => t::tile(),
+            DayMark::Rest | DayMark::Holiday => t::tile(),
             DayMark::Ahead => t::tile().mix(t::ground(), 0.5),
         };
         cx.c.rect(x, y, cw, ch, 4.0, fill);
+        if *cell == DayMark::Holiday {
+            // Away: the sun, the rest moon's holiday sibling.
+            cx.c.icon("sun", x + cw / 2.0, y + ch / 2.0, 14.0, t::CAP);
+        }
         if let DayMark::Trained(id) | DayMark::Deload(id) = cell {
             let day = i + 1 - (m.cells.len() - days_in(of));
             cx.mark(format!("day:{day}"), x, y - 2.0, cw, ch + 4.0);
@@ -431,6 +441,13 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
         cx.c.rect(lx, ly + (s.lh() - 8.0) / 2.0, 8.0, 8.0, 2.0, c);
         let ww = cx.c.text(&upper(word), lx + 14.0, ly, s);
         lx += 14.0 + ww + 24.0;
+    }
+    // Days away get their key only in a month that holds some.
+    if m.cells.contains(&DayMark::Holiday) {
+        let s = small();
+        let y = col.take(s.lh() + 8.0) + 8.0;
+        cx.c.icon("sun", X + 4.0, y + s.lh() / 2.0, 12.0, t::CAP);
+        cx.c.text(&upper("Holiday · off the count"), X + 14.0, y, s);
     }
     act
 }

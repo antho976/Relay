@@ -1492,6 +1492,13 @@ impl App {
             self.open_cardio(id);
             return Ok(());
         }
+        if let Some(rest) = step.strip_prefix("holiday:") {
+            // `holiday:FIRST:LAST` (YYYY-MM-DD): a holiday set, for shots of days away.
+            let (a, b) = rest.split_once(':').ok_or(format!("--then {step}: holiday:FIRST:LAST"))?;
+            let (a, b) = (a.parse().map_err(|_| format!("--then {step}: a date"))?, b.parse().map_err(|_| format!("--then {step}: a date"))?);
+            self.send(Cmd::AddHoliday(a, b));
+            return Ok(());
+        }
         if let Some(id) = step.strip_prefix("hide:") {
             // A lift hidden as "Hide" on the swap prompt hides it: Gear's Hidden list in a shot.
             self.send(Cmd::Dislike(id.to_string()));
