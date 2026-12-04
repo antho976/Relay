@@ -28,6 +28,7 @@ pub mod figures;
 pub mod gear;
 pub mod gfx;
 pub mod glyphs;
+pub mod haptic;
 pub mod history;
 pub mod kit;
 pub mod notify;

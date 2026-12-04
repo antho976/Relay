@@ -647,6 +647,27 @@ fn back_from_gear_returns_where_it_was_opened() {
     assert_eq!(a.page, Page::Coach);
 }
 
+#[test]
+fn a_hidden_lift_is_listed_on_gear_and_shown_again() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    a.open_gear();
+    a.frame(now);
+    now += 16_000_000;
+    assert!(data(&a).hidden.is_empty());
+    assert!(!a.ui.marks.iter().any(|m| m.0.starts_with("show:")), "none hidden: no section");
+    a.send(crate::store::Cmd::Dislike("db-fly".into()));
+    settle(&mut a, &mut now);
+    let h = data(&a).hidden;
+    assert_eq!(h.len(), 1);
+    assert_eq!(h[0].0, "db-fly");
+    assert_ne!(h[0].1, "db-fly", "listed by its name, not its id");
+    a.script("tap:show:db-fly").unwrap();
+    settle(&mut a, &mut now);
+    settle(&mut a, &mut now);
+    assert!(data(&a).hidden.is_empty());
+    assert!(!a.ui.marks.iter().any(|m| m.0.starts_with("show:")));
+}
+
 // The card
 
 #[test]

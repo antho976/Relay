@@ -314,6 +314,12 @@ impl Avex {
         Ok(())
     }
 
+    /// The lifts hidden ("Hide" on the swap prompt, Kotlin's disliked set), for the list that shows
+    /// them again.
+    pub fn hidden_lifts(&self) -> Result<Vec<String>> {
+        disliked(&self.conn)
+    }
+
     /// A lift's `exercise_pref`, the default when it has none.
     pub fn exercise_pref(&self, exercise_id: &str) -> Result<ExercisePref> {
         Ok(pref_of(&self.conn, exercise_id)?.unwrap_or_default())

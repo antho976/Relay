@@ -213,6 +213,14 @@ impl Host for AndroidHost {
     }
 
     /// `AvexActivity.applyShell`, the decision flattened into plain values: no logic on the way.
+    /// `AvexActivity.haptic`: `performHapticFeedback` on the window's view, Kotlin's Strong
+    /// mapping ([`crate::haptic::Haptic::strong`]).
+    fn haptic(&self, kind: crate::haptic::Haptic) {
+        with_activity(&self.app, |env, activity| {
+            env.call_method(activity, "haptic", "(I)V", &[JValue::Int(kind.strong())]).map(|_| ())
+        });
+    }
+
     fn apply_shell(&self, s: &Shell) {
         with_activity(&self.app, |env, activity| {
             shell_call(env, s, |env, args| env.call_method(activity, "applyShell", SHELL_SIG, args).map(|_| ()))

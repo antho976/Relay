@@ -90,6 +90,8 @@ pub struct CoachData {
     pub weight: Option<f64>,
     /// The gear the Gear page lists.
     pub gear: Gear,
+    /// The lifts hidden from swaps, each id with its name, by name: Gear's "Hidden" list.
+    pub hidden: Vec<(String, String)>,
     /// Changes a finished workout has trained since they were applied (the row shows the days
     /// left, not Undo).
     pub tried: Vec<i64>,
