@@ -961,7 +961,7 @@ impl App {
     }
 
     pub fn clear_colour(&self) -> [f32; 3] {
-        t::GROUND.rgb_f32()
+        t::ground().rgb_f32()
     }
 
     /// A touch in pixels.
@@ -1723,7 +1723,7 @@ impl App {
             self.canvas.dy = 0.0;
             let w = crate::draw::WIDTH;
             let top = self.canvas.inset_top;
-            self.canvas.rect(0.0, 0.0, w, top, 0.0, crate::theme::GROUND);
+            self.canvas.rect(0.0, 0.0, w, top, 0.0, crate::theme::ground());
         }
         if let (true, Some(h)) = (on_history, &mut self.hist) {
             h.scroll.max = height - view[3];
@@ -2318,14 +2318,14 @@ fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
     use crate::draw::WIDTH;
     let ts = t::ty::b_m().size_to(14.0);
     let key = if s.undo_cardio.is_some() || s.undo_profile.is_some() { "Undo" } else { "Put back" };
-    let ks = t::ty::lab_l().color(t::ACCENT).right();
+    let ks = t::ty::lab_l().color(t::accent()).right();
     let kw = if s.redo.is_some() || s.undo_cardio.is_some() || s.undo_profile.is_some() { cx.c.measure(&key.to_uppercase(), ks) + 32.0 } else { 0.0 };
     let tw = WIDTH - 56.0 - kw;
     let lines = cx.c.wrap(&s.text, tw, ts, 2).len().max(1) as f32;
     let h = 24.0 + lines * ts.lh();
     let y = bottom - 12.0 - h;
     kit::above(cx, layer::POPUP, [12.0, y, WIDTH - 24.0, h]);
-    cx.c.rect(12.0, y, WIDTH - 24.0, h, 4.0, t::TILE2);
+    cx.c.rect(12.0, y, WIDTH - 24.0, h, 4.0, t::tile2());
     cx.c.para(&s.text, 28.0, y + 12.0, tw, ts, 2);
     let mut out = None;
     if let Some(u) = &s.undo_profile {

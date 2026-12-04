@@ -308,7 +308,7 @@ pub fn readings(x: &ExerciseDetail, m: Metric, plate_lb: f64) -> Vec<(String, cr
         ));
     }
     if x.logged.was_pr {
-        v.push(("↑ PR".into(), t::ACCENT));
+        v.push(("↑ PR".into(), t::accent()));
     }
     if let Some((s, moved)) = top_set_change(x, plate_lb) {
         v.push((s, if moved { t::INK } else { t::MUTED }));
@@ -480,7 +480,7 @@ fn figure_row(cx: &mut Ctx, d: &SessionDetail, y: f32) -> f32 {
         let vw = cx.c.text(v, x, y, vs);
         match tr {
             Some(std::cmp::Ordering::Greater) => {
-                cx.c.text("↑", x + vw + 4.0, y, arrow.color(t::ACCENT));
+                cx.c.text("↑", x + vw + 4.0, y, arrow.color(t::accent()));
             }
             Some(std::cmp::Ordering::Less) => {
                 cx.c.text("↓", x + vw + 4.0, y, arrow.color(t::MUTED));
@@ -552,9 +552,9 @@ fn trace(cx: &mut Ctx, pts: &[(i64, i64)], y: f32) -> f32 {
         let py = |b: i64| plot_h - ((b as f32 - lo) / range) * (plot_h * 0.85) - 2.0;
         let line: Vec<(f32, f32)> = pts.iter().map(|p| (px(p.0), py(p.1))).collect();
         let key = format!("hr:{}:{}:{}", pts.len(), t0, pts[pts.len() - 1].1);
-        cx.c.fill_paths(&key, &[&open::area_path(&line, plot_h)], 0.0, 1.0, X, y, None, t::ACCENT.a(0.15));
+        cx.c.fill_paths(&key, &[&open::area_path(&line, plot_h)], 0.0, 1.0, X, y, None, t::accent().a(0.15));
         let norm: Vec<(f32, f32)> = line.iter().map(|(a, b)| (a / W, b / plot_h)).collect();
-        cx.c.stroke_path(&key, &norm, X, y, W, plot_h, 2.0, t::ACCENT);
+        cx.c.stroke_path(&key, &norm, X, y, W, plot_h, 2.0, t::accent());
         let minutes = (pts[pts.len() - 1].0 - t0) / 60_000;
         let cs = ty::chart_label().color(t::GLYPH);
         for m in minute_ticks(minutes) {
@@ -591,7 +591,7 @@ fn lift(cx: &mut Ctx, l: &mut Local, p: &SessionPage, x: &ExerciseDetail, i: usi
     cx.c.rect(X, by, W, 4.0, 2.0, t::UNREACHED);
     let share = if max > 0.0 { (lift_metric(x, l.metric) / max).clamp(0.0, 1.0) as f32 } else { 0.0 };
     if share > 0.0 {
-        cx.c.rect(X, by, W * share, 4.0, 2.0, if open { t::ACCENT } else { t::BAR });
+        cx.c.rect(X, by, W * share, 4.0, 2.0, if open { t::accent() } else { t::BAR });
     }
     cx.mark(format!("lift:{i}"), X, y, W, head_h);
     if cx.tap(X, y, W, head_h) {
@@ -639,7 +639,7 @@ fn body(cx: &mut Ctx, l: &mut Local, p: &SessionPage, x: &ExerciseDetail, i: usi
             let values: Vec<f64> = rows.iter().map(|r| r.1).collect();
             let colors: Vec<_> = values
                 .iter()
-                .map(|v| if l.metric != Metric::Weight || *v >= top - 1e-6 { t::ACCENT } else { t::BAR })
+                .map(|v| if l.metric != Metric::Weight || *v >= top - 1e-6 { t::accent() } else { t::BAR })
                 .collect();
             let under: Vec<String> = rows.iter().map(|r| format!("Set {}", r.0)).collect();
             open::columns(cx.c, X + 12.0, y, W - 24.0, 114.0, &values, &colors, &under, 0.45);
@@ -704,10 +704,10 @@ fn body(cx: &mut Ctx, l: &mut Local, p: &SessionPage, x: &ExerciseDetail, i: usi
                 let on = picked == Some(k);
                 let r = if k == 0 || k == 4 { t::TILE_R } else { 0.0 };
                 if on {
-                    cx.c.rect(bx, y, cw, 48.0, t::TILE_R, t::ACCENT.mix(t::TILE, 0.82));
-                    cx.c.outline(bx, y, cw, 48.0, t::TILE_R, 1.0, t::ACCENT);
+                    cx.c.rect(bx, y, cw, 48.0, t::TILE_R, t::accent().mix(t::tile(), 0.82));
+                    cx.c.outline(bx, y, cw, 48.0, t::TILE_R, 1.0, t::accent());
                 } else {
-                    cx.c.rect(bx, y, cw, 48.0, r, t::TILE);
+                    cx.c.rect(bx, y, cw, 48.0, r, t::tile());
                 }
                 let words = if k == 4 { "4+".to_string() } else { k.to_string() };
                 let ts = crate::draw::Text::new(16.0, if on { t::INK } else { t::MUTED }).medium().line(22.0 / 16.0).center();
@@ -756,16 +756,16 @@ fn per_set_line(cx: &mut Ctx, x: &ExerciseDetail, rows: &[(usize, f64)], m: Metr
     let base = h - vi;
     let curve = open::smooth(&pts, vi, base);
     let key = format!("set-line:{}:{:?}:{}", x.logged.id, m, rows.len());
-    cx.c.fill_paths(&key, &[&open::area_path(&curve, base)], 0.0, 1.0, X, y, None, t::ACCENT.a(0.08));
+    cx.c.fill_paths(&key, &[&open::area_path(&curve, base)], 0.0, 1.0, X, y, None, t::accent().a(0.08));
     let norm: Vec<(f32, f32)> = curve.iter().map(|(a, b)| (a / W, b / h)).collect();
-    cx.c.stroke_path(&key, &norm, X, y, W, h, 2.0, t::ACCENT);
+    cx.c.stroke_path(&key, &norm, X, y, W, h, 2.0, t::accent());
     for (i, (px, py)) in pts.iter().enumerate() {
         let last = i + 1 == pts.len();
         let r = if last { 4.0 } else { 3.0 };
-        cx.c.circle(X + px, y + py, r + 2.0, t::GROUND);
-        cx.c.circle(X + px, y + py, r, t::ACCENT);
+        cx.c.circle(X + px, y + py, r + 2.0, t::ground());
+        cx.c.circle(X + px, y + py, r, t::accent());
         if last {
-            cx.c.circle(X + px, y + py, 1.5, t::GROUND);
+            cx.c.circle(X + px, y + py, 1.5, t::ground());
         }
     }
     y + h

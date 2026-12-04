@@ -185,10 +185,10 @@ pub const THUMB_H: f32 = (THUMB_W - 12.0) * sketch::BOX_H / sketch::BOX_W + 16.0
 
 /// "NEW", filled red with dark ink, at (`x`, `y`). Its width and height.
 fn new_tag(c: &mut Canvas, x: f32, y: f32) -> (f32, f32) {
-    let s = ty::lab_s().face(crate::draw::Weight::MonoMedium).color(t::ON_ACCENT);
+    let s = ty::lab_s().face(crate::draw::Weight::MonoMedium).color(t::on_accent());
     let w = c.measure("NEW", s) + 10.0;
     let h = s.lh() + 4.0;
-    c.rect(x, y, w, h, 2.0, t::ACCENT);
+    c.rect(x, y, w, h, 2.0, t::accent());
     c.text("NEW", x + 5.0, y + 2.0, s);
     (w, h)
 }
@@ -236,17 +236,17 @@ pub fn tab(cx: &mut Ctx, d: Data, hub: &mut Hub, now: u64) -> (f32, Option<Act>,
         let mid = y + pill_h / 2.0;
         let mut x = col.x;
         if for_you.contains(&l.id) {
-            cx.c.circle(x + 3.0, mid, 3.0, t::ACCENT);
+            cx.c.circle(x + 3.0, mid, 3.0, t::accent());
             x += 12.0;
             x += cx.c.text(&upper("For you"), x, mid - meta.lh() / 2.0, meta.color(t::MUTED)) + 16.0;
         }
         let place = if feat.len() > 1 { format!("{} of {} · ", at + 1, feat.len()) } else { String::new() };
         x += cx.c.text(&upper(&format!("{place}{} min", l.minutes())), x, mid - meta.lh() / 2.0, meta) + 16.0;
         // The page's one filled key: open this lesson.
-        let ps = ty::t_s().color(t::ON_ACCENT);
+        let ps = ty::t_s().color(t::on_accent());
         let pw = cx.c.measure("Read", ps) + 32.0;
         let pressed = cx.pressed(col.x, top, col.w, h);
-        cx.c.rect(x, y, pw, pill_h, pill_h / 2.0, if pressed { t::ACCENT.mix(t::INK, 0.12) } else { t::ACCENT });
+        cx.c.rect(x, y, pw, pill_h, pill_h / 2.0, if pressed { t::accent().mix(t::INK, 0.12) } else { t::accent() });
         cx.c.text("Read", x + pw / 2.0, y + 6.0, ps.center());
         cx.mark("featured", col.x, top, col.w, h);
         if cx.tap(col.x, top, col.w, h) {
@@ -288,7 +288,7 @@ fn row(cx: &mut Ctx, col: &mut Col, l: &'static Lesson, rules: &Rules, opened: b
     let inner = th + 4.0 + sh + 8.0 + meta.lh();
     let h = inner.max(THUMB_H + 2.0) + 2.0 * pad;
     let y0 = top + pad;
-    cx.c.rect(col.x, y0 + 2.0, THUMB_W, THUMB_H, 12.0, if cx.pressed(col.x, top, col.w, h) { t::TILE2 } else { t::TILE });
+    cx.c.rect(col.x, y0 + 2.0, THUMB_W, THUMB_H, 12.0, if cx.pressed(col.x, top, col.w, h) { t::tile2() } else { t::tile() });
     if let Some(s) = crate::sketches::thumb(l.id) {
         sketch::draw(cx.c, &format!("thumb:{}", l.id), &s, col.x + 6.0, y0 + 2.0 + 8.0, THUMB_W - 12.0, THUMB_H - 16.0, sketch::THUMB);
     }
@@ -595,7 +595,7 @@ pub fn reader(cx: &mut Ctx, r: &mut Reader, d: Data, view_h: f32, out: &mut Out)
                 let pad = 18.0;
                 let h = cx.c.para_h(&rules.text(s), col.w - 2.0 * pad, cs, 6);
                 let top = col.y;
-                cx.c.rect(col.x, top, col.w, h + 2.0 * pad, 12.0, t::TILE);
+                cx.c.rect(col.x, top, col.w, h + 2.0 * pad, 12.0, t::tile());
                 cx.c.para(&rules.text(s), col.x + pad, top + pad, col.w - 2.0 * pad, cs, 6);
                 col.y = top + h + 2.0 * pad;
             }
@@ -637,7 +637,7 @@ pub fn reader(cx: &mut Ctx, r: &mut Reader, d: Data, view_h: f32, out: &mut Out)
         let ts = ty::t_l().size_to(17.0);
         let th = cx.c.para_h(next.title, col.w - 2.0 * pad - 30.0, ts, 2);
         let h = 2.0 * pad + ls.lh() + 6.0 + th;
-        cx.c.rect(col.x, top, col.w, h, 12.0, if cx.pressed(col.x, top, col.w, h) { t::TILE2 } else { t::TILE });
+        cx.c.rect(col.x, top, col.w, h, 12.0, if cx.pressed(col.x, top, col.w, h) { t::tile2() } else { t::tile() });
         cx.c.text(&upper(&format!("Next in {}", l.track.name().to_lowercase())), col.x + pad, top + pad, ls);
         cx.c.para(next.title, col.x + pad, top + pad + ls.lh() + 6.0, col.w - 2.0 * pad - 30.0, ts, 2);
         cx.c.icon("arrow-right", col.x + col.w - pad - 10.0, top + h / 2.0, 20.0, t::MUTED);
@@ -731,17 +731,17 @@ fn figure(cx: &mut Ctx, col: &mut Col, r: &mut Reader, d: Data, key: &str, i: us
     let steps = (hi - lo) / step;
     let f = (*v - lo) as f32 / (hi - lo).max(1) as f32;
     let dx = x0 + (x1 - x0) * f;
-    cx.c.rect(x0, sy - 1.0, x1 - x0, 2.0, 1.0, t::TRACK);
-    cx.c.rect(x0, sy - 1.0, dx - x0, 2.0, 1.0, t::ACCENT);
+    cx.c.rect(x0, sy - 1.0, x1 - x0, 2.0, 1.0, t::track());
+    cx.c.rect(x0, sy - 1.0, dx - x0, 2.0, 1.0, t::accent());
     if (1..=9).contains(&steps) {
         for k in 0..=steps {
             let sx = x0 + (x1 - x0) * k as f32 / steps as f32;
-            cx.c.circle(sx, sy, 1.8, if sx <= dx { t::ACCENT } else { t::TRACK });
+            cx.c.circle(sx, sy, 1.8, if sx <= dx { t::accent() } else { t::track() });
         }
     }
-    cx.c.circle(dx, sy, 13.0, t::ACCENT.a(0.15));
-    cx.c.circle(dx, sy, 7.0, t::GROUND);
-    cx.c.circle(dx, sy, 5.5, t::ACCENT);
+    cx.c.circle(dx, sy, 13.0, t::accent().a(0.15));
+    cx.c.circle(dx, sy, 7.0, t::ground());
+    cx.c.circle(dx, sy, 5.5, t::accent());
     let band = [col.x - 4.0, sy - 22.0, col.w + 8.0, 44.0];
     cx.mark(format!("figure-slider:{i}"), band[0], band[1], band[2], band[3]);
     let at = |px: f32| (lo + (((px - x0) / (x1 - x0)).clamp(0.0, 1.0) * steps as f32).round() as i32 * step).clamp(lo, hi);

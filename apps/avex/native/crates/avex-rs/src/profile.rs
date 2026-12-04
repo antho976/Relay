@@ -155,7 +155,7 @@ pub fn arrow_line(c: &mut Canvas, x: f32, y: f32, words: &str, arrow: bool, s: T
 pub fn tag(c: &mut Canvas, word: &str, x: f32, y: f32) -> (f32, f32) {
     let s = tag_style();
     let (w, h) = tag_size(c, word);
-    c.rect(x, y, w, h, 3.0, t::ACCENT);
+    c.rect(x, y, w, h, 3.0, t::accent());
     c.text(&upper(word), x + 5.0, y + 2.0, s);
     (w, h)
 }
@@ -167,7 +167,7 @@ pub fn tag_size(c: &mut Canvas, word: &str) -> (f32, f32) {
 }
 
 fn tag_style() -> Text {
-    ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::ON_ACCENT)
+    ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::on_accent())
 }
 
 /// A tag centred on a figure's line: `fx` is where the figure ends, `fy` its top.
@@ -218,16 +218,16 @@ fn cover(cx: &mut Ctx, photos: &mut crate::photos::Loader, act: &mut Option<Act>
     match photos.cover().map(str::to_string) {
         Some(k) => {
             cx.c.image_cover(&k, 0.0, 0.0, WIDTH, h, 0.0, Rgba::WHITE);
-            cx.c.rect_grad(0.0, 0.0, WIDTH, 110.0, 0.0, t::GROUND.a(0.55), t::GROUND.a(0.0));
-            cx.c.rect_grad(0.0, 96.0, WIDTH, 120.0, 0.0, t::GROUND.a(0.0), t::GROUND.a(0.86));
-            cx.c.rect_grad(0.0, 216.0, WIDTH, h - 216.0, 0.0, t::GROUND.a(0.86), t::GROUND);
+            cx.c.rect_grad(0.0, 0.0, WIDTH, 110.0, 0.0, t::ground().a(0.55), t::ground().a(0.0));
+            cx.c.rect_grad(0.0, 96.0, WIDTH, 120.0, 0.0, t::ground().a(0.0), t::ground().a(0.86));
+            cx.c.rect_grad(0.0, 216.0, WIDTH, h - 216.0, 0.0, t::ground().a(0.86), t::ground());
         }
         None => {
             let mid = h * 0.55;
             // A warm wash, the old app's empty cover: brown at the top into the page.
-            let top = t::OUTLINE.mix(t::ACCENT, 0.04).mix(t::GOLD, 0.03);
-            cx.c.rect_grad(0.0, 0.0, WIDTH, mid, 0.0, top, t::TILE);
-            cx.c.rect_grad(0.0, mid - 1.0, WIDTH, h - mid + 1.0, 0.0, t::TILE, t::GROUND);
+            let top = t::outline().mix(t::accent(), 0.04).mix(t::GOLD, 0.03);
+            cx.c.rect_grad(0.0, 0.0, WIDTH, mid, 0.0, top, t::tile());
+            cx.c.rect_grad(0.0, mid - 1.0, WIDTH, h - mid + 1.0, 0.0, t::tile(), t::ground());
             if !photos.cover_busy() {
                 cx.c.icon("image", WIDTH / 2.0, 94.0, 20.0, t::MUTED.a(0.6));
                 cx.c.text(&upper("Your cover photo"), WIDTH / 2.0, 112.0, small().color(t::MUTED).center());
@@ -304,7 +304,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
     if life.workouts == 0 {
         cx.c.text(&upper("Your first workout counts here"), X, y, ls);
     } else if life.volume_30d > 0.0 {
-        arrow_line(cx.c, X, y, &format!("+{} in 30 days", compact(life.volume_30d)), true, ls.color(t::ACCENT));
+        arrow_line(cx.c, X, y, &format!("+{} in 30 days", compact(life.volume_30d)), true, ls.color(t::accent()));
     } else {
         cx.c.text(&upper("Nothing in the last 30 days"), X, y, ls);
     }
@@ -373,12 +373,12 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
         let x = X + cxi as f32 * (cw + gx);
         let y = gy0 + row as f32 * (ch + gy);
         let fill = match cell {
-            DayMark::Outside => t::GROUND.mix(t::TILE, 0.6),
-            DayMark::Trained(_) => t::ACCENT,
-            DayMark::Deload(_) => t::ACCENT.mix(t::GROUND, 0.42),
-            DayMark::Missed => t::TILE2.mix(t::INK, 0.06),
-            DayMark::Rest => t::TILE,
-            DayMark::Ahead => t::TILE.mix(t::GROUND, 0.5),
+            DayMark::Outside => t::ground().mix(t::tile(), 0.6),
+            DayMark::Trained(_) => t::accent(),
+            DayMark::Deload(_) => t::accent().mix(t::ground(), 0.42),
+            DayMark::Missed => t::tile2().mix(t::INK, 0.06),
+            DayMark::Rest => t::tile(),
+            DayMark::Ahead => t::tile().mix(t::ground(), 0.5),
         };
         cx.c.rect(x, y, cw, ch, 4.0, fill);
         if let DayMark::Trained(id) | DayMark::Deload(id) = cell {
@@ -392,7 +392,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, today: Date) -> Option
     col.gap(20.0);
     let ly = col.take(small().lh());
     let mut lx = X;
-    for (word, c) in [("Trained", t::ACCENT), ("Deload", t::ACCENT.mix(t::GROUND, 0.42)), ("Missed", t::TILE2.mix(t::INK, 0.06)), ("Rest", t::TILE)] {
+    for (word, c) in [("Trained", t::accent()), ("Deload", t::accent().mix(t::ground(), 0.42)), ("Missed", t::tile2().mix(t::INK, 0.06)), ("Rest", t::tile())] {
         let s = small();
         cx.c.rect(lx, ly + (s.lh() - 8.0) / 2.0, 8.0, 8.0, 2.0, c);
         let ww = cx.c.text(&upper(word), lx + 14.0, ly, s);
@@ -441,13 +441,13 @@ fn lifted_chart(cx: &mut Ctx, col: &mut Col, months: &[(i8, f64)]) {
     if max > 0.0 {
         let sm = open::smooth(&pts, 0.0, ch);
         let sig = format!("{}:{}", n, (max / 100.0).round() as i64);
-        cx.c.fill_paths(&format!("lifted-area:{sig}"), &[&open::area_path(&sm, ch)], 0.0, 1.0, X, y, None, t::ACCENT.a(0.2));
+        cx.c.fill_paths(&format!("lifted-area:{sig}"), &[&open::area_path(&sm, ch)], 0.0, 1.0, X, y, None, t::accent().a(0.2));
         let norm: Vec<(f32, f32)> = sm.iter().map(|(a, b)| (a / W, b / ch)).collect();
-        cx.c.stroke_path(&format!("lifted-line:{sig}"), &norm, X, y, W, ch, 2.0, t::ACCENT);
+        cx.c.stroke_path(&format!("lifted-line:{sig}"), &norm, X, y, W, ch, 2.0, t::accent());
     } else {
         // Honest at zero: the baseline the line will rise from.
         let (a, b) = (pts.first().map_or(0.0, |p| p.0), pts.last().map_or(W, |p| p.0));
-        cx.c.rect(X + a, y + ch - 1.0, b - a, 2.0, 1.0, t::TRACK);
+        cx.c.rect(X + a, y + ch - 1.0, b - a, 2.0, 1.0, t::track());
     }
     col.gap(7.0);
     let ls = open::ty::chart_label().color(t::CAP).center();
@@ -490,7 +490,7 @@ pub fn is_record(bouts: &[stats::Bout], m: Measure, since: Date) -> bool {
 
 /// The data bars and cells that are not the one lit: the accent, quieter.
 pub fn red_quiet() -> Rgba {
-    t::ACCENT.mix(t::GROUND, 0.45)
+    t::accent().mix(t::ground(), 0.45)
 }
 
 fn is_dumbbell(id: &str, unit: &str) -> bool {
@@ -584,9 +584,9 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
         let kw = cx.c.measure(word, ks) + 28.0;
         let on = l.prog as usize == i;
         if on {
-            cx.c.rect(kx, ky, kw, kh, t::KEY_R, t::ACCENT_WASH);
+            cx.c.rect(kx, ky, kw, kh, t::KEY_R, t::accent_wash());
         }
-        cx.c.outline(kx, ky, kw, kh, t::KEY_R, t::HAIR, if on { t::ACCENT } else { t::OUTLINE });
+        cx.c.outline(kx, ky, kw, kh, t::KEY_R, t::HAIR, if on { t::accent() } else { t::outline() });
         cx.c.text(word, kx + kw / 2.0, ky + (kh - ks.lh()) / 2.0, ks.center().color(if on { t::INK } else { t::MUTED }));
         cx.mark(format!("prog:{}", word.to_lowercase()), kx, ky - 4.0, kw, kh + 8.0);
         if cx.tap(kx, ky - 4.0, kw, kh + 8.0) {
@@ -612,7 +612,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
 }
 
 fn change_line(cx: &mut Ctx, col: &mut Col, words: &str, good: bool) {
-    let s = small().color(if good { t::ACCENT } else { t::MUTED });
+    let s = small().color(if good { t::accent() } else { t::MUTED });
     let y = col.take(s.lh());
     arrow_line(cx.c, X, y, words, true, s);
 }
@@ -651,7 +651,7 @@ pub fn red_area(cx: &mut Ctx, key: &str, pts: &[(f32, f32)], x: f32, y: f32, w: 
         return;
     }
     let units: Vec<(f32, f32)> = pts.iter().map(|(a, b)| (a * w, b * h)).collect();
-    cx.c.fill_paths(&format!("{key}:area"), &[&open::area_path(&units, h)], 0.0, 1.0, x, y, None, t::ACCENT.a(0.14));
+    cx.c.fill_paths(&format!("{key}:area"), &[&open::area_path(&units, h)], 0.0, 1.0, x, y, None, t::accent().a(0.14));
 }
 
 fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: &[Date]) -> Option<Act> {
@@ -681,7 +681,7 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
         col.gap(10.0);
         for r in &rows {
             let yy = col.y;
-            let s = ty::t_m().color(if r.id == lead_row.id { t::ACCENT } else { t::MUTED });
+            let s = ty::t_m().color(if r.id == lead_row.id { t::accent() } else { t::MUTED });
             cx.c.text(&r.name, X + 4.0, yy + 8.0, s);
             cx.mark(format!("pick:{}", r.id), X, yy, W, s.lh() + 16.0);
             if cx.tap(X, yy, W, s.lh() + 16.0) {
@@ -712,7 +712,7 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
     let pts = line_points(&tr.weekly, if tr.measure == Measure::EstMax { 10.0 } else { 3.0 });
     let key = format!("str:{}:{}:{}", lead_row.id, l.window.label(), tr.weekly.iter().flatten().map(|v| (*v * 10.0) as i64).sum::<i64>());
     red_area(cx, &key, &pts, X + 14.0, cy, W - 28.0, ch);
-    cx.c.stroke_path(&key, &pts, X + 14.0, cy, W - 28.0, ch, 2.0, t::ACCENT);
+    cx.c.stroke_path(&key, &pts, X + 14.0, cy, W - 28.0, ch, 2.0, t::accent());
     col.gap(18.0);
     let ty0 = col.take(ty::mono_s().lh());
     week_ticks(cx.c, ty0, X + 14.0, W - 28.0, weeks);
@@ -741,7 +741,7 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
             cx.c.text(&upper(if r.change.is_none() { "New" } else { "Level" }), X + W, y + (rh - cs.lh()) / 2.0, cs.color(t::CAP));
         } else if let Some(c) = &r.change {
             let up = c.starts_with('+');
-            let s = cs.color(if up { t::ACCENT } else { t::CAP });
+            let s = cs.color(if up { t::accent() } else { t::CAP });
             let words = upper(c.trim_start_matches(['+', '-']));
             let ww = cx.c.text(&words, X + W, y + (rh - s.lh()) / 2.0, s);
             cx.c.icon(if c.starts_with('-') { "arrow-down" } else { "arrow-up" }, X + W - ww - 10.0, y + rh / 2.0, 12.0, s.color);
@@ -792,7 +792,7 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
         for (k, w) in v.iter().enumerate() {
             let h = (bh * w.volume_lb as f32 / max).max(if w.volume_lb > 0.0 { 3.0 } else { 1.0 });
             let lead_bar = k + 2 == n || (n == 1 && k == 0);
-            let col_ = if w.volume_lb <= 0.0 { t::TRACK } else if lead_bar { t::ACCENT } else if w.deload { t::BAR } else { red_quiet() };
+            let col_ = if w.volume_lb <= 0.0 { t::track() } else if lead_bar { t::accent() } else if w.deload { t::BAR } else { red_quiet() };
             cx.c.rect(X + cw * k as f32 + cw * 0.18, by + bh - h, cw * 0.64, h, 2.0, col_);
         }
         col.gap(10.0);
@@ -832,15 +832,15 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
         let rh = 29.0;
         cx.c.text(b.name, X, y + (rh - ns.lh()) / 2.0, ns);
         let my = y + rh / 2.0;
-        cx.c.rect(tx, my - 1.0, tw, 2.0, 1.0, t::TRACK);
+        cx.c.rect(tx, my - 1.0, tw, 2.0, 1.0, t::track());
         let at = |n: f32| tx + tw * (n / scale).min(1.0);
-        cx.c.rect(at(b.low as f32), my - 4.0, at(b.high as f32) - at(b.low as f32), 8.0, 4.0, t::OUTLINE);
+        cx.c.rect(at(b.low as f32), my - 4.0, at(b.high as f32) - at(b.low as f32), 8.0, 4.0, t::outline());
         let dx = at(b.sets as f32);
         if b.under() > 0 {
-            cx.c.circle(dx, my, 6.0, t::ACCENT);
-            cx.c.circle(dx, my, 4.0, t::GROUND);
+            cx.c.circle(dx, my, 6.0, t::accent());
+            cx.c.circle(dx, my, 4.0, t::ground());
         } else {
-            cx.c.circle(dx, my, 6.0, t::ACCENT);
+            cx.c.circle(dx, my, 6.0, t::accent());
         }
         cx.c.text(&upper(&format!("{} set{}", b.sets, if b.sets == 1 { "" } else { "s" })), X + W, y + (rh - ty::lab_m().lh()) / 2.0, ty::lab_m().color(t::INK).right());
         col.take(rh);
@@ -895,9 +895,9 @@ fn effort(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
             let pts = line_points(&weekly, 1.0);
             let key = format!("eff:{}:{}", window.label(), weekly.iter().flatten().map(|v| (*v * 10.0) as i64).sum::<i64>());
             red_area(cx, &key, &pts, X + 14.0, cy, W - 28.0, ch);
-            cx.c.stroke_path(&key, &pts, X + 14.0, cy, W - 28.0, ch, 2.0, t::ACCENT);
+            cx.c.stroke_path(&key, &pts, X + 14.0, cy, W - 28.0, ch, 2.0, t::accent());
             for (px, py) in &pts {
-                cx.c.circle(X + 14.0 + (W - 28.0) * px, cy + ch * py, 3.5, t::ACCENT);
+                cx.c.circle(X + 14.0 + (W - 28.0) * px, cy + ch * py, 3.5, t::accent());
             }
             col.gap(14.0);
             let ty0 = col.take(ty::mono_s().lh());
@@ -922,9 +922,9 @@ fn effort(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
         let bw = (W - 110.0) * shares[k] as f32 / 100.0;
         let lead_bar = shares[k] == top && top > 0;
         if all.rated() > 0 {
-            cx.c.rect(X + 34.0, y + rh / 2.0 - 5.0, bw.max(2.0), 10.0, 2.0, if lead_bar { t::ACCENT } else { red_quiet() });
+            cx.c.rect(X + 34.0, y + rh / 2.0 - 5.0, bw.max(2.0), 10.0, 2.0, if lead_bar { t::accent() } else { red_quiet() });
         } else {
-            cx.c.rect(X + 34.0, y + rh / 2.0 - 1.0, W - 110.0, 2.0, 1.0, t::TRACK);
+            cx.c.rect(X + 34.0, y + rh / 2.0 - 1.0, W - 110.0, 2.0, 1.0, t::track());
         }
         cx.c.text(&format!("{}%", shares[k]), X + W, y + (rh - ty::mono_s().lh()) / 2.0, ty::mono_s().color(t::INK).right());
         col.take(rh);
@@ -992,7 +992,7 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
             let sm = open::smooth(&pts, 0.0, 1.0);
             let key = format!("bw:{}:{}", r.series.len(), (r.avg_lb * 10.0) as i64);
             red_area(cx, &key, &sm, X + 14.0, cy, W - 28.0, ch);
-            cx.c.stroke_path(&key, &sm, X + 14.0, cy, W - 28.0, ch, 2.0, t::ACCENT);
+            cx.c.stroke_path(&key, &sm, X + 14.0, cy, W - 28.0, ch, 2.0, t::accent());
             col.gap(18.0);
             let ty0 = col.take(ty::mono_s().lh());
             for k in 0..=13 {
@@ -1130,7 +1130,7 @@ pub fn photo_date(d: Date) -> String {
 /// A photo tile: the picture (or a dark tile while it loads), its words over a shade at the foot.
 #[allow(clippy::too_many_arguments)]
 pub fn tile(cx: &mut Ctx, photos: &mut crate::photos::Loader, p: &stats::Photo, x: f32, y: f32, w: f32, h: f32, lines: &[String]) {
-    cx.c.rect(x, y, w, h, 6.0, t::TILE2);
+    cx.c.rect(x, y, w, h, 6.0, t::tile2());
     if photos.want(cx.c, &p.file_name) {
         cx.c.image_cover(&crate::photos::key(&p.file_name), x, y, w, h, 6.0, Rgba::WHITE);
     } else {
@@ -1157,7 +1157,7 @@ fn photos_lens(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, phot
     let y = col.y;
     cx.c.text(&upper("Then and now"), X, y, hs);
     if tn.is_some() {
-        let s = ty::lab_m().color(t::ACCENT);
+        let s = ty::lab_m().color(t::accent());
         let lw = cx.c.measure(&upper("Compare"), s) + 6.0 + s.size * 1.25;
         let cw = crate::academy::link(cx.c, "Compare", X + W - lw, y, W, s, false);
         cx.mark("compare", X + W - cw - 10.0, y - 14.0, cw + 20.0, s.lh() + 28.0);
@@ -1193,7 +1193,7 @@ fn photos_lens(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, phot
         None => {
             for k in 0..2 {
                 let x = X + k as f32 * (tw + 8.0);
-                cx.c.rect(x, ty0, tw, th, 6.0, t::TILE);
+                cx.c.rect(x, ty0, tw, th, 6.0, t::tile());
                 cx.c.icon("person", x + tw / 2.0, ty0 + th / 2.0 - 10.0, 48.0, t::DIM);
                 cx.c.text(&upper(if k == 0 { "Then" } else { "Now" }), x + 12.0, ty0 + th - 14.0 - ty::lab_m().lh(), ty::lab_m());
             }
@@ -1209,7 +1209,7 @@ fn photos_lens(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, phot
     let (kh, took) = kit::light(cx, X, ky, kw, "Take photo");
     let tt = ty::t_m().semi().center();
     let tw_ = cx.c.measure("Take photo", tt);
-    cx.c.icon("camera", X + kw / 2.0 + tw_ / 2.0 + 18.0, ky + kh / 2.0, 20.0, t::ON_ACCENT);
+    cx.c.icon("camera", X + kw / 2.0 + tw_ / 2.0 + 18.0, ky + kh / 2.0, 20.0, t::on_accent());
     cx.mark("take-photo", X, ky, kw, kh);
     if took {
         act = Some(Act::Photo(true));
@@ -1228,7 +1228,7 @@ fn photos_lens(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, phot
     cx.c.text(&upper(&format!("Gallery · {} photo{}", ps.len(), if ps.len() == 1 { "" } else { "s" })), X, y, hs);
     let months = stats::gallery_by_month(ps, l.gallery_all);
     if months.iter().any(|m| m.count > 3) {
-        let s = ty::lab_m().color(t::ACCENT);
+        let s = ty::lab_m().color(t::accent());
         let words = if l.gallery_all { "Fewer" } else { "All" };
         let lw = cx.c.measure(&upper(words), s) + 6.0 + s.size * 1.25;
         let ww = crate::academy::link(cx.c, words, X + W - lw, y, W, s, false);
@@ -1322,9 +1322,9 @@ pub fn log_sheet(cx: &mut Ctx, s: &mut LogSheet, bottom: f32) -> Option<LogAct> 
     let fs = ty::h_s().size_to(24.0);
     for (id, label, unit) in [(LOG_WEIGHT, "Weight", "lb"), (LOG_FAT, "Body fat", "%"), (LOG_WAIST, "Waist", "in")] {
         let on = cx.focus.is(id);
-        cx.c.rect(x, y, w, fh, t::TILE_R, t::TILE);
+        cx.c.rect(x, y, w, fh, t::TILE_R, t::tile());
         if on {
-            cx.c.outline(x, y, w, fh, t::TILE_R, t::HAIR, t::ACCENT);
+            cx.c.outline(x, y, w, fh, t::TILE_R, t::HAIR, t::accent());
         }
         cx.c.text(&upper(label), x + 16.0, y + (fh - ty::lab_m().lh()) / 2.0, ty::lab_m());
         let text = if on { cx.focus.text.clone() } else { match id { LOG_WEIGHT => s.weight.clone(), LOG_FAT => s.fat.clone(), _ => s.waist.clone() } };
@@ -1356,7 +1356,7 @@ pub fn log_sheet(cx: &mut Ctx, s: &mut LogSheet, bottom: f32) -> Option<LogAct> 
     }
     if let Some(e) = &s.error {
         y += 6.0;
-        y += cx.c.para(e, x + 8.0, y, w - 16.0, ty::b_m().color(t::ACCENT), 2) + 18.0;
+        y += cx.c.para(e, x + 8.0, y, w - 16.0, ty::b_m().color(t::accent()), 2) + 18.0;
     }
     y += 10.0;
     let (_, save) = kit::light(cx, x, y, w, "Save");

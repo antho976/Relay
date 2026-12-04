@@ -88,7 +88,7 @@ impl Side {
 /// glance Train shows, the config (pounds, Avex RS's accent, heart-rate acks understood).
 pub fn desired(state: &State, when: &When) -> Desired {
     let config = wire::Config {
-        accent_hex: format!("#{:02X}{:02X}{:02X}", crate::theme::ACCENT.0[0], crate::theme::ACCENT.0[1], crate::theme::ACCENT.0[2]),
+        accent_hex: format!("#{:02X}{:02X}{:02X}", crate::theme::accent().0[0], crate::theme::accent().0[1], crate::theme::accent().0[2]),
         accent_enabled: true,
         unit: wire::Unit::Lb,
         supports_hr_acknowledgements: true,

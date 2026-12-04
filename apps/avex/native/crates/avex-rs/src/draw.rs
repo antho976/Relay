@@ -854,7 +854,8 @@ impl Canvas {
         let line_px = style.lh() * u;
         let baseline = ((top + self.dy) * u + (line_px - (asc - desc)) * 0.5 + asc).round();
         let mut pen = (self.x0() + start * u).round();
-        let colour = self.col(style.color);
+        // Words in the accent take its readable tint (theme::text_colour) on a dark accent.
+        let colour = self.col(crate::theme::text_colour(style.color));
         let mut prev: Option<u16> = None;
         for ch in s.chars() {
             let index = self.fonts[font].lookup_glyph_index(ch);

@@ -17,11 +17,11 @@ pub const FIGURE_H: f32 = 300.0;
 pub fn heat(group: Option<MuscleGroup>, sets: &[(MuscleGroup, u32)]) -> Rgba {
     let max = sets.iter().map(|x| x.1).max().unwrap_or(0).max(1);
     let n = group.and_then(|g| sets.iter().find(|x| x.0 == g)).map_or(0, |x| x.1);
-    let faint = t::OUTLINE.a(0.35);
+    let faint = t::outline().a(0.35);
     if n == 0 {
         faint
     } else {
-        faint.mix(t::ACCENT, (n as f32 / max as f32).clamp(0.0, 1.0))
+        faint.mix(t::accent(), (n as f32 / max as f32).clamp(0.0, 1.0))
     }
 }
 
@@ -36,8 +36,8 @@ fn label(c: Rgba) -> Text {
 pub fn map(cx: &mut Ctx, x: f32, y: f32, w: f32, sets: &[(MuscleGroup, u32)]) -> f32 {
     let col = w / 2.0;
     let ls = label(t::MUTED).center();
-    let silhouette = t::OUTLINE.a(0.25);
-    let edge = t::OUTLINE.a(0.6);
+    let silhouette = t::outline().a(0.25);
+    let edge = t::outline().a(0.6);
     for (k, (title, parts, outline, ox)) in [
         ("FRONT", anatomy::FRONT, anatomy::FRONT_OUTLINE, 0.0),
         ("BACK", anatomy::BACK, anatomy::BACK_OUTLINE, anatomy::BACK_ORIGIN_X),
@@ -71,8 +71,8 @@ pub fn map(cx: &mut Ctx, x: f32, y: f32, w: f32, sets: &[(MuscleGroup, u32)]) ->
     cx.c.text("less", x, by, ss);
     cx.c.text("more sets", x + w, by, ss.right());
     // Kotlin draws 24 steps of the same straight blend, clipped round: one gradient here.
-    let faint = t::OUTLINE.a(0.35);
-    cx.c.rect_hgrad(bar_x, by + (lh - 8.0) / 2.0, bar_w, 8.0, 4.0, faint, t::ACCENT);
+    let faint = t::outline().a(0.35);
+    cx.c.rect_hgrad(bar_x, by + (lh - 8.0) / 2.0, bar_w, 8.0, 4.0, faint, t::accent());
     h += lh;
     h
 }
@@ -81,8 +81,8 @@ pub fn map(cx: &mut Ctx, x: f32, y: f32, w: f32, sets: &[(MuscleGroup, u32)]) ->
 /// `h` tall, no titles and no scale.
 pub fn compact(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, sets: &[(MuscleGroup, u32)]) {
     let col = w / 2.0;
-    let silhouette = t::OUTLINE.a(0.25);
-    let edge = t::OUTLINE.a(0.6);
+    let silhouette = t::outline().a(0.25);
+    let edge = t::outline().a(0.6);
     for (k, (title, parts, outline, ox)) in [
         ("SMALL-FRONT", anatomy::FRONT, anatomy::FRONT_OUTLINE, 0.0),
         ("SMALL-BACK", anatomy::BACK, anatomy::BACK_OUTLINE, anatomy::BACK_ORIGIN_X),
@@ -136,12 +136,12 @@ mod tests {
     #[test]
     fn more_sets_are_brighter_and_none_is_faint() {
         let sets = [(MuscleGroup::Chest, 6), (MuscleGroup::Back, 3)];
-        let faint = t::OUTLINE.a(0.35);
+        let faint = t::outline().a(0.35);
         assert_eq!(heat(Some(MuscleGroup::Quads), &sets), faint);
         assert_eq!(heat(None, &sets), faint);
-        assert_eq!(heat(Some(MuscleGroup::Chest), &sets), t::ACCENT);
+        assert_eq!(heat(Some(MuscleGroup::Chest), &sets), t::accent());
         let back = heat(Some(MuscleGroup::Back), &sets);
-        assert_eq!(back, faint.mix(t::ACCENT, 0.5));
+        assert_eq!(back, faint.mix(t::accent(), 0.5));
         assert!(back.0[3] > faint.0[3] && back.0[3] < 255);
     }
 

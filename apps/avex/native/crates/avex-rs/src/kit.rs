@@ -172,7 +172,7 @@ pub fn caret(cx: &mut Ctx, before: &str, x: f32, y: f32, lh: f32, style: Text) {
         cx.c.measure(before, style)
     };
     let h = (style.size * 1.15).min(lh);
-    cx.c.rect(x + w + 1.0, y + (lh - h) / 2.0, 2.0, h, 1.0, t::ACCENT);
+    cx.c.rect(x + w + 1.0, y + (lh - h) / 2.0, 2.0, h, 1.0, t::accent());
 }
 
 // Layout
@@ -289,7 +289,7 @@ pub fn release(cx: &mut Ctx, held: Option<(f32, f32)>) {
 /// (4.7:1 on the red), padded 15 above
 /// and below. Returns its height and whether it was tapped.
 pub fn light(cx: &mut Ctx, x: f32, y: f32, w: f32, words: &str) -> (f32, bool) {
-    let tt = ty::t_m().semi().color(t::ON_ACCENT).center();
+    let tt = ty::t_m().semi().color(t::on_accent()).center();
     let h = tt.lh() + 2.0 * KEY_PAD_Y;
     let pressed = cx.pressed(x, y, w, h);
     cx.c.rect(
@@ -299,9 +299,9 @@ pub fn light(cx: &mut Ctx, x: f32, y: f32, w: f32, words: &str) -> (f32, bool) {
         h,
         t::KEY_R,
         if pressed {
-            t::ACCENT.mix(t::GROUND, 0.18)
+            t::accent().mix(t::ground(), 0.18)
         } else {
-            t::ACCENT
+            t::accent()
         },
     );
     cx.c.text(words, x + w / 2.0, y + KEY_PAD_Y, tt);
@@ -317,7 +317,7 @@ pub fn outlined(cx: &mut Ctx, x: f32, y: f32, w: f32, words: &str) -> (f32, bool
     if cx.pressed(x, y, w, h) {
         cx.c.rect(x, y, w, h, t::KEY_R, t::WASH);
     }
-    cx.c.outline(x, y, w, h, t::KEY_R, t::HAIR, t::OUTLINE.mix(t::CAP, 0.35));
+    cx.c.outline(x, y, w, h, t::KEY_R, t::HAIR, t::outline().mix(t::CAP, 0.35));
     cx.c.text(words, x + w / 2.0, y + KEY_PAD_Y, tt);
     (h, cx.tap(x, y, w, h))
 }
@@ -401,13 +401,13 @@ pub fn tabs(cx: &mut Ctx, on: usize) -> Option<usize> {
     let area = tabs_area(cx.c);
     above(cx, crate::ui::layer::CHROME, area);
     let y = area[1];
-    cx.c.rect(area[0], y, area[2], area[3], 0.0, t::GROUND);
-    cx.c.rect(area[0], y, area[2], t::HAIR, 0.0, t::OUTLINE);
+    cx.c.rect(area[0], y, area[2], area[3], 0.0, t::ground());
+    cx.c.rect(area[0], y, area[2], t::HAIR, 0.0, t::outline());
     let iw = WIDTH / TABS.len() as f32;
     let mut hit = None;
     for (i, (words, glyph)) in TABS.iter().enumerate() {
         let x = iw * i as f32;
-        let ink = if i == on { t::ACCENT } else { t::CAP };
+        let ink = if i == on { t::accent() } else { t::CAP };
         cx.c.icon_stroked(
             glyph,
             x + iw / 2.0,
@@ -449,11 +449,11 @@ pub fn tab_badge(cx: &mut Ctx, i: usize, n: usize) {
     let y = tabs_area(cx.c)[1];
     let iw = WIDTH / TABS.len() as f32;
     let (bx, by) = (iw * i as f32 + iw / 2.0 + 11.0, y + TAB_PAD_TOP + 1.0);
-    let s = ty::lab_s().face(crate::draw::Weight::MonoMedium).color(t::ON_ACCENT).center();
+    let s = ty::lab_s().face(crate::draw::Weight::MonoMedium).color(t::on_accent()).center();
     let words = if n > 9 { "9+".to_string() } else { n.to_string() };
     let r = 8.0f32.max(cx.c.measure(&words, s) / 2.0 + 4.0);
-    cx.c.circle(bx, by, r + 2.0, t::GROUND);
-    cx.c.circle(bx, by, r, t::ACCENT);
+    cx.c.circle(bx, by, r + 2.0, t::ground());
+    cx.c.circle(bx, by, r, t::accent());
     cx.c.text(&words, bx, by - s.lh() / 2.0, s);
     cx.c.dy = saved;
 }

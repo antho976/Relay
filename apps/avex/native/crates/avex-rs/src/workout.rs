@@ -461,7 +461,7 @@ pub fn page(
     if cx.tap(12.0, mid - 24.0, 48.0, 48.0) {
         back(w, l);
     }
-    let fs = row_title(if all_done { t::ACCENT } else { t::INK }).right();
+    let fs = row_title(if all_done { t::accent() } else { t::INK }).right();
     let fw = cx.c.measure("Finish", fs);
     let fx = WIDTH - 12.0;
     let name_w = fx - fw - 24.0 - 48.0 - 8.0 - 64.0;
@@ -476,7 +476,7 @@ pub fn page(
     let tint = if w.journal.trim().is_empty() {
         t::MUTED
     } else {
-        t::ACCENT
+        t::accent()
     };
     cx.c.icon("note-edit", note_cx, mid, 22.0, tint);
     cx.mark("session-note", note_cx - 24.0, mid - 24.0, 48.0, 48.0);
@@ -528,7 +528,7 @@ pub fn page(
     y = card(cx, w, l, &cards, i, up.first().copied(), now_ms, y, out);
     if let Some(n) = notice {
         y += 8.0;
-        y += cx.c.para(n, X, y, W, t::ty::b_s().color(t::ACCENT), 3);
+        y += cx.c.para(n, X, y, W, t::ty::b_s().color(t::accent()), 3);
     }
 
     // Up next.
@@ -618,7 +618,7 @@ fn card(
         let cw = (W - 4.0 * (n - 1.0)) / n;
         for (j, k) in cards.iter().enumerate() {
             let on = k.done || j == i;
-            let col = if on { t::ACCENT } else { t::OUTLINE.a(0.25) };
+            let col = if on { t::accent() } else { t::outline().a(0.25) };
             cx.c.rect(X + j as f32 * (cw + 4.0), y, cw, 3.0, 1.5, col);
         }
         y += 3.0 + 8.0;
@@ -664,7 +664,7 @@ fn card(
     if let Some(cue) = slot.target_cue.as_deref().filter(|q| !q.is_empty() && !slot.skipped) {
         let sep = " · ";
         let sw = cx.c.measure(sep, ps);
-        let qs = italic(t::ACCENT.a(faded));
+        let qs = italic(t::accent().a(faded));
         let qw = cx.c.measure(cue, qs);
         if bw + sw + qw <= W {
             cx.c.text(sep, X + bw, py, ps);
@@ -710,7 +710,7 @@ fn card(
         .map(|s| relay_gym::units::set_volume_lb(s.weight_lb, s.reps, s.duration_seconds))
         .collect();
     let sh = 11.0 + 14.0 + 11.0;
-    cx.c.rect(X, y, W, sh, t::TILE_R, t::TILE);
+    cx.c.rect(X, y, W, sh, t::TILE_R, t::tile());
     let fy = y + 11.0;
     let mut fx = X + 14.0;
     let elapsed = ((now_ms - w.started_at) / 1000).max(0);
@@ -757,7 +757,7 @@ fn card(
     cx.c.text("RPE", rx + REPS_W + RPE_W / 2.0, y, hs.center());
     cx.c.text("LAST", X + W, y, hs.right());
     y += hs.lh() + 4.0;
-    cx.c.rect(X, y, W, t::HAIR, 0.0, t::OUTLINE.a(0.3));
+    cx.c.rect(X, y, W, t::HAIR, 0.0, t::outline().a(0.3));
     y += t::HAIR;
 
     // The logged rows, with the rest taken between them.
@@ -798,7 +798,7 @@ fn card(
         for k in 0..5 {
             let bx = X + k as f32 * (cw + SEAM);
             let r = if k == 0 || k == 4 { t::TILE_R } else { 0.0 };
-            cx.c.rect(bx, y, cw, 48.0, r, t::TILE);
+            cx.c.rect(bx, y, cw, 48.0, r, t::tile());
             let words = if k == 4 {
                 "4+".to_string()
             } else {
@@ -940,7 +940,7 @@ fn note_well(
         cx.c.para_h(&text, W - 2.0 * ROW_H, bs, 4)
     };
     let h = (12.0 + ls.lh() + 4.0 + body_h + 12.0).max(56.0);
-    cx.c.rect(X, y, W, h, 4.0, t::TILE);
+    cx.c.rect(X, y, W, h, 4.0, t::tile());
     cx.c.text("NOTES", X + ROW_H, y + 12.0, ls);
     let ty = y + 12.0 + ls.lh() + 4.0;
     if text.is_empty() {
@@ -990,7 +990,7 @@ fn note_well(
         let ps = lab_l(t::INK);
         let pw = cx.c.measure(words, ps) + 32.0;
         let px = X + W - pw;
-        cx.c.rect(px, y, pw, 40.0, 4.0, t::TILE);
+        cx.c.rect(px, y, pw, 40.0, 4.0, t::tile());
         cx.c.text(words, px + 16.0, y + (40.0 - ps.lh()) / 2.0, ps);
         cx.mark("pin", px, y - 4.0, pw, 48.0);
         if cx.tap(px, y - 4.0, pw, 48.0) {
@@ -1065,7 +1065,7 @@ fn set_row(
             W,
             h,
             0.0,
-            t::ACCENT.a(if dx < -W / 3.0 { 1.0 } else { 0.0 }),
+            t::accent().a(if dx < -W / 3.0 { 1.0 } else { 0.0 }),
         );
     }
     let x0 = X + dx;
@@ -1136,7 +1136,7 @@ fn set_row(
     let cw = cx.c.measure(&words, chip) + 20.0;
     let ch = chip.lh() + 8.0;
     let ccx = rx + REPS_W + RPE_W / 2.0;
-    cx.c.rect(ccx - cw / 2.0, mid - ch / 2.0, cw, ch, 4.0, t::TILE);
+    cx.c.rect(ccx - cw / 2.0, mid - ch / 2.0, cw, ch, 4.0, t::tile());
     cx.c.text(&words, ccx, mid - chip.lh() / 2.0, chip);
     cx.mark(format!("rpe:{k}"), ccx - 24.0, mid - 24.0, 48.0, 48.0);
     let chip_tap = cx.tap(ccx - 24.0, mid - 24.0, 48.0, 48.0);
@@ -1304,7 +1304,7 @@ fn edit_row(
         ),
     ];
     for (label, id, value, fx, fw, weight) in fields {
-        cx.c.rect(fx, top, fw, h, 4.0, t::TILE);
+        cx.c.rect(fx, top, fw, h, 4.0, t::tile());
         cx.c.text(label, fx + 12.0, top + 8.0, ns);
         let vy = top + 8.0 + ns.lh();
         let steps = !(weight && unit == ExerciseUnit::Bodyweight);
@@ -1357,7 +1357,7 @@ fn edit_row(
         bx + 18.0,
         top + h / 2.0,
         24.0,
-        if ok { t::ACCENT } else { t::MUTED.a(0.4) },
+        if ok { t::accent() } else { t::MUTED.a(0.4) },
     );
     cx.c.icon("close", bx + 54.0, top + h / 2.0, 24.0, t::MUTED);
     cx.mark("edit:ok", bx, top + h / 2.0 - 18.0, 36.0, 36.0);
@@ -1401,7 +1401,7 @@ fn rpe_picker(cx: &mut Ctx, l: &mut Local, s: &LoggedSet, mut y: f32, out: &mut 
     let word = if s.rpe.is_some() { "clear" } else { "close" };
     let ws = lab(10.0, t::MUTED).right();
     let cw = cx.c.measure(word, ws) + 24.0;
-    cx.c.rect(X + W - cw, y + 6.0, cw, row - 12.0, 4.0, t::TILE);
+    cx.c.rect(X + W - cw, y + 6.0, cw, row - 12.0, 4.0, t::tile());
     cx.c.text(word, X + W - 12.0, y + (row - ws.lh()) / 2.0, ws);
     if cx.tap(X + W - cw, y, cw, row) {
         if s.rpe.is_some() {
@@ -1423,10 +1423,10 @@ fn rpe_picker(cx: &mut Ctx, l: &mut Local, s: &LoggedSet, mut y: f32, out: &mut 
             y += th + 6.0;
         }
         let on = s.rpe.is_some_and(|r| (r - v).abs() < 0.01);
-        cx.c.rect(x, y, tw, th, 4.0, t::TILE);
+        cx.c.rect(x, y, tw, th, 4.0, t::tile());
         if on {
-            cx.c.rect(x, y, tw, th, 4.0, t::ACCENT.a(0.15));
-            cx.c.outline(x, y, tw, th, 4.0, 1.5, t::ACCENT);
+            cx.c.rect(x, y, tw, th, 4.0, t::accent().a(0.15));
+            cx.c.outline(x, y, tw, th, 4.0, 1.5, t::accent());
         }
         cx.c.text(
             &words,
@@ -1619,7 +1619,7 @@ fn next_set(
         let ls = lab(9.0, muted);
         let big = serif(28.0, 34.0);
         let bh = 10.0 + ls.lh() + 2.0 + big.lh() + 10.0;
-        cx.c.rect(X, y, W, bh, 4.0, t::TILE);
+        cx.c.rect(X, y, W, bh, 4.0, t::tile());
         let bottom = y + bh - 10.0;
         let ix = X + 12.0;
         let iw = W - 24.0;
@@ -1638,7 +1638,7 @@ fn next_set(
                 wx,
                 ty + ls.lh() + 2.0,
                 big.color(if inp.running.is_some() {
-                    t::ACCENT
+                    t::accent()
                 } else {
                     t::INK
                 }),
@@ -1737,7 +1737,7 @@ fn next_set(
             let ps = lab(9.0, muted);
             let lw = cx.c.measure(label, ps);
             let pw = 48.0 + lw + 48.0;
-            cx.c.rect(x, y, pw, 48.0, 4.0, t::TILE);
+            cx.c.rect(x, y, pw, 48.0, 4.0, t::tile());
             let sym = sans(16.0, 22.0, t::INK).medium().center();
             cx.c.text("−", x + 24.0, y + 13.0, sym);
             cx.c.text(label, x + 48.0, y + 24.0 - ps.lh() / 2.0, ps);
@@ -1756,12 +1756,12 @@ fn next_set(
         if slot.timed {
             let sw = 96.0;
             let on = inp.running.is_some();
-            cx.c.rect(x, y + 2.0, sw, 44.0, 4.0, t::TILE);
+            cx.c.rect(x, y + 2.0, sw, 44.0, 4.0, t::tile());
             if on {
-                cx.c.rect(x, y + 2.0, sw, 44.0, 4.0, t::ACCENT.a(0.15));
-                cx.c.outline(x, y + 2.0, sw, 44.0, 4.0, 1.0, t::ACCENT);
+                cx.c.rect(x, y + 2.0, sw, 44.0, 4.0, t::accent().a(0.15));
+                cx.c.outline(x, y + 2.0, sw, 44.0, 4.0, 1.0, t::accent());
             }
-            let ss = lab_l(if on { t::ACCENT } else { t::INK }).center();
+            let ss = lab_l(if on { t::accent() } else { t::INK }).center();
             cx.c.text(
                 if on { "Stop" } else { "Start hold" },
                 x + sw / 2.0,
@@ -1812,7 +1812,7 @@ fn next_set(
             x += pw + 8.0;
         }
         let aw = 18.0 + cx.c.measure("+ SET", lab_m(muted)) + 18.0;
-        cx.c.rect(x, y, aw, 48.0, 4.0, t::TILE);
+        cx.c.rect(x, y, aw, 48.0, 4.0, t::tile());
         cx.c.text("+ SET", x + 18.0, y + 24.0 - 7.0, lab_m(muted));
         cx.mark("+set", x, y, aw, 48.0);
         if cx.tap(x, y, aw, 48.0) {
@@ -1851,7 +1851,7 @@ fn next_set(
     let tile = |cx: &mut Ctx, y: f32, words: &str, ink: Rgba| -> (f32, bool) {
         let s = lab_m(ink).center();
         let h = 14.0 + s.lh() + 14.0;
-        cx.c.rect(X, y, W, h, 4.0, t::TILE);
+        cx.c.rect(X, y, W, h, 4.0, t::tile());
         cx.c.text(words, X + W / 2.0, y + 14.0, s);
         cx.mark(words, X, y, W, h);
         (h, cx.tap(X, y, W, h))
@@ -1879,7 +1879,7 @@ fn next_set(
         } else {
             "FINISH WORKOUT →"
         };
-        let (h, go) = cta(cx, y, words, t::ACCENT, t::ON_ACCENT);
+        let (h, go) = cta(cx, y, words, t::accent(), t::on_accent());
         if go && go_next(l, out) {
             finish(w, l, cards, out);
         }
@@ -1928,7 +1928,7 @@ fn next_set(
         _ => (0.3, 0.5),
     };
     let words = format!("LOG SET {}", n + 1);
-    let (h, tapped) = cta(cx, y, &words, t::ACCENT.a(bg), t::ON_ACCENT.a(fg));
+    let (h, tapped) = cta(cx, y, &words, t::accent().a(bg), t::on_accent().a(fg));
     l.log_key = Some([X, y, W, h]);
     if cx.focus.is("w") || cx.focus.is("r") {
         cx.focus.grow([X, y, W, h]);
@@ -2143,7 +2143,7 @@ fn up_next(
 /// One member of a group (`groupMember`): the group's top corners on its first member, its
 /// bottom corners on its last, square between.
 pub fn member(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, first: bool, last: bool) {
-    member_fill(cx, x, y, w, h, first, last, t::TILE);
+    member_fill(cx, x, y, w, h, first, last, t::tile());
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2201,7 +2201,7 @@ fn collapsed(cx: &mut Ctx, c: &Card, j: usize, now: bool, plate: f64, y0: f32) -
     }
     if now {
         let nw = cx.c.measure(&c.slot.name, ns);
-        cx.c.text("  ● NOW", nx + nw, y + 9.0, lab(10.0, t::ACCENT));
+        cx.c.text("  ● NOW", nx + nw, y + 9.0, lab(10.0, t::accent()));
     }
     // The video and swap keys, centred on the name's first line.
     let sx = WIDTH - GROUP_X - ROW_H - 22.0;
@@ -2238,7 +2238,7 @@ fn collapsed(cx: &mut Ctx, c: &Card, j: usize, now: bool, plate: f64, y0: f32) -
             c.target,
             if pr { "  · PR" } else { "" }
         );
-        cx.c.text(&words, nx, y, lab(10.0, t::ACCENT).face(Weight::MonoMedium));
+        cx.c.text(&words, nx, y, lab(10.0, t::accent()).face(Weight::MonoMedium));
     }
     swap
 }
@@ -2279,9 +2279,9 @@ fn sparkline(cx: &mut Ctx, cur: &[f64], prev: &[f64], x: f32, y: f32) {
     }
     if cur.len() >= 2 {
         let key = format!("vol:{cur:?}:{prev:?}");
-        cx.c.stroke_path(&key, &pts(cur), x, y, w, h, 1.5, t::ACCENT);
+        cx.c.stroke_path(&key, &pts(cur), x, y, w, h, 1.5, t::accent());
     } else if let Some(v) = cur.first() {
-        cx.c.circle(x + w / 2.0, y + yf(*v) * h, 2.0, t::ACCENT);
+        cx.c.circle(x + w / 2.0, y + yf(*v) * h, 2.0, t::accent());
     }
 }
 
@@ -2323,7 +2323,7 @@ fn warm_up(cx: &mut Ctx, w: &Workout, l: &mut Local, mut y: f32, out: &mut Out) 
             .max(24.0);
             let mid = y + h / 2.0;
             if on {
-                cx.c.circle(X + 12.0, mid, 12.0, t::ACCENT);
+                cx.c.circle(X + 12.0, mid, 12.0, t::accent());
                 cx.c.icon("check", X + 12.0, mid, 16.0, t::ON_ACCENT_LARGE);
             } else {
                 cx.c.outline(X, mid - 12.0, 24.0, 24.0, 12.0, 1.5, t::RULE);
@@ -2356,9 +2356,9 @@ fn warm_up(cx: &mut Ctx, w: &Workout, l: &mut Local, mut y: f32, out: &mut Out) 
         h,
         4.0,
         if pressed {
-            t::ACCENT.mix(t::GROUND, 0.12)
+            t::accent().mix(t::ground(), 0.12)
         } else {
-            t::ACCENT
+            t::accent()
         },
     );
     cx.c.text("Start lifting", X + 20.0, y + (h - bs.lh()) / 2.0, bs);
@@ -2449,7 +2449,7 @@ fn time_fit(cx: &mut Ctx, w: &Workout, l: &mut Local, mut y: f32, out: &mut Out)
         .collect();
     for (words, m, on) in chips {
         let s = lab_l(if on {
-            t::ACCENT
+            t::accent()
         } else if m.is_none() {
             muted
         } else {
@@ -2460,7 +2460,7 @@ fn time_fit(cx: &mut Ctx, w: &Workout, l: &mut Local, mut y: f32, out: &mut Out)
             x = X;
             y += 48.0 + 8.0;
         }
-        cx.c.rect(x, y, cw, 48.0, 4.0, t::TILE);
+        cx.c.rect(x, y, cw, 48.0, 4.0, t::tile());
         cx.c.text(&words, x + 14.0, y + (48.0 - s.lh()) / 2.0, s);
         cx.mark(format!("fit:{words}"), x, y, cw, 48.0);
         if cx.tap(x, y, cw, 48.0) && !on {
@@ -2511,9 +2511,9 @@ pub fn overlay(
                 0.0
             };
         kit::above(cx, layer::POPUP, [12.0, y, WIDTH - 24.0, h]);
-        cx.c.rect(12.0, y, WIDTH - 24.0, h, 4.0, t::TILE2);
+        cx.c.rect(12.0, y, WIDTH - 24.0, h, 4.0, t::tile2());
         let ts = sans(14.0, 20.0, t::INK);
-        let us = lab_l(t::ACCENT).right();
+        let us = lab_l(t::accent()).right();
         let undo_w = if s.undo.is_some() { 88.0 } else { 0.0 };
         cx.c.text_fit(
             &s.text,
@@ -2639,7 +2639,7 @@ fn bubble(cx: &mut Ctx, l: &mut Local, tm: &RestTimer, now: i64, bottom: f32) {
         2.0 * r,
         2.0 * r,
         r,
-        t::SURFACE.mix(t::TILE, 0.5),
+        t::surface().mix(t::tile(), 0.5),
     );
     cx.c.outline(bx - r, by - r, 2.0 * r, 2.0 * r, r, 1.0, t::INK.a(0.15));
     let ring = r - 1.0 - 2.0 - 1.0;
@@ -2648,12 +2648,12 @@ fn bubble(cx: &mut Ctx, l: &mut Local, tm: &RestTimer, now: i64, bottom: f32) {
     let paused = tm.is_paused() && !fin;
     let frac = tm.ring_progress(now);
     if fin {
-        cx.c.arc(bx, by, ring, 4.0, 0.0, 1.0, t::ACCENT, false);
-        cx.c.icon("check", bx, by, 22.0, t::ACCENT);
+        cx.c.arc(bx, by, ring, 4.0, 0.0, 1.0, t::accent(), false);
+        cx.c.icon("check", bx, by, 22.0, t::accent());
     } else {
         // Kotlin eases the ring from the accent to `error` in the last ten seconds; in this theme
         // both are the one red.
-        let col = if paused { t::ACCENT.a(0.6) } else { t::ACCENT };
+        let col = if paused { t::accent().a(0.6) } else { t::accent() };
         cx.c.arc(bx, by, ring, 4.0, 0.0, frac, col, false);
         let fs = Text::new(16.0, if paused { t::INK.a(0.6) } else { t::INK })
             .semi()
@@ -2743,7 +2743,7 @@ fn rest_controls(
     let y0 = ((bottom - h) / 2.0).max(cx.c.inset_top + 24.0);
     kit::above(cx, layer::DIALOG, [-1000.0, -1000.0, 3000.0, 3000.0]);
     cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::SCRIM);
-    cx.c.rect(x, y0, dw, h, 16.0, t::SURFACE);
+    cx.c.rect(x, y0, dw, h, 16.0, t::surface());
     let mut y = y0 + 20.0;
     cx.c.text("REST TIMER", px, y, ls);
     y += ls.lh() + 16.0;
@@ -2771,7 +2771,7 @@ fn rest_controls(
     let cap = lab(10.0, muted).center();
     let capsule = |cx: &mut Ctx, x: f32, y: f32, words: &str| -> (f32, bool) {
         let cw = cx.c.measure(words, cap) + 24.0;
-        cx.c.rect(x, y, cw, 48.0, 24.0, t::TILE);
+        cx.c.rect(x, y, cw, 48.0, 24.0, t::tile());
         cx.c.text(words, x + cw / 2.0, y + (48.0 - cap.lh()) / 2.0, cap);
         cx.mark(words, x, y, cw, 48.0);
         (cw, cx.tap(x, y, cw, 48.0))
@@ -2916,13 +2916,13 @@ fn alert<'k>(
     let mut hit = None;
     for (k, words) in keys.iter().enumerate().rev() {
         let primary = k == keys.len() - 1;
-        let ks = Text::new(14.0, if primary { t::ON_ACCENT } else { t::INK })
+        let ks = Text::new(14.0, if primary { t::on_accent() } else { t::INK })
             .medium()
             .line(20.0 / 14.0);
         let kw = cx.c.measure(words, ks) + if primary { 48.0 } else { 24.0 };
         let kx = right - kw;
         if primary {
-            cx.c.rect(kx, y, kw, 40.0, 4.0, t::ACCENT);
+            cx.c.rect(kx, y, kw, 40.0, 4.0, t::accent());
         }
         cx.c.text(words, kx + kw / 2.0, y + 10.0, ks.center());
         cx.mark(*words, kx, y, kw, 40.0);
@@ -2945,14 +2945,14 @@ pub(crate) fn dialog_frame(cx: &mut Ctx, h: f32, bottom: f32, e: f32) -> f32 {
     let y0 = ((bottom - h) / 2.0).max(cx.c.inset_top + 24.0) + (1.0 - e) * 24.0;
     kit::above(cx, layer::DIALOG, [-1000.0, -1000.0, 3000.0, 3000.0]);
     cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::SCRIM.a(e));
-    cx.c.rect(24.0, y0, WIDTH - 48.0, h, 28.0, t::TILE.a(e));
+    cx.c.rect(24.0, y0, WIDTH - 48.0, h, 28.0, t::tile().a(e));
     y0
 }
 
 /// A dialog's text key (`TextButton`): its words in the accent, mono, centred in `w`. True when
 /// tapped.
 fn text_key(cx: &mut Ctx, x: f32, y: f32, w: f32, words: &str) -> bool {
-    let ks = lab_l(t::ACCENT).center();
+    let ks = lab_l(t::accent()).center();
     cx.c.text(words, x + w / 2.0, y + (48.0 - ks.lh()) / 2.0, ks);
     cx.mark(words, x, y, w, 48.0);
     cx.tap(x, y, w, 48.0)
@@ -2960,7 +2960,7 @@ fn text_key(cx: &mut Ctx, x: f32, y: f32, w: f32, words: &str) -> bool {
 
 /// The text key at the dialog's right, ending at `right`. Returns its left edge and the tap.
 pub(crate) fn end_key(cx: &mut Ctx, right: f32, y: f32, words: &str) -> (f32, bool) {
-    let ks = lab_l(t::ACCENT);
+    let ks = lab_l(t::accent());
     let kw = cx.c.measure(words, ks) + 24.0;
     (right - kw, text_key(cx, right - kw, y, kw, words))
 }
@@ -3172,7 +3172,7 @@ fn ramp_dialog(
         56.0,
         4.0,
         1.0,
-        if focused { t::ACCENT } else { t::OUTLINE },
+        if focused { t::accent() } else { t::outline() },
     );
     let label = if unit == ExerciseUnit::Plates {
         "Working plates"
@@ -3264,9 +3264,9 @@ fn session_note(cx: &mut Ctx, w: &Workout, l: &mut Local, bottom: f32, e: f32, o
     cx.c.text("Session note", 48.0, y, ts);
     y += ts.lh() + 16.0;
     let focused = cx.focus.is("session-note");
-    cx.c.rect(48.0, y, iw, wh, 4.0, t::TILE2);
+    cx.c.rect(48.0, y, iw, wh, 4.0, t::tile2());
     if focused {
-        cx.c.outline(48.0, y, iw, wh, 4.0, 1.0, t::ACCENT);
+        cx.c.outline(48.0, y, iw, wh, 4.0, 1.0, t::accent());
     }
     let tx = 48.0 + 14.0;
     if l.session_note.is_empty() {
@@ -3333,7 +3333,7 @@ pub fn sheet_frame(cx: &mut Ctx, h: f32, bottom: f32, e: f32) -> f32 {
         WIDTH,
         bottom - top + 28.0 + cx.c.inset_bottom,
         28.0,
-        t::SURFACE,
+        t::surface(),
     );
     top
 }
@@ -3447,7 +3447,7 @@ fn swap_sheet(
     y += hs.lh() + 10.0;
     y += cx.c.para(caption, gx + 8.0, y, gw - 16.0, cap, 3) + 14.0;
     // Today / Every week (`ForgeSlidingSegments`).
-    cx.c.rect(gx, y, gw, 44.0, 4.0, t::GROUND);
+    cx.c.rect(gx, y, gw, 44.0, 4.0, t::ground());
     let half = gw / 2.0;
     let on_x = if every { gx + half } else { gx };
     cx.c.rect(
@@ -3456,9 +3456,9 @@ fn swap_sheet(
         half - 6.0,
         38.0,
         3.0,
-        t::ACCENT.mix(t::GROUND, 0.82),
+        t::accent().mix(t::ground(), 0.82),
     );
-    cx.c.outline(on_x + 3.0, y + 3.0, half - 6.0, 38.0, 3.0, 1.0, t::ACCENT);
+    cx.c.outline(on_x + 3.0, y + 3.0, half - 6.0, 38.0, 3.0, 1.0, t::accent());
     let mut scope = every;
     for (k, words) in ["Today", "Every week"].iter().enumerate() {
         let sx = gx + k as f32 * half;
@@ -3493,8 +3493,8 @@ fn swap_sheet(
         let rh = rows_h[k];
         let on = pick.is_some_and(|p| p.id == d.id);
         if on {
-            cx.c.rect(gx, y, gw, rh, t::TILE_R, t::ACCENT.mix(t::TILE, 0.82));
-            cx.c.outline(gx, y, gw, rh, t::TILE_R, 1.0, t::ACCENT);
+            cx.c.rect(gx, y, gw, rh, t::TILE_R, t::accent().mix(t::tile(), 0.82));
+            cx.c.outline(gx, y, gw, rh, t::TILE_R, 1.0, t::accent());
         } else {
             member(cx, gx, y, gw, rh, k == 0, k + 1 == cands.len());
         }
@@ -3505,7 +3505,7 @@ fn swap_sheet(
             34.0,
             34.0,
             8.0,
-            if on { t::ACCENT.a(0.25) } else { t::TILE2 },
+            if on { t::accent().a(0.25) } else { t::tile2() },
         );
         let glyph = match d.unit {
             ExerciseUnit::Dumbbell => "dumbbell",
@@ -3517,7 +3517,7 @@ fn swap_sheet(
             bx + 17.0,
             y + 14.0 + 17.0,
             18.0,
-            if on { t::ACCENT } else { t::MUTED },
+            if on { t::accent() } else { t::MUTED },
         );
         let tx = bx + 34.0 + 14.0;
         let mut ty = y + 14.0 + 2.0;
@@ -3549,13 +3549,13 @@ fn swap_sheet(
     let mut commit = false;
     if let Some(p) = pick {
         y += 16.0;
-        cx.c.rect(gx, y, gw, key_h, 4.0, t::ACCENT);
+        cx.c.rect(gx, y, gw, key_h, 4.0, t::accent());
         let words = format!(
             "Swap to {} {}",
             p.name,
             if every { "every week" } else { "for today" }
         );
-        let ks = sans(15.0, 20.0, t::ON_ACCENT).medium().center();
+        let ks = sans(15.0, 20.0, t::on_accent()).medium().center();
         cx.c.text_fit(
             &words,
             gx + gw / 2.0,
@@ -3571,7 +3571,7 @@ fn swap_sheet(
     let mut restore = false;
     if let Some((_, name)) = &back_to {
         y += if pick.is_some() { 8.0 } else { 16.0 };
-        cx.c.rect(gx, y, gw, key_h, 4.0, t::TILE2);
+        cx.c.rect(gx, y, gw, key_h, 4.0, t::tile2());
         let ks = sans(15.0, 20.0, t::INK).medium().center();
         cx.c.text_fit(
             &format!("Back to {name}"),
@@ -3650,7 +3650,7 @@ fn add_sheet(
     y += title.lh() + 12.0;
     // The search row (`ForgeSearchRow`).
     let focused = cx.focus.is("search");
-    cx.c.rect(gx, y, gw, 48.0, 24.0, t::TILE);
+    cx.c.rect(gx, y, gw, 48.0, 24.0, t::tile());
     cx.c.icon("search", gx + 24.0, y + 24.0, 20.0, t::MUTED);
     let qs = sans(15.0, 20.0, t::INK);
     if l.search.is_empty() {
@@ -3802,7 +3802,7 @@ fn dislike(
     y += cx.c.para(&title, x + 24.0, y, iw, ts, 3) + 16.0;
     y += cx.c.para(body, x + 24.0, y, iw, bs, 6) + 12.0;
     let mut hit = None;
-    let small = lab(10.0, t::ACCENT).center();
+    let small = lab(10.0, t::accent()).center();
     let half = (iw - 8.0) / 2.0;
     for (k, words) in ["Not this workout", "Never ask"].into_iter().enumerate() {
         let kx = x + 24.0 + k as f32 * (half + 8.0);
@@ -3816,13 +3816,13 @@ fn dislike(
     let mut right = x + dw - 24.0;
     for (k, words) in ["Keep it", "Hide"].into_iter().enumerate().rev() {
         let primary = k == 1;
-        let ks = Text::new(14.0, if primary { t::ON_ACCENT } else { t::INK })
+        let ks = Text::new(14.0, if primary { t::on_accent() } else { t::INK })
             .medium()
             .line(20.0 / 14.0);
         let kw = cx.c.measure(words, ks) + if primary { 48.0 } else { 24.0 };
         let kx = right - kw;
         if primary {
-            cx.c.rect(kx, y, kw, 40.0, 4.0, t::ACCENT);
+            cx.c.rect(kx, y, kw, 40.0, 4.0, t::accent());
         }
         cx.c.text(words, kx + kw / 2.0, y + 10.0, ks.center());
         cx.mark(words, kx, y, kw, 40.0);

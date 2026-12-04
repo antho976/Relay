@@ -32,7 +32,7 @@ pub struct Out {
 /// The advice's lesson, "When to buy heavier", as a link in the accent. Returns its height.
 fn lesson_link(cx: &mut Ctx, y: f32, out: &mut Out) -> f32 {
     let Some(l) = relay_gym::academy::lesson(relay_gym::academy::GEAR_BUY) else { return 0.0 };
-    let ls = ty::lab_m().size_to(12.0).color(t::ACCENT);
+    let ls = ty::lab_m().size_to(12.0).color(t::accent());
     let w = crate::academy::link(cx.c, l.title, X, y, W, ls, false);
     cx.mark("lesson:buy-heavier", X, y - 12.0, w, ls.lh() + 24.0);
     if cx.tap(X, y - 12.0, w, ls.lh() + 24.0) {
@@ -76,7 +76,7 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
         let tx = X + cxi as f32 * (tw + gap);
         let ty0 = y + row as f32 * (th + gap);
         if i < pairs.len() {
-            cx.c.rect(tx, ty0, tw, th, 14.0, t::TILE);
+            cx.c.rect(tx, ty0, tw, th, 14.0, t::tile());
             let w = cx.c.text(&trim_decimal(pairs[i]), tx + 16.0, ty0 + 12.0, fs);
             let us = ty::b_m().size_to(14.0).color(t::MUTED);
             cx.c.text("lb", tx + 16.0 + w + 4.0, ty0 + 12.0 + cx.c.baseline(fs) - cx.c.baseline(us), us);
@@ -84,7 +84,7 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
         } else {
             // The dashed tile, or its field while a weight is typed.
             let editing = cx.focus.is(PAIR_FIELD);
-            let edge = if editing { t::ACCENT } else { t::OUTLINE.mix(t::CAP, 0.3) };
+            let edge = if editing { t::accent() } else { t::outline().mix(t::CAP, 0.3) };
             dashed_box(cx, tx, ty0, tw, th, edge);
             if editing {
                 let text = cx.focus.text.clone();
@@ -128,7 +128,7 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
     let rows: [(&str, String); 3] = [("Stack", stack), ("Bench", "Flat".into()), ("Pulleys", "High and low".into())];
     for (i, (name, value)) in rows.iter().enumerate() {
         cx.c.text(name, X, y + (row_h - rs.lh()) / 2.0, rs);
-        let vs = ty::lab_m().size_to(12.0).right().color(if i == 0 && editing { t::ACCENT } else { t::MUTED });
+        let vs = ty::lab_m().size_to(12.0).right().color(if i == 0 && editing { t::accent() } else { t::MUTED });
         cx.c.text(&upper(value), X + W, y + (row_h - vs.lh()) / 2.0, vs);
         if i == 0 {
             cx.mark("stack", X, y, W, row_h);
@@ -150,7 +150,7 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
         y += row_h;
     }
     if let Some(e) = &l.error {
-        y += cx.c.para(e, X, y, W, ty::b_m().color(t::ACCENT), 2) + 8.0;
+        y += cx.c.para(e, X, y, W, ty::b_m().color(t::accent()), 2) + 8.0;
     }
     y += 30.0;
 
@@ -159,7 +159,7 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
     cx.c.text(&upper("Advice"), X, y, hl);
     let right = if from_pass { "From Monday's pass" } else { "Read today" };
     if d.advice.is_some() {
-        cx.c.text(&upper(right), X + W, y + (hl.lh() - lab.lh()) / 2.0, lab.right().color(if from_pass { t::ACCENT } else { t::CAP }));
+        cx.c.text(&upper(right), X + W, y + (hl.lh() - lab.lh()) / 2.0, lab.right().color(if from_pass { t::accent() } else { t::CAP }));
     }
     y += hl.lh() + 16.0;
     let Some(a) = &d.advice else {

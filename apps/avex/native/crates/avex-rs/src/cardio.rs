@@ -392,7 +392,7 @@ fn week(cx: &mut Ctx, col: &mut Col, d: &CardioData, tz: &jiff::tz::TimeZone) ->
     if let Some((up, words)) = &vs {
         let y = b1 + 6.0;
         // Up is the accent; down is said, quietly.
-        let c = if *up { t::ACCENT } else { t::CAP };
+        let c = if *up { t::accent() } else { t::CAP };
         cx.c.icon(if *up { "arrow-up" } else { "arrow-down" }, cols[1] + 6.0, y + ls.lh() / 2.0, 12.0, c);
         cx.c.text(&upper(words), cols[1] + 18.0, y, ls.color(c));
     }
@@ -407,20 +407,20 @@ fn week(cx: &mut Ctx, col: &mut Col, d: &CardioData, tz: &jiff::tz::TimeZone) ->
         let cxx = X + 24.5 + 49.0 * i as f32;
         if *m > 0 {
             let h = (BARS_H * *m as f32 / max).max(4.0);
-            cx.c.rect(cxx - 13.5, bars_top + BARS_H - h, 27.0, h, 3.0, t::ACCENT);
+            cx.c.rect(cxx - 13.5, bars_top + BARS_H - h, 27.0, h, 3.0, t::accent());
         } else {
             // A day with nothing keeps its place: a stub on the base line.
-            cx.c.rect(cxx - 13.5, bars_top + BARS_H - 2.0, 27.0, 2.0, 1.0, t::TRACK);
+            cx.c.rect(cxx - 13.5, bars_top + BARS_H - 2.0, 27.0, 2.0, 1.0, t::track());
         }
         cx.c.text(today::LETTERS[i], cxx, bars_top + BARS_H + 8.0, ty::lab_m().size_to(11.0).center());
     }
     col.gap(8.0 + ty::lab_m().lh() + 12.0);
     // The meter toward the week's target.
     let my = col.take(4.0);
-    cx.c.rect(X, my, W, 4.0, 2.0, t::TRACK);
+    cx.c.rect(X, my, W, 4.0, 2.0, t::track());
     let frac = if w.target > 0 { (a.minutes as f32 / w.target as f32).min(1.0) } else { 0.0 };
     if frac > 0.0 {
-        cx.c.rect(X, my, (W * frac).max(4.0), 4.0, 2.0, t::ACCENT);
+        cx.c.rect(X, my, (W * frac).max(4.0), 4.0, 2.0, t::accent());
     }
     col.gap(10.0);
     col.text(cx.c, &upper(&meter_caption(a.minutes, w.target)), ty::lab_m().size_to(11.0));
@@ -431,12 +431,12 @@ fn week(cx: &mut Ctx, col: &mut Col, d: &CardioData, tz: &jiff::tz::TimeZone) ->
     let hs = ty::lab_l().size_to(14.0).color(t::INK);
     cx.c.text(&upper("Sessions"), X, hy, hs);
     if !rows.is_empty() {
-        let ls = ty::lab_m().size_to(12.0).color(t::ACCENT);
+        let ls = ty::lab_m().size_to(12.0).color(t::accent());
         let words = upper("View all");
         let ww = cx.c.measure(&words, ls);
         let ax = X + W - 12.0;
         cx.c.text(&words, ax - 10.0 - ww, hy + (hs.lh() - ls.lh()) / 2.0, ls);
-        cx.c.icon("arrow-right", ax, hy + hs.lh() / 2.0, 13.0, t::ACCENT);
+        cx.c.icon("arrow-right", ax, hy + hs.lh() / 2.0, 13.0, t::accent());
         cx.mark("cardio-view-all", ax - 10.0 - ww - 8.0, hy - 12.0, ww + 30.0, hs.lh() + 24.0);
         if cx.tap(ax - 10.0 - ww - 8.0, hy - 12.0, ww + 30.0 + t::PAD, hs.lh() + 24.0) {
             act = Some(Act::History);
@@ -522,26 +522,26 @@ fn session_row(cx: &mut Ctx, col: &mut Col, e: &CardioEntry, d: &CardioData, tz:
 pub fn tag(c: &mut Canvas, x: f32, y: f32, word: &str) -> f32 {
     let s = tag_style();
     let w = c.measure(&upper(word), s) + 10.0;
-    c.rect(x, y, w, tag_h(), 3.0, t::ACCENT);
+    c.rect(x, y, w, tag_h(), 3.0, t::accent());
     c.text(&upper(word), x + 5.0, y + 2.0, s);
     w
 }
 
-fn tag_style() -> crate::draw::Text { ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::ON_ACCENT) }
+fn tag_style() -> crate::draw::Text { ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::on_accent()) }
 
 fn tag_h() -> f32 { tag_style().lh() + 4.0 }
 
 /// The page's one filled key: the accent, "Log cardio" semibold in dark ink at its left, a drawn
 /// plus at its right. Returns its height and whether it was tapped.
 fn log_key(cx: &mut Ctx, x: f32, y: f32, w: f32) -> (f32, bool) {
-    let tt = ty::t_m().semi().color(t::ON_ACCENT);
+    let tt = ty::t_m().semi().color(t::on_accent());
     let h = tt.lh() + 2.0 * kit::KEY_PAD_Y;
-    let body = if cx.pressed(x, y, w, h) { t::ACCENT.mix(t::GROUND, 0.14) } else { t::ACCENT };
+    let body = if cx.pressed(x, y, w, h) { t::accent().mix(t::ground(), 0.14) } else { t::accent() };
     cx.c.rect(x, y, w, h, t::KEY_R, body);
     cx.c.text("Log cardio", x + 18.0, y + kit::KEY_PAD_Y, tt);
     let (pcx, pcy) = (x + w - 18.0 - 7.0, y + h / 2.0);
-    cx.c.rect(pcx - 7.0, pcy - 0.9, 14.0, 1.8, 0.9, t::ON_ACCENT);
-    cx.c.rect(pcx - 0.9, pcy - 7.0, 1.8, 14.0, 0.9, t::ON_ACCENT);
+    cx.c.rect(pcx - 7.0, pcy - 0.9, 14.0, 1.8, 0.9, t::on_accent());
+    cx.c.rect(pcx - 0.9, pcy - 7.0, 1.8, 14.0, 0.9, t::on_accent());
     (h, cx.tap(x, y, w, h))
 }
 
@@ -570,7 +570,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
         col.gap(10.0);
         for (j, q) in d.progress.iter().enumerate() {
             let yy = col.y;
-            let s = ty::t_m().color(if j == i { t::ACCENT } else { t::MUTED });
+            let s = ty::t_m().color(if j == i { t::accent() } else { t::MUTED });
             cx.c.text(&type_name(&q.kind), X + 4.0, yy + 8.0, s);
             cx.mark(format!("kind:{}", q.kind), X, yy, W, s.lh() + 16.0);
             if cx.tap(X, yy, W, s.lh() + 16.0) {
@@ -600,7 +600,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
     }
     if let Some((better, words)) = p.and_then(|p| against_month(p, tz)) {
         col.gap(8.0);
-        let ls = ty::lab_m().size_to(12.0).color(if better { t::ACCENT } else { t::MUTED });
+        let ls = ty::lab_m().size_to(12.0).color(if better { t::accent() } else { t::MUTED });
         let y = col.take(ls.lh());
         let pace_down = p.and_then(|p| p.window.as_ref()).is_some_and(|w| !w.speed) == better;
         cx.c.icon(if pace_down { "arrow-down" } else { "arrow-up" }, X + 5.0, y + ls.lh() / 2.0, 12.0, ls.color);
@@ -625,16 +625,16 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
             (0.5 + 0.76 * (mid - q.1) / rng) as f32)).collect();
         let smooth = open::smooth(&pts, 0.0, 1.0);
         let key = format!("pace:{}:{}:{}", p.map(|p| p.kind.as_str()).unwrap_or(""), w.points.len(), w.points.iter().map(|q| q.1 as i64 + q.0 / 1000).sum::<i64>());
-        cx.c.stroke_path(&key, &smooth, cx0, cy, cw, ch, 2.0, t::ACCENT);
+        cx.c.stroke_path(&key, &smooth, cx0, cy, cw, ch, 2.0, t::accent());
         let at = |q: &(f32, f32)| (cx0 + q.0 * cw, cy + q.1 * ch);
         for q in &pts[..pts.len() - 1] {
             let (px, py) = at(q);
-            cx.c.circle(px, py, 2.5, t::ACCENT);
+            cx.c.circle(px, py, 2.5, t::accent());
         }
         if let Some(q) = pts.last() {
             let (px, py) = at(q);
-            cx.c.circle(px, py, 8.0, t::ACCENT_WASH);
-            cx.c.circle(px, py, 4.5, t::ACCENT);
+            cx.c.circle(px, py, 8.0, t::accent_wash());
+            cx.c.circle(px, py, 4.5, t::accent());
         }
         // The best: the type's fastest, when it is on the line.
         let best_at = p.and_then(|p| p.bests.as_ref()).and_then(|b| b.fastest.as_ref())
@@ -646,11 +646,11 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
             // Above the dot when it sits low in the box, else under it.
             let ty_ = if pts[i].1 > 0.5 { py - 12.0 - tag_h() } else { py + 12.0 };
             // Cut out of the line, so the tag reads as a label and not a crossing.
-            cx.c.rect(tx - 3.0, ty_ - 3.0, tw + 6.0, tag_h() + 6.0, 5.0, t::GROUND);
+            cx.c.rect(tx - 3.0, ty_ - 3.0, tw + 6.0, tag_h() + 6.0, 5.0, t::ground());
             tag(cx.c, tx, ty_, "Best");
         }
     } else {
-        cx.c.dashed(cx0, cy + ch / 2.0, cx0 + cw, cy + ch / 2.0, 3.0, 4.0, 1.0, t::OUTLINE);
+        cx.c.dashed(cx0, cy + ch / 2.0, cx0 + cw, cy + ch / 2.0, 3.0, 4.0, 1.0, t::outline());
     }
     col.gap(14.0);
     let ty0 = col.take(ty::lab_s().lh());
@@ -722,14 +722,14 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
     for (k, m) in weekly.iter().enumerate() {
         let h = (bh * *m as f32 / max).max(if *m > 0 { 3.0 } else { 1.0 });
         let last = k + 1 == weekly.len();
-        let fill = if *m == 0 { t::TRACK } else if *m >= goal { t::ACCENT } else if last { t::ACCENT.mix(t::GROUND, 0.55) } else { t::BAR };
+        let fill = if *m == 0 { t::track() } else if *m >= goal { t::accent() } else if last { t::accent().mix(t::ground(), 0.55) } else { t::BAR };
         let x = X + cw * k as f32;
         cx.c.rect(x + cw * 0.18, by + bh - h, cw * 0.64, h, 2.0, fill);
         if *m > 0 {
             // Cut out of the goal line where the figure crosses it.
             let fw = cx.c.measure(&m.to_string(), vs);
             let fy = by + bh - h - 4.0 - vs.lh();
-            cx.c.rect(x + (cw - fw) / 2.0 - 2.0, fy, fw + 4.0, vs.lh(), 0.0, t::GROUND);
+            cx.c.rect(x + (cw - fw) / 2.0 - 2.0, fy, fw + 4.0, vs.lh(), 0.0, t::ground());
             cx.c.text(&m.to_string(), x + cw / 2.0, fy, vs.center());
         }
         let wk = monday.checked_sub(jiff::Span::new().days(7 * (weekly.len() - 1 - k) as i64)).unwrap_or(monday);

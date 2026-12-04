@@ -244,7 +244,7 @@ pub fn page(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, phone: Option<
     cx.c.text(&upper(&format!("Avex RS {VERSION}")), X, y, ty::lab_s());
     y += ty::lab_m().lh() + 10.0;
     if let Some(n) = notice {
-        y += cx.c.para(n, X, y, W, ty::b_m().color(t::ACCENT), 3) + 4.0;
+        y += cx.c.para(n, X, y, W, ty::b_m().color(t::accent()), 3) + 4.0;
     }
     y += 26.0;
     let Some(d) = d else {
@@ -336,7 +336,7 @@ fn server_section(cx: &mut Ctx, v: &crate::sync::View, mut y: f32, l: &mut Local
     cx.c.text_fit(&upper(&sub), X, y, W, vs);
     y += vs.lh() + 12.0;
     if let Some(p) = &v.problem {
-        y += cx.c.para(p, X, y, W, ty::b_m().size_to(14.5).color(if v.connected { t::ACCENT } else { t::MUTED }), 4) + 12.0;
+        y += cx.c.para(p, X, y, W, ty::b_m().size_to(14.5).color(if v.connected { t::accent() } else { t::MUTED }), 4) + 12.0;
     }
     if let Some(q) = &v.question {
         y += cx.c.para(question_title(q.kind), X, y, W, ty::t_m().size_to(15.5).semi(), 3) + 8.0;
@@ -418,9 +418,9 @@ fn chip(cx: &mut Ctx, x: f32, y: f32, words: &str, on: bool, mark: String) -> (f
     let w = cx.c.measure(words, s) + 28.0;
     let h = 36.0;
     if on {
-        cx.c.rect(x, y, w, h, t::KEY_R, t::ACCENT_WASH);
+        cx.c.rect(x, y, w, h, t::KEY_R, t::accent_wash());
     }
-    cx.c.outline(x, y, w, h, t::KEY_R, t::HAIR, if on { t::ACCENT } else { t::OUTLINE });
+    cx.c.outline(x, y, w, h, t::KEY_R, t::HAIR, if on { t::accent() } else { t::outline() });
     cx.c.text(words, x + w / 2.0, y + (h - s.lh()) / 2.0, s.center().color(if on { t::INK } else { t::MUTED }));
     cx.mark(mark, x, y - 4.0, w, h + 8.0);
     (w, cx.tap(x, y - 4.0, w, h + 8.0))
@@ -431,9 +431,9 @@ fn chip(cx: &mut Ctx, x: f32, y: f32, words: &str, on: bool, mark: String) -> (f
 fn field_row(cx: &mut Ctx, id: &str, label: &str, value: &str, unit: &str, x: f32, y: f32, w: f32) {
     let fh = 58.0;
     let on = cx.focus.is(id);
-    cx.c.rect(x, y, w, fh, t::TILE_R, t::TILE);
+    cx.c.rect(x, y, w, fh, t::TILE_R, t::tile());
     if on {
-        cx.c.outline(x, y, w, fh, t::TILE_R, t::HAIR, t::ACCENT);
+        cx.c.outline(x, y, w, fh, t::TILE_R, t::HAIR, t::accent());
     }
     cx.c.text(&upper(label), x + 16.0, y + (fh - ty::lab_m().lh()) / 2.0, ty::lab_m());
     let fs = ty::h_s().size_to(22.0);
@@ -518,7 +518,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             for i in 0..7 {
                 let dx = x + i as f32 * (dw + 8.0);
                 let on = days[i];
-                cx.c.rect(dx, y, dw, 44.0, t::KEY_R, if on { t::ACCENT } else { t::TILE });
+                cx.c.rect(dx, y, dw, 44.0, t::KEY_R, if on { t::accent() } else { t::tile() });
                 cx.c.text(LETTERS[i], dx + dw / 2.0, y + (44.0 - ty::t_m().lh()) / 2.0, ty::t_m().center().color(if on { t::ON_ACCENT_LARGE } else { t::MUTED }));
                 cx.mark(format!("weekday:{}", SHORT[i].to_lowercase()), dx, y, dw, 44.0);
                 if cx.tap(dx, y, dw, 44.0) {
@@ -618,7 +618,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
                 cx.c.text(&upper(label), x + 8.0, y + (48.0 - ty::lab_m().lh()) / 2.0, ty::lab_m());
                 cx.c.text(&clock(*v), x + w / 2.0 + 10.0, y + (48.0 - fs.lh()) / 2.0, fs.center());
                 for (dx, step, word) in [(w - 108.0, -15i32, "minus"), (w - 52.0, 15, "plus")] {
-                    cx.c.outline(x + dx, y + 2.0, 44.0, 44.0, t::KEY_R, t::HAIR, t::OUTLINE);
+                    cx.c.outline(x + dx, y + 2.0, 44.0, 44.0, t::KEY_R, t::HAIR, t::outline());
                     cx.c.text(if step < 0 { "−" } else { "+" }, x + dx + 22.0, y + 2.0 + (44.0 - ty::t_l().lh()) / 2.0, ty::t_l().center());
                     cx.mark(format!("rest-{}:{word}", label.to_lowercase()), x + dx, y + 2.0, 44.0, 44.0);
                     if cx.tap(x + dx, y + 2.0, 44.0, 44.0) {
@@ -636,9 +636,9 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             for (k, (code, word)) in [("last", "After the last set"), ("every", "After every set"), ("off", "Never")].iter().enumerate() {
                 crate::workout::member(cx, x, y, w, rh, k == 0, k == 2);
                 let on = s.effort_prompt == *code;
-                cx.c.text(word, x + 18.0, y + (rh - ty::t_m().lh()) / 2.0, ty::t_m().semi().color(if on { t::ACCENT } else { t::INK }));
+                cx.c.text(word, x + 18.0, y + (rh - ty::t_m().lh()) / 2.0, ty::t_m().semi().color(if on { t::accent() } else { t::INK }));
                 if on {
-                    cx.c.icon("check", x + w - 24.0, y + rh / 2.0, 18.0, t::ACCENT);
+                    cx.c.icon("check", x + w - 24.0, y + rh / 2.0, 18.0, t::accent());
                 }
                 cx.mark(format!("effort:{code}"), x, y, w, rh);
                 if cx.tap(x, y, w, rh) {
@@ -666,7 +666,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             cx.c.text(&upper("At"), x + 8.0, y + (48.0 - ty::lab_m().lh()) / 2.0, ty::lab_m());
             cx.c.text(&hour_words(p.hour), x + w / 2.0 + 10.0, y + (48.0 - fs.lh()) / 2.0, fs.center());
             for (dx, step, word) in [(w - 108.0, 23u8, "minus"), (w - 52.0, 1, "plus")] {
-                cx.c.outline(x + dx, y + 2.0, 44.0, 44.0, t::KEY_R, t::HAIR, t::OUTLINE);
+                cx.c.outline(x + dx, y + 2.0, 44.0, 44.0, t::KEY_R, t::HAIR, t::outline());
                 cx.c.text(if word == "minus" { "−" } else { "+" }, x + dx + 22.0, y + 2.0 + (44.0 - ty::t_l().lh()) / 2.0, ty::t_l().center());
                 cx.mark(format!("reminder-hour:{word}"), x + dx, y + 2.0, 44.0, 44.0);
                 if cx.tap(x + dx, y + 2.0, 44.0, 44.0) {
@@ -694,7 +694,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
         }
     }
     if let Some(e) = &l.error {
-        y += cx.c.para(e, x + 8.0, y, w - 16.0, ty::b_m().color(t::ACCENT), 2) + 14.0;
+        y += cx.c.para(e, x + 8.0, y, w - 16.0, ty::b_m().color(t::accent()), 2) + 14.0;
     }
     y += 10.0;
     let effort = matches!(l.sheet, Some(Sheet::Effort));

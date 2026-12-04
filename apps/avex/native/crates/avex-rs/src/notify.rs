@@ -272,7 +272,7 @@ fn one(cx: &mut Ctx, col: &mut Col, r: &Row) -> Option<Act> {
     };
     let tx = col.x + TEXT_IN;
     let tw = col.w - TEXT_IN - end_w;
-    cx.c.icon(r.glyph, col.x + GLYPH / 2.0, y0 + title.lh() / 2.0, GLYPH, if r.hot { t::ACCENT } else { t::MUTED });
+    cx.c.icon(r.glyph, col.x + GLYPH / 2.0, y0 + title.lh() / 2.0, GLYPH, if r.hot { t::accent() } else { t::MUTED });
     col.y += cx.c.para(&r.title, tx, col.y, tw, title, 2);
     if !r.detail.is_empty() {
         col.y += 3.0;
@@ -299,7 +299,7 @@ fn one(cx: &mut Ctx, col: &mut Col, r: &Row) -> Option<Act> {
         }
         End::Chevron => cx.c.icon("chevron-right", right - 8.0, y0 + title.lh() / 2.0, 18.0, t::CAP),
         End::Word(w, hot) => {
-            let s = word.right().color(if *hot { t::ACCENT } else { t::CAP });
+            let s = word.right().color(if *hot { t::accent() } else { t::CAP });
             cx.c.text(&upper(w), right, y0 + (title.lh() - s.lh()) / 2.0, s);
         }
         End::None => {}

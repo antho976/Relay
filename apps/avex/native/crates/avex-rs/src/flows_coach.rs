@@ -181,7 +181,7 @@ fn the_block_line_follows_block_state() {
     assert_eq!(right, format!("Deload in {} weeks", b.weeks_to_deload));
     let cells = coach::block_cells(&d);
     assert_eq!(cells.len(), b.block.planned_weeks as usize);
-    assert_eq!(cells[b.block.week_index as usize - 1], crate::theme::ACCENT);
+    assert_eq!(cells[b.block.week_index as usize - 1], crate::theme::accent());
     // The deload week says so.
     let (a, _) = app_on(Source::CoachDemo(48, 2), TUE);
     let d = data(&a);
