@@ -356,6 +356,8 @@ pub enum Said {
     Redone(String),
     /// The store refused, in these words.
     Refused(String),
+    /// Every row of this kind went (this many of its counted table).
+    Cleared(relay_gym::avex::ClearKind, u32),
 }
 
 /// An import's result for the page: the summary of the store's report.
@@ -941,7 +943,10 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
         Cmd::ResetSettings(g) => a.reset_settings(*g, when.now).map_err(|e| format!("The settings were not reset: {}", words(e))),
         Cmd::ClearData(k) => {
             a.snapshot().map_err(|e| format!("Nothing was deleted: {}", words(e)))?;
-            a.clear_kind(*k, when.now).map(|_| ()).map_err(|e| format!("Nothing was deleted: {}", words(e)))
+            // Said on the answer, so the snackbar never says it went when the store refused.
+            let n = a.clear_kind(*k, when.now).map_err(|e| format!("Nothing was deleted: {}", words(e)))?;
+            wk.said = Some(Said::Cleared(*k, n));
+            Ok(())
         }
         Cmd::MoveDays(days) => a.move_days(*days, when.now).map_err(|e| format!("{}.", words(e))),
         Cmd::Rebuild(days, goal, exp, minutes, seed) => a

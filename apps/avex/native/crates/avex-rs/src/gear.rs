@@ -98,7 +98,7 @@ pub fn summary(gear: &Gear) -> String {
         [lo, .., hi] => format!("{} pairs, {} to {} lb", p.len(), trim_decimal(*lo), trim_decimal(*hi)),
     };
     let stack = match gear.stack_plates {
-        Some(n) => format!("{n} plates of {} lb", trim_decimal(gear.plate_lb)),
+        Some(n) => format!("{n} plate{} of {} lb", if n == 1 { "" } else { "s" }, trim_decimal(gear.plate_lb)),
         None => "stack not counted".into(),
     };
     format!("{pairs} · {stack}")
@@ -388,4 +388,14 @@ fn advice(cx: &mut Ctx, d: &CoachData, mut y: f32, tz: &jiff::tz::TimeZone, out:
         out.cmds.push(Cmd::GearNotNow);
     }
     y + h.max(kh) + 40.0
+}
+
+#[cfg(test)]
+mod one_plate {
+    #[test]
+    fn a_stack_of_one_reads_in_the_singular() {
+        let g = |n| super::summary(&relay_gym::gear::Gear { dumbbells_lb: vec![10.0], plate_lb: 15.0, stack_plates: Some(n) });
+        assert_eq!(g(1), "1 pair, 10 lb · 1 plate of 15 lb");
+        assert_eq!(g(16), "1 pair, 10 lb · 16 plates of 15 lb");
+    }
 }

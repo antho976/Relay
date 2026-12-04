@@ -681,7 +681,7 @@ fn each_export_is_written_into_the_data_folder_with_the_stores_rows() {
         let f = &files[0];
         let name = f.file_name().unwrap().to_string_lossy().into_owned();
         assert!(name.starts_with(prefix) && name.contains("2026-11-28"), "{name}");
-        assert!(t.a.snack.as_ref().is_some_and(|s| s.text.starts_with("Saved to ") && s.text.ends_with(&name)), "{mark}: the snackbar says where");
+        assert_eq!(t.a.snack.as_ref().map(|s| s.text.clone()), Some(format!("Saved to exports/{name}")), "{mark}: the snackbar says where, short");
         match prefix {
             "avex-backup-" => {
                 let copy = Avex::open(f).unwrap();
@@ -710,23 +710,24 @@ fn each_delete_asks_first_then_the_kind_is_gone_everywhere() {
     t.frame();
     let count = |t: &T, k: K| t.a.pdata.as_ref().unwrap().counts.iter().find(|c| c.0 == k).map(|c| c.1).unwrap();
     for (k, mark, title) in [
-        (K::Cardio, "clear:cardio", "Delete cardio?"),
-        (K::Workouts, "clear:workouts", "Delete workouts?"),
-        (K::Body, "clear:body", "Delete body?"),
-        (K::Photos, "clear:progress-photos", "Delete progress photos?"),
-        (K::Coach, "clear:coach-history", "Delete coach history?"),
+        (K::Cardio, "clear:cardio", "Delete every cardio session?"),
+        (K::Workouts, "clear:workouts", "Delete every workout?"),
+        (K::Body, "clear:body", "Delete body readings?"),
+        (K::Photos, "clear:progress-photos", "Delete every progress photo?"),
+        (K::Coach, "clear:coach-history", "Delete the coach's history?"),
     ] {
         let n = count(&t, k);
         assert!(n > 0, "the demo holds some {k:?}");
         t.tap(mark);
         assert!(matches!(t.a.settings.as_ref().and_then(|l| l.confirm.clone()), Some(crate::settings::Confirm::Clear(kk, nn)) if kk == k && nn == n), "{mark}");
-        let _ = title;
+        assert_eq!(crate::settings::clear_title(k), title);
         t.tap("Cancel");
         assert_eq!(d.store().clear_count(k).unwrap(), n, "Cancel deletes nothing");
         t.tap(mark);
         t.tap("Delete");
         t.frame();
         assert_eq!(d.store().clear_count(k).unwrap(), 0, "{k:?} went");
+        assert_eq!(t.a.snack.as_ref().map(|s| s.text.clone()), Some(crate::settings::Cat::cleared(k, n)), "said on the store's answer");
         assert_eq!(count(&t, k), 0, "{k:?}: the row's count follows");
     }
     // What Train draws follows: no last workout, no cardio this week.
@@ -769,4 +770,52 @@ fn erase_everything_asks_then_lands_on_the_first_run_with_a_copy_kept() {
     assert!(std::fs::read_dir(d.0.join("avex-backups")).unwrap().count() >= 1);
     // Nothing of the erased store can be put back from a snackbar left over.
     assert!(t.a.snack.is_none(), "{:?}", t.a.snack);
+}
+
+/// A delete the store refuses (no copy could be kept) says so, and no snackbar says it went.
+#[test]
+fn a_refused_delete_is_a_notice_not_a_deleted_snackbar() {
+    let d = Disk::new("clear-refused", 7);
+    // A file where the copies' folder goes: the copy, and so the delete, fails.
+    std::fs::write(d.0.join("avex-backups"), b"").unwrap();
+    let mut t = T::on(&d);
+    t.tap("settings");
+    t.frame();
+    let n = d.store().clear_count(relay_gym::avex::ClearKind::Cardio).unwrap();
+    t.tap("clear:cardio");
+    t.tap("Delete");
+    t.frame();
+    assert_eq!(d.store().clear_count(relay_gym::avex::ClearKind::Cardio).unwrap(), n, "nothing went");
+    assert!(t.a.notice.as_deref().is_some_and(|w| w.starts_with("Nothing was deleted")), "{:?}", t.a.notice);
+    assert!(t.a.snack.is_none(), "{:?}", t.a.snack);
+}
+
+/// An export that would be its header only is not offered: the row reads "None yet".
+#[test]
+fn an_empty_kind_offers_no_export() {
+    let d = Disk::new("export-empty", 8);
+    let mut t = T::on(&d);
+    let p = t.a.pdata.clone().unwrap();
+    assert_eq!(crate::settings::export_rows(crate::store::ExportKind::Workouts, &p), 0);
+    t.tap("settings");
+    t.frame();
+    t.a.reveal("export:full-backup");
+    t.frame();
+    assert!(t.has("export:full-backup"), "the backup is always offered");
+    for k in ["export:workouts", "export:cardio", "export:training-history"] {
+        assert!(!t.has(k), "{k} is not offered on an empty store");
+    }
+}
+
+/// Back on the import's summary closes it onto Train; it never leaves the app.
+#[test]
+fn back_closes_the_import_summary() {
+    let d = Disk::new("import-back", 7);
+    let mut t = T::on(&d);
+    t.a.imported = Some(crate::backup::Summary { workouts: 3, sets: 30, records: 2, volume: "12k lb".into(), since: None, lines: Vec::new() });
+    t.frame();
+    assert!(t.a.back(), "Back is taken, not handed to the system");
+    t.frame();
+    assert!(t.a.imported.is_none());
+    assert_eq!((t.a.page, t.a.tab), (Page::Tabs, Tab::Train));
 }
