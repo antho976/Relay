@@ -215,10 +215,10 @@ pub fn heat_words(days: &[Day]) -> String {
 
 fn heat_colour(h: Heat) -> crate::draw::Rgba {
     match h {
-        Heat::Lifted => t::ACCENT,
-        Heat::Cardio => t::ACCENT.mix(t::GROUND, 0.5),
+        Heat::Lifted => t::accent(),
+        Heat::Cardio => t::accent().mix(t::ground(), 0.5),
         Heat::Missed => t::CAP,
-        Heat::Rest => t::TRACK,
+        Heat::Rest => t::track(),
     }
 }
 

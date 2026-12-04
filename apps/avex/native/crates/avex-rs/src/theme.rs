@@ -5,26 +5,154 @@
 
 use crate::draw::{Rgba, Text, Weight};
 
-/// The page.
-pub const GROUND: Rgba = Rgba::hex(0x110F0C);
-/// Sheets and the drawer, a step up from the page.
-pub const SURFACE: Rgba = Rgba::hex(0x1A1613);
-/// Things you can tap that need a body (tiles), from the quieter up.
-pub const TILE: Rgba = Rgba::hex(0x221C16);
-pub const TILE2: Rgba = Rgba::hex(0x2A231C);
-/// Hairlines and outlined keys.
-pub const OUTLINE: Rgba = Rgba::hex(0x38302A);
-/// The empty part of a meter.
-pub const TRACK: Rgba = Rgba::hex(0x2A241E);
+// ── The palette: the accent and the theme, set at run time ─────────────────────────────────
+//
+// Appearance (`appearance.rs`) picks an accent (a preset, a custom colour, the app icon's own, or
+// none: monochrome) and a theme (Pearl, the warm near-black, or AMOLED, true black). Everything
+// that follows them is read through the functions below from one [`Palette`], set once at start
+// and again on each change ([`set_palette`]); the other colours are constants. Kept per thread:
+// the screen is drawn on one, and tests drawing side by side each keep their own.
+
+/// The default accent, Red (Kotlin's `DEFAULT_ACCENT`).
+pub const RED: Rgba = Rgba::hex(0xE23D3D);
+/// The dark ink on a light accent (red, ember); a dark accent takes white ([`ink_on`]).
+pub const ON_ACCENT_DARK: Rgba = Rgba::hex(0x0A0806);
+
+/// What the accent and the theme decide.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Palette {
+    /// The one accent: today, what is on, the data that matters.
+    pub accent: Rgba,
+    pub accent_wash: Rgba,
+    /// Words and glyphs on a filled accent.
+    pub on_accent: Rgba,
+    /// The accent as words on the page: the accent itself when it reads (4.5:1), else lifted toward
+    /// the ink until it does. Fills keep the accent.
+    pub accent_text: Rgba,
+    /// The page.
+    pub ground: Rgba,
+    /// Sheets and the drawer, a step up from the page.
+    pub surface: Rgba,
+    /// Things you can tap that need a body (tiles), from the quieter up.
+    pub tile: Rgba,
+    pub tile2: Rgba,
+    /// Hairlines and outlined keys.
+    pub outline: Rgba,
+    /// The empty part of a meter.
+    pub track: Rgba,
+}
+
+impl Palette {
+    /// The palette for an accent on Pearl or AMOLED (Kotlin `pearlColorScheme`'s steps).
+    pub fn new(accent: Rgba, amoled: bool) -> Palette {
+        let accent = Rgba([accent.0[0], accent.0[1], accent.0[2], 255]);
+        let (ground, surface, tile, tile2, outline, track) = if amoled {
+            (Rgba::hex(0x000000), Rgba::hex(0x0A0A0A), Rgba::hex(0x111111), Rgba::hex(0x1A1A1A), Rgba::hex(0x262626), Rgba::hex(0x161616))
+        } else {
+            (Rgba::hex(0x110F0C), Rgba::hex(0x1A1613), Rgba::hex(0x221C16), Rgba::hex(0x2A231C), Rgba::hex(0x38302A), Rgba::hex(0x2A241E))
+        };
+        Palette {
+            accent,
+            accent_wash: accent.a(0.15),
+            on_accent: ink_on(accent),
+            accent_text: readable_on(accent, ground, 4.5),
+            ground,
+            surface,
+            tile,
+            tile2,
+            outline,
+            track,
+        }
+    }
+}
+
+impl Default for Palette {
+    fn default() -> Palette {
+        Palette::new(RED, false)
+    }
+}
+
+thread_local! {
+    static PALETTE: std::cell::Cell<Palette> = std::cell::Cell::new(Palette::default());
+}
+
+/// The palette in force on this thread.
+pub fn palette() -> Palette {
+    PALETTE.with(|p| p.get())
+}
+
+/// Put `p` in force on this thread: every colour read after it follows.
+pub fn set_palette(p: Palette) {
+    PALETTE.with(|c| c.set(p));
+}
+
+pub fn accent() -> Rgba {
+    palette().accent
+}
+pub fn accent_wash() -> Rgba {
+    palette().accent_wash
+}
+pub fn on_accent() -> Rgba {
+    palette().on_accent
+}
+pub fn ground() -> Rgba {
+    palette().ground
+}
+pub fn surface() -> Rgba {
+    palette().surface
+}
+pub fn tile() -> Rgba {
+    palette().tile
+}
+pub fn tile2() -> Rgba {
+    palette().tile2
+}
+pub fn outline() -> Rgba {
+    palette().outline
+}
+pub fn track() -> Rgba {
+    palette().track
+}
+
+/// Words in the accent read at 4.5:1 whatever the accent: the canvas swaps the accent for its
+/// readable tint when it sets text ([`Palette::accent_text`]); any other colour is left as it is.
+pub fn text_colour(c: Rgba) -> Rgba {
+    let p = palette();
+    if c.0[..3] == p.accent.0[..3] && p.accent_text != p.accent { p.accent_text.a(c.0[3] as f32 / 255.0) } else { c }
+}
+
+/// WCAG relative luminance.
+pub fn luminance(c: Rgba) -> f64 {
+    let lin = |v: u8| {
+        let v = v as f64 / 255.0;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * lin(c.0[0]) + 0.7152 * lin(c.0[1]) + 0.0722 * lin(c.0[2])
+}
+
+/// The contrast ratio of two colours (1 to 21).
+pub fn contrast(a: Rgba, b: Rgba) -> f64 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// The ink on a filled accent: the dark ink where it reads at 4.5:1 (red, ember, the light
+/// presets), else whichever of it and white reads better (white on copper, gold, rust).
+pub fn ink_on(accent: Rgba) -> Rgba {
+    let (dark, white) = (contrast(ON_ACCENT_DARK, accent), contrast(Rgba::WHITE, accent));
+    if dark >= 4.5 || dark >= white { ON_ACCENT_DARK } else { Rgba::WHITE }
+}
+
+/// `c`, lifted toward the ink in tenths until it reads at `ratio` on `ground` (the ink at worst).
+pub fn readable_on(c: Rgba, ground: Rgba, ratio: f64) -> Rgba {
+    (0..=10).map(|k| c.mix(INK, k as f32 / 10.0)).find(|x| contrast(*x, ground) >= ratio).unwrap_or(INK)
+}
+
 pub const INK: Rgba = Rgba::hex(0xF2EFEA);
 pub const MUTED: Rgba = Rgba::hex(0xBFB6AA);
 /// Small labels and what is not chosen.
 pub const CAP: Rgba = Rgba::hex(0x958C80);
 pub const DIM: Rgba = Rgba::hex(0x6A6058);
-/// The one accent: today, what is on, the data that matters.
-pub const ACCENT: Rgba = Rgba::hex(0xE23D3D);
-pub const ACCENT_WASH: Rgba = Rgba::argb(0x26E23D3D);
-pub const ON_ACCENT: Rgba = Rgba::hex(0x0A0806);
 pub const GOLD: Rgba = Rgba::hex(0xE3B341);
 pub const GREEN: Rgba = Rgba::hex(0x5BC873);
 /// The warm-up's empty tick ring (Kotlin `OpenColors.Rule`).
@@ -141,9 +269,9 @@ mod tests {
 
     #[test]
     fn tokens_are_the_design_values() {
-        assert_eq!(GROUND.0, [0x11, 0x0F, 0x0C, 0xFF]);
-        assert_eq!(ACCENT.0, [0xE2, 0x3D, 0x3D, 0xFF]);
-        assert_eq!(ACCENT_WASH.0, [0xE2, 0x3D, 0x3D, 0x26]);
+        assert_eq!(ground().0, [0x11, 0x0F, 0x0C, 0xFF]);
+        assert_eq!(accent().0, [0xE2, 0x3D, 0x3D, 0xFF]);
+        assert_eq!(accent_wash().0, [0xE2, 0x3D, 0x3D, 0x26]);
         assert_eq!(SCRIM.0, [0, 0, 0, 0xB3]);
         assert_eq!(INK.0, [0xF2, 0xEF, 0xEA, 0xFF]);
         assert_eq!(CAP.0, [0x95, 0x8C, 0x80, 0xFF]);
@@ -173,5 +301,39 @@ mod tests {
         );
         assert_eq!(ty::lab_l().color, MUTED);
         assert_eq!(ty::aside().weight, Weight::Aside);
+    }
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+
+    #[test]
+    fn the_presets_take_the_ink_design_52_gives_them_and_words_always_read() {
+        // Red and ember: dark ink on the button; copper, gold, rust: white (design 52's previews).
+        for (hex, dark) in [(0xE23D3D, true), (0xD4761F, true), (0x8B5A35, false), (0x7A6435, false), (0x6B4535, false)] {
+            let p = Palette::new(Rgba::hex(hex), false);
+            assert_eq!(p.on_accent == ON_ACCENT_DARK, dark, "{hex:06X}");
+            assert!(contrast(p.accent_text, p.ground) >= 4.5, "{hex:06X} as words");
+            assert!(contrast(p.on_accent, p.accent) >= 3.0, "{hex:06X}'s ink on the button");
+        }
+        // Red reads as itself; copper is lifted for words and kept for fills.
+        let red = Palette::new(RED, false);
+        assert_eq!(red.accent_text, red.accent);
+        let copper = Palette::new(Rgba::hex(0x8B5A35), false);
+        assert_ne!(copper.accent_text, copper.accent);
+        assert_eq!(copper.accent, Rgba::hex(0x8B5A35));
+    }
+
+    #[test]
+    fn the_palette_is_set_per_thread_and_text_in_the_accent_follows() {
+        assert_eq!(accent(), RED);
+        set_palette(Palette::new(Rgba::hex(0x8B5A35), true));
+        assert_eq!((accent(), ground()), (Rgba::hex(0x8B5A35), Rgba::hex(0x000000)));
+        assert_eq!(text_colour(accent()), palette().accent_text);
+        assert_eq!(text_colour(INK), INK, "other colours are left alone");
+        assert_eq!(std::thread::spawn(accent).join().unwrap(), RED, "another thread keeps its own");
+        set_palette(Palette::default());
+        assert_eq!(text_colour(accent()), accent(), "red reads as itself");
     }
 }

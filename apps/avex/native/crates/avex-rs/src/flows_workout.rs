@@ -985,7 +985,7 @@ fn finishing_opens_the_summary_with_the_stores_totals_and_complete_lands_on_trai
     for (m, n) in &muscles {
         let c = crate::body::heat(Some(*m), &s.muscles);
         if *n == max {
-            assert_eq!(c, crate::theme::ACCENT);
+            assert_eq!(c, crate::theme::accent());
         } else {
             assert!(c.0[3] < 255 && c.0[3] > crate::body::heat(None, &s.muscles).0[3]);
         }

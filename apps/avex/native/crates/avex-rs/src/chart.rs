@@ -90,13 +90,13 @@ pub fn content(cx: &mut Ctx, name: &str, h: &[(LiftPoint, String)], top: f32) ->
         y += ch + gap;
         cx.c.text("solid = logged", x, y, small);
         // "┈ projected": the mono face has no ┈, so the dashes are drawn, a space before the word.
-        let ps = small.color(t::ACCENT);
+        let ps = small.color(t::accent());
         let pw = cx.c.measure("projected", ps);
         let sp = cx.c.measure(" ", ps);
         cx.c.text("projected", x + w, y, ps.right());
         let dw = cx.c.measure("m", ps);
         let dy = y + ps.lh() / 2.0;
-        cx.c.dashed(x + w - pw - sp - dw, dy, x + w - pw - sp, dy, 1.0, 1.2, 1.0, t::ACCENT);
+        cx.c.dashed(x + w - pw - sp - dw, dy, x + w - pw - sp, dy, 1.0, 1.2, 1.0, t::accent());
         y += small.lh() + gap;
     } else {
         y += cx.c.para("Log a couple of sessions to see the trend.", x, y, w, italic, 2) + gap;
@@ -117,7 +117,7 @@ pub fn content(cx: &mut Ctx, name: &str, h: &[(LiftPoint, String)], top: f32) ->
     let recent = &h[..h.len().min(5)];
     let ds = Text::new(14.0, t::INK).semi().line(20.0 / 14.0);
     let ms = mono(10.0, 13.0, 0.5, t::MUTED);
-    let vs = Text::new(14.0, t::ACCENT).semi().line(20.0 / 14.0).right();
+    let vs = Text::new(14.0, t::accent()).semi().line(20.0 / 14.0).right();
     for (i, (p, date)) in recent.iter().enumerate() {
         if i > 0 {
             y += 2.0;
@@ -179,7 +179,7 @@ fn chart(cx: &mut Ctx, volumes: &[f64], x: f32, y: f32, w: f32, h: f32) {
     let n = all.len();
     let step = w / (n - 1).max(1) as f32;
     let yf = |v: f64| h - ((v - lo) / range) as f32 * h;
-    let grid = t::OUTLINE.a(0.25);
+    let grid = t::outline().a(0.25);
     for f in [0.25, 0.5, 0.75] {
         cx.c.dashed(x, y + h * f, x + w, y + h * f, 4.0, 4.0, 1.0, grid);
     }
@@ -198,7 +198,7 @@ fn chart(cx: &mut Ctx, volumes: &[f64], x: f32, y: f32, w: f32, h: f32) {
     for (i, v) in proj.iter().enumerate() {
         let nx = x + (volumes.len() + i) as f32 * step;
         let ny = y + yf(*v);
-        cx.c.dashed(px, py, nx, ny, 2.9, 2.9, 2.5, t::ACCENT);
+        cx.c.dashed(px, py, nx, ny, 2.9, 2.9, 2.5, t::accent());
         (px, py) = (nx, ny);
     }
 }

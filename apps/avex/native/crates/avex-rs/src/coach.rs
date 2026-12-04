@@ -245,7 +245,7 @@ pub fn block_cells(d: &CoachData) -> Vec<Rgba> {
     let Some(b) = &d.block else { return Vec::new() };
     let n = b.block.planned_weeks.max(1);
     let at = if b.deload_running { n } else { b.block.week_index.clamp(1, n) };
-    (1..=n).map(|i| if i < at { t::INK } else if i == at { t::ACCENT } else { t::TRACK }).collect()
+    (1..=n).map(|i| if i < at { t::INK } else if i == at { t::accent() } else { t::track() }).collect()
 }
 
 /// The advice's headline and its one line: ("Buy 25 lb dumbbells", "Three lifts are past 20 reps
@@ -442,7 +442,7 @@ fn this_week(cx: &mut Ctx, col: &mut Col, d: &CoachData, tz: &jiff::tz::TimeZone
     let prior = num("volume_prior_week_lb").unwrap_or(0.0);
     if prior > 0.0 {
         let pct = ((vol - prior) / prior * 100.0).round() as i64;
-        let ss = ty::lab_m().color(if pct >= 0 { t::ACCENT } else { t::CAP });
+        let ss = ty::lab_m().color(if pct >= 0 { t::accent() } else { t::CAP });
         let word = if pct >= 0 { format!("{pct}% up") } else { format!("{}% down", -pct) };
         cx.c.text(&upper(&word), cols[1].x, sy, ss);
     }
@@ -501,7 +501,7 @@ fn change_block(cx: &mut Ctx, col: &mut Col, c: &CoachChange, d: &CoachData, out
         }
         // The lesson that explains it (design 48's `train--coach`: "How much work a muscle needs →").
         if let Some(l) = link {
-            let ls = ty::lab_m().size_to(12.0).color(t::ACCENT);
+            let ls = ty::lab_m().size_to(12.0).color(t::accent());
             let w = crate::academy::link(cx.c, l.title, col.x, ly, col.w - if undo { 96.0 } else { 0.0 }, ls, false);
             cx.mark(format!("lesson:{}", c.id), col.x, ly - 12.0, w, ls.lh() + 24.0);
             if cx.tap(col.x, ly - 12.0, w, ls.lh() + 24.0) {
@@ -524,8 +524,8 @@ fn change_block(cx: &mut Ctx, col: &mut Col, c: &CoachChange, d: &CoachData, out
         col.gap(14.0);
         let y = col.take(4.0);
         let f = watch_day(c, d.now) as f32 / WATCH_DAYS as f32;
-        cx.c.rect(col.x, y, col.w, 4.0, 2.0, t::TRACK);
-        cx.c.rect(col.x, y, col.w * f, 4.0, 2.0, t::ACCENT);
+        cx.c.rect(col.x, y, col.w, 4.0, 2.0, t::track());
+        cx.c.rect(col.x, y, col.w * f, 4.0, 2.0, t::accent());
     }
 }
 
@@ -542,11 +542,11 @@ fn chart(c: &mut Canvas, col: &mut Col, key: &str, v: &[f64]) {
         .enumerate()
         .map(|(i, x)| (i as f32 / (v.len() - 1) as f32, (0.85 - ((x - lo) / span) as f32 * 0.7).clamp(0.0, 1.0)))
         .collect();
-    c.stroke_path(key, &pts, x0, y, w, h, 2.0, t::ACCENT);
+    c.stroke_path(key, &pts, x0, y, w, h, 2.0, t::accent());
     let ls = ty::lab_s().center();
     for (i, p) in pts.iter().enumerate() {
         let (px, py) = (x0 + p.0 * w, y + p.1 * h);
-        c.circle(px, py, 4.0, t::ACCENT);
+        c.circle(px, py, 4.0, t::accent());
         c.text(&(i + 1).to_string(), px, y + h + 10.0, ls);
     }
     col.y += 10.0 + ls.lh();
@@ -572,7 +572,7 @@ fn score(c: &mut Canvas, col: &mut Col, d: &CoachData) {
     let mw = col.x + col.w - mx;
     let n = f.threshold.max(1);
     let lit = f.score.unwrap_or(0);
-    let cells: Vec<Rgba> = (0..n).map(|i| if i < lit { t::INK } else { t::TRACK }).collect();
+    let cells: Vec<Rgba> = (0..n).map(|i| if i < lit { t::INK } else { t::track() }).collect();
     kit::meter(c, mx, top + 14.0, mw, 4.0, 8.0, &cells);
     let line = fatigue_line(d);
     let h = c.para(&line, mx, top + 30.0, mw, ty::b_m().size_to(14.0).color(t::MUTED), 3);
@@ -622,7 +622,7 @@ fn readings(cx: &mut Ctx, col: &mut Col, d: &CoachData) {
         let w = col.w - 26.0 - 40.0;
         let mut y = y0 + cx.c.para(&c.name, x, y0, w, ns, 2);
         y += 2.0 + cx.c.para(&capital(&c.reading), x, y, w, rs, 2);
-        cx.c.circle(col.x + 7.0, y0 + ns.lh() / 2.0 + 4.0, 4.5, t::ACCENT);
+        cx.c.circle(col.x + 7.0, y0 + ns.lh() / 2.0 + 4.0, 4.5, t::accent());
         let fs = ty::h_s().size_to(26.0).right();
         cx.c.text(&c.points.to_string(), col.x + col.w, y0 + (y - y0 - fs.lh()) / 2.0, fs);
         col.y = y;
@@ -702,9 +702,9 @@ fn calls(w: &WeekReport) -> impl Iterator<Item = &CoachChange> {
 /// The outcome's colour on the record's bars and legend.
 fn outcome_colour(word: &str) -> Rgba {
     match word {
-        "Held" => t::ACCENT,
-        "On watch" => t::ACCENT.mix(t::GROUND, 0.6),
-        "Put back" => t::NAME_QUIET.mix(t::GROUND, 0.2),
+        "Held" => t::accent(),
+        "On watch" => t::accent().mix(t::ground(), 0.6),
+        "Put back" => t::NAME_QUIET.mix(t::ground(), 0.2),
         _ => t::DIM,
     }
 }
@@ -793,7 +793,7 @@ fn record(cx: &mut Ctx, col: &mut Col, d: &CoachData, l: &mut Local, tz: &jiff::
         col.para(cx.c, &short_reading(c), rs, 2);
         col.gap(10.0);
         let y = col.take(3.0);
-        let cells: Vec<Rgba> = (1..=WATCH_DAYS).map(|i| if i <= day { t::INK } else { t::TRACK }).collect();
+        let cells: Vec<Rgba> = (1..=WATCH_DAYS).map(|i| if i <= day { t::INK } else { t::track() }).collect();
         kit::meter(cx.c, col.x, y, col.w, 3.0, 6.0, &cells);
     }
 
@@ -841,8 +841,8 @@ fn tag(c: &mut Canvas, right: f32, y: f32, word: &str) -> f32 {
     let x = right - w;
     match word {
         "Held" => {
-            c.rect(x, y, w, h, 4.0, t::ACCENT);
-            c.text(&upper(word), x + 9.0, y + 5.0, s.color(t::ON_ACCENT));
+            c.rect(x, y, w, h, 4.0, t::accent());
+            c.text(&upper(word), x + 9.0, y + 5.0, s.color(t::on_accent()));
         }
         "Put back" => {
             c.outline(x, y, w, h, 4.0, t::HAIR, t::INK);

@@ -184,7 +184,7 @@ pub fn page(cx: &mut Ctx, l: &mut Local, out: &mut Out) -> f32 {
         let x = X + 8.0 + cw * k as f32 + cw * 0.17;
         let bw = cw * 0.66;
         let lastb = k + 1 == vals.len();
-        cx.c.rect(x, y + bh - h, bw, h, 3.0, if lastb { t::ACCENT } else { crate::profile::red_quiet() });
+        cx.c.rect(x, y + bh - h, bw, h, 3.0, if lastb { t::accent() } else { crate::profile::red_quiet() });
         cx.c.text(&format!("{}", v.round() as i64), x + bw / 2.0, y + bh - h - 18.0, ty::b_s().size_to(11.0).color(t::MUTED).center());
         if lastb {
             let d = last[k].date;
@@ -200,8 +200,8 @@ pub fn page(cx: &mut Ctx, l: &mut Local, out: &mut Out) -> f32 {
         cx.c.text(&upper("At your heaviest pair"), X, y, hs);
         cx.c.text(&upper(&format!("{} of {}", o.reached.min(o.line), o.line)), X + W, y + 1.0, lab.right());
         y += hs.lh() + 14.0;
-        cx.c.rect(X, y, W, 4.0, 2.0, t::TRACK);
-        cx.c.rect(X, y, W * (o.reached as f32 / o.line as f32).min(1.0), 4.0, 2.0, t::ACCENT);
+        cx.c.rect(X, y, W, 4.0, 2.0, t::track());
+        cx.c.rect(X, y, W * (o.reached as f32 / o.line as f32).min(1.0), 4.0, 2.0, t::accent());
         y += 4.0 + 14.0;
         let words = if o.is_outgrown() {
             format!("Outgrown: {} reps with room on every set, {} workouts running. The gear advice reads it next.", o.line, number(o.running))
@@ -214,7 +214,7 @@ pub fn page(cx: &mut Ctx, l: &mut Local, out: &mut Out) -> f32 {
         };
         y += cx.c.para(&words, X, y, W, ty::b_l().size_to(16.0).color(t::MUTED), 3) + 12.0;
         if let Some(lsn) = relay_gym::academy::lesson(relay_gym::academy::GEAR_BUY) {
-            let ls = ty::lab_m().color(t::ACCENT);
+            let ls = ty::lab_m().color(t::accent());
             let w = crate::academy::link(cx.c, lsn.title, X, y, W, ls, false);
             cx.mark("lesson:buy-heavier", X, y - 12.0, w, ls.lh() + 24.0);
             if cx.tap(X, y - 12.0, w, ls.lh() + 24.0) {

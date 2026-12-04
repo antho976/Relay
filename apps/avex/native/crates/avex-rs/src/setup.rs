@@ -68,8 +68,8 @@ pub enum Act {
 /// The step meter and its line: "1 of 2 · then your week and gear".
 fn meter(cx: &mut Ctx, col: &mut Col, step: usize, words: &str) {
     let cells = [
-        if step >= 1 { t::ACCENT } else { t::TRACK },
-        if step >= 2 { t::ACCENT } else { t::TRACK },
+        if step >= 1 { t::accent() } else { t::track() },
+        if step >= 2 { t::accent() } else { t::track() },
     ];
     let y = col.take(4.0);
     kit::meter(cx.c, col.x, y, col.w, 4.0, 4.0, &cells);
@@ -84,10 +84,10 @@ fn card(cx: &mut Ctx, col: &mut Col, name: &str, title: &str, line: &str, on: bo
     let h = pad * 2.0 + ty::t_m().lh() + 6.0 + ty::b_m().lh();
     let y = col.take(h);
     if on {
-        cx.c.rect(col.x, y, col.w, h, 12.0, t::ACCENT_WASH);
-        cx.c.outline(col.x, y, col.w, h, 12.0, 1.5, t::ACCENT);
+        cx.c.rect(col.x, y, col.w, h, 12.0, t::accent_wash());
+        cx.c.outline(col.x, y, col.w, h, 12.0, 1.5, t::accent());
     } else {
-        cx.c.outline(col.x, y, col.w, h, 12.0, 1.0, t::OUTLINE);
+        cx.c.outline(col.x, y, col.w, h, 12.0, 1.0, t::outline());
     }
     cx.c.text(title, col.x + pad, y + pad, ty::t_m());
     cx.c.text(line, col.x + pad, y + pad + ty::t_m().lh() + 6.0, ty::b_m().color(t::MUTED));
@@ -134,7 +134,7 @@ pub fn history(cx: &mut Ctx, f: &Form, notice: Option<&str>) -> (f32, Option<Act
     }
     if let Some(n) = notice {
         col.gap(gap::LINES);
-        col.para(cx.c, n, ty::b_s().color(t::ACCENT), 5);
+        col.para(cx.c, n, ty::b_s().color(t::accent()), 5);
     }
     (col.y + 24.0, act)
 }
@@ -211,11 +211,11 @@ pub fn page(cx: &mut Ctx, s: &today::Setup, f: &Form, notice: Option<&str>) -> (
                 DAY_D,
                 DAY_D / 2.0,
                 t::HAIR,
-                t::OUTLINE.mix(t::CAP, 0.35),
+                t::outline().mix(t::CAP, 0.35),
             );
         }
         let lt = ty::t_s()
-            .color(if on { t::GROUND } else { t::MUTED })
+            .color(if on { t::ground() } else { t::MUTED })
             .center();
         cx.c.text(l, x + DAY_D / 2.0, top + (DAY_D - lt.lh()) / 2.0, lt);
         // A 44-unit target round each.
@@ -268,7 +268,7 @@ pub fn page(cx: &mut Ctx, s: &today::Setup, f: &Form, notice: Option<&str>) -> (
     }
     if let Some(n) = notice {
         col.gap(gap::LINES);
-        col.para(cx.c, n, ty::b_s().color(t::ACCENT), 3);
+        col.para(cx.c, n, ty::b_s().color(t::accent()), 3);
     }
     (col.y + 24.0, act)
 }

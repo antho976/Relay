@@ -100,7 +100,7 @@ pub fn tabs(cx: &mut Ctx, x: f32, y: f32, words: &[&str], on: usize, mark: &str)
         let ww = cx.c.measure(&word, s);
         cx.c.text(&word, tx, y, s.color(if i == on { t::INK } else { t::MUTED }));
         if i == on {
-            cx.c.rect(tx, y + s.lh() + 8.0, ww, 2.0, 0.0, t::ACCENT);
+            cx.c.rect(tx, y + s.lh() + 8.0, ww, 2.0, 0.0, t::accent());
         }
         // Each word is a 48-unit target (padding 10 and 6, grown by the slop).
         let r = [tx - 12.0, y - 20.0, ww + 24.0, h + 40.0];
@@ -141,7 +141,7 @@ pub fn delta_bars(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, deltas: &[Opti
         let v = *v as f32;
         let bx = x + i as f32 * (bw + gap);
         let col = if Some(i) == lit {
-            t::ACCENT
+            t::accent()
         } else if v < 0.0 {
             t::BAR_DOWN
         } else {

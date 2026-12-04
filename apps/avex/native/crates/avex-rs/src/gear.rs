@@ -127,7 +127,7 @@ pub const PLATES_FIELD: &str = "plates";
 /// The advice's lesson, "When to buy heavier", as a link in the accent. Returns its height.
 fn lesson_link(cx: &mut Ctx, y: f32, out: &mut Out) -> f32 {
     let Some(l) = relay_gym::academy::lesson(relay_gym::academy::GEAR_BUY) else { return 0.0 };
-    let ls = ty::lab_m().size_to(12.0).color(t::ACCENT);
+    let ls = ty::lab_m().size_to(12.0).color(t::accent());
     let w = crate::academy::link(cx.c, l.title, X, y, W, ls, false);
     cx.mark("lesson:buy-heavier", X, y - 12.0, w, ls.lh() + 24.0);
     if cx.tap(X, y - 12.0, w, ls.lh() + 24.0) {
@@ -166,7 +166,7 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
     y = stack(cx, d, l, y, out);
     if let Some(e) = &l.error {
         y += 12.0;
-        y += cx.c.para(e, X, y, W, ty::b_m().color(t::ACCENT), 2);
+        y += cx.c.para(e, X, y, W, ty::b_m().color(t::accent()), 2);
     }
     y += 40.0;
     advice(cx, d, y, tz, out)
@@ -184,7 +184,7 @@ fn dumbbells(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut O
     let tag_room = if slots.iter().any(|s| s.state == SlotState::Advised) { kit::tag_h() + 8.0 } else { 0.0 };
     let max_head = 34.0;
     let rail = y + tag_room + max_head + 3.0;
-    cx.c.rect(X, rail, W, 2.0, 1.0, t::TRACK);
+    cx.c.rect(X, rail, W, 2.0, 1.0, t::track());
     let fig = ty::h_s().size_to(if n > 8 { 16.0 } else { 19.0 });
     for (i, s) in slots.iter().enumerate() {
         let mx = X + sw * (i as f32 + 0.5);
@@ -192,7 +192,7 @@ fn dumbbells(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut O
         let hh = 14.0 + (max_head - 14.0) * f;
         let gw = (sw - 8.0).min(46.0);
         bell(cx, mx, rail - 1.0, gw, hh, s.state);
-        let c = match s.state { SlotState::Owned => t::INK, SlotState::Missing => t::DIM, SlotState::Advised => t::ACCENT };
+        let c = match s.state { SlotState::Owned => t::INK, SlotState::Missing => t::DIM, SlotState::Advised => t::accent() };
         cx.c.text(&trim_decimal(s.lb), mx, rail + 10.0, fig.color(c).center());
         if s.state == SlotState::Advised {
             let tw = kit::tag_w(cx.c, "Next");
@@ -218,13 +218,13 @@ fn dumbbells(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut O
         kit::caret(cx, "", X + w, ty0, fs.lh(), fs);
         let us = ty::b_m().color(t::MUTED);
         cx.c.text("lb", X + w + 10.0, ty0 + cx.c.baseline(fs) - cx.c.baseline(us), us);
-        cx.c.text(&upper("Enter adds it"), X + W, y + (row_h - ls.lh()) / 2.0, ls.right().color(t::ACCENT));
-        cx.c.rect(X, y + row_h - 1.0, W, 1.0, 0.0, t::ACCENT);
+        cx.c.text(&upper("Enter adds it"), X + W, y + (row_h - ls.lh()) / 2.0, ls.right().color(t::accent()));
+        cx.c.rect(X, y + row_h - 1.0, W, 1.0, 0.0, t::accent());
     } else {
         let (px, py) = (X + 6.0, y + row_h / 2.0);
-        cx.c.rect(px - 6.0, py - 0.9, 12.0, 1.8, 0.9, t::ACCENT);
-        cx.c.rect(px - 0.9, py - 6.0, 1.8, 12.0, 0.9, t::ACCENT);
-        cx.c.text(&upper("Add a pair"), X + 22.0, y + (row_h - ls.lh()) / 2.0, ls.color(t::ACCENT));
+        cx.c.rect(px - 6.0, py - 0.9, 12.0, 1.8, 0.9, t::accent());
+        cx.c.rect(px - 0.9, py - 6.0, 1.8, 12.0, 0.9, t::accent());
+        cx.c.text(&upper("Add a pair"), X + 22.0, y + (row_h - ls.lh()) / 2.0, ls.color(t::accent()));
     }
     cx.mark("add-pair", X, y, W, row_h);
     kit::field(cx, PAIR_FIELD, [X, y, W, row_h], "", kit::Kb::Text);
@@ -250,12 +250,12 @@ fn bell(cx: &mut Ctx, mx: f32, base: f32, gw: f32, hh: f32, s: SlotState) {
     let handle_y = base - hh / 2.0 - 1.25;
     match s {
         SlotState::Owned => {
-            cx.c.rect(lx + hw, handle_y, gw - 2.0 * hw, 2.5, 1.0, t::ACCENT.mix(t::GROUND, 0.25));
-            cx.c.rect(lx, top, hw, hh, 2.0, t::ACCENT);
-            cx.c.rect(rx, top, hw, hh, 2.0, t::ACCENT);
+            cx.c.rect(lx + hw, handle_y, gw - 2.0 * hw, 2.5, 1.0, t::accent().mix(t::ground(), 0.25));
+            cx.c.rect(lx, top, hw, hh, 2.0, t::accent());
+            cx.c.rect(rx, top, hw, hh, 2.0, t::accent());
         }
         SlotState::Missing | SlotState::Advised => {
-            let c = if s == SlotState::Advised { t::ACCENT } else { t::OUTLINE.mix(t::CAP, 0.2) };
+            let c = if s == SlotState::Advised { t::accent() } else { t::outline().mix(t::CAP, 0.2) };
             let wgt = if s == SlotState::Advised { 1.5 } else { t::HAIR };
             cx.c.rect(lx + hw, handle_y + 0.5, gw - 2.0 * hw, 1.5, 0.5, c);
             cx.c.outline(lx, top, hw, hh, 2.0, wgt, c);
@@ -280,7 +280,7 @@ fn stack(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut Out) 
         let w = cx.c.text(&text, X, y, fs);
         kit::caret(cx, "", X + w, y, fs.lh(), fs);
         cx.c.text(&format!("plates of {} lb", trim_decimal(plate)), X + w + 10.0, y + cx.c.baseline(fs) - cx.c.baseline(us), us);
-        cx.c.text(&upper("1 to 40, then Enter"), X + W, y + (fs.lh() - ls.lh()) / 2.0, ls.right().color(t::ACCENT));
+        cx.c.text(&upper("1 to 40, then Enter"), X + W, y + (fs.lh() - ls.lh()) / 2.0, ls.right().color(t::accent()));
     } else if let Some(n) = d.gear.stack_plates {
         let w = cx.c.text(&trim_decimal(n as f64 * plate), X, y, fs);
         cx.c.text("lb at the top", X + w + 8.0, y + cx.c.baseline(fs) - cx.c.baseline(us), us);
@@ -292,8 +292,8 @@ fn stack(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut Out) 
     y += fs.lh() + 12.0;
     // The plates, one cell each; uncounted, a dozen empty ones.
     let cells: Vec<Rgba> = match shown {
-        Some(n) if n > 0 => vec![t::ACCENT; n.min(40) as usize],
-        _ => vec![t::TRACK; 12],
+        Some(n) if n > 0 => vec![t::accent(); n.min(40) as usize],
+        _ => vec![t::track(); 12],
     };
     let gap = if cells.len() > 24 { 2.0 } else { 3.0 };
     let cw = (W - gap * (cells.len() as f32 - 1.0)) / cells.len() as f32;
@@ -331,7 +331,7 @@ fn advice(cx: &mut Ctx, d: &CoachData, mut y: f32, tz: &jiff::tz::TimeZone, out:
     let lab = ty::lab_m();
     let from_pass = d.advice_change.is_some();
     let right = match (&d.advice, from_pass) { (None, _) => "", (_, true) => "From Monday's pass", _ => "Read today" };
-    y += heading(cx, y, "Coach advice", right, if from_pass { t::ACCENT } else { t::CAP }) + 16.0;
+    y += heading(cx, y, "Coach advice", right, if from_pass { t::accent() } else { t::CAP }) + 16.0;
     let Some(a) = &d.advice else {
         let (head, why) = no_advice(d.quiet_until, tz);
         y += cx.c.para(&head, X, y, W, ty::h_m().color(t::DIM), 1) + 8.0;

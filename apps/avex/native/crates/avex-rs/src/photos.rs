@@ -238,6 +238,8 @@ pub struct Loader {
     cover_done: Arc<Mutex<Option<CoverGot>>>,
     /// Why the last cover picked was not kept, for the page's notice; taken once.
     pub cover_note: Option<String>,
+    /// A cover job is out (a new cover over one that shows keeps `Shown` meanwhile).
+    cover_pending: bool,
 }
 
 impl Loader {
@@ -283,7 +285,7 @@ impl Loader {
 
     /// Whether a cover is being read or replaced (the page keeps what it showed meanwhile).
     pub fn cover_busy(&self) -> bool {
-        self.cover == Cover::Busy
+        self.cover == Cover::Busy || self.cover_pending
     }
 
     /// A photo picked for the cover: checked, copied over `avatar.jpg` and decoded on its own
@@ -294,6 +296,7 @@ impl Loader {
         if !matches!(self.cover, Cover::Shown(_)) {
             self.cover = Cover::Busy;
         }
+        self.cover_pending = true;
         self.cover_job(move || CoverGot::Set(bring_in_cover(&dir, &from)));
         true
     }
@@ -313,6 +316,7 @@ impl Loader {
         let mut any_cover = false;
         if let Some(got) = cover {
             any_cover = true;
+            self.cover_pending = false;
             let px = match got {
                 CoverGot::Read(p) => p,
                 CoverGot::Set(Ok(p)) => Some(p),

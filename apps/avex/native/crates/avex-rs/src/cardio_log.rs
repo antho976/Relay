@@ -252,10 +252,10 @@ fn chip_w(cx: &mut Ctx, words: &str) -> f32 { cx.c.measure(words, chip_style()) 
 fn chip(cx: &mut Ctx, x: f32, y: f32, words: &str, on: bool, mark: &str) -> (f32, bool) {
     let w = chip_w(cx, words);
     if on {
-        cx.c.rect(x, y, w, CHIP_H, t::KEY_R, t::ACCENT.mix(t::SURFACE, 0.78));
-        cx.c.outline(x, y, w, CHIP_H, t::KEY_R, 1.5, t::ACCENT);
+        cx.c.rect(x, y, w, CHIP_H, t::KEY_R, t::accent().mix(t::surface(), 0.78));
+        cx.c.outline(x, y, w, CHIP_H, t::KEY_R, 1.5, t::accent());
     } else {
-        cx.c.outline(x, y, w, CHIP_H, t::KEY_R, t::HAIR, t::OUTLINE.mix(t::CAP, 0.35));
+        cx.c.outline(x, y, w, CHIP_H, t::KEY_R, t::HAIR, t::outline().mix(t::CAP, 0.35));
     }
     if cx.pressed(x, y, w, CHIP_H) {
         cx.c.rect(x, y, w, CHIP_H, t::KEY_R, t::WASH);
@@ -309,7 +309,7 @@ fn field(cx: &mut Ctx, s: &mut Sheet, id: &str, r: [f32; 4], unit: &str, hint: &
         *v = cx.focus.text.clone();
     }
     let value = s.slot(id).cloned().unwrap_or_default();
-    cx.c.outline(r[0], r[1], r[2], r[3], t::KEY_R, t::HAIR, if editing { t::ACCENT } else { t::OUTLINE.mix(t::CAP, 0.35) });
+    cx.c.outline(r[0], r[1], r[2], r[3], t::KEY_R, t::HAIR, if editing { t::accent() } else { t::outline().mix(t::CAP, 0.35) });
     let vs = ty::b_l().size_to(17.0);
     let ty0 = r[1] + (r[3] - vs.lh()) / 2.0;
     let uw = if unit.is_empty() { 0.0 } else { cx.c.measure(&upper(unit), ty::lab_m()) + 12.0 };
@@ -398,7 +398,7 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, today: Date, foot: f32) -> Option<Act>
     let mut act = None;
     let h = height(cx, s);
     let top = crate::workout::sheet_frame(cx, h, foot, 1.0);
-    cx.c.rect(WIDTH / 2.0 - 18.0, top + 10.0, 36.0, 4.0, 2.0, t::OUTLINE);
+    cx.c.rect(WIDTH / 2.0 - 18.0, top + 10.0, 36.0, 4.0, 2.0, t::outline());
     let mut y = top + 28.0;
     let title = ty::h_l().size_to(34.0);
     let words = if s.edit.is_some() { format!("Edit {}", s.kind.name().to_lowercase()) } else { "Log cardio".into() };
@@ -464,7 +464,7 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, today: Date, foot: f32) -> Option<Act>
         let fw = cx.c.measure(&shown, fig);
         let fx = X + W - uw - fw;
         let fy = y + 30.0 - cx.c.baseline(fig) - 2.0;
-        cx.c.text(&shown, fx, fy, fig.color(if editing { t::ACCENT } else { t::INK }));
+        cx.c.text(&shown, fx, fy, fig.color(if editing { t::accent() } else { t::INK }));
         cx.c.text(" min", X + W - uw, fy + cx.c.baseline(fig) - cx.c.baseline(unit), unit);
         if editing {
             kit::caret(cx, &s.duration.clone(), fx, fy, fig.lh(), fig);
@@ -547,14 +547,14 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, today: Date, foot: f32) -> Option<Act>
         y += FIELD_H + 16.0;
     }
     if let Some(e) = &s.error {
-        cx.c.text_fit(e, X, y, W, ty::b_m().size_to(14.0).color(t::ACCENT));
+        cx.c.text_fit(e, X, y, W, ty::b_m().size_to(14.0).color(t::accent()));
         y += 26.0;
     }
     // The one commit, in the accent.
     let bh = 52.0;
     let ks = ty::t_m().size_to(17.0).semi().center();
-    cx.c.rect(X, y, W, bh, t::KEY_R, if cx.pressed(X, y, W, bh) { t::ACCENT.mix(t::GROUND, 0.15) } else { t::ACCENT });
-    cx.c.text(&s.commit_words(), X + W / 2.0, y + (bh - ks.lh()) / 2.0, ks.color(t::ON_ACCENT));
+    cx.c.rect(X, y, W, bh, t::KEY_R, if cx.pressed(X, y, W, bh) { t::accent().mix(t::ground(), 0.15) } else { t::accent() });
+    cx.c.text(&s.commit_words(), X + W / 2.0, y + (bh - ks.lh()) / 2.0, ks.color(t::on_accent()));
     cx.mark("c-save", X, y, W, bh);
     if cx.tap(X, y, W, bh) {
         act = Some(Act::Save);

@@ -181,7 +181,7 @@ fn the_block_line_follows_block_state() {
     assert_eq!(right, format!("Deload in {} weeks", b.weeks_to_deload));
     let cells = coach::block_cells(&d);
     assert_eq!(cells.len(), b.block.planned_weeks as usize);
-    assert_eq!(cells[b.block.week_index as usize - 1], crate::theme::ACCENT);
+    assert_eq!(cells[b.block.week_index as usize - 1], crate::theme::accent());
     // The deload week says so.
     let (a, _) = app_on(Source::CoachDemo(48, 2), TUE);
     let d = data(&a);
@@ -634,8 +634,9 @@ fn back_from_gear_returns_where_it_was_opened() {
     assert_eq!(a.page, Page::Settings);
     assert!(a.back());
     assert_eq!(a.page, Page::Tabs);
-    // From Train's advice row: back to the tabs.
-    tap_mark(&mut a, &mut now, "advice");
+    // From the tabs (Profile's wrench): back to them.
+    a.open_gear();
+    a.frame(now);
     assert_eq!(a.page, Page::Gear);
     assert!(a.back());
     assert_eq!(a.page, Page::Tabs);

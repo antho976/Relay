@@ -119,7 +119,7 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, bottom: f32) -> Option<Act> {
         + ty::t_m().size_to(16.0).lh() + 20.0 + 52.0 + 28.0;
     let top = crate::workout::sheet_frame(cx, h, bottom, 1.0);
     let mut act = None;
-    cx.c.rect(WIDTH / 2.0 - 18.0, top + 10.0, 36.0, 4.0, 2.0, t::OUTLINE);
+    cx.c.rect(WIDTH / 2.0 - 18.0, top + 10.0, 36.0, 4.0, 2.0, t::outline());
     let mut y = top + 32.0;
     cx.c.text("Today's check-in", X, y, title);
     y += title.lh() + 6.0;
@@ -134,11 +134,11 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, bottom: f32) -> Option<Act> {
         y += q.lh() + 22.0;
         // The track, filled to the thumb.
         let ty0 = y;
-        cx.c.rect(X, ty0 - 1.0, W, 2.0, 1.0, t::TRACK);
+        cx.c.rect(X, ty0 - 1.0, W, 2.0, 1.0, t::track());
         if let Some(v) = v {
             let tx = X + W * (v - 1) as f32 / 4.0;
-            cx.c.rect(X, ty0 - 1.0, tx - X, 2.0, 1.0, t::ACCENT);
-            cx.c.circle(tx, ty0, THUMB + 2.0, t::ACCENT);
+            cx.c.rect(X, ty0 - 1.0, tx - X, 2.0, 1.0, t::accent());
+            cx.c.circle(tx, ty0, THUMB + 2.0, t::accent());
             cx.c.circle(tx, ty0, THUMB - 0.5, t::INK);
         }
         let band = [X - 12.0, ty0 - BAND, W + 24.0, 2.0 * BAND];
@@ -174,7 +174,7 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, bottom: f32) -> Option<Act> {
     let (sw, sh) = (42.0, 24.0);
     let sx = X + W - sw;
     let sy = y + (ts.lh() + 4.0 + sub.lh() - sh) / 2.0;
-    cx.c.rect(sx, sy, sw, sh, sh / 2.0, if s.sick { t::ACCENT } else { t::TILE2 });
+    cx.c.rect(sx, sy, sw, sh, sh / 2.0, if s.sick { t::accent() } else { t::tile2() });
     cx.c.circle(if s.sick { sx + sw - sh / 2.0 } else { sx + sh / 2.0 }, sy + sh / 2.0, 9.0, if s.sick { t::INK } else { t::MUTED });
     let row = [X, y - 8.0, W, ts.lh() + 4.0 + sub.lh() + 16.0];
     cx.mark("unwell", row[0], row[1], row[2], row[3]);
@@ -192,7 +192,7 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, bottom: f32) -> Option<Act> {
     if editing {
         s.weight = cx.focus.text.clone();
     }
-    cx.c.outline(fx, y, fw, fh, t::KEY_R, t::HAIR, if editing { t::ACCENT } else { t::OUTLINE.mix(t::CAP, 0.35) });
+    cx.c.outline(fx, y, fw, fh, t::KEY_R, t::HAIR, if editing { t::accent() } else { t::outline().mix(t::CAP, 0.35) });
     let vs = ty::b_l().size_to(16.0);
     if s.weight.is_empty() && !editing {
         cx.c.text("Optional", fx + 12.0, y + (fh - vs.lh()) / 2.0, vs.color(t::DIM));
@@ -214,10 +214,10 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, bottom: f32) -> Option<Act> {
     let ls = ty::t_m().size_to(16.0).color(t::INK);
     match &s.error {
         Some(e) => {
-            cx.c.text(e, X, y, ls.color(t::ACCENT));
+            cx.c.text(e, X, y, ls.color(t::accent()));
         }
         None => {
-            cx.c.circle(X + 5.0, y + ls.lh() / 2.0, 4.5, t::ACCENT);
+            cx.c.circle(X + 5.0, y + ls.lh() / 2.0, 4.5, t::accent());
             let line = if s.line.is_empty() { "Today: reading…" } else { s.line.as_str() };
             cx.c.text(line, X + 18.0, y, ls);
         }
@@ -226,7 +226,7 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, bottom: f32) -> Option<Act> {
     // Later and Save: the sheet's single commit takes the accent.
     let bh = 52.0;
     let lw = 78.0;
-    cx.c.outline(X, y, lw, bh, t::KEY_R, t::HAIR, t::OUTLINE.mix(t::CAP, 0.35));
+    cx.c.outline(X, y, lw, bh, t::KEY_R, t::HAIR, t::outline().mix(t::CAP, 0.35));
     let ks = ty::t_m().semi().center();
     cx.c.text("Later", X + lw / 2.0, y + (bh - ks.lh()) / 2.0, ks);
     cx.mark("later", X, y, lw, bh);
@@ -235,8 +235,8 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, bottom: f32) -> Option<Act> {
     }
     let sx = X + lw + 10.0;
     let sw = W - lw - 10.0;
-    cx.c.rect(sx, y, sw, bh, t::KEY_R, if cx.pressed(sx, y, sw, bh) { t::ACCENT.mix(t::GROUND, 0.15) } else { t::ACCENT });
-    cx.c.text("Save", sx + sw / 2.0, y + (bh - ks.lh()) / 2.0, ks.color(t::ON_ACCENT));
+    cx.c.rect(sx, y, sw, bh, t::KEY_R, if cx.pressed(sx, y, sw, bh) { t::accent().mix(t::ground(), 0.15) } else { t::accent() });
+    cx.c.text("Save", sx + sw / 2.0, y + (bh - ks.lh()) / 2.0, ks.color(t::on_accent()));
     cx.mark("save", sx, y, sw, bh);
     if cx.tap(sx, y, sw, bh) {
         act = Some(Act::Save);

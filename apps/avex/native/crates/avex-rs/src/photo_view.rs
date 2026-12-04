@@ -32,7 +32,7 @@ impl Default for Compare {
 
 /// A picture fitted whole in the box (letterboxed), or the dark tile while it loads.
 fn fitted(cx: &mut Ctx, photos: &mut crate::photos::Loader, p: &Photo, x: f32, y: f32, w: f32, h: f32) {
-    cx.c.rect(x, y, w, h, 8.0, t::TILE);
+    cx.c.rect(x, y, w, h, 8.0, t::tile());
     if photos.want(cx.c, &p.file_name) {
         cx.c.image_cover(&crate::photos::key(&p.file_name), x, y, w, h, 8.0, Rgba::WHITE);
     } else {
@@ -106,7 +106,7 @@ pub fn compare(cx: &mut Ctx, tn: Option<&ThenAndNow>, c: &mut Compare, photos: &
     cx.c.pop_clip();
     cx.c.rect(cut - 1.0, y, 2.0, h, 0.0, t::INK);
     cx.c.circle(cut, y + h / 2.0, 14.0, t::INK);
-    cx.c.icon("swap", cut, y + h / 2.0, 16.0, t::GROUND);
+    cx.c.icon("swap", cut, y + h / 2.0, 16.0, t::ground());
     y += h + 14.0;
     let then = format!("Then · {}", photo_date(tn.then.date));
     let now = format!("Now · {}", photo_date(tn.now.date));

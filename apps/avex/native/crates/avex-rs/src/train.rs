@@ -114,7 +114,7 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     }
     if let Some(n) = notice {
         col.gap(gap::ANSWER);
-        col.para(cx.c, n, ty::b_s().color(t::ACCENT), 3);
+        col.para(cx.c, n, ty::b_s().color(t::accent()), 3);
     }
 
     // This week.
@@ -179,13 +179,13 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     }
     if !d.recent.is_empty() {
         col.gap(14.0);
-        let ls = ty::lab_l().color(t::ACCENT);
+        let ls = ty::lab_l().color(t::accent());
         // Geist Mono has no →: the arrow is the drawn glyph.
         let words = "ALL HISTORY";
         let ww = cx.c.measure(words, ls) + 8.0 + 14.0;
         let y = col.take(ls.lh());
         cx.c.text(words, col.x, y, ls);
-        cx.c.icon("arrow-right", col.x + ww - 7.0, y + ls.lh() / 2.0, 14.0, t::ACCENT);
+        cx.c.icon("arrow-right", col.x + ww - 7.0, y + ls.lh() / 2.0, 14.0, t::accent());
         cx.mark("all-history", col.x - 8.0, y - 14.0, ww + 16.0, ls.lh() + 28.0);
         if cx.tap(col.x - 8.0, y - 14.0, ww + 16.0, ls.lh() + 28.0) {
             act = Some(Act::History);
@@ -196,13 +196,13 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
 
 fn day_mark(c: &mut Canvas, x: f32, y: f32, mark: Mark) {
     match mark {
-        Mark::Trained => c.circle(x, y, 6.0, t::ACCENT),
-        Mark::Today => c.outline(x - 8.0, y - 8.0, 16.0, 16.0, 8.0, 2.0, t::ACCENT),
+        Mark::Trained => c.circle(x, y, 6.0, t::accent()),
+        Mark::Today => c.outline(x - 8.0, y - 8.0, 16.0, 16.0, 8.0, 2.0, t::accent()),
         Mark::Planned => c.outline(x - 6.0, y - 6.0, 12.0, 12.0, 6.0, 1.5, t::CAP),
         Mark::Missed => c.outline(x - 6.0, y - 6.0, 12.0, 12.0, 6.0, 1.5, t::DIM),
         Mark::Rest => c.icon("moon", x, y, 16.0, t::CAP),
         Mark::RestToday => c.icon("moon", x, y, 16.0, t::INK),
-        Mark::Cardio => c.icon_stroked("pulse", x, y, 18.0, t::ACCENT, 2.0),
+        Mark::Cardio => c.icon_stroked("pulse", x, y, 18.0, t::accent(), 2.0),
         Mark::CardioPlanned => c.icon("pulse", x, y, 18.0, t::CAP),
         Mark::CardioToday => c.icon_stroked("pulse", x, y, 18.0, t::INK, 2.0),
     }
@@ -257,7 +257,7 @@ fn reading(c: &mut Canvas, col: &mut Col, r: &today::Reading) {
         SPARK_W.min(col.w),
         h,
         SPARK_STROKE,
-        t::ACCENT,
+        t::accent(),
     );
 }
 
@@ -268,7 +268,7 @@ fn bars(c: &mut Canvas, x: f32, y: f32, v: &[f32]) {
     let last = v.len() - 1;
     for (i, val) in v.iter().enumerate() {
         let h = (SPARK_H * (val / hi).clamp(0.0, 1.0)).max(2.0);
-        c.rect(x + i as f32 * (BAR_W + BAR_GAP), y + SPARK_H - h, BAR_W, h, BAR_R, if i == last { t::ACCENT } else { t::DIM });
+        c.rect(x + i as f32 * (BAR_W + BAR_GAP), y + SPARK_H - h, BAR_W, h, BAR_R, if i == last { t::accent() } else { t::DIM });
     }
 }
 
@@ -279,13 +279,13 @@ fn bell(cx: &mut Ctx, x: f32, y: f32, waiting: usize) -> bool {
     if waiting > 0 {
         // Past nine the exact number changes nothing.
         let words = if waiting > 9 { "9+".to_string() } else { waiting.to_string() };
-        let s = ty::lab_s().color(t::ON_ACCENT).face(crate::draw::Weight::MonoMedium).center();
+        let s = ty::lab_s().color(t::on_accent()).face(crate::draw::Weight::MonoMedium).center();
         let h = s.lh() + 2.0;
         let w = (cx.c.measure(&words, s) + 8.0).max(h);
         let (bx, by) = (x + 3.0, y - BELL / 2.0 - 4.0);
         // A ground ring keeps the count off the bell's line.
-        cx.c.rect(bx - 2.0, by - 2.0, w + 4.0, h + 4.0, (h + 4.0) / 2.0, t::GROUND);
-        cx.c.rect(bx, by, w, h, h / 2.0, t::ACCENT);
+        cx.c.rect(bx - 2.0, by - 2.0, w + 4.0, h + 4.0, (h + 4.0) / 2.0, t::ground());
+        cx.c.rect(bx, by, w, h, h / 2.0, t::accent());
         cx.c.text(&words, bx + w / 2.0, by + 1.0, s);
     }
     cx.mark("bell", x - 24.0, y - 24.0, 48.0, 48.0);

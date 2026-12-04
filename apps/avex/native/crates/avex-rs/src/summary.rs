@@ -183,9 +183,9 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
     let dy = cx.c.dy;
     cx.c.dy = 0.0;
     let top = cx.c.inset_top + 24.0;
-    cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::GROUND);
+    cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::ground());
     cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::SCRIM);
-    cx.c.rect(0.0, top, WIDTH, bottom - top + 28.0 + cx.c.inset_bottom, 28.0, t::SURFACE);
+    cx.c.rect(0.0, top, WIDTH, bottom - top + 28.0 + cx.c.inset_bottom, 28.0, t::surface());
     // The drag handle (Material's), drawn though the sheet does not move.
     cx.c.rect(WIDTH / 2.0 - 16.0, top + 11.0, 32.0, 4.0, 2.0, t::MUTED.a(0.4));
     cx.c.dy = dy;
@@ -265,10 +265,10 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
             let rh = rt.lh() + 3.0 + xs.lh();
             if h.pr {
                 // `OpenPrTag`: "PR" on the accent, 2 rounded.
-                let ts = mono(10.0, 12.0, 1.0, t::ON_ACCENT).face(Weight::MonoMedium);
+                let ts = mono(10.0, 12.0, 1.0, t::on_accent()).face(Weight::MonoMedium);
                 let tw = cx.c.measure("PR", ts) + 10.0;
                 let th = ts.lh() + 6.0;
-                cx.c.rect(x + w - tw, ry + (rh - th) / 2.0, tw, th, 2.0, t::ACCENT);
+                cx.c.rect(x + w - tw, ry + (rh - th) / 2.0, tw, th, 2.0, t::accent());
                 cx.c.text("PR", x + w - tw + 5.0, ry + (rh - th) / 2.0 + 3.0, ts);
             }
             cx.mark(format!("lift:{}", h.name), x, ry, w, rh);
@@ -309,10 +309,10 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
                     let on = o.picks.get(&set) == Some(&k);
                     let r = if k == 0 || k == 4 { t::TILE_R } else { 0.0 };
                     if on {
-                        cx.c.rect(bx, y, cw, 48.0, t::TILE_R, t::ACCENT.mix(t::TILE, 0.82));
-                        cx.c.outline(bx, y, cw, 48.0, t::TILE_R, 1.0, t::ACCENT);
+                        cx.c.rect(bx, y, cw, 48.0, t::TILE_R, t::accent().mix(t::tile(), 0.82));
+                        cx.c.outline(bx, y, cw, 48.0, t::TILE_R, 1.0, t::accent());
                     } else {
-                        cx.c.rect(bx, y, cw, 48.0, r, t::TILE);
+                        cx.c.rect(bx, y, cw, 48.0, r, t::tile());
                     }
                     let words = if k == 4 { "4+".to_string() } else { k.to_string() };
                     let ts = Text::new(16.0, if on { t::INK } else { t::MUTED })
@@ -336,7 +336,7 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
     y += 12.0;
     let kh = 56.0;
     let pressed = cx.pressed(x, y, w, kh);
-    cx.c.rect(x, y, w, kh, 4.0, if pressed { t::ACCENT.mix(t::GROUND, 0.12) } else { t::ACCENT });
+    cx.c.rect(x, y, w, kh, 4.0, if pressed { t::accent().mix(t::ground(), 0.12) } else { t::accent() });
     let bt = Text::new(19.0, t::ON_ACCENT_LARGE).face(Weight::Bold).line(24.0 / 19.0);
     cx.c.text("Complete", x + 20.0, y + (kh - bt.lh()) / 2.0, bt);
     cx.c.icon("check", x + w - 8.0 - 20.0, y + kh / 2.0, 22.0, t::ON_ACCENT_LARGE);

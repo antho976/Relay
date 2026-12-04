@@ -372,15 +372,18 @@ struct Inks {
     ground: Rgba,
 }
 
-const INKS: Inks = Inks {
-    guide: t::GLYPH,
-    grid: t::OUTLINE,
-    ink: t::INK,
-    accent: t::ACCENT,
-    label: t::CAP,
-    strong: t::INK,
-    ground: t::GROUND,
-};
+/// The roles' colours under the palette in force (the accent and the ground follow Appearance).
+fn inks() -> Inks {
+    Inks {
+        guide: t::GLYPH,
+        grid: t::outline(),
+        ink: t::INK,
+        accent: t::accent(),
+        label: t::CAP,
+        strong: t::INK,
+        ground: t::ground(),
+    }
+}
 
 impl Inks {
     fn of(&self, i: Ink) -> Rgba {
@@ -414,7 +417,7 @@ pub fn ink_count(s: &Sketch, p: Place) -> usize {
 /// rasterised once.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(c: &mut Canvas, key: &str, s: &Sketch, x: f32, y: f32, w: f32, h: f32, p: Place) {
-    let k = INKS;
+    let k = inks();
     let scale = (w / BOX_W).min(h / BOX_H);
     let (mx, my) = if p.fit { s.center(p.labels) } else { (BOX_W / 2.0, BOX_H / 2.0) };
     let dx = x + w / 2.0 - mx * scale;
