@@ -36,7 +36,7 @@ pub use export_write::{write as write_export, Extras, Segment};
 pub use import::{prefs_pb, DumbbellLoad, KEPT_SETTINGS, ImportOptions, ImportReport, KotlinBackup, ImportTotals, Mismatch, ENCRYPTED_MAGIC, ENCRYPTED_REFUSAL, ROOM_IDENTITY_HASH, ROOM_VERSION};
 pub use read::{ActiveWorkout, Draft, LiftSession, LoggedExercise, LoggedSet, Program, ProgramDay, ProgramSlot, SessionRow};
 pub use lift::LiftPoint;
-pub use health::{HealthApplied, ReminderWeek};
+pub use health::{HealthApplied, Holiday, ReminderWeek, HOLIDAY_MAX_DAYS};
 pub use history::{duration_minutes, month_range, CardioRow, ExerciseDetail, HistoryCounts, HistoryKind, HistoryQuery, HistoryRow, HrSummary, LiftDelta, MonthCount, SessionDetail, WorkoutRow};
 pub use profile::{LiftPage, LiftTarget, Metric, ProfileRows, ProfileSettings, SetRow, SettingEdit, CM_PER_IN, EXPERIENCE, GOALS, IMPORTED_KEY, METRICS, REST_ALERT_KEY, WARMUP_OFF_FOREVER};
 pub use plan::{encode_schedule, parse_schedule, DayView, DumbbellPair, SetTarget, SlotView, WarmupItem, SCHEDULE_KEY};

@@ -34,6 +34,10 @@ pub struct ProfileData {
     pub counts: Vec<(relay_gym::avex::ClearKind, u32)>,
     /// The gear owned (the Settings index's Gear row).
     pub gear: relay_gym::gear::Gear,
+    /// The holidays not over yet, earliest first (Settings ▸ Training ▸ Holidays).
+    pub holidays: Vec<relay_gym::avex::Holiday>,
+    /// The day it was read.
+    pub today: jiff::civil::Date,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
