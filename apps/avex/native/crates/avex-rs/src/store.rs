@@ -374,6 +374,9 @@ pub enum Said {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportDone {
     pub summary: crate::backup::Summary,
+    /// The backup carried a look (an accent, a theme or an icon picked in the Kotlin app): the
+    /// store holds it now, and it is the phone's look from here.
+    pub look: bool,
 }
 
 /// What the worker is sent: a command from the screen, or something from the watch (a message's
@@ -680,6 +683,18 @@ fn write_one(a: &Avex, data: Option<&std::path::Path>, k: ExportKind, when: &Whe
 fn erase(a: &mut Avex, data: Option<&std::path::Path>, when: &When) -> Result<State, String> {
     a.snapshot().map_err(|e| format!("Nothing was erased: {}", words(e)))?;
     a.erase_all(when.now).map_err(|e| format!("Nothing was erased: {}", words(e)))?;
+    // The cover goes beside the store's copy: an erased app must not open on the old picture,
+    // and nothing of the owner's is deleted for it.
+    if let Some(d) = data {
+        let cover = d.join(crate::photos::COVER);
+        if cover.is_file() {
+            let kept = d.join("avex-backups");
+            let _ = std::fs::create_dir_all(&kept);
+            if let Err(e) = std::fs::rename(&cover, kept.join(format!("cover-{}.jpg", when.now))) {
+                eprintln!("avex-rs: the cover was not put aside: {e}");
+            }
+        }
+    }
     if let Some(d) = data
         && let Err(e) = write_export(a, d, when.now)
     {
@@ -1338,6 +1353,11 @@ fn import(
         ..Default::default()
     };
     let done = crate::backup::run(a, from, &work, data, &opts, step)?;
+    // A backup with no weekdays (the Kotlin app trained "next day up"): the week is read from when
+    // each day was trained, so the week strip, the calendar and the cardio plan have days to stand
+    // on from the first screen. Settings ▸ Training changes it.
+    let week = crate::backup::week_from_history(a, &when.tz, when.now)?;
+    let look = crate::appearance::KEYS.iter().any(|k| a.setting(k).ok().flatten().is_some_and(|v| !v.is_empty()));
     if let Some(dir) = data
         && let Err(e) = write_export(a, dir, when.now)
     {
@@ -1354,9 +1374,11 @@ fn import(
     let held = counts.map_or(0, |c| c.workouts);
     a.set_setting(relay_gym::avex::IMPORTED_KEY, &format!("{}|{held}", when.now), when.now)
         .map_err(|e| e.to_string())?;
-    Ok(ImportDone {
-        summary: crate::backup::summary(&done, first),
-    })
+    let mut summary = crate::backup::summary(&done, first);
+    if let Some(w) = &week {
+        summary.lines.insert(0, crate::backup::week_line(w));
+    }
+    Ok(ImportDone { summary, look })
 }
 
 /// A page of History for `ask`: its rows, and on the first page the month headers and the count

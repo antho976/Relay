@@ -69,14 +69,18 @@ fn zip_of(path: &Path, entries: &[(&str, &[u8])]) {
 
 /// The whole backup as Kotlin's `writeBackupZip` lays it out.
 pub(crate) fn backup_zip(dir: &Path) -> PathBuf {
+    backup_zip_with(dir, &room_fixture::prefs())
+}
+
+/// The backup with these DataStore bytes as its settings.
+fn backup_zip_with(dir: &Path, prefs: &[u8]) -> PathBuf {
     let db = room_bytes(dir);
-    let prefs = room_fixture::prefs();
     let path = dir.join("avex_backup.zip");
     zip_of(
         &path,
         &[
             ("database.db", &db),
-            ("settings.preferences_pb", &prefs),
+            ("settings.preferences_pb", prefs),
             ("progress_photos/index.json", PHOTOS.as_bytes()),
             ("progress_photos/p1.jpg", b"jpeg one"),
             ("progress_photos/p2.jpg", b"jpeg two"),
@@ -335,6 +339,111 @@ fn the_first_run_brings_the_history_in_through_the_picker_and_lands_on_train() {
     assert!(matches!(t.a.state, Some(State::Ready { .. })));
 }
 
+/// The first run with the backup picked and read: the summary is up.
+fn imported(t0: &Temp, prefs: &[u8]) -> (T, PathBuf) {
+    let data = t0.0.join("data");
+    let cache = t0.0.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    let mut t = T::new(Link::spawn(Source::Dir(data.clone())), true, Clock::pinned(MON), FRAME);
+    t.press("continue");
+    let copy = cache.join("picked.zip");
+    std::fs::copy(backup_zip_with(&t0.0, prefs), &copy).unwrap();
+    t.a.picked(Some(copy), None);
+    t.settle();
+    assert!(t.a.imported.is_some(), "the summary shows");
+    (t, data)
+}
+
+#[test]
+fn a_backup_with_no_weekdays_gets_its_week_from_when_it_was_trained() {
+    let t0 = Temp::new("week");
+    // The fixture's backup carries no `schedule_weekly`: Kotlin trained the next day up, on
+    // Mondays (push), Wednesdays (pull) and Fridays (legs).
+    let (mut t, data) = imported(&t0, &room_fixture::prefs());
+    let want = ["push", "", "pull", "", "legs", "", ""].map(String::from);
+    let store = relay_gym::avex::Avex::open(&data.join("avex.db")).unwrap();
+    assert_eq!(store.schedule().unwrap(), Some(want.clone()), "the store holds the week");
+    // The summary says so first, and how to change it.
+    let sum = t.a.imported.clone().unwrap();
+    assert_eq!(sum.lines[0], "Your week: Mon, Wed and Fri, read from when you trained. Settings changes it.");
+    assert_eq!(backup::week_line(&want), sum.lines[0]);
+    // Train stands on it: three planned days, not a week of rest.
+    t.press("continue");
+    let State::Ready { train, .. } = t.a.state.clone().unwrap() else { panic!("a program") };
+    assert!(train.week_count.ends_with("of 3"), "{}", train.week_count);
+    use crate::today::Mark;
+    let marks: Vec<Mark> = train.week.iter().map(|w| w.1).collect();
+    assert!(!matches!(marks[2], Mark::Rest | Mark::RestToday) && !matches!(marks[4], Mark::Rest | Mark::RestToday), "Wednesday and Friday are training days: {marks:?}");
+    assert!(matches!(marks[1], Mark::Rest | Mark::Cardio | Mark::CardioPlanned), "Tuesday is not: {marks:?}");
+}
+
+#[test]
+fn a_backup_that_carried_a_look_brings_it() {
+    use crate::appearance::Look;
+    use room_fixture::P;
+    let t0 = Temp::new("look");
+    let prefs = room_fixture::prefs_file(&[
+        ("days_per_week", P::I(3)), ("user_name", P::S("Antho")), ("plate_weight_lb", P::D(15.0)),
+        ("accent_color_hex", P::S("#d4761f")), ("accent_enabled", P::B(true)), ("amoled_mode", P::B(true)), ("app_icon", P::S("MoltenEmber")),
+    ]);
+    let (mut t, data) = imported(&t0, &prefs);
+    t.settle();
+    let want = Look { hex: "#d4761f".into(), mono: false, amoled: true, icon: "MoltenEmber".into(), from_icon: false };
+    assert_eq!(t.a.look, want, "the Kotlin app's accent, theme and icon are this phone's now");
+    let store = relay_gym::avex::Avex::open(&data.join("avex.db")).unwrap();
+    assert_eq!(store.setting(crate::appearance::KEY_ACCENT).unwrap().as_deref(), Some("#d4761f"));
+}
+
+#[test]
+fn a_backup_with_no_look_leaves_the_phones() {
+    use crate::appearance::Look;
+    let t0 = Temp::new("nolook");
+    let data = t0.0.join("data");
+    let cache = t0.0.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    let mut t = T::new(Link::spawn(Source::Dir(data.clone())), true, Clock::pinned(MON), FRAME);
+    // A look picked on this phone before the import.
+    let mine = Look { hex: "#3D8BFF".into(), ..Default::default() };
+    t.a.send(crate::store::Cmd::Look(Some(mine.clone())));
+    t.settle();
+    assert_eq!(t.a.look, mine);
+    t.press("continue");
+    let copy = cache.join("picked.zip");
+    std::fs::copy(backup_zip(&t0.0), &copy).unwrap();
+    t.a.picked(Some(copy), None);
+    t.settle();
+    t.settle();
+    assert_eq!(t.a.look, mine, "the fixture's backup names no look: this phone's is kept");
+}
+
+#[test]
+fn erase_everything_puts_the_cover_aside_and_the_first_run_still_owns_its_dumbbells() {
+    let t0 = Temp::new("erase");
+    let (mut t, data) = imported(&t0, &room_fixture::prefs());
+    t.press("continue");
+    assert!(data.join("avatar.jpg").is_file(), "the backup's picture is the cover");
+    t.a.send(crate::store::Cmd::EraseAll);
+    t.settle();
+    assert!(matches!(t.a.state, Some(State::Setup(_))), "the first run again");
+    assert!(!data.join("avatar.jpg").exists(), "an erased app does not open on the old picture");
+    let kept: Vec<String> = std::fs::read_dir(data.join("avex-backups")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert!(kept.iter().any(|n| n.starts_with("cover-") && n.ends_with(".jpg")), "kept beside the store's copy: {kept:?}");
+    assert!(kept.iter().any(|n| n.ends_with(".db")), "{kept:?}");
+    assert!(data.join("progress_photos/p1.jpg").is_file(), "photo files stay, as the confirm says");
+    // The loader reads the folder again: no cover.
+    for _ in 0..40 {
+        t.frame();
+        if !t.a.photos.cover_busy() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(t.a.photos.cover().is_none());
+    // The gear a new store has, so the plan built next names weights that are owned.
+    let store = relay_gym::avex::Avex::open(&data.join("avex.db")).unwrap();
+    assert_eq!(store.gear().unwrap().dumbbells(), [10.0, 20.0]);
+}
+
 #[test]
 fn a_refused_pick_says_why_and_keeps_the_question() {
     let t0 = Temp::new("refuse");
@@ -478,4 +587,38 @@ fn a_rest_saved_before_a_reboot_comes_back_with_the_time_left_by_the_wall_clock(
     assert!(tm.end_at_ms < 5_000 + total * 1000, "on the new boot's clock");
     // The shell re-arms the alarm on the new boot's clock.
     assert!(matches!(u.last().alarm, Alarm::At { boot_ms, .. } if boot_ms == tm.end_at_ms));
+}
+
+/// Not a check: writes the parts of a Kotlin backup to the folder `AVEX_MAKE_BACKUP` names
+/// (`database.db` from the fixture, `settings.preferences_pb` with the appearance keys Kotlin
+/// keeps, and `progress_photos/index.json` for six photos `p1.jpg`..`p6.jpg` with their poses in
+/// the titles), for a fresh-install run by hand: add real JPEGs and an `avatar.jpg`, zip the
+/// folder's contents, and import the ZIP with `--import` or the first run's picker.
+/// `AVEX_MAKE_BACKUP=/dir cargo test --locked -- --ignored writes_a_backups_parts`.
+#[test]
+#[ignore]
+fn writes_a_backups_parts() {
+    use room_fixture::P;
+    let Some(dir) = std::env::var_os("AVEX_MAKE_BACKUP").map(PathBuf::from) else {
+        panic!("set AVEX_MAKE_BACKUP to a folder")
+    };
+    std::fs::create_dir_all(dir.join("progress_photos")).unwrap();
+    let _ = std::fs::remove_file(dir.join("database.db"));
+    room_fixture::fixture(&dir.join("database.db"));
+    let prefs = room_fixture::prefs_file(&[
+        ("days_per_week", P::I(3)), ("user_name", P::S("Antho")), ("user_goal", P::S("build_muscle")), ("plate_weight_lb", P::D(15.0)),
+        ("first_day_monday", P::B(true)), ("program_generation_seed", P::L(42)), ("priority_muscles", P::Set(&["chest", "shoulders"])),
+        ("liked_exercises", P::Set(&["goblet-squat"])), ("disliked_exercises", P::Set(&["db-fly"])), ("max_db_weight_lb", P::D(20.0)),
+        ("rest_compound_seconds", P::I(150)),
+        ("accent_color_hex", P::S("#d4761f")), ("accent_enabled", P::B(true)), ("amoled_mode", P::B(true)), ("app_icon", P::S("MoltenEmber")),
+    ]);
+    std::fs::write(dir.join("settings.preferences_pb"), prefs).unwrap();
+    // Six photos over the fixture's ten weeks, three poses at each end.
+    let day = room_fixture::DAY;
+    let at = |d: i64| room_fixture::BASE + d * day + 8 * 3_600_000;
+    let rows: Vec<String> = [(1, 2, "front"), (2, 2, "side"), (3, 2, "back"), (4, 65, "front"), (5, 65, "side"), (6, 65, "back")]
+        .iter()
+        .map(|(n, d, pose)| format!(r#"{{"file": "p{n}.jpg", "takenAtMs": {}, "title": "{pose}"}}"#, at(*d)))
+        .collect();
+    std::fs::write(dir.join("progress_photos/index.json"), format!("[{}]", rows.join(", "))).unwrap();
 }
