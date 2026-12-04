@@ -408,10 +408,14 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, today: Date, foot: f32) -> Option<Act>
         Some((_, w)) if !w.is_empty() => format!("Planned · {w}"),
         Some(_) => "Logged against the plan".into(),
         None if s.edit.is_some() => "Change it, or delete it".into(),
-        None => "Not planned".into(),
+        None => String::new(),
     };
-    cx.c.text(&upper(&sub), X, y, label());
-    y += label().lh() + 12.0;
+    if sub.is_empty() {
+        y += 8.0;
+    } else {
+        cx.c.text(&upper(&sub), X, y, label());
+        y += label().lh() + 12.0;
+    }
     // The day and the time: a tap steps the day back a day (a week at most), the time back half an hour.
     let (dw, dt) = chip(cx, X, y, &day_words(s.day, today), false, "c-day");
     if dt {

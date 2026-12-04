@@ -503,7 +503,7 @@ fn index(cx: &mut Ctx, d: &ProfileData, l: &mut Local, phone: Option<Phone>, ser
         }
     }
     y += 36.0;
-    let vs = ty::lab_s().color(t::DIM).center();
+    let vs = ty::lab_s().center();
     cx.c.text(&upper(&format!("Avex RS {VERSION}")), WIDTH / 2.0, y, vs);
     y + vs.lh()
 }
@@ -667,7 +667,7 @@ fn data_page(cx: &mut Ctx, d: &ProfileData, l: &mut Local, mut y: f32, out: &mut
         l.confirm = Some(Confirm::Erase);
     }
     y += 36.0;
-    let vs = ty::lab_s().color(t::DIM);
+    let vs = ty::lab_s();
     cx.c.text_fit(&upper(&format!("Store · {store}")), X, y, W, vs);
     y += vs.lh() + 6.0;
     cx.c.text(&upper(&format!("Avex RS {VERSION}")), X, y, vs);
@@ -901,7 +901,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
                 let dx = x + i as f32 * (dw + 8.0);
                 let on = days[i];
                 cx.c.rect(dx, y, dw, 44.0, t::KEY_R, if on { t::accent() } else { t::tile() });
-                cx.c.text(LETTERS[i], dx + dw / 2.0, y + (44.0 - ty::t_m().lh()) / 2.0, ty::t_m().center().color(if on { t::ON_ACCENT_LARGE } else { t::MUTED }));
+                cx.c.text(LETTERS[i], dx + dw / 2.0, y + (44.0 - ty::t_m().lh()) / 2.0, ty::t_m().semi().center().color(if on { t::on_accent() } else { t::MUTED }));
                 cx.mark(format!("weekday:{}", SHORT[i].to_lowercase()), dx, y, dw, 44.0);
                 if cx.tap(dx, y, dw, 44.0) {
                     days[i] = !days[i];
@@ -922,7 +922,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             } else if n == have {
                 save_words = "Move the days";
                 save = Some(Cmd::MoveDays(days));
-                second = Some("Build a new program");
+                second = Some("New program");
                 rebuild = Some((days, s.goal.clone(), s.experience.clone(), s.session_minutes));
             } else {
                 save_words = "Rebuild the program";
@@ -1085,11 +1085,12 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             Some(_) => ((w - 8.0) / 2.0, true),
             None => (w, false),
         };
-        let (_, tapped) = kit::light(cx, x, y, kw, save_words);
-        cx.mark("sheet-save", x, y, kw, 50.0);
+        let (kh, tapped) = kit::light(cx, x, y, kw, save_words);
+        cx.mark("sheet-save", x, y, kw, kh);
         if alt {
-            let (_, t2) = kit::outlined(cx, x + kw + 8.0, y, kw, second.unwrap_or_default());
-            cx.mark("sheet-rebuild", x + kw + 8.0, y, kw, 50.0);
+            let (x2, y2) = (x + kw + 8.0, y);
+            let (_, t2) = kit::outlined(cx, x2, y2, kw, second.unwrap_or_default());
+            cx.mark("sheet-rebuild", x2, y2, kw, kh);
             if t2 {
                 cx.focus.blur();
                 if let Some(r) = rebuild.clone() {
@@ -1230,7 +1231,7 @@ pub fn confirm(cx: &mut Ctx, d: &ProfileData, l: &mut Local, bottom: f32, out: &
     y += ts.lh() + 14.0;
     y += cx.c.para(&body, 48.0, y, dw - 48.0, bs, 6) + 20.0;
     let (left, yes) = crate::workout::end_key(cx, 24.0 + dw - 12.0, y, key);
-    let (_, no) = crate::workout::end_key(cx, left - 4.0, y, "Cancel");
+    let (_, no) = cancel_key(cx, left - 4.0, y);
     let _ = crate::workout::outside(cx, [24.0, y0, dw, h]);
     if yes {
         l.confirm = None;
@@ -1244,4 +1245,16 @@ pub fn confirm(cx: &mut Ctx, d: &ProfileData, l: &mut Local, bottom: f32, out: &
     } else if no {
         l.confirm = None;
     }
+}
+
+/// A confirm's Cancel, at the left of its act and in ink: only the act that cannot be taken back
+/// is red. The workout's text key otherwise (13 mono, a 48-unit target). Returns its left edge and
+/// the tap.
+fn cancel_key(cx: &mut Ctx, right: f32, y: f32) -> (f32, bool) {
+    let ks = ty::lab_l().size_to(13.0).track(0.8).face(crate::draw::Weight::MonoMedium).color(t::INK);
+    let kw = cx.c.measure("Cancel", ks) + 24.0;
+    let x = right - kw;
+    cx.c.text("Cancel", x + kw / 2.0, y + (48.0 - ks.lh()) / 2.0, ks.center());
+    cx.mark("Cancel", x, y, kw, 48.0);
+    (x, cx.tap(x, y, kw, 48.0))
 }

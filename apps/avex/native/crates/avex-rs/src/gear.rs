@@ -154,7 +154,7 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
         out.back = true;
     }
     y += open::BAR_H + 30.0;
-    let ts = open::ty::title();
+    let ts = open::ty::title().size_to(42.0);
     cx.c.text("Gear", X, y, ts);
     y += ts.lh() + 8.0;
     let lab = ty::lab_m();
@@ -192,7 +192,7 @@ fn dumbbells(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut O
         let hh = 14.0 + (max_head - 14.0) * f;
         let gw = (sw - 8.0).min(46.0);
         bell(cx, mx, rail - 1.0, gw, hh, s.state);
-        let c = match s.state { SlotState::Owned => t::INK, SlotState::Missing => t::DIM, SlotState::Advised => t::accent() };
+        let c = match s.state { SlotState::Owned => t::INK, SlotState::Missing => t::CAP, SlotState::Advised => t::accent() };
         cx.c.text(&trim_decimal(s.lb), mx, rail + 10.0, fig.color(c).center());
         if s.state == SlotState::Advised {
             let tw = kit::tag_w(cx.c, "Next");
@@ -286,7 +286,7 @@ fn stack(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut Out) 
         cx.c.text("lb at the top", X + w + 8.0, y + cx.c.baseline(fs) - cx.c.baseline(us), us);
         cx.c.text(&upper(&format!("{n} × {} lb", trim_decimal(plate))), X + W, y + (fs.lh() - ls.lh()) / 2.0, ls.right());
     } else {
-        cx.c.text("How many plates?", X, y, fs.color(t::DIM));
+        cx.c.text("How many plates?", X, y, fs.color(t::CAP));
         cx.c.text(&upper(&format!("{} lb each", trim_decimal(plate))), X + W, y + (fs.lh() - ls.lh()) / 2.0, ls.right());
     }
     y += fs.lh() + 12.0;
@@ -334,7 +334,7 @@ fn advice(cx: &mut Ctx, d: &CoachData, mut y: f32, tz: &jiff::tz::TimeZone, out:
     y += heading(cx, y, "Coach advice", right, if from_pass { t::accent() } else { t::CAP }) + 16.0;
     let Some(a) = &d.advice else {
         let (head, why) = no_advice(d.quiet_until, tz);
-        y += cx.c.para(&head, X, y, W, ty::h_m().color(t::DIM), 1) + 8.0;
+        y += cx.c.para(&head, X, y, W, ty::h_m().color(t::CAP), 1) + 8.0;
         y += cx.c.para(&why, X, y, W, ty::b_m().size_to(15.0).color(t::MUTED), 3) + 16.0;
         y += lesson_link(cx, y, out);
         return y + 40.0;

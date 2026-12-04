@@ -228,7 +228,7 @@ fn reading(c: &mut Canvas, col: &mut Col, r: &today::Reading) {
             }
         }
         None => {
-            c.text_fit("None yet", col.x, top, col.w, vs.color(t::DIM));
+            c.text_fit("None yet", col.x, top, col.w, vs.color(t::CAP));
         }
     }
     col.gap(gap::READING);
