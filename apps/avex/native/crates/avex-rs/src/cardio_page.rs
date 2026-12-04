@@ -176,6 +176,18 @@ pub fn date_line(ms: i64, today: jiff::civil::Date, tz: &TimeZone) -> String {
     format!("{day} · {}", crate::cardio_log::time_words(at.hour() as i32 * 60 + at.minute() as i32))
 }
 
+/// The date line and the title: "Sun Nov 29 · 11:00 am" over "Walk". A rest day is a day, not a
+/// session at an hour: its date alone, over "Rest day".
+pub fn heading(e: &CardioEntry, today: jiff::civil::Date, tz: &TimeZone) -> (String, String) {
+    let when = date_line(e.date, today, tz);
+    if e.kind == "rest" {
+        let day = when.split(" · ").next().unwrap_or(&when).to_string();
+        (day, "Rest day".into())
+    } else {
+        (when, crate::cardio::type_name(&e.kind))
+    }
+}
+
 // ── The page ─────────────────────────────────────────────────────────────────
 
 const X: f32 = t::PAD;
@@ -201,9 +213,9 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: jiff::civil::Date, tz: &TimeZone
     let (e, others) = (&p.entry, &p.same);
     let rest = e.kind == "rest";
     y += 12.0;
-    cx.c.text(&t::upper(&date_line(e.date, today, tz)), X, y, ms);
+    let (when, name) = heading(e, today, tz);
+    cx.c.text(&t::upper(&when), X, y, ms);
     y += ms.lh() + 8.0;
-    let name = crate::cardio::type_name(&e.kind);
     let ts = if name.chars().count() > 9 { ty::title_m().size_to(40.0) } else { ty::title_m() };
     let tw = cx.c.text(&name, X, y, ts);
     if !rest && is_best(e, others) {
@@ -213,10 +225,12 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: jiff::civil::Date, tz: &TimeZone
     }
     y += ts.lh();
     if rest {
-        y += 24.0;
-        let reason = rc::RestReason::from_code(e.rest_reason.as_deref()).map_or("Rest day", |r| r.name());
-        cx.c.text(reason, X, y, ty::body());
-        y += ty::body().lh();
+        // Its reason under the title ("Sore"); none given, the title says it all.
+        if let Some(r) = rc::RestReason::from_code(e.rest_reason.as_deref()) {
+            y += 24.0;
+            cx.c.text(r.name(), X, y, ty::body());
+            y += ty::body().lh();
+        }
     } else {
         y += 28.0;
         y = figures(cx, e, others, tz, y);
@@ -275,7 +289,8 @@ fn figures(cx: &mut Ctx, e: &CardioEntry, others: &[CardioEntry], tz: &TimeZone,
         let mut b = fy + fs.lh();
         if let Some((words, moved)) = change {
             b += 6.0;
-            let c = if *moved { t::accent() } else { t::CAP };
+            // One red on the page is BEST, and Delete its act: a reading that moved is ink.
+            let c = if *moved { t::INK } else { t::CAP };
             b += cx.c.para(&t::upper(words), x, b, cw, cs.color(c), 2);
         }
         bottom = bottom.max(b);
@@ -331,5 +346,10 @@ mod tests {
         let ms = jiff::civil::date(2026, 11, 29).at(11, 0, 0, 0).to_zoned(tz.clone()).unwrap().timestamp().as_millisecond();
         assert_eq!(date_line(ms, jiff::civil::date(2026, 11, 30), &tz), "Sun Nov 29 · 11:00 am");
         assert_eq!(date_line(ms, jiff::civil::date(2027, 1, 2), &tz), "Sun Nov 29, 2026 · 11:00 am");
+        let today = jiff::civil::date(2026, 11, 30);
+        let walk = CardioEntry { date: ms, kind: "walk".into(), ..Default::default() };
+        assert_eq!(heading(&walk, today, &tz), ("Sun Nov 29 · 11:00 am".into(), "Walk".into()));
+        let rest = CardioEntry { date: ms, kind: "rest".into(), ..Default::default() };
+        assert_eq!(heading(&rest, today, &tz), ("Sun Nov 29".into(), "Rest day".into()), "a rest day: no hour, the title in sentence case");
     }
 }

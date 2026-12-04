@@ -867,6 +867,24 @@ fn back_closes_the_import_summary() {
     assert_eq!((t.a.page, t.a.tab), (Page::Tabs, Tab::Train));
 }
 
+/// Body's 90-day line with one weigh-in: a point is drawn as a dot on its day (a line of one point
+/// drew nothing, a blank over the month labels); with two, the line, and no dot.
+#[test]
+fn a_single_weigh_in_is_a_dot_and_two_are_a_line() {
+    let d = Disk::new("one-weigh-in", 7);
+    let mut t = T::on(&d);
+    t.tap("lens:body");
+    assert!(!t.has("bw:dot"), "the demo's 90 days are a line");
+    let last = *t.a.pdata.as_ref().unwrap().rows.weights.last().unwrap();
+    t.a.pdata.as_mut().unwrap().rows.weights = vec![last];
+    t.frame();
+    assert!(t.has("bw:dot"), "one weigh-in: its dot");
+    let before = (last.0.yesterday().unwrap(), last.1 + 0.6);
+    t.a.pdata.as_mut().unwrap().rows.weights = vec![before, last];
+    t.frame();
+    assert!(!t.has("bw:dot"), "two: a line again");
+}
+
 /// Not a check: the Profile tab's frame on a store with three years more than the demo (about 470
 /// workouts and 470 cardio days in front of the demo's sixteen weeks), and the part Consistency
 /// spends on its own (`with_cardio`, then up to three months read). Run in release:

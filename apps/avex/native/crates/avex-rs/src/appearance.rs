@@ -325,7 +325,9 @@ fn preview(cx: &mut Ctx, pv: &Preview, y0: f32) -> f32 {
     let pad = 16.0;
     let (lab, h) = (ty::lab_s(), ty::h_m());
     let key_h = ty::t_m().lh() + 30.0;
-    let h_all = pad + lab.lh() + 12.0 + h.lh() + 12.0 + 28.0 + 12.0 + key_h + pad;
+    let letter = ty::lab_m();
+    let week_h = letter.lh() + crate::train::gap::LETTER_MARK + crate::train::MARK_BOX;
+    let h_all = pad + lab.lh() + 12.0 + h.lh() + 12.0 + week_h + 12.0 + key_h + pad;
     cx.c.rect(X, y0, W, h_all, 12.0, t::surface());
     let (x, w) = (X + pad, W - 2.0 * pad);
     let mut y = y0 + pad;
@@ -334,32 +336,27 @@ fn preview(cx: &mut Ctx, pv: &Preview, y0: f32) -> f32 {
     y += lab.lh() + 12.0;
     cx.c.text_fit(pv.title, x, y, w, h);
     y += h.lh() + 12.0;
-    let cw = (w - 6.0 * 5.0) / 7.0;
-    for k in 0..7 {
-        let cxk = x + k as f32 * (cw + 5.0);
-        match pv.week.map(|wk| wk[k].1) {
-            Some(Mark::Trained) => cx.c.rect(cxk, y, cw, 28.0, 3.0, t::accent()),
-            Some(Mark::Today) => {
-                cx.c.rect(cxk, y, cw, 28.0, 3.0, t::accent_wash());
-                cx.c.outline(cxk, y, cw, 28.0, 3.0, t::HAIR, t::accent());
-            }
-            Some(Mark::Rest) | Some(Mark::RestToday) | Some(Mark::Unset) => {}
-            Some(Mark::Planned) | Some(Mark::Missed) => cx.c.rect(cxk, y, cw, 28.0, 3.0, t::track()),
-            Some(_) => cx.c.rect(cxk, y, cw, 28.0, 3.0, t::CAP),
-            // No week yet: the design's own sample.
-            None => match k {
-                0 => cx.c.rect(cxk, y, cw, 28.0, 3.0, t::accent()),
-                1 => {
-                    cx.c.rect(cxk, y, cw, 28.0, 3.0, t::accent_wash());
-                    cx.c.outline(cxk, y, cw, 28.0, 3.0, t::HAIR, t::accent());
-                }
-                2 => cx.c.rect(cxk, y, cw, 28.0, 3.0, t::CAP),
-                3 | 5 => cx.c.rect(cxk, y, cw, 28.0, 3.0, t::track()),
-                _ => {}
-            },
-        }
+    // The week as Train draws it (its letters and marks, a moon on a rest day); before there is a
+    // week, a sample one.
+    const SAMPLE: [(&str, Mark); 7] = [
+        ("M", Mark::Trained),
+        ("T", Mark::Today),
+        ("W", Mark::Rest),
+        ("T", Mark::Planned),
+        ("F", Mark::Cardio),
+        ("S", Mark::Planned),
+        ("S", Mark::Rest),
+    ];
+    let week = pv.week.unwrap_or(&SAMPLE);
+    let my = y + letter.lh() + crate::train::gap::LETTER_MARK;
+    let step = (w - crate::train::DAY_W) / 6.0;
+    for (i, (l, mark)) in week.iter().enumerate() {
+        let mx = x + crate::train::DAY_W / 2.0 + i as f32 * step;
+        let today = matches!(mark, Mark::Today | Mark::RestToday | Mark::CardioToday);
+        cx.c.text(l, mx, y, letter.color(if today { t::INK } else { t::CAP }).center());
+        crate::train::day_mark(cx.c, mx, my + crate::train::MARK_BOX / 2.0, *mark);
     }
-    y += 28.0 + 12.0;
+    y += week_h + 12.0;
     // The one filled key, as Train's: drawn, not a control here.
     cx.c.rect(x, y, w, key_h, t::KEY_R, t::accent());
     let ks = ty::t_m().semi().color(t::on_accent()).center();
