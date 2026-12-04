@@ -1331,6 +1331,24 @@ fn the_weight_box_says_the_reps_that_make_it_a_record() {
 }
 
 #[test]
+fn a_note_being_typed_shows_every_line_however_many_the_chips_start() {
+    use crate::workout::NOTE_TEMPLATES;
+    let mut t = T::lifting();
+    t.press("note");
+    for tpl in NOTE_TEMPLATES {
+        t.press(&format!("note-tpl:{tpl}"));
+        t.a.type_text("ok");
+        t.frame();
+    }
+    let four = t.mark("note-well").unwrap()[3];
+    // A fifth line (the chips make four easy to reach): the well grows to hold it while typing.
+    t.a.type_text(" and the last set ground slowly through the sticking point near lockout again");
+    t.frame();
+    let more = t.mark("note-well").unwrap()[3];
+    assert!(more > four + 10.0, "the well holds what is typed: {four} then {more}");
+}
+
+#[test]
 fn a_note_template_starts_the_note_and_then_its_next_line() {
     use crate::workout::{NOTE_TEMPLATES, note_with};
     assert_eq!(NOTE_TEMPLATES, ["form felt:", "energy:", "pain/discomfort:", "focus cue:"], "Kotlin's default set, in its order");
