@@ -1,22 +1,25 @@
-//! The Gear page (RS_SPEC 2; Relay design 48, "profile--gear"): the pairs owned, a pair added by
-//! hand, the stack with its plate weight and how many plates it holds, and the coach's advice with
-//! each lift's reading, "Bought them" and "Not now". Opened from the advice row on Train; it will
-//! hang off Profile too. Every write goes through the store (`add_dumbbells`, `set_stack_plates`,
-//! `gear_bought`, `quiet_gear_advice`).
+//! The Gear page (RS_SPEC 2; Relay design 48, "profile--gear", redrawn with design 52's heat):
+//! what you own first, the dumbbell pairs on a drawn rack (the sizes sold between them as empty
+//! slots, so the gaps read) and the stack as a row of plates, each set in place (a pair added, the
+//! plates counted); then what the coach advises next, its lifts' readings, "Bought them" in red and
+//! "Not now". Opened from Profile, Train's advice row, the Coach page or Settings; Back returns
+//! there. Every write goes through the store (`add_dumbbells`, `set_stack_plates`, `gear_bought`,
+//! `quiet_gear_advice`).
 
-use crate::draw::WIDTH;
+use crate::draw::{Rgba, WIDTH};
 use crate::kit::{self, Ctx};
 use crate::open;
 use crate::store::Cmd;
 use crate::theme::{self as t, ty, upper};
 use crate::today::{CoachData, MONTHS, date_of};
+use relay_gym::gear::{Gear, LOAD_EPS_LB};
 use relay_gym::units::trim_decimal;
 
 #[derive(Default, Debug)]
 pub struct Local {
     pub scroll: crate::ui::Scroll,
-    /// Opened from the Coach page (Back returns there) rather than Train.
-    pub from_coach: bool,
+    /// The page it was opened over (Back returns there while it is still open), `None` the tabs.
+    pub from: Option<crate::app::Page>,
     /// A typed value the store would not take, in words.
     pub error: Option<String>,
 }
@@ -28,6 +31,98 @@ pub struct Out {
     /// "When to buy heavier" was tapped: the lesson to open.
     pub lesson: Option<String>,
 }
+
+// ── Words and the rack ───────────────────────────────────────────────────────
+
+/// A place on the rack.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slot {
+    pub lb: f64,
+    pub state: SlotState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotState {
+    /// A pair you own.
+    Owned,
+    /// A size sold between the ones you own, not owned.
+    Missing,
+    /// The size the coach advises buying.
+    Advised,
+}
+
+/// The most places the rack draws before it keeps only what is owned and advised.
+pub const RACK_MAX: usize = 12;
+
+/// The rack, lightest first: every size sold from 5 lb (or the lightest owned) to the heaviest
+/// owned or advised, each owned, missing or advised; the owned odd sizes (12.5) in their place. Past
+/// [`RACK_MAX`] places the missing ones drop out. With nothing owned, 5 to 25 lb, all missing.
+pub fn rack(gear: &Gear, advised: Option<f64>) -> Vec<Slot> {
+    let owned = gear.dumbbells();
+    let sold = relay_gym::coach::GearThresholds::default().sizes_lb;
+    let has = |v: &[f64], lb: f64| v.iter().any(|w| (w - lb).abs() < LOAD_EPS_LB);
+    let mut top = owned.iter().copied().chain(advised).fold(0.0, f64::max);
+    if top <= 0.0 {
+        top = 25.0;
+    }
+    let bottom = owned.first().copied().unwrap_or(5.0).min(5.0);
+    let mut lbs: Vec<f64> = sold.iter().copied().filter(|s| *s >= bottom - LOAD_EPS_LB && *s <= top + LOAD_EPS_LB).collect();
+    for w in owned.iter().copied().chain(advised) {
+        if !has(&lbs, w) {
+            lbs.push(w);
+        }
+    }
+    lbs.sort_by(f64::total_cmp);
+    let state = |lb: f64| {
+        if advised.is_some_and(|a| (a - lb).abs() < LOAD_EPS_LB) && !has(&owned, lb) {
+            SlotState::Advised
+        } else if has(&owned, lb) {
+            SlotState::Owned
+        } else {
+            SlotState::Missing
+        }
+    };
+    let mut v: Vec<Slot> = lbs.into_iter().map(|lb| Slot { lb, state: state(lb) }).collect();
+    if v.len() > RACK_MAX {
+        v.retain(|s| s.state != SlotState::Missing);
+    }
+    v
+}
+
+/// The line under the title: "2 pairs, 10 to 20 lb · 16 plates of 15 lb".
+pub fn summary(gear: &Gear) -> String {
+    let p = gear.dumbbells();
+    let pairs = match p.as_slice() {
+        [] => "No pairs yet".to_string(),
+        [one] => format!("1 pair, {} lb", trim_decimal(*one)),
+        [lo, .., hi] => format!("{} pairs, {} to {} lb", p.len(), trim_decimal(*lo), trim_decimal(*hi)),
+    };
+    let stack = match gear.stack_plates {
+        Some(n) => format!("{n} plates of {} lb", trim_decimal(gear.plate_lb)),
+        None => "stack not counted".into(),
+    };
+    format!("{pairs} · {stack}")
+}
+
+/// What the advice section leads with when there is none: (headline, why).
+pub fn no_advice(quiet_until: Option<i64>, tz: &jiff::tz::TimeZone) -> (String, String) {
+    match quiet_until {
+        Some(q) => {
+            let at = date_of(q, tz);
+            ("Not now".into(), format!("You said not now. The coach looks again on {} {}.", at.day(), MONTHS[at.month() as usize - 1]))
+        }
+        None => ("Nothing to buy".into(), "Every lift still has room at the weights you own.".into()),
+    }
+}
+
+// ── The page ─────────────────────────────────────────────────────────────────
+
+const X: f32 = t::PAD;
+const W: f32 = WIDTH - 2.0 * t::PAD;
+
+/// "Pair" and "Plates" fields' ids.
+pub const PAIR_FIELD: &str = "pair";
+pub const PLATES_FIELD: &str = "plates";
 
 /// The advice's lesson, "When to buy heavier", as a link in the accent. Returns its height.
 fn lesson_link(cx: &mut Ctx, y: f32, out: &mut Out) -> f32 {
@@ -41,12 +136,16 @@ fn lesson_link(cx: &mut Ctx, y: f32, out: &mut Out) -> f32 {
     ls.lh()
 }
 
-const X: f32 = t::PAD;
-const W: f32 = WIDTH - 2.0 * t::PAD;
-
-/// "Pair" and "Plates" fields' ids.
-pub const PAIR_FIELD: &str = "pair";
-pub const PLATES_FIELD: &str = "plates";
+/// A section's heading with a label at its right. Returns its height.
+fn heading(cx: &mut Ctx, y: f32, left: &str, right: &str, rc: Rgba) -> f32 {
+    let hl = ty::lab_l().size_to(14.0).color(t::INK);
+    let lab = ty::lab_m().size_to(12.0);
+    cx.c.text(&upper(left), X, y, hl);
+    if !right.is_empty() {
+        cx.c.text(&upper(right), X + W, y + (hl.lh() - lab.lh()) / 2.0, lab.right().color(rc));
+    }
+    hl.lh()
+}
 
 /// Draw the page; returns its height.
 pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone, out: &mut Out) -> f32 {
@@ -59,123 +158,189 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
     cx.c.text("Gear", X, y, ts);
     y += ts.lh() + 8.0;
     let lab = ty::lab_m();
-    cx.c.text(&upper("The coach only asks for what is here"), X, y, lab);
+    cx.c.text(&upper(&summary(&d.gear)), X, y, lab);
     y += lab.lh() + 34.0;
 
-    // The pairs, and one more by hand.
-    let hl = ty::lab_l();
-    cx.c.text(&upper("Dumbbells"), X, y, hl);
-    cx.c.text(&upper("Pairs"), X + W, y + (hl.lh() - lab.lh()) / 2.0, lab.right());
-    y += hl.lh() + 16.0;
-    let (tw, th, gap) = ((W - 2.0 * 10.0) / 3.0, 66.0, 10.0);
-    let pairs = d.gear.dumbbells();
-    let fs = ty::h_s().size_to(24.0);
-    let n = pairs.len() + 1;
-    for i in 0..n {
-        let (cxi, row) = (i % 3, i / 3);
-        let tx = X + cxi as f32 * (tw + gap);
-        let ty0 = y + row as f32 * (th + gap);
-        if i < pairs.len() {
-            cx.c.rect(tx, ty0, tw, th, 14.0, t::TILE);
-            let w = cx.c.text(&trim_decimal(pairs[i]), tx + 16.0, ty0 + 12.0, fs);
-            let us = ty::b_m().size_to(14.0).color(t::MUTED);
-            cx.c.text("lb", tx + 16.0 + w + 4.0, ty0 + 12.0 + cx.c.baseline(fs) - cx.c.baseline(us), us);
-            cx.c.text(&upper("Pair"), tx + 16.0, ty0 + 12.0 + fs.lh() + 2.0, lab);
-        } else {
-            // The dashed tile, or its field while a weight is typed.
-            let editing = cx.focus.is(PAIR_FIELD);
-            let edge = if editing { t::ACCENT } else { t::OUTLINE.mix(t::CAP, 0.3) };
-            dashed_box(cx, tx, ty0, tw, th, edge);
-            if editing {
-                let text = cx.focus.text.clone();
-                let w = cx.c.text(&text, tx + 16.0, ty0 + 12.0, fs);
-                kit::caret(cx, "", tx + 16.0 + w, ty0 + 12.0, fs.lh(), fs);
-                cx.c.text(&upper("lb, then Enter"), tx + 16.0, ty0 + 12.0 + fs.lh() + 2.0, lab);
-            } else {
-                let (px, py) = (tx + 16.0 + 7.0, ty0 + 22.0);
-                cx.c.rect(px - 7.0, py - 0.75, 14.0, 1.5, 0.5, t::INK);
-                cx.c.rect(px - 0.75, py - 7.0, 1.5, 14.0, 0.5, t::INK);
-                cx.c.text(&upper("Add a pair"), tx + 16.0, ty0 + 38.0, lab.color(t::MUTED));
-            }
-            cx.mark("add-pair", tx, ty0, tw, th);
-            kit::field(cx, PAIR_FIELD, [tx, ty0, tw, th], "", kit::Kb::Text);
-            if cx.focus.entered(PAIR_FIELD) {
-                match cx.focus.text.trim().parse::<f64>() {
-                    Ok(lb) if lb > 0.0 && lb <= 200.0 => {
-                        out.cmds.push(Cmd::AddPair(lb));
-                        l.error = None;
-                    }
-                    _ => l.error = Some("A pair's weight is a number of pounds, 1 to 200.".into()),
-                }
-                cx.focus.blur();
-            }
-        }
-    }
-    y += (n.div_ceil(3)) as f32 * (th + gap) - gap + 30.0;
-
-    // The machine.
-    cx.c.text(&upper("Machine · MWM-989"), X, y, hl);
-    y += hl.lh() + 12.0;
-    let rs = ty::t_m().size_to(17.0);
-    let row_h = 36.0;
-    let plate = trim_decimal(d.gear.plate_lb);
-    let editing = cx.focus.is(PLATES_FIELD);
-    let stack = match (editing, d.gear.stack_plates) {
-        (true, _) => format!("{} plates of {plate} lb", if cx.focus.text.is_empty() { "_" } else { cx.focus.text.as_str() }),
-        (false, Some(n)) => format!("{n} plates of {plate} lb"),
-        (false, None) => format!("{plate} lb plates · how many?"),
-    };
-    let rows: [(&str, String); 3] = [("Stack", stack), ("Bench", "Flat".into()), ("Pulleys", "High and low".into())];
-    for (i, (name, value)) in rows.iter().enumerate() {
-        cx.c.text(name, X, y + (row_h - rs.lh()) / 2.0, rs);
-        let vs = ty::lab_m().size_to(12.0).right().color(if i == 0 && editing { t::ACCENT } else { t::MUTED });
-        cx.c.text(&upper(value), X + W, y + (row_h - vs.lh()) / 2.0, vs);
-        if i == 0 {
-            cx.mark("stack", X, y, W, row_h);
-            let now = d.gear.stack_plates.map(|n| n.to_string()).unwrap_or_default();
-            kit::field(cx, PLATES_FIELD, [X, y, W, row_h], &now, kit::Kb::Number);
-            if cx.focus.entered(PLATES_FIELD) {
-                let t = cx.focus.text.trim().to_string();
-                match t.parse::<u32>() {
-                    _ if t.is_empty() => out.cmds.push(Cmd::StackPlates(None)),
-                    Ok(n) if (1..=40).contains(&n) => {
-                        out.cmds.push(Cmd::StackPlates(Some(n)));
-                        l.error = None;
-                    }
-                    _ => l.error = Some("The stack holds 1 to 40 plates.".into()),
-                }
-                cx.focus.blur();
-            }
-        }
-        y += row_h;
-    }
+    y = dumbbells(cx, d, l, y, out);
+    y += 36.0;
+    y = stack(cx, d, l, y, out);
     if let Some(e) = &l.error {
-        y += cx.c.para(e, X, y, W, ty::b_m().color(t::ACCENT), 2) + 8.0;
+        y += 12.0;
+        y += cx.c.para(e, X, y, W, ty::b_m().color(t::ACCENT), 2);
     }
-    y += 30.0;
+    y += 40.0;
+    advice(cx, d, y, tz, out)
+}
 
-    // The advice.
-    let from_pass = d.advice_change.is_some();
-    cx.c.text(&upper("Advice"), X, y, hl);
-    let right = if from_pass { "From Monday's pass" } else { "Read today" };
-    if d.advice.is_some() {
-        cx.c.text(&upper(right), X + W, y + (hl.lh() - lab.lh()) / 2.0, lab.right().color(if from_pass { t::ACCENT } else { t::CAP }));
+/// The rack, its figures under it, and "Add a pair" in place under them. Returns the bottom.
+fn dumbbells(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut Out) -> f32 {
+    let owned = d.gear.dumbbells().len();
+    let right = match owned { 0 => String::new(), 1 => "1 pair · lb".into(), n => format!("{n} pairs · lb") };
+    y += heading(cx, y, "Dumbbells", &right, t::CAP) + 14.0;
+    let slots = rack(&d.gear, d.advice.as_ref().and_then(|a| a.size_lb));
+    let n = slots.len().max(1);
+    let sw = W / n as f32;
+    let (lo, hi) = slots.iter().fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s.lb), b.max(s.lb)));
+    let tag_room = if slots.iter().any(|s| s.state == SlotState::Advised) { kit::tag_h() + 8.0 } else { 0.0 };
+    let max_head = 34.0;
+    let rail = y + tag_room + max_head + 3.0;
+    cx.c.rect(X, rail, W, 2.0, 1.0, t::TRACK);
+    let fig = ty::h_s().size_to(if n > 8 { 16.0 } else { 19.0 });
+    for (i, s) in slots.iter().enumerate() {
+        let mx = X + sw * (i as f32 + 0.5);
+        let f = if hi > lo { ((s.lb - lo) / (hi - lo)) as f32 } else { 1.0 };
+        let hh = 14.0 + (max_head - 14.0) * f;
+        let gw = (sw - 8.0).min(46.0);
+        bell(cx, mx, rail - 1.0, gw, hh, s.state);
+        let c = match s.state { SlotState::Owned => t::INK, SlotState::Missing => t::DIM, SlotState::Advised => t::ACCENT };
+        cx.c.text(&trim_decimal(s.lb), mx, rail + 10.0, fig.color(c).center());
+        if s.state == SlotState::Advised {
+            let tw = kit::tag_w(cx.c, "Next");
+            let tx = (mx - tw / 2.0).clamp(X, X + W - tw);
+            kit::tag(cx.c, tx, rail - 1.0 - hh - 8.0 - kit::tag_h(), "Next");
+        }
     }
-    y += hl.lh() + 16.0;
-    let Some(a) = &d.advice else {
-        let words = match d.quiet_until {
-            Some(q) => {
-                let at = date_of(q, tz);
-                format!("You said not now. The coach looks again on {} {}.", at.day(), MONTHS[at.month() as usize - 1])
+    y = rail + 10.0 + fig.lh();
+    if owned == 0 {
+        y += 10.0;
+        y += cx.c.para("No pairs yet. Add the ones you own and the coach plans your dumbbell lifts with them.", X, y, W, ty::b_m().color(t::MUTED), 2);
+    }
+    // One more pair, typed in place.
+    y += 16.0;
+    let row_h = 44.0;
+    let editing = cx.focus.is(PAIR_FIELD);
+    let ls = ty::lab_m().size_to(12.0);
+    if editing {
+        let fs = ty::h_s().size_to(24.0);
+        let text = cx.focus.text.clone();
+        let ty0 = y + (row_h - fs.lh()) / 2.0;
+        let w = cx.c.text(&text, X, ty0, fs);
+        kit::caret(cx, "", X + w, ty0, fs.lh(), fs);
+        let us = ty::b_m().color(t::MUTED);
+        cx.c.text("lb", X + w + 10.0, ty0 + cx.c.baseline(fs) - cx.c.baseline(us), us);
+        cx.c.text(&upper("Enter adds it"), X + W, y + (row_h - ls.lh()) / 2.0, ls.right().color(t::ACCENT));
+        cx.c.rect(X, y + row_h - 1.0, W, 1.0, 0.0, t::ACCENT);
+    } else {
+        let (px, py) = (X + 6.0, y + row_h / 2.0);
+        cx.c.rect(px - 6.0, py - 0.9, 12.0, 1.8, 0.9, t::ACCENT);
+        cx.c.rect(px - 0.9, py - 6.0, 1.8, 12.0, 0.9, t::ACCENT);
+        cx.c.text(&upper("Add a pair"), X + 22.0, y + (row_h - ls.lh()) / 2.0, ls.color(t::ACCENT));
+    }
+    cx.mark("add-pair", X, y, W, row_h);
+    kit::field(cx, PAIR_FIELD, [X, y, W, row_h], "", kit::Kb::Text);
+    if cx.focus.entered(PAIR_FIELD) {
+        match cx.focus.text.trim().parse::<f64>() {
+            Ok(lb) if lb > 0.0 && lb <= 200.0 => {
+                out.cmds.push(Cmd::AddPair(lb));
+                l.error = None;
             }
-            None => "None. Every lift still has room at the weights you own.".into(),
-        };
-        y += cx.c.para(&words, X, y, W, ty::b_m().size_to(15.0).color(t::MUTED), 3) + 16.0;
+            _ => l.error = Some("A pair's weight is a number of pounds, 1 to 200.".into()),
+        }
+        cx.focus.blur();
+    }
+    y + row_h
+}
+
+/// One pair lying on the rail, centred at `mx`: two heads `hh` tall joined by the handle. Owned is
+/// filled red; missing an outline; advised a red outline.
+fn bell(cx: &mut Ctx, mx: f32, base: f32, gw: f32, hh: f32, s: SlotState) {
+    let hw = (gw * 0.3).max(5.0);
+    let (lx, rx) = (mx - gw / 2.0, mx + gw / 2.0 - hw);
+    let top = base - hh;
+    let handle_y = base - hh / 2.0 - 1.25;
+    match s {
+        SlotState::Owned => {
+            cx.c.rect(lx + hw, handle_y, gw - 2.0 * hw, 2.5, 1.0, t::ACCENT.mix(t::GROUND, 0.25));
+            cx.c.rect(lx, top, hw, hh, 2.0, t::ACCENT);
+            cx.c.rect(rx, top, hw, hh, 2.0, t::ACCENT);
+        }
+        SlotState::Missing | SlotState::Advised => {
+            let c = if s == SlotState::Advised { t::ACCENT } else { t::OUTLINE.mix(t::CAP, 0.2) };
+            let wgt = if s == SlotState::Advised { 1.5 } else { t::HAIR };
+            cx.c.rect(lx + hw, handle_y + 0.5, gw - 2.0 * hw, 1.5, 0.5, c);
+            cx.c.outline(lx, top, hw, hh, 2.0, wgt, c);
+            cx.c.outline(rx, top, hw, hh, 2.0, wgt, c);
+        }
+    }
+}
+
+/// The stack: its top weight in serif, the plates as a row, the machine's other parts in a line;
+/// the count set by a tap. Returns the bottom.
+fn stack(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut Out) -> f32 {
+    y += heading(cx, y, "Stack", "MWM-989", t::CAP) + 14.0;
+    let top = y;
+    let plate = d.gear.plate_lb;
+    let editing = cx.focus.is(PLATES_FIELD);
+    let fs = ty::h_m();
+    let us = ty::b_m().color(t::MUTED);
+    let ls = ty::lab_m().size_to(12.0);
+    let shown: Option<u32> = if editing { cx.focus.text.trim().parse().ok() } else { d.gear.stack_plates };
+    if editing {
+        let text = cx.focus.text.clone();
+        let w = cx.c.text(&text, X, y, fs);
+        kit::caret(cx, "", X + w, y, fs.lh(), fs);
+        cx.c.text(&format!("plates of {} lb", trim_decimal(plate)), X + w + 10.0, y + cx.c.baseline(fs) - cx.c.baseline(us), us);
+        cx.c.text(&upper("1 to 40, then Enter"), X + W, y + (fs.lh() - ls.lh()) / 2.0, ls.right().color(t::ACCENT));
+    } else if let Some(n) = d.gear.stack_plates {
+        let w = cx.c.text(&trim_decimal(n as f64 * plate), X, y, fs);
+        cx.c.text("lb at the top", X + w + 8.0, y + cx.c.baseline(fs) - cx.c.baseline(us), us);
+        cx.c.text(&upper(&format!("{n} × {} lb", trim_decimal(plate))), X + W, y + (fs.lh() - ls.lh()) / 2.0, ls.right());
+    } else {
+        cx.c.text("How many plates?", X, y, fs.color(t::DIM));
+        cx.c.text(&upper(&format!("{} lb each", trim_decimal(plate))), X + W, y + (fs.lh() - ls.lh()) / 2.0, ls.right());
+    }
+    y += fs.lh() + 12.0;
+    // The plates, one cell each; uncounted, a dozen empty ones.
+    let cells: Vec<Rgba> = match shown {
+        Some(n) if n > 0 => vec![t::ACCENT; n.min(40) as usize],
+        _ => vec![t::TRACK; 12],
+    };
+    let gap = if cells.len() > 24 { 2.0 } else { 3.0 };
+    let cw = (W - gap * (cells.len() as f32 - 1.0)) / cells.len() as f32;
+    for (i, c) in cells.iter().enumerate() {
+        cx.c.rect(X + i as f32 * (cw + gap), y, cw, 12.0, 2.0, *c);
+    }
+    y += 12.0;
+    if d.gear.stack_plates.is_none() && !editing {
+        y += 12.0;
+        y += cx.c.para("Tap to count them. The coach plans stack lifts by the plate.", X, y, W, ty::b_m().color(t::MUTED), 2);
+    }
+    cx.mark("stack", X, top - 8.0, W, y - top + 16.0);
+    let now = d.gear.stack_plates.map(|n| n.to_string()).unwrap_or_default();
+    kit::field(cx, PLATES_FIELD, [X, top - 8.0, W, y - top + 16.0], &now, kit::Kb::Number);
+    if cx.focus.entered(PLATES_FIELD) {
+        let t = cx.focus.text.trim().to_string();
+        match t.parse::<u32>() {
+            _ if t.is_empty() => out.cmds.push(Cmd::StackPlates(None)),
+            Ok(n) if (1..=40).contains(&n) => {
+                out.cmds.push(Cmd::StackPlates(Some(n)));
+                l.error = None;
+            }
+            _ => l.error = Some("The stack holds 1 to 40 plates.".into()),
+        }
+        cx.focus.blur();
+    }
+    y += 14.0;
+    y += cx.c.para("Flat bench · high and low pulleys", X, y, W, ty::b_m().color(t::MUTED), 1);
+    y
+}
+
+/// What the coach advises: the headline, why, each lift's reading, the lesson, the keys. Returns
+/// the page's height.
+fn advice(cx: &mut Ctx, d: &CoachData, mut y: f32, tz: &jiff::tz::TimeZone, out: &mut Out) -> f32 {
+    let lab = ty::lab_m();
+    let from_pass = d.advice_change.is_some();
+    let right = match (&d.advice, from_pass) { (None, _) => "", (_, true) => "From Monday's pass", _ => "Read today" };
+    y += heading(cx, y, "Coach advice", right, if from_pass { t::ACCENT } else { t::CAP }) + 16.0;
+    let Some(a) = &d.advice else {
+        let (head, why) = no_advice(d.quiet_until, tz);
+        y += cx.c.para(&head, X, y, W, ty::h_m().color(t::DIM), 1) + 8.0;
+        y += cx.c.para(&why, X, y, W, ty::b_m().size_to(15.0).color(t::MUTED), 3) + 16.0;
         y += lesson_link(cx, y, out);
         return y + 40.0;
     };
     let (head, line) = crate::coach::advice_words(a);
-    y += cx.c.para(&head, X, y, W, ty::h_l().size_to(34.0), 2) + 10.0;
+    y += cx.c.para(&head, X, y, W, ty::h_l().size_to(32.0), 2) + 10.0;
     if !line.is_empty() {
         y += cx.c.para(&line, X, y, W, ty::b_m().size_to(15.0).color(t::MUTED), 3) + 18.0;
     }
@@ -206,28 +371,21 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
         y += cx.c.para(&format!("{names} would not change."), X, y, W, ty::b_m().size_to(14.0).color(t::MUTED), 3) + 16.0;
     }
     y += lesson_link(cx, y, out) + 20.0;
-    // Bought them (when there is a pair to buy) and Not now.
+    // Bought them (when there is a pair to buy), the page's one red key, and Not now.
     let nw = 140.0;
+    let mut kh = 0.0;
     if let Some(lb) = a.size_lb {
-        let (kh, tapped) = kit::light(cx, X, y, W - nw - 14.0, "Bought them");
-        cx.mark("bought", X, y, W - nw - 14.0, kh);
+        let (h, tapped) = kit::light(cx, X, y, W - nw - 14.0, "Bought them");
+        kh = h;
+        cx.mark("bought", X, y, W - nw - 14.0, h);
         if tapped {
             out.cmds.push(Cmd::GearBought(d.advice_change, Some(lb)));
         }
     }
-    let (kh, tapped) = kit::outlined(cx, X + W - nw, y, nw, "Not now");
-    cx.mark("not-now", X + W - nw, y, nw, kh);
+    let (h, tapped) = kit::outlined(cx, X + W - nw, y, nw, "Not now");
+    cx.mark("not-now", X + W - nw, y, nw, h);
     if tapped {
         out.cmds.push(Cmd::GearNotNow);
     }
-    y + kh + 40.0
-}
-
-/// A tile's dashed edge.
-fn dashed_box(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, c: crate::draw::Rgba) {
-    let r = 14.0;
-    cx.c.dashed(x + r, y, x + w - r, y, 5.0, 4.0, 1.0, c);
-    cx.c.dashed(x + r, y + h, x + w - r, y + h, 5.0, 4.0, 1.0, c);
-    cx.c.dashed(x, y + r, x, y + h - r, 5.0, 4.0, 1.0, c);
-    cx.c.dashed(x + w, y + r, x + w, y + h - r, 5.0, 4.0, 1.0, c);
+    y + h.max(kh) + 40.0
 }

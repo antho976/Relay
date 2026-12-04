@@ -308,6 +308,24 @@ pub fn light(cx: &mut Ctx, x: f32, y: f32, w: f32, words: &str) -> (f32, bool) {
     (h, cx.tap(x, y, w, h))
 }
 
+/// A filled red tag in dark mono capitals ("BEST", "NEW", "NEXT"; design 52), its top-left at
+/// (x, y). Returns its width.
+pub fn tag(c: &mut Canvas, x: f32, y: f32, word: &str) -> f32 {
+    let s = tag_style();
+    let w = tag_w(c, word);
+    c.rect(x, y, w, tag_h(), 3.0, t::ACCENT);
+    c.text(&crate::theme::upper(word), x + 5.0, y + 2.0, s);
+    w
+}
+
+/// The width a tag takes.
+pub fn tag_w(c: &mut Canvas, word: &str) -> f32 { c.measure(&crate::theme::upper(word), tag_style()) + 10.0 }
+
+/// A tag's height.
+pub fn tag_h() -> f32 { tag_style().lh() + 4.0 }
+
+fn tag_style() -> Text { ty::lab_s().face(crate::draw::Weight::MonoMedium).track(0.8).color(t::ON_ACCENT) }
+
 /// The outlined key: the light key's size with a hairline edge and ink words, for the page's one
 /// key when it is not the day's main act ("Train anyway" on a rest day). Returns its height and
 /// whether it was tapped.

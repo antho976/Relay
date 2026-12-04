@@ -564,6 +564,52 @@ fn the_stack_and_a_pair_are_set_through_the_store() {
     assert_eq!(a.page, Page::Tabs);
 }
 
+#[test]
+fn the_rack_shows_owned_pairs_the_gaps_between_and_the_size_advised() {
+    use crate::gear::{SlotState as S, rack, summary};
+    use relay_gym::gear::Gear;
+    let g = Gear { dumbbells_lb: vec![10.0, 20.0], plate_lb: 15.0, stack_plates: Some(16) };
+    let r: Vec<(f64, S)> = rack(&g, Some(15.0)).iter().map(|s| (s.lb, s.state)).collect();
+    assert_eq!(r, vec![(5.0, S::Missing), (10.0, S::Owned), (15.0, S::Advised), (20.0, S::Owned)]);
+    assert_eq!(summary(&g), "2 pairs, 10 to 20 lb · 16 plates of 15 lb");
+    // An odd owned size takes its place; past the rack's room only owned and advised stay.
+    let odd = Gear { dumbbells_lb: vec![12.5], plate_lb: 15.0, stack_plates: None };
+    assert!(rack(&odd, None).iter().any(|s| s.lb == 12.5 && s.state == S::Owned));
+    assert_eq!(summary(&odd), "1 pair, 12.5 lb · stack not counted");
+    let heavy = Gear { dumbbells_lb: vec![10.0, 80.0], plate_lb: 15.0, stack_plates: None };
+    assert_eq!(rack(&heavy, Some(85.0)).iter().map(|s| s.lb).collect::<Vec<_>>(), vec![10.0, 80.0, 85.0]);
+    // Nothing owned: the rack keeps its shape, 5 to 25 lb, all empty.
+    let none = Gear { dumbbells_lb: vec![], plate_lb: 15.0, stack_plates: None };
+    let r = rack(&none, None);
+    assert_eq!((r.len(), r.iter().all(|s| s.state == S::Missing)), (5, true));
+    assert!(summary(&none).starts_with("No pairs yet"));
+}
+
+#[test]
+fn back_from_gear_returns_where_it_was_opened() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    // From Settings.
+    a.open_settings();
+    a.open_gear();
+    a.frame(now);
+    now += 16_000_000;
+    assert_eq!(a.page, Page::Gear);
+    assert!(a.back());
+    assert_eq!(a.page, Page::Settings);
+    assert!(a.back());
+    assert_eq!(a.page, Page::Tabs);
+    // From Train's advice row: back to the tabs.
+    tap_mark(&mut a, &mut now, "advice");
+    assert_eq!(a.page, Page::Gear);
+    assert!(a.back());
+    assert_eq!(a.page, Page::Tabs);
+    // From the Coach page: back to it.
+    a.open_coach();
+    a.open_gear();
+    assert!(a.back());
+    assert_eq!(a.page, Page::Coach);
+}
+
 // The card
 
 #[test]
