@@ -357,6 +357,25 @@ fn the_rest_starts_runs_to_zero_and_answers_its_controls() {
     assert!(start > 0);
 }
 
+/// A rest that ended with the app in the background (the alarm said it) does not buzz again when
+/// the app comes back to the front.
+#[test]
+fn a_rest_that_ended_in_the_background_does_not_buzz_on_return() {
+    let mut t = T::lifting();
+    let took = |t: &T| std::mem::take(&mut *t.host.buzzes.lock().unwrap());
+    t.log();
+    took(&t);
+    let left = t.a.wk.timer.unwrap().remaining_seconds(t.a.rest_ms()) as u64;
+    assert!(left > 20, "a rest runs");
+    t.wait(1);
+    // Away (no frames) through the rest's end, then back to the front.
+    t.now += (left + 30) * 1_000_000_000;
+    t.a.front();
+    t.settle();
+    t.frame();
+    assert!(took(&t).is_empty(), "nothing replays what happened away");
+}
+
 #[test]
 fn a_logged_set_a_repeat_and_the_rests_last_seconds_buzz_once_each() {
     use crate::haptic::Haptic;
@@ -470,6 +489,27 @@ fn finish_with_lifts_not_started_asks() {
         &t.a.state,
         Some(State::Ready { workout: None, .. })
     ));
+}
+
+/// The screen stays on only while a workout is open (`Shell::ongoing`, which `applyShell` turns
+/// into FLAG_KEEP_SCREEN_ON): it goes with a discard, and with a finish once the summary is up.
+#[test]
+fn the_screen_is_let_go_after_a_discard_and_after_a_finish() {
+    let ongoing = |t: &T| t.a.last_shell.as_ref().is_some_and(|s| s.ongoing.is_some());
+    let mut t = T::lifting();
+    t.log();
+    assert!(ongoing(&t), "a workout open keeps it on");
+    assert!(t.a.back());
+    t.frame();
+    t.press("Discard");
+    t.settle();
+    assert!(!ongoing(&t), "a discard lets it go");
+    let mut t = T::lifting();
+    t.log_all(true);
+    t.press("FINISH WORKOUT →");
+    t.settle();
+    assert_eq!(t.a.page, Page::Summary);
+    assert!(!ongoing(&t), "the summary is not a workout");
 }
 
 #[test]

@@ -455,6 +455,9 @@ impl App {
     /// Connected to the owner's server, a sync goes first and the coach waits for it to finish or
     /// fail (RS_SYNC.md: the weekly pass runs on the merged store), [`App::sync_step`].
     pub fn front(&mut self) {
+        // What happened away (a rest's end the alarm said, a set from the wrist) is not felt
+        // again: the first frame back is the buzzes' baseline.
+        self.cues = Default::default();
         let now = self.now_ms();
         if self.sync.front(now) {
             self.coach_after_sync = true;
