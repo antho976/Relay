@@ -110,6 +110,8 @@ pub enum Cmd {
     Dislike(String),
     /// "Never ask" on the post-swap prompt.
     NeverAskDislike,
+    /// "Show again" on Gear's Hidden list: the lift is neither liked nor disliked.
+    ShowAgain(String),
     /// The notifications feed was opened: what the coach did before now no longer counts on the
     /// bell.
     FeedSeen,
@@ -1072,6 +1074,7 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
         Cmd::Dislike(ex) => a
             .set_liking(ex, Some(relay_gym::avex::Liking::Disliked), when.now)
             .map_err(|e| e.to_string()),
+        Cmd::ShowAgain(ex) => a.set_liking(ex, None, when.now).map_err(|e| e.to_string()),
         Cmd::NeverAskDislike => a
             .set_setting(DISLIKE_PROMPT_KEY, "0", when.now)
             .map_err(|e| e.to_string()),
@@ -1213,6 +1216,21 @@ pub fn coach_data(a: &Avex, when: &When) -> Result<today::CoachData, String> {
             .map(|w| w.weight_lb),
         tried,
         gear: a.gear().map_err(e)?,
+        hidden: {
+            let mut h: Vec<(String, String)> = a.hidden_lifts().map_err(e)?.into_iter()
+                .map(|id| {
+                    // A lift outside the library (old history) by its id in words, never the raw id.
+                    let name = relay_gym::library::by_id(&id).map_or_else(|| {
+                        let w = id.replace(['-', '_'], " ");
+                        let mut c = w.chars();
+                        c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+                    }, |d| d.name.to_string());
+                    (id, name)
+                })
+                .collect();
+            h.sort_by_key(|x| x.1.to_lowercase());
+            h
+        },
         reminders: {
             let r = a.reminder_week(now, tz).map_err(e)?;
             relay_gym::reminder::encode(&relay_gym::reminder::plan(&r.prefs, &r.week, now, tz))

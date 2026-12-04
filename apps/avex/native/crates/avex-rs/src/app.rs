@@ -1373,6 +1373,11 @@ impl App {
             self.open_cardio(id);
             return Ok(());
         }
+        if let Some(id) = step.strip_prefix("hide:") {
+            // A lift hidden as "Hide" on the swap prompt hides it: Gear's Hidden list in a shot.
+            self.send(Cmd::Dislike(id.to_string()));
+            return Ok(());
+        }
         if let Some(name) = step.strip_prefix("tap:") {
             if self.ui.marks.iter().all(|m| m.0 != name) && self.reveal(name) {
                 self.frame(crate::clock::now_ns());
