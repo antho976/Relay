@@ -35,6 +35,7 @@ pub mod kit;
 pub mod notify;
 pub mod open;
 pub mod lift;
+pub mod motion;
 pub mod photo_view;
 pub mod photos;
 pub mod profile;

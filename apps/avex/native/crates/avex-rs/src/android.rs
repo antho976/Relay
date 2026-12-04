@@ -160,6 +160,11 @@ impl Host for AndroidHost {
         Some(crate::settings::Phone { notifications: bits & 1 != 0, exact_alarms: bits & 2 != 0 })
     }
 
+    /// `AvexActivity.animationsOff`: the system's "Remove animations".
+    fn animations_off(&self) -> bool {
+        with_activity(&self.app, |env, activity| env.call_method(activity, "animationsOff", "()Z", &[])?.z()).unwrap_or(false)
+    }
+
     /// `AvexActivity.openSystem`: the app's notification settings or "Alarms and reminders".
     fn open_system(&self, which: &str) {
         with_activity(&self.app, |env, activity| {

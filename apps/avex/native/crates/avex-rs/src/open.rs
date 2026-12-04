@@ -100,7 +100,11 @@ pub fn tabs(cx: &mut Ctx, x: f32, y: f32, words: &[&str], on: usize, mark: &str)
         let ww = cx.c.measure(&word, s);
         cx.c.text(&word, tx, y, s.color(if i == on { t::INK } else { t::MUTED }));
         if i == on {
-            cx.c.rect(tx, y + s.lh() + 8.0, ww, 2.0, 0.0, t::accent());
+            // The red line glides to the word chosen and takes its width (Kotlin's segmented
+            // thumb, `snappy()`); the page under it does not slide: tabs are peers.
+            let lx = cx.m.follow(crate::motion::id("tab-line-x", mark), tx, 0.22);
+            let lw = cx.m.follow(crate::motion::id("tab-line-w", mark), ww, 0.22);
+            cx.c.rect(lx, y + s.lh() + 8.0, lw, 2.0, 0.0, t::accent());
         }
         // Each word is a 48-unit target (padding 10 and 6, grown by the slop).
         let r = [tx - 12.0, y - 20.0, ww + 24.0, h + 40.0];

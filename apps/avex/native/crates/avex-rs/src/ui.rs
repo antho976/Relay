@@ -15,6 +15,10 @@ const SLOP: f32 = 8.0;
 /// key there is a tap: at 40 a key tapped within a second of a scroll did nothing.
 const CATCH: f32 = 120.0;
 
+/// An area larger than this (square units) is a surface, not a control: it does not dip under a
+/// finger (a full-width row 140 tall still does).
+const PRESS_MAX_AREA: f32 = 56_000.0;
+
 /// The layers, bottom to top.
 pub mod layer {
     /// A page's scrolling content.
@@ -89,6 +93,9 @@ pub struct Ui {
     /// This frame's named controls and where they are (screen units): tests and shots tap them
     /// by name. Cleared when a frame begins.
     pub marks: Vec<(String, [f32; 4])>,
+    /// Every area asked "was this tapped?" this frame (screen units) with its layer: the
+    /// controls, for the press dip ([`Ui::pressed_control`]).
+    targets: Vec<([f32; 4], u8)>,
     /// Areas covered this frame and the last, with their layer.
     occ: Vec<([f32; 4], u8)>,
     occ_last: Vec<([f32; 4], u8)>,
@@ -207,11 +214,30 @@ impl Ui {
         self.hzones_last = std::mem::take(&mut self.hzones);
         self.covered_last = std::mem::take(&mut self.covered);
         self.occ_last = std::mem::take(&mut self.occ);
+        self.targets.clear();
         self.layer = layer::CONTENT;
         if self.id.is_none() {
             self.drag_from = None;
             self.horizontal = false;
         }
+    }
+
+    /// The control under the resting finger, as drawn this frame: the smallest area asked about
+    /// a tap that holds the finger, on the topmost layer there. `None` while dragging, with no
+    /// finger down, or when the only thing under it is as big as a page (a scrim's "tap outside").
+    /// Call before [`Ui::end_frame`].
+    pub fn pressed_control(&self) -> Option<[f32; 4]> {
+        if self.caught.get() {
+            return None;
+        }
+        let (px, py) = self.down?;
+        let holds = |r: &[f32; 4]| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3];
+        let top = self.occ.iter().filter(|(r, _)| holds(r)).map(|(_, l)| *l).max().unwrap_or(layer::CONTENT);
+        self.targets
+            .iter()
+            .filter(|(r, l)| *l >= top && holds(r) && r[2] * r[3] < PRESS_MAX_AREA)
+            .min_by(|a, b| (a.0[2] * a.0[3]).total_cmp(&(b.0[2] * b.0[3])))
+            .map(|(r, _)| *r)
     }
 
     /// A sheet or dialog is over the page this frame: a drag on it must not scroll the page under
@@ -255,6 +281,7 @@ impl Ui {
 
     /// Was this rectangle (screen units) tapped this frame? Takes the tap, so one tap lands once.
     pub fn tapped(&mut self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        self.targets.push(([x, y, w, h], self.layer));
         if self.caught.get() {
             // The touch that stopped a fling (down and up within one frame) is not a tap.
             self.tap = None;

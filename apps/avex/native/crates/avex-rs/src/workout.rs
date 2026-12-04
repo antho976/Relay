@@ -170,6 +170,9 @@ pub struct Edit {
 /// The screen's own state: what is open, what was typed, and what was sent and not answered.
 #[derive(Default, Debug)]
 pub struct Local {
+    /// The card drawn last frame: its place in the list, the side it came in from (0 for the
+    /// first one shown) and how many cards have come in (each its own name for the motion).
+    pub card_at: Option<(usize, f32, u64)>,
     /// The lift shown (library id); `None` until the first frame picks the first not done.
     pub shown: Option<String>,
     /// "+ Set" taps per lift, past the plan (Kotlin `bonusSets`, in memory as there).
@@ -560,7 +563,22 @@ pub fn page(
 
     let i = shown(l, &cards);
     let up: Vec<usize> = day::upcoming(&cards.iter().map(|c| c.done).collect::<Vec<_>>(), i);
+    // Another lift: its card slides in from the side it lies on in the list, a quarter of the
+    // width, as it fades in (Kotlin's `DaySessionContent`). A set logged moves nothing.
+    if l.card_at.is_some_and(|(j, _, _)| j != i) || l.card_at.is_none() {
+        let (dir, n) = match l.card_at {
+            Some((j, _, n)) => (if i > j { 1.0 } else { -1.0 }, n + 1),
+            None => (0.0, 0),
+        };
+        l.card_at = Some((i, dir, n));
+    }
+    let (_, dir, n) = l.card_at.unwrap_or((i, 0.0, 0));
+    let mark = cx.c.mark();
     y = card(cx, w, l, &cards, i, up.first().copied(), now_ms, y, out);
+    if dir != 0.0 {
+        let e = cx.m.appear(crate::motion::id("card", n), crate::motion::STANDARD);
+        cx.c.move_since(mark, dir * (1.0 - e) * WIDTH / 4.0, 0.0, 1.0, (0.0, 0.0), e);
+    }
     if let Some(n) = notice {
         y += 8.0;
         y += cx.c.para(n, X, y, W, t::ty::b_s().color(t::accent()), 3);
@@ -613,6 +631,26 @@ pub fn page(
         y += 16.0;
     }
     y + 24.0
+}
+
+/// A set just logged lands in its row (Kotlin's `SetRow`): it rises 12 units into place as it
+/// fades in, from 96% of its size; a record lands harder, from 85% with a small overshoot. Only
+/// a row logged a moment ago does it: the rows already there when the card shows stand still.
+fn land(cx: &mut Ctx, mark: usize, key: (&String, usize), s: &LoggedSet, now_ms: i64, mid_y: f32) {
+    use crate::motion::{self, STANDARD};
+    const FRESH_MS: i64 = 900;
+    if !(0..FRESH_MS).contains(&(now_ms - s.completed_at)) {
+        return;
+    }
+    let pivot = (WIDTH / 2.0, mid_y);
+    if s.is_pr {
+        let t = cx.m.since(motion::id("set-lands", key), 420);
+        let scale = 0.85 + 0.15 * motion::back_out(t);
+        cx.c.move_since(mark, 0.0, 0.0, scale, pivot, (t * 3.0).min(1.0));
+    } else {
+        let e = cx.m.appear(motion::id("set-lands", key), STANDARD);
+        cx.c.move_since(mark, 0.0, (1.0 - e) * 12.0, 0.96 + 0.04 * e, pivot, e);
+    }
 }
 
 /// The open exercise card (`ExerciseCard`, expanded). Returns the y under its footer.
@@ -752,7 +790,8 @@ fn card(
     let dot = lab(10.0, t::MUTED.a(0.65));
     for (k, (words, col)) in [
         (day::clock_text(elapsed), t::INK),
-        (strip_moved(vols.iter().sum(), c.sets.iter().map(|s| s.reps.max(0) as i64).sum(), c.slot.unit), t::INK),
+        // The total counts up to what the set just logged made it (Kotlin's `animateIntAsState`).
+        (strip_moved(cx.m.follow(crate::motion::id("strip-volume", &ex), vols.iter().sum::<f64>() as f32, 0.6) as f64, c.sets.iter().map(|s| s.reps.max(0) as i64).sum(), c.slot.unit), t::INK),
         (format!("{} of {} sets", c.sets.len(), c.target), t::MUTED),
     ]
     .into_iter()
@@ -800,7 +839,9 @@ fn card(
         .flat_map(|(_, k)| k.sets.iter().map(|s| s.completed_at))
         .collect();
     for (k, s) in c.sets.iter().enumerate() {
+        let (mark, y0) = (cx.c.mark(), y);
         y = set_row(cx, w, l, c, k, s, y, out);
+        land(cx, mark, (&c.slot.exercise_id, k), s, now_ms, (y0 + y) / 2.0);
         if let Some(nx) = c.sets.get(k + 1)
             && let Some(r) = day::rested(s, nx, &others)
         {
@@ -813,7 +854,11 @@ fn card(
         y += 10.0;
         l.rest_line = Some((y, 48.0));
         let rn = rest_now(l, now_ms);
+        let mark = cx.c.mark();
         inline_rest(cx, l, w, &tm, rn, y, out);
+        // The rest's line comes in under the row that started it.
+        let e = cx.m.appear(crate::motion::id("rest-line", (&c.slot.exercise_id, c.sets.len())), crate::motion::STANDARD);
+        cx.c.move_since(mark, 0.0, (1.0 - e) * -8.0, 1.0, (0.0, 0.0), e);
         y += 48.0 + 4.0;
     }
 
@@ -2573,7 +2618,12 @@ pub fn overlay(
         });
         if !on_screen {
             let rn = rest_now(l, now_ms);
+            let mark = cx.c.mark();
             bubble(cx, l, &tm, rn, bottom);
+            // It pops in with the Kotlin bubble's small overshoot.
+            let t = cx.m.since(crate::motion::id("rest-bubble", 0), 280);
+            let (r, s) = (32.0, 0.6 + 0.4 * crate::motion::back_out(t));
+            cx.c.move_since(mark, 0.0, 0.0, s, (WIDTH - 16.0 - r, bottom - 16.0 - r), (t * 3.0).min(1.0));
         }
     }
     // The snackbar.
@@ -2590,6 +2640,7 @@ pub fn overlay(
                 0.0
             };
         kit::above(cx, layer::POPUP, [12.0, y, WIDTH - 24.0, h]);
+        let snack_mark = cx.c.mark();
         cx.c.rect(12.0, y, WIDTH - 24.0, h, 4.0, t::tile2());
         let ts = sans(14.0, 20.0, t::INK);
         let us = lab_l(t::accent()).right();
@@ -2629,6 +2680,9 @@ pub fn overlay(
                 }
             }
         }
+        // It rises into place as it fades in.
+        let e = cx.m.appear(crate::motion::id("workout-snack", &s.text), crate::motion::STANDARD);
+        cx.c.move_since(snack_mark, 0.0, (1.0 - e) * 16.0, 1.0, (0.0, 0.0), e);
         cx.ui.layer = layer::CONTENT;
     }
     let e = eased(l, now_ms);
@@ -3038,6 +3092,8 @@ fn alert<'k>(
 /// A dialog's scrim and body (`AlertDialog`: 28-unit corners on the raised surface), centred in
 /// the view and eased in by `e`. Covers the screen, so no tap falls through it. Returns its top.
 pub(crate) fn dialog_frame(cx: &mut Ctx, h: f32, bottom: f32, e: f32) -> f32 {
+    // Every dialog eases in (one shows at a time, so they share the name).
+    let e = e.min(cx.m.appear(crate::motion::id("dialog", 0), crate::motion::STANDARD));
     let y0 = ((bottom - h) / 2.0).max(cx.c.inset_top + 24.0) + (1.0 - e) * 24.0;
     kit::above(cx, layer::DIALOG, [-1000.0, -1000.0, 3000.0, 3000.0]);
     cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::SCRIM.a(e));
@@ -3449,6 +3505,9 @@ fn session_note(cx: &mut Ctx, w: &Workout, l: &mut Local, bottom: f32, e: f32, o
 /// A sheet from the bottom (`ModalBottomSheet`): the scrim, the surface with its top corners
 /// rounded, eased up by `e`. Returns its top.
 pub fn sheet_frame(cx: &mut Ctx, h: f32, bottom: f32, e: f32) -> f32 {
+    // Every sheet rises (one shows at a time, so they share the name); the workout's own pass
+    // their older ease as `e`, the rest pass 1.
+    let e = e.min(cx.m.appear(crate::motion::id("sheet", 0), crate::motion::STANDARD));
     let top = (bottom - h).max(cx.c.inset_top + 24.0) + (1.0 - e) * h;
     kit::above(cx, layer::SHEET, [-1000.0, -1000.0, 3000.0, 3000.0]);
     cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::SCRIM.a(e));

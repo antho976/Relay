@@ -390,6 +390,12 @@ public class AvexActivity extends GameActivity {
         Reminders.set(this, list);
     }
 
+    /** Called from Rust when the app comes to the front: the system's "Remove animations" is on. */
+    public boolean animationsOff() {
+        return android.provider.Settings.Global.getFloat(getContentResolver(),
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+    }
+
     /** The launcher icon Appearance picked (a SKINS key), set from Rust; swapped on leaving. */
     private volatile String iconWanted;
     /** The person left with Home or Recents (not a dialog or the camera over the app). */

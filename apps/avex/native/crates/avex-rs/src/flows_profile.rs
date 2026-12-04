@@ -375,6 +375,61 @@ fn a_tap_that_changes_the_page_asks_for_the_frame_that_shows_it() {
     assert!(t.has("cat:training"), "back on the index, at rest");
 }
 
+/// Motion (`motion.rs`) with the app: a page opened slides in over about a third of a second of
+/// frames and then the app asks for none; a finger resting on a control dips it and the app
+/// rests again while it is held; with the phone's animations removed nothing eases at all.
+#[test]
+fn motion_asks_for_frames_only_while_something_moves() {
+    fn one(t: &mut T) -> Next {
+        assert!(t.a.settle_store(LIMIT));
+        crate::clock::pin(t.now);
+        let n = t.a.frame(t.now);
+        t.now += 16_000_000;
+        n
+    }
+    /// Frames until the app asks for no more.
+    fn rest(t: &mut T) -> usize {
+        for n in 0..200 {
+            if !matches!(one(t), Next::Now) {
+                return n;
+            }
+        }
+        panic!("the page never came to rest");
+    }
+    fn tap(t: &mut T, name: &str) {
+        let r = t.rect(name);
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        t.touch(Phase::Down, x, y);
+        one(t);
+        t.touch(Phase::Up, x, y);
+        one(t);
+    }
+    let d = Disk::new("motion", 7);
+    let mut t = T::on(&d);
+    // Motion is off under a test's pinned clock; this is the switch a mid-motion shot uses.
+    t.a.motion_shot = true;
+    rest(&mut t);
+    tap(&mut t, "settings");
+    let n = rest(&mut t);
+    assert!((12..40).contains(&n), "Settings slides in over about 320 ms of frames, then rests: {n}");
+    assert!(t.has("cat:training"));
+    // A finger down on a row and resting: the dip is a few frames, then nothing moves.
+    let r = t.rect("cat:training");
+    t.touch(Phase::Down, r[0] + 40.0, r[1] + r[3] / 2.0);
+    let n = rest(&mut t);
+    assert!((2..30).contains(&n), "the dip: {n}");
+    // Dragged away and let go: no tap, the row springs back, and the app rests.
+    t.touch(Phase::Cancel, r[0] + 40.0, r[1] + r[3] / 2.0);
+    let n = rest(&mut t);
+    assert!((2..60).contains(&n), "the spring back: {n}");
+    assert!(t.has("cat:training"), "still on the index: nothing was tapped");
+    // "Remove animations": the page is simply there.
+    t.a.still = true;
+    tap(&mut t, "cat:training");
+    let n = rest(&mut t);
+    assert!(n <= 3, "no easing with the phone's animations off: {n}");
+}
+
 #[test]
 fn the_settings_key_comes_with_profiles_read() {
     let d = Disk::new("settings-key", 7);

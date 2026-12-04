@@ -546,6 +546,76 @@ impl Canvas {
         ((self.px_w - WIDTH * self.u) * 0.5).max(0.0)
     }
 
+    /// Where the drawing stands, for [`Self::move_since`]: what is drawn after it can be moved.
+    pub fn mark(&self) -> usize {
+        self.insts.len()
+    }
+
+    /// Moves everything drawn since `mark` by (`dx`, `dy`) units, scales it by `scale` about
+    /// `pivot` (content units, as drawn) and multiplies its alpha by `alpha`: how motion reaches
+    /// what is already drawn (a key under a finger, a page coming in, a row landing). Clips
+    /// opened since the mark move with it; they are not scaled.
+    pub fn move_since(&mut self, mark: usize, dx: f32, dy: f32, scale: f32, pivot: (f32, f32), alpha: f32) {
+        if mark >= self.insts.len() || (dx == 0.0 && dy == 0.0 && scale == 1.0 && alpha >= 1.0) {
+            return;
+        }
+        let u = self.u;
+        let (px, py) = (self.x0() + pivot.0 * u, (pivot.1 + self.dy) * u);
+        let (mx, my) = (dx * u, dy * u);
+        let a = alpha.clamp(0.0, 1.0);
+        for i in &mut self.insts[mark..] {
+            if scale != 1.0 {
+                i.rect[0] = px + (i.rect[0] - px) * scale;
+                i.rect[1] = py + (i.rect[1] - py) * scale;
+                i.rect[2] *= scale;
+                i.rect[3] *= scale;
+                i.p[0] *= scale;
+                i.p[1] *= scale;
+                i.p[2] *= scale;
+            }
+            i.rect[0] += mx;
+            i.rect[1] += my;
+            if a < 1.0 {
+                i.c0[3] = (i.c0[3] as f32 * a).round() as u8;
+                i.c1[3] = (i.c1[3] as f32 * a).round() as u8;
+            }
+        }
+        if mx != 0.0 || my != 0.0 {
+            for b in self.batches.iter_mut().filter(|b| b.start as usize >= mark) {
+                if let Some(c) = &mut b.clip {
+                    let (x, y) = (c[0] as f32 + mx, c[1] as f32 + my);
+                    // A clip pushed past the top or left edge loses what is off screen.
+                    c[2] = (c[2] as f32 + x.min(0.0)).max(0.0) as u32;
+                    c[3] = (c[3] as f32 + y.min(0.0)).max(0.0) as u32;
+                    c[0] = x.max(0.0).round() as u32;
+                    c[1] = y.max(0.0).round() as u32;
+                }
+            }
+        }
+    }
+
+    /// Scales by `scale`, about its middle, everything drawn so far that lies inside `r` (screen
+    /// units): a control dipping under a finger, found by where it is rather than by when it was
+    /// drawn, since any page may have drawn it.
+    pub fn scale_within(&mut self, r: [f32; 4], scale: f32) {
+        if scale == 1.0 {
+            return;
+        }
+        let u = self.u;
+        let (x0, y0) = (self.x0() + r[0] * u - 1.0, r[1] * u - 1.0);
+        let (x1, y1) = (x0 + r[2] * u + 2.0, y0 + r[3] * u + 2.0);
+        let (px, py) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        for i in &mut self.insts {
+            let [x, y, w, h] = i.rect;
+            if x >= x0 && y >= y0 && x + w <= x1 && y + h <= y1 {
+                i.rect = [px + (x - px) * scale, py + (y - py) * scale, w * scale, h * scale];
+                i.p[0] *= scale;
+                i.p[1] *= scale;
+                i.p[2] *= scale;
+            }
+        }
+    }
+
     /// Draw only inside this rectangle (units, not moved by `dy`) until [`Self::pop_clip`].
     pub fn push_clip(&mut self, x: f32, y: f32, w: f32, h: f32) {
         let u = self.u;

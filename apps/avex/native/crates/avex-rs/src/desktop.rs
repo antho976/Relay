@@ -226,6 +226,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("--health", true),
     ("--sync", true),
     ("--insets", true),
+    ("--motion", true),
 ];
 
 /// `Ok(true)` when help was asked for. `--demo` may be followed by its seed, a bare number.
@@ -318,9 +319,9 @@ pub fn main() {
 
 /// Draw a few frames and let the GPU finish each, as Leaf and Relay Code do: without the waits,
 /// queued work piles up (Leaf ran out of memory taking shots so, 2026-11-22).
-fn settle(app: &mut App, gfx: &Gfx, clock: &mut u64) {
+fn settle(app: &mut App, gfx: &Gfx, clock: &mut u64, tick: u64) {
     for _ in 0..3 {
-        *clock += 16_666_666;
+        *clock += tick;
         app.frame(*clock);
         gfx.upload_glyphs(&mut app.canvas.uploads);
         app.canvas.set_images_size(gfx.images_size());
@@ -418,6 +419,21 @@ fn shot(args: &[String], out: &str, clock: Clock, source: Source) -> Result<(), 
     clock += 16_666_666;
     crate::clock::pin(clock);
     app.frame(clock);
+    // `--motion MS`: the shot is taken MS after the last step's frame with motion running (it is
+    // off under a shot's pinned clock otherwise), to look at something on its way in. What came
+    // in before the steps is given a second to land first.
+    let motion: Option<u64> = match arg(args, "--motion") {
+        Some(v) => Some(v.parse().map_err(|_| format!("--motion {v}: milliseconds"))?),
+        None => None,
+    };
+    if motion.is_some() {
+        app.motion_shot = true;
+        for _ in 0..2 {
+            clock += 1_000_000_000;
+            crate::clock::pin(clock);
+            app.frame(clock);
+        }
+    }
     // Each step, then a frame, so the page has laid out (and picked its lift) before the next.
     for step in arg(args, "--then").iter().flat_map(|s| s.split(',')) {
         crate::clock::pin(clock);
@@ -529,12 +545,26 @@ fn shot(args: &[String], out: &str, clock: Clock, source: Source) -> Result<(), 
         crate::clock::pin(clock);
         app.frame(clock);
     }
+    // With `--motion`, every frame from here is the one moment asked for.
+    let tick = if let Some(ms) = motion {
+        // The frame after the step is the first to draw what it changed: MS counts from there.
+        if !app.settle_store(wait) {
+            return Err("the store did not answer in 30 s".into());
+        }
+        clock += 16_666_666;
+        crate::clock::pin(clock);
+        app.frame(clock);
+        clock += ms * 1_000_000;
+        0
+    } else {
+        16_666_666
+    };
     // Profile's reads asked by the last frame, and the photos it asked to decode.
     for _ in 0..200 {
         if !app.settle_store(wait) {
             return Err("the store did not answer in 30 s".into());
         }
-        clock += 16_666_666;
+        clock += tick;
         crate::clock::pin(clock);
         app.frame(clock);
         if !app.photos.busy() && app.store.pending() == 0 {
@@ -542,8 +572,8 @@ fn shot(args: &[String], out: &str, clock: Clock, source: Source) -> Result<(), 
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    settle(&mut app, &gfx, &mut clock);
-    clock += 16_666_666;
+    settle(&mut app, &gfx, &mut clock, tick);
+    clock += tick;
     app.frame(clock);
     gfx.upload_glyphs(&mut app.canvas.uploads);
     app.canvas.set_images_size(gfx.images_size());

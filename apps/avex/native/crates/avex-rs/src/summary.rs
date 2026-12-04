@@ -256,12 +256,18 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
         let mut extra = 0.0f32;
         for (c, (v, l)) in pair.iter().enumerate() {
             let fx = x + c as f32 * (half + 24.0);
+            let mark = cx.c.mark();
             cx.c.text(v, fx, y, fs);
             cx.c.text_fit(&upper(l), fx, y + fs.lh() + 4.0, half, xs);
             if l.starts_with("New PR") && !pr_lifts.is_empty() {
                 extra = extra.max(3.0 + cx.c.para(&pr_lifts, fx, y + fs.lh() + 4.0 + xs.lh() + 3.0, half, names_s, 3));
             }
             cx.mark(format!("fig:{l}"), fx, y, half, fs.lh() + 4.0 + xs.lh());
+            // The figures come in one after the other, 45 ms apart, each rising 12 units as it
+            // fades in (Kotlin's `statsEntrance`).
+            let n = (r * 2 + c) as u32;
+            let e = cx.m.appear_after(crate::motion::id("sum-fig", n), 120 + n * 45, crate::motion::STANDARD);
+            cx.c.move_since(mark, 0.0, (1.0 - e) * 12.0, 1.0, (0.0, 0.0), e);
         }
         y += fs.lh() + 4.0 + xs.lh() + extra;
     }
@@ -331,6 +337,8 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
         }
         if !s.unrated.is_empty() && o.asking {
             let bs = Text::new(13.0, t::MUTED).line(19.0 / 13.0);
+            // The keys open under their row: they ease down into place as they fade in.
+            let (mark, e) = (cx.c.mark(), cx.m.appear(crate::motion::id("sum-effort-open", 0), crate::motion::STANDARD));
             y += cx.c.para(EFFORT_ASK, x, y, w, bs, 2);
             for (name, set) in s.unrated.clone() {
                 y += 14.0;
@@ -361,6 +369,7 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
                 }
                 y += 48.0;
             }
+            cx.c.move_since(mark, 0.0, (1.0 - e) * -10.0, 1.0, (0.0, 0.0), e);
         }
         y += 16.0;
     }

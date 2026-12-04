@@ -18,6 +18,8 @@ pub struct Ctx<'a> {
     pub ui: &'a mut Ui,
     /// The text field that has the keyboard.
     pub focus: &'a mut Focus,
+    /// What is easing between frames ([`crate::motion`]).
+    pub m: &'a mut crate::motion::Motion,
 }
 
 /// A [`Ctx`] over an [`crate::app::App`]'s canvas and finger, borrowing only those fields so the
@@ -29,6 +31,7 @@ macro_rules! cx {
             c: &mut $app.canvas,
             ui: &mut $app.ui,
             focus: &mut $app.focus,
+            m: &mut $app.motion,
         }
     }};
 }

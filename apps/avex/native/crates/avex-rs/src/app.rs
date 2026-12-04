@@ -71,6 +71,10 @@ pub trait Host: Send + Sync {
     /// The launcher icon to show (`appearance::SKINS`' alias key): Android enables its alias once
     /// the app goes to the background. Shots and tests record it.
     fn set_icon(&self, _alias: &str) {}
+    /// The phone's "Remove animations" is on (the animator duration scale is 0): nothing eases.
+    fn animations_off(&self) -> bool {
+        false
+    }
 }
 
 /// When the host should draw the next frame.
@@ -247,6 +251,22 @@ pub struct App {
     /// a settings category), so one more frame follows to show it. Without it the change waited
     /// for the next touch.
     again: bool,
+    /// What is easing between frames.
+    pub motion: crate::motion::Motion,
+    /// The page drawn last frame, how the one showing comes in, and how many pages came in (each
+    /// its own name for the motion); `went_back` says the way there was Back.
+    /// The control that dipped under the finger, until it has sprung back ([`Self::dip_pressed`]).
+    dipped: Option<[f32; 4]>,
+    here: Option<(usize, usize, usize)>,
+    entering: Enter,
+    enters: u64,
+    went_back: bool,
+    /// The phone's "Remove animations" is on (the host's answer, asked when the app comes to the
+    /// front): nothing eases.
+    pub still: bool,
+    /// A shot of something mid-motion (`--shot --motion MS`): motion runs though the clock is
+    /// pinned.
+    pub motion_shot: bool,
     /// The workout page's scroll.
     wscroll: Scroll,
     /// The workout page's own state.
@@ -389,6 +409,14 @@ impl App {
             page: Page::Tabs,
             scroll: [Scroll::default(); 4],
             again: false,
+            motion: Default::default(),
+            dipped: None,
+            here: None,
+            entering: Enter::Fade(0),
+            enters: 0,
+            went_back: false,
+            still: false,
+            motion_shot: false,
             wscroll: Scroll::default(),
             wk: crate::workout::Local::default(),
             store,
@@ -464,6 +492,7 @@ impl App {
         // What happened away (a rest's end the alarm said, a set from the wrist) is not felt
         // again: the first frame back is the buzzes' baseline.
         self.cues = Default::default();
+        self.still = self.host.animations_off();
         let now = self.now_ms();
         if self.sync.front(now) {
             self.coach_after_sync = true;
@@ -1202,6 +1231,7 @@ impl App {
             self.done_typing();
             return true;
         }
+        self.went_back = true;
         // The summary has no way out but Complete (Kotlin's `onDismissRequest = {}`).
         if self.page == Page::Summary {
             return true;
@@ -1532,6 +1562,14 @@ impl App {
             self.send(Cmd::Dislike(id.to_string()));
             return Ok(());
         }
+        // `press:NAME`: a finger down on the control and resting there (for a shot of it pressed).
+        if let Some(name) = step.strip_prefix("press:") {
+            let r = self.ui.marks.iter().find(|m| m.0 == name).map(|m| m.1).ok_or(format!("no control named {name} on screen"))?;
+            let touch = Touch { id: 1, phase: crate::ui::Phase::Down, x: 0.0, y: 0.0, t_ns: crate::clock::now_ns() };
+            self.ui.touch(touch, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+            self.again = true;
+            return Ok(());
+        }
         if let Some(name) = step.strip_prefix("tap:") {
             if self.ui.marks.iter().all(|m| m.0 != name) && self.reveal(name) {
                 self.frame(crate::clock::now_ns());
@@ -1701,6 +1739,77 @@ impl App {
         }
     }
 
+    /// How the page drawn since `mark` comes in, as the Kotlin app's screens do (`ForgeNavHost`):
+    /// a page opened over another slides in from the right by a sixth of the width as it fades
+    /// in, and from the left on the way back; the workout and its summary rise; a tab's content
+    /// only fades (tabs are peers: they never slide). Only what comes in moves: the page before
+    /// is gone, as everywhere in this app a frame draws one page.
+    fn page_in(&mut self, here: (usize, usize, usize), mark: usize) {
+        use crate::motion::{self, FAST, PAGE};
+        let depth = |k: (usize, usize, usize)| -> usize {
+            if k.0 == Showing::Tabs as usize { 0 } else if k.2 > 0 || k.0 == Showing::Appearance as usize { 2 } else { 1 }
+        };
+        if self.here != Some(here) {
+            let was = self.here.replace(here);
+            // What dipped under the finger was the page before's.
+            self.dipped = None;
+            let back = std::mem::take(&mut self.went_back) || was.is_some_and(|w| depth(here) < depth(w));
+            let tabs = Showing::Tabs as usize;
+            let rises = [Showing::Workout as usize, Showing::Summary as usize, Showing::Setup as usize, Showing::Imported as usize];
+            self.entering = match was {
+                // The first page of a start: it fades in.
+                None => Enter::Fade(PAGE),
+                Some(w) if w.0 == tabs && here.0 == tabs => Enter::Fade(FAST),
+                Some(w) if rises.contains(&here.0) || rises.contains(&w.0) => if back { Enter::Fade(PAGE) } else { Enter::Rise },
+                Some(_) => Enter::Slide(if back { -1.0 } else { 1.0 }),
+            };
+            self.enters += 1;
+        }
+        let id = motion::id("page", self.enters);
+        let (dx, dy, e) = match self.entering {
+            Enter::Fade(ms) => (0.0, 0.0, self.motion.appear(id, ms)),
+            Enter::Rise => {
+                let e = self.motion.appear(id, PAGE);
+                (0.0, (1.0 - e) * 48.0, e)
+            }
+            Enter::Slide(dir) => {
+                let e = self.motion.appear(id, PAGE);
+                (dir * (1.0 - e) * crate::draw::WIDTH / 6.0, 0.0, e)
+            }
+        };
+        self.canvas.move_since(mark, dx, dy, 1.0, (0.0, 0.0), e);
+    }
+
+    /// The control under the finger dips to 97% and springs back when let go, with the Kotlin
+    /// app's small bounce (`bounceClick`: "press = bounce everywhere"). It is found by where it
+    /// is ([`Ui::pressed_control`]), so every page's keys, rows and chips do it with no code of
+    /// their own.
+    fn dip_pressed(&mut self) {
+        use crate::motion::{self, PRESS};
+        let key = |r: [f32; 4]| motion::id("press", (r[0] as i32, r[1] as i32, r[2] as i32, r[3] as i32));
+        match self.ui.pressed_control() {
+            Some(r) => {
+                // It starts from rest. (Another control than one still springing back: that one
+                // is simply at rest.)
+                if self.dipped != Some(r) {
+                    self.motion.set(key(r), 1.0);
+                }
+                self.dipped = Some(r);
+                let s = self.motion.spring(key(r), PRESS, 1.0, 0.12);
+                self.canvas.scale_within(r, s);
+            }
+            None => {
+                if let Some(r) = self.dipped {
+                    let s = self.motion.spring(key(r), 1.0, 0.5, 0.25);
+                    if s == 1.0 {
+                        self.dipped = None;
+                    }
+                    self.canvas.scale_within(r, s);
+                }
+            }
+        }
+    }
+
     /// Draw one frame at `now` (ns). Returns when the next is needed.
     pub fn frame(&mut self, now: u64) -> Next {
         let dt = (now.saturating_sub(self.last_ns) as f32 / 1e9).min(0.1);
@@ -1710,6 +1819,9 @@ impl App {
         let answered = self.take_replies() || synced;
         // A long press fires inside a frame no input asked for: it counts as input too.
         let (again, caught) = (std::mem::take(&mut self.again), self.ui.caught());
+        // Nothing eases under a pinned clock (shots and tests draw pages at rest) or with the
+        // phone's animations removed.
+        self.motion.begin(now, (self.clock.today.is_none() || self.motion_shot) && !self.still);
         crate::theme::set_palette(self.palette);
         self.photos.pump(&mut self.canvas);
         if let Some(n) = self.photos.cover_note.take() {
@@ -1791,7 +1903,7 @@ impl App {
         self.sync_skew();
         let now_ms = self.now_ms();
         let mut wout = crate::workout::Out::default();
-        self.wk.animate = self.clock.today.is_none();
+        self.wk.animate = self.motion.on();
         let held = if (on_workout && (self.wk.dialog.is_some() || self.wk.sheet.is_some()))
             || ((tabs || on_feed) && self.checkin.is_some())
             || ((tabs || on_history || on_feed || on_cpage) && self.clog.is_some())
@@ -1837,6 +1949,9 @@ impl App {
         let mut pick = false;
         let mut leave_import = false;
         let mut cardio_act: Option<crate::cardio::Act> = None;
+        // What is showing, for the way it comes in ([`Self::enter`]).
+        let here = (showing as usize, if showing == Showing::Tabs { tab + 1 } else { 0 }, self.settings.as_ref().and_then(|l| l.sub).map_or(0, |c| c as usize + 1));
+        let page_mark = self.canvas.mark();
         let height = {
             let mut cx = crate::cx!(self);
             match (showing, &self.state) {
@@ -2008,6 +2123,7 @@ impl App {
                 _ => 0.0,
             }
         };
+        self.page_in(here, page_mark);
         self.canvas.pop_clip();
         if scrolled && !on_photo && !on_summary && self.canvas.inset_top > 0.0 {
             self.canvas.dy = 0.0;
@@ -2505,7 +2621,12 @@ impl App {
                 self.snack = None;
             } else {
                 let mut cx = crate::cx!(self);
-                if let Some(c) = snackbar(&mut cx, &sn, bottom) {
+                let mark = cx.c.mark();
+                let hit = snackbar(&mut cx, &sn, bottom);
+                // It rises into place as it fades in (Kotlin's snackbar host).
+                let e = cx.m.appear(crate::motion::id("snack", &sn.text), crate::motion::STANDARD);
+                cx.c.move_since(mark, 0.0, (1.0 - e) * 16.0, 1.0, (0.0, 0.0), e);
+                if let Some(c) = hit {
                     self.snack = None;
                     self.send(c);
                 }
@@ -2633,16 +2754,18 @@ impl App {
             switched |= self.tab as usize != tab;
         }
         let held = !caught && self.ui.caught();
+        self.dip_pressed();
         if switched {
             self.ui.reset();
         }
         self.canvas.finish();
         self.ui.end_frame();
+        let easing = self.motion.end();
         self.update_shell();
         if let Some(at) = self.play_cues(now) {
             next_at = Some(next_at.map_or(at, |n: u64| n.min(at)));
         }
-        if switched || moving || answered || again || held || revealed || pending_reveal || self.canvas.take_late() {
+        if switched || moving || answered || again || held || easing || revealed || pending_reveal || self.canvas.take_late() {
             Next::Now
         } else if let Some(at) = next_at {
             Next::At(at)
@@ -2711,6 +2834,17 @@ fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
     }
     cx.ui.layer = layer::CONTENT;
     out
+}
+
+/// How the page showing comes in ([`App::page_in`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Enter {
+    /// In place, over this many ms.
+    Fade(u32),
+    /// From this side: 1 the right (opened), -1 the left (back).
+    Slide(f32),
+    /// From a little below (the workout, its summary, the first run).
+    Rise,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
