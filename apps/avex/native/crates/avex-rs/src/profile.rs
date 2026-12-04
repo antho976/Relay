@@ -725,6 +725,7 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
     for r in &rows {
         let y = col.y;
         let rh = 37.0;
+        kit::row_wash(cx, X, y, W, rh);
         let fw = cx.c.measure(&r.figure, fs);
         let mut name_w = 190.0f32;
         if r.record {

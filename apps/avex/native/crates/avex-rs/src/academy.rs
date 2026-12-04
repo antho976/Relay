@@ -204,7 +204,7 @@ pub fn tab(cx: &mut Ctx, d: Data, hub: &mut Hub, now: u64) -> (f32, Option<Act>,
     let fresh: Vec<&str> = d.fresh().iter().map(|l| l.id).collect();
     let for_you: Vec<&str> = d.for_you().iter().map(|f| f.lesson.id).collect();
     let mut col = Col::page(crate::train::TOP);
-    col.text(cx.c, "Academy", ty::display().size_to(44.0));
+    col.text(cx.c, "Academy", ty::display().size_to(42.0));
     col.gap(8.0);
     let minutes: u32 = ac::LESSONS.iter().map(|l| l.minutes()).sum();
     let mut line = format!("{} lessons · {minutes} min of reading", ac::LESSONS.len());

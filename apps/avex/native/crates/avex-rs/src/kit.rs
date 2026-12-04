@@ -354,6 +354,15 @@ pub fn pill(cx: &mut Ctx, right: f32, y: f32, words: &str, style: Text) -> ((f32
     ((w, h), cx.tap(x - 6.0, y - grow, w + 12.0, h + 2.0 * grow))
 }
 
+/// The wash under a row that goes somewhere while a finger is on it (History's rows, the feed's,
+/// Train's Recent, Profile's lifts): the row's box grown 8 at each side, a touch anywhere across
+/// the page's width counting.
+pub fn row_wash(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32) {
+    if cx.pressed(x - t::PAD, y, w + 2.0 * t::PAD, h) {
+        cx.c.rect(x - 8.0, y + 2.0, w + 16.0, h - 4.0, t::TILE_R, t::WASH);
+    }
+}
+
 // Data
 
 /// The red tag (Relay design 52's "PR tag": PR, BEST, NEW), the one every page draws: Geist Mono

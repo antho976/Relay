@@ -717,10 +717,7 @@ fn card(
     let dot = lab(10.0, t::MUTED.a(0.65));
     for (k, (words, col)) in [
         (day::clock_text(elapsed), t::INK),
-        (
-            format!("{} lb", vols.iter().sum::<f64>().round() as i64),
-            t::INK,
-        ),
+        (strip_moved(vols.iter().sum(), c.sets.iter().map(|s| s.reps.max(0) as i64).sum(), c.slot.unit), t::INK),
         (format!("{} of {} sets", c.sets.len(), c.target), t::MUTED),
     ]
     .into_iter()
@@ -2977,6 +2974,16 @@ pub fn outside(cx: &mut Ctx, r: [f32; 4]) -> bool {
     let out = cx.tap(-1000.0, -1000.0, 3000.0, 3000.0);
     cx.ui.layer = layer::CONTENT;
     out
+}
+
+/// What the strip says a lift has moved so far: its pounds, or its reps when it carries no load
+/// (a bodyweight lift moves no pounds, and "0 lb" under sets done read as nothing done).
+pub fn strip_moved(volume_lb: f64, reps: i64, unit: ExerciseUnit) -> String {
+    if volume_lb <= 0.0 && (reps > 0 || unit == ExerciseUnit::Bodyweight) {
+        format!("{reps} rep{}", if reps == 1 { "" } else { "s" })
+    } else {
+        format!("{} lb", volume_lb.round() as i64)
+    }
 }
 
 /// The card's hold menu (`DayScreen` quick actions): the lift's name, "Warm-up sets" on a loaded

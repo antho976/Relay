@@ -1177,3 +1177,13 @@ fn a_field_taking_the_keyboard_is_scrolled_above_it_with_its_key() {
     assert!(key[1] + key[3] <= foot, "LOG SET above it too: {key:?}");
     assert!(t.a.focus.is("w"), "still typing");
 }
+
+#[test]
+fn the_strip_counts_a_bodyweight_lift_in_reps() {
+    use relay_gym::library::ExerciseUnit;
+    assert_eq!(crate::workout::strip_moved(600.0, 30, ExerciseUnit::Dumbbell), "600 lb");
+    assert_eq!(crate::workout::strip_moved(0.0, 0, ExerciseUnit::Dumbbell), "0 lb", "nothing logged yet on a loaded lift");
+    assert_eq!(crate::workout::strip_moved(0.0, 27, ExerciseUnit::Bodyweight), "27 reps");
+    assert_eq!(crate::workout::strip_moved(0.0, 1, ExerciseUnit::Bodyweight), "1 rep");
+    assert_eq!(crate::workout::strip_moved(0.0, 0, ExerciseUnit::Bodyweight), "0 reps", "its unit before the first set too");
+}
