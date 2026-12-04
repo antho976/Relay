@@ -660,7 +660,14 @@ impl App {
         if cmd.writes() && self.workout().is_none() {
             self.sync.edited(when.now);
         }
-        self.store.send(cmd, when);
+        // A cardio session logged, edited, deleted or put back (from its page over History, the
+        // sheet, or Undo): History, if open, reads its rows again after it, in order.
+        let again = matches!(cmd, Cmd::LogCardio(_) | Cmd::EditCardio(..) | Cmd::DeleteCardio(_) | Cmd::RestoreCardio(_));
+        self.store.send(cmd, when.clone());
+        if again && let Some(h) = &mut self.hist {
+            let c = h.fresh();
+            self.store.send(c, when);
+        }
     }
 
     /// The time now (epoch ms) on the app's clock ([`Clock::when`]).
