@@ -221,3 +221,16 @@ Each has a default the plan uses until told otherwise.
 6. **Goals per lift.** Default: the coach sets its own targets; setting one by hand comes later if missed.
 7. **The Play listing of the Kotlin app.** Default: untouched; unpublishing is the owner's to do.
 8. **The dumbbells.** Settled 2026-12-01: a pair of each (two 10s, two 20s).
+9. **The old app's heat on the RS layouts.** Settled 2026-12-04 with Relay design 52 ("Avex · old
+   + new mix"): RS layouts with a red filled primary (dark ink), red mono tags (`kit::tag`) and red
+   data bars. The coach's report leaves Train for the bell's feed (`notify.rs`); "Different day" is
+   gone; the week strip stays RS's; Profile has its cover photo back; Academy is the old hub;
+   Gear is a drawn rack; History has a 30-day strip. The workout page stays the Kotlin one with the
+   heat added (frame `w`'s steppers were drawn but not built; the owner's 1 Dec word stands).
+10. **Settings.** Settled 2026-12-04: an index of categories (Training, In a workout, Cardio, Gear,
+   Phone, Your server, Your data, and Appearance), each its own page ending in a reset with Undo
+   (Training's rebuilds, so it asks). Your data: five exports through Android's Save to sheet, a
+   delete per kind with a store copy kept first, and Erase everything, which disconnects sync first
+   so the server's copy is never touched.
+11. **Accents and app icons.** Settled 2026-12-04 (design 52 page 2): the accent, AMOLED and the
+   Kotlin app's icon skins come back, read at run time (`t::accent()` and friends, never consts).
