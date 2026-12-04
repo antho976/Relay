@@ -941,8 +941,17 @@ fn options<'a>(w: &'a Workout, slot: &SlotView) -> &'a [&'static library::Exerci
         .map_or(&[], |v| v.as_slice())
 }
 
-/// The lift's note well: "NOTES", the words or the placeholder, and "Pin as cue" / "Unpin cue"
-/// under it once there are words. Saved when typing ends.
+/// The note's one-tap starts (Kotlin `SettingsRepository.defaultNoteTemplates`), in its order.
+pub const NOTE_TEMPLATES: [&str; 4] = ["form felt:", "energy:", "pain/discomfort:", "focus cue:"];
+
+/// A note with a template tapped into it (Kotlin `NoteField`'s insert): the template and a space
+/// on an empty note, else on a new line under what is there.
+pub fn note_with(text: &str, template: &str) -> String {
+    if text.trim().is_empty() { format!("{template} ") } else { format!("{}\n{template} ", text.trim_end()) }
+}
+
+/// The lift's note well: the template chips over it, "NOTES", the words or the placeholder, and
+/// "Pin as cue" / "Unpin cue" under it once there are words. Saved when typing ends.
 #[allow(clippy::too_many_arguments)]
 fn note_well(
     cx: &mut Ctx,
@@ -963,6 +972,31 @@ fn note_well(
         Some((e, t, _)) if e == ex => t.clone(),
         _ => saved.to_string(),
     };
+    // The chips: a tap starts the note (or its next line) with the words and puts the caret after.
+    let cs = lab(10.0, t::INK);
+    let (ch, cg) = (32.0, 6.0);
+    let mut cx0 = X;
+    let mut text = text;
+    for tpl in NOTE_TEMPLATES {
+        let cw = cx.c.measure(tpl, cs) + 24.0;
+        if cx0 + cw > X + W {
+            cx0 = X;
+            y += ch + cg;
+        }
+        let pressed = cx.pressed(cx0, y - 3.0, cw, ch + 6.0);
+        cx.c.rect(cx0, y, cw, ch, 4.0, if pressed { t::tile2() } else { t::tile() });
+        cx.c.text(tpl, cx0 + 12.0, y + (ch - cs.lh()) / 2.0, cs);
+        cx.mark(format!("note-tpl:{tpl}"), cx0, y, cw, ch);
+        if cx.tap(cx0, y - 3.0, cw, ch + 6.0) {
+            text = note_with(&text, tpl);
+            l.note = Some((ex.clone(), text.clone(), false));
+            cx.focus.take(&id, &text, Kb::Prose);
+            cx.focus.hit = true;
+        }
+        cx0 += cw + cg;
+    }
+    y += ch + 8.0;
+    let focused = cx.focus.is(&id);
     let ls = lab(10.0, t::MUTED);
     let bs = sans(14.0, 20.0, t::INK);
     let ph = sans(12.0, 16.0, t::MUTED.a(0.6));
