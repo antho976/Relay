@@ -328,9 +328,11 @@ fn month_day(d: jiff::civil::Date, start: jiff::civil::Date, today: jiff::civil:
     if says_year(d, start, today) { format!("{m} {}", d.year()) } else { m }
 }
 
-/// "Dec 24 to Jan 2", each day with its year only when it needs one.
+/// "Dec 24 to Jan 2", each day with its year only when it needs one, and a year both days share
+/// said once, at the end ("Dec 1 to Dec 8 2027").
 pub fn range_words(a: jiff::civil::Date, b: jiff::civil::Date, today: jiff::civil::Date) -> String {
-    format!("{} to {}", month_day(a, a, today), month_day(b, a, today))
+    let first = if a.year() == b.year() { format!("{} {}", MONTHS[a.month() as usize - 1], a.day()) } else { month_day(a, a, today) };
+    format!("{first} to {}", month_day(b, a, today))
 }
 
 /// [`day_words`] with the year when [`says_year`] asks for it.
@@ -1176,7 +1178,13 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             let key = ty::t_s().size_to(14.0);
             for h in &d.holidays {
                 let n = (h.end - h.start).get_days() + 1;
-                let words = format!("{} to {} · {n} day{}", day_words_in(h.start, h.start, d.today), day_words_in(h.end, h.start, d.today), if n == 1 { "" } else { "s" });
+                // A row that says a year drops the weekdays, so it fits beside its Remove key.
+                let days = if says_year(h.start, h.start, d.today) || says_year(h.end, h.start, d.today) {
+                    range_words(h.start, h.end, d.today)
+                } else {
+                    format!("{} to {}", day_words(h.start), day_words(h.end))
+                };
+                let words = format!("{days} · {n} day{}", if n == 1 { "" } else { "s" });
                 let kh = key.lh() + 14.0;
                 let kw = cx.c.measure("Remove", key) + 26.0;
                 cx.c.text_fit(&words, x + 8.0, y + (52.0 - ns.lh()) / 2.0, w - kw - 24.0, ns);
@@ -1431,8 +1439,9 @@ mod holiday_words_tests {
         let today = date(2026, 12, 3);
         assert_eq!(range_words(date(2026, 12, 24), date(2027, 1, 2), today), "Dec 24 to Jan 2", "into next January from this year");
         assert_eq!(range_words(date(2026, 12, 1), date(2027, 2, 28), today), "Dec 1 to Feb 28");
-        assert_eq!(range_words(date(2027, 12, 1), date(2027, 12, 8), today), "Dec 1 2027 to Dec 8 2027");
-        assert_eq!(range_words(date(2027, 3, 1), date(2027, 3, 8), today), "Mar 1 2027 to Mar 8 2027");
+        assert_eq!(range_words(date(2027, 12, 1), date(2027, 12, 8), today), "Dec 1 to Dec 8 2027");
+        assert_eq!(range_words(date(2027, 3, 1), date(2027, 3, 8), today), "Mar 1 to Mar 8 2027");
+        assert_eq!(range_words(date(2027, 12, 20), date(2028, 1, 4), today), "Dec 20 2027 to Jan 4 2028");
         assert_eq!(day_words_in(date(2027, 1, 2), date(2026, 12, 24), today), "Sat Jan 2");
         assert_eq!(day_words_in(date(2027, 12, 1), date(2027, 12, 1), today), "Wed Dec 1 2027");
     }
