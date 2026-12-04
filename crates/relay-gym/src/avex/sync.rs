@@ -174,6 +174,8 @@ pub const DEVICE_SETTINGS: &[&str] = &[
     "today_day", "time_zone", "swap_dislike_prompt", "rest_timer_alert_enabled", "haptic_strength", "keep_screen_on",
     "training_reminder_enabled", "training_reminder_hour", "quiet_hours_enabled", "quiet_hours_start", "quiet_hours_end",
     "quiet_hours_schedule", "avex_rs.imported",
+    // Avex RS's Appearance (the phone's look and launcher icon) and when its feed was last opened.
+    "accent_color_hex", "accent_enabled", "amoled_mode", "app_icon", "accent_from_icon", "feed_seen",
 ];
 
 /// Prefixes of this device's own settings: the sync state (`sync.generation`, `sync.device.*`, and

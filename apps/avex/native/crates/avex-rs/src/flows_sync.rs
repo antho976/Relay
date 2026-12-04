@@ -407,10 +407,20 @@ fn both_holding_and_take_your_servers_takes_it_and_keeps_a_copy_here() {
     let phone = Temp::new("both-take");
     drop(store(&phone.0, Some(48)));
     pair_file(&phone.0);
+    // The phone's look and when its feed was opened are the phone's own: a take keeps them.
+    {
+        let mut a = Avex::open(&phone.0.join("avex.db")).unwrap();
+        for k in crate::appearance::KEYS.iter().chain([&crate::store::FEED_SEEN_KEY]) {
+            a.set_setting(k, "kept", noon()).unwrap();
+        }
+    }
     let mut t = T::on(&phone.0, &srv);
     t.settings();
     t.tap("sync:take");
     t.run();
+    for k in crate::appearance::KEYS.iter().chain([&crate::store::FEED_SEEN_KEY]) {
+        assert_eq!(t.phone().setting(k).unwrap().as_deref(), Some("kept"), "{k} stays through a take");
+    }
     let s = srv.lock().unwrap();
     assert_eq!((s.replaces, s.sent()), (0, 0));
     no_replace_anywhere(&s);

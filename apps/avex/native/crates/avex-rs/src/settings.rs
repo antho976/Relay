@@ -391,7 +391,7 @@ fn heading(cx: &mut Ctx, y: f32, words: &str) -> f32 {
 /// The category whose page holds a row's mark (`set:rest`, `sync:take`, `export:…`).
 pub fn cat_of(mark: &str) -> Option<Cat> {
     Some(match mark {
-        "set:name" | "set:week" | "set:session-length" | "set:goal-and-experience" => Cat::Training,
+        "set:name" | "set:week" | "set:session-length" | "set:goal-and-experience" | "set:holidays" => Cat::Training,
         "set:effort" | "set:rest" | "set:rest-alert" | "set:warm-up" => Cat::Workout,
         "set:weekly-goal" | "set:heart-rate" => Cat::Cardio,
         "set:reminder" | "set:health-connect" | "set:notifications" | "set:alarms" => Cat::Phone,
