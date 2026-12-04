@@ -235,7 +235,9 @@ pub struct Loader {
     cover: Cover,
     /// Each cover put in the atlas takes a new key: a replaced one is never drawn stale.
     cover_rev: u32,
-    cover_done: Arc<Mutex<Option<CoverGot>>>,
+    cover_done: Arc<Mutex<Vec<CoverGot>>>,
+    /// Cover threads started and not yet answered (a replace runs with the old cover shown).
+    cover_jobs: usize,
     /// Why the last cover picked was not kept, for the page's notice; taken once.
     pub cover_note: Option<String>,
 }
@@ -283,7 +285,7 @@ impl Loader {
 
     /// Whether a cover is being read or replaced (the page keeps what it showed meanwhile).
     pub fn cover_busy(&self) -> bool {
-        self.cover == Cover::Busy
+        self.cover == Cover::Busy || self.cover_jobs > 0
     }
 
     /// A photo picked for the cover: checked, copied over `avatar.jpg` and decoded on its own
@@ -298,21 +300,23 @@ impl Loader {
         true
     }
 
-    fn cover_job(&self, job: impl FnOnce() -> CoverGot + Send + 'static) {
+    fn cover_job(&mut self, job: impl FnOnce() -> CoverGot + Send + 'static) {
+        self.cover_jobs += 1;
         let done = self.cover_done.clone();
         let _ = std::thread::Builder::new().name("avex-cover".into()).spawn(move || {
             let got = job();
-            *done.lock().unwrap_or_else(|e| e.into_inner()) = Some(got);
+            done.lock().unwrap_or_else(|e| e.into_inner()).push(got);
             crate::wake::wake();
         });
     }
 
     /// Hands decoded photos to the canvas. True when one arrived (a frame should follow).
     pub fn pump(&mut self, c: &mut Canvas) -> bool {
-        let cover = self.cover_done.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let covers = std::mem::take(&mut *self.cover_done.lock().unwrap_or_else(|e| e.into_inner()));
         let mut any_cover = false;
-        if let Some(got) = cover {
+        for got in covers {
             any_cover = true;
+            self.cover_jobs = self.cover_jobs.saturating_sub(1);
             let px = match got {
                 CoverGot::Read(p) => p,
                 CoverGot::Set(Ok(p)) => Some(p),
