@@ -14,15 +14,20 @@ use crate::today::{State, Workout};
 use crate::ui::{Phase, Touch};
 use crate::workout::Dialog;
 
-/// The tests' host: says nothing, and records each link it is handed instead of opening it.
+/// The tests' host: says nothing, and records each link it is handed instead of opening it, and
+/// each buzz instead of playing it.
 #[derive(Default)]
 struct Quiet {
     links: std::sync::Mutex<Vec<String>>,
+    buzzes: std::sync::Mutex<Vec<crate::haptic::Haptic>>,
 }
 impl Host for Quiet {
     fn log(&self, _: &str) {}
     fn open_link(&self, url: &str) {
         self.links.lock().unwrap().push(url.to_string());
+    }
+    fn haptic(&self, kind: crate::haptic::Haptic) {
+        self.buzzes.lock().unwrap().push(kind);
     }
 }
 
@@ -350,6 +355,34 @@ fn the_rest_starts_runs_to_zero_and_answers_its_controls() {
     assert_eq!(t.w().day.slots[0].pref.rest_seconds, Some(60));
     assert_eq!(t.w().timer.map(|x| x.total_seconds), Some(60));
     assert!(start > 0);
+}
+
+#[test]
+fn a_logged_set_a_repeat_and_the_rests_last_seconds_buzz_once_each() {
+    use crate::haptic::Haptic;
+    let mut t = T::lifting();
+    let took = |t: &T| std::mem::take(&mut *t.host.buzzes.lock().unwrap());
+    assert!(took(&t).is_empty(), "opening the workout buzzes nothing");
+    t.log();
+    let first = if t.sets(0)[0].is_pr { Haptic::Record } else { Haptic::SetLogged };
+    assert_eq!(took(&t), vec![first]);
+    t.hold("LOG SET 2", 600);
+    t.settle();
+    assert_eq!(t.sets(0).len(), 2);
+    let second = if t.sets(0)[1].is_pr { Haptic::Record } else { Haptic::SetLogged };
+    assert_eq!(took(&t), vec![second], "the hold to repeat buzzes as a logged set");
+    // The rest: a frame is asked for at ten seconds left, which ticks; its end pulses.
+    let left = t.a.wk.timer.unwrap().remaining_seconds(t.a.rest_ms()) as u64;
+    t.wait(left - 11);
+    assert!(took(&t).is_empty());
+    t.wait(2);
+    assert_eq!(took(&t), vec![Haptic::Countdown]);
+    t.wait(1);
+    assert!(took(&t).is_empty(), "once per crossing");
+    t.wait(10);
+    assert_eq!(took(&t), vec![Haptic::RestDone]);
+    t.frame();
+    assert!(took(&t).is_empty());
 }
 
 #[test]
