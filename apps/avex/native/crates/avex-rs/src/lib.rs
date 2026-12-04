@@ -12,6 +12,7 @@
 
 pub mod academy;
 pub mod anatomy;
+pub mod appearance;
 pub mod app;
 pub mod backup;
 pub mod body;
@@ -72,6 +73,8 @@ mod flows_cardio;
 mod flows_academy;
 #[cfg(test)]
 mod flows_profile;
+#[cfg(test)]
+mod flows_appearance;
 #[cfg(test)]
 mod flows_health;
 #[cfg(test)]

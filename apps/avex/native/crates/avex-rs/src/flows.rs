@@ -184,7 +184,8 @@ fn the_worker_answers_without_the_ui_thread_waiting() {
         t.elapsed()
     );
     assert!(a.state.is_none(), "nothing has answered yet");
-    assert_eq!(a.store.pending(), 2);
+    // The look's read and the front pass sent at start, then the stall.
+    assert_eq!(a.store.pending(), 3);
     assert!(a.settle_store(LIMIT));
     assert!(matches!(a.state, Some(State::Setup(_))), "{:?}", a.state);
     assert_eq!(a.store.pending(), 0);

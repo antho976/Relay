@@ -179,6 +179,9 @@ pub enum Cmd {
     HealthFront(relay_gym::health::Access),
     /// Health Connect's answer, as the shell serialised it (`relay_gym::health::parse`).
     HealthIn(String),
+    /// Appearance's look (`appearance.rs`): read it (`None`), or keep this one and read it back.
+    /// Local settings rows, never synced; answered by [`Reply::Look`].
+    Look(Option<crate::appearance::Look>),
     /// Tests only: the worker sleeps this long before its answer.
     #[doc(hidden)]
     Stall(Duration),
@@ -193,6 +196,7 @@ impl Cmd {
             self,
             Cmd::Load | Cmd::History(_) | Cmd::Session(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_) | Cmd::Profile
                 | Cmd::Lift(_) | Cmd::HealthFront(_) | Cmd::Import(_) | Cmd::Stall(_) | Cmd::OpenLift(..) | Cmd::Timer(..)
+                | Cmd::Look(_)
         )
     }
 }
@@ -286,6 +290,8 @@ pub enum Reply {
     Watched(State, Option<String>),
     /// What to ask Health Connect for, in the shell's request format (empty: nothing now).
     HealthAsk(String),
+    /// The look as the store keeps it.
+    Look(crate::appearance::Look),
 }
 
 impl Reply {
@@ -690,6 +696,10 @@ fn work(source: Source, export: Option<PathBuf>, rx: Receiver<Job>, ui: UiSlot, 
                     Ok(last) => Reply::HealthAsk(relay_gym::health::encode_request(&relay_gym::health::request(&last, access, true, when.now, &when.tz))),
                     Err(e) => Reply::Failed(e.to_string()),
                 },
+                Cmd::Look(set) => match look(a, set.as_ref(), when.now) {
+                    Ok(l) => Reply::Look(l),
+                    Err(e) => Reply::Failed(e),
+                },
                 Cmd::Record(from) => match a.coach_record(from.as_deref(), today::RECORD_PAGE) {
                     Ok(r) => Reply::Record(from.clone(), r),
                     Err(e) => Reply::Failed(e.to_string()),
@@ -801,10 +811,22 @@ fn sync_job(a: &mut Avex, job: SyncJob, when: &When, export: Option<&std::path::
     }
 }
 
+/// Keeps `set` (when given) in the settings under the Kotlin app's keys, then reads the look back.
+fn look(a: &mut Avex, set: Option<&crate::appearance::Look>, now: i64) -> Result<crate::appearance::Look, String> {
+    if let Some(l) = set {
+        for (k, v) in l.rows() {
+            a.set_setting(k, &v, now).map_err(|e| format!("The look was not kept: {}", words(e)))?;
+        }
+    }
+    let mut failed = None;
+    let l = crate::appearance::Look::read(|k| a.setting(k).unwrap_or_else(|e| { failed = Some(e.to_string()); None }));
+    failed.map_or(Ok(l), Err)
+}
+
 fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), String> {
     match cmd {
         Cmd::Load | Cmd::History(_) | Cmd::Session(_) | Cmd::Import(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_)
-        | Cmd::Profile | Cmd::Lift(_) | Cmd::AddPhoto(..) | Cmd::HealthFront(_) => Ok(()),
+        | Cmd::Profile | Cmd::Lift(_) | Cmd::AddPhoto(..) | Cmd::HealthFront(_) | Cmd::Look(_) => Ok(()),
         Cmd::HealthIn(text) => {
             let rows = relay_gym::health::rows(&relay_gym::health::parse(text), &when.tz);
             a.apply_health(&rows, when.now).map(|_| ()).map_err(|e| format!("Health Connect's readings were not saved: {e}"))

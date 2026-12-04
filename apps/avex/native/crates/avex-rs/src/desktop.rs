@@ -432,6 +432,11 @@ fn shot(args: &[String], out: &str, clock: Clock, source: Source) -> Result<(), 
             }),
             // Train's bell: the notifications feed.
             "feed" => app.open_feed(),
+            // Settings' Appearance page.
+            "appearance" => {
+                app.open_settings();
+                app.open_appearance();
+            }
             "all" | "all-rated" => {
                 // Log every set of every lift, two and a half minutes apart; with `all-rated`, the
                 // effort row answered "2" on every lift but the first.
