@@ -255,6 +255,10 @@ pub struct Workout {
     pub rest_exercise: Option<String>,
     /// Each slot's next rest in seconds, as `rest_for_next_set` prices it now.
     pub next_rest: Vec<u32>,
+    /// By lift: the heaviest working set at each rep count over everything logged, today's sets
+    /// included (`Avex::pr_frontier`), for "PR at 9 reps" under the weight. A lift never logged
+    /// before today has no entry.
+    pub pr_bests: Box<std::collections::HashMap<String, Vec<(i32, f64)>>>,
     pub prompt: Prompt,
     pub gear: Gear,
     /// The warm-up page shows: warm-up not turned off, "Start lifting" not pressed, nothing logged.

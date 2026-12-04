@@ -1656,7 +1656,11 @@ fn next_set(
         // The box.
         let ls = lab(9.0, muted);
         let big = serif(28.0, 34.0);
-        let bh = 10.0 + ls.lh() + 2.0 + big.lh() + 10.0;
+        // "PR at 9 reps" under the weight (Kotlin `BigNumberField`'s supporting text): the box
+        // grows by its line when there is one.
+        let hint = if slot.timed { None } else { pr_hint(w.pr_bests.get(&slot.exercise_id), inp.load, plate) };
+        let hs = lab(9.0, t::accent());
+        let bh = 10.0 + ls.lh() + 2.0 + big.lh() + hint.as_ref().map_or(0.0, |_| 2.0 + hs.lh()) + 10.0;
         cx.c.rect(X, y, W, bh, 4.0, t::tile());
         let bottom = y + bh - 10.0;
         let ix = X + 12.0;
@@ -1706,6 +1710,10 @@ fn next_set(
                 }
                 if cx.focus.is("w") {
                     kit::caret(cx, &inp.wtext, wx, fy, big.lh(), big);
+                }
+                if let Some(words) = &hint {
+                    cx.c.text(words, wx, fy + big.lh() + 2.0, hs);
+                    cx.mark("pr-hint", wx, fy + big.lh() + 2.0, fw, hs.lh());
                 }
                 cx.mark("field:w", wx, y, fw, bh);
                 kit::field(cx, "w", [wx, y, fw, bh], &inp.wtext, Kb::Text);
@@ -3019,6 +3027,25 @@ pub fn outside(cx: &mut Ctx, r: [f32; 4]) -> bool {
     let out = cx.tap(-1000.0, -1000.0, 3000.0, 3000.0);
     cx.ui.layer = layer::CONTENT;
     out
+}
+
+/// "PR at 9 reps" (Kotlin `prAtRepsLabel`): the reps that make the weight in the box a record.
+pub fn pr_at_reps_label(reps: i32) -> String {
+    if reps == 1 { "PR at 1 rep".into() } else { format!("PR at {reps} reps") }
+}
+
+/// The hint under the weight: the fewest reps at which the load in the box would be a record
+/// against the lift's bests (`Workout::pr_bests`), worded. None for a lift never logged before
+/// today, a box with no load (bodyweight, nothing typed), or a load no rep count inside the
+/// hint's reach makes a record. Plates are read in pounds here, so the stack gets the hint too
+/// (Kotlin's table hid it there for a bug its field had).
+pub fn pr_hint(bests: Option<&Vec<(i32, f64)>>, load: Option<Load>, plate_lb: f64) -> Option<String> {
+    let lb = match load? {
+        Load::Lb(w) => w,
+        Load::Plates(n) => n * plate_lb,
+        Load::Bodyweight => return None,
+    };
+    relay_gym::records::reps_for_pr(bests?, lb).map(pr_at_reps_label)
 }
 
 /// What the strip says a lift has moved so far: its pounds, or its reps when it carries no load

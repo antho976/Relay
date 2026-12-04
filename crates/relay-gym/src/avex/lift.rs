@@ -22,6 +22,30 @@ pub struct LiftPoint {
 }
 
 impl Avex {
+    /// What a set of this lift has to beat to be a record, for the workout card's "PR at 9 reps":
+    /// the heaviest working strength set at each rep count over every live set of the lift, the
+    /// open workout's own included (`crate::records::frontier`'s shape, `reps_for_pr`'s input).
+    /// `None` when the lift has no set in any other session than `open`: the first time on a lift
+    /// has nothing to beat (`crate::records::pr_flags`), so nothing is hinted.
+    pub fn pr_frontier(&self, exercise_id: &str, open: Option<super::SessionId>) -> Result<Option<Vec<(i32, f64)>>> {
+        let before: bool = self.conn.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM logged_set ls JOIN logged_exercise le ON le.id = ls.logged_exercise_id
+                           JOIN session s ON s.id = le.session_id
+                           WHERE le.exercise_id = ?1 AND s.id IS NOT ?2 AND s.deleted = 0 AND le.deleted = 0 AND ls.deleted = 0)",
+        )?.query_row(params![exercise_id, open], |r| r.get(0))?;
+        if !before {
+            return Ok(None);
+        }
+        let rows = self.conn.prepare_cached(
+            "SELECT ls.reps, MAX(ls.weight_lb)
+             FROM logged_set ls JOIN logged_exercise le ON le.id = ls.logged_exercise_id JOIN session s ON s.id = le.session_id
+             WHERE le.exercise_id = ?1 AND s.deleted = 0 AND le.deleted = 0 AND ls.deleted = 0
+               AND ls.weight_lb IS NOT NULL AND ls.is_assisted = 0 AND ls.duration_seconds IS NULL
+             GROUP BY ls.reps ORDER BY ls.reps",
+        )?.query_map([exercise_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok(Some(rows))
+    }
+
     /// The lift's finished, tracked sessions, newest first, at most `limit` (Kotlin
     /// `sessionAggregatesForExercise`, limit 8 on the day screen). Timed holds are left out of both
     /// the volume and the top weight, as there; warm-ups count, as there.
