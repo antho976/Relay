@@ -1,0 +1,308 @@
+//! The notifications feed: the page behind Train's bell, as the Kotlin app had it
+//! (`ui/notifications/NotificationsScreen.kt`, golden `notifications-feed.png`), holding what the
+//! coach section of Train held in Relay design 48. Rows are grouped by what they ask of you: the
+//! decisions first (Needs you: the check-in), then what the coach did this week (each change with
+//! Undo, the days left of its watch or how it ended; the gear advice; the block and its deload),
+//! then the cardio it planned. A decision made right here carries its verb as a small outlined
+//! key; a row that goes somewhere carries a chevron.
+//!
+//! What the page says is worked out by [`groups`] from the store's reads, a pure function the
+//! tests read; [`page`] only draws it. The bell's count is [`waiting`].
+
+use crate::coach::{self as co};
+use crate::draw::{Rgba, WIDTH};
+use crate::kit::{self, Col, Ctx};
+use crate::open;
+use crate::theme::{self as t, ty, upper};
+use crate::today::{CardioData, CoachData, SHORT};
+use relay_gym::avex::{PlannedCardio, PlannedState};
+
+/// What a tap on the feed asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// The check-in sheet.
+    Checkin,
+    /// The Coach page.
+    Coach,
+    /// The Gear page.
+    Gear,
+    /// Put this change back.
+    Undo(i64),
+    /// The Cardio tab.
+    Cardio,
+}
+
+/// What sits at a row's right.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum End {
+    /// A decision made here: its verb on a small outlined key.
+    Key(&'static str, Act),
+    /// The row goes somewhere.
+    Chevron,
+    /// A reading in mono capitals ("9 days left", "Held"), in the accent when `true`.
+    Word(String, bool),
+    None,
+}
+
+/// One row of the feed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    /// The row's name for tests and screenshots (`checkin`, `change:12`, `advice`).
+    pub mark: String,
+    pub glyph: &'static str,
+    /// The glyph is in the accent: the row needs you.
+    pub hot: bool,
+    pub title: String,
+    pub detail: String,
+    pub end: End,
+    /// Where a tap on the row itself goes.
+    pub goes: Option<Act>,
+    /// The block's meter under the words (empty: none).
+    pub meter: Vec<Rgba>,
+}
+
+/// One group: its label, the reading at its right, its rows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    pub label: &'static str,
+    pub count: String,
+    pub rows: Vec<Row>,
+}
+
+pub const NEEDS_YOU: &str = "Needs you";
+pub const COACH: &str = "Coach · this week";
+pub const CARDIO: &str = "Cardio · planned";
+
+/// The page with nothing on it: one plain line saying what lands here.
+pub const EMPTY: &str = "Nothing waiting on you · the coach's changes and your check-in land here";
+
+fn row(mark: impl Into<String>, glyph: &'static str, title: impl Into<String>, detail: impl Into<String>) -> Row {
+    Row { mark: mark.into(), glyph, hot: false, title: title.into(), detail: detail.into(), end: End::None, goes: None, meter: Vec::new() }
+}
+
+/// The feed's groups, in order, empty ones left out. `offer`: the check-in is still due today.
+pub fn groups(coach: Option<&CoachData>, cardio: Option<&CardioData>, offer: bool) -> Vec<Group> {
+    let mut out = Vec::new();
+    if offer {
+        out.push(Group {
+            label: NEEDS_YOU,
+            count: "1".into(),
+            rows: vec![Row {
+                hot: true,
+                end: End::Key("Check in", Act::Checkin),
+                ..row("checkin", "pulse", "Today's check-in", "Sleep, soreness, stress, drive. Shapes today's targets.")
+            }],
+        });
+    }
+    if let Some(d) = coach {
+        out.push(Group { label: COACH, count: co::count_words(d), rows: coach_rows(d) });
+    }
+    if let Some(c) = cardio.filter(|c| !c.week.planned.is_empty()) {
+        out.push(cardio_group(&c.week.planned));
+    }
+    out
+}
+
+/// What the coach did this week: each change, or why there was none; the gear advice; the block;
+/// the way into its page.
+fn coach_rows(d: &CoachData) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let changes = co::week_rows(d);
+    for c in &changes {
+        let end = match co::trail(c, d) {
+            co::Trail::Undo => End::Key("Undo", Act::Undo(c.id)),
+            co::Trail::Days(1) => End::Word("1 day left".into(), false),
+            co::Trail::Days(n) => End::Word(format!("{n} days left"), false),
+            co::Trail::Word(w) => End::Word(w.into(), w == "Held"),
+            co::Trail::None => End::None,
+        };
+        rows.push(Row { end, goes: Some(Act::Coach), ..row(format!("change:{}", c.id), "dumbbell", co::row_title(c), co::row_line(c)) });
+    }
+    if changes.is_empty() {
+        let title = if d.week.is_some() { "No changes this week" } else { "Not read yet" };
+        rows.push(Row { end: End::Chevron, goes: Some(Act::Coach), ..row("coach-zero", "dumbbell", title, co::zero_line(d)) });
+    }
+    if let Some(a) = &d.advice {
+        let (head, line) = co::advice_words(a);
+        rows.push(Row { end: End::Chevron, goes: Some(Act::Gear), ..row("advice", "wrench", head, line) });
+    }
+    if let Some((left, right)) = co::block_words(d) {
+        // A deload week already has its change's row above, named "Deload week": the block's row
+        // leads with where the block is.
+        let (title, detail) = if left == "Deload week" { (right, left) } else { (left, right) };
+        rows.push(Row { meter: co::block_cells(d), goes: Some(Act::Coach), ..row("block", "history", title, detail) });
+    }
+    // With a change on the page its row already goes there, but says so nowhere: one plain way in.
+    if !changes.is_empty() {
+        rows.push(Row { end: End::Chevron, goes: Some(Act::Coach), ..row("coach", "note", "What the coach read", "This week's fatigue and readiness, and every call so far.") });
+    }
+    rows
+}
+
+/// The cardio the coach planned this week: each session with how it went, the finishers in one row.
+fn cardio_group(planned: &[PlannedCardio]) -> Group {
+    let open = planned.iter().filter(|p| matches!(p.state, PlannedState::Today | PlannedState::ToCome)).count();
+    let mut rows: Vec<Row> = planned
+        .iter()
+        .filter(|p| !p.finisher)
+        .map(|p| {
+            let day = if p.state == PlannedState::Today { "Today" } else { SHORT[p.weekday.min(6)] };
+            Row {
+                end: End::Word(crate::cardio::planned_tag(p).into(), false),
+                goes: Some(Act::Cardio),
+                ..row(format!("planned:{}", p.uid), "pulse", format!("{day} · {}", crate::cardio::planned_title(p)), crate::cardio::planned_line(p))
+            }
+        })
+        .collect();
+    let fin: Vec<&PlannedCardio> = planned.iter().filter(|p| p.finisher).collect();
+    if !fin.is_empty() {
+        rows.push(Row { goes: Some(Act::Cardio), ..row("finishers", "pulse", "Finishers", crate::cardio::finisher_line(&fin)) });
+    }
+    Group { label: CARDIO, count: if open == 0 { "All done".into() } else { format!("{open} to come") }, rows }
+}
+
+/// The count on Train's bell: the check-in while it is due, and what the coach did since the feed
+/// was last opened (each change of this week, and the gear advice). A week it held, the block and
+/// the planned cardio are the page's standing readings, not news, and never count.
+pub fn waiting(coach: Option<&CoachData>, seen: Option<i64>, offer: bool) -> usize {
+    let mut n = usize::from(offer);
+    let Some(d) = coach else { return n };
+    let Some(w) = &d.week else { return n };
+    let new = |at: Option<i64>| seen.is_none_or(|s| at.unwrap_or(w.ran_at) > s);
+    n += w.changes.iter().filter(|c| c.kind != "gear_advice" && new(c.applied_at)).count();
+    if d.advice.is_some() {
+        let at = w.changes.iter().find(|c| Some(c.id) == d.advice_change).map(|c| c.applied_at.unwrap_or(w.ran_at));
+        n += usize::from(new(at));
+    }
+    n
+}
+
+/// The page's mono line under its title: "1 NEEDS YOU · 2 CHANGES THIS WEEK", honest at zero.
+pub fn meta(groups: &[Group]) -> String {
+    let needs = groups.iter().find(|g| g.label == NEEDS_YOU).map_or(0, |g| g.rows.len());
+    let needs = if needs == 0 { "Nothing needs you".to_string() } else { format!("{needs} needs you") };
+    match groups.iter().find(|g| g.label == COACH) {
+        Some(g) => format!("{needs} · coach: {}", g.count.to_lowercase()),
+        None => needs,
+    }
+}
+
+/// The page's own state.
+#[derive(Default)]
+pub struct Local {
+    pub scroll: crate::ui::Scroll,
+}
+
+/// What the page asked for.
+#[derive(Default)]
+pub struct Out {
+    pub back: bool,
+    pub act: Option<Act>,
+}
+
+const X: f32 = t::PAD;
+const W: f32 = WIDTH - 2.0 * t::PAD;
+/// A row's glyph and where its words start.
+const GLYPH: f32 = 20.0;
+const TEXT_IN: f32 = 34.0;
+/// Between two rows, and above a group's label.
+const ROW_GAP: f32 = 22.0;
+const GROUP_GAP: f32 = 40.0;
+
+/// Draw the page. Returns its height.
+pub fn page(cx: &mut Ctx, groups: &[Group], out: &mut Out) -> f32 {
+    let mut y = cx.c.inset_top + 4.0;
+    if open::bar_icon(cx, "arrow-left", "back", open::ICON_IN, y + open::BAR_H / 2.0) {
+        out.back = true;
+    }
+    y += open::BAR_H + 26.0;
+    let ts = open::ty::title().size_to(42.0);
+    cx.c.text("Notifications", X, y, ts);
+    y += ts.lh() + 8.0;
+    cx.c.text_fit(&upper(&meta(groups)), X, y, W, ty::lab_s());
+    y += ty::lab_s().lh() + 36.0;
+    if groups.is_empty() {
+        // An inbox has no shape to draw at zero: one plain line says what fills it.
+        return y + cx.c.para(&upper(EMPTY), X, y, W, ty::lab_s(), 3) + 40.0;
+    }
+    let mut col = Col { x: X, w: W, y };
+    for (gi, g) in groups.iter().enumerate() {
+        if gi > 0 {
+            col.gap(GROUP_GAP);
+        }
+        col.pair(cx.c, &upper(g.label), ty::lab_l(), &upper(&g.count), ty::lab_m());
+        col.gap(16.0);
+        for (ri, r) in g.rows.iter().enumerate() {
+            if ri > 0 {
+                col.gap(ROW_GAP);
+            }
+            if let Some(a) = one(cx, &mut col, r) {
+                out.act = Some(a);
+            }
+        }
+    }
+    col.y + 64.0
+}
+
+/// One row: its glyph, the line and its one reading under it, then its key, its chevron or its
+/// word. Returns what was tapped.
+fn one(cx: &mut Ctx, col: &mut Col, r: &Row) -> Option<Act> {
+    let title = ty::t_l().size_to(17.0);
+    let detail = ty::b_m().size_to(13.0).color(t::MUTED);
+    let word = ty::lab_m();
+    let key = ty::t_s().size_to(14.0);
+    let y0 = col.y;
+    let right = col.x + col.w;
+    // What the end takes from the words' width.
+    let end_w = match &r.end {
+        End::Key(v, _) => cx.c.measure(v, key) + 26.0 + 12.0,
+        End::Chevron => 28.0,
+        End::Word(w, _) => cx.c.measure(&upper(w), word) + 12.0,
+        End::None => 0.0,
+    };
+    let tx = col.x + TEXT_IN;
+    let tw = col.w - TEXT_IN - end_w;
+    cx.c.icon(r.glyph, col.x + GLYPH / 2.0, y0 + title.lh() / 2.0, GLYPH, if r.hot { t::ACCENT } else { t::MUTED });
+    col.y += cx.c.para(&r.title, tx, col.y, tw, title, 2);
+    if !r.detail.is_empty() {
+        col.y += 3.0;
+        col.y += cx.c.para(&r.detail, tx, col.y, tw, detail, 3);
+    }
+    if !r.meter.is_empty() {
+        col.y += 12.0;
+        kit::meter(cx.c, tx, col.y, col.w - TEXT_IN, 4.0, 8.0, &r.meter);
+        col.y += 4.0;
+    }
+    let h = col.y - y0;
+    let mut act = None;
+    match &r.end {
+        End::Key(v, a) => {
+            let ((kw, kh), tapped) = kit::pill(cx, right, y0 - 2.0, v, key);
+            let name = match a {
+                Act::Undo(id) => format!("undo:{id}"),
+                _ => format!("key:{}", r.mark),
+            };
+            cx.mark(name, right - kw, y0 - 2.0, kw, kh);
+            if tapped {
+                act = Some(a.clone());
+            }
+        }
+        End::Chevron => cx.c.icon("chevron-right", right - 8.0, y0 + title.lh() / 2.0, 18.0, t::CAP),
+        End::Word(w, hot) => {
+            let s = word.right().color(if *hot { t::ACCENT } else { t::CAP });
+            cx.c.text(&upper(w), right, y0 + (title.lh() - s.lh()) / 2.0, s);
+        }
+        End::None => {}
+    }
+    // The row itself, when it goes somewhere: its words' width beside a key, the whole row else.
+    if let Some(a) = &r.goes {
+        let w = if matches!(r.end, End::Key(..)) { TEXT_IN + tw } else { col.w };
+        cx.mark(r.mark.clone(), col.x, y0, w, h);
+        if act.is_none() && cx.tap(col.x, y0 - ROW_GAP / 2.0, w, h + ROW_GAP) {
+            act = Some(a.clone());
+        }
+    } else {
+        cx.mark(r.mark.clone(), col.x, y0, col.w, h);
+    }
+    act
+}

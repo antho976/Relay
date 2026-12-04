@@ -1,9 +1,11 @@
-//! The Train page (RS_SPEC.md 3.1, layout A): today's answer, the one key, this week, what the
-//! coach changed, two readings and Recent. Everything it says comes from [`today::Train`], worked
-//! out by the store's worker; every piece is placed by the column ([`Col`]) under the one before
-//! it, with the gaps named here.
+//! The Train page (RS_SPEC.md 3.1, layout A as Relay design 52 has it): today's answer, the one
+//! key in the accent, this week, two readings and Recent, with the bell at the top right. What the
+//! coach changed is not here: it is the notifications feed's (`notify.rs`), and the bell counts
+//! what is waiting there. Everything the page says comes from [`today::Train`], worked out by the
+//! store's worker; every piece is placed by the column ([`Col`]) under the one before it, with the
+//! gaps named here.
 
-use crate::draw::Canvas;
+use crate::draw::{Canvas, WIDTH};
 use crate::kit::{self, Col, Ctx};
 use crate::theme::{self as t, ty, upper};
 use crate::today::{self, Mark};
@@ -13,7 +15,7 @@ pub const TOP: f32 = 58.0;
 
 /// The gaps down the page, in units, as Relay design 48 lays the page out.
 mod gap {
-    /// Between the page's sections (the answer, the week, the coach, the readings, Recent).
+    /// Between the page's sections (the answer, the week, the readings, Recent).
     pub const SECTION: f32 = 30.0;
     /// Between today's answer and its key.
     pub const ANSWER_KEYS: f32 = 22.0;
@@ -22,8 +24,6 @@ mod gap {
     /// This week: heading, letters, marks.
     pub const WEEK: f32 = 12.0;
     pub const LETTER_MARK: f32 = 8.0;
-    /// The coach: heading and its line.
-    pub const COACH: f32 = 16.0;
     /// A reading's lines.
     pub const READING: f32 = 5.0;
     /// Recent: the heading and the first row, and between rows.
@@ -38,6 +38,13 @@ const MARK_BOX: f32 = 32.0;
 const SPARK_W: f32 = 126.0;
 const SPARK_H: f32 = 20.0;
 const SPARK_STROKE: f32 = 1.75;
+/// The last workouts' bars: each one's width, the space between two, their corners.
+const BAR_W: f32 = 12.0;
+const BAR_GAP: f32 = 3.0;
+const BAR_R: f32 = 1.5;
+/// The bell: its drawn size and its centre from the page's right edge.
+const BELL: f32 = 22.0;
+const BELL_IN: f32 = 35.0;
 /// The space between the two readings.
 const READING_GUTTER: f32 = 20.0;
 /// A recent row's date column.
@@ -48,29 +55,31 @@ const DATE_W: f32 = 48.0;
 pub enum Act {
     /// The one key, with what it does.
     Key(today::Key),
-    /// "Different day" under Start: the sheet of the plan's other days.
-    DifferentDay,
     /// A Recent row: that workout's page.
     Open(i64),
     /// "ALL HISTORY →" under Recent.
     History,
-    /// The coach section: its header or a row (the Coach page), Undo, the gear advice.
-    Coach(crate::coach::TrainAct),
-    /// The check-in's row.
-    Checkin,
+    /// The bell: the notifications feed.
+    Feed,
     /// "Log cardio" under a rest day's key: the log sheet.
     LogCardio,
     /// A cardio row of Recent: its sheet.
     OpenCardio(i64),
 }
 
-/// "Different day"'s tap box under the key (the words centred in it).
+/// "Log cardio"'s tap box under a rest day's key (the words centred in it).
 const OTHER_H: f32 = 42.0;
 
-/// Draw the page; returns the content's height and what was tapped.
-pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, offer_checkin: bool) -> (f32, Option<Act>) {
+/// Draw the page; returns the content's height and what was tapped. `waiting` is the count on the
+/// bell (`notify::waiting`).
+pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize) -> (f32, Option<Act>) {
     let mut act = None;
     let mut col = Col::page(TOP);
+
+    // The bell, level with the date's line.
+    if bell(cx, WIDTH - BELL_IN, TOP + ty::lab_m().lh() / 2.0, waiting) {
+        act = Some(Act::Feed);
+    }
 
     // Today's answer.
     col.text(cx.c, &upper(&d.date), ty::lab_m());
@@ -87,21 +96,11 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, offer_checkin:
     col.gap(gap::ANSWER_KEYS);
     let (kh, tapped) = match d.key {
         today::Key::Anyway(_) => kit::outlined(cx, col.x, col.y, col.w, d.key_words),
-        _ => kit::light(cx, col.x, col.y, col.w, d.key_words),
+        _ => primary(cx, col.x, col.y, col.w, d.key_words),
     };
     col.take(kh);
     if tapped {
         act = Some(Act::Key(d.key.clone()));
-    }
-    // "Different day" (RS_SPEC 3.1): another day of the plan, today only.
-    if !d.days.is_empty() && matches!(d.key, today::Key::Start(_)) {
-        let y = col.take(OTHER_H);
-        let ws = ty::t_m().color(t::MUTED).center();
-        cx.c.text("Different day", col.x + col.w / 2.0, y + (OTHER_H - ws.lh()) / 2.0, ws);
-        cx.mark("different-day", col.x, y, col.w, OTHER_H);
-        if cx.tap(col.x, y, col.w, OTHER_H) {
-            act = Some(Act::DifferentDay);
-        }
     }
     // A rest day offers cardio under its key (RS_SPEC 3.1).
     if matches!(d.key, today::Key::Anyway(_)) && d.cardio.is_some() {
@@ -118,17 +117,8 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, offer_checkin:
         col.para(cx.c, n, ty::b_s().color(t::ACCENT), 3);
     }
 
-    // The check-in, once a day: a quiet row above the week, never a banner.
-    if offer_checkin {
-        col.gap(gap::ANSWER);
-        if crate::coach::checkin_row(cx, &mut col) {
-            act = Some(Act::Checkin);
-        }
-        col.gap(gap::SECTION - 14.0);
-    } else {
-        col.gap(gap::SECTION);
-    }
     // This week.
+    col.gap(gap::SECTION);
     col.pair(
         cx.c,
         &upper("This week"),
@@ -154,21 +144,6 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, offer_checkin:
                 .center(),
         );
         day_mark(cx.c, x, my + MARK_BOX / 2.0, *mark);
-    }
-
-    // What the coach changed this week, the gear advice, the block.
-    col.gap(gap::SECTION);
-    match &d.coach {
-        Some(c) => {
-            if let Some(a) = crate::coach::section(cx, &mut col, c) {
-                act = Some(Act::Coach(a));
-            }
-        }
-        None => {
-            col.pair(cx.c, &upper("Coach · this week"), ty::lab_l(), &upper("Not run"), ty::lab_m());
-            col.gap(gap::COACH);
-            col.para(cx.c, today::COACH_ZERO, ty::b_m().size_to(13.0).color(t::MUTED), 2);
-        }
     }
 
     // Two readings.
@@ -247,7 +222,11 @@ fn reading(c: &mut Canvas, col: &mut Col, r: &today::Reading) {
             let us = ty::b_m().size_to(13.0).color(t::MUTED);
             let gap_w = c.measure(" ", vs);
             let drop = c.baseline(vs) - c.baseline(us);
-            c.text(r.unit, col.x + vw + gap_w, top + drop, us);
+            let uw = c.text(r.unit, col.x + vw + gap_w, top + drop, us);
+            if r.pr {
+                let (_, bh) = pr_size(c);
+                pr_tag(c, col.x + vw + gap_w + uw + 8.0, top + (vs.lh() - bh) / 2.0);
+            }
         }
         None => {
             c.text_fit("None yet", col.x, top, col.w, vs.color(t::DIM));
@@ -258,6 +237,10 @@ fn reading(c: &mut Canvas, col: &mut Col, r: &today::Reading) {
     col.gap(gap::READING);
     let sy = col.take(SPARK_H);
     if r.trend.len() < 2 {
+        return;
+    }
+    if r.bars {
+        bars(c, col.x, sy, &r.trend);
         return;
     }
     let (lo, hi) = r
@@ -279,6 +262,65 @@ fn reading(c: &mut Canvas, col: &mut Col, r: &today::Reading) {
     );
 }
 
+/// The last workouts' volumes as bars standing on one line, each from zero against the tallest,
+/// the newest in the accent and the others dim.
+fn bars(c: &mut Canvas, x: f32, y: f32, v: &[f32]) {
+    let hi = v.iter().fold(0.0f32, |a, b| a.max(*b)).max(1e-6);
+    let last = v.len() - 1;
+    for (i, val) in v.iter().enumerate() {
+        let h = (SPARK_H * (val / hi).clamp(0.0, 1.0)).max(2.0);
+        c.rect(x + i as f32 * (BAR_W + BAR_GAP), y + SPARK_H - h, BAR_W, h, BAR_R, if i == last { t::ACCENT } else { t::DIM });
+    }
+}
+
+/// The record tag: the accent with "PR" in the dark ink, mono capitals.
+fn pr_style() -> crate::draw::Text {
+    ty::lab_s().color(t::ON_ACCENT).face(crate::draw::Weight::MonoMedium).center()
+}
+
+fn pr_size(c: &mut Canvas) -> (f32, f32) {
+    let bs = pr_style();
+    (c.measure("PR", bs) + 10.0, bs.lh() + 4.0)
+}
+
+fn pr_tag(c: &mut Canvas, x: f32, y: f32) {
+    let (bw, bh) = pr_size(c);
+    c.rect(x, y, bw, bh, 3.0, t::ACCENT);
+    c.text("PR", x + bw / 2.0, y + 2.0, pr_style());
+}
+
+/// The page's primary key: the accent with its words in the dark ink (Relay design 52: "Start
+/// workout" is the one red block on the page). The light key's size. Returns its height and
+/// whether it was tapped.
+fn primary(cx: &mut Ctx, x: f32, y: f32, w: f32, words: &str) -> (f32, bool) {
+    let tt = ty::t_m().semi().color(t::ON_ACCENT).center();
+    let h = tt.lh() + 2.0 * kit::KEY_PAD_Y;
+    let fill = if cx.pressed(x, y, w, h) { t::ACCENT.mix(t::GROUND, 0.14) } else { t::ACCENT };
+    cx.c.rect(x, y, w, h, t::KEY_R, fill);
+    cx.c.text(words, x + w / 2.0, y + kit::KEY_PAD_Y, tt);
+    (h, cx.tap(x, y, w, h))
+}
+
+/// The bell with what is waiting in the feed on it: a count on the accent, never a bare dot, and
+/// nothing at zero. 48 units to the finger. True when tapped.
+fn bell(cx: &mut Ctx, x: f32, y: f32, waiting: usize) -> bool {
+    cx.c.icon("bell", x, y, BELL, t::MUTED);
+    if waiting > 0 {
+        // Past nine the exact number changes nothing.
+        let words = if waiting > 9 { "9+".to_string() } else { waiting.to_string() };
+        let s = ty::lab_s().color(t::ON_ACCENT).face(crate::draw::Weight::MonoMedium).center();
+        let h = s.lh() + 2.0;
+        let w = (cx.c.measure(&words, s) + 8.0).max(h);
+        let (bx, by) = (x + 3.0, y - BELL / 2.0 - 4.0);
+        // A ground ring keeps the count off the bell's line.
+        cx.c.rect(bx - 2.0, by - 2.0, w + 4.0, h + 4.0, (h + 4.0) / 2.0, t::GROUND);
+        cx.c.rect(bx, by, w, h, h / 2.0, t::ACCENT);
+        cx.c.text(&words, bx + w / 2.0, by + 1.0, s);
+    }
+    cx.mark("bell", x - 24.0, y - 24.0, 48.0, 48.0);
+    cx.tap(x - 24.0, y - 24.0, 48.0, 48.0)
+}
+
 /// One recent workout: the date at the left (weekday over the day), its name (and PR), its note.
 fn recent(c: &mut Canvas, col: &mut Col, r: &today::Recent) {
     let (wk, day) = (ty::lab_s(), ty::figure());
@@ -291,17 +333,8 @@ fn recent(c: &mut Canvas, col: &mut Col, r: &today::Recent) {
     let w = col.w - DATE_W;
     let nw = c.text_fit(&r.name, x, top, w - 50.0, name);
     if r.pr {
-        // The record badge: accent, mono capitals, as the drawing's.
-        let bs = ty::lab_s()
-            .color(t::ON_ACCENT)
-            .face(crate::draw::Weight::MonoMedium)
-            .center();
-        let bw = c.measure("PR", bs) + 16.0;
-        let bh = bs.lh() + 4.0;
-        let bx = x + nw + 10.0;
-        let by = top + (name.lh() - bh) / 2.0;
-        c.rect(bx, by, bw, bh, 4.0, t::ACCENT);
-        c.text("PR", bx + bw / 2.0, by + 2.0, bs);
+        let (_, bh) = pr_size(c);
+        pr_tag(c, x + nw + 10.0, top + (name.lh() - bh) / 2.0);
     }
     c.text_fit(&r.note, x, top + name.lh() + gap::RECENT_LINES, w - if r.cardio { 40.0 } else { 0.0 }, note);
     if r.cardio {
@@ -361,50 +394,4 @@ mod tests {
                 .all(|(x, y)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y))
         );
     }
-}
-
-/// What the "Different day" sheet asked for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Pick {
-    Day(String),
-    Close,
-}
-
-/// The "Different day" sheet: the plan's other days, each with its lift and set counts. A pick
-/// is today's answer for today only.
-pub fn day_sheet(cx: &mut Ctx, d: &today::Train, bottom: f32) -> Option<Pick> {
-    let x = 16.0;
-    let w = crate::draw::WIDTH - 32.0;
-    let hs = ty::lab_l().color(t::MUTED);
-    let cap = ty::b_s().size_to(13.0).color(t::MUTED);
-    let caption = "Train another day of the plan today. Tomorrow follows the plan again.";
-    let name_s = ty::t_s().semi();
-    let line_s = ty::b_s().size_to(13.0).color(t::MUTED);
-    let row_h = 14.0 + name_s.lh() + 2.0 + line_s.lh() + 14.0;
-    let n = d.days.len() as f32;
-    let cap_h = cx.c.para_h(caption, w - 16.0, cap, 3);
-    let h = 22.0 + hs.lh() + 10.0 + cap_h + 16.0 + n * row_h + (n - 1.0).max(0.0) * 2.0 + 24.0;
-    let top = crate::workout::sheet_frame(cx, h, bottom, 1.0);
-    let mut y = top + 22.0;
-    cx.c.text(&upper("Different day"), x + 8.0, y, hs);
-    y += hs.lh() + 10.0;
-    y += cx.c.para(caption, x + 8.0, y, w - 16.0, cap, 3) + 16.0;
-    let mut out = None;
-    for (i, p) in d.days.iter().enumerate() {
-        if i > 0 {
-            y += 2.0;
-        }
-        crate::workout::member(cx, x, y, w, row_h, i == 0, i + 1 == d.days.len());
-        cx.c.text(&p.name, x + 18.0, y + 14.0, name_s);
-        cx.c.text(&p.line, x + 18.0, y + 14.0 + name_s.lh() + 2.0, line_s);
-        cx.mark(format!("day:{}", p.key), x, y, w, row_h);
-        if cx.tap(x, y, w, row_h) {
-            out = Some(Pick::Day(p.key.clone()));
-        }
-        y += row_h;
-    }
-    if out.is_none() && crate::workout::outside(cx, [0.0, top, crate::draw::WIDTH, 3000.0]) {
-        out = Some(Pick::Close);
-    }
-    out
 }

@@ -110,8 +110,9 @@ pub enum Cmd {
     Dislike(String),
     /// "Never ask" on the post-swap prompt.
     NeverAskDislike,
-    /// Train's "Different day": this plan day is today's answer, for today only.
-    TodayDay(String),
+    /// The notifications feed was opened: what the coach did before now no longer counts on the
+    /// bell.
+    FeedSeen,
     /// A lesson opened or finished (`record_lesson`, once each).
     Lesson(String, relay_gym::academy::EventKind),
     /// A page of History (answered with [`Reply::History`], the state untouched).
@@ -551,8 +552,8 @@ pub const DISLIKE_PROMPT_KEY: &str = "swap_dislike_prompt";
 /// Kotlin's `rest_timer_alert_enabled` (carried by the import): "false" silences the buzz and the
 /// "Rest done" notification at the rest's end; anything else, or nothing, leaves them on.
 pub const REST_ALERT_KEY: &str = "rest_timer_alert_enabled";
-/// Train's "Different day": `YYYY-MM-DD|day key`, honoured only on that date.
-pub const TODAY_DAY_KEY: &str = "today_day";
+/// When the notifications feed was last opened, in ms.
+pub const FEED_SEEN_KEY: &str = "feed_seen";
 
 /// The command changed a finished workout (or finished one): the export is written again.
 fn touches_history(a: &Avex, cmd: &Cmd) -> bool {
@@ -975,8 +976,8 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
             .set_setting(DISLIKE_PROMPT_KEY, "0", when.now)
             .map_err(|e| e.to_string()),
         Cmd::Lesson(id, kind) => a.record_lesson(id, *kind, when.now).map(|_| ()).map_err(|e| e.to_string()),
-        Cmd::TodayDay(day) => a
-            .set_setting(TODAY_DAY_KEY, &format!("{}|{day}", when.today), when.now)
+        Cmd::FeedSeen => a
+            .set_setting(FEED_SEEN_KEY, &when.now.to_string(), when.now)
             .map_err(|e| e.to_string()),
     }
 }
@@ -1435,13 +1436,7 @@ pub fn snapshot(
         (Some(w), Some(p)) => Some(workout(a, w, p, &gear, tz, clocks)?),
         _ => None,
     };
-    let today_day = a
-        .setting(TODAY_DAY_KEY)
-        .map_err(e)?
-        .and_then(|v| {
-            let (d, k) = v.split_once('|')?;
-            (d == today.to_string()).then(|| k.to_string())
-        });
+    let feed_seen = a.setting(FEED_SEEN_KEY).map_err(e)?.and_then(|v| v.parse().ok());
     let weights = a
         .body_weights(today.checked_sub(jiff::Span::new().days(120)).unwrap_or(today), today)
         .map_err(e)?
@@ -1450,7 +1445,7 @@ pub fn snapshot(
         .collect();
     Ok(Snapshot {
         weights,
-        today_day,
+        feed_seen,
         coach: None,
         cardio: None,
         academy: None,

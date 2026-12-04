@@ -275,9 +275,11 @@ tests still pass.
 | `restore_slot(&mut self, s: Option<SessionId>, slot_key, now) -> Result<()>`: "Back to <lift>" (Kotlin `clearPersistentSwap`): the slot takes back `original_exercise_id`, `source = 'coach'`, `locked = 0`, the original cleared; with a workout open, today's swap of the slot goes and a logged exercise for it with no set is re-keyed back (`revertSwapToSlotIfEmpty`). `Invalid` for a slot never swapped | program_slot, workout_draft.today_swaps, logged_exercise |
 | pure `relay_gym::opinion::session_opinion(&SessionFacts) -> Option<String>` and `honesty_pct(logged, planned)`: the finish sheet's COACH line, Kotlin `SessionOpinion.of` word for word. `easing_back` (the coach eased loads after a break) needs the coach and is false until stage 3 (the ease now exists as `progression::life_scale`; wiring it into the finish sheet is not done) | |
 
-Settings the app writes through `set_setting` (no schema change): `today_day` = `YYYY-MM-DD|day key`,
-Train's "Different day", honoured only on that date (so tomorrow is the plan's again, and the row
-syncs like any setting); `swap_dislike_prompt` = `0` after "Never ask" (Kotlin's
+Settings the app writes through `set_setting` (no schema change): `feed_seen` = when the
+notifications feed was last opened, in ms (Train's bell counts what the coach did after it; it
+syncs like any setting, so the feed read on one device is read on the others). `today_day`
+(`YYYY-MM-DD|day key`, Train's "Different day") was written until 2026-12-04, when the feature was
+removed; nothing reads it now. `swap_dislike_prompt` = `0` after "Never ask" (Kotlin's
 `swapDislikePromptEnabled`). The dislike itself is `set_liking(.., Disliked)`.
 
 ---

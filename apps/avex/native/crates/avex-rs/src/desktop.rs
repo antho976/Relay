@@ -11,7 +11,7 @@
 //!   `swap-week`, `hold`, `ramp`, `add`, `chart` (the strip's sheet), `video` (the link is printed,
 //!   never opened), `swap-week-first` (the lift swapped for every week, for "Back to"); `all-rated`
 //!   (as `all`, the effort row answered on every lift but the first), `build` (the first run's key),
-//!   `different-day` (Train's sheet); typing: `field:ID` (`w`, `r`, `edit:w`, `edit:r`, `note`,
+//!   `feed` (the notifications feed behind Train's bell); typing: `field:ID` (`w`, `r`, `edit:w`, `edit:r`, `note`,
 //!   `session-note`, `search`, `ramp`) gives a field the keyboard, empty, `keys:TEXT` types into it
 //!   and `enter` presses Enter; `scroll:N` scrolls N units.
 //! - `--data DIR`: the folder `avex.db` lives in (default `$XDG_DATA_HOME/avex-rs`, else
@@ -424,8 +424,8 @@ fn shot(args: &[String], out: &str, clock: Clock, source: Source) -> Result<(), 
                 days: app.setup.days,
                 seed: 1,
             }),
-            // Train's "Different day" sheet.
-            "different-day" => app.day_sheet = true,
+            // Train's bell: the notifications feed.
+            "feed" => app.open_feed(),
             "all" | "all-rated" => {
                 // Log every set of every lift, two and a half minutes apart; with `all-rated`, the
                 // effort row answered "2" on every lift but the first.

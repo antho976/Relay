@@ -235,6 +235,20 @@ Drawn in Relay design 48, page "1 · Train". Three layouts were offered and the 
 week and the coach (settled 2026-12-01). Items 1 to 6 below are that drawing; item 7 sits under
 them and is not drawn yet.
 
+**Changed on 2026-12-04 (Relay design 52, "Avex · old + new mix", page 1, frame A), the owner's
+words: the coach section leaves Train for a notifications feed, the week strip stays exactly as
+design 48 drew it, and "Different day" goes.** So items 4 and 5 below now live in the feed behind
+a bell at the page's top right (as the Kotlin app had it: a count on the accent, never a bare dot,
+nothing at zero), and item 2 has nothing under its key but "Log cardio" on a rest day. The old
+app's red came back with it: the key is the accent with dark words, a red PR tag stands beside
+Last workout when that workout set a record, and under it the last workouts' volumes are small
+bars, the newest red and the others dim. The feed's groups, in order: Needs you (the check-in,
+with its verb on a key), Coach · this week (each change with Undo, the days left or its outcome;
+a held week's reason; the gear advice; the block and its deload with the meter; the way into the
+Coach page), Cardio · planned (the week's sessions in the Cardio tab's words). The bell counts
+the check-in while it is due and what the coach did since the feed was last opened; the block
+and the planned cardio never count.
+
 Top to bottom:
 
 1. **Today's answer.** The day's name in the big serif ("Upper A", "Rest today", "20 min easy
@@ -257,7 +271,8 @@ Behind the coach's row is the **record**: every week's report, every change with
 
 The morning **check-in** stays: four sliders (sleep, soreness, stress, drive), a sore-muscle
 picker, an Unwell switch and an optional weigh-in, with a live line saying what it does to today's
-targets. It is offered once a day on Train, not through a notification bell.
+targets. It is offered once a day, as the feed's first row under Needs you (until 2026-12-04 it
+was a row on Train).
 
 ### 3.2 The workout, as it is today
 

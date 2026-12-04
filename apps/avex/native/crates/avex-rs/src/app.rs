@@ -182,7 +182,9 @@ pub enum Page {
     History,
     /// One finished workout's page (`session.rs`), over Train or History.
     Session,
-    /// The Coach page (`coach.rs`), over the tabs.
+    /// The notifications feed (`notify.rs`), over Train.
+    Feed,
+    /// The Coach page (`coach.rs`), over the feed.
     Coach,
     /// The Gear page (`gear.rs`), over Train or the Coach page.
     Gear,
@@ -244,8 +246,9 @@ pub struct App {
     pub last_act: Option<crate::train::Act>,
     /// The finish summary, from the worker's answer to Finish until Complete.
     pub summary: Option<crate::summary::Open>,
-    /// Train's "Different day" sheet is open.
-    pub day_sheet: bool,
+    /// The notifications feed's state while it is open (`notify.rs`), kept under the Coach and
+    /// Gear pages opened from it.
+    pub feed: Option<crate::notify::Local>,
     /// History's state, from its opening until Back leaves it (kept under a workout's page).
     pub hist: Option<crate::history::Local>,
     /// The workout's page's state while it is open.
@@ -361,7 +364,7 @@ impl App {
             want_workout: false,
             last_act: None,
             summary: None,
-            day_sheet: false,
+            feed: None,
             hist: None,
             sess: None,
             imported: None,
@@ -460,6 +463,22 @@ impl App {
             Some(State::Ready { train, .. }) => train.coach.as_deref(),
             _ => None,
         }
+    }
+
+    /// Open the notifications feed from Train's bell. Opening it is what reads it: the bell's
+    /// count of the coach's news starts again from now.
+    pub fn open_feed(&mut self) {
+        self.feed = Some(crate::notify::Local::default());
+        self.page = Page::Feed;
+        self.focus.blur();
+        self.ui.reset();
+        self.send(Cmd::FeedSeen);
+    }
+
+    /// The page under the Coach page, the Gear page and the check-in: the feed while it is open,
+    /// else the tabs.
+    fn under(&self) -> Page {
+        if self.feed.is_some() { Page::Feed } else { Page::Tabs }
     }
 
     /// Open the Coach page on This week.
@@ -943,6 +962,8 @@ impl App {
             &mut l.scroll
         } else if let (Page::Coach, Some(l)) = (self.page, &mut self.coach) {
             &mut l.scroll
+        } else if let (Page::Feed, Some(l)) = (self.page, &mut self.feed) {
+            &mut l.scroll
         } else if let (Page::Gear, Some(l)) = (self.page, &mut self.gear) {
             &mut l.scroll
         } else if let (Page::Lesson, Some(l)) = (self.page, &mut self.lesson) {
@@ -970,10 +991,6 @@ impl App {
         }
         // The summary has no way out but Complete (Kotlin's `onDismissRequest = {}`).
         if self.page == Page::Summary {
-            return true;
-        }
-        if self.day_sheet {
-            self.day_sheet = false;
             return true;
         }
         if self.clog.is_some() {
@@ -1040,12 +1057,18 @@ impl App {
         }
         if self.page == Page::Gear {
             let to_coach = self.gear.take().is_some_and(|g| g.from_coach) && self.coach.is_some();
-            self.page = if to_coach { Page::Coach } else { Page::Tabs };
+            self.page = if to_coach { Page::Coach } else { self.under() };
             self.ui.reset();
             return true;
         }
         if self.page == Page::Coach {
             self.coach = None;
+            self.page = self.under();
+            self.ui.reset();
+            return true;
+        }
+        if self.page == Page::Feed {
+            self.feed = None;
             self.page = Page::Tabs;
             self.ui.reset();
             return true;
@@ -1393,6 +1416,9 @@ impl App {
                 return Showing::Coach;
             }
         }
+        if self.page == Page::Feed && self.feed.is_some() && matches!(self.state, Some(State::Ready { .. })) {
+            return Showing::Feed;
+        }
         match &self.state {
             None => Showing::Nothing,
             Some(State::Setup(_)) => Showing::Setup,
@@ -1444,6 +1470,7 @@ impl App {
         let on_history = showing == Showing::History;
         let on_session = showing == Showing::Session;
         let on_coach = showing == Showing::Coach;
+        let on_feed = showing == Showing::Feed;
         let on_gear = showing == Showing::Gear;
         let on_lesson = showing == Showing::Lesson;
         let on_lift = showing == Showing::Lift;
@@ -1461,6 +1488,8 @@ impl App {
             &mut l.scroll
         } else if let (true, Some(l)) = (on_coach, &mut self.coach) {
             &mut l.scroll
+        } else if let (true, Some(l)) = (on_feed, &mut self.feed) {
+            &mut l.scroll
         } else if let (true, Some(l)) = (on_gear, &mut self.gear) {
             &mut l.scroll
         } else if let (true, Some(l)) = (on_lesson, &mut self.lesson) {
@@ -1477,7 +1506,7 @@ impl App {
         let mut wout = crate::workout::Out::default();
         self.wk.animate = self.clock.today.is_none();
         let held = if (on_workout && (self.wk.dialog.is_some() || self.wk.sheet.is_some()))
-            || (tabs && (self.day_sheet || self.checkin.is_some()))
+            || ((tabs || on_feed) && self.checkin.is_some())
             || ((tabs || on_history) && self.clog.is_some())
             || (on_session && self.sess.as_ref().is_some_and(|l| l.sheet.is_some()))
             || (tabs && (self.log_sheet.is_some() || self.pose_sheet.is_some()))
@@ -1496,6 +1525,7 @@ impl App {
         let mut hist_out = crate::history::Out::default();
         let mut sess_out = crate::session::Out::default();
         let mut coach_out = crate::coach::Out::default();
+        let mut feed_out = crate::notify::Out::default();
         let mut gear_out = crate::gear::Out::default();
         let mut lesson_out = crate::academy::Out::default();
         let mut lift_out = crate::lift::Out::default();
@@ -1552,6 +1582,10 @@ impl App {
                     (Some(l), Some(d)) => crate::coach::page(&mut cx, d, l, &when.tz, &mut coach_out),
                     _ => 0.0,
                 },
+                (Showing::Feed, Some(State::Ready { train, .. })) => {
+                    let groups = crate::notify::groups(train.coach.as_deref(), train.cardio.as_deref(), offer);
+                    crate::notify::page(&mut cx, &groups, &mut feed_out)
+                }
                 (Showing::Gear, _) => match (self.gear.as_mut(), &coach_data) {
                     (Some(l), Some(d)) => crate::gear::page(&mut cx, d, l, &when.tz, &mut gear_out),
                     _ => 0.0,
@@ -1629,12 +1663,10 @@ impl App {
                 ),
                 (Showing::Tabs, Some(State::Ready { train, .. })) => match self.tab {
                     Tab::Train => {
-                        let (h, act) = crate::train::page(&mut cx, train, notice.as_deref(), offer);
-                        match &act {
-                            Some(crate::train::Act::Key(k)) => pressed = Some(k.clone()),
-                            Some(crate::train::Act::DifferentDay) => self.day_sheet = true,
-                            Some(crate::train::Act::Coach(crate::coach::TrainAct::Undo(id))) => sent = Some(Cmd::UndoChange(*id)),
-                            _ => {}
+                        let waiting = crate::notify::waiting(train.coach.as_deref(), train.feed_seen, offer);
+                        let (h, act) = crate::train::page(&mut cx, train, notice.as_deref(), waiting);
+                        if let Some(crate::train::Act::Key(k)) = &act {
+                            pressed = Some(k.clone());
                         }
                         self.last_act = act;
                         h
@@ -1667,6 +1699,8 @@ impl App {
         } else if let (true, Some(l)) = (on_session, &mut self.sess) {
             l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_coach, &mut self.coach) {
+            l.scroll.max = height - view[3];
+        } else if let (true, Some(l)) = (on_feed, &mut self.feed) {
             l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_gear, &mut self.gear) {
             l.scroll.max = height - view[3];
@@ -1747,17 +1781,9 @@ impl App {
                     self.last_act = None;
                     self.open_history();
                 }
-                Some(crate::train::Act::Coach(crate::coach::TrainAct::Open)) => {
+                Some(crate::train::Act::Feed) => {
                     self.last_act = None;
-                    self.open_coach();
-                }
-                Some(crate::train::Act::Coach(crate::coach::TrainAct::Gear)) => {
-                    self.last_act = None;
-                    self.open_gear();
-                }
-                Some(crate::train::Act::Checkin) => {
-                    self.last_act = None;
-                    self.open_checkin();
+                    self.open_feed();
                 }
                 Some(crate::train::Act::LogCardio) => {
                     self.last_act = None;
@@ -1813,6 +1839,24 @@ impl App {
         if let Some(at) = self.sync.wake_at() {
             let at = now + ((at - now_ms).max(0) as u64) * 1_000_000;
             next_at = Some(next_at.map_or(at, |n: u64| n.min(at)));
+        }
+        if on_feed {
+            match feed_out.act.take() {
+                Some(crate::notify::Act::Checkin) => self.open_checkin(),
+                Some(crate::notify::Act::Coach) => self.open_coach(),
+                Some(crate::notify::Act::Gear) => self.open_gear(),
+                Some(crate::notify::Act::Undo(id)) => self.send(Cmd::UndoChange(id)),
+                Some(crate::notify::Act::Cardio) => {
+                    self.feed = None;
+                    self.page = Page::Tabs;
+                    self.tab = Tab::Cardio;
+                    self.ui.reset();
+                }
+                None if feed_out.back => {
+                    self.back();
+                }
+                None => {}
+            }
         }
         if on_coach {
             for c in coach_out.cmds.drain(..) {
@@ -2018,8 +2062,8 @@ impl App {
                 self.back();
             }
         }
-        // The check-in sheet, over Train.
-        if tabs && self.checkin.is_some() {
+        // The check-in sheet, over the feed (and over Train, where a test or a script opens it).
+        if (tabs || on_feed) && self.checkin.is_some() {
             let mut cx = crate::cx!(self);
             if let Some(held) = held {
                 kit::release(&mut cx, held);
@@ -2052,8 +2096,8 @@ impl App {
                 None => {}
             }
         }
-        // The coach's snackbar, over Train and the Coach page.
-        if (tabs || on_coach || on_history) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && let Some(sn) = self.snack.clone() {
+        // The coach's snackbar, over Train, the feed and the Coach page.
+        if (tabs || on_feed || on_coach || on_history) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && let Some(sn) = self.snack.clone() {
             if now_ms >= sn.until_ms {
                 self.snack = None;
             } else {
@@ -2065,26 +2109,6 @@ impl App {
                 let at = now.saturating_add(((sn.until_ms - now_ms).max(1) as u64).saturating_mul(1_000_000));
                 next_at = Some(next_at.map_or(at, |n: u64| n.min(at)));
             }
-        }
-        // Train's "Different day" sheet, over the page.
-        if tabs
-            && self.day_sheet
-            && let Some(State::Ready { train, .. }) = &self.state
-        {
-            let train = train.clone();
-            let mut cx = crate::cx!(self);
-            if let Some(held) = held {
-                kit::release(&mut cx, held);
-            }
-            match crate::train::day_sheet(&mut cx, &train, bottom) {
-                Some(crate::train::Pick::Day(k)) => {
-                    self.day_sheet = false;
-                    sent = Some(Cmd::TodayDay(k));
-                }
-                Some(crate::train::Pick::Close) => self.day_sheet = false,
-                None => {}
-            }
-            cx.ui.layer = layer::CONTENT;
         }
         if on_summary {
             for c in sum_out.cmds.drain(..) {
@@ -2282,6 +2306,7 @@ enum Showing {
     Compare,
     Lesson,
     Coach,
+    Feed,
     Gear,
     Summary,
     Imported,

@@ -1090,31 +1090,6 @@ fn video_hands_over_kotlins_search_for_a_stack_and_a_dumbbell_lift() {
 }
 
 #[test]
-fn a_different_day_is_for_today_only() {
-    let mut t = T::on(Source::Demo(48), FRAME);
-    let crate::today::Key::Start(planned) = t.a.train_key().unwrap() else {
-        panic!("a training day")
-    };
-    t.press("different-day");
-    assert!(t.a.day_sheet);
-    let other = match &t.a.state {
-        // Not Tuesday's day either, so tomorrow's answer tells the two apart.
-        Some(State::Ready { train, .. }) => train.days.iter().rev().find(|d| d.key != planned && d.key != "lower-a").unwrap().clone(),
-        _ => unreachable!(),
-    };
-    assert!(other.line.contains(" lifts · ") && other.line.ends_with(" sets"), "{}", other.line);
-    t.press(&format!("day:{}", other.key));
-    t.settle();
-    assert!(!t.a.day_sheet);
-    assert_eq!(t.a.train_key(), Some(crate::today::Key::Start(other.key.clone())));
-    // Tomorrow the plan's answer again.
-    t.a.clock = Clock::pinned(MON.tomorrow().unwrap());
-    t.a.send(crate::store::Cmd::Load);
-    t.settle();
-    assert_ne!(t.a.train_key(), Some(crate::today::Key::Start(other.key)));
-}
-
-#[test]
 fn back_to_restores_a_slot_swapped_for_every_week() {
     let mut t = T::lifting();
     let planned = t.w().day.slots[0].exercise_id.clone();

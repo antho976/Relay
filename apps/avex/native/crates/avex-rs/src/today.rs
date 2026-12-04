@@ -35,9 +35,9 @@ pub struct Snapshot {
     pub gear: Gear,
     /// The open workout as the workout page draws it (made by the worker, `store::workout`).
     pub workout: Option<Workout>,
-    /// Train's "Different day" for today: the plan day picked, when it was picked today (the
-    /// `today_day` setting, "YYYY-MM-DD|day key"; another date's is ignored).
-    pub today_day: Option<String>,
+    /// When the notifications feed was last opened (ms, the `feed_seen` setting): what the coach
+    /// did after it counts on Train's bell.
+    pub feed_seen: Option<i64>,
     /// The coach's reads (`store::coach_data`); `None` where only the narrow reads were taken.
     pub coach: Option<Box<CoachData>>,
     /// Cardio's reads (`store::cardio_data`, stage 5).
@@ -98,15 +98,6 @@ pub struct CoachData {
 
 /// Weeks of the record read at a time.
 pub const RECORD_PAGE: usize = 12;
-
-/// One day of the plan in the "Different day" sheet.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DayPick {
-    pub key: String,
-    pub name: String,
-    /// "6 lifts · 17 sets".
-    pub line: String,
-}
 
 /// What the UI draws, all of it already worded.
 #[derive(Clone, Debug, PartialEq)]
@@ -171,6 +162,11 @@ pub struct Reading {
     pub trend: Vec<f32>,
     /// The least change the line's full height stands for.
     pub span: f32,
+    /// The trend is drawn as bars from zero, the newest in the accent (the last workouts'
+    /// volumes), not as a line.
+    pub bars: bool,
+    /// The figure set a record: the PR tag beside it.
+    pub pr: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -203,13 +199,14 @@ pub struct Train {
     /// Monday first.
     pub week: [(&'static str, Mark); 7],
     pub today: usize,
-    /// What the coach read (`None`: not read, the section's zero state).
+    /// What the coach read (`None`: not read). Train no longer lists it: the notifications feed
+    /// does (`notify.rs`), and the bell counts what is new in it.
     pub coach: Option<Box<CoachData>>,
+    /// When the feed was last opened (ms).
+    pub feed_seen: Option<i64>,
     pub readings: [Reading; 2],
     /// Newest first, at most three.
     pub recent: Vec<Recent>,
-    /// "Different day": the plan's days other than today's answer (empty while a workout is open).
-    pub days: Vec<DayPick>,
     /// Cardio's reads, for the Cardio tab and the log sheet.
     pub cardio: Option<Box<CardioData>>,
     /// The Academy's reads.
@@ -478,18 +475,12 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         MONTHS[today.month() as usize - 1]
     );
 
-    // Today's answer: a day picked under "Different day" today, until a workout of it is done
-    // today; else the week's.
-    let picked = s.today_day.clone().filter(|k| {
-        p.days.iter().any(|d| d.day_key == *k)
-            && !dated.iter().any(|(d, x)| *d == today && x.day_key == *k)
-    });
-    let slot = match (&picked, &s.schedule) {
-        (Some(k), _) => Some(k.clone()),
-        (None, Some(sch)) => Some(sch[wd].clone()).filter(|k| !k.is_empty()),
-        (None, None) => next_in_sequence(s),
+    // Today's answer is the week's.
+    let slot = match &s.schedule {
+        Some(sch) => Some(sch[wd].clone()).filter(|k| !k.is_empty()),
+        None => next_in_sequence(s),
     };
-    let done_today = trained_on(today) && picked.is_none();
+    let done_today = trained_on(today);
     let (title, reason, plan, key, key_words);
     if let Some(a) = &s.active {
         let name = name_of(Some(p), &a.session.day_key);
@@ -508,7 +499,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         title = name;
         key = Key::Resume;
         key_words = "Resume";
-    } else if let Some(c) = s.coach.as_deref().filter(|_| picked.is_none()) {
+    } else if let Some(c) = s.coach.as_deref() {
         // The coach's answer (`Avex::today`): its headline and reason, the deload's line after it.
         use relay_gym::week::directive::Kind;
         let d = &c.today.directive;
@@ -669,27 +660,6 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         p.days.len()
     };
 
-    let answer = match &key {
-        Key::Start(k) => Some(k.clone()),
-        _ => None,
-    };
-    let days = if s.active.is_some() {
-        Vec::new()
-    } else {
-        p.days
-            .iter()
-            .filter(|d| Some(&d.day_key) != answer.as_ref())
-            .map(|d| {
-                let sets: u32 = d.slots.iter().map(|x| x.sets).sum();
-                let n = d.slots.len();
-                DayPick {
-                    key: d.day_key.clone(),
-                    name: d.name.clone(),
-                    line: format!("{n} lift{} · {sets} sets", if n == 1 { "" } else { "s" }),
-                }
-            })
-            .collect()
-    };
     let glance = relay_gym::watch::GlanceInputs {
         headline: Some(title.clone()),
         reason: Some(reason.clone()),
@@ -705,7 +675,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
     };
     Train {
         glance,
-        days,
+        feed_seen: s.feed_seen,
         date,
         title,
         reason,
@@ -716,7 +686,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         week,
         today: wd,
         coach: s.coach.clone(),
-        readings: [last_workout(s.same_day.as_ref(), &s.trend), body_weight(&s.weights)],
+        readings: [last_workout(s.same_day.as_ref(), &s.trend, last_set_a_record(s)), body_weight(&s.weights)],
         cardio: s.cardio.clone(),
         academy: s.academy.clone(),
         recent: recent_rows(s, p, tz),
@@ -772,9 +742,15 @@ fn recent_rows(s: &Snapshot, p: &Program, tz: &TimeZone) -> Vec<Recent> {
     rows
 }
 
+/// Whether the last finished workout set a record (the PR tag beside its volume).
+fn last_set_a_record(s: &Snapshot) -> bool {
+    let Some(last) = s.same_day.as_ref().map(|d| d.last.id) else { return false };
+    s.recent.iter().any(|r| r.session.id == last && r.has_record)
+}
+
 /// Last workout's volume against the one before it of the same day (an upper day against the
-/// last upper day), with up to seven of that day's workouts as the trend.
-pub fn last_workout(same: Option<&SameDay>, trend: &[f64]) -> Reading {
+/// last upper day), with up to seven of that day's workouts as bars, the last one in the accent.
+pub fn last_workout(same: Option<&SameDay>, trend: &[f64], pr: bool) -> Reading {
     let v: Vec<f64> = trend.to_vec();
     let pair = same.map(|d| {
         (
@@ -810,6 +786,8 @@ pub fn last_workout(same: Option<&SameDay>, trend: &[f64]) -> Reading {
         note,
         trend,
         span,
+        bars: true,
+        pr: pr && same.is_some(),
     }
 }
 
@@ -824,6 +802,8 @@ pub fn body_weight(weights: &[(jiff::civil::Date, f64)]) -> Reading {
             note: "No weigh-ins yet".into(),
             trend: Vec::new(),
             span: 2.0,
+            bars: false,
+            pr: false,
         };
     };
     let since = r.latest.checked_sub(jiff::Span::new().days(30)).unwrap_or(r.latest);
@@ -835,6 +815,8 @@ pub fn body_weight(weights: &[(jiff::civil::Date, f64)]) -> Reading {
         note: weight_change_words(&r),
         trend: if trend.len() >= 2 { trend } else { Vec::new() },
         span: 2.0,
+        bars: false,
+        pr: false,
     }
 }
 

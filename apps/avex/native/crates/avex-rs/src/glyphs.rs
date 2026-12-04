@@ -24,7 +24,7 @@ const fn line(d: &'static str) -> Shape {
 }
 
 /// Every glyph's name (tests draw each).
-pub const NAMES: [&str; 30] = [
+pub const NAMES: [&str; 31] = [
     "wrench",
     "settings",
     "camera",
@@ -55,6 +55,7 @@ pub const NAMES: [&str; 30] = [
     "history",
     "arrow-up",
     "arrow-down",
+    "bell",
 ];
 
 pub fn get(name: &str) -> &'static Glyph {
@@ -89,6 +90,7 @@ pub fn get(name: &str) -> &'static Glyph {
         "history" => &HISTORY,
         "arrow-up" => &ARROW_UP,
         "arrow-down" => &ARROW_DOWN,
+        "bell" => &BELL,
         _ => &BOX,
     }
 }
@@ -103,6 +105,10 @@ const ARROW_UP: Glyph = Glyph {
 };
 const ARROW_DOWN: Glyph = Glyph {
     shapes: &[line("M12 4v15.5M5 13l7 7 7-7")],
+};
+/// A bell with its clapper: Train's way into the notifications feed.
+const BELL: Glyph = Glyph {
+    shapes: &[line("M6 9a6 6 0 0 1 12 0c0 6.5 2.5 8 2.5 8h-17s2.5-1.5 2.5-8"), line("M10.2 20.5a2 2 0 0 0 3.6 0")],
 };
 /// Two plates each side of a bar, level, as the tab bar draws it.
 const DUMBBELL: Glyph = Glyph {

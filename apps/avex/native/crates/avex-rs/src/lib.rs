@@ -29,6 +29,7 @@ pub mod gfx;
 pub mod glyphs;
 pub mod history;
 pub mod kit;
+pub mod notify;
 pub mod open;
 pub mod lift;
 pub mod photo_view;
