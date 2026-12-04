@@ -39,7 +39,7 @@ pub use read::{ActiveWorkout, Draft, LiftSession, LoggedExercise, LoggedSet, Pro
 pub use lift::LiftPoint;
 pub use health::{HealthApplied, Holiday, ReminderWeek, HOLIDAY_MAX_DAYS};
 pub use history::{duration_minutes, month_range, CardioRow, ExerciseDetail, HistoryCounts, HistoryKind, HistoryQuery, HistoryRow, HrSummary, LiftDelta, MonthCount, SessionDetail, WorkoutRow};
-pub use profile::{LiftPage, LiftTarget, Metric, ProfileRows, ProfileSettings, SetRow, SettingEdit, CM_PER_IN, EXPERIENCE, GOALS, IMPORTED_KEY, METRICS, REST_ALERT_KEY, WARMUP_OFF_FOREVER};
+pub use profile::{LiftPage, LiftTarget, Metric, ProfileRows, ProfileSettings, SetRow, SettingEdit, CM_PER_IN, EXPERIENCE, GOALS, IMPORTED_KEY, MAX_LIFTS_PER_DAY, METRICS, REST_ALERT_KEY, WARMUP_OFF_FOREVER};
 pub use plan::{encode_schedule, parse_schedule, week_from_history, DayView, PLAN_SINCE_KEY, DumbbellPair, SetTarget, SlotView, WarmupItem, SCHEDULE_KEY};
 pub use schema::SYNCED_TABLES;
 pub use skip::{SkipFor, SkipPart, Skips, SKIP_FROM_PROGRAM, SKIP_FROM_SCHEDULE, SKIP_WEEK_PARTS, SKIP_WEEK_UNTIL};

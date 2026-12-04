@@ -215,7 +215,7 @@ pub(crate) fn params_json(p: &GenerationParams, prefs: &Preferences) -> serde_js
         "days_per_week": p.days_per_week, "emphasis": p.emphasis, "goal": p.goal, "experience": p.experience,
         "problem_areas": p.problem_areas, "priority_muscles": p.priority_muscles, "skip_muscles": p.skip_muscles,
         "light_muscles": p.light_muscles, "pinned": p.pinned, "deload": p.deload, "volume_bias": p.volume_bias,
-        "personal_caps": p.personal_caps, "avoid": p.avoid, "session_minutes": p.session_minutes,
+        "personal_caps": p.personal_caps, "avoid": p.avoid, "session_minutes": p.session_minutes, "max_lifts": p.max_lifts,
         "liked": prefs.liked, "disliked": prefs.disliked, "recent": prefs.recent,
     })
 }
@@ -242,6 +242,7 @@ fn params_from(text: &str) -> Result<(GenerationParams, Preferences)> {
     p.personal_caps = field(&v, "personal_caps")?;
     p.avoid = field(&v, "avoid")?;
     p.session_minutes = field(&v, "session_minutes")?;
+    p.max_lifts = field(&v, "max_lifts")?;
     let prefs = Preferences { liked: field(&v, "liked")?, disliked: field(&v, "disliked")?, recent: field(&v, "recent")? };
     Ok((p, prefs))
 }

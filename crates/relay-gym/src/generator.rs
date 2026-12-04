@@ -74,6 +74,9 @@ pub struct GenerationParams {
     pub avoid: BTreeSet<String>,
     /// "About this long per session", in minutes.
     pub session_minutes: Option<i32>,
+    /// New in Avex RS: the most lifts a day holds ([`splits::cap_lifts`]). `None` is Kotlin's
+    /// plan, whose longest days hold seven.
+    pub max_lifts: Option<u32>,
 }
 
 impl GenerationParams {
@@ -83,7 +86,7 @@ impl GenerationParams {
             days_per_week, emphasis: "balanced".into(), goal: "build_muscle".into(), experience: "intermediate".into(),
             problem_areas: Vec::new(), priority_muscles: BTreeSet::new(), skip_muscles: BTreeSet::new(), light_muscles: BTreeSet::new(),
             pinned: BTreeSet::new(), deload: false, volume_bias: BTreeMap::new(), personal_caps: BTreeMap::new(),
-            avoid: BTreeSet::new(), session_minutes: None,
+            avoid: BTreeSet::new(), session_minutes: None, max_lifts: None,
         }
     }
 
@@ -93,6 +96,14 @@ impl GenerationParams {
             skip: self.skip_muscles.clone(), light: self.light_muscles.clone(),
             focus: self.priority_muscles.iter().filter(|m| !self.skip_muscles.contains(m) && !self.light_muscles.contains(m)).copied().collect(),
         }
+    }
+
+    /// The week's days and slots: Kotlin's split for the body parts, capped at [`Self::max_lifts`].
+    fn template(&self) -> Vec<crate::program::DayArchetype> {
+        let parts = self.body_parts();
+        let mut days = splits::for_days(self.days_per_week, &parts);
+        if let Some(max) = self.max_lifts { splits::cap_lifts(&mut days, max as usize, &parts.focus); }
+        days
     }
 
     fn allocation(&self, bias: BTreeMap<MuscleGroup, i32>) -> Allocation {
@@ -136,7 +147,7 @@ pub fn planned_sets_per_day(days_per_week: i32, experience: &str, goal: &str, se
 /// Kotlin `effectiveVolumeBias`: how much of the coach's bias the weekly cap lets through, per muscle.
 pub fn effective_volume_bias(params: &GenerationParams) -> BTreeMap<MuscleGroup, i32> {
     if params.volume_bias.is_empty() { return BTreeMap::new(); }
-    let template = splits::for_days(params.days_per_week, &params.body_parts());
+    let template = params.template();
     let totals = |bias: BTreeMap<MuscleGroup, i32>| {
         let sets = volume::allocate(&template, &params.allocation(bias));
         let mut out: BTreeMap<MuscleGroup, i32> = BTreeMap::new();
@@ -159,7 +170,7 @@ pub fn generate(params: &GenerationParams, gear: &Gear, prefs: &Preferences, see
 /// [`generate`], or one day of it re-rolled.
 pub fn generate_with(params: &GenerationParams, gear: &Gear, prefs: &Preferences, seed: i64, reroll: Option<Reroll>) -> Vec<GeneratedDay> {
     let mut rng = KotlinRandom::new(seed);
-    let template = splits::for_days(params.days_per_week, &params.body_parts());
+    let template = params.template();
     let sets_by_day = volume::allocate(&template, &params.allocation(params.volume_bias.clone()));
     let max_difficulty = difficulty_rank(goal_profiles::max_difficulty(&params.experience));
     let db_max_lb = gear.heaviest_dumbbell();

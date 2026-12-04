@@ -245,6 +245,26 @@ fn focused(week: Vec<DayArchetype>, muscle: MuscleGroup) -> Vec<DayArchetype> {
     }).collect()
 }
 
+/// New in Avex RS (Kotlin has no such cap): no day holds more than `max` lifts, where that costs
+/// no muscle its place in the week. From a longer day the lift that goes is an accessory whose
+/// muscle keeps another slot: one trained twice that day first (the pull day's second back
+/// lift), then the muscle with the most slots in the week, the later slot on a tie. A heavy slot
+/// never goes, a focused muscle only when nothing else can, and a day with nothing to spare (one
+/// or two full-body days a week) stays as long as it is.
+pub fn cap_lifts(days: &mut [DayArchetype], max: usize, focus: &BTreeSet<MuscleGroup>) {
+    for di in 0..days.len() {
+        while days[di].targets.len() > max {
+            let t = &days[di].targets;
+            let twice_today = |i: usize| t.iter().filter(|x| x.muscle == t[i].muscle).count() > 1;
+            let in_week = |i: usize| days.iter().flat_map(|d| &d.targets).filter(|x| x.muscle == t[i].muscle).count();
+            let spare = |i: &usize| t[*i].scheme != RepScheme::Strength && in_week(*i) > 1;
+            let pick = (0..t.len()).filter(spare).max_by_key(|&i| (!focus.contains(&t[i].muscle), twice_today(i), in_week(i)));
+            let Some(i) = pick else { break };
+            days[di].targets.remove(i);
+        }
+    }
+}
+
 /// No legs: push and pull take the days the lower-body sessions held.
 fn upper_only(days: i32) -> Vec<DayArchetype> {
     match days {
@@ -369,6 +389,35 @@ mod tests {
         for (a, b) in normal.iter().zip(&week) {
             assert_eq!(a.targets.iter().filter(|t| t.muscle != Calves).copied().collect::<Vec<_>>(), b.targets);
         }
+    }
+
+    /// New in Avex RS: the cap on a day's lifts. It costs no muscle its place in the week and no
+    /// day its heavy lifts, and a shorter day is left alone.
+    #[test]
+    fn the_cap_drops_an_accessory_and_no_muscle_from_the_week() {
+        let of = |w: &[DayArchetype]| -> BTreeSet<MuscleGroup> { w.iter().flat_map(|d| d.targets.iter().map(|t| t.muscle)).collect() };
+        let heavy = |w: &[DayArchetype]| -> Vec<usize> { w.iter().map(|d| d.targets.iter().filter(|t| t.scheme == STR).count()).collect() };
+        for n in 1..=7 {
+            let full = base(n);
+            let mut capped = full.clone();
+            cap_lifts(&mut capped, 6, &BTreeSet::new());
+            // One or two full-body days cannot hold eleven muscles in six lifts each: they stay longer.
+            if n > 2 { assert!(capped.iter().all(|d| d.targets.len() <= 6), "{n} days: {:?}", capped.iter().map(|d| d.targets.len()).collect::<Vec<_>>()); }
+            assert_eq!((of(&capped), heavy(&capped)), (of(&full), heavy(&full)), "{n} days");
+            for (c, f) in capped.iter().zip(&full) { if f.targets.len() <= 6 { assert_eq!(c.targets, f.targets); } }
+        }
+        // The owner's week: Upper B loses its second back lift and nothing else moves.
+        let mut week = base(4);
+        cap_lifts(&mut week, 6, &BTreeSet::new());
+        let muscles = |d: &DayArchetype| d.targets.iter().map(|t| t.muscle).collect::<Vec<_>>();
+        assert_eq!(muscles(&week[2]), [Back, Chest, Shoulders, RearDelts, Biceps, Triceps]);
+        assert_eq!([week[0].targets.len(), week[1].targets.len(), week[3].targets.len()], [6, 6, 6]);
+        // A focused muscle keeps its extra slot: something else goes.
+        let focus = BTreeSet::from([Back]);
+        let mut week = base(4);
+        cap_lifts(&mut week, 6, &focus);
+        assert_eq!(week[2].targets.iter().filter(|t| t.muscle == Back).count(), 2);
+        assert_eq!(week[2].targets.len(), 6);
     }
 
     #[test]

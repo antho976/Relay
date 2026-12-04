@@ -1625,6 +1625,7 @@ pub fn build(a: &mut Avex, days: &[bool; 7], seed: i64, now: i64) -> Result<(), 
     }
     let mut params = GenerationParams::new(n as i32);
     params.experience = "beginner".into();
+    params.max_lifts = Some(relay_gym::avex::MAX_LIFTS_PER_DAY);
     let prefs = Preferences::default();
     let gear = a.gear().map_err(|e| e.to_string())?;
     let made = generator::generate(&params, &gear, &prefs, seed);

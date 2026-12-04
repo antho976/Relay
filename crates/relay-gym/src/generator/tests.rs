@@ -612,3 +612,22 @@ fn every_pick_matches_the_kotlin_generator() {
     for k in kotlin { assert!(lines.iter().any(|l| l == k), "no Rust line equals Kotlin's: {k}"); }
     assert_eq!(fnv1a((lines.join("\n") + "\n").as_bytes()), 0xd07e_aef0_e3f2_62ac);
 }
+
+/// New in Avex RS: a plan built with a cap holds no day longer than it, and without one it is
+/// Kotlin's (the parity test above generates with none).
+#[test]
+fn a_capped_plan_has_no_day_longer_than_the_cap() {
+    for days in 1..=7 {
+        for seed in 1..=5 {
+            for experience in ["beginner", "intermediate"] {
+                // One or two full-body days a week have nothing to spare: a lift is a muscle's only one.
+                let params = GenerationParams { max_lifts: Some(6), experience: experience.into(), ..p(days) };
+                let (capped, full) = (gen(&params, seed), gen(&GenerationParams { max_lifts: None, ..params.clone() }, seed));
+                if days > 2 { assert!(capped.iter().all(|d| d.exercises.len() <= 6), "{days} days, seed {seed}"); }
+                assert_eq!(muscles(&capped), muscles(&full), "{days} days, seed {seed}: every muscle is still trained");
+            }
+        }
+    }
+    let week = gen(&GenerationParams { max_lifts: Some(6), experience: "beginner".into(), ..p(4) }, 1);
+    assert_eq!(week.iter().map(|d| d.exercises.len()).collect::<Vec<_>>(), [6, 6, 6, 6]);
+}
