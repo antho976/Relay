@@ -207,7 +207,10 @@ window reads nothing again.
 - **Overview**: all time with the last 30 days and the red area of all time lifted by the end of
   each month (`profile::lifted_by_month`, the last 12 months, flat at zero); workouts, sets, records
   with this week's and a red PR tag when one was set in the last 30 days, the streak in weeks with
-  the best; the month against the plan (a trained day opens its workout).
+  the best; the month against the plan, cardio days lit as lifting days are (Kotlin's
+  `buildActivityByDay`), stepped with ‹ › back to the month of the first thing logged and forward
+  to this month (last month on a month's first days until stepped); a lit day opens its workout or
+  its cardio session's sheet.
 - **Red data** (design 52): lines carry a faint red area, bars that are not the lit one are a quieter
   red (`profile::red_quiet`), and a record shows a red mono tag (`profile::tag`): PR on a lift
   whose last workout beat every one before it in the window's last four weeks (Strength's lead and
