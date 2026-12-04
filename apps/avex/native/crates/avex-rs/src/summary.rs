@@ -22,6 +22,11 @@ use crate::kit::Ctx;
 use crate::store::Cmd;
 use crate::theme::{self as t, upper};
 
+/// The lifts a record was set on, in the workout's order: "Goblet Squat, DB Stiff-Leg Deadlift".
+pub fn pr_names(s: &Summary) -> String {
+    s.highlights.iter().filter(|h| h.pr).map(|h| h.name.as_str()).collect::<Vec<_>>().join(", ")
+}
+
 /// One lift of the recap (Kotlin `ExerciseHighlight`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Highlight {
@@ -228,17 +233,24 @@ pub fn page(cx: &mut Ctx, o: &mut Open, now: i64, bottom: f32, out: &mut Out) ->
     ));
     let fs = Text::new(32.0, t::INK).face(Weight::Serif).line(35.0 / 32.0);
     let half = (w - 24.0) / 2.0;
+    // The lifts the records were set on, under their count.
+    let pr_lifts = pr_names(s);
+    let names_s = Text::new(12.0, t::MUTED).line(1.4);
     for (r, pair) in figs.chunks(2).enumerate() {
         if r > 0 {
             y += 18.0;
         }
+        let mut extra = 0.0f32;
         for (c, (v, l)) in pair.iter().enumerate() {
             let fx = x + c as f32 * (half + 24.0);
             cx.c.text(v, fx, y, fs);
             cx.c.text_fit(&upper(l), fx, y + fs.lh() + 4.0, half, xs);
+            if l.starts_with("New PR") && !pr_lifts.is_empty() {
+                extra = extra.max(3.0 + cx.c.para(&pr_lifts, fx, y + fs.lh() + 4.0 + xs.lh() + 3.0, half, names_s, 3));
+            }
             cx.mark(format!("fig:{l}"), fx, y, half, fs.lh() + 4.0 + xs.lh());
         }
-        y += fs.lh() + 4.0 + xs.lh();
+        y += fs.lh() + 4.0 + xs.lh() + extra;
     }
     y += 16.0;
 

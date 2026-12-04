@@ -1187,3 +1187,39 @@ fn the_strip_counts_a_bodyweight_lift_in_reps() {
     assert_eq!(crate::workout::strip_moved(0.0, 1, ExerciseUnit::Bodyweight), "1 rep");
     assert_eq!(crate::workout::strip_moved(0.0, 0, ExerciseUnit::Bodyweight), "0 reps", "its unit before the first set too");
 }
+
+#[test]
+fn done_finish_workout_asks_before_it_ends_the_workout() {
+    let mut t = T::lifting();
+    // Every lift done but the last, which has one set of its two.
+    for _ in 0..60 {
+        if t.has("DONE, FINISH WORKOUT") {
+            break;
+        }
+        if t.has("MOVE TO NEXT →") {
+            t.press("MOVE TO NEXT →");
+            continue;
+        }
+        t.log();
+        t.wait(150);
+    }
+    assert!(t.has("DONE, FINISH WORKOUT"), "the last lift, short of its sets: {:?}", t.names());
+    assert!(!t.has("FINISH WORKOUT →"));
+    // One tap asks; it does not finish.
+    t.press("DONE, FINISH WORKOUT");
+    assert!(matches!(t.a.wk.dialog, Some(crate::workout::Dialog::FinishEarly(_))));
+    assert_eq!(t.a.page, Page::Workout);
+    t.press("Keep going");
+    assert!(t.a.wk.dialog.is_none());
+    assert!(t.a.workout().is_some(), "still open");
+    // Asked again and confirmed, it finishes: the summary.
+    t.press("DONE, FINISH WORKOUT");
+    t.press("Finish workout");
+    t.settle();
+    assert_eq!(t.a.page, Page::Summary);
+    // The words name the act and what is logged.
+    let (title, body) = crate::workout::finish_early_words(5, 6, 1, 2);
+    assert_eq!(title, "Finish the workout?");
+    assert_eq!(body, "5 of 6 lifts have sets, this one 1 of 2. A finished workout can't be reopened.");
+    assert!(crate::workout::finish_early_words(6, 6, 1, 2).1.starts_with("All 6 lifts have sets"));
+}
