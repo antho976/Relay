@@ -1599,7 +1599,10 @@ impl App {
         } else {
             None
         };
-        self.canvas.push_clip(view[0], view[1], view[2], view[3]);
+        // The summary is a sheet with its own scrim and clip: it reaches the screen's foot, over
+        // the gesture bar, as every other sheet does.
+        let clip_h = if on_summary { self.canvas.h } else { view[3] };
+        self.canvas.push_clip(view[0], view[1], view[2], clip_h);
         let notice = self.notice.clone();
         let mut sent = None;
         let mut pressed = None;
@@ -1778,7 +1781,7 @@ impl App {
             }
         };
         self.canvas.pop_clip();
-        if scrolled && !on_photo && self.canvas.inset_top > 0.0 {
+        if scrolled && !on_photo && !on_summary && self.canvas.inset_top > 0.0 {
             self.canvas.dy = 0.0;
             let w = crate::draw::WIDTH;
             let top = self.canvas.inset_top;
