@@ -1471,6 +1471,9 @@ impl App {
             &mut self.scroll[tab]
         };
         let moving = scroll.update(&self.ui, view, dt);
+        // Scrolled content never shows through the status bar: once a page has moved, the strip
+        // above the inset is covered with the ground after the page is drawn (below).
+        let scrolled = scroll.off > 0.5;
         self.canvas.dy = -scroll.off;
         self.sync_skew();
         let now_ms = self.now_ms();
@@ -1662,6 +1665,12 @@ impl App {
             }
         };
         self.canvas.pop_clip();
+        if scrolled && !on_photo && self.canvas.inset_top > 0.0 {
+            self.canvas.dy = 0.0;
+            let w = crate::draw::WIDTH;
+            let top = self.canvas.inset_top;
+            self.canvas.rect(0.0, 0.0, w, top, 0.0, crate::theme::GROUND);
+        }
         if let (true, Some(h)) = (on_history, &mut self.hist) {
             h.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_session, &mut self.sess) {
