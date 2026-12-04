@@ -123,6 +123,7 @@ impl T {
     /// then the store's answers and two frames.
     fn tap(&mut self, name: &str) {
         if !self.has(name) {
+            self.a.reveal(name);
             self.frame();
         }
         let mut r = self.rect(name);

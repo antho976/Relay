@@ -103,6 +103,7 @@ impl T {
     }
     fn tap(&mut self, name: &str) {
         if !self.has(name) {
+            self.a.reveal(name);
             self.frame();
         }
         let find = |t: &T| t.a.ui.marks.iter().find(|m| m.0 == name).map(|m| m.1)

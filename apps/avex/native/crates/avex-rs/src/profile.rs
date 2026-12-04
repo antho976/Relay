@@ -30,6 +30,10 @@ pub struct ProfileData {
     pub data_dir: Option<std::path::PathBuf>,
     /// "From the watch": the last seven dates of Health Connect's readings against the seven before.
     pub watch: relay_gym::health::WatchWeek,
+    /// How many rows of each kind Settings ▸ Your data can clear.
+    pub counts: Vec<(relay_gym::avex::ClearKind, u32)>,
+    /// The gear owned (the Settings index's Gear row).
+    pub gear: relay_gym::gear::Gear,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -54,6 +58,8 @@ pub enum Prog {
 pub enum Undo {
     Weight(Date, f64),
     Photo(i64),
+    /// A group of settings just reset: what they held.
+    Settings(Vec<relay_gym::avex::SettingEdit>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
