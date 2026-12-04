@@ -1007,6 +1007,138 @@ async fn a_cloud_copy_takes_the_phones_data_and_the_pc_link_brings_it_home() {
     tunnel.abort();
 }
 
+const DAY: i64 = 24 * 60 * 60 * 1000;
+
+/// An Avex RS phone's store: `workouts` finished bench workouts a day apart, ending yesterday, and
+/// a walk (relay-core's `tests/gym.rs` builds the same).
+fn avex_phone(workouts: i64) -> relay_gym::avex::Avex {
+    use relay_gym::avex::{Avex, CardioInput};
+    let mut a = Avex::open_in_memory().unwrap();
+    let start = jiff::Timestamp::now().as_millisecond() - (workouts + 1) * DAY;
+    for w in 0..workouts {
+        let at = start + w * DAY;
+        add_workout(&mut a, at);
+    }
+    a.log_cardio(&CardioInput { date: start, kind: "walk".into(), duration_min: 30, ..Default::default() }, start).unwrap();
+    a
+}
+
+fn add_workout(a: &mut relay_gym::avex::Avex, at: i64) {
+    use relay_gym::avex::{Load, LogSet};
+    let s = a.start_workout("push", at).unwrap();
+    for (i, reps) in [10, 9, 8].into_iter().enumerate() {
+        a.log_set(&LogSet { session: s, exercise_id: "db-bench-press".into(), slot_key: None, uid: None, load: Load::Lb(20.0),
+            reps, rpe: None, to_failure: false, duration_seconds: None, assisted: false, warmup: false, completed_at: at + 60_000 * (i as i64 + 1) }).unwrap();
+    }
+    a.finish_workout(s, at + 3_600_000).unwrap();
+}
+
+fn avex_changes(a: &relay_gym::avex::Avex) -> Value {
+    serde_json::to_value(a.changes_since(0, None).unwrap().0).unwrap()
+}
+
+/// Apps/avex/docs/RS_SYNC.md, slice C: the link carries Avex RS's store between the cloud copy and
+/// the PC once the cloud's holds a workout. The phone's first push reaches the PC and the readings
+/// switch to it; a later workout travels; the owner's replace on the cloud reaches the PC with a
+/// copy of the PC's kept; a replace that would shrink the PC's history is held until accepted;
+/// and a cloud that cannot be reached leaves everything as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_link_carries_avex_rs_store_from_the_cloud_copy_to_the_pc() {
+    let pc = harness().await;
+    let cloud = harness_with(relay_remote::wire::OpProfile::Cloud).await;
+    let server = RendezvousServer::bind("127.0.0.1:0".parse::<SocketAddr>().unwrap()).await.unwrap();
+    let rendezvous = Registry::update(&cloud.ctx.registry_path, |r| {
+        Ok::<_, anyhow::Error>(r.set_rendezvous(&format!("ws://{}", server.local_addr)).clone())
+    })
+    .unwrap();
+    let join = relay_remote::tunnel::join_url(&rendezvous);
+    let tunnel = relay_remote::tunnel::spawn(cloud.ctx.clone(), rendezvous.clone());
+    await_hosts(server.local_addr, 1).await;
+    let (device, token, _) = pair(&join, &pair_code(&cloud.ctx)).await;
+    let mut phone = admit(&join, &device, &token).await;
+
+    let code = pair_code(&cloud.ctx);
+    let registry = Registry::load(&cloud.ctx.registry_path).unwrap();
+    let link_url = relay_remote::pairlink::PairLink::build(&registry, "test", &code, 7420, &[]).to_url();
+    let link_path = pc.ctx.registry_path.with_file_name("cloud.json");
+    relay_remote::cloud::pair(&link_path, &link_url, "PC (test)").await.unwrap();
+    let round = || relay_remote::cloud::round(&pc.ctx.socket_path, &link_path, "PC (test)");
+    let load = || relay_remote::cloud::Link::load(&link_path).unwrap().unwrap();
+    let sessions = |pc: &Harness| at_the_pc(pc, "gym.sessions", json!({}))["total"].as_u64().unwrap();
+
+    // Nothing on the cloud's store yet: the round stays on the export path and merges nothing.
+    let report = round().await.unwrap();
+    assert_eq!((report.gym, report.gym_replaced_by), (false, None), "{report:?}");
+    assert_eq!(load().gym_cloud.generation, None);
+
+    // The phone's first push: a probe, then its whole store into the empty cloud copy.
+    let a = avex_phone(3);
+    let probe = call(&mut phone, "gym.sync", json!({"device": "Avex (Pixel)", "since": 0, "changes": [], "limit": 1})).await;
+    assert_eq!(probe["result"]["holds"]["sessions"], 0, "{probe}");
+    let pushed = call(&mut phone, "gym.sync", json!({"device": "Avex (Pixel)", "since": 0, "generation": probe["result"]["generation"], "changes": avex_changes(&a)})).await;
+    assert_eq!(pushed["ok"], true, "{pushed}");
+    let (cursor, generation) = (pushed["result"]["cursor"].clone(), pushed["result"]["generation"].clone());
+
+    // It reaches the PC, whose readings switch to the live store.
+    let report = round().await.unwrap();
+    assert!(report.gym && report.gym_replaced_by.is_none(), "{report:?}");
+    let summary = at_the_pc(&pc, "gym.summary", json!({}));
+    assert_eq!(summary["imported"]["file"], "avex.db", "{summary}");
+    assert_eq!((summary["totals"]["sessions"].as_u64(), sessions(&pc)), (Some(3), 3));
+    assert_eq!(at_the_pc(&pc, "gym.cardio", json!({}))["entries"].as_array().unwrap().len(), 1);
+    assert!(load().gym_cloud.generation.is_some() && load().gym_pc.generation.is_some());
+
+    // A later workout travels; then a quiet round.
+    let mut a = a;
+    add_workout(&mut a, jiff::Timestamp::now().as_millisecond() - DAY / 2);
+    let next = call(&mut phone, "gym.sync", json!({"device": "Avex (Pixel)", "since": cursor, "generation": generation, "changes": avex_changes(&a)})).await;
+    assert_eq!(next["ok"], true, "{next}");
+    assert!(round().await.unwrap().gym);
+    assert_eq!(sessions(&pc), 4);
+    let quiet = round().await.unwrap();
+    assert_eq!((quiet.gym, quiet.gym_replaced_by), (false, None), "{quiet:?}");
+
+    // The owner's replace on the cloud ("Keep this phone's"): it reaches the PC whole, and the
+    // PC's store is kept first in avex-backups/ beside avex.db.
+    let replaced = call(&mut phone, "gym.sync", json!({"device": "Avex (Pixel)", "replace": true, "since": 0, "changes": avex_changes(&avex_phone(5))})).await;
+    assert_eq!(replaced["result"]["replaced"], true, "{replaced}");
+    let report = round().await.unwrap();
+    assert_eq!(report.gym_replaced_by, Some("cloud"), "{report:?}");
+    assert_eq!(sessions(&pc), 5);
+    let backups = pc._dir.path().join("avex-backups");
+    assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 1, "the PC's store was kept before it was replaced");
+
+    // A replace that would leave under half the PC's workouts and cardio is held, round after round.
+    call(&mut phone, "gym.sync", json!({"device": "Avex (Pixel)", "replace": true, "since": 0, "changes": avex_changes(&avex_phone(1))})).await;
+    for _ in 0..2 {
+        let held = format!("{:#}", round().await.unwrap_err());
+        assert!(held.contains("cloud.gym_replace_held") && held.contains("accept cloud --gym"), "{held}");
+        assert_eq!(sessions(&pc), 5, "nothing was copied over the PC's");
+    }
+    let link = load();
+    let held = link.gym_held.clone().unwrap();
+    assert_eq!((held.pc_rows, held.cloud_rows, held.accept), (6, 2, None));
+    assert!(link.held.is_none(), "money's hold is untouched");
+    // `relay cloud accept cloud --gym`: the choice, then a round carries it out.
+    assert!(relay_remote::cloud::decide_gym(&link_path, relay_remote::cloud::Whole::Cloud).await.unwrap());
+    assert!(!relay_remote::cloud::decide(&link_path, relay_remote::cloud::Whole::Cloud).await.unwrap(), "no money hold to settle");
+    let report = round().await.unwrap();
+    assert_eq!(report.gym_replaced_by, Some("cloud"), "{report:?}");
+    assert_eq!(sessions(&pc), 1);
+    assert!(load().gym_held.is_none());
+    assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 2);
+
+    // The cloud copy cannot be reached: the round fails and nothing moves.
+    let before = load();
+    tunnel.abort();
+    await_hosts(server.local_addr, 0).await;
+    assert!(round().await.is_err());
+    let after = load();
+    assert_eq!((after.gym_pc, after.gym_cloud, after.gym_held, after.pc, after.cloud), (before.gym_pc, before.gym_cloud, before.gym_held, before.pc, before.cloud));
+    assert!(after.last_error.is_some());
+    assert_eq!(sessions(&pc), 1);
+}
+
 /// A running link does not wait for the minute: Tally's sync and Avex's upload reach the PC within
 /// a second or two of landing on the cloud copy, and the link's own rounds do not wake it again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,0 +1,470 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Sync with the owner's own server (sync.rs, RS_SYNC.md section 4), over HTTPS and a
+         WebSocket, as Tally RS's: the only use of the network in Avex RS, only once connected from
+         Settings. Tally RS's manifest needs nothing beside it (no network security config: the
+         Rust sockets refuse clear traffic off this phone's own network by themselves). The
+         Kotlin Avex (apps/avex/forge-android) still holds no INTERNET in its public build. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The ongoing notification and the "Rest done" alert (Android 13 and later ask the person). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- WorkoutService: a foreground service while a workout is open, of type specialUse (Android
+         14 and later need the type's own permission), as Kotlin Avex's WorkoutSessionService. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- The buzz at the end of a rest (Kotlin's 0-300-100-300). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- RestAlarm on time with the phone in Doze. Android 14 and later leave it off until the
+         person allows it ("Alarms and reminders"); without it the alarm is inexact, said once. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- The training reminder's alarm is armed again after a reboot (Reminders). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Health Connect, read only (stage 9), Android 14 and later, asked from Settings. Exactly
+         the record types read: nothing is written, so no WRITE_ permission; no history
+         permission (the coach's windows fit Health Connect's 30 days before the first grant). -->
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_WEIGHT" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction"
+        android:theme="@style/Theme.AvexRS">
+        <!-- The whole app is libavex.so; AvexActivity (GameActivity, plus Back) hosts it. Every
+             configuration change the app follows by itself is listed, so the activity is not
+             recreated for them. -->
+        <activity
+            android:name="com.quietsoftware.avex.rs.AvexActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|density|uiMode|navigation|fontScale|fontWeightAdjustment|locale|layoutDirection|colorMode|touchscreen|mcc|mnc|grammaticalGender">
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+            <!-- MAIN/LAUNCHER is on the .icon.* aliases below, not here: the enabled alias is the
+                 home-screen icon (Appearance's App icon, LauncherIcons.java). -->
+        </activity>
+
+        <!-- The launcher icons, one alias each, all opening AvexActivity. Exactly one is enabled;
+             Rs (Avex RS's own) ships enabled. Names are appearance.rs's SKINS keys (the Kotlin
+             app's AppIcon names, whose Default is Pearl), so never rename one: a phone whose
+             enabled alias vanished would lose its launcher entry. -->
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.Rs"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.Default"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_default"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.AvexSignal"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_avex_signal"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidRed"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_red"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidEmber"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_ember"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidGold"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_gold"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidOlive"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_olive"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidNavy"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_navy"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.SolidPaper"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_solid_paper"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.MetalGold"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_metal_gold"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.MetalChrome"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_metal_chrome"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.MetalCopper"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_metal_copper"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.StealthCrimson"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_stealth_crimson"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.StealthCyan"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_stealth_cyan"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.MoltenEmber"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_molten_ember"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.MoltenPlasma"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_molten_plasma"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.NebulaViolet"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_nebula_violet"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.NebulaTeal"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_nebula_teal"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.AuroraNorthern"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_aurora_northern"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.AuroraDusk"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_aurora_dusk"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.GemEmerald"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gem_emerald"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.GemHolo"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gem_holo"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.GymChalk"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gym_chalk"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+        <activity-alias
+            android:name="com.quietsoftware.avex.rs.icon.GymIron"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gym_iron"
+            android:label="@string/app_name"
+            android:targetActivity="com.quietsoftware.avex.rs.AvexActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- GameActivity reads lib_name from the launched component, here the alias. -->
+            <meta-data android:name="android.app.lib_name" android:value="avex" />
+        </activity-alias>
+
+        <!-- Keeps the process and its rest up with the phone locked while a workout is open. Not
+             "health": that type needs a body-sensor permission this app does not hold. -->
+        <service
+            android:name="com.quietsoftware.avex.rs.WorkoutService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the rest timer reliable during an active workout session" />
+        </service>
+
+        <!-- The watch (the Kotlin wear app rebuilt as com.quietsoftware.avex.rs): its set, undo,
+             RPE and rest commands, heart rate and buzz acks, the process started for them with the
+             app closed. Only Google Play services may bind it (the Kotlin app's guard): what sits
+             behind it writes the training history. -->
+        <service
+            android:name="com.quietsoftware.avex.rs.WatchListener"
+            android:exported="true"
+            android:permission="com.google.android.gms.permission.BIND_WEARABLE_LISTENER">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/cmd" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/haptic" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/hr" />
+            </intent-filter>
+        </service>
+
+        <!-- Progress photos: the system camera writes the photo straight into files/progress_photos
+             through this provider (the only folder it shares, and only with the camera app the
+             app opens, for that one file). Not exported. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.photos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/photo_paths" />
+        </provider>
+
+        <!-- Health Connect's "why" page: it shows the permission sheet only for an app that has
+             one (Android 14 and later route it by this intent filter). -->
+        <activity
+            android:name="com.quietsoftware.avex.rs.HealthRationale"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity>
+
+        <!-- The training reminder: its own alarm, and the list armed again after a reboot or an
+             update. Exported only for those two system broadcasts. -->
+        <receiver
+            android:name="com.quietsoftware.avex.rs.Reminders"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The rest's end: shows "Rest done" and buzzes, with the app killed if need be. Only the
+             app's own PendingIntent reaches it. -->
+        <receiver
+            android:name="com.quietsoftware.avex.rs.RestAlarm"
+            android:exported="false" />
+    </application>
+</manifest>

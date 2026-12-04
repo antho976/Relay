@@ -8,8 +8,9 @@ data landing there, and every minute regardless.
 
 ```
 Tally ──money.sync──▶ ┐                              ┌──── PC: relay serve --remote
-                      │  server: rendezvous + cloud  │     (cloud link, on each change:
-Avex ──gym.upload───▶ ┘  engine (--remote-ops cloud) └────  money.sync both ways, gym.raw home)
+Avex RS ─gym.sync───▶ │  server: rendezvous + cloud  │     (cloud link, on each change:
+Avex ──gym.upload───▶ ┘  engine (--remote-ops cloud) └────  money.sync both ways, then gym.sync
+                                                            both ways or gym.raw home)
 ```
 
 Decided with Antho on 2026-10-11:
@@ -29,10 +30,12 @@ Decided with Antho on 2026-10-11:
 
 `relay serve --remote --remote-ops cloud`: the same engine, whose door admits a paired device to
 `CLOUD_OPS` (`crates/relay-remote/src/wire.rs`) and nothing else: `money.sync` and the ledger's
-reads, Tally's bank connections (`money.bank.*`, docs/MONEY.md "Banks"), `gym.upload`, `gym.raw` and the training history's reads, and `bus.ping` /
+reads, Tally's bank connections (`money.bank.*`, docs/MONEY.md "Banks"), `gym.sync` (Avex RS's store),
+`gym.upload`, `gym.raw` and the training history's reads, and `bus.ping` /
 `bus.subscribe`. A terminal, a file, a git command, a thread, a reset or an import from a path is
 refused with `remote.op`, whatever the credential. Its data is the engine's usual files on the
-server's disk: `money.db`, `gym.db`, `gym-upload.json`, the text of the last upload, and
+server's disk: `money.db`, `avex.db` (Avex RS's store, with `avex-backups/` beside it), `gym.db`,
+`gym-upload.json`, the text of the last upload, and
 `plaid.db`, the connected banks with their access tokens sealed under `PLAID_TOKEN_KEY`. Plaid's
 keys are the server's environment (docs/MONEY.md, "Banks"); only an engine that has them reads
 banks, so on this server the bank entries land in the cloud's ledger and reach the PC by the link.
@@ -82,7 +85,45 @@ A round:
    The export this PC's training history last came from (its own `gym.raw`) is first kept in
    `cloud-gym/avex-<time>-<n>.json` beside `cloud.json` (0700 folder, 0600 files, the newest five):
    `gym.import` of that file puts it back. A history imported from a file has no such text on the
-   PC; the file is wherever it was imported from.
+   PC; the file is wherever it was imported from. Step 4 is how every round ends until Avex RS's
+   store is live (next section); from then on step 5 replaces it.
+5. Merge Avex RS's store (`gym.sync`), below.
+
+### Avex RS's store (`gym.sync`)
+
+Avex RS syncs its own store, `avex.db`, row by row with the cloud copy (`gym.sync`,
+apps/avex/docs/RS_SYNC.md). Only the phone writes it: the cloud copy and this PC take what sync
+gives them. The link carries it as it carries the ledger, with its own cursor and generation for
+each side in `cloud.json` (`gym_pc`, `gym_cloud`), and the training history's half of a round
+switches from the export to it once it is live: the link has merged it before, or the cloud's
+`avex.db` answers the one-row probe (`since: 0`, no generation, no changes, `limit: 1`) holding a
+workout or a cardio session. Until then the round brings the newest export home exactly as before;
+a cloud engine without `gym.sync` (`bus.unknown_op`, or `remote.op` from a door that does not list
+it) stays on the export too. The probe writes `sync.device.PC (<name>)` on the cloud's store each
+round until then; it applies nothing and announces nothing. This PC's readings follow `avex.db`
+once it holds a finished workout (docs/GYM.md).
+
+A merge is the money round's (`merge_gym`, a copy of `merge_money`), with these differences:
+
+- **This PC never sends its store whole.** When this PC answers `gym.sync_stale` (its `avex.db`
+  erased or put back by hand), the cloud's store replaces it, as when the cloud's was replaced
+  (the owner's import on the phone, or "Keep this phone's"; the cloud answers `gym.sync_stale`).
+  The replace is `replace: true` on this PC, which first copies the `avex.db` it erases to
+  `avex-backups/avex-<time>-<n>.db` beside it (0700 folder, 0600 file, money's retention).
+- **The hold counts workouts and cardio sessions**, from both sides' probes (`holds`): when this
+  PC holds some and the cloud's would leave fewer than half, nothing is copied; `cloud.json`
+  records `gym_held` (the cloud's generation and both counts) and every round fails with
+  `cloud.gym_replace_held` until the person chooses. `relay cloud accept cloud --gym` takes the
+  cloud's store here; `relay cloud accept pc --gym` sends this PC's to the cloud in its place
+  (where the cloud's is copied first). `relay cloud accept` without `--gym` still answers only the
+  ledger's hold, and an agent session can run neither. A later replace on the cloud is looked at
+  afresh, and a round that goes through clears the hold.
+- **No sweep check**: no edit is made on this PC for a sweep to take away.
+- **A replace cut short runs again whole** (`gym_replacing`); there is no `landed` resume.
+
+The money half and the training-history half run each whatever the other did, so a held ledger
+never stops Avex's rows, nor a held Avex store the ledger. The link's own `gym.sync` names it, so
+the `gym.changed` it causes on the cloud wakes nothing; the phone's does.
 
 The link keeps no ledger of its own, only a cursor and a generation for each side. Newest edit wins
 per row on each side, as with Tally, so the two converge. The wholesale acts keep their meaning:
@@ -248,7 +289,11 @@ working, and `relay cloud off` forgets the link here.
 ## Verifying
 
 `cargo test -p relay-remote` runs the round against two ledgers (`cloud.rs`: replaces cut short
-and finished, edits between batches, a held replace and both answers to it), and end to end
+and finished, edits between batches, a held replace and both answers to it, a `cloud.json` from
+before the gym fields), Avex RS's store end to end
+(`the_link_carries_avex_rs_store_from_the_cloud_copy_to_the_pc`: a first push, the readings
+switching, a later workout, a replace with the PC's copy kept, a held shrinking replace accepted,
+an unreachable cloud), and end to end
 (`tests/remote.rs`, `a_cloud_copy_takes_the_phones_data_and_the_pc_link_brings_it_home`): a cloud
 engine behind a real rendezvous takes a phone's ledger and an Avex export, refuses a terminal, and a
 PC engine's link brings both home and sends its own entry back. `crates/relay-core/tests/gym.rs`

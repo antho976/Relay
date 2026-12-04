@@ -30,6 +30,13 @@ published page is the separate `antho976/avex-privacy` repository) says Avex "ph
 library or an upload path to `main` or `release`, even when a Relay task is about the cloud copy
 or `gym.upload`; CI fails a release APK that holds it.
 
+That promise is about the Kotlin app (`forge-android`) and stays true. Avex RS (`native/`) is
+another app and holds `INTERNET` since stage 8, for sync with the owner's server only
+(`native/README.md`, "Sync"). Its own promise that is easy to break: the first sync may push only
+into a server that holds nothing, and the server's copy is replaced only on the owner's explicit
+choice ("Keep this phone's", or "Import from Avex" confirmed while connected); `sync_store.rs`
+makes any other replace unrepresentable and `flows_sync.rs` checks it against a fake server.
+
 ## What Relay reads from Avex
 
 `crates/relay-gym` reads Avex's training-history export (`BackupRepository.exportFullDataJson`,

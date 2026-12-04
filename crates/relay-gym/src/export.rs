@@ -218,7 +218,7 @@ fn goal(g: &Map<String, Value>) -> Option<Goal> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub(crate) const SAMPLE: &str = r#"{

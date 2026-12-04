@@ -31,6 +31,9 @@ pub enum CloudCommand {
     Accept {
         #[arg(value_enum)]
         ledger: Keep,
+        /// Settle the hold on Avex's store instead of the money ledger's
+        #[arg(long)]
+        gym: bool,
     },
     /// Forget the cloud engine: this PC stops merging with it (revoke it there with `relay remote revoke`)
     Off,
@@ -125,11 +128,23 @@ pub enum Keep {
 
 /// `relay cloud accept`: writes the choice into `cloud.json` (a running engine's next round would
 /// carry it out too), then merges now.
-async fn accept(instance: Instance, path: &std::path::Path, ledger: Keep) -> Result<u8> {
+async fn accept(instance: Instance, path: &std::path::Path, ledger: Keep, gym: bool) -> Result<u8> {
     let choice = match ledger {
         Keep::Cloud => cloud::Whole::Cloud,
         Keep::Pc => cloud::Whole::Pc,
     };
+    if gym {
+        if !cloud::decide_gym(path, choice).await? {
+            println!("Nothing is held: the link has no replace of Avex's store waiting on you.");
+            return Ok(0);
+        }
+        let report = cloud::round(&instance.socket_path(), path, &pc_name(instance)).await?;
+        match report.gym_replaced_by {
+            Some("pc") => println!("This PC's Avex store replaced the cloud copy's; what the cloud's held is kept in avex-backups/ on the server."),
+            _ => println!("The cloud copy's Avex store replaced this PC's; this PC's is kept in avex-backups/ beside avex.db."),
+        }
+        return Ok(0);
+    }
     if !cloud::decide(path, choice).await? {
         println!("Nothing is held: the link has no replace waiting on you.");
         return Ok(0);
@@ -162,6 +177,18 @@ fn print_held(link: &Link) {
         };
         println!(
             "held:      {what}{chosen}: `relay cloud accept cloud` takes the cloud's, `relay cloud accept pc` keeps this PC's"
+        );
+    }
+    if let Some(held) = &link.gym_held {
+        let chosen = match held.accept {
+            Some(cloud::Whole::Cloud) => " (taking the cloud's on the next round)",
+            Some(cloud::Whole::Pc) => " (sending this PC's on the next round)",
+            None => "",
+        };
+        println!(
+            "held:      the cloud's Avex store was replaced by one with {} workouts and cardio sessions, against {} here{chosen}: \
+             `relay cloud accept cloud --gym` takes the cloud's, `relay cloud accept pc --gym` keeps this PC's",
+            held.cloud_rows, held.pc_rows
         );
     }
 }
@@ -246,8 +273,11 @@ pub async fn run(instance: Instance, cmd: CloudCommand) -> Result<u8> {
                 Some(_) => println!("The cloud copy was replaced (Tally's first sync, or a restore): it replaced this PC's ledger ({} rows).", report.to_pc),
                 None => println!("Merged: {} rows came to this PC, {} went to the cloud.", report.to_pc, report.to_cloud),
             }
-            if report.gym {
-                println!("A newer Avex export came home.");
+            match report.gym_replaced_by {
+                Some("pc") => println!("This PC's Avex store replaced the cloud copy's."),
+                Some(_) => println!("The cloud copy's Avex store replaced this PC's."),
+                None if report.gym => println!("Avex's training history came home."),
+                None => {}
             }
             Ok(0)
         }
@@ -263,14 +293,21 @@ pub async fn run(instance: Instance, cmd: CloudCommand) -> Result<u8> {
                 println!("last error: {error}");
             }
             print_held(&link);
-            println!("avex:      {}", if link.gym_digest.is_some() { "an export came home" } else { "nothing yet" });
+            let avex = if link.gym_cloud.generation.is_some() {
+                "Avex's store merges both ways"
+            } else if link.gym_digest.is_some() {
+                "an export came home"
+            } else {
+                "nothing yet"
+            };
+            println!("avex:      {avex}");
             match (&link.server, &link.server_token) {
                 (Some(server), Some(_)) => println!("server:    {server} (the Relay app can pair through it)"),
                 _ => println!("server:    none (`relay cloud connect <server>` lets the Relay app pair through it)"),
             }
             Ok(0)
         }
-        CloudCommand::Accept { ledger } => accept(instance, &path, ledger).await,
+        CloudCommand::Accept { ledger, gym } => accept(instance, &path, ledger, gym).await,
         CloudCommand::Off => {
             // After any round under way, which would otherwise write the link back.
             let _lock = cloud::lock(&path).await?;
@@ -286,7 +323,7 @@ pub async fn run(instance: Instance, cmd: CloudCommand) -> Result<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{point_door_at_server, refuse_in_agent_session, CloudCommand, DoorRoute};
+    use super::{point_door_at_server, refuse_in_agent_session, CloudCommand, DoorRoute, Keep};
     use relay_remote::Registry;
 
     #[test]
@@ -309,7 +346,13 @@ mod tests {
     #[test]
     fn an_agent_session_cannot_connect_pair_or_forget_the_link() {
         let session = Some("steady-badger");
-        for cmd in [CloudCommand::Connect { server: "x.test".into() }, CloudCommand::Pair { link: "x".into() }, CloudCommand::Off] {
+        for cmd in [
+            CloudCommand::Connect { server: "x.test".into() },
+            CloudCommand::Pair { link: "x".into() },
+            CloudCommand::Off,
+            CloudCommand::Accept { ledger: Keep::Cloud, gym: false },
+            CloudCommand::Accept { ledger: Keep::Pc, gym: true },
+        ] {
             let refused = refuse_in_agent_session(&cmd, session).unwrap_err().to_string();
             assert!(refused.contains("the user's to run") && refused.contains("steady-badger"), "{refused}");
             refuse_in_agent_session(&cmd, None).expect("the person runs it");

@@ -164,7 +164,7 @@ pub const PHONE_OPS: &[&str] = &[
     "guardrail.hold.get", "guardrail.holds.list", "guardrail.reject", "guardrail.requests.list",
     // Avex's training history, read only.
     "gym.cardio", "gym.lift.get", "gym.lifts", "gym.series", "gym.session.get", "gym.sessions",
-    "gym.summary",
+    "gym.summary", "gym.sync",
     "integration.discard", "integration.get", "integration.list", "integration.request",
     "mailbox.list", "mailbox.send",
     "module.complete", "module.create", "module.delete", "module.list", "module.reopen",
@@ -221,7 +221,7 @@ pub const PHONE_OPS: &[&str] = &[
 pub const CLOUD_OPS: &[&str] = &[
     "bus.ping", "bus.subscribe", "bus.unsubscribe",
     "gym.cardio", "gym.lift.get", "gym.lifts", "gym.raw", "gym.series", "gym.session.get",
-    "gym.sessions", "gym.summary", "gym.upload",
+    "gym.sessions", "gym.summary", "gym.sync", "gym.upload",
     // Tally's bank connections: the server keeps Plaid's keys and the banks' tokens (Tally's
     // docs/PLAID.md, docs/MONEY.md "Banks").
     "money.bank.accounts", "money.bank.exchange", "money.bank.hosted_link", "money.bank.link_status",
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn a_cloud_door_opens_only_the_data() {
         let line = |op: &str| format!(r#"{{"v":1,"id":"7f2b5d2e-2f1a-4b7c-9a6c-1c9d1e6a0005","actor":"user","op":"{op}","payload":{{}}}}"#);
-        for op in ["money.sync", "gym.upload", "gym.raw", "gym.summary", "bus.ping", "money.bank.list", "money.bank.hosted_link", "money.bank.link_status"] {
+        for op in ["money.sync", "gym.sync", "gym.upload", "gym.raw", "gym.summary", "bus.ping", "money.bank.list", "money.bank.hosted_link", "money.bank.link_status"] {
             assert!(matches!(gate_for(&line(op), Instance::Stable, OpProfile::Cloud), Gate::Forward), "{op}");
         }
         for op in ["session.spawn", "session.input", "file.write", "git.push", "thread.send", "money.reset", "gym.import"] {

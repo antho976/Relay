@@ -607,6 +607,9 @@ pub struct Engine {
     pub(crate) arbiter: crate::arbiter::Desk,
     /// Avex's training history (`gym.db`, opened on first use) and its loaded copy.
     pub(crate) gym: crate::gym::Shelf,
+    /// Avex RS's store (`avex.db` beside the store), opened on first use: what `gym.sync` applies
+    /// and, once live, what the gym readings read (`crate::gym::history`).
+    pub(crate) avex: std::sync::Mutex<Option<relay_gym::avex::Avex>>,
     /// Aide's file (`aide.db`, opened on first use) and what its scheduler and watcher share.
     pub(crate) aide: crate::aide::Shelf,
     /// The Clips space's file (`clips.db`, opened on first use) and what its threads share.
@@ -664,6 +667,7 @@ impl Engine {
                 local: Default::default(),
                 arbiter: Default::default(),
                 gym: Default::default(),
+                avex: Default::default(),
                 aide: Default::default(),
                 clips: Default::default(),
                 video: Default::default(),

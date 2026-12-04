@@ -64,6 +64,14 @@ android {
             applicationIdSuffix = ".debug"
             isDebuggable = true
         }
+        // Avex RS (apps/avex/native): this same watch app as com.quietsoftware.avex.rs, so the Data
+        // Layer pairs it with Avex RS instead. Debug-key signed, as Avex RS's own APK is; a watch
+        // holds this or the Play build, not both. `./gradlew :wear:assembleRs`. Nothing above changes.
+        create("rs") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".rs"
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
