@@ -454,10 +454,12 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
 
 /// The workouts with each cardio day that has none as a workout of its own, its id the session's
 /// negated (Consistency's grid lights both; `stats::consistency` reads workouts only).
+/// The days already taken are a set: a scan of every workout per cardio day was workouts × days.
 pub fn with_cardio(ws: &[stats::Workout], cardio: &[(Date, i64)]) -> Vec<stats::Workout> {
     let mut out = ws.to_vec();
+    let mut taken: std::collections::HashSet<Date> = ws.iter().map(|w| w.date).collect();
     for (date, id) in cardio {
-        if !ws.iter().any(|w| w.date == *date) && !out.iter().any(|w| w.date == *date) {
+        if taken.insert(*date) {
             out.push(stats::Workout { id: -*id, date: *date, volume_lb: 0.0, sets: 0, records: 0, deload: false });
         }
     }
