@@ -69,7 +69,11 @@ pub fn assess(i: &ReadinessInputs, now_ms: i64, tz: &TimeZone, on_vacation: &dyn
 
     let yesterday = plus_days(today, -1);
     if let Some(y) = finished.iter().rev().find(|s| date_of(s.started_at, tz) == yesterday) {
-        let vols: Vec<f64> = finished[finished.len().saturating_sub(8)..].iter().filter_map(|s| s.total_volume_lb).filter(|v| *v > 0.0).collect();
+        // Against its own kind of day (new in Avex RS: Kotlin compared every day with every
+        // other, so on an upper/lower split the upper day, which moves more pounds, read as
+        // "heavy" every week and eased the leg day after it). Without day keys, Kotlin's read.
+        let kind: Vec<&&SessionSnap> = finished.iter().filter(|s| s.day_key == y.day_key).collect();
+        let vols: Vec<f64> = kind[kind.len().saturating_sub(8)..].iter().filter_map(|s| s.total_volume_lb).filter(|v| *v > 0.0).collect();
         if let Some(m) = median(vols) {
             if y.total_volume_lb.unwrap_or(0.0) > m * 1.25 { pct -= 2; parts.push("heavy session yesterday".into()); }
         }

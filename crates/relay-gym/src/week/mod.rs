@@ -49,6 +49,9 @@ pub struct SessionSnap {
     pub session_type: String,
     pub deload_marked_here: bool,
     pub is_untracked: bool,
+    /// The program day trained (`session.day_key`); empty when unknown (Kotlin's snapshot had
+    /// none). Readiness compares a session's pounds with its own kind of day.
+    pub day_key: String,
 }
 
 /// Kotlin `CardioEntry`, the fields the coach reads. Avex RS's rest-day flags (`rest_day`) arrive

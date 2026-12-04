@@ -1613,14 +1613,18 @@ pub(crate) fn log(a: &mut Avex, wk: &mut Worker, set: &LogSet, when: &When) -> R
     Ok(logged)
 }
 
-/// The first run's program: the generator at its defaults (goal, experience) for as many days as
-/// weekdays chosen, with the store's gear; saved, then the weekdays as `schedule_weekly`.
+/// The first run's program: the generator at its default goal, for a beginner, for as many days
+/// as weekdays chosen, with the store's gear; saved, then the weekdays as `schedule_weekly`.
+/// A beginner, because the first run asks nothing about experience and someone on a first plan
+/// most likely is one: less volume, no advanced lift, one change a week from the coach. Settings ›
+/// Training › Goal and experience changes it.
 pub fn build(a: &mut Avex, days: &[bool; 7], seed: i64, now: i64) -> Result<(), String> {
     let n = days.iter().filter(|d| **d).count();
     if n == 0 {
         return Err("Pick at least one day.".into());
     }
-    let params = GenerationParams::new(n as i32);
+    let mut params = GenerationParams::new(n as i32);
+    params.experience = "beginner".into();
     let prefs = Preferences::default();
     let gear = a.gear().map_err(|e| e.to_string())?;
     let made = generator::generate(&params, &gear, &prefs, seed);

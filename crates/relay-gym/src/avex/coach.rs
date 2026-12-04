@@ -224,6 +224,7 @@ impl Avex {
         let mut extras = BTreeMap::new();
         if let Some(p) = &program {
             snap.held_muscles = p.params.skip_muscles.iter().chain(&p.params.light_muscles).copied().collect();
+            let hardest = crate::generator::difficulty_rank(crate::program::goal_profiles::max_difficulty(&p.params.experience));
             let mut exclude: BTreeSet<String> = p.prefs.disliked.iter().cloned().collect();
             exclude.extend(p.days.iter().flat_map(|d| d.slots.iter().map(|s| s.exercise_id.clone())));
             for d in &p.days {
@@ -234,7 +235,9 @@ impl Avex {
                         Some(d) => (d.name.to_string(), d.unit, d.muscle),
                         None => (ex_name(&s.exercise_id), library::unit_of(&s.exercise_id).unwrap_or(ExerciseUnit::Dumbbell), MuscleGroup::Core),
                     };
-                    let cands = def.map(|d| crate::generator::rank_swap_candidates(d, library::POOL.iter().collect::<Vec<_>>().as_slice(), &exclude)
+                    // A swap stays on the slot's muscle and inside what the owner's level is
+                    // handed: the whole pool once turned a front raise into a hammer curl.
+                    let cands = def.map(|d| crate::generator::rank_swap_candidates(d, library::POOL.iter().filter(|c| c.muscle == d.muscle && crate::generator::difficulty_rank(c.difficulty) <= hardest).collect::<Vec<_>>().as_slice(), &exclude)
                         .into_iter().map(|c| c.id.to_string()).collect()).unwrap_or_default();
                     slots.push(SlotSnap { exercise_id: s.exercise_id.clone(), name, muscle, unit, target_sets: s.sets as i32, reps_text: s.reps.clone(), swap_candidate_ids: cands });
                     extras.entry(s.exercise_id.clone()).or_insert(SlotExtra { cue: s.cue.clone(), original_exercise_id: s.original_exercise_id.clone() });
@@ -243,10 +246,10 @@ impl Avex {
             }
         }
         snap.sessions = self.conn.prepare_cached(
-            "SELECT started_at, finished_at, total_volume_lb, session_type, deload_marked_here FROM session
+            "SELECT started_at, finished_at, total_volume_lb, session_type, deload_marked_here, day_key FROM session
              WHERE deleted = 0 AND finished_at IS NOT NULL AND is_untracked = 0 AND finished_at <= ?1 ORDER BY started_at, id",
         )?.query_map([now], |r| Ok(SessionSnap { started_at: r.get(0)?, finished_at: r.get(1)?, total_volume_lb: r.get(2)?, session_type: r.get(3)?,
-            deload_marked_here: r.get(4)?, is_untracked: false }))?.collect::<rusqlite::Result<_>>()?;
+            deload_marked_here: r.get(4)?, is_untracked: false, day_key: r.get(5)? }))?.collect::<rusqlite::Result<_>>()?;
         let mut sets: BTreeMap<i64, Vec<crate::progression::ProgSet>> = BTreeMap::new();
         for row in self.conn.prepare_cached(&format!(
             "SELECT ls.logged_exercise_id, {} FROM logged_set ls JOIN logged_exercise le ON le.id = ls.logged_exercise_id JOIN session s ON s.id = le.session_id
@@ -415,6 +418,7 @@ impl Avex {
             volume_net_by_muscle: watch::volume_bias(&before),
             declined_structural: watch::declined(&before),
             block_phase: phase,
+            peak_keeps_sets: true,
             ..Default::default()
         };
         Ok(if kotlin { planner::evaluate(&c.snap, &inputs, &t) } else { gearpass::run(&c.snap, &inputs, &t, &c.gear, &GearThresholds::default(), &c.extras) })
@@ -591,6 +595,7 @@ impl Avex {
             revert_proposals: reverts,
             declined_structural: watch::declined(&all),
             block_phase: Some(after.phase),
+            peak_keeps_sets: true,
         };
 
         let on_holiday = c.vacations.iter().any(|(a, b)| { let d = wk::date_of(now, tz); *a <= d && d <= *b });
@@ -770,6 +775,8 @@ impl Avex {
                 let Some(p) = self.program()? else { return Ok(None) };
                 // A swap moves the lift on every day it is on (Kotlin keyed swaps by lift); the rest act on the day's slot.
                 let by_lift = matches!(k, "swap" | "harder_variant");
+                // Two stalled lifts can be offered the same replacement in one pass: the second is dropped.
+                if by_lift && p.days.iter().flat_map(|x| &x.slots).any(|s| Some(&s.exercise_id) == d.payload.as_ref()) { return Ok(None); }
                 let slots: Vec<&ProgramSlot> = p.days.iter().filter(|x| by_lift || x.day_key == d.day_key).flat_map(|x| &x.slots)
                     .filter(|s| s.exercise_id == d.target_key && !s.locked).collect();
                 let mut before = Vec::new();

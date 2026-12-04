@@ -115,11 +115,53 @@ fn six_weeks_of_passes_on_the_owners_gear() {
     assert!(saw.contains("band_up"), "a stalled dumbbell lift widened its range: {saw:?}");
     assert!(saw.contains("deload"), "the block's deload week was served: {saw:?}");
     assert!(saw.contains("revert"), "a failed change was put back: {saw:?}");
+    assert!(log.iter().all(|l| !l.contains("Peak week")), "the Peak week of the block took no set");
     // The stack lift moved up, one whole plate at a time.
     let pts = a.lift_sets(STACK).unwrap();
     let plates: BTreeSet<i64> = pts.iter().filter_map(|(_, s)| s.weight_lb).map(|w| (w / 15.0).round() as i64).collect();
     assert!(plates.len() >= 3, "{plates:?}");
     assert!(pts.iter().all(|(_, s)| s.weight_lb.is_some_and(|w| (w / 15.0).fract() == 0.0 && w <= 150.0)));
+}
+
+/// What a stalled lift may be rotated to: its own muscle, nothing above the owner's level, and
+/// never a lift the plan already holds (two stalled lifts are offered the same first candidate).
+#[test]
+fn a_swap_stays_on_the_muscle_and_is_not_made_twice() {
+    let mut a = owner();
+    let tz = utc();
+    let advanced = |c: &CoachRead| c.snap.program.iter().flat_map(|d| &d.slots).flat_map(|s| &s.swap_candidate_ids)
+        .filter(|id| library::by_id(id).unwrap().difficulty == library::Difficulty::Advanced).count();
+    let c = a.coach_read(monday(1), &tz).unwrap();
+    for s in c.snap.program.iter().flat_map(|d| &d.slots) {
+        assert!(!s.swap_candidate_ids.is_empty(), "{} has somewhere to go", s.name);
+        for id in &s.swap_candidate_ids {
+            assert_eq!(library::by_id(id).unwrap().muscle, s.muscle, "{} → {id}", s.name);
+        }
+    }
+    // The two pulldowns of a day share their first candidate; the second swap to it is dropped.
+    // A goblet squat can go to the Bulgarian split squat (advanced), unless the owner is a beginner.
+    let (first, second) = (PULL, "mwm-close-grip-pulldown");
+    let mut params = a.program().unwrap().unwrap().params.clone();
+    let ex = |id: &str| GeneratedExercise { lib_id: id.into(), sets: 3, reps: "8-12".into() };
+    let day = GeneratedDay { key: "full".into(), name: "Full Body".into(), word: "FULL".into(), accent_hex: "#fff".into(), archetype: "full".into(),
+        exercises: vec![ex(first), ex(second), ex("goblet-squat")] };
+    a.save_program(&params, &Preferences::default(), 7, std::slice::from_ref(&day), 0).unwrap();
+    assert!(advanced(&a.coach_read(monday(1), &tz).unwrap()) > 0, "an intermediate may be handed an advanced lift");
+    params.experience = "beginner".into();
+    a.save_program(&params, &Preferences::default(), 7, &[day], 0).unwrap();
+    let c = a.coach_read(monday(1), &tz).unwrap();
+    assert_eq!(advanced(&c), 0, "a beginner is not");
+    let slots = &c.snap.program[0].slots;
+    let to = slots[0].swap_candidate_ids[0].clone();
+    assert_eq!(slots[1].swap_candidate_ids[0], to);
+    let swap = |from: &str| Decision { kind: "swap".into(), target_key: from.into(), target_name: from.into(), summary: "s".into(), reason: "r".into(),
+        day_key: "full".into(), payload: Some(to.clone()) };
+    let tx = a.conn.unchecked_transaction().unwrap();
+    assert!(a.apply_decision(&tx, "2026-W02", &swap(first), &c, None, monday(1), &tz).unwrap().is_some());
+    assert!(a.apply_decision(&tx, "2026-W02", &swap(second), &c, None, monday(1), &tz).unwrap().is_none(), "already in the plan");
+    tx.commit().unwrap();
+    let ids: Vec<String> = a.program().unwrap().unwrap().days[0].slots.iter().map(|s| s.exercise_id.clone()).collect();
+    assert_eq!(ids, [to.as_str(), second, "goblet-squat"]);
 }
 
 #[test]

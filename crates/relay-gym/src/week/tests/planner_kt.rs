@@ -277,6 +277,13 @@ fn peak_trims_a_set_from_the_biggest_slot_and_adds_none() {
     assert!(down.reason.contains("Peak week"), "{}", down.reason);
 }
 
+/// New in Avex RS (not a Kotlin test): with no test week to arrive fresh for, Peak takes nothing.
+#[test]
+fn peak_takes_no_set_when_the_app_has_no_test_week() {
+    let r = eval(&earning_more(), &PassInputs { peak_keeps_sets: true, ..in_block(BlockPhase::Peak, 1) });
+    assert!(r.decisions.iter().all(|d| d.kind != "volume_down" && d.kind != "volume_up"), "{:?}", r.decisions);
+}
+
 #[test]
 fn peak_keeps_the_structure_still_so_the_test_week_measures_what_was_built() {
     // The same stall that earns a swap in a reactive pass earns nothing structural in Peak: changing

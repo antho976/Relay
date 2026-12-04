@@ -149,7 +149,7 @@ pub fn effective_volume_bias(params: &GenerationParams) -> BTreeMap<MuscleGroup,
     params.volume_bias.keys().map(|m| (*m, with.get(m).unwrap_or(&0) - without.get(m).unwrap_or(&0))).collect()
 }
 
-fn difficulty_rank(d: Difficulty) -> u8 { match d { Difficulty::Beginner => 0, Difficulty::Intermediate => 1, Difficulty::Advanced => 2 } }
+pub(crate) fn difficulty_rank(d: Difficulty) -> u8 { match d { Difficulty::Beginner => 0, Difficulty::Intermediate => 1, Difficulty::Advanced => 2 } }
 
 /// A whole program from `seed`.
 pub fn generate(params: &GenerationParams, gear: &Gear, prefs: &Preferences, seed: i64) -> Vec<GeneratedDay> {

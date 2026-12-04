@@ -153,7 +153,7 @@ fn gen(i: i64) -> World {
                 }
             }
             sessions.push(SessionSnap { started_at: at, finished_at: Some(at + HOUR), total_volume_lb: Some(volume), session_type: ty.into(),
-                deload_marked_here: marked, is_untracked: false });
+                deload_marked_here: marked, is_untracked: false, day_key: String::new() });
             if r.n(3) == 0 { moods.push(MoodSnap { recorded_at: at + HOUR, mood: MOODS[r.n(5)].into() }); }
         }
     }
@@ -267,7 +267,7 @@ pub(super) fn lines() -> Vec<String> {
                 BTreeSet::from([format!("swap:{}:{}", slots[0].exercise_id, slots[0].swap_candidate_ids[0])]) } else { BTreeSet::new() };
             let phase = PHASES[r.n(PHASES.len())];
             let inputs = PassInputs { experience: ["beginner", "intermediate"][r.n(2)].into(), sessions_target: r.n(5), locked_exercise_ids: locked,
-                volume_locked_muscles: vlocked, volume_net_by_muscle: vnet, revert_proposals: reverts, declined_structural: declined, block_phase: phase };
+                volume_locked_muscles: vlocked, volume_net_by_muscle: vnet, revert_proposals: reverts, declined_structural: declined, block_phase: phase, peak_keeps_sets: false };
             let p = planner::evaluate(&s, &inputs, &t);
             out.push(format!("P{tag} {}|{}|{}", if p.status == PassStatus::Shadow { "SHADOW" } else { "HOLD" }, o(p.hold_reason.as_deref()),
                 p.decisions.iter().map(dec).collect::<Vec<_>>().join(" ; ")));
