@@ -842,9 +842,7 @@ fn card(
         let (mark, y0) = (cx.c.mark(), y);
         y = set_row(cx, w, l, c, k, s, y, out);
         land(cx, mark, (&c.slot.exercise_id, k), s, now_ms, (y0 + y) / 2.0);
-        if let Some(nx) = c.sets.get(k + 1)
-            && let Some(r) = day::rested(s, nx, &others)
-        {
+        if let Some(r) = day::rested_after(&c.sets, k, &others) {
             y = rested(cx, r, y);
         }
     }
@@ -1573,7 +1571,7 @@ fn rpe_picker(cx: &mut Ctx, l: &mut Local, s: &LoggedSet, mut y: f32, out: &mut 
     y + th + 6.0
 }
 
-/// "rested 1:45" between two rows (`RestBetweenSets`).
+/// "rested 1:45" under a row (`RestBetweenSets`), the last one included once its rest ended.
 fn rested(cx: &mut Ctx, secs: i64, y: f32) -> f32 {
     let ls = lab(9.0, t::GREEN);
     let words = format!("rested {}", day::clock_text(secs));
@@ -1586,6 +1584,7 @@ fn rested(cx: &mut Ctx, secs: i64, y: f32) -> f32 {
     cx.c.circle(X + side + 8.0 + 3.5, mid, 3.5, t::GREEN);
     cx.c.text(&words, X + side + 8.0 + 7.0 + 8.0, mid - ls.lh() / 2.0, ls);
     cx.c.rect(X + W - side, mid, side, t::HAIR, 0.0, t::GREEN.a(0.25));
+    cx.mark(words, X, y, W, h);
     y + h
 }
 
@@ -2166,6 +2165,7 @@ fn log(
             set_type: None,
             completed_at: now,
             is_pr: false,
+            rested_seconds: None,
         },
     ));
     l.timer = Some(RestTimer::start(

@@ -64,6 +64,10 @@ pub struct LoggedSet {
     pub set_type: Option<String>,
     pub completed_at: i64,
     pub is_pr: bool,
+    /// The rest taken after this set as the store logged it when that rest ended (`rest_event`:
+    /// from this set's stamp to Done or the next set), seconds. Filled for one session's sets
+    /// ([`Avex::exercises_of`], so the open workout's); `None` elsewhere and when no rest was logged.
+    pub rested_seconds: Option<i64>,
 }
 
 impl LoggedSet {
@@ -202,6 +206,7 @@ pub(crate) fn set_row(r: &Row, at: usize) -> rusqlite::Result<LoggedSet> {
         id: r.get(at)?, uid: r.get(at + 1)?, set_index: r.get(at + 2)?, weight_text: r.get(at + 3)?, weight_lb: r.get(at + 4)?,
         plates: r.get(at + 5)?, reps: r.get(at + 6)?, rpe: r.get(at + 7)?, to_failure: r.get(at + 8)?, duration_seconds: r.get(at + 9)?,
         assisted: r.get(at + 10)?, set_type: r.get(at + 11)?, completed_at: r.get(at + 12)?, is_pr: r.get(at + 13)?,
+        rested_seconds: None,
     })
 }
 
@@ -281,8 +286,19 @@ impl Avex {
             let (le, set) = row?;
             sets.entry(le).or_default().push(set);
         }
+        // Each set's rest, the last logged for it winning.
+        let mut rests: HashMap<(String, i64), i64> = HashMap::new();
+        for row in self.conn.prepare_cached(
+            "SELECT exercise_id, set_index, realized_seconds FROM rest_event WHERE session_id = ?1 AND deleted = 0 ORDER BY logged_at, id",
+        )?.query_map([session], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))? {
+            let (ex, i, secs) = row?;
+            rests.insert((ex, i), secs);
+        }
         for e in &mut exercises {
             e.sets = sets.remove(&e.id).unwrap_or_default();
+            for st in &mut e.sets {
+                st.rested_seconds = rests.get(&(e.exercise_id.clone(), st.set_index)).copied();
+            }
         }
         Ok(exercises)
     }

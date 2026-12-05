@@ -89,8 +89,9 @@ with the last workout of the same day.
 ## What relay-gym lacks (the workout screen gets by without)
 
 - `fn add_warmup_item(&mut self, day_key: &str, label: &str, hint: &str, now: i64) -> Result<String>`:
-  nothing writes `warmup_item`; the warm-up page shows the day's drills by Kotlin's rule
-  (`plan::rule_warmup`), or an import's own.
+  nothing writes `warmup_item`; the warm-up page shows an import's own items, else Avex RS's home
+  warm-up (`plan::home_warmup`, below). Kotlin's rule (`plan::rule_warmup`) still fills
+  `DayView::warmup` and is left as it was.
 - `fn set_slot_plan(&mut self, slot_key: &str, sets: u32, reps: &str, now: i64) -> Result<()>`: the
   demo cannot give Upper A the owner's sets and reps.
 
@@ -122,7 +123,25 @@ What it now has, besides the above:
   reps at that load that would be a record (Kotlin `repsNeededForPr`, `relay_gym::records::reps_for_pr`
   over the lift's per-rep bests, read with the workout's snapshot). None on a lift's first workout.
 - **The warm-up page** says "Skip warm-up today" and "Skip this week" (Kotlin's "Not today" and
-  "Not this week" read as skipping the workout).
+  "Not this week" read as skipping the workout). Since 2026-12-05, at the owner's word ("normal
+  warmup exercise, I have a home gym"), it lists `relay_gym::avex::home_warmup` in place of
+  Kotlin's drills: "March in place" (2 min easy), then for an upper day "Arm circles" (10 forward,
+  10 back) and "Wall push-ups" (10 reps), for a lower day "Bodyweight squats" and "Leg swings" (10
+  each leg), for a mixed day arm circles and squats; then the first loaded lift's ramp, "<lift>,
+  light", about half its first target for 8 and three quarters for 4, only at loads he owns and
+  worded "2 plates × 8" or "10 lb × 8" (`home_ramp`). Five or six rows: no scrolling. Uids start
+  `home-`; an import's own items still win (`Avex::has_own_warmup`).
+- **"rested 1:45" under every row** (Kotlin's `RestBetweenSets` line), the last row of a lift and
+  of the day included once its rest has ended. The figure is the store's `rest_event` for that set
+  (`LoggedSet::rested_seconds`, filled for the open workout): from the set's stamp to Done or the
+  next set logged, on any lift. It used to be Kotlin's gap to the lift's next set less 45 s, so Done
+  at 1:00 and the next set 2:11 later read "rested 2:26"; that rule is now only the fallback for a
+  set with no logged rest (after a light set, or from a Kotlin import).
+- **The next set's box** opens on the coach's target for that set, load and reps (`day::seed`).
+  Once the owner logs a set of the lift whose load departs from that set's target, the box keeps
+  his last load and the coach's reps; reps departing alone keep the coach's load; both, both his.
+  Only today's sets are read, so the next workout opens on the coach again. (It used to keep
+  today's last load and last time's reps.)
 - **The phone in the hand**: an open workout keeps the screen on (`FLAG_KEEP_SCREEN_ON`, set and
   cleared with the workout's notification), and the phone buzzes on a logged set (the hold to
   repeat included), long on a record, once as the rest enters its last ten seconds and at its end

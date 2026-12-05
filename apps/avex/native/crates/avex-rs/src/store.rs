@@ -1726,10 +1726,14 @@ fn workout(
 ) -> Result<today::Workout, String> {
     let e = |e: relay_gym::avex::AvexError| e.to_string();
     let s = w.session.id;
-    let day = a
+    let mut day = a
         .day_with_targets(&w.session.day_key)
         .map_err(e)?
         .ok_or_else(|| format!("The workout's day {} is not in the plan", w.session.day_key))?;
+    // Avex RS's own warm-up for the home gym in place of Kotlin's drills; an import's own stays.
+    if !a.has_own_warmup(&w.session.day_key).map_err(e)? {
+        day.warmup = relay_gym::avex::home_warmup(&day.slots, gear);
+    }
     let name = p
         .days
         .iter()

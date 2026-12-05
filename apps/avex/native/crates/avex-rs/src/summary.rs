@@ -411,6 +411,7 @@ mod tests {
             set_type: warm.then(|| "warmup".to_string()),
             completed_at: id,
             is_pr: false,
+            rested_seconds: None,
         }
     }
 
