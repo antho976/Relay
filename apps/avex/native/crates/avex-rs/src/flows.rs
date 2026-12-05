@@ -445,8 +445,9 @@ fn the_last_workout_reads_against_the_one_before() {
 fn start_then_back_then_resume() {
     let (mut a, mut now) = demo(TUE);
     assert!(matches!(train(&a).key, Key::Start(_)));
-    // Start workout: the key's middle.
-    tap(&mut a, &mut now, 195.0, 231.0);
+    // Start workout: the key's middle, wherever the answer's lines put it.
+    let key = a.ui.marks.iter().find(|m| m.0 == "train-key").expect("Train's key is named").1;
+    tap(&mut a, &mut now, key[0] + key[2] / 2.0, key[1] + key[3] / 2.0);
     assert_eq!(a.page, Page::Tabs, "the page waits for the worker");
     settle(&mut a, &mut now);
     assert_eq!(a.page, Page::Workout);

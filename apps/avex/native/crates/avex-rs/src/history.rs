@@ -1,8 +1,9 @@
 //! History (RS_SPEC 3.2), ported from the Kotlin `SessionHistoryScreen` (2026-10-21 "Open panel"
 //! design) and mixed with the RS look in Relay design 52 (page 3, frame "History · mixed"): the back
-//! and search glyphs, the title and its count line, the lens row (All, Gym, Cardio, PRs), the last
-//! 30 days as a strip of cells (red: lifted, half red: cardio only, light: a planned lifting day
-//! missed, dark: nothing planned) with "14 of 16 planned", then every workout and cardio entry,
+//! and search glyphs, the title and its count line, the lens row (All, Gym, Cardio, PRs), this
+//! month as a strip of cells, one a day with a dot under today's (red: lifted, half red: cardio only,
+//! lighter: a lifting day today or to come, an empty frame: one missed, dark: nothing planned) with
+//! "3 of 16 planned", then every workout and cardio entry,
 //! newest first, under This week, Last week and then each month. A row is the weekday over the
 //! day, the name with its PR tag, "52 min · Squat 275×5", and each lift against its own last time
 //! as small bars (a pulse glyph on a cardio row). A tap opens the workout's page.
@@ -46,7 +47,7 @@ pub struct Local {
     pub rows: Vec<HistoryRow>,
     pub months: Vec<MonthCount>,
     pub counts: HistoryCounts,
-    /// The last [`HEAT_DAYS`] days, oldest first, the last one today (the strip under the lenses).
+    /// This month's days, the 1st first (the strip under the lenses).
     pub heat: Vec<Day>,
     /// The first answer is in (nothing is said before it, so "no sessions" never flashes).
     pub loaded: bool,
@@ -150,9 +151,6 @@ pub struct Out {
 
 // The strip
 
-/// The days the strip covers, today included.
-pub const HEAT_DAYS: i64 = 30;
-
 /// What a day of the strip was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Heat {
@@ -160,11 +158,13 @@ pub enum Heat {
     Lifted,
     /// Cardio and no workout.
     Cardio,
-    /// A lifting day on the schedule, gone by with nothing done.
+    /// A lifting day on the schedule, gone by with nothing done: an empty frame.
     Missed,
-    /// A day of a holiday set, nothing done: drawn as an empty frame, never missed.
+    /// A lifting day on the schedule, today or still to come: a lighter cell.
+    Planned,
+    /// A day of a holiday set, nothing done: a dot, never missed.
     Holiday,
-    /// Nothing planned, or a day still to be trained (today).
+    /// Nothing planned.
     Rest,
 }
 
@@ -175,58 +175,68 @@ pub struct Day {
     pub planned: bool,
 }
 
-/// The last [`HEAT_DAYS`] days, oldest first. `schedule` is the week as it stands now (Monday
-/// first, "" for no lifting): a past week is read against it, the only schedule the store keeps.
-/// Days before `first` (the first thing ever logged) were not planned. Today is planned once it
-/// is trained, and is never a missed day.
+/// The first day of `d`'s month and of the month after it.
+pub fn month_span(d: Date) -> (Date, Date) {
+    let first = d.first_of_month();
+    (first, d.last_of_month().tomorrow().unwrap_or(d))
+}
+
+/// Every day of `today`'s month, the 1st first (the owner: "it's of December", today is the cell
+/// of its date, not the last one). `schedule` is the week as it stands now (Monday first, "" for
+/// no lifting): the month is read against it, the only schedule the store keeps. A lifting day is
+/// planned from today on, and before today from `first` (the first thing ever logged) on: a month
+/// the app was not in use for owes nothing. A holiday's days are not planned.
 pub fn heat(today: Date, lifted: &[Date], cardio: &[Date], schedule: Option<&[String; 7]>, first: Option<Date>, breaks: &[(Date, Date)]) -> Vec<Day> {
-    (0..HEAT_DAYS)
-        .rev()
-        .filter_map(|back| today.checked_sub(jiff::Span::new().days(back)).ok())
+    let (from, to) = month_span(today);
+    from.series(jiff::Span::new().days(1))
+        .take_while(|d| *d < to)
         .map(|d| {
             let off = today::away(breaks, d);
-            let on_plan = first.is_some_and(|f| d >= f) && schedule.is_some_and(|s| !s[today::weekday(d)].is_empty()) && !off;
-            let done = lifted.contains(&d);
-            let heat = if done {
+            let planned = schedule.is_some_and(|s| !s[today::weekday(d)].is_empty()) && !off && (d >= today || first.is_some_and(|f| d >= f));
+            let heat = if lifted.contains(&d) {
                 Heat::Lifted
             } else if cardio.contains(&d) {
                 Heat::Cardio
             } else if off {
                 Heat::Holiday
-            } else if on_plan && d < today {
+            } else if planned && d < today {
                 Heat::Missed
+            } else if planned {
+                Heat::Planned
             } else {
                 Heat::Rest
             };
-            Day { heat, planned: on_plan && (d < today || done) }
+            Day { heat, planned }
         })
         .collect()
 }
 
-/// The strip's reading: "14 of 16 planned"; with no schedule to hold it against, "9 workouts".
+/// The strip's reading: the days lifted against the month's planned ones, "3 of 16 planned"; with
+/// no schedule to hold it against, "9 workouts".
 pub fn heat_words(days: &[Day]) -> String {
     let planned = days.iter().filter(|d| d.planned).count();
+    let done = days.iter().filter(|d| d.heat == Heat::Lifted).count();
     if planned == 0 {
-        let n = days.iter().filter(|d| d.heat == Heat::Lifted).count();
-        return match n {
+        return match done {
             0 => "No workouts".into(),
             1 => "1 workout".into(),
             n => format!("{n} workouts"),
         };
     }
-    let done = days.iter().filter(|d| d.planned && d.heat == Heat::Lifted).count();
     match days.iter().filter(|d| d.heat == Heat::Holiday).count() {
         0 => format!("{done} of {planned} planned"),
         n => format!("{done} of {planned} planned · {n} away"),
     }
 }
 
+/// A filled cell's colour (a missed day is a frame and a holiday a dot, drawn by the page).
 fn heat_colour(h: Heat) -> crate::draw::Rgba {
     match h {
         Heat::Lifted => t::accent(),
         Heat::Cardio => t::accent().mix(t::ground(), 0.5),
-        Heat::Missed => t::CAP,
-        Heat::Rest | Heat::Holiday => t::track(),
+        // A planned day reads against a rest day at a glance (3.2:1 on the page).
+        Heat::Planned => t::DIM,
+        Heat::Missed | Heat::Rest | Heat::Holiday => t::track(),
     }
 }
 
@@ -423,26 +433,33 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: Date, tz: &TimeZone, out: &mut O
     if !l.loaded {
         return y + 56.0;
     }
-    // The last 30 days, on the whole list only (a lens or a search is about its rows).
+    // This month, on the whole list only (a lens or a search is about its rows).
     if !l.narrowed() && !l.heat.is_empty() {
         y += 32.0;
         let ls = ty::mono_s();
-        cx.c.text("LAST 30 DAYS", x, y, ls);
+        cx.c.text(&MONTH_NAMES[today.month() as usize - 1].to_uppercase(), x, y, ls);
         cx.c.text(&heat_words(&l.heat).to_uppercase(), x + w, y, ls.right());
         y += ls.lh() + 10.0;
         let n = l.heat.len() as f32;
         let cw = (w - HEAT_GAP * (n - 1.0)) / n;
         for (i, d) in l.heat.iter().enumerate() {
             let cx0 = x + i as f32 * (cw + HEAT_GAP);
-            if d.heat == Heat::Holiday {
-                // Away: an empty frame, by shape as well as tone not a missed day.
-                cx.c.outline(cx0, y, cw, HEAT_H, 2.0, 1.25, t::CAP);
-            } else {
-                cx.c.rect(cx0, y, cw, HEAT_H, 2.0, heat_colour(d.heat));
+            match d.heat {
+                // Missed: the frame of a cell nothing filled, by shape as well as tone.
+                Heat::Missed => cx.c.outline(cx0, y, cw, HEAT_H, 2.0, 1.25, t::CAP),
+                Heat::Holiday => {
+                    cx.c.rect(cx0, y, cw, HEAT_H, 2.0, t::track());
+                    cx.c.circle(cx0 + cw / 2.0, y + HEAT_H / 2.0, 1.5, t::CAP);
+                }
+                h => cx.c.rect(cx0, y, cw, HEAT_H, 2.0, heat_colour(h)),
+            }
+            // Today: a dot under its cell, so the month reads as so far and still to come.
+            if i + 1 == today.day() as usize {
+                cx.c.circle(cx0 + cw / 2.0, y + HEAT_H + 5.0, 1.5, t::INK);
             }
         }
         cx.mark("heat", x, y, w, HEAT_H);
-        y += HEAT_H;
+        y += HEAT_H + 7.0;
     }
     if l.rows.is_empty() {
         y += 40.0;
@@ -602,7 +619,13 @@ fn row(cx: &mut Ctx, r: &HistoryRow, d: Date, x: f32, y: f32, w: f32, h: f32, pl
     cx.c.text(&d.day().to_string(), x, dy + ws.lh(), ds);
     let tx = x + 34.0 + 14.0;
     let bars_w = 64.0;
-    let tw = TEXT_W.min(w - 34.0 - 14.0 - 14.0 - bars_w);
+    // A workout with nothing to hold its lifts against (the first of each) draws no bars, and no
+    // bare baseline either: its words take the room.
+    let compared = match r {
+        HistoryRow::Workout(wr) => wr.lifts.iter().any(|l| l.pct.is_some()),
+        HistoryRow::Cardio(_) => true,
+    };
+    let tw = if compared { TEXT_W.min(w - 34.0 - 14.0 - 14.0 - bars_w) } else { w - 34.0 - 14.0 };
     let (ns, ss) = (ty::row_title(), ty::body_s());
     let (name, note, pr) = match r {
         HistoryRow::Workout(wr) => (wr.name.clone(), None, wr.has_record),
@@ -628,8 +651,10 @@ fn row(cx: &mut Ctx, r: &HistoryRow, d: Date, x: f32, y: f32, w: f32, h: f32, pl
     let by = top + (inner - 28.0) / 2.0;
     match r {
         HistoryRow::Workout(wr) => {
-            let deltas: Vec<Option<f64>> = wr.lifts.iter().map(|l| l.pct).collect();
-            open::delta_bars(cx.c, bx, by, bars_w, 28.0, &deltas);
+            if compared {
+                let deltas: Vec<Option<f64>> = wr.lifts.iter().map(|l| l.pct).collect();
+                open::delta_bars(cx.c, bx, by, bars_w, 28.0, &deltas);
+            }
             cx.mark(format!("row:{}", wr.session.id), x, y, w, h);
             if cx.tap(x - t::PAD, y, w + 2.0 * t::PAD, h) {
                 out.open = Some(wr.session.id);
@@ -663,48 +688,56 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_reads_thirty_days_against_the_schedule() {
+    fn the_strip_reads_the_month_against_the_schedule() {
         use jiff::civil::date;
-        let today = date(2026, 12, 1); // a Tuesday
-        let sched: [String; 7] = ["a", "b", "", "a", "b", "", ""].map(String::from);
-        let first = date(2026, 11, 16);
-        let lifted = [date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 20), date(2026, 11, 22), date(2026, 11, 30)];
-        let cardio = [date(2026, 11, 18), date(2026, 11, 20), date(2026, 11, 19)];
-        let h = heat(today, &lifted, &cardio, Some(&sched), Some(first), &[]);
-        assert_eq!(h.len(), HEAT_DAYS as usize);
-        let at = |d: Date| h[h.len() - 1 - (today - d).get_days() as usize];
-        assert_eq!(at(today), Day { heat: Heat::Rest, planned: false }, "today is not missed while it can still be trained");
-        assert_eq!(at(date(2026, 11, 30)), Day { heat: Heat::Lifted, planned: true });
-        assert_eq!(at(date(2026, 11, 27)), Day { heat: Heat::Missed, planned: true }, "a planned Friday with nothing done");
-        assert_eq!(at(date(2026, 11, 22)), Day { heat: Heat::Lifted, planned: false }, "a workout on a rest day is red and off the count");
-        assert_eq!(at(date(2026, 11, 20)), Day { heat: Heat::Lifted, planned: true }, "lifting wins over cardio the same day");
-        assert_eq!(at(date(2026, 11, 19)), Day { heat: Heat::Cardio, planned: true }, "cardio on a missed lifting day shows the cardio");
-        assert_eq!(at(date(2026, 11, 18)), Day { heat: Heat::Cardio, planned: false });
-        assert_eq!(at(date(2026, 11, 13)), Day { heat: Heat::Rest, planned: false }, "before the first thing logged, nothing was planned");
-        // Planned since the 16th, before today: Mon Tue Thu Fri of two weeks and Mon 30 = 9; lifted on 4.
-        assert_eq!(heat_words(&h), "4 of 9 planned");
-        // Trained today: today joins both sides.
-        let h = heat(today, &[today], &[], Some(&sched), Some(first), &[]);
-        assert_eq!(heat_words(&h), "1 of 10 planned");
+        let today = date(2026, 12, 4); // a Friday
+        let sched: [String; 7] = ["a", "", "b", "", "a", "", "b"].map(String::from); // Mon Wed Fri Sun
+        // The owner's month: one workout, today, the first thing on record.
+        let h = heat(today, &[today], &[], Some(&sched), Some(today), &[]);
+        assert_eq!(h.len(), 31, "every day of December");
+        let at = |h: &[Day], n: i8| h[n as usize - 1];
+        assert_eq!(at(&h, 4), Day { heat: Heat::Lifted, planned: true }, "today is the fourth cell");
+        assert_eq!(at(&h, 2), Day { heat: Heat::Rest, planned: false }, "a Wednesday before the first thing logged owes nothing");
+        assert_eq!(at(&h, 6), Day { heat: Heat::Planned, planned: true }, "Sunday is still to come");
+        assert_eq!(at(&h, 5), Day { heat: Heat::Rest, planned: false });
+        // Fri 4, 11, 18, 25; Sun 6, 13, 20, 27; Mon 7, 14, 21, 28; Wed 9, 16, 23, 30.
+        assert_eq!(heat_words(&h), "1 of 16 planned");
+        // Later in the month: a planned day gone by is missed, cardio shows, a workout on a rest day counts.
+        let today = date(2026, 12, 15);
+        let lifted = [date(2026, 12, 4), date(2026, 12, 7), date(2026, 12, 8), date(2026, 12, 11)];
+        let cardio = [date(2026, 12, 9), date(2026, 12, 11), date(2026, 12, 12)];
+        let h = heat(today, &lifted, &cardio, Some(&sched), Some(date(2026, 12, 4)), &[]);
+        assert_eq!(at(&h, 6), Day { heat: Heat::Missed, planned: true }, "a planned Sunday with nothing done");
+        assert_eq!(at(&h, 8), Day { heat: Heat::Lifted, planned: false }, "a workout on a rest day is red");
+        assert_eq!(at(&h, 9), Day { heat: Heat::Cardio, planned: true }, "cardio on a missed lifting day shows the cardio");
+        assert_eq!(at(&h, 11), Day { heat: Heat::Lifted, planned: true }, "lifting wins over cardio the same day");
+        assert_eq!(at(&h, 12), Day { heat: Heat::Cardio, planned: false });
+        assert_eq!(at(&h, 15), Day { heat: Heat::Rest, planned: false }, "today, a Tuesday");
+        assert_eq!(at(&h, 16), Day { heat: Heat::Planned, planned: true });
+        assert_eq!(heat_words(&h), "4 of 16 planned");
         // No schedule to hold it against: the workouts are counted.
-        assert_eq!(heat_words(&heat(today, &lifted, &cardio, None, Some(first), &[])), "5 workouts");
+        assert_eq!(heat_words(&heat(today, &lifted, &cardio, None, Some(today), &[])), "4 workouts");
         assert_eq!(heat_words(&heat(today, &[], &[], None, None, &[])), "No workouts");
+        // Nothing logged yet: the days to come are planned, the ones gone by are not owed.
+        let h = heat(date(2026, 12, 4), &[], &[], Some(&sched), None, &[]);
+        assert_eq!((at(&h, 2).heat, at(&h, 4).heat, heat_words(&h)), (Heat::Rest, Heat::Planned, "0 of 16 planned".to_string()));
+        assert_eq!(heat(date(2027, 2, 10), &[], &[], None, None, &[]).len(), 28);
     }
 
     #[test]
     fn a_holiday_is_away_not_missed() {
         use jiff::civil::date;
-        let today = date(2026, 12, 2);
+        let today = date(2026, 12, 20);
         let sched: [String; 7] = std::array::from_fn(|i| if [0, 1, 3, 4].contains(&i) { "x".into() } else { String::new() });
         let first = date(2026, 10, 1);
-        let lifted = [date(2026, 11, 30), date(2026, 12, 1)];
+        let lifted = [date(2026, 12, 1), date(2026, 12, 17)];
         let plain = heat(today, &lifted, &[], Some(&sched), Some(first), &[]);
-        let away = heat(today, &lifted, &[], Some(&sched), Some(first), &[(date(2026, 11, 16), date(2026, 11, 29))]);
-        let at = |h: &[Day], d: Date| h[(29 - (today - d).get_days()) as usize];
-        assert_eq!(at(&plain, date(2026, 11, 19)), Day { heat: Heat::Missed, planned: true });
-        assert_eq!(at(&away, date(2026, 11, 19)), Day { heat: Heat::Holiday, planned: false }, "a planned day away is not missed");
-        assert_eq!(at(&away, date(2026, 11, 22)), Day { heat: Heat::Holiday, planned: false }, "a rest day away is away too");
-        assert_eq!(at(&away, date(2026, 11, 30)), Day { heat: Heat::Lifted, planned: true });
+        let away = heat(today, &lifted, &[], Some(&sched), Some(first), &[(date(2026, 12, 2), date(2026, 12, 15))]);
+        let at = |h: &[Day], n: i8| h[n as usize - 1];
+        assert_eq!(at(&plain, 3), Day { heat: Heat::Missed, planned: true });
+        assert_eq!(at(&away, 3), Day { heat: Heat::Holiday, planned: false }, "a planned day away is not missed");
+        assert_eq!(at(&away, 6), Day { heat: Heat::Holiday, planned: false }, "a rest day away is away too");
+        assert_eq!(at(&away, 17), Day { heat: Heat::Lifted, planned: true });
         let planned = |h: &[Day]| h.iter().filter(|d| d.planned).count();
         assert_eq!(planned(&away), planned(&plain) - 8, "two weeks of four lifting days off the count");
         assert!(heat_words(&away).ends_with("· 14 away"), "{}", heat_words(&away));

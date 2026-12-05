@@ -179,7 +179,7 @@ pub fn track_line(t: Track) -> &'static str {
 }
 
 /// The opening drawing's box, and a row's tile (Kotlin `THUMB_WIDTH`, its padding 6 and 8).
-pub const FEATURE_H: f32 = 220.0;
+pub const FEATURE_H: f32 = 244.0;
 pub const THUMB_W: f32 = 84.0;
 pub const THUMB_H: f32 = (THUMB_W - 12.0) * sketch::BOX_H / sketch::BOX_W + 16.0;
 
@@ -220,34 +220,41 @@ pub fn tab(cx: &mut Ctx, d: Data, hub: &mut Hub, now: u64) -> (f32, Option<Act>,
     let (at, wake) = hub.turn(now, feat.len(), hold);
     if let Some(l) = feat.get(at).copied() {
         col.gap(28.0);
-        let title = ty::h_m().size_to(30.0);
-        let sum = ty::b_l().size_to(17.0).color(t::MUTED);
+        // The title on one line (a long one steps down a size before it is cut), the answer on two.
+        let title = [30.0, 27.0, 24.0, 22.0]
+            .map(|z| ty::h_m().size_to(z))
+            .into_iter()
+            .find(|z| cx.c.measure(l.title, *z) <= col.w)
+            .unwrap_or(ty::h_m().size_to(22.0));
+        let sum = ty::b_l().size_to(16.0).color(t::MUTED);
         let meta = ty::lab_m().size_to(12.0);
         let top = col.y;
-        let pill_h = ty::t_s().lh() + 12.0;
-        let h = FEATURE_H + 18.0 + cx.c.para_h(l.title, col.w, title, 3) + 8.0 + cx.c.para_h(&rules.text(l.summary), col.w, sum, 5) + 14.0 + pill_h;
+        let summary = rules.text(l.summary);
+        // Two lines' room whatever the answer's length, so the tracks below do not move as the
+        // slot turns.
+        let title_h = ty::h_m().size_to(30.0).lh();
+        let h = FEATURE_H + 18.0 + title_h + 8.0 + 2.0 * sum.lh() + 12.0 + meta.lh();
+        if cx.pressed(col.x, top, col.w, h) {
+            cx.c.rect(col.x - 8.0, top - 8.0, col.w + 16.0, h + 16.0, t::KEY_R, t::WASH);
+        }
+        // The drawing runs from the title's left edge to the column's right one.
         if let Some(s) = crate::sketches::for_lesson(l.id) {
-            sketch::draw(cx.c, &format!("hero:{}", l.id), &s, col.x, top, col.w, FEATURE_H, sketch::FULL);
+            sketch::draw_wide(cx.c, &format!("hero:{}", l.id), &s, col.x, top, col.w, FEATURE_H);
         }
         let mut y = top + FEATURE_H + 18.0;
-        y += cx.c.para(l.title, col.x, y, col.w, title, 3) + 8.0;
-        y += cx.c.para(&rules.text(l.summary), col.x, y, col.w, sum, 5) + 14.0;
-        // ● FOR YOU   2 OF 4 · 2 MIN   (Read)
-        let mid = y + pill_h / 2.0;
+        cx.c.text_fit(l.title, col.x, y + (title_h - title.lh()) / 2.0, col.w, title);
+        y += title_h + 8.0;
+        // The line under it follows the answer; the room a second line would take is kept below.
+        y += cx.c.para(&summary, col.x, y, col.w, sum, 2) + 12.0;
+        // ● FOR YOU   2 OF 4 · 2 MIN. No key: the whole block opens the lesson.
         let mut x = col.x;
         if for_you.contains(&l.id) {
-            cx.c.circle(x + 3.0, mid, 3.0, t::accent());
+            cx.c.circle(x + 3.0, y + meta.lh() / 2.0, 3.0, t::accent());
             x += 12.0;
-            x += cx.c.text(&upper("For you"), x, mid - meta.lh() / 2.0, meta.color(t::MUTED)) + 16.0;
+            x += cx.c.text(&upper("For you"), x, y, meta.color(t::MUTED)) + 16.0;
         }
         let place = if feat.len() > 1 { format!("{} of {} · ", at + 1, feat.len()) } else { String::new() };
-        x += cx.c.text(&upper(&format!("{place}{} min", l.minutes())), x, mid - meta.lh() / 2.0, meta) + 16.0;
-        // The page's one filled key: open this lesson.
-        let ps = ty::t_s().color(t::on_accent());
-        let pw = cx.c.measure("Read", ps) + 32.0;
-        let pressed = cx.pressed(col.x, top, col.w, h);
-        cx.c.rect(x, y, pw, pill_h, pill_h / 2.0, if pressed { t::accent().mix(t::INK, 0.12) } else { t::accent() });
-        cx.c.text("Read", x + pw / 2.0, y + 6.0, ps.center());
+        cx.c.text(&upper(&format!("{place}{} min", l.minutes())), x, y, meta);
         cx.mark("featured", col.x, top, col.w, h);
         if cx.tap(col.x, top, col.w, h) {
             act = Some(Act::Open(l.id));
@@ -283,8 +290,9 @@ fn row(cx: &mut Ctx, col: &mut Col, l: &'static Lesson, rules: &Rules, opened: b
     let meta = ty::lab_m();
     let summary = rules.text(l.summary);
     let top = col.y;
-    let th = cx.c.para_h(l.title, tw, title, 2);
-    let sh = cx.c.para_h(&summary, tw, sum, 5);
+    // One line of title, two of answer: every row the same height, the list an even rhythm.
+    let th = title.lh();
+    let sh = cx.c.para_h(&summary, tw, sum, 2);
     let inner = th + 4.0 + sh + 8.0 + meta.lh();
     let h = inner.max(THUMB_H + 2.0) + 2.0 * pad;
     let y0 = top + pad;
@@ -292,8 +300,8 @@ fn row(cx: &mut Ctx, col: &mut Col, l: &'static Lesson, rules: &Rules, opened: b
     if let Some(s) = crate::sketches::thumb(l.id) {
         sketch::draw(cx.c, &format!("thumb:{}", l.id), &s, col.x + 6.0, y0 + 2.0 + 8.0, THUMB_W - 12.0, THUMB_H - 16.0, sketch::THUMB);
     }
-    cx.c.para(l.title, tx, y0, tw, title, 2);
-    cx.c.para(&summary, tx, y0 + th + 4.0, tw, sum, 5);
+    cx.c.text_fit(l.title, tx, y0, tw, title);
+    cx.c.para(&summary, tx, y0 + th + 4.0, tw, sum, 2);
     let my = y0 + th + 4.0 + sh + 8.0;
     let mut mx = tx;
     if fresh {

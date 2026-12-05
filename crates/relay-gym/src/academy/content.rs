@@ -361,7 +361,7 @@ pub(super) const TRAINING_LOSING_WEIGHT: Lesson = Lesson {
 pub(super) const TRAINING_BODY_PARTS: Lesson = Lesson {
     id: "training.body_parts",
     track: Track::Training,
-    title: "Skipping, holding or bringing up a body part",
+    title: "Skip or bring up a body part",
     summary: "Skip takes a muscle out. Light holds it with very little. Focus brings it up by giving it more and everything else less.",
     unlock: Unlock { label: "Set a body part's level", detail: "Settings, Program, Body parts.", by_you: true },
     blocks: &[
@@ -456,7 +456,7 @@ pub(super) const COACH_READINESS: Lesson = Lesson {
 pub(super) const COACH_BLOCKS: Lesson = Lesson {
     id: "coach.blocks",
     track: Track::Coach,
-    title: "Blocks, deloads and one goal at a time",
+    title: "Blocks, deloads, one goal",
     summary: "A few weeks aimed at one thing, then an easy week to cash it in. Goals that compete get taken in turn.",
     unlock: Unlock { label: "When your first block starts", detail: "The coach plans one once it can see far enough ahead to commit to a few weeks.", by_you: false },
     blocks: &[
@@ -487,7 +487,7 @@ pub(super) const COACH_BLOCKS: Lesson = Lesson {
 pub(super) const CARDIO_ZONE2: Lesson = Lesson {
     id: "cardio.zone2",
     track: Track::Cardio,
-    title: "Easy cardio, and why lifters need it",
+    title: "Why lifters need easy cardio",
     summary: "Hold the hardest pace that still lets you talk in full sentences. It helps you recover between sets.",
     unlock: Unlock { label: "When the coach first prescribes cardio", detail: "Conditioning enters the plan once there is a lifting week to build it around.", by_you: false },
     blocks: &[
@@ -520,7 +520,7 @@ pub(super) const CARDIO_ZONE2: Lesson = Lesson {
 pub(super) const CARDIO_INTERVALS: Lesson = Lesson {
     id: "cardio.intervals",
     track: Track::Cardio,
-    title: "Hard cardio without losing strength",
+    title: "Hard cardio and your strength",
     summary: "One interval session a week is enough. Keep it away from heavy leg days and your lifting barely notices.",
     unlock: Unlock { label: "When intervals are first prescribed", detail: "Added sparingly on top of your easy base, never by default.", by_you: false },
     blocks: &[

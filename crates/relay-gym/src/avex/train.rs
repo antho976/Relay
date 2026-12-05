@@ -126,6 +126,16 @@ impl Avex {
         }).collect()
     }
 
+    /// A workout's working sets by lift (warm-ups and skipped lifts left out), busiest first: what
+    /// Train's Recent lights its small figure from, without reading the whole workout.
+    pub fn session_lift_sets(&self, id: SessionId) -> Result<Vec<(String, u32)>> {
+        Ok(self.conn.prepare_cached(
+            "SELECT le.exercise_id, COUNT(*) FROM logged_exercise le JOIN logged_set ls ON ls.logged_exercise_id = le.id
+             WHERE le.session_id = ?1 AND le.deleted = 0 AND le.skipped = 0 AND ls.deleted = 0 AND COALESCE(ls.set_type, '') <> 'warmup'
+             GROUP BY le.exercise_id ORDER BY COUNT(*) DESC, le.exercise_id",
+        )?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The last finished workout and the one before it **with the same day key** (an upper day is
     /// compared with the last upper day, never with whatever came before it).
     pub fn last_vs_same_day(&self) -> Result<Option<SameDay>> {
@@ -226,6 +236,16 @@ mod tests {
         assert_eq!((t.sets, t.lifts, t.has_record), (3, 2, true));
         let top = t.top_set.clone().unwrap();
         assert_eq!((top.exercise_id.as_str(), top.weight_text.as_str(), top.weight_lb, top.reps), (STACK, "2 plates", 30.0, 10));
+    }
+
+    #[test]
+    fn a_workouts_working_sets_are_counted_by_lift() {
+        let mut a = Avex::open_in_memory().unwrap();
+        let id = workout(&mut a, "upper", 0, &[(DB, Load::Lb(20.0), 10), (STACK, Load::Plates(2.0), 10), (STACK, Load::Plates(2.0), 9)]);
+        assert_eq!(a.session_lift_sets(id).unwrap(), [(STACK.to_string(), 2), (DB.to_string(), 1)], "busiest first");
+        a.conn.execute("UPDATE logged_set SET set_type = 'warmup' WHERE id = (SELECT MIN(ls.id) FROM logged_set ls JOIN logged_exercise le ON le.id = ls.logged_exercise_id WHERE le.session_id = ?1 AND le.exercise_id = ?2)", params![id, STACK]).unwrap();
+        assert_eq!(a.session_lift_sets(id).unwrap().iter().map(|x| x.1).sum::<u32>(), 2, "a warm-up is not a working set");
+        assert!(a.session_lift_sets(id + 99).unwrap().is_empty());
     }
 
     #[test]

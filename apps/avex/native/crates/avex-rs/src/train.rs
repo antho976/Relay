@@ -47,8 +47,9 @@ const BELL: f32 = 22.0;
 const BELL_IN: f32 = 35.0;
 /// The space between the two readings.
 const READING_GUTTER: f32 = 20.0;
-/// A recent row's date column.
-const DATE_W: f32 = 48.0;
+/// A recent row's figure, and the space between it and the words.
+const BADGE: f32 = 44.0;
+const BADGE_GAP: f32 = 14.0;
 
 /// What a tap on the page asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,11 +89,15 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     let big = ty::display();
     let fits = cx.c.wrap(&d.title, col.w, big, usize::MAX).len() <= 2;
     col.para(cx.c, &d.title, if fits { big } else { big.size_to(36.0) }, 2);
-    col.gap(gap::ANSWER);
-    col.para(cx.c, &d.reason, ty::b_l().size_to(15.0).color(t::MUTED), 3);
+    // One line under the title on an ordinary day: the plan's facts. The reason is said only when
+    // it changes the day (`Train::why`); the owner found the three lines there "too much writing".
+    if !d.why.is_empty() {
+        col.gap(gap::ANSWER);
+        col.para(cx.c, &d.why, ty::b_l().size_to(15.0).color(t::MUTED), 2);
+    }
     if !d.plan.is_empty() {
         col.gap(gap::ANSWER);
-        col.text(cx.c, &d.plan, ty::b_s().size_to(13.0).color(t::CAP));
+        col.text(cx.c, &d.plan, ty::b_m().color(t::MUTED));
     }
 
     // The one key.
@@ -101,6 +106,7 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
         today::Key::Anyway(_) => kit::outlined(cx, col.x, col.y, col.w, d.key_words),
         _ => kit::light(cx, col.x, col.y, col.w, d.key_words),
     };
+    cx.mark("train-key", col.x, col.y, col.w, kh);
     col.take(kh);
     if tapped {
         act = Some(Act::Key(d.key.clone()));
@@ -163,7 +169,20 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
 
     // Recent: the last three workouts, each opening its page, then the way into History.
     col.gap(gap::SECTION);
-    col.text(cx.c, &upper("Recent"), ty::lab_l());
+    let hy = col.text(cx.c, &upper("Recent"), ty::lab_l());
+    if !d.recent.is_empty() {
+        // "ALL HISTORY →" at the heading's right. Geist Mono has no →: the arrow is the drawn glyph.
+        let ls = ty::lab_m().color(t::accent());
+        let words = "ALL HISTORY";
+        let ww = cx.c.measure(words, ls) + 6.0 + 13.0;
+        let (lx, ly) = (col.x + col.w - ww, hy + (ty::lab_l().lh() - ls.lh()) / 2.0);
+        cx.c.text(words, lx, ly, ls);
+        cx.c.icon("arrow-right", col.x + col.w - 6.5, ly + ls.lh() / 2.0, 13.0, t::accent());
+        cx.mark("all-history", lx - 12.0, hy - 15.0, ww + 12.0 + t::PAD, ty::lab_l().lh() + 30.0);
+        if cx.tap(lx - 12.0, hy - 15.0, ww + 12.0 + t::PAD, ty::lab_l().lh() + 30.0) {
+            act = Some(Act::History);
+        }
+    }
     if d.recent.is_empty() {
         col.gap(gap::RECENT);
         col.para(
@@ -176,27 +195,13 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     for r in &d.recent {
         col.gap(gap::RECENT);
         let y0 = col.y;
-        recent(cx.c, &mut col, r);
+        recent(cx, &mut col, r);
         let h = col.y - y0;
         let name = if r.cardio { format!("recent-cardio:{}", r.session) } else { format!("recent:{}", r.session) };
         kit::row_wash(cx, col.x, y0 - 8.0, col.w, h + 16.0);
         cx.mark(name, col.x, y0 - 8.0, col.w, h + 16.0);
         if cx.tap(col.x - t::PAD, y0 - 8.0, col.w + 2.0 * t::PAD, h + 16.0) {
             act = Some(if r.cardio { Act::OpenCardio(r.session) } else { Act::Open(r.session) });
-        }
-    }
-    if !d.recent.is_empty() {
-        col.gap(14.0);
-        let ls = ty::lab_l().color(t::accent());
-        // Geist Mono has no →: the arrow is the drawn glyph.
-        let words = "ALL HISTORY";
-        let ww = cx.c.measure(words, ls) + 8.0 + 14.0;
-        let y = col.take(ls.lh());
-        cx.c.text(words, col.x, y, ls);
-        cx.c.icon("arrow-right", col.x + ww - 7.0, y + ls.lh() / 2.0, 14.0, t::accent());
-        cx.mark("all-history", col.x - 8.0, y - 14.0, ww + 16.0, ls.lh() + 28.0);
-        if cx.tap(col.x - 8.0, y - 14.0, ww + 16.0, ls.lh() + 28.0) {
-            act = Some(Act::History);
         }
     }
     (col.y + 24.0, act)
@@ -302,25 +307,29 @@ fn bell(cx: &mut Ctx, x: f32, y: f32, waiting: usize) -> bool {
     cx.tap(x - 24.0, y - 24.0, 48.0, 48.0)
 }
 
-/// One recent workout: the date at the left (weekday over the day), its name (and PR), its note.
-fn recent(c: &mut Canvas, col: &mut Col, r: &today::Recent) {
-    let (wk, day) = (ty::lab_s(), ty::figure());
+/// One recent workout: its figure (the half of the body it trained most, lit by its sets; the
+/// pulse on a cardio row), then its name (and PR) over the day and its note.
+fn recent(cx: &mut Ctx, col: &mut Col, r: &today::Recent) {
     let (name, note) = (ty::t_m(), ty::b_m().size_to(13.0).color(t::MUTED));
-    let h = (wk.lh() + day.lh()).max(name.lh() + gap::RECENT_LINES + note.lh());
+    let th = name.lh() + gap::RECENT_LINES + note.lh();
+    let h = th.max(BADGE);
     let top = col.take(h);
-    c.text(&r.weekday, col.x, top, wk);
-    c.text(&r.day, col.x, top + wk.lh(), day);
-    let x = col.x + DATE_W;
-    let w = col.w - DATE_W;
-    let nw = c.text_fit(&r.name, x, top, w - 50.0, name);
-    if r.pr {
-        kit::tag(c, x + nw + 10.0, top + (name.lh() - kit::tag_h()) / 2.0, "PR");
-    }
-    c.text_fit(&r.note, x, top + name.lh() + gap::RECENT_LINES, w - if r.cardio { 40.0 } else { 0.0 }, note);
+    let by = top + (h - BADGE) / 2.0;
     if r.cardio {
-        // The drawing's cardio row: the pulse where a workout's bars would be.
-        c.icon("pulse", col.x + col.w - 18.0, top + h / 2.0, 24.0, t::MUTED);
+        cx.c.rect(col.x, by, BADGE, BADGE, t::KEY_R, t::tile());
+        cx.c.icon("pulse", col.x + BADGE / 2.0, by + BADGE / 2.0, 22.0, t::MUTED);
+    } else {
+        crate::body::badge(cx, col.x, by, BADGE, &r.muscles);
     }
+    let x = col.x + BADGE + BADGE_GAP;
+    let w = col.w - BADGE - BADGE_GAP;
+    let ty0 = top + (h - th) / 2.0;
+    let tag_w = if r.pr { kit::tag_w(cx.c, "PR") + 10.0 } else { 0.0 };
+    let nw = cx.c.text_fit(&r.name, x, ty0, w - tag_w, name);
+    if r.pr {
+        kit::tag(cx.c, x + nw + 10.0, ty0 + (name.lh() - kit::tag_h()) / 2.0, "PR");
+    }
+    cx.c.text_fit(&format!("{} · {}", r.when, r.note), x, ty0 + name.lh() + gap::RECENT_LINES, w, note);
 }
 
 /// Readings as a smooth line (Catmull-Rom, sampled), each 0..1 across and down the box

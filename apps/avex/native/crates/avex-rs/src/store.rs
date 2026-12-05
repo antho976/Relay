@@ -240,7 +240,7 @@ pub struct HistoryPage {
     pub offset: usize,
     pub rows: Vec<HistoryRow>,
     pub head: Option<(Vec<MonthCount>, HistoryCounts)>,
-    /// On the first page: the last 30 days for the strip (`history::heat`).
+    /// On the first page: this month's days for the strip (`history::heat`).
     pub heat: Option<Vec<crate::history::Day>>,
     /// Fewer rows than asked: nothing more to page in.
     pub done: bool,
@@ -1406,11 +1406,10 @@ pub fn history_page(a: &Avex, ask: &HistoryAsk, when: &When) -> Result<HistoryPa
     } else {
         None
     };
-    // The strip: every workout and cardio session of the last 30 days, whatever the lens.
+    // The strip: every workout and cardio session of this month, whatever the lens.
     let heat = if ask.offset == 0 {
         let ms = |d: Date| crate::seed::at(d, jiff::civil::Time::midnight(), &when.tz);
-        let from = when.today.checked_sub(jiff::Span::new().days(crate::history::HEAT_DAYS - 1)).unwrap_or(when.today);
-        let to = when.today.checked_add(jiff::Span::new().days(1)).unwrap_or(when.today);
+        let (from, to) = crate::history::month_span(when.today);
         let span = a.week(ms(from), ms(to)).map_err(e)?;
         let lifted: Vec<Date> = span.sessions.iter().filter(|s| !s.is_untracked).map(|s| today::date_of(s.started_at, &when.tz)).collect();
         let cardio: Vec<Date> = span.cardio.iter().filter(|c| c.kind != "rest").map(|c| today::date_of(c.date, &when.tz)).collect();
@@ -1679,6 +1678,21 @@ pub fn snapshot(
         None => Vec::new(),
     };
     recent.truncate(3);
+    // Each one's working sets per muscle, busiest first (the Recent rows' figures).
+    let mut recent_muscles = HashMap::new();
+    for r in &recent {
+        let mut m: Vec<(MuscleGroup, u32)> = Vec::new();
+        for (lift, n) in a.session_lift_sets(r.session.id).map_err(e)? {
+            if let Some(g) = relay_gym::library::by_id(&lift).map(|d| d.muscle) {
+                match m.iter_mut().find(|x| x.0 == g) {
+                    Some(x) => x.1 += n,
+                    None => m.push((g, n)),
+                }
+            }
+        }
+        m.sort_by_key(|x| std::cmp::Reverse(x.1));
+        recent_muscles.insert(r.session.id, m);
+    }
     let gear = a.gear().map_err(e)?;
     let workout = match (&active, &program) {
         (Some(w), Some(p)) => Some(workout(a, w, p, &gear, tz, clocks)?),
@@ -1694,6 +1708,7 @@ pub fn snapshot(
     Ok(Snapshot {
         breaks: a.holidays(jiff::civil::Date::MIN).map_err(|e| e.to_string())?.iter().map(|h| (h.start, h.end)).collect(),
         weights,
+        recent_muscles,
         feed_seen,
         skips: a.skips().map_err(e)?,
         names: {

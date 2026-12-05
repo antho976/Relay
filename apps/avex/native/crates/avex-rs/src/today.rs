@@ -68,6 +68,9 @@ pub struct Snapshot {
     pub academy: Option<Box<relay_gym::avex::AcademyReads>>,
     /// Weigh-ins of the last 120 days, oldest first (Train's body-weight reading).
     pub weights: Vec<(jiff::civil::Date, f64)>,
+    /// The working sets per muscle of each workout in `recent`, by its id, busiest first: the
+    /// small figure of a Recent row.
+    pub recent_muscles: std::collections::HashMap<i64, Vec<(relay_gym::library::MuscleGroup, u32)>>,
 }
 
 /// What the Cardio tab and Train's cardio read (stage 5), as the worker took it from the store at
@@ -215,13 +218,22 @@ pub struct Recent {
     pub cardio: bool,
     /// When it was done (ms): Recent is newest first across both.
     pub at: i64,
+    /// The day as the row's second line leads with it: "Today", "Yesterday", "Fri 4 Dec".
+    pub when: String,
+    /// The working sets per muscle, busiest first (empty on a cardio row): the row's figure.
+    pub muscles: Vec<(relay_gym::library::MuscleGroup, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Train {
     pub date: String,
     pub title: String,
+    /// The answer's reason in full, as the watch is sent it.
     pub reason: String,
+    /// What of the reason the page says under the title ([`why`]): only what changes the day (unwell,
+    /// easing back, low readiness, a sore muscle, a deload). Empty on an ordinary day, whose plan
+    /// line says enough.
+    pub why: String,
     pub plan: String,
     pub key: Key,
     pub key_words: &'static str,
@@ -557,12 +569,15 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
     };
     let done_today = trained_on(today);
     let (title, reason, plan, key, key_words);
+    // What the page says of the reason; the branches that have something worth a line set it.
+    let mut said = String::new();
     // A holiday set over today: nothing is owed; the day's workout stays one tap away.
     let away_to = away_until(&s.breaks, today);
     if let (None, Some(to), false) = (&s.active, away_to, done_today) {
         title = "On holiday".into();
         let back = if to == today { "today".to_string() } else { format!("until {} {} {}", SHORT[weekday(to)], to.day(), MONTHS[to.month() as usize - 1]) };
         reason = format!("You're away {back}. Nothing is owed while you are, and the coach waits.");
+        said = format!("You're away {back}.");
         let (k, line) = match slot.clone() {
             Some(k) => {
                 let line = day_named(Some(p), &k).map(plan_line).unwrap_or_default();
@@ -586,6 +601,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
             Ok(z) => format!("You started it {}.", ago(z.date(), today)),
             Err(_) => "It is still open.".into(),
         };
+        said = reason.clone();
         plan = day_named(Some(p), &a.session.day_key)
             .map(plan_line)
             .unwrap_or_default();
@@ -607,6 +623,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
             why = format!("{why} {n}");
         }
         reason = why;
+        said = said_of(d, c.today.deload_note.as_deref());
         match (&d.kind, &d.day_key) {
             (Kind::Cardio, _) if d.cardio.is_some() => {
                 // The planned cardio (stage 5): logged from the sheet, filled in from the plan.
@@ -683,6 +700,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
                 key = Key::Anyway(k);
             }
             None => {
+                said = "No lifting day is on your week.".into();
                 reason = format!("{done}No lifting day is on your week.");
                 plan = String::new();
                 key = Key::Anyway(
@@ -781,6 +799,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         date,
         title,
         reason,
+        why: said,
         plan,
         key,
         key_words,
@@ -792,12 +811,39 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         readings: [last_workout(s.same_day.as_ref(), &s.trend, last_set_a_record(s)), body_weight(&s.weights)],
         cardio: s.cardio.clone(),
         academy: s.academy.clone(),
-        recent: recent_rows(s, p, tz),
+        recent: recent_rows(s, p, today, tz),
     }
 }
 
+/// What the page says of the coach's reason under the title. An ordinary day says nothing: "It's
+/// what today's schedule calls for", a rest day in the schedule, the baseline line and a planned
+/// cardio's pitch repeat the title or the plan line. Kept: unwell, easing back after time off, low
+/// readiness, a sore muscle coming in lighter, and the deload's note, each of which changes the day.
+fn said_of(d: &relay_gym::week::directive::Directive, deload: Option<&str>) -> String {
+    use relay_gym::week::directive::Kind;
+    let baseline = d.lesson_id.as_deref() == Some(relay_gym::week::directive::LESSON_HOW_THE_COACH_WORKS);
+    let kept = if baseline || d.rest_from_lifting || d.lifting_done || (d.kind == Kind::Cardio && d.cardio.is_some()) {
+        ""
+    } else if d.routine {
+        // Only the sore muscles' sentence, when there is one.
+        d.reason.find("You flagged").map_or("", |i| {
+            let rest = &d.reason[i..];
+            rest.find(". ").map_or(rest, |e| &rest[..=e])
+        })
+    } else {
+        d.reason.as_str()
+    };
+    [kept, deload.unwrap_or_default()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" ")
+}
+
 /// Recent (RS_SPEC 3.1, item 7): the last three workouts and cardio sessions, newest first.
-fn recent_rows(s: &Snapshot, p: &Program, tz: &TimeZone) -> Vec<Recent> {
+fn recent_rows(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Vec<Recent> {
+    // "Today", "Yesterday", then the day itself: the row's second line leads with it.
+    let when = |d: Date| match (today - d).get_days() {
+        0 => "Today".to_string(),
+        1 => "Yesterday".to_string(),
+        _ => format!("{} {} {}", SHORT[weekday(d)], d.day(), MONTHS[d.month() as usize - 1]),
+    };
     let mut rows: Vec<Recent> = s
             .recent
             .iter()
@@ -824,6 +870,8 @@ fn recent_rows(s: &Snapshot, p: &Program, tz: &TimeZone) -> Vec<Recent> {
                     session: x.id,
                     cardio: false,
                     at: x.started_at,
+                    when: when(d),
+                    muscles: s.recent_muscles.get(&x.id).cloned().unwrap_or_default(),
                 }
             })
             .collect();
@@ -838,6 +886,8 @@ fn recent_rows(s: &Snapshot, p: &Program, tz: &TimeZone) -> Vec<Recent> {
             session: e.id,
             cardio: true,
             at: e.date,
+            when: when(d),
+            muscles: Vec::new(),
         });
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r.at));
