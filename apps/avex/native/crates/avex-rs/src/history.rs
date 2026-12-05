@@ -229,14 +229,13 @@ pub fn heat_words(days: &[Day]) -> String {
     }
 }
 
-/// A filled cell's colour (a missed day is a frame and a holiday a dot, drawn by the page).
+/// A filled cell's colour (a planned and a missed day are frames and a holiday a dot, drawn by
+/// the page).
 fn heat_colour(h: Heat) -> crate::draw::Rgba {
     match h {
         Heat::Lifted => t::accent(),
         Heat::Cardio => t::accent().mix(t::ground(), 0.5),
-        // A planned day reads against a rest day at a glance (3.2:1 on the page).
-        Heat::Planned => t::DIM,
-        Heat::Missed | Heat::Rest | Heat::Holiday => t::track(),
+        Heat::Planned | Heat::Missed | Heat::Rest | Heat::Holiday => t::track(),
     }
 }
 
@@ -447,6 +446,9 @@ pub fn page(cx: &mut Ctx, l: &mut Local, today: Date, tz: &TimeZone, out: &mut O
             match d.heat {
                 // Missed: the frame of a cell nothing filled, by shape as well as tone.
                 Heat::Missed => cx.c.outline(cx0, y, cw, HEAT_H, 2.0, 1.25, t::CAP),
+                // To come: the same frame in the accent, not a grey cell (the owner: "the planned
+                // day less grey"); it fills when the day is lifted.
+                Heat::Planned => cx.c.outline(cx0, y, cw, HEAT_H, 2.0, 1.25, t::accent()),
                 Heat::Holiday => {
                     cx.c.rect(cx0, y, cw, HEAT_H, 2.0, t::track());
                     cx.c.circle(cx0 + cw / 2.0, y + HEAT_H / 2.0, 1.5, t::CAP);

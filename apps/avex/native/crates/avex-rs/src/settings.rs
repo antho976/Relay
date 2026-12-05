@@ -816,7 +816,7 @@ fn data_page(cx: &mut Ctx, d: &ProfileData, l: &mut Local, mut y: f32, out: &mut
     let mine = all.into_iter().find(|(g, _)| *g == "Your data").map(|(_, r)| r).unwrap_or_default();
     let of = |n: &str| mine.iter().find(|(k, _)| *k == n).map(|(_, v)| v.clone()).unwrap_or_default();
     let (w, c) = (count(d, ClearKind::Workouts), count(d, ClearKind::Cardio));
-    let (h, tap) = value_row(cx, y, "export", "Export", "A backup, or a spreadsheet of a kind", Trail::Open, "data:export");
+    let (h, tap) = value_row(cx, y, "export", "Export", "A backup or a spreadsheet", Trail::Open, "data:export");
     y += h;
     if tap {
         l.sheet = Some(Sheet::Export);
@@ -827,7 +827,7 @@ fn data_page(cx: &mut Ctx, d: &ProfileData, l: &mut Local, mut y: f32, out: &mut
     if tap {
         open_row("Old Avex backup", d, l, out);
     }
-    let (h, tap) = value_row(cx, y, "trash", "Delete", &format!("{} · {c} cardio · or everything", plural(w, "workout")), Trail::Open, "data:delete");
+    let (h, tap) = value_row(cx, y, "trash", "Delete", &format!("{} · {c} cardio", plural(w, "workout")), Trail::Open, "data:delete");
     y += h;
     if tap {
         l.sheet = Some(Sheet::Delete);

@@ -275,15 +275,16 @@ pub fn above(cx: &mut Ctx, l: u8, r: [f32; 4]) {
     cx.ui.occlude(r);
 }
 
-/// The app's switch, 40 by 24: on, the accent with a dark knob at the right; off, the track with
-/// a grey knob at the left.
+/// The app's switch, 40 by 24: on, an ink track with a dark knob at the right; off, the track
+/// with a grey knob at the left. Not the accent: a setting that is on asks for nothing, and a page
+/// of settings would be full of red.
 pub const SWITCH_W: f32 = 40.0;
 pub const SWITCH_H: f32 = 24.0;
 pub fn switch(cx: &mut Ctx, x: f32, y: f32, on: bool) {
     let (w, h) = (SWITCH_W, SWITCH_H);
-    cx.c.rect(x, y, w, h, h / 2.0, if on { t::accent() } else { t::track() });
+    cx.c.rect(x, y, w, h, h / 2.0, if on { t::INK } else { t::track() });
     let kx = if on { x + w - h / 2.0 } else { x + h / 2.0 };
-    cx.c.circle(kx, y + h / 2.0, h / 2.0 - 3.0, if on { t::on_accent() } else { t::CAP });
+    cx.c.circle(kx, y + h / 2.0, h / 2.0 - 3.0, if on { t::ground() } else { t::CAP });
 }
 
 /// Take this frame's tap away from what is under a dialog or menu. Call before drawing the page.

@@ -3543,7 +3543,7 @@ pub fn sheet_frame(cx: &mut Ctx, h: f32, bottom: f32, e: f32) -> f32 {
         28.0,
         t::surface(),
     );
-    cx.c.rect(WIDTH / 2.0 - 18.0, top + 8.0, 36.0, 4.0, 2.0, t::CAP.a(0.55));
+    cx.c.rect(WIDTH / 2.0 - 18.0, top + 8.0, 36.0, 4.0, 2.0, t::CAP.a(0.8));
     cx.mark("sheet-grab", WIDTH / 2.0 - 40.0, top, 80.0, SHEET_GRAB + 12.0);
     // A tap on the bar's strip is the sheet's, not "outside".
     let _ = cx.tap(0.0, top, WIDTH, SHEET_GRAB);
