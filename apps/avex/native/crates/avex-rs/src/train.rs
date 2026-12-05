@@ -66,6 +66,8 @@ pub enum Act {
     LogCardio,
     /// A cardio row of Recent: its sheet.
     OpenCardio(i64),
+    /// One of the two readings (0 the left): the list of what it can show.
+    Reading(usize),
 }
 
 /// "Log cardio"'s tap box under a rest day's key (the words centred in it).
@@ -162,8 +164,21 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     // Two readings.
     col.gap(gap::SECTION);
     let mut halves = col.split(2, READING_GUTTER);
-    for (r, h) in d.readings.iter().zip(halves.iter_mut()) {
+    for (i, (r, h)) in d.readings.iter().zip(halves.iter_mut()).enumerate() {
+        let (x0, y0) = (h.x, h.y);
         reading(cx.c, h, r);
+        // Each is a key: the mark beside its label says so, and a tap lists what it can show.
+        let ls = ty::lab_m();
+        let lw = cx.c.measure(&upper(r.label), ls);
+        cx.c.icon("chevron-down", x0 + lw + 10.0, y0 + ls.lh() / 2.0, 12.0, t::CAP);
+        let hit = [x0 - 8.0, y0 - 10.0, h.w + 12.0, h.y - y0 + 14.0];
+        if cx.pressed(hit[0], hit[1], hit[2], hit[3]) {
+            cx.c.rect(hit[0], hit[1], hit[2], hit[3], t::KEY_R, t::WASH);
+        }
+        cx.mark(format!("reading:{i}"), hit[0], hit[1], hit[2], hit[3]);
+        if cx.tap(hit[0], hit[1], hit[2], hit[3]) {
+            act = Some(Act::Reading(i));
+        }
     }
     col.below(&halves);
 
@@ -205,6 +220,44 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
         }
     }
     (col.y + 24.0, act)
+}
+
+/// A row of the readings' list.
+const SHOWN_ROW: f32 = 54.0;
+
+/// The list of what a reading can show, as a sheet over Train: each with what it measures, the
+/// one shown there ticked, the one on the other side named so (picking it swaps the two). Returns
+/// the one picked, and whether the sheet was dismissed.
+pub fn shown_sheet(cx: &mut Ctx, shown: [today::Shown; 2], slot: usize, bottom: f32) -> (Option<today::Shown>, bool) {
+    let (x, w) = (t::PAD - 8.0, WIDTH - 2.0 * (t::PAD - 8.0));
+    let hs = ty::lab_l();
+    let h = 22.0 + hs.lh() + 12.0 + SHOWN_ROW * today::Shown::ALL.len() as f32 + 20.0;
+    let top = crate::workout::sheet_frame(cx, h, bottom, 1.0);
+    let mut y = top + 22.0;
+    cx.c.text(&upper("Show here"), x + 8.0, y, hs);
+    y += hs.lh() + 12.0;
+    let (ns, vs) = (ty::t_m().size_to(16.0), ty::lab_s());
+    let mut picked = None;
+    let slot = slot.min(1);
+    for k in today::Shown::ALL {
+        if cx.pressed(x, y, w, SHOWN_ROW) {
+            cx.c.rect(x, y, w, SHOWN_ROW, t::KEY_R, t::WASH);
+        }
+        let ty0 = y + (SHOWN_ROW - ns.lh() - 3.0 - vs.lh()) / 2.0;
+        cx.c.text_fit(k.name(), x + 8.0, ty0, w - 110.0, ns);
+        cx.c.text_fit(&upper(k.what()), x + 8.0, ty0 + ns.lh() + 3.0, w - 60.0, vs);
+        if shown[slot] == k {
+            cx.c.icon("check", x + w - 18.0, y + SHOWN_ROW / 2.0, 18.0, t::INK);
+        } else if shown[1 - slot] == k {
+            cx.c.text(&upper("Beside it"), x + w - 8.0, ty0 + (ns.lh() - vs.lh()) / 2.0, vs.right());
+        }
+        cx.mark(format!("show:{}", k.code()), x, y, w, SHOWN_ROW);
+        if cx.tap(x, y, w, SHOWN_ROW) {
+            picked = Some(k);
+        }
+        y += SHOWN_ROW;
+    }
+    (picked, crate::workout::sheet_out(cx, top))
 }
 
 pub fn day_mark(c: &mut Canvas, x: f32, y: f32, mark: Mark) {

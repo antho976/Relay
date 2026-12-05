@@ -148,6 +148,8 @@ pub enum Cmd {
     StackPlates(Option<u32>),
     /// A dumbbell pair added by hand.
     AddPair(f64),
+    /// Train's two readings: what each shows.
+    Shown([today::Shown; 2]),
     /// Gear: the pair at this weight is no longer owned.
     RemovePair(f64),
     /// A page of the coach's record from this week back (answered with [`Reply::Record`]).
@@ -218,7 +220,7 @@ impl Cmd {
             self,
             Cmd::Load | Cmd::Export(_) | Cmd::EraseAll | Cmd::History(_) | Cmd::Session(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_) | Cmd::Profile
                 | Cmd::Lift(_) | Cmd::HealthFront(_) | Cmd::Import(_) | Cmd::Stall(_) | Cmd::OpenLift(..) | Cmd::Timer(..)
-                | Cmd::Look(_) | Cmd::CardioPage(_)
+                | Cmd::Look(_) | Cmd::CardioPage(_) | Cmd::Shown(_)
         )
     }
 }
@@ -1044,6 +1046,7 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
         Cmd::StackPlates(n) => a.set_stack_plates(*n, when.now).map_err(|e| e.to_string()),
         Cmd::AddHoliday(from, to) => a.add_holiday(*from, *to, when.now).map(|_| ()).map_err(|e| format!("The holiday was not set: {}", words(e))),
         Cmd::RemoveHoliday(id) => a.remove_holiday(*id, when.now).map_err(|e| e.to_string()),
+        Cmd::Shown(p) => a.set_setting(today::SHOWN_KEY, &today::Shown::encode(*p), when.now).map_err(|e| e.to_string()),
         Cmd::AddPair(lb) => a.add_dumbbells(*lb, when.now).map_err(|e| format!("The pair was not added: {e}")),
         Cmd::RemovePair(lb) => a.remove_dumbbells(*lb, when.now).map_err(|e| format!("The pair was not removed: {e}")),
         Cmd::Stall(d) => {
@@ -1666,8 +1669,19 @@ pub fn snapshot(
     let sunday_end = monday
         .checked_add(jiff::Span::new().days(7))
         .unwrap_or(monday);
-    let mut week = a.week(ms(monday), ms(sunday_end)).map_err(e)?.sessions;
-    week.retain(|s| !s.is_untracked);
+    // Seven weeks in one read: this week's workouts, and each week's volume (the "This week"
+    // reading's bars).
+    const WEEKS: i64 = 7;
+    let first_monday = monday.checked_sub(jiff::Span::new().days(7 * (WEEKS - 1))).unwrap_or(monday);
+    let mut weeks = a.week(ms(first_monday), ms(sunday_end)).map_err(e)?.sessions;
+    weeks.retain(|s| !s.is_untracked);
+    let mut week_volumes = vec![0.0; WEEKS as usize];
+    for s in &weeks {
+        let i = ((s.started_at - ms(first_monday)).max(0) / (7 * 86_400_000)).min(WEEKS - 1) as usize;
+        week_volumes[i] += s.total_volume_lb;
+    }
+    let this_week = ms(monday);
+    let week: Vec<_> = weeks.into_iter().filter(|s| s.started_at >= this_week).collect();
     let mut recent = a.recent_sessions(40).map_err(e)?;
     recent.retain(|r| !r.session.is_untracked);
     let same_day = a.last_vs_same_day().map_err(e)?;
@@ -1713,6 +1727,9 @@ pub fn snapshot(
         .map(|b| (b.date.parse().unwrap_or(today), b.weight_lb))
         .collect();
     Ok(Snapshot {
+        shown: today::Shown::pair(a.setting(today::SHOWN_KEY).map_err(e)?.as_deref()),
+        week_volumes,
+        watch: a.watch_week(today, tz).map_err(e)?,
         breaks: a.holidays(jiff::civil::Date::MIN).map_err(|e| e.to_string())?.iter().map(|h| (h.start, h.end)).collect(),
         weights,
         recent_muscles,

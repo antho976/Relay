@@ -181,6 +181,14 @@ fixture, which the workout's tests were written against) does not run the coach;
 `--demo new` (one week: the pass holds and says why) are `seed::coach_demo`, whose weekly passes are
 the store's own `run_weekly_pass` at 07:00 each Monday.
 
+- **Train's readings are picked** (2026-12-05, the owner: "last workout + bodyweight can be changed
+  for other metrics"). Each of the two is a key (a small chevron beside its label): a tap opens
+  "Show here", a sheet of the eight it can show (`today::Shown`: Last workout, This week, Body
+  weight, Cardio, Sleep, Resting heart rate, HRV, Steps), the current one ticked, the other side's
+  marked "Beside it"; picking that one swaps the two, so they never show the same thing. The choice
+  is the `train_readings` setting ("last,weight"), this phone's own (`DEVICE_SETTINGS`), written by
+  `Cmd::Shown`. This week and Cardio draw the last seven weeks as bars; the Health Connect four
+  have a figure and how it moved from the week before, no line. Each says its own zero.
 - Train: today's answer is `Avex::today`'s (headline, reason, its second line, the deload's line),
   the red key, the week, the two readings (Last workout with its PR tag and volume bars), Recent,
   and the bell at the top right with its count (design 52; `train.rs`).

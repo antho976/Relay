@@ -1176,3 +1176,39 @@ fn the_name_on_profile_opens_its_sheet_and_saves_there() {
     assert!(t.a.name_sheet.is_none());
     assert_eq!(t.a.page, Page::Tabs);
 }
+
+// Train's two readings show what the owner picks (his list of 2026-12-04).
+
+#[test]
+fn a_reading_on_train_is_changed_from_its_list_and_the_choice_is_kept() {
+    let d = Disk::new("shown", 7);
+    let mut t = T::on(&d);
+    t.a.tab = Tab::Train;
+    t.frame();
+    let labels = |t: &T| match &t.a.state {
+        Some(State::Ready { train, .. }) => (train.readings[0].label, train.readings[1].label),
+        _ => panic!("ready"),
+    };
+    assert_eq!(labels(&t), ("Last workout", "Body weight"));
+    t.tap("reading:0");
+    assert_eq!(t.a.shown_sheet, Some(0));
+    t.tap("show:week");
+    t.frame();
+    t.frame();
+    assert_eq!(t.a.shown_sheet, None, "picked: the list closes");
+    assert_eq!(labels(&t), ("This week", "Body weight"));
+    assert_eq!(d.store().setting(crate::today::SHOWN_KEY).unwrap().as_deref(), Some("week,weight"));
+    // Picking what the other side shows swaps the two.
+    t.tap("reading:1");
+    t.tap("show:week");
+    t.frame();
+    t.frame();
+    assert_eq!(labels(&t), ("Body weight", "This week"));
+    // Back closes the list and changes nothing.
+    t.tap("reading:0");
+    assert!(t.a.back());
+    assert_eq!((t.a.shown_sheet, labels(&t)), (None, ("Body weight", "This week")));
+    // A fresh app on the same store reads the choice.
+    let t2 = T::on(&d);
+    assert_eq!(labels(&t2), ("Body weight", "This week"));
+}

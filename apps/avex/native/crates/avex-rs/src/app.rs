@@ -350,6 +350,8 @@ pub struct App {
     pub pose_sheet: Option<bool>,
     /// The name's sheet open over Profile (Settings' own sheet, hosted here).
     pub name_sheet: Option<crate::settings::Local>,
+    /// The list of what one of Train's readings can show (0 the left), over Train.
+    pub shown_sheet: Option<usize>,
     /// The pose chosen for the photo the camera or the picker is bringing.
     photo_pose: Option<String>,
     /// The picker is open for Profile's cover, not a progress photo.
@@ -465,6 +467,7 @@ impl App {
             log_sheet: None,
             pose_sheet: None,
             name_sheet: None,
+            shown_sheet: None,
             photo_pose: None,
             cover_pick: false,
             import_from_settings: false,
@@ -1283,6 +1286,9 @@ impl App {
             self.pose_sheet = None;
             return true;
         }
+        if self.shown_sheet.take().is_some() {
+            return true;
+        }
         if self.name_sheet.is_some() {
             self.name_sheet = None;
             self.typed.clear();
@@ -1928,7 +1934,7 @@ impl App {
             || ((tabs || on_feed) && self.checkin.is_some())
             || ((tabs || on_history || on_feed || on_cpage) && self.clog.is_some())
             || (on_session && self.sess.as_ref().is_some_and(|l| l.sheet.is_some()))
-            || (tabs && (self.log_sheet.is_some() || self.pose_sheet.is_some() || self.name_sheet.is_some()))
+            || (tabs && (self.log_sheet.is_some() || self.pose_sheet.is_some() || self.name_sheet.is_some() || self.shown_sheet.is_some()))
             || (on_settings && self.settings.as_ref().is_some_and(|l| l.sheet.is_some() || l.confirm.is_some()))
         {
             let mut cx = crate::cx!(self);
@@ -2268,6 +2274,10 @@ impl App {
                     self.last_act = None;
                     self.open_cardio(id);
                 }
+                Some(crate::train::Act::Reading(slot)) => {
+                    self.last_act = None;
+                    self.shown_sheet = Some(slot);
+                }
                 _ => {}
             }
         }
@@ -2597,6 +2607,32 @@ impl App {
                 None => {}
             }
         }
+        // What a reading of Train shows: the list, over Train.
+        if tabs && let Some(slot) = self.shown_sheet {
+            let shown = match &self.state {
+                Some(State::Ready { train, .. }) => Some(train.shown),
+                _ => None,
+            };
+            let mut cx = crate::cx!(self);
+            if let Some(held) = held {
+                kit::release(&mut cx, held);
+            }
+            let foot = cx.c.h - cx.c.inset_bottom;
+            let (picked, out) = match shown {
+                Some(p) => crate::train::shown_sheet(&mut cx, p, slot, foot),
+                None => (None, true),
+            };
+            cx.ui.layer = layer::CONTENT;
+            if let (Some(k), Some(p)) = (picked, shown) {
+                self.shown_sheet = None;
+                let to = crate::today::Shown::picked(p, slot, k);
+                if to != p {
+                    self.send(Cmd::Shown(to));
+                }
+            } else if out {
+                self.shown_sheet = None;
+            }
+        }
         // The name's sheet over Profile: Settings' own, with its Save.
         if tabs && let (Some(mut l), Some(d)) = (self.name_sheet.take(), pdata.as_ref()) {
             let mut cx = crate::cx!(self);
@@ -2670,7 +2706,7 @@ impl App {
             }
         }
         // The coach's snackbar, over Train, the feed and the Coach page.
-        if (tabs || on_feed || on_coach || on_history || on_gear || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && let Some(sn) = self.snack.clone() {
+        if (tabs || on_feed || on_coach || on_history || on_gear || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() && let Some(sn) = self.snack.clone() {
             if now_ms >= sn.until_ms {
                 self.snack = None;
             } else {
@@ -2793,7 +2829,7 @@ impl App {
         }
         let pending_reveal = on_workout && self.focus.reveal && self.focus.id.is_some();
         let mut switched = self.showing() != showing;
-        if tabs && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() {
+        if tabs && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() {
             let fresh = match &self.state {
                 Some(State::Ready { train, .. }) => crate::academy::badge(crate::academy::Data { reads: train.academy.as_deref(), coach: train.coach.as_deref() }),
                 _ => 0,
