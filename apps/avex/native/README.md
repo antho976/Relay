@@ -201,10 +201,15 @@ the store's own `run_weekly_pass` at 07:00 each Monday.
   - **Take out of <day>** (`remove_slot`, a stamped soft delete; a day keeps one lift), said by the
     snackbar with Undo, and listed under the day as "Taken out" with "Put back" for as long as
     this plan lasts (a rebuilt plan does not carry it).
+  A week of five or six days is wider than the page: the tab row slides so the day shown and the
+  one after it stay in view.
   A day whose workout is open is read only here (the store refuses too: its cards read the plan
   as they go). Adding a lift that the plan never had is not built: the workout's own "add
   exercise" still adds one for the day. The page's reads are asked when it opens and again after
   every answer (`Cmd::Plan`, `Reply::Plan`), never built into the state every set would rebuild.
+- **The app icon is open** (2026-12-05; the owner: "a real icon, new direction"). Sixteen ideas,
+  eight expected and eight of the app's own, are on Relay design 53 ("Avex RS · app icon ideas")
+  beside the H bell in use; none is built until he names one.
 - **Train's readings are picked** (2026-12-05, the owner: "last workout + bodyweight can be changed
   for other metrics"). Each of the two is a key (a small chevron beside its label): a tap opens
   "Show here", a sheet of the eight it can show (`today::Shown`: Last workout, This week, Body

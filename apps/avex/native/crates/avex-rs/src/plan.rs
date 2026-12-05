@@ -151,7 +151,15 @@ pub fn page(cx: &mut Ctx, d: Option<&PlanData>, l: &mut Local, out: &mut Out) ->
 
     // The plan's days, in the order they come.
     let names: Vec<&str> = d.days.iter().map(|x| x.name.as_str()).collect();
-    let (th, hit) = open::tabs(cx, X, y, &names, i, "day");
+    // A week of five or six days is wider than the page: the row then slides so the day shown
+    // and the one after it are in view, and each tap brings the next within reach.
+    let s = open::ty::mono_m();
+    let widths: Vec<f32> = names.iter().map(|n| cx.c.measure(&n.to_uppercase(), s)).collect();
+    let end = |k: usize| widths[..=k].iter().sum::<f32>() + 26.0 * k as f32;
+    let over = (end(names.len() - 1) - W).max(0.0);
+    let want = (end((i + 1).min(names.len() - 1)) - W).clamp(0.0, over);
+    let slide = cx.m.follow(crate::motion::id("tabs-slide", "day"), want, 0.22);
+    let (th, hit) = open::tabs(cx, X - slide, y, &names, i, "day");
     if let Some(k) = hit {
         l.day = d.days[k].key.clone();
         l.scroll.off = 0.0;
