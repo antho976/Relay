@@ -178,6 +178,10 @@ fn days_move_with_the_program_kept_or_the_program_is_rebuilt() {
     let id = a.rebuild_program([true, false, true, false, true, false, false], "get_stronger", "advanced", Some(45), 7, 3).unwrap();
     let p = a.program().unwrap().unwrap();
     assert_eq!((p.id, p.days.len(), p.params.goal.as_str(), p.params.experience.as_str(), p.params.session_minutes), (id, 3, "get_stronger", "advanced", Some(45)));
+    // A plan built here holds no day longer than six lifts, and the cap is stored with it (the
+    // deload week and a week's variant regenerate from the stored inputs).
+    assert_eq!(p.params.max_lifts, Some(MAX_LIFTS_PER_DAY));
+    assert!(p.days.iter().all(|d| d.slots.len() <= 6), "{:?}", p.days.iter().map(|d| d.slots.len()).collect::<Vec<_>>());
     let s = a.schedule().unwrap().unwrap();
     assert_eq!(s.iter().filter(|k| !k.is_empty()).count(), 3);
     assert!(s[0] == p.days[0].day_key && s[1].is_empty());

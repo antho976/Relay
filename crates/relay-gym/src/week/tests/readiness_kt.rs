@@ -100,6 +100,18 @@ fn unusually_heavy_session_yesterday_eases_today() {
     assert!(r.reason.contains("heavy session yesterday"));
 }
 
+/// New in Avex RS (not a Kotlin test): yesterday's pounds are read against its own kind of day.
+/// On an upper/lower split the upper day moves about twice the pounds of the lower one, every
+/// week, and that is not a heavy day.
+#[test]
+fn a_day_that_always_moves_more_pounds_is_not_heavy_for_its_kind() {
+    let on = |key: &str, days_ago: i64, volume: f64| SessionSnap { day_key: key.into(), ..session(NOW - days_ago * DAY, volume) };
+    let weeks = |yesterday: f64| vec![on("upper", 15, 2000.0), on("lower", 14, 1000.0), on("upper", 8, 2000.0), on("lower", 7, 1000.0), on("upper", 1, yesterday)];
+    assert!(ev(&weeks(2100.0), NOW).is_none_or(|r| !r.reason.contains("heavy session yesterday")), "the usual upper day");
+    let r = ev(&weeks(4000.0), NOW).expect("a read");
+    assert!(r.reason.contains("heavy session yesterday") && r.percent == -2, "twice its own usual: {r:?}");
+}
+
 // ── "Yesterday" is a calendar day, not a fixed span of hours ──
 //
 // `now` is midnight UTC on day 30, so these pin an explicit hour of the day. Both cases were

@@ -69,16 +69,26 @@ What changes in Avex RS, because of the gear:
 - **A dumbbell target is always 10 or 20 lb** (or whatever is on the owned list). Today the step is
   2.5 lb and the only limit is one "heaviest dumbbell" number, so the Kotlin coach asks for 12.5,
   15 and 17.5 lb.
-- **The stack moves one plate at a time** (15 lb by Avex's setting), as today.
+- **The stack moves one plate at a time** (15 lb by Avex's setting), but a plate is a step like a
+  pair of dumbbells, not a free move (changed 2026-12-04; Kotlin added a plate at the top of the
+  range whatever it weighed, and took it back at the first hard set).
 - **Easing is done with reps, not weight.** Nothing the owner has can go 5% lighter. On a low day
   or a deload week the weight stays and the target drops a rep or two per set, stopping further
   from failure. Today that is the fallback for light loads only; in Avex RS it is the rule for
-  dumbbells and the stack.
-- **Between 10 and 20 lb the range widens instead of the weight moving.** Top of the range reached
+  dumbbells and the stack. An eased day never steps a load up.
+- **Between two steps the range widens instead of the weight moving.** Top of the range reached
   with room to spare: the range moves up a band (8 to 12, then 12 to 15, then 15 to 20). The lift
-  moves to 20 lb only when the reps at 10 predict at least the bottom of the first band at 20.
-  Small lifts (lateral raise, front raise, rear delt fly) may never make that jump, which is what
-  the gear advice in section 2 is for.
+  moves to the next pair or plate when last time's sets, reps in hand counted, predict at least 5
+  reps there (changed 2026-12-04 from 8, which a 15 lb plate or the 10 lb gap put out of reach).
+  It lands on the predicted reps, under the range if need be, and builds back a rep a workout.
+- **A step too big to predict across is tried** (new 2026-12-04): at the top of a band of 15 or
+  20 reps, set 1 goes to the next load for as many clean reps as it gives and the other sets go
+  on as before. Three reps or more and the next workout gives it one more set, until every set
+  is there; fewer, and the lift goes back for more reps before the next try.
+- **A hard session keeps the load.** A set inside the range gives a rep back; one at the bottom
+  or under it is matched. Only a load that gives fewer than 3 reps steps down.
+- **A lift's first time is a starting guess that says so** (changed 2026-12-04 from the lightest
+  owned load): 3 plates or 20 lb for a compound lift, 2 plates or 10 lb for an isolation one.
 
 ### 1.3 Every Monday (the weekly pass)
 

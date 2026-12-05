@@ -85,6 +85,10 @@ pub struct PassInputs {
     /// "type:target:payload" of structural changes the owner undid last.
     pub declined_structural: BTreeSet<String>,
     pub block_phase: Option<BlockPhase>,
+    /// Avex RS: the Peak week takes no set away. Kotlin's did, for the test week its block ended
+    /// on; RS has no test week, its block runs for everyone, and nothing gave the set back, so a
+    /// main lift lost one every five weeks. Off, the pass is Kotlin's.
+    pub peak_keeps_sets: bool,
 }
 
 /// One stalled lift as the ladder reads it.
@@ -294,7 +298,7 @@ fn volume_decisions(s: &Snapshot, inputs: &PassInputs, stalled: &BTreeSet<String
     }
 
     let phase_delta = inputs.block_phase.map(volume_delta);
-    if phase_delta.is_some_and(|d| d < 0) && skipped.is_none() {
+    if phase_delta.is_some_and(|d| d < 0) && skipped.is_none() && !inputs.peak_keeps_sets {
         let pick = first_max_by(slots.iter().filter(|(_, sl)| {
             !inputs.locked_exercise_ids.contains(&sl.exercise_id) && sl.target_sets > 2 && !inputs.volume_locked_muscles.contains(&sl.muscle)
                 && net(sl.muscle) > -VOLUME_DRIFT_CAP

@@ -3,13 +3,21 @@
 //! [`crate::progression`] (the Kotlin rules, ported) on the owner's [`Gear`], so no target, cue,
 //! reset, deload or advice ever names a load the owner does not have.
 //!
-//! - **The stack** moves one plate at a time, which is what Kotlin's PLATES rules already do: a
-//!   progress or a micro-load is one plate up, a back-off or a stall reset one plate down (never
-//!   under one plate), and now never past the stack's last plate. A lift at the last plate is a
-//!   fixed weight, like a dumbbell at the heaviest pair.
-//! - **A dumbbell** has only the owned pairs. Between them progress is reps in a range that widens
-//!   (8–12, then 12–15, then 15–20); the move to the next pair happens only when last time's reps
-//!   predict a usable set there ([`GearThresholds::min_jump_reps`]).
+//! - **The stack and the dumbbells are both steps**: a plate (15 lb) or the next owned pair.
+//!   Between two steps progress is reps in a range that widens (8–12, then 12–15, then 15–20);
+//!   the move up happens when last time's sets, reps in hand counted, predict a usable set on the
+//!   next load ([`GearThresholds::min_jump_reps`]), and lands on that count, under the range if it
+//!   must, to be built back up a rep a workout. A plate is not taken on trust: Kotlin's PLATES
+//!   rule added one at the top of the range whatever it weighed, which on a light lift is half
+//!   again as much, and took it back at the first hard set.
+//! - **A step too big to predict across** (10 lb to 20, two plates to three) is tried, not
+//!   waited for: at 15 reps the first set goes to the next load and the rest stay; if it holds,
+//!   the next workout gives it one more set, and so on until the lift has moved
+//!   ([`GearThresholds::step_up_from_reps`]).
+//! - **A hard day keeps the load**: one rep less. A step down is for a load that is too heavy
+//!   ([`GearThresholds::too_heavy_reps`]), on the stack as on dumbbells.
+//! - **A first time is a guess that says so** ([`starting_load`]): near what a beginner can
+//!   use, not the lightest thing owned.
 //! - **Easing is reps, not load** (a low-readiness day, an intensity pick of light, a deload week,
 //!   the first week back after a break): the load stays and each set's target drops a rep or two,
 //!   never under the range.
@@ -30,9 +38,21 @@ use crate::units::trim_decimal;
 pub struct GearThresholds {
     /// The bands a fixed-weight lift's range widens through (RS_SPEC 1.2: 8–12, 12–15, 15–20).
     pub bands: Vec<RepRange>,
-    /// Reps predicted at the next pair before a dumbbell lift moves up (RS_SPEC 1.2: the bottom of
-    /// the first band, 8).
+    /// Reps predicted at the next load before a lift moves up to it. Chosen, 2026-12-04: 5 (RS_SPEC
+    /// 1.2 said 8, the bottom of the first band, which a 15 lb plate or a 10 lb gap between pairs
+    /// puts out of reach for months). Also the target of a step-up's first set.
     pub min_jump_reps: i32,
+    /// Under this many reps on every set a load is too heavy and the lift steps down; from here
+    /// to the range's bottom it is being built into. Chosen: 3.
+    pub too_heavy_reps: i32,
+    /// The top of a band at which a lift whose next load predicts too few reps tries it on the
+    /// first set. Chosen: 15, the first widened band's top.
+    pub step_up_from_reps: i32,
+    /// Where a lift with no history starts, in pounds, for a compound lift and for an isolation
+    /// one ([`starting_load`] takes the nearest owned load). Chosen: 3 plates and 2 on the stack,
+    /// 20 lb and 10 lb in the hand.
+    pub start_stack_lb: (f64, f64),
+    pub start_dumbbell_lb: (f64, f64),
     /// A set's reps-it-could-have-done at which a lift is past its load (RS_SPEC 2: 20).
     pub outgrown_reps: i32,
     /// Workouts running the condition must hold (RS_SPEC 2: two).
@@ -62,7 +82,8 @@ impl Default for GearThresholds {
     fn default() -> Self {
         GearThresholds {
             bands: vec![RepRange { min: 8, max: 12 }, RepRange { min: 12, max: 15 }, RepRange { min: 15, max: 20 }],
-            min_jump_reps: 8, outgrown_reps: 20, outgrown_workouts: 2, usable_reps: 8, between_sizes_reps: 6,
+            min_jump_reps: 5, too_heavy_reps: 3, step_up_from_reps: 15, start_stack_lb: (45.0, 30.0), start_dumbbell_lb: (20.0, 10.0),
+            outgrown_reps: 20, outgrown_workouts: 2, usable_reps: 8, between_sizes_reps: 6,
             advice_min_lifts: 3, sizes_lb: (1..=20).map(|i| i as f64 * 5.0).collect(),
             small_ease_reps: 1, deep_ease_reps: 2, deep_ease_scale: 0.9, tempo_cue: "3 second lowering".into(),
             advice_quiet_weeks: 8,
@@ -119,12 +140,20 @@ pub struct LiftInput<'a> {
     /// The last finished bout of the lift, if any.
     pub last: Option<&'a Bout>,
     pub sets: usize,
+    /// A compound lift ([`library::MovementPattern::is_isolation`] says not): where a first time starts.
+    pub compound: bool,
 }
 
-/// The bands a lift with base range `r0` climbs: `r0`, then every band that starts at or above
-/// its top.
+/// The bands a lift with base range `r0` climbs: `r0`, then every band that reaches past the one
+/// before, starting where that one ends (6–10 climbs 10–12, 12–15, 15–20), so no rep count falls
+/// between two bands.
 pub fn band_seq(r0: RepRange, gt: &GearThresholds) -> Vec<RepRange> {
-    std::iter::once(r0).chain(gt.bands.iter().copied().filter(|b| b.min >= r0.max && b.max > r0.max)).collect()
+    let mut seq = vec![r0];
+    for b in &gt.bands {
+        let top = seq[seq.len() - 1].max;
+        if b.max > top { seq.push(RepRange { min: top, max: b.max }); }
+    }
+    seq
 }
 
 /// The band last time's reps put a fixed-weight lift in: the highest whose bottom they passed (so
@@ -172,7 +201,17 @@ pub fn owned_at_or_below(unit: ExerciseUnit, lb: f64, gear: &Gear) -> Option<f64
     gear.next_down(unit, lb).or_else(|| gear.nearest(unit, lb))
 }
 
-/// Today's plan for one lift: Kotlin's double progression, back-off and day scale, on the gear.
+/// The load a lift with no history starts on: an owned load near what a beginner can use, by
+/// the kind of gear and of lift ([`GearThresholds::start_stack_lb`], [`GearThresholds::start_dumbbell_lb`]).
+/// The lightest owned load is far under that (one plate on a bench press), and a target that light
+/// teaches the owner to ignore targets.
+pub fn starting_load(unit: ExerciseUnit, compound: bool, gear: &Gear, gt: &GearThresholds) -> Option<f64> {
+    let (big, small) = if unit == ExerciseUnit::Plates { gt.start_stack_lb } else { gt.start_dumbbell_lb };
+    gear.nearest(unit, if compound { big } else { small })
+}
+
+/// Today's plan for one lift: Kotlin's double progression, effort reading and day scale, on the
+/// gear's steps (the module's rules above).
 /// Dumbbell and stack lifts get an owned load on every set; bodyweight gets Kotlin's rep
 /// progression; a free-load lift ([`ExerciseUnit::Weight`], none in the pool) gets Kotlin's chip as is.
 pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, gt: &GearThresholds) -> LiftPlan {
@@ -213,10 +252,14 @@ pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, 
         _ => {}
     }
     let unit = lift.unit;
-    let lightest = || if unit == ExerciseUnit::Plates { gear.nearest(unit, gear.plate_lb) } else { gear.dumbbells().first().copied() };
     let working: Vec<&ProgSet> = last_sets.iter().filter(|s| s.is_working_strength_set()).collect();
     let Some(prev_max) = working.iter().filter_map(|s| s.weight_lb).reduce(f64::max) else {
-        return fresh(lightest().map(|lb| load_of(unit, lb, gear)), "first time: set your baseline");
+        // No history says what the owner can lift, so the load is a guess and says so.
+        let why = match range {
+            Some(r) => format!("first time: a starting guess. Go heavier or lighter until {} reps leave about two in hand", range_text(r)),
+            None => "first time: a starting guess. Go heavier or lighter until it is hard but clean".into(),
+        };
+        return fresh(starting_load(unit, lift.compound, gear, gt).map(|lb| load_of(unit, lb, gear)), &why);
     };
     let Some(load0) = owned_at_or_below(unit, prev_max, gear) else {
         return fresh(None, "nothing in your gear fits this lift");
@@ -226,69 +269,108 @@ pub fn plan_lift(lift: &LiftInput, day: &Day, gear: &Gear, t: &AdaptThresholds, 
         (Some(n), e) => format!("{s} · {e} rep{} easier: {n}", if e == 1 { "" } else { "s" }),
         (None, _) => s,
     };
-    let top: Vec<&&ProgSet> = working.iter().filter(|s| s.weight_lb == Some(prev_max)).collect();
+    let same = |a: f64, b: f64| (a - b).abs() < LOAD_EPS_LB;
+    let at = |lb: f64| -> Vec<&ProgSet> { working.iter().copied().filter(|s| s.weight_lb.is_some_and(|w| same(w, lb))).collect() };
+    let say = |lb: f64| say_load(unit, lb, gear);
+    let top = at(prev_max);
     let min_top = top.iter().map(|s| s.reps).min().unwrap_or(0);
     let best = working.iter().map(|s| epley(s.weight_lb.unwrap_or_default(), s.reps)).fold(0.0, f64::max);
-    let last_reps = |i: usize| last_sets.get(i).or(last_sets.last()).map_or(min_top, |s| s.reps);
+    // The next load is judged on what the sets had in them: a set at RPE 8 had two more reps.
+    let best_cap = working.iter().map(|s| epley(s.weight_lb.unwrap_or_default(), capacity(s))).fold(0.0, f64::max);
+    let last_reps = |i: usize| top.get(i).or(top.last()).map_or(min_top, |s| s.reps);
     let Some(r0) = range else {
         // AMRAP or a timed text: the load holds, the reps are last time's.
         let sets = (0..n).map(|i| SetPlan { load: Some(load_of(unit, load0, gear)), reps: Some(last_reps(i)) }).collect();
         return LiftPlan { sets, range, reason: "match last time".into(), cue: None };
     };
-    let up = gear.next_up(unit, load0);
-    // The stack moves while it has a plate left; a dumbbell lift and a stack at its top are fixed.
-    let movable = unit == ExerciseUnit::Plates && up.is_some();
-    let seq = if movable { vec![r0] } else { band_seq(r0, gt) };
+    let (up, down) = (gear.next_up(unit, load0), gear.next_down(unit, load0));
+    let seq = band_seq(r0, gt);
+    // One set's reps: inside the band, except that a load still being built into (a new plate, a
+    // new pair) keeps its own count under the band's bottom, and that count is never eased.
+    let fit = |want: i32, band: RepRange| -> i32 {
+        let t = want.clamp(band.min.min(want.max(gt.too_heavy_reps)), band.max);
+        (t - ease).max(band.min.min(t))
+    };
+    let set = |load: f64, reps: i32| SetPlan { load: Some(load_of(unit, load, gear)), reps: Some(reps) };
     let plan = |load: f64, band: RepRange, reps: &dyn Fn(usize) -> i32, reason: String| -> LiftPlan {
-        let sets: Vec<SetPlan> = (0..n).map(|i| SetPlan {
-            load: Some(load_of(unit, load, gear)),
-            reps: Some((reps(i).clamp(band.min, band.max) - ease).max(band.min)),
-        }).collect();
-        let cue = if (load - prev_max).abs() > LOAD_EPS_LB { Some(format!("try {}", say_load(unit, load, gear))) }
+        let sets: Vec<SetPlan> = (0..n).map(|i| set(load, fit(reps(i), band))).collect();
+        let cue = if !same(load, prev_max) { Some(format!("try {}", say(load))) }
             else { sets[0].reps.filter(|r| *r > last_reps(0)).map(|r| format!("try {r} reps")) };
         LiftPlan { sets, range: Some(band), reason: with_note(reason), cue }
     };
-    if (load0 - prev_max).abs() > LOAD_EPS_LB {
+    if !same(load0, prev_max) {
         // Last time's weight is not one the owner has (old history, a pair since gone): plan from
         // the owned load under it at the reps its estimated max predicts there.
         let pred = predicted_reps(best, load0);
-        let band = if movable { r0 } else { current_band(&seq, pred) };
-        return plan(load0, band, &|_| pred, format!("{} is not in your gear, so {} at the reps it predicts", say_load(unit, prev_max, gear), say_load(unit, load0, gear)));
+        return plan(load0, current_band(&seq, pred), &|_| pred, format!("{} is not in your gear, so {} at the reps it predicts", say(prev_max), say(load0)));
+    }
+    // Last time was split over two neighbouring loads: a first set tried on the next one (the
+    // step-up below), or the owner's own pyramid. Held, the heavier load takes one more set; not
+    // held, the lighter one takes them all back and builds more reps before the next try.
+    if let Some(d) = down {
+        let under = at(d);
+        if let Some(light) = under.iter().map(|s| s.reps).min() {
+            if min_top < gt.too_heavy_reps.min(r0.min) {
+                return plan(d, current_band(&seq, light + 1), &|_| light + 1,
+                    format!("{} × {min_top} is not there yet, so back to {} for more reps", say(load0), say(d)));
+            }
+            let heavy = (top.len() + 1).min(n);
+            let band = current_band(&seq, if heavy == n { min_top } else { light });
+            let sets = (0..n).map(|i| if i < heavy { set(load0, fit(min_top, band)) } else { set(d, fit(light, band)) }).collect();
+            let (reason, cue) = if heavy == n {
+                (format!("{} × {min_top} held, so every set is at {} today", say(load0), say(load0)), format!("try {} on every set", say(load0)))
+            } else {
+                (format!("{} × {min_top} held, so {heavy} sets at {} today and the rest at {}", say(load0), say(load0), say(d)), format!("try {} on {heavy} sets", say(load0)))
+            };
+            return LiftPlan { sets, range: Some(band), reason: with_note(reason), cue: Some(cue) };
+        }
+        if min_top < gt.too_heavy_reps.min(r0.min) {
+            let pred = predicted_reps(best, d);
+            return plan(d, current_band(&seq, pred), &|_| pred, format!("{} × {min_top} is too heavy for now, so {} at the reps it predicts", say(load0), say(d)));
+        }
     }
     let effort = effort.unwrap_or(p::EffortReading { back_off: false, back_off_reason: String::new(), room_to_progress: true, high_effort: false });
-    let band = if movable { r0 } else { current_band(&seq, min_top) };
+    let band = current_band(&seq, min_top);
     if effort.back_off {
-        let down = gear.next_down(unit, load0);
-        // The stack steps down a plate (Kotlin's PLATES back-off). A dumbbell steps down a pair
-        // only when last time fell under the range; otherwise it keeps the pair and drops a rep.
-        if let Some(d) = down.filter(|_| unit == ExerciseUnit::Plates || min_top < r0.min) {
-            let pred = predicted_reps(best, d);
-            return plan(d, r0, &|_| pred, effort.back_off_reason.clone());
-        }
-        return plan(load0, band, &|i| last_reps(i) - 1, format!("{}, so one rep less at the same weight", effort.back_off_reason));
+        // The load stays (a step down is for a load that is too heavy, above). A set inside the
+        // range gives a rep back; one at its bottom or still under it, where an all-out set is
+        // what a new plate looks like, is matched.
+        let keep = |i: usize| (last_reps(i) - 1).max(band.min.min(last_reps(i)));
+        let why = if (0..n).any(|i| keep(i) < last_reps(i)) { format!("{}, so one rep less at the same weight", effort.back_off_reason) }
+            else { format!("{}: match these reps until they come easier", effort.back_off_reason) };
+        return plan(load0, band, &keep, why);
     }
     let hit_top = min_top >= band.max;
+    if hit_top && effort.room_to_progress && ease > 0 {
+        // An eased day (a deload week, low readiness, the first week back) is no day to step up.
+        return plan(load0, band, &last_reps, "top of the range reached; the step up waits for a full day".into());
+    }
     if hit_top && effort.room_to_progress {
-        if let Some(u) = up {
-            let pred = predicted_reps(best, u);
-            if movable {
-                return plan(u, r0, &|_| pred, "hit top of range".into());
-            }
+        let pred = up.map(|u| predicted_reps(best_cap, u));
+        let next = seq.iter().find(|b| b.min >= band.max && b.max > band.max).copied();
+        if let (Some(u), Some(pred)) = (up, pred) {
             if pred >= gt.min_jump_reps {
-                // A new pair goes back to the first band, or the slot's own range if it is lower.
+                // The next load goes back to the first band, or the slot's own range if it is lower.
                 let base = if gt.bands.get(1).is_some_and(|b| r0.min >= b.min) { gt.bands[0] } else { r0 };
-                return plan(u, base, &|_| pred, format!("hit top of range, and {} × {min_top} predicts {pred} reps at {}",
-                    say_load(unit, load0, gear), say_load(unit, u, gear)));
+                let in_hand = if best_cap > best + 1e-9 { " with reps in hand" } else { "" };
+                return plan(u, base, &|_| pred, format!("hit top of range, and {} × {min_top}{in_hand} predicts {pred} reps at {}", say(load0), say(u)));
+            }
+            if band.max >= gt.step_up_from_reps {
+                // A step too big to predict across (10 lb to 20, two plates to three): the first
+                // set tries it, and the rest go on as they would have (a rep more, in the next
+                // band), so a try that is not logged costs nothing. What it holds decides next
+                // time (above).
+                let rest = next.unwrap_or(band);
+                let sets = (0..n).map(|i| if i == 0 { set(u, gt.min_jump_reps) } else { set(load0, fit(last_reps(i) + 1, rest)) }).collect();
+                let reason = format!("{} × {min_top}, and {} is a big step: try it on set 1 for as many clean reps as you can, then {}", say(load0), say(u), say(load0));
+                return LiftPlan { sets, range: Some(rest), reason: with_note(reason), cue: Some(format!("try {} on set 1", say(u))) };
             }
         }
-        let next = seq.iter().find(|b| b.min >= band.max && b.max > band.max).copied();
-        let why = match up {
-            Some(u) => match predicted_reps(best, u) {
-                r if r < 1 => format!("{} × {min_top} predicts not one rep at {}", say_load(unit, load0, gear), say_load(unit, u, gear)),
-                r => format!("{} × {min_top} predicts {r} at {}", say_load(unit, load0, gear), say_load(unit, u, gear)),
-            },
-            None if unit == ExerciseUnit::Plates => "at the last plate".into(),
-            None => "at your heaviest dumbbell".into(),
+        let why = match (up, pred) {
+            (Some(u), Some(r)) if r < 1 => format!("{} × {min_top} predicts not one rep at {}", say(load0), say(u)),
+            (Some(u), Some(r)) => format!("{} × {min_top} predicts {r} at {}", say(load0), say(u)),
+            _ if unit == ExerciseUnit::Plates => "at the last plate".into(),
+            _ => "at your heaviest dumbbell".into(),
         };
         return match next {
             Some(b) => plan(load0, b, &|i| last_reps(i) + 1, format!("hit top of range; {why}, so the range moves up to {}", range_text(b))),

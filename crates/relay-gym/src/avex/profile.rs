@@ -192,6 +192,9 @@ pub const GOALS: [(&str, &str); 4] = [
     ("lose_weight", "Lose weight"),
     ("general_fitness", "General fitness"),
 ];
+/// The most lifts a day of a plan built here holds ([`crate::splits::cap_lifts`]). The owner,
+/// 2026-12-04: seven on Upper B is one too many; five or six is right.
+pub const MAX_LIFTS_PER_DAY: u32 = 6;
 pub const EXPERIENCE: [(&str, &str); 3] = [("beginner", "Beginner"), ("intermediate", "Intermediate"), ("advanced", "Advanced")];
 
 fn date_of(ms: i64, tz: &TimeZone) -> Date {
@@ -502,6 +505,7 @@ impl Avex {
         params.goal = goal.into();
         params.experience = experience.into();
         params.session_minutes = session_minutes;
+        params.max_lifts = Some(MAX_LIFTS_PER_DAY);
         params.deload = false;
         let mut prefs = old.as_ref().map(|p| p.prefs.clone()).unwrap_or_default();
         prefs.recent = old.iter().flat_map(|p| p.days.iter().flat_map(|d| d.slots.iter().map(|s| s.exercise_id.clone()))).collect();
