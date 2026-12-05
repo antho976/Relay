@@ -24,7 +24,7 @@ const fn line(d: &'static str) -> Shape {
 }
 
 /// Every glyph's name (tests draw each).
-pub const NAMES: [&str; 49] = [
+pub const NAMES: [&str; 50] = [
     "wrench",
     "settings",
     "camera",
@@ -74,6 +74,7 @@ pub const NAMES: [&str; 49] = [
     "trash",
     "phone",
     "palette",
+    "contrast",
 ];
 
 pub fn get(name: &str) -> &'static Glyph {
@@ -127,6 +128,7 @@ pub fn get(name: &str) -> &'static Glyph {
         "trash" => &TRASH,
         "phone" => &PHONE,
         "palette" => &PALETTE,
+        "contrast" => &CONTRAST,
         _ => &BOX,
     }
 }
@@ -194,6 +196,10 @@ const PHONE: Glyph = Glyph {
 /// A painter's board: the look.
 const PALETTE: Glyph = Glyph {
     shapes: &[line("M12 3.500a8.500 8.500 0 1 0 0 17c1.400 0 2-1 2-2c0-1.700 1-2.500 2.500-2.500h1.500a2.500 2.500 0 0 0 2.500-2.500c0-5.500-3.800-10-8.500-10z"), line("M8 10.500h.010M12 7.500h.010M16 10.500h.010")],
+};
+/// A disc half filled: one colour or none (Monochrome).
+const CONTRAST: Glyph = Glyph {
+    shapes: &[line("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z"), Shape { d: "M12 3.5a8.5 8.5 0 0 0 0 17z", fill: true, stroke: false }],
 };
 /// A clock with the arrow going back round it: History (Cardio's top bar).
 const HISTORY: Glyph = Glyph {

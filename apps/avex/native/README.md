@@ -35,7 +35,7 @@ One crate, `crates/avex-rs` (library `avex`, binary `avex-rs`):
 | `haptic.rs` | Which workout moments buzz the phone (Kotlin's `SetLogHapticCues` and `RestTimerHapticCues`), a pure tracker fed after every frame; `Host::haptic` plays it. |
 | `body.rs`, `anatomy.rs` | The body map: Kotlin's front and back figures as path data (`anatomy.rs`, generated from `BodyAnatomy.kt`, its 155 region paths and two outlines unchanged), each region lit by `heat` (faint to the accent by sets over the busiest muscle's), and "less ⟶ more sets". |
 | `train.rs` | Train (Relay design 52, page 1, frame A: design 48's layout A without the coach section and "Different day"): the answer, the red key, the week, the two readings (Last workout with its PR tag and volume bars), Recent, and the bell with its count. Since 2026-12-05 (the owner's notes): under the title only the plan's line, the reason said only when it changes the day (`today::said_of`: unwell, easing back, low readiness, a sore muscle, a deload); a Recent row leads with a small figure, the half of the body the workout trained most lit by its sets (`body::badge`, from `Avex::session_lift_sets`), with the day in its second line ("Yesterday · 38 min · 6 lifts · 14 sets"); "ALL HISTORY" sits at the Recent heading's right. |
-| `notify.rs` | The notifications feed behind Train's bell (the Kotlin app's page, holding what Train's coach section held): Needs you (the check-in), Coach · this week (changes with Undo, days left or outcome, the hold reason, the gear advice, the block's meter, the way into the Coach page), Cardio · planned. `groups` words it, `waiting` is the bell's count, `page` draws it. |
+| `notify.rs` | The notifications feed behind Train's bell (the Kotlin app's page, holding what Train's coach section held), one list since 2026-12-05 with no section headings (`feed`): the check-in, the coach's changes (Undo, days left or outcome, the hold reason), the gear advice, the cardio planned, then the block's meter and the way into the Coach page; the line under the title counts what needs you and the coach's changes. `groups` words it, `waiting` is the bell's count, `page` draws it. |
 | `profile.rs`, `lift.rs`, `photo_view.rs`, `photos.rs`, `settings.rs` | Profile (stage 7, below): the tab and its four lenses, the Log and pose sheets; one lift's page; a photo full screen and then and now; the photos' decoder (JPEG by `jpeg-decoder`, PNG, EXIF orientation, demo placeholders); Settings with its sheets and confirms. |
 | `cardio.rs`, `cardio_log.rs`, `cardio_page.rs` | The Cardio tab (stage 5): Week and Progress, the log sheet (new, edit, delete), and one session's page. Below. |
 | `academy.rs`, `sketch.rs`, `sketches.rs`, `figures.rs` | The Academy (stage 6): the tab as the old app's hub and the reader; the drawings' grammar, each lesson's drawing and thumbnail, the figures inside the lessons. Below. |
@@ -184,8 +184,10 @@ the store's own `run_weekly_pass` at 07:00 each Monday.
 - Train: today's answer is `Avex::today`'s (headline, reason, its second line, the deload's line),
   the red key, the week, the two readings (Last workout with its PR tag and volume bars), Recent,
   and the bell at the top right with its count (design 52; `train.rs`).
-- The bell's feed (`notify.rs`) holds what Train's coach section held: Needs you (the check-in),
-  Coach · this week, Cardio · planned. A change no workout has trained yet offers Undo; once
+- The bell's feed (`notify.rs`) holds what Train's coach section held, as one list since
+  2026-12-05 (the owner: "I don't like the fact that notifications are separated in sections"; no
+  headings, `notify::feed` orders it): the check-in, the coach's changes and gear advice, the
+  cardio planned, then the block and the way into the Coach page. A change no workout has trained yet offers Undo; once
   trained it shows the days left of its 14; settled or undone, its outcome (Held, On watch, Put
   back, Not followed). Undo answers with a snackbar ("Undone: …", with "Put back" when the store can
   redo it); a refusal says so in the snackbar. The bell counts the check-in while it is due and
@@ -362,7 +364,12 @@ window reads nothing again.
   `accent_from_icon`), none synced; written back after an import, which clears settings. The
   icon: one `.icon.<key>` activity-alias each, `Rs` enabled; `AvexActivity.setIcon` keeps the
   pick and `LauncherIcons.java` swaps aliases in `onStop` after `onUserLeaveHint`, as the Kotlin
-  app's AppIconManager. Step: `appearance`; tests: `flows_appearance.rs`.
+  app's AppIconManager. Step: `appearance`; tests: `flows_appearance.rs`. Since 2026-12-05 the
+  page is Settings' own style (the owner: "appearance has a different style from the rest? rounded
+  box pick one style for all the app ... feels too big compared to the name"): no cards round the
+  swatches or the switches, the custom colour and the two switches are rows in Settings' shape
+  (icon, name over a mono line, chevron or `kit::switch`), and only the preview keeps a tile, at
+  the key's radius and smaller. Do not put a 12-radius surface card round passive content again.
 - **Android**: `AvexActivity.takePhoto` (`ActivityResultContracts.TakePicture` into
   `files/progress_photos/cam-*.jpg` through a FileProvider limited to that folder; no CAMERA
   permission, since the app declares none), `pickPhoto` (`PickVisualMedia`, images only; no storage
