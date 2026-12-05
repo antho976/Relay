@@ -624,6 +624,38 @@ fn the_rack_shows_owned_pairs_the_gaps_between_and_the_size_advised() {
 }
 
 #[test]
+fn a_pair_tapped_on_the_rack_is_removed_and_undo_puts_it_back() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    let step = |a: &mut App, now: &mut u64, s: &str| {
+        a.script(s).unwrap();
+        for _ in 0..3 {
+            settle(a, now);
+        }
+    };
+    a.open_gear();
+    settle(&mut a, &mut now);
+    settle(&mut a, &mut now);
+    assert_eq!(data(&a).gear.dumbbells(), [10.0, 20.0]);
+    assert!(!a.ui.marks.iter().any(|m| m.0 == "pair-remove"), "nothing picked: no Remove");
+    // A pair not owned is not a tap; an owned one picks it and shows Remove.
+    assert!(!a.ui.marks.iter().any(|m| m.0 == "pair:15"));
+    step(&mut a, &mut now, "tap:pair:20");
+    assert_eq!(a.gear.as_ref().unwrap().picked, Some(20.0));
+    step(&mut a, &mut now, "tap:pair-remove");
+    assert_eq!(data(&a).gear.dumbbells(), [10.0]);
+    assert_eq!(a.gear.as_ref().unwrap().picked, None);
+    let sn = a.snack.clone().expect("said, with Undo");
+    assert_eq!(sn.text, "Removed the 20 lb pair");
+    assert_eq!(sn.undo_profile, Some(crate::profile::Undo::Pair(20.0)));
+    step(&mut a, &mut now, "tap:undo");
+    assert_eq!(data(&a).gear.dumbbells(), [10.0, 20.0]);
+    // Tapping the picked pair again lets it go.
+    step(&mut a, &mut now, "tap:pair:10");
+    step(&mut a, &mut now, "tap:pair:10");
+    assert_eq!(a.gear.as_ref().unwrap().picked, None);
+}
+
+#[test]
 fn back_from_gear_returns_where_it_was_opened() {
     let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
     // From Settings.

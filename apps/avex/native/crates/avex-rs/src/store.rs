@@ -148,6 +148,8 @@ pub enum Cmd {
     StackPlates(Option<u32>),
     /// A dumbbell pair added by hand.
     AddPair(f64),
+    /// Gear: the pair at this weight is no longer owned.
+    RemovePair(f64),
     /// A page of the coach's record from this week back (answered with [`Reply::Record`]).
     Record(Option<String>),
     /// Log a cardio session (stage 5).
@@ -1043,6 +1045,7 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
         Cmd::AddHoliday(from, to) => a.add_holiday(*from, *to, when.now).map(|_| ()).map_err(|e| format!("The holiday was not set: {}", words(e))),
         Cmd::RemoveHoliday(id) => a.remove_holiday(*id, when.now).map_err(|e| e.to_string()),
         Cmd::AddPair(lb) => a.add_dumbbells(*lb, when.now).map_err(|e| format!("The pair was not added: {e}")),
+        Cmd::RemovePair(lb) => a.remove_dumbbells(*lb, when.now).map_err(|e| format!("The pair was not removed: {e}")),
         Cmd::Stall(d) => {
             std::thread::sleep(*d);
             Ok(())

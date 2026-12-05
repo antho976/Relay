@@ -2362,6 +2362,12 @@ impl App {
             for c in gear_out.cmds.drain(..) {
                 self.send(c);
             }
+            // A pair removed: said, with Undo (adding it puts it back).
+            if let Some(lb) = gear_out.removed.take() {
+                self.send(Cmd::RemovePair(lb));
+                let text = format!("Removed the {} lb pair", relay_gym::units::trim_decimal(lb));
+                self.snack = Some(Snack { text, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Pair(lb)), until_ms: now_ms + SNACK_MS });
+            }
             if let Some(id) = gear_out.lesson.take() {
                 self.open_lesson(&id, crate::academy::From::Gear);
             } else if gear_out.back {
@@ -2664,7 +2670,7 @@ impl App {
             }
         }
         // The coach's snackbar, over Train, the feed and the Coach page.
-        if (tabs || on_feed || on_coach || on_history || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && let Some(sn) = self.snack.clone() {
+        if (tabs || on_feed || on_coach || on_history || on_gear || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && let Some(sn) = self.snack.clone() {
             if now_ms >= sn.until_ms {
                 self.snack = None;
             } else {
@@ -2863,6 +2869,7 @@ fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
                 crate::profile::Undo::Photo(id) => Cmd::RestorePhoto(*id),
                 crate::profile::Undo::Settings(list) => Cmd::Settings(list.clone()),
                 crate::profile::Undo::Holiday(a, b) => Cmd::AddHoliday(*a, *b),
+                crate::profile::Undo::Pair(lb) => Cmd::AddPair(*lb),
             });
         }
     }

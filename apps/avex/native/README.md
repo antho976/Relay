@@ -321,6 +321,10 @@ window reads nothing again.
   into `<data>/progress_photos/` (`photos::bring_in`, refusing what is not JPEG or PNG), decoded on
   their own threads, shrunk to 900 px. Photos never leave the phone: nothing sends or shares them.
 - **Gear** (`gear.rs`, the wrench on Profile, or Settings): the rack, the stack and the advice.
+  A pair can be removed since 2026-12-05 (the owner's request): a tap on an owned pair picks it
+  (underlined), its row with Remove shows under the rack, and Remove takes every pair of that
+  weight off (`Avex::remove_dumbbells`, a stamped soft delete so it syncs), said by the snackbar
+  with Undo (`Undo::Pair`, which adds it back). Nothing asks first: Undo is the way back.
   The Hidden list left it for Settings on 2026-12-05 (the owner: "hidden exercise shouldn't be in a
   gear but in settings").
 - **Settings** (`settings.rs`, the cog): an index of categories, each a row with its summary:

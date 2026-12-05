@@ -360,6 +360,16 @@ impl Avex {
         Ok(())
     }
 
+    /// The Gear page's "Remove": the pairs at `lb` are no longer owned (the row is kept, marked
+    /// deleted, so the change syncs and [`Self::add_dumbbells`] brings it back). A weight not owned
+    /// is refused.
+    pub fn remove_dumbbells(&mut self, lb: f64, now: i64) -> Result<()> {
+        let n = self.conn.prepare_cached(&format!("UPDATE dumbbell SET deleted = 1, {} WHERE deleted = 0 AND ABS(weight_lb - ?1) < ?3", stamp("?2")))?
+            .execute(params![lb, now, LOAD_EPS_LB])?;
+        if n == 0 { return invalid("That pair is not on the rack"); }
+        Ok(())
+    }
+
     /// The stack's height in plates (`stack_plates`); `None` writes it back to unset (an empty value,
     /// which `gear()` reads as unset), since a setting row is never erased.
     pub fn set_stack_plates(&mut self, plates: Option<u32>, now: i64) -> Result<()> {
@@ -731,6 +741,24 @@ mod tests {
         a.set_stack_plates(None, 3_001).unwrap();
         assert_eq!(a.gear().unwrap().stack_plates, None);
         assert!(a.set_stack_plates(Some(0), 3_002).is_err());
+    }
+
+    #[test]
+    fn a_pair_is_removed_from_the_rack_and_added_back() {
+        let mut a = Avex::open_in_memory().unwrap();
+        a.add_dumbbells(20.0, 1_000).unwrap();
+        a.remove_dumbbells(20.0, 2_000).unwrap();
+        assert_eq!(a.gear().unwrap().dumbbells(), [10.0], "both 20 lb pairs are off the rack");
+        let (deleted, at): (bool, i64) = a.conn.query_row("SELECT deleted, updated_at FROM dumbbell WHERE weight_lb = 20", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert!(deleted && at == 2_000, "kept as a stamped row, so the change syncs");
+        assert!(matches!(a.remove_dumbbells(20.0, 2_001), Err(crate::avex::AvexError::Invalid(_))), "not on the rack");
+        assert!(matches!(a.remove_dumbbells(35.0, 2_002), Err(crate::avex::AvexError::Invalid(_))));
+        a.add_dumbbells(20.0, 3_000).unwrap();
+        assert_eq!(a.gear().unwrap().dumbbells(), [10.0, 20.0], "added back");
+        // The last pair can go too: the rack is empty, not refused.
+        a.remove_dumbbells(10.0, 4_000).unwrap();
+        a.remove_dumbbells(20.0, 4_001).unwrap();
+        assert!(a.gear().unwrap().dumbbells().is_empty());
     }
 
     /// Avex RS's home warm-up: plain movement for the day's muscles, then the first lift's ramp

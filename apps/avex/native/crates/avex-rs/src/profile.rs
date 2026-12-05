@@ -73,6 +73,8 @@ pub enum Undo {
     Settings(Vec<relay_gym::avex::SettingEdit>),
     /// A holiday just taken away: its first and last day.
     Holiday(Date, Date),
+    /// A dumbbell pair just removed from the rack: its weight.
+    Pair(f64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
