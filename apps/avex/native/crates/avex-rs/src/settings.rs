@@ -50,6 +50,19 @@ pub enum Sheet {
     Holidays(jiff::civil::Date, i64),
     /// What is left out of the plan, as it is being set: the legs, the core.
     LeaveOut(SkipFor, SkipFor),
+    /// The lifts hidden from swaps, each with "Show again".
+    Hidden,
+    /// Your data ▸ Export: the files that can be written.
+    Export,
+    /// Your data ▸ Delete: a kind's rows, or everything.
+    Delete,
+}
+
+impl Sheet {
+    /// A list whose rows act at once: no Save key under it.
+    fn is_list(&self) -> bool {
+        matches!(self, Sheet::Effort | Sheet::Hidden | Sheet::Export | Sheet::Delete)
+    }
 }
 
 /// A category of the index: each opens its own page.
@@ -95,9 +108,9 @@ impl Cat {
     fn icon(self) -> &'static str {
         match self {
             Cat::Training => "dumbbell",
-            Cat::Workout => "history",
+            Cat::Workout => "timer",
             Cat::Cardio => "pulse",
-            Cat::Phone => "bell",
+            Cat::Phone => "phone",
             Cat::Server => "swap",
             Cat::Data => "note",
         }
@@ -294,6 +307,7 @@ pub fn rows(d: &ProfileData, phone: Option<Phone>, health: Option<&relay_gym::he
             ("Session length", length),
             ("Goal and experience", format!("{} · {}", goal_word(&s.goal), exp_word(&s.experience))),
             ("Leave out", leave_out_words(&s.skips)),
+            ("Hidden lifts", hidden_words(&d.hidden)),
             ("Holidays", holidays_words(&d.holidays, d.today)),
         ]),
         ("In a workout", vec![
@@ -315,6 +329,39 @@ pub fn rows(d: &ProfileData, phone: Option<Phone>, health: Option<&relay_gym::he
             ("Old Avex backup", import),
         ]),
     ]
+}
+
+/// The Hidden lifts row: "None", "DB Fly", "3 left out of swaps".
+pub fn hidden_words(h: &[(String, String)]) -> String {
+    match h {
+        [] => "None".into(),
+        [one] => one.1.clone(),
+        many => format!("{} left out of swaps", many.len()),
+    }
+}
+
+/// A row's drawn icon, by its name.
+fn row_icon(name: &str) -> &'static str {
+    match name {
+        "Name" => "person",
+        "Week" => "calendar",
+        "Session length" => "clock",
+        "Goal and experience" => "target",
+        "Leave out" => "minus-circle",
+        "Hidden lifts" => "eye-off",
+        "Holidays" => "sun",
+        "Effort" => "gauge",
+        "Rest" => "timer",
+        "Rest alert" => "bell",
+        "Warm-up" => "flame",
+        "Weekly goal" => "flag",
+        "Heart rate" => "heart",
+        "Reminder" => "bell",
+        "Health Connect" => "pulse",
+        "Notifications" => "phone",
+        "Alarms" => "alarm",
+        _ => "note",
+    }
 }
 
 /// The Leave out row: "Nothing", "Legs this week", "Legs this week · Core for good".
@@ -398,21 +445,42 @@ fn nav_row(cx: &mut Ctx, y: f32, icon: &'static str, name: &str, summary: &str, 
     (rh, cx.tap(rx, y, rw, rh))
 }
 
-/// A setting's row: its name over its mono value; quieter when it opens nothing. Returns its
-/// height and whether it was tapped.
-fn value_row(cx: &mut Ctx, y: f32, name: &str, value: &str, tappable: bool, mark: &str) -> (f32, bool) {
-    let ns = ty::t_m().size_to(15.5);
+/// What a setting's row ends with.
+#[derive(Clone, Copy, PartialEq)]
+enum Trail {
+    /// Nothing: the row is read, not tapped.
+    Read,
+    /// A chevron: it opens a sheet or a page.
+    Open,
+    /// A switch: the tap turns it.
+    Switch(bool),
+}
+
+/// A setting's row, in the index's own shape: its drawn icon, its name over its mono value, and
+/// what a tap does at its right; quieter when it opens nothing. Returns its height and whether it
+/// was tapped.
+fn value_row(cx: &mut Ctx, y: f32, icon: &'static str, name: &str, value: &str, trail: Trail, mark: &str) -> (f32, bool) {
+    let ns = ty::t_m().size_to(16.0);
     let vs = ty::lab_s();
-    let rh = ns.lh() + 4.0 + vs.lh() + 22.0;
+    let rh = ns.lh() + 4.0 + vs.lh() + 24.0;
     let (rx, rw) = (X - 12.0, W + 24.0);
+    let tappable = trail != Trail::Read;
     if tappable && cx.pressed(rx, y, rw, rh) {
         cx.c.rect(rx, y, rw, rh, t::KEY_R, t::WASH);
     }
-    let ty0 = y + 11.0;
-    cx.c.text(name, X, ty0, if tappable { ns } else { ns.color(t::MUTED) });
-    cx.c.text_fit(&upper(value), X, ty0 + ns.lh() + 4.0, W, vs);
-    if !tappable {
-        return (rh, false);
+    let (tx, ty0) = (X + 40.0, y + 12.0);
+    cx.c.icon(icon, X + 11.0, y + rh / 2.0, 20.0, if tappable { t::MUTED } else { t::DIM });
+    let room = match trail {
+        Trail::Switch(_) => kit::SWITCH_W + 12.0,
+        Trail::Read => 0.0,
+        _ => 28.0,
+    };
+    cx.c.text_fit(name, tx, ty0, W - 40.0 - room, if tappable { ns } else { ns.color(t::MUTED) });
+    cx.c.text_fit(&upper(value), tx, ty0 + ns.lh() + 4.0, W - 40.0 - room, vs);
+    match trail {
+        Trail::Read => return (rh, false),
+        Trail::Open => cx.c.icon("chevron-right", X + W - 8.0, y + rh / 2.0, 18.0, t::CAP),
+        Trail::Switch(on) => kit::switch(cx, X + W - kit::SWITCH_W, y + (rh - kit::SWITCH_H) / 2.0, on),
     }
     cx.mark(mark, rx, y, rw, rh);
     (rh, cx.tap(rx, y, rw, rh))
@@ -434,21 +502,15 @@ fn reset_row(cx: &mut Ctx, y: f32, words: &str, what: &str, mark: &str) -> (f32,
     (rh, cx.tap(rx, y, rw, rh))
 }
 
-/// A group's heading.
-fn heading(cx: &mut Ctx, y: f32, words: &str) -> f32 {
-    let hs = ty::lab_l();
-    cx.c.text(&upper(words), X, y, hs);
-    hs.lh() + 8.0
-}
-
 /// The category whose page holds a row's mark (`set:rest`, `sync:take`, `export:…`).
 pub fn cat_of(mark: &str) -> Option<Cat> {
     Some(match mark {
-        "set:name" | "set:week" | "set:session-length" | "set:goal-and-experience" | "set:leave-out" | "set:holidays" => Cat::Training,
+        "set:name" | "set:week" | "set:session-length" | "set:goal-and-experience" | "set:leave-out" | "set:hidden-lifts" | "set:holidays" => Cat::Training,
+        m if m.starts_with("show:") => Cat::Training,
         "set:effort" | "set:rest" | "set:rest-alert" | "set:warm-up" => Cat::Workout,
         "set:weekly-goal" | "set:heart-rate" => Cat::Cardio,
         "set:reminder" | "set:health-connect" | "set:notifications" | "set:alarms" => Cat::Phone,
-        "set:old-avex-backup" | "set:store" | "erase" => Cat::Data,
+        "set:old-avex-backup" | "set:store" | "erase" | "data:export" | "data:delete" => Cat::Data,
         m if m.starts_with("export:") || m.starts_with("clear:") => Cat::Data,
         m if m.starts_with("sync:") => Cat::Server,
         _ => return None,
@@ -517,6 +579,18 @@ pub fn gear_summary(g: &relay_gym::gear::Gear) -> String {
 }
 
 /// The page: the index, or the category open. Returns its height.
+/// The sheet that holds a row's mark, when it is in one: Your data's Export and Delete lists, the
+/// Hidden lifts. Tests and shots reach those rows by name ([`crate::app::App::reveal`]).
+pub fn sheet_of(mark: &str) -> Option<Sheet> {
+    match mark {
+        "erase" => Some(Sheet::Delete),
+        m if m.starts_with("export:") => Some(Sheet::Export),
+        m if m.starts_with("clear:") => Some(Sheet::Delete),
+        m if m.starts_with("show:") => Some(Sheet::Hidden),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn page(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, phone: Option<Phone>, health: Option<&relay_gym::health::Access>, server: Option<&crate::sync::View>, notice: Option<&str>, out: &mut Out) -> f32 {
     let mut y = cx.c.inset_top + 4.0;
@@ -569,7 +643,7 @@ fn index(cx: &mut Ctx, d: &ProfileData, l: &mut Local, phone: Option<Phone>, ser
             if tap {
                 out.gear = true;
             }
-            let (h, tap) = nav_row(cx, y, "image", "Appearance", &l.look.clone(), "cat:appearance");
+            let (h, tap) = nav_row(cx, y, "palette", "Appearance", &l.look.clone(), "cat:appearance");
             y += h;
             if tap {
                 out.appearance = true;
@@ -606,7 +680,14 @@ fn category(cx: &mut Ctx, c: Cat, d: &ProfileData, l: &mut Local, phone: Option<
             _ => p.exact_alarms,
         })) && !(name == "Health Connect" && health.is_none_or(|h| !h.available));
         let key = format!("set:{}", name.to_lowercase().replace(' ', "-"));
-        let (h, tap) = value_row(cx, y, name, &value, tappable, &key);
+        let trail = match name {
+            _ if !tappable => Trail::Read,
+            "Hidden lifts" if d.hidden.is_empty() => Trail::Read,
+            "Rest alert" => Trail::Switch(d.settings.rest_alert),
+            "Warm-up" => Trail::Switch(d.settings.warmup_on),
+            _ => Trail::Open,
+        };
+        let (h, tap) = value_row(cx, y, row_icon(name), name, &value, trail, &key);
         y += h;
         if tap {
             l.error = None;
@@ -728,61 +809,62 @@ fn clear_words(k: ClearKind, n: u32) -> (&'static str, String) {
     }
 }
 
-/// Your data: the exports, the import, the store, a delete per kind and "Erase everything".
+/// Your data: one row to export, one to import, one to delete (each list opens as a sheet), then
+/// where the store is.
 fn data_page(cx: &mut Ctx, d: &ProfileData, l: &mut Local, mut y: f32, out: &mut Out) -> f32 {
-    y += heading(cx, y, "Export");
-    for k in ExportKind::ALL {
-        let (name, what) = export_words(k, d);
-        let key = format!("export:{}", name.to_lowercase().replace(' ', "-"));
-        // A file of headers only is not offered: the row reads "None yet", as a delete row does.
-        let some = export_rows(k, d) > 0;
-        let (h, tap) = value_row(cx, y, name, if some { &what } else { "None yet" }, some, &key);
-        if some {
-            cx.c.icon("arrow-down", X + W - 8.0, y + h / 2.0, 18.0, t::CAP);
-        }
-        y += h;
-        if tap {
-            out.export = Some(k);
-        }
-    }
-    let cap = ty::b_s().size_to(13.5).color(t::MUTED);
-    y += 4.0 + cx.c.para("Each is saved where you pick. CSV opens in any spreadsheet.", X, y + 4.0, W, cap, 2) + 30.0;
-    y += heading(cx, y, "Bring in");
     let all = rows(d, None, None);
     let mine = all.into_iter().find(|(g, _)| *g == "Your data").map(|(_, r)| r).unwrap_or_default();
-    let store = mine.iter().find(|(n, _)| *n == "Store").map(|(_, v)| v.clone()).unwrap_or_default();
-    for (name, value) in mine.into_iter().filter(|(n, _)| *n == "Old Avex backup") {
-        let key = format!("set:{}", name.to_lowercase().replace(' ', "-"));
-        let (h, tap) = value_row(cx, y, name, &value, true, &key);
-        y += h;
-        if tap {
-            open_row(name, d, l, out);
-        }
-    }
-    y += 30.0;
-    y += heading(cx, y, "Delete");
-    for k in ClearKind::ALL {
-        let n = count(d, k);
-        let (name, what) = clear_words(k, n);
-        let key = format!("clear:{}", name.to_lowercase().replace(' ', "-"));
-        let (h, tap) = value_row(cx, y, name, if n == 0 { "None" } else { &what }, n > 0, &key);
-        y += h;
-        if tap {
-            l.confirm = Some(Confirm::Clear(k, n));
-        }
-    }
-    y += 4.0 + cx.c.para("A copy of the store is kept on this phone before anything goes.", X, y + 4.0, W, cap, 2) + 26.0;
-    let (h, tap) = reset_row(cx, y, "Erase everything", "Every workout, setting, photo and the program. Avex RS starts again from its first page.", "erase");
+    let of = |n: &str| mine.iter().find(|(k, _)| *k == n).map(|(_, v)| v.clone()).unwrap_or_default();
+    let (w, c) = (count(d, ClearKind::Workouts), count(d, ClearKind::Cardio));
+    let (h, tap) = value_row(cx, y, "export", "Export", "A backup, or a spreadsheet of a kind", Trail::Open, "data:export");
     y += h;
     if tap {
-        l.confirm = Some(Confirm::Erase);
+        l.sheet = Some(Sheet::Export);
+    }
+    let brought = if d.settings.imported.is_some() { of("Old Avex backup") } else { "From an old Avex backup".into() };
+    let (h, tap) = value_row(cx, y, "import", "Import", &brought, Trail::Open, "set:old-avex-backup");
+    y += h;
+    if tap {
+        open_row("Old Avex backup", d, l, out);
+    }
+    let (h, tap) = value_row(cx, y, "trash", "Delete", &format!("{} · {c} cardio · or everything", plural(w, "workout")), Trail::Open, "data:delete");
+    y += h;
+    if tap {
+        l.sheet = Some(Sheet::Delete);
     }
     y += 36.0;
     let vs = ty::lab_s();
-    cx.c.text_fit(&upper(&format!("Store · {store}")), X, y, W, vs);
+    cx.c.text_fit(&upper(&format!("Store · {}", of("Store"))), X, y, W, vs);
     y += vs.lh() + 6.0;
     cx.c.text(&upper(&format!("Avex RS {VERSION}")), X, y, vs);
     y + vs.lh()
+}
+
+/// A row of a list sheet: its name over its mono line, a drawn mark at its right when a tap does
+/// something. Returns its height and whether it was tapped.
+#[allow(clippy::too_many_arguments)]
+fn sheet_row(cx: &mut Ctx, x: f32, y: f32, w: f32, name: &str, line: &str, icon: Option<&'static str>, mark: &str) -> (f32, bool) {
+    let ns = ty::t_m().size_to(16.0);
+    let vs = ty::lab_s();
+    let rh = ns.lh() + 4.0 + vs.lh() + 20.0;
+    let Some(icon) = icon else {
+        cx.c.text_fit(name, x + 8.0, y + 10.0, w - 16.0, ns.color(t::MUTED));
+        cx.c.text_fit(&upper(line), x + 8.0, y + 10.0 + ns.lh() + 4.0, w - 16.0, vs);
+        return (rh, false);
+    };
+    if cx.pressed(x, y, w, rh) {
+        cx.c.rect(x, y, w, rh, t::KEY_R, t::WASH);
+    }
+    cx.c.text_fit(name, x + 8.0, y + 10.0, w - 52.0, ns);
+    cx.c.text_fit(&upper(line), x + 8.0, y + 10.0 + ns.lh() + 4.0, w - 52.0, vs);
+    cx.c.icon(icon, x + w - 18.0, y + rh / 2.0, 18.0, t::CAP);
+    cx.mark(mark, x, y, w, rh);
+    (rh, cx.tap(x, y, w, rh))
+}
+
+/// A list sheet's row height ([`sheet_row`]).
+fn sheet_row_h() -> f32 {
+    ty::t_m().size_to(16.0).lh() + 4.0 + ty::lab_s().lh() + 20.0
 }
 
 /// "This phone: 412 workouts · 30 cardio · last 28 Nov".
@@ -888,6 +970,7 @@ fn open_row(name: &str, d: &ProfileData, l: &mut Local, out: &mut Out) {
         "Session length" => l.sheet = Some(Sheet::Length(s.session_minutes)),
         "Goal and experience" => l.sheet = Some(Sheet::Goal(s.goal.clone(), s.experience.clone())),
         "Leave out" => l.sheet = Some(Sheet::LeaveOut(s.skips.legs, s.skips.core)),
+        "Hidden lifts" => l.sheet = Some(Sheet::Hidden),
         "Effort" => l.sheet = Some(Sheet::Effort),
         "Rest" => l.sheet = Some(Sheet::Rest(s.rest_compound, s.rest_isolation)),
         "Rest alert" => out.cmds.push(Cmd::Setting(SettingEdit::RestAlert(!s.rest_alert))),
@@ -995,9 +1078,13 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
         Sheet::Reminder(_) => ("Reminder", 230.0),
         Sheet::Holidays(..) => ("Holidays", 186.0 + 52.0 * d.holidays.len() as f32),
         Sheet::LeaveOut(..) => ("Leave out", 232.0),
+        Sheet::Hidden => ("Hidden lifts", 52.0 * d.hidden.len().max(1) as f32 + 44.0),
+        Sheet::Export => ("Export", ExportKind::ALL.len() as f32 * sheet_row_h() + 44.0),
+        Sheet::Delete => ("Delete", (ClearKind::ALL.len() + 1) as f32 * sheet_row_h() + 62.0),
     };
     let err_h = if l.error.is_some() { 44.0 } else { 0.0 };
-    let h = 22.0 + hs.lh() + 16.0 + body_h + err_h + 70.0 + 24.0;
+    let key_h = if sh.is_list() { 0.0 } else { 70.0 };
+    let h = 22.0 + hs.lh() + 16.0 + body_h + err_h + key_h + 24.0;
     let top = crate::workout::sheet_frame(cx, h, bottom, 1.0);
     let mut y = top + 22.0;
     cx.c.text(&upper(title), x + 8.0, y, hs);
@@ -1221,6 +1308,77 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
                 l.sheet = Some(Sheet::LeaveOut(picked[0], picked[1]));
             }
         }
+        Sheet::Hidden => {
+            // Each lift hidden from swaps with "Show again" (the row is the tap); it leaves the
+            // list at once, and the sheet closes with the last one.
+            let ns = ty::t_m().size_to(16.0);
+            let key = ty::t_s().size_to(14.0);
+            for (id, name) in &d.hidden {
+                let kh = key.lh() + 14.0;
+                let kw = cx.c.measure("Show again", key) + 26.0;
+                cx.c.text_fit(name, x + 8.0, y + (52.0 - ns.lh()) / 2.0, w - kw - 24.0, ns);
+                let (_, tapped) = kit::pill(cx, x + w - 8.0, y + (52.0 - kh) / 2.0, "Show again", key);
+                cx.mark(format!("show:{id}"), x, y, w, 52.0);
+                if tapped || cx.tap(x, y, w, 52.0) {
+                    out.cmds.push(Cmd::ShowAgain(id.clone()));
+                    if d.hidden.len() == 1 {
+                        l.sheet = None;
+                    }
+                }
+                y += 52.0;
+            }
+            if d.hidden.is_empty() {
+                cx.c.text("None hidden", x + 8.0, y + (52.0 - ns.lh()) / 2.0, ns.color(t::MUTED));
+                y += 52.0;
+            }
+            cx.c.para("A lift you hide from a swap list stays out of swaps until you show it again.", x + 8.0, y + 6.0, w - 16.0, cap, 2);
+            y += 44.0;
+        }
+        Sheet::Export => {
+            for k in ExportKind::ALL {
+                let (name, what) = export_words(k, d);
+                let key = format!("export:{}", name.to_lowercase().replace(' ', "-"));
+                // A file of headers only is not offered: the row reads "None yet".
+                let some = export_rows(k, d) > 0;
+                let (h, tap) = sheet_row(cx, x, y, w, name, if some { &what } else { "None yet" }, some.then_some("arrow-down"), &key);
+                y += h;
+                if tap {
+                    out.export = Some(k);
+                    l.sheet = None;
+                }
+            }
+            cx.c.para("Each is saved where you pick. CSV opens in any spreadsheet.", x + 8.0, y + 6.0, w - 16.0, cap, 2);
+            y += 44.0;
+        }
+        Sheet::Delete => {
+            for k in ClearKind::ALL {
+                let n = count(d, k);
+                let (name, what) = clear_words(k, n);
+                let key = format!("clear:{}", name.to_lowercase().replace(' ', "-"));
+                let (h, tap) = sheet_row(cx, x, y, w, name, if n == 0 { "None" } else { &what }, (n > 0).then_some("chevron-right"), &key);
+                y += h;
+                if tap {
+                    l.confirm = Some(Confirm::Clear(k, n));
+                    l.sheet = None;
+                }
+            }
+            // Everything, in the accent: the one that starts the app over.
+            let rh = sheet_row_h();
+            if cx.pressed(x, y, w, rh) {
+                cx.c.rect(x, y, w, rh, t::KEY_R, t::WASH);
+            }
+            let ns = ty::t_m().size_to(16.0).color(t::accent());
+            cx.c.text("Erase everything", x + 8.0, y + 10.0, ns);
+            cx.c.text_fit(&upper("Every workout, setting, photo and the program"), x + 8.0, y + 10.0 + ns.lh() + 4.0, w - 16.0, ty::lab_s());
+            cx.mark("erase", x, y, w, rh);
+            if cx.tap(x, y, w, rh) {
+                l.confirm = Some(Confirm::Erase);
+                l.sheet = None;
+            }
+            y += rh;
+            cx.c.para("Each asks first, and a copy of the store is kept on this phone before anything goes.", x + 8.0, y + 8.0, w - 16.0, cap, 2);
+            y += 62.0;
+        }
         Sheet::Holidays(from, days) => {
             // The ones set, each with Remove (the row is the tap).
             let ns = ty::t_m().size_to(16.0);
@@ -1288,8 +1446,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
         y += cx.c.para(e, x + 8.0, y, w - 16.0, ty::b_m().color(t::accent()), 2) + 14.0;
     }
     y += 10.0;
-    let effort = matches!(l.sheet, Some(Sheet::Effort));
-    if !effort && l.sheet.is_some() {
+    if l.sheet.as_ref().is_some_and(|s| !s.is_list()) {
         let (kw, alt) = match &second {
             Some(_) => ((w - 8.0) / 2.0, true),
             None => (w, false),
@@ -1372,7 +1529,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             }
         }
     }
-    if l.sheet.is_some() && crate::workout::outside(cx, [0.0, top, WIDTH, 3000.0]) {
+    if l.sheet.is_some() && crate::workout::sheet_out(cx, top) {
         l.sheet = None;
         l.error = None;
         typed.clear();

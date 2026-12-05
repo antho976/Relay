@@ -88,6 +88,10 @@ pub struct Ui {
     covered_last: bool,
     /// When the finger now down came down, on [`crate::clock::now_ns`] (for a long press).
     down_ns: u64,
+    /// The sheet on screen is being pulled down by its grab bar: how far, in units.
+    pub sheet_pull: f32,
+    /// The pulled sheet was let go far or fast enough to close: its page takes this.
+    pub sheet_closed: bool,
     /// The layer being drawn now ([`layer`]).
     pub layer: u8,
     /// This frame's named controls and where they are (screen units): tests and shots tap them

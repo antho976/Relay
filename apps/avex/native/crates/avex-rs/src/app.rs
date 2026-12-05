@@ -602,10 +602,17 @@ impl App {
     /// row; a person taps the category first). True when it opened one.
     pub fn reveal(&mut self, mark: &str) -> bool {
         let Some(c) = crate::settings::cat_of(mark) else { return false };
+        // A row inside a list sheet (an export, a delete, a hidden lift): the sheet opens too.
+        let sheet = crate::settings::sheet_of(mark);
         match &mut self.settings {
-            Some(l) if self.page == Page::Settings && l.sub != Some(c) => {
-                l.sub = Some(c);
-                l.scroll = Default::default();
+            Some(l) if self.page == Page::Settings && (l.sub != Some(c) || (sheet.is_some() && l.sheet != sheet)) => {
+                if l.sub != Some(c) {
+                    l.sub = Some(c);
+                    l.scroll = Default::default();
+                }
+                if sheet.is_some() {
+                    l.sheet = sheet;
+                }
                 self.ui.reset();
                 true
             }
@@ -1558,7 +1565,7 @@ impl App {
             return Ok(());
         }
         if let Some(id) = step.strip_prefix("hide:") {
-            // A lift hidden as "Hide" on the swap prompt hides it: Gear's Hidden list in a shot.
+            // A lift hidden as "Hide" on the swap prompt hides it: Settings' Hidden lifts in a shot.
             self.send(Cmd::Dislike(id.to_string()));
             return Ok(());
         }
@@ -1569,6 +1576,10 @@ impl App {
             self.ui.touch(touch, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
             self.again = true;
             return Ok(());
+        }
+        // `reveal:NAME`: on Settings, the page (and the sheet) that holds the row, not tapped.
+        if let Some(name) = step.strip_prefix("reveal:") {
+            return if self.reveal(name) { Ok(()) } else { Err(format!("--then {step}: nothing holds it, or it already shows")) };
         }
         if let Some(name) = step.strip_prefix("tap:") {
             if self.ui.marks.iter().all(|m| m.0 != name) && self.reveal(name) {

@@ -1103,3 +1103,46 @@ fn profile_frame_on_a_big_store() {
     v.sort_by(f64::total_cmp);
     eprintln!("with_cardio + 3 months: p50 {:.3} ms, p95 {:.3} ms, max {:.3} ms", v[250], v[475], v[499]);
 }
+
+// A sheet is pulled down by its bar (the owner's note 8, 2026-12-04).
+
+#[test]
+fn a_sheet_pulled_down_by_its_bar_closes_and_a_short_pull_does_not() {
+    let d = Disk::new("sheet-pull", 7);
+    let mut t = T::on(&d);
+    t.a.open_settings();
+    t.frame();
+    t.frame();
+    t.tap("set:name");
+    let open = |t: &T| t.a.settings.as_ref().is_some_and(|l| l.sheet.is_some());
+    assert!(open(&t));
+    let bar = t.rect("sheet-grab");
+    let (x, y) = (bar[0] + bar[2] / 2.0, bar[1] + 10.0);
+    // A short pull: the sheet follows the finger and goes back.
+    t.touch(Phase::Down, x, y);
+    t.touch(Phase::Move, x, y + 30.0);
+    t.frame();
+    assert_eq!(t.rect("sheet-grab")[1], bar[1] + 30.0, "the sheet is under the finger");
+    t.now += 200_000_000;
+    t.touch(Phase::Up, x, y + 30.0);
+    t.frame();
+    t.frame();
+    assert!(open(&t), "30 units is not a dismissal");
+    assert_eq!(t.rect("sheet-grab")[1], bar[1]);
+    // A long one closes it, and nothing was saved.
+    t.touch(Phase::Down, x, y);
+    t.touch(Phase::Move, x, y + 60.0);
+    t.frame();
+    t.touch(Phase::Move, x, y + 120.0);
+    t.frame();
+    t.now += 200_000_000;
+    t.touch(Phase::Up, x, y + 120.0);
+    t.frame();
+    t.frame();
+    assert!(!open(&t), "pulled 120 units down: closed");
+    // A tap on the bar itself is the sheet's.
+    t.tap("set:name");
+    let bar = t.rect("sheet-grab");
+    t.at(bar[0] + bar[2] / 2.0, bar[1] + 5.0);
+    assert!(open(&t), "a tap on the bar does not close the sheet");
+}

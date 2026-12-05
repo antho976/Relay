@@ -650,24 +650,48 @@ fn back_from_gear_returns_where_it_was_opened() {
 }
 
 #[test]
-fn a_hidden_lift_is_listed_on_gear_and_shown_again() {
+fn a_hidden_lift_is_listed_in_settings_and_shown_again() {
     let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
-    a.open_gear();
-    a.frame(now);
-    now += 16_000_000;
-    assert!(data(&a).hidden.is_empty());
-    assert!(!a.ui.marks.iter().any(|m| m.0.starts_with("show:")), "none hidden: no section");
-    a.send(crate::store::Cmd::Dislike("db-fly".into()));
+    let step = |a: &mut App, now: &mut u64, s: &str| {
+        a.script(s).unwrap();
+        for _ in 0..3 {
+            settle(a, now);
+        }
+    };
+    let hidden = |a: &App| a.pdata.as_ref().unwrap().hidden.clone();
+    a.tab = crate::app::Tab::Profile;
     settle(&mut a, &mut now);
-    let h = data(&a).hidden;
+    a.open_settings();
+    for _ in 0..3 {
+        settle(&mut a, &mut now);
+    }
+    step(&mut a, &mut now, "tap:cat:training");
+    // None hidden: the row says so and opens nothing.
+    assert!(hidden(&a).is_empty());
+    assert_eq!(crate::settings::hidden_words(&hidden(&a)), "None");
+    assert!(!a.ui.marks.iter().any(|m| m.0 == "set:hidden-lifts"), "nothing to show again: not a control");
+    a.send(crate::store::Cmd::Dislike("db-fly".into()));
+    for _ in 0..3 {
+        settle(&mut a, &mut now);
+    }
+    let h = hidden(&a);
     assert_eq!(h.len(), 1);
     assert_eq!(h[0].0, "db-fly");
     assert_ne!(h[0].1, "db-fly", "listed by its name, not its id");
-    a.script("tap:show:db-fly").unwrap();
+    assert_eq!(crate::settings::hidden_words(&h), h[0].1);
+    // Its row opens the list; "Show again" takes the lift off it and the sheet closes with the last.
+    step(&mut a, &mut now, "tap:set:hidden-lifts");
+    assert_eq!(a.settings.as_ref().unwrap().sheet, Some(crate::settings::Sheet::Hidden));
+    step(&mut a, &mut now, "tap:show:db-fly");
+    assert!(hidden(&a).is_empty());
+    assert_eq!(a.settings.as_ref().unwrap().sheet, None);
+    // Gear no longer lists them.
+    a.send(crate::store::Cmd::Dislike("db-fly".into()));
+    settle(&mut a, &mut now);
+    a.open_gear();
     settle(&mut a, &mut now);
     settle(&mut a, &mut now);
-    assert!(data(&a).hidden.is_empty());
-    assert!(!a.ui.marks.iter().any(|m| m.0.starts_with("show:")));
+    assert!(!a.ui.marks.iter().any(|m| m.0.starts_with("show:")), "Gear holds the gear only");
 }
 
 #[test]

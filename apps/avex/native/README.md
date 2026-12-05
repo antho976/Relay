@@ -47,7 +47,7 @@ One crate, `crates/avex-rs` (library `avex`, binary `avex-rs`):
 | `android.rs` | The Android front end (GameActivity through android-activity 0.6 and jni 0.21, as Relay Code, Leaf and Tally RS): the surface made, resized and dropped with the window, frames only on demand, touches to the finger, Back to `App::back` (Train leaves the app), the status bar's or cut-out's and the gesture bar's insets, the density cap; the backup picker's answer (`nativePicked`) and the shell handed to Java (`applyShell`), with the worker's answers taken in the background (`App::idle`). Relay Code's, trimmed. |
 | `coach.rs` | The coach on screen (stage 3): a change's words (row title, figure, reading, outcome word), the words the notifications feed lists them with (`notify.rs`: the days left or the outcome, the hold reason on a week with none, the standing gear advice, the block's line and meter), and the Coach page with This week, Record and Readings. |
 | `checkin.rs` | The check-in sheet: four sliders (drag, tap, arrow keys), Feeling unwell, the weight, the store's line, Later and Save. |
-| `gear.rs` | The Gear page (design 52's heat): the pairs on a drawn rack (owned in red, the sizes sold between them empty, the advised one outlined red with NEXT), "Add a pair" typed in place, the stack as its top weight and a row of plates (tap to count them), then the coach's advice with Bought them (the red key) and Not now, then Hidden: the lifts hidden from swaps, each with Show again. Back returns to the page it was opened over (Profile, Train, the Coach page or Settings). |
+| `gear.rs` | The Gear page (design 52's heat): the pairs on a drawn rack (owned in red, the sizes sold between them empty, the advised one outlined red with NEXT), "Add a pair" typed in place, the stack as its top weight and a row of plates (tap to count them), then the coach's advice with Bought them (the red key) and Not now. Back returns to the page it was opened over (Profile, Train, the Coach page or Settings). |
 | `flows*.rs` (workout, import, coach, cardio, history, academy, profile, appearance, health, sync) | Tests that drive the app with taps (the workout page names its controls in `Ui::marks`); the host in them records links, picker opens and shells, and opens nothing. `flows_import.rs` zips relay-gym's Room v40 fixture into a backup. |
 | `sync_wire.rs`, `sync_net.rs` | The link to the owner's server, copied from Tally RS: the door's lines and the request to connect (`sync_wire`), the WebSocket and HTTPS behind the `Dial` and `Http` traits, pairing, the request and its claim, the key (`Creds`) (`sync_net`). Below. |
 | `sync_store.rs` | The store's side of sync, on the worker: what a sync asks (`Ask`, `ReplaceServer`), the first-sync table, the exchange in batches and pages, the apply with `settle`. |
@@ -75,7 +75,8 @@ cargo run -- --data DIR --import BACKUP.zip   # the Kotlin backup (its ZIP, or t
 A shot takes `--insets TOP,BOTTOM` to draw the phone's status and gesture bars' room (40,24 is
 the S21 Ultra's), so what scrolls under them shows. `tap:NAME` on a Settings row opens the category
 that holds it first (`App::reveal`). Steps added with design 52: `feed` (the bell's feed),
-`appearance`, `hide:ID` (a lift hidden, for Gear's Hidden list); the calendar's `month-prev`,
+`appearance`, `hide:ID` (a lift hidden, for Settings' Hidden lifts), `reveal:NAME` (the Settings
+page and sheet that hold a row, not tapped); the calendar's `month-prev`,
 `month-next` and `day:N`, and a cardio page's `edit` and `delete`, are `tap:` marks.
 
 The store is `avex.db` in `--data` (default `~/.local/share/avex-rs`) on the desktop and in the
@@ -307,18 +308,26 @@ window reads nothing again.
   gallery by month (All shows every one), a photo full screen with Delete and Undo. Files are copied
   into `<data>/progress_photos/` (`photos::bring_in`, refusing what is not JPEG or PNG), decoded on
   their own threads, shrunk to 900 px. Photos never leave the phone: nothing sends or shares them.
-- **Gear** (`gear.rs`, the wrench on Profile, or Settings): the rack, the stack, the advice, and
-  Hidden, the lifts "Hide" on the swap prompt took out of swaps, each with Show again (Kotlin's
-  Settings › Exercise likes; `Avex::hidden_lifts`). No section when none is hidden.
+- **Gear** (`gear.rs`, the wrench on Profile, or Settings): the rack, the stack and the advice.
+  The Hidden list left it for Settings on 2026-12-05 (the owner: "hidden exercise shouldn't be in a
+  gear but in settings").
 - **Settings** (`settings.rs`, the cog): an index of categories, each a row with its summary:
   Training (name; week, moved with the program kept when the count is the same, else rebuilt;
   session length; goal and experience, both rebuild behind a confirm naming the days replaced;
-  Leave out; Holidays), In a workout (effort, rest, rest alert, warm-up), Cardio (weekly goal, age and max
+  Leave out; Hidden lifts, the lifts "Hide" on the swap prompt took out of swaps, in a sheet with
+  Show again on each, `Avex::hidden_lifts`, the row reading "None" and opening nothing when there
+  are none; Holidays), In a workout (effort, rest, rest alert, warm-up), Cardio (weekly goal, age and max
   heart rate), Gear (the page above), Appearance (below), Phone (the reminder, Health Connect,
   notifications and alarms, with a key to the system page when off; "Not on this computer" on the
   desktop), Your server (sync, below), Your data. Each category page ends with its reset, Undo on
   the snackbar; Training's rebuilds the program, so it asks first. Counts read singular at one
-  ("1 workout").
+  ("1 workout"). Since 2026-12-05 a category's rows are the index's own shape (the owner: "the sub
+  pages of settings look extremely dull no icons nothing"): a drawn icon each (`row_icon`), the
+  name over its mono value, then a chevron when it opens a sheet, the app's one switch
+  (`kit::switch`) when the tap turns it (Rest alert, Warm-up), nothing when it is only read.
+- **Sheets**: every sheet (`workout::sheet_frame`) has a grab bar at its top; a drag that starts on
+  the bar or the title's line pulls the sheet down with the finger, and let go past 72 units (or
+  flicked) it closes as a tap outside does (`sheet_out`), nothing saved. A shorter pull goes back.
 - **Leave out** (Training): the legs or the core out of the plan, each "In the plan", "This week"
   or "For good" (`Avex::set_skip`, relay-gym's `avex/skip.rs`). This week takes those lifts off the
   week's workouts and moves nothing else; a day left with fewer than two lifts rests, Train says
@@ -329,7 +338,10 @@ window reads nothing again.
   set"; its sheet lists the ones not over, each with Remove, and sets a new one by its first day and
   length with − and + (both days included, 90 at most; `Avex::add_holiday`, `remove_holiday`). The
   reminder, readiness and the weekly pass already read them.
-- **Your data**: the store's path; five exports through Android's Save to sheet (the full SQLite
+- **Your data**: three rows since 2026-12-05 (the owner: "your data is so bloated have one button
+  for export and import and have it show the options same for delete"): Export and Delete each
+  open a sheet with their options, Import goes to its one source's confirm. The store's path under
+  them. What they hold: five exports through Android's Save to sheet (the full SQLite
   backup, workouts, cardio and body as CSV dated on the phone's clock, the Relay JSON), an export
   that would be its header only reads "None yet" and is not offered; "Old Avex backup" (Import from
   Avex behind "Replace everything"); a delete per kind (workouts, cardio, body, photos, the coach's

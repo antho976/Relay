@@ -371,15 +371,6 @@ fn heading(cx: &mut Ctx, y: f32, left: &str, right: &str) -> f32 {
     y + ls.lh() + 10.0
 }
 
-/// A switch, 44 by 26: on, the accent with a dark knob at the right; off, the track with a grey
-/// knob at the left.
-fn switch(cx: &mut Ctx, x: f32, y: f32, on: bool) {
-    let (w, h) = (44.0, 26.0);
-    cx.c.rect(x, y, w, h, h / 2.0, if on { t::accent() } else { t::track() });
-    let kx = if on { x + w - 13.0 } else { x + 13.0 };
-    cx.c.circle(kx, y + h / 2.0, 10.0, if on { t::on_accent() } else { t::CAP });
-}
-
 /// A row of a card: its title and line, a switch at the right, the whole row the tap.
 fn switch_row(cx: &mut Ctx, y: f32, title: &str, line: &str, on: bool, mark: &str) -> (f32, bool) {
     let (ts, ls) = (ty::t_s(), ty::lab_s());
@@ -387,7 +378,7 @@ fn switch_row(cx: &mut Ctx, y: f32, title: &str, line: &str, on: bool, mark: &st
     let x = X + 16.0;
     cx.c.text(title, x, y + 13.0, ts);
     cx.c.text_fit(&upper(line), x, y + 13.0 + ts.lh() + 3.0, W - 32.0 - 56.0, ls);
-    switch(cx, X + W - 16.0 - 44.0, y + (h - 26.0) / 2.0, on);
+    kit::switch(cx, X + W - 16.0 - kit::SWITCH_W, y + (h - kit::SWITCH_H) / 2.0, on);
     cx.mark(mark, X, y, W, h);
     (h, cx.tap(X, y, W, h))
 }

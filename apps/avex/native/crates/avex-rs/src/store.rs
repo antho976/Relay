@@ -110,7 +110,7 @@ pub enum Cmd {
     Dislike(String),
     /// "Never ask" on the post-swap prompt.
     NeverAskDislike,
-    /// "Show again" on Gear's Hidden list: the lift is neither liked nor disliked.
+    /// "Show again" on Settings' Hidden lifts: the lift is neither liked nor disliked.
     ShowAgain(String),
     /// Settings ▸ Training ▸ Holidays: set one, first and last day.
     AddHoliday(jiff::civil::Date, jiff::civil::Date),
@@ -1191,8 +1191,26 @@ pub fn profile_data(a: &Avex, data: Option<&std::path::Path>, when: &When) -> Re
         cardio_days: cardio_days(a, when)?,
         holidays: a.holidays(when.today).map_err(e)?,
         breaks: a.holidays(jiff::civil::Date::MIN).map_err(e)?.iter().map(|h| (h.start, h.end)).collect(),
+        hidden: hidden_named(a)?,
         today: when.today,
     })
+}
+
+/// The lifts hidden from swaps, by name (id, name), in the alphabet's order.
+fn hidden_named(a: &Avex) -> Result<Vec<(String, String)>, String> {
+    let mut h: Vec<(String, String)> = a.hidden_lifts().map_err(|e| e.to_string())?.into_iter()
+        .map(|id| {
+            // A lift outside the library (old history) by its id in words, never the raw id.
+            let name = relay_gym::library::by_id(&id).map_or_else(|| {
+                let w = id.replace(['-', '_'], " ");
+                let mut c = w.chars();
+                c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+            }, |d| d.name.to_string());
+            (id, name)
+        })
+        .collect();
+    h.sort_by_key(|x| x.1.to_lowercase());
+    Ok(h)
 }
 
 /// Days with a cardio session (rest days left out), oldest first, each with its first session.
@@ -1315,21 +1333,7 @@ pub fn coach_data(a: &Avex, when: &When) -> Result<today::CoachData, String> {
             .map(|w| w.weight_lb),
         tried,
         gear: a.gear().map_err(e)?,
-        hidden: {
-            let mut h: Vec<(String, String)> = a.hidden_lifts().map_err(e)?.into_iter()
-                .map(|id| {
-                    // A lift outside the library (old history) by its id in words, never the raw id.
-                    let name = relay_gym::library::by_id(&id).map_or_else(|| {
-                        let w = id.replace(['-', '_'], " ");
-                        let mut c = w.chars();
-                        c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
-                    }, |d| d.name.to_string());
-                    (id, name)
-                })
-                .collect();
-            h.sort_by_key(|x| x.1.to_lowercase());
-            h
-        },
+        hidden: hidden_named(a)?,
         reminders: {
             let r = a.reminder_week(now, tz).map_err(e)?;
             relay_gym::reminder::encode(&relay_gym::reminder::plan(&r.prefs, &r.week, now, tz))

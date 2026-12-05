@@ -41,6 +41,8 @@ pub struct ProfileData {
     pub holidays: Vec<relay_gym::avex::Holiday>,
     /// Every holiday set, past ones included: Consistency's days away and the streak's breaks.
     pub breaks: Vec<(Date, Date)>,
+    /// The lifts hidden from swaps (id, name): Settings ▸ Training ▸ Hidden lifts.
+    pub hidden: Vec<(String, String)>,
     /// The day it was read.
     pub today: jiff::civil::Date,
 }
@@ -1492,7 +1494,7 @@ pub fn log_sheet(cx: &mut Ctx, s: &mut LogSheet, bottom: f32) -> Option<LogAct> 
         }
         return None;
     }
-    if crate::workout::outside(cx, [0.0, top, WIDTH, 3000.0]) {
+    if crate::workout::sheet_out(cx, top) {
         return Some(LogAct::Close);
     }
     None
@@ -1531,7 +1533,7 @@ pub fn pose_sheet(cx: &mut Ctx, take: bool, bottom: f32) -> Option<PoseAct> {
         }
         y += rh + 2.0;
     }
-    if out.is_none() && crate::workout::outside(cx, [0.0, top, WIDTH, 3000.0]) {
+    if out.is_none() && crate::workout::sheet_out(cx, top) {
         return Some(PoseAct::Close);
     }
     out

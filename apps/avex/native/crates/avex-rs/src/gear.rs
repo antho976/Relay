@@ -169,33 +169,7 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
         y += cx.c.para(e, X, y, W, ty::b_m().color(t::accent()), 2);
     }
     y += 40.0;
-    let y = advice(cx, d, y, tz, out);
-    hidden(cx, d, y, out)
-}
-
-/// The lifts hidden from swaps, each with "Show again" (Kotlin's Settings ▸ Exercise likes). Not
-/// drawn when none is hidden: nothing to show again. Returns the page's height.
-fn hidden(cx: &mut Ctx, d: &CoachData, mut y: f32, out: &mut Out) -> f32 {
-    if d.hidden.is_empty() {
-        return y;
-    }
-    let n = d.hidden.len();
-    y += heading(cx, y, "Hidden", &format!("{n} left out of swaps"), t::CAP) + 6.0;
-    let ns = ty::t_m().size_to(16.0);
-    let key = ty::t_s().size_to(14.0);
-    let row = 52.0;
-    for (id, name) in &d.hidden {
-        let kh = key.lh() + 14.0;
-        let kw = cx.c.measure("Show again", key) + 26.0;
-        cx.c.text_fit(name, X, y + (row - ns.lh()) / 2.0, W - kw - 16.0, ns);
-        let ((_, _), tapped) = kit::pill(cx, X + W, y + (row - kh) / 2.0, "Show again", key);
-        cx.mark(format!("show:{id}"), X, y, W, row);
-        if tapped || cx.tap(X, y, W, row) {
-            out.cmds.push(Cmd::ShowAgain(id.clone()));
-        }
-        y += row;
-    }
-    y + 40.0
+    advice(cx, d, y, tz, out)
 }
 
 /// The rack, its figures under it, and "Add a pair" in place under them. Returns the bottom.

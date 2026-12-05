@@ -3502,24 +3502,58 @@ fn session_note(cx: &mut Ctx, w: &Workout, l: &mut Local, bottom: f32, e: f32, o
     }
 }
 
+/// The room a sheet's grab bar takes above its content.
+pub const SHEET_GRAB: f32 = 10.0;
+/// A sheet let go this far down (units), or this fast (units a second), closes.
+const SHEET_PULL: f32 = 72.0;
+const SHEET_FLICK: f32 = 700.0;
+
 /// A sheet from the bottom (`ModalBottomSheet`): the scrim, the surface with its top corners
-/// rounded, eased up by `e`. Returns its top.
+/// rounded, eased up by `e`, and its grab bar: a drag that starts on the sheet's head pulls it
+/// down with the finger, and let go far or fast enough it closes ([`sheet_out`]). Returns the top
+/// of its content.
 pub fn sheet_frame(cx: &mut Ctx, h: f32, bottom: f32, e: f32) -> f32 {
     // Every sheet rises (one shows at a time, so they share the name); the workout's own pass
     // their older ease as `e`, the rest pass 1.
     let e = e.min(cx.m.appear(crate::motion::id("sheet", 0), crate::motion::STANDARD));
-    let top = (bottom - h).max(cx.c.inset_top + 24.0) + (1.0 - e) * h;
+    let rest = (bottom - h - SHEET_GRAB).max(cx.c.inset_top + 24.0);
     kit::above(cx, layer::SHEET, [-1000.0, -1000.0, 3000.0, 3000.0]);
-    cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::SCRIM.a(e));
+    // The head: the bar and the title's line under it.
+    let head = [0.0, rest - 12.0, WIDTH, SHEET_GRAB + 58.0];
+    let mine = !cx.ui.horizontal
+        && cx.ui.drag_from.is_some_and(|(x, y)| x >= head[0] && x < head[0] + head[2] && y >= head[1] && y < head[1] + head[3]);
+    if mine {
+        cx.ui.sheet_pull = (cx.ui.sheet_pull + cx.ui.drag_dy).max(0.0);
+        cx.ui.drag_dy = 0.0;
+        if let Some(v) = cx.ui.fling.take() {
+            cx.ui.sheet_closed = cx.ui.sheet_pull > SHEET_PULL || (v > SHEET_FLICK && cx.ui.sheet_pull > 8.0);
+            cx.ui.sheet_pull = 0.0;
+        }
+    } else {
+        cx.ui.sheet_pull = 0.0;
+    }
+    let pull = cx.ui.sheet_pull;
+    let top = rest + pull + (1.0 - e) * h;
+    cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::SCRIM.a(e * (1.0 - (pull / h.max(1.0)).min(1.0) * 0.6)));
     cx.c.rect(
         0.0,
         top,
         WIDTH,
-        bottom - top + 28.0 + cx.c.inset_bottom,
+        bottom - top + 28.0 + cx.c.inset_bottom + pull,
         28.0,
         t::surface(),
     );
-    top
+    cx.c.rect(WIDTH / 2.0 - 18.0, top + 8.0, 36.0, 4.0, 2.0, t::CAP.a(0.55));
+    cx.mark("sheet-grab", WIDTH / 2.0 - 40.0, top, 80.0, SHEET_GRAB + 12.0);
+    // A tap on the bar's strip is the sheet's, not "outside".
+    let _ = cx.tap(0.0, top, WIDTH, SHEET_GRAB);
+    top + SHEET_GRAB
+}
+
+/// The sheet whose content starts at `top` was dismissed: a tap above it, or a pull on its bar.
+pub fn sheet_out(cx: &mut Ctx, top: f32) -> bool {
+    let pulled = std::mem::take(&mut cx.ui.sheet_closed);
+    outside(cx, [0.0, top - SHEET_GRAB, WIDTH, 3000.0]) || pulled
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3767,7 +3801,7 @@ fn swap_sheet(
         cx.mark("swap-back", gx, y, gw, key_h);
         restore = cx.tap(gx, y, gw, key_h);
     }
-    let gone = outside(cx, [0.0, top, WIDTH, 3000.0]);
+    let gone = sheet_out(cx, top);
     if restore && let (Some((id, _)), Some(slot)) = (&back_to, c.slot.slot_key.clone()) {
         out.cmds.push(Cmd::RestoreSlot(w.session, slot));
         show(l, id);
@@ -3921,7 +3955,7 @@ fn add_sheet(
     y += 24.0;
     cx.c.pop_clip();
     l.add_scroll.max = y + l.add_scroll.off - bottom;
-    let gone = outside(cx, [0.0, top, WIDTH, 3000.0]);
+    let gone = sheet_out(cx, top);
     if let Some(id) = pick {
         out.cmds.push(Cmd::Add(w.session, id.to_string()));
         show(l, id);
@@ -3953,7 +3987,7 @@ fn chart_sheet(
     let top = sheet_frame(cx, height, bottom, e);
     crate::chart::content(cx, &c.slot.name, h, top);
     cx.c.rect(WIDTH / 2.0 - 16.0, top + 11.0, 32.0, 4.0, 2.0, t::MUTED.a(0.4));
-    if outside(cx, [0.0, top, WIDTH, 3000.0]) {
+    if sheet_out(cx, top) {
         l.sheet = None;
     }
 }

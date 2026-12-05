@@ -579,7 +579,7 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, today: Date, foot: f32) -> Option<Act>
             act = Some(Act::Delete(id));
         }
     }
-    if act.is_none() && crate::workout::outside(cx, [0.0, top, WIDTH, 3000.0]) {
+    if act.is_none() && crate::workout::sheet_out(cx, top) {
         act = Some(Act::Close);
     }
     cx.ui.layer = crate::ui::layer::CONTENT;
