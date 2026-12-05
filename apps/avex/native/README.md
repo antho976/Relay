@@ -271,9 +271,19 @@ where the store is and when the export was written), asked when Profile, Setting
 and something changed since. Every figure is `relay_gym::stats` over those rows, so a lens or a
 window reads nothing again.
 
-- **Header** (Relay design 52, "pf"): the cover band (260 units) behind the name, fading into the
-  page: `<data>/avatar.jpg`, the Kotlin app's cover, which the import already copies in. Empty, it
-  shows an image glyph and "Your cover photo". A tap above the name opens the photo picker with no
+- **Trimmed 2026-12-05** (the owner: "it looks way too bloated in profile also I can't change my
+  names ... overviews the things are just too big and the chart doesn't align with the info
+  below"): with no cover there is no band, the name starts under the top keys and an image key
+  beside the wrench picks a cover; the name is 34 and is its own key, opening Settings' name sheet
+  over Profile (`Act::Name`, `App::name_sheet`); lead figures are 32 to 36 and the counts 25
+  (`LEAD`, `STAT`); every chart runs the column's width (`CX`, `CW`), its first label starting at
+  the left edge and its last ending at the right one; Photos' tiles are shorter. This is a trim,
+  not the redesign: the owner said "we'll redo designs for this", so the lenses' layout waits for
+  that round on the design canvas. Consistency's count ("1 of 2 planned days") still reads the
+  days come so far, unlike History's month strip; it was not named and was left.
+- **Header** (Relay design 52, "pf"): the cover band (200 units) behind the name, fading into the
+  page: `<data>/avatar.jpg`, the Kotlin app's cover, which the import already copies in. A tap
+  above the name (or, with no cover, the image key) opens the photo picker with no
   pose sheet (`Act::Cover`, `App::cover_pick`). The answer is checked, written over `avatar.jpg`
   through a `.part` file and decoded on its own thread (`photos::Loader::set_cover`); a file that is
   not a JPEG or PNG keeps the old cover and says so. Then the name (`user_name`, "You" without one),

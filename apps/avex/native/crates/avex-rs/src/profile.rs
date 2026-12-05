@@ -92,6 +92,8 @@ pub enum Act {
     Compare,
     /// The cover band: pick a photo for it.
     Cover,
+    /// The name: its sheet, here on Profile.
+    Name,
 }
 
 #[derive(Default, Debug)]
@@ -111,6 +113,12 @@ pub struct Local {
 
 pub const X: f32 = t::PAD;
 pub const W: f32 = WIDTH - 2.0 * t::PAD;
+/// A lens's lead figure and the counts under it (trimmed 2026-12-05: "the things are just too
+/// big"); charts run the column's width, so their ends line up with the words above and below.
+const LEAD: f32 = 32.0;
+const STAT: f32 = 25.0;
+const CX: f32 = X;
+const CW: f32 = W;
 
 /// "412k", "31.2k", "4,830" (Kotlin `compactFigure`).
 pub fn compact(v: f64) -> String {
@@ -209,46 +217,40 @@ fn windows(cx: &mut Ctx, y: f32, on: Window) -> Option<Window> {
 }
 
 /// The cover band's height: the photo behind the name, fading into the page.
-pub const COVER_H: f32 = 260.0;
-/// The name's top, inside the cover's fade.
-const NAME_Y: f32 = 182.0;
+pub const COVER_H: f32 = 200.0;
+/// The name's top inside the cover's fade, and with no cover, under the top keys.
+const NAME_Y: f32 = 134.0;
+const NAME_Y_BARE: f32 = 96.0;
 
 /// The cover band (the old app's): the photo cut to the band, darkened under the keys and faded
-/// into the page under the name; with none, a warm wash with an image glyph and "Your cover photo".
-/// The band above the name is a tap that picks a photo (the wrench and cog keep their own).
-fn cover(cx: &mut Ctx, photos: &mut crate::photos::Loader, act: &mut Option<Act>) {
+/// into the page under the name. The band above the name is a tap that picks another (the keys
+/// keep their own). With no cover there is no band: an image key beside the wrench picks one.
+/// Returns whether a cover shows.
+fn cover(cx: &mut Ctx, photos: &mut crate::photos::Loader, act: &mut Option<Act>) -> bool {
     let h = COVER_H;
-    match photos.cover().map(str::to_string) {
-        Some(k) => {
-            cx.c.image_cover(&k, 0.0, 0.0, WIDTH, h, 0.0, Rgba::WHITE);
-            cx.c.rect_grad(0.0, 0.0, WIDTH, 110.0, 0.0, t::ground().a(0.55), t::ground().a(0.0));
-            cx.c.rect_grad(0.0, 96.0, WIDTH, 120.0, 0.0, t::ground().a(0.0), t::ground().a(0.86));
-            cx.c.rect_grad(0.0, 216.0, WIDTH, h - 216.0, 0.0, t::ground().a(0.86), t::ground());
+    let Some(k) = photos.cover().map(str::to_string) else {
+        if !photos.cover_busy() && open::bar_icon(cx, "image", "cover", 273.0, 61.0) {
+            *act = Some(Act::Cover);
         }
-        None => {
-            let mid = h * 0.55;
-            // A warm wash, the old app's empty cover: brown at the top into the page.
-            let top = t::outline().mix(t::accent(), 0.04).mix(t::GOLD, 0.03);
-            cx.c.rect_grad(0.0, 0.0, WIDTH, mid, 0.0, top, t::tile());
-            cx.c.rect_grad(0.0, mid - 1.0, WIDTH, h - mid + 1.0, 0.0, t::tile(), t::ground());
-            if !photos.cover_busy() {
-                cx.c.icon("image", WIDTH / 2.0, 94.0, 20.0, t::MUTED.a(0.6));
-                cx.c.text(&upper("Your cover photo"), WIDTH / 2.0, 112.0, small().color(t::MUTED).center());
-            }
-        }
-    }
+        return false;
+    };
+    cx.c.image_cover(&k, 0.0, 0.0, WIDTH, h, 0.0, Rgba::WHITE);
+    cx.c.rect_grad(0.0, 0.0, WIDTH, 96.0, 0.0, t::ground().a(0.55), t::ground().a(0.0));
+    cx.c.rect_grad(0.0, 70.0, WIDTH, 96.0, 0.0, t::ground().a(0.0), t::ground().a(0.86));
+    cx.c.rect_grad(0.0, 166.0, WIDTH, h - 166.0, 0.0, t::ground().a(0.86), t::ground());
     // Clear of the wrench and the cog (their 48-unit targets end at 290 and 85).
     let (a, b) = ([0.0, 0.0, 288.0, NAME_Y - 8.0], [288.0, 88.0, WIDTH - 288.0, NAME_Y - 96.0]);
     cx.mark("cover", a[0], a[1], a[2], a[3]);
     if cx.tap(a[0], a[1], a[2], a[3]) || cx.tap(b[0], b[1], b[2], b[3]) {
         *act = Some(Act::Cover);
     }
+    true
 }
 
-/// The header every lens shares: the cover, Gear and Settings, the name, "Training since", the
-/// lenses.
+/// The header every lens shares: the cover, Gear and Settings, the name (a tap changes it),
+/// "Training since", the lenses.
 fn header(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, photos: &mut crate::photos::Loader, act: &mut Option<Act>) -> Col {
-    cover(cx, photos, act);
+    let covered = cover(cx, photos, act);
     if open::bar_icon(cx, "wrench", "gear", 314.0, 61.0) {
         *act = Some(Act::Gear);
     }
@@ -257,20 +259,31 @@ fn header(cx: &mut Ctx, d: Option<&ProfileData>, l: &mut Local, photos: &mut cra
     if d.is_some() && open::bar_icon(cx, "settings", "settings", 355.0, 61.0) {
         *act = Some(Act::Settings);
     }
-    let mut col = Col::page(NAME_Y);
+    let mut col = Col::page(if covered { NAME_Y } else { NAME_Y_BARE });
     let name = d.map(|d| d.rows.name.trim()).filter(|n| !n.is_empty()).unwrap_or("You");
-    col.text(cx.c, name, ty::display().size_to(42.0));
-    col.gap(6.0);
+    let ns = ty::display().size_to(34.0);
+    let ny = col.y;
+    let nw = cx.c.measure(name, ns).min(W);
+    cx.c.text_fit(name, X, ny, W, ns);
+    col.take(ns.lh());
+    // The name is its own key: the sheet Settings has, opened here.
+    if d.is_some() {
+        cx.mark("name", X - 8.0, ny - 4.0, nw + 16.0, ns.lh() + 8.0);
+        if cx.tap(X - 8.0, ny - 4.0, nw + 16.0, ns.lh() + 8.0) {
+            *act = Some(Act::Name);
+        }
+    }
+    col.gap(4.0);
     let since = d.map(|d| since_line(&d.rows)).unwrap_or_default();
     col.text(cx.c, &upper(&since), small());
-    col.gap(24.0);
+    col.gap(20.0);
     let (th, hit) = open::tabs(cx, X, col.y, &["Overview", "Progress", "Body", "Photos"], l.lens as usize, "lens");
     if let Some(i) = hit {
         l.lens = [Lens::Overview, Lens::Progress, Lens::Body, Lens::Photos][i];
         l.lifts_open = false;
     }
     col.take(th);
-    col.gap(26.0);
+    col.gap(24.0);
     col
 }
 
@@ -297,11 +310,11 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
     let r = &d.rows;
     let life = stats::lifetime(&r.workouts, today);
     col.text(cx.c, &upper("All time"), ty::lab_l().color(t::INK));
-    col.gap(10.0);
-    let big = open::ty::title().size_to(48.0);
+    col.gap(6.0);
+    let big = open::ty::title().size_to(LEAD + 4.0);
     let fy = col.take(big.lh());
     let fw = cx.c.text(&compact(life.volume_lb), X, fy, big);
-    let us = ty::b_l().size_to(17.0).color(t::MUTED);
+    let us = ty::b_l().size_to(15.0).color(t::MUTED);
     cx.c.text("lb lifted", X + fw + 8.0, fy + cx.c.baseline(big) - cx.c.baseline(us), us);
     col.gap(10.0);
     let ls = small();
@@ -315,7 +328,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
     }
     col.gap(12.0);
     lifted_chart(cx, col, &lifted_by_month(&r.workouts, today));
-    col.gap(26.0);
+    col.gap(22.0);
     // The four counts: workouts, sets, records with this week's (a PR tag with one in the last 30
     // days), the streak with its best. Each column hugs its widest line.
     // A week whose every planned day (every day, with no plan) was a holiday neither counts nor breaks.
@@ -323,7 +336,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
         .all(|i| mon.checked_add(jiff::Span::new().days(i)).is_ok_and(|day| crate::today::away(&d.breaks, day)));
     let streak = stats::streak_weeks_off(&r.workouts.iter().map(|w| w.date).collect::<Vec<_>>(), today, &away_week);
     let top = col.y;
-    let fig = ty::display().size_to(32.0);
+    let fig = ty::display().size_to(STAT);
     let wk = |n: u32, words: &str| -> (String, bool, Rgba) {
         if n > 0 { (format!("+{n}{words}"), true, t::MUTED) } else { (format!("0{words}"), false, t::CAP) }
     };
@@ -359,7 +372,7 @@ fn overview(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
     }
     let b3 = stat(cx.c, xs[3], top, "Streak", &figs[3], "wk", Some((&best, false, t::CAP)), fig);
     col.y = b0.max(b1).max(b2).max(b3);
-    col.gap(40.0);
+    col.gap(32.0);
     // The month against the plan.
     // On a month's first days, before any planned day has come, the grid is last month's: an empty
     // grid under "no planned day has come yet" says nothing.
@@ -533,12 +546,13 @@ fn lifted_chart(cx: &mut Ctx, col: &mut Col, months: &[(i8, f64)]) {
     let ch = 50.0;
     let y = col.take(ch);
     let n = months.len().max(1);
-    let cw = W / n as f32;
+    // From the column's left edge to its right one, as the figure over it and the counts under it.
+    let step = W / (n.max(2) - 1) as f32;
     let max = months.iter().map(|m| m.1).fold(0.0, f64::max);
     let pts: Vec<(f32, f32)> = months
         .iter()
         .enumerate()
-        .map(|(i, (_, v))| (cw * (i as f32 + 0.5), if max > 0.0 { ch * (1.0 - (v / max) as f32 * 0.92) } else { ch - 1.0 }))
+        .map(|(i, (_, v))| (step * i as f32, if max > 0.0 { ch * (1.0 - (v / max) as f32 * 0.92) } else { ch - 1.0 }))
         .collect();
     if max > 0.0 {
         let sm = open::smooth(&pts, 0.0, ch);
@@ -552,12 +566,14 @@ fn lifted_chart(cx: &mut Ctx, col: &mut Col, months: &[(i8, f64)]) {
         cx.c.rect(X + a, y + ch - 1.0, b - a, 2.0, 1.0, t::track());
     }
     col.gap(7.0);
-    let ls = open::ty::chart_label().color(t::CAP).center();
+    let ls = open::ty::chart_label().color(t::CAP);
     let ly = col.take(ls.lh());
     let every = if n > 7 { 2 } else { 1 };
     for (i, (m, _)) in months.iter().enumerate() {
         if (n - 1 - i).is_multiple_of(every) {
-            cx.c.text(MONTHS[*m as usize - 1], X + pts[i].0, ly, ls);
+            // The first month starts at the edge and the last ends at it; the rest sit under their point.
+            let s = if i == 0 { ls } else if i + 1 == n { ls.right() } else { ls.center() };
+            cx.c.text(MONTHS[*m as usize - 1], X + pts[i].0, ly, s);
         }
     }
 }
@@ -667,7 +683,8 @@ fn week_ticks(c: &mut Canvas, y: f32, x0: f32, w: f32, weeks: &[Date]) {
     if n <= 12 {
         for k in 0..n {
             let x = x0 + w * k as f32 / (n.max(2) - 1) as f32;
-            c.text(&(k + 1).to_string(), x, y, ty::mono_s().color(t::CAP).center());
+            let s = ty::mono_s().color(t::CAP);
+            c.text(&(k + 1).to_string(), x, y, if k == 0 { s } else if k + 1 == n { s.right() } else { s.center() });
         }
     } else if let (Some(a), Some(b)) = (weeks.first(), weeks.last()) {
         let f = |d: &Date| upper(&format!("{} {}", d.day(), MONTHS[d.month() as usize - 1]));
@@ -701,7 +718,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, today: 
         kx += kw + 6.0;
     }
     col.take(kh);
-    col.gap(30.0);
+    col.gap(24.0);
     let first = d.rows.workouts.first().map(|w| w.date);
     let weeks = l.window.weeks(today, first);
     let hs = ty::lab_l().color(t::INK);
@@ -723,7 +740,7 @@ fn change_line(cx: &mut Ctx, col: &mut Col, words: &str, good: bool) {
 }
 
 fn lead(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str) {
-    lead_at(cx, col, figure, unit, 40.0);
+    lead_at(cx, col, figure, unit, LEAD);
 }
 
 fn lead_at(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str, size: f32) {
@@ -732,7 +749,7 @@ fn lead_at(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str, size: f32) {
 
 /// A lead figure with a red tag after its unit (PR, BEST) when it is a record.
 fn lead_tagged(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str, tag_word: Option<&str>) {
-    lead_full(cx, col, figure, unit, 40.0, tag_word);
+    lead_full(cx, col, figure, unit, LEAD, tag_word);
 }
 
 fn lead_full(cx: &mut Ctx, col: &mut Col, figure: &str, unit: &str, size: f32, tag_word: Option<&str>) {
@@ -767,7 +784,7 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
     else {
         col.text(cx.c, &upper("Every lift"), hs);
         col.gap(16.0);
-        col.text(cx.c, "None yet", ty::display().size_to(40.0).color(t::DIM));
+        col.text(cx.c, "None yet", ty::display().size_to(LEAD).color(t::DIM));
         col.gap(8.0);
         col.para(cx.c, &format!("Nothing lifted {}. Each lift's estimated max shows here week by week once you train it.", l.window.words()), ty::b_m().size_to(15.0).color(t::MUTED), 3);
         return None;
@@ -811,17 +828,17 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
         Some(_) => change_line(cx, col, &format!("Level {}", l.window.words()), false),
         None => change_line(cx, col, "One week trained in the window", false),
     }
-    col.gap(30.0);
+    col.gap(18.0);
     let ch = 60.0;
     let cy = col.take(ch);
     let pts = line_points(&tr.weekly, if tr.measure == Measure::EstMax { 10.0 } else { 3.0 });
     let key = format!("str:{}:{}:{}", lead_row.id, l.window.label(), tr.weekly.iter().flatten().map(|v| (*v * 10.0) as i64).sum::<i64>());
-    red_area(cx, &key, &pts, X + 14.0, cy, W - 28.0, ch);
-    cx.c.stroke_path(&key, &pts, X + 14.0, cy, W - 28.0, ch, 2.0, t::accent());
+    red_area(cx, &key, &pts, CX, cy, CW, ch);
+    cx.c.stroke_path(&key, &pts, CX, cy, CW, ch, 2.0, t::accent());
     col.gap(18.0);
     let ty0 = col.take(ty::mono_s().lh());
-    week_ticks(cx.c, ty0, X + 14.0, W - 28.0, weeks);
-    col.gap(36.0);
+    week_ticks(cx.c, ty0, CX, CW, weeks);
+    col.gap(30.0);
     heading(cx.c, col, "Every lift", match l.window { Window::W4 => "4 weeks", Window::W12 => "12 weeks", Window::M6 => "6 months", Window::All => "All time" });
     col.gap(12.0);
     let mut act = None;
@@ -869,7 +886,7 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
     let n = v.len();
     let last = if n >= 2 { &v[n - 2] } else { &v[n - 1] };
     if v.iter().all(|w| w.volume_lb <= 0.0) {
-        col.text(cx.c, "None yet", ty::display().size_to(40.0).color(t::DIM));
+        col.text(cx.c, "None yet", ty::display().size_to(LEAD).color(t::DIM));
         col.gap(8.0);
         col.para(cx.c, &format!("Nothing lifted {}. Each week's pounds stack up here as bars.", window.words()), ty::b_m().size_to(15.0).color(t::MUTED), 3);
     } else {
@@ -926,7 +943,7 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
         }
     }
     // Sets per muscle this week against the range the volume model keeps it in.
-    col.gap(36.0);
+    col.gap(30.0);
     heading(cx.c, col, "Sets per muscle", "This week");
     col.gap(12.0);
     let bands = stats::muscle_bands(&d.rows.muscle_sets(stats::monday(today)));
@@ -1001,17 +1018,17 @@ fn effort(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
             let cy = col.take(ch);
             let pts = line_points(&weekly, 1.0);
             let key = format!("eff:{}:{}", window.label(), weekly.iter().flatten().map(|v| (*v * 10.0) as i64).sum::<i64>());
-            red_area(cx, &key, &pts, X + 14.0, cy, W - 28.0, ch);
-            cx.c.stroke_path(&key, &pts, X + 14.0, cy, W - 28.0, ch, 2.0, t::accent());
+            red_area(cx, &key, &pts, CX, cy, CW, ch);
+            cx.c.stroke_path(&key, &pts, CX, cy, CW, ch, 2.0, t::accent());
             for (px, py) in &pts {
-                cx.c.circle(X + 14.0 + (W - 28.0) * px, cy + ch * py, 3.5, t::accent());
+                cx.c.circle(CX + CW * px, cy + ch * py, 3.5, t::accent());
             }
             col.gap(14.0);
             let ty0 = col.take(ty::mono_s().lh());
-            week_ticks(cx.c, ty0, X + 14.0, W - 28.0, weeks);
+            week_ticks(cx.c, ty0, CX, CW, weeks);
         }
         None => {
-            col.text(cx.c, "None logged", ty::display().size_to(40.0).color(t::DIM));
+            col.text(cx.c, "None logged", ty::display().size_to(LEAD).color(t::DIM));
             col.gap(8.0);
             col.para(cx.c, &format!("No set {} carries an effort. Answer \u{201c}How many more could you have done?\u{201d} after a lift and it reads here.", window.words()), ty::b_m().size_to(15.0).color(t::MUTED), 3);
         }
@@ -1073,7 +1090,7 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
     }
     match &r {
         Some(r) => {
-            lead_at(cx, col, &format!("{:.1}", r.avg_lb), "lb", 48.0);
+            lead_at(cx, col, &format!("{:.1}", r.avg_lb), "lb", LEAD + 4.0);
             col.gap(10.0);
             let words = crate::today::weight_change_words(r);
             let s = small().color(t::MUTED);
@@ -1087,7 +1104,7 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
                     cx.c.text(&upper(&words), X, y, s);
                 }
             }
-            col.gap(30.0);
+            col.gap(18.0);
             let ch = 64.0;
             let cy = col.take(ch);
             let vals: Vec<Option<f64>> = r.series.iter().map(|x| Some(x.1)).collect();
@@ -1098,17 +1115,17 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
             };
             if let [(px, _)] = pts[..] {
                 // One weigh-in is a point, not a line: a dot on its day, and when the line comes.
-                cx.c.circle(X + 14.0 + (W - 28.0) * px, cy + ch / 2.0, 4.0, t::accent());
-                cx.mark("bw:dot", X + 14.0 + (W - 28.0) * px - 4.0, cy + ch / 2.0 - 4.0, 8.0, 8.0);
+                cx.c.circle(CX + CW * px, cy + ch / 2.0, 4.0, t::accent());
+                cx.mark("bw:dot", CX + CW * px - 4.0, cy + ch / 2.0 - 4.0, 8.0, 8.0);
                 let ns = ty::mono_s().color(t::CAP);
-                let nx = if px > 0.5 { X + 14.0 } else { X + W - 14.0 };
+                let nx = if px > 0.5 { CX } else { CX + CW };
                 let tt = if px > 0.5 { ns } else { ns.right() };
                 cx.c.text(&upper("The line starts at the second weigh-in"), nx, cy + ch / 2.0 - ns.lh() - 10.0, tt);
             } else {
                 let sm = open::smooth(&pts, 0.0, 1.0);
                 let key = format!("bw:{}:{}", r.series.len(), (r.avg_lb * 10.0) as i64);
-                red_area(cx, &key, &sm, X + 14.0, cy, W - 28.0, ch);
-                cx.c.stroke_path(&key, &sm, X + 14.0, cy, W - 28.0, ch, 2.0, t::accent());
+                red_area(cx, &key, &sm, CX, cy, CW, ch);
+                cx.c.stroke_path(&key, &sm, CX, cy, CW, ch, 2.0, t::accent());
             }
             col.gap(18.0);
             // The months the 90 days run through, each under its first day.
@@ -1117,7 +1134,10 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
             while day <= r.latest {
                 if day.day() == 1 {
                     let at = (day - start).get_days() as f32 / 90.0;
-                    cx.c.text(crate::today::MONTHS[day.month() as usize - 1], X + 14.0 + (W - 28.0) * at, ty0, ty::mono_s().color(t::CAP));
+                    // Under its day, kept inside the column at the right edge.
+                    let (word, ms) = (crate::today::MONTHS[day.month() as usize - 1], ty::mono_s().color(t::CAP));
+                    let mx = (CX + CW * at).min(CX + CW - cx.c.measure(word, ms));
+                    cx.c.text(word, mx, ty0, ms);
                 }
                 let Ok(next) = day.tomorrow() else { break };
                 day = next;
@@ -1130,11 +1150,11 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
         }
     }
     // Composition and size.
-    col.gap(40.0);
+    col.gap(32.0);
     heading(cx.c, col, "Composition and size", "30 days");
     col.gap(16.0);
     let top = col.y;
-    let fig = ty::display().size_to(32.0);
+    let fig = ty::display().size_to(STAT);
     let of = |k: &str| -> Vec<(Date, f64)> { d.rows.metrics.iter().filter(|m| m.kind == k).map(|m| (m.date, m.value)).collect() };
     let cols = [("body_fat", "Body fat", "%", 1.0, "pts"), ("waist", "Waist", "in", 1.0 / CM_PER_IN, "in"), ("lean_mass", "Muscle", "lb", 1.0, "lb")];
     let mut bottom = top;
@@ -1159,7 +1179,7 @@ fn body(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym:
         act = Some(a);
     }
     // The last weigh-ins, each with its delete.
-    col.gap(40.0);
+    col.gap(32.0);
     let shown: Vec<&(Date, f64)> = d.rows.weights.iter().rev().take(4).collect();
     col.pair(cx.c, &upper("Weigh-ins"), hs, &upper(&format!("{} logged", d.rows.weights.len())), ty::lab_m());
     col.gap(8.0);
@@ -1202,7 +1222,7 @@ type WatchCol<'a> = (f32, &'a str, Option<(String, String)>, (String, bool));
 /// last seven nights against the seven before; one line instead when there is nothing.
 fn from_the_watch(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&relay_gym::health::Access>) -> Option<Act> {
     let w = &d.watch;
-    col.gap(40.0);
+    col.gap(32.0);
     let right = if w.nights > 0 { format!("{} night{}", w.nights, if w.nights == 1 { "" } else { "s" }) } else { String::new() };
     heading(cx.c, col, "From the watch", &right);
     col.gap(16.0);
@@ -1220,7 +1240,7 @@ fn from_the_watch(cx: &mut Ctx, col: &mut Col, d: &ProfileData, health: Option<&
         return None;
     }
     let top = col.y;
-    let fig = ty::display().size_to(32.0);
+    let fig = ty::display().size_to(STAT);
     let arrowed = |c: Option<f64>, words: &dyn Fn(f64) -> String| -> (String, bool) {
         match c {
             Some(c) if words(c.abs()) != words(0.0) => (format!("{}{}", if c < 0.0 { "-" } else { "+" }, words(c.abs())), true),
@@ -1292,7 +1312,7 @@ fn photos_lens(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, phot
     }
     col.take(hs.lh());
     col.gap(16.0);
-    let (tw, th) = ((W - 8.0) / 2.0, 221.0);
+    let (tw, th) = ((W - 8.0) / 2.0, 180.0);
     let ty0 = col.take(th);
     match &tn {
         Some(tn) => {
@@ -1327,7 +1347,7 @@ fn photos_lens(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, phot
             col.para(cx.c, words, ty::b_m().size_to(15.0).color(t::MUTED), 3);
         }
     }
-    col.gap(28.0);
+    col.gap(20.0);
     // Take photo (the page's one filled key) and Import.
     let kw = (W - 8.0) / 2.0;
     let ky = col.y;
@@ -1347,7 +1367,7 @@ fn photos_lens(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, phot
         act = Some(Act::Photo(false));
     }
     col.take(kh);
-    col.gap(34.0);
+    col.gap(28.0);
     // The gallery by month.
     let y = col.y;
     cx.c.text(&upper(&format!("Gallery · {} photo{}", ps.len(), if ps.len() == 1 { "" } else { "s" })), X, y, hs);
@@ -1367,7 +1387,7 @@ fn photos_lens(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, phot
         col.gap(14.0);
         col.para(cx.c, "No photos yet. They stay on this phone: nothing here sends them anywhere.", ty::b_m().size_to(15.0).color(t::MUTED), 3);
     }
-    let (gw, gh) = ((W - 2.0 * 6.0) / 3.0, 136.0);
+    let (gw, gh) = ((W - 2.0 * 6.0) / 3.0, 118.0);
     for m in &months {
         col.gap(18.0);
         col.text(cx.c, &upper(FULL_MONTHS[m.month as usize - 1]), ty::lab_m());

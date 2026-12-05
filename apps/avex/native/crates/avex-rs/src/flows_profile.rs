@@ -1146,3 +1146,33 @@ fn a_sheet_pulled_down_by_its_bar_closes_and_a_short_pull_does_not() {
     t.at(bar[0] + bar[2] / 2.0, bar[1] + 5.0);
     assert!(open(&t), "a tap on the bar does not close the sheet");
 }
+
+// The name is changed from Profile itself (the owner's note 12, 2026-12-04).
+
+#[test]
+fn the_name_on_profile_opens_its_sheet_and_saves_there() {
+    let d = Disk::new("name-here", 7);
+    let mut t = T::on(&d);
+    t.tap("name");
+    assert_eq!(t.a.page, Page::Tabs, "still on Profile");
+    assert!(t.a.name_sheet.is_some());
+    t.type_in(crate::settings::NAME_FIELD, "Anthony");
+    t.tap("sheet-save");
+    t.frame();
+    t.frame();
+    assert!(t.a.name_sheet.is_none(), "saved: the sheet closes");
+    assert_eq!(t.settings().name, "Anthony");
+    assert_eq!(t.rows().name, "Anthony", "the header reads it");
+    // A name of spaces is refused where it was typed, and the old one stays.
+    t.tap("name");
+    t.type_in(crate::settings::NAME_FIELD, "   ");
+    t.tap("sheet-save");
+    t.frame();
+    assert_eq!(t.a.snack.as_ref().map(|s| s.text.as_str()), Some("A name is 1 to 40 letters."));
+    assert_eq!(t.settings().name, "Anthony");
+    // Back closes an open sheet first.
+    t.tap("name");
+    assert!(t.a.back());
+    assert!(t.a.name_sheet.is_none());
+    assert_eq!(t.a.page, Page::Tabs);
+}
