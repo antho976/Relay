@@ -38,6 +38,7 @@ pub mod lift;
 pub mod motion;
 pub mod photo_view;
 pub mod photos;
+pub mod plan;
 pub mod profile;
 pub mod seed;
 pub mod session;

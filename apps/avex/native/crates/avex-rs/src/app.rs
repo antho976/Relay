@@ -206,6 +206,8 @@ pub enum Page {
     Coach,
     /// The Gear page (`gear.rs`), over the tabs, the Coach page or Settings.
     Gear,
+    /// The day page (`plan.rs`), over Train.
+    Plan,
     /// A lesson (`academy.rs`), over the Academy tab, the Coach page or the Gear page.
     Lesson,
     /// One lift's page (`lift.rs`), over Profile, History or a workout's page.
@@ -306,6 +308,9 @@ pub struct App {
     pub coach: Option<crate::coach::Local>,
     /// The Gear page's state while it is open.
     pub gear: Option<crate::gear::Local>,
+    /// The day page (`plan.rs`), over Train, and what it last read.
+    pub plan: Option<crate::plan::Local>,
+    pub plan_data: Option<crate::plan::PlanData>,
     /// The open lesson.
     pub lesson: Option<crate::academy::Reader>,
     /// The check-in sheet, while it is open.
@@ -441,6 +446,8 @@ impl App {
             cues: Default::default(),
             coach: None,
             gear: None,
+            plan: None,
+            plan_data: None,
             lesson: None,
             checkin: None,
             checkin_later: None,
@@ -571,6 +578,15 @@ impl App {
         self.page = Page::Coach;
         self.focus.blur();
         self.ui.reset();
+    }
+
+    /// The day page on the plan day `key`, from Train's title. What it read last shows until the
+    /// worker answers again.
+    pub fn open_plan(&mut self, key: &str) {
+        self.plan = Some(crate::plan::Local { day: key.to_string(), ..Default::default() });
+        self.page = Page::Plan;
+        self.ui.reset();
+        self.send(Cmd::Plan);
     }
 
     /// One lift's page, from Profile's Progress, History or a workout's page.
@@ -1057,6 +1073,7 @@ impl App {
                 }
                 self.pdata = Some(*p);
             }
+            Reply::Plan(p) => self.plan_data = Some(*p),
             Reply::Lift(id, p) => {
                 if let Some(l) = &mut self.lift
                     && l.id == id
@@ -1145,6 +1162,10 @@ impl App {
             }
             Reply::State(s) => {
                 self.profile_stale = true;
+                // The day page reads the plan again after anything changed.
+                if self.plan.is_some() {
+                    self.send(Cmd::Plan);
+                }
                 self.notice = None;
                 self.setup.building = false;
                 let open = matches!(
@@ -1218,6 +1239,8 @@ impl App {
         } else if let (Page::Feed, Some(l)) = (self.page, &mut self.feed) {
             &mut l.scroll
         } else if let (Page::Gear, Some(l)) = (self.page, &mut self.gear) {
+            &mut l.scroll
+        } else if let (Page::Plan, Some(l)) = (self.page, &mut self.plan) {
             &mut l.scroll
         } else if let (Page::Lesson, Some(l)) = (self.page, &mut self.lesson) {
             &mut l.scroll
@@ -1333,6 +1356,21 @@ impl App {
                 }
             }
             self.settings = None;
+            self.page = Page::Tabs;
+            self.ui.reset();
+            return true;
+        }
+        if self.page == Page::Plan {
+            // Its sheet first: the swap list back to the lift's own, then closed.
+            if let Some(l) = &mut self.plan
+                && let Some(sh) = l.sheet.take()
+            {
+                if let crate::plan::Sheet::Swap(slot) = sh {
+                    l.sheet = Some(crate::plan::Sheet::Lift(slot));
+                }
+                return true;
+            }
+            self.plan = None;
             self.page = Page::Tabs;
             self.ui.reset();
             return true;
@@ -1737,6 +1775,7 @@ impl App {
         if matches!(self.state, Some(State::Ready { .. })) {
             match self.page {
                 Page::Lift if self.lift.is_some() => return Showing::Lift,
+                Page::Plan if self.plan.is_some() => return Showing::Plan,
                 Page::Settings if self.settings.is_some() => return Showing::Settings,
                 Page::Appearance if self.appearance.is_some() => return Showing::Appearance,
                 Page::Photo => return Showing::Photo,
@@ -1891,10 +1930,13 @@ impl App {
         let on_gear = showing == Showing::Gear;
         let on_lesson = showing == Showing::Lesson;
         let on_lift = showing == Showing::Lift;
+        let on_plan = showing == Showing::Plan;
         let on_settings = showing == Showing::Settings;
         let on_appearance = showing == Showing::Appearance;
         let on_photo = matches!(showing, Showing::Photo | Showing::Compare);
         let scroll = if let (true, Some(l)) = (on_lift, &mut self.lift) {
+            &mut l.scroll
+        } else if let (true, Some(l)) = (on_plan, &mut self.plan) {
             &mut l.scroll
         } else if let (true, Some(l)) = (on_settings, &mut self.settings) {
             &mut l.scroll
@@ -1936,6 +1978,7 @@ impl App {
             || (on_session && self.sess.as_ref().is_some_and(|l| l.sheet.is_some()))
             || (tabs && (self.log_sheet.is_some() || self.pose_sheet.is_some() || self.name_sheet.is_some() || self.shown_sheet.is_some()))
             || (on_settings && self.settings.as_ref().is_some_and(|l| l.sheet.is_some() || l.confirm.is_some()))
+            || (on_plan && self.plan.as_ref().is_some_and(|l| l.sheet.is_some()))
         {
             let mut cx = crate::cx!(self);
             Some(kit::hold(&mut cx))
@@ -1958,6 +2001,8 @@ impl App {
         let mut gear_out = crate::gear::Out::default();
         let mut lesson_out = crate::academy::Out::default();
         let mut lift_out = crate::lift::Out::default();
+        let mut plan_out = crate::plan::Out::default();
+        let plan_data = self.plan_data.clone();
         let mut set_out = crate::settings::Out::default();
         let mut ap_out = crate::appearance::Out::default();
         let mut pv_out = crate::photo_view::Out::default();
@@ -2041,6 +2086,10 @@ impl App {
                     let groups = crate::notify::groups(train.coach.as_deref(), train.cardio.as_deref(), offer);
                     crate::notify::page(&mut cx, &groups, &mut feed_out)
                 }
+                (Showing::Plan, _) => match self.plan.as_mut() {
+                    Some(l) => crate::plan::page(&mut cx, plan_data.as_ref(), l, &mut plan_out),
+                    None => 0.0,
+                },
                 (Showing::Gear, _) => match (self.gear.as_mut(), &coach_data) {
                     (Some(l), Some(d)) => crate::gear::page(&mut cx, d, l, &when.tz, &mut gear_out),
                     _ => 0.0,
@@ -2173,6 +2222,8 @@ impl App {
             l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_lift, &mut self.lift) {
             l.scroll.max = height - view[3];
+        } else if let (true, Some(l)) = (on_plan, &mut self.plan) {
+            l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_settings, &mut self.settings) {
             l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_appearance, &mut self.appearance) {
@@ -2273,6 +2324,10 @@ impl App {
                 Some(crate::train::Act::OpenCardio(id)) => {
                     self.last_act = None;
                     self.open_cardio(id);
+                }
+                Some(crate::train::Act::Plan(key)) => {
+                    self.last_act = None;
+                    self.open_plan(&key);
                 }
                 Some(crate::train::Act::Reading(slot)) => {
                     self.last_act = None;
@@ -2396,6 +2451,30 @@ impl App {
         if self.look_unsaved && !self.ui.busy() {
             self.look_unsaved = false;
             self.send(Cmd::Look(Some(self.look.clone())));
+        }
+        if on_plan {
+            // Its sheet, over the page, to the screen's foot.
+            if let (Some(mut l), Some(d)) = (self.plan.take(), plan_data.as_ref()) {
+                let mut cx = crate::cx!(self);
+                if let Some(held) = held {
+                    kit::release(&mut cx, held);
+                }
+                let foot = cx.c.h - cx.c.inset_bottom;
+                crate::plan::sheet(&mut cx, d, &mut l, foot, &mut plan_out);
+                cx.ui.layer = layer::CONTENT;
+                self.plan = Some(l);
+            }
+            for c in plan_out.cmds.drain(..) {
+                self.send(c);
+            }
+            // A lift taken out of its day: said, with Undo.
+            if let Some((slot, text)) = plan_out.removed.take() {
+                self.send(Cmd::PlanRemove(slot.clone()));
+                self.snack = Some(Snack { text, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Slot(slot)), until_ms: now_ms + SNACK_MS });
+            }
+            if plan_out.back {
+                self.back();
+            }
         }
         if on_lift {
             if let Some(id) = lift_out.lesson.take() {
@@ -2706,7 +2785,7 @@ impl App {
             }
         }
         // The coach's snackbar, over Train, the feed and the Coach page.
-        if (tabs || on_feed || on_coach || on_history || on_gear || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() && let Some(sn) = self.snack.clone() {
+        if (tabs || on_feed || on_coach || on_history || on_gear || (on_plan && self.plan.as_ref().is_some_and(|l| l.sheet.is_none())) || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() && let Some(sn) = self.snack.clone() {
             if now_ms >= sn.until_ms {
                 self.snack = None;
             } else {
@@ -2906,6 +2985,7 @@ fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
                 crate::profile::Undo::Settings(list) => Cmd::Settings(list.clone()),
                 crate::profile::Undo::Holiday(a, b) => Cmd::AddHoliday(*a, *b),
                 crate::profile::Undo::Pair(lb) => Cmd::AddPair(*lb),
+                crate::profile::Undo::Slot(slot) => Cmd::PlanPutBack(slot.clone()),
             });
         }
     }
@@ -2950,6 +3030,7 @@ enum Showing {
     Coach,
     Feed,
     Gear,
+    Plan,
     Summary,
     Imported,
     History,

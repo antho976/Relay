@@ -68,6 +68,8 @@ pub enum Act {
     OpenCardio(i64),
     /// One of the two readings (0 the left): the list of what it can show.
     Reading(usize),
+    /// The title: the day page, on this plan day.
+    Plan(String),
 }
 
 /// "Log cardio"'s tap box under a rest day's key (the words centred in it).
@@ -89,8 +91,20 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     col.gap(gap::ANSWER);
     // The title wraps to two lines rather than ending in "…"; past two, it steps down a size.
     let big = ty::display();
-    let fits = cx.c.wrap(&d.title, col.w, big, usize::MAX).len() <= 2;
-    col.para(cx.c, &d.title, if fits { big } else { big.size_to(36.0) }, 2);
+    let fits = cx.c.wrap(&d.title, col.w - 26.0, big, usize::MAX).len() <= 2;
+    let title_y = col.y;
+    let mut title = Col { x: col.x, w: col.w - 26.0, y: col.y };
+    title.para(cx.c, &d.title, if fits { big } else { big.size_to(36.0) }, 2);
+    col.below(std::slice::from_ref(&title));
+    // The title is the way into the day's plan (its lifts, the days after it): a quiet chevron
+    // at its right says so.
+    if !d.plan_day.is_empty() {
+        cx.c.icon("chevron-right", col.x + col.w - 8.0, title_y + (col.y - title_y) / 2.0, 18.0, t::CAP);
+        cx.mark("train-title", col.x - 8.0, title_y - 4.0, col.w + 16.0, col.y - title_y + 8.0);
+        if cx.tap(col.x - 8.0, title_y - 4.0, col.w + 16.0, col.y - title_y + 8.0) {
+            act = Some(Act::Plan(d.plan_day.clone()));
+        }
+    }
     // One line under the title on an ordinary day: the plan's facts. The reason is said only when
     // it changes the day (`Train::why`); the owner found the three lines there "too much writing".
     if !d.why.is_empty() {

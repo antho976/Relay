@@ -47,6 +47,7 @@ One crate, `crates/avex-rs` (library `avex`, binary `avex-rs`):
 | `android.rs` | The Android front end (GameActivity through android-activity 0.6 and jni 0.21, as Relay Code, Leaf and Tally RS): the surface made, resized and dropped with the window, frames only on demand, touches to the finger, Back to `App::back` (Train leaves the app), the status bar's or cut-out's and the gesture bar's insets, the density cap; the backup picker's answer (`nativePicked`) and the shell handed to Java (`applyShell`), with the worker's answers taken in the background (`App::idle`). Relay Code's, trimmed. |
 | `coach.rs` | The coach on screen (stage 3): a change's words (row title, figure, reading, outcome word), the words the notifications feed lists them with (`notify.rs`: the days left or the outcome, the hold reason on a week with none, the standing gear advice, the block's line and meter), and the Coach page with This week, Record and Readings. |
 | `checkin.rs` | The check-in sheet: four sliders (drag, tap, arrow keys), Feeling unwell, the weight, the store's line, Later and Save. |
+| `plan.rs` | The day page (Train's title): the plan's days as tabs from today, each lift a row with the coach's first set, and a sheet to change its sets, its place, its lift (every week) or take it out; `relay_gym::avex::edit` holds the rules. |
 | `gear.rs` | The Gear page (design 52's heat): the pairs on a drawn rack (owned in red, the sizes sold between them empty, the advised one outlined red with NEXT), "Add a pair" typed in place, the stack as its top weight and a row of plates (tap to count them), then the coach's advice with Bought them (the red key) and Not now. Back returns to the page it was opened over (Profile, Train, the Coach page or Settings). |
 | `flows*.rs` (workout, import, coach, cardio, history, academy, profile, appearance, health, sync) | Tests that drive the app with taps (the workout page names its controls in `Ui::marks`); the host in them records links, picker opens and shells, and opens nothing. `flows_import.rs` zips relay-gym's Room v40 fixture into a backup. |
 | `sync_wire.rs`, `sync_net.rs` | The link to the owner's server, copied from Tally RS: the door's lines and the request to connect (`sync_wire`), the WebSocket and HTTPS behind the `Dial` and `Http` traits, pairing, the request and its claim, the key (`Creds`) (`sync_net`). Below. |
@@ -181,6 +182,29 @@ fixture, which the workout's tests were written against) does not run the coach;
 `--demo new` (one week: the pass holds and says why) are `seed::coach_demo`, whose weekly passes are
 the store's own `run_weekly_pass` at 07:00 each Monday.
 
+- **The day page** (`plan.rs`, 2026-12-05; the owner: "clicking on workout name ex: Upper B opens
+  the workout of this day with access to the next days workout with ways to edit the exercises").
+  Train's title is a key (a quiet chevron at its right, `train-title`) onto the plan day it names
+  (`Train::plan_day`: the key's day, the open workout's, or on a cardio day the next lifting day).
+  The page: the day's name, when it comes and its plan line, the plan's days as tabs in the order
+  they come from today (`store::plan_data`: the week's schedule over the next 14 days, each day
+  once; a day trained today comes round next week; with no week set, the plan's order from the
+  one after the last trained), and each lift as a row: its name, muscle and the coach's first set
+  as it stands today (`day_with_targets_at`), with sets × reps at the right. A row opens the
+  lift's sheet:
+  - **Sets**, 1 to 5 (`Avex::set_slot_sets`). The slot is then the owner's (`source = 'user'`,
+    `locked = 1`, as an every-week swap leaves it), the row says "You set it", and the weekly pass
+    leaves it alone until "Give it back to the coach" (`release_slot`).
+  - **Order**, one place up or down (`move_slot`); the order locks nothing.
+  - **Swap for another lift**, every week, from the store's swap candidates (at most nine listed,
+    best first); "Back to <lift>" returns the plan's own (`restore_slot`).
+  - **Take out of <day>** (`remove_slot`, a stamped soft delete; a day keeps one lift), said by the
+    snackbar with Undo, and listed under the day as "Taken out" with "Put back" for as long as
+    this plan lasts (a rebuilt plan does not carry it).
+  A day whose workout is open is read only here (the store refuses too: its cards read the plan
+  as they go). Adding a lift that the plan never had is not built: the workout's own "add
+  exercise" still adds one for the day. The page's reads are asked when it opens and again after
+  every answer (`Cmd::Plan`, `Reply::Plan`), never built into the state every set would rebuild.
 - **Train's readings are picked** (2026-12-05, the owner: "last workout + bodyweight can be changed
   for other metrics"). Each of the two is a key (a small chevron beside its label): a tap opens
   "Show here", a sheet of the eight it can show (`today::Shown`: Last workout, This week, Body

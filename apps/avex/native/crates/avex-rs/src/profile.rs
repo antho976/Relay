@@ -75,6 +75,8 @@ pub enum Undo {
     Holiday(Date, Date),
     /// A dumbbell pair just removed from the rack: its weight.
     Pair(f64),
+    /// A lift just taken out of a day of the plan: its slot.
+    Slot(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]

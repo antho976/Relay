@@ -338,6 +338,9 @@ pub struct Train {
     pub plan: String,
     pub key: Key,
     pub key_words: &'static str,
+    /// The plan day the title opens (`plan.rs`): the one the key names, the open workout's, or
+    /// on a cardio day the next lifting day. Empty with none.
+    pub plan_day: String,
     /// "2 of 4".
     pub week_count: String,
     /// Said once under the week when no training days are picked ([`NO_WEEK`]); `None` otherwise.
@@ -896,8 +899,14 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         planned: s.schedule.is_some().then_some(planned as u32),
         volume_lb: s.week.iter().map(|x| x.total_volume_lb).sum(),
     };
+    let plan_day = match &key {
+        Key::Start(k) | Key::Anyway(k) => k.clone(),
+        Key::Resume => s.active.as_ref().map(|a| a.session.day_key.clone()).unwrap_or_default(),
+        Key::Cardio => rest_next(s, p, wd).0,
+    };
     Train {
         glance,
+        plan_day,
         feed_seen: s.feed_seen,
         date,
         title,

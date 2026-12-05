@@ -150,6 +150,18 @@ pub enum Cmd {
     AddPair(f64),
     /// Train's two readings: what each shows.
     Shown([today::Shown; 2]),
+    /// The day page's reads (answered with [`Reply::Plan`], the state untouched).
+    Plan,
+    /// The day page's edits, each on a slot of the plan: its sets; one place up (true) or down;
+    /// out of its day, and back (Undo); the coach's again; another lift every week, and back to
+    /// the plan's own.
+    PlanSets(String, u32),
+    PlanMove(String, bool),
+    PlanRemove(String),
+    PlanPutBack(String),
+    PlanRelease(String),
+    PlanSwap(String, String),
+    PlanRestore(String),
     /// Gear: the pair at this weight is no longer owned.
     RemovePair(f64),
     /// A page of the coach's record from this week back (answered with [`Reply::Record`]).
@@ -220,7 +232,7 @@ impl Cmd {
             self,
             Cmd::Load | Cmd::Export(_) | Cmd::EraseAll | Cmd::History(_) | Cmd::Session(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_) | Cmd::Profile
                 | Cmd::Lift(_) | Cmd::HealthFront(_) | Cmd::Import(_) | Cmd::Stall(_) | Cmd::OpenLift(..) | Cmd::Timer(..)
-                | Cmd::Look(_) | Cmd::CardioPage(_) | Cmd::Shown(_)
+                | Cmd::Look(_) | Cmd::CardioPage(_) | Cmd::Shown(_) | Cmd::Plan
         )
     }
 }
@@ -291,6 +303,8 @@ pub enum Reply {
     Failed(String),
     History(Box<HistoryPage>),
     Session(Box<SessionPage>),
+    /// The day page's reads.
+    Plan(Box<crate::plan::PlanData>),
     /// Where an import has got to: not an answer (the command is still pending).
     Progress(crate::backup::Step),
     /// The import is done: what it did, and the state after it.
@@ -799,6 +813,10 @@ fn work(source: Source, export: Option<PathBuf>, rx: Receiver<Job>, ui: UiSlot, 
                     Err(relay_gym::avex::AvexError::NotFound(_)) => Reply::Cardio(*id, None),
                     Err(e) => Reply::Failed(e.to_string()),
                 },
+                Cmd::Plan => match plan_data(a, &when) {
+                    Ok(p) => Reply::Plan(Box::new(p)),
+                    Err(e) => Reply::Failed(e),
+                },
                 Cmd::Profile => match profile_data(a, export.as_deref(), &when) {
                     Ok(p) => Reply::Profile(Box::new(p)),
                     Err(e) => Reply::Failed(e),
@@ -975,7 +993,7 @@ fn look(a: &mut Avex, set: Option<&crate::appearance::Look>, now: i64) -> Result
 fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), String> {
     match cmd {
         Cmd::Load | Cmd::History(_) | Cmd::Session(_) | Cmd::Import(_) | Cmd::Preview(..) | Cmd::Record(_) | Cmd::OpenCardio(_)
-        | Cmd::Profile | Cmd::Lift(_) | Cmd::AddPhoto(..) | Cmd::HealthFront(_) | Cmd::Look(_) | Cmd::Export(_) | Cmd::EraseAll | Cmd::CardioPage(_) => Ok(()),
+        | Cmd::Profile | Cmd::Plan | Cmd::Lift(_) | Cmd::AddPhoto(..) | Cmd::HealthFront(_) | Cmd::Look(_) | Cmd::Export(_) | Cmd::EraseAll | Cmd::CardioPage(_) => Ok(()),
         Cmd::HealthIn(text) => {
             let rows = relay_gym::health::rows(&relay_gym::health::parse(text), &when.tz);
             a.apply_health(&rows, when.now).map(|_| ()).map_err(|e| format!("Health Connect's readings were not saved: {e}"))
@@ -1046,6 +1064,21 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
         Cmd::StackPlates(n) => a.set_stack_plates(*n, when.now).map_err(|e| e.to_string()),
         Cmd::AddHoliday(from, to) => a.add_holiday(*from, *to, when.now).map(|_| ()).map_err(|e| format!("The holiday was not set: {}", words(e))),
         Cmd::RemoveHoliday(id) => a.remove_holiday(*id, when.now).map_err(|e| e.to_string()),
+        Cmd::PlanSets(slot, n) => a.set_slot_sets(slot, *n, when.now).map_err(words),
+        Cmd::PlanMove(slot, up) => a.move_slot(slot, *up, when.now).map_err(words),
+        Cmd::PlanRemove(slot) => a.remove_slot(slot, when.now).map_err(words),
+        Cmd::PlanPutBack(slot) => a.put_back_slot(slot, when.now).map_err(words),
+        Cmd::PlanRelease(slot) => a.release_slot(slot, when.now).map_err(words),
+        // With the day's workout open the swap is the workout's own (refused once the lift has
+        // sets); the page does not offer it then, and the store holds the rule either way.
+        Cmd::PlanSwap(slot, to) => {
+            let s = open_on_slot(a, slot)?;
+            a.swap(s, slot, to, SwapScope::EveryWeek, when.now).map_err(words)
+        }
+        Cmd::PlanRestore(slot) => {
+            let s = open_on_slot(a, slot)?;
+            a.restore_slot(s, slot, when.now).map_err(words)
+        }
         Cmd::Shown(p) => a.set_setting(today::SHOWN_KEY, &today::Shown::encode(*p), when.now).map_err(|e| e.to_string()),
         Cmd::AddPair(lb) => a.add_dumbbells(*lb, when.now).map_err(|e| format!("The pair was not added: {e}")),
         Cmd::RemovePair(lb) => a.remove_dumbbells(*lb, when.now).map_err(|e| format!("The pair was not removed: {e}")),
@@ -1752,6 +1785,99 @@ pub fn snapshot(
         gear,
         workout,
     })
+}
+
+/// The open workout, when it is on the day that holds the plan's slot `slot`.
+fn open_on_slot(a: &Avex, slot: &str) -> Result<Option<i64>, String> {
+    let e = |e: relay_gym::avex::AvexError| e.to_string();
+    let Some(w) = a.active_workout().map_err(e)? else { return Ok(None) };
+    let on = a.program().map_err(e)?.is_some_and(|p| p.days.iter().any(|d| d.day_key == w.session.day_key && d.slots.iter().any(|s| s.slot_key == slot)));
+    Ok(on.then_some(w.session.id))
+}
+
+/// The day page's reads (`plan.rs`): every day of the plan in the order it comes, from today,
+/// each with its lifts as the coach has them now (sets, reps, the first set's target) and what
+/// each could be swapped for.
+pub fn plan_data(a: &Avex, when: &When) -> Result<crate::plan::PlanData, String> {
+    use crate::plan::{PlanData, PlanDay, PlanLift, PlanSwap};
+    let e = |e: relay_gym::avex::AvexError| e.to_string();
+    let Some(p) = a.program().map_err(e)? else { return Ok(PlanData::default()) };
+    let open = a.active_workout().map_err(e)?.map(|w| w.session.day_key);
+    let ms = |d: Date| crate::seed::at(d, jiff::civil::Time::midnight(), &when.tz);
+    let tomorrow = when.today.tomorrow().unwrap_or(when.today);
+    let done_today: Vec<String> = a.week(ms(when.today), ms(tomorrow)).map_err(e)?.sessions.into_iter().map(|s| s.day_key).collect();
+    let has = |k: &str| p.days.iter().any(|d| d.day_key == k);
+    let mut order: Vec<(String, Option<Date>)> = Vec::new();
+    match a.schedule().map_err(e)? {
+        Some(sch) => {
+            for i in 0..14 {
+                let Ok(d) = when.today.checked_add(jiff::Span::new().days(i)) else { break };
+                let k = &sch[today::weekday(d)];
+                // A day already trained today comes round again next week.
+                let done = i == 0 && done_today.contains(k) && open.as_deref() != Some(k.as_str());
+                if !k.is_empty() && !done && has(k) && !order.iter().any(|o| &o.0 == k) {
+                    order.push((k.clone(), Some(d)));
+                }
+            }
+        }
+        None => {
+            // No week set: the days in the plan's order, from the one after the last trained.
+            let last = a.recent_sessions(1).map_err(e)?.first().and_then(|r| p.days.iter().position(|d| d.day_key == r.session.day_key));
+            let from = last.map_or(0, |i| i + 1);
+            for i in 0..p.days.len() {
+                order.push((p.days[(from + i) % p.days.len()].day_key.clone(), None));
+            }
+        }
+    }
+    // A day of the plan the week does not hold still shows, after the others.
+    for d in &p.days {
+        if !order.iter().any(|o| o.0 == d.day_key) {
+            order.push((d.day_key.clone(), None));
+        }
+    }
+    let gear = a.gear().map_err(e)?;
+    let mut days = Vec::new();
+    for (key, date) in order {
+        let Some(v) = a.day_with_targets_at(&key, Some(when.now)).map_err(e)? else { continue };
+        let is_open = open.as_deref() == Some(key.as_str());
+        let mut lifts = Vec::new();
+        for s in &v.slots {
+            let Some(slot) = s.slot_key.clone() else { continue };
+            let target = s.targets.first().map(|t| crate::plan::target_words(t, gear.plate_lb)).unwrap_or_default();
+            let swaps = if is_open {
+                Vec::new()
+            } else {
+                a.swap_options(None, &slot).map_err(e)?.into_iter()
+                    .map(|d| PlanSwap { id: d.id.to_string(), name: d.name.to_string(), note: d.muscle_target.unwrap_or(d.note).to_string() })
+                    .collect()
+            };
+            lifts.push(PlanLift {
+                slot,
+                id: s.exercise_id.clone(),
+                name: s.name.clone(),
+                muscle: s.muscle.map(|m| m.display_name().to_string()).unwrap_or_default(),
+                sets: s.sets,
+                reps: s.reps.clone(),
+                target,
+                original: s.original.as_deref().map(|o| relay_gym::library::display_name(o).unwrap_or(o).to_string()),
+                yours: s.locked && s.source == "user",
+                swaps,
+            });
+        }
+        let removed = a.removed_slots(&key).map_err(e)?.into_iter()
+            .map(|(slot, id)| (slot, relay_gym::library::display_name(&id).unwrap_or(&id).to_string()))
+            .collect();
+        days.push(PlanDay {
+            removed,
+            when: crate::plan::when_words(date, when.today),
+            line: today::plan_line(&v.day),
+            name: v.day.name.clone(),
+            open: is_open,
+            key,
+            lifts,
+        });
+    }
+    Ok(PlanData { days })
 }
 
 /// The open workout for the workout page.

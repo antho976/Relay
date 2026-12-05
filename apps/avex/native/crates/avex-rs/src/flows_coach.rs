@@ -13,8 +13,8 @@ use relay_gym::avex::Avex;
 
 use crate::app::{App, Clock, Host, Next, Page};
 use crate::coach::{self, Trail};
-use crate::store::{Link, Source};
-use crate::today::CoachData;
+use crate::store::{Cmd, Link, Source};
+use crate::today::{CoachData, State};
 use crate::ui::{Phase, Touch};
 
 struct Quiet;
@@ -653,6 +653,111 @@ fn a_pair_tapped_on_the_rack_is_removed_and_undo_puts_it_back() {
     step(&mut a, &mut now, "tap:pair:10");
     step(&mut a, &mut now, "tap:pair:10");
     assert_eq!(a.gear.as_ref().unwrap().picked, None);
+}
+
+// The day page: Train's title opens the day's plan, the next days are its tabs, and a lift is
+// edited from its sheet (the owner's first-workout list, 2026-12-04).
+
+#[test]
+fn the_title_opens_the_days_plan_and_its_lifts_are_edited_there() {
+    use crate::plan::Sheet;
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    let step = |a: &mut App, now: &mut u64, s: &str| {
+        a.script(s).unwrap();
+        for _ in 0..4 {
+            settle(a, now);
+        }
+    };
+    let plan = |a: &App| a.plan_data.clone().expect("the plan was read");
+    let named = match &a.state {
+        Some(State::Ready { train, .. }) => train.plan_day.clone(),
+        _ => panic!("ready"),
+    };
+    step(&mut a, &mut now, "tap:train-title");
+    assert_eq!(a.page, Page::Plan);
+    let d = plan(&a);
+    assert_eq!(d.days[0].key, named, "the day Train names comes first");
+    assert!(d.days.len() >= 2 && d.days.iter().all(|x| !x.lifts.is_empty()));
+    assert!(d.days[0].lifts.iter().all(|l| !l.target.is_empty()), "each lift with the coach's first set");
+    // The next day is a tab away.
+    step(&mut a, &mut now, &format!("tap:day:{}", d.days[1].name.to_lowercase()));
+    assert_eq!(a.plan.as_ref().unwrap().day, d.days[1].key);
+    let day = |a: &App| plan(a).days[1].clone();
+    let lift = day(&a).lifts.iter().find(|l| !l.yours && !l.swaps.is_empty() && l.sets < relay_gym::avex::MAX_SLOT_SETS).expect("a lift of the coach's").clone();
+    let at = day(&a).lifts.iter().position(|l| l.slot == lift.slot).unwrap();
+    let find = |a: &App| day(a).lifts.into_iter().find(|l| l.slot == lift.slot);
+    // Its sets: one more, and the slot is yours.
+    step(&mut a, &mut now, &format!("tap:lift:{}", lift.id));
+    assert_eq!(a.plan.as_ref().unwrap().sheet, Some(Sheet::Lift(lift.slot.clone())));
+    step(&mut a, &mut now, "tap:sets-more");
+    let l = find(&a).unwrap();
+    assert_eq!((l.sets, l.yours), (lift.sets + 1, true));
+    assert!(a.ui.marks.iter().any(|m| m.0 == "plan-release"), "what you set can go back to the coach");
+    step(&mut a, &mut now, "tap:plan-release");
+    assert!(!find(&a).unwrap().yours);
+    // Its place: one down (or up, from the day's end).
+    let (key, to) = if at + 1 < day(&a).lifts.len() { ("tap:move-down", at + 1) } else { ("tap:move-up", at - 1) };
+    step(&mut a, &mut now, key);
+    assert_eq!(day(&a).lifts[to].slot, lift.slot);
+    // Another lift every week, and back to the plan's own.
+    step(&mut a, &mut now, "tap:plan-swap");
+    assert_eq!(a.plan.as_ref().unwrap().sheet, Some(Sheet::Swap(lift.slot.clone())));
+    let other = lift.swaps[0].clone();
+    step(&mut a, &mut now, &format!("tap:swap-to:{}", other.id));
+    let l = find(&a).unwrap();
+    assert_eq!((l.id.as_str(), l.original.as_deref(), l.yours), (other.id.as_str(), Some(lift.name.as_str()), true));
+    assert_eq!(a.plan.as_ref().unwrap().sheet, None);
+    step(&mut a, &mut now, &format!("tap:lift:{}", other.id));
+    step(&mut a, &mut now, "tap:plan-back");
+    let l = find(&a).unwrap();
+    assert_eq!((l.id.as_str(), l.original.as_deref(), l.yours), (lift.id.as_str(), None, false));
+    // Out of the day: said with Undo, and listed under the day to put back.
+    let n = day(&a).lifts.len();
+    step(&mut a, &mut now, &format!("tap:lift:{}", lift.id));
+    step(&mut a, &mut now, "tap:plan-remove");
+    assert_eq!(day(&a).lifts.len(), n - 1);
+    assert_eq!(day(&a).removed, vec![(lift.slot.clone(), lift.name.clone())]);
+    assert_eq!(a.snack.as_ref().map(|s| s.text.clone()), Some(format!("Took {} out of {}", lift.name, day(&a).name)));
+    step(&mut a, &mut now, "tap:undo");
+    assert_eq!((day(&a).lifts.len(), day(&a).removed.len()), (n, 0));
+    step(&mut a, &mut now, &format!("tap:lift:{}", lift.id));
+    step(&mut a, &mut now, "tap:plan-remove");
+    step(&mut a, &mut now, &format!("tap:put-back:{}", lift.slot));
+    assert_eq!((day(&a).lifts.len(), day(&a).removed.len()), (n, 0));
+    // Back: an open sheet first, then the page.
+    step(&mut a, &mut now, &format!("tap:lift:{}", lift.id));
+    assert!(a.back());
+    assert_eq!((a.page, a.plan.as_ref().unwrap().sheet.clone()), (Page::Plan, None));
+    assert!(a.back());
+    assert_eq!(a.page, Page::Tabs);
+}
+
+#[test]
+fn a_day_whose_workout_is_open_is_read_only_on_its_page() {
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    let named = match &a.state {
+        Some(State::Ready { train, .. }) => train.plan_day.clone(),
+        _ => panic!("ready"),
+    };
+    a.send(Cmd::Start(named.clone()));
+    for _ in 0..3 {
+        settle(&mut a, &mut now);
+    }
+    a.page = Page::Tabs;
+    a.open_plan(&named);
+    for _ in 0..3 {
+        settle(&mut a, &mut now);
+    }
+    let d = a.plan_data.clone().unwrap();
+    let day = d.days.iter().find(|x| x.key == named).unwrap();
+    assert!(day.open);
+    assert!(!a.ui.marks.iter().any(|m| m.0.starts_with("lift:")), "its lifts are not keys");
+    // The store holds the rule too.
+    a.send(Cmd::PlanSets(day.lifts[0].slot.clone(), 1));
+    for _ in 0..3 {
+        settle(&mut a, &mut now);
+    }
+    assert_eq!(a.plan_data.clone().unwrap().days.iter().find(|x| x.key == named).unwrap().lifts[0].sets, day.lifts[0].sets);
 }
 
 #[test]
