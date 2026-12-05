@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
@@ -31,26 +31,87 @@ pub struct Model {
     pub name: &'static str,
     /// Its GGUF file in the models folder.
     pub file: &'static str,
+    /// A copy of its GGUF that keeps the model's multi-token-prediction head, loaded in place of
+    /// [`Model::file`] when it is in the models folder: the server drafts up to [`MTP_DRAFT`]
+    /// tokens ahead with it and checks them in one step. On Bonsai that wrote 118 tokens a second
+    /// instead of 58, and took 21% less time over 20 of the bench's requests, for 1 GB more of the
+    /// card (docs/THREADS.md).
+    pub mtp: Option<&'static str>,
     /// The chat template the server renders it with, in place of the one in the file.
     template: &'static str,
+    /// The llama.cpp build that loads its file.
+    pub runtime: Runtime,
+    /// The type of its cache's keys and values: `f16`, or `q8_0` (half the memory) where 16 bits
+    /// of [`CONTEXT`] would not fit beside the weights on a 12 GB card.
+    cache: &'static str,
+}
+
+/// Which `llama-server` runs a model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Runtime {
+    /// llama.cpp itself: `threads.local.server`, else `llama-server`.
+    LlamaCpp,
+    /// PrismML's fork of llama.cpp (github.com/PrismML-Eng/llama.cpp), the only one that loads
+    /// the ternary PTQ1_0 format: `threads.local.prism_server`, else `llama-server-prism`.
+    Prism,
+}
+
+impl Runtime {
+    /// Its setting, the name it is found by on PATH and in `~/.local/bin`, and what to do when
+    /// it is in neither.
+    fn lookup(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Runtime::LlamaCpp => ("threads.local.server", "llama-server", "build llama.cpp, or set threads.local.server"),
+            Runtime::Prism => ("threads.local.prism_server", "llama-server-prism",
+                "build PrismML's llama.cpp (github.com/PrismML-Eng/llama.cpp) as llama-server-prism, or set threads.local.prism_server"),
+        }
+    }
 }
 
 /// The local models a thread may pick, each offered once its file is in the models folder
 /// (`threads.local.dir`, `~/models` when unset).
 pub const MODELS: &[Model] = &[
-    Model { id: "qwen35-9b", name: "Qwen3.5 9B", file: "Qwen3.5-9B-Q5_K_M.gguf", template: QWEN35 },
-    Model { id: "qwen35-4b", name: "Qwen3.5 4B", file: "Qwen3.5-4B-Q8_0.gguf", template: QWEN35 },
+    // 6 GB of ternary weights: 96.1% on the bench's v3 (one pass), the 4B 85.0% (docs/THREADS.md).
+    Model { id: "bonsai25-27b", name: "Ternary Bonsai 2.5 27B", file: "Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
+            mtp: Some("Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf"), template: BONSAI25, runtime: Runtime::Prism, cache: "q8_0" },
+    Model { id: "qwen35-9b", name: "Qwen3.5 9B", file: "Qwen3.5-9B-Q5_K_M.gguf", mtp: None, template: QWEN35, runtime: Runtime::LlamaCpp, cache: "f16" },
+    Model { id: "qwen35-4b", name: "Qwen3.5 4B", file: "Qwen3.5-4B-Q8_0.gguf", mtp: None, template: QWEN35, runtime: Runtime::LlamaCpp, cache: "f16" },
 ];
+
+/// The most tokens a model with an MTP copy drafts ahead. 3 kept 71% of them on Bonsai and wrote
+/// 8% faster than 2, which kept 77%.
+const MTP_DRAFT: u32 = 3;
+
+impl Model {
+    /// The file it loads from `dir` and whether it is the MTP copy: that copy when it is there,
+    /// else [`Model::file`]; `None` when neither is.
+    pub fn file_in(&self, dir: &Path) -> Option<(PathBuf, bool)> {
+        let mtp = self.mtp.map(|f| dir.join(f)).filter(|p| p.is_file());
+        mtp.map(|p| (p, true)).or_else(|| Some(dir.join(self.file)).filter(|p| p.is_file()).map(|p| (p, false)))
+    }
+}
 
 /// Qwen3.5's own template refuses a system message after the first, and Claude Code sends its
 /// environment as one; this copy renders it as a system turn where it stands.
 const QWEN35: &str = include_str!("local_models/qwen3.5.jinja");
+/// Bonsai's own template, with the same one change. Not Qwen3.5's: Bonsai's tells the model how
+/// hard to think and keeps its earlier thinking in the conversation, as it was measured with.
+const BONSAI25: &str = include_str!("local_models/bonsai2.5.jinja");
 
 /// Minutes unused before the server stops when `threads.local.idle_minutes` is unset; 0 keeps it.
 pub const IDLE_MINUTES: u64 = 15;
-/// The context of the server's one conversation. Claude Code's prompt and Relay's tools are a
-/// few thousand tokens of it; the rest is the thread.
-const CONTEXT: u32 = 32_768;
+/// The context of the server's one conversation. Claude Code's prompt, Relay's tools and the
+/// summaries read ahead are about 19,500 tokens of it (bench v3, 2026-11-30); the rest is the
+/// thread. At 32k one reading or two left Claude Code summarizing the thread halfway through a
+/// question, which took a minute and could come back empty.
+const CONTEXT: u32 = 65_536;
+/// Added to [`CONTEXT`] in the window Claude Code is told. It compacts about 13,000 tokens and a
+/// reply short of its window, which in the real 64k was some 48,000 tokens in: a summary a local
+/// model mostly fails to write (it calls a tool, or runs out of room), after which the thread goes
+/// on whole. On the hard benches that was a tenth to a sixth of the time; no thread there went
+/// past 62,400 tokens. Told 8k more, it compacts at about 56,000, still in time for a thread that
+/// is truly running out.
+const COMPACT_SLACK: u32 = 8_192;
 /// The most a local model's reply may be, in tokens, out of [`CONTEXT`].
 const MAX_OUTPUT: u32 = 4_096;
 /// The longest a model may take to load before its start counts as failed.
@@ -124,15 +185,16 @@ pub fn dir(engine: &Engine) -> PathBuf {
     setting(engine, "threads.local.dir").and_then(|v| v.as_str().map(PathBuf::from)).unwrap_or_else(|| home().join("models"))
 }
 
-/// `llama-server`: `threads.local.server`, else on PATH, else in `~/.local/bin`, where a
+/// The `llama-server` of `runtime`: its setting, else on PATH, else in `~/.local/bin`, where a
 /// desktop launch's PATH often does not reach.
-pub fn server_bin(engine: &Engine) -> Result<PathBuf, String> {
-    if let Some(path) = setting(engine, "threads.local.server").and_then(|v| v.as_str().map(PathBuf::from)) {
-        return if path.is_file() { Ok(path) } else { Err(format!("threads.local.server = {} does not exist", path.display())) };
+pub fn server_bin(engine: &Engine, runtime: Runtime) -> Result<PathBuf, String> {
+    let (key, name, how) = runtime.lookup();
+    if let Some(path) = setting(engine, key).and_then(|v| v.as_str().map(PathBuf::from)) {
+        return if path.is_file() { Ok(path) } else { Err(format!("{key} = {} does not exist", path.display())) };
     }
-    which::which("llama-server").ok()
-        .or_else(|| Some(home().join(".local/bin/llama-server")).filter(|p| p.is_file()))
-        .ok_or_else(|| "llama-server is not installed: build llama.cpp, or set threads.local.server".to_string())
+    which::which(name).ok()
+        .or_else(|| Some(home().join(".local/bin").join(name)).filter(|p| p.is_file()))
+        .ok_or_else(|| format!("{name} is not installed: {how}"))
 }
 
 /// Minutes a server may sit unused before it stops; 0 never.
@@ -196,11 +258,10 @@ pub fn ensure(engine: &Arc<Engine>, model: &'static Model) -> Result<u16, String
         emit(engine, model, "failed", Some(&why));
         Err(why)
     };
-    let file = dir(engine).join(model.file);
-    if !file.is_file() {
+    let Some((file, mtp)) = model.file_in(&dir(engine)) else {
         return failed(format!("{} is not in {}", model.file, dir(engine).display()));
-    }
-    let bin = match server_bin(engine) {
+    };
+    let bin = match server_bin(engine, model.runtime) {
         Ok(bin) => bin,
         Err(why) => return failed(why),
     };
@@ -227,8 +288,14 @@ pub fn ensure(engine: &Arc<Engine>, model: &'static Model) -> Result<u16, String
         // model's wait, unless the profile turns it on (within a budget). The layers on the card
         // are fitted to its free memory.
         .args(["-c", &CONTEXT.to_string(), "-np", "1", "--jinja", "--no-webui"])
+        .args(["--cache-type-k", model.cache, "--cache-type-v", model.cache])
         .args(thinking(crate::threads::LocalStyle::from_env().think))
         .arg("--chat-template-file").arg(&template)
+        // Drafts ahead with the MTP head, every one checked by the model itself: what it writes
+        // is what it would have written, sooner.
+        .args(if mtp { vec!["--spec-type".into(), "draft-mtp".into(), "--spec-draft-n-min".into(), "0".into(),
+                            "--spec-draft-n-max".into(), MTP_DRAFT.to_string(), "--spec-draft-p-min".into(), "0".into()] }
+              else { Vec::new() })
         // The key in the environment, not the command line any local user can read; and no
         // `/slots`, which would hand out the prompt being worked on.
         .env("LLAMA_API_KEY", &key)
@@ -353,9 +420,9 @@ pub fn agent_env(port: u16, model: &Model) -> Vec<(&'static str, String)> {
         // the whole prompt and tools again. Without it the prefix stays the same.
         ("CLAUDE_CODE_ATTRIBUTION_HEADER", "0".to_string()),
         // Claude Code takes a model it does not know for a 200k one and would never compact
-        // before the server refuses past CONTEXT; with the real window it compacts in time. A
-        // reply is short, and the room kept for it comes out of that window.
-        ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", CONTEXT.to_string()),
+        // before the server refuses past CONTEXT; told a window, it compacts in time. The room
+        // for a reply comes out of that window, and so does a summary's (`COMPACT_SLACK`).
+        ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", (CONTEXT + COMPACT_SLACK).to_string()),
         ("CLAUDE_CODE_MAX_OUTPUT_TOKENS", output_tokens(crate::threads::LocalStyle::from_env().think).to_string()),
     ];
     for var in ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL"] {
@@ -468,7 +535,25 @@ mod tests {
         for model in MODELS {
             assert!(crate::providers::is_provider_ref(model.id), "{}", model.id);
             assert!(model.file.ends_with(".gguf"), "{}", model.file);
+            // Only PrismML's fork is known to load an MTP head.
+            assert!(model.mtp.is_none_or(|f| f.ends_with(".gguf") && model.runtime == Runtime::Prism), "{}", model.id);
         }
+    }
+
+    #[test]
+    fn the_mtp_copy_is_loaded_when_it_is_there() {
+        let dir = std::env::temp_dir().join(format!("relay-mtp-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bonsai = find("bonsai25-27b").unwrap();
+        assert_eq!(bonsai.file_in(&dir), None);
+        std::fs::write(dir.join(bonsai.file), b"").unwrap();
+        assert_eq!(bonsai.file_in(&dir), Some((dir.join(bonsai.file), false)));
+        std::fs::write(dir.join(bonsai.mtp.unwrap()), b"").unwrap();
+        assert_eq!(bonsai.file_in(&dir), Some((dir.join(bonsai.mtp.unwrap()), true)));
+        // The MTP copy alone is enough.
+        std::fs::remove_file(dir.join(bonsai.file)).unwrap();
+        assert_eq!(bonsai.file_in(&dir).map(|(_, mtp)| mtp), Some(true));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -478,9 +563,9 @@ mod tests {
         assert_eq!(get("ANTHROPIC_BASE_URL"), Some("http://127.0.0.1:4321"));
         assert_eq!(get("ANTHROPIC_SMALL_FAST_MODEL"), Some(MODELS[0].id));
         assert_eq!(get("ANTHROPIC_DEFAULT_HAIKU_MODEL"), Some(MODELS[0].id));
-        // The window Claude Code compacts within is the server's, and the prompt's prefix stays
-        // the same from one conversation to the next.
-        assert_eq!(get("CLAUDE_CODE_MAX_CONTEXT_TOKENS"), Some("32768"));
+        // The window Claude Code compacts within is the server's and some slack, and the
+        // prompt's prefix stays the same from one conversation to the next.
+        assert_eq!(get("CLAUDE_CODE_MAX_CONTEXT_TOKENS"), Some("73728"));
         assert_eq!(get("CLAUDE_CODE_ATTRIBUTION_HEADER"), Some("0"));
         // The server's own key, minted per start; a port with no server of Relay's gets one
         // that matches nothing, never a fixed token.
@@ -495,8 +580,25 @@ mod tests {
 
     #[test]
     fn a_later_system_message_is_a_turn_not_an_error() {
-        assert!(!QWEN35.contains("System message must be at the beginning"));
-        assert!(QWEN35.contains("{%- if not loop.first %}\n            {{- '<|im_start|>system\\n' + content + '<|im_end|>\\n' }}"));
+        for model in MODELS {
+            assert!(!model.template.contains("System message must be at the beginning"), "{}", model.id);
+            assert!(model.template.contains("{%- if not loop.first %}\n            {{- '<|im_start|>system\\n' + content + '<|im_end|>\\n' }}"), "{}", model.id);
+        }
+        // Bonsai keeps what its own template tells it, which Qwen3.5's does not say.
+        assert!(BONSAI25.contains("Reasoning effort is set to xhigh"));
+    }
+
+    #[test]
+    fn each_runtime_is_found_by_a_name_of_its_own() {
+        let (key, name, _) = Runtime::LlamaCpp.lookup();
+        assert_eq!((key, name), ("threads.local.server", "llama-server"));
+        let (key, name, how) = Runtime::Prism.lookup();
+        assert_eq!((key, name), ("threads.local.prism_server", "llama-server-prism"));
+        assert!(how.contains("PrismML-Eng/llama.cpp"));
+        // Only PrismML's build loads the ternary format.
+        for model in MODELS {
+            assert_eq!(model.runtime == Runtime::Prism, model.file.contains("PTQ1_0"), "{}", model.id);
+        }
     }
 
     #[test]

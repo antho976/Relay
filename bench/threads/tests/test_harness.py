@@ -10,7 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
-from relaybench import fixtures, grade, model, report, runner, truths, truths_v2, truths_v3  # noqa: F401 (registers the v2 and v3 truths)
+from relaybench import fixtures, grade, model, report, runner, truths, truths_v2, truths_v3, truths_v4, truths_v5, truths_v6  # noqa: F401 (registers the v2 to v6 truths)
 from relaybench.engine import clean_env
 
 
@@ -241,6 +241,55 @@ class V2(unittest.TestCase):
         self.assertEqual(runner.world_of(runner.load_tasks("all")), "v1")
         with self.assertRaises(ValueError):
             runner.world_of(runner.load_tasks("smoke") + tasks)
+
+    def test_v4_tasks_are_valid_and_asked_in_the_v2_world(self):
+        tasks = runner.load_tasks("v4")
+        self.assertGreaterEqual(len(tasks), 45)
+        v2 = {t["id"]: t for t in runner.load_tasks("v2")}
+        for t in tasks:
+            self.assertTrue(t["suite"].startswith("v4/"), t["suite"])
+            self.assertEqual(grade.validate_task(t, truths.TRUTHS), [], t["id"])
+            if t["id"].startswith("v2."):
+                # Kept from v2 as it was, so its results compare with v2's.
+                self.assertEqual({k: v for k, v in t.items() if k not in ("suite", "split")},
+                                 {k: v for k, v in v2[t["id"]].items() if k not in ("suite", "split")}, t["id"])
+            else:
+                self.assertTrue(t["id"].startswith("v4."), t["id"])
+                self.assertIn(t["truth"].split("_")[0], ("v4", "nothing"), t["id"])
+        self.assertEqual(runner.world_of(tasks), "v2")
+        self.assertEqual(len({t["id"] for t in tasks}), len(tasks))
+
+    def test_v5_tasks_are_valid_and_asked_in_the_v2_world(self):
+        tasks = runner.load_tasks("v5")
+        self.assertGreaterEqual(len(tasks), 40)
+        v4 = {t["id"]: t for t in runner.load_tasks("v4")}
+        for t in tasks:
+            self.assertTrue(t["suite"].startswith("v5/"), t["suite"])
+            self.assertEqual(grade.validate_task(t, truths.TRUTHS), [], t["id"])
+            if t["id"].startswith("v5."):
+                self.assertTrue(t["truth"].startswith("v5_"), t["id"])
+            else:
+                # Kept from v4 as it was.
+                self.assertEqual({k: v for k, v in t.items() if k not in ("suite", "split")},
+                                 {k: v for k, v in v4[t["id"]].items() if k not in ("suite", "split")}, t["id"])
+        self.assertEqual(runner.world_of(tasks), "v2")
+        self.assertEqual(len({t["id"] for t in tasks}), len(tasks))
+
+    def test_v6_tasks_are_valid_and_asked_in_the_v2_world(self):
+        tasks = runner.load_tasks("v6")
+        self.assertGreaterEqual(len(tasks), 35)
+        v5 = {t["id"]: t for t in runner.load_tasks("v5")}
+        for t in tasks:
+            self.assertTrue(t["suite"].startswith("v6/"), t["suite"])
+            self.assertEqual(grade.validate_task(t, truths.TRUTHS), [], t["id"])
+            if t["id"].startswith("v6."):
+                self.assertTrue(t["truth"].startswith("v6_"), t["id"])
+            else:
+                # Kept from v5 as it was.
+                self.assertEqual({k: v for k, v in t.items() if k not in ("suite", "split")},
+                                 {k: v for k, v in v5[t["id"]].items() if k not in ("suite", "split")}, t["id"])
+        self.assertEqual(runner.world_of(tasks), "v2")
+        self.assertEqual(len({t["id"] for t in tasks}), len(tasks))
 
     def test_the_coverage_suite_is_drawn_the_same_from_a_seed(self):
         from relaybench import coverage, truths_cov  # noqa: F401  (registers the cov_ truths)

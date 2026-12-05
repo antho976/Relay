@@ -3604,7 +3604,8 @@ fn tell(ui: &Rc<Ui>, id: i64, text: &str) {
     let ui = ui.clone();
     let text = text.to_string();
     glib::spawn_future_local(async move {
-        match ui.call("thread.send", json!({"id": id, "text": text})).await {
+        let app = STATE.with(|s| s.source.get());
+        match ui.call("thread.send", json!({"id": id, "text": text, "app": app})).await {
             Ok(_) => {}
             Err(crate::client::Error::Bus(e)) if e.code == "thread.busy" => {
                 STATE.with(|s| s.to_tell.borrow_mut().push((id, text)));
@@ -3683,10 +3684,12 @@ fn send_with(ui: &Rc<Ui>, text: &str, images: Vec<Value>, attached: Vec<Rc<Attac
     let text = text.to_string();
     glib::spawn_future_local(async move {
         let ids: Vec<Value> = images.iter().map(|image| image["id"].clone()).collect();
+        // The app beside the thread: a fresh agent on a model on this PC is handed its summary alone.
+        let app = STATE.with(|s| s.source.get());
         let to = current();
         let result = match to {
             Some(id) => {
-                let mut payload = json!({"id": id, "text": text});
+                let mut payload = json!({"id": id, "text": text, "app": app});
                 if !ids.is_empty() {
                     payload["images"] = json!(ids);
                 }
@@ -3694,7 +3697,7 @@ fn send_with(ui: &Rc<Ui>, text: &str, images: Vec<Value>, attached: Vec<Rc<Attac
             }
             None => {
                 let (model, effort) = STATE.with(|s| s.choice.borrow().clone());
-                let mut payload = json!({"model": (!model.is_empty()).then_some(model), "effort": (!effort.is_empty()).then_some(effort)});
+                let mut payload = json!({"model": (!model.is_empty()).then_some(model), "effort": (!effort.is_empty()).then_some(effort), "app": app});
                 // Pictures alone start a thread too.
                 if !text.is_empty() {
                     payload["text"] = json!(text);

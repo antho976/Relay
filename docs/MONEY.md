@@ -110,8 +110,8 @@ Amounts are minor units (`i64`). Dates are `YYYY-MM-DD`. Enum values are Tally's
   lines: { margin, pace, versus_last },  // Tally's sentences, from relay_money::copy
   budgets: [ { category_id, name, icon, color, budget, spent, status } ],   // per category
   accounts: [ { id, name, type, balance } ], net_worth,
-  bills: [ { id, name, amount, type, next_date, days_until, due_line, auto_post } ], // next 30 days
-  goals: [ { id, name, kind, target, saved, line } ],
+  bills: [ { id, name, amount, type, next_date, days_until, due_line, auto_post, every } ], // next 30 days; every: "every 2 weeks"
+  goals: [ { id, name, kind, target, saved, line, target_date? } ],
   recent: [ Tx ] }                      // last 8
 ```
 

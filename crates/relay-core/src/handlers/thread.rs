@@ -39,6 +39,7 @@ pub fn register(e: &mut Engine) {
     // bytes after the handler (`threads::deliver`).
     e.register::<Create>(|ctx, p| {
         let kind = threads::checked_kind(p.kind.as_deref())?;
+        let app = threads::checked_app(p.app.as_deref())?;
         let pictures = p.images.unwrap_or_default();
         // Checked before the thread is made, so a refused first message leaves no thread behind.
         let first = if p.text.is_some() || !pictures.is_empty() {
@@ -59,10 +60,11 @@ pub fn register(e: &mut Engine) {
         let (message, turn) = threads::post(ctx.engine(), thread.id, &text, &images, &now)?;
         ctx.emit("thread.message", json!({"thread": thread.id, "message": message}));
         let id = thread.id;
-        ctx.after_commit(move |engine| threads::deliver(&engine, id, turn, &text, &images));
+        ctx.after_commit(move |engine| threads::deliver(&engine, id, turn, &text, &images, app));
         threads::get(ctx.engine(), id)
     });
     e.register::<Send>(|ctx, p| {
+        let app = threads::checked_app(p.app.as_deref())?;
         let pictures = p.images.unwrap_or_default();
         let model = if pictures.is_empty() { None } else { threads::get(ctx.engine(), p.id)?.model };
         let (text, images) = threads::checked_message(ctx.engine(), &p.text, &pictures, model.as_deref())?;
@@ -70,7 +72,7 @@ pub fn register(e: &mut Engine) {
         let (message, turn) = threads::post(ctx.engine(), p.id, &text, &images, &now)?;
         ctx.emit("thread.message", json!({"thread": p.id, "message": message}));
         let id = p.id;
-        ctx.after_commit(move |engine| threads::deliver(&engine, id, turn, &text, &images));
+        ctx.after_commit(move |engine| threads::deliver(&engine, id, turn, &text, &images, app));
         Ok(message)
     });
     // Decoding and writing the picture, and sweeping old uploads, are file work: none of it
@@ -106,10 +108,12 @@ pub fn register(e: &mut Engine) {
         let engine = ctx.engine();
         let dir = local_models::dir(engine);
         let models = local_models::MODELS.iter().map(|m| LocalModel {
-            id: m.id.into(), name: m.name.into(), file: m.file.into(), present: dir.join(m.file).is_file(),
+            id: m.id.into(), name: m.name.into(), file: m.file.into(), present: m.file_in(&dir).is_some(),
         }).collect();
         let status = local_models::status(engine);
-        let server = local_models::server_bin(engine);
+        // llama.cpp's own build, which runs most of them; one that needs another says so when
+        // it is picked (`thread.local` failed).
+        let server = local_models::server_bin(engine, local_models::Runtime::LlamaCpp);
         Ok(ModelsOut {
             models,
             running: status.map(|(m, _)| m.id.to_string()),

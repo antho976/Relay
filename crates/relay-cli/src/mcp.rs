@@ -541,7 +541,7 @@ async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result
         };
         admitted.then(|| {
             let tool = if style.docs { small_model_tool(entry) } else { op_tool(entry) };
-            if style.readings { never_into(by_names(without_hidden(tool)), &filled) } else { tool }
+            if style.readings { slim(never_into(by_names(without_hidden(tool)), &filled)) } else { tool }
         })
     }).collect::<Vec<_>>();
 
@@ -1229,6 +1229,44 @@ fn without_hidden(mut tool: Value) -> Value {
     tool
 }
 
+/// A small model's tool with less to read: `thread.propose`'s action as one line of examples in
+/// place of its six schemas (4,300 characters of the 16,600 its tools came to), and the schema
+/// notes a model does nothing with (`"format": "int64"`, `"additionalProperties": false`). The
+/// door still checks every call against the whole schema. Each first request of a thread on a
+/// model on this PC carries them all, read at about 1,200 tokens a second (docs/THREADS.md).
+fn slim(mut tool: Value) -> Value {
+    if tool["name"] == "thread.propose" {
+        if let Some(action) = tool.pointer_mut("/inputSchema/properties/action") {
+            *action = json!({"type": "object", "description": PROPOSE_ACTION});
+        }
+        if let Some(schema) = tool["inputSchema"].as_object_mut() {
+            schema.remove("$defs");
+        }
+    }
+    strip_notes(&mut tool["inputSchema"]);
+    tool
+}
+
+/// `thread.propose`'s action as a small model is shown it.
+const PROPOSE_ACTION: &str = "The one change, as {\"<op>\": [items]}: {\"money.tx.delete\": [{\"id\": 12}]} deletes entries; {\"money.tx.update\": [{\"id\": 12, \"category\": \"Dining\"}]} changes entries (any of money.tx.update's fields: type, amount, date, account, to_account, category, note, clear_category); {\"money.budget.set\": [{\"category_id\": 3, \"amount\": \"250\"}]} sets monthly budgets (no category_id: the overall one; 0 removes one); {\"money.account.add\": [{\"name\": \"Tangerine\", \"type\": \"SAVINGS\"}]} (type CASH, CHEQUING, SAVINGS, CREDIT or INVESTMENT; opening_balance, registration TFSA/RRSP/FHSA..., institution); {\"money.account.update\": [{\"id\": 4, \"name\": \"Visa\", \"archived\": true}]}; {\"money.invest.delete\": [{\"id\": 9}]}. Up to 50 entries, 20 budgets, 5 accounts. Amounts are decimal strings.";
+
+/// `schema` without the notes [`slim`] leaves out.
+fn strip_notes(schema: &mut Value) {
+    match schema {
+        Value::Object(map) => {
+            if map.get("format").and_then(Value::as_str).is_some_and(|f| f.starts_with("int") || f.starts_with("uint") || f == "double" || f == "float") {
+                map.remove("format");
+            }
+            if map.get("additionalProperties") == Some(&Value::Bool(false)) {
+                map.remove("additionalProperties");
+            }
+            map.values_mut().for_each(strip_notes);
+        }
+        Value::Array(items) => items.iter_mut().for_each(strip_notes),
+        _ => {}
+    }
+}
+
 /// `arguments` without the fields [`small_model_tool`] leaves out of `name`'s schema.
 fn strip_hidden(name: &str, arguments: &mut Value) {
     if let Some(args) = arguments.as_object_mut() {
@@ -1509,6 +1547,21 @@ mod tests {
         assert!(!selected(Some(&set), "money.reset"));
         assert!(!selected(Some(&[]), "money.summary"));
         assert!(selected(None, "money.reset"), "no set: the engine's own checks decide");
+    }
+
+    #[test]
+    fn a_small_model_reads_lean_schemas_with_every_change_still_named() {
+        let full = op_tool(Registry::global().get("thread.propose").unwrap());
+        let lean = slim(full.clone());
+        let (before, after) = (full.to_string().len(), lean.to_string().len());
+        assert!(after * 2 < before, "{after} of {before}");
+        // Every change the full schema allows is still named, with what the door needs.
+        for op in ["money.tx.delete", "money.tx.update", "money.budget.set", "money.account.add", "money.account.update", "money.invest.delete"] {
+            assert!(full.to_string().contains(op) && lean["inputSchema"]["properties"]["action"]["description"].as_str().unwrap().contains(op), "{op}");
+        }
+        assert_eq!(lean["inputSchema"]["required"], full["inputSchema"]["required"]);
+        let list = slim(op_tool(Registry::global().get("money.tx.list").unwrap())).to_string();
+        assert!(!list.contains("int64") && !list.contains("\"additionalProperties\":false"), "{list}");
     }
 
     #[test]

@@ -132,13 +132,32 @@ slower: median 11.5 s (7.0) on v1 and 36.6 s (15.6) on v2, because it repeats ca
 made (an identical call in 51 of 333 v1 runs, Qwen3.5 4B in 3) and wanders into the other app's
 tools (19 calls on "how much do I weigh"); 5 v1 runs ran out of their 32k context (Qwen 0).
 
+### Ternary Bonsai 2.5 27B (2026-11-29, relay `7e09896`, the default profile, PTQ1_0, 1 run, 1 slot)
+
+| Model | v3 | Δ vs Qwen3.5 4B r8-check |
+|---|---|---|
+| Ternary Bonsai 2.5 27B (`prism-ml/Ternary-Bonsai-2.5-27B-GGUF`, 6 GB; one slot ≈ 8–9 GB) | 96.1% [86.8, 98.9] | +11.1 [+2.0, +20.3] |
+
+The first model to beat Qwen3.5 4B here, and on the suite it was not tuned on: holdout 100% (61.5%),
+both apps 100% (72.2%), Avex 93.8% (77.1%), and faster, median 17.6 s (21.1). One pass against the
+4B's three, on a newer relay than the 4B's (`c077360`). Misses: Claude Code's "Prompt is too long"
+(`v3.avex.plan.missed`) and the turn timeout after five tool calls (`v3.tally.weekday.dining`).
+
+PTQ1_0 loads only in PrismML's fork (github.com/PrismML-Eng/llama.cpp, built at `43f31f4` with
+CUDA): `--server <fork>/build/bin/llama-server`. Its own template refuses Claude Code's later system
+message; pass Relay's copy with the one change, `--template
+crates/relay-core/src/local_models/bonsai2.5.jinja` (not `--keep-template`, Qwen3.5's, which drops
+its reasoning-effort instruction). Run it with `--parallel 1`: two 32k slots do not fit beside the
+weights on a 12 GB card, the server then puts layers on the processor without a word, and it wrote
+at about 12 tokens a second (124 s a task) instead of 52 (`llama-bench`: 61 at depth 0).
+
 ## Quick start
 
 ```fish
 # the 10-task smoke suite, once, on Qwen3.5 4B, against the frozen baseline binary
 python3 bench/threads/bench.py run --suite smoke --relay-bin /path/to/relay
 
-# the full suite, three runs, recorded in results/RESULTS.md
+# the current suite (v4), three runs, recorded in results/RESULTS.md
 python3 bench/threads/bench.py run --runs 3 --append
 
 # no model: start the engine, load the world, print what every task expects
@@ -208,12 +227,16 @@ by `threads.local.server`. The bench sets the folder to one holding a symlink of
 `--gguf`, and the server to a wrapper (`relaybench/model.py`) that runs the real llama-server with
 the engine's own arguments except:
 
-- `-np 1 -c 32768` become `-np N -c N×32768`: N slots, each with the product's 32k context, so N
-  read-only tasks run side by side (`--parallel`, default 3, lowered to what fits the card's free
-  memory; the 4B Q8 with 3 slots takes about 7.4 GB);
+- `-np 1 -c C` become `-np N -c N×C`: N slots, each with the product's context (64k since
+  2026-11-30), so N read-only tasks run side by side (`--parallel`, default 3, lowered to what
+  fits the card's free memory; the 4B Q8 with 3 slots takes about 7.4 GB at 32k, and 3 slots of
+  64k at 16 bits did not fit: the server moved layers to the processor and the median went from
+  15 s to 48);
 - `--chat-template-file` keeps the product's Qwen3.5 template for a GGUF whose name says Qwen3.5,
   is replaced by `--template FILE` when given, and is dropped otherwise, so another model renders
-  with the template in its own GGUF (`--keep-template` / `--no-keep-template` override the guess).
+  with the template in its own GGUF (`--keep-template` / `--no-keep-template` override the guess);
+- `--cache-type T` adds `--cache-type-k T --cache-type-v T` after the engine's own (`q8_0` or
+  `f16`), for a relay built before the cache type was set per model, or to try another.
 
 Thinking stays off, as the product sets it. To test a new model:
 
@@ -241,11 +264,11 @@ A CPU-only one (`-ngl 0`) does not count.
 Slots are sized to the free memory when the run starts (`--parallel` is the most). Seconds per
 task-run are measured with that many tasks side by side, so compare timings only between runs with
 the same `parallel` (it is in the result). Pass rates should not depend on it: each slot has the
-product's own 32k context, and only the batching differs.
+product's own context, and only the batching differs.
 
 ## A task
 
-`tasks/*.json`, each a list (the contract, `bench-contract.md`, is the reference):
+`tasks/<suite>/*.json`, each a list (the contract, `bench-contract.md`, is the reference):
 
 ```json
 {
@@ -323,8 +346,14 @@ not load, Claude Code missing), and the result says why.
 ## Variants
 
 `variants.json` names product variants: `env` for the engine (and so for Claude Code and the MCP
-server it starts), `settings` set with `settings.set`, optionally `relay_bin`. `baseline` changes
-nothing. `--variant NAME` picks one; the result records it.
+server it starts), `settings` set with `settings.set`, optionally `relay_bin`, and `"app":
+"source"` to send each task's app (`tally` or `avex`) with its messages, as the desktop does with
+the app shown beside the thread, so the prefetch carries that app's summary alone. `baseline`
+changes nothing and names no app: both summaries. `--variant NAME` picks one; the result records it.
+
+`no-prefetch` drops the summaries altogether, the check for when a model reads what it needs
+itself. On 2026-11-30 Bonsai scored 92.2% without them, 96.1% with the app's (`prefetch-app`) and
+96.1% with both (THREADS.md, "A 64k context").
 
 `think-512-check` adds Relay's figure check (relay-core `figures.rs`): an answer with a figure given
 for days the data holds it only for others, or a total its list does not add up to, is handed back
@@ -485,6 +514,124 @@ python3 bench/threads/bench.py run --check --suite v3
 python3 bench/threads/bench.py run --suite v3 --runs 3
 ```
 
+## v4: harder still, and the suite to run (2026-12-01)
+
+Ternary Bonsai 2.5 27B scored 96.1% on v3 once its context was 64k, so v3 no longer tells two good
+models apart. v4 is 51 questions in the v2 world (`--suite v4`, the default), aimed at what Bonsai
+still missed, harder rather than longer:
+
+- **A day the other app names**: groceries the week of the 10 km race (Avex holds the race), workouts
+  in the three weeks after the Coldplay tickets and since the Dyson (Tally holds both), spending in
+  the two weeks after the deload week, workouts and restaurants between August's two paydays.
+- **Every entry of a kind, named different ways**: Amazon (`Amazon.ca` and `AMZN Mktp CA`), the
+  pharmacy (Jean Coutu and Pharmaprix), Uber rides but not Uber Eats, the dentist (two cleanings and a
+  crown), everything Miso has cost.
+- **Long ranges, averages and ranks**: restaurants' share of the year, groceries over six budget
+  months (one of them the trip's, nearly empty), the month with the least eating out, the same budget
+  month a year apart, the most km run in a month, the longest break outside the trip, the workouts in
+  the priciest month, working sets of squat over four weeks (a workout's sets each).
+- **Traps in the sum**: rent on New Year's Day inside "the holidays", the deadline the emergency fund
+  misses at its savings pace, July 2025 (before the ledger starts), calories (not held).
+- **Follow-ups built on the answer**: that store this year, workouts since that deload, spending that
+  weekend.
+- **Writes that need a lookup first**: Costco "same amount as last time", money back from Marc, this
+  month's two uncategorized entries, the duplicate Uber Eats (proposed, never deleted).
+- **Kept from v1 and v2** (`tasks/v4/kept.json`): 14 v2 questions under their v2 ids (writes and
+  their undo, asking which account, the injected note, refusing a Wealthsimple-filled TFSA, a stale
+  value, refunds, savings) and two v1 questions that hold no figure of the household (back pain, a
+  squat chart), under `v4.` ids.
+
+Truths are in `relaybench/truths_v4.py` (`v4_` names, besides the kept tasks' v2 truths). As with v3,
+tune on the dev split's failures only and report the holdout beside them.
+
+Bonsai (one pass each, `prefetch-app`): **90.2%** [79.0, 95.7] on the build that scored 96.1% on v3
+(dev 90.5%, holdout 88.9%), then **94.1%** [84.1, 98.0] once Relay was changed for the dev misses
+(dev 95.2%, holdout 88.9%). Still missed: the trip's whole cost (it reads on past the four minutes),
+Thanksgiving 2025 put on the wrong Monday, and the holdout's Amazon (`AMZN Mktp CA` left out). The
+first pass asked the emergency fund "by the end of June", which on Sep 18 reads as a June gone; the
+task asks "by its deadline" since.
+
+```fish
+python3 bench/threads/bench.py run --check
+python3 bench/threads/bench.py run --runs 3
+```
+
+## v5: after v4 reached 90% (2026-12-01)
+
+Bonsai passed 90.2% of v4 on its first pass and 94.1% once Relay was changed for what it missed
+(THREADS.md, "Bench v4, v5 and v6"). v5 is 48 questions in the v2 world (`--suite v5`), harder again:
+
+- **Threads that point back**: the three biggest restaurant bills, then "where was the second one?",
+  "how many times have I been there?", "how much altogether?"; two weekends and which cost more; a
+  question corrected to the calendar month; the best overhead press, when, and the presses since.
+- **Two hops across both apps**: spending on the day of the deadlift's best set and on the test day,
+  the squat in the budget month of the MacBook (no workouts yet), workouts in the priciest week,
+  the month with the most workouts and its spending.
+- **Every entry of a kind**: Metro under two notes, fuel noted "Essence Galp", Uber Eats this year,
+  car sharing against Bixi; a median, not an average.
+- **Three figures at once and projections**: spending between each of the last three paydays, rent
+  by December 31st, Easter's long weekend, the trip's spending per day.
+- **Two figures that disagree**: the TFSA in Tally against Wealthsimple's report, and why.
+- **Writes**: split an entry in two, move one to another card, change its day, three entries in one
+  message, a tip on "the same card as the dinner".
+- **In French**: groceries since January, the month with the most restaurants, last week's recap.
+- **The hardest of v4** (`tasks/v5/kept.json`): its misses and slow passes, as they were.
+
+```fish
+python3 bench/threads/bench.py run --check --suite v5
+python3 bench/threads/bench.py run --suite v5 --runs 3
+```
+
+Bonsai 2.5 27B, one run each, `prefetch-app`:
+
+| pass | relay | overall | dev | holdout |
+|---|---|---:|---:|---:|
+| r1 | v4's fixes | 77.1% (79.2% regraded for French spaced thousands) | 81.6% | 60.0% |
+| r2 | + the typical entry, the costliest weeks and days, weeks by weight lifted | 83.3% | 84.2% | 80.0% |
+| r3 | + bounded whole weeks, the cut list says what it leaves out | 81.2% | 84.2% | 70.0% |
+| r4 | + workouts by day of the week | 81.2% | 81.6% | 80.0% |
+| **mtp-q8** | r4's relay, Bonsai as the product runs it: 8-bit cache, MTP | **85.4%** | 86.8% | 80.0% |
+
+r1 to r4 (and v4's two passes) ran with a 16-bit cache by mistake: the bench launches every GGUF as
+the 4B, whose cache is 16 bits, and at 16 bits Bonsai's 64k leaves 14 of its 66 layers on the
+processor. Their median task took 43 to 49 seconds and five of r4's nine misses were 240-second
+timeouts. With the product's 8-bit cache and MTP (THREADS.md, "Bonsai's MTP head") the median is
+16.3 seconds, one task timed out, and the suite takes 23 minutes, not 55. The bench now gives a
+PTQ1_0 file the 8-bit cache unless `--cache-type` says otherwise, and `--server-arg` adds server
+arguments (MTP's: `--server-arg="--spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 3
+--spec-draft-p-min 0"`, with the `-mtp` GGUF).
+
+## v6: after v5 reached 85% (2026-12-01)
+
+42 questions in the v2 world (`--suite v6`): a raise worked out
+from the pay entries, the next Visa payment and its due date, the category that rose most, a year of
+subscriptions, a line of credit's interest, what is left in chequing before the next paycheque, a
+savings goal's pace, shares of income kept and of spending on rent (in French), shopping net of
+returns, a freelance set-aside, every duplicate in the ledger, a running pace, the longest run before
+a race, a deadlift goal against its estimate (in French), workouts in the last pay period and in the
+test week, restaurants on training days against rest days, two writes ("file these three", "the
+same way"), and v5's 14 hardest (`tasks/v6/kept.json`, picked from the 16-bit passes).
+
+```fish
+python3 bench/threads/bench.py run --check --suite v6
+python3 bench/threads/bench.py run --suite v6 --runs 3
+```
+
+## Suites
+
+| suite | world | tasks | state |
+|---|---|---:|---|
+| v6 (`tasks/v6/`) | v2 | 42 | the hardest |
+| v5 (`tasks/v5/`) | v2 | 48 | kept: the comparison for v6 |
+| v4 (`tasks/v4/`) | v2 | 51 | **current**, the default |
+| v3 (`tasks/v3/`) | v2 | 51 | kept: the comparison for v4 |
+| v2 (`tasks/v2/`) | v2 | 84 | retired 2026-12-01 |
+| v1 (`tasks/v1/`, `all`) | v1 | 111 | retired 2026-12-01 |
+| cov | v2 | generated | coverage |
+
+A retired suite still runs when named (`--suite v1`, `--suite tally`, `--suite v2`), so its results in
+`results/` can be read, regraded and reproduced; it is no longer run for a new model or a change.
+
 ## Coverage: many plain questions, generated
 
 v3's dev split reached 93% on round eight while its holdout stayed at 61.5%: a suite Relay is tuned
@@ -517,9 +664,10 @@ python3 bench/threads/bench.py coverage bench/threads/results/<time>-<name>.json
   fingerprint, snapshot and restore. `model.py`: the GGUF, the wrapper, the GPU lock and the
   free-memory check, the capture proxy. `runner.py`: tasks × runs, threads, scheduling, token usage.
   `grade.py`: the checks. `report.py`: statistics, `compare`, `RESULTS.md`. `seen.py`: what the
-  model sees, in its tokens. `truths.py`: the answer key; `truths_v2.py`: v2's; `truths_v3.py`: v3's.
+  model sees, in its tokens. `truths.py`: the answer key; `truths_v2.py` to `truths_v5.py`: each later
+  suite's.
 - `worlds/v2/`: the v2 world (`generate.py`, its output, `facts.json`, `WORLD.md`). `tasks/v2/`: its tasks;
-  `tasks/v3/`: the harder suite's, in the same world.
-- `tasks/*.json`: the suite. `--suite all` (the default) is every file but `smoke.json`, a 10-task
+  `tasks/v3/`, `tasks/v4/` and `tasks/v5/`: the harder suites', in the same world.
+- `tasks/v1/`: the retired first suite. `--suite all` is every file but `smoke.json`, a 10-task
   starter that exercises every kind of check and runs only when named (`--suite smoke`).
 - `variants.json`, `results/`, `tests/`, `templates/` (chat templates fixed for a model, `--template`).

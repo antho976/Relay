@@ -214,7 +214,7 @@ fn launch(engine: &Arc<Engine>, run: &Run) -> bool {
                 db.briefed(&wake.briefed, &at)
             });
             engine.emit_system("thread.message", json!({"thread": thread, "message": message}));
-            threads::deliver(engine, thread, token, &wake.text, &[]);
+            threads::deliver(engine, thread, token, &wake.text, &[], None);
             super::changed(engine, "run");
             super::poke(engine);
             true

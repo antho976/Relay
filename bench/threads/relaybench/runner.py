@@ -51,18 +51,32 @@ NOT_IN_ALL = {"smoke"}
 V2 = "v2"
 #: The third, harder suite, asked in the v2 world: tasks/v3/*.json.
 V3 = "v3"
+#: The fourth, harder still, asked in the v2 world: tasks/v4/*.json (some kept from v1 and v2).
+V4 = "v4"
+#: The fifth, after v4 reached 90% on Bonsai: tasks/v5/*.json, in the v2 world.
+V5 = "v5"
+#: The sixth, after v5 reached 85%: tasks/v6/*.json, in the v2 world.
+V6 = "v6"
 #: The coverage suite, generated (`coverage.py`) and asked in the v2 world: `cov[:seed[:count]]`.
 COV = "cov"
 #: Each suite with a folder of its own (or generated), and the world its tasks are asked in.
-WORLD_OF_SUITE = {V2: V2, V3: V2, COV: V2}
+WORLD_OF_SUITE = {V2: V2, V3: V2, V4: V2, V5: V2, V6: V2, COV: V2}
+
+
+#: The first suite's files (the v1 world), in a folder of their own since 2026-12-01. Retired with
+#: v2: kept so their results can still be read and regraded, run only when named.
+V1_DIR = TASKS_DIR / "v1"
+#: Suites kept for their results, no longer run by default (README, "Suites").
+RETIRED = ("v1", "v2")
 
 
 def suite_files(suite, ids=None):
-    """`all` (every tasks/*.json but the smoke starter), a suite name (tasks/<name>.json), a comma
-    list of names, or paths. `v2` is every tasks/v2/*.json but its smoke starter, which joins it when
-    `ids` name a `v2.smoke.` task; `v2/<name>` is one of them; `v3` likewise for tasks/v3/."""
-    if suite in (None, "", "all"):
-        return sorted(Path(p) for p in glob.glob(str(TASKS_DIR / "*.json")) if Path(p).stem not in NOT_IN_ALL)
+    """`all` or `v1` (every tasks/v1/*.json but the smoke starter), a v1 suite name (`tally`,
+    `smoke`: tasks/v1/<name>.json), a comma list of names, or paths. `v2` is every tasks/v2/*.json but
+    its smoke starter, which joins it when `ids` name a `v2.smoke.` task; `v2/<name>` is one of them;
+    `v3` to `v6` likewise for theirs."""
+    if suite in (None, "", "all", "v1"):
+        return sorted(Path(p) for p in glob.glob(str(V1_DIR / "*.json")) if Path(p).stem not in NOT_IN_ALL)
     out = []
     for part in suite.split(","):
         part = part.strip()
@@ -71,12 +85,13 @@ def suite_files(suite, ids=None):
             smoke = any(i.strip().startswith(f"{part}.smoke") for chunk in (ids or []) for i in chunk.split(","))
             out += sorted(Path(f) for f in glob.glob(str(TASKS_DIR / part / "*.json")) if smoke or Path(f).stem not in NOT_IN_ALL)
         else:
-            out.append(p if p.suffix == ".json" and p.exists() else TASKS_DIR / f"{part}.json")
+            out.append(p if p.suffix == ".json" and p.exists() else (TASKS_DIR if "/" in part else V1_DIR) / f"{part}.json")
     return out
 
 
 def suite_name(path):
-    """`tally` for tasks/tally.json, `v2/tally` for tasks/v2/tally.json (and v3's the same way)."""
+    """`tally` for tasks/v1/tally.json (v1 keeps the names its results carry), `v2/tally` for
+    tasks/v2/tally.json (and v3's and v4's the same way)."""
     path = Path(path).resolve()
     own = any(path.parent == (TASKS_DIR / suite).resolve() for suite in WORLD_OF_SUITE)
     return f"{path.parent.name}/{path.stem}" if own else path.stem
@@ -291,8 +306,11 @@ class Gate:
 
 class Runner:
     def __init__(self, engine, tasks, *, truths, runs=1, parallel=1, currency="CAD", fingerprint=None,
-                 turn_timeout=TURN_TIMEOUT, poll=POLL, raw_path=None, model=MODEL_ID):
+                 turn_timeout=TURN_TIMEOUT, poll=POLL, raw_path=None, model=MODEL_ID, app_from_source=False):
         self.engine = engine
+        #: Send each task's app (its source, `tally` or `avex`; none for `both`) as the picker
+        #: beside the thread would (variants.json `"app": "source"`).
+        self.app_from_source = app_from_source
         self.tasks = tasks
         self.truths = truths
         self.runs = runs
@@ -374,12 +392,13 @@ class Runner:
         try:
             for n, text in enumerate(prompts):
                 started = time.monotonic()
+                app = {"app": task["source"]} if self.app_from_source and task.get("source") in ("tally", "avex") else {}
                 if n == 0:
-                    thread = self.q("thread.create", {"text": text, "model": self.model})
+                    thread = self.q("thread.create", {"text": text, "model": self.model, **app})
                     thread_id = thread["id"]
                     after = None
                 else:
-                    self.q("thread.send", {"id": thread_id, "text": text})
+                    self.q("thread.send", {"id": thread_id, "text": text, **app})
                 got, timed_out = self._wait(thread_id, after, started)
                 seconds.append(round(time.monotonic() - started, 2))
                 if thread_id is not None:

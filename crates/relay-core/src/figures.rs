@@ -348,6 +348,10 @@ static WORDS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     .collect()
 });
 
+/// Words after "the month before" that make "before" lead to a day of its own.
+const PREPOSITION_OF: &[&str] = &["my", "the", "your", "a", "an", "i", "it", "that", "this", "these", "those", "our", "we",
+    "you", "he", "she", "they", "his", "her", "their", "its"];
+
 fn word_found(name: &str, re: &Regex, text: &str) -> bool {
     re.find_iter(text).any(|m| {
         let before = text[..m.start()].to_lowercase();
@@ -355,6 +359,13 @@ fn word_found(name: &str, re: &Regex, text: &str) -> bool {
         match name {
             // "the month before last" is not last month.
             "last month" => !before.ends_with("before "),
+            // "last month against the month before" is the month before last; "the month before my
+            // 10k" is no budget month: "before" there leads to a day of its own.
+            "before last" if m.as_str().to_lowercase().ends_with("before") => {
+                let next = after.split_whitespace().next().unwrap_or("");
+                let next = next.trim_matches(|c: char| !c.is_alphanumeric());
+                !(PREPOSITION_OF.contains(&next) || next.starts_with(|c: char| c.is_ascii_digit()) || month_of(next).is_some())
+            }
             // "after it to today": until today, from a day it does not say.
             "today" => !before.ends_with("to ") && !before.ends_with("until "),
             // "the heaviest ever lifted" is no span.
@@ -818,6 +829,10 @@ mod tests {
         assert_eq!(spans("last month (Aug 15 to Sep 14)", &clock), [(d(8, 15), d(9, 14))]);
         assert_eq!(spans("this year", &clock), [(d(1, 1), d(9, 18))]);
         assert_eq!(spans("the month before last", &clock), [(d(7, 15), d(8, 14))]);
+        assert_eq!(spans("last month against the month before?", &clock), [(d(7, 15), d(8, 14)), (d(8, 15), d(9, 14))]);
+        for leads in ["in the month before my 10k", "the month before the race", "the month before I left", "the month before May 24"] {
+            assert!(!spans(leads, &clock).contains(&(d(7, 15), d(8, 14))), "{leads}");
+        }
         assert_eq!(spans("Mon Sep 14 to today", &clock), [(d(9, 14), d(9, 18))]);
         assert_eq!(spans("in August", &clock), [(d(8, 1), d(8, 31))]);
         assert_eq!(spans("Q2", &clock), [(d(4, 1), d(6, 30))]);
