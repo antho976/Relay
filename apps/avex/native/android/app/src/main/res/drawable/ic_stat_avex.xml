@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The status-bar icon: the launcher's dumbbell as one white silhouette (24 dp). -->
+<!-- The status-bar icon: the launcher's kettlebell as one white silhouette (24 dp).
+     Written by tools/app-icon.py: change the drawing there and run it again, not this file. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M2,10h2v4H2z M5,7h3v10H5z M8,11h8v2H8z M16,7h3v10h-3z M20,10h2v4h-2z" />
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M6.26,8.03a5.74,4.78 0 1,0 11.48,0a5.74,4.78 0 1,0 -11.48,0Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.49" android:fillColor="#00000000" />
+    <path android:pathData="M6.05,22A8.42,7.85 0 1 1 17.95,22Z" android:fillColor="#FFFFFFFF" />
 </vector>

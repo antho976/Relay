@@ -207,9 +207,13 @@ the store's own `run_weekly_pass` at 07:00 each Monday.
   as they go). Adding a lift that the plan never had is not built: the workout's own "add
   exercise" still adds one for the day. The page's reads are asked when it opens and again after
   every answer (`Cmd::Plan`, `Reply::Plan`), never built into the state every set would rebuild.
-- **The app icon is open** (2026-12-05; the owner: "a real icon, new direction"). Sixteen ideas,
-  eight expected and eight of the app's own, are on Relay design 53 ("Avex RS · app icon ideas")
-  beside the H bell in use; none is built until he names one.
+- **The app icon is the kettlebell** (2026-12-05; the owner asked for "a real icon, new direction",
+  saw sixteen ideas on Relay design 53 and picked 04): a red bell on a flat base, an ink handle,
+  the serif A cast in it, on the app's ground. `tools/app-icon.py` holds the one drawing and writes
+  the adaptive foreground, the themed layer (`ic_launcher_rs_monochrome`, the A cut out), the
+  status-bar silhouette (`ic_stat_avex`) and Appearance's picture of the `Rs` skin
+  (`assets/icons/rs.png`); change the drawing there, not the files. The H bell it replaces was a
+  placeholder. The watch app's icon is the Kotlin project's and is not changed.
 - **Train's readings are picked** (2026-12-05, the owner: "last workout + bodyweight can be changed
   for other metrics"). Each of the two is a key (a small chevron beside its label): a tap opens
   "Show here", a sheet of the eight it can show (`today::Shown`: Last workout, This week, Body
