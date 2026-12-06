@@ -1,11 +1,9 @@
-//! Appearance driven by taps and keys (Relay design 52, "ap"): a preset, the theme and Monochrome
+//! Appearance driven by taps and keys (Relay design 52, "ap"): a preset, AMOLED and Monochrome
 //! kept in the store's local settings and in force on the next start, the ink each preset takes,
-//! an icon picked handed to the shell with Match accent to icon, the hex field, and Back. A real
-//! store on disk behind the real worker; the host only records the icon (the alias swap itself is
-//! Android's, `LauncherIcons.java`, and cannot run here).
+//! the hex field, and Back. A real store on disk behind the real worker.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::civil::{Date, date};
@@ -18,15 +16,9 @@ use crate::store::{Link, Source};
 use crate::theme as t;
 use crate::ui::{Phase, Touch};
 
-#[derive(Default)]
-struct Rec {
-    icons: Mutex<Vec<String>>,
-}
+struct Rec;
 impl Host for Rec {
     fn log(&self, _: &str) {}
-    fn set_icon(&self, alias: &str) {
-        self.icons.lock().unwrap().push(alias.to_string());
-    }
 }
 
 const SAT: Date = date(2026, 11, 28);
@@ -54,17 +46,15 @@ impl Drop for Disk {
 
 struct T {
     a: App,
-    rec: Arc<Rec>,
     now: u64,
 }
 
 impl T {
     fn on(d: &Disk) -> T {
-        let rec = Arc::new(Rec::default());
-        let mut a = App::new(rec.clone(), 0, Link::spawn(Source::Dir(d.0.clone())), Clock::pinned(SAT));
+        let mut a = App::new(Arc::new(Rec), 0, Link::spawn(Source::Dir(d.0.clone())), Clock::pinned(SAT));
         a.resize(780.0, 1736.0, 0.0, 0.0);
         assert!(a.settle_store(LIMIT));
-        let mut t = T { a, rec, now: 16_000_000 };
+        let mut t = T { a, now: 16_000_000 };
         t.frame();
         t.frame();
         t
@@ -113,7 +103,7 @@ impl T {
 }
 
 #[test]
-fn a_preset_the_theme_and_monochrome_are_kept_locally_and_in_force_on_the_next_start() {
+fn a_preset_amoled_and_monochrome_are_kept_locally_and_in_force_on_the_next_start() {
     let d = Disk::new("kept");
     {
         let mut t = T::on(&d);
@@ -122,8 +112,12 @@ fn a_preset_the_theme_and_monochrome_are_kept_locally_and_in_force_on_the_next_s
         t.tap("accent:copper");
         assert_eq!(t.a.look.hex, "#8B5A35");
         assert_eq!((t::accent(), t::on_accent()), (Rgba::hex(0x8B5A35), Rgba::WHITE), "copper takes white ink");
-        t.tap("theme:amoled");
-        assert_eq!(t::ground(), Rgba::hex(0x000000));
+        assert!(t.rect("theme:amoled").is_none() && t.rect("icon:Rs").is_none(), "no theme key, no icon picker");
+        t.tap("amoled");
+        assert_eq!(t::ground(), Rgba::hex(0x000000), "the switch on: true black");
+        t.tap("amoled");
+        assert_eq!((t::ground(), d.setting(ap::KEY_AMOLED).as_deref()), (Rgba::hex(0x110F0C), Some("false")), "off again: Pearl");
+        t.tap("amoled");
         assert_eq!(d.setting(ap::KEY_ACCENT).as_deref(), Some("#8B5A35"));
         assert_eq!(d.setting(ap::KEY_AMOLED).as_deref(), Some("true"));
         for k in ap::KEYS {
@@ -141,40 +135,11 @@ fn a_preset_the_theme_and_monochrome_are_kept_locally_and_in_force_on_the_next_s
     }
     t::set_palette(t::Palette::default());
     let mut t = T::on(&d);
-    assert_eq!(t.a.look, Look { hex: "#D4761F".into(), mono: true, amoled: true, icon: String::new(), from_icon: false });
+    assert_eq!(t.a.look, Look { hex: "#D4761F".into(), mono: true, amoled: true });
     assert_eq!((t::accent(), t::ground()), (t::INK, Rgba::hex(0x000000)), "in force from the first frames");
     t.open();
     t.tap("monochrome");
     assert_eq!(t::accent(), Rgba::hex(0xD4761F), "the pick comes back");
-    t::set_palette(t::Palette::default());
-}
-
-#[test]
-fn an_icon_goes_to_the_shell_and_matching_takes_its_colour() {
-    let d = Disk::new("icon");
-    let mut t = T::on(&d);
-    t.open();
-    assert!(t.rec.icons.lock().unwrap().is_empty(), "nothing asked of the shell for the shipped icon");
-    t.tap("icon:NebulaTeal");
-    assert_eq!(*t.rec.icons.lock().unwrap(), ["NebulaTeal"]);
-    assert_eq!(d.setting(ap::KEY_ICON).as_deref(), Some("NebulaTeal"));
-    assert_eq!(t::accent(), t::RED, "matching off: the accent stays");
-    t.tap("match-icon");
-    let teal = ap::icon_accent(0x209C99, 0xE2FFFB);
-    assert_eq!(t::accent(), teal);
-    assert!(t::contrast(t::palette().accent_text, t::ground()) >= 4.5, "its words read");
-    t.tap("icon:Rs");
-    assert_eq!(t.rec.icons.lock().unwrap().last().map(String::as_str), Some("Rs"));
-    assert_eq!(t::accent(), t::RED, "Avex RS's own has no colour: the pick again");
-    assert_eq!(d.setting(ap::KEY_ICON), None, "the shipped icon is kept as none");
-    drop(t);
-    // The next start hands the shell the kept icon again (it swaps only on leaving).
-    let mut t = T::on(&d);
-    t.open();
-    t.tap("icon:GymIron");
-    drop(t);
-    let t = T::on(&d);
-    assert_eq!(*t.rec.icons.lock().unwrap(), ["GymIron"]);
     t::set_palette(t::Palette::default());
 }
 

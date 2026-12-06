@@ -68,9 +68,6 @@ pub trait Host: Send + Sync {
     fn read_health(&self, _request: &str) {}
     /// Hand the shell the week's reminders (`relay_gym::reminder::encode`'s lines; empty: none).
     fn reminders(&self, _list: &str) {}
-    /// The launcher icon to show (`appearance::SKINS`' alias key): Android enables its alias once
-    /// the app goes to the background. Shots and tests record it.
-    fn set_icon(&self, _alias: &str) {}
     /// The phone's "Remove animations" is on (the animator duration scale is 0): nothing eases.
     fn animations_off(&self) -> bool {
         false
@@ -336,7 +333,7 @@ pub struct App {
     pub lift: Option<crate::lift::Local>,
     lift_from: Page,
     pub settings: Option<crate::settings::Local>,
-    /// The look (accent, theme, icon) and the palette it makes, set in force at each frame;
+    /// The look (accent, Monochrome, AMOLED) and the palette it makes, set in force at each frame;
     /// Appearance's page; a hue-strip drag's look not kept yet (kept when the finger lifts).
     pub look: crate::appearance::Look,
     palette: crate::theme::Palette,
@@ -608,9 +605,6 @@ impl App {
 
     /// A look picked: in force now, kept by the store unless a drag is still going.
     fn set_look(&mut self, l: crate::appearance::Look, live: bool) {
-        if l.icon != self.look.icon {
-            self.host.set_icon(l.skin().key);
-        }
         self.palette = l.palette();
         crate::theme::set_palette(self.palette);
         self.look = l;
@@ -1060,9 +1054,6 @@ impl App {
             Reply::Look(l) => {
                 // A drag under way wins over an older answer.
                 if !self.look_unsaved {
-                    if l.icon != self.look.icon {
-                        self.host.set_icon(l.skin().key);
-                    }
                     self.palette = l.palette();
                     self.look = l;
                 }

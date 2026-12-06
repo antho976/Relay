@@ -446,8 +446,8 @@ fn a_backup_that_carried_a_look_brings_it() {
     ]);
     let (mut t, data) = imported(&t0, &prefs);
     t.settle();
-    let want = Look { hex: "#d4761f".into(), mono: false, amoled: true, icon: "MoltenEmber".into(), from_icon: false };
-    assert_eq!(t.a.look, want, "the Kotlin app's accent, theme and icon are this phone's now");
+    let want = Look { hex: "#d4761f".into(), mono: false, amoled: true };
+    assert_eq!(t.a.look, want, "the Kotlin app's accent and theme are this phone's now; its icon is not read");
     let store = relay_gym::avex::Avex::open(&data.join("avex.db")).unwrap();
     assert_eq!(store.setting(crate::appearance::KEY_ACCENT).unwrap().as_deref(), Some("#d4761f"));
 }

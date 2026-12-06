@@ -4,7 +4,7 @@ Avex, the gym app, in Rust drawn with wgpu (`../docs/RS_PLAN.md`, `../docs/RS_SP
 store (`crates/relay-gym`), on the desktop and as an Android APK. Every stage of the plan is built
 (the sections below, by stage); on 2026-12-04 the screens took Relay design 52 ("Avex · old + new
 mix": the old app's red on the RS layouts, the coach behind a bell, Settings as an index of
-categories, the accent and icon picked at run time). Nothing has run on a phone or a watch yet.
+categories, the accent picked at run time). Nothing has run on a phone or a watch yet.
 
 ## What it is made of
 
@@ -39,7 +39,7 @@ One crate, `crates/avex-rs` (library `avex`, binary `avex-rs`):
 | `profile.rs`, `lift.rs`, `photo_view.rs`, `photos.rs`, `settings.rs` | Profile (stage 7, below): the tab and its four lenses, the Log and pose sheets; one lift's page; a photo full screen and then and now; the photos' decoder (JPEG by `jpeg-decoder`, PNG, EXIF orientation, demo placeholders); Settings with its sheets and confirms. |
 | `cardio.rs`, `cardio_log.rs`, `cardio_page.rs` | The Cardio tab (stage 5): Week and Progress, the log sheet (new, edit, delete), and one session's page. Below. |
 | `academy.rs`, `sketch.rs`, `sketches.rs`, `figures.rs` | The Academy (stage 6): the tab as the old app's hub and the reader; the drawings' grammar, each lesson's drawing and thumbnail, the figures inside the lessons. Below. |
-| `appearance.rs` | Appearance (Settings): the accent, Monochrome, Pearl or AMOLED, the launcher icon. Below, under Profile and Settings. |
+| `appearance.rs` | Appearance (Settings): the preview and Colours (the accent, Monochrome, AMOLED). Below, under Profile and Settings. |
 | `history.rs`, `session.rs`, `open.rs` | History (paged from the store, the lenses, search; since 2026-12-05 this month as a strip of cells, one a day with a dot under today's: red lifted, a red frame a lifting day today or to come (as Train's week draws today's), a grey frame one missed, with "1 of 16 planned" counting every lifting day of the month from the first thing logged, `history::heat`; rows under This week, Last week and then each month, a workout with nothing to compare drawing no bars and no bare baseline) and a finished workout's page (figures, heart rate or the no-watch line, the lenses with Bars / Line, lifts opening in place, late effort, ALL-TIME TREND opening the lift's page), ports of the Kotlin pages, drawn with `open.rs` (Kotlin's Open-panel type rungs, tabs, delta bars, columns; the red tag is `kit::tag`, the one every page draws). Opened from Train's Recent rows and ALL HISTORY; pushed over the tabs. Shots: `--then history`, `row:N`, `session:ID`, `tap:NAME` (any control the frame names), `wait:0` to let a page load. |
 | `app.rs` | State and one frame; frames are drawn on demand (`Next::OnInput` when nothing moves). |
 | `wake.rs` | How a worker thread wakes the loop when its answer lands, so a sleeping app draws it at once. |
@@ -184,7 +184,8 @@ the store's own `run_weekly_pass` at 07:00 each Monday.
 
 - **The day page** (`plan.rs`, 2026-12-05; the owner: "clicking on workout name ex: Upper B opens
   the workout of this day with access to the next days workout with ways to edit the exercises").
-  Train's title is a key (a quiet chevron at its right, `train-title`) onto the plan day it names
+  Train's title is a key (`train-title`; no chevron since 2026-12-05, the owner: "its my personal
+  app remove that") onto the plan day it names
   (`Train::plan_day`: the key's day, the open workout's, or on a cardio day the next lifting day).
   The page: the day's name, when it comes and its plan line, the plan's days as tabs in the order
   they come from today (`store::plan_data`: the week's schedule over the next 14 days, each day
@@ -205,15 +206,19 @@ the store's own `run_weekly_pass` at 07:00 each Monday.
   one after it stay in view.
   A day whose workout is open is read only here (the store refuses too: its cards read the plan
   as they go). Adding a lift that the plan never had is not built: the workout's own "add
-  exercise" still adds one for the day. The page's reads are asked when it opens and again after
+  exercise" still adds one for the day. Under the lifts, Settings' Leave out row and sheet (below,
+  under Settings): the place the owner looked for it. The page's reads are asked when it opens and again after
   every answer (`Cmd::Plan`, `Reply::Plan`), never built into the state every set would rebuild.
 - **The app icon is the kettlebell** (2026-12-05; the owner asked for "a real icon, new direction",
   saw sixteen ideas on Relay design 53 and picked 04): a red bell on a flat base, an ink handle,
   the serif A cast in it, on the app's ground. `tools/app-icon.py` holds the one drawing and writes
   the adaptive foreground, the themed layer (`ic_launcher_rs_monochrome`, the A cut out), the
-  status-bar silhouette (`ic_stat_avex`) and Appearance's picture of the `Rs` skin
-  (`assets/icons/rs.png`); change the drawing there, not the files. The H bell it replaces was a
-  placeholder. The watch app's icon is the Kotlin project's and is not changed.
+  status-bar silhouette (`ic_stat_avex`); change the drawing there, not the files. The H bell it
+  replaces was a placeholder. The watch app's icon is the Kotlin project's and is not changed.
+  It is the only icon: the Kotlin app's 23 skins and their picker went the same day (the owner:
+  "remove app icons except the kettlebell"). The launcher still opens `.icon.Rs`, the one alias
+  kept so a home-screen shortcut survives, and `LauncherIcons.restore` enables it again on a phone
+  where an earlier build's pick had switched it off (at start, and after an update or a boot).
 - **Train's readings are picked** (2026-12-05, the owner: "last workout + bodyweight can be changed
   for other metrics"). Each of the two is a key (a small chevron beside its label): a tap opens
   "Show here", a sheet of the eight it can show (`today::Shown`: Last workout, This week, Body
@@ -409,23 +414,23 @@ window reads nothing again.
   run with a copy kept. On the desktop an export says "Saved to exports/<name>". Left out per
   RS_SPEC 9: sore spots, a haptics setting.
 - **Appearance** (`appearance.rs`, Relay design 52 "ap", opened from Settings by
-  `App::open_appearance`): a live preview of today's card; the accent (the Kotlin app's twelve
-  presets, five showing and "More · 7", or a custom colour from a hue strip or a hex field; no
-  wheel); Match accent to icon (Kotlin `iconAccent`); Monochrome; Pearl or AMOLED; the launcher
-  icon's 24 skins (Avex RS's own, then the Kotlin app's 23 under its `AppIcon` names, art copied
-  from `forge-android/tools/app-icons`). The theme's tokens are functions of one `theme::Palette`,
-  set at start and on each change; words in the accent take its 4.5:1 tint on the surface, and
-  the ink on a filled accent is dark (red, ember) or white (copper, gold, rust) by contrast. Kept
-  under the Kotlin keys (`accent_color_hex`, `accent_enabled`, `amoled_mode`, `app_icon`,
-  `accent_from_icon`), none synced; written back after an import, which clears settings. The
-  icon: one `.icon.<key>` activity-alias each, `Rs` enabled; `AvexActivity.setIcon` keeps the
-  pick and `LauncherIcons.java` swaps aliases in `onStop` after `onUserLeaveHint`, as the Kotlin
-  app's AppIconManager. Step: `appearance`; tests: `flows_appearance.rs`. Since 2026-12-05 the
-  page is Settings' own style (the owner: "appearance has a different style from the rest? rounded
-  box pick one style for all the app ... feels too big compared to the name"): no cards round the
-  swatches or the switches, the custom colour and the two switches are rows in Settings' shape
-  (icon, name over a mono line, chevron or `kit::switch`), and only the preview keeps a tile, at
-  the key's radius and smaller. Do not put a 12-radius surface card round passive content again.
+  `App::open_appearance`): a live preview of today's card, drawn on the page with no tile round
+  it, then one section, Colours: the accent (the Kotlin app's twelve presets, five showing and
+  "More · 7" sliding the rest open, or a custom colour from a hue strip or a hex field; no
+  wheel), Monochrome, and AMOLED. Pearl is the ground and AMOLED a switch over it (the owner,
+  2026-12-05: "since there's just two make pearl the default and have a switch enable amoled ...
+  put it in accent"); the launcher icons and "Match accent to icon" went the same day. The
+  theme's tokens are functions of one `theme::Palette`, set at start and on each change; words in
+  the accent take its 4.5:1 tint on the surface, and the ink on a filled accent is dark (red,
+  ember) or white (copper, gold, rust) by contrast. Kept under the Kotlin keys
+  (`accent_color_hex`, `accent_enabled`, `amoled_mode`), none synced; written back after an
+  import, which clears settings. A store's `app_icon` and `accent_from_icon` are no longer read
+  or written. Step: `appearance`; tests: `flows_appearance.rs`. The page is Settings' own style
+  (the owner, 2026-12-05: "appearance has a different style from the rest? rounded box pick one
+  style for all the app ... feels too big compared to the name"): no cards round the swatches or
+  the switches, the custom colour and the two switches are rows in Settings' shape (icon, name
+  over a mono line, chevron or `kit::switch`). Do not put a 12-radius surface card round passive
+  content again.
 - **Android**: `AvexActivity.takePhoto` (`ActivityResultContracts.TakePicture` into
   `files/progress_photos/cam-*.jpg` through a FileProvider limited to that folder; no CAMERA
   permission, since the app declares none), `pickPhoto` (`PickVisualMedia`, images only; no storage
@@ -475,8 +480,8 @@ notification texts come from Rust (`shell.rs`).
 
 | Java | Lines | What |
 |---|---|---|
-| `AvexActivity` | 435 | GameActivity: edge to edge, Back to Rust, `openLink`, `pickBackup` (the system's document picker, the file copied into `cache/import/picked.zip` off the UI thread, its path handed to Rust), `applyShell` (through `Shell`), the notification permission asked once, the one-time note when alarms cannot be exact, and `WatchLink.start`. Stage 7: `takePhoto`, `pickPhoto` (answered by `nativePhoto`), `phoneState`, `openSystem`. Stage 9: `healthState`, `askHealth` (the permission sheet, answered by `nativeHealthChanged`), `openHealth`, `readHealth` (answered by `nativeHealth`), `setReminders`. Design 52: `saveFile` (Android's Save to sheet for an export, answered by `nativeSaved`), `haptic`, the screen kept on in `applyShell`, `setIcon`. |
-| `LauncherIcons` | 57 | Swaps the launcher icon's activity-alias (`.icon.<key>`, `Rs` enabled by default) in `onStop` after `onUserLeaveHint`, as the Kotlin app's AppIconManager. |
+| `AvexActivity` | 416 | GameActivity: edge to edge, Back to Rust, `openLink`, `pickBackup` (the system's document picker, the file copied into `cache/import/picked.zip` off the UI thread, its path handed to Rust), `applyShell` (through `Shell`), the notification permission asked once, the one-time note when alarms cannot be exact, and `WatchLink.start`. Stage 7: `takePhoto`, `pickPhoto` (answered by `nativePhoto`), `phoneState`, `openSystem`. Stage 9: `healthState`, `askHealth` (the permission sheet, answered by `nativeHealthChanged`), `openHealth`, `readHealth` (answered by `nativeHealth`), `setReminders`. Design 52: `saveFile` (Android's Save to sheet for an export, answered by `nativeSaved`), `haptic`, the screen kept on in `applyShell`. |
+| `LauncherIcons` | 29 | `restore`: enables the one launcher alias (`.icon.Rs`) again where an earlier build's icon pick switched it off. |
 | `Shell` | 53 | Carries out shell.rs's decision: starts or stops `WorkoutService`, arms or cancels `RestAlarm`; ignores a call equal to the last (process-wide). From the activity, or from `WatchLink` when the watch changed a workout with no screen. |
 | `WatchLink` | 92 | The watch's door: loads `libavex.so` and starts the process's worker (`nativeStart`), hands in the wrist's messages (`nativeMessage`, waited for) and whether a watch with the wear app is paired and in reach (`nativeNodes`, from the `avex_wear_app` capability); Rust calls its `put`, `delete` (Data Layer items) and `shell` back. |
 | `WatchListener` | 23 | `WearableListenerService` for `/cmd`, `/haptic`, `/hr` messages: the system starts it, and the process, with the app closed. Bytes to `WatchLink`. |
@@ -545,7 +550,7 @@ ZIP is left where it is).
 ## Not tried on a phone
 
 Nor have design 52's phone pieces: the haptics, the screen kept on, Save to for the exports, the
-launcher icon swap. None of stage 2f has run on a device: the service, the notifications, the alarm in Doze, the
+launcher alias put back after an update. None of stage 2f has run on a device: the service, the notifications, the alarm in Doze, the
 permission dialogs, the picker and the copy, the import of the real backup. The Rust decisions and
 the import are tested off the phone; the Java compiles and passes lint. The owner's checklist on
 the S21 Ultra:

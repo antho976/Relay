@@ -6,13 +6,11 @@ Writes, from one drawing on a 160-unit tile:
   android/.../drawable/ic_launcher_foreground.xml      the adaptive icon's foreground (108 dp)
   android/.../drawable/ic_launcher_rs_monochrome.xml   its themed-icon layer, the A cut out
   android/.../drawable/ic_stat_avex.xml                the status-bar silhouette (24 dp)
-  crates/avex-rs/assets/icons/rs.png                   Appearance's picture of the skin (144 px)
 
-Run from apps/avex/native: `python3 tools/app-icon.py`. Needs fontTools, rsvg-convert and magick.
+Run from apps/avex/native: `python3 tools/app-icon.py`. Needs fontTools.
 """
 import math
 import pathlib
-import subprocess
 
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
@@ -102,15 +100,6 @@ def main():
             {"pathData": s.handle(), "strokeColor": "#FFFFFFFF", "strokeWidth": s.stroke(), "fillColor": "#00000000"},
             {"pathData": s.body(), "fillColor": "#FFFFFFFF"},
         ]))
-    # Appearance's picture of the skin: the whole tile, square, as the other skins' are.
-    p = Map(144 / 160, 0, 0)
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">'
-           f'<rect width="144" height="144" fill="#{GROUND}"/>'
-           f'<path d="{p.handle()}" fill="none" stroke="#{INK}" stroke-width="{p.stroke()}"/>'
-           f'<path d="{p.body()}" fill="#{RED}"/><path d="{p.letter()}" fill="#{GROUND}"/></svg>')
-    out = ROOT / "crates/avex-rs/assets/icons/rs.png"
-    png = subprocess.run(["rsvg-convert"], input=svg.encode(), check=True, capture_output=True).stdout
-    subprocess.run(["magick", "png:-", f"PNG32:{out}"], input=png, check=True)  # RGBA, as the other skins
 
 
 main()
