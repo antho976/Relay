@@ -429,7 +429,7 @@ fn a_week_with_no_training_days_draws_them_unset_and_says_where_to_pick_them() {
     t.a.send(crate::store::Cmd::Load);
     t.settle();
     let State::Ready { train, .. } = t.a.state.clone().unwrap() else { panic!("a program") };
-    assert_eq!(train.week_note, Some(NO_WEEK));
+    assert_eq!(train.week_note.as_deref(), Some(NO_WEEK));
     assert!(NO_WEEK.contains("Pick your days in Settings"));
     assert!(train.week.iter().all(|w| !matches!(w.1, Mark::Rest | Mark::RestToday)), "no day is a rest day with none planned: {:?}", train.week);
     assert!(train.week.iter().filter(|w| w.1 == Mark::Unset).count() >= 4, "{:?}", train.week);

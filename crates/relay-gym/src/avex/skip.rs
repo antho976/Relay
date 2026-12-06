@@ -1,11 +1,14 @@
-//! A body part left out of the plan: "no legs this week", "no core, ever".
+//! A body part left out of the plan: "no legs for five days", "no arms this week", "no core, ever".
 //!
 //! Two lengths, and they do different things on purpose:
 //!
-//! - **This week**: this week's workouts lose the part's lifts and nothing else moves (no other
-//!   lift, set count or load changes; a day left with fewer than two lifts rests). It is a week's
-//!   variant of the plan: the program it replaced is kept untouched with its schedule and comes
-//!   back on Monday ([`Avex::restore_week_skip`]), the way a deload week's does (`coach.rs`).
+//! - **For some days** ([`SkipFor::Week`]: a week was the only length until 2026-12-05, and the
+//!   names kept it): the workouts lose the part's lifts and nothing else moves (no other lift,
+//!   set count or load changes; a day left with fewer than two lifts rests). It is a variant of
+//!   the plan: the program it replaced is kept untouched with its schedule and comes back when
+//!   the days are over ([`Avex::restore_week_skip`]), the way a deload week's does (`coach.rs`).
+//!   [`Avex::set_skip_for`] takes the number of days, [`Avex::set_skip`] means "until Monday".
+//!   The parts out for some days share one end: the one set last.
 //! - **For good**: the plan itself changes. The generator already knows how
 //!   (`GenerationParams::skip_muscles`, Kotlin's body-part levels: with the legs out the week
 //!   becomes push, pull and upper days, `splits::for_days`), so the weekdays keep training.
@@ -24,7 +27,7 @@ use rusqlite::{params, Connection};
 
 /// The parts left out for this week only, as codes ("legs,core"); empty when none.
 pub const SKIP_WEEK_PARTS: &str = "skip_week_parts";
-/// When this week's variant ends (ms): the next Monday's first moment.
+/// When the variant ends (ms): the first moment of the day the parts are back.
 pub const SKIP_WEEK_UNTIL: &str = "skip_week_until";
 /// The program this week's variant replaced (its uid); empty when none runs.
 pub const SKIP_FROM_PROGRAM: &str = "skip_from_program";
@@ -33,20 +36,29 @@ pub const SKIP_FROM_SCHEDULE: &str = "skip_from_schedule";
 
 /// A part of the body the owner can leave out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SkipPart { Legs, Core }
+pub enum SkipPart { Legs, Arms, Core }
 
 impl SkipPart {
-    pub const ALL: [SkipPart; 2] = [SkipPart::Legs, SkipPart::Core];
+    pub const ALL: [SkipPart; 3] = [SkipPart::Legs, SkipPart::Arms, SkipPart::Core];
     pub fn code(self) -> &'static str {
-        match self { Self::Legs => "legs", Self::Core => "core" }
+        match self { Self::Legs => "legs", Self::Arms => "arms", Self::Core => "core" }
     }
     pub fn name(self) -> &'static str {
-        match self { Self::Legs => "Legs", Self::Core => "Core" }
+        match self { Self::Legs => "Legs", Self::Arms => "Arms", Self::Core => "Core" }
     }
+    /// The lifts that go are those whose own muscle is one of these: with the arms out the curls
+    /// and the triceps work go, and a press or a row, which is a chest or back lift, stays.
     pub fn muscles(self) -> &'static [MuscleGroup] {
-        match self { Self::Legs => &LEGS, Self::Core => &[MuscleGroup::Core] }
+        match self {
+            Self::Legs => &LEGS,
+            Self::Arms => &[MuscleGroup::Biceps, MuscleGroup::Triceps],
+            Self::Core => &[MuscleGroup::Core],
+        }
     }
 }
+
+/// The most days a part is left out for; longer than that is "for good".
+pub const SKIP_DAYS_MAX: u32 = 28;
 
 /// How long a part is left out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -54,7 +66,7 @@ pub enum SkipFor {
     /// In the plan.
     #[default]
     No,
-    /// Out until Monday.
+    /// Out for some days (a week, when it was named), then back by itself.
     Week,
     /// Out until the owner puts it back.
     Always,
@@ -64,19 +76,20 @@ pub enum SkipFor {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Skips {
     pub legs: SkipFor,
+    pub arms: SkipFor,
     pub core: SkipFor,
-    /// When this week's variant ends (ms), while one runs.
+    /// When the parts out for some days are back (ms), while any is.
     pub week_until: Option<i64>,
 }
 
 impl Skips {
     pub fn of(&self, p: SkipPart) -> SkipFor {
-        match p { SkipPart::Legs => self.legs, SkipPart::Core => self.core }
+        match p { SkipPart::Legs => self.legs, SkipPart::Arms => self.arms, SkipPart::Core => self.core }
     }
     fn set(&mut self, p: SkipPart, f: SkipFor) {
-        match p { SkipPart::Legs => self.legs = f, SkipPart::Core => self.core = f }
+        match p { SkipPart::Legs => self.legs = f, SkipPart::Arms => self.arms = f, SkipPart::Core => self.core = f }
     }
-    /// The parts out for this week only.
+    /// The parts out for some days only.
     pub fn week_parts(&self) -> Vec<SkipPart> {
         SkipPart::ALL.into_iter().filter(|p| self.of(*p) == SkipFor::Week).collect()
     }
@@ -230,14 +243,24 @@ impl Avex {
         Ok((params, NewPlan::Edited(days)))
     }
 
+    /// [`Self::set_skip_for`] with `Week` meaning what it says: until Monday.
+    pub fn set_skip(&mut self, part: SkipPart, how: SkipFor, now: i64, tz: &TimeZone) -> Result<()> {
+        let to_monday = 7 - wk::date_of(now, tz).weekday().to_monday_zero_offset() as u32;
+        self.set_skip_for(part, how, to_monday, now, tz)
+    }
+
     /// Leaves `part` out for `how` long, or puts it back (`SkipFor::No`).
     ///
-    /// - `Week`: this week's workouts lose the part's lifts and nothing else changes; a day left
-    ///   with fewer than two lifts rests. The plan comes back on Monday.
+    /// - `Week`: for `days` days, today the first (1 to [`SKIP_DAYS_MAX`]): the workouts lose the
+    ///   part's lifts and nothing else changes; a day left with fewer than two lifts rests. The
+    ///   plan comes back the day after. Asked again for a part already out, it moves the end.
+    ///   Every part out for some days ends then: there is one variant of the plan, with one end.
     /// - `Always`: the plan itself changes ([`Self::plan_with`]), on the weekdays it had.
     ///
     /// Refused during a deload week (that week's plan is the coach's) and while a workout is open.
-    pub fn set_skip(&mut self, part: SkipPart, how: SkipFor, now: i64, tz: &TimeZone) -> Result<()> {
+    pub fn set_skip_for(&mut self, part: SkipPart, how: SkipFor, days: u32, now: i64, tz: &TimeZone) -> Result<()> {
+        let back = wk::plus_days(wk::date_of(now, tz), days.clamp(1, SKIP_DAYS_MAX) as i64);
+        let until = wk::start_of_day_ms(back, tz);
         if self.deload_running(now, tz)?.is_some() {
             return invalid("A deload week is running. Change this once it is over.");
         }
@@ -246,6 +269,9 @@ impl Avex {
         }
         let was = self.skips()?;
         if was.of(part) == how {
+            if how == SkipFor::Week && was.week_until != Some(until) {
+                self.set_setting(SKIP_WEEK_UNTIL, &until.to_string(), now)?;
+            }
             return Ok(());
         }
         let variant = self.week_skip_base()?;
@@ -304,11 +330,10 @@ impl Avex {
         params.skip_muscles.extend(skip.iter().copied());
         self.save_days(&params, &base.prefs, base.seed, &days, now)?;
         Avex::put_schedule_in(&self.conn, &kept_week(&base_week, &days), now, true)?;
-        let monday = wk::plus_days(wk::monday_of(wk::date_of(now, tz)), 7);
         self.set_setting(SKIP_FROM_PROGRAM, &base.uid, now)?;
         self.set_setting(SKIP_FROM_SCHEDULE, &encode_schedule(&base_week), now)?;
         self.set_setting(SKIP_WEEK_PARTS, &codes(&week_parts), now)?;
-        self.set_setting(SKIP_WEEK_UNTIL, &wk::start_of_day_ms(monday, tz).to_string(), now)?;
+        self.set_setting(SKIP_WEEK_UNTIL, &until.to_string(), now)?;
         Ok(())
     }
 
@@ -391,6 +416,46 @@ mod tests {
     }
 
     #[test]
+    fn the_arms_go_for_a_number_of_days_and_the_end_can_be_moved() {
+        let mut a = store(MWF);
+        let tz = TimeZone::UTC;
+        let plan = a.program().unwrap().unwrap();
+        let arms = [MuscleGroup::Biceps, MuscleGroup::Triceps];
+        assert!(muscles(&a).iter().any(|m| arms.contains(m)), "the plan trains the arms");
+        let before = others(&a, SkipPart::Arms);
+        // Wednesday, for five days: out through Sunday, back on Monday.
+        a.set_skip_for(SkipPart::Arms, SkipFor::Week, 5, MON + 2 * DAY, &tz).unwrap();
+        assert!(muscles(&a).iter().all(|m| !arms.contains(m)), "no curl, no triceps work");
+        assert_eq!(others(&a, SkipPart::Arms), before, "the presses and rows stay as they were");
+        let s = a.skips().unwrap();
+        assert_eq!((s.arms, s.legs, s.core, s.week_until), (SkipFor::Week, SkipFor::No, SkipFor::No, Some(MON + 7 * DAY)));
+        // The same part again with another length only moves the end; the variant is the same.
+        let variant = a.program().unwrap().unwrap().id;
+        a.set_skip_for(SkipPart::Arms, SkipFor::Week, 12, MON + 2 * DAY, &tz).unwrap();
+        assert_eq!(a.program().unwrap().unwrap().id, variant);
+        assert_eq!(a.skips().unwrap().week_until, Some(MON + 14 * DAY));
+        assert!(!a.restore_week_skip(MON + 7 * DAY, &tz).unwrap(), "past the first end: still out");
+        // A second part joins with its own length: the two share the end set last.
+        a.set_skip_for(SkipPart::Core, SkipFor::Week, 3, MON + 8 * DAY, &tz).unwrap();
+        let s = a.skips().unwrap();
+        assert_eq!((s.arms, s.core, s.week_until), (SkipFor::Week, SkipFor::Week, Some(MON + 11 * DAY)));
+        assert!(a.restore_week_skip(MON + 11 * DAY, &tz).unwrap());
+        assert_eq!(a.program().unwrap().unwrap(), plan, "the plan itself is back, slot for slot");
+        // No length is nothing or forever: a day at least, four weeks at most.
+        a.set_skip_for(SkipPart::Arms, SkipFor::Week, 0, MON, &tz).unwrap();
+        assert_eq!(a.skips().unwrap().week_until, Some(MON + DAY));
+        a.set_skip_for(SkipPart::Arms, SkipFor::Week, 400, MON, &tz).unwrap();
+        assert_eq!(a.skips().unwrap().week_until, Some(MON + SKIP_DAYS_MAX as i64 * DAY));
+        // For good: the plan itself has no arm work, and it comes back when asked.
+        a.set_skip(SkipPart::Arms, SkipFor::Always, MON, &tz).unwrap();
+        assert_eq!(a.skips().unwrap(), Skips { arms: SkipFor::Always, ..Default::default() });
+        assert!(muscles(&a).iter().all(|m| !arms.contains(m)));
+        a.set_skip(SkipPart::Arms, SkipFor::No, MON + DAY, &tz).unwrap();
+        assert_eq!(a.skips().unwrap(), Skips::default());
+        assert!(muscles(&a).iter().any(|m| arms.contains(m)));
+    }
+
+    #[test]
     fn this_week_takes_the_parts_lifts_off_and_monday_brings_the_plan_back() {
         let mut a = store(MWF);
         let tz = TimeZone::UTC;
@@ -441,7 +506,7 @@ mod tests {
         assert!(week.iter().filter(|k| !k.is_empty()).all(|k| after.days.iter().any(|d| &d.day_key == k)), "each names a day of the new plan");
         assert_ne!(after.uid, before.uid);
         assert_eq!(after.params.skip_muscles, LEGS.into_iter().collect());
-        assert_eq!(a.skips().unwrap(), Skips { legs: SkipFor::Always, core: SkipFor::No, week_until: None });
+        assert_eq!(a.skips().unwrap(), Skips { legs: SkipFor::Always, ..Default::default() });
         // Monday changes nothing: this is the plan now.
         assert!(!a.restore_week_skip(MON + 8 * DAY, &tz).unwrap());
         assert_eq!(a.program().unwrap().unwrap().uid, after.uid);
@@ -488,12 +553,12 @@ mod tests {
         a.set_skip(SkipPart::Legs, SkipFor::No, MON + 2 * DAY, &tz).unwrap();
         assert!(muscles(&a).iter().any(|m| LEGS.contains(m)));
         assert!(muscles(&a).iter().all(|m| *m != MuscleGroup::Core));
-        assert_eq!(a.skips().unwrap(), Skips { legs: SkipFor::No, core: SkipFor::Always, week_until: None });
+        assert_eq!(a.skips().unwrap(), Skips { core: SkipFor::Always, ..Default::default() });
         assert_eq!(trains(&a), FOUR);
         // Out again for the week, then for good while the week's variant runs: the variant ends.
         a.set_skip(SkipPart::Legs, SkipFor::Week, MON + 2 * DAY, &tz).unwrap();
         a.set_skip(SkipPart::Legs, SkipFor::Always, MON + 3 * DAY, &tz).unwrap();
-        assert_eq!(a.skips().unwrap(), Skips { legs: SkipFor::Always, core: SkipFor::Always, week_until: None });
+        assert_eq!(a.skips().unwrap(), Skips { legs: SkipFor::Always, core: SkipFor::Always, ..Default::default() });
         assert!(!a.restore_week_skip(MON + 7 * DAY, &tz).unwrap());
         assert!(muscles(&a).iter().all(|m| !LEGS.contains(m) && *m != MuscleGroup::Core));
         assert_eq!(trains(&a), FOUR);
@@ -507,7 +572,7 @@ mod tests {
         a.set_skip(SkipPart::Legs, SkipFor::Week, MON, &tz).unwrap();
         assert!(a.move_days([false, true, false, true, false, true, false], MON).is_err(), "the days do not move under a week's variant");
         a.rebuild_program(FOUR, "build_muscle", "intermediate", None, 9, MON + DAY).unwrap();
-        assert_eq!(a.skips().unwrap(), Skips { legs: SkipFor::No, core: SkipFor::Always, week_until: None });
+        assert_eq!(a.skips().unwrap(), Skips { core: SkipFor::Always, ..Default::default() });
         assert!(muscles(&a).iter().any(|m| LEGS.contains(m)), "the legs were out for the week only");
         assert!(muscles(&a).iter().all(|m| *m != MuscleGroup::Core));
         let rebuilt = a.program().unwrap().unwrap().uid;

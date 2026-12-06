@@ -599,15 +599,15 @@ fn the_week_moves_with_the_program_kept_or_rebuilds_it_behind_a_confirm() {
     assert_eq!(d.store().profile_rows(&utc()).unwrap().workouts.len(), t.rows().workouts.len(), "the history stays");
 }
 
-/// Settings ▸ Training ▸ Leave out: the legs out for the week from the sheet. The store's plan is
-/// the week's variant, Settings still reads the plan that comes back, Train says why the week is
-/// short, and "In the plan" puts the plan itself back.
+/// Settings ▸ Training ▸ Leave out: the legs out for some days from the sheet. The store's plan
+/// is the variant, Settings still reads the plan that comes back, Train says why the week is short
+/// and until when, the days can be moved, and "In the plan" puts the plan itself back.
 #[test]
-fn a_body_part_is_left_out_for_the_week_and_put_back_from_settings() {
+fn a_body_part_is_left_out_for_some_days_and_put_back_from_settings() {
     use relay_gym::avex::SkipFor;
-    fn note(t: &T) -> Option<&'static str> {
+    fn note(t: &T) -> Option<String> {
         match &t.a.state {
-            Some(State::Ready { train, .. }) => train.week_note,
+            Some(State::Ready { train, .. }) => train.week_note.clone(),
             other => panic!("not on Train: {other:?}"),
         }
     }
@@ -618,19 +618,32 @@ fn a_body_part_is_left_out_for_the_week_and_put_back_from_settings() {
     t.tap("settings");
     t.frame();
     t.tap("set:leave-out");
-    assert!(t.has("skip:core:for-good"), "both parts, three lengths each");
-    t.tap("skip:legs:this-week");
+    assert!(t.has("skip:legs:for-good") && t.has("skip:arms:days") && t.has("skip:core:in-the-plan"), "three parts, three lengths each");
+    // A week to start from; three taps on the minus make it four days (SAT is the first).
+    for _ in 0..3 {
+        t.tap("skip-days:minus");
+    }
+    t.tap("skip:legs:days");
     t.tap("sheet-save");
     t.frame();
     let s = d.store().skips().unwrap();
-    assert_eq!((s.legs, s.core), (SkipFor::Week, SkipFor::No));
-    assert!(s.week_until.is_some());
+    assert_eq!((s.legs, s.arms, s.core), (SkipFor::Week, SkipFor::No, SkipFor::No));
+    let back = SAT.checked_add(jiff::Span::new().days(4)).unwrap();
+    assert_eq!(s.week_until.map(|ms| crate::today::date_of(ms, &jiff::tz::TimeZone::UTC)), Some(back));
     let now = d.store().program().unwrap().unwrap();
-    assert_ne!(now.id, before.id, "the week's variant is the active program");
+    assert_ne!(now.id, before.id, "the variant is the active program");
     assert_eq!(t.settings().skips.legs, SkipFor::Week);
     assert_eq!(t.settings().day_names.len(), before.days.len(), "Settings reads the plan that comes back");
-    assert_eq!(crate::settings::leave_out_words(&t.settings().skips), "Legs this week");
-    assert_eq!(note(&t), Some("Legs are left out this week. They are back on Monday."));
+    assert_eq!(crate::settings::leave_out_words(&t.settings().skips, t.a.pdata.as_ref().unwrap().skip_back), "Legs until Dec 2");
+    assert_eq!(note(&t).as_deref(), Some("Legs are left out until Wed Dec 2."));
+    // Opened again it holds the days still to go; two more days move the end, the variant stays.
+    t.tap("set:leave-out");
+    t.tap("skip-days:plus");
+    t.tap("skip-days:plus");
+    t.tap("sheet-save");
+    t.frame();
+    assert_eq!(d.store().program().unwrap().unwrap().id, now.id);
+    assert_eq!(note(&t).as_deref(), Some("Legs are left out until Fri Dec 4."));
     // Back in the plan: the program it replaced, itself.
     t.tap("set:leave-out");
     t.tap("skip:legs:in-the-plan");
@@ -644,12 +657,15 @@ fn a_body_part_is_left_out_for_the_week_and_put_back_from_settings() {
 #[test]
 fn the_leave_out_row_says_what_is_out_and_for_how_long() {
     use relay_gym::avex::{SkipFor::*, Skips};
-    let w = |legs, core| crate::settings::leave_out_words(&Skips { legs, core, week_until: None });
-    assert_eq!(w(No, No), "Nothing");
-    assert_eq!(w(Week, No), "Legs this week");
-    assert_eq!(w(No, Always), "Core for good");
-    assert_eq!(w(Week, Week), "Legs and core this week");
-    assert_eq!(w(Always, Week), "Core this week · Legs for good");
+    let back = Some(jiff::civil::date(2026, 12, 12));
+    let w = |legs, arms, core| crate::settings::leave_out_words(&Skips { legs, arms, core, week_until: None }, back);
+    assert_eq!(w(No, No, No), "Nothing");
+    assert_eq!(w(Week, No, No), "Legs until Dec 12");
+    assert_eq!(w(No, No, Always), "Core for good");
+    assert_eq!(w(Week, Week, No), "Legs and arms until Dec 12");
+    assert_eq!(w(Week, Week, Week), "Legs, arms and core until Dec 12");
+    assert_eq!(w(Always, No, Week), "Core until Dec 12 · Legs for good");
+    assert_eq!(crate::settings::leave_out_caption(jiff::civil::date(2026, 12, 5), 7), "Back Sat Dec 12");
 }
 
 #[test]

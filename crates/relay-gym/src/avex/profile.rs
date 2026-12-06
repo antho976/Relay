@@ -474,7 +474,7 @@ impl Avex {
     /// in order onto the days chosen. Refused unless as many days are chosen as the program has.
     pub fn move_days(&mut self, days: [bool; 7], now: i64) -> Result<()> {
         if self.skips()?.week_until.is_some() {
-            return invalid("A body part is left out this week. Move the days once the week is over, or put it back first.");
+            return invalid("A body part is left out for some days. Move the days once it is back, or put it back first.");
         }
         let p = self.program()?.ok_or_else(|| AvexError::NotFound("There is no program".into()))?;
         let n = days.iter().filter(|d| **d).count();

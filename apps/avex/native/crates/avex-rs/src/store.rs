@@ -197,7 +197,8 @@ pub enum Cmd {
     /// Keep the program and move its days to these weekdays (Monday first).
     MoveDays([bool; 7]),
     /// Leave a body part out of the plan for this long, or put it back (Settings ▸ Training).
-    LeaveOut(relay_gym::avex::SkipPart, relay_gym::avex::SkipFor),
+    /// A body part out of the plan, back in it, or out for this many days (today the first).
+    LeaveOut(relay_gym::avex::SkipPart, relay_gym::avex::SkipFor, u32),
     /// Build a new program: weekdays, goal, experience, session minutes, seed.
     Rebuild([bool; 7], String, String, Option<i32>, i64),
     /// Several settings at once (Undo of a reset puts back what the group held).
@@ -1020,7 +1021,7 @@ fn apply(a: &mut Avex, wk: &mut Worker, cmd: &Cmd, when: &When) -> Result<(), St
             Ok(())
         }
         Cmd::MoveDays(days) => a.move_days(*days, when.now).map_err(|e| format!("{}.", words(e))),
-        Cmd::LeaveOut(part, how) => a.set_skip(*part, *how, when.now, &when.tz).map_err(|e| format!("{} stayed as they were: {}", part.name(), words(e))),
+        Cmd::LeaveOut(part, how, days) => a.set_skip_for(*part, *how, *days, when.now, &when.tz).map_err(|e| format!("{} stayed as they were: {}", part.name(), words(e))),
         Cmd::Rebuild(days, goal, exp, minutes, seed) => a
             .rebuild_program(*days, goal, exp, *minutes, *seed, when.now)
             .map(|_| ())
@@ -1232,6 +1233,7 @@ pub fn profile_data(a: &Avex, data: Option<&std::path::Path>, when: &When) -> Re
         breaks: a.holidays(jiff::civil::Date::MIN).map_err(e)?.iter().map(|h| (h.start, h.end)).collect(),
         hidden: hidden_named(a)?,
         today: when.today,
+        skip_back: a.skips().map_err(e)?.week_until.map(|ms| crate::today::date_of(ms, &when.tz)),
     })
 }
 
@@ -1877,7 +1879,8 @@ pub fn plan_data(a: &Avex, when: &When) -> Result<crate::plan::PlanData, String>
             lifts,
         });
     }
-    Ok(PlanData { days })
+    let skips = a.skips().map_err(e)?;
+    Ok(PlanData { days, skip_back: skips.week_until.map(|ms| today::date_of(ms, &when.tz)), skips, today: when.today })
 }
 
 /// The open workout for the workout page.

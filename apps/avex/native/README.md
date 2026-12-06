@@ -389,14 +389,32 @@ window reads nothing again.
   (`kit::switch`) when the tap turns it (Rest alert, Warm-up), nothing when it is only read. The
   switch is ink when on, not the accent: a setting that is on asks for nothing.
 - **Sheets**: every sheet (`workout::sheet_frame`) has a grab bar at its top; a drag that starts on
-  the bar or the title's line pulls the sheet down with the finger, and let go past 72 units (or
-  flicked) it closes as a tap outside does (`sheet_out`), nothing saved. A shorter pull goes back.
-- **Leave out** (Training): the legs or the core out of the plan, each "In the plan", "This week"
-  or "For good" (`Avex::set_skip`, relay-gym's `avex/skip.rs`). This week takes those lifts off the
-  week's workouts and moves nothing else; a day left with fewer than two lifts rests, Train says
-  why under the week, and the plan it replaced comes back on Monday. For good changes the plan
-  itself on its weekdays: without the core its slots come off, without the legs the week is made
-  again as push, pull and upper days. Refused in a deload week and while a workout is open.
+  the bar or the title's line pulls the sheet down with the finger. Let go, it closes only when it
+  was flicked down (over 320 units a second) or is four fifths off the screen; pulled down and
+  held still to look behind it, it springs back (the owner, 2026-12-05: "I drag it down to see
+  behind it and release it without sliding down ... and it still goes down"). Closed, it slides
+  out from where the finger left it, nothing saved (`sheet_out`).
+- **What closes leaves with motion** (`Canvas::region`, `Canvas::exits`, 2026-12-05; the owner:
+  "everything that close and open ... smooth animations"). A sheet, a dialog and a snackbar are
+  drawn inside a named region; the frame a region is no longer drawn, the canvas replays its last
+  picture moving out (a sheet down, 200 ms; a dialog or snackbar fading, 150 ms) with its scrim
+  fading, over whatever the page draws now. The page's state is already closed, so nothing waits
+  on the motion and a tap during it lands on the page. Before this a sheet let go was drawn once
+  more at rest and then vanished: the flash the owner saw. What opens in place (`kit::reveal` and
+  `reveal_end`: Appearance's More and custom colour, Up next, a session's lift, the cardio
+  kinds, Profile's lifts) is clipped to a height that eases, pushing what is under it.
+- **Leave out** (Training, and the foot of the day page since 2026-12-05; the owner: "can't seem
+  to be able to say no legs or arms for this X days or forever besides the intro"): the legs, the
+  arms (biceps and triceps) or the core out of the plan, each "In the plan", "N days" or "For
+  good", with one stepper for how many days that is (1 to 28, today the first; a week to start
+  from) and the day they are back under it. `Avex::set_skip_for`, relay-gym's `avex/skip.rs`; the sheet's body and rules are one
+  (`settings::leave_out_body`, `leave_out_cmds`) for both places. Days take those lifts off the
+  workouts and move nothing else; a day left with fewer than two lifts rests, Train says why
+  under the week with the day it ends ("Legs are left out until Wed Dec 9."), and the plan it
+  replaced comes back that day. Every part out for days shares the one end, the last set; saving
+  other days moves it. For good changes the plan itself on its weekdays: without the core or the
+  arms their slots come off, without the legs the week is made again as push, pull and upper
+  days. Refused in a deload week and while a workout is open.
 - **Holidays** (Training): the row reads "Dec 24 to Jan 2 · 1 more", "On holiday to Jan 2" or "None
   set"; its sheet lists the ones not over, each with Remove, and sets a new one by its first day and
   length with − and + (both days included, 90 at most; `Avex::add_holiday`, `remove_holiday`). The

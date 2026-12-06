@@ -14,7 +14,7 @@ use crate::kit::Ctx;
 use crate::open;
 use crate::store::Cmd;
 use crate::theme::{self as t, ty, upper};
-use relay_gym::avex::{Load, SetTarget, MAX_SLOT_SETS};
+use relay_gym::avex::{Load, SetTarget, SkipFor, Skips, MAX_SLOT_SETS};
 use relay_gym::units::{format_plate_count, trim_decimal};
 
 const X: f32 = t::PAD;
@@ -24,6 +24,11 @@ const W: f32 = WIDTH - 2.0 * t::PAD;
 pub struct PlanData {
     /// The plan's days in the order they come, from today.
     pub days: Vec<PlanDay>,
+    /// The body parts left out of the plan, the day those out for some days are back, and the
+    /// day this was read: the page's Leave out row and its sheet (Settings' own).
+    pub skips: Skips,
+    pub skip_back: Option<jiff::civil::Date>,
+    pub today: jiff::civil::Date,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -103,6 +108,8 @@ pub enum Sheet {
     Lift(String),
     /// What to swap it for.
     Swap(String),
+    /// A body part out of the plan, as it is being set (Settings ▸ Training ▸ Leave out's sheet).
+    LeaveOut([SkipFor; 3], u32),
 }
 
 #[derive(Default, Debug)]
@@ -215,7 +222,50 @@ pub fn page(cx: &mut Ctx, d: Option<&PlanData>, l: &mut Local, out: &mut Out) ->
         y += 14.0;
         y += cx.c.para("This workout is open. Its lifts are changed in the workout.", X, y, W, ty::b_m().color(t::MUTED), 2);
     }
+    // Leave out, under the day's lifts: no legs or no arms for some days or for good is asked for
+    // while looking at the plan (the owner, 2026-12-05, did not find it in Settings ▸ Training).
+    // The row is Settings' own shape, and so is its sheet.
+    y += 22.0;
+    let (ts, ls) = (ns, vs);
+    let rh = 12.0 + ts.lh() + 4.0 + ls.lh() + 12.0;
+    if cx.pressed(X - 12.0, y, W + 24.0, rh) {
+        cx.c.rect(X - 12.0, y, W + 24.0, rh, t::KEY_R, t::WASH);
+    }
+    cx.c.icon("minus-circle", X + 11.0, y + rh / 2.0, 20.0, t::MUTED);
+    cx.c.text("Leave out", X + 40.0, y + 12.0, ts);
+    cx.c.text_fit(&upper(&crate::settings::leave_out_words(&d.skips, d.skip_back)), X + 40.0, y + 12.0 + ts.lh() + 4.0, W - 40.0 - 26.0, ls);
+    cx.c.icon("chevron-right", X + W - 7.0, y + rh / 2.0, 16.0, t::CAP);
+    cx.mark("leave-out", X - 12.0, y, W + 24.0, rh);
+    if cx.tap(X - 12.0, y, W + 24.0, rh) {
+        let (picked, days) = crate::settings::leave_out_start(&d.skips, d.skip_back, d.today);
+        l.sheet = Some(Sheet::LeaveOut(picked, days));
+    }
+    y += rh;
     y + 40.0
+}
+
+/// Settings' Leave out sheet over the day page: the same parts, lengths and Save.
+fn leave_out(cx: &mut Ctx, d: &PlanData, l: &mut Local, mut picked: [SkipFor; 3], mut days: u32, bottom: f32, out: &mut Out) {
+    let (x, w) = (X - 8.0, W + 16.0);
+    let hs = ty::lab_l();
+    let h = 22.0 + hs.lh() + 16.0 + crate::settings::leave_out_h() + 10.0 + 70.0 + 24.0;
+    let top = crate::workout::sheet_frame(cx, h, bottom, 1.0);
+    let mut y = top + 22.0;
+    cx.c.text(&upper("Leave out"), x + 8.0, y, hs);
+    y += hs.lh() + 16.0;
+    crate::settings::leave_out_body(cx, x, y, w, &mut picked, &mut days, d.today);
+    y += crate::settings::leave_out_h() + 10.0;
+    let (kh, save) = crate::kit::light(cx, x, y, w, "Save");
+    cx.mark("sheet-save", x, y, w, kh);
+    let gone = crate::workout::sheet_out(cx, top);
+    if save {
+        out.cmds.extend(crate::settings::leave_out_cmds(&d.skips, d.skip_back, d.today, picked, days));
+        l.sheet = None;
+    } else if gone {
+        l.sheet = None;
+    } else {
+        l.sheet = Some(Sheet::LeaveOut(picked, days));
+    }
 }
 
 const SHEET_ROW: f32 = 56.0;
@@ -265,6 +315,10 @@ pub fn sheet(cx: &mut Ctx, d: &PlanData, l: &mut Local, bottom: f32, out: &mut O
     let Some(sh) = l.sheet.clone() else { return };
     let slot = match &sh {
         Sheet::Lift(s) | Sheet::Swap(s) => s.clone(),
+        Sheet::LeaveOut(picked, days) => {
+            leave_out(cx, d, l, *picked, *days, bottom, out);
+            return;
+        }
     };
     // The lift left the day (taken out, or the plan was rebuilt): nothing to edit.
     let Some((_, day)) = shown(d, l) else {
@@ -373,6 +427,8 @@ pub fn sheet(cx: &mut Ctx, d: &PlanData, l: &mut Local, bottom: f32, out: &mut O
                 l.sheet = Some(Sheet::Lift(slot));
             }
         }
+        // Drawn above, before the lift was looked for.
+        Sheet::LeaveOut(..) => {}
     }
 }
 

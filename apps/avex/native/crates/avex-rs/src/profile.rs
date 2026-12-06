@@ -45,6 +45,8 @@ pub struct ProfileData {
     pub hidden: Vec<(String, String)>,
     /// The day it was read.
     pub today: jiff::civil::Date,
+    /// The day the body parts left out for some days are back in the plan, while any is.
+    pub skip_back: Option<jiff::civil::Date>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

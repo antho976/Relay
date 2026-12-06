@@ -48,8 +48,9 @@ pub enum Sheet {
     Reminder(relay_gym::reminder::Prefs),
     /// A holiday as it is being set: its first day and how many days.
     Holidays(jiff::civil::Date, i64),
-    /// What is left out of the plan, as it is being set: the legs, the core.
-    LeaveOut(SkipFor, SkipFor),
+    /// What is left out of the plan, as it is being set: each part ([`SkipPart::ALL`]'s order),
+    /// and how many days "for some days" is.
+    LeaveOut([SkipFor; 3], u32),
     /// The lifts hidden from swaps, each with "Show again".
     Hidden,
     /// Your data ▸ Export: the files that can be written.
@@ -187,8 +188,75 @@ pub struct Out {
     pub holiday_removed: Option<(i64, jiff::civil::Date, jiff::civil::Date)>,
 }
 
-/// Under the Leave out sheet's chips: what each length does.
-pub const LEAVE_OUT_WORDS: &str = "This week takes those lifts off your workouts until Monday; a day with nothing left rests. For good rebuilds the plan without them.";
+/// The days a part is left out for when none is yet.
+pub const LEAVE_OUT_DAYS: u32 = 7;
+
+/// Under the Leave out sheet's "Days out": the day those parts are back ("Back Sat Dec 12").
+pub fn leave_out_caption(today: jiff::civil::Date, days: u32) -> String {
+    let back = today.checked_add(jiff::Span::new().days(days as i64)).unwrap_or(today);
+    format!("Back {}", day_words(back))
+}
+
+/// "7 days", "1 day".
+fn days_words(n: u32) -> String {
+    if n == 1 { "1 day".into() } else { format!("{n} days") }
+}
+
+/// What the Leave out sheet opens on: each part as it stands, and the days still to go while
+/// some part is out for days (a week to start from).
+pub fn leave_out_start(s: &Skips, back: Option<jiff::civil::Date>, today: jiff::civil::Date) -> ([SkipFor; 3], u32) {
+    let left = back.and_then(|b| u32::try_from((b - today).get_days()).ok()).filter(|n| *n >= 1).unwrap_or(LEAVE_OUT_DAYS);
+    (SkipPart::ALL.map(|p| s.of(p)), left)
+}
+
+/// What Save sends: a part whose length changes, and one already out for days when the days do.
+pub fn leave_out_cmds(s: &Skips, back: Option<jiff::civil::Date>, today: jiff::civil::Date, picked: [SkipFor; 3], days: u32) -> Vec<Cmd> {
+    let left = back.map(|b| (b - today).get_days() as i64);
+    SkipPart::ALL.into_iter().zip(picked)
+        .filter(|(part, how)| s.of(*part) != *how || (*how == SkipFor::Week && left != Some(days as i64)))
+        .map(|(part, how)| Cmd::LeaveOut(part, how, days))
+        .collect()
+}
+
+/// The height [`leave_out_body`] takes.
+pub fn leave_out_h() -> f32 {
+    3.0 * (ty::lab_s().lh() + 10.0 + 36.0 + 16.0) + 4.0 + 56.0
+}
+
+/// The Leave out sheet's own part, in Settings and on the plan's day page: each part with its
+/// three lengths, how many days "days" is (the Rest sheet's stepper), and what the lengths do.
+pub fn leave_out_body(cx: &mut Ctx, x: f32, mut y: f32, w: f32, picked: &mut [SkipFor; 3], days: &mut u32, today: jiff::civil::Date) {
+    let lab = ty::lab_s();
+    for (i, part) in SkipPart::ALL.into_iter().enumerate() {
+        cx.c.text(&upper(part.name()), x + 8.0, y, lab);
+        y += lab.lh() + 10.0;
+        let mut cx_ = x;
+        for (how, word, code) in [(SkipFor::No, "In the plan".to_string(), "in-the-plan"), (SkipFor::Week, days_words(*days), "days"), (SkipFor::Always, "For good".to_string(), "for-good")] {
+            let (cw, hit) = chip(cx, cx_, y, &word, picked[i] == how, format!("skip:{}:{code}", part.code()));
+            if hit {
+                picked[i] = how;
+            }
+            cx_ += cw + 8.0;
+        }
+        y += 36.0 + 16.0;
+    }
+    y += 4.0;
+    let fs = ty::h_s().size_to(24.0);
+    // The name over the day they are back, as a Settings row reads.
+    let (ns, vs) = (ty::lab_m(), ty::lab_s());
+    let ty0 = y + (48.0 - ns.lh() - 4.0 - vs.lh()) / 2.0;
+    cx.c.text(&upper("Days out"), x + 8.0, ty0, ns);
+    cx.c.text(&upper(&leave_out_caption(today, *days)), x + 8.0, ty0 + ns.lh() + 4.0, vs);
+    cx.c.text(&days.to_string(), x + w / 2.0 + 10.0, y + (48.0 - fs.lh()) / 2.0, fs.center());
+    for (dx, step, word) in [(w - 108.0, -1i32, "minus"), (w - 52.0, 1, "plus")] {
+        cx.c.outline(x + dx, y + 2.0, 44.0, 44.0, t::KEY_R, t::HAIR, t::outline());
+        cx.c.text(if step < 0 { "−" } else { "+" }, x + dx + 22.0, y + 2.0 + (44.0 - ty::t_l().lh()) / 2.0, ty::t_l().center());
+        cx.mark(format!("skip-days:{word}"), x + dx, y + 2.0, 44.0, 44.0);
+        if cx.tap(x + dx, y + 2.0, 44.0, 44.0) {
+            *days = (*days as i32 + step).clamp(1, relay_gym::avex::SKIP_DAYS_MAX as i32) as u32;
+        }
+    }
+}
 
 pub const NAME_FIELD: &str = "set-name";
 pub const CARDIO_FIELD: &str = "set-cardio";
@@ -306,7 +374,7 @@ pub fn rows(d: &ProfileData, phone: Option<Phone>, health: Option<&relay_gym::he
             ("Week", week),
             ("Session length", length),
             ("Goal and experience", format!("{} · {}", goal_word(&s.goal), exp_word(&s.experience))),
-            ("Leave out", leave_out_words(&s.skips)),
+            ("Leave out", leave_out_words(&s.skips, d.skip_back)),
             ("Hidden lifts", hidden_words(&d.hidden)),
             ("Holidays", holidays_words(&d.holidays, d.today)),
         ]),
@@ -364,19 +432,15 @@ fn row_icon(name: &str) -> &'static str {
     }
 }
 
-/// The Leave out row: "Nothing", "Legs this week", "Legs this week · Core for good".
-pub fn leave_out_words(s: &Skips) -> String {
-    let of = |how: SkipFor| -> Vec<&'static str> { SkipPart::ALL.into_iter().filter(|p| s.of(*p) == how).map(|p| p.name()).collect() };
+/// The Leave out row: "Nothing", "Legs until Dec 12", "Legs and arms until Dec 12 · Core for good".
+pub fn leave_out_words(s: &Skips, back: Option<jiff::civil::Date>) -> String {
+    let of = |how: SkipFor| -> Vec<SkipPart> { SkipPart::ALL.into_iter().filter(|p| s.of(*p) == how).collect() };
+    let until = back.map_or("for now".to_string(), |d| format!("until {} {}", MONTHS[d.month() as usize - 1], d.day()));
     let mut said = Vec::new();
-    for (how, tail) in [(SkipFor::Week, "this week"), (SkipFor::Always, "for good")] {
+    for (how, tail) in [(SkipFor::Week, until.as_str()), (SkipFor::Always, "for good")] {
         let parts = of(how);
         if !parts.is_empty() {
-            // "Legs and core this week": the second name is a common noun inside the phrase.
-            let names = match parts.as_slice() {
-                [a, b] => format!("{a} and {}", b.to_lowercase()),
-                other => other.join(", "),
-            };
-            said.push(format!("{names} {tail}"));
+            said.push(format!("{} {tail}", crate::today::part_names(&parts)));
         }
     }
     if said.is_empty() { "Nothing".into() } else { said.join(" · ") }
@@ -969,7 +1033,10 @@ fn open_row(name: &str, d: &ProfileData, l: &mut Local, out: &mut Out) {
         "Week" => l.sheet = Some(Sheet::Week(days_of(&s.schedule))),
         "Session length" => l.sheet = Some(Sheet::Length(s.session_minutes)),
         "Goal and experience" => l.sheet = Some(Sheet::Goal(s.goal.clone(), s.experience.clone())),
-        "Leave out" => l.sheet = Some(Sheet::LeaveOut(s.skips.legs, s.skips.core)),
+        "Leave out" => {
+            let (picked, days) = leave_out_start(&s.skips, d.skip_back, d.today);
+            l.sheet = Some(Sheet::LeaveOut(picked, days));
+        }
         "Hidden lifts" => l.sheet = Some(Sheet::Hidden),
         "Effort" => l.sheet = Some(Sheet::Effort),
         "Rest" => l.sheet = Some(Sheet::Rest(s.rest_compound, s.rest_isolation)),
@@ -1077,7 +1144,7 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
         Sheet::Effort => ("When to ask for effort", 170.0),
         Sheet::Reminder(_) => ("Reminder", 230.0),
         Sheet::Holidays(..) => ("Holidays", 186.0 + 52.0 * d.holidays.len() as f32),
-        Sheet::LeaveOut(..) => ("Leave out", 232.0),
+        Sheet::LeaveOut(..) => ("Leave out", leave_out_h()),
         Sheet::Hidden => ("Hidden lifts", 52.0 * d.hidden.len().max(1) as f32 + 44.0),
         Sheet::Export => ("Export", ExportKind::ALL.len() as f32 * sheet_row_h() + 44.0),
         Sheet::Delete => ("Delete", (ClearKind::ALL.len() + 1) as f32 * sheet_row_h() + 62.0),
@@ -1285,27 +1352,13 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
             }
             save = Some(Cmd::Setting(SettingEdit::Reminder(p.enabled)));
         }
-        Sheet::LeaveOut(legs, core) => {
+        Sheet::LeaveOut(picked0, days0) => {
             let _ = &save;
-            let mut picked = [legs, core];
-            let lab = ty::lab_s();
-            for (i, part) in SkipPart::ALL.into_iter().enumerate() {
-                cx.c.text(&upper(part.name()), x + 8.0, y, lab);
-                y += lab.lh() + 10.0;
-                let mut cx_ = x;
-                for (how, word) in [(SkipFor::No, "In the plan"), (SkipFor::Week, "This week"), (SkipFor::Always, "For good")] {
-                    let (cw, hit) = chip(cx, cx_, y, word, picked[i] == how, format!("skip:{}:{}", part.code(), word.to_lowercase().replace(' ', "-")));
-                    if hit {
-                        picked[i] = how;
-                    }
-                    cx_ += cw + 8.0;
-                }
-                y += 36.0 + 20.0;
-            }
-            cx.c.para(LEAVE_OUT_WORDS, x + 8.0, y, w - 16.0, cap, 3);
-            y = top + 22.0 + hs.lh() + 16.0 + 232.0;
-            if Sheet::LeaveOut(picked[0], picked[1]) != sh {
-                l.sheet = Some(Sheet::LeaveOut(picked[0], picked[1]));
+            let (mut picked, mut days) = (picked0, days0);
+            leave_out_body(cx, x, y, w, &mut picked, &mut days, d.today);
+            y += leave_out_h();
+            if Sheet::LeaveOut(picked, days) != sh {
+                l.sheet = Some(Sheet::LeaveOut(picked, days));
             }
         }
         Sheet::Hidden => {
@@ -1503,12 +1556,8 @@ pub fn sheet(cx: &mut Ctx, d: &ProfileData, l: &mut Local, typed: &mut std::coll
                         (Err(e), _) | (_, Err(e)) => l.error = Some(e),
                     }
                 }
-                Some(Sheet::LeaveOut(legs, core)) => {
-                    for (part, how) in [(SkipPart::Legs, legs), (SkipPart::Core, core)] {
-                        if s.skips.of(part) != how {
-                            out.cmds.push(Cmd::LeaveOut(part, how));
-                        }
-                    }
+                Some(Sheet::LeaveOut(picked, days)) => {
+                    out.cmds.extend(leave_out_cmds(&s.skips, d.skip_back, d.today, picked, days));
                     l.sheet = None;
                 }
                 Some(Sheet::Reminder(p)) => {

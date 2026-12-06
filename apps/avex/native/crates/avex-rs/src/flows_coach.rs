@@ -655,6 +655,45 @@ fn a_pair_tapped_on_the_rack_is_removed_and_undo_puts_it_back() {
     assert_eq!(a.gear.as_ref().unwrap().picked, None);
 }
 
+// Leave out is asked for from the day page too, with Settings' own sheet: the arms out for some
+// days take the arm lifts off the day, the row says until when, and they come back from it (the
+// owner, 2026-12-05: "can't seem to be able to say no legs or arms for this X days or forever").
+
+#[test]
+fn a_body_part_is_left_out_and_put_back_from_the_day_page() {
+    use relay_gym::avex::SkipFor;
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    let step = |a: &mut App, now: &mut u64, s: &str| {
+        a.script(s).unwrap();
+        for _ in 0..4 {
+            settle(a, now);
+        }
+    };
+    let plan = |a: &App| a.plan_data.clone().expect("the plan was read");
+    let arm = |a: &App| plan(a).days.iter().flat_map(|d| d.lifts.clone()).filter(|l| l.muscle == "Biceps" || l.muscle == "Triceps").count();
+    step(&mut a, &mut now, "tap:train-title");
+    assert!(arm(&a) > 0, "the plan trains the arms");
+    assert_eq!(plan(&a).skips, relay_gym::avex::Skips::default());
+    step(&mut a, &mut now, "tap:leave-out");
+    assert_eq!(a.plan.as_ref().unwrap().sheet, Some(crate::plan::Sheet::LeaveOut([SkipFor::No; 3], crate::settings::LEAVE_OUT_DAYS)));
+    step(&mut a, &mut now, "tap:skip-days:minus");
+    step(&mut a, &mut now, "tap:skip-days:minus");
+    step(&mut a, &mut now, "tap:skip:arms:days");
+    step(&mut a, &mut now, "tap:sheet-save");
+    assert_eq!(a.plan.as_ref().unwrap().sheet, None);
+    let d = plan(&a);
+    assert_eq!((d.skips.arms, d.skips.legs), (SkipFor::Week, SkipFor::No));
+    assert_eq!(d.skip_back, Some(TUE.checked_add(jiff::Span::new().days(5)).unwrap()), "five days, today the first");
+    assert_eq!(arm(&a), 0, "no curl, no triceps work on any day");
+    // The sheet opens on what is out and the days still to go, and puts the arms back.
+    step(&mut a, &mut now, "tap:leave-out");
+    assert_eq!(a.plan.as_ref().unwrap().sheet, Some(crate::plan::Sheet::LeaveOut([SkipFor::No, SkipFor::Week, SkipFor::No], 5)));
+    step(&mut a, &mut now, "tap:skip:arms:in-the-plan");
+    step(&mut a, &mut now, "tap:sheet-save");
+    assert_eq!(plan(&a).skips, relay_gym::avex::Skips::default());
+    assert!(arm(&a) > 0);
+}
+
 // The day page: Train's title opens the day's plan, the next days are its tabs, and a lift is
 // edited from its sheet (the owner's first-workout list, 2026-12-04).
 

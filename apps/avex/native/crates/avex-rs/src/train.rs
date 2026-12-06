@@ -169,7 +169,7 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
         );
         day_mark(cx.c, x, my + MARK_BOX / 2.0, *mark);
     }
-    if let Some(n) = d.week_note {
+    if let Some(n) = &d.week_note {
         col.gap(gap::ANSWER);
         col.para(cx.c, n, ty::b_s().size_to(13.0).color(t::MUTED), 2);
     }
