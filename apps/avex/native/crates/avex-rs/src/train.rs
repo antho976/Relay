@@ -47,8 +47,9 @@ const BELL: f32 = 22.0;
 const BELL_IN: f32 = 35.0;
 /// The space between the two readings.
 const READING_GUTTER: f32 = 20.0;
-/// A recent row's date column.
-const DATE_W: f32 = 48.0;
+/// A recent row's figure, and the space between it and the words.
+const BADGE: f32 = 44.0;
+const BADGE_GAP: f32 = 14.0;
 
 /// What a tap on the page asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +66,10 @@ pub enum Act {
     LogCardio,
     /// A cardio row of Recent: its sheet.
     OpenCardio(i64),
+    /// One of the two readings (0 the left): the list of what it can show.
+    Reading(usize),
+    /// The title: the day page, on this plan day.
+    Plan(String),
 }
 
 /// "Log cardio"'s tap box under a rest day's key (the words centred in it).
@@ -86,13 +91,29 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     col.gap(gap::ANSWER);
     // The title wraps to two lines rather than ending in "…"; past two, it steps down a size.
     let big = ty::display();
-    let fits = cx.c.wrap(&d.title, col.w, big, usize::MAX).len() <= 2;
-    col.para(cx.c, &d.title, if fits { big } else { big.size_to(36.0) }, 2);
-    col.gap(gap::ANSWER);
-    col.para(cx.c, &d.reason, ty::b_l().size_to(15.0).color(t::MUTED), 3);
+    let fits = cx.c.wrap(&d.title, col.w - 26.0, big, usize::MAX).len() <= 2;
+    let title_y = col.y;
+    let mut title = Col { x: col.x, w: col.w - 26.0, y: col.y };
+    title.para(cx.c, &d.title, if fits { big } else { big.size_to(36.0) }, 2);
+    col.below(std::slice::from_ref(&title));
+    // The title is the way into the day's plan (its lifts, the days after it): a quiet chevron
+    // at its right says so.
+    if !d.plan_day.is_empty() {
+        cx.c.icon("chevron-right", col.x + col.w - 8.0, title_y + (col.y - title_y) / 2.0, 18.0, t::CAP);
+        cx.mark("train-title", col.x - 8.0, title_y - 4.0, col.w + 16.0, col.y - title_y + 8.0);
+        if cx.tap(col.x - 8.0, title_y - 4.0, col.w + 16.0, col.y - title_y + 8.0) {
+            act = Some(Act::Plan(d.plan_day.clone()));
+        }
+    }
+    // One line under the title on an ordinary day: the plan's facts. The reason is said only when
+    // it changes the day (`Train::why`); the owner found the three lines there "too much writing".
+    if !d.why.is_empty() {
+        col.gap(gap::ANSWER);
+        col.para(cx.c, &d.why, ty::b_l().size_to(15.0).color(t::MUTED), 2);
+    }
     if !d.plan.is_empty() {
         col.gap(gap::ANSWER);
-        col.text(cx.c, &d.plan, ty::b_s().size_to(13.0).color(t::CAP));
+        col.text(cx.c, &d.plan, ty::b_m().color(t::MUTED));
     }
 
     // The one key.
@@ -101,6 +122,7 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
         today::Key::Anyway(_) => kit::outlined(cx, col.x, col.y, col.w, d.key_words),
         _ => kit::light(cx, col.x, col.y, col.w, d.key_words),
     };
+    cx.mark("train-key", col.x, col.y, col.w, kh);
     col.take(kh);
     if tapped {
         act = Some(Act::Key(d.key.clone()));
@@ -156,14 +178,40 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     // Two readings.
     col.gap(gap::SECTION);
     let mut halves = col.split(2, READING_GUTTER);
-    for (r, h) in d.readings.iter().zip(halves.iter_mut()) {
+    for (i, (r, h)) in d.readings.iter().zip(halves.iter_mut()).enumerate() {
+        let (x0, y0) = (h.x, h.y);
         reading(cx.c, h, r);
+        // Each is a key: the mark beside its label says so, and a tap lists what it can show.
+        let ls = ty::lab_m();
+        let lw = cx.c.measure(&upper(r.label), ls);
+        cx.c.icon("chevron-down", x0 + lw + 10.0, y0 + ls.lh() / 2.0, 12.0, t::CAP);
+        let hit = [x0 - 8.0, y0 - 10.0, h.w + 12.0, h.y - y0 + 14.0];
+        if cx.pressed(hit[0], hit[1], hit[2], hit[3]) {
+            cx.c.rect(hit[0], hit[1], hit[2], hit[3], t::KEY_R, t::WASH);
+        }
+        cx.mark(format!("reading:{i}"), hit[0], hit[1], hit[2], hit[3]);
+        if cx.tap(hit[0], hit[1], hit[2], hit[3]) {
+            act = Some(Act::Reading(i));
+        }
     }
     col.below(&halves);
 
     // Recent: the last three workouts, each opening its page, then the way into History.
     col.gap(gap::SECTION);
-    col.text(cx.c, &upper("Recent"), ty::lab_l());
+    let hy = col.text(cx.c, &upper("Recent"), ty::lab_l());
+    if !d.recent.is_empty() {
+        // "ALL HISTORY →" at the heading's right. Geist Mono has no →: the arrow is the drawn glyph.
+        let ls = ty::lab_m().color(t::accent());
+        let words = "ALL HISTORY";
+        let ww = cx.c.measure(words, ls) + 6.0 + 13.0;
+        let (lx, ly) = (col.x + col.w - ww, hy + (ty::lab_l().lh() - ls.lh()) / 2.0);
+        cx.c.text(words, lx, ly, ls);
+        cx.c.icon("arrow-right", col.x + col.w - 6.5, ly + ls.lh() / 2.0, 13.0, t::accent());
+        cx.mark("all-history", lx - 12.0, hy - 15.0, ww + 12.0 + t::PAD, ty::lab_l().lh() + 30.0);
+        if cx.tap(lx - 12.0, hy - 15.0, ww + 12.0 + t::PAD, ty::lab_l().lh() + 30.0) {
+            act = Some(Act::History);
+        }
+    }
     if d.recent.is_empty() {
         col.gap(gap::RECENT);
         col.para(
@@ -176,7 +224,7 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     for r in &d.recent {
         col.gap(gap::RECENT);
         let y0 = col.y;
-        recent(cx.c, &mut col, r);
+        recent(cx, &mut col, r);
         let h = col.y - y0;
         let name = if r.cardio { format!("recent-cardio:{}", r.session) } else { format!("recent:{}", r.session) };
         kit::row_wash(cx, col.x, y0 - 8.0, col.w, h + 16.0);
@@ -185,21 +233,45 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
             act = Some(if r.cardio { Act::OpenCardio(r.session) } else { Act::Open(r.session) });
         }
     }
-    if !d.recent.is_empty() {
-        col.gap(14.0);
-        let ls = ty::lab_l().color(t::accent());
-        // Geist Mono has no →: the arrow is the drawn glyph.
-        let words = "ALL HISTORY";
-        let ww = cx.c.measure(words, ls) + 8.0 + 14.0;
-        let y = col.take(ls.lh());
-        cx.c.text(words, col.x, y, ls);
-        cx.c.icon("arrow-right", col.x + ww - 7.0, y + ls.lh() / 2.0, 14.0, t::accent());
-        cx.mark("all-history", col.x - 8.0, y - 14.0, ww + 16.0, ls.lh() + 28.0);
-        if cx.tap(col.x - 8.0, y - 14.0, ww + 16.0, ls.lh() + 28.0) {
-            act = Some(Act::History);
-        }
-    }
     (col.y + 24.0, act)
+}
+
+/// A row of the readings' list.
+const SHOWN_ROW: f32 = 54.0;
+
+/// The list of what a reading can show, as a sheet over Train: each with what it measures, the
+/// one shown there ticked, the one on the other side named so (picking it swaps the two). Returns
+/// the one picked, and whether the sheet was dismissed.
+pub fn shown_sheet(cx: &mut Ctx, shown: [today::Shown; 2], slot: usize, bottom: f32) -> (Option<today::Shown>, bool) {
+    let (x, w) = (t::PAD - 8.0, WIDTH - 2.0 * (t::PAD - 8.0));
+    let hs = ty::lab_l();
+    let h = 22.0 + hs.lh() + 12.0 + SHOWN_ROW * today::Shown::ALL.len() as f32 + 20.0;
+    let top = crate::workout::sheet_frame(cx, h, bottom, 1.0);
+    let mut y = top + 22.0;
+    cx.c.text(&upper("Show here"), x + 8.0, y, hs);
+    y += hs.lh() + 12.0;
+    let (ns, vs) = (ty::t_m().size_to(16.0), ty::lab_s());
+    let mut picked = None;
+    let slot = slot.min(1);
+    for k in today::Shown::ALL {
+        if cx.pressed(x, y, w, SHOWN_ROW) {
+            cx.c.rect(x, y, w, SHOWN_ROW, t::KEY_R, t::WASH);
+        }
+        let ty0 = y + (SHOWN_ROW - ns.lh() - 3.0 - vs.lh()) / 2.0;
+        cx.c.text_fit(k.name(), x + 8.0, ty0, w - 110.0, ns);
+        cx.c.text_fit(&upper(k.what()), x + 8.0, ty0 + ns.lh() + 3.0, w - 60.0, vs);
+        if shown[slot] == k {
+            cx.c.icon("check", x + w - 18.0, y + SHOWN_ROW / 2.0, 18.0, t::INK);
+        } else if shown[1 - slot] == k {
+            cx.c.text(&upper("Beside it"), x + w - 8.0, ty0 + (ns.lh() - vs.lh()) / 2.0, vs.right());
+        }
+        cx.mark(format!("show:{}", k.code()), x, y, w, SHOWN_ROW);
+        if cx.tap(x, y, w, SHOWN_ROW) {
+            picked = Some(k);
+        }
+        y += SHOWN_ROW;
+    }
+    (picked, crate::workout::sheet_out(cx, top))
 }
 
 pub fn day_mark(c: &mut Canvas, x: f32, y: f32, mark: Mark) {
@@ -302,25 +374,29 @@ fn bell(cx: &mut Ctx, x: f32, y: f32, waiting: usize) -> bool {
     cx.tap(x - 24.0, y - 24.0, 48.0, 48.0)
 }
 
-/// One recent workout: the date at the left (weekday over the day), its name (and PR), its note.
-fn recent(c: &mut Canvas, col: &mut Col, r: &today::Recent) {
-    let (wk, day) = (ty::lab_s(), ty::figure());
+/// One recent workout: its figure (the half of the body it trained most, lit by its sets; the
+/// pulse on a cardio row), then its name (and PR) over the day and its note.
+fn recent(cx: &mut Ctx, col: &mut Col, r: &today::Recent) {
     let (name, note) = (ty::t_m(), ty::b_m().size_to(13.0).color(t::MUTED));
-    let h = (wk.lh() + day.lh()).max(name.lh() + gap::RECENT_LINES + note.lh());
+    let th = name.lh() + gap::RECENT_LINES + note.lh();
+    let h = th.max(BADGE);
     let top = col.take(h);
-    c.text(&r.weekday, col.x, top, wk);
-    c.text(&r.day, col.x, top + wk.lh(), day);
-    let x = col.x + DATE_W;
-    let w = col.w - DATE_W;
-    let nw = c.text_fit(&r.name, x, top, w - 50.0, name);
-    if r.pr {
-        kit::tag(c, x + nw + 10.0, top + (name.lh() - kit::tag_h()) / 2.0, "PR");
-    }
-    c.text_fit(&r.note, x, top + name.lh() + gap::RECENT_LINES, w - if r.cardio { 40.0 } else { 0.0 }, note);
+    let by = top + (h - BADGE) / 2.0;
     if r.cardio {
-        // The drawing's cardio row: the pulse where a workout's bars would be.
-        c.icon("pulse", col.x + col.w - 18.0, top + h / 2.0, 24.0, t::MUTED);
+        cx.c.rect(col.x, by, BADGE, BADGE, t::KEY_R, t::tile());
+        cx.c.icon("pulse", col.x + BADGE / 2.0, by + BADGE / 2.0, 22.0, t::MUTED);
+    } else {
+        crate::body::badge(cx, col.x, by, BADGE, &r.muscles);
     }
+    let x = col.x + BADGE + BADGE_GAP;
+    let w = col.w - BADGE - BADGE_GAP;
+    let ty0 = top + (h - th) / 2.0;
+    let tag_w = if r.pr { kit::tag_w(cx.c, "PR") + 10.0 } else { 0.0 };
+    let nw = cx.c.text_fit(&r.name, x, ty0, w - tag_w, name);
+    if r.pr {
+        kit::tag(cx.c, x + nw + 10.0, ty0 + (name.lh() - kit::tag_h()) / 2.0, "PR");
+    }
+    cx.c.text_fit(&format!("{} · {}", r.when, r.note), x, ty0 + name.lh() + gap::RECENT_LINES, w, note);
 }
 
 /// Readings as a smooth line (Catmull-Rom, sampled), each 0..1 across and down the box

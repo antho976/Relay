@@ -24,7 +24,7 @@ const fn line(d: &'static str) -> Shape {
 }
 
 /// Every glyph's name (tests draw each).
-pub const NAMES: [&str; 33] = [
+pub const NAMES: [&str; 50] = [
     "wrench",
     "settings",
     "camera",
@@ -58,6 +58,23 @@ pub const NAMES: [&str; 33] = [
     "arrow-up",
     "arrow-down",
     "bell",
+    "calendar",
+    "clock",
+    "target",
+    "minus-circle",
+    "eye-off",
+    "gauge",
+    "timer",
+    "flame",
+    "flag",
+    "heart",
+    "alarm",
+    "export",
+    "import",
+    "trash",
+    "phone",
+    "palette",
+    "contrast",
 ];
 
 pub fn get(name: &str) -> &'static Glyph {
@@ -95,10 +112,95 @@ pub fn get(name: &str) -> &'static Glyph {
         "arrow-up" => &ARROW_UP,
         "arrow-down" => &ARROW_DOWN,
         "bell" => &BELL,
+        "calendar" => &CALENDAR,
+        "clock" => &CLOCK,
+        "target" => &TARGET,
+        "minus-circle" => &MINUS_CIRCLE,
+        "eye-off" => &EYE_OFF,
+        "gauge" => &GAUGE,
+        "timer" => &TIMER,
+        "flame" => &FLAME,
+        "flag" => &FLAG,
+        "heart" => &HEART,
+        "alarm" => &ALARM,
+        "export" => &EXPORT,
+        "import" => &IMPORT,
+        "trash" => &TRASH,
+        "phone" => &PHONE,
+        "palette" => &PALETTE,
+        "contrast" => &CONTRAST,
         _ => &BOX,
     }
 }
 
+/// A month's page with its rings: the week's days.
+const CALENDAR: Glyph = Glyph {
+    shapes: &[line("M4.5 6h15a1 1 0 0 1 1 1v11.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z"), line("M3.5 10.5h17M8 3.5V8M16 3.5V8")],
+};
+/// A clock: how long a workout runs.
+const CLOCK: Glyph = Glyph {
+    shapes: &[line("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z"), line("M12 7.5V12l3.2 2")],
+};
+/// A ring round a ring: the goal.
+const TARGET: Glyph = Glyph {
+    shapes: &[line("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z"), line("M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z")],
+};
+/// A ring with a bar: what is left out of the plan.
+const MINUS_CIRCLE: Glyph = Glyph {
+    shapes: &[line("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z"), line("M8 12h8")],
+};
+/// An eye struck through: the lifts hidden from swaps.
+const EYE_OFF: Glyph = Glyph {
+    shapes: &[line("M9.9 5.7A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4M6.3 7.3A16.500 16.500 0 0 0 2.5 12s3.500 6.500 9.500 6.500a9.300 9.300 0 0 0 4.700-1.300"), line("M9.9 9.9a3 3 0 0 0 4.200 4.200"), line("M4 4l16 16")],
+};
+/// A dial and its needle: how hard a set felt.
+const GAUGE: Glyph = Glyph {
+    shapes: &[line("M4.600 17.500a8.500 8.500 0 1 1 14.800 0"), line("M12 13.500l4-5")],
+};
+/// A stopwatch: the rest between sets.
+const TIMER: Glyph = Glyph {
+    shapes: &[line("M12 6a7.500 7.500 0 1 0 0 15a7.500 7.500 0 1 0 0-15z"), line("M12 9.500v4M9.500 3h5")],
+};
+/// A flame: the warm-up.
+const FLAME: Glyph = Glyph {
+    shapes: &[line("M12 3c.5 3.500 5.500 5.500 5.500 11a5.500 5.500 0 0 1-11 0c0-2 .800-3.300 1.800-4.300c.400 1.500 1 2.300 1.900 2.600c-.600-3.300.300-6.400 1.800-9.300z")],
+};
+/// A flag on its pole: the week's cardio goal.
+const FLAG: Glyph = Glyph {
+    shapes: &[line("M5.500 21V4.500h12l-2.500 4 2.500 4h-12")],
+};
+/// A heart: the heart rate.
+const HEART: Glyph = Glyph {
+    shapes: &[line("M12 20s-7.500-4.600-7.500-10.200a4.200 4.200 0 0 1 7.500-2.500a4.200 4.200 0 0 1 7.500 2.500C19.500 15.400 12 20 12 20z")],
+};
+/// A clock with its two bells: alarms on time.
+const ALARM: Glyph = Glyph {
+    shapes: &[line("M12 6a7 7 0 1 0 0 14a7 7 0 1 0 0-14z"), line("M12 9.500V13l2.500 1.500M5.500 3.500L2.500 6.500M18.500 3.500l3 3")],
+};
+/// An arrow up out of a tray: write a file out.
+const EXPORT: Glyph = Glyph {
+    shapes: &[line("M12 15V4M7.500 8.500L12 4l4.500 4.500"), line("M4.500 14.500v4a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4")],
+};
+/// An arrow down into a tray: bring a file in.
+const IMPORT: Glyph = Glyph {
+    shapes: &[line("M12 4v11M7.500 10.500L12 15l4.500-4.500"), line("M4.500 14.500v4a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4")],
+};
+/// A bin: delete.
+const TRASH: Glyph = Glyph {
+    shapes: &[line("M4.500 6.500h15M9.500 6.500v-2h5v2"), line("M6.500 6.500l1 13h9l1-13M10 10.500v5.500M14 10.500v5.500")],
+};
+/// A phone: what the phone itself allows.
+const PHONE: Glyph = Glyph {
+    shapes: &[line("M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15a1.500 1.500 0 0 1-1.500 1.500H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3z"), line("M11 18h2")],
+};
+/// A painter's board: the look.
+const PALETTE: Glyph = Glyph {
+    shapes: &[line("M12 3.500a8.500 8.500 0 1 0 0 17c1.400 0 2-1 2-2c0-1.700 1-2.500 2.500-2.500h1.500a2.500 2.500 0 0 0 2.500-2.500c0-5.500-3.800-10-8.500-10z"), line("M8 10.500h.010M12 7.500h.010M16 10.500h.010")],
+};
+/// A disc half filled: one colour or none (Monochrome).
+const CONTRAST: Glyph = Glyph {
+    shapes: &[line("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z"), Shape { d: "M12 3.5a8.5 8.5 0 0 0 0 17z", fill: true, stroke: false }],
+};
 /// A clock with the arrow going back round it: History (Cardio's top bar).
 const HISTORY: Glyph = Glyph {
     shapes: &[line("M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4"), line("M12 7.5V12l3 2")],

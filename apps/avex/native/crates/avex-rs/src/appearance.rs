@@ -313,8 +313,8 @@ pub fn page(cx: &mut Ctx, look: &Look, l: &mut Local, pv: &Preview, out: &mut Ou
     let title = open::ty::title().size_to(36.0);
     cx.c.text("Appearance", X, y, title);
     y += title.lh() + 24.0;
-    y = preview(cx, pv, y) + 32.0;
-    y = accent_section(cx, look, l, y, out) + 32.0;
+    y = preview(cx, pv, y) + 30.0;
+    y = accent_section(cx, look, l, y, out) + 26.0;
     y = theme_section(cx, look, y, out) + 32.0;
     y = icon_section(cx, look, y, out);
     y + 40.0
@@ -322,20 +322,20 @@ pub fn page(cx: &mut Ctx, look: &Look, l: &mut Local, pv: &Preview, out: &mut Ou
 
 /// The live preview: today's card as Train draws it, in the look in force.
 fn preview(cx: &mut Ctx, pv: &Preview, y0: f32) -> f32 {
-    let pad = 16.0;
-    let (lab, h) = (ty::lab_s(), ty::h_m());
-    let key_h = ty::t_m().lh() + 30.0;
+    let pad = 14.0;
+    let (lab, h) = (ty::lab_s(), ty::h_m().size_to(24.0));
+    let key_h = ty::t_m().lh() + 20.0;
     let letter = ty::lab_m();
     let week_h = letter.lh() + crate::train::gap::LETTER_MARK + crate::train::MARK_BOX;
-    let h_all = pad + lab.lh() + 12.0 + h.lh() + 12.0 + week_h + 12.0 + key_h + pad;
-    cx.c.rect(X, y0, W, h_all, 12.0, t::surface());
+    let h_all = pad + lab.lh() + 8.0 + h.lh() + 10.0 + week_h + 12.0 + key_h + pad;
+    cx.c.rect(X, y0, W, h_all, t::KEY_R, t::tile());
     let (x, w) = (X + pad, W - 2.0 * pad);
     let mut y = y0 + pad;
     cx.c.text(&upper(if pv.date.is_empty() { "Today" } else { pv.date }), x, y, lab);
     cx.c.text(&upper("Preview"), x + w, y, lab.color(t::accent()).right());
-    y += lab.lh() + 12.0;
+    y += lab.lh() + 8.0;
     cx.c.text_fit(pv.title, x, y, w, h);
-    y += h.lh() + 12.0;
+    y += h.lh() + 10.0;
     // The week as Train draws it (its letters and marks, a moon on a rest day); before there is a
     // week, a sample one.
     const SAMPLE: [(&str, Mark); 7] = [
@@ -360,7 +360,7 @@ fn preview(cx: &mut Ctx, pv: &Preview, y0: f32) -> f32 {
     // The one filled key, as Train's: drawn, not a control here.
     cx.c.rect(x, y, w, key_h, t::KEY_R, t::accent());
     let ks = ty::t_m().semi().color(t::on_accent()).center();
-    cx.c.text(pv.key, x + w / 2.0, y + 15.0, ks);
+    cx.c.text(pv.key, x + w / 2.0, y + 10.0, ks);
     y0 + h_all
 }
 
@@ -371,60 +371,53 @@ fn heading(cx: &mut Ctx, y: f32, left: &str, right: &str) -> f32 {
     y + ls.lh() + 10.0
 }
 
-/// A switch, 44 by 26: on, the accent with a dark knob at the right; off, the track with a grey
-/// knob at the left.
-fn switch(cx: &mut Ctx, x: f32, y: f32, on: bool) {
-    let (w, h) = (44.0, 26.0);
-    cx.c.rect(x, y, w, h, h / 2.0, if on { t::accent() } else { t::track() });
-    let kx = if on { x + w - 13.0 } else { x + 13.0 };
-    cx.c.circle(kx, y + h / 2.0, 10.0, if on { t::on_accent() } else { t::CAP });
+/// A row in Settings' own shape: a drawn icon, the title over its mono line, the app's switch at
+/// the right, the whole row the tap.
+fn switch_row(cx: &mut Ctx, y: f32, icon: &'static str, title: &str, line: &str, on: bool, mark: &str) -> (f32, bool) {
+    let (ts, ls) = (ty::t_m().size_to(16.0), ty::lab_s());
+    let h = ROW_PAD + ts.lh() + 4.0 + ls.lh() + ROW_PAD;
+    let (rx, rw) = (X - 12.0, W + 24.0);
+    if cx.pressed(rx, y, rw, h) {
+        cx.c.rect(rx, y, rw, h, t::KEY_R, t::WASH);
+    }
+    cx.c.icon(icon, X + 11.0, y + h / 2.0, 20.0, t::MUTED);
+    cx.c.text(title, X + 40.0, y + ROW_PAD, ts);
+    cx.c.text_fit(&upper(line), X + 40.0, y + ROW_PAD + ts.lh() + 4.0, W - 40.0 - kit::SWITCH_W - 12.0, ls);
+    kit::switch(cx, X + W - kit::SWITCH_W, y + (h - kit::SWITCH_H) / 2.0, on);
+    cx.mark(mark, rx, y, rw, h);
+    (h, cx.tap(rx, y, rw, h))
 }
 
-/// A row of a card: its title and line, a switch at the right, the whole row the tap.
-fn switch_row(cx: &mut Ctx, y: f32, title: &str, line: &str, on: bool, mark: &str) -> (f32, bool) {
-    let (ts, ls) = (ty::t_s(), ty::lab_s());
-    let h = 13.0 + ts.lh() + 3.0 + ls.lh() + 13.0;
-    let x = X + 16.0;
-    cx.c.text(title, x, y + 13.0, ts);
-    cx.c.text_fit(&upper(line), x, y + 13.0 + ts.lh() + 3.0, W - 32.0 - 56.0, ls);
-    switch(cx, X + W - 16.0 - 44.0, y + (h - 26.0) / 2.0, on);
-    cx.mark(mark, X, y, W, h);
-    (h, cx.tap(X, y, W, h))
-}
+/// The room over and under a row's two lines (Settings' rows).
+const ROW_PAD: f32 = 12.0;
 
 fn accent_section(cx: &mut Ctx, look: &Look, l: &mut Local, y0: f32, out: &mut Out) -> f32 {
-    let mut y = heading(cx, y0, "Accent", &look.accent_words());
-    // The swatches' card.
-    let top = y;
+    let mut y = heading(cx, y0, "Accent", &look.accent_words()) + 4.0;
+    // The swatches, open on the page (no card since 2026-12-05: one style with Settings' rows).
     let rows = if l.more { PRESETS.len().div_ceil(SHOWN) } else { 1 };
     let ls = ty::lab_s();
-    let cell_h = 46.0 + 7.0 + ls.lh();
-    let more_h = ls.lh() + 12.0;
-    let cust_h = 14.0 + ty::t_s().lh() + 3.0 + ls.lh() + 14.0;
-    let ed_h = if l.custom { 28.0 + 16.0 + 50.0 + if l.error.is_some() { 26.0 } else { 0.0 } + 16.0 } else { 0.0 };
-    let card_h = 16.0 + rows as f32 * cell_h + (rows - 1) as f32 * 12.0 + 12.0 + more_h + cust_h + ed_h + 4.0;
-    cx.c.rect(X, top, W, card_h, 12.0, t::surface());
-    y += 16.0;
+    let (ring, dot) = (38.0, 14.0);
+    let cell_h = ring + 6.0 + ls.lh();
     let picked = (!look.mono && look.from_icon_accent().is_none()).then(|| look.picked());
-    let col_w = (W - 32.0) / SHOWN as f32;
+    let col_w = W / SHOWN as f32;
     for (i, (hex, name)) in PRESETS.iter().enumerate().take(if l.more { PRESETS.len() } else { SHOWN }) {
         let (r, c) = (i / SHOWN, i % SHOWN);
-        let cxm = X + 16.0 + col_w * (c as f32 + 0.5);
+        let cxm = X + col_w * (c as f32 + 0.5);
         let cy = y + r as f32 * (cell_h + 12.0);
         let col = Rgba::hex(*hex);
         let on = picked == Some(col);
         if on {
-            cx.c.outline(cxm - 23.0, cy, 46.0, 46.0, 23.0, 1.5, col);
+            cx.c.outline(cxm - ring / 2.0, cy, ring, ring, ring / 2.0, 1.5, col);
         }
-        cx.c.circle(cxm, cy + 23.0, 18.0, col);
-        cx.c.text(&upper(name), cxm, cy + 46.0 + 7.0, ls.color(if on { t::INK } else { t::CAP }).center());
+        cx.c.circle(cxm, cy + ring / 2.0, dot, col);
+        cx.c.text(&upper(name), cxm, cy + ring + 6.0, ls.color(if on { t::INK } else { t::CAP }).center());
         let hit = [cxm - col_w / 2.0, cy - 4.0, col_w, cell_h + 8.0];
         cx.mark(format!("accent:{}", name.to_lowercase()), hit[0], hit[1], hit[2], hit[3]);
         if cx.tap(hit[0], hit[1], hit[2], hit[3]) {
             out.set = Some(Look { hex: hex_of(col), mono: false, from_icon: false, ..look.clone() });
         }
     }
-    y += rows as f32 * cell_h + (rows - 1) as f32 * 12.0 + 12.0;
+    y += rows as f32 * cell_h + (rows - 1) as f32 * 12.0 + 14.0;
     let words = upper(&if l.more { "Fewer".to_string() } else { format!("More · {}", PRESETS.len() - SHOWN) });
     let ms = ls.color(t::MUTED);
     let mw = cx.c.measure(&words, ms) + 18.0;
@@ -434,19 +427,25 @@ fn accent_section(cx: &mut Ctx, look: &Look, l: &mut Local, y0: f32, out: &mut O
     if cx.tap(X + W / 2.0 - mw / 2.0 - 20.0, y - 14.0, mw + 40.0, ls.lh() + 28.0) {
         l.more = !l.more;
     }
-    y += more_h;
-    // Custom colour: a ring of hues, its words, and the strip and hex under it when open.
-    let (ts, x) = (ty::t_s(), X + 16.0);
+    y += ls.lh() + 14.0;
+    // Custom colour: a ring of hues where a row's icon goes, its words, and the strip and hex
+    // under it when open.
+    let ts = ty::t_m().size_to(16.0);
+    let cust_h = ROW_PAD + ts.lh() + 4.0 + ls.lh() + ROW_PAD;
+    let (rx, rw) = (X - 12.0, W + 24.0);
+    if cx.pressed(rx, y, rw, cust_h) {
+        cx.c.rect(rx, y, rw, cust_h, t::KEY_R, t::WASH);
+    }
     let ry = y + cust_h / 2.0;
     for k in 0..12 {
         let a = k as f32 / 12.0;
-        cx.c.arc(x + 11.0, ry, 8.0, 6.0, a, a + 1.0 / 12.0 + 0.01, hue_colour(a), true);
+        cx.c.arc(X + 11.0, ry, 8.0, 6.0, a, a + 1.0 / 12.0 + 0.01, hue_colour(a), true);
     }
-    cx.c.text("Custom colour", x + 34.0, y + 14.0, ts);
-    cx.c.text(&upper("Any shade on a strip, or a hex"), x + 34.0, y + 14.0 + ts.lh() + 3.0, ls);
-    cx.c.icon(if l.custom { "chevron-down" } else { "chevron-right" }, X + W - 24.0, ry, 16.0, t::CAP);
-    cx.mark("accent-custom", X, y, W, cust_h);
-    if cx.tap(X, y, W, cust_h) {
+    cx.c.text("Custom colour", X + 40.0, y + ROW_PAD, ts);
+    cx.c.text(&upper("Any shade on a strip, or a hex"), X + 40.0, y + ROW_PAD + ts.lh() + 4.0, ls);
+    cx.c.icon(if l.custom { "chevron-down" } else { "chevron-right" }, X + W - 8.0, ry, 18.0, t::CAP);
+    cx.mark("accent-custom", rx, y, rw, cust_h);
+    if cx.tap(rx, y, rw, cust_h) {
         l.custom = !l.custom;
         if !l.custom {
             cx.focus.blur();
@@ -454,13 +453,9 @@ fn accent_section(cx: &mut Ctx, look: &Look, l: &mut Local, y0: f32, out: &mut O
     }
     y += cust_h;
     if l.custom {
-        custom_editor(cx, look, l, y, out);
+        y = custom_editor(cx, look, l, y + 6.0, out);
     }
-    y = top + card_h + 12.0;
     // Match accent to icon, Monochrome.
-    let ts2 = ty::t_s();
-    let row_h = 13.0 + ts2.lh() + 3.0 + ls.lh() + 13.0;
-    cx.c.rect(X, y, W, 8.0 + 2.0 * row_h, 12.0, t::surface());
     let sk = look.skin();
     let match_line = match sk.colour {
         Some((b, g)) => {
@@ -469,20 +464,21 @@ fn accent_section(cx: &mut Ctx, look: &Look, l: &mut Local, y0: f32, out: &mut O
         }
         None => format!("{} keeps your accent", sk.label),
     };
-    let (_, m_tap) = switch_row(cx, y + 4.0, "Match accent to icon", &match_line, look.from_icon, "match-icon");
+    let (h, m_tap) = switch_row(cx, y, "image", "Match accent to icon", &match_line, look.from_icon, "match-icon");
+    y += h;
     if m_tap {
         out.set = Some(Look { from_icon: !look.from_icon, ..look.clone() });
     }
-    let (_, mono_tap) = switch_row(cx, y + 4.0 + row_h, "Monochrome", "Turns the accent off everywhere", look.mono, "monochrome");
+    let (h, mono_tap) = switch_row(cx, y, "contrast", "Monochrome", "Turns the accent off everywhere", look.mono, "monochrome");
     if mono_tap {
         out.set = Some(Look { mono: !look.mono, ..look.clone() });
     }
-    y + 8.0 + 2.0 * row_h
+    y + h
 }
 
 /// The hue strip (drag or tap) and the hex field with its swatch.
 fn custom_editor(cx: &mut Ctx, look: &Look, l: &mut Local, y0: f32, out: &mut Out) -> f32 {
-    let (x, w) = (X + 16.0, W - 32.0);
+    let (x, w) = (X, W);
     let mut y = y0;
     let n = 48;
     for k in 0..n {
@@ -580,6 +576,9 @@ fn theme_section(cx: &mut Ctx, look: &Look, y0: f32, out: &mut Out) -> f32 {
     y + bs.lh()
 }
 
+/// An app icon's cell: the picture and the ring round the one in use.
+const ICON_CELL: f32 = 62.0;
+
 fn icon_section(cx: &mut Ctx, look: &Look, y0: f32, out: &mut Out) -> f32 {
     let mut y = heading(cx, y0, "App icon", &format!("{} skins", SKINS.len())) + 2.0;
     let ls = ty::lab_s().color(t::MUTED);
@@ -590,21 +589,22 @@ fn icon_section(cx: &mut Ctx, look: &Look, y0: f32, out: &mut Out) -> f32 {
         let skins: Vec<&Skin> = SKINS.iter().filter(|s| families.contains(&s.family)).collect();
         for (i, s) in skins.iter().enumerate() {
             let (r, c) = (i / 4, i % 4);
-            let fx = X + c as f32 * (W - 70.0) / 3.0;
-            let fy = y + r as f32 * 78.0;
+            let fx = X + c as f32 * (W - ICON_CELL) / 3.0;
+            let fy = y + r as f32 * (ICON_CELL + 8.0);
             let on = s.key == on_key;
             if on {
-                cx.c.outline(fx, fy, 70.0, 70.0, 17.0, 1.5, t::accent());
+                cx.c.outline(fx, fy, ICON_CELL, ICON_CELL, 15.0, 1.5, t::accent());
             }
-            if !cx.c.image_cover(&key(s.key), fx + 5.0, fy + 5.0, 60.0, 60.0, 13.0, Rgba::WHITE) {
-                cx.c.rect(fx + 5.0, fy + 5.0, 60.0, 60.0, 13.0, t::tile());
+            let (ix, side) = (5.0, ICON_CELL - 10.0);
+            if !cx.c.image_cover(&key(s.key), fx + ix, fy + ix, side, side, 11.0, Rgba::WHITE) {
+                cx.c.rect(fx + ix, fy + ix, side, side, 11.0, t::tile());
             }
-            cx.mark(format!("icon:{}", s.key), fx, fy, 70.0, 70.0);
-            if cx.tap(fx, fy, 70.0, 70.0) && !on {
+            cx.mark(format!("icon:{}", s.key), fx, fy, ICON_CELL, ICON_CELL);
+            if cx.tap(fx, fy, ICON_CELL, ICON_CELL) && !on {
                 out.set = Some(Look { icon: if s.key == "Rs" { String::new() } else { s.key.to_string() }, ..look.clone() });
             }
         }
-        y += skins.len().div_ceil(4) as f32 * 78.0 - 8.0 + 14.0;
+        y += skins.len().div_ceil(4) as f32 * (ICON_CELL + 8.0) - 8.0 + 14.0;
     }
     let bs = ty::b_s().color(t::MUTED);
     y += cx.c.para("With matching on, each skin brings its own accent: Nebula Teal is teal, Metal Gold is gold. The home screen shows the new icon once you leave the app.", X, y, W, bs, 3);

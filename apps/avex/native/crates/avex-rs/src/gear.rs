@@ -22,6 +22,8 @@ pub struct Local {
     pub from: Option<crate::app::Page>,
     /// A typed value the store would not take, in words.
     pub error: Option<String>,
+    /// The owned pair tapped on the rack (its weight): its row, with Remove, shows under the rack.
+    pub picked: Option<f64>,
 }
 
 #[derive(Default, Debug)]
@@ -30,6 +32,8 @@ pub struct Out {
     pub cmds: Vec<Cmd>,
     /// "When to buy heavier" was tapped: the lesson to open.
     pub lesson: Option<String>,
+    /// "Remove" on a picked pair: its weight (the app says it, with Undo).
+    pub removed: Option<f64>,
 }
 
 // ── Words and the rack ───────────────────────────────────────────────────────
@@ -169,33 +173,7 @@ pub fn page(cx: &mut Ctx, d: &CoachData, l: &mut Local, tz: &jiff::tz::TimeZone,
         y += cx.c.para(e, X, y, W, ty::b_m().color(t::accent()), 2);
     }
     y += 40.0;
-    let y = advice(cx, d, y, tz, out);
-    hidden(cx, d, y, out)
-}
-
-/// The lifts hidden from swaps, each with "Show again" (Kotlin's Settings ▸ Exercise likes). Not
-/// drawn when none is hidden: nothing to show again. Returns the page's height.
-fn hidden(cx: &mut Ctx, d: &CoachData, mut y: f32, out: &mut Out) -> f32 {
-    if d.hidden.is_empty() {
-        return y;
-    }
-    let n = d.hidden.len();
-    y += heading(cx, y, "Hidden", &format!("{n} left out of swaps"), t::CAP) + 6.0;
-    let ns = ty::t_m().size_to(16.0);
-    let key = ty::t_s().size_to(14.0);
-    let row = 52.0;
-    for (id, name) in &d.hidden {
-        let kh = key.lh() + 14.0;
-        let kw = cx.c.measure("Show again", key) + 26.0;
-        cx.c.text_fit(name, X, y + (row - ns.lh()) / 2.0, W - kw - 16.0, ns);
-        let ((_, _), tapped) = kit::pill(cx, X + W, y + (row - kh) / 2.0, "Show again", key);
-        cx.mark(format!("show:{id}"), X, y, W, row);
-        if tapped || cx.tap(X, y, W, row) {
-            out.cmds.push(Cmd::ShowAgain(id.clone()));
-        }
-        y += row;
-    }
-    y + 40.0
+    advice(cx, d, y, tz, out)
 }
 
 /// The rack, its figures under it, and "Add a pair" in place under them. Returns the bottom.
@@ -220,6 +198,20 @@ fn dumbbells(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut O
         bell(cx, mx, rail - 1.0, gw, hh, s.state);
         let c = match s.state { SlotState::Owned => t::INK, SlotState::Missing => t::CAP, SlotState::Advised => t::accent() };
         cx.c.text(&trim_decimal(s.lb), mx, rail + 10.0, fig.color(c).center());
+        // An owned pair is a tap: it picks the pair (again: lets it go), and the picked one is
+        // underlined in ink.
+        if s.state == SlotState::Owned {
+            let on = l.picked.is_some_and(|p| (p - s.lb).abs() < 0.01);
+            if on {
+                cx.c.rect(mx - 9.0, rail + 12.0 + fig.lh(), 18.0, 2.0, 1.0, t::INK);
+            }
+            let hit = [mx - sw / 2.0, rail - max_head - 6.0, sw, max_head + 6.0 + 12.0 + fig.lh() + 6.0];
+            cx.mark(format!("pair:{}", trim_decimal(s.lb)), hit[0], hit[1], hit[2], hit[3]);
+            if cx.tap(hit[0], hit[1], hit[2], hit[3]) {
+                l.picked = if on { None } else { Some(s.lb) };
+                cx.focus.blur();
+            }
+        }
         if s.state == SlotState::Advised {
             let tw = kit::tag_w(cx.c, "Next");
             let tx = (mx - tw / 2.0).clamp(X, X + W - tw);
@@ -230,6 +222,21 @@ fn dumbbells(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut O
     if owned == 0 {
         y += 10.0;
         y += cx.c.para("No pairs yet. Add the ones you own and the coach plans your dumbbell lifts with them.", X, y, W, ty::b_m().color(t::MUTED), 2);
+    }
+    // The pair picked on the rack: its words and Remove (said with Undo, so it asks nothing).
+    l.picked = l.picked.filter(|p| d.gear.dumbbells().iter().any(|w| (w - p).abs() < 0.01));
+    if let Some(lb) = l.picked {
+        y += 18.0;
+        let (ns, key) = (ty::t_m().size_to(16.0), ty::t_s().size_to(14.0));
+        let kh = key.lh() + 14.0;
+        cx.c.text(&format!("{} lb pair", trim_decimal(lb)), X, y + (kh - ns.lh()) / 2.0, ns);
+        let ((kw, _), tapped) = kit::pill(cx, X + W, y, "Remove", key);
+        cx.mark("pair-remove", X + W - kw, y - 6.0, kw, kh + 12.0);
+        if tapped {
+            out.removed = Some(lb);
+            l.picked = None;
+        }
+        y += kh;
     }
     // One more pair, typed in place.
     y += 16.0;
@@ -251,6 +258,9 @@ fn dumbbells(cx: &mut Ctx, d: &CoachData, l: &mut Local, mut y: f32, out: &mut O
         cx.c.rect(px - 6.0, py - 0.9, 12.0, 1.8, 0.9, t::accent());
         cx.c.rect(px - 0.9, py - 6.0, 1.8, 12.0, 0.9, t::accent());
         cx.c.text(&upper("Add a pair"), X + 22.0, y + (row_h - ls.lh()) / 2.0, ls.color(t::accent()));
+        if owned > 0 && l.picked.is_none() {
+            cx.c.text(&upper("Tap a pair to remove it"), X + W, y + (row_h - ls.lh()) / 2.0, ty::lab_s().right());
+        }
     }
     cx.mark("add-pair", X, y, W, row_h);
     kit::field(cx, PAIR_FIELD, [X, y, W, row_h], "", kit::Kb::Text);

@@ -316,6 +316,21 @@ impl Sketch {
     /// The middle of what the drawing puts on the page, labels estimated from their length
     /// (Kotlin `contentBounds`), so a drawing laid out off-centre sits centred.
     fn center(&self, labels: bool) -> (f32, f32) {
+        match self.bounds(labels) {
+            Some(r) => ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0),
+            None => (BOX_W / 2.0, BOX_H / 2.0),
+        }
+    }
+
+    /// What the drawing covers (left, top, right, bottom, in its own units), labels estimated from
+    /// their length; `None` for an empty drawing.
+    pub fn bounds(&self, labels: bool) -> Option<[f32; 4]> {
+        self.bounds_by(labels, |text, figure| text.chars().count() as f32 * if figure { FIGURE_UNITS * 0.55 } else { LABEL_UNITS * 0.7 })
+    }
+
+    /// [`Self::bounds`] with each label as wide as `width` says (its words, whether it is a
+    /// figure; in design units): the estimate, or the canvas's own measure.
+    fn bounds_by(&self, labels: bool, mut width: impl FnMut(&str, bool) -> f32) -> Option<[f32; 4]> {
         let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         let mut add = |b: [f32; 4]| r = [r[0].min(b[0]), r[1].min(b[1]), r[2].max(b[2]), r[3].max(b[3])];
         for m in &self.marks {
@@ -330,7 +345,7 @@ impl Sketch {
                 Mark::Label { text, x, y, anchor, figure, .. } => {
                     if labels {
                         let u = if *figure { FIGURE_UNITS } else { LABEL_UNITS };
-                        let w = text.chars().count() as f32 * u * if *figure { 0.55 } else { 0.7 };
+                        let w = width(text, *figure);
                         let left = match anchor {
                             Anchor::Start => *x,
                             Anchor::Center => x - w / 2.0,
@@ -341,11 +356,7 @@ impl Sketch {
                 }
             }
         }
-        if r[0] > r[2] {
-            (BOX_W / 2.0, BOX_H / 2.0)
-        } else {
-            ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
-        }
+        (r[0] <= r[2]).then_some(r)
     }
 }
 
@@ -417,11 +428,38 @@ pub fn ink_count(s: &Sketch, p: Place) -> usize {
 /// rasterised once.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(c: &mut Canvas, key: &str, s: &Sketch, x: f32, y: f32, w: f32, h: f32, p: Place) {
-    let k = inks();
     let scale = (w / BOX_W).min(h / BOX_H);
     let (mx, my) = if p.fit { s.center(p.labels) } else { (BOX_W / 2.0, BOX_H / 2.0) };
-    let dx = x + w / 2.0 - mx * scale;
-    let dy = y + h / 2.0 - my * scale;
+    draw_at(c, key, s, scale, x + w / 2.0 - mx * scale, y + h / 2.0 - my * scale, p);
+}
+
+/// Draw `s` with its words so that what it covers starts at the box's left edge and runs to its
+/// right one (the Academy's opening drawing, in line with the title under it); a drawing too tall
+/// for `h` at that size is as tall as the box and narrower, still from the left. Centred in `h`.
+pub fn draw_wide(c: &mut Canvas, key: &str, s: &Sketch, x: f32, y: f32, w: f32, h: f32) {
+    // Labels measured as they will be set (at ten times a design unit, for the glyphs' sake).
+    let measured = s.bounds_by(true, |text, figure| {
+        let (style, shown) = label_style(figure, 10.0, t::INK, text);
+        c.measure(&shown, style) / 10.0
+    });
+    let Some(b) = measured else { return };
+    let (bw, bh) = ((b[2] - b[0]).max(1.0), (b[3] - b[1]).max(1.0));
+    let scale = (w / bw).min(h / bh);
+    draw_at(c, key, s, scale, x - b[0] * scale, y + (h - bh * scale) / 2.0 - b[1] * scale, FULL);
+}
+
+/// A label's style at `scale`, and its words as set (a caption in capitals, a figure as written).
+fn label_style(figure: bool, scale: f32, colour: Rgba, text: &str) -> (Text, String) {
+    if figure {
+        (Text::new(FIGURE_UNITS * scale, colour).face(Weight::Serif).line(1.0), text.to_string())
+    } else {
+        (Text::new(LABEL_UNITS * scale, colour).face(Weight::Mono).track(LABEL_UNITS * 0.1 * scale).line(1.0), text.to_uppercase())
+    }
+}
+
+/// Draw `s` at `scale` units a design unit, its origin at (`dx`, `dy`).
+fn draw_at(c: &mut Canvas, key: &str, s: &Sketch, scale: f32, dx: f32, dy: f32, p: Place) {
+    let k = inks();
     let px = |v: f32| dx + v * scale;
     let py = |v: f32| dy + v * scale;
     // Line widths are set in units and stay hairlines at any size.
@@ -495,12 +533,7 @@ pub fn draw(c: &mut Canvas, key: &str, s: &Sketch, x: f32, y: f32, w: f32, h: f3
                     continue;
                 }
                 let colour = if *ink == Ink::Guide { k.label } else { k.strong };
-                let style = if *figure {
-                    Text::new(FIGURE_UNITS * scale, colour).face(Weight::Serif).line(1.0)
-                } else {
-                    Text::new(LABEL_UNITS * scale, colour).face(Weight::Mono).track(LABEL_UNITS * 0.1 * scale).line(1.0)
-                };
-                let shown = if *figure { text.clone() } else { text.to_uppercase() };
+                let (style, shown) = label_style(*figure, scale, colour, text);
                 let wdt = c.measure(&shown, style);
                 let left = match anchor {
                     Anchor::Start => px(*x),

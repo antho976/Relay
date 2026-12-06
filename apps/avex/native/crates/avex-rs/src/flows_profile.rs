@@ -1103,3 +1103,112 @@ fn profile_frame_on_a_big_store() {
     v.sort_by(f64::total_cmp);
     eprintln!("with_cardio + 3 months: p50 {:.3} ms, p95 {:.3} ms, max {:.3} ms", v[250], v[475], v[499]);
 }
+
+// A sheet is pulled down by its bar (the owner's note 8, 2026-12-04).
+
+#[test]
+fn a_sheet_pulled_down_by_its_bar_closes_and_a_short_pull_does_not() {
+    let d = Disk::new("sheet-pull", 7);
+    let mut t = T::on(&d);
+    t.a.open_settings();
+    t.frame();
+    t.frame();
+    t.tap("set:name");
+    let open = |t: &T| t.a.settings.as_ref().is_some_and(|l| l.sheet.is_some());
+    assert!(open(&t));
+    let bar = t.rect("sheet-grab");
+    let (x, y) = (bar[0] + bar[2] / 2.0, bar[1] + 10.0);
+    // A short pull: the sheet follows the finger and goes back.
+    t.touch(Phase::Down, x, y);
+    t.touch(Phase::Move, x, y + 30.0);
+    t.frame();
+    assert_eq!(t.rect("sheet-grab")[1], bar[1] + 30.0, "the sheet is under the finger");
+    t.now += 200_000_000;
+    t.touch(Phase::Up, x, y + 30.0);
+    t.frame();
+    t.frame();
+    assert!(open(&t), "30 units is not a dismissal");
+    assert_eq!(t.rect("sheet-grab")[1], bar[1]);
+    // A long one closes it, and nothing was saved.
+    t.touch(Phase::Down, x, y);
+    t.touch(Phase::Move, x, y + 60.0);
+    t.frame();
+    t.touch(Phase::Move, x, y + 120.0);
+    t.frame();
+    t.now += 200_000_000;
+    t.touch(Phase::Up, x, y + 120.0);
+    t.frame();
+    t.frame();
+    assert!(!open(&t), "pulled 120 units down: closed");
+    // A tap on the bar itself is the sheet's.
+    t.tap("set:name");
+    let bar = t.rect("sheet-grab");
+    t.at(bar[0] + bar[2] / 2.0, bar[1] + 5.0);
+    assert!(open(&t), "a tap on the bar does not close the sheet");
+}
+
+// The name is changed from Profile itself (the owner's note 12, 2026-12-04).
+
+#[test]
+fn the_name_on_profile_opens_its_sheet_and_saves_there() {
+    let d = Disk::new("name-here", 7);
+    let mut t = T::on(&d);
+    t.tap("name");
+    assert_eq!(t.a.page, Page::Tabs, "still on Profile");
+    assert!(t.a.name_sheet.is_some());
+    t.type_in(crate::settings::NAME_FIELD, "Anthony");
+    t.tap("sheet-save");
+    t.frame();
+    t.frame();
+    assert!(t.a.name_sheet.is_none(), "saved: the sheet closes");
+    assert_eq!(t.settings().name, "Anthony");
+    assert_eq!(t.rows().name, "Anthony", "the header reads it");
+    // A name of spaces is refused where it was typed, and the old one stays.
+    t.tap("name");
+    t.type_in(crate::settings::NAME_FIELD, "   ");
+    t.tap("sheet-save");
+    t.frame();
+    assert_eq!(t.a.snack.as_ref().map(|s| s.text.as_str()), Some("A name is 1 to 40 letters."));
+    assert_eq!(t.settings().name, "Anthony");
+    // Back closes an open sheet first.
+    t.tap("name");
+    assert!(t.a.back());
+    assert!(t.a.name_sheet.is_none());
+    assert_eq!(t.a.page, Page::Tabs);
+}
+
+// Train's two readings show what the owner picks (his list of 2026-12-04).
+
+#[test]
+fn a_reading_on_train_is_changed_from_its_list_and_the_choice_is_kept() {
+    let d = Disk::new("shown", 7);
+    let mut t = T::on(&d);
+    t.a.tab = Tab::Train;
+    t.frame();
+    let labels = |t: &T| match &t.a.state {
+        Some(State::Ready { train, .. }) => (train.readings[0].label, train.readings[1].label),
+        _ => panic!("ready"),
+    };
+    assert_eq!(labels(&t), ("Last workout", "Body weight"));
+    t.tap("reading:0");
+    assert_eq!(t.a.shown_sheet, Some(0));
+    t.tap("show:week");
+    t.frame();
+    t.frame();
+    assert_eq!(t.a.shown_sheet, None, "picked: the list closes");
+    assert_eq!(labels(&t), ("This week", "Body weight"));
+    assert_eq!(d.store().setting(crate::today::SHOWN_KEY).unwrap().as_deref(), Some("week,weight"));
+    // Picking what the other side shows swaps the two.
+    t.tap("reading:1");
+    t.tap("show:week");
+    t.frame();
+    t.frame();
+    assert_eq!(labels(&t), ("Body weight", "This week"));
+    // Back closes the list and changes nothing.
+    t.tap("reading:0");
+    assert!(t.a.back());
+    assert_eq!((t.a.shown_sheet, labels(&t)), (None, ("Body weight", "This week")));
+    // A fresh app on the same store reads the choice.
+    let t2 = T::on(&d);
+    assert_eq!(labels(&t2), ("Body weight", "This week"));
+}

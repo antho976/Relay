@@ -68,6 +68,110 @@ pub struct Snapshot {
     pub academy: Option<Box<relay_gym::avex::AcademyReads>>,
     /// Weigh-ins of the last 120 days, oldest first (Train's body-weight reading).
     pub weights: Vec<(jiff::civil::Date, f64)>,
+    /// The working sets per muscle of each workout in `recent`, by its id, busiest first: the
+    /// small figure of a Recent row.
+    pub recent_muscles: std::collections::HashMap<i64, Vec<(relay_gym::library::MuscleGroup, u32)>>,
+    /// What Train's two readings show (the `train_readings` setting).
+    pub shown: [Shown; 2],
+    /// The volume lifted in each of the last seven weeks, oldest first, this week last.
+    pub week_volumes: Vec<f64>,
+    /// Health Connect's last seven dates against the seven before (the sleep, heart and step
+    /// readings).
+    pub watch: relay_gym::health::WatchWeek,
+}
+
+/// The setting Train's two readings are kept in: two codes, "last,weight" ([`Shown::pair`]). This
+/// phone's own, as its look is.
+pub const SHOWN_KEY: &str = "train_readings";
+
+/// What one of Train's two readings shows. The owner picks each (2026-12-04: "last workout +
+/// bodyweight can be changed for other metrics"): a tap on a reading lists these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Shown {
+    #[default]
+    LastWorkout,
+    Week,
+    BodyWeight,
+    Cardio,
+    Sleep,
+    RestingHr,
+    Hrv,
+    Steps,
+}
+
+impl Shown {
+    pub const ALL: [Shown; 8] = [Shown::LastWorkout, Shown::Week, Shown::BodyWeight, Shown::Cardio, Shown::Sleep, Shown::RestingHr, Shown::Hrv, Shown::Steps];
+    pub const DEFAULT: [Shown; 2] = [Shown::LastWorkout, Shown::BodyWeight];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Shown::LastWorkout => "last",
+            Shown::Week => "week",
+            Shown::BodyWeight => "weight",
+            Shown::Cardio => "cardio",
+            Shown::Sleep => "sleep",
+            Shown::RestingHr => "resting",
+            Shown::Hrv => "hrv",
+            Shown::Steps => "steps",
+        }
+    }
+
+    /// The reading's label, and its name in the list.
+    pub fn name(self) -> &'static str {
+        match self {
+            Shown::LastWorkout => "Last workout",
+            Shown::Week => "This week",
+            Shown::BodyWeight => "Body weight",
+            Shown::Cardio => "Cardio",
+            Shown::Sleep => "Sleep",
+            Shown::RestingHr => "Resting heart rate",
+            Shown::Hrv => "HRV",
+            Shown::Steps => "Steps",
+        }
+    }
+
+    /// What it measures, for the list's second line.
+    pub fn what(self) -> &'static str {
+        match self {
+            Shown::LastWorkout => "Pounds lifted, against the one before",
+            Shown::Week => "Pounds lifted this week, by week",
+            Shown::BodyWeight => "Seven-day average and its trend",
+            Shown::Cardio => "Minutes this week, against your goal",
+            Shown::Sleep => "A night, the last seven",
+            Shown::RestingHr => "The last seven days",
+            Shown::Hrv => "The last seven nights",
+            Shown::Steps => "A day, the last seven",
+        }
+    }
+
+    /// The two kept in the setting; anything unreadable, or the same one twice, is the default.
+    pub fn pair(setting: Option<&str>) -> [Shown; 2] {
+        let of = |c: &str| Shown::ALL.into_iter().find(|s| s.code() == c.trim());
+        match setting.and_then(|s| s.split_once(',')).map(|(a, b)| (of(a), of(b))) {
+            Some((Some(a), Some(b))) if a != b => [a, b],
+            _ => Shown::DEFAULT,
+        }
+    }
+
+    /// The pair as drawn: never the same one twice.
+    pub fn settled(p: [Shown; 2]) -> [Shown; 2] {
+        if p[0] == p[1] { Shown::DEFAULT } else { p }
+    }
+
+    pub fn encode(p: [Shown; 2]) -> String {
+        format!("{},{}", p[0].code(), p[1].code())
+    }
+
+    /// `slot` showing `pick`: the other slot takes what this one held when it showed `pick`
+    /// already, so the two never show the same thing.
+    pub fn picked(mut p: [Shown; 2], slot: usize, pick: Shown) -> [Shown; 2] {
+        let (slot, other) = (slot.min(1), 1 - slot.min(1));
+        if p[other] == pick {
+            p[other] = p[slot];
+        }
+        p[slot] = pick;
+        p
+    }
 }
 
 /// What the Cardio tab and Train's cardio read (stage 5), as the worker took it from the store at
@@ -215,16 +319,28 @@ pub struct Recent {
     pub cardio: bool,
     /// When it was done (ms): Recent is newest first across both.
     pub at: i64,
+    /// The day as the row's second line leads with it: "Today", "Yesterday", "Fri 4 Dec".
+    pub when: String,
+    /// The working sets per muscle, busiest first (empty on a cardio row): the row's figure.
+    pub muscles: Vec<(relay_gym::library::MuscleGroup, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Train {
     pub date: String,
     pub title: String,
+    /// The answer's reason in full, as the watch is sent it.
     pub reason: String,
+    /// What of the reason the page says under the title ([`why`]): only what changes the day (unwell,
+    /// easing back, low readiness, a sore muscle, a deload). Empty on an ordinary day, whose plan
+    /// line says enough.
+    pub why: String,
     pub plan: String,
     pub key: Key,
     pub key_words: &'static str,
+    /// The plan day the title opens (`plan.rs`): the one the key names, the open workout's, or
+    /// on a cardio day the next lifting day. Empty with none.
+    pub plan_day: String,
     /// "2 of 4".
     pub week_count: String,
     /// Said once under the week when no training days are picked ([`NO_WEEK`]); `None` otherwise.
@@ -238,6 +354,8 @@ pub struct Train {
     /// When the feed was last opened (ms).
     pub feed_seen: Option<i64>,
     pub readings: [Reading; 2],
+    /// What each of them shows (the list's tick).
+    pub shown: [Shown; 2],
     /// Newest first, at most three.
     pub recent: Vec<Recent>,
     /// Cardio's reads, for the Cardio tab and the log sheet.
@@ -557,12 +675,15 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
     };
     let done_today = trained_on(today);
     let (title, reason, plan, key, key_words);
+    // What the page says of the reason; the branches that have something worth a line set it.
+    let mut said = String::new();
     // A holiday set over today: nothing is owed; the day's workout stays one tap away.
     let away_to = away_until(&s.breaks, today);
     if let (None, Some(to), false) = (&s.active, away_to, done_today) {
         title = "On holiday".into();
         let back = if to == today { "today".to_string() } else { format!("until {} {} {}", SHORT[weekday(to)], to.day(), MONTHS[to.month() as usize - 1]) };
         reason = format!("You're away {back}. Nothing is owed while you are, and the coach waits.");
+        said = format!("You're away {back}.");
         let (k, line) = match slot.clone() {
             Some(k) => {
                 let line = day_named(Some(p), &k).map(plan_line).unwrap_or_default();
@@ -586,6 +707,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
             Ok(z) => format!("You started it {}.", ago(z.date(), today)),
             Err(_) => "It is still open.".into(),
         };
+        said = reason.clone();
         plan = day_named(Some(p), &a.session.day_key)
             .map(plan_line)
             .unwrap_or_default();
@@ -607,6 +729,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
             why = format!("{why} {n}");
         }
         reason = why;
+        said = said_of(d, c.today.deload_note.as_deref());
         match (&d.kind, &d.day_key) {
             (Kind::Cardio, _) if d.cardio.is_some() => {
                 // The planned cardio (stage 5): logged from the sheet, filled in from the plan.
@@ -683,6 +806,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
                 key = Key::Anyway(k);
             }
             None => {
+                said = "No lifting day is on your week.".into();
                 reason = format!("{done}No lifting day is on your week.");
                 plan = String::new();
                 key = Key::Anyway(
@@ -775,12 +899,19 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         planned: s.schedule.is_some().then_some(planned as u32),
         volume_lb: s.week.iter().map(|x| x.total_volume_lb).sum(),
     };
+    let plan_day = match &key {
+        Key::Start(k) | Key::Anyway(k) => k.clone(),
+        Key::Resume => s.active.as_ref().map(|a| a.session.day_key.clone()).unwrap_or_default(),
+        Key::Cardio => rest_next(s, p, wd).0,
+    };
     Train {
         glance,
+        plan_day,
         feed_seen: s.feed_seen,
         date,
         title,
         reason,
+        why: said,
         plan,
         key,
         key_words,
@@ -789,15 +920,44 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         week,
         today: wd,
         coach: s.coach.clone(),
-        readings: [last_workout(s.same_day.as_ref(), &s.trend, last_set_a_record(s)), body_weight(&s.weights)],
+        // A snapshot made by default holds the same one twice: the default pair then.
+        readings: Shown::settled(s.shown).map(|k| reading_of(s, k)),
+        shown: Shown::settled(s.shown),
         cardio: s.cardio.clone(),
         academy: s.academy.clone(),
-        recent: recent_rows(s, p, tz),
+        recent: recent_rows(s, p, today, tz),
     }
 }
 
+/// What the page says of the coach's reason under the title. An ordinary day says nothing: "It's
+/// what today's schedule calls for", a rest day in the schedule, the baseline line and a planned
+/// cardio's pitch repeat the title or the plan line. Kept: unwell, easing back after time off, low
+/// readiness, a sore muscle coming in lighter, and the deload's note, each of which changes the day.
+fn said_of(d: &relay_gym::week::directive::Directive, deload: Option<&str>) -> String {
+    use relay_gym::week::directive::Kind;
+    let baseline = d.lesson_id.as_deref() == Some(relay_gym::week::directive::LESSON_HOW_THE_COACH_WORKS);
+    let kept = if baseline || d.rest_from_lifting || d.lifting_done || (d.kind == Kind::Cardio && d.cardio.is_some()) {
+        ""
+    } else if d.routine {
+        // Only the sore muscles' sentence, when there is one.
+        d.reason.find("You flagged").map_or("", |i| {
+            let rest = &d.reason[i..];
+            rest.find(". ").map_or(rest, |e| &rest[..=e])
+        })
+    } else {
+        d.reason.as_str()
+    };
+    [kept, deload.unwrap_or_default()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" ")
+}
+
 /// Recent (RS_SPEC 3.1, item 7): the last three workouts and cardio sessions, newest first.
-fn recent_rows(s: &Snapshot, p: &Program, tz: &TimeZone) -> Vec<Recent> {
+fn recent_rows(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Vec<Recent> {
+    // "Today", "Yesterday", then the day itself: the row's second line leads with it.
+    let when = |d: Date| match (today - d).get_days() {
+        0 => "Today".to_string(),
+        1 => "Yesterday".to_string(),
+        _ => format!("{} {} {}", SHORT[weekday(d)], d.day(), MONTHS[d.month() as usize - 1]),
+    };
     let mut rows: Vec<Recent> = s
             .recent
             .iter()
@@ -824,6 +984,8 @@ fn recent_rows(s: &Snapshot, p: &Program, tz: &TimeZone) -> Vec<Recent> {
                     session: x.id,
                     cardio: false,
                     at: x.started_at,
+                    when: when(d),
+                    muscles: s.recent_muscles.get(&x.id).cloned().unwrap_or_default(),
                 }
             })
             .collect();
@@ -838,6 +1000,8 @@ fn recent_rows(s: &Snapshot, p: &Program, tz: &TimeZone) -> Vec<Recent> {
             session: e.id,
             cardio: true,
             at: e.date,
+            when: when(d),
+            muscles: Vec::new(),
         });
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r.at));
@@ -849,6 +1013,84 @@ fn recent_rows(s: &Snapshot, p: &Program, tz: &TimeZone) -> Vec<Recent> {
 fn last_set_a_record(s: &Snapshot) -> bool {
     let Some(last) = s.same_day.as_ref().map(|d| d.last.id) else { return false };
     s.recent.iter().any(|r| r.session.id == last && r.has_record)
+}
+
+/// One of Train's readings, as the owner picked it.
+pub fn reading_of(s: &Snapshot, k: Shown) -> Reading {
+    let w = &s.watch;
+    match k {
+        Shown::LastWorkout => last_workout(s.same_day.as_ref(), &s.trend, last_set_a_record(s)),
+        Shown::BodyWeight => body_weight(&s.weights),
+        Shown::Week => week_volume(&s.week_volumes, s.week.len()),
+        Shown::Cardio => cardio_minutes(s.cardio.as_deref()),
+        Shown::Sleep => watch_reading(k, w.sleep.map(|(m, c)| (hours(m), c.map(|c| (c, format!("{} min", c.abs().round() as i64))))), "h"),
+        Shown::RestingHr => watch_reading(k, w.resting_hr.map(|(b, c)| (format!("{}", b.round() as i64), c.map(|c| (c, format!("{} bpm", c.abs().round() as i64))))), "bpm"),
+        Shown::Hrv => watch_reading(k, w.hrv.map(|(v, c)| (format!("{}", v.round() as i64), c.map(|c| (c, format!("{}%", c.abs().round() as i64))))), "ms"),
+        Shown::Steps => watch_reading(k, w.steps.map(|(v, c)| (thousands(v), c.map(|c| (c, thousands(c.abs()))))), "a day"),
+    }
+}
+
+/// Minutes as hours and minutes: "7:12".
+fn hours(min: f64) -> String {
+    let m = min.round().max(0.0) as i64;
+    format!("{}:{:02}", m / 60, m % 60)
+}
+
+/// The pounds lifted this week against last week's, with the last seven weeks as bars.
+pub fn week_volume(weeks: &[f64], workouts: usize) -> Reading {
+    let now = weeks.last().copied().unwrap_or(0.0);
+    let before = weeks.len().checked_sub(2).map(|i| weeks[i]).filter(|v| *v > 0.0);
+    let any = weeks.iter().any(|v| *v > 0.0);
+    let note = match (workouts, before) {
+        (_, Some(b)) => format!("Last week {} lb", thousands(b)),
+        (0, None) if any => "Nothing lifted last week".to_string(),
+        (0, None) => "No workout finished yet".to_string(),
+        (n, None) => format!("{n} workout{} so far", if n == 1 { "" } else { "s" }),
+    };
+    let trend: Vec<f32> = weeks.iter().map(|v| *v as f32).collect();
+    Reading {
+        label: Shown::Week.name(),
+        value: any.then(|| thousands(now)),
+        unit: "lb",
+        note,
+        trend: if any && trend.len() >= 2 { trend } else { Vec::new() },
+        span: 1.0,
+        bars: true,
+        pr: false,
+    }
+}
+
+/// This week's cardio minutes against the goal, with the last seven weeks as bars.
+pub fn cardio_minutes(c: Option<&CardioData>) -> Reading {
+    let Some(c) = c else {
+        return Reading { label: Shown::Cardio.name(), value: None, unit: "min", note: "No cardio logged yet".into(), trend: Vec::new(), span: 1.0, bars: true, pr: false };
+    };
+    let any = c.weekly_minutes.iter().any(|m| *m > 0);
+    let trend: Vec<f32> = c.weekly_minutes.iter().rev().take(7).rev().map(|m| *m as f32).collect();
+    Reading {
+        label: Shown::Cardio.name(),
+        value: Some(c.week.aggregate.minutes.to_string()),
+        unit: "min",
+        note: format!("Of {} min this week", c.week.target),
+        trend: if any && trend.len() >= 2 { trend } else { Vec::new() },
+        span: 1.0,
+        bars: true,
+        pr: false,
+    }
+}
+
+/// A Health Connect reading: its seven-day average and how it moved from the seven before
+/// (`(change, its size in words)`). No reading says so; these have no line to draw.
+fn watch_reading(k: Shown, v: Option<(String, Option<(f64, String)>)>, unit: &'static str) -> Reading {
+    let (value, note) = match v {
+        None => (None, "Nothing from Health Connect yet".to_string()),
+        Some((v, None)) => (Some(v), "7-day average".to_string()),
+        Some((v, Some((c, size)))) => {
+            let note = if size.starts_with('0') { "Level with the week before".to_string() } else { format!("{size} {} the week before", if c < 0.0 { "under" } else { "over" }) };
+            (Some(v), note)
+        }
+    };
+    Reading { label: k.name(), value, unit, note, trend: Vec::new(), span: 1.0, bars: false, pr: false }
 }
 
 /// Last workout's volume against the one before it of the same day (an upper day against the
@@ -971,5 +1213,51 @@ pub fn split_words(days: usize) -> &'static str {
         5 => "Push, pull, legs, upper, lower",
         6 => "Push, pull, legs, twice",
         _ => "Push, pull, legs, twice, and core",
+    }
+}
+
+#[cfg(test)]
+mod shown_tests {
+    use super::*;
+
+    #[test]
+    fn the_two_readings_are_kept_as_two_codes_and_never_the_same_one() {
+        assert_eq!(Shown::pair(None), Shown::DEFAULT);
+        assert_eq!(Shown::pair(Some("week,sleep")), [Shown::Week, Shown::Sleep]);
+        assert_eq!(Shown::pair(Some("week,week")), Shown::DEFAULT, "the same one twice");
+        assert_eq!(Shown::pair(Some("week,nothing")), Shown::DEFAULT, "a code not known");
+        for k in Shown::ALL {
+            assert_eq!(Shown::pair(Some(&Shown::encode([k, Shown::ALL[(Shown::ALL.iter().position(|x| *x == k).unwrap() + 1) % 8]])))[0], k);
+        }
+        // Picking what the other side shows swaps the two.
+        assert_eq!(Shown::picked(Shown::DEFAULT, 0, Shown::BodyWeight), [Shown::BodyWeight, Shown::LastWorkout]);
+        assert_eq!(Shown::picked(Shown::DEFAULT, 1, Shown::Cardio), [Shown::LastWorkout, Shown::Cardio]);
+        assert_eq!(Shown::picked(Shown::DEFAULT, 0, Shown::LastWorkout), Shown::DEFAULT);
+    }
+
+    #[test]
+    fn this_week_reads_against_last_week_and_says_its_zero() {
+        let r = week_volume(&[0.0; 7], 0);
+        assert_eq!((r.value.as_deref(), r.note.as_str(), r.trend.len()), (None, "No workout finished yet", 0));
+        let r = week_volume(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5_520.0], 1);
+        assert_eq!((r.value.as_deref(), r.note.as_str()), (Some("5,520"), "1 workout so far"));
+        let r = week_volume(&[0.0, 0.0, 0.0, 0.0, 0.0, 21_340.0, 12_760.0], 2);
+        assert_eq!((r.value.as_deref(), r.note.as_str(), r.bars, r.trend.len()), (Some("12,760"), "Last week 21,340 lb", true, 7));
+        let r = week_volume(&[0.0, 0.0, 0.0, 0.0, 0.0, 21_340.0, 0.0], 0);
+        assert_eq!((r.value.as_deref(), r.note.as_str()), (Some("0"), "Last week 21,340 lb"), "an honest zero for a week not begun");
+    }
+
+    #[test]
+    fn a_watch_reading_says_how_it_moved_or_that_there_is_none() {
+        let r = watch_reading(Shown::Sleep, None, "h");
+        assert_eq!((r.value, r.note.as_str()), (None, "Nothing from Health Connect yet"));
+        let r = watch_reading(Shown::Sleep, Some((hours(453.0), Some((12.0, "12 min".into())))), "h");
+        assert_eq!((r.value.as_deref(), r.note.as_str()), (Some("7:33"), "12 min over the week before"));
+        let r = watch_reading(Shown::RestingHr, Some(("58".into(), Some((-2.0, "2 bpm".into())))), "bpm");
+        assert_eq!(r.note, "2 bpm under the week before");
+        let r = watch_reading(Shown::RestingHr, Some(("58".into(), Some((0.2, "0 bpm".into())))), "bpm");
+        assert_eq!(r.note, "Level with the week before");
+        let r = watch_reading(Shown::Hrv, Some(("62".into(), None)), "ms");
+        assert_eq!(r.note, "7-day average");
     }
 }

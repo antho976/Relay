@@ -199,23 +199,23 @@ fn history_counts_its_months_and_each_lens_narrows_it() {
 }
 
 #[test]
-fn the_strip_is_the_stores_thirty_days_and_leaves_with_a_lens() {
-    use crate::history::{Heat, HEAT_DAYS};
+fn the_strip_is_the_stores_month_and_leaves_with_a_lens() {
+    use crate::history::Heat;
     let mut t = T::demo();
     t.history();
     let h = t.h().heat.clone();
-    assert_eq!(h.len(), HEAT_DAYS as usize);
+    assert_eq!(h.len(), TUE.days_in_month() as usize);
     assert!(t.mark("heat").is_some(), "the strip is on the whole list");
     // Each red cell is a day the store has a finished workout on, and no other is.
     let s = demo_store();
     let tz = jiff::tz::TimeZone::UTC;
     let ms = |d: Date| crate::seed::at(d, jiff::civil::Time::midnight(), &tz);
     for (i, day) in h.iter().enumerate() {
-        let d = TUE.checked_sub(jiff::Span::new().days(HEAT_DAYS - 1 - i as i64)).unwrap();
+        let d = TUE.first_of_month().checked_add(jiff::Span::new().days(i as i64)).unwrap();
         let lifted = !s.week(ms(d), ms(d.tomorrow().unwrap())).unwrap().sessions.is_empty();
         assert_eq!(day.heat == Heat::Lifted, lifted, "{d}");
     }
-    assert_eq!(h.last().unwrap().heat, Heat::Rest, "today, not trained yet, is never a missed day");
+    assert_ne!(h[TUE.day() as usize - 1].heat, Heat::Missed, "today, not trained yet, is never a missed day");
     // A lens is about its rows: the strip goes, and comes back with All.
     t.press("lens:gym");
     t.settle();

@@ -66,7 +66,7 @@ pub(super) const LIGHT: Lesson = Lesson {
 pub(super) const FIXED: Lesson = Lesson {
     id: GEAR_FIXED,
     track: Track::Gear,
-    title: "Getting more from a fixed weight",
+    title: "More from a fixed weight",
     summary: "One side at a time, slow lowering, pauses.",
     unlock: NOT_UNLOCKED,
     blocks: &[

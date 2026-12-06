@@ -793,7 +793,7 @@ pub fn overlay(cx: &mut Ctx, l: &mut Local, bottom: f32) {
     let top = crate::workout::sheet_frame(cx, height, bottom, 1.0);
     crate::chart::content(cx, &name, h, top);
     cx.c.rect(WIDTH / 2.0 - 16.0, top + 11.0, 32.0, 4.0, 2.0, t::MUTED.a(0.4));
-    if crate::workout::outside(cx, [0.0, top, WIDTH, 3000.0]) {
+    if crate::workout::sheet_out(cx, top) {
         l.sheet = None;
     }
 }

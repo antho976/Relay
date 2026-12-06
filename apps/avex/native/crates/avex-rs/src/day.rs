@@ -245,21 +245,44 @@ pub fn step(unit: ExerciseUnit, gear: &Gear, load: Option<Load>, up: bool) -> Op
     }
 }
 
-/// The load the next set's box opens on: today's last set's (Kotlin `nextSetSeedLb` keeps the
-/// working weight), else the slot's target for this set (`interim_target`, always owned).
+/// What the next set's box opens on, field by field: the coach's target for this set (load and
+/// reps), until the owner logs a set of this lift today that departs from its own target in that
+/// field; then his value from his last working set, for that field only. Nothing carries to the
+/// next workout (only today's sets are read). With no target for a field: today's last load (Kotlin
+/// `nextSetSeedLb`), and last time's reps at this set, else 10.
 pub fn seed(slot: &SlotView, today: &[LoggedSet], plate_lb: f64) -> (Option<Load>, i32) {
     let n = today.len();
-    let target = slot.targets.get(n).or(slot.targets.last());
-    let pri = prior(slot);
-    let load = match today.last() {
-        Some(s) if !s.assisted => Some(load_of(s, slot.unit, plate_lb)),
-        _ => target.and_then(|t| t.load),
+    let target_at = |k: usize| slot.targets.get(k).or(slot.targets.last());
+    let target = target_at(n);
+    // The owner's last working set today, and the target it was logged against.
+    let mine = today.iter().enumerate().rev().find(|(_, s)| !s.is_warmup());
+    let same_load = |a: Load, b: Load| match (load_lb(a, plate_lb), load_lb(b, plate_lb)) {
+        (Some(x), Some(y)) => (x - y).abs() < 0.01,
+        (None, None) => true,
+        _ => false,
     };
-    let reps = pri
-        .get(n)
-        .map(|p| p.reps)
-        .or_else(|| target.and_then(|t| t.reps))
-        .unwrap_or(10);
+    let load = match (mine, target.and_then(|t| t.load)) {
+        (Some((k, s)), Some(t)) => {
+            let his = load_of(s, slot.unit, plate_lb);
+            match target_at(k).and_then(|t| t.load) {
+                Some(was) if !s.assisted && !same_load(his, was) => Some(his),
+                _ => Some(t),
+            }
+        }
+        (_, Some(t)) => Some(t),
+        _ => match today.last() {
+            Some(s) if !s.assisted => Some(load_of(s, slot.unit, plate_lb)),
+            _ => None,
+        },
+    };
+    let reps = match (mine, target.and_then(|t| t.reps)) {
+        (Some((k, s)), Some(t)) => match target_at(k).and_then(|t| t.reps) {
+            Some(was) if s.reps != was => s.reps,
+            _ => t,
+        },
+        (_, Some(t)) => t,
+        _ => prior(slot).get(n).map(|p| p.reps).unwrap_or(10),
+    };
     let load = if slot.unit == ExerciseUnit::Bodyweight {
         Some(Load::Bodyweight)
     } else {
@@ -298,6 +321,16 @@ pub fn rested(prev: &LoggedSet, next: &LoggedSet, others: &[i64]) -> Option<i64>
         });
     let rest = gap - work;
     (1..=600).contains(&rest).then_some(rest)
+}
+
+/// The rest under set `k` of a lift: what the store logged when that rest ended (Done, or the
+/// next set, on this lift or another; `LoggedSet::rested_seconds`), else Kotlin's gap to the
+/// lift's next set ([`rested`]). The last set of a lift shows its rest too once it has ended.
+pub fn rested_after(sets: &[LoggedSet], k: usize, others: &[i64]) -> Option<i64> {
+    let s = sets.get(k)?;
+    s.rested_seconds
+        .filter(|r| *r > 0)
+        .or_else(|| sets.get(k + 1).and_then(|nx| rested(s, nx, others)))
 }
 
 /// Kotlin `EffortPrompt.setToAsk`: the set the reps-left row asks about, if any.
@@ -417,6 +450,7 @@ mod tests {
             set_type: None,
             completed_at: 0,
             is_pr: false,
+            rested_seconds: None,
         }
     }
 

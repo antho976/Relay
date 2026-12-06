@@ -135,6 +135,72 @@ pub fn rule_warmup(slots: &[SlotView]) -> Vec<WarmupItem> {
     }).collect()
 }
 
+/// Avex RS's warm-up for a home gym, in place of [`rule_warmup`] (which stays Kotlin's): a few
+/// minutes of easy movement with plain names matched to the day's muscles, then light ramp-up
+/// sets of the day's first loaded lift in the owner's units ("1 plate × 8", "10 lb × 8"), at most
+/// two and only at loads the gear has. Short enough to fit the page without scrolling. Uids start
+/// `home-` so a tick never meets a Kotlin drill's.
+pub fn home_warmup(slots: &[SlotView], gear: &crate::gear::Gear) -> Vec<WarmupItem> {
+    use MuscleGroup as M;
+    let live: Vec<&SlotView> = slots.iter().filter(|s| !s.skipped).collect();
+    let has = |ms: &[M]| live.iter().any(|s| s.muscle.is_some_and(|m| ms.contains(&m)));
+    let upper = has(&[M::Chest, M::Back, M::Shoulders, M::RearDelts, M::Biceps, M::Triceps]);
+    let lower = has(&[M::Quads, M::Hamstrings, M::Glutes, M::Calves]);
+    let mut items: Vec<(String, String, String)> = vec![("home-march".into(), "March in place".into(), "2 min easy".into())];
+    let mut add = |id: &str, label: &str, hint: &str| items.push((format!("home-{id}"), label.into(), hint.into()));
+    match (upper, lower) {
+        (true, false) => {
+            add("arm-circles", "Arm circles", "10 forward, 10 back");
+            add("wall-push-ups", "Wall push-ups", "10 reps");
+        }
+        (false, true) => {
+            add("squats", "Bodyweight squats", "10 reps");
+            add("leg-swings", "Leg swings", "10 each leg");
+        }
+        _ => {
+            add("arm-circles", "Arm circles", "10 forward, 10 back");
+            add("squats", "Bodyweight squats", "10 reps");
+        }
+    }
+    if let Some(s) = live.iter().find(|s| matches!(s.unit, ExerciseUnit::Plates | ExerciseUnit::Dumbbell | ExerciseUnit::Weight)) {
+        let work_lb = match s.targets.first().and_then(|t| t.load) {
+            Some(Load::Plates(n)) => Some(n * gear.plate_lb),
+            Some(Load::Lb(lb)) => Some(lb),
+            _ => None,
+        };
+        for (k, (lb, reps)) in home_ramp(s.unit, work_lb, gear).into_iter().enumerate() {
+            let load = match s.unit {
+                ExerciseUnit::Plates => {
+                    let n = (lb / gear.plate_lb).round();
+                    format!("{} plate{}", crate::units::format_plate_count(n), if n == 1.0 { "" } else { "s" })
+                }
+                _ => format!("{} lb", trim_decimal(lb)),
+            };
+            add(&format!("ramp-{k}"), &format!("{}, light", s.name), &format!("{load} × {reps}"));
+        }
+    }
+    items.into_iter().enumerate().map(|(i, (uid, label, hint))| WarmupItem { uid, label, position: i as i64, duration_hint: hint }).collect()
+}
+
+/// The ramp-up sets before a working load of `work_lb`: about half for 8, then about three
+/// quarters for 4 when that is a load of its own, each the owned load at or under it and lighter
+/// than the work. None for no load or one too light to step under.
+pub fn home_ramp(unit: ExerciseUnit, work_lb: Option<f64>, gear: &crate::gear::Gear) -> Vec<(f64, i32)> {
+    let Some(work) = work_lb.filter(|w| *w > 0.0) else { return Vec::new() };
+    let at_most = |lb: f64| -> Option<f64> {
+        match unit {
+            ExerciseUnit::Weight => { let r = (lb / 5.0).floor() * 5.0; (r >= 5.0).then_some(r) }
+            _ => if gear.is_available(unit, lb) { Some(lb) } else { gear.next_down(unit, lb + LOAD_EPS_LB) },
+        }
+    };
+    let mut out: Vec<(f64, i32)> = Vec::new();
+    for (frac, reps) in [(0.5, 8), (0.75, 4)] {
+        let Some(lb) = at_most(work * frac) else { continue };
+        if lb < work - LOAD_EPS_LB && out.last().is_none_or(|p| lb > p.0 + LOAD_EPS_LB) { out.push((lb, reps)); }
+    }
+    out
+}
+
 /// One planned set's target from the coach's plan ([`crate::coach::plan_lift`]): its load as the
 /// store writes loads, its reps, and a timed hold's seconds (last time's at this set, else the low
 /// end of the hold's range).
@@ -294,6 +360,16 @@ impl Avex {
         Ok(())
     }
 
+    /// The Gear page's "Remove": the pairs at `lb` are no longer owned (the row is kept, marked
+    /// deleted, so the change syncs and [`Self::add_dumbbells`] brings it back). A weight not owned
+    /// is refused.
+    pub fn remove_dumbbells(&mut self, lb: f64, now: i64) -> Result<()> {
+        let n = self.conn.prepare_cached(&format!("UPDATE dumbbell SET deleted = 1, {} WHERE deleted = 0 AND ABS(weight_lb - ?1) < ?3", stamp("?2")))?
+            .execute(params![lb, now, LOAD_EPS_LB])?;
+        if n == 0 { return invalid("That pair is not on the rack"); }
+        Ok(())
+    }
+
     /// The stack's height in plates (`stack_plates`); `None` writes it back to unset (an empty value,
     /// which `gear()` reads as unset), since a setting row is never erased.
     pub fn set_stack_plates(&mut self, plates: Option<u32>, now: i64) -> Result<()> {
@@ -319,6 +395,13 @@ impl Avex {
             swapped_name: None, sets: l.sets.iter().map(LoggedSet::prog).collect(), session_type,
             performed_exercise_id: Some(exercise_id.to_string()),
         })
+    }
+
+    /// Whether the day has warm-up items of its own (`warmup_item`, an import's), which
+    /// [`DayView::warmup`] then holds; otherwise it holds the rule's drills ([`rule_warmup`]).
+    pub fn has_own_warmup(&self, day_key: &str) -> Result<bool> {
+        Ok(self.conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM warmup_item WHERE day_key = ?1 AND deleted = 0)")?
+            .query_row([day_key], |r| r.get(0))?)
     }
 
     /// The program day `day_key` of the active program as the workout screen draws it: each slot
@@ -460,7 +543,7 @@ mod tests {
     fn logged(weight_lb: Option<f64>, reps: i32) -> LoggedSet {
         LoggedSet {
             id: 0, uid: String::new(), set_index: 0, weight_text: String::new(), weight_lb, plates: None, reps, rpe: None,
-            to_failure: false, duration_seconds: None, assisted: false, set_type: None, completed_at: 0, is_pr: false,
+            to_failure: false, duration_seconds: None, assisted: false, set_type: None, completed_at: 0, is_pr: false, rested_seconds: None,
         }
     }
 
@@ -658,5 +741,77 @@ mod tests {
         a.set_stack_plates(None, 3_001).unwrap();
         assert_eq!(a.gear().unwrap().stack_plates, None);
         assert!(a.set_stack_plates(Some(0), 3_002).is_err());
+    }
+
+    #[test]
+    fn a_pair_is_removed_from_the_rack_and_added_back() {
+        let mut a = Avex::open_in_memory().unwrap();
+        a.add_dumbbells(20.0, 1_000).unwrap();
+        a.remove_dumbbells(20.0, 2_000).unwrap();
+        assert_eq!(a.gear().unwrap().dumbbells(), [10.0], "both 20 lb pairs are off the rack");
+        let (deleted, at): (bool, i64) = a.conn.query_row("SELECT deleted, updated_at FROM dumbbell WHERE weight_lb = 20", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert!(deleted && at == 2_000, "kept as a stamped row, so the change syncs");
+        assert!(matches!(a.remove_dumbbells(20.0, 2_001), Err(crate::avex::AvexError::Invalid(_))), "not on the rack");
+        assert!(matches!(a.remove_dumbbells(35.0, 2_002), Err(crate::avex::AvexError::Invalid(_))));
+        a.add_dumbbells(20.0, 3_000).unwrap();
+        assert_eq!(a.gear().unwrap().dumbbells(), [10.0, 20.0], "added back");
+        // The last pair can go too: the rack is empty, not refused.
+        a.remove_dumbbells(10.0, 4_000).unwrap();
+        a.remove_dumbbells(20.0, 4_001).unwrap();
+        assert!(a.gear().unwrap().dumbbells().is_empty());
+    }
+
+    /// Avex RS's home warm-up: plain movement for the day's muscles, then the first lift's ramp
+    /// in the owner's units at loads he has; the Kotlin rule is left as it was.
+    #[test]
+    fn the_home_warm_up_is_plain_movement_then_the_first_lifts_ramp() {
+        let mut a = Avex::open_in_memory().unwrap();
+        with_program(&mut a);
+        let v = a.day_with_targets("push").unwrap().unwrap();
+        assert!(!a.has_own_warmup("push").unwrap());
+        assert_eq!(v.warmup, rule_warmup(&v.slots), "the day still carries Kotlin's drills");
+        let gear = Gear::default();
+        let w = home_warmup(&v.slots, &gear);
+        let words: Vec<(&str, &str)> = w.iter().map(|i| (i.label.as_str(), i.duration_hint.as_str())).collect();
+        // A push day on 10 and 20 lb dumbbells, the bench's first target 20 lb.
+        assert_eq!(v.slots[0].targets[0].load, Some(Load::Lb(20.0)));
+        assert_eq!(words, [("March in place", "2 min easy"), ("Arm circles", "10 forward, 10 back"), ("Wall push-ups", "10 reps"),
+            ("DB Bench Press, light", "10 lb × 8")]);
+        assert!(w.iter().all(|i| i.uid.starts_with("home-")));
+        assert_eq!(w.iter().map(|i| i.position).collect::<Vec<_>>(), [0, 1, 2, 3]);
+        // The stack in plates: half for 8, three quarters for 4, never the working load.
+        assert_eq!(home_ramp(ExerciseUnit::Plates, Some(4.0 * gear.plate_lb), &gear), [(2.0 * gear.plate_lb, 8), (3.0 * gear.plate_lb, 4)]);
+        assert_eq!(home_ramp(ExerciseUnit::Plates, Some(2.0 * gear.plate_lb), &gear), [(gear.plate_lb, 8)]);
+        assert!(home_ramp(ExerciseUnit::Plates, Some(gear.plate_lb), &gear).is_empty(), "nothing under one plate");
+        assert!(home_ramp(ExerciseUnit::Dumbbell, Some(10.0), &gear).is_empty(), "nothing under the lightest pair");
+        assert!(home_ramp(ExerciseUnit::Dumbbell, None, &gear).is_empty());
+        // A stack day words the ramp in plates; a skipped lift is passed over.
+        let mut slots = v.slots.clone();
+        slots[0].skipped = true;
+        slots[1].targets[0].load = Some(Load::Plates(4.0));
+        let w = home_warmup(&slots, &gear);
+        let ramp: Vec<&str> = w.iter().filter(|i| i.uid.starts_with("home-ramp")).map(|i| i.duration_hint.as_str()).collect();
+        assert_eq!(ramp, ["2 plates × 8", "3 plates × 4"]);
+        // A leg day gets leg movement.
+        let mut legs = v.slots.clone();
+        for s in &mut legs { s.muscle = Some(MuscleGroup::Quads); }
+        let names: Vec<String> = home_warmup(&legs, &gear).into_iter().map(|i| i.label).take(3).collect();
+        assert_eq!(names, ["March in place", "Bodyweight squats", "Leg swings"]);
+    }
+
+    /// Each of the open workout's sets carries the rest the store logged after it.
+    #[test]
+    fn todays_sets_carry_the_rest_logged_after_them() {
+        use crate::avex::{NewRest, RestEnd};
+        let mut a = Avex::open_in_memory().unwrap();
+        with_program(&mut a);
+        let s = a.start_workout("push", 1_000).unwrap();
+        a.log_set(&set(s, DB, Load::Lb(20.0), 10, 10_000)).unwrap();
+        a.log_rest(&NewRest { session: s, exercise_id: DB.into(), set_index: 0, planned_seconds: 90, realized_seconds: 60,
+            ended_by: RestEnd::Skipped, seconds_added: 0, logged_at: 70_000 }).unwrap();
+        a.log_set(&set(s, DB, Load::Lb(20.0), 10, 200_000)).unwrap();
+        let v = a.day_with_targets("push").unwrap().unwrap();
+        let sets = &v.slots[0].logged.as_ref().unwrap().sets;
+        assert_eq!(sets.iter().map(|x| x.rested_seconds).collect::<Vec<_>>(), [Some(60), None]);
     }
 }

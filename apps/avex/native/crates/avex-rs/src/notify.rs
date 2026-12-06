@@ -1,10 +1,13 @@
 //! The notifications feed: the page behind Train's bell, as the Kotlin app had it
 //! (`ui/notifications/NotificationsScreen.kt`, golden `notifications-feed.png`), holding what the
-//! coach section of Train held in Relay design 48. Rows are grouped by what they ask of you: the
-//! decisions first (Needs you: the check-in), then what the coach did this week (each change with
-//! Undo, the days left of its watch or how it ended; the gear advice; the block and its deload),
-//! then the cardio it planned (`cardio::planned_feed`, which the Cardio tab no longer draws: a row
-//! logs against its plan, a done one opens what was logged). A decision made right here carries
+//! coach section of Train held in Relay design 48. One list since 2026-12-05 (the owner: "I don't
+//! like the fact that notifications are separated in sections"), in the order of what a row asks
+//! of you ([`feed`]): the decisions first (the check-in), then what the coach did this week (each
+//! change with Undo, the days left of its watch or how it ended; the gear advice), then the cardio
+//! it planned (`cardio::planned_feed`, which the Cardio tab no longer draws: a row logs against
+//! its plan, a done one opens what was logged), then the standing readings (the block and its
+//! deload, the way into the Coach page). [`groups`] still words the rows by where they come from,
+//! and the line under the title counts what needs you and the coach's changes. A decision made right here carries
 //! its verb as a small outlined key; a row that goes somewhere carries a chevron.
 //!
 //! What the page says is worked out by [`groups`] from the store's reads, a pure function the
@@ -187,7 +190,9 @@ pub fn waiting(coach: Option<&CoachData>, seen: Option<i64>, offer: bool) -> usi
     n
 }
 
-/// The page's mono line under its title: "1 NEEDS YOU · 2 CHANGES THIS WEEK", honest at zero.
+/// The page's mono line under its title: "1 NEEDS YOU · 2 COACH CHANGES", honest at zero. (The
+/// planned cardio's count is not said: each of its rows reads Done or what is to come, and the
+/// line fits the page.)
 pub fn meta(groups: &[Group]) -> String {
     let needs = groups.iter().find(|g| g.label == NEEDS_YOU).map_or(0, |g| g.rows.len());
     let needs = if needs == 0 { "Nothing needs you".to_string() } else { format!("{needs} needs you") };
@@ -195,6 +200,22 @@ pub fn meta(groups: &[Group]) -> String {
         Some(g) => format!("{needs} · {}", coach_count(&g.count)),
         None => needs,
     }
+}
+
+/// The feed as it is listed: every group's rows as one list, what asks for you first and the
+/// standing readings last (the block, the way into the Coach page, the finishers).
+pub fn feed(groups: &[Group]) -> Vec<&Row> {
+    let rank = |r: &Row| match r.mark.as_str() {
+        "checkin" => 0,
+        "block" => 4,
+        "coach" => 5,
+        "finishers" => 3,
+        m if m.starts_with("planned:") => 2,
+        _ => 1,
+    };
+    let mut rows: Vec<&Row> = groups.iter().flat_map(|g| g.rows.iter()).collect();
+    rows.sort_by_key(|r| rank(r));
+    rows
 }
 
 /// The coach group's count as the meta line says it: "2 changes" reads "2 coach changes", "No
@@ -225,9 +246,8 @@ const W: f32 = WIDTH - 2.0 * t::PAD;
 /// A row's glyph and where its words start.
 const GLYPH: f32 = 20.0;
 const TEXT_IN: f32 = 34.0;
-/// Between two rows, and above a group's label.
-const ROW_GAP: f32 = 22.0;
-const GROUP_GAP: f32 = 40.0;
+/// Between two rows.
+const ROW_GAP: f32 = 24.0;
 
 /// Draw the page. Returns its height.
 pub fn page(cx: &mut Ctx, groups: &[Group], out: &mut Out) -> f32 {
@@ -240,25 +260,18 @@ pub fn page(cx: &mut Ctx, groups: &[Group], out: &mut Out) -> f32 {
     cx.c.text("Notifications", X, y, ts);
     y += ts.lh() + 8.0;
     cx.c.text_fit(&upper(&meta(groups)), X, y, W, ty::lab_s());
-    y += ty::lab_s().lh() + 36.0;
+    y += ty::lab_s().lh() + 32.0;
     if groups.is_empty() {
         // An inbox has no shape to draw at zero: one plain line says what fills it.
         return y + cx.c.para(&upper(EMPTY), X, y, W, ty::lab_s(), 3) + 40.0;
     }
     let mut col = Col { x: X, w: W, y };
-    for (gi, g) in groups.iter().enumerate() {
-        if gi > 0 {
-            col.gap(GROUP_GAP);
+    for (ri, r) in feed(groups).into_iter().enumerate() {
+        if ri > 0 {
+            col.gap(ROW_GAP);
         }
-        col.pair(cx.c, &upper(g.label), ty::lab_l(), &upper(&g.count), ty::lab_m());
-        col.gap(16.0);
-        for (ri, r) in g.rows.iter().enumerate() {
-            if ri > 0 {
-                col.gap(ROW_GAP);
-            }
-            if let Some(a) = one(cx, &mut col, r) {
-                out.act = Some(a);
-            }
+        if let Some(a) = one(cx, &mut col, r) {
+            out.act = Some(a);
         }
     }
     col.y + 64.0
@@ -345,4 +358,23 @@ fn ended_on_a_word(c: &mut crate::draw::Canvas, s: &str, w: f32, style: crate::d
         }
     }
     s.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_feed_is_one_list_with_what_asks_first_and_the_standing_readings_last() {
+        let r = |m: &str| row(m, "pulse", m, "");
+        let groups = vec![
+            Group { label: NEEDS_YOU, count: "1".into(), rows: vec![r("checkin")] },
+            Group { label: COACH, count: "2 changes".into(), rows: vec![r("change:1"), r("change:2"), r("advice"), r("block"), r("coach")] },
+            Group { label: CARDIO, count: "1 to come".into(), rows: vec![r("planned:a"), r("planned:b"), r("finishers")] },
+        ];
+        let marks: Vec<&str> = feed(&groups).iter().map(|r| r.mark.as_str()).collect();
+        assert_eq!(marks, ["checkin", "change:1", "change:2", "advice", "planned:a", "planned:b", "finishers", "block", "coach"]);
+        assert_eq!(meta(&groups), "1 needs you · 2 coach changes");
+        assert_eq!(meta(&groups[2..]), "Nothing needs you");
+    }
 }

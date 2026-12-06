@@ -178,6 +178,8 @@ pub const DEVICE_SETTINGS: &[&str] = &[
     "quiet_hours_schedule", "avex_rs.imported",
     // Avex RS's Appearance (the phone's look and launcher icon) and when its feed was last opened.
     "accent_color_hex", "accent_enabled", "amoled_mode", "app_icon", "accent_from_icon", "feed_seen",
+    // What Train's two readings show on this phone.
+    "train_readings",
 ];
 
 /// Prefixes of this device's own settings: the sync state (`sync.generation`, `sync.device.*`, and

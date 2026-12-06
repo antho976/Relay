@@ -601,8 +601,9 @@ pub fn fixed_weight(g: &GearThresholds) -> Sketch {
     s.add(stroke_w(stair.clone(), Accent, 1.2));
     s.add(area(under(&stair, 18.0, 146.0, 92.0), Accent));
     for (i, t) in steps.iter().enumerate() {
-        let (x, y) = (18.0 + i as f32 * w + w / 2.0, 80.0 - i as f32 * rise);
-        s.add(text(t, x, y - 6.0, Center, if i + 1 == steps.len() { Inked } else { Guide }));
+        // Each step's words end short of the next riser: centred, a range ran into it.
+        let (x, y) = (18.0 + (i + 1) as f32 * w - 3.0, 80.0 - i as f32 * rise);
+        s.add(text(t, x, y - 6.0, End, if i + 1 == steps.len() { Inked } else { Guide }));
     }
     s.add(halo(18.0 + n * w, 80.0 - (n - 1.0) * rise, 2.0));
     s.add(label("harder", 18.0, 12.0, Start));

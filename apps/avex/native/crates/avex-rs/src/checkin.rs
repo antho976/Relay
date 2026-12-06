@@ -241,7 +241,7 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, bottom: f32) -> Option<Act> {
     if cx.tap(sx, y, sw, bh) {
         act = Some(Act::Save);
     }
-    if act.is_none() && crate::workout::outside(cx, [0.0, top, WIDTH, 3000.0]) {
+    if act.is_none() && crate::workout::sheet_out(cx, top) {
         act = Some(Act::Later);
     }
     cx.ui.layer = crate::ui::layer::CONTENT;

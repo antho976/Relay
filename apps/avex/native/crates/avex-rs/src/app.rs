@@ -206,6 +206,8 @@ pub enum Page {
     Coach,
     /// The Gear page (`gear.rs`), over the tabs, the Coach page or Settings.
     Gear,
+    /// The day page (`plan.rs`), over Train.
+    Plan,
     /// A lesson (`academy.rs`), over the Academy tab, the Coach page or the Gear page.
     Lesson,
     /// One lift's page (`lift.rs`), over Profile, History or a workout's page.
@@ -306,6 +308,9 @@ pub struct App {
     pub coach: Option<crate::coach::Local>,
     /// The Gear page's state while it is open.
     pub gear: Option<crate::gear::Local>,
+    /// The day page (`plan.rs`), over Train, and what it last read.
+    pub plan: Option<crate::plan::Local>,
+    pub plan_data: Option<crate::plan::PlanData>,
     /// The open lesson.
     pub lesson: Option<crate::academy::Reader>,
     /// The check-in sheet, while it is open.
@@ -348,6 +353,10 @@ pub struct App {
     /// Body's Log sheet, and the pose sheet before Take photo (true) or Import (false).
     pub log_sheet: Option<crate::profile::LogSheet>,
     pub pose_sheet: Option<bool>,
+    /// The name's sheet open over Profile (Settings' own sheet, hosted here).
+    pub name_sheet: Option<crate::settings::Local>,
+    /// The list of what one of Train's readings can show (0 the left), over Train.
+    pub shown_sheet: Option<usize>,
     /// The pose chosen for the photo the camera or the picker is bringing.
     photo_pose: Option<String>,
     /// The picker is open for Profile's cover, not a progress photo.
@@ -437,6 +446,8 @@ impl App {
             cues: Default::default(),
             coach: None,
             gear: None,
+            plan: None,
+            plan_data: None,
             lesson: None,
             checkin: None,
             checkin_later: None,
@@ -462,6 +473,8 @@ impl App {
             photos: crate::photos::Loader::default(),
             log_sheet: None,
             pose_sheet: None,
+            name_sheet: None,
+            shown_sheet: None,
             photo_pose: None,
             cover_pick: false,
             import_from_settings: false,
@@ -567,6 +580,15 @@ impl App {
         self.ui.reset();
     }
 
+    /// The day page on the plan day `key`, from Train's title. What it read last shows until the
+    /// worker answers again.
+    pub fn open_plan(&mut self, key: &str) {
+        self.plan = Some(crate::plan::Local { day: key.to_string(), ..Default::default() });
+        self.page = Page::Plan;
+        self.ui.reset();
+        self.send(Cmd::Plan);
+    }
+
     /// One lift's page, from Profile's Progress, History or a workout's page.
     pub fn open_lift(&mut self, id: &str) {
         self.lift_from = self.page;
@@ -602,10 +624,17 @@ impl App {
     /// row; a person taps the category first). True when it opened one.
     pub fn reveal(&mut self, mark: &str) -> bool {
         let Some(c) = crate::settings::cat_of(mark) else { return false };
+        // A row inside a list sheet (an export, a delete, a hidden lift): the sheet opens too.
+        let sheet = crate::settings::sheet_of(mark);
         match &mut self.settings {
-            Some(l) if self.page == Page::Settings && l.sub != Some(c) => {
-                l.sub = Some(c);
-                l.scroll = Default::default();
+            Some(l) if self.page == Page::Settings && (l.sub != Some(c) || (sheet.is_some() && l.sheet != sheet)) => {
+                if l.sub != Some(c) {
+                    l.sub = Some(c);
+                    l.scroll = Default::default();
+                }
+                if sheet.is_some() {
+                    l.sheet = sheet;
+                }
                 self.ui.reset();
                 true
             }
@@ -1044,6 +1073,7 @@ impl App {
                 }
                 self.pdata = Some(*p);
             }
+            Reply::Plan(p) => self.plan_data = Some(*p),
             Reply::Lift(id, p) => {
                 if let Some(l) = &mut self.lift
                     && l.id == id
@@ -1132,6 +1162,10 @@ impl App {
             }
             Reply::State(s) => {
                 self.profile_stale = true;
+                // The day page reads the plan again after anything changed.
+                if self.plan.is_some() {
+                    self.send(Cmd::Plan);
+                }
                 self.notice = None;
                 self.setup.building = false;
                 let open = matches!(
@@ -1206,6 +1240,8 @@ impl App {
             &mut l.scroll
         } else if let (Page::Gear, Some(l)) = (self.page, &mut self.gear) {
             &mut l.scroll
+        } else if let (Page::Plan, Some(l)) = (self.page, &mut self.plan) {
+            &mut l.scroll
         } else if let (Page::Lesson, Some(l)) = (self.page, &mut self.lesson) {
             &mut l.scroll
         } else if let (Page::Lift, Some(l)) = (self.page, &mut self.lift) {
@@ -1273,6 +1309,15 @@ impl App {
             self.pose_sheet = None;
             return true;
         }
+        if self.shown_sheet.take().is_some() {
+            return true;
+        }
+        if self.name_sheet.is_some() {
+            self.name_sheet = None;
+            self.typed.clear();
+            self.focus.blur();
+            return true;
+        }
         if self.page == Page::CardioSession {
             let from = self.cpage.take().map_or(Page::Tabs, |l| l.from);
             self.page = match from {
@@ -1311,6 +1356,21 @@ impl App {
                 }
             }
             self.settings = None;
+            self.page = Page::Tabs;
+            self.ui.reset();
+            return true;
+        }
+        if self.page == Page::Plan {
+            // Its sheet first: the swap list back to the lift's own, then closed.
+            if let Some(l) = &mut self.plan
+                && let Some(sh) = l.sheet.take()
+            {
+                if let crate::plan::Sheet::Swap(slot) = sh {
+                    l.sheet = Some(crate::plan::Sheet::Lift(slot));
+                }
+                return true;
+            }
+            self.plan = None;
             self.page = Page::Tabs;
             self.ui.reset();
             return true;
@@ -1558,7 +1618,7 @@ impl App {
             return Ok(());
         }
         if let Some(id) = step.strip_prefix("hide:") {
-            // A lift hidden as "Hide" on the swap prompt hides it: Gear's Hidden list in a shot.
+            // A lift hidden as "Hide" on the swap prompt hides it: Settings' Hidden lifts in a shot.
             self.send(Cmd::Dislike(id.to_string()));
             return Ok(());
         }
@@ -1569,6 +1629,10 @@ impl App {
             self.ui.touch(touch, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
             self.again = true;
             return Ok(());
+        }
+        // `reveal:NAME`: on Settings, the page (and the sheet) that holds the row, not tapped.
+        if let Some(name) = step.strip_prefix("reveal:") {
+            return if self.reveal(name) { Ok(()) } else { Err(format!("--then {step}: nothing holds it, or it already shows")) };
         }
         if let Some(name) = step.strip_prefix("tap:") {
             if self.ui.marks.iter().all(|m| m.0 != name) && self.reveal(name) {
@@ -1711,6 +1775,7 @@ impl App {
         if matches!(self.state, Some(State::Ready { .. })) {
             match self.page {
                 Page::Lift if self.lift.is_some() => return Showing::Lift,
+                Page::Plan if self.plan.is_some() => return Showing::Plan,
                 Page::Settings if self.settings.is_some() => return Showing::Settings,
                 Page::Appearance if self.appearance.is_some() => return Showing::Appearance,
                 Page::Photo => return Showing::Photo,
@@ -1865,10 +1930,13 @@ impl App {
         let on_gear = showing == Showing::Gear;
         let on_lesson = showing == Showing::Lesson;
         let on_lift = showing == Showing::Lift;
+        let on_plan = showing == Showing::Plan;
         let on_settings = showing == Showing::Settings;
         let on_appearance = showing == Showing::Appearance;
         let on_photo = matches!(showing, Showing::Photo | Showing::Compare);
         let scroll = if let (true, Some(l)) = (on_lift, &mut self.lift) {
+            &mut l.scroll
+        } else if let (true, Some(l)) = (on_plan, &mut self.plan) {
             &mut l.scroll
         } else if let (true, Some(l)) = (on_settings, &mut self.settings) {
             &mut l.scroll
@@ -1908,8 +1976,9 @@ impl App {
             || ((tabs || on_feed) && self.checkin.is_some())
             || ((tabs || on_history || on_feed || on_cpage) && self.clog.is_some())
             || (on_session && self.sess.as_ref().is_some_and(|l| l.sheet.is_some()))
-            || (tabs && (self.log_sheet.is_some() || self.pose_sheet.is_some()))
+            || (tabs && (self.log_sheet.is_some() || self.pose_sheet.is_some() || self.name_sheet.is_some() || self.shown_sheet.is_some()))
             || (on_settings && self.settings.as_ref().is_some_and(|l| l.sheet.is_some() || l.confirm.is_some()))
+            || (on_plan && self.plan.as_ref().is_some_and(|l| l.sheet.is_some()))
         {
             let mut cx = crate::cx!(self);
             Some(kit::hold(&mut cx))
@@ -1932,6 +2001,8 @@ impl App {
         let mut gear_out = crate::gear::Out::default();
         let mut lesson_out = crate::academy::Out::default();
         let mut lift_out = crate::lift::Out::default();
+        let mut plan_out = crate::plan::Out::default();
+        let plan_data = self.plan_data.clone();
         let mut set_out = crate::settings::Out::default();
         let mut ap_out = crate::appearance::Out::default();
         let mut pv_out = crate::photo_view::Out::default();
@@ -2015,6 +2086,10 @@ impl App {
                     let groups = crate::notify::groups(train.coach.as_deref(), train.cardio.as_deref(), offer);
                     crate::notify::page(&mut cx, &groups, &mut feed_out)
                 }
+                (Showing::Plan, _) => match self.plan.as_mut() {
+                    Some(l) => crate::plan::page(&mut cx, plan_data.as_ref(), l, &mut plan_out),
+                    None => 0.0,
+                },
                 (Showing::Gear, _) => match (self.gear.as_mut(), &coach_data) {
                     (Some(l), Some(d)) => crate::gear::page(&mut cx, d, l, &when.tz, &mut gear_out),
                     _ => 0.0,
@@ -2147,6 +2222,8 @@ impl App {
             l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_lift, &mut self.lift) {
             l.scroll.max = height - view[3];
+        } else if let (true, Some(l)) = (on_plan, &mut self.plan) {
+            l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_settings, &mut self.settings) {
             l.scroll.max = height - view[3];
         } else if let (true, Some(l)) = (on_appearance, &mut self.appearance) {
@@ -2248,6 +2325,14 @@ impl App {
                     self.last_act = None;
                     self.open_cardio(id);
                 }
+                Some(crate::train::Act::Plan(key)) => {
+                    self.last_act = None;
+                    self.open_plan(&key);
+                }
+                Some(crate::train::Act::Reading(slot)) => {
+                    self.last_act = None;
+                    self.shown_sheet = Some(slot);
+                }
                 _ => {}
             }
         }
@@ -2342,6 +2427,12 @@ impl App {
             for c in gear_out.cmds.drain(..) {
                 self.send(c);
             }
+            // A pair removed: said, with Undo (adding it puts it back).
+            if let Some(lb) = gear_out.removed.take() {
+                self.send(Cmd::RemovePair(lb));
+                let text = format!("Removed the {} lb pair", relay_gym::units::trim_decimal(lb));
+                self.snack = Some(Snack { text, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Pair(lb)), until_ms: now_ms + SNACK_MS });
+            }
             if let Some(id) = gear_out.lesson.take() {
                 self.open_lesson(&id, crate::academy::From::Gear);
             } else if gear_out.back {
@@ -2360,6 +2451,30 @@ impl App {
         if self.look_unsaved && !self.ui.busy() {
             self.look_unsaved = false;
             self.send(Cmd::Look(Some(self.look.clone())));
+        }
+        if on_plan {
+            // Its sheet, over the page, to the screen's foot.
+            if let (Some(mut l), Some(d)) = (self.plan.take(), plan_data.as_ref()) {
+                let mut cx = crate::cx!(self);
+                if let Some(held) = held {
+                    kit::release(&mut cx, held);
+                }
+                let foot = cx.c.h - cx.c.inset_bottom;
+                crate::plan::sheet(&mut cx, d, &mut l, foot, &mut plan_out);
+                cx.ui.layer = layer::CONTENT;
+                self.plan = Some(l);
+            }
+            for c in plan_out.cmds.drain(..) {
+                self.send(c);
+            }
+            // A lift taken out of its day: said, with Undo.
+            if let Some((slot, text)) = plan_out.removed.take() {
+                self.send(Cmd::PlanRemove(slot.clone()));
+                self.snack = Some(Snack { text, redo: None, undo_cardio: None, undo_profile: Some(crate::profile::Undo::Slot(slot)), until_ms: now_ms + SNACK_MS });
+            }
+            if plan_out.back {
+                self.back();
+            }
         }
         if on_lift {
             if let Some(id) = lift_out.lesson.take() {
@@ -2487,6 +2602,10 @@ impl App {
                 });
             }
             Some(crate::profile::Act::Photo(take)) => self.pose_sheet = Some(take),
+            Some(crate::profile::Act::Name) => {
+                self.typed.clear();
+                self.name_sheet = Some(crate::settings::Local { sheet: Some(crate::settings::Sheet::Name), ..Default::default() });
+            }
             Some(crate::profile::Act::Cover) => {
                 self.cover_pick = self.host.pick_photo();
                 if !self.cover_pick {
@@ -2567,6 +2686,56 @@ impl App {
                 None => {}
             }
         }
+        // What a reading of Train shows: the list, over Train.
+        if tabs && let Some(slot) = self.shown_sheet {
+            let shown = match &self.state {
+                Some(State::Ready { train, .. }) => Some(train.shown),
+                _ => None,
+            };
+            let mut cx = crate::cx!(self);
+            if let Some(held) = held {
+                kit::release(&mut cx, held);
+            }
+            let foot = cx.c.h - cx.c.inset_bottom;
+            let (picked, out) = match shown {
+                Some(p) => crate::train::shown_sheet(&mut cx, p, slot, foot),
+                None => (None, true),
+            };
+            cx.ui.layer = layer::CONTENT;
+            if let (Some(k), Some(p)) = (picked, shown) {
+                self.shown_sheet = None;
+                let to = crate::today::Shown::picked(p, slot, k);
+                if to != p {
+                    self.send(Cmd::Shown(to));
+                }
+            } else if out {
+                self.shown_sheet = None;
+            }
+        }
+        // The name's sheet over Profile: Settings' own, with its Save.
+        if tabs && let (Some(mut l), Some(d)) = (self.name_sheet.take(), pdata.as_ref()) {
+            let mut cx = crate::cx!(self);
+            if let Some(held) = held {
+                kit::release(&mut cx, held);
+            }
+            let foot = cx.c.h - cx.c.inset_bottom;
+            let mut o = crate::settings::Out::default();
+            crate::settings::sheet(&mut cx, d, &mut l, &mut self.typed, foot, &mut o);
+            cx.ui.layer = layer::CONTENT;
+            if l.sheet.is_some() {
+                self.name_sheet = Some(l);
+            }
+            for c in o.cmds {
+                // The store refuses a name of spaces or past 40 letters; said here, where it was typed.
+                if let Cmd::Setting(relay_gym::avex::SettingEdit::Name(n)) = &c
+                    && !(1..=40).contains(&n.trim().chars().count())
+                {
+                    self.snack = Some(Snack { text: "A name is 1 to 40 letters.".into(), redo: None, undo_cardio: None, undo_profile: None, until_ms: now_ms + SNACK_MS });
+                    continue;
+                }
+                self.send(c);
+            }
+        }
         if let Some(crate::academy::Act::Open(id)) = academy_act {
             self.open_lesson(id, crate::academy::From::Academy);
         }
@@ -2616,7 +2785,7 @@ impl App {
             }
         }
         // The coach's snackbar, over Train, the feed and the Coach page.
-        if (tabs || on_feed || on_coach || on_history || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && let Some(sn) = self.snack.clone() {
+        if (tabs || on_feed || on_coach || on_history || on_gear || (on_plan && self.plan.as_ref().is_some_and(|l| l.sheet.is_none())) || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() && let Some(sn) = self.snack.clone() {
             if now_ms >= sn.until_ms {
                 self.snack = None;
             } else {
@@ -2715,7 +2884,7 @@ impl App {
         // shown or hidden as the frame asked.
         if (tapped && !self.focus.hit)
             || self.focus.enter
-            || (self.focus.id.is_some() && !on_workout && !on_history && !on_gear && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && !on_settings && !on_appearance)
+            || (self.focus.id.is_some() && !on_workout && !on_history && !on_gear && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && self.name_sheet.is_none() && !on_settings && !on_appearance)
         {
             self.focus.blur();
         }
@@ -2739,7 +2908,7 @@ impl App {
         }
         let pending_reveal = on_workout && self.focus.reveal && self.focus.id.is_some();
         let mut switched = self.showing() != showing;
-        if tabs && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() {
+        if tabs && self.checkin.is_none() && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() {
             let fresh = match &self.state {
                 Some(State::Ready { train, .. }) => crate::academy::badge(crate::academy::Data { reads: train.academy.as_deref(), coach: train.coach.as_deref() }),
                 _ => 0,
@@ -2815,6 +2984,8 @@ fn snackbar(cx: &mut kit::Ctx, s: &Snack, bottom: f32) -> Option<Cmd> {
                 crate::profile::Undo::Photo(id) => Cmd::RestorePhoto(*id),
                 crate::profile::Undo::Settings(list) => Cmd::Settings(list.clone()),
                 crate::profile::Undo::Holiday(a, b) => Cmd::AddHoliday(*a, *b),
+                crate::profile::Undo::Pair(lb) => Cmd::AddPair(*lb),
+                crate::profile::Undo::Slot(slot) => Cmd::PlanPutBack(slot.clone()),
             });
         }
     }
@@ -2859,6 +3030,7 @@ enum Showing {
     Coach,
     Feed,
     Gear,
+    Plan,
     Summary,
     Imported,
     History,

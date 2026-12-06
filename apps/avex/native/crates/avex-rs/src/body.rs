@@ -100,6 +100,42 @@ pub fn compact(cx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, sets: &[(MuscleGrou
     cx.mark("body-map", x, y, w, h);
 }
 
+/// Which figure and which half says the most about a workout: the back figure when the muscles seen
+/// from behind took more sets than those seen from the front, the legs when they took more than
+/// everything above them. (back, lower); a workout with no sets reads as the front, upper.
+pub fn badge_view(sets: &[(MuscleGroup, u32)]) -> (bool, bool) {
+    use MuscleGroup::*;
+    let sum = |of: &[MuscleGroup]| sets.iter().filter(|x| of.contains(&x.0)).map(|x| x.1).sum::<u32>();
+    let back = sum(&[Back, RearDelts, Triceps, Hamstrings, Glutes, Calves]) > sum(&[Chest, Shoulders, Biceps, Quads, Core]);
+    let lower = sum(&[Quads, Hamstrings, Glutes, Calves]) > sum(&[Chest, Back, Shoulders, RearDelts, Biceps, Triceps, Core]);
+    (back, lower)
+}
+
+/// A workout as a small picture (Train's Recent rows): the half of the figure it trained most
+/// ([`badge_view`]), its muscles lit by their sets as the body map lights them, on a tile `size`
+/// square at (`x`, `y`). The owner asked for the row to lead with what the workout was, worked out
+/// from its lifts, not with its date.
+pub fn badge(cx: &mut Ctx, x: f32, y: f32, size: f32, sets: &[(MuscleGroup, u32)]) {
+    let (back, lower) = badge_view(sets);
+    cx.c.rect(x, y, size, size, t::KEY_R, t::tile());
+    let (title, parts, outline, ox) = if back {
+        ("BADGE-BACK", anatomy::BACK, anatomy::BACK_OUTLINE, anatomy::BACK_ORIGIN_X)
+    } else {
+        ("BADGE-FRONT", anatomy::FRONT, anatomy::FRONT_OUTLINE, 0.0)
+    };
+    // The square of the figure shown, in its own units: head to hips, or hips to feet.
+    let (vx, vy, side) = if lower { (57.0, 742.0, 610.0) } else { (82.0, 158.0, 560.0) };
+    let inset = 3.0;
+    let s = (size - 2.0 * inset) / side;
+    let (fx, fy) = (x + inset - vx * s, y + inset - vy * s);
+    let dy = cx.c.dy;
+    cx.c.push_clip(x + inset, y + inset + dy, size - 2.0 * inset, size - 2.0 * inset);
+    cx.c.fill_paths(&format!("{title}:outline"), &[outline], ox, s, fx, fy, None, t::outline().a(0.25));
+    figure(cx, title, parts, ox, s, fx, fy, sets);
+    cx.c.fill_paths(&format!("{title}:edge"), &[outline], ox, s, fx, fy, Some(2.5 * s), t::outline().a(0.6));
+    cx.c.pop_clip();
+}
+
 /// Each region of one figure in its colour. Regions of one colour are drawn as one mask.
 #[allow(clippy::too_many_arguments)]
 fn figure(
@@ -132,6 +168,16 @@ fn figure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_workouts_figure_shows_the_side_and_half_it_trained_most() {
+        use MuscleGroup::*;
+        assert_eq!(badge_view(&[]), (false, false), "nothing logged: the front, upper");
+        assert_eq!(badge_view(&[(Chest, 6), (Shoulders, 3), (Triceps, 3)]), (false, false), "a push day from the front");
+        assert_eq!(badge_view(&[(Back, 6), (RearDelts, 3), (Biceps, 3), (Chest, 3)]), (true, false), "more back than front: from behind");
+        assert_eq!(badge_view(&[(Quads, 6), (Hamstrings, 3), (Core, 2)]), (false, true), "a leg day: the legs");
+        assert_eq!(badge_view(&[(Hamstrings, 6), (Glutes, 4), (Quads, 3)]), (true, true));
+    }
 
     #[test]
     fn more_sets_are_brighter_and_none_is_faint() {

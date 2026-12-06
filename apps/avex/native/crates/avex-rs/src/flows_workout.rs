@@ -1391,3 +1391,93 @@ fn a_note_template_starts_the_note_and_then_its_next_line() {
     let slot = t.w().day.slots.iter().find(|s| s.exercise_id == ex).unwrap().clone();
     assert_eq!(slot.logged.as_ref().map(|e| e.note.as_str()), Some("form felt: solid\nenergy: low"));
 }
+
+/// The rest under a row is the time from that set to Done (not the gap to the next set less 45
+/// seconds), and it shows under a lift's last set too, with no row after it.
+#[test]
+fn done_stamps_the_rest_and_every_row_shows_its_rest() {
+    let mut t = T::lifting();
+    t.log();
+    t.wait(60);
+    t.press("rest:done");
+    t.settle();
+    assert_eq!(t.sets(0)[0].rested_seconds, Some(60));
+    assert!(t.has("rested 1:00"), "under the only row: {:?}", t.names());
+    // The next set much later: the rest stays what Done said.
+    t.wait(130);
+    t.log();
+    assert_eq!(t.sets(0)[0].rested_seconds, Some(60));
+    assert!(t.has("rested 1:00") && !t.has("rested 2:25"), "{:?}", t.names());
+    // A rest left to run ends at the next set, and is that whole time.
+    t.wait(95);
+    t.log();
+    assert_eq!(t.sets(0)[1].rested_seconds, Some(95));
+    assert!(t.has("rested 1:35"));
+}
+
+/// The next set's box: the coach's load and reps until the owner changes one; then his value for
+/// that field only, and the next workout starts from the coach again.
+#[test]
+fn the_box_follows_the_coach_until_the_owner_changes_a_field() {
+    use relay_gym::avex::Load;
+    let mut t = T::lifting();
+    let coach = |t: &T, n: usize| {
+        let sl = &t.w().day.slots[0];
+        let tg = sl.targets.get(n).or(sl.targets.last()).unwrap();
+        (tg.load, tg.reps.unwrap())
+    };
+    let boxed = |t: &T| {
+        let i = t.a.wk.input.as_ref().unwrap();
+        (i.load, i.reps)
+    };
+    assert_eq!(boxed(&t), (coach(&t, 0).0, coach(&t, 0).1), "set 1 opens on the coach's target");
+    let Some(Load::Plates(p)) = coach(&t, 0).0 else { panic!("Upper A opens on the stack") };
+    // The coach's own values logged: set 2 is the coach's again.
+    t.log();
+    assert_eq!(boxed(&t), (coach(&t, 1).0, coach(&t, 1).1));
+    // Only the plates changed: his plates stay, the reps are the coach's.
+    t.press("PL+");
+    t.log();
+    assert_eq!(t.sets(0)[1].plates, Some(p + 1.0));
+    assert_eq!(boxed(&t), (Some(Load::Plates(p + 1.0)), coach(&t, 2).1));
+    // Then only the reps: both are his now.
+    t.press("REPS-");
+    let reps = boxed(&t).1;
+    t.log();
+    assert_eq!(boxed(&t), (Some(Load::Plates(p + 1.0)), reps));
+    // Finished, the next workout of the day opens on the coach's target, not on his.
+    let sl = t.w().day.slots[0].clone();
+    let fresh = crate::day::seed(&sl, &[], t.w().gear.plate_lb);
+    assert_eq!(fresh, coach(&t, 0));
+}
+
+/// Reps changed alone keep the coach's load.
+#[test]
+fn reps_changed_alone_keep_the_coachs_load() {
+    let mut t = T::lifting();
+    t.press("REPS+");
+    let reps = t.a.wk.input.as_ref().unwrap().reps;
+    t.log();
+    let sl = t.w().day.slots[0].clone();
+    let tg = sl.targets.get(1).or(sl.targets.last()).unwrap();
+    let i = t.a.wk.input.as_ref().unwrap();
+    assert_eq!((i.load, i.reps), (tg.load, reps));
+}
+
+/// The warm-up page lists plain movement and the first lift's light sets in plates, no Kotlin
+/// drill, and fits without scrolling.
+#[test]
+fn the_warm_up_is_plain_and_in_the_owners_units() {
+    let mut t = T::on(Source::Demo(48), FRAME);
+    let k = t.a.train_key().unwrap();
+    t.a.key(k);
+    t.settle();
+    let items = t.w().day.warmup.clone();
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels[..3], ["March in place", "Arm circles", "Wall push-ups"]);
+    assert!(items.iter().all(|i| i.uid.starts_with("home-")));
+    let ramp: Vec<&str> = items.iter().filter(|i| i.uid.starts_with("home-ramp")).map(|i| i.duration_hint.as_str()).collect();
+    assert!(!ramp.is_empty() && ramp.iter().all(|h| h.contains("plate")), "{ramp:?}");
+    let (_, y) = t.find("lift");
+    assert!(y < 868.0 - 56.0, "Start lifting is on the first screen");
+}
