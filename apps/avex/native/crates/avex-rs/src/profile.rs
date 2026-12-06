@@ -803,7 +803,7 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
         l.lifts_open = !l.lifts_open;
     }
     col.take(hs.lh());
-    if l.lifts_open {
+    if let Some(rv) = crate::kit::reveal(cx, "profile-lifts", l.lifts_open, col.y) {
         col.gap(10.0);
         for r in &rows {
             let yy = col.y;
@@ -816,6 +816,7 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
             }
             col.take(s.lh() + 16.0);
         }
+        col.y = crate::kit::reveal_end(cx, rv, col.y);
     }
     col.gap(14.0);
     let tr = &lead_row.trend;

@@ -524,7 +524,7 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, today: Date, foot: f32) -> Option<Act>
         }
     }
     y += 24.0 + 14.0;
-    if s.details {
+    if let Some(rv) = kit::reveal(cx, "c-details", s.details, y) {
         let ls = label();
         if !s.kind.is_rest() {
             cx.c.text(&upper("Zone"), X, y + (CHIP_H - ls.lh()) / 2.0, ls);
@@ -556,6 +556,7 @@ pub fn sheet(cx: &mut Ctx, s: &mut Sheet, today: Date, foot: f32) -> Option<Act>
         y += CHIP_H + 12.0;
         field(cx, s, "c-note", [X, y, W, FIELD_H], "", "A note", kit::Kb::Prose);
         y += FIELD_H + 16.0;
+        y = kit::reveal_end(cx, rv, y);
     }
     if let Some(e) = &s.error {
         cx.c.text_fit(e, X, y, W, ty::b_m().size_to(14.0).color(t::accent()));

@@ -79,6 +79,9 @@ pub struct Motion {
     /// One-shot moments: when each was kicked (ns).
     kicks: HashMap<u64, u64>,
     busy: bool,
+    /// The page on screen, as the app counts them: part of the name of what is named by its
+    /// place (a switch, something that opens in place), so two pages' never share one.
+    pub scope: u64,
 }
 
 /// A pulse is forgotten after this long, asked for or not.

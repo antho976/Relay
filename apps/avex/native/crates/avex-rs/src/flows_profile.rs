@@ -423,11 +423,54 @@ fn motion_asks_for_frames_only_while_something_moves() {
     let n = rest(&mut t);
     assert!((2..60).contains(&n), "the spring back: {n}");
     assert!(t.has("cat:training"), "still on the index: nothing was tapped");
+    // A sheet rises, and closed it slides out: gone for the page at once (the row under it can
+    // be tapped), still drawn on its way down for about 200 ms of frames, then nothing moves.
+    let open = |t: &T| t.a.settings.as_ref().is_some_and(|l| l.sheet.is_some());
+    t.a.reveal("set:name");
+    rest(&mut t);
+    let page = t.a.canvas.insts.len();
+    tap(&mut t, "set:name");
+    let n = rest(&mut t);
+    assert!(open(&t) && (8..40).contains(&n), "the sheet rises: {n}");
+    let up = t.a.canvas.insts.len();
+    t.touch(Phase::Down, 195.0, 80.0);
+    one(&mut t);
+    t.touch(Phase::Up, 195.0, 80.0);
+    one(&mut t);
+    assert!(!open(&t), "a tap above it closes it");
+    one(&mut t);
+    assert!(t.a.canvas.insts.len() > page + (up - page) / 2, "the closed sheet is still drawn, leaving");
+    let n = rest(&mut t);
+    assert!((5..30).contains(&n), "it slides out, then the app rests: {n}");
+    assert!(t.a.canvas.insts.len() < page + (up - page) / 2, "and is gone");
+    // A sheet pulled a little and let go springs back over a few frames.
+    tap(&mut t, "set:name");
+    rest(&mut t);
+    let bar = t.rect("sheet-grab");
+    let (x, y) = (bar[0] + bar[2] / 2.0, bar[1] + 10.0);
+    t.touch(Phase::Down, x, y);
+    t.touch(Phase::Move, x, y + 90.0);
+    one(&mut t);
+    assert_eq!(t.rect("sheet-grab")[1], bar[1] + 90.0);
+    t.now += 200_000_000;
+    t.touch(Phase::Up, x, y + 90.0);
+    one(&mut t);
+    assert_eq!(t.rect("sheet-grab")[1], bar[1] + 90.0, "the frame it is let go in, it is where the finger left it");
+    one(&mut t);
+    let on_its_way = t.rect("sheet-grab")[1];
+    assert!(on_its_way > bar[1] && on_its_way < bar[1] + 90.0, "on its way back: {on_its_way}");
+    let n = rest(&mut t);
+    assert!(open(&t) && (3..60).contains(&n), "back up, and at rest: {n}");
+    assert_eq!(t.rect("sheet-grab")[1], bar[1]);
     // "Remove animations": the page is simply there.
     t.a.still = true;
-    tap(&mut t, "cat:training");
+    t.touch(Phase::Down, 195.0, 80.0);
+    t.touch(Phase::Up, 195.0, 80.0);
     let n = rest(&mut t);
-    assert!(n <= 3, "no easing with the phone's animations off: {n}");
+    assert!(!open(&t) && n <= 3, "no slide out with the phone's animations off: {n}");
+    tap(&mut t, "back");
+    let n = rest(&mut t);
+    assert!(t.has("cat:training") && n <= 3, "no easing with the phone's animations off: {n}");
 }
 
 #[test]
@@ -1104,10 +1147,12 @@ fn profile_frame_on_a_big_store() {
     eprintln!("with_cardio + 3 months: p50 {:.3} ms, p95 {:.3} ms, max {:.3} ms", v[250], v[475], v[499]);
 }
 
-// A sheet is pulled down by its bar (the owner's note 8, 2026-12-04).
+// A sheet is pulled down by its bar (the owner's note 8, 2026-12-04), and only a flick closes it
+// (2026-12-05: "I drag it down to see behind it and release it without sliding down ... and it
+// still goes down").
 
 #[test]
-fn a_sheet_pulled_down_by_its_bar_closes_and_a_short_pull_does_not() {
+fn a_sheet_flicked_down_by_its_bar_closes_and_one_let_go_still_goes_back() {
     let d = Disk::new("sheet-pull", 7);
     let mut t = T::on(&d);
     t.a.open_settings();
@@ -1129,22 +1174,47 @@ fn a_sheet_pulled_down_by_its_bar_closes_and_a_short_pull_does_not() {
     t.frame();
     assert!(open(&t), "30 units is not a dismissal");
     assert_eq!(t.rect("sheet-grab")[1], bar[1]);
-    // A long one closes it, and nothing was saved.
+    // A long pull held still, then let go: to see what is behind, not to close.
     t.touch(Phase::Down, x, y);
     t.touch(Phase::Move, x, y + 60.0);
     t.frame();
     t.touch(Phase::Move, x, y + 120.0);
     t.frame();
+    assert_eq!(t.rect("sheet-grab")[1], bar[1] + 120.0);
     t.now += 200_000_000;
     t.touch(Phase::Up, x, y + 120.0);
     t.frame();
     t.frame();
-    assert!(!open(&t), "pulled 120 units down: closed");
-    // A tap on the bar itself is the sheet's.
+    assert!(open(&t), "pulled 120 units down and let go still: it stays");
+    assert_eq!(t.rect("sheet-grab")[1], bar[1], "back where it was");
+    // A flick down closes it, and nothing was saved.
+    t.touch(Phase::Down, x, y);
+    t.touch(Phase::Move, x, y + 30.0);
+    t.frame();
+    t.touch(Phase::Move, x, y + 70.0);
+    t.touch(Phase::Up, x, y + 70.0);
+    t.frame();
+    t.frame();
+    assert!(!open(&t), "flicked down: closed");
+    // The next sheet opens where sheets rest, not where that one was let go.
     t.tap("set:name");
+    assert_eq!(t.rect("sheet-grab")[1], bar[1]);
+    // A tap on the bar itself is the sheet's.
     let bar = t.rect("sheet-grab");
     t.at(bar[0] + bar[2] / 2.0, bar[1] + 5.0);
     assert!(open(&t), "a tap on the bar does not close the sheet");
+    // Dragged nearly off the screen, it closes even from a still finger.
+    let far = t.a.canvas.h - bar[1];
+    t.touch(Phase::Down, x, y);
+    t.touch(Phase::Move, x, y + far * 0.5);
+    t.frame();
+    t.touch(Phase::Move, x, y + far * 0.95);
+    t.frame();
+    t.now += 200_000_000;
+    t.touch(Phase::Up, x, y + far * 0.95);
+    t.frame();
+    t.frame();
+    assert!(!open(&t), "all but off the screen: closed");
 }
 
 // The name is changed from Profile itself (the owner's note 12, 2026-12-04).

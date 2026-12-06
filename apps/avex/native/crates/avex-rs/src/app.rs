@@ -1831,6 +1831,7 @@ impl App {
             self.enters += 1;
         }
         let id = motion::id("page", self.enters);
+        self.motion.scope = self.enters;
         let (dx, dy, e) = match self.entering {
             Enter::Fade(ms) => (0.0, 0.0, self.motion.appear(id, ms)),
             Enter::Rise => {
@@ -2784,6 +2785,11 @@ impl App {
                 None => {}
             }
         }
+        // A sheet or dialog the page drew last frame and not this one leaves with its own motion,
+        // whatever closed it (its pages only stop drawing it).
+        if self.canvas.exits(|name, ms| self.motion.since(crate::motion::id("exit", name), ms)) {
+            self.again = true;
+        }
         // The coach's snackbar, over Train, the feed and the Coach page.
         if (tabs || on_feed || on_coach || on_history || on_gear || (on_plan && self.plan.as_ref().is_some_and(|l| l.sheet.is_none())) || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() && let Some(sn) = self.snack.clone() {
             if now_ms >= sn.until_ms {
@@ -2791,7 +2797,10 @@ impl App {
             } else {
                 let mut cx = crate::cx!(self);
                 let mark = cx.c.mark();
+                // Gone (its time up, or its key tapped), it fades out where it stood.
+                cx.c.region("snack", crate::draw::Exit::Fade { scrim: crate::draw::Rgba::CLEAR });
                 let hit = snackbar(&mut cx, &sn, bottom);
+                cx.c.region_end("snack");
                 // It rises into place as it fades in (Kotlin's snackbar host).
                 let e = cx.m.appear(crate::motion::id("snack", &sn.text), crate::motion::STANDARD);
                 cx.c.move_since(mark, 0.0, (1.0 - e) * 16.0, 1.0, (0.0, 0.0), e);
