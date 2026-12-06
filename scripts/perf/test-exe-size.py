@@ -30,9 +30,12 @@ import sys
 # added relay-aide's own test executable: 25 executables, 3.5 GB. Code, not a dependency or debug
 # info, so the budgets moved. 2026-11-19: features since (main at 267 MB from 2026-11-05) and
 # Plaid bank connections (#193, relay-core's plaid.rs and ring) took `all` to 268 MB, 25
-# executables, 3.7 GB. Code again, so the largest's budget moved.
-MAX_MB = 275
-TOTAL_GB = 3.8
+# executables, 3.7 GB. Code again, so the largest's budget moved. 2026-12-05: Avex RS's engine
+# in relay-gym (#224 to #227: its store, coach and `gym.sync`, 40,000 lines under crates/ and
+# three test executables of 39 MB each) took `all` to 287 MB on CI, 28 executables, 4.2 GB, and
+# main had been red on this check since. Code again; no dependency of weight came with it.
+MAX_MB = 295
+TOTAL_GB = 4.4
 
 
 def executables(extra):
