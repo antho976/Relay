@@ -209,11 +209,13 @@ pub fn leave_out_start(s: &Skips, back: Option<jiff::civil::Date>, today: jiff::
     (SkipPart::ALL.map(|p| s.of(p)), left)
 }
 
-/// What Save sends: a part whose length changes, and one already out for days when the days do.
+/// What Save sends: a part whose length changes, one already out for days when the days do, and
+/// one out for good again: the store makes a plan left without it before 2026-12-06 whole (the
+/// week kept at its days, the lower back and the core kept) and does nothing to any other.
 pub fn leave_out_cmds(s: &Skips, back: Option<jiff::civil::Date>, today: jiff::civil::Date, picked: [SkipFor; 3], days: u32) -> Vec<Cmd> {
     let left = back.map(|b| (b - today).get_days() as i64);
     SkipPart::ALL.into_iter().zip(picked)
-        .filter(|(part, how)| s.of(*part) != *how || (*how == SkipFor::Week && left != Some(days as i64)))
+        .filter(|(part, how)| s.of(*part) != *how || (*how == SkipFor::Week && left != Some(days as i64)) || *how == SkipFor::Always)
         .map(|(part, how)| Cmd::LeaveOut(part, how, days))
         .collect()
 }

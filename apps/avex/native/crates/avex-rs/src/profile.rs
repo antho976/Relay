@@ -953,7 +953,7 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
     col.gap(30.0);
     heading(cx.c, col, "Sets per muscle", "This week");
     col.gap(12.0);
-    let bands = stats::muscle_bands(&d.rows.muscle_sets(stats::monday(today)));
+    let bands = bands_in_plan(stats::muscle_bands(&d.rows.muscle_sets(stats::monday(today))), &d.settings.skips);
     let scale = 24.0;
     // The track stops short of the count at the right.
     let (tx, tw) = (X + 132.0, 148.0);
@@ -979,6 +979,14 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
     col.gap(14.0);
     col.para(cx.c, &bands_sentence(&bands), ty::b_m().size_to(15.0).color(t::MUTED), 3);
     None
+}
+
+/// The groups the plan trains: one left out for good has no range to be under (the hinge kept
+/// for the lower back is not leg work to count).
+pub fn bands_in_plan(mut bands: Vec<stats::MuscleBand>, skips: &relay_gym::avex::Skips) -> Vec<stats::MuscleBand> {
+    use relay_gym::avex::SkipFor::Always;
+    bands.retain(|b| !((b.name == "Legs" && skips.legs == Always) || (b.name == "Arms" && skips.arms == Always)));
+    bands
 }
 
 /// The sentence under the sets per muscle: the first group out of its range, by how much.

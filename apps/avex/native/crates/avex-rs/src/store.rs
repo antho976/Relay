@@ -1670,6 +1670,7 @@ pub fn build(a: &mut Avex, days: &[bool; 7], seed: i64, now: i64) -> Result<(), 
     let mut params = GenerationParams::new(n as i32);
     params.experience = "beginner".into();
     params.max_lifts = Some(relay_gym::avex::MAX_LIFTS_PER_DAY);
+    params.adapt = true;
     let prefs = Preferences::default();
     let gear = a.gear().map_err(|e| e.to_string())?;
     let made = generator::generate(&params, &gear, &prefs, seed);
@@ -1857,7 +1858,8 @@ pub fn plan_data(a: &Avex, when: &When) -> Result<crate::plan::PlanData, String>
                 slot,
                 id: s.exercise_id.clone(),
                 name: s.name.clone(),
-                muscle: s.muscle.map(|m| m.display_name().to_string()).unwrap_or_default(),
+                // The hinge kept in a week without the legs is there for the lower back, and says so.
+                muscle: relay_gym::library::by_id(&s.exercise_id).map(|d| p.params.trains(d).to_string()).unwrap_or_default(),
                 sets: s.sets,
                 reps: s.reps.clone(),
                 target,

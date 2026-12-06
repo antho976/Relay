@@ -655,6 +655,25 @@ fn a_body_part_is_left_out_for_some_days_and_put_back_from_settings() {
 }
 
 #[test]
+fn a_part_left_out_for_good_has_no_range_on_profile_and_is_sent_again_on_save() {
+    use relay_gym::avex::{SkipFor::*, SkipPart, Skips};
+    use relay_gym::library::MuscleGroup;
+    // The hinge kept for the lower back logs two "leg" sets a week: not ten under a range.
+    let bands = relay_gym::stats::muscle_bands(&[(MuscleGroup::Hamstrings, 2), (MuscleGroup::Chest, 10), (MuscleGroup::Back, 12), (MuscleGroup::Shoulders, 6), (MuscleGroup::Biceps, 4), (MuscleGroup::Triceps, 4)]);
+    let names = |s: &Skips| crate::profile::bands_in_plan(bands.clone(), s).iter().map(|b| b.name).collect::<Vec<_>>();
+    assert_eq!(names(&Skips::default()), ["Back", "Chest", "Legs", "Shoulders", "Arms"]);
+    let legs = Skips { legs: Always, ..Default::default() };
+    assert_eq!(names(&legs), ["Back", "Chest", "Shoulders", "Arms"]);
+    assert_eq!(crate::profile::bands_sentence(&crate::profile::bands_in_plan(bands.clone(), &legs)), "Every group is inside its range this week.");
+    assert_eq!(names(&Skips { legs: Week, arms: Always, ..Default::default() }), ["Back", "Chest", "Legs", "Shoulders"], "out for days is still in the plan");
+    // Save with nothing changed sends nothing, but a part out for good is asked for again.
+    let today = jiff::civil::date(2026, 12, 6);
+    assert!(crate::settings::leave_out_cmds(&Skips::default(), None, today, [No; 3], 7).is_empty());
+    let cmds = crate::settings::leave_out_cmds(&legs, None, today, [Always, No, No], 7);
+    assert!(matches!(cmds.as_slice(), [crate::store::Cmd::LeaveOut(SkipPart::Legs, Always, 7)]), "{cmds:?}");
+}
+
+#[test]
 fn the_leave_out_row_says_what_is_out_and_for_how_long() {
     use relay_gym::avex::{SkipFor::*, Skips};
     let back = Some(jiff::civil::date(2026, 12, 12));

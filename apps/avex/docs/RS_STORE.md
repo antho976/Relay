@@ -730,16 +730,28 @@ pub fn rebuild_program(&mut self, days, goal, experience, session_minutes, seed,
   keeps the active program's other inputs and preferences (its lifts passed as `recent`), saves a
   new active program (the old one stays, inactive), and writes the schedule. History is untouched.
 - **A body part left out** (`avex/skip.rs`, `set_skip(part, No | Week | Always, now, tz)`, read by
-  `skips()` and `ProfileSettings::skips`). `Week` saves a variant of the plan without the part's
-  slots (every other slot copied as it is, a day under two slots dropped and its weekday resting)
+  `skips()` and `ProfileSettings::skips`). Both lengths plan the same week (`plan_with`): the
+  generator's with the part's muscles in `skip_muscles` and `adapt` on, which is new in Avex RS
+  and off in Kotlin's port (`GenerationParams::adapt`, the key `adapt` in the `params` JSON, read
+  as false when absent, so no migration and nothing new on the wire; `splits::adapt`). With it a
+  day left under five lifts takes one more lift for a muscle it trains, and a week without the
+  legs keeps two lower-back slots (`MuscleSlot::lower_back`, filled from
+  `library::LOWER_BACK_IDS`: the hinge then the extension, on back days that are not back to
+  back, never dropped by the cap or the session's length; none with a lower-back problem area)
+  and two core slots, each in the place of a day's second arm lift. Those lifts keep their
+  library muscle in every stored row; `GenerationParams::leaves_out`, `swap_pool` and `trains`
+  are what know the hinge is there for the lower back. `Week` saves that week as a variant
   and records what it replaced in four synced settings: `skip_from_program` (uid),
   `skip_from_schedule`, `skip_week_parts` ("legs,core") and `skip_week_until` (ms, next Monday).
   `restore_week_skip` (the weekly pass and `front`, after the deload's restore) reactivates that
   program and schedule once the week is over; it waits while a deload served over the variant
   runs or a workout is open. `Always` writes the part's muscles into the program's
-  `skip_muscles`: when the generator's week keeps the same days the program is edited in place
-  (slots removed, or the generator's slots for the part put back), otherwise the generator's week
-  is saved on the same weekdays. Under a variant `profile_settings` reads the plan that comes
+  `skip_muscles`. Either way, when the generator's week keeps the same days the program's days are
+  edited (`edited`: the part's lifts off, the generator's lifts in for a muscle that came back
+  or while the day is shorter than the generator's, a lift off a muscle the day lost one of
+  while it is longer; every other slot keeps its key, sets, reps and lock), otherwise the
+  generator's week is saved on the same weekdays. `Always` asked again on a plan stored with
+  `adapt` off re-plans it the same way, following the generator lift for lift. Under a variant `profile_settings` reads the plan that comes
   back, `move_days` is refused, and `rebuild_program` ends the variant first. `plan_since` is kept.
 
 Tests: `stats/tests.rs` (Kotlin's ProfileReadingsTest and BodyweightAuditTest rules, ported, and

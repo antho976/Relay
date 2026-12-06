@@ -235,9 +235,10 @@ impl Avex {
                         Some(d) => (d.name.to_string(), d.unit, d.muscle),
                         None => (ex_name(&s.exercise_id), library::unit_of(&s.exercise_id).unwrap_or(ExerciseUnit::Dumbbell), MuscleGroup::Core),
                     };
-                    // A swap stays on the slot's muscle and inside what the owner's level is
-                    // handed: the whole pool once turned a front raise into a hammer curl.
-                    let cands = def.map(|d| crate::generator::rank_swap_candidates(d, library::POOL.iter().filter(|c| c.muscle == d.muscle && crate::generator::difficulty_rank(c.difficulty) <= hardest).collect::<Vec<_>>().as_slice(), &exclude)
+                    // A swap stays on the slot's muscle (a lift kept for the lower back, on those)
+                    // and inside what the owner's level is handed: the whole pool once turned a
+                    // front raise into a hammer curl.
+                    let cands = def.map(|d| crate::generator::rank_swap_candidates(d, p.params.swap_pool(d).into_iter().filter(|c| crate::generator::difficulty_rank(c.difficulty) <= hardest).collect::<Vec<_>>().as_slice(), &exclude)
                         .into_iter().map(|c| c.id.to_string()).collect()).unwrap_or_default();
                     slots.push(SlotSnap { exercise_id: s.exercise_id.clone(), name, muscle, unit, target_sets: s.sets as i32, reps_text: s.reps.clone(), swap_candidate_ids: cands });
                     extras.entry(s.exercise_id.clone()).or_insert(SlotExtra { cue: s.cue.clone(), original_exercise_id: s.original_exercise_id.clone() });

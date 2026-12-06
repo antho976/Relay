@@ -201,6 +201,16 @@ pub const DEVELOPER_FROZEN_IDS: [&str; 58] = [
     "bw-sliding-leg-curl", "bw-single-leg-glute-bridge",
 ];
 
+/// New in Avex RS (Kotlin has no lower-back group and files each of these under the muscle it
+/// moves most): the pool's lifts whose own target names the lower back. The hinge with the
+/// dumbbells and its bodyweight stand-in are hamstring lifts to Kotlin, the extension on the
+/// floor a back lift. A week without the legs keeps them for the back
+/// ([`crate::splits::adapt`]); the stiff-leg deadlift and the one-leg hinge are there for the
+/// hamstrings and go with the legs.
+pub const LOWER_BACK_IDS: [&str; 3] = ["db-romanian-deadlift", "bw-good-morning", "bw-superman"];
+
+pub fn trains_lower_back(id: &str) -> bool { LOWER_BACK_IDS.contains(&id) }
+
 /// Kotlin `byId` over the pool.
 pub fn by_id(id: &str) -> Option<&'static ExerciseDef> { POOL.iter().find(|d| d.id == id) }
 
@@ -1161,6 +1171,22 @@ mod tests {
         assert!(by_id("mwm-wide-lat-pulldown").unwrap().curated_only());
         assert_eq!(pattern_of("bw-superman"), MovementPattern::Isolation);
         assert!(MovementPattern::Fly.is_isolation() && !MovementPattern::Core.is_isolation());
+    }
+
+    /// New in Avex RS: the lower-back lifts are the ones whose own words say so, a beginner is
+    /// handed each of them, and there is one that needs the dumbbells and two that need nothing.
+    #[test]
+    fn the_lower_back_lifts_are_the_ones_whose_target_names_it() {
+        for d in POOL {
+            let says = d.muscle_target.is_some_and(|t| { let t = t.to_lowercase(); t.contains("low back") || t.contains("lower back") || t.contains("lower/mid back") });
+            assert_eq!(trains_lower_back(d.id), says, "{}", d.id);
+        }
+        for id in LOWER_BACK_IDS {
+            let d = by_id(id).unwrap();
+            assert!(d.difficulty != Difficulty::Advanced && is_available(d, &MWM_GEAR), "{id}");
+        }
+        assert_eq!(LOWER_BACK_IDS.iter().filter(|id| by_id(id).unwrap().fallback_only).count(), 2);
+        assert_eq!(pattern_of("db-romanian-deadlift"), MovementPattern::Hinge);
     }
 
     // ── ExerciseLibraryTest ──

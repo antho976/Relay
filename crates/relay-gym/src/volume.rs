@@ -175,7 +175,8 @@ fn fit_session_to_time(days: &[DayArchetype], di: usize, week: &mut [Vec<u32>], 
         let trained_elsewhere = |muscle: MuscleGroup| (0..week.len()).any(|d| d != di
             && days[d].targets.iter().enumerate().any(|(si, t)| t.muscle == muscle && week[d][si] > 0));
         let sets = &week[di];
-        let cands: Vec<usize> = (0..sets.len()).filter(|&i| sets[i] > 0 && slots[i].scheme != RepScheme::Strength).collect();
+        // New in Avex RS: a lower-back slot is not an accessory to drop (`splits::adapt`; no Kotlin template has one).
+        let cands: Vec<usize> = (0..sets.len()).filter(|&i| sets[i] > 0 && slots[i].scheme != RepScheme::Strength && !slots[i].lower_back).collect();
         let Some(i) = first_max_by_key(cands, |i| (trim_rank(slots[i].scheme), trained_elsewhere(slots[i].muscle), i)) else { break };
         week[di][i] = 0;
     }

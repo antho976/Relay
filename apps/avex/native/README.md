@@ -408,13 +408,23 @@ window reads nothing again.
   arms (biceps and triceps) or the core out of the plan, each "In the plan", "N days" or "For
   good", with one stepper for how many days that is (1 to 28, today the first; a week to start
   from) and the day they are back under it. `Avex::set_skip_for`, relay-gym's `avex/skip.rs`; the sheet's body and rules are one
-  (`settings::leave_out_body`, `leave_out_cmds`) for both places. Days take those lifts off the
-  workouts and move nothing else; a day left with fewer than two lifts rests, Train says why
-  under the week with the day it ends ("Legs are left out until Wed Dec 9."), and the plan it
-  replaced comes back that day. Every part out for days shares the one end, the last set; saving
-  other days moves it. For good changes the plan itself on its weekdays: without the core or the
-  arms their slots come off, without the legs the week is made again as push, pull and upper
-  days. Refused in a deload week and while a workout is open.
+  (`settings::leave_out_body`, `leave_out_cmds`) for both places. The week is made whole round what
+  is out (the owner, 2026-12-06: "Just making sure the training are adapted to something being
+  removed"), the same week for days as for good: every training day stays a training day, no
+  day is left under five lifts (an upper day without the arms takes one more back lift; only a
+  pull day with the arms and the core both out stays at four), and
+  without the legs the week is push and pull days that keep the lower back and the core. The
+  lower back is the last lift of two pull days that are not back to back, the dumbbell Romanian
+  deadlift on one and the Superman on the other, two sets each; the day page reads "Lower back"
+  under them and swaps them for each other or the good morning, never a leg curl. The core is
+  the last lift of the two push days, and both take the place of a day's second arm lift, so a
+  day stays at six. Days save that week as another plan, Train says so under the week with the
+  day it ends ("Legs are left out until Wed Dec 9."), and the plan it replaced comes back that
+  day. Every part out for days shares the one end, the last set; saving other days moves it. For
+  good changes the plan itself on its weekdays. Profile's sets per muscle drops the range of a
+  part out for good. A plan left without the legs before 2026-12-06 (no lower back, no core) is
+  made whole by saving the sheet once: Save sends a part out for good again, which does nothing
+  to a plan already whole. Refused in a deload week and while a workout is open.
 - **Holidays** (Training): the row reads "Dec 24 to Jan 2 · 1 more", "On holiday to Jan 2" or "None
   set"; its sheet lists the ones not over, each with Remove, and sets a new one by its first day and
   length with − and + (both days included, 90 at most; `Avex::add_holiday`, `remove_holiday`). The

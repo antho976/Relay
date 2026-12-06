@@ -77,6 +77,10 @@ pub struct GenerationParams {
     /// New in Avex RS: the most lifts a day holds ([`splits::cap_lifts`]). `None` is Kotlin's
     /// plan, whose longest days hold seven.
     pub max_lifts: Option<u32>,
+    /// New in Avex RS: a week reshaped round a skip is made whole again ([`splits::adapt`]):
+    /// without the legs it keeps lower-back and core work, and no day is left thin. `false` is
+    /// Kotlin's week, and what a plan stored before 2026-12-06 reads as.
+    pub adapt: bool,
 }
 
 impl GenerationParams {
@@ -86,7 +90,7 @@ impl GenerationParams {
             days_per_week, emphasis: "balanced".into(), goal: "build_muscle".into(), experience: "intermediate".into(),
             problem_areas: Vec::new(), priority_muscles: BTreeSet::new(), skip_muscles: BTreeSet::new(), light_muscles: BTreeSet::new(),
             pinned: BTreeSet::new(), deload: false, volume_bias: BTreeMap::new(), personal_caps: BTreeMap::new(),
-            avoid: BTreeSet::new(), session_minutes: None, max_lifts: None,
+            avoid: BTreeSet::new(), session_minutes: None, max_lifts: None, adapt: false,
         }
     }
 
@@ -98,10 +102,39 @@ impl GenerationParams {
         }
     }
 
-    /// The week's days and slots: Kotlin's split for the body parts, capped at [`Self::max_lifts`].
+    /// Whether the week may carry lower-back slots: asked for, the legs out as a whole, and no
+    /// lower back flagged as a problem.
+    fn keeps_lower_back(&self) -> bool {
+        self.adapt && self.body_parts().no_legs() && !self.problem_areas.contains(&ProblemArea::LowerBack)
+    }
+
+    /// Whether `d` has no place in a plan with these inputs: its muscle is skipped. The one
+    /// exception is a lower-back lift filed under the legs (the hinge) in a week that keeps the
+    /// lower back: there it is the back's.
+    pub fn leaves_out(&self, d: &ExerciseDef) -> bool {
+        self.skip_muscles.contains(&d.muscle) && !(self.keeps_lower_back() && library::trains_lower_back(d.id))
+    }
+
+    /// What `d` is in the plan for, in words: its muscle, or the lower back for a lift the plan
+    /// keeps for it (the hinge reads "Hamstrings" in a plan that trains the legs).
+    pub fn trains(&self, d: &ExerciseDef) -> &'static str {
+        if self.keeps_lower_back() && library::trains_lower_back(d.id) { "Lower back" } else { d.muscle.display_name() }
+    }
+
+    /// The lifts a slot holding `d` is swapped among: its muscle's (Kotlin's `swapCandidates`), or,
+    /// when the plan keeps `d` for the lower back, the lower-back lifts: a hinge kept for the back
+    /// does not turn into a leg curl, nor the extension on the floor into a pulldown.
+    pub fn swap_pool(&self, d: &ExerciseDef) -> Vec<&'static ExerciseDef> {
+        let lower_back = self.keeps_lower_back() && library::trains_lower_back(d.id);
+        library::POOL.iter().filter(|c| if lower_back { library::trains_lower_back(c.id) } else { c.muscle == d.muscle }).collect()
+    }
+
+    /// The week's days and slots: Kotlin's split for the body parts, made whole when
+    /// [`Self::adapt`] asks, capped at [`Self::max_lifts`].
     fn template(&self) -> Vec<crate::program::DayArchetype> {
         let parts = self.body_parts();
         let mut days = splits::for_days(self.days_per_week, &parts);
+        if self.adapt { splits::adapt(&mut days, &parts, self.max_lifts.map(|m| m as usize), self.keeps_lower_back()); }
         if let Some(max) = self.max_lifts { splits::cap_lifts(&mut days, max as usize, &parts.focus); }
         days
     }
@@ -189,6 +222,21 @@ pub fn generate_with(params: &GenerationParams, gear: &Gear, prefs: &Preferences
             if owned.is_empty() { allowed } else { owned }
         }).clone()
     };
+    // A lower-back slot (`splits::adapt`) draws from the lower-back lifts, whatever muscle each is
+    // filed under, behind the same filters: a hinge slot the hinges, the other the rest, the
+    // dumbbell lift ahead of its bodyweight stand-in.
+    let lower_back_for = |pattern: Option<MovementPattern>| -> Vec<&'static ExerciseDef> {
+        let allowed: Vec<&'static ExerciseDef> = library::POOL.iter()
+            .filter(|d| library::trains_lower_back(d.id) && !prefs.disliked.contains(d.id))
+            .filter(|d| !d.contraindications().iter().any(|a| params.problem_areas.contains(a)))
+            .filter(|d| difficulty_rank(d.difficulty) <= max_difficulty)
+            .collect();
+        let hinge = pattern == Some(MovementPattern::Hinge);
+        let kind: Vec<_> = allowed.iter().copied().filter(|d| (d.pattern() == MovementPattern::Hinge) == hinge).collect();
+        let pool = if kind.is_empty() { allowed } else { kind };
+        let owned: Vec<_> = pool.iter().copied().filter(|d| !d.fallback_only).collect();
+        if owned.is_empty() { pool } else { owned }
+    };
     // Picks across the whole week, so a muscle trained on two days gets different movements.
     let mut used_in_week: BTreeSet<&str> = reroll.map(|r| r.used_elsewhere.iter().map(String::as_str).collect()).unwrap_or_default();
     let mut out = Vec::with_capacity(template.len());
@@ -207,7 +255,8 @@ pub fn generate_with(params: &GenerationParams, gear: &Gear, prefs: &Preferences
             let sets = sets_by_day[di][si];
             if sets == 0 { continue; }
             // Never the same movement twice in a day: an exhausted pool drops the slot.
-            let candidates: Vec<&ExerciseDef> = candidates_for(slot.muscle).into_iter()
+            let of_slot = if slot.lower_back { lower_back_for(slot.pattern) } else { candidates_for(slot.muscle) };
+            let candidates: Vec<&ExerciseDef> = of_slot.into_iter()
                 .filter(|d| !used_in_day.contains(d.id) && !reserved.contains(d.id)).collect();
             // A heavy slot leads with a compound when one is available.
             let slot_pool: Vec<&ExerciseDef> = if slot.scheme == RepScheme::Strength {
@@ -263,7 +312,7 @@ fn place_pins(
         if !candidates_for(def.muscle).iter().any(|d| d.id == id) { continue; }
         if taken.values().any(|d| d.id == id) { continue; }
         let open: Vec<usize> = (0..day.targets.len())
-            .filter(|&i| day.targets[i].muscle == def.muscle && sets[i] > 0 && !taken.contains_key(&i)).collect();
+            .filter(|&i| day.targets[i].muscle == def.muscle && !day.targets[i].lower_back && sets[i] > 0 && !taken.contains_key(&i)).collect();
         let scheme = |i: &usize| day.targets[*i].scheme;
         let slot = if def.has_tag(ExerciseTag::Compound) {
             open.iter().find(|i| scheme(i) == RepScheme::Strength).or(open.first())

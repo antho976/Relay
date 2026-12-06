@@ -506,6 +506,8 @@ impl Avex {
         params.experience = experience.into();
         params.session_minutes = session_minutes;
         params.max_lifts = Some(MAX_LIFTS_PER_DAY);
+        // What is left out for good stays out of the new plan, and the week is made whole round it.
+        params.adapt = true;
         params.deload = false;
         let mut prefs = old.as_ref().map(|p| p.prefs.clone()).unwrap_or_default();
         prefs.recent = old.iter().flat_map(|p| p.days.iter().flat_map(|d| d.slots.iter().map(|s| s.exercise_id.clone()))).collect();

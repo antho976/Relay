@@ -441,8 +441,8 @@ pub fn short_date(ms: i64, tz: &TimeZone) -> String {
 pub const LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
 /// Under Train's week when the store has no training days (a backup whose week could not be read
 /// from its history, a schedule cleared).
-/// Under the week while a body part is left out for some days: why a day rests or a workout is
-/// shorter, and when that ends. (A part left out for good is the plan itself and needs no word.)
+/// Under the week while a body part is left out for some days: why the workouts are other ones,
+/// and when that ends. (A part left out for good is the plan itself and needs no word.)
 pub fn week_out_note(s: &relay_gym::avex::Skips, tz: &TimeZone) -> Option<String> {
     let parts = part_names(&s.week_parts());
     let back = date_of(s.week_until?, tz);

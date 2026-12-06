@@ -675,6 +675,7 @@ mod tests {
         params.volume_bias.insert(library::MuscleGroup::Back, -2);
         params.problem_areas.push(library::ProblemArea::Knees);
         params.session_minutes = Some(45);
+        params.adapt = true;
         let prefs = Preferences { liked: [DB.to_string()].into(), ..Default::default() };
         let days: Vec<GeneratedDay> = ["upper", "lower"].iter().map(|k| GeneratedDay {
             key: k.to_string(), name: k.to_uppercase(), word: k.to_string(), accent_hex: "#123456".into(), archetype: k.to_string(),

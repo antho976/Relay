@@ -221,6 +221,7 @@ pub(crate) fn params_json(p: &GenerationParams, prefs: &Preferences) -> serde_js
         "problem_areas": p.problem_areas, "priority_muscles": p.priority_muscles, "skip_muscles": p.skip_muscles,
         "light_muscles": p.light_muscles, "pinned": p.pinned, "deload": p.deload, "volume_bias": p.volume_bias,
         "personal_caps": p.personal_caps, "avoid": p.avoid, "session_minutes": p.session_minutes, "max_lifts": p.max_lifts,
+        "adapt": p.adapt,
         "liked": prefs.liked, "disliked": prefs.disliked, "recent": prefs.recent,
     })
 }
@@ -248,8 +249,16 @@ fn params_from(text: &str) -> Result<(GenerationParams, Preferences)> {
     p.avoid = field(&v, "avoid")?;
     p.session_minutes = field(&v, "session_minutes")?;
     p.max_lifts = field(&v, "max_lifts")?;
+    p.adapt = field(&v, "adapt")?;
     let prefs = Preferences { liked: field(&v, "liked")?, disliked: field(&v, "disliked")?, recent: field(&v, "recent")? };
     Ok((p, prefs))
+}
+
+/// The active program's inputs alone, without its days (Kotlin's defaults with no program).
+pub(crate) fn active_params(conn: &rusqlite::Connection) -> Result<GenerationParams> {
+    let text: Option<String> = conn.prepare_cached("SELECT params FROM program WHERE active = 1 AND deleted = 0 ORDER BY updated_at DESC, uid DESC LIMIT 1")?
+        .query_row([], |r| r.get(0)).optional()?;
+    Ok(match text { Some(t) => params_from(&t)?.0, None => GenerationParams::new(0) })
 }
 
 impl Avex {
