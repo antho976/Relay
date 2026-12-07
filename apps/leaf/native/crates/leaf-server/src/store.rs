@@ -130,6 +130,8 @@ CREATE TABLE IF NOT EXISTS rec_hidden (anilist_id INTEGER PRIMARY KEY, at INTEGE
 CREATE TABLE IF NOT EXISTS rec_tag (tag TEXT PRIMARY KEY, less INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS page_hash (chapter_id INTEGER NOT NULL, page INTEGER NOT NULL, hash INTEGER NOT NULL, source TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chapter_id, page));
 CREATE TABLE IF NOT EXISTS page_hidden (chapter_id INTEGER NOT NULL, page INTEGER NOT NULL, hash INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chapter_id, page));
+CREATE TABLE IF NOT EXISTS novel (work_id INTEGER PRIMARY KEY, source TEXT NOT NULL, url TEXT NOT NULL, site_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, author TEXT, status TEXT NOT NULL DEFAULT 'unknown', added_at INTEGER NOT NULL, listed_at INTEGER NOT NULL DEFAULT 0, place TEXT);
+CREATE TABLE IF NOT EXISTS novel_chapter (work_id INTEGER NOT NULL, n INTEGER NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0, read_at INTEGER NOT NULL DEFAULT 0, kept INTEGER NOT NULL DEFAULT 0, wanted INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, tried_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (work_id, n));
 ";
 
 /// `kv` keys kept per series as `<prefix><id>`, gone with the series.
@@ -266,6 +268,10 @@ impl Store {
             "kv": kv,
             "hidden_picks": ints("SELECT anilist_id, at FROM rec_hidden ORDER BY anilist_id"),
             "hidden_pages": ints("SELECT chapter_id, page, hash, at FROM page_hidden ORDER BY chapter_id, page"),
+            "novels": self.novels().iter().map(|n| serde_json::json!({
+                "series": n.work_id, "source": n.source, "url": n.url, "title": n.title, "place": n.place,
+                "read": self.novel_chapters(n.work_id).iter().filter(|c| c.read).map(|c| c.key.clone()).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
         })
     }
 
@@ -323,6 +329,7 @@ impl Store {
         }
         let _ = self.db.execute("DELETE FROM alias WHERE work_id = ?1", [id]);
         let _ = self.db.execute("DELETE FROM link WHERE work_id = ?1", [id]);
+        self.remove_novel(id);
     }
 
     /// The same work on another source, kept to fill the chapters the work's own source lacks.
@@ -860,5 +867,229 @@ mod tests {
         let e = s.events(10);
         assert_eq!(e.len(), 2);
         assert_eq!((e[0].text.as_str(), e[0].series), ("b", Some(3)));
+    }
+}
+
+/// A series' novel (`novel.rs`): where it comes from and where you are in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NovelRow {
+    pub work_id: i64,
+    pub source: String,
+    /// Its page at the source, as a path ("/the-title.html").
+    pub url: String,
+    /// The source's own number for it (its chapter list is asked by it).
+    pub site_id: String,
+    pub title: String,
+    pub author: Option<String>,
+    /// "completed", "ongoing" or "unknown".
+    pub status: String,
+    pub added_at: i64,
+    /// When its chapter list was last read from the source.
+    pub listed_at: i64,
+    /// Where you are, as JSON: `{"key":…,"block":…,"byte":…,"at":…}` (by the chapter's key, so
+    /// it holds when the list changes).
+    pub place: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NovelChapterRow {
+    pub n: u32,
+    pub key: String,
+    pub name: String,
+    pub url: String,
+    pub read: bool,
+    pub read_at: i64,
+    /// Its text is on the server's disk.
+    pub kept: bool,
+    /// The phone asked for it: fetched in the background whatever the place.
+    pub wanted: bool,
+    /// Fetches that failed in a row, and when the last did.
+    pub tries: u32,
+    pub tried_at: i64,
+}
+
+const NOVEL_COLS: &str = "work_id, source, url, site_id, title, author, status, added_at, listed_at, place";
+const NOVEL_CHAPTER_COLS: &str = "n, key, name, url, read, read_at, kept, wanted, tries, tried_at";
+
+fn novel_of(r: &rusqlite::Row) -> rusqlite::Result<NovelRow> {
+    Ok(NovelRow { work_id: r.get(0)?, source: r.get(1)?, url: r.get(2)?, site_id: r.get(3)?, title: r.get(4)?, author: r.get(5)?, status: r.get(6)?, added_at: r.get(7)?, listed_at: r.get(8)?, place: r.get(9)? })
+}
+
+fn novel_chapter_of(r: &rusqlite::Row) -> rusqlite::Result<NovelChapterRow> {
+    Ok(NovelChapterRow {
+        n: r.get(0)?,
+        key: r.get(1)?,
+        name: r.get(2)?,
+        url: r.get(3)?,
+        read: r.get::<_, i64>(4)? != 0,
+        read_at: r.get(5)?,
+        kept: r.get::<_, i64>(6)? != 0,
+        wanted: r.get::<_, i64>(7)? != 0,
+        tries: r.get(8)?,
+        tried_at: r.get(9)?,
+    })
+}
+
+impl Store {
+    pub fn novel(&self, work_id: i64) -> Option<NovelRow> {
+        self.db.prepare_cached(&format!("SELECT {NOVEL_COLS} FROM novel WHERE work_id = ?1")).ok()?.query_row([work_id], novel_of).optional().ok()?
+    }
+
+    pub fn novels(&self) -> Vec<NovelRow> {
+        let Ok(mut st) = self.db.prepare_cached(&format!("SELECT {NOVEL_COLS} FROM novel ORDER BY work_id")) else { return Vec::new() };
+        st.query_map([], novel_of).map(|rows| rows.filter_map(Result::ok).collect()).unwrap_or_default()
+    }
+
+    pub fn novel_chapters(&self, work_id: i64) -> Vec<NovelChapterRow> {
+        let Ok(mut st) = self.db.prepare_cached(&format!("SELECT {NOVEL_CHAPTER_COLS} FROM novel_chapter WHERE work_id = ?1 ORDER BY n")) else { return Vec::new() };
+        st.query_map([work_id], novel_chapter_of).map(|rows| rows.filter_map(Result::ok).collect()).unwrap_or_default()
+    }
+
+    pub fn novel_chapter(&self, work_id: i64, n: u32) -> Option<NovelChapterRow> {
+        self.db.prepare_cached(&format!("SELECT {NOVEL_CHAPTER_COLS} FROM novel_chapter WHERE work_id = ?1 AND n = ?2")).ok()?.query_row(params![work_id, n], novel_chapter_of).optional().ok()?
+    }
+
+    /// (chapters, read) of a series' novel; None when it has none.
+    pub fn novel_counts(&self, work_id: i64) -> Option<(u32, u32)> {
+        self.novel(work_id)?;
+        self.db.prepare_cached("SELECT COUNT(*), COALESCE(SUM(read), 0) FROM novel_chapter WHERE work_id = ?1").ok()?.query_row([work_id], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u32>(1)?))).ok()
+    }
+
+    /// The novel's row and its chapter list as the source gives it now, `(key, name, url)` in
+    /// order, in one transaction. What was kept per chapter (read, its text, asked for) is carried
+    /// by key, so a list that gained a chapter in its middle loses nothing; a chapter the list no
+    /// longer has goes. Another novel than the one there (another `url`) starts afresh.
+    pub fn set_novel(&self, row: &NovelRow, chapters: &[(String, String, String)]) -> Result<(), String> {
+        let same = self.novel(row.work_id).filter(|old| old.url == row.url && old.source == row.source);
+        let old: std::collections::HashMap<String, NovelChapterRow> = if same.is_some() { self.novel_chapters(row.work_id).into_iter().map(|c| (c.key.clone(), c)).collect() } else { Default::default() };
+        let tx = self.db.unchecked_transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO novel (work_id, source, url, site_id, title, author, status, added_at, listed_at, place) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(work_id) DO UPDATE SET source = excluded.source, url = excluded.url, site_id = excluded.site_id, title = excluded.title, author = excluded.author,
+             status = excluded.status, listed_at = excluded.listed_at, added_at = excluded.added_at, place = excluded.place",
+            params![row.work_id, row.source, row.url, row.site_id, row.title, row.author, row.status, same.as_ref().map_or(row.added_at, |o| o.added_at), row.listed_at, same.as_ref().and_then(|o| o.place.clone())],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM novel_chapter WHERE work_id = ?1", [row.work_id]).map_err(|e| e.to_string())?;
+        {
+            let mut ins = tx
+                .prepare_cached("INSERT INTO novel_chapter (work_id, n, key, name, url, read, read_at, kept, wanted, tries, tried_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)")
+                .map_err(|e| e.to_string())?;
+            for (n, (key, name, url)) in chapters.iter().enumerate() {
+                let o = old.get(key);
+                ins.execute(params![
+                    row.work_id,
+                    n as i64,
+                    key,
+                    name,
+                    url,
+                    o.is_some_and(|c| c.read) as i64,
+                    o.map_or(0, |c| c.read_at),
+                    o.is_some_and(|c| c.kept) as i64,
+                    o.is_some_and(|c| c.wanted) as i64,
+                    o.map_or(0, |c| c.tries),
+                    o.map_or(0, |c| c.tried_at)
+                ])
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn remove_novel(&self, work_id: i64) {
+        let _ = self.db.execute("DELETE FROM novel WHERE work_id = ?1", [work_id]);
+        let _ = self.db.execute("DELETE FROM novel_chapter WHERE work_id = ?1", [work_id]);
+    }
+
+    /// A merged series' novel becomes the kept series', unless that one has its own.
+    pub fn move_novel(&self, from: i64, to: i64) -> bool {
+        if self.novel(from).is_none() || self.novel(to).is_some() {
+            return false;
+        }
+        let _ = self.db.execute("UPDATE novel SET work_id = ?2 WHERE work_id = ?1", params![from, to]);
+        let _ = self.db.execute("UPDATE novel_chapter SET work_id = ?2 WHERE work_id = ?1", params![from, to]);
+        true
+    }
+
+    /// A chapter's text was put on disk (or found gone from it).
+    pub fn novel_kept(&self, work_id: i64, n: u32, kept: bool) {
+        let _ = self.db.execute("UPDATE novel_chapter SET kept = ?3, wanted = CASE WHEN ?3 THEN 0 ELSE wanted END, tries = 0 WHERE work_id = ?1 AND n = ?2", params![work_id, n, kept as i64]);
+    }
+
+    /// A fetch of it failed.
+    pub fn novel_tried(&self, work_id: i64, n: u32, at: i64) {
+        let _ = self.db.execute("UPDATE novel_chapter SET tries = tries + 1, tried_at = ?3 WHERE work_id = ?1 AND n = ?2", params![work_id, n, at]);
+    }
+
+    /// Chapters `from` to `to` not kept yet are asked for; answers how many.
+    pub fn novel_want(&self, work_id: i64, from: u32, to: u32, unread_only: bool) -> u32 {
+        self.db
+            .execute(
+                "UPDATE novel_chapter SET wanted = 1, tries = 0 WHERE work_id = ?1 AND n >= ?2 AND n <= ?3 AND kept = 0 AND (?4 = 0 OR read = 0)",
+                params![work_id, from, to, unread_only as i64],
+            )
+            .unwrap_or(0) as u32
+    }
+
+    pub fn novel_read(&self, work_id: i64, ns: &[u32], read: bool, at: i64) {
+        for n in ns {
+            let _ = self.db.execute("UPDATE novel_chapter SET read = ?3, read_at = CASE WHEN ?3 THEN ?4 ELSE 0 END WHERE work_id = ?1 AND n = ?2 AND read != ?3", params![work_id, n, read as i64, at]);
+        }
+    }
+
+    pub fn novel_place(&self, work_id: i64, place: Option<&str>) {
+        let _ = self.db.execute("UPDATE novel SET place = ?2 WHERE work_id = ?1", params![work_id, place]);
+    }
+
+    pub fn novel_listed(&self, work_id: i64, at: i64) {
+        let _ = self.db.execute("UPDATE novel SET listed_at = ?2 WHERE work_id = ?1", params![work_id, at]);
+    }
+}
+
+#[cfg(test)]
+mod novel_tests {
+    use super::*;
+
+    fn row(work_id: i64, url: &str) -> NovelRow {
+        NovelRow { work_id, source: "NovelFull".into(), url: url.into(), site_id: "9".into(), title: "A Novel".into(), author: None, status: "ongoing".into(), added_at: 5, listed_at: 5, place: None }
+    }
+
+    fn list(keys: &[&str]) -> Vec<(String, String, String)> {
+        keys.iter().map(|k| (k.to_string(), format!("Chapter {k}"), format!("/a/{k}.html"))).collect()
+    }
+
+    #[test]
+    fn a_list_that_changes_keeps_what_was_read_and_kept_by_key() {
+        let st = Store::in_memory();
+        let id = st.add_work("A Comic", 7, "MangaDex", 3.0, 1).unwrap();
+        st.set_novel(&row(id, "/a.html"), &list(&["one", "two", "three"])).unwrap();
+        st.novel_read(id, &[0, 1], true, 50);
+        st.novel_kept(id, 1, true);
+        st.novel_place(id, Some("{\"key\":\"two\"}"));
+        assert_eq!(st.novel_counts(id), Some((3, 2)));
+        // The source lists a side chapter between the first two, and drops none.
+        st.set_novel(&row(id, "/a.html"), &list(&["one", "one-5", "two", "three", "four"])).unwrap();
+        let c = st.novel_chapters(id);
+        assert_eq!(c.iter().map(|c| (c.n, c.key.as_str(), c.read, c.kept)).collect::<Vec<_>>(), vec![(0, "one", true, false), (1, "one-5", false, false), (2, "two", true, true), (3, "three", false, false), (4, "four", false, false)]);
+        assert_eq!(st.novel(id).unwrap().place.as_deref(), Some("{\"key\":\"two\"}"), "the place stays");
+        // Another novel put in its place starts afresh.
+        st.set_novel(&row(id, "/b.html"), &list(&["one", "two"])).unwrap();
+        assert_eq!(st.novel_counts(id), Some((2, 0)));
+        assert_eq!(st.novel(id).unwrap().place, None);
+    }
+
+    #[test]
+    fn a_novel_goes_with_its_series_and_moves_on_a_merge() {
+        let st = Store::in_memory();
+        let a = st.add_work("A Comic", 7, "MangaDex", 3.0, 1).unwrap();
+        let b = st.add_work("A Comic (other)", 8, "Asura Scans", 3.0, 1).unwrap();
+        assert_eq!(st.novel_counts(a), None, "no novel is not an empty one");
+        st.set_novel(&row(b, "/a.html"), &list(&["one", "two"])).unwrap();
+        assert_eq!(st.novel_want(b, 0, 9, true), 2);
+        assert!(st.move_novel(b, a));
+        assert_eq!((st.novel(b), st.novel_counts(a)), (None, Some((2, 0))));
+        assert!(st.novel_chapters(a).iter().all(|c| c.wanted));
+        st.remove_work(a);
+        assert!(st.novel(a).is_none() && st.novel_chapters(a).is_empty());
     }
 }

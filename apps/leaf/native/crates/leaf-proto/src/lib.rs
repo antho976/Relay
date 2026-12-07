@@ -785,3 +785,192 @@ mod list_tests {
         assert_eq!((got[2].id, got[2].name.chars().count()), (5, LIST_NAME_MAX));
     }
 }
+
+// Novels (2026-12-07). A web novel sits on its comic's page: its chapters beside the comic's, read
+// as a book is. The server fetches the text from a novel site once and keeps it for good.
+//
+// Every `Series` (`/v1/library`, `/v1/series/{id}`) carries `"novel": NovelBrief | null` beside
+// its struct, as `paid` is.
+
+/// A novel a search found (`GET /v1/novels/search?q=`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NovelHit {
+    pub title: String,
+    #[serde(default)]
+    pub author: Option<String>,
+    /// Its page at the source, as `POST /v1/series/{id}/novel` takes it.
+    pub url: String,
+    /// The newest chapter's name, as the source lists it ("Chapter 529: The End").
+    #[serde(default)]
+    pub latest: Option<String>,
+    /// The series in your space it is the novel of (the same work by its title or another of its
+    /// names), if there is one.
+    #[serde(default)]
+    pub series: Option<i64>,
+    /// That series has this novel already.
+    #[serde(default)]
+    pub attached: bool,
+}
+
+/// `POST /v1/series/{id}/novel`: this novel ([`NovelHit::url`]) is the series'.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NovelAttach {
+    pub url: String,
+}
+
+/// What a series says of its novel in the library: how long it is and how far you are.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct NovelBrief {
+    pub chapters: u32,
+    pub read: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NovelChapter {
+    /// Its place in the novel, from 0.
+    pub n: u32,
+    /// A name of its own that stays when the list changes: the phone keeps its text under it.
+    pub key: String,
+    pub name: String,
+    pub read: bool,
+    /// The server holds its text (asking for it reaches no site).
+    pub kept: bool,
+}
+
+/// Where you are in a novel: the chapter, then the paragraph and the byte in it, as a book's place.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct NovelPlace {
+    pub chapter: u32,
+    #[serde(default)]
+    pub block: u32,
+    #[serde(default)]
+    pub byte: u32,
+    /// When it was kept (ms since the epoch): the newer of the phone's and the server's wins.
+    #[serde(default)]
+    pub at: i64,
+}
+
+/// `GET /v1/series/{id}/novel`: a series' novel, oldest chapter first.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NovelDetail {
+    pub series: i64,
+    pub title: String,
+    #[serde(default)]
+    pub author: Option<String>,
+    /// "completed", "ongoing" or "unknown".
+    pub status: String,
+    pub chapters: Vec<NovelChapter>,
+    #[serde(default)]
+    pub place: Option<NovelPlace>,
+}
+
+/// `GET /v1/series/{id}/novel/chapters/{n}`: a chapter's text, a paragraph each.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NovelText {
+    pub n: u32,
+    pub key: String,
+    pub name: String,
+    pub paras: Vec<String>,
+}
+
+/// `POST /v1/series/{id}/novel/progress`: where you are now, and chapters read (or unread) since.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct NovelProgress {
+    #[serde(default)]
+    pub place: Option<NovelPlace>,
+    #[serde(default)]
+    pub read: Vec<u32>,
+    #[serde(default)]
+    pub unread: Vec<u32>,
+}
+
+/// `POST /v1/series/{id}/novel/keep`: chapters the server should fetch in its own time, so the
+/// phone can save them: every unread one (`all`), or those numbered `from` to `to`.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct NovelKeep {
+    #[serde(default)]
+    pub all: bool,
+    #[serde(default)]
+    pub from: Option<u32>,
+    #[serde(default)]
+    pub to: Option<u32>,
+}
+
+/// A novel chapter's name as a row shows it: the site's own counter in front of it dropped
+/// ("c-1: Prologue: Start" → "Prologue: Start"), "Chapter 12: The Title" kept as it is.
+pub fn novel_chapter_name(raw: &str) -> String {
+    let s = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((head, rest)) = s.split_once(':') {
+        let h = head.trim().to_ascii_lowercase();
+        let counter = h.strip_prefix("c-").or_else(|| h.strip_prefix("c")).is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
+        if counter && !rest.trim().is_empty() {
+            return rest.trim().to_string();
+        }
+    }
+    s
+}
+
+/// The novel chapters to hold ready after the place: the next `ahead` unread ones from `from`
+/// on, by their place in the list. The server fetches these in its own time, the phone saves them.
+pub fn novel_ahead(chapters: &[NovelChapter], from: u32, ahead: usize) -> Vec<u32> {
+    chapters.iter().filter(|c| c.n >= from && !c.read).take(ahead).map(|c| c.n).collect()
+}
+
+/// Where reading goes on in a novel: the kept place's chapter when there is one, else the first
+/// unread chapter after the last one read, else the first chapter.
+pub fn novel_resume(d: &NovelDetail) -> u32 {
+    if let Some(p) = d.place
+        && (p.chapter as usize) < d.chapters.len()
+    {
+        return p.chapter;
+    }
+    let last_read = d.chapters.iter().rposition(|c| c.read);
+    match last_read {
+        Some(i) if i + 1 < d.chapters.len() => (i + 1) as u32,
+        Some(i) => i as u32,
+        None => 0,
+    }
+}
+
+#[cfg(test)]
+mod novel_tests {
+    use super::*;
+
+    fn ch(n: u32, read: bool) -> NovelChapter {
+        NovelChapter { n, key: format!("c{n}"), name: format!("Chapter {n}"), read, kept: false }
+    }
+
+    #[test]
+    fn a_chapter_name_loses_only_the_sites_counter() {
+        assert_eq!(novel_chapter_name("c-1: Prologue: Start"), "Prologue: Start");
+        assert_eq!(novel_chapter_name("Chapter 12:  The Title"), "Chapter 12: The Title");
+        assert_eq!(novel_chapter_name("c12:"), "c12:");
+        assert_eq!(novel_chapter_name("Chapter 3"), "Chapter 3");
+        assert_eq!(novel_chapter_name("Cat: A Story"), "Cat: A Story");
+    }
+
+    #[test]
+    fn the_chapters_ahead_are_the_next_unread_ones() {
+        let list: Vec<NovelChapter> = (0..10).map(|n| ch(n, n < 3 || n == 5)).collect();
+        assert_eq!(novel_ahead(&list, 3, 3), vec![3, 4, 6]);
+        assert_eq!(novel_ahead(&list, 8, 5), vec![8, 9], "no more than there are");
+        assert_eq!(novel_ahead(&list, 0, 0), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn reading_goes_on_where_it_stopped() {
+        let mut d = NovelDetail { series: 1, title: "T".into(), author: None, status: "completed".into(), chapters: (0..5).map(|n| ch(n, n < 2)).collect(), place: None };
+        assert_eq!(novel_resume(&d), 2, "after the last one read");
+        d.place = Some(NovelPlace { chapter: 1, block: 4, byte: 0, at: 9 });
+        assert_eq!(novel_resume(&d), 1, "the kept place wins");
+        d.place = Some(NovelPlace { chapter: 40, ..Default::default() });
+        assert_eq!(novel_resume(&d), 2, "a place past the list is not one");
+        d.place = None;
+        for c in &mut d.chapters {
+            c.read = true;
+        }
+        assert_eq!(novel_resume(&d), 4, "all read: the last");
+        d.chapters.clear();
+        assert_eq!(novel_resume(&d), 0);
+    }
+}

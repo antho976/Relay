@@ -26,7 +26,8 @@ use std::sync::Mutex;
 pub const DEFAULT_GAP_MS: i64 = 3_000;
 /// MangaDex asks clients for at most five requests a second; 1.5 s is well under it.
 /// AniList allows 90 requests a minute, 30 while it says it is degraded: one every 3 s is 20.
-const KNOWN_GAPS: [(&str, i64); 2] = [("MangaDex", 1_500), ("AniList", 3_000)];
+/// NovelFull publishes nothing: a chapter of text every 15 s, slower than a person turning pages.
+const KNOWN_GAPS: [(&str, i64); 3] = [("MangaDex", 1_500), ("AniList", 3_000), ("NovelFull", 15_000)];
 /// The longest the phone's request waits for a source's ceiling before it is told "busy".
 pub const FORE_MAX_WAIT_MS: i64 = 5_000;
 
@@ -74,6 +75,8 @@ impl Limits {
 ///   at 2 a second, 60 a minute, and 20 page lists a minute.
 /// - AniList publishes 90 a minute (30 while degraded): 1 a second, 20 a minute.
 /// - Webtoons.com publishes nothing and is read only for its list pages: 1 a second, 10 a minute.
+/// - NovelFull (`novel.rs`) publishes nothing and is asked for text alone, each chapter once for
+///   good: 10 a minute for its lists, 10 for chapters, and 400 background requests a day.
 /// - Every other site publishes nothing: 1 a second, 20 a minute for its pages and API, and a
 ///   steady 4 pictures a second (a chapter read as it comes, not downloaded first).
 pub fn limits_for(source: &str) -> Limits {
@@ -84,6 +87,7 @@ pub fn limits_for(source: &str) -> Limits {
         "mangadex" => Limits { api: Rate { per_sec: 2, per_min: 60 }, pages: Rate { per_sec: 1, per_min: 20 }, images: pics, back_per_day: 5_000 },
         "anilist" => Limits { api: Rate { per_sec: 1, per_min: 20 }, pages: Rate { per_sec: 1, per_min: 20 }, images: pics, back_per_day: 3_000 },
         "webtoons.com" => Limits { api: Rate { per_sec: 1, per_min: 10 }, pages: Rate { per_sec: 1, per_min: 20 }, images: pics, back_per_day: 1_000 },
+        "novelfull" => Limits { api: Rate { per_sec: 1, per_min: 10 }, pages: Rate { per_sec: 1, per_min: 10 }, images: pics, back_per_day: 400 },
         _ => Limits { api: Rate { per_sec: 1, per_min: 20 }, pages: Rate { per_sec: 1, per_min: 20 }, images: pics, back_per_day: 3_000 },
     }
 }
@@ -399,6 +403,11 @@ mod tests {
         assert!(60_000 / Budget::new(None).gap("MangaDex") < 5 * 60);
         let other = limits_for("Asura Scans");
         assert!(other.api.per_min <= 20 && other.images.per_sec <= 4);
+        // A novel site publishes nothing: slower than the comics' sites, and a day's share that
+        // a whole novel takes two days to pass.
+        let nf = limits_for("NovelFull");
+        assert!(nf.api.per_min <= 10 && nf.pages.per_min <= 10 && nf.back_per_day <= 400);
+        assert!(Budget::new(None).gap("NovelFull") >= 15_000, "a chapter every 15 s at most in the background");
     }
 
     #[test]
