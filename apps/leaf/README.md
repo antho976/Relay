@@ -92,6 +92,31 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
   the series' own list page says how many the app sells ahead ("Read 15 new episodes"), and a
   series whose newest is beyond every source's gets `paid` ("Chapters 9–23 are on Webtoon",
   with the link). No paid episode is ever fetched.
+- **A comic's novel** (`novel.rs`, 2026-12-07, a first build): the web novel a series was drawn
+  from, attached to that series. The server reads one novel site itself, as it reads Webtoon's
+  list pages: one request for a search (`GET /v1/novels/search?q=`, kept 10 minutes), two to
+  attach (`POST /v1/series/{id}/novel` with the result's link: the novel's page and its whole
+  chapter list), one per chapter, each fetched once and kept as text under
+  `<LEAF_DATA>/novels/<series>/`. A line of its own keeps `LEAF_NOVEL_AHEAD` (30) unread chapters
+  ahead of the place, one every 15 s at the fastest and 400 a day at most (`budget`'s "novelfull"
+  row); only the chapter being read is asked for at once (`?now=1`, else `202` while it is on its
+  way). The chapter list is read again at most once a day, and only for a novel still running.
+  `GET`/`DELETE /v1/series/{id}/novel`, `GET …/novel/chapters/{n}`, `POST …/novel/progress` (the
+  place, newer wins, and chapters read), `POST …/novel/keep` (a range or all, into the same line;
+  the phone has no key for it yet). Unfollowing removes the novel; a merge carries it over.
+  - The phone (`leaf-app/src/novel.rs`): Search has Comics | Novels under the field; a result
+    that names a series of yours has Add. A series' ⋯ has "Find its novel" (Search for its title,
+    whatever is picked goes to that series) or "Remove its novel". The series page gains a Novel
+    tab between Chapters and Readers also like: the chapters with Read / Continue, how many are
+    read and saved, and the bottom key reading on where you are. Chapters are read in the book
+    reader, one section a chapter, the novel as one scroll; the phone keeps the next 10 after the
+    place as text (`novels/<series>/t-<key>.json`), asked of the owner's server one at a time, so
+    they open offline. A chapter is read once you scroll on into the next. No highlights, notes
+    or in-book search in a novel, and no reading time counted.
+  - **Not working against the site yet**: on 2026-12-07 the site answered 403 to leaf-server's
+    client (ureq, HTTP/1.1) from the dev machine, for a search and for a novel's page, so no
+    chapter has been fetched end to end. The server takes a 403 as a rate limit and pauses its
+    line for an hour. See "Not done yet".
 - **App updates**: the server keeps the newest APK (`data/app/`, put there by
   `tools/publish-apk.sh <apk> <build> <version>`), `GET /v1/app/latest` and `/v1/app/apk`.
 - **The phone** (`native/crates/leaf-app`), three tabs (design 42, pages 12 to 14):
@@ -349,6 +374,12 @@ docker tag leaf-server:previous leaf-server:local && docker compose -f server/co
 - Find a series from a screenshot (`outputs/leaf-2026-11-28/features.md` #10): waits for a hand
   test of a reverse-image service's hit rate on real manhwa screenshots (and a key for it in the
   server's `.env`).
+- A comic's novel: the novel site refuses leaf-server's own client (403, 2026-12-07), so the
+  text has to come another way before this reads anything: a client the site accepts, the
+  FlareSolverr already in the compose (today only Suwayomi is handed it), or the owner's own
+  EPUB of the novel attached to the series. Also not built: a key on the phone to keep a whole
+  novel, novels in Downloads and in auto downloads, marking a novel's chapters read by hand,
+  highlights in a novel, and covers for novel results. Parsers are tested on made-up pages only.
 - leaf-server is tested by CI (`leaf.yml`) but not published as an image.
 - `paid` and `thumb` are read by the phone beside leaf-proto's `Series` and `Chapter`
   (`net::Extras`): leaf-server builds those structs field by field, so they gain the fields only

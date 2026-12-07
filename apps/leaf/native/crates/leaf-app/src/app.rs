@@ -646,6 +646,8 @@ pub struct App {
     recs_asked_ms: i64,
     /// "Readers also like", per series.
     pub also: HashMap<i64, Loaded<Vec<Rec>>>,
+    /// Series' novels: their chapters, the texts this phone holds, the search ([`crate::novel`]).
+    pub novels: crate::novel::Novels,
     /// Titles not added yet, by preview id ([`Preview`]).
     pub previews: HashMap<i64, Preview>,
     /// A preview being added (its id), and what follows once it is in.
@@ -783,6 +785,7 @@ impl App {
             recs: Loaded::default(),
             recs_asked_ms: 0,
             also: HashMap::new(),
+            novels: Default::default(),
             previews: HashMap::new(),
             adopting: None,
             pending: None,
@@ -1175,6 +1178,7 @@ impl App {
     fn close_book(&mut self) {
         if let Some(mut r) = self.book.take() {
             crate::book::close(self, &mut r);
+            self.novels.reading = None;
             self.immersive(false);
         }
     }
@@ -1793,6 +1797,7 @@ impl App {
         self.shelf.take();
         self.books_tick();
         self.smart_tick();
+        crate::novel::tick(self);
         let picked = crate::shelf::take_delivered();
         if !picked.is_empty() {
             let files = picked.into_iter().map(|(p, n)| (p, n, true)).collect();
@@ -1847,6 +1852,10 @@ impl App {
                                     None => self.watch.remove(&e.id),
                                 };
                                 self.more.insert(e.id, e.more);
+                                // Whether it has a novel is the server's to say, once it answers.
+                                if !cached || e.novel.is_some() {
+                                    self.novels.said(e.id, e.novel);
+                                }
                             }
                             let l = &mut self.library;
                             l.data = Some(list);
@@ -1909,6 +1918,9 @@ impl App {
                         };
                         if id > 0 {
                             self.more.insert(id, extras.more.clone());
+                            if !cached || extras.novel.is_some() {
+                                self.novels.said(id, extras.novel);
+                            }
                         }
                         for (c, has) in &extras.thumbs {
                             if *has {
@@ -1974,6 +1986,8 @@ impl App {
                             list.retain(|s| s.id != id);
                         }
                         self.series.remove(&id);
+                        self.novels.forget(id);
+                        let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, id));
                         self.st.series.busy = false;
                         if self.route() == &Route::Series(id) {
                             self.pop();
@@ -2020,6 +2034,10 @@ impl App {
                         }
                         self.series.remove(&other);
                         self.places.forget(other);
+                        // Its novel went to the one kept, on the server: asked for there anew.
+                        self.novels.forget(other);
+                        self.novels.forget(keep);
+                        let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, other));
                         self.toast(&format!("Made one: {title}"));
                         self.ask(Job::Library);
                         self.ask(Job::Series(keep));
@@ -2336,6 +2354,25 @@ impl App {
                     Ok(()) => {}
                     Err(f) => self.toast(&format!("Not changed: {}", lower_first(&f.words(&label)))),
                 },
+                Done::NovelSearch(q, r) => crate::novel::on_search(self, q, r, &label),
+                Done::Novel { series, cached, result, held } => crate::novel::on_detail(self, series, cached, result, held, &label),
+                Done::NovelAttached(series, url, r) => {
+                    let ok = r.is_ok();
+                    crate::novel::on_attached(self, series, &url, r, &label);
+                    if ok {
+                        // The library's copy on disk learns of it too.
+                        self.ask(Job::Library);
+                    }
+                }
+                Done::NovelDetached(series, r) => {
+                    let ok = r.is_ok();
+                    crate::novel::on_detached(self, series, r, &label);
+                    if ok {
+                        self.ask(Job::Library);
+                    }
+                }
+                Done::NovelText(series, n, r) => crate::novel::on_text(self, series, n, r, &label),
+                Done::NovelProgress(series, sent, r) => crate::novel::on_progress(self, series, sent, r),
                 Done::Also(id, r) => {
                     let l = self.also.entry(id).or_default();
                     l.loading = false;
@@ -2386,6 +2423,8 @@ impl App {
         self.series.remove(&id);
         self.paid.remove(&id);
         self.watch.remove(&id);
+        self.novels.forget(id);
+        let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, id));
         self.also.remove(&id);
         self.alternatives.remove(&id);
         let order = self.oldest_first.remove(&id);

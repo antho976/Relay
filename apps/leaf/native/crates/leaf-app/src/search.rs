@@ -54,6 +54,8 @@ pub struct State {
     pub suggest_due: Option<String>,
     /// Search what is in the field now, without waiting for typing to pause (words shared to Leaf).
     pub send_now: bool,
+    /// Novels instead of comics (the option under the field; [`crate::novel::search`]).
+    pub novels: bool,
 }
 
 /// One source's works joined to those shown: the same work (as the server tells works apart)
@@ -163,10 +165,15 @@ impl State {
     }
 }
 
-const TOP: f32 = 60.0;
+/// The field, then Comics | Novels under it.
+const TOP: f32 = crate::novel::SEARCH_TOP;
 const ROW_H: f32 = 108.0;
 
 pub fn draw(app: &mut App, dt: f32) -> bool {
+    // Novels: the same field, another list.
+    if app.st.search.novels {
+        return crate::novel::search(app, dt);
+    }
     // Opened: the field takes the keyboard at once.
     if app.fresh && app.st.search.asked.is_none() && app.focus.id.is_none() && app.server.is_some() && !app.shot {
         app.focus.id = Some("search");
@@ -438,6 +445,9 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 cx.focus.text.clear();
                 cx.host.keyboard(true, "", Kb::Text);
             }
+        }
+        if crate::novel::kind_option(&mut cx, top + 60.0, false) == Some(true) {
+            st.novels = true;
         }
     }
     st.query = query;

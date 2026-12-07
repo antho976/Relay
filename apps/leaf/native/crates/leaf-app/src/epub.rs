@@ -147,7 +147,7 @@ impl Doc {
     }
 
     /// Give every block its place in the book's characters.
-    fn count(&mut self) {
+    pub(crate) fn count(&mut self) {
         let mut at = 0u64;
         for s in &mut self.sections {
             for b in &mut s.blocks {

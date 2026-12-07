@@ -84,6 +84,10 @@ pub struct State {
     pub download: bool,
     /// Your rating's sheet.
     pub stars: bool,
+    /// The series' novel instead of Chapters ([`crate::novel`]).
+    pub novel: bool,
+    /// "Remove its novel?" is open.
+    pub novel_confirm: bool,
 }
 
 impl State {
@@ -103,11 +107,12 @@ impl State {
         self.info = false;
         self.download = false;
         self.stars = false;
+        self.novel_confirm = false;
         open
     }
 
     fn covered(&self) -> bool {
-        self.menu || self.confirm || self.shelf || self.alternatives || self.range || self.upto || self.info || self.download || self.stars || self.zoom.is_some()
+        self.menu || self.confirm || self.shelf || self.alternatives || self.range || self.upto || self.info || self.download || self.stars || self.novel_confirm || self.zoom.is_some()
     }
 }
 
@@ -198,6 +203,13 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         if !just_answered && !app.series.get(&id).is_some_and(|l| l.loading) {
             app.ask(Job::Series(id));
         }
+        // A novel just added to it: its page opens on the novel.
+        if app.novels.open_tab.take() == Some(id) {
+            app.st.series.novel = true;
+        }
+        if id > 0 && app.novels.has(id) {
+            app.ask(Job::Novel(id));
+        }
     }
     // A title not added yet: nothing here asks the server to change anything until it is added.
     let preview = id < 0;
@@ -211,7 +223,14 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let (loading, error) = (loaded.is_some_and(|l| l.loading), loaded.and_then(|l| l.error.clone()));
     // A preview kept from a moment ago is not "offline": a failed ask says so in words.
     let offline = !preview && (saved_only || loaded.is_some_and(|l| l.offline()));
-    let also_tab = app.st.series.also && !preview;
+    // Its novel, when it has one: a tab of its own beside Chapters.
+    let has_novel = !preview && app.novels.has(id);
+    let novel_tab = app.st.series.novel && has_novel;
+    if novel_tab && !app.novels.detail.contains_key(&id) && app.server.is_some() {
+        app.novels.detail.entry(id).or_default().loading = true;
+        app.ask(Job::Novel(id));
+    }
+    let also_tab = app.st.series.also && !preview && !novel_tab;
     if also_tab && !app.also.contains_key(&id) && app.server.is_some() {
         app.also.entry(id).or_default().loading = true;
         app.ask(Job::Also(id));
@@ -271,7 +290,9 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let mut sweep_rows: Vec<crate::sweep::Row> = Vec::new();
     let mut retry = false;
     let mut flip = false;
-    let mut set_also = None;
+    // The tab tapped: 0 Chapters, 1 Novel, 2 Readers also like.
+    let mut set_tab: Option<u8> = None;
+    let mut novel_act: Option<crate::novel::Act> = None;
     let mut open_info = false;
     let mut set_about: Option<bool> = None;
     let mut open_stars = false;
@@ -423,21 +444,32 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             // Chapters | Readers also like (a preview has its chapters only).
             let tt = Text::new(15.5, t::INK3).medium();
             let mut tabx = x0;
-            let tab_words: &[&str] = if preview { &["Chapters"] } else { &["Chapters", "Readers also like"] };
-            for (i, words) in tab_words.iter().enumerate() {
-                let on = (i == 1) == also_tab;
+            let tab_words: &[(&str, u8)] = if preview {
+                &[("Chapters", 0)]
+            } else if has_novel {
+                &[("Chapters", 0), ("Novel", 1), ("Readers also like", 2)]
+            } else {
+                &[("Chapters", 0), ("Readers also like", 2)]
+            };
+            let tab_on = if novel_tab { 1 } else if also_tab { 2 } else { 0 };
+            for (words, which) in tab_words.iter() {
+                let on = *which == tab_on;
                 let tw_ = cx.c.text(words, tabx, y + (42.0 - tt.lh()) / 2.0, if on { tt.color(t::INK).semi() } else { tt });
                 if on {
                     cx.c.rect(tabx, y + 40.0, tw_, 2.0, 1.0, t::ACCENT);
                 }
                 if !covered && selecting.is_none() && cx.tap(tabx - 12.0, y, tw_ + 24.0, 42.0) {
-                    set_also = Some(i == 1);
+                    set_tab = Some(*which);
                 }
                 tabx += tw_ + 24.0;
             }
             cx.c.rect(-1000.0, y + 42.0, WIDTH + 2000.0, 1.0, 0.0, t::LINE);
             y += 43.0;
-            if also_tab {
+            if novel_tab {
+                let (ny, a) = crate::novel::tab(&mut cx, &app.novels, id, y, covered, BAR_H);
+                y = ny;
+                novel_act = a;
+            } else if also_tab {
                 y += 14.0;
                 let title = d.series.title.as_str();
                 let line = format!("From AniList readers of {title}");
@@ -852,6 +884,15 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                     }
                 }
             }
+            // On its novel: where reading goes on in it.
+            None if novel_tab => {
+                if let Some((label, n)) = crate::novel::continue_key(&app.novels, id)
+                    && kit::primary(&mut cx, x0, ky, w, KEY_H, &label, None)
+                    && !covered
+                {
+                    novel_act = Some(crate::novel::Act::Open(n));
+                }
+            }
             None => {
                 if let Some(c) = &cont {
                     let label = c.label.replace("ch. ", "chapter ");
@@ -958,6 +999,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let on_shelf = series.as_ref().map_or(logic::Shelf::Plan, logic::shelf_of);
     let mut removed_panel: Option<i64> = None;
     let mut new_stars: Option<Option<u8>> = None;
+    let mut find_novel = false;
+    let mut drop_novel = false;
     if covered {
         kit::release(&mut cx, held);
         if let Some(z) = &mut st.zoom {
@@ -979,7 +1022,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             rec_act = crate::recs::sheet(&mut cx, &mut app.images, s, now);
         } else if st.menu {
             let shelf_words = format!("Shelf: {}", on_shelf.words());
-            match kit::menu_ending(&mut cx, top + 52.0, &["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, "Wrong series?", "Remove from My space"], true) {
+            let novel_words = if has_novel { "Remove its novel" } else { "Find its novel" };
+            match kit::menu_ending(&mut cx, top + 52.0, &["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, novel_words, "Wrong series?", "Remove from My space"], true) {
                 Some(0) => {
                     st.menu = false;
                     st.select = Some(BTreeSet::new());
@@ -1008,10 +1052,18 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 }
                 Some(6) => {
                     st.menu = false;
+                    if has_novel {
+                        st.novel_confirm = true;
+                    } else {
+                        find_novel = true;
+                    }
+                }
+                Some(7) => {
+                    st.menu = false;
                     st.alternatives = true;
                     ask_alternatives = true;
                 }
-                Some(7) => {
+                Some(8) => {
                     st.menu = false;
                     st.confirm = true;
                 }
@@ -1075,6 +1127,16 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 Some(None) => st.alternatives = false,
                 None => {}
             }
+        } else if st.novel_confirm {
+            // It can be found again, but its place and what was read of it are forgotten.
+            match kit::confirm(&mut cx, "Remove its novel?", "The novel leaves this series, with your place in it and its chapters on this phone. The comic stays as it is.", "Remove") {
+                Some(true) => {
+                    st.novel_confirm = false;
+                    drop_novel = true;
+                }
+                Some(false) => st.novel_confirm = false,
+                None => {}
+            }
         } else if st.confirm {
             let name = series.as_ref().map(|s| s.title.as_str()).unwrap_or("this series");
             let body = "It leaves My space, and your place in it is forgotten. Chapters downloaded to this phone stay until you delete them in Downloads. You can add it again from Search.";
@@ -1115,18 +1177,22 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             st.range_to = d.chapters.last().map(|c| logic::num(c.number)).unwrap_or_default();
         }
     }
-    if let Some(a) = set_also {
-        st.also = a;
+    if let Some(which) = set_tab {
+        st.novel = which == 1;
+        st.also = which == 2;
     }
     let waiting_alts = st.alternatives && app.alternatives.get(&id).is_some_and(|l| l.loading) || st.repinning;
     app.page_end(&pg, bottom);
+    if let Some(crate::novel::Act::Jump(hy)) = novel_act {
+        jump = Some(hy);
+    }
     if let Some(hy) = jump {
         let sc = app.scroll();
         sc.off = (hy - 240.0).clamp(0.0, sc.max.max(0.0));
     }
     // A long press and drag on the chapters selects (or lets go of) every one it passes; not while
     // Readers also like shows.
-    let swept = if also_tab {
+    let swept = if also_tab || novel_tab {
         false
     } else {
         let band = (app.canvas.inset_top + 56.0, app.canvas.h - app.canvas.inset_bottom - BAR_H);
@@ -1238,6 +1304,22 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 get_chapters(app, id, &get);
             }
         }
+    }
+    if find_novel {
+        crate::novel::find_for(app, id);
+    }
+    if drop_novel {
+        app.ask(Job::NovelDetach(id));
+    }
+    match novel_act.filter(|_| !covered) {
+        Some(crate::novel::Act::Open(n)) => {
+            crate::novel::open(app, id, n);
+            return true;
+        }
+        Some(crate::novel::Act::Retry) => {
+            app.novels.detail.remove(&id);
+        }
+        _ => {}
     }
     if retry {
         if also_tab {

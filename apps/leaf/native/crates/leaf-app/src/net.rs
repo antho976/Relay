@@ -400,6 +400,19 @@ pub enum Job {
     Lists,
     /// Every list kept as it is now (`POST /v1/lists`), with the edit's number.
     SaveLists(u64, Vec<leaf_proto::List>),
+    /// Novels with these words ([`crate::novel`]): one request of the server's to the novel site.
+    NovelSearch(String),
+    /// A series' novel: the copy on disk, then the server's, with what this phone holds of it.
+    Novel(i64),
+    /// This novel (its page, as the search gave it) becomes the series'.
+    NovelAttach(i64, String),
+    /// The series' novel goes, with its text.
+    NovelDetach(i64),
+    /// A chapter's text, kept on this phone: (series, chapter, its key, fetch it now when the
+    /// server doesn't hold it: the chapter being opened).
+    NovelText(i64, u32, String, bool),
+    /// Where you are in a series' novel, and the chapters read since.
+    NovelProgress(i64, leaf_proto::NovelProgress),
 }
 
 /// `GET /v1/server`: the last pass, the download line, the room chapters take and the backups.
@@ -448,6 +461,9 @@ pub struct SeriesExtra {
     /// Only Webtoon has it: whether you asked to hear when another source does (None: one does).
     #[serde(default)]
     pub watch: Option<bool>,
+    /// Its novel, when it has one: how long, how far ([`crate::novel`]).
+    #[serde(default)]
+    pub novel: Option<leaf_proto::NovelBrief>,
     #[serde(flatten)]
     pub more: More,
 }
@@ -487,12 +503,13 @@ pub struct Extras {
     pub watch: Option<bool>,
     pub thumbs: Vec<(i64, bool)>,
     pub more: More,
+    pub novel: Option<leaf_proto::NovelBrief>,
 }
 
 /// The extras of a `/v1/series/{id}` answer.
 pub fn detail_extras(bytes: &[u8]) -> Extras {
     let d: DetailExtra = serde_json::from_slice(bytes).unwrap_or_default();
-    Extras { paid: d.series.paid, watch: d.series.watch, thumbs: d.chapters.into_iter().map(|c| (c.id, c.thumb)).collect(), more: d.series.more }
+    Extras { paid: d.series.paid, watch: d.series.watch, thumbs: d.chapters.into_iter().map(|c| (c.id, c.thumb)).collect(), more: d.series.more, novel: d.series.novel }
 }
 
 /// Each series' paid episodes ahead, from a `/v1/library` answer.
@@ -527,6 +544,9 @@ impl Job {
                 | Job::Stars(..)
                 | Job::DiskCap(_)
                 | Job::SaveLists(..)
+                | Job::NovelAttach(..)
+                | Job::NovelDetach(_)
+                | Job::NovelProgress(..)
         )
     }
 }
@@ -583,6 +603,15 @@ pub enum Done {
     Lists { cached: bool, result: Result<Vec<leaf_proto::List>, Fail> },
     /// The edit's number, and the lists as the server kept them.
     SavedLists(u64, Result<Vec<leaf_proto::List>, Fail>),
+    NovelSearch(String, Result<Vec<leaf_proto::NovelHit>, Fail>),
+    /// A series' novel (None: it has none), and on the copy from disk what this phone holds:
+    /// the chapters whose text it has (their keys) and its own place.
+    Novel { series: i64, cached: bool, result: Result<Option<leaf_proto::NovelDetail>, Fail>, held: Option<(Vec<String>, crate::novel::Local)> },
+    NovelAttached(i64, String, Result<leaf_proto::NovelDetail, Fail>),
+    NovelDetached(i64, Result<(), Fail>),
+    /// A chapter's text: its paragraphs, on this phone now; None while the server fetches it.
+    NovelText(i64, u32, Result<Option<Vec<String>>, Fail>),
+    NovelProgress(i64, leaf_proto::NovelProgress, Result<(), Fail>),
 }
 
 impl Done {
@@ -598,7 +627,7 @@ impl Done {
         }
         match self {
             Done::Status(s, r) => server.filter(|mine| mine.base == s.base).and_then(|_| of(r)),
-            Done::Library { cached: true, .. } | Done::Series { cached: true, .. } | Done::Updates { cached: true, .. } | Done::Recs { cached: true, .. } | Done::Lists { cached: true, .. } => None,
+            Done::Library { cached: true, .. } | Done::Series { cached: true, .. } | Done::Updates { cached: true, .. } | Done::Recs { cached: true, .. } | Done::Lists { cached: true, .. } | Done::Novel { cached: true, .. } => None,
             Done::Library { result, .. } => of(result),
             Done::Series { result, .. } => of(result),
             Done::Search { result, .. } => of(result),
@@ -638,6 +667,12 @@ impl Done {
             Done::DiskCap(r) => of(r),
             Done::Lists { result, .. } => of(result),
             Done::SavedLists(_, r) => of(r),
+            Done::NovelSearch(_, r) => of(r),
+            Done::Novel { result, .. } => of(result),
+            Done::NovelAttached(_, _, r) => of(r),
+            Done::NovelDetached(_, r) => of(r),
+            Done::NovelText(_, _, r) => of(r),
+            Done::NovelProgress(_, _, r) => of(r),
         }
     }
 }
@@ -1212,6 +1247,83 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
         Job::RecTag(tag, less) => {
             let r = post_json(client, &server, "/v1/recs/tags", &RecTag { tag: tag.clone(), less }).map(|_| ());
             send(Done::RecTag(tag, less, r));
+        }
+        Job::NovelSearch(q) => {
+            let r = match &server {
+                Some(s) => client.json(s, &format!("/v1/novels/search?q={}", query_escape(&q))),
+                None => no_server(),
+            };
+            send(Done::NovelSearch(q, r));
+        }
+        Job::Novel(series) => {
+            // What this phone holds first: the list as it last was, its texts, its own place.
+            let file = crate::novel::detail_file(data, series);
+            let held = Some((crate::novel::held_keys(data, series), crate::novel::Local::read(data, series)));
+            match std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<leaf_proto::NovelDetail>(&b).ok()) {
+                Some(d) => send(Done::Novel { series, cached: true, result: Ok(Some(d)), held }),
+                None => send(Done::Novel { series, cached: true, result: Ok(None), held }),
+            }
+            let Some(s) = server else { return send(Done::Novel { series, cached: false, result: no_server(), held: None }) };
+            let r = match client.get(&s, &format!("/v1/series/{series}/novel")) {
+                Ok(b) => serde_json::from_slice::<leaf_proto::NovelDetail>(&b).map_err(|_| Fail::Garbled).map(|d| {
+                    let _ = std::fs::create_dir_all(crate::novel::dir(data, series));
+                    let _ = write_atomic(&file, &b);
+                    Some(d)
+                }),
+                // It has none (taken away from another phone): what was kept of it goes.
+                Err(Fail::Answer(404, _)) => {
+                    let _ = std::fs::remove_dir_all(crate::novel::dir(data, series));
+                    Ok(None)
+                }
+                Err(f) => Err(f),
+            };
+            send(Done::Novel { series, cached: false, result: r, held: None });
+        }
+        Job::NovelAttach(series, url) => {
+            let r = post_json(client, &server, &format!("/v1/series/{series}/novel"), &leaf_proto::NovelAttach { url: url.clone() }).and_then(|b| {
+                let d = serde_json::from_slice::<leaf_proto::NovelDetail>(&b).map_err(|_| Fail::Garbled)?;
+                // Another novel's texts (the series had one before) are not this one's.
+                let _ = std::fs::remove_dir_all(crate::novel::dir(data, series));
+                let _ = std::fs::create_dir_all(crate::novel::dir(data, series));
+                let _ = write_atomic(&crate::novel::detail_file(data, series), &b);
+                Ok(d)
+            });
+            send(Done::NovelAttached(series, url, r));
+        }
+        Job::NovelDetach(series) => {
+            let r = match &server {
+                Some(s) => client.delete(s, &format!("/v1/series/{series}/novel")).map(|_| ()),
+                None => no_server(),
+            };
+            if r.is_ok() {
+                let _ = std::fs::remove_dir_all(crate::novel::dir(data, series));
+            }
+            send(Done::NovelDetached(series, r));
+        }
+        Job::NovelText(series, n, key, now) => {
+            let Some(s) = &server else { return send(Done::NovelText(series, n, no_server())) };
+            let path = format!("/v1/series/{series}/novel/chapters/{n}{}", if now { "?now=1" } else { "" });
+            let r = client.get(s, &path).and_then(|b| {
+                // On its way: the server put it in its line (202).
+                if serde_json::from_slice::<serde_json::Value>(&b).ok().is_some_and(|v| v.get("waiting").is_some()) {
+                    return Ok(None);
+                }
+                let t = serde_json::from_slice::<leaf_proto::NovelText>(&b).map_err(|_| Fail::Garbled)?;
+                // The list changed under this phone: not the chapter it asked for.
+                if t.key != key {
+                    return Err(Fail::Answer(409, "the novel's chapters changed: open it again".into()));
+                }
+                let Some(file) = crate::novel::text_file(data, series, &key) else { return Err(Fail::Garbled) };
+                let _ = std::fs::create_dir_all(crate::novel::dir(data, series));
+                let kept = serde_json::to_vec(&crate::novel::Kept { name: t.name, paras: t.paras.clone() }).unwrap_or_default();
+                let _ = write_atomic(&file, &kept);
+                Ok(Some(t.paras))
+            });
+            send(Done::NovelText(series, n, r));
+        }
+        Job::NovelProgress(series, p) => {
+            let r = post_json(client, &server, &format!("/v1/series/{series}/novel/progress"), &p).map(|_| ());
+            send(Done::NovelProgress(series, p, r));
         }
         Job::Also(id) => {
             let r = match &server {

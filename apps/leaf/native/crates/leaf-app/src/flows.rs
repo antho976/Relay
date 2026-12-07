@@ -79,6 +79,9 @@ fn app_with(name: &str, n: i64, h_px: f32) -> (App, u64, PathBuf) {
     app.st.online.off = true;
     app.resize(1080.0, h_px, 0.0, 0.0);
     app.library.data = Some((1..=n).map(|i| series(i, &format!("Series {i}"))).collect());
+    // Home's Wrapped card leads the page in a month's first week: opened already here, so Home is
+    // laid out alike whatever day the tests run (three of them failed from the 1st to the 7th).
+    app.wrapped_seen = crate::wrapped_stats::offered(crate::shelf::day_of(crate::shelf::now_ms())).iter().map(|p| p.key()).collect();
     let mut t = 1_000_000_000;
     app.frame(t);
     t += 16_000_000;
@@ -3453,5 +3456,235 @@ fn on_mobile_data_auto_downloads_wait_in_line_and_yours_go_on() {
     assert_eq!(fake.hits("/v1/chapters/1002/pages/0"), 0, "an Auto downloads page fetched over mobile data");
     saver.set_wifi_wait(false);
     assert!(eventually(10.0, || saver.is_saved(1002)), "on Wi-Fi: {:?}", saver.state(1002));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A novel of `n` chapters for series 1, the first three read and the place in the fourth; the
+/// first six texts on this phone.
+fn novel(app: &mut App, n: u32) {
+    let chapters: Vec<leaf_proto::NovelChapter> = (0..n).map(|i| leaf_proto::NovelChapter { n: i, key: format!("c{i}"), name: format!("Chapter {}: Name", i + 1), read: i < 3, kept: i < 6 }).collect();
+    let _ = std::fs::create_dir_all(crate::novel::dir(&app.data, 1));
+    let mut held = Vec::new();
+    for c in chapters.iter().take(6) {
+        let paras: Vec<String> = (0..30).map(|k| format!("Paragraph {k} of {}. It runs long enough to fill a few lines of the column, as a paragraph of a story does.", c.name)).collect();
+        std::fs::write(crate::novel::text_file(&app.data, 1, &c.key).unwrap(), serde_json::to_vec(&crate::novel::Kept { name: c.name.clone(), paras }).unwrap()).unwrap();
+        held.push(c.key.clone());
+    }
+    let place = Some(leaf_proto::NovelPlace { chapter: 3, block: 0, byte: 0, at: 1 });
+    app.novels.seed(leaf_proto::NovelDetail { series: 1, title: "Series 1".into(), author: None, status: "completed".into(), chapters, place }, &held);
+}
+
+/// Where the series page's tab row starts, and the x of its second tab.
+fn second_tab(app: &mut App) -> (f32, f32) {
+    let head = crate::draw::Text::new(crate::theme::ty::UI, crate::theme::INK).semi().lh();
+    let y = first_row(app) - (43.0 + 14.0 + head + 12.0);
+    let w = app.canvas.measure("Chapters", crate::draw::Text::new(15.5, crate::theme::INK3).medium());
+    (crate::theme::PAD + w + 24.0 + 8.0, y + 20.0)
+}
+
+#[test]
+fn a_series_with_a_novel_has_a_novel_tab_and_its_bottom_key_reads_on_where_you_are() {
+    let (mut app, mut t, dir) = app("novel-tab");
+    app.series.insert(1, loaded(detail(1, 10)));
+    novel(&mut app, 40);
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    assert!(!app.st.series.novel, "the comic's chapters first");
+    let (x, y) = second_tab(&mut app);
+    tap(&mut app, &mut t, x, y);
+    assert!(app.st.series.novel && !app.st.series.also, "the second tab is the novel");
+    step(&mut app, &mut t);
+    // The bottom key takes its tap, not the row under it: the novel opens where you are.
+    let h = app.canvas.h;
+    tap(&mut app, &mut t, 60.0, h - (50.0 + 24.0) + 8.0 + 25.0);
+    assert_eq!(app.route(), &Route::Book);
+    assert_eq!(app.book.as_ref().and_then(|b| b.novel), Some(1));
+    assert_eq!(app.novels.reading, Some((1, 3)), "the fourth chapter, where the place is");
+    assert!(until(&mut app, &mut t, 5.0, |a| a.book.as_ref().is_some_and(|b| b.doc.is_some())), "the novel is read from this phone's files");
+    let doc = app.book.as_ref().unwrap().doc.clone().unwrap();
+    assert_eq!(doc.sections.len(), 40);
+    assert!(crate::novel::loaded(&doc, 3) && !crate::novel::loaded(&doc, 20));
+    drop(doc);
+    // A long press selects nothing: a novel takes no highlights.
+    let mid = app.canvas.h / 2.0;
+    hold(&mut app, &mut t, 120.0, mid);
+    assert!(app.book.as_ref().unwrap().sel.is_none());
+    // Back leads to the series, still on its novel.
+    assert!(app.back());
+    while app.route() == &Route::Book && app.back() {}
+    assert_eq!(app.route(), &Route::Series(1));
+    step(&mut app, &mut t);
+    assert!(app.st.series.novel);
+    // A row opens its own chapter.
+    let y0 = first_row(&app);
+    tap(&mut app, &mut t, 60.0, y0 + 20.0);
+    assert_eq!(app.route(), &Route::Book);
+    assert_eq!(app.novels.reading, Some((1, 0)), "the first row is the first chapter");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_series_without_a_novel_has_no_such_tab() {
+    let (mut app, mut t, dir) = app("novel-none");
+    app.series.insert(1, loaded(detail(1, 10)));
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    let (x, y) = second_tab(&mut app);
+    tap(&mut app, &mut t, x, y);
+    assert!(app.st.series.also && !app.st.series.novel, "the second tab is Readers also like");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_chapter_not_on_the_phone_fills_in_where_it_stands_when_its_text_comes() {
+    let (mut app, mut t, dir) = app("novel-fill");
+    app.series.insert(1, loaded(detail(1, 10)));
+    novel(&mut app, 40);
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    crate::novel::open(&mut app, 1, 20);
+    assert!(until(&mut app, &mut t, 5.0, |a| a.book.as_ref().is_some_and(|b| b.doc.is_some())));
+    step(&mut app, &mut t);
+    let words = |app: &App, s: usize| app.book.as_ref().unwrap().doc.as_ref().unwrap().sections[s].blocks.iter().map(|b| b.text.clone()).collect::<Vec<_>>();
+    assert_eq!(words(&app, 20), vec!["Chapter 21: Name", "This chapter is on its way."], "the one being read says so");
+    assert_eq!(words(&app, 21), vec!["Chapter 22: Name"], "the others are their names alone");
+    // It didn't come: said in its place, in words.
+    crate::novel::on_text(&mut app, 1, 20, Err(crate::net::Fail::Unreachable), "x");
+    step(&mut app, &mut t);
+    assert!(words(&app, 20)[1].starts_with("This chapter didn't come: you're offline"), "{:?}", words(&app, 20));
+    // Its text comes: set where the stand-in stood, the screen on its heading.
+    crate::novel::on_text(&mut app, 1, 20, Ok(Some(vec!["First.".into(), "Second.".into()])), "x");
+    step(&mut app, &mut t);
+    assert_eq!(words(&app, 20), vec!["Chapter 21: Name", "First.", "Second."]);
+    let r = app.book.as_ref().unwrap();
+    assert!(matches!(r.pos.item, crate::strip::Item::Head(20) | crate::strip::Item::Page(20, 0)), "{:?}", r.pos);
+    assert!(app.novels.of(1).unwrap().chapters[20].kept);
+    // A failure never takes a text's place.
+    crate::novel::on_text(&mut app, 1, 20, Err(crate::net::Fail::Unreachable), "x");
+    step(&mut app, &mut t);
+    assert_eq!(words(&app, 20).len(), 3);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn scrolling_on_into_the_next_chapter_finishes_the_one_before_and_a_jump_finishes_nothing() {
+    let (mut app, mut t, dir) = app("novel-read");
+    app.series.insert(1, loaded(detail(1, 10)));
+    novel(&mut app, 40);
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    crate::novel::open(&mut app, 1, 3);
+    assert!(until(&mut app, &mut t, 5.0, |a| a.book.as_ref().is_some_and(|b| b.doc.is_some())));
+    let doc = app.book.as_ref().unwrap().doc.clone().unwrap();
+    let at = |s: u32| crate::shelf::Place { section: s, block: 2, byte: 0 };
+    crate::novel::moved(&mut app, 1, at(3), &doc, false, false);
+    assert!(!app.novels.of(1).unwrap().chapters[3].read, "still in it");
+    crate::novel::moved(&mut app, 1, at(4), &doc, false, false);
+    let d = app.novels.of(1).unwrap();
+    assert!(d.chapters[3].read && !d.chapters[4].read, "the one scrolled out of is read");
+    assert_eq!(d.place.map(|p| (p.chapter, p.block)), Some((4, 2)), "and the place follows");
+    assert_eq!(app.novels.brief.get(&1).map(|b| b.read), Some(4));
+    // Through Contents to a far chapter: nothing in between is read.
+    crate::novel::moved(&mut app, 1, at(30), &doc, false, false);
+    let d = app.novels.of(1).unwrap();
+    assert!(!d.chapters[4].read && !d.chapters[29].read);
+    // What the server heard of is no longer this phone's to send.
+    crate::novel::on_progress(&mut app, 1, leaf_proto::NovelProgress { place: None, read: vec![3], unread: vec![] }, Ok(()));
+    drop(doc);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn search_has_a_novels_option_and_a_novel_added_opens_its_series_on_the_novel() {
+    let (mut app, mut t, dir) = app("novel-search");
+    nowhere(&mut app);
+    app.reset_to(Route::Search);
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    assert!(!app.st.search.novels);
+    // Under the field: Comics | Novels. The option is fixed chrome: it takes its own tap.
+    let oy = app.canvas.inset_top + 60.0 + 18.0;
+    tap(&mut app, &mut t, WIDTH * 0.75, oy);
+    assert!(app.st.search.novels, "Novels chosen");
+    step(&mut app, &mut t);
+    let hit = leaf_proto::NovelHit { title: "Series 1".into(), author: Some("A. Writer".into()), url: "/series-1.html".into(), latest: Some("Chapter 40: The End".into()), series: Some(1), attached: false };
+    app.novels.seed_search("series 1", vec![hit.clone(), leaf_proto::NovelHit { title: "Another".into(), series: None, url: "/another.html".into(), ..hit.clone() }]);
+    app.st.search.query = "series 1".into();
+    step(&mut app, &mut t);
+    // The first result is series 1's novel: its row adds it there (a test sends nothing).
+    let row = app.canvas.inset_top + crate::novel::SEARCH_TOP + 8.0 + 26.0 + 50.0;
+    tap(&mut app, &mut t, 200.0, row);
+    assert_eq!(app.novels.search.adding, Some((1, "/series-1.html".to_string())), "asked of the server, for series 1");
+    // A second tap while it is being added asks nothing more; a row no series of yours names
+    // adds nothing.
+    tap(&mut app, &mut t, 200.0, row + 108.0);
+    assert_eq!(app.novels.search.adding, Some((1, "/series-1.html".to_string())));
+    // The server's answer: its page opens on the Novel tab.
+    let chapters = (0..5).map(|i| leaf_proto::NovelChapter { n: i, key: format!("c{i}"), name: format!("Chapter {}", i + 1), read: false, kept: false }).collect();
+    let d = leaf_proto::NovelDetail { series: 1, title: "Series 1".into(), author: None, status: "completed".into(), chapters, place: None };
+    crate::novel::on_attached(&mut app, 1, "/series-1.html", Ok(d), "x");
+    assert_eq!(app.route(), &Route::Series(1));
+    app.series.insert(1, loaded(detail(1, 10)));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    assert!(app.st.series.novel, "on its novel");
+    assert_eq!(app.novels.search.adding, None);
+    assert_eq!(app.novels.brief.get(&1).map(|b| b.chapters), Some(5));
+    // Back in Search, Comics is one tap away and searches as before.
+    assert!(app.back());
+    assert_eq!(app.route(), &Route::Search);
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, WIDTH * 0.25, oy);
+    assert!(!app.st.search.novels);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_series_menu_finds_a_novel_or_removes_the_one_it_has_after_asking() {
+    let (mut app, mut t, dir) = app("novel-menu");
+    app.series.insert(1, loaded(detail(1, 10)));
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    // The menu's seventh item, under Shelf (items 44 tall from 6 under the menu's top).
+    let item = app.canvas.inset_top + 52.0 + 6.0 + 44.0 * 6.0 + 22.0;
+    app.st.series.menu = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 230.0, item);
+    assert!(!app.st.series.menu);
+    assert_eq!(app.route(), &Route::Search, "Find its novel: Search");
+    assert!(app.st.search.novels, "on Novels");
+    assert_eq!(app.st.search.query, "Series 1", "with the series' title typed");
+    assert_eq!(app.novels.search.target, Some(1), "and what is found is for this series");
+    // With a novel, the same item removes it, after asking.
+    assert!(app.back());
+    assert_eq!(app.route(), &Route::Series(1));
+    novel(&mut app, 40);
+    app.st.series.novel = true;
+    step(&mut app, &mut t);
+    app.st.series.menu = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 230.0, item);
+    assert!(app.st.series.novel_confirm, "Remove its novel asks first");
+    // The dialog holds the page: the bottom key under it opens nothing.
+    let h = app.canvas.h;
+    tap(&mut app, &mut t, 60.0, h - (50.0 + 24.0) + 8.0 + 25.0);
+    assert_eq!(app.route(), &Route::Series(1), "the key under the dialog took no tap");
+    // Down the dialog's right half to its Remove key.
+    app.st.series.novel_confirm = true;
+    step(&mut app, &mut t);
+    let mut y = h / 2.0;
+    while app.st.series.novel_confirm && y < h {
+        tap(&mut app, &mut t, WIDTH * 0.75, y);
+        y += 16.0;
+    }
+    assert!(!app.st.series.novel_confirm && y < h / 2.0 + 200.0, "Remove closed it");
+    assert_eq!(app.route(), &Route::Series(1));
+    // The server's answer: the novel is gone from the page.
+    crate::novel::on_detached(&mut app, 1, Ok(()), "x");
+    step(&mut app, &mut t);
+    assert!(!app.novels.has(1) && !app.st.series.novel);
     let _ = std::fs::remove_dir_all(dir);
 }
