@@ -294,6 +294,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         app.st.space.dupes = false;
     }
     let covered = app.st.space.covered();
+    // The Lists tab shows each list in its own order; taste is worked out only when one asks.
+    let lists_taste = if app.st.space.tab == LISTS && app.list_orders.values().any(|o| *o == logic::Order::Likely) { app.taste() } else { logic::Taste::default() };
     let pg = app.page_begin(dt, top_h);
     let mut cx = cx!(app);
     let held = if covered { kit::hold(&mut cx) } else { None };
@@ -724,6 +726,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                     None if s.updated_at > 0 => format!("Updated {}", logic::local_date(s.updated_at)),
                     None => format!("Added {}", logic::local_date(s.added_at)),
                 };
+
                 cx.c.text_fit(&updated, tx, ty0 + title_t.lh() + 5.0, tw, line_t);
                 if held_on(held_at, y, rh, cx.c.dy) {
                     cx.ui.swallow();
@@ -736,8 +739,14 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         }
         LISTS => {
             let all: Vec<Series> = app.library.data.clone().unwrap_or_default();
-            let lists = (app.lists.data.as_deref(), app.lists.loading && app.lists.data.is_none());
-            y = crate::lists::tab(&mut cx, &mut app.images, &lists, &all, &query, y, now, &mut list_act);
+            let of = crate::lists::TabOf {
+                lists: (app.lists.data.as_deref(), app.lists.loading && app.lists.data.is_none()),
+                library: &all,
+                orders: &app.list_orders,
+                taste: &lists_taste,
+                covered: covered || app.st.lists.sheet.is_some(),
+            };
+            y = crate::lists::tab(&mut cx, &mut app.images, &of, &query, y, now, &mut list_act);
         }
         _ => {
             // What is on this phone, from its own folder: no server needed.

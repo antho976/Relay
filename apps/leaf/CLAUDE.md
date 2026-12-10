@@ -228,10 +228,10 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
 - Your lists (the owner, 2026-11-26: "a wait list for the next series"; `lists.rs`, server
   `lists.rs`, `GET`/`POST /v1/lists` with the whole set, `leaf_proto::tidy_lists`): a name and
   series in your order. My space has a fifth tab, Lists, with every list, on Home or not; a list
-  put on Home is a rail of its own under Continue reading (its name opens it, a long press offers
-  Remove from Home). A series' ⋯ has "Add to list…"; a preview's ⋯ is that alone (it is added to
+  put on Home is a rail of its own under Continue reading (its name opens it, a long press opens
+  its edit sheet). A series' ⋯ has "Add to list…"; a preview's ⋯ is that alone (it is added to
   the library first, nothing more). A list's page: Add series (a picker of your library), a long
-  press for Move to top / Remove, ⋯ for Home, Rename, Delete. The sheets are drawn over any page
+  press for Move to top / Remove, ⋯ for Order, Home, Rename, Delete. The sheets are drawn over any page
   (`lists::draw_sheet`, as the update sheet). A merge carries a series' place on lists over; a
   series removed leaves them. The five tab names shrink a step only when they don't fit.
 - List kinds (the owner, 2026-12-10: "a next up where when you read a chapter or two it gets
@@ -250,6 +250,22 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   Lists tab. The reader's end offers your Next up list's first series before the old rule
   (`logic::next_listed`). A kind a newer build made reads as `Unknown` and behaves as plain: an
   unknown kind must never cost the lists.
+- A list's order and its edit sheet (the owner, 2026-12-10; `logic::Order`, `lists::Sheet::Edit`
+  and `Sheet::Order`): every list shows in Your order (the rule's own, for one that fills
+  itself), Most likely to like, Most chapters unread or Fewest chapters unread, from the key by
+  the count on its page (as Following's sort) or its edit sheet. One order per list, the same
+  on its page, in My space and on its Home rail; kept on this phone (`list_orders` in the
+  config, as the chapter order keys are), never sent, and your own order is never lost under
+  it. By chapters unread, a series with nothing left goes last either way. "Most likely to
+  like" is `logic::Taste`: your thumb for the series first, then how its genres have gone for
+  you (thumbs, how far you read each, dropped ones against), from the library alone. While
+  another order shows, a series held offers Remove only (Move to top would change nothing you
+  could see). A list held, in My space's Lists or by its name on Home, opens the edit sheet:
+  Open list, Add series, Order, Home, Rename, Kind, and Delete apart in the danger ink. Add
+  series is the list's last row (a plus where a cover would be), not a pill beside the count.
+  The reader's Next up reads your Next up list in its order; with no such list, Settings ›
+  Reading › Next up chooses Fewest unread (as it always was), Most unread or Likely to like
+  (`ReadPrefs::next_up`).
 - The progress line glides (the owner, 2026-12-10: "instead of skipping to pages from pages it
   could drag down fast"; `reader::Scrub`): the finger asks for a place in pages and parts of a
   page, the strip eases to it (`SCRUB_EASE`) and finishes the glide when let go. In pages, not

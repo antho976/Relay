@@ -677,7 +677,8 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     let server = Server { base: crate::logic::normalize_server(&base).map_err(|e| e.to_string())?, token: arg(args, "--token"), alt: None };
     let id = arg(args, "--id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
     // `--fake-lists "*Wait list=100,98;Weekend=23"`: lists on the shot's own copy (a * shows it on
-    // Home); `--list-sheet pick:ID|name|menu:ID|kind|kind:ID|row:LIST:ID` opens a list's sheet over the page.
+    // Home); `--list-sheet pick:ID|name|menu:ID|edit:ID|order:ID|kind|kind:ID|row:LIST:ID` opens a list's sheet
+    // over the page; `--list-order ID=likely|most|fewest` sets a list's order.
     if let Some(spec) = arg(args, "--fake-lists") {
         let lists = spec
             .split(';')
@@ -698,6 +699,10 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     if arg(args, "--fake-library").is_some() {
         app.st.online.off = true;
     }
+    if let Some((list, order)) = arg(args, "--list-order").as_deref().and_then(|v| v.split_once('=')) {
+        let order = serde_json::from_value(serde_json::Value::String(order.to_string())).unwrap_or_default();
+        app.list_orders.insert(list.parse().unwrap_or(1), order);
+    }
     if let Some(sheet) = arg(args, "--list-sheet") {
         let parts: Vec<&str> = sheet.split(':').collect();
         let n = |i: usize| parts.get(i).and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
@@ -705,7 +710,8 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             "pick" => crate::lists::Sheet::Pick(n(1), "This series".into()),
             "name" => crate::lists::Sheet::Name { rename: None, add: None },
             "menu" => crate::lists::Sheet::Menu(n(1)),
-            "home" => crate::lists::Sheet::Home(n(1)),
+            "home" | "edit" => crate::lists::Sheet::Edit(n(1)),
+            "order" => crate::lists::Sheet::Order(n(1)),
             "kind" => crate::lists::Sheet::Kind { add: None, of: parts.get(1).and_then(|v| v.parse::<i64>().ok()) },
             _ => crate::lists::Sheet::Row(n(1), n(2)),
         });
@@ -1151,7 +1157,7 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             settle(&mut app, &gfx, &mut clock, 30.0);
         }
         if let Some(list) = &app.library.data {
-            r.next_up = crate::logic::next_up(list, id, |s| crate::logic::in_space(s, false)).map(|(s, n)| (s.clone(), n));
+            r.next_up = crate::logic::next_up(list, id, |s| crate::logic::in_space(s, false), app.prefs.next_up, &app.taste()).map(|(s, n)| (s.clone(), n));
         }
         app.reader = Some(r);
         app.push(Route::Reader);

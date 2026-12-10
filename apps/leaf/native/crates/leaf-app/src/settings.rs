@@ -359,6 +359,23 @@ pub fn draw(cx: &mut Ctx, mut p: Parts, part: Part, x: f32, mut y: f32, w: f32, 
                 acts.push(Act::Save);
             }
             y += h;
+            // Which series the end of a chapter offers next (the owner, 2026-12-10).
+            {
+                const NEXT: [logic::Order; 3] = [logic::Order::Fewest, logic::Order::Most, logic::Order::Likely];
+                let tt = Text::new(ty::BODY, t::INK);
+                let st = Text::new(ty::CAPTION, t::INK3).line(1.4);
+                cx.c.text("Next up", x, y + 12.0, tt);
+                let sub = "The series the end of a chapter offers, when no Next up list of yours has one.";
+                let sub_h = cx.c.para(sub, x, y + 12.0 + tt.lh() + 4.0, w, st, 3);
+                let sy = y + 12.0 + tt.lh() + 4.0 + sub_h + 10.0;
+                let on = NEXT.iter().position(|o| *o == p.prefs.next_up).unwrap_or(0);
+                let words = NEXT.map(|o| o.short(false));
+                if let Some(i) = kit::segmented(cx, x, sy, w, &words, on) {
+                    p.prefs.next_up = NEXT[i];
+                    acts.push(Act::Save);
+                }
+                y = sy + 36.0 + 14.0;
+            }
             let (h, tap) = toggle_row(cx, x, y, w, "Dimmer and warmer at night", "In these hours the page keeps its own brightness and warmth: what you set in the reader at night.", p.prefs.night);
             if tap {
                 p.prefs.night = !p.prefs.night;

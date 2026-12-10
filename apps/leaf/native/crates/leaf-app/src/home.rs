@@ -265,6 +265,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     }
     let mut open_wrapped: Option<crate::wrapped_stats::Period> = None;
 
+    // Taste orders a list only when one on Home asks for it.
+    let lists_taste = if app.lists.data.iter().flatten().any(|l| l.home && app.list_order(l.id) == logic::Order::Likely) { app.taste() } else { logic::Taste::default() };
     let pg = app.page_begin(dt, TOP_H);
     let st = &mut app.st.home;
     let mut cx = cx!(app);
@@ -672,8 +674,9 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
     // Your lists put on Home, each a rail of its own (the owner, 2026-11-26).
     let mut list_act: Option<crate::lists::RailAct> = None;
     let pinned: Vec<leaf_proto::List> = app.lists.data.iter().flatten().filter(|l| l.home).cloned().collect();
+    // Each in the order asked of it (its key on its page, its sheet when its name is held).
     for l in &pinned {
-        let on: Vec<(Series, String)> = crate::lists::series_of(l, &all_series)
+        let on: Vec<(Series, String)> = crate::lists::in_order(l, &all_series, &app.list_orders, &lists_taste)
             .into_iter()
             .map(|s| (s.clone(), crate::lists::where_words(s, app.series.get(&s.id).and_then(|d| d.data.as_ref()))))
             .collect();

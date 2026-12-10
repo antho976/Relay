@@ -3389,6 +3389,108 @@ fn a_list_is_named_filled_ordered_and_put_on_home() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A list held opens its edit sheet (the owner, 2026-12-10: "list edit modal when holding it
+/// down"), and its order is chosen there or from the key on its page: kept by list, shown on its
+/// page, in My space and on Home alike, and read by the reader's Next up.
+#[test]
+fn a_list_held_opens_its_edit_sheet_and_shows_in_the_order_chosen() {
+    use crate::lists::Sheet;
+    use crate::logic::Order;
+    let (mut app, mut t, dir) = app("list-order");
+    // Series 1 has six chapters left, series 2 one, series 3 none.
+    for s in app.library.data.as_mut().unwrap() {
+        match s.id {
+            2 => (s.unread, s.read_upto) = (1, Some(9.0)),
+            3 => (s.unread, s.read_upto) = (0, Some(10.0)),
+            _ => {}
+        }
+    }
+    app.lists.data = Some(vec![leaf_proto::List { id: 1, name: "Wait list".into(), series: vec![1, 2, 3], home: true, ..Default::default() }]);
+    app.st.space.tab = crate::space::LISTS;
+    app.reset_to(Route::Space);
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    // Held, the list's row opens the sheet (found from below: nothing lies under the one row).
+    let mut y = 420.0;
+    while app.st.lists.sheet.is_none() && y > 200.0 {
+        hold(&mut app, &mut t, 200.0, y);
+        y -= 20.0;
+    }
+    assert_eq!((app.st.lists.sheet.clone(), app.route()), (Some(Sheet::Edit(1)), &Route::Space), "the row took no tap");
+    step(&mut app, &mut t);
+    // Seven rows: Open list, Add series, Order, Remove from Home, Rename, Kind, and Delete apart.
+    let top = app.canvas.h - (76.0 + 50.0 * 7.0 + 9.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 50.0 * 2.0 + 25.0);
+    assert_eq!(app.st.lists.sheet, Some(Sheet::Order(1)));
+    step(&mut app, &mut t);
+    let top = app.canvas.h - (76.0 + 52.0 * 4.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 52.0 * 3.0 + 26.0);
+    assert_eq!((app.list_order(1), app.st.lists.sheet.clone()), (Order::Fewest, None));
+    let shown = |app: &App| {
+        let (l, lib) = (app.lists.data.as_ref().unwrap()[0].clone(), app.library.data.clone().unwrap());
+        crate::lists::in_order(&l, &lib, &app.list_orders, &app.taste()).iter().map(|s| s.id).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&app), vec![2, 1, 3], "fewest first, the one read through last");
+    assert_eq!(app.lists.data.as_ref().unwrap()[0].series, vec![1, 2, 3], "your own order is not lost");
+    // The key by the count on its page opens the same sheet: most unread.
+    app.push(Route::List(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, WIDTH - 40.0, 60.0 + 8.0 + 20.0);
+    assert_eq!(app.st.lists.sheet, Some(Sheet::Order(1)));
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 52.0 * 2.0 + 26.0);
+    assert_eq!((app.list_order(1), shown(&app)), (Order::Most, vec![1, 2, 3]));
+    // While another order shows, a series held is not offered Move to top (it would do nothing
+    // you could see): Remove alone.
+    app.st.lists.sheet = Some(Sheet::Row(1, 2));
+    step(&mut app, &mut t);
+    let top = app.canvas.h - (76.0 + 52.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 26.0);
+    assert_eq!(app.lists.data.as_ref().unwrap()[0].series, vec![1, 3], "removed");
+    // On its page the sheet has no Open list; from ⋯ the order is offered too.
+    app.st.lists.sheet = Some(Sheet::Edit(1));
+    step(&mut app, &mut t);
+    let top = app.canvas.h - (76.0 + 50.0 * 6.0 + 9.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 50.0 + 25.0);
+    assert_eq!(app.st.lists.sheet, Some(Sheet::Order(1)));
+    crate::lists::close(&mut app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The reader's Next up reads the order: your Next up list's own, and Settings › Reading's for
+/// the rule when no list says.
+#[test]
+fn next_up_after_a_chapter_follows_the_order_asked_for() {
+    use crate::logic::Order;
+    let (mut app, mut t, dir) = app_with("next-order", 4, 2340.0);
+    for s in app.library.data.as_mut().unwrap() {
+        match s.id {
+            2 => (s.unread, s.read_upto) = (1, Some(9.0)),
+            3 => (s.unread, s.read_upto) = (3, Some(7.0)),
+            _ => {}
+        }
+    }
+    let next = |app: &mut App, t: &mut u64| {
+        let d = detail(1, 10);
+        app.open_chapter(&d, 0, 0);
+        step(app, t);
+        let n = app.reader.as_ref().and_then(|r| r.next_up.as_ref().map(|(s, _)| s.id));
+        app.pop();
+        step(app, t);
+        n
+    };
+    assert_eq!(next(&mut app, &mut t), Some(2), "the fewest left, as it always was");
+    app.prefs.next_up = Order::Most;
+    assert_eq!(next(&mut app, &mut t), Some(4), "six left, and read last");
+    // A Next up list of yours leads, in the order its key says.
+    app.lists.data = Some(vec![leaf_proto::List { id: 5, name: "Next up".into(), series: vec![4, 3, 2], kind: leaf_proto::ListKind::NextUp, ..Default::default() }]);
+    assert_eq!(next(&mut app, &mut t), Some(4));
+    app.set_list_order(5, Order::Fewest);
+    assert_eq!(next(&mut app, &mut t), Some(2));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_next_up_list_is_made_by_kind_and_lets_go_of_what_you_picked_up() {
     use leaf_proto::ListKind;

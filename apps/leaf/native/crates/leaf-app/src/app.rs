@@ -310,6 +310,9 @@ struct Config {
     /// How Following is sorted ([`crate::logic::FOLLOWING_SORTS`]).
     #[serde(default)]
     following_sort: u8,
+    /// The order each list shows its series in, where it is not its own ([`logic::Order`]).
+    #[serde(default)]
+    list_orders: Vec<(i64, logic::Order)>,
     /// Notifications were asked for once (the first bell turned on).
     #[serde(default)]
     asked_notifications: bool,
@@ -376,6 +379,9 @@ pub struct ReadPrefs {
     pub night_to: u16,
     pub night_dim: f32,
     pub night_warm: f32,
+    /// Which series the end of a chapter offers next, when no Next up list of yours says: the
+    /// fewest chapters unread (as it always was), the most, or what you'd most likely like.
+    pub next_up: logic::Order,
 }
 
 impl Default for ReadPrefs {
@@ -395,6 +401,7 @@ impl Default for ReadPrefs {
             night_to: 7 * 60,
             night_dim: 0.25,
             night_warm: 0.6,
+            next_up: logic::Order::Fewest,
         }
     }
 }
@@ -546,6 +553,8 @@ pub struct App {
     /// Series whose novel is listed newest first (the key on its Novel tab).
     pub novel_newest: HashSet<i64>,
     pub following_sort: u8,
+    /// The order asked of a list (its key by the count, its sheet), by list; absent: its own.
+    pub list_orders: HashMap<i64, logic::Order>,
     asked_notifications: bool,
     pub prefs: ReadPrefs,
     pub notify: crate::notices::Notify,
@@ -727,6 +736,7 @@ impl App {
             oldest_first: config.oldest_first.iter().copied().collect(),
             novel_newest: config.novel_newest.iter().copied().collect(),
             following_sort: config.following_sort.min(2),
+            list_orders: config.list_orders.iter().copied().collect(),
             asked_notifications: config.asked_notifications,
             prefs: {
                 let mut p = config.reading.clone();
@@ -933,8 +943,10 @@ impl App {
         if let Some(list) = &self.library.data {
             let downloaded = self.saver.series_ids();
             // Your own Next up list says what comes next; with none, the series nearest caught up.
-            r.next_up = logic::next_listed(self.lists.data.as_deref().unwrap_or(&[]), list, d.series.id)
-                .or_else(|| logic::next_up(list, d.series.id, |s| logic::in_space(s, downloaded.contains(&s.id))))
+            // Each in the order asked of it: the list's own key, Settings › Reading for the rest.
+            let taste = self.taste();
+            r.next_up = logic::next_listed(self.lists.data.as_deref().unwrap_or(&[]), list, d.series.id, |l| self.list_order(l), &taste)
+                .or_else(|| logic::next_up(list, d.series.id, |s| logic::in_space(s, downloaded.contains(&s.id)), self.prefs.next_up, &taste))
                 .map(|(s, n)| (s.clone(), n));
         }
         self.close_reader();
@@ -1401,11 +1413,14 @@ impl App {
         oldest.sort_unstable();
         let mut novel_newest: Vec<i64> = self.novel_newest.iter().copied().collect();
         novel_newest.sort_unstable();
+        let mut list_orders: Vec<(i64, logic::Order)> = self.list_orders.iter().map(|(k, v)| (*k, *v)).collect();
+        list_orders.sort_unstable_by_key(|(k, _)| *k);
         let config = Config {
             server: self.server.clone(),
             oldest_first: oldest,
             novel_newest,
             following_sort: self.following_sort,
+            list_orders,
             asked_notifications: self.asked_notifications,
             reading: self.prefs.clone(),
             notify: self.notify,
@@ -1701,6 +1716,28 @@ impl App {
             self.novel_newest.insert(id);
         }
         self.save_config();
+    }
+
+    /// The order a list shows its series in.
+    pub fn list_order(&self, list: i64) -> logic::Order {
+        self.list_orders.get(&list).copied().unwrap_or_default()
+    }
+
+    /// Keep a list's order (its own order keeps nothing).
+    pub fn set_list_order(&mut self, list: i64, order: logic::Order) {
+        let changed = if order == logic::Order::Own { self.list_orders.remove(&list).is_some() } else { self.list_orders.insert(list, order) != Some(order) };
+        if changed {
+            self.save_config();
+        }
+    }
+
+    /// What you seem to like, from the library as it stands ([`logic::Taste`]).
+    pub fn taste(&self) -> logic::Taste {
+        let none: &[String] = &[];
+        logic::Taste::of(self.library.data.iter().flatten().map(|s| {
+            let m = self.more.get(&s.id);
+            (s, m.and_then(|m| m.stars), m.map_or(none, |m| m.genres.as_slice()))
+        }))
     }
 
     pub fn set_following_sort(&mut self, by: u8) {
