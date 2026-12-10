@@ -423,6 +423,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 cx.c.rect(0.0, y, WIDTH, rh, 0.0, t::WASH);
             }
             collage(&mut cx, &mut app.images, &[s.id], 0.0, y, rh, 0.0, now);
+            kit::ended_tag(cx.c, 0.0, y, rh, &s.status);
             let tx = rh + 14.0;
             let done = logic::finished(s, d);
             let key = if done {
@@ -564,7 +565,7 @@ pub fn draw_add(app: &mut App, id: i64, dt: f32) -> bool {
         let ty0 = y + (rh - title_t.lh() - 3.0 - line_t.lh()) / 2.0;
         cx.c.text_fit(&s.title, tx, ty0, tw, title_t);
         let d = app.series.get(&s.id).and_then(|l| l.data.as_ref());
-        cx.c.text_fit(&where_words(s, d), tx, ty0 + title_t.lh() + 3.0, tw, line_t);
+        cx.c.text_fit(&logic::and_ended(where_words(s, d), &s.status), tx, ty0 + title_t.lh() + 3.0, tw, line_t);
         if cx.tap(0.0, y, WIDTH, rh) {
             toggle = Some(s.id);
         }
@@ -678,6 +679,7 @@ pub fn rail(
     for (s, words) in on {
         if x + side > -10.0 && x < WIDTH + 10.0 {
             collage(cx, im, &[s.id], x, y, side, COVER_R, now);
+            kit::ended_tag(cx.c, x, y, side, &s.status);
             if cx.pressed(x, y, side, cell_h) {
                 cx.c.rect(x, y, side, side, COVER_R, t::WASH);
             }

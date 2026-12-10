@@ -471,6 +471,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                         Some(n) => format!("Chapter {} · {n}", logic::num(u.number)),
                         None => format!("Chapter {}", logic::num(u.number)),
                     };
+                    // A chapter of a series that has ended since is its last: said.
+                    let line = logic::and_ended(line, series.iter().find(|s| s.id == u.series).map_or("", |s| s.status.as_str()));
                     cx.c.text_fit(&line, tx, ty0 + title_t.lh() + 4.0, room, line_t);
                     if held_on(held_at, y, rh, cx.c.dy) {
                         cx.ui.swallow();
@@ -552,6 +554,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 let (title, line, new, last, key, f, row_act, key_act) = match r {
                     Ok(s) => {
                         cover(&mut cx, &mut app.images, s, 0.0, y, cw, rh, 0.0, now);
+                        kit::ended_tag(cx.c, 0.0, y, rh, &s.status);
                         let line = logic::place_words(s, app.series.get(&s.id).and_then(|l| l.data.as_ref()));
                         // Progress that came with it but never read here: how much is left, not "Not started".
                         let last = match left {
@@ -703,6 +706,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 }
                 let cw = rh;
                 cover(&mut cx, &mut app.images, s, 0.0, y, cw, rh, 0.0, now);
+                kit::ended_tag(cx.c, 0.0, y, rh, &s.status);
                 if new_of[&s.id] > 0 {
                     new_tag(cx.c, 5.0, y + 5.0, "NEW");
                 }
@@ -819,6 +823,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 if let Some(key) = app.images.row(cx.c, of, now) {
                     cx.c.image_cover(&key, 0.0, y, cw, rh, 0.0, Rgba::WHITE);
                 }
+                kit::ended_tag(cx.c, 0.0, y, rh, series.iter().find(|s| s.id == g.series).map_or("", |s| s.status.as_str()));
                 let tx = cw + 14.0;
                 let right = if selecting.is_some() { WIDTH - PAD - 34.0 } else { WIDTH - PAD };
                 let tw = right - tx;

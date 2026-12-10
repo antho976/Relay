@@ -424,7 +424,12 @@ fn fake_library(app: &mut App) {
             title: title.to_string(),
             author: None,
             source: String::new(),
-            status: if i == 11 { "completed" } else { "ongoing" }.into(),
+            status: match i {
+                4 | 11 => "completed",
+                6 => "hiatus",
+                _ => "ongoing",
+            }
+            .into(),
             chapters: *chapters,
             read_upto: (*read > 0).then_some(*read as f64),
             unread: chapters - read,

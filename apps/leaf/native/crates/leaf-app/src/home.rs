@@ -645,6 +645,9 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 if new {
                     new_tag(cx.c, x + 6.0, y + 6.0, "NEW CHAPTER");
                 }
+                if let Item::Series(s) = it {
+                    kit::ended_tag(cx.c, x, y, side, &s.status);
+                }
                 // How far: the accent along the cover's foot.
                 if f > 0.0 {
                     cx.c.rect(x + 1.0, y + side - 4.0, side - 2.0, 3.0, 1.5, Rgba::hex(0x000000).a(0.55));

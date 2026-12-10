@@ -1125,6 +1125,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
             Some(n) => format!("{} · chapter {}", logic::left_words(*left), logic::num(n)),
             None => logic::left_words(*left),
         };
+        let line = logic::and_ended(line, &s.status);
         cx.c.text_fit(&line, tx, ty0 + title_t.lh() + 4.0, kx - 12.0 - tx, line_t);
         if !overlay_tap && !zoomed && cx.ui.tapped(0.0, ry, WIDTH, ch) {
             next = Some(s.id);

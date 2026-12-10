@@ -166,6 +166,17 @@ pub fn tag(c: &mut Canvas, x: f32, y: f32, words: &str) -> f32 {
     w
 }
 
+/// A cover's status, on its lower left: "Completed", "On hiatus" ([`crate::logic::ended_word`]),
+/// on the dark ground "Yours" has so it reads over any picture. `side`: the cover's height.
+pub fn ended_tag(c: &mut Canvas, x: f32, y: f32, side: f32, status: &str) {
+    let Some(words) = crate::logic::ended_word(status) else { return };
+    let tt = Text::new(10.5, t::INK).semi();
+    let w = c.measure(words, tt) + 12.0;
+    let ty0 = y + side - 20.0 - 8.0;
+    c.rect(x + 6.0, ty0, w, 20.0, 5.0, Rgba::hex(0x000000).a(0.72));
+    c.text(words, x + 12.0, ty0 + (20.0 - tt.lh()) / 2.0, tt);
+}
+
 // Text fields (Tally RS's, with the real keyboard)
 
 /// The keyboard a text field asks for: words, or a web address (no capitals, no suggestions:

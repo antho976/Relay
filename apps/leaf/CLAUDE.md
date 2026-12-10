@@ -266,6 +266,12 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   The reader's Next up reads your Next up list in its order; with no such list, Settings ›
   Reading › Next up chooses Fewest unread (as it always was), Most unread or Likely to like
   (`ReadPrefs::next_up`).
+- Completed, On hiatus and Cancelled are said wherever a comic is seen or chosen (the owner,
+  2026-12-10; `logic::ended_word`): a tag on the cover's lower left where covers are 88 or
+  more (`kit::ended_tag`: My space's rows, a list's rows, Home's rails, picks' rails), words
+  after the line where they are smaller (Search, the list picker, Updates, the reader's Next
+  up). Ongoing is not said: it is the usual case. Search results from sources carry no status
+  (`Candidate` has none), so they say nothing.
 - The progress line glides (the owner, 2026-12-10: "instead of skipping to pages from pages it
   could drag down fast"; `reader::Scrub`): the finger asks for a place in pages and parts of a
   page, the strip eases to it (`SCRUB_EASE`) and finishes the glide when let go. In pages, not

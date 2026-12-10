@@ -112,6 +112,27 @@ pub fn read_fraction(s: &Series) -> f32 {
     (s.chapters.saturating_sub(s.unread) as f32 / s.chapters as f32).clamp(0.0, 1.0)
 }
 
+/// A series that is not coming out any more, or not for now, in a word: said wherever a comic
+/// is seen or chosen (the owner, 2026-12-10). Nothing for one still coming out: that is the
+/// usual case, and saying it on every row would say nothing.
+pub fn ended_word(status: &str) -> Option<&'static str> {
+    match status {
+        "completed" => Some("Completed"),
+        "hiatus" => Some("On hiatus"),
+        "cancelled" => Some("Cancelled"),
+        _ => None,
+    }
+}
+
+/// `line` with [`ended_word`] after it: "Chapter 39 of 40 · Completed".
+pub fn and_ended(line: String, status: &str) -> String {
+    match ended_word(status) {
+        Some(w) if line.is_empty() => w.to_string(),
+        Some(w) => format!("{line} · {w}"),
+        None => line,
+    }
+}
+
 /// "Ongoing" from "ongoing"; nothing for "unknown".
 pub fn status_word(status: &str) -> Option<String> {
     match status {
@@ -1587,6 +1608,11 @@ mod tests {
         assert_eq!(num(12.5), "12.5");
         assert_eq!(status_word("completed").as_deref(), Some("Completed"));
         assert_eq!(status_word("unknown"), None);
+        // Said on rows and covers only when it is not simply coming out.
+        assert_eq!([ended_word("completed"), ended_word("hiatus"), ended_word("cancelled")], [Some("Completed"), Some("On hiatus"), Some("Cancelled")]);
+        assert_eq!((ended_word("ongoing"), ended_word("unknown"), ended_word("")), (None, None, None));
+        assert_eq!(and_ended("Chapter 39 of 40".into(), "completed"), "Chapter 39 of 40 · Completed");
+        assert_eq!((and_ended("Not started".into(), "ongoing"), and_ended(String::new(), "hiatus")), ("Not started".to_string(), "On hiatus".to_string()));
     }
 
     #[test]
