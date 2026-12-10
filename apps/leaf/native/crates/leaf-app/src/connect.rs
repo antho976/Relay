@@ -125,6 +125,7 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
     let mut connect = false;
     let mut open_library = false;
     let mut open_part = None;
+    let mut check_update = false;
     let mut auto = (part == Some(Part::Auto)).then(|| auto_view(app));
     let st = &mut app.st.connect;
     let mut cx = cx!(app);
@@ -188,10 +189,11 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
         }
     } else if part.is_none() {
         let on_phone = app.saver.all_saved().iter().map(|m| m.bytes).sum();
-        let ix = crate::settings::Index { label: &label, smart: app.prefs.smart, prefs: &app.prefs, notify: &app.notify, on_phone, status: &app.status, health: &app.health, server: &app.server_info, now_ms: crate::shelf::now_ms() };
-        let (end, open) = crate::settings::index(&mut cx, ix, x, y, w, app.now_ns);
+        let ix = crate::settings::Index { label: &label, smart: app.prefs.smart, prefs: &app.prefs, notify: &app.notify, on_phone, status: &app.status, health: &app.health, server: &app.server_info, now_ms: crate::shelf::now_ms(), checking: app.st.update.by_hand };
+        let (end, open, check) = crate::settings::index(&mut cx, ix, x, y, w, app.now_ns);
         y = end + 32.0;
         open_part = open;
+        check_update = check;
     } else if let Some(part) = part {
         let failed = match &st.result {
             Some(Err(why)) if !st.checking => Some(why.as_str()),
@@ -344,6 +346,9 @@ pub fn draw(app: &mut App, dt: f32, part: Option<Part>) -> bool {
     }
     if open_library {
         app.reset_to(Route::Home);
+    }
+    if check_update {
+        crate::update::check_now(app);
     }
     if let Some(p) = open_part {
         app.push(Route::Setting(p));

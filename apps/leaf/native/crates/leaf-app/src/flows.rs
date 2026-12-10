@@ -3210,7 +3210,7 @@ fn downloads_and_a_series_downloads_select_by_sweeping_too() {
 }
 
 #[test]
-fn a_newer_app_is_asked_for_on_coming_back_at_most_every_quarter_hour() {
+fn a_newer_app_is_asked_for_on_coming_back_at_most_once_a_minute() {
     let (mut app, mut t, dir) = app("update-check");
     nowhere(&mut app);
     app.shot = false;
@@ -3218,18 +3218,70 @@ fn a_newer_app_is_asked_for_on_coming_back_at_most_every_quarter_hour() {
     app.resumed();
     let first = app.update_checked_ms;
     assert!(first > 0, "back to the front: asked");
-    step(&mut app, &mut t);
-    app.update_checked_ms = first - 14 * 60_000;
+    app.update_checked_ms = first - 59_000;
     app.resumed();
-    assert_eq!(app.update_checked_ms, first - 14 * 60_000, "14 minutes after: not again");
-    app.update_checked_ms = first - 15 * 60_000;
+    assert_eq!(app.update_checked_ms, first - 59_000, "59 seconds after: not again");
+    app.update_checked_ms = first - 60_000;
     app.resumed();
-    assert!(app.update_checked_ms >= first, "a quarter of an hour after: asked again");
+    assert!(app.update_checked_ms >= first, "a minute after: asked again");
     // Opening the app (Home's first frame) asks too.
     app.update_checked_ms = 0;
     app.reset_to(Route::Home);
     step(&mut app, &mut t);
     assert!(app.update_checked_ms > 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn opening_the_app_asks_for_a_newer_one_however_lately_it_asked() {
+    // The time of the last ask isn't kept: a config that holds one (an older build wrote it) is
+    // read without it, and the first Home of a run asks.
+    let (mut app, mut t, dir) = app("update-open");
+    nowhere(&mut app);
+    app.shot = false;
+    assert_eq!(app.update_checked_ms, 0, "a new run has asked nothing yet");
+    app.reset_to(Route::Home);
+    step(&mut app, &mut t);
+    assert!(app.update_checked_ms > 0, "opened: asked");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn settings_checks_for_an_update_by_hand_and_says_how_it_went() {
+    let (mut app, mut t, dir) = app("update-hand");
+    nowhere(&mut app);
+    let latest = |build| leaf_proto::AppLatest { build, version: String::new(), size: 18_000_000, sha256: String::new(), made_at: 0 };
+    // An ask the app made by itself says nothing when there is nothing newer.
+    crate::update::answered(&mut app, Ok(None));
+    assert_eq!(app.toast_words(), None);
+    // The key under Settings' rows (no build line in a build without a number): asked at once,
+    // and with no server there, said so.
+    app.push(Route::Connect);
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    let top = app.canvas.inset_top + 56.0 + 8.0;
+    let key = top + 72.0 + 26.0 + 26.0 + 4.0 * 56.0 + 6.0 + 26.0 + 26.0 + 3.0 * 56.0 + 4.0 + 26.0 + 14.0;
+    app.update_checked_ms = crate::shelf::now_ms();
+    tap(&mut app, &mut t, WIDTH / 2.0, key + 20.0);
+    assert!(app.st.update.by_hand, "the key asks, however lately the app asked");
+    assert!(until(&mut app, &mut t, 10.0, |a| !a.st.update.by_hand));
+    assert!(app.toast_words().is_some_and(|w| w.starts_with("Can't reach your server")), "{:?}", app.toast_words());
+    assert_eq!(app.update_checked_ms, 0, "no answer: the next return to the front asks again");
+    assert_eq!(app.route(), &Route::Connect);
+    // Nothing newer: said in a word, no sheet.
+    app.st.update.by_hand = true;
+    crate::update::answered(&mut app, Ok(Some(latest(crate::update::BUILD))));
+    assert!(!app.st.update.by_hand && !app.st.update.open);
+    assert_eq!(app.toast_words(), Some("You have the newest Leaf"));
+    // A build put off with Later is offered again when asked for by hand, not otherwise.
+    let build = crate::update::BUILD + 1;
+    app.update_later = Some((build, crate::shelf::now_ms() + 3_600_000));
+    crate::update::answered(&mut app, Ok(Some(latest(build))));
+    assert!(!app.st.update.open, "put off: not offered by itself");
+    app.st.update.by_hand = true;
+    crate::update::answered(&mut app, Ok(Some(latest(build))));
+    assert!(app.st.update.open, "asked for by hand: offered");
+    assert!(app.update_later.is_none());
     let _ = std::fs::remove_dir_all(dir);
 }
 

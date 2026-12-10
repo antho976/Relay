@@ -320,9 +320,6 @@ struct Config {
     updates_all: bool,
     #[serde(default)]
     backup: Option<BackupInfo>,
-    /// When the server was last asked for a newer app (ms).
-    #[serde(default)]
-    update_checked_ms: i64,
     /// The last copy of the books this phone made on the server ([`crate::booksync`]).
     #[serde(default)]
     books_copied: crate::booksync::Copied,
@@ -792,7 +789,8 @@ impl App {
             previews: HashMap::new(),
             adopting: None,
             pending: None,
-            update_checked_ms: config.update_checked_ms,
+            // Not kept between runs: opening the app always asks.
+            update_checked_ms: 0,
             update_later: config.update_later,
             toast: None,
             toast_undo: None,
@@ -967,7 +965,7 @@ impl App {
         self.keep_place();
     }
 
-    /// The app came back to the front: a newer app is asked for (at most every 15 minutes), and,
+    /// The app came back to the front: a newer app is asked for (at most once a minute), and,
     /// out of reach before, the server is tried again at once.
     pub fn resumed(&mut self) {
         self.back = true;
@@ -1404,7 +1402,6 @@ impl App {
             notify: self.notify,
             updates_all: self.updates_all,
             backup: self.backup.clone(),
-            update_checked_ms: self.update_checked_ms,
             update_later: self.update_later,
             books_copied: self.books_copied,
             searches: self.searches.clone(),
@@ -1537,15 +1534,16 @@ impl App {
         self.ask(Job::Recs(now));
     }
 
-    /// Ask whether the server holds a newer app: when the app opens and whenever it comes back to
-    /// the front ([`App::resumed`]), at most every [`crate::update::CHECK_EVERY_MS`].
+    /// Ask whether the server holds a newer app: every time the app opens (the time of the last
+    /// ask isn't kept between runs) and whenever it comes back to the front ([`App::resumed`]), at
+    /// most every [`crate::update::CHECK_EVERY_MS`]. Settings asks by hand
+    /// ([`crate::update::check_now`]).
     pub fn check_update(&mut self) {
         let ms = crate::shelf::now_ms();
         if self.shot || self.server.is_none() || !crate::update::due(self.update_checked_ms, ms) {
             return;
         }
         self.update_checked_ms = ms;
-        self.save_config();
         self.ask(Job::AppLatest);
     }
 
@@ -2440,11 +2438,7 @@ impl App {
                         Err(f) => l.error = Some(f.words(&label)),
                     }
                 }
-                Done::AppLatest(r) => match r {
-                    Ok(Some(l)) => crate::update::offered(self, l),
-                    Ok(None) => {}
-                    Err(f) => self.host.log(&format!("app update: {}", f.words(&label))),
-                },
+                Done::AppLatest(r) => crate::update::answered(self, r.map_err(|f| f.words(&label))),
                 Done::Repinned(id, r) => {
                     self.st.series.repinning = false;
                     match r {

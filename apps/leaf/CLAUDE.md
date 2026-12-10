@@ -275,8 +275,12 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   and calls `App::sweep_rows` after `page_end`; `flows.rs` tests each list.
 - Long presses are timed on the frames' clock (`Ui::begin_frame` stamps the touch), so tests pass
   time in rather than sleep.
-- The app asks for a newer build when it opens and whenever it comes back to the front, at most
-  every 15 minutes (`update::due`); Later still hides that build for a day (2026-11-23).
+- The app asks for a newer build every time it opens (the time of the last ask is not kept
+  between runs) and whenever it comes back to the front, at most once a minute (`update::due`;
+  it was 15 minutes, and the owner reopened Leaf after a publish and saw nothing, 2026-12-10).
+  Settings ends with "Check for updates" under the build (`update::check_now`): it asks at once,
+  offers a build put off with Later again, and says "You have the newest Leaf" or why the server
+  didn't answer; asks the app makes by itself stay silent. Later still hides a build for a day.
 - Webtoon (2026-11-23): a series' paid row ("Chapters 9–23 are on Webtoon (paid)") is cut at send
   time to what the series has (`webtoon::still_paid`), so a chapter another source brings drops out
   of it at once; each Webtoon list page is read at most once a day (`wt:{url}`). A search result

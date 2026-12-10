@@ -198,8 +198,8 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
     My space".
   - **App updates** (`update.rs`): the app knows its build (`LEAF_BUILD`, the commit count
     `tools/build-lib.sh` builds at; Gradle's `versionCode` is the same number, `versionName`
-    "0.<build>"). When it opens and whenever it comes back to the front, at most every 15
-    minutes, it asks `/v1/app/latest`; a newer build is
+    "0.<build>"). Every time it opens, and whenever it comes back to the front (at most once a
+    minute), it asks `/v1/app/latest`, and Settings' "Check for updates" asks by hand; a newer build is
     offered in a sheet, "Leaf 0.N is ready · 18 MB", Update or Later (Later hides that build for a
     day). Update downloads `/v1/app/apk` into the cache on a thread, checks its SHA-256, and hands
     it to Android's installer through `LeafActivity` (a FileProvider link); when Leaf may not

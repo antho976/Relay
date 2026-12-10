@@ -689,12 +689,15 @@ pub struct Index<'a> {
     pub health: &'a Loaded<Vec<SourceHealth>>,
     pub server: &'a Loaded<crate::net::ServerInfo>,
     pub now_ms: i64,
+    /// "Check for updates" was tapped and the server hasn't answered yet.
+    pub checking: bool,
 }
 
-/// The index: the server on a card, the groups of rows, the build. Returns where it ends and the
-/// page tapped.
-pub fn index(cx: &mut Ctx, ix: Index, x: f32, mut y: f32, w: f32, now_ns: u64) -> (f32, Option<Part>) {
+/// The index: the server on a card, the groups of rows, the build and "Check for updates".
+/// Returns where it ends, the page tapped, and whether the check was asked for.
+pub fn index(cx: &mut Ctx, ix: Index, x: f32, mut y: f32, w: f32, now_ns: u64) -> (f32, Option<Part>, bool) {
     let mut open = None;
+    let mut check = false;
     // The server, as an account would be: where it is and how it answered.
     let tt = Text::new(ty::BODY, t::INK).semi();
     let lt = Text::new(ty::CAPTION, t::INK3);
@@ -767,7 +770,20 @@ pub fn index(cx: &mut Ctx, ix: Index, x: f32, mut y: f32, w: f32, now_ns: u64) -
         cx.c.text(&build, x + w / 2.0, y, Text::new(ty::CAPTION, t::INK3).center());
         y += Text::new(ty::CAPTION, t::INK3).lh();
     }
-    (y, open)
+    // Asking for a newer one by hand (the app asks by itself when it opens and comes back): a
+    // small quiet key under the build. While the server is asked it says so and takes no tap.
+    y += 14.0;
+    let (kw, kh) = (190.0_f32.min(w), 40.0);
+    let kx = x + (w - kw) / 2.0;
+    if ix.checking {
+        cx.c.rect(kx, y, kw, kh, t::KEY_R, t::S2);
+        let kt = Text::new(ty::BODY, t::INK3).semi().center();
+        cx.c.text("Asking your server", kx + kw / 2.0, y + (kh - kt.lh()) / 2.0, kt);
+    } else if kit::plain(cx, kx, y, kw, kh, "Check for updates", None) {
+        check = true;
+    }
+    y += kh;
+    (y, open, check)
 }
 
 /// The one reading a row shows at its right: how the sources are doing, whether AniList is
