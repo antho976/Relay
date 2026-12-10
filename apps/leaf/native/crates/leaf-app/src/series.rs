@@ -129,19 +129,41 @@ pub fn shelf_sheet(cx: &mut kit::Ctx, title: &str, on: logic::Shelf) -> Option<O
     }
 }
 
-/// Your rating: Some(Some(stars)) picked, Some(None) cleared, None still open; a tap outside is
-/// Some(Some(current)).
-fn stars_sheet(cx: &mut kit::Ctx, title: &str, on: Option<u8>) -> Option<Option<u8>> {
-    let words = ["5 stars", "4 stars", "3 stars", "2 stars", "1 star"];
-    let mut items: Vec<(&str, bool)> = words.iter().enumerate().map(|(i, w)| (*w, on == Some(5 - i as u8))).collect();
-    if on.is_some() {
-        items.push(("No rating", false));
+/// Your rating, three thumbs in a row (down, up, two up): Some(Some(thumb)) picked, Some(None)
+/// taken back (a tap on the one that is on), None still open; a tap outside is Some(current).
+fn thumbs_sheet(cx: &mut kit::Ctx, title: &str, on: Option<logic::Thumb>) -> Option<Option<logic::Thumb>> {
+    let (kh, gap) = (84.0, 10.0);
+    let (top, outside) = kit::sheet(cx, 76.0 + 6.0 + kh + 20.0);
+    if outside {
+        return Some(on);
     }
-    match kit::choices(cx, title, Some("Yours alone: picks lean on it, one or two stars lead none"), &items)? {
-        i if i < 5 => Some(Some(5 - i as u8)),
-        5 => Some(None),
-        _ => Some(on),
+    let x = PAD + 4.0;
+    let w = WIDTH - 2.0 * x;
+    cx.c.text_fit(title, x, top + 26.0, w, Text::new(ty::SECTION, t::INK).semi());
+    cx.c.text_fit("Yours alone. Your picks lean on it.", x, top + 50.0, w, Text::new(ty::CAPTION, t::INK3));
+    let kw = (w - 2.0 * gap) / 3.0;
+    let ky = top + 76.0 + 6.0;
+    let mut out = None;
+    for (i, th) in logic::Thumb::ALL.into_iter().enumerate() {
+        let kx = x + i as f32 * (kw + gap);
+        let is_on = on == Some(th);
+        let ground = if cx.pressed(kx, ky, kw, kh) {
+            t::S3
+        } else if is_on {
+            t::ACCENT_DIM
+        } else {
+            t::S2
+        };
+        cx.c.rect(kx, ky, kw, kh, t::KEY_R, ground);
+        cx.c.icon(th.glyph(), kx + kw / 2.0, ky + 32.0, 28.0, if is_on { t::ACCENT } else { t::INK });
+        let lt = Text::new(13.0, if is_on { t::INK } else { t::INK2 }).medium().center();
+        cx.c.text(th.words(), kx + kw / 2.0, ky + 56.0, lt);
+        if cx.tap(kx, ky, kw, kh) {
+            out = Some(if is_on { None } else { Some(th) });
+        }
     }
+    cx.ui.tap = None;
+    out
 }
 
 /// The pictures saved from a series: a row of them under its story.
@@ -324,9 +346,10 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         if s.shelf.is_some() {
             items.push((None, logic::shelf_of(s).words().to_string(), false));
         }
-        // Yours, after the source's: "You gave 4", or "Rate" (a tap on the line opens the sheet).
+        // Yours, after the source's: your thumb and its words ("You like it"), or "Rate" (a tap
+        // on the line opens the sheet).
         let rate = id > 0 && !preview;
-        let mine = extra.as_ref().and_then(|m| m.stars);
+        let mine = logic::Thumb::of(extra.as_ref().and_then(|m| m.stars));
         let line_y = y;
         if !items.is_empty() || rate {
             let mut mx = x0;
@@ -342,17 +365,23 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             }
             if rate {
                 let (words, tt) = match mine {
-                    Some(n) => (format!("You gave {n}"), Text::new(14.0, t::INK).semi()),
-                    None => ("Rate".to_string(), Text::new(14.0, t::ACCENT).semi()),
+                    Some(th) => (th.said(), Text::new(14.0, t::INK).semi()),
+                    None => ("Rate", Text::new(14.0, t::ACCENT).semi()),
                 };
-                let ww = 18.0 + cx.c.measure(&words, tt);
+                let ww = 20.0 + cx.c.measure(words, tt);
                 // A line too full puts yours under it.
                 if mx + ww > x0 + w && mx > x0 {
                     mx = x0;
                     y += lh + 6.0;
                 }
-                cx.c.icon("star", mx + 7.0, y + tt.lh() / 2.0, 14.0, if mine.is_some() { t::ACCENT } else { t::INK3 });
-                cx.c.text(&words, mx + 18.0, y, tt);
+                // A thumb down is said quietly: the accent is for what you like.
+                let ink = match mine {
+                    Some(logic::Thumb::Down) => t::INK2,
+                    Some(_) => t::ACCENT,
+                    None => t::INK3,
+                };
+                cx.c.icon(mine.map_or("thumb-up", logic::Thumb::glyph), mx + 8.0, y + tt.lh() / 2.0, 16.0, ink);
+                cx.c.text(words, mx + 20.0, y, tt);
             }
             y += lh;
             if rate && !covered && cx.tap(x0 - 8.0, line_y - 10.0, w + 16.0, y - line_y + 20.0) {
@@ -1018,10 +1047,12 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             }
         } else if st.stars {
             let title = series.as_ref().map_or("This series", |s| s.title.as_str());
-            if let Some(picked) = stars_sheet(&mut cx, title, extra.as_ref().and_then(|m| m.stars)) {
+            let on = logic::Thumb::of(extra.as_ref().and_then(|m| m.stars));
+            if let Some(picked) = thumbs_sheet(&mut cx, title, on) {
                 st.stars = false;
-                if picked != extra.as_ref().and_then(|m| m.stars) {
-                    new_stars = Some(picked);
+                // Stars given before stay as they are until another thumb is chosen.
+                if picked != on {
+                    new_stars = Some(picked.map(logic::Thumb::stars));
                 }
             }
         } else if let Some(s) = &app.st.recs.sheet {

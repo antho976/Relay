@@ -1081,6 +1081,17 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
                 app.ask(crate::net::Job::Alternatives(id));
             }
             "info" => st.info = true,
+            // `--sheet rate` (`--thumb down|up|love` for one given already).
+            "rate" => {
+                st.stars = true;
+                let stars = match arg(args, "--thumb").as_deref() {
+                    Some("down") => Some(1),
+                    Some("up") => Some(4),
+                    Some("love") => Some(5),
+                    _ => None,
+                };
+                app.more.entry(id).or_default().stars = stars;
+            }
             "zoom" => st.zoom = Some(crate::zoom::Zoom::new(crate::images::CoverOf::Series(id))),
             "range" => {
                 st.range = true;

@@ -3696,6 +3696,38 @@ fn a_series_with_a_novel_has_a_novel_tab_and_its_bottom_key_reads_on_where_you_a
 }
 
 #[test]
+fn your_rating_is_three_thumbs_and_a_tap_on_the_one_given_takes_it_back() {
+    let (mut app, mut t, dir) = app("thumbs");
+    app.series.insert(1, loaded(detail(1, 10)));
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    app.st.series.stars = true;
+    step(&mut app, &mut t);
+    // Three keys in a row at the sheet's foot: down, up, two up.
+    let h = app.canvas.h;
+    let key = h - 20.0 - 42.0;
+    tap(&mut app, &mut t, WIDTH / 2.0, key);
+    assert!(!app.st.series.stars, "a thumb closes the sheet");
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(4), "a thumb up is kept as four stars");
+    assert_eq!(app.route(), &Route::Series(1));
+    app.st.series.stars = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, WIDTH - 60.0, key);
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(5), "two thumbs up: five");
+    app.st.series.stars = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 60.0, key);
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(1), "a thumb down: one");
+    // The one that is on, tapped again, takes the rating back.
+    app.st.series.stars = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 60.0, key);
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_series_without_a_novel_has_no_such_tab() {
     let (mut app, mut t, dir) = app("novel-none");
     app.series.insert(1, loaded(detail(1, 10)));

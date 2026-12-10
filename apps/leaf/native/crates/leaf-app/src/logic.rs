@@ -582,6 +582,64 @@ pub fn next_listed<'a>(lists: &[leaf_proto::List], library: &'a [Series], curren
         .find(|(_, n)| *n > 0)
 }
 
+/// Your rating of a series, as three thumbs (the owner, 2026-12-10: "thumbs up like Netflix").
+/// The server still keeps a number of stars, which the picks weigh (`recs::weight`), so a thumb
+/// is sent as one: down as 1 (points nowhere, leads no rail), up as 4, two up as 5. Stars given
+/// before read as the nearest thumb.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Thumb {
+    Down,
+    Up,
+    Love,
+}
+
+impl Thumb {
+    pub const ALL: [Thumb; 3] = [Thumb::Down, Thumb::Up, Thumb::Love];
+
+    pub fn of(stars: Option<u8>) -> Option<Thumb> {
+        match stars? {
+            0 => None,
+            1 | 2 => Some(Thumb::Down),
+            3 | 4 => Some(Thumb::Up),
+            _ => Some(Thumb::Love),
+        }
+    }
+
+    pub fn stars(self) -> u8 {
+        match self {
+            Thumb::Down => 1,
+            Thumb::Up => 4,
+            Thumb::Love => 5,
+        }
+    }
+
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Thumb::Down => "thumb-down",
+            Thumb::Up => "thumb-up",
+            Thumb::Love => "thumbs-up",
+        }
+    }
+
+    /// The key's words, yours to say.
+    pub fn words(self) -> &'static str {
+        match self {
+            Thumb::Down => "Not for me",
+            Thumb::Up => "I like this",
+            Thumb::Love => "Love this",
+        }
+    }
+
+    /// What the series page says once it is given.
+    pub fn said(self) -> &'static str {
+        match self {
+            Thumb::Down => "Not for you",
+            Thumb::Up => "You like it",
+            Thumb::Love => "You love it",
+        }
+    }
+}
+
 /// `words` cut to `max` characters, an ellipsis for the rest.
 pub fn clipped(words: &str, max: usize) -> String {
     if words.chars().count() <= max {
@@ -1430,6 +1488,16 @@ mod tests {
             last_read_at,
             shelf: None,
         }
+    }
+
+    #[test]
+    fn a_thumb_is_kept_as_stars_and_stars_given_before_read_as_a_thumb() {
+        assert_eq!(Thumb::ALL.map(Thumb::stars), [1, 4, 5]);
+        for t in Thumb::ALL {
+            assert_eq!(Thumb::of(Some(t.stars())), Some(t), "what is sent reads back as itself");
+        }
+        assert_eq!([1, 2, 3, 4, 5].map(|n| Thumb::of(Some(n))), [Some(Thumb::Down), Some(Thumb::Down), Some(Thumb::Up), Some(Thumb::Up), Some(Thumb::Love)]);
+        assert_eq!((Thumb::of(None), Thumb::of(Some(0))), (None, None));
     }
 
     #[test]

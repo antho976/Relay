@@ -931,6 +931,30 @@ fn own_glyph(name: &str) -> Option<&'static glyphs::Glyph> {
             scale: 1.0,
             shapes: &[Shape { d: "M8.00 1.60L9.76 6.17L14.66 6.44L10.85 9.53L12.11 14.26L8.00 11.60L3.89 14.26L5.15 9.53L1.34 6.44L6.24 6.17z", fill: true, stroke: true, rotate: 0.0 }],
         }),
+        // Your rating: a thumb down, a thumb up, two thumbs up (the second behind the first, on a
+        // 20-unit grid so both keep the single thumb's size).
+        "thumb-up" => Some(&Glyph {
+            scale: 1.0,
+            shapes: &[
+                Shape { d: "M2 7.25h2.5v6.5H2z", fill: false, stroke: true, rotate: 0.0 },
+                Shape { d: "M4.5 7.25L7.2 2.6a1.35 1.35 0 0 1 2.5 .95L9.15 6.25h3.35a1.5 1.5 0 0 1 1.46 1.85l-1.05 4.5a1.5 1.5 0 0 1-1.46 1.15H4.5", fill: false, stroke: true, rotate: 0.0 },
+            ],
+        }),
+        "thumb-down" => Some(&Glyph {
+            scale: 1.0,
+            shapes: &[
+                Shape { d: "M2 8.75h2.5v-6.5H2z", fill: false, stroke: true, rotate: 0.0 },
+                Shape { d: "M4.5 8.75L7.2 13.4a1.35 1.35 0 0 0 2.5-.95L9.15 9.75h3.35a1.5 1.5 0 0 0 1.46-1.85l-1.05-4.5a1.5 1.5 0 0 0-1.46-1.15H4.5", fill: false, stroke: true, rotate: 0.0 },
+            ],
+        }),
+        "thumbs-up" => Some(&Glyph {
+            scale: 0.8,
+            shapes: &[
+                Shape { d: "M2 11.75h2.5v6.5H2z", fill: false, stroke: true, rotate: 0.0 },
+                Shape { d: "M4.5 11.75L7.2 7.1a1.35 1.35 0 0 1 2.5 .95L9.15 10.75h3.35a1.5 1.5 0 0 1 1.46 1.85l-1.05 4.5a1.5 1.5 0 0 1-1.46 1.15H4.5", fill: false, stroke: true, rotate: 0.0 },
+                Shape { d: "M10.78 5.9L12.7 2.6a1.35 1.35 0 0 1 2.5 .95L14.65 6.25h3.35a1.5 1.5 0 0 1 1.46 1.85l-1.05 4.5a1.5 1.5 0 0 1-1.46 1.15H15.4", fill: false, stroke: true, rotate: 0.0 },
+            ],
+        }),
         "bookmark" => Some(&Glyph {
             scale: 1.0,
             shapes: &[Shape { d: "M4 1.75h8a.75.75 0 0 1 .75.75v11.5l-4.75-3-4.75 3V2.5A.75.75 0 0 1 4 1.75z", fill: true, stroke: true, rotate: 0.0 }],

@@ -194,8 +194,12 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   once, the pick's cover stands in for the entry's, and the chapters fill in as the server answers.
   The server asks for Top picks' pages (and the first six of each Because rail) as it makes the
   day's picks, in the background lane, and keeps them a day (`warm_previews`, `WARM_KEEP_MS`).
-- Your stars (2026-11-25): a series' readings line ends with "You gave 4" or "Rate"; a tap opens
-  the sheet (`POST /v1/series/{id}/rating`, kept as `stars:{id}` on the server). Picks weigh a
+- Your rating is three thumbs (the owner, 2026-12-10: "the thumbs up like Netflix"; it was five
+  stars): Not for me, I like this, Love this, in a row on the sheet (`series::thumbs_sheet`,
+  `logic::Thumb`); a tap on the one given takes it back. The server is unchanged and still keeps
+  stars, so a thumb is sent as 1, 4 or 5 and stars given before read as the nearest thumb.
+- Your stars (2026-11-25): a series' readings line ends with your thumb ("You like it") or
+  "Rate"; a tap opens the sheet (`POST /v1/series/{id}/rating`, `stars:{id}` on the server). Picks weigh a
   series by them (`recs::weight`: 1–2 stars point nowhere and lead no rail, 4 counts 1.4, 5
   counts 2), and "Because you finished X" is the series finished last (`recs::recent`), from the
   same AniList answer and within the same daily search allowance: no request more.
