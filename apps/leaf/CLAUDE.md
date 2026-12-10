@@ -371,8 +371,17 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
     the series' negated) and counts no reading time. Progress is told in percent of chapters.
   - Fixtures are made up (`desktop::fake_novel`, the parsers' tests): never commit a real novel's
     text or a page saved from the site.
-  - Open: the site answered 403 to the server's client on 2026-12-07; README "Not done yet" has
-    the ways on. Getting past a site's refusal is the owner's call, not a thing to code around.
+  - The site answers HTTP/2 and challenges HTTP/1.1 (its 403 of 2026-12-07), so `novel.rs`
+    asks through reqwest and nothing else in the server does (2026-12-10, the owner: "try to make
+    it work"). Speaking the protocol is all that was done: a challenge page is still an error
+    that pauses the line, never something to solve or route around (no FlareSolverr here).
+  - Your own copy (the owner, 2026-12-10: "I want both"): a book on the shelf can stand as a
+    series' novel (`Novels::books`, `novel_books` in the phone's config; "Use a book from your
+    shelf" on the search for a series' novel). The tab is then the book's contents and the book
+    opens as from the shelf, highlights and all. It is the phone's alone: nothing about it is
+    sent anywhere. Removing it asks nothing (nothing is lost); a series removed frees its book,
+    a merge carries it. What the library says of the server's novel (`Novels::said`) never
+    touches a book link.
 
 ## Developing against a real Suwayomi
 

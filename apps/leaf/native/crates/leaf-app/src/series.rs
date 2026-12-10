@@ -207,7 +207,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         if app.novels.open_tab.take() == Some(id) {
             app.st.series.novel = true;
         }
-        if id > 0 && app.novels.has(id) {
+        if id > 0 && app.novels.has(id) && app.novels.book_of(id).is_none() {
             app.ask(Job::Novel(id));
         }
     }
@@ -226,7 +226,12 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     // Its novel, when it has one: a tab of its own beside Chapters.
     let has_novel = !preview && app.novels.has(id);
     let novel_tab = app.st.series.novel && has_novel;
-    if novel_tab && !app.novels.detail.contains_key(&id) && app.server.is_some() {
+    // A book of yours as its novel: the tab is the book's contents, asked of no one.
+    let has_book = has_novel && app.novels.book_of(id).is_some();
+    if novel_tab && has_book {
+        crate::novel::want_book(app, id);
+    }
+    if novel_tab && !has_book && !app.novels.detail.contains_key(&id) && app.server.is_some() {
         app.novels.detail.entry(id).or_default().loading = true;
         app.ask(Job::Novel(id));
     }
@@ -466,7 +471,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             cx.c.rect(-1000.0, y + 42.0, WIDTH + 2000.0, 1.0, 0.0, t::LINE);
             y += 43.0;
             if novel_tab {
-                let (ny, a) = crate::novel::tab(&mut cx, &app.novels, id, y, covered, BAR_H);
+                let (ny, a) = crate::novel::tab(&mut cx, &crate::novel::TabOf { nv: &app.novels, shelf: &app.shelf, docs: &app.docs }, id, y, covered, BAR_H);
                 y = ny;
                 novel_act = a;
             } else if also_tab {
@@ -886,11 +891,11 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             }
             // On its novel: where reading goes on in it.
             None if novel_tab => {
-                if let Some((label, n)) = crate::novel::continue_key(&app.novels, id)
+                if let Some((label, act)) = crate::novel::continue_key(&app.novels, &app.shelf, id)
                     && kit::primary(&mut cx, x0, ky, w, KEY_H, &label, None)
                     && !covered
                 {
-                    novel_act = Some(crate::novel::Act::Open(n));
+                    novel_act = Some(act);
                 }
             }
             None => {
@@ -1001,6 +1006,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let mut new_stars: Option<Option<u8>> = None;
     let mut find_novel = false;
     let mut drop_novel = false;
+    let mut drop_book = false;
     if covered {
         kit::release(&mut cx, held);
         if let Some(z) = &mut st.zoom {
@@ -1052,7 +1058,10 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 }
                 Some(6) => {
                     st.menu = false;
-                    if has_novel {
+                    if has_book {
+                        // Nothing is lost (the book keeps its place on the shelf): no asking.
+                        drop_book = true;
+                    } else if has_novel {
                         st.novel_confirm = true;
                     } else {
                         find_novel = true;
@@ -1311,11 +1320,19 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     if drop_novel {
         app.ask(Job::NovelDetach(id));
     }
+    if drop_book {
+        crate::novel::detach_book(app, id);
+    }
     match novel_act.filter(|_| !covered) {
         Some(crate::novel::Act::Open(n)) => {
             crate::novel::open(app, id, n);
             return true;
         }
+        Some(crate::novel::Act::Book(at)) => {
+            crate::novel::open_book(app, id, at);
+            return true;
+        }
+        Some(crate::novel::Act::Unlink) => crate::novel::detach_book(app, id),
         Some(crate::novel::Act::Retry) => {
             app.novels.detail.remove(&id);
         }

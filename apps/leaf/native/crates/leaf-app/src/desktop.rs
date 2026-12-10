@@ -443,6 +443,29 @@ fn fake_library(app: &mut App) {
     app.lists.live = true;
 }
 
+/// `--novel-book FILE`: the book is imported and stands as series `id`'s novel, its place at
+/// the `at`-th contents entry when given.
+fn import_as_novel(app: &mut App, gfx: &Gfx, clock: &mut u64, id: i64, file: &str, at: Option<usize>) {
+    let path = PathBuf::from(file);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let host = app.host.clone();
+    app.shelf.import(vec![(path, name, false)], host);
+    settle(app, gfx, clock, 60.0);
+    let Some(book) = app.shelf.books.iter().max_by_key(|b| b.id).cloned() else { return };
+    app.novels.books.insert(id, book.id);
+    crate::novel::want_book(app, id);
+    settle(app, gfx, clock, 20.0);
+    if let (Some(n), Some(doc)) = (at, app.docs.get(&book.id).cloned())
+        && let Some(e) = doc.toc.get(n)
+        && let Some(b) = app.shelf.book_mut(book.id)
+    {
+        b.place = crate::shelf::Place { section: e.section, block: e.block, byte: 0 };
+        b.opened_ms = 1;
+        b.chapter = e.title.clone();
+        b.progress = doc.char_at(e.section, e.block, 0) as f32 / doc.chars.max(1) as f32;
+    }
+}
+
 /// `--fake-novel N`: series `id` has a novel of N chapters, the first three read, the place in the
 /// fourth, and the next few on this phone (made-up text written to the shot's folder).
 fn fake_novel(app: &mut App, dir: &std::path::Path, id: i64, n: u32) {
@@ -772,6 +795,24 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
                     app.novels.seed_search(&q, vec![hit("The Knight Who Only Lives Today", "Kim Hyun", "Chapter 412: The Last Morning", Some(id)), hit("The Knight of the Withered Rose", "Ha Seo", "Chapter 96: Thorns", None), hit("Knight Under My Heart", "Yun Dal", "Chapter 233: Epilogue", None)]);
                     app.focus.id = None;
                 }
+                // `--for 1`: looking for series `--id`'s novel (the row for your own book shows);
+                // `--pick 1` opens the picker of shelf books, `--books` importing some first.
+                if arg(args, "--for").is_some() {
+                    if let Some(n) = arg(args, "--fake-comic").and_then(|v| v.parse::<u32>().ok()) {
+                        fake_comic(&mut app, id, n);
+                    }
+                    app.novels.search.target = Some(id);
+                    app.focus.id = None;
+                    if let Some(list) = arg(args, "--books") {
+                        let files = list.split(',').filter(|p| !p.is_empty()).map(|p| (PathBuf::from(p), PathBuf::from(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), false)).collect();
+                        let host = app.host.clone();
+                        app.shelf.import(files, host);
+                        settle(&mut app, &gfx, &mut clock, 60.0);
+                    }
+                    if arg(args, "--pick").is_some() {
+                        app.novels.pick = Some(id);
+                    }
+                }
             }
             // `--meant TITLE`: "Did you mean" offers it (with `--fake-search 0`).
             if let Some(m) = arg(args, "--meant") {
@@ -818,6 +859,11 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             // `--fake-novel N`: the series has a novel of N chapters; `--tab novel` shows it.
             if let Some(n) = arg(args, "--fake-novel").and_then(|v| v.parse::<u32>().ok()) {
                 fake_novel(&mut app, &dir, id, n);
+            }
+            // `--novel-book FILE`: that book, imported, stands as the series' novel; `--at N`
+            // puts its place at the N-th contents entry.
+            if let Some(file) = arg(args, "--novel-book") {
+                import_as_novel(&mut app, &gfx, &mut clock, id, &file, arg(args, "--at").and_then(|v| v.parse::<usize>().ok()));
             }
             app.st.series.novel = arg(args, "--tab").as_deref() == Some("novel");
         }

@@ -335,6 +335,9 @@ struct Config {
     /// The Wrapped already opened ("month:2026-11"): Home moves their card to its end.
     #[serde(default)]
     wrapped_seen: Vec<String>,
+    /// Books standing as a series' novel, (series, book): [`crate::novel::Novels::books`].
+    #[serde(default)]
+    novel_books: Vec<(i64, i64)>,
     /// The series whose chapter was open when Leaf last went away (for [`ReadPrefs::reopen`]).
     #[serde(default)]
     reading_now: Option<i64>,
@@ -785,7 +788,7 @@ impl App {
             recs: Loaded::default(),
             recs_asked_ms: 0,
             also: HashMap::new(),
-            novels: Default::default(),
+            novels: crate::novel::Novels::with_books(&config.novel_books),
             previews: HashMap::new(),
             adopting: None,
             pending: None,
@@ -1406,6 +1409,11 @@ impl App {
             books_copied: self.books_copied,
             searches: self.searches.clone(),
             wrapped_seen: self.wrapped_seen.clone(),
+            novel_books: {
+                let mut v: Vec<(i64, i64)> = self.novels.books.iter().map(|(s, b)| (*s, *b)).collect();
+                v.sort_unstable();
+                v
+            },
             reading_now: self.reading_now,
         };
         let (path, host) = (self.data.join("config.json"), self.host.clone());
@@ -2027,6 +2035,9 @@ impl App {
                         }
                         self.series.remove(&id);
                         self.novels.forget(id);
+                        if self.novels.unlink(id).is_some() {
+                            self.save_config();
+                        }
                         let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, id));
                         self.st.series.busy = false;
                         if self.route() == &Route::Series(id) {
@@ -2077,6 +2088,9 @@ impl App {
                         // Its novel went to the one kept, on the server: asked for there anew.
                         self.novels.forget(other);
                         self.novels.forget(keep);
+                        // A book of yours standing as its novel goes with it.
+                        self.novels.merged(other, keep);
+                        self.save_config();
                         let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, other));
                         self.toast(&format!("Made one: {title}"));
                         self.ask(Job::Library);
@@ -2465,6 +2479,9 @@ impl App {
         self.paid.remove(&id);
         self.watch.remove(&id);
         self.novels.forget(id);
+        if self.novels.unlink(id).is_some() {
+            self.save_config();
+        }
         let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, id));
         self.also.remove(&id);
         self.alternatives.remove(&id);

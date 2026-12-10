@@ -3805,3 +3805,113 @@ fn the_series_menu_finds_a_novel_or_removes_the_one_it_has_after_asking() {
     assert!(!app.novels.has(1) && !app.st.series.novel);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A made-up EPUB of `n` chapters with contents, imported: its id on the shelf.
+fn epub_on_shelf(app: &mut App, t: &mut u64, n: usize) -> i64 {
+    use std::io::Write;
+    let path = app.data.join("made-up.epub");
+    let _ = std::fs::create_dir_all(&app.data);
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    let mut put = |name: &str, body: String| {
+        z.start_file(name, opts).unwrap();
+        z.write_all(body.as_bytes()).unwrap();
+    };
+    put("mimetype", "application/epub+zip".into());
+    put("META-INF/container.xml", r#"<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.into());
+    let items: String = (0..n).map(|i| format!(r#"<item id="c{i}" href="c{i}.xhtml" media-type="application/xhtml+xml"/>"#)).collect();
+    let spine: String = (0..n).map(|i| format!(r#"<itemref idref="c{i}"/>"#)).collect();
+    put("OEBPS/content.opf", format!(r#"<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>Series 1, the novel</dc:title><dc:creator>A. Writer</dc:creator></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>{items}</manifest><spine>{spine}</spine></package>"#));
+    let lis: String = (0..n).map(|i| format!(r#"<li><a href="c{i}.xhtml">Part {}</a></li>"#, i + 1)).collect();
+    put("OEBPS/nav.xhtml", format!(r#"<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>{lis}</ol></nav></body></html>"#));
+    for i in 0..n {
+        let paras: String = (0..8).map(|k| format!("<p>Paragraph {k} of part {}, long enough to fill a few lines of the column as a story's does.</p>", i + 1)).collect();
+        put(&format!("OEBPS/c{i}.xhtml"), format!("<html><body><h1>Part {}</h1>{paras}</body></html>", i + 1));
+    }
+    z.finish().unwrap();
+    let host = app.host.clone();
+    app.shelf.import(vec![(path, "made-up.epub".into(), false)], host);
+    assert!(until(app, t, 10.0, |a| a.shelf.books.iter().any(|b| b.title == "Series 1, the novel")), "imported");
+    app.shelf.books.iter().find(|b| b.title == "Series 1, the novel").unwrap().id
+}
+
+#[test]
+fn a_book_of_yours_stands_as_a_series_novel_and_its_contents_are_the_tab() {
+    let (mut app, mut t, dir) = app("novel-book");
+    app.series.insert(1, loaded(detail(1, 10)));
+    let book = epub_on_shelf(&mut app, &mut t, 6);
+    // From the series' menu: Search on Novels, for this series, with a row for your own copy.
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    crate::novel::find_for(&mut app, 1);
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    assert_eq!(app.route(), &Route::Search);
+    let row = app.canvas.inset_top + crate::novel::SEARCH_TOP + 8.0 + 40.0 + 24.0;
+    tap(&mut app, &mut t, 120.0, row);
+    assert_eq!(app.novels.pick, Some(1), "the picker of shelf books");
+    step(&mut app, &mut t);
+    // The sheet holds the page: a tap above it only closes it.
+    tap(&mut app, &mut t, 120.0, row);
+    assert_eq!(app.novels.pick, None);
+    assert_eq!(app.novels.book_of(1), None);
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 120.0, row);
+    assert_eq!(app.novels.pick, Some(1), "open again");
+    step(&mut app, &mut t);
+    // Its one book, the first row of the sheet (two rows of 52 and 12 under them, a head of 76).
+    let h = app.canvas.h;
+    let first = h - (76.0 + 52.0 * 2.0 + 12.0) + 76.0 + 26.0;
+    tap(&mut app, &mut t, 120.0, first);
+    assert_eq!(app.novels.book_of(1), Some(book), "the book is the series' novel");
+    assert_eq!(app.route(), &Route::Series(1), "back on its page");
+    step(&mut app, &mut t);
+    assert!(app.st.series.novel, "on the Novel tab");
+    // Its contents are read on a worker and become the tab's rows.
+    assert!(until(&mut app, &mut t, 10.0, |a| a.docs.contains_key(&book)), "the book's contents");
+    step(&mut app, &mut t);
+    // The fourth row opens the book at its fourth part.
+    let y0 = first_row(&app);
+    tap(&mut app, &mut t, 60.0, y0 + crate::novel::ROW_H * 3.0 + 20.0);
+    assert_eq!(app.route(), &Route::Book);
+    let r = app.book.as_ref().unwrap();
+    assert_eq!((r.id, r.novel), (book, None), "the book itself, as from the shelf");
+    assert_eq!(r.restore.map(|p| p.section), Some(3));
+    // Back: still on the novel. The bottom key reads on where the book's place is.
+    while app.route() == &Route::Book && app.back() {}
+    assert_eq!(app.route(), &Route::Series(1));
+    step(&mut app, &mut t);
+    assert!(app.st.series.novel);
+    let h = app.canvas.h;
+    tap(&mut app, &mut t, 60.0, h - (50.0 + 24.0) + 8.0 + 25.0);
+    assert_eq!(app.route(), &Route::Book);
+    assert_eq!(app.book.as_ref().map(|r| r.id), Some(book));
+    while app.route() == &Route::Book && app.back() {}
+    step(&mut app, &mut t);
+    // The menu's item lets go of it without asking: the book stays on the shelf.
+    let item = app.canvas.inset_top + 52.0 + 6.0 + 44.0 * 6.0 + 22.0;
+    app.st.series.menu = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 230.0, item);
+    assert!(!app.st.series.novel_confirm, "nothing is lost: no dialog");
+    assert_eq!(app.novels.book_of(1), None);
+    assert!(app.shelf.book(book).is_some() && !app.novels.has(1) && !app.st.series.novel);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_series_let_go_of_frees_its_book_and_a_merge_carries_it() {
+    let mut nv = crate::novel::Novels::with_books(&[(1, 7), (2, 9), (3, 4)]);
+    assert!(nv.has(1) && nv.book_of(2) == Some(9));
+    // What the library says of a series' novel on the server says nothing of your book.
+    nv.said(1, None);
+    assert_eq!(nv.book_of(1), Some(7));
+    // Series 2 merged into 1, which has a book: 1 keeps its own. Into 5, which has none: carried.
+    nv.merged(2, 1);
+    assert_eq!((nv.book_of(1), nv.book_of(2)), (Some(7), None));
+    nv.merged(3, 5);
+    assert_eq!((nv.book_of(5), nv.book_of(3)), (Some(4), None));
+    assert_eq!(nv.unlink(1), Some(7));
+    assert!(!nv.has(1));
+}

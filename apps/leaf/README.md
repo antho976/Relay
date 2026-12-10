@@ -113,10 +113,18 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
     place as text (`novels/<series>/t-<key>.json`), asked of the owner's server one at a time, so
     they open offline. A chapter is read once you scroll on into the next. No highlights, notes
     or in-book search in a novel, and no reading time counted.
-  - **Not working against the site yet**: on 2026-12-07 the site answered 403 to leaf-server's
-    client (ureq, HTTP/1.1) from the dev machine, for a search and for a novel's page, so no
-    chapter has been fetched end to end. The server takes a 403 as a rate limit and pauses its
-    line for an hour. See "Not done yet".
+  - **Your own copy** (2026-12-10): the search for a series' novel has "Use a book from your
+    shelf": an EPUB or text file already there, or one imported from the phone then. That book
+    stands as the series' novel: the Novel tab lists its contents (read up to your place, a row
+    opens the book there) and the book opens as from the shelf, with its place, highlights and
+    reading time. The link is the phone's alone (`novel_books` in `config.json`); "Remove its
+    novel" lets go of it without asking, the book stays.
+  - **HTTP/2** (2026-12-10): the site answers HTTP/2 as it does a browser and challenges
+    HTTP/1.1 (the 403 of 2026-12-07: ureq speaks only that), so `novel.rs` alone asks through
+    reqwest, one client kept for the process. Tried against the site the same day from the dev
+    machine: a search, a novel of 535 chapters attached in two requests, chapters fetched by
+    the line and for the phone's lane. A 403 or 429 is still taken as a rate limit (the line
+    stops an hour); a challenge is never answered or got around.
 - **App updates**: the server keeps the newest APK (`data/app/`, put there by
   `tools/publish-apk.sh <apk> <build> <version>`), `GET /v1/app/latest` and `/v1/app/apk`.
 - **The phone** (`native/crates/leaf-app`), three tabs (design 42, pages 12 to 14):
@@ -374,12 +382,12 @@ docker tag leaf-server:previous leaf-server:local && docker compose -f server/co
 - Find a series from a screenshot (`outputs/leaf-2026-11-28/features.md` #10): waits for a hand
   test of a reverse-image service's hit rate on real manhwa screenshots (and a key for it in the
   server's `.env`).
-- A comic's novel: the novel site refuses leaf-server's own client (403, 2026-12-07), so the
-  text has to come another way before this reads anything: a client the site accepts, the
-  FlareSolverr already in the compose (today only Suwayomi is handed it), or the owner's own
-  EPUB of the novel attached to the series. Also not built: a key on the phone to keep a whole
-  novel, novels in Downloads and in auto downloads, marking a novel's chapters read by hand,
-  highlights in a novel, and covers for novel results. Parsers are tested on made-up pages only.
+- A comic's novel: a key on the phone to keep a whole novel, novels in Downloads and in auto
+  downloads, marking a novel's chapters read by hand, highlights in a novel read from the site
+  (a book of yours has them), covers for novel results, and the book link on the server (it is
+  not in the phone's daily copy, so a restored phone links its book again). The picker of
+  shelf books shows the 8 added last. The parsers' tests use made-up pages; the real site was
+  tried by hand (2026-12-10), never in CI.
 - leaf-server is tested by CI (`leaf.yml`) but not published as an image.
 - `paid` and `thumb` are read by the phone beside leaf-proto's `Series` and `Chapter`
   (`net::Extras`): leaf-server builds those structs field by field, so they gain the fields only

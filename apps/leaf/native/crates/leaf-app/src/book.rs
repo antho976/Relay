@@ -144,7 +144,7 @@ pub struct BookReader {
     pub error: Option<String>,
     pub pos: Pos,
     /// Where to open once the book is read.
-    restore: Option<Place>,
+    pub(crate) restore: Option<Place>,
     fling: Scroll,
     cache: HashMap<(u32, u32), Laid>,
     cache_key: (u32, u8, u8, u32),
