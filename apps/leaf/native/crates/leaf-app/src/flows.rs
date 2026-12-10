@@ -2972,11 +2972,13 @@ fn out_of_reach_the_prompt_shows_once_a_spell_and_opens_downloads() {
     assert!(until(&mut app, &mut t, 10.0, |a| !a.library.loading));
     step(&mut app, &mut t);
     assert!(!app.st.online.open, "once a spell");
-    // The server answers: a quiet word, and the next loss shows it again.
+    // The server answers: a quiet word, and the next loss shows it again. Being back asks for
+    // the library again, and here that ask fails: on a slow machine its answer is in before the
+    // next frame and the prompt is up again by then, so what "back" closed is read before it.
     crate::online::heard(&mut app, true);
+    assert!(!app.st.online.open);
     step(&mut app, &mut t);
     assert_eq!(app.toast_words(), Some("Back online"));
-    assert!(!app.st.online.open);
     crate::online::heard(&mut app, false);
     step(&mut app, &mut t);
     assert!(app.st.online.open, "lost again: shown again");
