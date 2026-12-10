@@ -11,6 +11,8 @@ leaf-proto = { path = "../leaf-proto" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+# The novel site (novel.rs) answers HTTP/2 and challenges HTTP/1.1, which is all ureq speaks.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "http2", "gzip"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
 tiny_http = "0.12"
 # Room left on the data's disk (watch.rs: statvfs).

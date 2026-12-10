@@ -5,7 +5,8 @@
 //! Suwayomi's extensions are for pictures, so leaf-server reads the one novel site itself
 //! ([`SOURCE`]), as it reads Webtoon's list pages: plain pages, a browser's User-Agent, and every
 //! request through the source's budget (`Ctx::ask`), which has a row of its own
-//! (`budget::limits_for`).
+//! (`budget::limits_for`). The site answers HTTP/2 and challenges HTTP/1.1 (2026-12-10), so
+//! these requests alone go through reqwest ([`fetch`]); the rest of the server keeps ureq.
 //!
 //! **What the site is asked, in all:** one page for a search (kept 10 minutes), two to add a novel
 //! (its page and its whole chapter list in one answer), then one page per chapter, **once for
@@ -40,6 +41,8 @@ const DAY: i64 = 86_400_000;
 const TRIES: u32 = 3;
 /// A novel still coming out has its list read again this often.
 const RELIST_EVERY: i64 = DAY;
+/// The most bytes read of one page.
+const PAGE_MAX: u64 = 4 << 20;
 /// The most chapters a list may have (a wrong page must not fill the store).
 const CHAPTERS_MAX: usize = 20_000;
 
@@ -321,13 +324,19 @@ const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 
 /// A page of the site, as a browser would ask for it. A refusal reads as a rate limit
 /// (`budget::looks_limited`), so the background backs off for an hour rather than asking again.
 fn fetch(url: &str, from: Option<&str>) -> Result<String, String> {
-    let config = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(25))).http_status_as_error(false).build();
-    let agent = ureq::Agent::new_with_config(config);
-    let mut req = agent.get(url).header("user-agent", BROWSER).header("accept", "text/html,application/xhtml+xml").header("accept-language", "en-US,en;q=0.9");
+    // One client for the process: its connection to the site is kept and used again, so a
+    // chapter costs a request and not a handshake too. HTTP/2, as a browser speaks to it: the
+    // site challenges HTTP/1.1 (2026-12-10), and that challenge is never answered or got around.
+    static CLIENT: std::sync::OnceLock<Result<reqwest::blocking::Client, String>> = std::sync::OnceLock::new();
+    let client = CLIENT
+        .get_or_init(|| reqwest::blocking::Client::builder().user_agent(BROWSER).timeout(Duration::from_secs(25)).build().map_err(|e| format!("the novel site: {e}")))
+        .as_ref()
+        .map_err(|e| e.clone())?;
+    let mut req = client.get(url).header("accept", "text/html,application/xhtml+xml").header("accept-language", "en-US,en;q=0.9");
     if let Some(page) = from {
         req = req.header("referer", page).header("x-requested-with", "XMLHttpRequest");
     }
-    let mut resp = req.call().map_err(|e| format!("the novel site: {e}"))?;
+    let resp = req.send().map_err(|e| format!("the novel site: {}", e.without_url()))?;
     match resp.status().as_u16() {
         200 => {}
         429 => return Err("the novel site: 429 Too Many Requests".into()),
@@ -336,7 +345,13 @@ fn fetch(url: &str, from: Option<&str>) -> Result<String, String> {
         404 => return Err("the novel site has no such page".into()),
         c => return Err(format!("the novel site answered {c}")),
     }
-    resp.body_mut().with_config().limit(4 << 20).read_to_string().map_err(|e| format!("the novel site: {e}"))
+    // A page is some tens of kilobytes; one far past that is not a page of the site's.
+    if resp.content_length().is_some_and(|n| n > PAGE_MAX) {
+        return Err("the novel site sent too large a page".into());
+    }
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::Read::take(resp, PAGE_MAX), &mut text).map_err(|e| format!("the novel site: {e}"))?;
+    Ok(text)
 }
 
 /// A search's words as the site's address takes them.
@@ -584,6 +599,11 @@ impl Ctx {
             self.store().novel_kept(id, n, false);
         }
         if now {
+            // The line is fetching this very chapter (it may be waiting its turn): it is on its
+            // way, and is not asked for twice.
+            if self.novels.busy.lock().unwrap_or_else(|p| p.into_inner()).contains(&(id, n)) {
+                return Ok(None);
+            }
             return self.novel_fetch(id, &c, Lane::Fore).map(Some);
         }
         self.store().novel_want(id, n, n, false);
@@ -836,6 +856,10 @@ mod tests {
         ctx.store().novel_kept(id, 1, true);
         assert_eq!(ctx.novel_text(id, 1, false).unwrap().unwrap().paras, vec!["A.", "B."]);
         assert_eq!(ctx.novel_file(id, "../x"), None);
+        // A chapter the line is fetching now is on its way for the phone too: never asked for twice.
+        ctx.novels.busy.lock().unwrap().insert((id, 0));
+        assert_eq!(ctx.novel_text(id, 0, true), Ok(None));
+        ctx.novels.busy.lock().unwrap().clear();
         // Taken away: rows and text go.
         ctx.novel_detach(id);
         assert!(ctx.store().novel(id).is_none() && !ctx.novel_dir(id).exists());
