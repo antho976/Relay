@@ -230,6 +230,11 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   press for Move to top / Remove, ⋯ for Home, Rename, Delete. The sheets are drawn over any page
   (`lists::draw_sheet`, as the update sheet). A merge carries a series' place on lists over; a
   series removed leaves them. The five tab names shrink a step only when they don't fit.
+- The progress line glides (the owner, 2026-12-10: "instead of skipping to pages from pages it
+  could drag down fast"; `reader::Scrub`): the finger asks for a place in pages and parts of a
+  page, the strip eases to it (`SCRUB_EASE`) and finishes the glide when let go. In pages, not
+  units, so a page whose height comes late moves nothing under a still finger; the line stays its
+  chapter's while the finger is down, and a page not in the strip is passed over.
 - Settings is an index like a phone's settings page (the owner, 2026-11-26, pointing at Claude's
   app; it replaced one long page the same day): the server on a card at the top (address, how it
   answered), then rows in groups, each opening its own page (`Route::Setting(Part)`): This phone
@@ -277,8 +282,9 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
     mark comes down over it under the fixed top and turns while it asks (`Scroll::pull`,
     `App::pull_refresh`, `kit::pull_mark`).
   - The reader: a finger along the overlay's progress line moves through the chapter ("Page 8
-    of 40" above it); a heading after chapters no source has says so ("Chapters 23–44 aren't on
-    any source yet", `Reader::gap_before`); a page on its way turns a small mark; offline, a chapter
+    of 40" above it; since 2026-12-10 the strip glides with it rather than landing on page
+    tops); a heading after chapters no source has says so ("Chapters 23–44 aren't on any source
+    yet", `Reader::gap_before`); a page on its way turns a small mark; offline, a chapter
     not on the phone says it opens once you're back online. A place 3 days old or more opens 160
     units above it, marked "YOU STOPPED HERE 12 DAYS AGO" for 5 s (`Reader::back_cue`).
   - Settings › Reading › Dimmer and warmer at night (off until turned on, 21:00 to 07:00): in

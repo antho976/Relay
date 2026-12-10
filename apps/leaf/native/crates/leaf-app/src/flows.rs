@@ -1327,10 +1327,32 @@ fn a_finger_along_the_progress_line_moves_through_the_chapter() {
     let h = app.canvas.h;
     tap(&mut app, &mut t, 200.0, h * 0.5);
     assert!(reader(&app).overlay);
-    // Along the line from its start to three quarters across: page 8 of 10 comes to the top.
+    // Along the line from its start to three quarters across, held there: the strip glides to
+    // halfway down page 8 of 10, passing through the pages between rather than landing on tops.
     let by = h - crate::reader::BAR_H - app.canvas.inset_bottom;
-    slide(&mut app, &mut t, (40.0, by - 4.0), (WIDTH * 0.75 - 40.0, 0.0), 10);
-    assert!(matches!(reader(&app).pos.item, crate::strip::Item::Page(0, 7)), "{:?}", reader(&app).pos);
+    let u = app.canvas.u;
+    let x0 = ((app.canvas.px_w - WIDTH * u) * 0.5).max(0.0);
+    let at = |x: f32, phase: Phase, t: u64| Touch { id: 1, phase, x: x0 + x * u, y: (by - 4.0) * u, t_ns: t };
+    app.touch(at(40.0, Phase::Down, t));
+    step(&mut app, &mut t);
+    app.touch(at(WIDTH * 0.75, Phase::Move, t));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    let on_the_way = reader(&app).pos;
+    assert!(matches!(on_the_way.item, crate::strip::Item::Page(0, n) if n < 7), "a frame in, not there yet: {on_the_way:?}");
+    for _ in 0..60 {
+        step(&mut app, &mut t);
+    }
+    let held = reader(&app).pos;
+    assert!(matches!(held.item, crate::strip::Item::Page(0, 7)) && (held.off - 390.0).abs() < 3.0, "{held:?}");
+    // Let go: it stays where the finger left it, and a scroll moves it as ever.
+    app.touch(at(WIDTH * 0.75, Phase::Up, t));
+    for _ in 0..5 {
+        step(&mut app, &mut t);
+    }
+    assert_eq!(reader(&app).pos, held);
+    scroll(&mut app, &mut t, 100.0);
+    assert!((reader(&app).pos.off - 490.0).abs() < 3.0, "{:?}", reader(&app).pos);
     assert!(reader(&app).overlay, "moving along the line keeps the overlay");
     let _ = std::fs::remove_dir_all(dir);
 }
