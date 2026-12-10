@@ -429,7 +429,7 @@ fn a_week_with_no_training_days_draws_them_unset_and_says_where_to_pick_them() {
     t.a.send(crate::store::Cmd::Load);
     t.settle();
     let State::Ready { train, .. } = t.a.state.clone().unwrap() else { panic!("a program") };
-    assert_eq!(train.week_note, Some(NO_WEEK));
+    assert_eq!(train.week_note.as_deref(), Some(NO_WEEK));
     assert!(NO_WEEK.contains("Pick your days in Settings"));
     assert!(train.week.iter().all(|w| !matches!(w.1, Mark::Rest | Mark::RestToday)), "no day is a rest day with none planned: {:?}", train.week);
     assert!(train.week.iter().filter(|w| w.1 == Mark::Unset).count() >= 4, "{:?}", train.week);
@@ -446,8 +446,8 @@ fn a_backup_that_carried_a_look_brings_it() {
     ]);
     let (mut t, data) = imported(&t0, &prefs);
     t.settle();
-    let want = Look { hex: "#d4761f".into(), mono: false, amoled: true, icon: "MoltenEmber".into(), from_icon: false };
-    assert_eq!(t.a.look, want, "the Kotlin app's accent, theme and icon are this phone's now");
+    let want = Look { hex: "#d4761f".into(), mono: false, amoled: true };
+    assert_eq!(t.a.look, want, "the Kotlin app's accent and theme are this phone's now; its icon is not read");
     let store = relay_gym::avex::Avex::open(&data.join("avex.db")).unwrap();
     assert_eq!(store.setting(crate::appearance::KEY_ACCENT).unwrap().as_deref(), Some("#d4761f"));
 }

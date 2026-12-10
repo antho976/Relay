@@ -91,15 +91,14 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
     col.gap(gap::ANSWER);
     // The title wraps to two lines rather than ending in "…"; past two, it steps down a size.
     let big = ty::display();
-    let fits = cx.c.wrap(&d.title, col.w - 26.0, big, usize::MAX).len() <= 2;
+    let fits = cx.c.wrap(&d.title, col.w, big, usize::MAX).len() <= 2;
     let title_y = col.y;
-    let mut title = Col { x: col.x, w: col.w - 26.0, y: col.y };
+    let mut title = Col { x: col.x, w: col.w, y: col.y };
     title.para(cx.c, &d.title, if fits { big } else { big.size_to(36.0) }, 2);
     col.below(std::slice::from_ref(&title));
-    // The title is the way into the day's plan (its lifts, the days after it): a quiet chevron
-    // at its right says so.
+    // The title is the way into the day's plan (its lifts, the days after it). Nothing marks it:
+    // the chevron that did was taken off (the owner, 2026-12-05: "it's my personal app").
     if !d.plan_day.is_empty() {
-        cx.c.icon("chevron-right", col.x + col.w - 8.0, title_y + (col.y - title_y) / 2.0, 18.0, t::CAP);
         cx.mark("train-title", col.x - 8.0, title_y - 4.0, col.w + 16.0, col.y - title_y + 8.0);
         if cx.tap(col.x - 8.0, title_y - 4.0, col.w + 16.0, col.y - title_y + 8.0) {
             act = Some(Act::Plan(d.plan_day.clone()));
@@ -170,7 +169,7 @@ pub fn page(cx: &mut Ctx, d: &today::Train, notice: Option<&str>, waiting: usize
         );
         day_mark(cx.c, x, my + MARK_BOX / 2.0, *mark);
     }
-    if let Some(n) = d.week_note {
+    if let Some(n) = &d.week_note {
         col.gap(gap::ANSWER);
         col.para(cx.c, n, ty::b_s().size_to(13.0).color(t::MUTED), 2);
     }

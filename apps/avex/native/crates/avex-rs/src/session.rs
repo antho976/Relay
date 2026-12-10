@@ -605,10 +605,9 @@ fn lift(cx: &mut Ctx, l: &mut Local, p: &SessionPage, x: &ExerciseDetail, i: usi
         l.open.insert(name.clone(), !open);
     }
     y += head_h;
-    if open {
-        y += 8.0;
-        y = body(cx, l, p, x, i, y, out);
-        y += 14.0;
+    if let Some(rv) = crate::kit::reveal(cx, &format!("lift-open:{i}"), open, y) {
+        let end = body(cx, l, p, x, i, y + 8.0, out) + 14.0;
+        y = crate::kit::reveal_end(cx, rv, end);
     }
     y + 3.0
 }
@@ -699,7 +698,7 @@ fn body(cx: &mut Ctx, l: &mut Local, p: &SessionPage, x: &ExerciseDetail, i: usi
             }
         }
         y += ls.lh().max(24.0) + 24.0;
-        if shown {
+        if let Some(rv) = crate::kit::reveal(cx, &format!("effort-open:{}", s.id), shown, y) {
             y += 8.0;
             let n = x.logged.sets.iter().position(|z| z.id == s.id).map_or(0, |k| k + 1);
             let bs = ty::body_s();
@@ -726,6 +725,7 @@ fn body(cx: &mut Ctx, l: &mut Local, p: &SessionPage, x: &ExerciseDetail, i: usi
                 }
             }
             y += 48.0 + 10.0;
+            y = crate::kit::reveal_end(cx, rv, y);
         }
     }
     // ALL-TIME TREND ›: the lift's page (stage 7; the chart sheet before it).

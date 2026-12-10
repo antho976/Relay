@@ -34,6 +34,11 @@ pub struct MuscleSlot {
     pub muscle: MuscleGroup,
     pub scheme: RepScheme,
     pub pattern: Option<MovementPattern>,
+    /// New in Avex RS: the slot is the back's but filled from the lower-back lifts
+    /// ([`crate::library::LOWER_BACK_IDS`]), whatever muscle each is filed under. No Kotlin
+    /// template sets it; [`crate::splits::adapt`] does.
+    #[serde(default)]
+    pub lower_back: bool,
 }
 
 /// A day's shape within a split; the generator fills it.

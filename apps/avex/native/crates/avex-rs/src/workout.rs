@@ -2229,7 +2229,7 @@ fn up_next(
         l.up_next = !l.up_next;
     }
     y += h;
-    if l.up_next {
+    if let Some(rv) = kit::reveal(cx, "upnext", l.up_next, y) {
         for j in up {
             y += SEAM;
             let rh = collapsed_h(cx, &cards[*j]);
@@ -2259,6 +2259,7 @@ fn up_next(
             open_sheet(l, Sheet::Add, now);
         }
         y += rh;
+        y = kit::reveal_end(cx, rv, y);
     }
     y
 }
@@ -2641,6 +2642,7 @@ pub fn overlay(
             };
         kit::above(cx, layer::POPUP, [12.0, y, WIDTH - 24.0, h]);
         let snack_mark = cx.c.mark();
+        cx.c.region("snack", crate::draw::Exit::Fade { scrim: crate::draw::Rgba::CLEAR });
         cx.c.rect(12.0, y, WIDTH - 24.0, h, 4.0, t::tile2());
         let ts = sans(14.0, 20.0, t::INK);
         let us = lab_l(t::accent()).right();
@@ -2680,6 +2682,7 @@ pub fn overlay(
                 }
             }
         }
+        cx.c.region_end("snack");
         // It rises into place as it fades in.
         let e = cx.m.appear(crate::motion::id("workout-snack", &s.text), crate::motion::STANDARD);
         cx.c.move_since(snack_mark, 0.0, (1.0 - e) * 16.0, 1.0, (0.0, 0.0), e);
@@ -3097,6 +3100,8 @@ pub(crate) fn dialog_frame(cx: &mut Ctx, h: f32, bottom: f32, e: f32) -> f32 {
     let y0 = ((bottom - h) / 2.0).max(cx.c.inset_top + 24.0) + (1.0 - e) * 24.0;
     kit::above(cx, layer::DIALOG, [-1000.0, -1000.0, 3000.0, 3000.0]);
     cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::SCRIM.a(e));
+    // A dialog answered or dismissed fades out; it ends where the page's drawing does.
+    cx.c.region("dialog", crate::draw::Exit::Fade { scrim: t::SCRIM.a(e) });
     cx.c.rect(24.0, y0, WIDTH - 48.0, h, 28.0, t::tile().a(e));
     y0
 }
@@ -3504,37 +3509,57 @@ fn session_note(cx: &mut Ctx, w: &Workout, l: &mut Local, bottom: f32, e: f32, o
 
 /// The room a sheet's grab bar takes above its content.
 pub const SHEET_GRAB: f32 = 10.0;
-/// A sheet let go this far down (units), or this fast (units a second), closes.
-const SHEET_PULL: f32 = 72.0;
-const SHEET_FLICK: f32 = 700.0;
+/// A sheet let go while moving down this fast (units a second) closes, and so does one let go
+/// with this much of it already off the screen. Nothing else does: a sheet pulled down to see
+/// what is behind it and let go with the finger still goes back up (the owner, 2026-12-05).
+const SHEET_FLICK: f32 = 320.0;
+const SHEET_GONE: f32 = 0.8;
 
 /// A sheet from the bottom (`ModalBottomSheet`): the scrim, the surface with its top corners
 /// rounded, eased up by `e`, and its grab bar: a drag that starts on the sheet's head pulls it
-/// down with the finger, and let go far or fast enough it closes ([`sheet_out`]). Returns the top
-/// of its content.
+/// down with the finger; flicked down it closes ([`sheet_out`]), let go still it springs back.
+/// However it closes, it leaves by sliding off the bottom ([`crate::draw::Canvas::region`]).
+/// Returns the top of its content.
 pub fn sheet_frame(cx: &mut Ctx, h: f32, bottom: f32, e: f32) -> f32 {
     // Every sheet rises (one shows at a time, so they share the name); the workout's own pass
     // their older ease as `e`, the rest pass 1.
     let e = e.min(cx.m.appear(crate::motion::id("sheet", 0), crate::motion::STANDARD));
+    // A sheet whose content grows or shrinks (details opened, an error said) follows it at the
+    // pace things open in place ([`kit::reveal`]), so the two move as one.
+    let h = cx.m.follow(crate::motion::id("sheet-h", 0), h, 0.26);
     let rest = (bottom - h - SHEET_GRAB).max(cx.c.inset_top + 24.0);
     kit::above(cx, layer::SHEET, [-1000.0, -1000.0, 3000.0, 3000.0]);
+    // A pull that closed a sheet whose page never asked ([`sheet_out`]) is not this one's.
+    if std::mem::take(&mut cx.ui.sheet_closed) {
+        cx.ui.sheet_pull = 0.0;
+    }
     // The head: the bar and the title's line under it.
     let head = [0.0, rest - 12.0, WIDTH, SHEET_GRAB + 58.0];
     let mine = !cx.ui.horizontal
         && cx.ui.drag_from.is_some_and(|(x, y)| x >= head[0] && x < head[0] + head[2] && y >= head[1] && y < head[1] + head[3]);
+    let back = crate::motion::id("sheet-back", 0);
     if mine {
         cx.ui.sheet_pull = (cx.ui.sheet_pull + cx.ui.drag_dy).max(0.0);
         cx.ui.drag_dy = 0.0;
         if let Some(v) = cx.ui.fling.take() {
-            cx.ui.sheet_closed = cx.ui.sheet_pull > SHEET_PULL || (v > SHEET_FLICK && cx.ui.sheet_pull > 8.0);
-            cx.ui.sheet_pull = 0.0;
+            let pull = cx.ui.sheet_pull;
+            if (v > SHEET_FLICK && pull > 8.0) || pull > SHEET_GONE * h {
+                // Left where the finger let it go: it slides out from there.
+                cx.ui.sheet_closed = true;
+            } else {
+                cx.m.set(back, pull);
+            }
         }
-    } else {
-        cx.ui.sheet_pull = 0.0;
+    } else if cx.ui.sheet_pull > 0.0 {
+        // Let go: back up from where it was, and a finger that takes it again takes it there.
+        let p = cx.m.follow(back, 0.0, 0.3);
+        cx.ui.sheet_pull = if p < 0.05 { 0.0 } else { p };
     }
     let pull = cx.ui.sheet_pull;
     let top = rest + pull + (1.0 - e) * h;
-    cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, t::SCRIM.a(e * (1.0 - (pull / h.max(1.0)).min(1.0) * 0.6)));
+    let scrim = t::SCRIM.a(e * (1.0 - (pull / h.max(1.0)).min(1.0) * 0.6));
+    cx.c.rect(-1000.0, -1000.0, 3000.0, 3000.0, 0.0, scrim);
+    cx.c.region("sheet", crate::draw::Exit::Down { scrim });
     cx.c.rect(
         0.0,
         top,
@@ -3550,9 +3575,14 @@ pub fn sheet_frame(cx: &mut Ctx, h: f32, bottom: f32, e: f32) -> f32 {
     top + SHEET_GRAB
 }
 
-/// The sheet whose content starts at `top` was dismissed: a tap above it, or a pull on its bar.
+/// The sheet whose content starts at `top` was dismissed: a tap above it, or a flick on its bar.
+/// Call it once the sheet's content is drawn: what is drawn until here leaves with the sheet.
 pub fn sheet_out(cx: &mut Ctx, top: f32) -> bool {
+    cx.c.region_end("sheet");
     let pulled = std::mem::take(&mut cx.ui.sheet_closed);
+    if pulled {
+        cx.ui.sheet_pull = 0.0;
+    }
     outside(cx, [0.0, top - SHEET_GRAB, WIDTH, 3000.0]) || pulled
 }
 

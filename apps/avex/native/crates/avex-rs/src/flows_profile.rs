@@ -423,11 +423,54 @@ fn motion_asks_for_frames_only_while_something_moves() {
     let n = rest(&mut t);
     assert!((2..60).contains(&n), "the spring back: {n}");
     assert!(t.has("cat:training"), "still on the index: nothing was tapped");
+    // A sheet rises, and closed it slides out: gone for the page at once (the row under it can
+    // be tapped), still drawn on its way down for about 200 ms of frames, then nothing moves.
+    let open = |t: &T| t.a.settings.as_ref().is_some_and(|l| l.sheet.is_some());
+    t.a.reveal("set:name");
+    rest(&mut t);
+    let page = t.a.canvas.insts.len();
+    tap(&mut t, "set:name");
+    let n = rest(&mut t);
+    assert!(open(&t) && (8..40).contains(&n), "the sheet rises: {n}");
+    let up = t.a.canvas.insts.len();
+    t.touch(Phase::Down, 195.0, 80.0);
+    one(&mut t);
+    t.touch(Phase::Up, 195.0, 80.0);
+    one(&mut t);
+    assert!(!open(&t), "a tap above it closes it");
+    one(&mut t);
+    assert!(t.a.canvas.insts.len() > page + (up - page) / 2, "the closed sheet is still drawn, leaving");
+    let n = rest(&mut t);
+    assert!((5..30).contains(&n), "it slides out, then the app rests: {n}");
+    assert!(t.a.canvas.insts.len() < page + (up - page) / 2, "and is gone");
+    // A sheet pulled a little and let go springs back over a few frames.
+    tap(&mut t, "set:name");
+    rest(&mut t);
+    let bar = t.rect("sheet-grab");
+    let (x, y) = (bar[0] + bar[2] / 2.0, bar[1] + 10.0);
+    t.touch(Phase::Down, x, y);
+    t.touch(Phase::Move, x, y + 90.0);
+    one(&mut t);
+    assert_eq!(t.rect("sheet-grab")[1], bar[1] + 90.0);
+    t.now += 200_000_000;
+    t.touch(Phase::Up, x, y + 90.0);
+    one(&mut t);
+    assert_eq!(t.rect("sheet-grab")[1], bar[1] + 90.0, "the frame it is let go in, it is where the finger left it");
+    one(&mut t);
+    let on_its_way = t.rect("sheet-grab")[1];
+    assert!(on_its_way > bar[1] && on_its_way < bar[1] + 90.0, "on its way back: {on_its_way}");
+    let n = rest(&mut t);
+    assert!(open(&t) && (3..60).contains(&n), "back up, and at rest: {n}");
+    assert_eq!(t.rect("sheet-grab")[1], bar[1]);
     // "Remove animations": the page is simply there.
     t.a.still = true;
-    tap(&mut t, "cat:training");
+    t.touch(Phase::Down, 195.0, 80.0);
+    t.touch(Phase::Up, 195.0, 80.0);
     let n = rest(&mut t);
-    assert!(n <= 3, "no easing with the phone's animations off: {n}");
+    assert!(!open(&t) && n <= 3, "no slide out with the phone's animations off: {n}");
+    tap(&mut t, "back");
+    let n = rest(&mut t);
+    assert!(t.has("cat:training") && n <= 3, "no easing with the phone's animations off: {n}");
 }
 
 #[test]
@@ -556,15 +599,15 @@ fn the_week_moves_with_the_program_kept_or_rebuilds_it_behind_a_confirm() {
     assert_eq!(d.store().profile_rows(&utc()).unwrap().workouts.len(), t.rows().workouts.len(), "the history stays");
 }
 
-/// Settings ▸ Training ▸ Leave out: the legs out for the week from the sheet. The store's plan is
-/// the week's variant, Settings still reads the plan that comes back, Train says why the week is
-/// short, and "In the plan" puts the plan itself back.
+/// Settings ▸ Training ▸ Leave out: the legs out for some days from the sheet. The store's plan
+/// is the variant, Settings still reads the plan that comes back, Train says why the week is short
+/// and until when, the days can be moved, and "In the plan" puts the plan itself back.
 #[test]
-fn a_body_part_is_left_out_for_the_week_and_put_back_from_settings() {
+fn a_body_part_is_left_out_for_some_days_and_put_back_from_settings() {
     use relay_gym::avex::SkipFor;
-    fn note(t: &T) -> Option<&'static str> {
+    fn note(t: &T) -> Option<String> {
         match &t.a.state {
-            Some(State::Ready { train, .. }) => train.week_note,
+            Some(State::Ready { train, .. }) => train.week_note.clone(),
             other => panic!("not on Train: {other:?}"),
         }
     }
@@ -575,19 +618,32 @@ fn a_body_part_is_left_out_for_the_week_and_put_back_from_settings() {
     t.tap("settings");
     t.frame();
     t.tap("set:leave-out");
-    assert!(t.has("skip:core:for-good"), "both parts, three lengths each");
-    t.tap("skip:legs:this-week");
+    assert!(t.has("skip:legs:for-good") && t.has("skip:arms:days") && t.has("skip:core:in-the-plan"), "three parts, three lengths each");
+    // A week to start from; three taps on the minus make it four days (SAT is the first).
+    for _ in 0..3 {
+        t.tap("skip-days:minus");
+    }
+    t.tap("skip:legs:days");
     t.tap("sheet-save");
     t.frame();
     let s = d.store().skips().unwrap();
-    assert_eq!((s.legs, s.core), (SkipFor::Week, SkipFor::No));
-    assert!(s.week_until.is_some());
+    assert_eq!((s.legs, s.arms, s.core), (SkipFor::Week, SkipFor::No, SkipFor::No));
+    let back = SAT.checked_add(jiff::Span::new().days(4)).unwrap();
+    assert_eq!(s.week_until.map(|ms| crate::today::date_of(ms, &jiff::tz::TimeZone::UTC)), Some(back));
     let now = d.store().program().unwrap().unwrap();
-    assert_ne!(now.id, before.id, "the week's variant is the active program");
+    assert_ne!(now.id, before.id, "the variant is the active program");
     assert_eq!(t.settings().skips.legs, SkipFor::Week);
     assert_eq!(t.settings().day_names.len(), before.days.len(), "Settings reads the plan that comes back");
-    assert_eq!(crate::settings::leave_out_words(&t.settings().skips), "Legs this week");
-    assert_eq!(note(&t), Some("Legs are left out this week. They are back on Monday."));
+    assert_eq!(crate::settings::leave_out_words(&t.settings().skips, t.a.pdata.as_ref().unwrap().skip_back), "Legs until Dec 2");
+    assert_eq!(note(&t).as_deref(), Some("Legs are left out until Wed Dec 2."));
+    // Opened again it holds the days still to go; two more days move the end, the variant stays.
+    t.tap("set:leave-out");
+    t.tap("skip-days:plus");
+    t.tap("skip-days:plus");
+    t.tap("sheet-save");
+    t.frame();
+    assert_eq!(d.store().program().unwrap().unwrap().id, now.id);
+    assert_eq!(note(&t).as_deref(), Some("Legs are left out until Fri Dec 4."));
     // Back in the plan: the program it replaced, itself.
     t.tap("set:leave-out");
     t.tap("skip:legs:in-the-plan");
@@ -599,14 +655,36 @@ fn a_body_part_is_left_out_for_the_week_and_put_back_from_settings() {
 }
 
 #[test]
+fn a_part_left_out_for_good_has_no_range_on_profile_and_is_sent_again_on_save() {
+    use relay_gym::avex::{SkipFor::*, SkipPart, Skips};
+    use relay_gym::library::MuscleGroup;
+    // The hinge kept for the lower back logs two "leg" sets a week: not ten under a range.
+    let bands = relay_gym::stats::muscle_bands(&[(MuscleGroup::Hamstrings, 2), (MuscleGroup::Chest, 10), (MuscleGroup::Back, 12), (MuscleGroup::Shoulders, 6), (MuscleGroup::Biceps, 4), (MuscleGroup::Triceps, 4)]);
+    let names = |s: &Skips| crate::profile::bands_in_plan(bands.clone(), s).iter().map(|b| b.name).collect::<Vec<_>>();
+    assert_eq!(names(&Skips::default()), ["Back", "Chest", "Legs", "Shoulders", "Arms"]);
+    let legs = Skips { legs: Always, ..Default::default() };
+    assert_eq!(names(&legs), ["Back", "Chest", "Shoulders", "Arms"]);
+    assert_eq!(crate::profile::bands_sentence(&crate::profile::bands_in_plan(bands.clone(), &legs)), "Every group is inside its range this week.");
+    assert_eq!(names(&Skips { legs: Week, arms: Always, ..Default::default() }), ["Back", "Chest", "Legs", "Shoulders"], "out for days is still in the plan");
+    // Save with nothing changed sends nothing, but a part out for good is asked for again.
+    let today = jiff::civil::date(2026, 12, 6);
+    assert!(crate::settings::leave_out_cmds(&Skips::default(), None, today, [No; 3], 7).is_empty());
+    let cmds = crate::settings::leave_out_cmds(&legs, None, today, [Always, No, No], 7);
+    assert!(matches!(cmds.as_slice(), [crate::store::Cmd::LeaveOut(SkipPart::Legs, Always, 7)]), "{cmds:?}");
+}
+
+#[test]
 fn the_leave_out_row_says_what_is_out_and_for_how_long() {
     use relay_gym::avex::{SkipFor::*, Skips};
-    let w = |legs, core| crate::settings::leave_out_words(&Skips { legs, core, week_until: None });
-    assert_eq!(w(No, No), "Nothing");
-    assert_eq!(w(Week, No), "Legs this week");
-    assert_eq!(w(No, Always), "Core for good");
-    assert_eq!(w(Week, Week), "Legs and core this week");
-    assert_eq!(w(Always, Week), "Core this week · Legs for good");
+    let back = Some(jiff::civil::date(2026, 12, 12));
+    let w = |legs, arms, core| crate::settings::leave_out_words(&Skips { legs, arms, core, week_until: None }, back);
+    assert_eq!(w(No, No, No), "Nothing");
+    assert_eq!(w(Week, No, No), "Legs until Dec 12");
+    assert_eq!(w(No, No, Always), "Core for good");
+    assert_eq!(w(Week, Week, No), "Legs and arms until Dec 12");
+    assert_eq!(w(Week, Week, Week), "Legs, arms and core until Dec 12");
+    assert_eq!(w(Always, No, Week), "Core until Dec 12 · Legs for good");
+    assert_eq!(crate::settings::leave_out_caption(jiff::civil::date(2026, 12, 5), 7), "Back Sat Dec 12");
 }
 
 #[test]
@@ -1104,10 +1182,12 @@ fn profile_frame_on_a_big_store() {
     eprintln!("with_cardio + 3 months: p50 {:.3} ms, p95 {:.3} ms, max {:.3} ms", v[250], v[475], v[499]);
 }
 
-// A sheet is pulled down by its bar (the owner's note 8, 2026-12-04).
+// A sheet is pulled down by its bar (the owner's note 8, 2026-12-04), and only a flick closes it
+// (2026-12-05: "I drag it down to see behind it and release it without sliding down ... and it
+// still goes down").
 
 #[test]
-fn a_sheet_pulled_down_by_its_bar_closes_and_a_short_pull_does_not() {
+fn a_sheet_flicked_down_by_its_bar_closes_and_one_let_go_still_goes_back() {
     let d = Disk::new("sheet-pull", 7);
     let mut t = T::on(&d);
     t.a.open_settings();
@@ -1129,22 +1209,47 @@ fn a_sheet_pulled_down_by_its_bar_closes_and_a_short_pull_does_not() {
     t.frame();
     assert!(open(&t), "30 units is not a dismissal");
     assert_eq!(t.rect("sheet-grab")[1], bar[1]);
-    // A long one closes it, and nothing was saved.
+    // A long pull held still, then let go: to see what is behind, not to close.
     t.touch(Phase::Down, x, y);
     t.touch(Phase::Move, x, y + 60.0);
     t.frame();
     t.touch(Phase::Move, x, y + 120.0);
     t.frame();
+    assert_eq!(t.rect("sheet-grab")[1], bar[1] + 120.0);
     t.now += 200_000_000;
     t.touch(Phase::Up, x, y + 120.0);
     t.frame();
     t.frame();
-    assert!(!open(&t), "pulled 120 units down: closed");
-    // A tap on the bar itself is the sheet's.
+    assert!(open(&t), "pulled 120 units down and let go still: it stays");
+    assert_eq!(t.rect("sheet-grab")[1], bar[1], "back where it was");
+    // A flick down closes it, and nothing was saved.
+    t.touch(Phase::Down, x, y);
+    t.touch(Phase::Move, x, y + 30.0);
+    t.frame();
+    t.touch(Phase::Move, x, y + 70.0);
+    t.touch(Phase::Up, x, y + 70.0);
+    t.frame();
+    t.frame();
+    assert!(!open(&t), "flicked down: closed");
+    // The next sheet opens where sheets rest, not where that one was let go.
     t.tap("set:name");
+    assert_eq!(t.rect("sheet-grab")[1], bar[1]);
+    // A tap on the bar itself is the sheet's.
     let bar = t.rect("sheet-grab");
     t.at(bar[0] + bar[2] / 2.0, bar[1] + 5.0);
     assert!(open(&t), "a tap on the bar does not close the sheet");
+    // Dragged nearly off the screen, it closes even from a still finger.
+    let far = t.a.canvas.h - bar[1];
+    t.touch(Phase::Down, x, y);
+    t.touch(Phase::Move, x, y + far * 0.5);
+    t.frame();
+    t.touch(Phase::Move, x, y + far * 0.95);
+    t.frame();
+    t.now += 200_000_000;
+    t.touch(Phase::Up, x, y + far * 0.95);
+    t.frame();
+    t.frame();
+    assert!(!open(&t), "all but off the screen: closed");
 }
 
 // The name is changed from Profile itself (the owner's note 12, 2026-12-04).

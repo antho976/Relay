@@ -13,8 +13,8 @@ run cargo from there, and plain `cargo test` at the root never builds it.
 | Crate | What |
 |---|---|
 | `leaf-proto` | The wire types the phone and the server share, and the rules both must read alike: title matching, gaps, which copy of a chapter to read. |
-| `leaf-server` | The comics autopilot beside a Suwayomi it drives (`server/compose.yml`). Headless: `autopilot` (the pass), `budget` (per-source requests), `thumbs`, `recs` (AniList), `webtoon` (paid episodes), `api`. |
-| `leaf-app` | The phone app (wgpu; renderer copied from Tally RS): tabs Home, Search, My space (`home`, `search`, `space`); books (`shelf`, `epub`, `typeset`, `book`, `notes`, `stats`), comics (`series`, `reader`), picks (`recs`), app updates (`update`), the offline prompt (`online`) and drag to select (`sweep`). |
+| `leaf-server` | The comics autopilot beside a Suwayomi it drives (`server/compose.yml`). Headless: `autopilot` (the pass), `budget` (per-source requests), `thumbs`, `recs` (AniList), `webtoon` (paid episodes), `novel` (a comic's web novel), `api`. |
+| `leaf-app` | The phone app (wgpu; renderer copied from Tally RS): tabs Home, Search, My space (`home`, `search`, `space`); books (`shelf`, `epub`, `typeset`, `book`, `notes`, `stats`), comics (`series`, `reader`), a comic's novel (`novel`), picks (`recs`), app updates (`update`), the offline prompt (`online`) and drag to select (`sweep`). |
 
 ```fish
 cd apps/leaf/native
@@ -230,6 +230,27 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   press for Move to top / Remove, ⋯ for Home, Rename, Delete. The sheets are drawn over any page
   (`lists::draw_sheet`, as the update sheet). A merge carries a series' place on lists over; a
   series removed leaves them. The five tab names shrink a step only when they don't fit.
+- List kinds (the owner, 2026-12-10: "a next up where when you read a chapter or two it gets
+  removed from that list since it was picked up", and "some others too"; `leaf_proto::ListKind`):
+  New list asks which first (`lists::Sheet::Kind`, five rows, each with what it does), then its
+  name, a kind with a rule coming named after it. Plain is yours alone. **Next up** lets a series
+  go once two chapters are read since it came on, and only if it was read since (`ListMark`:
+  chapters that merely came in marked read take nothing off); **Catching up** once you are caught
+  up, having been behind while on the list. **Almost caught up** (5 chapters or fewer left) and
+  **Not started** keep no series and are worked out from the library (`list_series`): no Add, no
+  Remove, no Move to top, never offered by "Add to list…". The rules are the phone's to run
+  (`settle_lists`, with every edit and whenever the server's library or lists arrive, never on
+  the copy on disk); the server only keeps `kind` and `marks`. A series that left is said in a
+  toast. A list you fill changes kind from ⋯ › Change kind (its marks start over); one that fills
+  itself cannot become another. A list named after its kind doesn't say its kind again in the
+  Lists tab. The reader's end offers your Next up list's first series before the old rule
+  (`logic::next_listed`). A kind a newer build made reads as `Unknown` and behaves as plain: an
+  unknown kind must never cost the lists.
+- The progress line glides (the owner, 2026-12-10: "instead of skipping to pages from pages it
+  could drag down fast"; `reader::Scrub`): the finger asks for a place in pages and parts of a
+  page, the strip eases to it (`SCRUB_EASE`) and finishes the glide when let go. In pages, not
+  units, so a page whose height comes late moves nothing under a still finger; the line stays its
+  chapter's while the finger is down, and a page not in the strip is passed over.
 - Settings is an index like a phone's settings page (the owner, 2026-11-26, pointing at Claude's
   app; it replaced one long page the same day): the server on a card at the top (address, how it
   answered), then rows in groups, each opening its own page (`Route::Setting(Part)`): This phone
@@ -277,8 +298,9 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
     mark comes down over it under the fixed top and turns while it asks (`Scroll::pull`,
     `App::pull_refresh`, `kit::pull_mark`).
   - The reader: a finger along the overlay's progress line moves through the chapter ("Page 8
-    of 40" above it); a heading after chapters no source has says so ("Chapters 23–44 aren't on
-    any source yet", `Reader::gap_before`); a page on its way turns a small mark; offline, a chapter
+    of 40" above it; since 2026-12-10 the strip glides with it rather than landing on page
+    tops); a heading after chapters no source has says so ("Chapters 23–44 aren't on any source
+    yet", `Reader::gap_before`); a page on its way turns a small mark; offline, a chapter
     not on the phone says it opens once you're back online. A place 3 days old or more opens 160
     units above it, marked "YOU STOPPED HERE 12 DAYS AGO" for 5 s (`Reader::back_cue`).
   - Settings › Reading › Dimmer and warmer at night (off until turned on, 21:00 to 07:00): in
@@ -330,6 +352,36 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
     the frame back after drawing it; the words when that fails).
   - Not built: find a series from a screenshot (features.md #10): its hit rate was to be tried by
     hand on real screenshots with a SauceNAO key first, and neither was at hand.
+
+- A comic's novel (the owner, 2026-12-07: "novels kinda like books but to manhwas", a first build
+  to see how it works, mainly for one finished novel whose comic is on a break; `novel.rs` in both
+  crates, README "A comic's novel"):
+  - It belongs to a series: found from Search's Comics | Novels option or the series' ⋯ ("Find
+    its novel"), shown as the series page's Novel tab beside Chapters, read in the book reader.
+    No tab, shelf or Home rail of its own, and the site's name shows nowhere.
+  - The server reads the novel site itself, through `Ctx::ask_as` with its own budget row
+    (`novelfull`: 10 a minute for both lanes, a 15 s gap and 400 a day in the background). Every
+    page is asked for once and kept; nothing asks a chapter twice, and a 403 or 429 pauses the
+    line for an hour. Don't raise those numbers or add a second reader of the site.
+  - A novel's place is (chapter, block, byte) by the chapter's key, not its number: the list may
+    grow. The phone's document has a section per chapter; one not on the phone is its name alone,
+    and the one being read says "This chapter is on its way." until `novel::patch` sets the text
+    in place (the screen stays on that chapter's heading).
+  - A novel's reader takes no highlights (the stand-in book has no row in `shelf.db`; its id is
+    the series' negated) and counts no reading time. Progress is told in percent of chapters.
+  - Fixtures are made up (`desktop::fake_novel`, the parsers' tests): never commit a real novel's
+    text or a page saved from the site.
+  - The site answers HTTP/2 and challenges HTTP/1.1 (its 403 of 2026-12-07), so `novel.rs`
+    asks through reqwest and nothing else in the server does (2026-12-10, the owner: "try to make
+    it work"). Speaking the protocol is all that was done: a challenge page is still an error
+    that pauses the line, never something to solve or route around (no FlareSolverr here).
+  - Your own copy (the owner, 2026-12-10: "I want both"): a book on the shelf can stand as a
+    series' novel (`Novels::books`, `novel_books` in the phone's config; "Use a book from your
+    shelf" on the search for a series' novel). The tab is then the book's contents and the book
+    opens as from the shelf, highlights and all. It is the phone's alone: nothing about it is
+    sent anywhere. Removing it asks nothing (nothing is lost); a series removed frees its book,
+    a merge carries it. What the library says of the server's novel (`Novels::said`) never
+    touches a book link.
 
 ## Developing against a real Suwayomi
 

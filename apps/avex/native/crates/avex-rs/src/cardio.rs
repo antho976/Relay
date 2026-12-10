@@ -546,7 +546,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
             l.kinds_open = !l.kinds_open;
         }
     }
-    if l.kinds_open {
+    if let Some(r) = crate::kit::reveal(cx, "cardio-kinds", l.kinds_open, col.y) {
         col.gap(10.0);
         for (j, q) in d.progress.iter().enumerate() {
             let yy = col.y;
@@ -559,6 +559,7 @@ fn progress(cx: &mut Ctx, col: &mut Col, d: &CardioData, l: &mut Local, tz: &jif
             }
             col.take(s.lh() + 16.0);
         }
+        col.y = crate::kit::reveal_end(cx, r, col.y);
     }
     col.gap(14.0);
     // The lead figure and its month.

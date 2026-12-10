@@ -16,6 +16,9 @@
 //!   title not added yet; `--tab also`; `--sheet shelf|wrong|menu|info|range|rec`; `--select N` selects N
 //!   chapters from where you are; `--paid FROM-TO` shows paid episodes ahead on the shot's copy,
 //!   `--webtoon-asked 1` with it the question back from Webtoon),
+//!   `--fake-novel N` gives the series a made-up novel of N chapters and `--tab novel` shows it;
+//!   `search --novels 1 --fake-novels 1` the Novels option with made-up results; `novel` the
+//!   novel's reader, `--chapter N` from 0, `--chrome 1`, `--sheet contents`),
 //!   `picks` (`--of top|binge|tag:<tag>|because:<id>`), `reader` (`--id`, `--chapter` number, default 1; `--scroll UNITS`
 //!   down the strip; `--overlay 1`; `--auto 1` auto-scroll on; `--dim 0..0.85`; `--fake-pages 1`
 //!   draws made-up pages instead of asking the server for any; `--sheet hide` the long press's
@@ -26,6 +29,9 @@
 //!   folded out; `--fake-sources 1` a made-up Sources list, `--open NAME` its keys, `--fold catalog`
 //!   the ones to add). `--fake-comic N` (`series`, `reader`): a made-up series `--id` of N chapters,
 //!   no server needed (with `--server http://127.0.0.1:9`).
+//!   `--fake-library 1` (`home`, `space`, `list`): twelve made-up series at every stage of
+//!   reading, no server needed; `--fake-lists "Next up@next_up=3,6;Close@almost_done"` gives a
+//!   list a kind, and `--list-sheet kind` (or `kind:ID`) opens the kind sheet.
 //!   `--fake-recs 1` makes Home's picks (and a series' Readers also like) from the library, for the
 //!   days the server has none (covers are the series' own, fetched once into `--data`);
 //!   `--sheet rec` on `home` opens the first pick's sheet (`--sheet drag`: pulled down by a finger
@@ -389,6 +395,110 @@ fn fake_comic(app: &mut App, id: i64, n: u32) {
     app.more.insert(id, crate::net::More { uploads: (0..8).map(|i| now - 86_400_000 - i * week).collect(), ..Default::default() });
 }
 
+/// `--fake-library 1`: a made-up library of twelve series at every stage of reading (nearly
+/// caught up, far behind, caught up, never opened), no server needed: what lists and their kinds
+/// are shot against.
+fn fake_library(app: &mut App) {
+    app.st.online.off = true;
+    let now = crate::shelf::now_ms();
+    let day = 86_400_000;
+    let rows: [(&str, u32, u32); 12] = [
+        ("The Knight Who Only Lives Today", 40, 38),
+        ("Ashes of the Ninth Gate", 90, 12),
+        ("Lanterns Under the Sea", 64, 0),
+        ("A Blacksmith's Second Life", 120, 119),
+        ("Winter Court Apprentice", 55, 55),
+        ("The Last Cartographer", 31, 0),
+        ("Salt and Iron", 75, 70),
+        ("Return of the Quiet Blade", 210, 0),
+        ("Moonlit Ledger", 48, 3),
+        ("Hollow Crown Academy", 100, 96),
+        ("Sparrow Among Wolves", 18, 0),
+        ("Tower of Small Gods", 140, 20),
+    ];
+    let list = rows
+        .iter()
+        .enumerate()
+        .map(|(i, (title, chapters, read))| leaf_proto::Series {
+            id: i as i64 + 1,
+            title: title.to_string(),
+            author: None,
+            source: String::new(),
+            status: if i == 11 { "completed" } else { "ongoing" }.into(),
+            chapters: *chapters,
+            read_upto: (*read > 0).then_some(*read as f64),
+            unread: chapters - read,
+            latest: Some(*chapters as f64),
+            gaps: vec![],
+            updated_at: now - (i as i64 + 1) * day,
+            note: None,
+            bell: *read > 0,
+            added_at: now - (40 - i as i64) * day,
+            last_read_at: if *read > 0 { now - (i as i64 + 1) * day } else { 0 },
+            shelf: None,
+        })
+        .collect();
+    app.library.data = Some(list);
+    app.library.live = true;
+    app.lists.live = true;
+}
+
+/// `--novel-book FILE`: the book is imported and stands as series `id`'s novel, its place at
+/// the `at`-th contents entry when given.
+fn import_as_novel(app: &mut App, gfx: &Gfx, clock: &mut u64, id: i64, file: &str, at: Option<usize>) {
+    let path = PathBuf::from(file);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let host = app.host.clone();
+    app.shelf.import(vec![(path, name, false)], host);
+    settle(app, gfx, clock, 60.0);
+    let Some(book) = app.shelf.books.iter().max_by_key(|b| b.id).cloned() else { return };
+    app.novels.books.insert(id, book.id);
+    crate::novel::want_book(app, id);
+    settle(app, gfx, clock, 20.0);
+    if let (Some(n), Some(doc)) = (at, app.docs.get(&book.id).cloned())
+        && let Some(e) = doc.toc.get(n)
+        && let Some(b) = app.shelf.book_mut(book.id)
+    {
+        b.place = crate::shelf::Place { section: e.section, block: e.block, byte: 0 };
+        b.opened_ms = 1;
+        b.chapter = e.title.clone();
+        b.progress = doc.char_at(e.section, e.block, 0) as f32 / doc.chars.max(1) as f32;
+    }
+}
+
+/// `--fake-novel N`: series `id` has a novel of N chapters, the first three read, the place in the
+/// fourth, and the next few on this phone (made-up text written to the shot's folder).
+fn fake_novel(app: &mut App, dir: &std::path::Path, id: i64, n: u32) {
+    let names = ["The Light at the End", "A Second Morning", "What the River Kept", "Small Hands", "The Lesson of the Well", "Ash on the Road", "A Name Worth Keeping", "The Quiet Year", "Borrowed Steel", "Before the Gate"];
+    let chapters: Vec<leaf_proto::NovelChapter> = (0..n)
+        .map(|i| {
+            let name = if i == 0 { "Prologue: The Light at the End".to_string() } else { format!("Chapter {i}: {}", names[i as usize % names.len()]) };
+            leaf_proto::NovelChapter { n: i, key: format!("c{i}"), name, read: i < 3, kept: i < 12 }
+        })
+        .collect();
+    let paras = [
+        "I never believed the stories about a light at the end. Lights are for people who expect somewhere to arrive.",
+        "The road out of the valley was older than the village and narrower than the cart. My father walked ahead with the reins in one hand and his other hand on the wheel, as if the wood could feel him there.",
+        "\u{201C}You are counting again,\u{201D} he said without turning.",
+        "\u{201C}Steps,\u{201D} I said. \u{201C}It is four thousand to the well.\u{201D}",
+        "He laughed, the short laugh he kept for things that were true and useless. Then the cart lurched, and for a while neither of us had breath for counting.",
+        "By the time the well came into sight the morning had burned off. A woman I did not know was drawing water, slowly, the way people do when they are listening for something else.",
+        "She looked at my father first, then at me, and whatever she had been listening for seemed to arrive. \u{201C}So this is the one,\u{201D} she said.",
+        "I remember thinking that nobody had ever called me the one of anything. I remember, too, that I did not like it.",
+    ];
+    let mut held = Vec::new();
+    let _ = std::fs::create_dir_all(crate::novel::dir(dir, id));
+    for c in chapters.iter().take(9) {
+        let text: Vec<String> = (0..24).map(|k| paras[(k + c.n as usize) % paras.len()].to_string()).collect();
+        if let Some(f) = crate::novel::text_file(dir, id, &c.key) {
+            let _ = std::fs::write(f, serde_json::to_vec(&crate::novel::Kept { name: c.name.clone(), paras: text }).unwrap_or_default());
+            held.push(c.key.clone());
+        }
+    }
+    let place = Some(leaf_proto::NovelPlace { chapter: 3.min(n.saturating_sub(1)), block: 3, byte: 0, at: crate::shelf::now_ms() });
+    app.novels.seed(leaf_proto::NovelDetail { series: id, title: "The Knight Who Only Lives Today".into(), author: Some("Kim Hyun".into()), status: "completed".into(), chapters, place }, &held);
+}
+
 /// `--fake-sources 1`: Settings › Sources with a list of its own (and the ones to add).
 fn fake_sources(app: &mut App, catalog: bool) {
     app.st.online.off = true;
@@ -567,7 +677,7 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     let server = Server { base: crate::logic::normalize_server(&base).map_err(|e| e.to_string())?, token: arg(args, "--token"), alt: None };
     let id = arg(args, "--id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
     // `--fake-lists "*Wait list=100,98;Weekend=23"`: lists on the shot's own copy (a * shows it on
-    // Home); `--list-sheet pick:ID|name|menu:ID|row:LIST:ID` opens a list's sheet over the page.
+    // Home); `--list-sheet pick:ID|name|menu:ID|kind|kind:ID|row:LIST:ID` opens a list's sheet over the page.
     if let Some(spec) = arg(args, "--fake-lists") {
         let lists = spec
             .split(';')
@@ -575,11 +685,18 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             .map(|(i, part)| {
                 let (name, ids) = part.split_once('=').unwrap_or((part, ""));
                 let home = name.starts_with('*');
+                // "Next up@next_up=100,98": a kind after the name.
+                let (name, kind) = name.split_once('@').unwrap_or((name, ""));
+                let kind = serde_json::from_value(serde_json::Value::String(kind.to_string())).unwrap_or_default();
                 let series = ids.split(',').filter_map(|v| v.trim().parse::<i64>().ok()).collect();
-                leaf_proto::List { id: i as i64 + 1, name: name.trim_start_matches('*').to_string(), series, home, made_at: 0 }
+                leaf_proto::List { id: i as i64 + 1, name: name.trim_start_matches('*').to_string(), series, home, kind, ..Default::default() }
             })
             .collect();
         app.lists.data = Some(lists);
+    }
+    // A made-up library has no server behind it: no offline prompt over the shot.
+    if arg(args, "--fake-library").is_some() {
+        app.st.online.off = true;
     }
     if let Some(sheet) = arg(args, "--list-sheet") {
         let parts: Vec<&str> = sheet.split(':').collect();
@@ -589,6 +706,7 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             "name" => crate::lists::Sheet::Name { rename: None, add: None },
             "menu" => crate::lists::Sheet::Menu(n(1)),
             "home" => crate::lists::Sheet::Home(n(1)),
+            "kind" => crate::lists::Sheet::Kind { add: None, of: parts.get(1).and_then(|v| v.parse::<i64>().ok()) },
             _ => crate::lists::Sheet::Row(n(1), n(2)),
         });
     }
@@ -664,11 +782,67 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
                 Some(n) => fake_search(&mut app, n, &gfx, &mut clock),
                 None => app.finish_typing(),
             }
+            // `--novels 1`: the Novels option; `--fake-novels 1` answers it with made-up novels,
+            // the first the novel of series `--id` (with `--fake-comic`), no server asked.
+            if arg(args, "--novels").is_some() {
+                app.st.search.novels = true;
+                if arg(args, "--fake-novels").is_some() {
+                    if let Some(n) = arg(args, "--fake-comic").and_then(|v| v.parse::<u32>().ok()) {
+                        fake_comic(&mut app, id, n);
+                    }
+                    let q = app.st.search.query.clone();
+                    let hit = |title: &str, author: &str, latest: &str, series: Option<i64>| leaf_proto::NovelHit { title: title.into(), author: Some(author.into()), url: format!("/{}.html", title.to_lowercase().replace(' ', "-")), latest: Some(latest.into()), series, attached: false };
+                    app.novels.seed_search(&q, vec![hit("The Knight Who Only Lives Today", "Kim Hyun", "Chapter 412: The Last Morning", Some(id)), hit("The Knight of the Withered Rose", "Ha Seo", "Chapter 96: Thorns", None), hit("Knight Under My Heart", "Yun Dal", "Chapter 233: Epilogue", None)]);
+                    app.focus.id = None;
+                }
+                // `--for 1`: looking for series `--id`'s novel (the row for your own book shows);
+                // `--pick 1` opens the picker of shelf books, `--books` importing some first.
+                if arg(args, "--for").is_some() {
+                    if let Some(n) = arg(args, "--fake-comic").and_then(|v| v.parse::<u32>().ok()) {
+                        fake_comic(&mut app, id, n);
+                    }
+                    app.novels.search.target = Some(id);
+                    app.focus.id = None;
+                    if let Some(list) = arg(args, "--books") {
+                        let files = list.split(',').filter(|p| !p.is_empty()).map(|p| (PathBuf::from(p), PathBuf::from(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), false)).collect();
+                        let host = app.host.clone();
+                        app.shelf.import(files, host);
+                        settle(&mut app, &gfx, &mut clock, 60.0);
+                    }
+                    if arg(args, "--pick").is_some() {
+                        app.novels.pick = Some(id);
+                    }
+                }
+            }
             // `--meant TITLE`: "Did you mean" offers it (with `--fake-search 0`).
             if let Some(m) = arg(args, "--meant") {
                 settle(&mut app, &gfx, &mut clock, 5.0);
                 let q = app.st.search.asked.clone().unwrap_or_default();
                 app.st.search.suggest = Some((q, Some(m)));
+            }
+        }
+        // The novel's reader: `--fake-comic N --fake-novel N`, `--chapter` (from 0), `--scroll
+        // UNITS`, `--chrome 1`, `--sheet contents|type`.
+        "novel" => {
+            app.set_server(server);
+            fake_comic(&mut app, id, arg(args, "--fake-comic").and_then(|v| v.parse::<u32>().ok()).unwrap_or(40));
+            fake_novel(&mut app, &dir, id, arg(args, "--fake-novel").and_then(|v| v.parse::<u32>().ok()).unwrap_or(120));
+            app.reset_to(Route::Home);
+            app.push(Route::Series(id));
+            app.frame(clock);
+            let n = arg(args, "--chapter").and_then(|v| v.parse::<u32>().ok()).unwrap_or(3);
+            crate::novel::open(&mut app, id, n);
+            settle(&mut app, &gfx, &mut clock, 20.0);
+            let view_h = app.canvas.h;
+            let r = app.book.as_mut().ok_or("the novel didn't open")?;
+            if let Some(units) = arg(args, "--scroll").and_then(|v| v.parse::<f32>().ok()) {
+                r.scroll_by(&mut app.canvas, &app.images, units, view_h);
+            }
+            if arg(args, "--chrome").is_some() {
+                r.chrome = true;
+            }
+            if let Some(s) = arg(args, "--sheet") {
+                r.open_sheet(&s);
             }
         }
         "series" | "reader" => {
@@ -682,6 +856,16 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             app.push(Route::Series(id));
             app.frame(clock);
             app.st.series.also = arg(args, "--tab").as_deref() == Some("also");
+            // `--fake-novel N`: the series has a novel of N chapters; `--tab novel` shows it.
+            if let Some(n) = arg(args, "--fake-novel").and_then(|v| v.parse::<u32>().ok()) {
+                fake_novel(&mut app, &dir, id, n);
+            }
+            // `--novel-book FILE`: that book, imported, stands as the series' novel; `--at N`
+            // puts its place at the N-th contents entry.
+            if let Some(file) = arg(args, "--novel-book") {
+                import_as_novel(&mut app, &gfx, &mut clock, id, &file, arg(args, "--at").and_then(|v| v.parse::<usize>().ok()));
+            }
+            app.st.series.novel = arg(args, "--tab").as_deref() == Some("novel");
         }
         "picks" => {
             app.set_server(server);
@@ -773,6 +957,9 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             }
         }
         settle(&mut app, &gfx, &mut clock, 10.0);
+    }
+    if arg(args, "--fake-library").is_some() {
+        fake_library(&mut app);
     }
     if arg(args, "--fake-recs").is_some() {
         fake_recs(&mut app, id)?;

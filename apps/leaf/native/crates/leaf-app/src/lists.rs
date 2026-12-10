@@ -12,12 +12,21 @@
 //! - **On Home** ([`rail`]): the list's name opens its page; a long press on it offers Remove from
 //!   Home, and on a cover, that series' own two.
 //!
+//! - **Kinds** (the owner, 2026-12-10: "a next up where when you read a chapter or two it gets
+//!   removed from that list since it was picked up", and "some others too"): New list asks which
+//!   ([`Sheet::Kind`]). A plain list is yours alone. Next up lets a series go once you picked it
+//!   up, Catching up once you are caught up; Almost caught up and Not started hold nothing and
+//!   fill themselves from the library ([`leaf_proto::ListKind`], [`leaf_proto::settle_lists`],
+//!   [`leaf_proto::list_series`]). A list you fill can change kind from its ⋯; one that fills
+//!   itself takes no Add, Remove or Move to top. The reader's end offers your Next up list's
+//!   first series ([`logic::next_listed`]).
+//!
 //! The server keeps them (`/v1/lists`, `leaf-server/src/lists.rs`); an edit shows here at once and
 //! is sent whole ([`App::edit_lists`]). The sheets are drawn over any page ([`draw_sheet`]).
 
 use std::collections::HashMap;
 
-use leaf_proto::{List, Series};
+use leaf_proto::{List, ListKind, Series};
 
 use crate::app::{App, Route};
 use crate::cx;
@@ -44,6 +53,8 @@ pub enum Sheet {
     Home(i64),
     /// A series on a list, held (list, series).
     Row(i64, i64),
+    /// Which kind: of a new list (with a series to put on it), or of list `of`, changed.
+    Kind { add: Option<i64>, of: Option<i64> },
 }
 
 #[derive(Default)]
@@ -51,6 +62,8 @@ pub struct State {
     pub sheet: Option<Sheet>,
     /// The name being typed.
     pub name: String,
+    /// The kind of the list being named.
+    pub kind: ListKind,
     /// What the picker is narrowed to.
     pub query: String,
     /// Home's rails, by list.
@@ -64,9 +77,60 @@ const ROW_H: f32 = crate::space::ROW_H;
 /// A row of the picker.
 const PICK_H: f32 = 64.0;
 
-/// Open the name sheet with the keyboard up: for a new list (with `add` to put on it) or to rename.
+/// A kind's name and what it does, as the kind sheet says them.
+pub fn kind_words(kind: ListKind) -> (&'static str, &'static str) {
+    match kind {
+        ListKind::NextUp => ("Next up", "A series leaves once you've read 2 chapters of it"),
+        ListKind::CatchUp => ("Catching up", "A series leaves once you're caught up"),
+        ListKind::AlmostDone => ("Almost caught up", "Fills itself: series with 5 chapters or fewer left"),
+        ListKind::Unstarted => ("Not started", "Fills itself: series you haven't opened"),
+        ListKind::Plain | ListKind::Unknown => ("Plain list", "Stays as you leave it"),
+    }
+}
+
+/// A list's kind in a word or two, after its count: "4 series · next up". Not said again when
+/// the list is named after its kind.
+fn kind_tag(l: &List) -> Option<String> {
+    match l.kind {
+        ListKind::NextUp | ListKind::CatchUp => {
+            let name = kind_words(l.kind).0;
+            (!l.name.trim().eq_ignore_ascii_case(name)).then(|| name.to_lowercase())
+        }
+        ListKind::AlmostDone | ListKind::Unstarted => Some("fills itself".into()),
+        ListKind::Plain | ListKind::Unknown => None,
+    }
+}
+
+/// The kinds the sheet offers: all five for a new list, the three you fill when a series is to go
+/// on it or an existing list changes kind (what is on a list is never thrown away by a tap).
+fn kinds(filled_only: bool) -> &'static [ListKind] {
+    const ALL: [ListKind; 5] = [ListKind::Plain, ListKind::NextUp, ListKind::CatchUp, ListKind::AlmostDone, ListKind::Unstarted];
+    if filled_only { &ALL[..3] } else { &ALL }
+}
+
+/// A row of the kind sheet: the kind's name, and what it does under it.
+const KIND_H: f32 = 62.0;
+
+/// New list: which kind first (with `add` to put on it), then its name.
+pub fn ask_new(app: &mut App, add: Option<i64>) {
+    app.st.lists.sheet = Some(Sheet::Kind { add, of: None });
+}
+
+/// Open the name sheet with the keyboard up: for a new plain list (with `add` to put on it) or to
+/// rename.
 pub fn ask_name(app: &mut App, rename: Option<i64>, add: Option<i64>) {
-    let name = rename.and_then(|id| app.lists.data.iter().flatten().find(|l| l.id == id)).map(|l| l.name.clone()).unwrap_or_default();
+    ask_name_of(app, rename, add, ListKind::Plain);
+}
+
+/// [`ask_name`] for a new list of this kind: a kind with a rule comes named after it, to keep or
+/// type over.
+fn ask_name_of(app: &mut App, rename: Option<i64>, add: Option<i64>, kind: ListKind) {
+    let name = match rename.and_then(|id| app.lists.data.iter().flatten().find(|l| l.id == id)) {
+        Some(l) => l.name.clone(),
+        None if kind.is_plain() => String::new(),
+        None => kind_words(kind).0.to_string(),
+    };
+    app.st.lists.kind = kind;
     app.st.lists.name = name.clone();
     app.st.lists.sheet = Some(Sheet::Name { rename, add });
     app.focus.id = Some(NAME_FIELD);
@@ -79,16 +143,25 @@ pub fn ask_name(app: &mut App, rename: Option<i64>, add: Option<i64>) {
 /// naming one when there are none yet.
 pub fn pick(app: &mut App, series: i64, title: &str) {
     app.want_lists();
-    if app.lists.data.as_ref().is_some_and(|v| v.is_empty()) {
-        ask_name(app, None, Some(series));
+    if app.lists.data.as_ref().is_some_and(|v| !v.iter().any(|l| !l.kind.fills_itself())) {
+        ask_new(app, Some(series));
     } else {
         app.st.lists.sheet = Some(Sheet::Pick(series, title.to_string()));
     }
 }
 
-/// The series of `l` that are in your library, in its order.
+/// The series of `l` that are in your library, in its order: what you put on it, or what a list
+/// that fills itself holds now ([`leaf_proto::list_series`]).
 pub fn series_of<'a>(l: &List, library: &'a [Series]) -> Vec<&'a Series> {
-    l.series.iter().filter_map(|id| library.iter().find(|s| s.id == *id)).collect()
+    leaf_proto::list_series(l, library).iter().filter_map(|id| library.iter().find(|s| s.id == *id)).collect()
+}
+
+/// What a list that fills itself says when it holds nothing.
+fn empty_words(kind: ListKind) -> &'static str {
+    match kind {
+        ListKind::AlmostDone => "Nothing within 5 chapters of caught up",
+        _ => "Nothing unopened in your library",
+    }
 }
 
 /// "4 series", "1 series · On Home".
@@ -211,8 +284,18 @@ pub fn tab(cx: &mut Ctx, im: &mut crate::images::Images, lists: &Loaded, library
         let block = title_t.lh() + 3.0 + line_t.lh() + 2.0 + last_t.lh();
         let ty0 = y + (rh - block) / 2.0;
         cx.c.text_fit(&l.name, tx, ty0, tw, title_t);
-        cx.c.text_fit(&count_words(on.len(), false), tx, ty0 + title_t.lh() + 3.0, tw, line_t);
-        let titles = if on.is_empty() { "Nothing on it yet".to_string() } else { on.iter().map(|s| s.title.as_str()).collect::<Vec<_>>().join(", ") };
+        let count = match kind_tag(l) {
+            Some(tag) => format!("{} · {tag}", count_words(on.len(), false)),
+            None => count_words(on.len(), false),
+        };
+        cx.c.text_fit(&count, tx, ty0 + title_t.lh() + 3.0, tw, line_t);
+        let titles = if !on.is_empty() {
+            on.iter().map(|s| s.title.as_str()).collect::<Vec<_>>().join(", ")
+        } else if l.kind.fills_itself() {
+            empty_words(l.kind).to_string()
+        } else {
+            "Nothing on it yet".to_string()
+        };
         cx.c.text_fit(&titles, tx, ty0 + title_t.lh() + 3.0 + line_t.lh() + 2.0, tw, last_t);
         if home_tap {
             *act = Some(TabAct::Home(l.id, !l.home));
@@ -243,9 +326,15 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     }
     let library: Vec<Series> = app.library.data.clone().unwrap_or_default();
     let on: Vec<Series> = list.as_ref().map(|l| series_of(l, &library).into_iter().cloned().collect()).unwrap_or_default();
-    for s in &on {
-        if !app.series.contains_key(&s.id) {
-            app.ask(Job::Series(s.id));
+    let kind = list.as_ref().map_or(ListKind::Plain, |l| l.kind);
+    let fills = kind.fills_itself();
+    // A list you fill is short, and its rows say where you are from each series' chapters. One
+    // that fills itself may hold a whole library: its rows say it from the library alone.
+    if !fills {
+        for s in &on {
+            if !app.series.contains_key(&s.id) {
+                app.ask(Job::Series(s.id));
+            }
         }
     }
     let now = app.now_ns;
@@ -264,12 +353,23 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         let head_h = 40.0;
         let ht = Text::new(ty::UI, t::INK2);
         cx.c.text(&count_words(on.len(), l.home), x0, y + (head_h - ht.lh()) / 2.0, ht);
-        if !on.is_empty() {
+        if !on.is_empty() && !fills {
             let (_, tapped) = kit::pill(&mut cx, WIDTH - PAD, y + (head_h - 32.0) / 2.0, "Add series", false);
             add = tapped;
         }
-        y += head_h + 6.0;
-        if on.is_empty() {
+        y += head_h;
+        // A list with a rule says it, once, under its count.
+        if !l.kind.is_plain() && l.kind != ListKind::Unknown {
+            let rt = Text::new(ty::CAPTION, t::INK3);
+            cx.c.text_fit(kind_words(l.kind).1, x0, y - 4.0, w, rt);
+            y += rt.lh() + 2.0;
+        }
+        y += 6.0;
+        if on.is_empty() && fills {
+            y += 30.0;
+            let (h, _) = kit::notice(&mut cx, x0 + 16.0, y, w - 32.0, empty_words(l.kind), None, None);
+            y += h;
+        } else if on.is_empty() {
             y += 30.0;
             let (h, tapped) = kit::notice(&mut cx, x0 + 16.0, y, w - 32.0, "Nothing on this list yet", Some("Add series from your library here, or from any series' page: ⋯ › Add to list."), Some("Add series"));
             add |= tapped;
@@ -315,7 +415,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 parts.join(" · ")
             };
             cx.c.text_fit(&last, tx, ty0 + title_t.lh() + 3.0 + line_t.lh() + 2.0, tw, last_t);
-            if held_on(held_at, y, rh, cx.c.dy) {
+            if !fills && held_on(held_at, y, rh, cx.c.dy) {
                 cx.ui.swallow();
                 held_row = Some(s.id);
             } else if key_tap {
@@ -500,6 +600,12 @@ pub fn rail(
         *act = Some(RailAct::Open(l.id));
     }
     y += hh + 14.0;
+    // A list that fills itself and holds nothing says so in a line: there is nothing to add.
+    if on.is_empty() && l.kind.fills_itself() {
+        let et = Text::new(ty::UI, t::INK3);
+        cx.c.text_fit(empty_words(l.kind), PAD, y - 6.0, WIDTH - 2.0 * PAD, et);
+        return (y - 6.0 + et.lh() - y0, false);
+    }
     let side = 128.0;
     let title_t = Text::new(13.5, t::INK).semi();
     let line_t = Text::new(12.5, t::INK3);
@@ -527,7 +633,7 @@ pub fn rail(
             cx.c.text_fit(&s.title, x, y + side + 8.0, side, title_t);
             cx.c.text_fit(words, x, y + side + 8.0 + title_t.lh() + 3.0, side, line_t);
             let over = held_at.is_some_and(|(hx, _)| hx >= x && hx < x + side);
-            if over && held_on(held_at, y, cell_h, cx.c.dy) {
+            if over && !l.kind.fills_itself() && held_on(held_at, y, cell_h, cx.c.dy) {
                 cx.ui.swallow();
                 *act = Some(RailAct::Sheet(Sheet::Row(l.id, s.id)));
             } else if !covered && cx.tap(x, y, side, cell_h) {
@@ -559,7 +665,7 @@ pub fn tab_act(app: &mut App, a: TabAct) {
     match a {
         TabAct::Open(id) => app.push(Route::List(id)),
         TabAct::Home(id, on) => set_home(app, id, on),
-        TabAct::New => ask_name(app, None, None),
+        TabAct::New => ask_new(app, None),
     }
 }
 
@@ -578,7 +684,7 @@ enum Out {
     Close,
     Toggle(i64, i64),
     NewName(Option<i64>),
-    Named(String, Option<i64>, Option<i64>),
+    Named(String, Option<i64>, Option<i64>, ListKind),
     Add(i64),
     Home(i64, bool),
     Rename(i64),
@@ -587,6 +693,10 @@ enum Out {
     Open(i64),
     Top(i64, i64),
     Off(i64, i64),
+    /// A new list's kind was chosen (with the series to put on it).
+    NewOf(ListKind, Option<i64>),
+    AskKind(i64),
+    SetKind(i64, ListKind),
 }
 
 /// The sheet open, over the page (the page takes no tap meanwhile: [`crate::app`]).
@@ -599,44 +709,100 @@ pub fn draw_sheet(app: &mut App) {
     let mut out: Option<Out> = None;
     match &sheet {
         Sheet::Pick(series, title) => {
-            let names: Vec<(String, bool)> = lists.iter().map(|l| (l.name.clone(), l.series.contains(series))).collect();
-            let mut items: Vec<(&str, bool)> = names.iter().map(|(n, on)| (n.as_str(), *on)).collect();
+            // Only the lists you fill: one that fills itself takes nothing by hand.
+            let yours: Vec<&List> = lists.iter().filter(|l| !l.kind.fills_itself()).collect();
+            let mut items: Vec<(&str, bool)> = yours.iter().map(|l| (l.name.as_str(), l.series.contains(series))).collect();
             items.push(("New list…", false));
             let mut cx = cx!(app);
             match kit::choices(&mut cx, "Add to a list", Some(title), &items) {
                 Some(usize::MAX) => out = Some(Out::Close),
-                Some(i) if i < lists.len() => out = Some(Out::Toggle(lists[i].id, *series)),
+                Some(i) if i < yours.len() => out = Some(Out::Toggle(yours[i].id, *series)),
                 Some(_) => out = Some(Out::NewName(Some(*series))),
                 None => {}
             }
         }
+        Sheet::Kind { add, of } => {
+            let rows = kinds(add.is_some() || of.is_some());
+            let now_kind = of.and_then(|id| lists.iter().find(|l| l.id == id)).map(|l| l.kind);
+            let sub = of.map(&name_of);
+            let head = if sub.is_some() { 76.0 } else { 58.0 };
+            let mut cx = cx!(app);
+            let (top, outside) = kit::sheet(&mut cx, head + KIND_H * rows.len() as f32 + 12.0);
+            let x = PAD + 4.0;
+            let w = WIDTH - 2.0 * x;
+            cx.c.text_fit(if of.is_some() { "Change kind" } else { "New list" }, x, top + 26.0, w, Text::new(ty::SECTION, t::INK).semi());
+            if let Some(sub) = &sub {
+                cx.c.text_fit(sub, x, top + 50.0, w, Text::new(ty::CAPTION, t::INK3));
+            }
+            let (name_t, rule_t) = (Text::new(ty::BODY, t::INK), Text::new(ty::CAPTION, t::INK3));
+            let mut hit = None;
+            for (i, kind) in rows.iter().enumerate() {
+                let y = top + head + KIND_H * i as f32;
+                if cx.pressed(0.0, y, WIDTH, KIND_H) {
+                    cx.c.rect(8.0, y, WIDTH - 16.0, KIND_H, 10.0, t::WASH);
+                }
+                let (name, rule) = kind_words(*kind);
+                let ty0 = y + (KIND_H - name_t.lh() - 2.0 - rule_t.lh()) / 2.0;
+                cx.c.text_fit(name, x, ty0, w - 30.0, name_t);
+                cx.c.text_fit(rule, x, ty0 + name_t.lh() + 2.0, w - 30.0, rule_t);
+                if now_kind == Some(*kind) || (now_kind == Some(ListKind::Unknown) && kind.is_plain()) {
+                    cx.c.icon("check", WIDTH - PAD - 12.0, y + KIND_H / 2.0, 17.0, t::ACCENT);
+                }
+                if cx.tap(0.0, y, WIDTH, KIND_H) {
+                    hit = Some(*kind);
+                }
+            }
+            cx.ui.tap = None;
+            out = match (outside, hit, of) {
+                (true, ..) => Some(Out::Close),
+                (_, Some(kind), Some(id)) => Some(Out::SetKind(*id, kind)),
+                (_, Some(kind), None) => Some(Out::NewOf(kind, *add)),
+                _ => None,
+            };
+        }
         Sheet::Name { rename, add } => {
+            let st_kind = app.st.lists.kind;
             let mut cx = cx!(app);
             let (top, outside) = kit::sheet(&mut cx, 224.0);
             let x = PAD + 4.0;
             let w = WIDTH - 2.0 * x;
-            cx.c.text(if rename.is_some() { "Rename list" } else { "New list" }, x, top + 26.0, Text::new(ty::SECTION, t::INK).semi());
+            let title = match (rename.is_some(), st_kind) {
+                (true, _) => "Rename list",
+                (false, ListKind::Plain | ListKind::Unknown) => "New list",
+                (false, kind) => kind_words(kind).0,
+            };
+            cx.c.text(title, x, top + 26.0, Text::new(ty::SECTION, t::INK).semi());
             let st = &mut app.st.lists;
             let fh = kit::field(&mut cx, NAME_FIELD, x, top + 64.0, w, "Name", "Next up, Wait list, Weekend…", &mut st.name, Kb::Text);
             let ready = !st.name.trim().is_empty();
+            let kind = st.kind;
             let words = if rename.is_some() { "Save" } else { "Make list" };
             let save = kit::primary(&mut cx, x, top + 64.0 + fh + 16.0, w, 48.0, words, None);
             cx.ui.tap = None;
             if outside {
                 out = Some(Out::Close);
             } else if (save || typed_done == Some(NAME_FIELD)) && ready {
-                out = Some(Out::Named(st.name.trim().to_string(), *rename, *add));
+                out = Some(Out::Named(st.name.trim().to_string(), *rename, *add, kind));
             }
         }
         Sheet::Menu(id) => {
             let home = lists.iter().any(|l| l.id == *id && l.home);
+            let fills = lists.iter().any(|l| l.id == *id && l.kind.fills_itself());
+            let home_words = if home { "Remove from Home" } else { "Show on Home" };
             let mut cx = cx!(app);
             let top = cx.c.inset_top + 56.0;
-            match kit::menu(&mut cx, top, &["Add series", if home { "Remove from Home" } else { "Show on Home" }, "Rename", "Delete list"]) {
-                Some(0) => out = Some(Out::Add(*id)),
-                Some(1) => out = Some(Out::Home(*id, !home)),
-                Some(2) => out = Some(Out::Rename(*id)),
-                Some(3) => out = Some(Out::AskDelete(*id)),
+            // A list that fills itself has nothing to add and no other kind to become.
+            let words: &[&str] = if fills { &[home_words, "Rename", "Delete list"] } else { &["Add series", home_words, "Rename", "Change kind", "Delete list"] };
+            match kit::menu(&mut cx, top, words) {
+                Some(i) if i < words.len() => {
+                    out = Some(match words[i] {
+                        "Add series" => Out::Add(*id),
+                        "Rename" => Out::Rename(*id),
+                        "Change kind" => Out::AskKind(*id),
+                        "Delete list" => Out::AskDelete(*id),
+                        _ => Out::Home(*id, !home),
+                    })
+                }
                 Some(_) => out = Some(Out::Close),
                 None => {}
             }
@@ -682,8 +848,24 @@ pub fn draw_sheet(app: &mut App) {
                 close(app);
             }
         }
-        Out::NewName(add) => ask_name(app, None, add),
-        Out::Named(name, rename, add) => {
+        Out::NewName(add) => ask_new(app, add),
+        Out::NewOf(kind, add) => ask_name_of(app, None, add, kind),
+        Out::AskKind(id) => app.st.lists.sheet = Some(Sheet::Kind { add: None, of: Some(id) }),
+        Out::SetKind(id, kind) => {
+            close(app);
+            let changed = lists.iter().any(|l| l.id == id && l.kind != kind);
+            if changed {
+                // What the old kind knew of its series means nothing to the new one.
+                app.edit_lists(|v| {
+                    if let Some(l) = v.iter_mut().find(|l| l.id == id) {
+                        l.kind = kind;
+                        l.marks.clear();
+                    }
+                });
+                app.toast(kind_words(kind).1);
+            }
+        }
+        Out::Named(name, rename, add, kind) => {
             close(app);
             match rename {
                 Some(id) => app.edit_lists(|v| {
@@ -692,7 +874,7 @@ pub fn draw_sheet(app: &mut App) {
                     }
                 }),
                 None => {
-                    let id = app.new_list(&name, add);
+                    let id = app.new_list(&name, kind, add);
                     // Made from My space: its page, to fill it.
                     if add.is_none() {
                         app.push(Route::List(id));

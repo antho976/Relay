@@ -144,7 +144,7 @@ pub struct BookReader {
     pub error: Option<String>,
     pub pos: Pos,
     /// Where to open once the book is read.
-    restore: Option<Place>,
+    pub(crate) restore: Option<Place>,
     fling: Scroll,
     cache: HashMap<(u32, u32), Laid>,
     cache_key: (u32, u8, u8, u32),
@@ -171,6 +171,11 @@ pub struct BookReader {
     note_for: Option<Highlight>,
     confirm_remove: bool,
     more: bool,
+    /// A series' novel, not a book of the shelf ([`crate::novel`]): the series. Its place is the
+    /// novel's, it takes no highlights, and its chapters fill in as their text comes.
+    pub novel: Option<i64>,
+    /// The end of the book is on screen.
+    at_end: bool,
 }
 
 /// The book as the strip sees it.
@@ -277,7 +282,27 @@ impl BookReader {
             note_for: None,
             confirm_remove: false,
             more: false,
+            novel: None,
+            at_end: false,
         }
+    }
+
+    /// Open a series' novel ([`crate::novel::open`]): its document comes from `rx`, built from the
+    /// chapters this phone holds.
+    pub fn open_novel(series: i64, title: &str, ty_: Type, rx: Receiver<Result<Doc, String>>, place: Place) -> BookReader {
+        // No book of the shelf has this id: nothing of the shelf's is this reader's.
+        let stand_in = shelf::Book { id: -series, kind: shelf::Kind::Txt, title: title.to_string(), author: String::new(), file: String::new(), added_ms: 0, opened_ms: 0, place, progress: 0.0, cpm: 0.0, pages: 0, has_cover: false, chapter: String::new(), chars: 0 };
+        let mut r = BookReader::open(&stand_in, std::path::Path::new(""), ty_, Some(Arc::new(Doc::default())));
+        r.doc = None;
+        r.rx = Some(rx);
+        r.path = PathBuf::new();
+        r.novel = Some(series);
+        r
+    }
+
+    /// A section's text changed: its lines are set again.
+    pub fn forget_section(&mut self, s: u32) {
+        self.cache.retain(|k, _| k.0 != s);
     }
 
     fn view<'a>(&'a mut self, c: &'a mut Canvas, im: &'a Images) -> Option<View<'a>> {
@@ -336,6 +361,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         app.pop();
         return true;
     };
+    crate::novel::patch(app, &mut r);
     let (moving, leave) = frame(app, &mut r, dt);
     // The phone's bars show with the reader's chrome and hide with it, as in the strip.
     app.immersive(!r.chrome);
@@ -362,7 +388,10 @@ fn frame(app: &mut App, r: &mut BookReader, dt: f32) -> (bool, bool) {
         match got {
             Ok(d) => {
                 let d = Arc::new(d);
-                app.docs.insert(r.id, d.clone());
+                // A novel's document is the reader's alone: it changes as chapters come.
+                if r.novel.is_none() {
+                    app.docs.insert(r.id, d.clone());
+                }
                 r.doc = Some(d);
             }
             Err(e) => r.error = Some(e),
@@ -394,6 +423,7 @@ fn frame(app: &mut App, r: &mut BookReader, dt: f32) -> (bool, bool) {
         if let Some((p, held)) = app.ui.resting(now)
             && held >= LONG_PRESS
             && r.sel.as_ref().is_none_or(|s| !s.selecting)
+            && r.novel.is_none()
         {
             app.ui.swallow();
             if let Some((s, b, byte)) = hit_point(app, r, &doc, p.0, p.1, view_h) {
@@ -483,6 +513,7 @@ fn frame(app: &mut App, r: &mut BookReader, dt: f32) -> (bool, bool) {
     };
     let place = r.place(&mut app.canvas, &app.images);
     let at_char = doc.char_at(place.section, place.block, place.byte);
+    r.at_end = shown.iter().any(|(item, _)| matches!(item, Item::End));
     // Reading time and speed, only while the page moves.
     if Some(place) != r.saved || moving {
         if !app.shot {
@@ -532,7 +563,7 @@ fn frame(app: &mut App, r: &mut BookReader, dt: f32) -> (bool, bool) {
                 let (kx, ky) = (WIDTH / 2.0 - kw / 2.0, y + 144.0);
                 c.rect(kx, ky, kw, kh, t::KEY_R, th.ink.a(0.08));
                 let kt = Text::new(ty::UI, th.ink).semi().center();
-                c.text("Back to your library", WIDTH / 2.0, ky + (kh - kt.lh()) / 2.0, kt);
+                c.text(if r.novel.is_some() { "Back to the series" } else { "Back to your library" }, WIDTH / 2.0, ky + (kh - kt.lh()) / 2.0, kt);
                 if !covered && r.sel.is_none() && app.ui.tapped(kx, ky, kw, kh) {
                     tapped_end = true;
                 }
@@ -542,10 +573,21 @@ fn frame(app: &mut App, r: &mut BookReader, dt: f32) -> (bool, bool) {
     }
     // The quiet lines: the chapter at the top, time left and how far at the bottom.
     let (chapter, ch_start, ch_end) = doc.chapter_span(place.section, place.block);
-    let cpm = app.shelf.book(r.id).map_or(0.0, |b| b.cpm);
-    let left_words = time_left(ch_end.saturating_sub(at_char), if cpm > 0.0 { cpm } else { DEFAULT_CPM });
-    let pct = if doc.chars > 0 { (at_char as f32 / doc.chars as f32 * 100.0).round() as u32 } else { 0 };
-    let _ = ch_start;
+    let cpm = match r.novel {
+        Some(series) => app.novels.cpm(series),
+        None => app.shelf.book(r.id).map_or(0.0, |b| b.cpm),
+    };
+    // A chapter of a novel still on its way has no length to tell the time left from.
+    let left_words = if r.novel.is_some() && !crate::novel::loaded(&doc, place.section) { String::new() } else { time_left(ch_end.saturating_sub(at_char), if cpm > 0.0 { cpm } else { DEFAULT_CPM }) };
+    let pct = match r.novel {
+        // A novel is told in chapters: most of its text is not on this phone to measure.
+        Some(_) => {
+            let within = if ch_end > ch_start && crate::novel::loaded(&doc, place.section) { at_char.saturating_sub(ch_start) as f32 / (ch_end - ch_start) as f32 } else { 0.0 };
+            ((place.section as f32 + within.min(1.0)) / doc.sections.len().max(1) as f32 * 100.0).round() as u32
+        }
+        None if doc.chars > 0 => (at_char as f32 / doc.chars as f32 * 100.0).round() as u32,
+        None => 0,
+    };
     if !r.chrome {
         let c = &mut app.canvas;
         let top = c.inset_top;
@@ -791,6 +833,11 @@ fn save(app: &mut App, r: &mut BookReader, doc: &Doc, place: Place) {
     if app.shot {
         return;
     }
+    // A novel's place is the novel's: kept beside its texts and told to the server.
+    if let Some(series) = r.novel {
+        crate::novel::moved(app, series, place, doc, r.at_end, false);
+        return;
+    }
     let at = doc.char_at(place.section, place.block, place.byte);
     let progress = if doc.chars > 0 { at as f32 / doc.chars as f32 } else { 0.0 };
     let (chapter, ..) = doc.chapter_span(place.section, place.block);
@@ -814,6 +861,14 @@ pub fn flush_time(app: &mut App, r: &mut BookReader) {
     if secs < 1.0 || app.shot {
         return;
     }
+    // A novel's time is not the shelf's; only your speed in it is learned.
+    if let Some(series) = r.novel {
+        let sample = (chars / secs * 60.0) as f32;
+        if secs >= 20.0 && (150.0..5000.0).contains(&sample) {
+            crate::novel::learn_speed(app, series, sample);
+        }
+        return;
+    }
     let now = shelf::now_ms();
     app.shelf.add_time(r.id, shelf::day_of(now), secs.round() as i64);
     if secs >= 20.0 && chars > 0.0 {
@@ -831,9 +886,19 @@ pub fn flush_time(app: &mut App, r: &mut BookReader) {
 
 /// The book closes: its place and time are kept.
 pub fn close(app: &mut App, r: &mut BookReader) {
+    // Speed first: a novel's is kept with its place.
+    if r.novel.is_some() {
+        flush_time(app, r);
+    }
     if let Some(doc) = r.doc.clone() {
         let place = r.place(&mut app.canvas, &app.images);
-        save(app, r, &doc, place);
+        match r.novel {
+            Some(series) if !app.shot => {
+                r.saved = Some(place);
+                crate::novel::moved(app, series, place, &doc, r.at_end, true);
+            }
+            _ => save(app, r, &doc, place),
+        }
     }
     flush_time(app, r);
     // Time away (in another app, the phone asleep) is not reading: the next move starts afresh.
@@ -1186,19 +1251,27 @@ fn chrome(app: &mut App, r: &mut BookReader, doc: &Doc, chapter: &str, left_word
     let top = cx.c.inset_top;
     cx.c.rect(-1000.0, 0.0, WIDTH + 2000.0, top + 60.0, 0.0, bar);
     let back = kit::icon_key_ink(&mut cx, 6.0, top + 8.0, "arrow-left", th.ink);
-    let search = kit::icon_key_ink(&mut cx, WIDTH - 6.0 - 88.0, top + 8.0, "search", th.ink);
-    let more = kit::icon_key_ink(&mut cx, WIDTH - 6.0 - 44.0, top + 8.0, "more", th.ink);
-    cx.c.text_fit(&r.title, 56.0, top + 9.0, WIDTH - 56.0 - 100.0, Text::new(ty::UI, th.ink).semi());
-    cx.c.text_fit(chapter, 56.0, top + 31.0, WIDTH - 56.0 - 100.0, Text::new(ty::CAPTION, th.dim));
+    // A novel has no notes to search and nothing to remove here: its page holds that.
+    let novel = r.novel.is_some();
+    let search = !novel && kit::icon_key_ink(&mut cx, WIDTH - 6.0 - 88.0, top + 8.0, "search", th.ink);
+    let more = !novel && kit::icon_key_ink(&mut cx, WIDTH - 6.0 - 44.0, top + 8.0, "more", th.ink);
+    let title_w = WIDTH - 56.0 - if novel { PAD } else { 100.0 };
+    cx.c.text_fit(&r.title, 56.0, top + 9.0, title_w, Text::new(ty::UI, th.ink).semi());
+    cx.c.text_fit(chapter, 56.0, top + 31.0, title_w, Text::new(ty::CAPTION, th.dim));
     let bh = 108.0 + cx.c.inset_bottom;
     let by = cx.c.h - bh;
     cx.c.rect(-1000.0, by, WIDTH + 2000.0, bh, 0.0, bar);
-    let f = if doc.chars > 0 { at_char as f32 / doc.chars as f32 } else { 0.0 };
-    cx.c.text(&format!("{pct}% of the book"), PAD, by + 12.0, Text::new(ty::CAPTION, th.ink).medium());
+    let f = match (novel, doc.chars > 0) {
+        (true, _) => pct as f32 / 100.0,
+        (false, true) => at_char as f32 / doc.chars as f32,
+        (false, false) => 0.0,
+    };
+    cx.c.text(&format!("{pct}% of the {}", if novel { "novel" } else { "book" }), PAD, by + 12.0, Text::new(ty::CAPTION, th.ink).medium());
     cx.c.text(left_words, WIDTH - PAD, by + 12.0, Text::new(ty::CAPTION, th.dim).right());
     cx.c.rect(PAD, by + 38.0, WIDTH - 2.0 * PAD, 3.0, 1.5, th.ink.a(0.12));
     cx.c.rect(PAD, by + 38.0, ((WIDTH - 2.0 * PAD) * f).max(3.0), 3.0, 1.5, t::ACCENT);
-    let keys: [(&str, Option<&'static str>); 3] = [("Contents", Some("list")), ("Type", None), ("Notes", Some("notes"))];
+    let all: [(&str, Option<&'static str>); 3] = [("Contents", Some("list")), ("Type", None), ("Notes", Some("notes"))];
+    let keys = if novel { &all[..2] } else { &all[..] };
     let kw = (WIDTH - 2.0 * PAD) / keys.len() as f32;
     let mut hit = None;
     for (i, (words, glyph)) in keys.iter().enumerate() {
@@ -1395,7 +1468,8 @@ fn contents_sheet(app: &mut App, r: &mut BookReader, doc: &Doc, place: Place, vi
     // The list scrolls inside: only its head pulls the sheet down.
     let (top, outside) = kit::sheet_grab(&mut cx, h, 64.0);
     cx.c.text("Contents", PAD + 4.0, top + 24.0, Text::new(ty::HEADING, t::INK).semi());
-    cx.c.text(&format!("{} entries", doc.toc.len()), WIDTH - PAD - 4.0, top + 30.0, Text::new(ty::CAPTION, t::INK3).right());
+    let count = if r.novel.is_some() { crate::logic::chapters_words(doc.toc.len()) } else { format!("{} entries", doc.toc.len()) };
+    cx.c.text(&count, WIDTH - PAD - 4.0, top + 30.0, Text::new(ty::CAPTION, t::INK3).right());
     let list_top = top + 64.0;
     let bottom = cx.c.h - cx.c.inset_bottom;
     let row = 46.0;
@@ -1429,9 +1503,15 @@ fn contents_sheet(app: &mut App, r: &mut BookReader, doc: &Doc, place: Place, vi
         // Minutes in it, at your pace.
         let start = doc.char_at(e.section, e.block, 0);
         let end = doc.toc.get(i + 1).map_or(doc.chars, |n| doc.char_at(n.section, n.block, 0));
-        let cpm = app.shelf.book(r.id).map_or(0.0, |b| b.cpm);
+        let cpm = match r.novel {
+            Some(series) => app.novels.cpm(series),
+            None => app.shelf.book(r.id).map_or(0.0, |b| b.cpm),
+        };
         let mins = ((end.saturating_sub(start)) as f32 / if cpm > 0.0 { cpm } else { DEFAULT_CPM }).round().max(1.0) as i64;
-        cx.c.text(&format!("{mins} min"), WIDTH - PAD - 4.0, y + (row - 18.0) / 2.0, Text::new(ty::CAPTION, t::INK3).right());
+        // A novel's chapter not on this phone has no length to tell.
+        if r.novel.is_none() || crate::novel::loaded(doc, e.section) {
+            cx.c.text(&format!("{mins} min"), WIDTH - PAD - 4.0, y + (row - 18.0) / 2.0, Text::new(ty::CAPTION, t::INK3).right());
+        }
         if cx.ui.tapped(0.0, y.max(list_top), WIDTH, row) {
             jump = Some(Place { section: e.section, block: e.block, byte: 0 });
         }

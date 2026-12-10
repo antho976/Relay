@@ -30,6 +30,7 @@ pub mod lists;
 pub mod logic;
 pub mod net;
 pub mod notes;
+pub mod novel;
 pub mod notices;
 pub mod offline;
 pub mod online;

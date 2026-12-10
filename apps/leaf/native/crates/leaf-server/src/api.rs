@@ -52,9 +52,16 @@
 //! | `GET /v1/app/apk` | the app (`application/vnd.android.package-archive`) |
 //! | `GET` / `POST /v1/lists` `[List]` | your own lists; a POST keeps the whole set sent, tidied, and answers it |
 //! | `GET /v1/phone/files`, `PUT` / `GET /v1/phone/files/{kind}/{name}` | the phone's backup of its books (`phone.rs`) |
+//! | `GET /v1/novels/search?q=` | `[NovelHit]`: novels with every word searched, each with the series of yours it is the novel of; one request to the novel site, kept 10 min (`novel.rs`) |
+//! | `GET /v1/series/{id}/novel` | [`leaf_proto::NovelDetail`]: the series' novel, from the store alone; 404 when it has none |
+//! | `POST /v1/series/{id}/novel` [`leaf_proto::NovelAttach`] | that novel becomes the series' (two requests to the site); answers its detail |
+//! | `DELETE /v1/series/{id}/novel` | the novel leaves the series, with its text |
+//! | `GET /v1/series/{id}/novel/chapters/{n}` | [`leaf_proto::NovelText`], from disk when kept; else `?now=1` fetches it at once, and without it `202` says it is on its way (put in the line) |
+//! | `POST /v1/series/{id}/novel/progress` [`leaf_proto::NovelProgress`] | chapters read or unread, and the place |
+//! | `POST /v1/series/{id}/novel/keep` [`leaf_proto::NovelKeep`] | chapters put in the line for the phone to save; `{"ok":true,"count":n}` |
 //!
 //! `/v1/library` and `/v1/series/{id}` send each series with `paid` ([`leaf_proto::PaidAhead`] or
-//! null, less the chapters the series has now), `watch` (null unless only Webtoon has it, then
+//! null, less the chapters the series has now), `novel` ([`leaf_proto::NovelBrief`] or null), `watch` (null unless only Webtoon has it, then
 //! whether `/watch` is on) and each chapter with `thumb`; `/v1/health` each source with `paused_until` and
 //! `requests_today`: fields the phone's structs gain when it reads them (see leaf-proto).
 
@@ -427,6 +434,43 @@ impl Api {
                 ctx.hide_rec(a);
                 Ok(json(&serde_json::json!({ "ok": true })))
             }
+            (Method::Get, ["v1", "novels", "search"]) => match query_param(url, "q").filter(|q| !q.trim().is_empty()) {
+                Some(q) => ctx.novel_search(q.trim()).map(|h| json(&h)),
+                None => Err("search for what?".into()),
+            },
+            (Method::Get, ["v1", "series", _, "novel"]) => {
+                let Some(i) = id(2) else { return fail(400, "bad id") };
+                match ctx.novel_detail(i) {
+                    Err(e) if e == crate::novel::NO_NOVEL => return fail(404, &e),
+                    r => r.map(|d| json(&d)),
+                }
+            }
+            (Method::Post, ["v1", "series", _, "novel"]) => {
+                let Some(i) = id(2) else { return fail(400, "bad id") };
+                serde_json::from_str::<leaf_proto::NovelAttach>(body).map_err(|e| format!("novel: {e}")).and_then(|a| ctx.novel_attach(i, &a.url)).map(|d| json(&d))
+            }
+            (Method::Delete, ["v1", "series", _, "novel"]) => {
+                let Some(i) = id(2) else { return fail(400, "bad id") };
+                ctx.novel_detach(i);
+                Ok(json(&serde_json::json!({ "ok": true })))
+            }
+            (Method::Get, ["v1", "series", _, "novel", "chapters", _]) => {
+                let (Some(i), Some(n)) = (id(2), parts.get(5).and_then(|s| s.parse::<u32>().ok())) else { return fail(400, "bad chapter") };
+                match ctx.novel_text(i, n, query_param(url, "now").as_deref() == Some("1")) {
+                    Ok(Some(t)) => Ok(json(&t)),
+                    Ok(None) => Ok(json(&serde_json::json!({ "waiting": true })).with_status_code(202)),
+                    Err(e) if e == crate::novel::NO_NOVEL => return fail(404, &e),
+                    Err(e) => Err(e),
+                }
+            }
+            (Method::Post, ["v1", "series", _, "novel", "progress"]) => {
+                let Some(i) = id(2) else { return fail(400, "bad id") };
+                serde_json::from_str::<leaf_proto::NovelProgress>(body).map_err(|e| format!("progress: {e}")).and_then(|p| ctx.novel_progress(i, &p)).map(|_| json(&serde_json::json!({ "ok": true })))
+            }
+            (Method::Post, ["v1", "series", _, "novel", "keep"]) => {
+                let Some(i) = id(2) else { return fail(400, "bad id") };
+                serde_json::from_str::<leaf_proto::NovelKeep>(body).map_err(|e| format!("keep: {e}")).and_then(|k| ctx.novel_keep(i, k)).map(|n| json(&serde_json::json!({ "ok": true, "count": n })))
+            }
             (Method::Get, ["v1", "series", _, "also"]) => id(2).ok_or("bad id".to_string()).and_then(|i| ctx.also(i)).map(|r| json(&r)),
             (Method::Get, ["v1", "app", "latest"]) => {
                 let kept = std::fs::read_to_string(ctx.data.join("app").join("latest.json")).ok().and_then(|t| serde_json::from_str::<AppLatest>(&t).ok());
@@ -464,6 +508,9 @@ mod tests {
             st.add_link(id, 8, "Asura Scans");
             st.event(5, Some(id), "new", "2 new chapters of Nano Machine, up to 12");
             st.set("lists", r#"[{"name":"Next","series":[1]}]"#);
+            // A novel on it, its list in hand: nothing here reaches the novel site.
+            let row = crate::store::NovelRow { work_id: id, source: "NovelFull".into(), url: "/a.html".into(), site_id: "1".into(), title: "Nano Machine".into(), author: None, status: "completed".into(), added_at: 1, listed_at: 1, place: None };
+            st.set_novel(&row, &[("one".into(), "One".into(), "/a/one.html".into()), ("two".into(), "Two".into(), "/a/two.html".into())]).unwrap();
         }
         let api = Api { ctx, token: None };
         let get = [
@@ -471,6 +518,7 @@ mod tests {
             "/v1/history", "/v1/series/1/alternatives", "/v1/backup", "/v1/series/1", "/v1/duplicates", "/v1/series/1/cover",
             "/v1/covers/7", "/v1/search/sources", "/v1/pages/hidden", "/v1/chapters/1/pages", "/v1/chapters/1/pages/0",
             "/v1/chapters/1/thumb", "/v1/recs", "/v1/recs/tagart/x", "/v1/app/latest", "/v1/sources", "/v1/sources/catalog",
+            "/v1/series/1/novel", "/v1/series/1/novel/chapters/0", "/v1/series/2/novel",
         ];
         let post = [
             ("/v1/lists", r#"{"v":1,"lists":[]}"#), ("/v1/settings/disk", r#"{"gb":20}"#), ("/v1/series/1/rating", r#"{"stars":4}"#),
@@ -480,12 +528,15 @@ mod tests {
             ("/v1/pages/hide", "{}"), ("/v1/follow", "{}"), ("/v1/series/1/read", "{}"), ("/v1/chapters/1/progress", r#"{"page":1}"#),
             ("/v1/downloads", "[]"), ("/v1/series/1/download", "{}"), ("/v1/recs/1/hide", "{}"),
             ("/v1/sources", r#"[{"name":"MangaDex","on":true}]"#), ("/v1/sources/add", r#"{"name":"X"}"#), ("/v1/series/1/webtoon", r#"{"upto":23}"#),
+            ("/v1/series/1/novel/progress", r#"{"read":[0],"place":{"chapter":1}}"#), ("/v1/series/1/novel/keep", r#"{"all":true}"#),
+            // Not the site's own page: refused before any request.
+            ("/v1/series/1/novel", r#"{"url":"https://elsewhere.example/x.html"}"#),
         ];
         let calls: Vec<(Method, String, String)> = get
             .iter()
             .map(|u| (Method::Get, u.to_string(), String::new()))
             .chain(post.iter().map(|(u, b)| (Method::Post, u.to_string(), b.to_string())))
-            .chain(["/v1/chapters/1/download", "/v1/pages/hide", "/v1/downloads", "/v1/series/1"].iter().map(|u| (Method::Delete, u.to_string(), "{}".to_string())))
+            .chain(["/v1/chapters/1/download", "/v1/pages/hide", "/v1/downloads", "/v1/series/1/novel", "/v1/series/1"].iter().map(|u| (Method::Delete, u.to_string(), "{}".to_string())))
             .collect();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -503,7 +554,7 @@ mod tests {
             }
             n += 1;
         }
-        assert_eq!(n, get.len() + post.len() + 4, "every request answered (none waits for good)");
+        assert_eq!(n, get.len() + post.len() + 5, "every request answered (none waits for good)");
         let _ = std::fs::remove_dir_all(dir);
     }
 

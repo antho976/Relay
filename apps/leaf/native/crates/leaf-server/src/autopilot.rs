@@ -125,6 +125,8 @@ pub struct Ctx {
     pub beat: std::sync::atomic::AtomicI64,
     /// Since when Suwayomi hasn't answered (ms; 0 while it answers).
     pub suwa_down_since: std::sync::atomic::AtomicI64,
+    /// The novels' searches, line and chapters on their way (`novel.rs`).
+    pub novels: crate::novel::Mem,
 }
 
 /// Each source's answers to searches: (normalised query, source) to (when, what it found).
@@ -597,6 +599,7 @@ impl Ctx {
         v["stars"] = serde_json::to_value(self.stars(s.id)).unwrap_or(Value::Null);
         v["uploads"] = serde_json::to_value(uploads(&d.chapters)).unwrap_or(Value::Null);
         v["genres"] = serde_json::to_value(&m.genres).unwrap_or(Value::Null);
+        v["novel"] = serde_json::to_value(self.novel_brief(s.id)).unwrap_or(Value::Null);
         v
     }
 
@@ -1001,6 +1004,8 @@ impl Ctx {
         };
         let (fk, fo) = (furthest(&k)?, furthest(&o)?);
         let _ = self.suwa.set_in_library(o.manga_id, false);
+        // The other's novel becomes this one's, unless it has its own.
+        self.novel_merged(o.id, k.id);
         {
             let st = self.store();
             st.remove_work(o.id);
@@ -1197,6 +1202,8 @@ impl Ctx {
         let w = self.store().work(id).ok_or("no such series")?;
         let copies: Vec<i64> = std::iter::once(w.manga_id).chain(self.store().links(id)).collect();
         self.suwa.set_in_library(w.manga_id, false)?;
+        // Its novel goes with it, text and all.
+        self.novel_detach(id);
         self.store().remove_work(id);
         self.lists_without(id);
         // Its chapters' pictures go with it (the copies Suwayomi still lists).
@@ -2151,6 +2158,7 @@ impl Ctx {
             started: 0,
             beat: Default::default(),
             suwa_down_since: Default::default(),
+            novels: Default::default(),
         }
     }
 }

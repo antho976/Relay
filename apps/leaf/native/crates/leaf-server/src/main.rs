@@ -21,8 +21,10 @@
 //! | `LEAF_REC_SEARCHES` | `80` | recommended titles looked for on them per day at most (each kept a week) |
 //! | `LEAF_SEARCH_SOURCES` | `MangaDex,Asura Scans,Weeb Central,MangaFire` | the broad sources a search asks; the others only on "Search all sources" |
 //! | `LEAF_TAGART` | `<LEAF_DATA>/tagart` | the collections' pictures, `<slug>.webp` (`apps/leaf/tools/tagart.sh` makes them) |
+//! | `LEAF_NOVEL_AHEAD` | `30` | unread chapters of a novel kept fetched after where you are (`novel.rs`) |
 //!
-//! Data (`LEAF_DATA`): `leaf.db`, `backups/`, `thumbs/<chapter>.webp`, `recs/covers/`, `tagart/`, and
+//! Data (`LEAF_DATA`): `leaf.db`, `backups/`, `thumbs/<chapter>.webp`, `recs/covers/`, `tagart/`,
+//! `novels/<series>/<chapter>.json` (a novel's text, fetched once), and
 //! `app/` (`leaf.apk` and `latest.json`, put there by `apps/leaf/tools/publish-apk.sh`).
 
 mod anilist;
@@ -31,6 +33,7 @@ mod autopilot;
 mod budget;
 mod disk;
 mod lists;
+mod novel;
 mod phone;
 mod promo;
 mod rebuild;
@@ -129,6 +132,7 @@ fn main() {
         started: autopilot::now_ms(),
         beat: Default::default(),
         suwa_down_since: Default::default(),
+        novels: novel::Mem::new(var("LEAF_NOVEL_AHEAD", "30").parse().unwrap_or(30)),
     });
     ctx.restore_pauses();
     // Your sources as set from the phone (`sources.rs`), else LEAF_SOURCES.
@@ -278,6 +282,16 @@ fn main() {
             line.wait_for_work(Duration::from_secs(60));
             watch::guard(&line, "the download line", || line.drain());
             watch::guard(&line, "chapter pictures", || line.wanted_thumbs());
+        }
+    });
+
+    // The novels' line (`novel.rs`): chapters of text fetched one by one, each through the novel
+    // site's budget; every minute, or at once when woken. Suwayomi has no part in it.
+    let novels = ctx.clone();
+    std::thread::spawn(move || {
+        loop {
+            watch::guard(&novels, "the novels' line", || novels.novel_line());
+            novels.novel_wait(Duration::from_secs(60));
         }
     });
 

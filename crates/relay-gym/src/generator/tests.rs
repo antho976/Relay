@@ -631,3 +631,74 @@ fn a_capped_plan_has_no_day_longer_than_the_cap() {
     let week = gen(&GenerationParams { max_lifts: Some(6), experience: "beginner".into(), ..p(4) }, 1);
     assert_eq!(week.iter().map(|d| d.exercises.len()).collect::<Vec<_>>(), [6, 6, 6, 6]);
 }
+
+// ── New: the week made whole round a skip (`GenerationParams::adapt`) ──────────
+
+/// With nothing left out the flag changes no pick: a plan rebuilt in Avex RS (which sets it) is
+/// the plan it was, on every configuration the Kotlin parity run covers.
+#[test]
+fn adapt_changes_no_plan_that_skips_nothing() {
+    for d in 1..=7 {
+        for seed in [0i64, 1, 42, -7, 123456789] {
+            for goal in ["build_muscle", "get_stronger"] {
+                for exp in ["beginner", "intermediate", "advanced"] {
+                    for (deload, mins, max) in [(false, None, None), (true, None, Some(6)), (false, Some(45), Some(6)), (false, None, Some(6))] {
+                        let plain = GenerationParams { goal: goal.into(), experience: exp.into(), deload, session_minutes: mins, max_lifts: max, ..p(d) };
+                        assert_eq!(gen(&GenerationParams { adapt: true, ..plain.clone() }, seed), gen(&plain, seed), "{d} {seed} {goal} {exp}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Without the legs, on every day count, level, goal and seed: the hinge with the dumbbells and
+/// the extension on the floor fill the lower-back slots (one of each from four days up), no
+/// other leg lift comes in, the core is trained, and a deload or a short session keeps them.
+#[test]
+fn without_the_legs_the_generated_week_trains_the_lower_back_and_the_core() {
+    for d in 1..=7 {
+        for seed in 0..12 {
+            for exp in ["beginner", "intermediate", "advanced"] {
+                for (goal, deload, mins) in [("build_muscle", false, None), ("get_stronger", false, None), ("build_muscle", true, None), ("build_muscle", false, Some(30))] {
+                    let params = GenerationParams {
+                        skip_muscles: splits::LEGS.into_iter().collect(), adapt: true, max_lifts: Some(6),
+                        goal: goal.into(), experience: exp.into(), deload, session_minutes: mins, ..p(d)
+                    };
+                    let week = gen(&params, seed);
+                    let case = format!("{d} days seed {seed} {exp} {goal} deload {deload} {mins:?}");
+                    let lower_back: Vec<&GeneratedExercise> = week.iter().flat_map(|x| &x.exercises).filter(|e| library::trains_lower_back(&e.lib_id)).collect();
+                    let want: &[&str] = if d >= 4 { &["db-romanian-deadlift", "bw-superman"] } else { &["db-romanian-deadlift"] };
+                    assert_eq!(lower_back.iter().map(|e| e.lib_id.as_str()).collect::<Vec<_>>(), want, "{case}");
+                    for e in &lower_back {
+                        let sets = if deload { 1..=2 } else { 2..=3 };
+                        assert!(sets.contains(&e.sets), "{case}: {} x {}", e.lib_id, e.sets);
+                        let reps = if goal == "get_stronger" && e.lib_id == "db-romanian-deadlift" { "8-12" } else { "12-15" };
+                        assert_eq!(e.reps, reps, "{case}: {}", e.lib_id);
+                    }
+                    for id in ids(&week) { assert!(!params.leaves_out(def(&id)), "{case}: {id}"); }
+                    assert!(ids(&week).iter().all(|i| !splits::LEGS.contains(&def(i).muscle) || library::trains_lower_back(i)), "{case}");
+                    if mins.is_none() { assert!(muscles(&week).contains(&MuscleGroup::Core), "{case}"); }
+                    for gd in &week {
+                        let v: Vec<_> = gd.exercises.iter().map(|e| &e.lib_id).collect();
+                        assert_eq!(v.len(), v.iter().collect::<BTreeSet<_>>().len(), "{case}: {}", gd.key);
+                    }
+                }
+            }
+        }
+    }
+    // A disliked hinge gives its place to its bodyweight stand-in; a flagged lower back gets none of it.
+    let legs_out = GenerationParams { skip_muscles: splits::LEGS.into_iter().collect(), adapt: true, max_lifts: Some(6), ..p(4) };
+    let prefs = Preferences { disliked: BTreeSet::from(["db-romanian-deadlift".to_string()]), ..Default::default() };
+    let week = generate(&legs_out, &Gear::default(), &prefs, 3);
+    assert_eq!(ids(&week).into_iter().filter(|i| library::trains_lower_back(i)).collect::<Vec<_>>(), ["bw-good-morning", "bw-superman"]);
+    assert_eq!(day(&week, "pull-a").exercises.last().unwrap().reps, "15-20");
+    let flagged = GenerationParams { problem_areas: vec![ProblemArea::LowerBack], ..legs_out.clone() };
+    assert!(ids(&gen(&flagged, 3)).iter().all(|i| !library::trains_lower_back(i)));
+    // Kotlin's week (the flag off) has none of this: the plan a store from before 2026-12-06 holds.
+    let kotlin = gen(&GenerationParams { adapt: false, ..legs_out.clone() }, 3);
+    assert!(ids(&kotlin).iter().all(|i| !library::trains_lower_back(i)) && !muscles(&kotlin).contains(&MuscleGroup::Core));
+    // A pinned back isolation does not take the lower back's slot.
+    let pinned = GenerationParams { pinned: BTreeSet::from(["db-pullover".to_string()]), ..legs_out };
+    assert_eq!(ids(&gen(&pinned, 3)).into_iter().filter(|i| library::trains_lower_back(i)).count(), 2);
+}

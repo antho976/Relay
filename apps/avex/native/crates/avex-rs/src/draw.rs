@@ -278,6 +278,34 @@ const MAX_WAITING: usize = 6;
 /// fit in the quarter left.
 const GLYPHS_START_OVER: u32 = gfx::ATLAS_SIZE * 3 / 4;
 
+/// How something drawn over the page leaves once its page stops drawing it ([`Canvas::region`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Exit {
+    /// Off the bottom of the screen, the way it came (a sheet), its scrim fading as it goes.
+    Down { scrim: Rgba },
+    /// Fading where it stands, sinking a little (a dialog, a menu), its scrim with it.
+    Fade { scrim: Rgba },
+}
+
+/// What a region drew the last time it was on screen: enough to draw it again, moved, with no
+/// page behind it any more.
+struct Region {
+    name: &'static str,
+    exit: Exit,
+    insts: Vec<Inst>,
+    /// Runs of `insts` with the clip each was drawn under.
+    runs: Vec<(Option<[u32; 4]>, u32)>,
+    /// Its topmost pixel.
+    top: f32,
+    /// The frame it was last drawn in, and the glyph atlas it was drawn from.
+    frame: u64,
+    atlas: u32,
+}
+
+/// A sheet leaves in this long, a dialog in [`EXIT_FADE_MS`]: faster than they came in (240 ms).
+pub const EXIT_DOWN_MS: u32 = 200;
+pub const EXIT_FADE_MS: u32 = 150;
+
 pub struct Canvas {
     pub insts: Vec<Inst>,
     pub batches: Vec<Batch>,
@@ -298,6 +326,13 @@ pub struct Canvas {
     shelf_y: u32,
     shelf_h: u32,
     clips: Vec<[f32; 4]>,
+    /// Regions open now (their name, how they leave, where they began), and what each drew the
+    /// last time it showed ([`Self::region`]).
+    open: Vec<(&'static str, Exit, usize)>,
+    regions: Vec<Region>,
+    frame_no: u64,
+    /// Counts the glyph atlas starting over: a region drawn from an older one is not replayed.
+    atlas_gen: u32,
     /// Target size in pixels.
     pub px_w: f32,
     pub px_h: f32,
@@ -347,6 +382,10 @@ impl Canvas {
             shelf_y: 1,
             shelf_h: 0,
             clips: Vec::new(),
+            open: Vec::new(),
+            regions: Vec::new(),
+            frame_no: 0,
+            atlas_gen: 0,
             px_w: 1.0,
             px_h: 1.0,
             u: 1.0,
@@ -373,6 +412,8 @@ impl Canvas {
             clip: None,
         });
         self.clips.clear();
+        self.open.clear();
+        self.frame_no += 1;
         self.px_w = px_w;
         self.px_h = px_h;
         self.u = (px_w / WIDTH).min(px_h / 700.0).min(self.max_u).max(0.1);
@@ -394,6 +435,7 @@ impl Canvas {
         self.glyphs.clear();
         self.icons.clear();
         self.paths.clear();
+        self.atlas_gen = self.atlas_gen.wrapping_add(1);
         (self.shelf_x, self.shelf_y, self.shelf_h) = (1, 1, 0);
     }
 
@@ -594,6 +636,119 @@ impl Canvas {
         }
     }
 
+    // Regions: what leaves with an animation of its own
+
+    /// What is drawn from here to [`Self::region_end`] is the region `name` (a sheet, a dialog):
+    /// the frame after its page stops drawing it, [`Self::exits`] draws it once more on its way
+    /// out, so a page closes one by simply not drawing it, whatever closed it. One of a name
+    /// shows at a time. Draw its scrim before this and name it in `exit`.
+    pub fn region(&mut self, name: &'static str, exit: Exit) {
+        self.open.retain(|o| o.0 != name);
+        self.open.push((name, exit, self.insts.len()));
+    }
+
+    /// The region `name` is drawn. One left open ends where [`Self::exits`] is called.
+    pub fn region_end(&mut self, name: &'static str) {
+        let Some(at) = self.open.iter().position(|o| o.0 == name) else { return };
+        let (_, exit, mark) = self.open.remove(at);
+        let mark = mark.min(self.insts.len());
+        let n = self.insts.len() as u32;
+        let slot = match self.regions.iter().position(|r| r.name == name) {
+            Some(i) => i,
+            None => {
+                self.regions.push(Region { name, exit, insts: Vec::new(), runs: Vec::new(), top: 0.0, frame: 0, atlas: 0 });
+                self.regions.len() - 1
+            }
+        };
+        let r = &mut self.regions[slot];
+        r.exit = exit;
+        r.frame = self.frame_no;
+        r.atlas = self.atlas_gen;
+        r.insts.clear();
+        r.insts.extend_from_slice(&self.insts[mark..]);
+        r.runs.clear();
+        let last = self.batches.len().saturating_sub(1);
+        for (k, b) in self.batches.iter().enumerate() {
+            // The batch being filled has no end yet.
+            let end = if k == last { n } else { b.end };
+            let (from, to) = (b.start.max(mark as u32), end);
+            if to > from {
+                r.runs.push((b.clip, to - from));
+            }
+        }
+        r.top = r.insts.iter().map(|i| i.rect[1]).fold(f32::MAX, f32::min).clamp(0.0, self.px_h);
+    }
+
+    /// Call once the page and what it holds are drawn, before what the app draws over every page.
+    /// Each region that was on screen and is not this frame is drawn on its way out, `t(name, ms)`
+    /// saying how far through its exit it is (0 to 1; 1 at once when nothing eases). True while
+    /// one is still leaving.
+    pub fn exits(&mut self, mut t: impl FnMut(&'static str, u32) -> f32) -> bool {
+        while let Some(name) = self.open.last().map(|o| o.0) {
+            self.region_end(name);
+        }
+        let (frame, atlas) = (self.frame_no, self.atlas_gen);
+        let mut gone = std::mem::take(&mut self.regions);
+        gone.retain(|r| {
+            if r.frame == frame {
+                return true;
+            }
+            let ms = match r.exit {
+                Exit::Down { .. } => EXIT_DOWN_MS,
+                Exit::Fade { .. } => EXIT_FADE_MS,
+            };
+            let at = t(r.name, ms);
+            if at >= 1.0 || r.atlas != atlas {
+                return false;
+            }
+            let e = ease_out(at);
+            let (dy, alpha, scrim) = match r.exit {
+                Exit::Down { scrim } => (e * (self.px_h - r.top), 1.0, scrim),
+                Exit::Fade { scrim } => (e * 8.0 * self.u, 1.0 - e, scrim),
+            };
+            self.replay(r, dy, alpha, scrim.a(1.0 - e));
+            true
+        });
+        let leaving = gone.iter().any(|r| r.frame != frame);
+        self.regions = gone;
+        leaving
+    }
+
+    /// Draws `r` again, `dy` pixels lower at `alpha`, over its scrim.
+    fn replay(&mut self, r: &Region, dy: f32, alpha: f32, scrim: Rgba) {
+        let (dy0, fade) = (std::mem::replace(&mut self.dy, 0.0), std::mem::replace(&mut self.fade, 1.0));
+        if scrim.0[3] > 0 {
+            self.rect(-1000.0, -1000.0, 3000.0, 3000.0 + self.h, 0.0, scrim);
+        }
+        (self.dy, self.fade) = (dy0, fade);
+        let a = alpha.clamp(0.0, 1.0);
+        let mut from = 0usize;
+        for (clip, count) in &r.runs {
+            let n = self.insts.len() as u32;
+            if let Some(b) = self.batches.last_mut() {
+                b.end = n;
+            }
+            let clip = clip.map(|c| {
+                let y = c[1] as f32 + dy;
+                [c[0], y.max(0.0).round() as u32, c[2], (c[3] as f32 + y.min(0.0)).max(0.0) as u32]
+            });
+            self.batches.push(Batch { start: n, end: n, clip });
+            let to = (from + *count as usize).min(r.insts.len());
+            for i in &r.insts[from..to] {
+                let mut i = *i;
+                i.rect[1] += dy;
+                if a < 1.0 {
+                    i.c0[3] = (i.c0[3] as f32 * a).round() as u8;
+                    i.c1[3] = (i.c1[3] as f32 * a).round() as u8;
+                }
+                self.insts.push(i);
+            }
+            from = to;
+        }
+        // Back to the clip in force.
+        self.new_batch();
+    }
+
     /// Scales by `scale`, about its middle, everything drawn so far that lies inside `r` (screen
     /// units): a control dipping under a finger, found by where it is rather than by when it was
     /// drawn, since any page may have drawn it.
@@ -634,6 +789,30 @@ impl Canvas {
 
     pub fn pop_clip(&mut self) {
         self.clips.pop();
+        self.new_batch();
+    }
+
+    /// What is drawn from here can be clipped once it is drawn, when its height is known
+    /// ([`Self::clip_since`]): something opening in place.
+    pub fn group(&mut self) -> usize {
+        self.new_batch();
+        self.batches.len() - 1
+    }
+
+    /// Shows only what lies inside this rectangle (units; `y` is content, moved by `dy`) of
+    /// everything drawn since `group`. What is drawn after is not clipped by it.
+    pub fn clip_since(&mut self, group: usize, x: f32, y: f32, w: f32, h: f32) {
+        let u = self.u;
+        let (x0, y0) = ((self.x0() + x * u).max(0.0), ((y + self.dy) * u).max(0.0));
+        let (x1, y1) = ((self.x0() + (x + w) * u).max(x0), ((y + self.dy + h) * u).max(y0));
+        for b in self.batches.iter_mut().skip(group) {
+            let (mut a, mut c) = ([x0, y0], [x1, y1]);
+            if let Some(k) = b.clip {
+                a = [a[0].max(k[0] as f32), a[1].max(k[1] as f32)];
+                c = [c[0].min((k[0] + k[2]) as f32), c[1].min((k[1] + k[3]) as f32)];
+            }
+            b.clip = Some([a[0].floor() as u32, a[1].floor() as u32, (c[0] - a[0].floor()).ceil().max(0.0) as u32, (c[1] - a[1].floor()).ceil().max(0.0) as u32]);
+        }
         self.new_batch();
     }
 

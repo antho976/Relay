@@ -89,7 +89,9 @@ public class Reminders extends BroadcastReceiver {
             arm(c);
             return;
         }
-        // BOOT_COMPLETED, MY_PACKAGE_REPLACED: the kept list armed again.
+        // BOOT_COMPLETED, MY_PACKAGE_REPLACED: the kept list armed again, and the launcher entry
+        // enabled if an older build's icon picker had disabled it.
+        LauncherIcons.restore(c);
         arm(c);
     }
 

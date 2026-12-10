@@ -655,6 +655,101 @@ fn a_pair_tapped_on_the_rack_is_removed_and_undo_puts_it_back() {
     assert_eq!(a.gear.as_ref().unwrap().picked, None);
 }
 
+// Leave out is asked for from the day page too, with Settings' own sheet: the arms out for some
+// days take the arm lifts off the day, the row says until when, and they come back from it (the
+// owner, 2026-12-05: "can't seem to be able to say no legs or arms for this X days or forever").
+
+#[test]
+fn a_body_part_is_left_out_and_put_back_from_the_day_page() {
+    use relay_gym::avex::SkipFor;
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    let step = |a: &mut App, now: &mut u64, s: &str| {
+        a.script(s).unwrap();
+        for _ in 0..4 {
+            settle(a, now);
+        }
+    };
+    let plan = |a: &App| a.plan_data.clone().expect("the plan was read");
+    let arm = |a: &App| plan(a).days.iter().flat_map(|d| d.lifts.clone()).filter(|l| l.muscle == "Biceps" || l.muscle == "Triceps").count();
+    step(&mut a, &mut now, "tap:train-title");
+    assert!(arm(&a) > 0, "the plan trains the arms");
+    assert_eq!(plan(&a).skips, relay_gym::avex::Skips::default());
+    step(&mut a, &mut now, "tap:leave-out");
+    assert_eq!(a.plan.as_ref().unwrap().sheet, Some(crate::plan::Sheet::LeaveOut([SkipFor::No; 3], crate::settings::LEAVE_OUT_DAYS)));
+    step(&mut a, &mut now, "tap:skip-days:minus");
+    step(&mut a, &mut now, "tap:skip-days:minus");
+    step(&mut a, &mut now, "tap:skip:arms:days");
+    step(&mut a, &mut now, "tap:sheet-save");
+    assert_eq!(a.plan.as_ref().unwrap().sheet, None);
+    let d = plan(&a);
+    assert_eq!((d.skips.arms, d.skips.legs), (SkipFor::Week, SkipFor::No));
+    assert_eq!(d.skip_back, Some(TUE.checked_add(jiff::Span::new().days(5)).unwrap()), "five days, today the first");
+    assert_eq!(arm(&a), 0, "no curl, no triceps work on any day");
+    // The sheet opens on what is out and the days still to go, and puts the arms back.
+    step(&mut a, &mut now, "tap:leave-out");
+    assert_eq!(a.plan.as_ref().unwrap().sheet, Some(crate::plan::Sheet::LeaveOut([SkipFor::No, SkipFor::Week, SkipFor::No], 5)));
+    step(&mut a, &mut now, "tap:skip:arms:in-the-plan");
+    step(&mut a, &mut now, "tap:sheet-save");
+    assert_eq!(plan(&a).skips, relay_gym::avex::Skips::default());
+    assert!(arm(&a) > 0);
+}
+
+// The owner, 2026-12-06: "I don't need the app for my legs ... I need 4 days a week upper body
+// and lower body like my lower back. Just making sure the training are adapted to something
+// being removed." Four days a week, a beginner's plan, the legs left out for good from the sheet.
+
+#[test]
+fn the_legs_left_out_for_good_leave_four_days_with_the_lower_back_on_two() {
+    use relay_gym::avex::SkipFor;
+    let (mut a, mut now) = app_on(Source::CoachDemo(48, 1), TUE);
+    let step = |a: &mut App, now: &mut u64, s: &str| {
+        a.script(s).unwrap();
+        for _ in 0..4 {
+            settle(a, now);
+        }
+    };
+    let plan = |a: &App| a.plan_data.clone().expect("the plan was read");
+    step(&mut a, &mut now, "tap:train-title");
+    let before = plan(&a);
+    assert_eq!(before.days.len(), 4, "four days a week");
+    assert!(before.days.iter().flat_map(|d| &d.lifts).any(|l| l.muscle == "Quads"), "the plan trains the legs");
+    assert!(before.days.iter().flat_map(|d| &d.lifts).all(|l| l.muscle != "Lower back"), "with the legs in, the hinge is a hamstring lift");
+    step(&mut a, &mut now, "tap:leave-out");
+    step(&mut a, &mut now, "tap:skip:legs:for-good");
+    step(&mut a, &mut now, "tap:sheet-save");
+    let d = plan(&a);
+    assert_eq!((d.skips.legs, d.skip_back), (SkipFor::Always, None));
+    assert_eq!(crate::settings::leave_out_words(&d.skips, d.skip_back), "Legs for good");
+    // Four days still, each one a day of the week, none of them thin.
+    assert_eq!(d.days.iter().map(|x| x.name.as_str()).collect::<std::collections::BTreeSet<_>>(), ["Pull A", "Pull B", "Push A", "Push B"].into());
+    assert!(d.days.iter().all(|x| !x.when.is_empty() && (5..=6).contains(&x.lifts.len())), "{:?}", d.days.iter().map(|x| (&x.when, x.lifts.len())).collect::<Vec<_>>());
+    let legs = ["Quads", "Hamstrings", "Glutes", "Calves"];
+    assert!(d.days.iter().flat_map(|x| &x.lifts).all(|l| !legs.contains(&l.muscle.as_str())), "no leg lift");
+    // The lower back on the two pull days, the day's last lift: the hinge, then the extension.
+    let lower_back: Vec<(&str, &str, u32)> = d.days.iter().flat_map(|x| x.lifts.iter().map(move |l| (x, l)))
+        .filter(|(_, l)| l.muscle == "Lower back").map(|(x, l)| (x.name.as_str(), l.name.as_str(), l.sets)).collect();
+    let mut sorted = lower_back.clone();
+    sorted.sort();
+    assert_eq!(sorted, [("Pull A", "DB Romanian Deadlift", 2), ("Pull B", "Superman", 2)]);
+    for x in d.days.iter().filter(|x| x.name.starts_with("Pull")) {
+        assert_eq!(x.lifts.last().unwrap().muscle, "Lower back", "{}", x.name);
+    }
+    assert_eq!(d.days.iter().filter(|x| x.lifts.iter().any(|l| l.muscle == "Core")).count(), 2, "the core kept two days");
+    // Its swaps are lower-back lifts, not leg curls.
+    let hinge = d.days.iter().flat_map(|x| &x.lifts).find(|l| l.name == "DB Romanian Deadlift").unwrap();
+    assert_eq!(hinge.swaps.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Superman", "Bodyweight Good Morning"]);
+    // Saved again with nothing changed, nothing moves; back in the plan, the leg days return.
+    step(&mut a, &mut now, "tap:leave-out");
+    step(&mut a, &mut now, "tap:sheet-save");
+    assert_eq!(plan(&a).days, d.days);
+    step(&mut a, &mut now, "tap:leave-out");
+    step(&mut a, &mut now, "tap:skip:legs:in-the-plan");
+    step(&mut a, &mut now, "tap:sheet-save");
+    let back = plan(&a);
+    assert_eq!(back.skips, relay_gym::avex::Skips::default());
+    assert!(back.days.len() == 4 && back.days.iter().flat_map(|x| &x.lifts).any(|l| l.muscle == "Quads"));
+}
+
 // The day page: Train's title opens the day's plan, the next days are its tabs, and a lift is
 // edited from its sheet (the owner's first-workout list, 2026-12-04).
 

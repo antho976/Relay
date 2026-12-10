@@ -335,6 +335,9 @@ struct Config {
     /// The Wrapped already opened ("month:2026-11"): Home moves their card to its end.
     #[serde(default)]
     wrapped_seen: Vec<String>,
+    /// Books standing as a series' novel, (series, book): [`crate::novel::Novels::books`].
+    #[serde(default)]
+    novel_books: Vec<(i64, i64)>,
     /// The series whose chapter was open when Leaf last went away (for [`ReadPrefs::reopen`]).
     #[serde(default)]
     reading_now: Option<i64>,
@@ -646,6 +649,8 @@ pub struct App {
     recs_asked_ms: i64,
     /// "Readers also like", per series.
     pub also: HashMap<i64, Loaded<Vec<Rec>>>,
+    /// Series' novels: their chapters, the texts this phone holds, the search ([`crate::novel`]).
+    pub novels: crate::novel::Novels,
     /// Titles not added yet, by preview id ([`Preview`]).
     pub previews: HashMap<i64, Preview>,
     /// A preview being added (its id), and what follows once it is in.
@@ -783,6 +788,7 @@ impl App {
             recs: Loaded::default(),
             recs_asked_ms: 0,
             also: HashMap::new(),
+            novels: crate::novel::Novels::with_books(&config.novel_books),
             previews: HashMap::new(),
             adopting: None,
             pending: None,
@@ -922,7 +928,10 @@ impl App {
         r.speed = self.speed_of(d.series.id);
         if let Some(list) = &self.library.data {
             let downloaded = self.saver.series_ids();
-            r.next_up = logic::next_up(list, d.series.id, |s| logic::in_space(s, downloaded.contains(&s.id))).map(|(s, n)| (s.clone(), n));
+            // Your own Next up list says what comes next; with none, the series nearest caught up.
+            r.next_up = logic::next_listed(self.lists.data.as_deref().unwrap_or(&[]), list, d.series.id)
+                .or_else(|| logic::next_up(list, d.series.id, |s| logic::in_space(s, downloaded.contains(&s.id))))
+                .map(|(s, n)| (s.clone(), n));
         }
         self.close_reader();
         let series = r.series;
@@ -1175,6 +1184,7 @@ impl App {
     fn close_book(&mut self) {
         if let Some(mut r) = self.book.take() {
             crate::book::close(self, &mut r);
+            self.novels.reading = None;
             self.immersive(false);
         }
     }
@@ -1189,23 +1199,59 @@ impl App {
     }
 
     /// Change your lists: here at once, then sent whole to the server.
+    /// The lists' own rules run with every edit ([`leaf_proto::settle_lists`]): a series new to
+    /// Next up is marked with where you are in it, and one a list lets go of is said.
     pub fn edit_lists(&mut self, f: impl FnOnce(&mut Vec<leaf_proto::List>)) {
         let mut v = self.lists.data.clone().unwrap_or_default();
         f(&mut v);
+        let mut left = Vec::new();
+        if let Some(library) = &self.library.data {
+            (v, left) = leaf_proto::settle_lists(&v, library, crate::shelf::now_ms());
+        }
         let v = leaf_proto::tidy_lists(v);
         let _ = crate::net::write_atomic(&crate::net::lists_file(&self.data), &serde_json::to_vec(&v).unwrap_or_default());
         self.lists.data = Some(v.clone());
         self.lists_rev += 1;
         self.ask(Job::SaveLists(self.lists_rev, v));
+        if let Some(words) = self.left_words(&left) {
+            self.toast(&words);
+        }
     }
 
-    /// A new list, named so, with `series` on it when given (a preview is added to My space
-    /// first). Answers its id.
-    pub fn new_list(&mut self, name: &str, series: Option<i64>) -> i64 {
+    /// The library or the lists came from the server: a series picked up leaves Next up, one
+    /// caught up leaves Catching up. Only on the server's own word of what was read, never the
+    /// copy on disk.
+    pub fn settle_lists(&mut self) {
+        let (Some(lists), Some(library)) = (&self.lists.data, &self.library.data) else { return };
+        if !self.library.live || !self.lists.live {
+            return;
+        }
+        if leaf_proto::settle_lists(lists, library, crate::shelf::now_ms()).0 != *lists {
+            self.edit_lists(|_| {});
+        }
+    }
+
+    /// What to say of series their lists let go of: "Overgeared left Next up", "3 series left
+    /// Next up".
+    fn left_words(&self, left: &[leaf_proto::ListLeft]) -> Option<String> {
+        let first = left.first()?;
+        let name = |id: i64| self.lists.data.iter().flatten().find(|l| l.id == id).map_or("its list".to_string(), |l| l.name.clone());
+        Some(if left.len() == 1 {
+            format!("{} left {}", logic::clipped(&self.series_title(first.series), 28), name(first.list))
+        } else if left.iter().all(|l| l.list == first.list) {
+            format!("{} series left {}", left.len(), name(first.list))
+        } else {
+            format!("{} series left their lists", left.len())
+        })
+    }
+
+    /// A new list of this kind, named so, with `series` on it when given (a preview is added to
+    /// My space first). Answers its id.
+    pub fn new_list(&mut self, name: &str, kind: leaf_proto::ListKind, series: Option<i64>) -> i64 {
         let id = self.lists.data.iter().flatten().map(|l| l.id).max().unwrap_or(0) + 1;
         let made_at = crate::shelf::now_ms();
         let name = name.to_string();
-        self.edit_lists(|v| v.push(leaf_proto::List { id, name, series: Vec::new(), home: false, made_at }));
+        self.edit_lists(|v| v.push(leaf_proto::List { id, name, made_at, kind, ..Default::default() }));
         if let Some(s) = series {
             self.toggle_in_list(id, s);
         }
@@ -1363,6 +1409,11 @@ impl App {
             books_copied: self.books_copied,
             searches: self.searches.clone(),
             wrapped_seen: self.wrapped_seen.clone(),
+            novel_books: {
+                let mut v: Vec<(i64, i64)> = self.novels.books.iter().map(|(s, b)| (*s, *b)).collect();
+                v.sort_unstable();
+                v
+            },
             reading_now: self.reading_now,
         };
         let (path, host) = (self.data.join("config.json"), self.host.clone());
@@ -1793,6 +1844,7 @@ impl App {
         self.shelf.take();
         self.books_tick();
         self.smart_tick();
+        crate::novel::tick(self);
         let picked = crate::shelf::take_delivered();
         if !picked.is_empty() {
             let files = picked.into_iter().map(|(p, n)| (p, n, true)).collect();
@@ -1847,6 +1899,10 @@ impl App {
                                     None => self.watch.remove(&e.id),
                                 };
                                 self.more.insert(e.id, e.more);
+                                // Whether it has a novel is the server's to say, once it answers.
+                                if !cached || e.novel.is_some() {
+                                    self.novels.said(e.id, e.novel);
+                                }
                             }
                             let l = &mut self.library;
                             l.data = Some(list);
@@ -1854,6 +1910,7 @@ impl App {
                                 l.live = true;
                                 l.error = None;
                                 l.loading = false;
+                                self.settle_lists();
                             }
                         }
                         Err(f) => {
@@ -1909,6 +1966,9 @@ impl App {
                         };
                         if id > 0 {
                             self.more.insert(id, extras.more.clone());
+                            if !cached || extras.novel.is_some() {
+                                self.novels.said(id, extras.novel);
+                            }
                         }
                         for (c, has) in &extras.thumbs {
                             if *has {
@@ -1974,6 +2034,11 @@ impl App {
                             list.retain(|s| s.id != id);
                         }
                         self.series.remove(&id);
+                        self.novels.forget(id);
+                        if self.novels.unlink(id).is_some() {
+                            self.save_config();
+                        }
+                        let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, id));
                         self.st.series.busy = false;
                         if self.route() == &Route::Series(id) {
                             self.pop();
@@ -2020,6 +2085,13 @@ impl App {
                         }
                         self.series.remove(&other);
                         self.places.forget(other);
+                        // Its novel went to the one kept, on the server: asked for there anew.
+                        self.novels.forget(other);
+                        self.novels.forget(keep);
+                        // A book of yours standing as its novel goes with it.
+                        self.novels.merged(other, keep);
+                        self.save_config();
+                        let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, other));
                         self.toast(&format!("Made one: {title}"));
                         self.ask(Job::Library);
                         self.ask(Job::Series(keep));
@@ -2183,6 +2255,7 @@ impl App {
                             l.data = Some(v);
                             l.live = true;
                             l.error = None;
+                            self.settle_lists();
                         }
                         Err(f) => l.error = Some(f.words(&label)),
                     }
@@ -2336,6 +2409,25 @@ impl App {
                     Ok(()) => {}
                     Err(f) => self.toast(&format!("Not changed: {}", lower_first(&f.words(&label)))),
                 },
+                Done::NovelSearch(q, r) => crate::novel::on_search(self, q, r, &label),
+                Done::Novel { series, cached, result, held } => crate::novel::on_detail(self, series, cached, result, held, &label),
+                Done::NovelAttached(series, url, r) => {
+                    let ok = r.is_ok();
+                    crate::novel::on_attached(self, series, &url, r, &label);
+                    if ok {
+                        // The library's copy on disk learns of it too.
+                        self.ask(Job::Library);
+                    }
+                }
+                Done::NovelDetached(series, r) => {
+                    let ok = r.is_ok();
+                    crate::novel::on_detached(self, series, r, &label);
+                    if ok {
+                        self.ask(Job::Library);
+                    }
+                }
+                Done::NovelText(series, n, r) => crate::novel::on_text(self, series, n, r, &label),
+                Done::NovelProgress(series, sent, r) => crate::novel::on_progress(self, series, sent, r),
                 Done::Also(id, r) => {
                     let l = self.also.entry(id).or_default();
                     l.loading = false;
@@ -2386,6 +2478,11 @@ impl App {
         self.series.remove(&id);
         self.paid.remove(&id);
         self.watch.remove(&id);
+        self.novels.forget(id);
+        if self.novels.unlink(id).is_some() {
+            self.save_config();
+        }
+        let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, id));
         self.also.remove(&id);
         self.alternatives.remove(&id);
         let order = self.oldest_first.remove(&id);

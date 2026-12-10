@@ -217,7 +217,7 @@ impl Avex {
     }
 
     /// Swaps the lift of the active program's slot `slot_key` for `to`, which must be one of
-    /// `library::swap_candidates` for the slot's muscle (dislikes left out) and not the lift already
+    /// the plan's swaps for the slot's lift (`GenerationParams::swap_pool`, dislikes left out) and not the lift already
     /// there. `Today` needs the open workout and writes only its draft; `EveryWeek` edits the slot
     /// (`source = 'user'`, `locked = 1`) and, with a workout open, clears any swap of the slot for
     /// today. A swap is refused once today's lift for the slot has a set (Kotlin's
@@ -232,12 +232,11 @@ impl Avex {
         if let Some(s) = s { open_session(&tx, s)?; } else if scope == SwapScope::Today { return invalid("A swap for today needs a workout open"); }
         let mut swaps = match s { Some(s) => draft_swaps(&tx, s)?, None => BTreeMap::new() };
         let current = swaps.get(slot_key).cloned().unwrap_or_else(|| planned.clone());
-        let Some(muscle) = library::by_id(&planned).or(library::by_id(&current)).map(|d| d.muscle) else {
+        let Some(def) = library::by_id(&planned).or(library::by_id(&current)) else {
             return invalid(format!("{planned} is not in the library, so it has no swaps"));
         };
         let dislikes = disliked(&tx)?;
-        let dislikes: Vec<&str> = dislikes.iter().map(String::as_str).collect();
-        if to == current || !library::swap_candidates(muscle, &dislikes).any(|d| d.id == to) {
+        if to == current || !super::read::active_params(&tx)?.swap_pool(def).iter().any(|d| d.id == to && !dislikes.iter().any(|x| x == d.id)) {
             return invalid(format!("{to} is not a swap for this slot"));
         }
         if let Some(s) = s {
@@ -362,7 +361,8 @@ impl Avex {
 
     /// The swap sheet's candidates for the active program's slot `slot_key`, in the order Kotlin's
     /// sheet lists them (the library's, best first: `swapCandidates`): the pool's lifts for the
-    /// slot's muscle, without disliked lifts and without any lift the day already holds (with `s`,
+    /// slot's muscle (for a lift kept for the lower back, the lower-back lifts:
+    /// `GenerationParams::swap_pool`), without disliked lifts and without any lift the day already holds (with `s`,
     /// the open workout's effective lifts, today's swaps and added lifts included; the one being
     /// swapped is among them). Each carries its `muscle_target`, `when_to_use` and `why`.
     pub fn swap_options(&self, s: Option<SessionId>, slot_key: &str) -> Result<Vec<&'static library::ExerciseDef>> {
@@ -371,7 +371,7 @@ impl Avex {
              WHERE ps.slot_key = ?1 AND p.id = (SELECT id FROM program WHERE active = 1 AND deleted = 0 ORDER BY updated_at DESC, uid DESC LIMIT 1) AND p.deleted = 0 AND pd.deleted = 0 AND ps.deleted = 0",
         )?.query_row([slot_key], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let Some((planned, day_key)) = slot else { return Err(AvexError::NotFound(format!("No slot {slot_key}"))) };
-        let Some(muscle) = library::by_id(&planned).map(|d| d.muscle) else { return Ok(Vec::new()) };
+        let Some(def) = library::by_id(&planned) else { return Ok(Vec::new()) };
         let mut in_day: Vec<String> = self.conn.prepare_cached(
             "SELECT ps.exercise_id FROM program_slot ps JOIN program_day pd ON pd.id = ps.day_id JOIN program p ON p.id = pd.program_id
              WHERE pd.day_key = ?1 AND p.id = (SELECT id FROM program WHERE active = 1 AND deleted = 0 ORDER BY updated_at DESC, uid DESC LIMIT 1) AND p.deleted = 0 AND pd.deleted = 0 AND ps.deleted = 0",
@@ -382,8 +382,7 @@ impl Avex {
                 .query_map([s], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
         }
         let dislikes = disliked(&self.conn)?;
-        let dislikes: Vec<&str> = dislikes.iter().map(String::as_str).collect();
-        Ok(library::swap_candidates(muscle, &dislikes).filter(|d| !in_day.iter().any(|x| x == d.id)).collect())
+        Ok(super::read::active_params(&self.conn)?.swap_pool(def).into_iter().filter(|d| !dislikes.iter().any(|x| x == d.id) && !in_day.iter().any(|x| x == d.id)).collect())
     }
 
     /// The NOTE well under a lift's card: the lift's note for this workout

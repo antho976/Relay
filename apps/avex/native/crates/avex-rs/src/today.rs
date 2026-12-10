@@ -344,7 +344,7 @@ pub struct Train {
     /// "2 of 4".
     pub week_count: String,
     /// Said once under the week when no training days are picked ([`NO_WEEK`]); `None` otherwise.
-    pub week_note: Option<&'static str>,
+    pub week_note: Option<String>,
     /// Monday first.
     pub week: [(&'static str, Mark); 7],
     pub today: usize,
@@ -441,15 +441,25 @@ pub fn short_date(ms: i64, tz: &TimeZone) -> String {
 pub const LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
 /// Under Train's week when the store has no training days (a backup whose week could not be read
 /// from its history, a schedule cleared).
-/// Under the week while a body part is left out until Monday: why a day rests or a workout is
-/// shorter this week. (A part left out for good is the plan itself and needs no word.)
-pub fn week_out_note(s: &relay_gym::avex::Skips) -> Option<&'static str> {
-    use relay_gym::avex::SkipFor::Week;
-    match (s.legs == Week, s.core == Week) {
-        (true, true) => Some("Legs and core are left out this week. They are back on Monday."),
-        (true, false) => Some("Legs are left out this week. They are back on Monday."),
-        (false, true) => Some("Core is left out this week. It is back on Monday."),
-        (false, false) => None,
+/// Under the week while a body part is left out for some days: why the workouts are other ones,
+/// and when that ends. (A part left out for good is the plan itself and needs no word.)
+pub fn week_out_note(s: &relay_gym::avex::Skips, tz: &TimeZone) -> Option<String> {
+    let parts = part_names(&s.week_parts());
+    let back = date_of(s.week_until?, tz);
+    if parts.is_empty() {
+        return None;
+    }
+    let one = s.week_parts().len() == 1 && s.week_parts()[0] == relay_gym::avex::SkipPart::Core;
+    Some(format!("{parts} {} left out until {} {} {}.", if one { "is" } else { "are" }, SHORT[weekday(back)], MONTHS[back.month() as usize - 1], back.day()))
+}
+
+/// "Legs", "Legs and arms", "Legs, arms and core": the first with its capital.
+pub fn part_names(parts: &[relay_gym::avex::SkipPart]) -> String {
+    let names: Vec<String> = parts.iter().enumerate().map(|(i, p)| if i == 0 { p.name().to_string() } else { p.name().to_lowercase() }).collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [a] => a.clone(),
+        [head @ .., last] => format!("{} and {last}", head.join(", ")),
     }
 }
 
@@ -916,7 +926,7 @@ fn train(s: &Snapshot, p: &Program, today: Date, tz: &TimeZone) -> Train {
         key,
         key_words,
         week_count: format!("{trained} of {planned}"),
-        week_note: if s.schedule.is_none() { Some(NO_WEEK) } else { week_out_note(&s.skips) },
+        week_note: if s.schedule.is_none() { Some(NO_WEEK.to_string()) } else { week_out_note(&s.skips, tz) },
         week,
         today: wd,
         coach: s.coach.clone(),

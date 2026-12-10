@@ -40,8 +40,8 @@ import java.io.OutputStream;
  * Nothing here decides what a workout shows or when a rest ends.
  */
 public class AvexActivity extends GameActivity {
-    // Loaded here too, not only through android.app.lib_name: a launch through one of the
-    // .icon.* aliases names the alias, and GameActivity reads the library from its meta-data.
+    // Loaded here too, not only through android.app.lib_name: a launch through the .icon.Rs
+    // alias names the alias, and GameActivity reads the library from its meta-data.
     static {
         System.loadLibrary("avex");
     }
@@ -396,41 +396,10 @@ public class AvexActivity extends GameActivity {
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
     }
 
-    /** The launcher icon Appearance picked (a SKINS key), set from Rust; swapped on leaving. */
-    private volatile String iconWanted;
-    /** The person left with Home or Recents (not a dialog or the camera over the app). */
-    private boolean leaving;
-
-    /** Called from Rust when the icon picked changes (and once at start with the kept one). */
-    public void setIcon(String key) {
-        iconWanted = key;
-    }
-
-    @Override
-    protected void onUserLeaveHint() {
-        super.onUserLeaveHint();
-        leaving = true;
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        leaving = false;
-    }
-
-    @Override
-    protected void onStop() {
-        super.onStop();
-        String key = iconWanted;
-        if (leaving && key != null) {
-            leaving = false;
-            LauncherIcons.apply(getApplicationContext(), key);
-        }
-    }
-
     @Override
     protected void onCreate(android.os.Bundle saved) {
         super.onCreate(saved);
+        LauncherIcons.restore(getApplicationContext());
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         c.setAppearanceLightStatusBars(false);

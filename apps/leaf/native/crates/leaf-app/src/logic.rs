@@ -567,6 +567,30 @@ pub fn next_up(list: &[Series], current: i64, in_space: impl Fn(&Series) -> bool
     next_ups(list, current, in_space, 1).into_iter().next()
 }
 
+/// What your own Next up lists say comes next (the owner, 2026-12-10): the first series on one,
+/// in the lists' order then each list's, that is not `current`, has chapters left and is not set
+/// aside; with how many are left.
+pub fn next_listed<'a>(lists: &[leaf_proto::List], library: &'a [Series], current: i64) -> Option<(&'a Series, u32)> {
+    lists
+        .iter()
+        .filter(|l| l.kind == leaf_proto::ListKind::NextUp)
+        .flat_map(|l| l.series.iter())
+        .filter(|id| **id != current)
+        .filter_map(|id| library.iter().find(|s| s.id == *id))
+        .filter(|s| matches!(shelf_of(s), Shelf::Reading | Shelf::Plan))
+        .map(|s| (s, left_after(s, None).unwrap_or(s.unread)))
+        .find(|(_, n)| *n > 0)
+}
+
+/// `words` cut to `max` characters, an ellipsis for the rest.
+pub fn clipped(words: &str, max: usize) -> String {
+    if words.chars().count() <= max {
+        return words.to_string();
+    }
+    let cut: String = words.chars().take(max.saturating_sub(1)).collect();
+    format!("{}\u{2026}", cut.trim_end())
+}
+
 /// The first `n` series [`next_up`] would offer, in its order.
 pub fn next_ups(list: &[Series], current: i64, in_space: impl Fn(&Series) -> bool, n: usize) -> Vec<(&Series, u32)> {
     let mut out: Vec<(&Series, u32)> = list
@@ -1406,6 +1430,21 @@ mod tests {
             last_read_at,
             shelf: None,
         }
+    }
+
+    #[test]
+    fn your_next_up_list_says_what_comes_next() {
+        use leaf_proto::{List, ListKind};
+        let s = |id: i64, read_upto: Option<f64>, unread: u32| Series { id, ..series(read_upto, unread, 0, 0) };
+        let library = vec![s(1, Some(9.0), 1), s(2, None, 10), s(3, Some(10.0), 0), s(4, Some(2.0), 8)];
+        let l = |id: i64, kind: ListKind, series: Vec<i64>| List { id, name: "L".into(), series, kind, ..Default::default() };
+        // The first on it with chapters left, never the one being read; a plain list says nothing.
+        let lists = vec![l(1, ListKind::Plain, vec![4]), l(2, ListKind::NextUp, vec![3, 1, 2, 4])];
+        assert_eq!(next_listed(&lists, &library, 1).map(|(s, n)| (s.id, n)), Some((2, 10)), "3 is read, 1 is open now");
+        assert_eq!(next_listed(&lists, &library, 9).map(|(s, n)| (s.id, n)), Some((1, 1)));
+        assert_eq!(next_listed(&lists[..1], &library, 9), None);
+        assert_eq!(clipped("Overgeared", 28), "Overgeared");
+        assert_eq!(clipped("Shadow System: Harnessing Shadow Power", 16), "Shadow System:\u{2026}");
     }
 
     #[test]

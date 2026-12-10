@@ -157,6 +157,72 @@ pub struct Reader {
     pub zoom: f32,
     pub zoom_x: f32,
     pinch_last: Option<((f32, f32), (f32, f32))>,
+    /// A finger on the overlay's progress line, and the glide it leaves: the strip follows it.
+    scrub: Option<Scrub>,
+}
+
+/// The progress line under a finger (the owner, 2026-12-10: "instead of skipping to pages from
+/// pages it could drag down fast"): the finger asks for a place in the chapter, part of a page
+/// and all, and the strip glides to it rather than landing on page tops one after another.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Scrub {
+    /// The chapter the line is of, kept while the finger is down whatever the screen's top is in.
+    chapter: usize,
+    /// Where the finger asks for, in pages from the chapter's first: 7.5 is halfway down its
+    /// eighth. In pages, not units, so a page whose height comes late moves nothing under a
+    /// finger held still.
+    to: f32,
+    /// Where the strip is on its way there.
+    at: f32,
+    /// The finger is still on the line.
+    held: bool,
+}
+
+/// How fast the strip closes on the finger's place: this long to cover about two thirds of what
+/// is left. Short enough to feel held by the finger, long enough that a finger's small steps
+/// (each worth a quarter of a page in a long chapter) run together into one movement.
+const SCRUB_EASE: f32 = 0.07;
+/// Closer than this (in pages: a unit or two of the strip) is there.
+const SCRUB_NEAR: f32 = 0.002;
+
+/// `at` a frame nearer `to`.
+fn glide(at: f32, to: f32, dt: f32) -> f32 {
+    let next = at + (to - at) * (1.0 - (-dt.max(0.0) / SCRUB_EASE).exp());
+    if (to - next).abs() < SCRUB_NEAR { to } else { next }
+}
+
+/// The place `at` pages into chapter `c`. A page not in the strip (a promo page skipped, one
+/// hidden) gives the end of the page before it, or the top of the next.
+fn scrub_pos(b: &dyn Book, c: usize, at: f32) -> Pos {
+    let n = b.pages(c).unwrap_or(0);
+    if n == 0 {
+        return Pos { item: Item::Head(c), off: 0.0 };
+    }
+    let p = (at.max(0.0).floor() as u32).min(n - 1);
+    let h = b.height(Item::Page(c, p));
+    if h > 0.0 {
+        let part = (at - p as f32).clamp(0.0, 1.0);
+        return Pos { item: Item::Page(c, p), off: (part * h).min(h - 1.0).max(0.0) };
+    }
+    if let Some(q) = (0..p).rev().find(|q| b.height(Item::Page(c, *q)) > 0.0) {
+        return Pos { item: Item::Page(c, q), off: (b.height(Item::Page(c, q)) - 1.0).max(0.0) };
+    }
+    match (p + 1..n).find(|q| b.height(Item::Page(c, *q)) > 0.0) {
+        Some(q) => Pos { item: Item::Page(c, q), off: 0.0 },
+        None => Pos { item: Item::Head(c), off: 0.0 },
+    }
+}
+
+/// How many pages into chapter `c` the place is, when it is in it.
+fn scrub_at(b: &dyn Book, c: usize, pos: Pos) -> Option<f32> {
+    match pos.item {
+        Item::Head(h) if h == c => Some(0.0),
+        Item::Page(pc, p) if pc == c => {
+            let h = b.height(pos.item);
+            Some(p as f32 + if h > 0.0 { (pos.off / h).clamp(0.0, 0.999) } else { 0.0 })
+        }
+        _ => None,
+    }
 }
 
 /// Undo is offered this long after a page is hidden.
@@ -269,6 +335,7 @@ impl Reader {
             zoom: 1.0,
             zoom_x: WIDTH / 2.0,
             pinch_last: None,
+            scrub: None,
         }
     }
 
@@ -322,6 +389,7 @@ impl Reader {
             zoom: 1.0,
             zoom_x: WIDTH / 2.0,
             pinch_last: None,
+            scrub: None,
         }
     }
 
@@ -711,6 +779,12 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     }
     // A place kept on the phone: its offset, once its item's height is known; a move first lets
     // it go (the item's top stays where it is).
+    // A finger on the progress line owns the strip; any other move afterwards ends its glide.
+    match r.scrub {
+        Some(s) if s.held => dy = 0.0,
+        Some(_) if dy != 0.0 => r.scrub = None,
+        _ => {}
+    }
     if r.pending_off.is_some() && dy != 0.0 {
         r.pending_off = None;
     }
@@ -1153,7 +1227,7 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     // The overlay, or the tap that brings it.
     let mut back = false;
     let mut jump: Option<usize> = None;
-    let mut to_page: Option<(usize, u32)> = None;
+    let mut scrub_to: Option<(usize, f32)> = None;
     let mut speed: Option<u8> = None;
     let mut dim: Option<f32> = None;
     let mut warm: Option<f32> = None;
@@ -1218,32 +1292,34 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         // then the dimmer.
         let by = cx.c.h - bottom_bar;
         cx.c.rect(-1000.0, by, WIDTH + 2000.0, bottom_bar, 0.0, t::S1);
-        // A finger along the line (it starts sideways on it) moves through the chapter: the page
-        // under the finger comes to the top, said in a tag above the line while it moves.
-        let scrub = pages.filter(|n| *n > 1).and_then(|n| {
+        // A finger along the line (it starts sideways on it) moves through the chapter: the strip
+        // follows it, part of a page and all, with the page it is in said in a tag above the line.
+        // The line stays this chapter's while the finger is down.
+        let line_c = r.scrub.filter(|s| s.held).map_or(ci, |s| s.chapter);
+        let line_pages = r.counts[line_c];
+        let touch = line_pages.filter(|n| *n > 1).and_then(|_| {
             let near = |(fx, fy): &(f32, f32)| *fx >= 0.0 && *fx <= WIDTH && *fy > by - 18.0 && *fy < by + 8.0;
             let from = cx.ui.drag_from.filter(near)?;
             let (fx, fy) = cx.ui.finger()?;
-            ((fx - from.0).abs() >= (fy - from.1).abs() || cx.ui.horizontal).then(|| (((fx / WIDTH) * n as f32).floor() as u32).min(n - 1))
+            ((fx - from.0).abs() >= (fy - from.1).abs() || cx.ui.horizontal).then(|| (fx / WIDTH).clamp(0.0, 1.0))
         });
-        let f = match (scrub, pages) {
-            (Some(p), Some(n)) => (p + 1) as f32 / n.max(1) as f32,
-            _ => pages.map(|n| (page + 1) as f32 / n.max(1) as f32).unwrap_or(0.0),
+        let f = match touch {
+            Some(f) => f,
+            None => pages.map(|n| (page + 1) as f32 / n.max(1) as f32).unwrap_or(0.0),
         };
         cx.c.rect(0.0, by, WIDTH, 2.0, 0.0, t::INK.a(0.12));
         cx.c.rect(0.0, by, WIDTH * f, 2.0, 0.0, t::ACCENT);
-        if let (Some(p), Some(n)) = (scrub, pages) {
+        if let (Some(f), Some(n)) = (touch, line_pages) {
+            let to = (f * n as f32).min(n as f32 - 0.001);
             let kx = (WIDTH * f).clamp(7.0, WIDTH - 7.0);
             cx.c.circle(kx, by + 1.0, 7.0, t::ACCENT);
-            let words = format!("Page {} of {n}", p + 1);
+            let words = format!("Page {} of {n}", to as u32 + 1);
             let tt = Text::new(ty::CAPTION, t::INK).medium();
             let tw = cx.c.measure(&words, tt) + 20.0;
             let tx = (kx - tw / 2.0).clamp(PAD, WIDTH - PAD - tw);
             cx.c.rect(tx, by - 42.0, tw, 28.0, 8.0, t::S3);
             cx.c.text(&words, tx + 10.0, by - 42.0 + (28.0 - tt.lh()) / 2.0, tt);
-            if page != p || !matches!(r.pos.item, Item::Page(c, _) if c == ci) {
-                to_page = Some((ci, p));
-            }
+            scrub_to = Some((line_c, to));
         }
         // The saved place, a small mark on the track.
         if let (Some((Some(s), _)), Some(n)) = (&saved, pages) {
@@ -1329,9 +1405,43 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     if let Some(c) = elsewhere {
         page_act = Some(PageAct::Elsewhere(c));
     }
-    if let Some((c, p)) = to_page {
-        r.pos = Pos { item: Item::Page(c, p), off: 0.0 };
-        r.fling.stop();
+    // The progress line: the finger sets where to, and the strip glides there, this frame's share
+    // now. Let go, it finishes the glide; the place then holds its share of the page until the
+    // page's height is known (a placeholder stood in for it), so what was asked for is what shows.
+    match scrub_to {
+        Some((c, to)) => {
+            let at = match r.scrub {
+                Some(s) if s.chapter == c => s.at,
+                _ => scrub_at(&View { r, im: &app.images }, c, r.pos).unwrap_or(to),
+            };
+            r.scrub = Some(Scrub { chapter: c, to, at, held: true });
+            r.fling.stop();
+        }
+        None => {
+            if let Some(s) = &mut r.scrub {
+                s.held = false;
+            }
+        }
+    }
+    if jump.is_some() {
+        r.scrub = None;
+    }
+    if let Some(mut s) = r.scrub {
+        s.at = glide(s.at, s.to, dt);
+        let v = View { r, im: &app.images };
+        let p = strip::clamp_bottom(&v, scrub_pos(&v, s.chapter, s.at), view_h);
+        let known = match p.item {
+            Item::Page(c, n) => {
+                let id = r.chapters[c].id;
+                app.images.size(id, n).is_some() || app.images.failed(id, n).is_some()
+            }
+            _ => true,
+        };
+        r.pos = p;
+        r.pending_off = None;
+        let there = s.at == s.to;
+        moving |= !there;
+        r.scrub = (s.held || !there || !known).then_some(s);
     }
     if let Some(c) = jump {
         r.pos = Pos { item: Item::Head(c), off: 0.0 };
@@ -1505,6 +1615,62 @@ mod tests {
             description: None,
             chapters: (0..chapters).map(c).collect(),
         }
+    }
+
+    /// A chapter whose pages are 100 units each, but for the ones named (not in the strip).
+    struct Pages(u32, &'static [u32]);
+    impl Book for Pages {
+        fn chapters(&self) -> usize {
+            2
+        }
+        fn pages(&self, _: usize) -> Option<u32> {
+            Some(self.0)
+        }
+        fn height(&self, item: Item) -> f32 {
+            match item {
+                Item::Page(_, n) if self.1.contains(&n) => 0.0,
+                Item::Page(..) => 100.0,
+                _ => 50.0,
+            }
+        }
+    }
+
+    #[test]
+    fn the_progress_line_asks_for_a_place_within_a_page() {
+        let b = Pages(10, &[]);
+        assert_eq!(scrub_pos(&b, 0, 7.5), Pos { item: Item::Page(0, 7), off: 50.0 });
+        assert_eq!(scrub_pos(&b, 0, 0.0), Pos { item: Item::Page(0, 0), off: 0.0 });
+        // The line's end is the last page's end, still in this chapter.
+        assert_eq!(scrub_pos(&b, 0, 9.999).item, Item::Page(0, 9));
+        assert_eq!(scrub_pos(&b, 0, 40.0).item, Item::Page(0, 9));
+        // And back: where the strip is, in pages.
+        assert_eq!(scrub_at(&b, 0, Pos { item: Item::Page(0, 7), off: 50.0 }), Some(7.5));
+        assert_eq!(scrub_at(&b, 0, Pos { item: Item::Head(0), off: 10.0 }), Some(0.0));
+        assert_eq!(scrub_at(&b, 0, Pos { item: Item::Page(1, 2), off: 0.0 }), None, "another chapter");
+    }
+
+    #[test]
+    fn a_page_not_in_the_strip_is_passed_over_by_the_line() {
+        // A promo page skipped at the chapter's end: the end of the page before it, not the next chapter.
+        let b = Pages(10, &[9]);
+        assert_eq!(scrub_pos(&b, 0, 9.5), Pos { item: Item::Page(0, 8), off: 99.0 });
+        // One at its start: the top of the first page there is.
+        assert_eq!(scrub_pos(&Pages(10, &[0]), 0, 0.3), Pos { item: Item::Page(0, 1), off: 0.0 });
+    }
+
+    #[test]
+    fn the_strip_glides_to_the_finger_and_arrives() {
+        let mut at = 0.0;
+        let mut steps = Vec::new();
+        for _ in 0..80 {
+            at = glide(at, 30.0, 0.016);
+            steps.push(at);
+        }
+        assert!(steps[0] > 4.0 && steps[0] < 9.0, "a fifth of the way in the first frame: {}", steps[0]);
+        assert!(steps.windows(2).all(|w| w[1] >= w[0]), "never back");
+        assert_eq!(at, 30.0, "there, exactly, well within a second");
+        assert_eq!(glide(3.0, 3.0, 0.016), 3.0);
+        assert_eq!(glide(3.0, 9.0, 0.0), 3.0, "no time, no move");
     }
 
     #[test]

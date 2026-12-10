@@ -282,9 +282,43 @@ pub const SWITCH_W: f32 = 40.0;
 pub const SWITCH_H: f32 = 24.0;
 pub fn switch(cx: &mut Ctx, x: f32, y: f32, on: bool) {
     let (w, h) = (SWITCH_W, SWITCH_H);
-    cx.c.rect(x, y, w, h, h / 2.0, if on { t::INK } else { t::track() });
-    let kx = if on { x + w - h / 2.0 } else { x + h / 2.0 };
-    cx.c.circle(kx, y + h / 2.0, h / 2.0 - 3.0, if on { t::ground() } else { t::CAP });
+    // The knob slides and the track turns over a few frames. It is named by where it is on its
+    // page, so one that scrolls keeps its motion and one that only just showed is at rest.
+    let k = cx.m.follow(crate::motion::id("switch", (cx.m.scope, x as i32, y as i32)), if on { 1.0 } else { 0.0 }, 0.18).clamp(0.0, 1.0);
+    cx.c.rect(x, y, w, h, h / 2.0, t::track().mix(t::INK, k));
+    let kx = x + h / 2.0 + (w - h) * k;
+    cx.c.circle(kx, y + h / 2.0, h / 2.0 - 3.0, t::CAP.mix(t::ground(), k));
+}
+
+/// Something opening or closing in place, between [`reveal`] and [`reveal_end`].
+pub struct Reveal {
+    mark: usize,
+    group: Option<usize>,
+    y: f32,
+    e: f32,
+}
+
+/// What opens and closes in place (more swatches, a row's details, a list under its heading)
+/// does it over about a quarter of a second: its foot slides down from `y` as what it holds
+/// fades in, pushing what follows, and back up when it closes. Ask every frame, open or not;
+/// `None` is closed (draw nothing). Otherwise draw what it holds from `y`, then hand the `y`
+/// reached to [`reveal_end`], which answers where what follows goes. Something already open
+/// when its page shows is simply there.
+pub fn reveal(cx: &mut Ctx, name: &str, open: bool, y: f32) -> Option<Reveal> {
+    let e = cx.m.follow(crate::motion::id("reveal", (cx.m.scope, name)), if open { 1.0 } else { 0.0 }, 0.26);
+    if e <= 0.002 {
+        return None;
+    }
+    let group = (e < 0.998).then(|| cx.c.group());
+    Some(Reveal { mark: cx.c.mark(), group, y, e })
+}
+
+pub fn reveal_end(cx: &mut Ctx, r: Reveal, y_end: f32) -> f32 {
+    let Some(group) = r.group else { return y_end };
+    let h = (y_end - r.y).max(0.0) * r.e;
+    cx.c.move_since(r.mark, 0.0, 0.0, 1.0, (0.0, 0.0), r.e);
+    cx.c.clip_since(group, -1000.0, r.y, 3000.0, h);
+    r.y + h
 }
 
 /// Take this frame's tap away from what is under a dialog or menu. Call before drawing the page.

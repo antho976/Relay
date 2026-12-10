@@ -84,8 +84,8 @@ const BLUE: &str = "#4A78E8";
 use MuscleGroup::*;
 use RepScheme::{Hypertrophy as HYP, Pump as PUMP, Strength as STR};
 
-fn s(muscle: MuscleGroup, scheme: RepScheme) -> MuscleSlot { MuscleSlot { muscle, scheme, pattern: None } }
-fn sp(muscle: MuscleGroup, scheme: RepScheme, p: MovementPattern) -> MuscleSlot { MuscleSlot { muscle, scheme, pattern: Some(p) } }
+fn s(muscle: MuscleGroup, scheme: RepScheme) -> MuscleSlot { MuscleSlot { muscle, scheme, pattern: None, lower_back: false } }
+fn sp(muscle: MuscleGroup, scheme: RepScheme, p: MovementPattern) -> MuscleSlot { MuscleSlot { muscle, scheme, pattern: Some(p), lower_back: false } }
 fn day(key: &str, name: &str, word: &str, accent: &str, targets: Vec<MuscleSlot>) -> DayArchetype {
     DayArchetype { key: key.into(), name: name.into(), word: word.into(), accent_hex: accent.into(), targets }
 }
@@ -255,12 +255,120 @@ pub fn cap_lifts(days: &mut [DayArchetype], max: usize, focus: &BTreeSet<MuscleG
     for di in 0..days.len() {
         while days[di].targets.len() > max {
             let t = &days[di].targets;
-            let twice_today = |i: usize| t.iter().filter(|x| x.muscle == t[i].muscle).count() > 1;
-            let in_week = |i: usize| days.iter().flat_map(|d| &d.targets).filter(|x| x.muscle == t[i].muscle).count();
-            let spare = |i: &usize| t[*i].scheme != RepScheme::Strength && in_week(*i) > 1;
+            // A lower-back slot ([`adapt`]) is not one of the back's accessories: it never goes.
+            let twice_today = |i: usize| t.iter().filter(|x| x.muscle == t[i].muscle && !x.lower_back).count() > 1;
+            let in_week = |i: usize| days.iter().flat_map(|d| &d.targets).filter(|x| x.muscle == t[i].muscle && !x.lower_back).count();
+            let spare = |i: &usize| t[*i].scheme != RepScheme::Strength && !t[*i].lower_back && in_week(*i) > 1;
             let pick = (0..t.len()).filter(spare).max_by_key(|&i| (!focus.contains(&t[i].muscle), twice_today(i), in_week(i)));
             let Some(i) = pick else { break };
             days[di].targets.remove(i);
+        }
+    }
+}
+
+/// A day a skip leaves with fewer lifts than this takes slots back ([`adapt`]).
+pub const FULL_DAY: usize = 5;
+/// The lower-back slots, and the core slots, of a week without the legs ([`adapt`]).
+const TRUNK_SLOTS: usize = 2;
+
+/// New in Avex RS (Kotlin has none of it; `GenerationParams::adapt` asks for it): the week
+/// [`for_days`] reshaped round a skip, made whole again.
+///
+/// - **Without the legs the trunk keeps its place.** Kotlin's upper-body week has no core slot
+///   and no hinge: both lived on the leg days and went with them. Here two sessions carry a
+///   lower-back slot (one in a week of a single day), the pull days first and never two sessions
+///   in a row, so never two days in a row: the first is the hinge, the second the extension on
+///   the floor. Two other sessions carry a core slot. Each goes last, after everything that
+///   leans on a fresh back. On a day already at `max` it takes the place of the day's second arm
+///   lift (the pump curl, the pump pushdown): a week of twice as many upper-body days does not
+///   need sixteen sets of arm isolation. `lower_back` false (a flagged lower back) leaves the
+///   lower-back slots out.
+/// - **No thin day.** A day left under [`FULL_DAY`] lifts (the upper days without the arms) takes
+///   a second or third lift for a muscle it already trains, the one with the fewest lifts that
+///   day, then the one furthest under its weekly ceiling; a day with three of its muscle already
+///   takes a core lift. (A pull day with the arms and the core both out stays at four.)
+///
+/// With nothing skipped this changes nothing.
+pub fn adapt(week: &mut [DayArchetype], parts: &BodyParts, max: Option<usize>, lower_back: bool) {
+    if parts.no_legs() && !parts.no_upper() { keep_trunk(week, parts, max, lower_back); }
+    refill(week, parts, max);
+}
+
+fn keep_trunk(week: &mut [DayArchetype], parts: &BodyParts, max: Option<usize>, lower_back: bool) {
+    let n = week.len();
+    let mut back_days: Vec<usize> = Vec::new();
+    if lower_back && !parts.skip.contains(&Back) && !parts.light.contains(&Back) {
+        // The days the back leads, then any other day that trains it.
+        for leads in [true, false] {
+            for (i, day) in week.iter().enumerate() {
+                let t = &day.targets;
+                let fits = t.iter().any(|x| x.muscle == Back) && (t[0].muscle == Back) == leads;
+                if back_days.len() < TRUNK_SLOTS && fits && back_days.iter().all(|j| j.abs_diff(i) > 1) { back_days.push(i); }
+            }
+        }
+        back_days.sort_unstable();
+    }
+    if !parts.skip.contains(&Core) {
+        let want = if parts.light.contains(&Core) { 1 } else { TRUNK_SLOTS }.min(n);
+        let mut core_days: Vec<usize> = Vec::new();
+        // Days without the lower back and apart from each other, then without it, then any.
+        for pass in 0..3 {
+            for i in 0..n {
+                let free = !back_days.contains(&i);
+                let apart = core_days.iter().all(|j| j.abs_diff(i) > 1);
+                let fits = match pass { 0 => free && apart, 1 => free, _ => true };
+                if core_days.len() < want && fits && !core_days.contains(&i) { core_days.push(i); }
+            }
+        }
+        for i in core_days { put(&mut week[i], s(Core, PUMP), max); }
+    }
+    // After the core where a day holds both: the lower back is the day's last lift.
+    for (k, i) in back_days.iter().enumerate() {
+        let pattern = (k == 0).then_some(P::Hinge);
+        put(&mut week[*i], MuscleSlot { muscle: Back, scheme: PUMP, pattern, lower_back: true }, max);
+    }
+}
+
+/// `slot` at the end of `day`; over `max`, the day's last arm lift that is its muscle's second
+/// that day goes. A day with none is left to [`cap_lifts`].
+fn put(day: &mut DayArchetype, slot: MuscleSlot, max: Option<usize>) {
+    day.targets.push(slot);
+    if max.is_none_or(|m| day.targets.len() <= m) { return; }
+    let t = &day.targets;
+    let second_arm = |i: &usize| [Biceps, Triceps].contains(&t[*i].muscle) && t[*i].scheme != STR && t[..*i].iter().any(|x| x.muscle == t[*i].muscle);
+    if let Some(i) = (0..t.len()).rev().find(second_arm) { day.targets.remove(i); }
+}
+
+fn refill(week: &mut [DayArchetype], parts: &BodyParts, max: Option<usize>) {
+    /// The muscles a day is built round: an added slot is a press, a pull, a squat or a hinge's kin.
+    const BIG: [MuscleGroup; 6] = [Chest, Back, Shoulders, Quads, Hamstrings, Glutes];
+    /// `no_single_muscle_dominates_a_day`.
+    const MOST_OF_ONE: usize = 3;
+    let full = max.map_or(FULL_DAY, |m| m.min(FULL_DAY));
+    for di in 0..week.len() {
+        while week[di].targets.len() < full {
+            let t = &week[di].targets;
+            let today = |m: MuscleGroup| t.iter().filter(|x| x.muscle == m && !x.lower_back).count();
+            let in_week = |m: MuscleGroup| week.iter().flat_map(|d| &d.targets).filter(|x| x.muscle == m && !x.lower_back).count();
+            // Fewest today, then the smallest share of its weekly ceiling (compared without division), then Kotlin's order.
+            let mut pick: Option<MuscleGroup> = None;
+            for m in BIG.into_iter().filter(|m| !parts.light.contains(m) && (1..MOST_OF_ONE).contains(&today(*m))) {
+                let share = |m: MuscleGroup, other: MuscleGroup| in_week(m) * crate::volume::weekly_cap(other) as usize;
+                if pick.is_none_or(|b| (today(m), share(m, b)) < (today(b), share(b, m))) { pick = Some(m); }
+            }
+            let Some(m) = pick else {
+                // Three lifts of its muscle already (a pull day without the arms): the core, once.
+                if parts.skip.contains(&Core) || parts.light.contains(&Core) || today(Core) > 0 { break; }
+                let at = t.len() - t.last().is_some_and(|x| x.lower_back) as usize;
+                week[di].targets.insert(at, s(Core, PUMP));
+                continue;
+            };
+            // Before the trunk's slots, and not next to another lift of the same muscle.
+            let mut end = t.len();
+            while end > 1 && (t[end - 1].lower_back || t[end - 1].muscle == Core) { end -= 1; }
+            let clear = |at: &usize| t[*at - 1].muscle != m && t.get(*at).is_none_or(|x| x.muscle != m || x.lower_back);
+            let at = (1..=end).rev().find(clear).unwrap_or(end);
+            week[di].targets.insert(at, s(m, HYP));
         }
     }
 }
@@ -418,6 +526,111 @@ mod tests {
         cap_lifts(&mut week, 6, &focus);
         assert_eq!(week[2].targets.iter().filter(|t| t.muscle == Back).count(), 2);
         assert_eq!(week[2].targets.len(), 6);
+    }
+
+    // ── New in Avex RS: the week made whole round a skip (`adapt`) ──
+
+    fn adapted(days: i32, p: &BodyParts, max: Option<usize>) -> Vec<DayArchetype> {
+        let mut week = for_days(days, p);
+        adapt(&mut week, p, max, true);
+        if let Some(max) = max { cap_lifts(&mut week, max, &p.focus); }
+        week
+    }
+    fn lower_back(d: &DayArchetype) -> usize { d.targets.iter().filter(|t| t.lower_back).count() }
+
+    #[test]
+    fn with_nothing_skipped_adapt_changes_nothing() {
+        for d in 1..=7 {
+            for max in [None, Some(6)] {
+                let mut plain = base(d);
+                if let Some(max) = max { cap_lifts(&mut plain, max, &BTreeSet::new()); }
+                assert_eq!(adapted(d, &BodyParts::default(), max), plain, "{d} days");
+            }
+        }
+        // One small muscle out leaves no day thin: nothing to give back.
+        let calves = parts(&[Calves], &[], &[]);
+        assert_eq!(adapted(4, &calves, None), for_days(4, &calves));
+    }
+
+    #[test]
+    fn without_the_legs_the_week_keeps_the_lower_back_and_the_core_on_every_day_count() {
+        for d in 1..=7 {
+            for max in [None, Some(6)] {
+                let (kotlin, week) = (for_days(d, &no_legs()), adapted(d, &no_legs(), max));
+                assert_eq!(keys(&week), keys(&kotlin), "{d} days: the days are Kotlin's");
+                assert!(muscles(&week).iter().all(|m| !LEGS.contains(m)));
+                // Twice a week from four days up; a shorter week has no two sessions apart that train the back.
+                let with: Vec<usize> = (0..week.len()).filter(|i| lower_back(&week[*i]) > 0).collect();
+                assert_eq!(with.len(), if d >= 4 { 2 } else { 1 }, "{d} days: {with:?}");
+                assert!(with.windows(2).all(|w| w[1] - w[0] > 1), "{d} days: never two sessions in a row");
+                for i in &with {
+                    let t = &week[*i].targets;
+                    assert_eq!((lower_back(&week[*i]), t.last().unwrap().lower_back), (1, true), "{d} days: one, and last");
+                    assert!(t.iter().any(|x| x.muscle == Back && !x.lower_back), "{d} days: on a day that trains the back");
+                }
+                // The first is the hinge, the second the extension.
+                let patterns: Vec<_> = week.iter().flat_map(|x| &x.targets).filter(|t| t.lower_back).map(|t| t.pattern).collect();
+                assert_eq!(patterns, [Some(P::Hinge), None][..with.len()]);
+                // (Two days of seven muscles each have one core lift to spare under the cap.)
+                assert_eq!(slots_of(&week, Core), if d == 1 || (d == 2 && max.is_some()) { 1 } else { 2 }, "{d} days");
+                for (k, a) in kotlin.iter().zip(&week) {
+                    assert!(a.targets.len() >= FULL_DAY, "{d} days: {}", a.key);
+                    // A day's heavy lifts are Kotlin's, in its order.
+                    let heavy = |x: &DayArchetype| x.targets.iter().filter(|t| t.scheme == STR).copied().collect::<Vec<_>>();
+                    assert_eq!(heavy(a), heavy(k), "{d} days: {}", a.key);
+                    if let Some(max) = max { if d > 1 { assert!(a.targets.len() <= max, "{d} days: {}", a.key); } }
+                }
+            }
+        }
+    }
+
+    /// The owner's week without the legs: push and pull twice, the second arm lift of each day
+    /// given to the core (push) or the lower back (pull).
+    #[test]
+    fn four_days_without_the_legs_are_push_and_pull_with_the_trunk_in_the_second_arm_lifts_place() {
+        let week = adapted(4, &no_legs(), Some(6));
+        let of = |d: &DayArchetype| d.targets.iter().map(|t| if t.lower_back { "LowerBack".to_string() } else { format!("{:?}", t.muscle) }).collect::<Vec<_>>();
+        assert_eq!(of(&week[0]), ["Chest", "Shoulders", "Chest", "Triceps", "Shoulders", "Core"]);
+        assert_eq!(of(&week[1]), ["Back", "RearDelts", "Back", "Biceps", "Back", "LowerBack"]);
+        assert_eq!(of(&week[2]), ["Shoulders", "Chest", "Triceps", "Chest", "Shoulders", "Core"]);
+        assert_eq!(of(&week[3]), ["Back", "RearDelts", "Back", "Biceps", "Back", "LowerBack"]);
+        // Without a cap the days are Kotlin's with the trunk added.
+        let long = adapted(4, &no_legs(), None);
+        for (k, a) in for_days(4, &no_legs()).iter().zip(&long) { assert_eq!(a.targets[..k.targets.len()], k.targets[..]); }
+        assert!(long.iter().all(|d| d.targets.len() == 7));
+        // A flagged lower back: the core still, no lower-back slot.
+        let mut flagged = for_days(4, &no_legs());
+        adapt(&mut flagged, &no_legs(), Some(6), false);
+        assert_eq!((flagged.iter().map(lower_back).sum::<usize>(), slots_of(&flagged, Core)), (0, 2));
+        // The core out as well: no core slot comes in.
+        let mut both = no_legs();
+        both.skip.insert(Core);
+        assert_eq!(slots_of(&adapted(4, &both, Some(6)), Core), 0);
+    }
+
+    #[test]
+    fn a_day_left_thin_takes_a_lift_for_a_muscle_it_already_trains() {
+        let arms = parts(&[Biceps, Triceps], &[], &[]);
+        let (kotlin, week) = (for_days(4, &arms), adapted(4, &arms, Some(6)));
+        assert_eq!(kotlin[0].targets.len(), 4, "Upper A without the arms is four lifts");
+        // A second back lift (one today, and the back is furthest under its ceiling), at the end.
+        assert_eq!(week[0].targets[..4], kotlin[0].targets[..]);
+        assert_eq!(week[0].targets[4], s(Back, HYP));
+        for i in 1..4 { assert_eq!(week[i], kotlin[i], "{} has five or more and stays", kotlin[i].key); }
+        for d in 1..=7 {
+            for p in [arms.clone(), parts(&[Core], &[], &[]), parts(&[Biceps, Triceps, Core], &[], &[]), parts(&LEGS, &[], &[]), parts(&[Quads, Hamstrings, Glutes, Calves, Biceps, Triceps, Core], &[], &[])] {
+                let next_to = |day: &DayArchetype| day.targets.windows(2).filter(|w| w[0].muscle == w[1].muscle && !w[0].lower_back && !w[1].lower_back).count();
+                for (day, kotlin) in adapted(d, &p, Some(6)).iter().zip(for_days(d, &p)) {
+                    // (Seven days hold a two-lift core and calves day, which is no lifting day.)
+                    // (And a pull day without the arms or the core is three back lifts and the rear delts.)
+                    let no_more = day.key == "core-calves" || (day.word == "PULL" && p.skip.contains(&Biceps) && p.skip.contains(&Core) && !p.no_legs());
+                    if !no_more { assert!(day.targets.len() >= FULL_DAY, "{d} days {:?}: {} has {}", p.skip, day.key, day.targets.len()); }
+                    for m in MuscleGroup::ALL { assert!(day.targets.iter().filter(|t| t.muscle == m && !t.lower_back).count() <= 3, "{d} days: {m:?} on {}", day.key); }
+                    // No lift comes in next to one of its own muscle (Kotlin's pull day without the arms already has two back lifts in a row).
+                    assert!(next_to(day) <= next_to(&kotlin), "{d} days {:?}: {}", p.skip, day.key);
+                }
+            }
+        }
     }
 
     #[test]

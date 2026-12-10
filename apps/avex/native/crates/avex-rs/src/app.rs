@@ -68,9 +68,6 @@ pub trait Host: Send + Sync {
     fn read_health(&self, _request: &str) {}
     /// Hand the shell the week's reminders (`relay_gym::reminder::encode`'s lines; empty: none).
     fn reminders(&self, _list: &str) {}
-    /// The launcher icon to show (`appearance::SKINS`' alias key): Android enables its alias once
-    /// the app goes to the background. Shots and tests record it.
-    fn set_icon(&self, _alias: &str) {}
     /// The phone's "Remove animations" is on (the animator duration scale is 0): nothing eases.
     fn animations_off(&self) -> bool {
         false
@@ -336,7 +333,7 @@ pub struct App {
     pub lift: Option<crate::lift::Local>,
     lift_from: Page,
     pub settings: Option<crate::settings::Local>,
-    /// The look (accent, theme, icon) and the palette it makes, set in force at each frame;
+    /// The look (accent, Monochrome, AMOLED) and the palette it makes, set in force at each frame;
     /// Appearance's page; a hue-strip drag's look not kept yet (kept when the finger lifts).
     pub look: crate::appearance::Look,
     palette: crate::theme::Palette,
@@ -608,9 +605,6 @@ impl App {
 
     /// A look picked: in force now, kept by the store unless a drag is still going.
     fn set_look(&mut self, l: crate::appearance::Look, live: bool) {
-        if l.icon != self.look.icon {
-            self.host.set_icon(l.skin().key);
-        }
         self.palette = l.palette();
         crate::theme::set_palette(self.palette);
         self.look = l;
@@ -1060,9 +1054,6 @@ impl App {
             Reply::Look(l) => {
                 // A drag under way wins over an older answer.
                 if !self.look_unsaved {
-                    if l.icon != self.look.icon {
-                        self.host.set_icon(l.skin().key);
-                    }
                     self.palette = l.palette();
                     self.look = l;
                 }
@@ -1831,6 +1822,7 @@ impl App {
             self.enters += 1;
         }
         let id = motion::id("page", self.enters);
+        self.motion.scope = self.enters;
         let (dx, dy, e) = match self.entering {
             Enter::Fade(ms) => (0.0, 0.0, self.motion.appear(id, ms)),
             Enter::Rise => {
@@ -2784,6 +2776,11 @@ impl App {
                 None => {}
             }
         }
+        // A sheet or dialog the page drew last frame and not this one leaves with its own motion,
+        // whatever closed it (its pages only stop drawing it).
+        if self.canvas.exits(|name, ms| self.motion.since(crate::motion::id("exit", name), ms)) {
+            self.again = true;
+        }
         // The coach's snackbar, over Train, the feed and the Coach page.
         if (tabs || on_feed || on_coach || on_history || on_gear || (on_plan && self.plan.as_ref().is_some_and(|l| l.sheet.is_none())) || (on_settings && self.settings.as_ref().is_some_and(|l| l.confirm.is_none() && l.sheet.is_none()))) && self.clog.is_none() && self.log_sheet.is_none() && self.pose_sheet.is_none() && self.name_sheet.is_none() && self.shown_sheet.is_none() && let Some(sn) = self.snack.clone() {
             if now_ms >= sn.until_ms {
@@ -2791,7 +2788,10 @@ impl App {
             } else {
                 let mut cx = crate::cx!(self);
                 let mark = cx.c.mark();
+                // Gone (its time up, or its key tapped), it fades out where it stood.
+                cx.c.region("snack", crate::draw::Exit::Fade { scrim: crate::draw::Rgba::CLEAR });
                 let hit = snackbar(&mut cx, &sn, bottom);
+                cx.c.region_end("snack");
                 // It rises into place as it fades in (Kotlin's snackbar host).
                 let e = cx.m.appear(crate::motion::id("snack", &sn.text), crate::motion::STANDARD);
                 cx.c.move_since(mark, 0.0, (1.0 - e) * 16.0, 1.0, (0.0, 0.0), e);

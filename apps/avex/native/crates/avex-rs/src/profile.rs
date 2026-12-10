@@ -45,6 +45,8 @@ pub struct ProfileData {
     pub hidden: Vec<(String, String)>,
     /// The day it was read.
     pub today: jiff::civil::Date,
+    /// The day the body parts left out for some days are back in the plan, while any is.
+    pub skip_back: Option<jiff::civil::Date>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -803,7 +805,7 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
         l.lifts_open = !l.lifts_open;
     }
     col.take(hs.lh());
-    if l.lifts_open {
+    if let Some(rv) = crate::kit::reveal(cx, "profile-lifts", l.lifts_open, col.y) {
         col.gap(10.0);
         for r in &rows {
             let yy = col.y;
@@ -816,6 +818,7 @@ fn strength(cx: &mut Ctx, col: &mut Col, d: &ProfileData, l: &mut Local, weeks: 
             }
             col.take(s.lh() + 16.0);
         }
+        col.y = crate::kit::reveal_end(cx, rv, col.y);
     }
     col.gap(14.0);
     let tr = &lead_row.trend;
@@ -950,7 +953,7 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
     col.gap(30.0);
     heading(cx.c, col, "Sets per muscle", "This week");
     col.gap(12.0);
-    let bands = stats::muscle_bands(&d.rows.muscle_sets(stats::monday(today)));
+    let bands = bands_in_plan(stats::muscle_bands(&d.rows.muscle_sets(stats::monday(today))), &d.settings.skips);
     let scale = 24.0;
     // The track stops short of the count at the right.
     let (tx, tw) = (X + 132.0, 148.0);
@@ -976,6 +979,14 @@ fn volume(cx: &mut Ctx, col: &mut Col, d: &ProfileData, window: Window, weeks: &
     col.gap(14.0);
     col.para(cx.c, &bands_sentence(&bands), ty::b_m().size_to(15.0).color(t::MUTED), 3);
     None
+}
+
+/// The groups the plan trains: one left out for good has no range to be under (the hinge kept
+/// for the lower back is not leg work to count).
+pub fn bands_in_plan(mut bands: Vec<stats::MuscleBand>, skips: &relay_gym::avex::Skips) -> Vec<stats::MuscleBand> {
+    use relay_gym::avex::SkipFor::Always;
+    bands.retain(|b| !((b.name == "Legs" && skips.legs == Always) || (b.name == "Arms" && skips.arms == Always)));
+    bands
 }
 
 /// The sentence under the sets per muscle: the first group out of its range, by how much.
