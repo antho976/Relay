@@ -1141,6 +1141,14 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
         }
         settle(&mut app, &gfx, &mut clock, 30.0);
     }
+    // `--pop 0.2` (with `--sheet rate --thumb up`): the thumb just given, that far into its bounce.
+    if screen == "series"
+        && let Some(frac) = arg(args, "--pop").and_then(|v| v.parse::<f64>().ok())
+    {
+        let th = crate::logic::Thumb::of(app.more.get(&id).and_then(|m| m.stars));
+        app.st.series.stars = true;
+        app.st.series.thumbed = Some((th, clock.saturating_sub((frac * 620_000_000.0) as u64)));
+    }
     if screen == "library-empty" {
         // What a first library looks like, before anything is followed (the owner's server
         // follows two series already).

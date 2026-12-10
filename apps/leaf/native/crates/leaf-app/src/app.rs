@@ -660,6 +660,9 @@ pub struct App {
     recs_asked_ms: i64,
     /// "Readers also like", per series.
     pub also: HashMap<i64, Loaded<Vec<Rec>>>,
+    /// Series pages left for a page opened from them: (their depth in `nav`, the series, the
+    /// Novel tab showing, Readers also like showing), read back by [`App::tab_left`].
+    tabs_left: Vec<(usize, i64, bool, bool)>,
     /// Series' novels: their chapters, the texts this phone holds, the search ([`crate::novel`]).
     pub novels: crate::novel::Novels,
     /// Titles not added yet, by preview id ([`Preview`]).
@@ -801,6 +804,7 @@ impl App {
             recs: Loaded::default(),
             recs_asked_ms: 0,
             also: HashMap::new(),
+            tabs_left: Vec::new(),
             novels: crate::novel::Novels::with_books(&config.novel_books),
             previews: HashMap::new(),
             adopting: None,
@@ -1573,6 +1577,8 @@ impl App {
 
     /// Take a recommendation out of every list it is shown in (added, or not interesting).
     pub fn drop_rec(&mut self, anilist: i64) {
+        // The copies of "Readers also like" on this phone still show it.
+        crate::net::forget_also(&self.data);
         if let Some(r) = &mut self.recs.data {
             r.top.retain(|x| x.anilist_id != anilist);
             for b in &mut r.because {
@@ -2877,6 +2883,12 @@ impl App {
         if self.route() == &route {
             return;
         }
+        // A series page left for another page keeps the tab it showed, for coming back.
+        if let Route::Series(id) = *self.route() {
+            let depth = self.nav.len();
+            self.tabs_left.retain(|(d, ..)| *d < depth);
+            self.tabs_left.push((depth, id, self.st.series.novel, self.st.series.also));
+        }
         self.nav.push((route, Scroll::default()));
         self.shown();
     }
@@ -2886,6 +2898,7 @@ impl App {
         self.close_reader();
         self.close_book();
         self.nav = vec![(route, Scroll::default())];
+        self.tabs_left.clear();
         self.shown();
     }
 
@@ -2944,8 +2957,20 @@ impl App {
             self.close_book();
         }
         self.nav.pop();
+        // What deeper pages left behind is gone with them.
+        let depth = self.nav.len();
+        self.tabs_left.retain(|(d, ..)| *d <= depth);
         self.shown();
         true
+    }
+
+    /// The tabs (novel, also) series `id`'s page showed when it was left for the page just
+    /// closed: once, as it opens again.
+    pub fn tab_left(&mut self, id: i64) -> Option<(bool, bool)> {
+        let depth = self.nav.len();
+        let i = self.tabs_left.iter().position(|(d, s, ..)| *d == depth && *s == id)?;
+        let (_, _, novel, also) = self.tabs_left.remove(i);
+        Some((novel, also))
     }
 
     /// Back: typing stops first, then a menu or dialog closes, then the page, then Search and My

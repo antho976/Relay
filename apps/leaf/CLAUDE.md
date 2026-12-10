@@ -196,7 +196,9 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   day's picks, in the background lane, and keeps them a day (`warm_previews`, `WARM_KEEP_MS`).
 - Your rating is three thumbs (the owner, 2026-12-10: "the thumbs up like Netflix"; it was five
   stars): Not for me, I like this, Love this, in a row on the sheet (`series::thumbs_sheet`,
-  `logic::Thumb`); a tap on the one given takes it back. The server is unchanged and still keeps
+  `logic::Thumb`); a tap on the one given takes it back. The thumb given bounces where it is (a
+  swell, a dip, a ring going out; `thumb_bounce`, 620 ms) with a haptic tick, then the sheet
+  closes itself; the rating is sent on the tap, not after the bounce. The server is unchanged and still keeps
   stars, so a thumb is sent as 1, 4 or 5 and stars given before read as the nearest thumb.
 - Your stars (2026-11-25): a series' readings line ends with your thumb ("You like it") or
   "Rate"; a tap opens the sheet (`POST /v1/series/{id}/rating`, `stars:{id}` on the server). Picks weigh a
@@ -272,6 +274,12 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   after the line where they are smaller (Search, the list picker, Updates, the reader's Next
   up). Ongoing is not said: it is the usual case. Search results from sources carry no status
   (`Candidate` has none), so they say nothing.
+- Readers also like (2026-12-10): six picks, two rows (`series::ALSO_SHOWN`); the answer is
+  kept on the phone six hours (`net::ALSO_FRESH_MS`, `also/<id>.json`; an older copy still
+  answers when the server doesn't) and let go of when a pick is followed or hidden. A series
+  page left for a page opened from it keeps the tab it showed (`App::tabs_left`): Back from a
+  pick, the reader or its Downloads returns to that tab, while a page opened afresh starts on
+  Chapters.
 - The progress line glides (the owner, 2026-12-10: "instead of skipping to pages from pages it
   could drag down fast"; `reader::Scrub`): the finger asks for a place in pages and parts of a
   page, the strip eases to it (`SCRUB_EASE`) and finishes the glide when let go. In pages, not

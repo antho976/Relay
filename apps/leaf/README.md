@@ -188,7 +188,9 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
     Retry"), and Read or Continue; read rows are dimmed. Offline with chapters downloaded, the list
     is those alone, under an "Offline" note. When Webtoon sells episodes ahead (`paid`), a row at the newest end says "Chapters
     9–23 are on Webtoon (paid)" and Open hands its link to the Webtoon app or the browser.
-    Readers also like is `/v1/series/{id}/also`, three across, "Yours" on ones in My space.
+    Readers also like is `/v1/series/{id}/also`, three across and two rows (six picks), "Yours"
+    on ones in My space; the answer is kept on the phone six hours (`also/<id>.json`), and Back
+    from a pick returns to the tab.
   - **Select** (a long press on a chapter, or ⋯ → Select chapters): taps add or take chapters away,
     and a long press dragged without lifting sweeps every chapter the finger passes (`sweep.rs`:
     the range from where it began to the finger, dragging back lets go, starting on a selected row

@@ -84,6 +84,8 @@ pub struct State {
     pub download: bool,
     /// Your rating's sheet.
     pub stars: bool,
+    /// The thumb just given there (None: taken back) and when: it bounces, then the sheet goes.
+    pub thumbed: Option<(Option<logic::Thumb>, u64)>,
     /// The series' novel instead of Chapters ([`crate::novel`]).
     pub novel: bool,
     /// "Remove its novel?" is open.
@@ -107,6 +109,7 @@ impl State {
         self.info = false;
         self.download = false;
         self.stars = false;
+        self.thumbed = None;
         self.novel_confirm = false;
         open
     }
@@ -131,7 +134,11 @@ pub fn shelf_sheet(cx: &mut kit::Ctx, title: &str, on: logic::Shelf) -> Option<O
 
 /// Your rating, three thumbs in a row (down, up, two up): Some(Some(thumb)) picked, Some(None)
 /// taken back (a tap on the one that is on), None still open; a tap outside is Some(current).
-fn thumbs_sheet(cx: &mut kit::Ctx, title: &str, on: Option<logic::Thumb>) -> Option<Option<logic::Thumb>> {
+///
+/// `pop`: the thumb just given and how far its bounce has got (0 to 1; the owner, 2026-12-10:
+/// "thumbs animation when selecting one"). It swells past its size, dips under and settles, a
+/// ring going out from it; meanwhile the keys take no tap.
+fn thumbs_sheet(cx: &mut kit::Ctx, title: &str, on: Option<logic::Thumb>, pop: Option<(logic::Thumb, f32)>) -> Option<Option<logic::Thumb>> {
     let (kh, gap) = (84.0, 10.0);
     let (top, outside) = kit::sheet(cx, 76.0 + 6.0 + kh + 20.0);
     if outside {
@@ -155,15 +162,33 @@ fn thumbs_sheet(cx: &mut kit::Ctx, title: &str, on: Option<logic::Thumb>) -> Opt
             t::S2
         };
         cx.c.rect(kx, ky, kw, kh, t::KEY_R, ground);
-        cx.c.icon(th.glyph(), kx + kw / 2.0, ky + 32.0, 28.0, if is_on { t::ACCENT } else { t::INK });
+        let tau = pop.filter(|(p, _)| *p == th).map(|(_, tau)| tau.clamp(0.0, 1.0));
+        let bounce = tau.map_or(0.0, thumb_bounce);
+        let (ix, iy) = (kx + kw / 2.0, ky + 32.0 - 6.0 * bounce.max(0.0));
+        if let Some(tau) = tau.filter(|tau| *tau < 0.6) {
+            // Kept inside the key, clear of its words.
+            let (r, fade) = (14.0 + 9.0 * crate::draw::ease_out(tau / 0.6), 1.0 - tau / 0.6);
+            cx.c.outline(ix - r, iy - r, 2.0 * r, 2.0 * r, r, 1.5, t::ACCENT.a(0.45 * fade));
+        }
+        cx.c.icon(th.glyph(), ix, iy, 28.0 * (1.0 + bounce), if is_on { t::ACCENT } else { t::INK });
         let lt = Text::new(13.0, if is_on { t::INK } else { t::INK2 }).medium().center();
         cx.c.text(th.words(), kx + kw / 2.0, ky + 56.0, lt);
-        if cx.tap(kx, ky, kw, kh) {
+        if pop.is_none() && cx.tap(kx, ky, kw, kh) {
             out = Some(if is_on { None } else { Some(th) });
         }
     }
     cx.ui.tap = None;
     out
+}
+
+/// How long a thumb just given bounces before its sheet goes, and one taken back rests.
+const THUMB_NS: u64 = 620_000_000;
+const THUMB_BACK_NS: u64 = 180_000_000;
+
+/// How much bigger than itself a thumb is `tau` (0 to 1) into its bounce: up to about 1.4 times
+/// early on, a dip under its size, then still.
+fn thumb_bounce(tau: f32) -> f32 {
+    0.8 * (-4.5 * tau).exp() * (9.0 * tau).sin()
 }
 
 /// The pictures saved from a series: a row of them under its story.
@@ -178,6 +203,8 @@ pub const PIC: (f32, f32) = (72.0, 54.0);
 const PAID_H: f32 = 70.0;
 /// The row under it, for a series only Webtoon has: tell me when another source has it.
 pub const WATCH_H: f32 = 56.0;
+/// "Readers also like" shows this many: two rows of three.
+pub const ALSO_SHOWN: usize = 2 * crate::recs::COLS;
 /// The fixed key at the bottom, and the band it sits on.
 const KEY_H: f32 = 50.0;
 const BAR_H: f32 = KEY_H + 24.0;
@@ -219,6 +246,12 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         // Opened (not back to the front: a screen timeout keeps the selection, a sheet, the tab).
         if !app.back {
             app.st.series = State::default();
+            // Back from a page opened from here (a pick of Readers also like, the reader): the
+            // tab that was showing shows again (the owner, 2026-12-10).
+            if let Some((novel, also)) = app.tab_left(id) {
+                app.st.series.novel = novel;
+                app.st.series.also = also;
+            }
         }
         // Not again when it opened held for the answer it has (App::open_held).
         let just_answered = app.opened_asked.take() == Some(id);
@@ -511,9 +544,11 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 y += cx.c.para(&line, x0, y, w, Text::new(12.5, t::INK3).line(1.4), 2) + 14.0;
                 match &also {
                     Some((Some(list), _, _)) if !list.is_empty() => {
+                        // Two rows are enough (the owner, 2026-12-10): the six it leads with.
+                        let list = &list[..list.len().min(ALSO_SHOWN)];
                         let (h, hit) = crate::recs::grid(&mut cx, &mut app.images, list, y, now, covered, false);
                         if let Some(h) = hit {
-                            also_hit = Some((h, list.clone()));
+                            also_hit = Some((h, list.to_vec()));
                         }
                         y += h + 16.0;
                     }
@@ -1051,11 +1086,28 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         } else if st.stars {
             let title = series.as_ref().map_or("This series", |s| s.title.as_str());
             let on = logic::Thumb::of(extra.as_ref().and_then(|m| m.stars));
-            if let Some(picked) = thumbs_sheet(&mut cx, title, on) {
-                st.stars = false;
-                // Stars given before stay as they are until another thumb is chosen.
-                if picked != on {
-                    new_stars = Some(picked.map(logic::Thumb::stars));
+            match st.thumbed {
+                // A thumb just given bounces where it is, then the sheet goes by itself.
+                Some((th, at)) => {
+                    let gone = now.saturating_sub(at);
+                    let pop = th.map(|th| (th, gone as f32 / THUMB_NS as f32));
+                    let closed = thumbs_sheet(&mut cx, title, th, pop).is_some();
+                    if closed || gone >= if th.is_some() { THUMB_NS } else { THUMB_BACK_NS } {
+                        st.stars = false;
+                        st.thumbed = None;
+                    }
+                }
+                None => {
+                    if let Some(picked) = thumbs_sheet(&mut cx, title, on, None) {
+                        // Stars given before stay as they are until another thumb is chosen.
+                        if picked != on {
+                            new_stars = Some(picked.map(logic::Thumb::stars));
+                            st.thumbed = Some((picked, now));
+                            cx.host.tick();
+                        } else {
+                            st.stars = false;
+                        }
+                    }
                 }
             }
         } else if let Some(s) = &app.st.recs.sheet {
@@ -1465,7 +1517,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             }
         }
     }
-    pg.moving || swept || loading && !crate::wake::has()
+    pg.moving || swept || app.st.series.thumbed.is_some() || loading && !crate::wake::has()
 }
 
 /// Download chapters of the series shown to this phone; a preview is added first, and its

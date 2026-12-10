@@ -1120,6 +1120,8 @@ mod fake {
                     st.phone.insert((kind.to_string(), name.to_string()), body.clone());
                     (200, "application/json", b"{\"ok\":true}".to_vec())
                 }
+                // "Readers also like": nine picks, whatever the series.
+                ("GET", ["v1", "series", _, "also"]) => (200, "application/json", serde_json::to_vec(&super::picks(9, None).top).unwrap()),
                 ("GET", ["v1", "phone", "files", kind, name]) => match st.phone.get(&(kind.to_string(), name.to_string())) {
                     Some(b) => (200, "application/octet-stream", b.clone()),
                     None => (404, "text/plain", b"no".to_vec()),
@@ -3619,7 +3621,7 @@ fn coming_back_to_the_front_keeps_a_selection_on_the_series_page() {
         assert!(app.back());
     }
     step(&mut app, &mut t);
-    assert_eq!((app.st.series.select.clone(), app.st.series.also), (None, false), "shown again, it starts afresh");
+    assert_eq!((app.st.series.select.clone(), app.st.series.also), (None, true), "shown again, it starts afresh but for its tab");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -3930,22 +3932,90 @@ fn your_rating_is_three_thumbs_and_a_tap_on_the_one_given_takes_it_back() {
     let h = app.canvas.h;
     let key = h - 20.0 - 42.0;
     tap(&mut app, &mut t, WIDTH / 2.0, key);
-    assert!(!app.st.series.stars, "a thumb closes the sheet");
-    assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(4), "a thumb up is kept as four stars");
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(4), "a thumb up is kept as four stars, at once");
+    // The thumb bounces where it is before the sheet goes; a tap meanwhile gives no other.
+    assert!(app.st.series.stars && app.st.series.thumbed.is_some_and(|(th, _)| th == Some(crate::logic::Thumb::Up)));
+    tap(&mut app, &mut t, 60.0, key);
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(4));
+    let closed = |app: &mut App, t: &mut u64| {
+        *t += 700_000_000;
+        step(app, t);
+        step(app, t);
+        !app.st.series.stars && app.st.series.thumbed.is_none()
+    };
+    assert!(closed(&mut app, &mut t), "then the sheet closes by itself");
     assert_eq!(app.route(), &Route::Series(1));
     app.st.series.stars = true;
     step(&mut app, &mut t);
     tap(&mut app, &mut t, WIDTH - 60.0, key);
     assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(5), "two thumbs up: five");
+    assert!(closed(&mut app, &mut t));
     app.st.series.stars = true;
     step(&mut app, &mut t);
     tap(&mut app, &mut t, 60.0, key);
     assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(1), "a thumb down: one");
+    assert!(closed(&mut app, &mut t));
     // The one that is on, tapped again, takes the rating back.
     app.st.series.stars = true;
     step(&mut app, &mut t);
     tap(&mut app, &mut t, 60.0, key);
     assert_eq!(app.more.get(&1).and_then(|m| m.stars), None);
+    assert!(closed(&mut app, &mut t));
+    // Back closes a sheet whose thumb is still bouncing, and nothing is left of it.
+    app.st.series.stars = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, WIDTH / 2.0, key);
+    assert!(app.back());
+    assert!(!app.st.series.stars && app.st.series.thumbed.is_none());
+    assert_eq!(app.route(), &Route::Series(1));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Back from a pick opened from Readers also like, the tab is still Readers also like (the
+/// owner, 2026-12-10: it "sends you to chapters"); the picks are six, and the answer is kept on
+/// the phone so coming back, or opening the app again, asks the server nothing.
+#[test]
+fn readers_also_like_is_six_picks_kept_on_the_phone_and_still_showing_on_the_way_back() {
+    let fake = fake::Fake::start();
+    let (mut app, mut t, dir) = app("also-kept");
+    app.server = Some(fake.server());
+    app.series.insert(1, loaded(detail(1, 10)));
+    app.series.insert(2, loaded(detail(2, 10)));
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    let (x, y) = second_tab(&mut app);
+    tap(&mut app, &mut t, x, y);
+    assert!(app.st.series.also);
+    assert!(until(&mut app, &mut t, 5.0, |a| a.also.get(&1).is_some_and(|l| l.data.is_some())));
+    assert_eq!(fake.hits("/v1/series/1/also"), 1);
+    assert_eq!(app.also[&1].data.as_ref().map(Vec::len), Some(9), "what the server sent is kept whole");
+    assert_eq!(crate::series::ALSO_SHOWN, 6, "two rows of three are shown");
+    // Another series' page opened from here, then Back (the gesture is Back): still this tab.
+    app.push(Route::Series(2));
+    step(&mut app, &mut t);
+    assert!(!app.st.series.also, "the page opened starts on its chapters");
+    assert!(app.back());
+    step(&mut app, &mut t);
+    assert_eq!((app.route(), app.st.series.also), (&Route::Series(1), true));
+    // Opened afresh, the page starts on its chapters as ever.
+    assert!(app.back());
+    step(&mut app, &mut t);
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    assert!(!app.st.series.also);
+    // The app's own copy gone (as after a restart), the phone's file answers: no request more.
+    app.also.clear();
+    app.st.series.also = true;
+    step(&mut app, &mut t);
+    assert!(until(&mut app, &mut t, 5.0, |a| a.also.get(&1).is_some_and(|l| l.data.is_some())));
+    assert_eq!(fake.hits("/v1/series/1/also"), 1, "answered from the phone");
+    // A pick followed or hidden lets go of the copies, which still show it.
+    app.drop_rec(101);
+    app.also.clear();
+    step(&mut app, &mut t);
+    assert!(until(&mut app, &mut t, 5.0, |a| a.also.get(&1).is_some_and(|l| l.data.is_some())));
+    assert_eq!(fake.hits("/v1/series/1/also"), 2);
     let _ = std::fs::remove_dir_all(dir);
 }
 
