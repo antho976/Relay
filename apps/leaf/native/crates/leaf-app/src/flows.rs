@@ -3335,6 +3335,101 @@ fn a_list_is_named_filled_ordered_and_put_on_home() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn a_next_up_list_is_made_by_kind_and_lets_go_of_what_you_picked_up() {
+    use leaf_proto::ListKind;
+    let (mut app, mut t, dir) = app("list-kinds");
+    app.lists.data = Some(Vec::new());
+    app.lists.live = true;
+    app.library.live = true;
+    app.st.space.tab = crate::space::LISTS;
+    app.reset_to(Route::Space);
+    step(&mut app, &mut t);
+    // New list asks which kind first: five of them, each with what it does.
+    crate::lists::tab_act(&mut app, crate::lists::TabAct::New);
+    step(&mut app, &mut t);
+    assert_eq!(app.st.lists.sheet, Some(crate::lists::Sheet::Kind { add: None, of: None }));
+    let top = app.canvas.h - (58.0 + 62.0 * 5.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 58.0 + 62.0 + 31.0);
+    // Next up: it comes named after its kind, to keep or type over.
+    assert!(matches!(app.st.lists.sheet, Some(crate::lists::Sheet::Name { rename: None, add: None })), "{:?}", app.st.lists.sheet);
+    assert_eq!((app.focus.text.as_str(), app.route()), ("Next up", &Route::Space), "the page under the sheet took no tap");
+    step(&mut app, &mut t);
+    app.done_typing();
+    step(&mut app, &mut t);
+    let list = |app: &App| app.lists.data.as_ref().unwrap()[0].clone();
+    assert_eq!((list(&app).name.as_str(), list(&app).kind, app.route()), ("Next up", ListKind::NextUp, &Route::List(1)));
+    // Two series put on it: each is marked with the four chapters read then.
+    app.toggle_in_list(1, 2);
+    app.toggle_in_list(1, 3);
+    assert_eq!(list(&app).marks.iter().map(|m| (m.series, m.read)).collect::<Vec<_>>(), vec![(2, 4), (3, 4)]);
+    step(&mut app, &mut t);
+    // A chapter of series 2 is a look; two of series 3 is picking it up: it leaves, and is said.
+    let later = crate::shelf::now_ms() + 60_000;
+    for s in app.library.data.as_mut().unwrap() {
+        match s.id {
+            2 => (s.unread, s.read_upto, s.last_read_at) = (5, Some(5.0), later),
+            3 => (s.unread, s.read_upto, s.last_read_at) = (4, Some(6.0), later),
+            _ => {}
+        }
+    }
+    app.settle_lists();
+    assert_eq!(list(&app).series, vec![2]);
+    assert_eq!(app.toast_words(), Some("Series 3 left Next up"));
+    step(&mut app, &mut t);
+    // Its kind changed from ⋯ › Change kind: a plain list keeps everything, and no marks.
+    app.st.lists.sheet = Some(crate::lists::Sheet::Kind { add: None, of: Some(1) });
+    step(&mut app, &mut t);
+    let top = app.canvas.h - (76.0 + 62.0 * 3.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 31.0);
+    assert_eq!((list(&app).kind, list(&app).series, list(&app).marks.len()), (ListKind::Plain, vec![2], 0));
+    assert!(app.st.lists.sheet.is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_list_that_fills_itself_takes_nothing_by_hand() {
+    use leaf_proto::ListKind;
+    let (mut app, mut t, dir) = app("list-fills");
+    app.lists.data = Some(Vec::new());
+    // Series 1 has two chapters left, series 3 was never opened; series 2 is six behind.
+    for s in app.library.data.as_mut().unwrap() {
+        match s.id {
+            1 => (s.unread, s.read_upto) = (2, Some(8.0)),
+            3 => (s.unread, s.read_upto, s.last_read_at) = (10, None, 0),
+            _ => {}
+        }
+    }
+    let almost = app.new_list("Almost caught up", ListKind::AlmostDone, None);
+    let unopened = app.new_list("Not started", ListKind::Unstarted, None);
+    let library = app.library.data.clone().unwrap();
+    let on = |app: &App, id: i64| {
+        let l = app.lists.data.as_ref().unwrap().iter().find(|l| l.id == id).unwrap().clone();
+        crate::lists::series_of(&l, &library).iter().map(|s| s.id).collect::<Vec<_>>()
+    };
+    assert_eq!((on(&app, almost), on(&app, unopened)), (vec![1], vec![3]));
+    // Its page draws its series; a long press on one opens no sheet (nothing to move or remove).
+    app.push(Route::List(almost));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    hold(&mut app, &mut t, 200.0, 200.0);
+    assert!(app.st.lists.sheet.is_none(), "{:?}", app.st.lists.sheet);
+    // "Add to list…" offers only lists you fill: with none, it goes to making one, of the three
+    // kinds a series can be put on.
+    app.pop();
+    crate::lists::pick(&mut app, 2, "Series 2");
+    assert_eq!(app.st.lists.sheet, Some(crate::lists::Sheet::Kind { add: Some(2), of: None }));
+    step(&mut app, &mut t);
+    let top = app.canvas.h - (58.0 + 62.0 * 3.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 58.0 + 62.0 * 2.0 + 31.0);
+    assert_eq!(app.focus.text, "Catching up");
+    app.done_typing();
+    step(&mut app, &mut t);
+    let made = app.lists.data.as_ref().unwrap().last().unwrap().clone();
+    assert_eq!((made.kind, made.series.clone(), made.marks.first().map(|m| m.behind)), (ListKind::CatchUp, vec![2], Some(true)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Coming back to the front (`MainEvent::Resume`: `fresh`, then `resumed`) reads the series again
 /// but keeps what was open on its page: a screen timeout or a look at another app doesn't drop a
 /// selection made for Download/Delete/Mark read, a sheet, the full-screen cover or the tab. Opened

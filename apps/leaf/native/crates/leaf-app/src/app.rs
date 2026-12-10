@@ -925,7 +925,10 @@ impl App {
         r.speed = self.speed_of(d.series.id);
         if let Some(list) = &self.library.data {
             let downloaded = self.saver.series_ids();
-            r.next_up = logic::next_up(list, d.series.id, |s| logic::in_space(s, downloaded.contains(&s.id))).map(|(s, n)| (s.clone(), n));
+            // Your own Next up list says what comes next; with none, the series nearest caught up.
+            r.next_up = logic::next_listed(self.lists.data.as_deref().unwrap_or(&[]), list, d.series.id)
+                .or_else(|| logic::next_up(list, d.series.id, |s| logic::in_space(s, downloaded.contains(&s.id))))
+                .map(|(s, n)| (s.clone(), n));
         }
         self.close_reader();
         let series = r.series;
@@ -1193,23 +1196,59 @@ impl App {
     }
 
     /// Change your lists: here at once, then sent whole to the server.
+    /// The lists' own rules run with every edit ([`leaf_proto::settle_lists`]): a series new to
+    /// Next up is marked with where you are in it, and one a list lets go of is said.
     pub fn edit_lists(&mut self, f: impl FnOnce(&mut Vec<leaf_proto::List>)) {
         let mut v = self.lists.data.clone().unwrap_or_default();
         f(&mut v);
+        let mut left = Vec::new();
+        if let Some(library) = &self.library.data {
+            (v, left) = leaf_proto::settle_lists(&v, library, crate::shelf::now_ms());
+        }
         let v = leaf_proto::tidy_lists(v);
         let _ = crate::net::write_atomic(&crate::net::lists_file(&self.data), &serde_json::to_vec(&v).unwrap_or_default());
         self.lists.data = Some(v.clone());
         self.lists_rev += 1;
         self.ask(Job::SaveLists(self.lists_rev, v));
+        if let Some(words) = self.left_words(&left) {
+            self.toast(&words);
+        }
     }
 
-    /// A new list, named so, with `series` on it when given (a preview is added to My space
-    /// first). Answers its id.
-    pub fn new_list(&mut self, name: &str, series: Option<i64>) -> i64 {
+    /// The library or the lists came from the server: a series picked up leaves Next up, one
+    /// caught up leaves Catching up. Only on the server's own word of what was read, never the
+    /// copy on disk.
+    pub fn settle_lists(&mut self) {
+        let (Some(lists), Some(library)) = (&self.lists.data, &self.library.data) else { return };
+        if !self.library.live || !self.lists.live {
+            return;
+        }
+        if leaf_proto::settle_lists(lists, library, crate::shelf::now_ms()).0 != *lists {
+            self.edit_lists(|_| {});
+        }
+    }
+
+    /// What to say of series their lists let go of: "Overgeared left Next up", "3 series left
+    /// Next up".
+    fn left_words(&self, left: &[leaf_proto::ListLeft]) -> Option<String> {
+        let first = left.first()?;
+        let name = |id: i64| self.lists.data.iter().flatten().find(|l| l.id == id).map_or("its list".to_string(), |l| l.name.clone());
+        Some(if left.len() == 1 {
+            format!("{} left {}", logic::clipped(&self.series_title(first.series), 28), name(first.list))
+        } else if left.iter().all(|l| l.list == first.list) {
+            format!("{} series left {}", left.len(), name(first.list))
+        } else {
+            format!("{} series left their lists", left.len())
+        })
+    }
+
+    /// A new list of this kind, named so, with `series` on it when given (a preview is added to
+    /// My space first). Answers its id.
+    pub fn new_list(&mut self, name: &str, kind: leaf_proto::ListKind, series: Option<i64>) -> i64 {
         let id = self.lists.data.iter().flatten().map(|l| l.id).max().unwrap_or(0) + 1;
         let made_at = crate::shelf::now_ms();
         let name = name.to_string();
-        self.edit_lists(|v| v.push(leaf_proto::List { id, name, series: Vec::new(), home: false, made_at }));
+        self.edit_lists(|v| v.push(leaf_proto::List { id, name, made_at, kind, ..Default::default() }));
         if let Some(s) = series {
             self.toggle_in_list(id, s);
         }
@@ -1863,6 +1902,7 @@ impl App {
                                 l.live = true;
                                 l.error = None;
                                 l.loading = false;
+                                self.settle_lists();
                             }
                         }
                         Err(f) => {
@@ -2201,6 +2241,7 @@ impl App {
                             l.data = Some(v);
                             l.live = true;
                             l.error = None;
+                            self.settle_lists();
                         }
                         Err(f) => l.error = Some(f.words(&label)),
                     }

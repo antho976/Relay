@@ -29,6 +29,9 @@
 //!   folded out; `--fake-sources 1` a made-up Sources list, `--open NAME` its keys, `--fold catalog`
 //!   the ones to add). `--fake-comic N` (`series`, `reader`): a made-up series `--id` of N chapters,
 //!   no server needed (with `--server http://127.0.0.1:9`).
+//!   `--fake-library 1` (`home`, `space`, `list`): twelve made-up series at every stage of
+//!   reading, no server needed; `--fake-lists "Next up@next_up=3,6;Close@almost_done"` gives a
+//!   list a kind, and `--list-sheet kind` (or `kind:ID`) opens the kind sheet.
 //!   `--fake-recs 1` makes Home's picks (and a series' Readers also like) from the library, for the
 //!   days the server has none (covers are the series' own, fetched once into `--data`);
 //!   `--sheet rec` on `home` opens the first pick's sheet (`--sheet drag`: pulled down by a finger
@@ -392,6 +395,54 @@ fn fake_comic(app: &mut App, id: i64, n: u32) {
     app.more.insert(id, crate::net::More { uploads: (0..8).map(|i| now - 86_400_000 - i * week).collect(), ..Default::default() });
 }
 
+/// `--fake-library 1`: a made-up library of twelve series at every stage of reading (nearly
+/// caught up, far behind, caught up, never opened), no server needed: what lists and their kinds
+/// are shot against.
+fn fake_library(app: &mut App) {
+    app.st.online.off = true;
+    let now = crate::shelf::now_ms();
+    let day = 86_400_000;
+    let rows: [(&str, u32, u32); 12] = [
+        ("The Knight Who Only Lives Today", 40, 38),
+        ("Ashes of the Ninth Gate", 90, 12),
+        ("Lanterns Under the Sea", 64, 0),
+        ("A Blacksmith's Second Life", 120, 119),
+        ("Winter Court Apprentice", 55, 55),
+        ("The Last Cartographer", 31, 0),
+        ("Salt and Iron", 75, 70),
+        ("Return of the Quiet Blade", 210, 0),
+        ("Moonlit Ledger", 48, 3),
+        ("Hollow Crown Academy", 100, 96),
+        ("Sparrow Among Wolves", 18, 0),
+        ("Tower of Small Gods", 140, 20),
+    ];
+    let list = rows
+        .iter()
+        .enumerate()
+        .map(|(i, (title, chapters, read))| leaf_proto::Series {
+            id: i as i64 + 1,
+            title: title.to_string(),
+            author: None,
+            source: String::new(),
+            status: if i == 11 { "completed" } else { "ongoing" }.into(),
+            chapters: *chapters,
+            read_upto: (*read > 0).then_some(*read as f64),
+            unread: chapters - read,
+            latest: Some(*chapters as f64),
+            gaps: vec![],
+            updated_at: now - (i as i64 + 1) * day,
+            note: None,
+            bell: *read > 0,
+            added_at: now - (40 - i as i64) * day,
+            last_read_at: if *read > 0 { now - (i as i64 + 1) * day } else { 0 },
+            shelf: None,
+        })
+        .collect();
+    app.library.data = Some(list);
+    app.library.live = true;
+    app.lists.live = true;
+}
+
 /// `--fake-novel N`: series `id` has a novel of N chapters, the first three read, the place in the
 /// fourth, and the next few on this phone (made-up text written to the shot's folder).
 fn fake_novel(app: &mut App, dir: &std::path::Path, id: i64, n: u32) {
@@ -603,7 +654,7 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     let server = Server { base: crate::logic::normalize_server(&base).map_err(|e| e.to_string())?, token: arg(args, "--token"), alt: None };
     let id = arg(args, "--id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
     // `--fake-lists "*Wait list=100,98;Weekend=23"`: lists on the shot's own copy (a * shows it on
-    // Home); `--list-sheet pick:ID|name|menu:ID|row:LIST:ID` opens a list's sheet over the page.
+    // Home); `--list-sheet pick:ID|name|menu:ID|kind|kind:ID|row:LIST:ID` opens a list's sheet over the page.
     if let Some(spec) = arg(args, "--fake-lists") {
         let lists = spec
             .split(';')
@@ -611,11 +662,18 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             .map(|(i, part)| {
                 let (name, ids) = part.split_once('=').unwrap_or((part, ""));
                 let home = name.starts_with('*');
+                // "Next up@next_up=100,98": a kind after the name.
+                let (name, kind) = name.split_once('@').unwrap_or((name, ""));
+                let kind = serde_json::from_value(serde_json::Value::String(kind.to_string())).unwrap_or_default();
                 let series = ids.split(',').filter_map(|v| v.trim().parse::<i64>().ok()).collect();
-                leaf_proto::List { id: i as i64 + 1, name: name.trim_start_matches('*').to_string(), series, home, made_at: 0 }
+                leaf_proto::List { id: i as i64 + 1, name: name.trim_start_matches('*').to_string(), series, home, kind, ..Default::default() }
             })
             .collect();
         app.lists.data = Some(lists);
+    }
+    // A made-up library has no server behind it: no offline prompt over the shot.
+    if arg(args, "--fake-library").is_some() {
+        app.st.online.off = true;
     }
     if let Some(sheet) = arg(args, "--list-sheet") {
         let parts: Vec<&str> = sheet.split(':').collect();
@@ -625,6 +683,7 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             "name" => crate::lists::Sheet::Name { rename: None, add: None },
             "menu" => crate::lists::Sheet::Menu(n(1)),
             "home" => crate::lists::Sheet::Home(n(1)),
+            "kind" => crate::lists::Sheet::Kind { add: None, of: parts.get(1).and_then(|v| v.parse::<i64>().ok()) },
             _ => crate::lists::Sheet::Row(n(1), n(2)),
         });
     }
@@ -852,6 +911,9 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             }
         }
         settle(&mut app, &gfx, &mut clock, 10.0);
+    }
+    if arg(args, "--fake-library").is_some() {
+        fake_library(&mut app);
     }
     if arg(args, "--fake-recs").is_some() {
         fake_recs(&mut app, id)?;

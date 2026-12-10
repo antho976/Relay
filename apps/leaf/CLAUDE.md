@@ -230,6 +230,22 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   press for Move to top / Remove, ⋯ for Home, Rename, Delete. The sheets are drawn over any page
   (`lists::draw_sheet`, as the update sheet). A merge carries a series' place on lists over; a
   series removed leaves them. The five tab names shrink a step only when they don't fit.
+- List kinds (the owner, 2026-12-10: "a next up where when you read a chapter or two it gets
+  removed from that list since it was picked up", and "some others too"; `leaf_proto::ListKind`):
+  New list asks which first (`lists::Sheet::Kind`, five rows, each with what it does), then its
+  name, a kind with a rule coming named after it. Plain is yours alone. **Next up** lets a series
+  go once two chapters are read since it came on, and only if it was read since (`ListMark`:
+  chapters that merely came in marked read take nothing off); **Catching up** once you are caught
+  up, having been behind while on the list. **Almost caught up** (5 chapters or fewer left) and
+  **Not started** keep no series and are worked out from the library (`list_series`): no Add, no
+  Remove, no Move to top, never offered by "Add to list…". The rules are the phone's to run
+  (`settle_lists`, with every edit and whenever the server's library or lists arrive, never on
+  the copy on disk); the server only keeps `kind` and `marks`. A series that left is said in a
+  toast. A list you fill changes kind from ⋯ › Change kind (its marks start over); one that fills
+  itself cannot become another. A list named after its kind doesn't say its kind again in the
+  Lists tab. The reader's end offers your Next up list's first series before the old rule
+  (`logic::next_listed`). A kind a newer build made reads as `Unknown` and behaves as plain: an
+  unknown kind must never cost the lists.
 - The progress line glides (the owner, 2026-12-10: "instead of skipping to pages from pages it
   could drag down fast"; `reader::Scrub`): the finger asks for a place in pages and parts of a
   page, the strip eases to it (`SCRUB_EASE`) and finishes the glide when let go. In pages, not

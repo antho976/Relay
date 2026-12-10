@@ -741,6 +741,162 @@ pub struct List {
     /// When it was made (ms).
     #[serde(default)]
     pub made_at: i64,
+    /// What keeps it: you alone, or a rule too ([`ListKind`]).
+    #[serde(default, skip_serializing_if = "ListKind::is_plain")]
+    pub kind: ListKind,
+    /// What a list that lets series go knew of each when it came on ([`settle_lists`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<ListMark>,
+}
+
+/// The kinds of list (the owner, 2026-12-10: "a next up where when you read a chapter or two it
+/// gets removed from that list since it was picked up"). The first three hold what you put on
+/// them; the last two hold nothing and are worked out from the library each time
+/// ([`list_series`]).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ListKind {
+    /// Yours alone: a series stays until you take it off.
+    #[default]
+    Plain,
+    /// A queue of what to read next: a series leaves once you have picked it up,
+    /// [`NEXT_UP_READS`] chapters read since it came on.
+    NextUp,
+    /// What you are catching up on: a series leaves once you are caught up, having been behind
+    /// while on the list (one put on caught up waits for its next chapters).
+    CatchUp,
+    /// Fills itself: series you are within [`ALMOST_DONE_LEFT`] chapters of caught up on.
+    AlmostDone,
+    /// Fills itself: series in your library you never opened.
+    Unstarted,
+    /// A kind a newer build made: kept as a plain list here rather than losing every list.
+    #[serde(other)]
+    Unknown,
+}
+
+impl ListKind {
+    pub fn is_plain(&self) -> bool {
+        *self == ListKind::Plain
+    }
+
+    /// Worked out from the library: nothing is put on it or taken off by hand.
+    pub fn fills_itself(self) -> bool {
+        matches!(self, ListKind::AlmostDone | ListKind::Unstarted)
+    }
+}
+
+/// What a list knew of a series when it came on.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct ListMark {
+    pub series: i64,
+    /// Chapters of it read then.
+    #[serde(default)]
+    pub read: u32,
+    /// When (ms).
+    #[serde(default)]
+    pub at: i64,
+    /// Catching up: it has had chapters to read while on the list.
+    #[serde(default)]
+    pub behind: bool,
+}
+
+/// A series leaves a Next up list once this many chapters were read since it came on: one may be
+/// a look, two is picking it up.
+pub const NEXT_UP_READS: u32 = 2;
+/// "Almost caught up" is this many chapters left, or fewer.
+pub const ALMOST_DONE_LEFT: u32 = 5;
+
+/// Chapters of `s` read, as the library counts them.
+fn read_count(s: &Series) -> u32 {
+    s.chapters.saturating_sub(s.unread)
+}
+
+/// Nothing newer than what was read: caught up (unread chapters numbered below the furthest read
+/// are progress that came from elsewhere, not chapters to read).
+pub fn caught_up(s: &Series) -> bool {
+    s.read_upto.is_some_and(|upto| s.unread == 0 || s.latest.is_none_or(|l| l <= upto))
+}
+
+/// How many chapters are left after the furthest read, as the library alone can tell.
+fn left_to_read(s: &Series) -> u32 {
+    let Some(upto) = s.read_upto else { return s.unread };
+    let by_number = s.latest.map_or(0.0, |l| (l - upto.floor()).max(0.0).ceil()) as u32;
+    by_number.min(s.unread)
+}
+
+fn set_aside(s: &Series) -> bool {
+    matches!(s.shelf.as_deref(), Some("hold" | "dropped" | "done"))
+}
+
+/// The series on a list, in its order, of those in the library: what was put on it, or for a list
+/// that fills itself what the library says now. Almost caught up: fewest chapters left first,
+/// then read last. Not started: added last first.
+pub fn list_series(l: &List, library: &[Series]) -> Vec<i64> {
+    match l.kind {
+        ListKind::AlmostDone => {
+            let mut on: Vec<(&Series, u32)> = library.iter().filter(|s| s.read_upto.is_some() && !caught_up(s) && !set_aside(s)).map(|s| (s, left_to_read(s))).filter(|(_, n)| (1..=ALMOST_DONE_LEFT).contains(n)).collect();
+            on.sort_by_key(|(s, n)| (*n, std::cmp::Reverse(s.last_read_at), s.id));
+            on.into_iter().map(|(s, _)| s.id).collect()
+        }
+        ListKind::Unstarted => {
+            let mut on: Vec<&Series> = library.iter().filter(|s| s.read_upto.is_none() && s.last_read_at == 0 && s.chapters > 0 && !set_aside(s)).collect();
+            on.sort_by_key(|s| (std::cmp::Reverse(s.added_at), s.id));
+            on.into_iter().map(|s| s.id).collect()
+        }
+        _ => l.series.iter().copied().filter(|id| library.iter().any(|s| s.id == *id)).collect(),
+    }
+}
+
+/// A series a list let go of ([`settle_lists`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ListLeft {
+    pub list: i64,
+    pub series: i64,
+}
+
+/// The lists as their rules leave them, given the library now (times in ms), and what left.
+///
+/// - Next up: a series new to the list is marked with the chapters read then; it leaves once
+///   [`NEXT_UP_READS`] more are read *and* it was read since (so chapters that only came in
+///   marked read, a source changed or progress brought from elsewhere, take nothing off).
+/// - Catching up: a series leaves once caught up, if it had chapters to read while on the list.
+///
+/// A series the library does not hold is left alone (the copy may be an old one). Nothing
+/// changes for other kinds. Equal to its input when there is nothing to do.
+pub fn settle_lists(lists: &[List], library: &[Series], now_ms: i64) -> (Vec<List>, Vec<ListLeft>) {
+    let mut out = lists.to_vec();
+    let mut left = Vec::new();
+    for l in &mut out {
+        if !matches!(l.kind, ListKind::NextUp | ListKind::CatchUp) {
+            continue;
+        }
+        let mut gone = Vec::new();
+        for id in &l.series {
+            let Some(s) = library.iter().find(|s| s.id == *id) else { continue };
+            let mark = match l.marks.iter_mut().find(|m| m.series == *id) {
+                Some(m) => m,
+                None => {
+                    l.marks.push(ListMark { series: *id, read: read_count(s), at: now_ms, behind: false });
+                    l.marks.last_mut().expect("just pushed")
+                }
+            };
+            let leaves = match l.kind {
+                ListKind::NextUp => read_count(s) >= mark.read + NEXT_UP_READS && s.last_read_at > mark.at,
+                _ => {
+                    let done = caught_up(s);
+                    mark.behind |= !done && s.chapters > 0;
+                    done && mark.behind
+                }
+            };
+            if leaves {
+                gone.push(*id);
+            }
+        }
+        l.series.retain(|id| !gone.contains(id));
+        l.marks.retain(|m| !gone.contains(&m.series));
+        left.extend(gone.into_iter().map(|series| ListLeft { list: l.id, series }));
+    }
+    (out, left)
 }
 
 /// A list's name is cut to this many characters.
@@ -752,7 +908,8 @@ pub const LIST_SERIES_MAX: usize = 500;
 
 /// Lists as they are kept: names trimmed and cut to [`LIST_NAME_MAX`] (one with none is "List"),
 /// a series once per list (where it first was), at most [`LIST_SERIES_MAX`] each and
-/// [`LISTS_MAX`] in all, and every list with an id of its own above 0.
+/// [`LISTS_MAX`] in all, every list with an id of its own above 0, and no series or marks kept
+/// by a kind that reads none.
 pub fn tidy_lists(lists: Vec<List>) -> Vec<List> {
     let mut out: Vec<List> = Vec::new();
     let mut next = lists.iter().map(|l| l.id).max().unwrap_or(0).max(0) + 1;
@@ -762,6 +919,17 @@ pub fn tidy_lists(lists: Vec<List>) -> Vec<List> {
         let mut seen = std::collections::HashSet::new();
         l.series.retain(|s| *s > 0 && seen.insert(*s));
         l.series.truncate(LIST_SERIES_MAX);
+        // A list that fills itself keeps no series; marks are kept only by the kinds that read
+        // them, one for each series still on the list.
+        if l.kind.fills_itself() {
+            l.series.clear();
+        }
+        if matches!(l.kind, ListKind::NextUp | ListKind::CatchUp) {
+            let mut marked = std::collections::HashSet::new();
+            l.marks.retain(|m| l.series.contains(&m.series) && marked.insert(m.series));
+        } else {
+            l.marks.clear();
+        }
         if l.id <= 0 || out.iter().any(|o| o.id == l.id) {
             l.id = next;
             next += 1;
@@ -777,12 +945,103 @@ mod list_tests {
 
     #[test]
     fn lists_are_kept_tidy() {
-        let l = |id: i64, name: &str, series: Vec<i64>| List { id, name: name.into(), series, home: false, made_at: 0 };
+        let l = |id: i64, name: &str, series: Vec<i64>| List { id, name: name.into(), series, ..Default::default() };
         let got = tidy_lists(vec![l(3, "  Wait   list ", vec![5, 7, 5, -2]), l(3, "", vec![]), l(0, &"x".repeat(80), vec![1])]);
         assert_eq!(got[0].name, "Wait list");
         assert_eq!(got[0].series, vec![5, 7], "once each, real ids only");
         assert_eq!((got[1].id, got[1].name.as_str()), (4, "List"), "a second id 3 gets one of its own");
         assert_eq!((got[2].id, got[2].name.chars().count()), (5, LIST_NAME_MAX));
+    }
+
+    fn series(id: i64, chapters: u32, read: u32) -> Series {
+        Series {
+            id,
+            title: format!("S{id}"),
+            author: None,
+            source: String::new(),
+            status: "ongoing".into(),
+            chapters,
+            read_upto: (read > 0).then_some(read as f64),
+            unread: chapters - read,
+            latest: (chapters > 0).then_some(chapters as f64),
+            gaps: Vec::new(),
+            updated_at: 0,
+            note: None,
+            bell: false,
+            added_at: id,
+            last_read_at: 0,
+            shelf: None,
+        }
+    }
+
+    fn list(kind: ListKind, series: Vec<i64>) -> List {
+        List { id: 1, name: "L".into(), series, kind, ..Default::default() }
+    }
+
+    #[test]
+    fn next_up_lets_a_series_go_once_it_is_picked_up() {
+        let lists = vec![list(ListKind::NextUp, vec![1, 2, 3])];
+        // Put on at 1000: each is marked with what was read then, and nothing leaves.
+        let lib = vec![series(1, 50, 0), series(2, 80, 30), series(3, 20, 0)];
+        let (marked, left) = settle_lists(&lists, &lib, 1000);
+        assert!(left.is_empty());
+        assert_eq!(marked[0].marks.iter().map(|m| (m.series, m.read, m.at)).collect::<Vec<_>>(), vec![(1, 0, 1000), (2, 30, 1000), (3, 0, 1000)]);
+        assert_eq!(settle_lists(&marked, &lib, 2000).0, marked, "settled: nothing more to do");
+        // One chapter of 1 is a look; two of 2 is picking it up.
+        let mut lib = vec![series(1, 50, 1), series(2, 80, 32), series(3, 20, 0)];
+        lib[0].last_read_at = 5000;
+        lib[1].last_read_at = 5000;
+        let (after, left) = settle_lists(&marked, &lib, 6000);
+        assert_eq!(left, vec![ListLeft { list: 1, series: 2 }]);
+        assert_eq!(after[0].series, vec![1, 3]);
+        assert!(after[0].marks.iter().all(|m| m.series != 2), "its mark goes with it");
+        // Chapters that only came in marked read (never read since it came on) take nothing off.
+        let lib = vec![series(1, 50, 40), series(3, 20, 0)];
+        assert!(settle_lists(&after, &lib, 7000).1.is_empty());
+        // A series the library does not hold stays.
+        assert_eq!(settle_lists(&after, &[], 7000).0, after);
+    }
+
+    #[test]
+    fn catching_up_lets_a_series_go_once_caught_up_after_being_behind() {
+        let lists = vec![list(ListKind::CatchUp, vec![1, 2])];
+        // 1 is behind, 2 is caught up already: it waits for its next chapter.
+        let lib = vec![series(1, 50, 10), series(2, 30, 30)];
+        let (a, left) = settle_lists(&lists, &lib, 1000);
+        assert!(left.is_empty());
+        assert_eq!(a[0].marks.iter().map(|m| m.behind).collect::<Vec<_>>(), vec![true, false]);
+        // 1 caught up: gone. 2 got a chapter: behind now, and stays.
+        let lib = vec![series(1, 50, 50), series(2, 31, 30)];
+        let (b, left) = settle_lists(&a, &lib, 2000);
+        assert_eq!((b[0].series.clone(), left), (vec![2], vec![ListLeft { list: 1, series: 1 }]));
+        let (c, left) = settle_lists(&b, &[series(2, 31, 31)], 3000);
+        assert_eq!((c[0].series.len(), left.len()), (0, 1));
+        // Unread chapters below the furthest read are not chapters to catch up on.
+        let mut holes = series(4, 50, 50);
+        holes.unread = 12;
+        assert!(caught_up(&holes));
+    }
+
+    #[test]
+    fn two_kinds_fill_themselves_from_the_library() {
+        let mut lib = vec![series(1, 50, 48), series(2, 50, 10), series(3, 50, 49), series(4, 20, 0), series(5, 30, 0), series(6, 9, 9), series(7, 40, 38)];
+        lib[6].shelf = Some("dropped".into());
+        lib[4].shelf = Some("hold".into());
+        // Within five chapters, fewest left first; not the caught-up one, nor the dropped one.
+        assert_eq!(list_series(&list(ListKind::AlmostDone, vec![]), &lib), vec![3, 1]);
+        // Never opened, added last first; not the one on hold.
+        lib.push(series(8, 12, 0));
+        assert_eq!(list_series(&list(ListKind::Unstarted, vec![]), &lib), vec![8, 4]);
+        // A list you fill: your order, of what the library holds.
+        assert_eq!(list_series(&list(ListKind::NextUp, vec![5, 99, 2]), &lib), vec![5, 2]);
+        // They keep no series of their own, and only Next up and Catching up keep marks.
+        let mut l = list(ListKind::Unstarted, vec![4]);
+        l.marks.push(ListMark { series: 4, ..Default::default() });
+        let t = tidy_lists(vec![l]);
+        assert!(t[0].series.is_empty() && t[0].marks.is_empty());
+        let mut l = list(ListKind::NextUp, vec![4]);
+        l.marks = vec![ListMark { series: 4, read: 1, at: 2, behind: false }, ListMark { series: 9, ..Default::default() }];
+        assert_eq!(tidy_lists(vec![l])[0].marks.len(), 1, "only for series on it");
     }
 }
 
