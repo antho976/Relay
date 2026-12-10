@@ -304,6 +304,9 @@ struct Config {
     /// Series whose chapters are listed oldest first.
     #[serde(default)]
     oldest_first: Vec<i64>,
+    /// Series whose novel's chapters are listed newest first (a novel lists oldest first).
+    #[serde(default)]
+    novel_newest: Vec<i64>,
     /// How Following is sorted ([`crate::logic::FOLLOWING_SORTS`]).
     #[serde(default)]
     following_sort: u8,
@@ -540,6 +543,8 @@ pub struct App {
     pub reading_type: crate::typeset::Type,
     /// Series listed oldest first (Newest ⇅ on the series page).
     pub oldest_first: HashSet<i64>,
+    /// Series whose novel is listed newest first (the key on its Novel tab).
+    pub novel_newest: HashSet<i64>,
     pub following_sort: u8,
     asked_notifications: bool,
     pub prefs: ReadPrefs,
@@ -720,6 +725,7 @@ impl App {
             docs: HashMap::new(),
             reading_type: crate::typeset::Type::default(),
             oldest_first: config.oldest_first.iter().copied().collect(),
+            novel_newest: config.novel_newest.iter().copied().collect(),
             following_sort: config.following_sort.min(2),
             asked_notifications: config.asked_notifications,
             prefs: {
@@ -1393,9 +1399,12 @@ impl App {
         static WRITTEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
         let mut oldest: Vec<i64> = self.oldest_first.iter().copied().collect();
         oldest.sort_unstable();
+        let mut novel_newest: Vec<i64> = self.novel_newest.iter().copied().collect();
+        novel_newest.sort_unstable();
         let config = Config {
             server: self.server.clone(),
             oldest_first: oldest,
+            novel_newest,
             following_sort: self.following_sort,
             asked_notifications: self.asked_notifications,
             reading: self.prefs.clone(),
@@ -1682,6 +1691,14 @@ impl App {
     pub fn flip_order(&mut self, id: i64) {
         if !self.oldest_first.remove(&id) {
             self.oldest_first.insert(id);
+        }
+        self.save_config();
+    }
+
+    /// Oldest or newest first on a series' Novel tab, kept.
+    pub fn flip_novel_order(&mut self, id: i64) {
+        if !self.novel_newest.remove(&id) {
+            self.novel_newest.insert(id);
         }
         self.save_config();
     }
@@ -2479,7 +2496,7 @@ impl App {
         let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, id));
         self.also.remove(&id);
         self.alternatives.remove(&id);
-        let order = self.oldest_first.remove(&id);
+        let order = self.oldest_first.remove(&id) | self.novel_newest.remove(&id);
         let speed = self.prefs.speeds.remove(&id).is_some();
         if order || speed {
             self.save_config();
@@ -2926,6 +2943,10 @@ impl App {
         }
         if self.nav.len() == 1 && matches!(self.route(), Route::Search | Route::Space) {
             self.go_tab(0);
+            return true;
+        }
+        if matches!(self.route(), Route::Series(_)) && self.novels.find.take().is_some() {
+            self.ui.reset();
             return true;
         }
         if matches!(self.route(), Route::Series(_)) && self.st.series.close_over() {

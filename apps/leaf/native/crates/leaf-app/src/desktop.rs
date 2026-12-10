@@ -859,6 +859,13 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             // `--fake-novel N`: the series has a novel of N chapters; `--tab novel` shows it.
             if let Some(n) = arg(args, "--fake-novel").and_then(|v| v.parse::<u32>().ok()) {
                 fake_novel(&mut app, &dir, id, n);
+                // `--novel-new 1`: none of it read yet (the tab offers to find your place).
+                if arg(args, "--novel-new").is_some()
+                    && let Some(d) = app.novels.detail.get_mut(&id).and_then(|l| l.data.as_mut())
+                {
+                    d.place = None;
+                    d.chapters.iter_mut().for_each(|c| c.read = false);
+                }
             }
             // `--novel-book FILE`: that book, imported, stands as the series' novel; `--at N`
             // puts its place at the N-th contents entry.
@@ -1091,6 +1098,22 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
                     _ => None,
                 };
                 app.more.entry(id).or_default().stars = stars;
+            }
+            // `--sheet find` (with `--fake-novel N`): finding your place in the novel, a
+            // chapter's opening shown; `--answers ryr…` answers first (r read it, n not yet).
+            "find" => {
+                crate::novel::find_start(&mut app, id);
+                if let Some(f) = app.novels.find.as_mut() {
+                    for a in arg(args, "--answers").unwrap_or_default().chars() {
+                        f.answer(a == 'r');
+                    }
+                    f.show(vec![
+                        "The road out of the valley was older than the village and narrower than the cart. My father walked ahead with the reins in one hand and his other hand on the wheel, as if the wood could feel him there.".into(),
+                        "\u{201C}You are counting again,\u{201D} he said without turning.".into(),
+                        "\u{201C}Steps,\u{201D} I said. \u{201C}It is four thousand to the well.\u{201D}".into(),
+                        "He laughed, the short laugh he kept for things that were true and useless. Then the cart lurched, and for a while neither of us had breath for counting.".into(),
+                    ]);
+                }
             }
             "zoom" => st.zoom = Some(crate::zoom::Zoom::new(crate::images::CoverOf::Series(id))),
             "range" => {

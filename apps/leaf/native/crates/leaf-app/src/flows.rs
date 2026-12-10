@@ -3696,6 +3696,126 @@ fn a_series_with_a_novel_has_a_novel_tab_and_its_bottom_key_reads_on_where_you_a
 }
 
 #[test]
+fn a_novels_chapters_turn_newest_first_and_a_row_still_opens_its_own_chapter() {
+    let (mut app, mut t, dir) = app("novel-order");
+    app.series.insert(1, loaded(detail(1, 10)));
+    novel(&mut app, 40);
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    app.st.series.novel = true;
+    step(&mut app, &mut t);
+    // "Oldest", at the right of the count's line, just over the first row.
+    let head = crate::draw::Text::new(crate::theme::ty::UI, crate::theme::INK).semi().lh();
+    let y0 = first_row(&app);
+    tap(&mut app, &mut t, WIDTH - crate::theme::PAD - 20.0, y0 - 12.0 - head / 2.0);
+    assert!(app.novel_newest.contains(&1), "the key turns the list round, and it is kept");
+    assert_eq!(app.route(), &Route::Series(1), "and opens nothing");
+    step(&mut app, &mut t);
+    // Your place (the fourth chapter) is far down now: the page stays where it was, and the
+    // first row is the last chapter.
+    let y0 = first_row(&app);
+    tap(&mut app, &mut t, 60.0, y0 + 20.0);
+    assert_eq!(app.route(), &Route::Book);
+    assert_eq!(app.novels.reading, Some((1, 39)), "newest first: the first row is the last chapter");
+    assert!(app.back());
+    while app.route() == &Route::Book && app.back() {}
+    step(&mut app, &mut t);
+    let y0 = first_row(&app);
+    tap(&mut app, &mut t, WIDTH - crate::theme::PAD - 20.0, y0 - 12.0 - head / 2.0);
+    assert!(!app.novel_newest.contains(&1), "and back again");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_novels_place_is_found_from_the_comic_by_asking_and_read_on_from_there() {
+    let (mut app, mut t, dir) = app("novel-find");
+    nowhere(&mut app);
+    app.series.insert(1, loaded(detail(1, 10)));
+    // Five chapters, all on this phone: the finder reads them here and asks no server.
+    novel(&mut app, 5);
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    app.st.series.novel = true;
+    step(&mut app, &mut t);
+    // The series' menu has it under the novel's own item, and the rows after keep working.
+    // Rows 48 tall from 4 under the menu's top.
+    let item = |app: &App, i: f32| app.canvas.inset_top + 52.0 + 4.0 + 48.0 * i + 24.0;
+    app.st.series.menu = true;
+    step(&mut app, &mut t);
+    let y = item(&app, 7.0);
+    tap(&mut app, &mut t, 230.0, y);
+    assert!(!app.st.series.menu);
+    assert!(app.novels.find.as_ref().is_some_and(|f| f.series == 1), "Find my place in its novel");
+    // Back closes it and leaves the page.
+    assert!(app.back());
+    assert!(app.novels.find.is_none());
+    assert_eq!(app.route(), &Route::Series(1));
+    app.st.series.menu = true;
+    step(&mut app, &mut t);
+    let y = item(&app, 8.0);
+    tap(&mut app, &mut t, 230.0, y);
+    assert!(app.st.series.alternatives, "the row after it is still Wrong series?");
+    app.st.series.close_over();
+    crate::novel::find_start(&mut app, 1);
+    let h = app.canvas.h;
+    let (no, yes, keys) = (60.0, WIDTH - 60.0, h - 18.0 - 24.0);
+    let probe = |a: &App| a.novels.find.as_ref().and_then(|f| f.probe());
+    // The middle chapter first; its opening comes from this phone.
+    assert_eq!(probe(&app), Some(2));
+    assert!(until(&mut app, &mut t, 5.0, |a| a.novels.find.as_ref().is_some_and(|f| f.ready())), "the chapter's opening shows");
+    // The sheet holds the page: the bottom key under it opens nothing.
+    tap(&mut app, &mut t, yes, keys);
+    assert_eq!(app.route(), &Route::Series(1));
+    assert_eq!(probe(&app), Some(4), "the comic has been there: the later half");
+    assert!(until(&mut app, &mut t, 5.0, |a| a.novels.find.as_ref().is_some_and(|f| f.ready())));
+    tap(&mut app, &mut t, no, keys);
+    assert_eq!(probe(&app), Some(3));
+    assert!(until(&mut app, &mut t, 5.0, |a| a.novels.find.as_ref().is_some_and(|f| f.ready())));
+    tap(&mut app, &mut t, yes, keys);
+    assert_eq!(app.novels.find.as_ref().and_then(|f| f.found()), Some(4), "found: the fifth chapter");
+    step(&mut app, &mut t);
+    // Start here: every chapter before it is read, the place is its start, and it opens.
+    tap(&mut app, &mut t, yes, keys);
+    assert!(app.novels.find.is_none());
+    let d = app.novels.of(1).unwrap();
+    assert_eq!(d.chapters.iter().map(|c| c.read).collect::<Vec<_>>(), vec![true, true, true, true, false]);
+    assert_eq!(d.place.map(|p| (p.chapter, p.block)), Some((4, 0)));
+    assert_eq!(app.route(), &Route::Book);
+    assert_eq!(app.novels.reading, Some((1, 4)));
+    // An earlier place takes back what was read after it.
+    assert!(app.back());
+    while app.route() == &Route::Book && app.back() {}
+    crate::novel::start_at(&mut app, 1, 1);
+    let d = app.novels.of(1).unwrap();
+    assert_eq!(d.chapters.iter().map(|c| c.read).collect::<Vec<_>>(), vec![true, false, false, false, false]);
+    assert_eq!(d.place.map(|p| p.chapter), Some(1));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_novel_not_begun_offers_to_find_your_place_once_the_comic_is_read() {
+    let (mut app, mut t, dir) = app("novel-find-row");
+    app.series.insert(1, loaded(detail(1, 10)));
+    novel(&mut app, 40);
+    if let Some(d) = app.novels.detail.get_mut(&1).and_then(|l| l.data.as_mut()) {
+        d.place = None;
+        d.chapters.iter_mut().for_each(|c| c.read = false);
+    }
+    // Series 1 has chapters read (the test library's): the row shows over the list.
+    assert!(app.library.data.as_ref().unwrap().iter().any(|s| s.id == 1 && s.chapters > s.unread), "the comic is partly read");
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    app.st.series.novel = true;
+    step(&mut app, &mut t);
+    // The row sits where the list began, the list 60 lower for it.
+    let y0 = first_row(&app);
+    tap(&mut app, &mut t, 60.0, y0 - 12.0);
+    assert!(app.novels.find.is_some(), "the row finds your place");
+    assert_eq!(app.route(), &Route::Series(1));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn your_rating_is_three_thumbs_and_a_tap_on_the_one_given_takes_it_back() {
     let (mut app, mut t, dir) = app("thumbs");
     app.series.insert(1, loaded(detail(1, 10)));

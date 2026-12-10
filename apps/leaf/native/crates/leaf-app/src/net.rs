@@ -1301,6 +1301,11 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
             send(Done::NovelDetached(series, r));
         }
         Job::NovelText(series, n, key, now) => {
+            // On this phone already (the finder asks for chapters wherever they are): read here,
+            // and the server is not asked.
+            if let Some(kept) = crate::novel::text_file(data, series, &key).and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<crate::novel::Kept>(&b).ok()) {
+                return send(Done::NovelText(series, n, Ok(Some(kept.paras))));
+            }
             let Some(s) = &server else { return send(Done::NovelText(series, n, no_server())) };
             let path = format!("/v1/series/{series}/novel/chapters/{n}{}", if now { "?now=1" } else { "" });
             let r = client.get(s, &path).and_then(|b| {

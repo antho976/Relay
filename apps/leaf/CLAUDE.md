@@ -383,6 +383,19 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
     asks through reqwest and nothing else in the server does (2026-12-10, the owner: "try to make
     it work"). Speaking the protocol is all that was done: a challenge page is still an error
     that pauses the line, never something to solve or route around (no FlareSolverr here).
+  - Its chapters list oldest first, with the comic's own order key by the count ("Oldest ⇅",
+    kept per series in `novel_newest`; the owner, 2026-12-10). A book's contents keep the book's
+    order.
+  - Your place from the comic (the owner, 2026-12-10: "a way for the novels to know where you're
+    at based on the comics"; `novel::Find`): nothing says which novel chapter a comic chapter was
+    drawn from, so Leaf asks. The sheet shows how a chapter opens and you answer Not yet or Yes;
+    each answer halves what is left (ten at most for 535 chapters), "Back one" takes an answer
+    back, and Start here marks every chapter before the place read, takes back any read after
+    it, and opens it (`start_at`). From the series' ⋯ ("Find my place in its novel") and from a
+    row over the Novel tab's list while the novel isn't begun and the comic is. Each chapter
+    asked about is fetched at once through the same budget as any chapter and kept for good; one
+    on this phone is read here and asks nothing (`Job::NovelText` reads the phone's file first).
+    Don't guess the place from chapter counts: the two don't keep pace.
   - Your own copy (the owner, 2026-12-10: "I want both"): a book on the shelf can stand as a
     series' novel (`Novels::books`, `novel_books` in the phone's config; "Use a book from your
     shelf" on the search for a series' novel). The tab is then the book's contents and the book

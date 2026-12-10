@@ -263,7 +263,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         app.ask(Job::Also(id));
     }
     let also = app.also.get(&id).map(|l| (l.data.clone(), l.loading, l.error.clone()));
-    let covered = app.st.series.covered() || app.st.recs.sheet.is_some();
+    let finding = app.novels.find.as_ref().is_some_and(|f| f.series == id);
+    let covered = app.st.series.covered() || app.st.recs.sheet.is_some() || finding;
     let oldest = app.oldest_first.contains(&id);
     let paid = app.paid.get(&id).cloned();
     let webtoon_ask = app.webtoon_asks(id, crate::shelf::now_ms()).filter(|_| id > 0);
@@ -500,7 +501,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             cx.c.rect(-1000.0, y + 42.0, WIDTH + 2000.0, 1.0, 0.0, t::LINE);
             y += 43.0;
             if novel_tab {
-                let (ny, a) = crate::novel::tab(&mut cx, &crate::novel::TabOf { nv: &app.novels, shelf: &app.shelf, docs: &app.docs }, id, y, covered, BAR_H);
+                let (ny, a) = crate::novel::tab(&mut cx, &crate::novel::TabOf { nv: &app.novels, shelf: &app.shelf, docs: &app.docs, newest: app.novel_newest.contains(&id), comic_read: series.as_ref().map_or(0, |s| s.chapters.saturating_sub(s.unread)) }, id, y, covered, BAR_H);
                 y = ny;
                 novel_act = a;
             } else if also_tab {
@@ -1034,6 +1035,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let mut removed_panel: Option<i64> = None;
     let mut new_stars: Option<Option<u8>> = None;
     let mut find_novel = false;
+    let mut find_place = false;
+    let mut find_act = None;
     let mut drop_novel = false;
     let mut drop_book = false;
     if covered {
@@ -1057,10 +1060,28 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             }
         } else if let Some(s) = &app.st.recs.sheet {
             rec_act = crate::recs::sheet(&mut cx, &mut app.images, s, now);
+        } else if let (Some(f), Some(d)) = (app.novels.find.as_ref().filter(|f| f.series == id), app.novels.of(id)) {
+            find_act = crate::novel::find_sheet(&mut cx, f, d, now);
         } else if st.menu {
             let shelf_words = format!("Shelf: {}", on_shelf.words());
             let novel_words = if has_novel { "Remove its novel" } else { "Find its novel" };
-            match kit::menu_ending(&mut cx, top + 52.0, &["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, novel_words, "Wrong series?", "Remove from My space"], true) {
+            let mut items = vec!["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, novel_words, "Wrong series?", "Remove from My space"];
+            // A novel the server keeps: where the comic has got to in it, found by asking. Its
+            // row comes after the novel's, and the rows after it keep their numbers below.
+            let finder = has_novel && !has_book && app.novels.of(id).is_some_and(|d| d.chapters.len() > 1);
+            if finder {
+                items.insert(7, "Find my place in its novel");
+            }
+            let picked = match kit::menu_ending(&mut cx, top + 52.0, &items, true) {
+                Some(7) if finder => {
+                    st.menu = false;
+                    find_place = true;
+                    None
+                }
+                Some(i) if finder && i > 7 && i < items.len() => Some(i - 1),
+                p => p,
+            };
+            match picked {
                 Some(0) => {
                     st.menu = false;
                     st.select = Some(BTreeSet::new());
@@ -1348,6 +1369,17 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     if find_novel {
         crate::novel::find_for(app, id);
     }
+    if find_place {
+        crate::novel::find_start(app, id);
+    }
+    if let Some(a) = find_act {
+        let starts = matches!(a, crate::novel::FindAct::Start(_));
+        crate::novel::find_act(app, a);
+        // Its chapter opened over this page.
+        if starts && app.route() == &crate::app::Route::Book {
+            return true;
+        }
+    }
     if drop_novel {
         app.ask(Job::NovelDetach(id));
     }
@@ -1364,6 +1396,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             return true;
         }
         Some(crate::novel::Act::Unlink) => crate::novel::detach_book(app, id),
+        Some(crate::novel::Act::Flip) => app.flip_novel_order(id),
+        Some(crate::novel::Act::Find) => crate::novel::find_start(app, id),
         Some(crate::novel::Act::Retry) => {
             app.novels.detail.remove(&id);
         }

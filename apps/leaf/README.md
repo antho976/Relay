@@ -108,7 +108,11 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
     that names a series of yours has Add. A series' ⋯ has "Find its novel" (Search for its title,
     whatever is picked goes to that series) or "Remove its novel". The series page gains a Novel
     tab between Chapters and Readers also like: the chapters with Read / Continue, how many are
-    read and saved, and the bottom key reading on where you are. Chapters are read in the book
+    read and saved, and the bottom key reading on where you are. The list turns newest first
+    from the key by its count. "Find my place" (the tab, while the novel isn't begun, and the
+    series' ⋯) asks whether the comic has got as far as a chapter's opening and halves what is
+    left with each answer; the place found is read on from, the chapters before it marked
+    read. Chapters are read in the book
     reader, one section a chapter, the novel as one scroll; the phone keeps the next 10 after the
     place as text (`novels/<series>/t-<key>.json`), asked of the owner's server one at a time, so
     they open offline. A chapter is read once you scroll on into the next. No highlights, notes

@@ -17,6 +17,10 @@
 //!   from the server as they are ready ([`tick`]: one request at a time, to your server alone),
 //!   so they read with no connection. Only the chapter being opened is fetched at once.
 //!
+//! - **Your place from the comic** (2026-12-10): [`Find`] asks whether the comic has got as far
+//!   as a chapter's opening, halving what is left with each answer, and reading goes on from
+//!   the place found. The list's order turns round from the key by its count.
+//!
 //! - **Your own copy** (2026-12-10): a book on the shelf (an EPUB or a text file) can stand as a
 //!   series' novel instead: "Find its novel" offers "Use a book from your shelf". The Novel tab
 //!   then lists the book's contents and opens the book itself, with its own place, highlights
@@ -171,6 +175,8 @@ pub struct Novels {
     book_error: HashMap<i64, String>,
     /// The thread that writes each novel's `state.json`.
     tx: Sender<(PathBuf, Vec<u8>)>,
+    /// Your place is being found from the comic ([`Find`]): its sheet is over the series' page.
+    pub find: Option<Find>,
 }
 
 impl Default for Novels {
@@ -184,7 +190,7 @@ impl Default for Novels {
                 let _ = crate::net::write_atomic(&path, &bytes);
             }
         });
-        Novels { brief: HashMap::new(), detail: HashMap::new(), held: HashMap::new(), local: HashMap::new(), out: None, wait: HashMap::new(), reading: None, patches: Vec::new(), open_tab: None, reported_ns: 0, search: Search::default(), books: HashMap::new(), pick: None, importing: None, book_rx: None, book_error: HashMap::new(), tx }
+        Novels { brief: HashMap::new(), detail: HashMap::new(), held: HashMap::new(), local: HashMap::new(), out: None, wait: HashMap::new(), reading: None, patches: Vec::new(), open_tab: None, reported_ns: 0, search: Search::default(), books: HashMap::new(), pick: None, importing: None, book_rx: None, book_error: HashMap::new(), tx, find: None }
     }
 }
 
@@ -378,6 +384,15 @@ pub fn on_detached(app: &mut App, series: i64, r: Result<(), Fail>, label: &str)
 pub fn on_text(app: &mut App, series: i64, n: u32, r: Result<Option<Vec<String>>, Fail>, label: &str) {
     let now = app.now_ns;
     let nv = &mut app.novels;
+    if let Some(f) = nv.find.as_mut().filter(|f| f.series == series && f.asked == Some(n)) {
+        f.asked = None;
+        match &r {
+            Ok(Some(paras)) => f.shown = Some((n, Ok(paras.iter().filter(|p| !p.trim().is_empty()).take(FIND_PARAS).cloned().collect()))),
+            // In the server's line already: asked for again in a moment.
+            Ok(None) => f.again_ns = now + FIND_AGAIN_NS,
+            Err(e) => f.shown = Some((n, Err(why(e, label)))),
+        }
+    }
     if nv.out == Some((series, n)) {
         nv.out = None;
     }
@@ -450,6 +465,7 @@ fn report(app: &mut App, series: i64, now: bool) {
 /// being read is fetched at once; the others come as the server has them ready.
 pub fn tick(app: &mut App) {
     tick_books(app);
+    tick_find(app);
     if app.novels.out.is_some() || app.server.is_none() || app.shot {
         return;
     }
@@ -678,6 +694,10 @@ pub enum Act {
     Retry,
     /// Scroll to this content y (your place in the list).
     Jump(f32),
+    /// List the chapters the other way round (oldest first, or newest first).
+    Flip,
+    /// Find where the comic has got to in the novel ([`Find`]).
+    Find,
 }
 
 /// The bottom key's words and what it opens: "Continue chapter 46: …" or "Read …".
@@ -730,16 +750,41 @@ struct Row<'a> {
     indent: f32,
 }
 
+/// What a tap on the list asked for.
+enum Hit {
+    Row(usize),
+    /// Scroll to this content y.
+    Jump(f32),
+    /// The order key.
+    Flip,
+}
+
 /// The list both kinds of novel show: the count line, a row per chapter (read ones dimmed, the
 /// one you are in marked with Continue), and "Your place" by the count when it is off the
-/// screen. Returns where it ends, the row tapped and the content y to scroll to.
-fn list(cx: &mut kit::Ctx, words: &str, rows: &[Row], here: Option<usize>, mut y: f32, covered: bool, bar_h: f32) -> (f32, Option<usize>, Option<f32>) {
+/// screen. `order` is the key at the line's right, as the comic's chapters have ("Oldest ⇅",
+/// `Some(true)` when the rows are newest first); a book's contents have none. Returns where it
+/// ends and what was tapped.
+#[allow(clippy::too_many_arguments)]
+fn list(cx: &mut kit::Ctx, words: &str, rows: &[Row], here: Option<usize>, order: Option<bool>, mut y: f32, covered: bool, bar_h: f32) -> (f32, Option<Hit>) {
     let x0 = PAD;
-    let (mut tapped, mut jump) = (None, None);
+    let (mut tapped, mut jump, mut flip) = (None, None, false);
     y += 14.0;
     let ht = Text::new(ty::UI, t::INK).semi();
     let ww = cx.c.text(words, x0, y, ht);
     let head_y = y;
+    // The order, at the line's right; "Your place" keeps to the room left of it.
+    let mut right = WIDTH - PAD;
+    if let Some(newest) = order.filter(|_| rows.len() > 1) {
+        let ot = Text::new(13.0, t::INK2).right();
+        let ow_words = if newest { "Newest" } else { "Oldest" };
+        let ow = cx.c.measure(ow_words, ot);
+        cx.c.text(ow_words, WIDTH - PAD - 24.0, y + 1.0, ot);
+        cx.c.icon("transfer", WIDTH - PAD - 8.0, y + ht.lh() / 2.0, 15.0, t::INK2);
+        if !covered && cx.tap(WIDTH - PAD - 34.0 - ow, y - 12.0, ow + 34.0 + PAD, ht.lh() + 24.0) {
+            flip = true;
+        }
+        right = WIDTH - PAD - 34.0 - ow - 12.0;
+    }
     y += ht.lh() + 12.0;
     let list_top = y;
     let view_top = -cx.c.dy - ROW_H;
@@ -786,7 +831,7 @@ fn list(cx: &mut kit::Ctx, words: &str, rows: &[Row], here: Option<usize>, mut y
             let words = "Your place";
             let jw = cx.c.measure(words, jt) + 12.0 + 24.0;
             let (bx, by) = (x0 + ww + 12.0, head_y + (ht.lh() - 28.0) / 2.0);
-            if bx + jw <= WIDTH - PAD {
+            if bx + jw <= right {
                 cx.c.rect(bx, by, jw, 28.0, 14.0, if cx.pressed(bx, by, jw, 28.0) { t::S3 } else { t::S2 });
                 cx.c.text(words, bx + 12.0, by + (28.0 - jt.lh()) / 2.0, jt);
                 cx.c.icon(if here_y < -cx.c.dy { "arrow-up" } else { "arrow-down" }, bx + jw - 16.0, by + 14.0, 13.0, t::INK2);
@@ -796,7 +841,8 @@ fn list(cx: &mut kit::Ctx, words: &str, rows: &[Row], here: Option<usize>, mut y
             }
         }
     }
-    (y, tapped, jump)
+    let hit = if flip { Some(Hit::Flip) } else { tapped.map(Hit::Row).or(jump.map(Hit::Jump)) };
+    (y, hit)
 }
 
 /// The rows of a list on its way: three quiet bars.
@@ -815,10 +861,14 @@ pub struct TabOf<'a> {
     pub nv: &'a Novels,
     pub shelf: &'a crate::shelf::Shelf,
     pub docs: &'a HashMap<i64, Arc<Doc>>,
+    /// The chapters are listed newest first (the key by the count; a novel lists oldest first).
+    pub newest: bool,
+    /// Chapters of the comic you have read.
+    pub comic_read: u32,
 }
 
-/// The Novel tab, from `y` down: how long it is and how far you are, then a row per chapter in
-/// the novel's order. Returns where it ends and what was tapped.
+/// The Novel tab, from `y` down: how long it is and how far you are, then a row per chapter,
+/// oldest first unless turned round. Returns where it ends and what was tapped.
 pub fn tab(cx: &mut kit::Ctx, of: &TabOf, series: i64, mut y: f32, covered: bool, bar_h: f32) -> (f32, Option<Act>) {
     let nv = of.nv;
     if let Some(book) = nv.book_of(series) {
@@ -853,10 +903,40 @@ pub fn tab(cx: &mut kit::Ctx, of: &TabOf, series: i64, mut y: f32, covered: bool
         words += &format!(" · {saved} saved");
     }
     let started = d.place.is_some() || read > 0;
-    let here = started.then(|| leaf_proto::novel_resume(d) as usize);
-    let rows: Vec<Row> = d.chapters.iter().map(|c| Row { name: &c.name, read: c.read, failed: nv.wait.get(&(series, c.n)).and_then(|w| w.1.as_deref()), indent: 0.0 }).collect();
-    let (y, tapped, jump) = list(cx, &words, &rows, here, y, covered, bar_h);
-    (y, tapped.map(|i| Act::Open(i as u32)).or(jump.map(Act::Jump)))
+    // The comic is read and its novel isn't begun: the place can be found rather than looked for.
+    let mut find = false;
+    if !started && of.comic_read > 0 && n > 1 {
+        y += 10.0;
+        let h = 56.0;
+        if !covered && cx.pressed(0.0, y, WIDTH, h) {
+            cx.c.rect(0.0, y, WIDTH, h, 0.0, t::WASH);
+        }
+        let (kw, tapped) = kit::pill(cx, WIDTH - PAD, y + (h - 32.0) / 2.0, "Find my place", false);
+        let tt = Text::new(ty::UI, t::INK2).line(1.3);
+        let words = format!("You've read {} of the comic", crate::logic::chapters_words(of.comic_read as usize));
+        let lines = cx.c.wrap(&words, WIDTH - PAD - kw - 12.0 - x0, tt, 2);
+        let mut ty0 = y + (h - lines.len() as f32 * tt.lh()) / 2.0;
+        for l in &lines {
+            cx.c.text(l, x0, ty0, tt);
+            ty0 += tt.lh();
+        }
+        find = !covered && (tapped || cx.tap(0.0, y, WIDTH, h));
+        y += h - 6.0;
+    }
+    // A row's place in the list and its chapter's in the novel are one number turned round.
+    let turn = |i: usize| if of.newest { n - 1 - i } else { i };
+    let here = started.then(|| turn(leaf_proto::novel_resume(d) as usize));
+    let mut rows: Vec<Row> = d.chapters.iter().map(|c| Row { name: &c.name, read: c.read, failed: nv.wait.get(&(series, c.n)).and_then(|w| w.1.as_deref()), indent: 0.0 }).collect();
+    if of.newest {
+        rows.reverse();
+    }
+    let (y, hit) = list(cx, &words, &rows, here, Some(of.newest), y, covered, bar_h);
+    let act = hit.map(|h| match h {
+        Hit::Row(i) => Act::Open(turn(i) as u32),
+        Hit::Jump(to) => Act::Jump(to),
+        Hit::Flip => Act::Flip,
+    });
+    (y, if find { Some(Act::Find) } else { act })
 }
 
 /// The tab of a series whose novel is a book of yours: the book's contents, read up to your
@@ -898,13 +978,311 @@ fn book_tab(cx: &mut kit::Ctx, of: &TabOf, book: i64, mut y: f32, covered: bool,
     if pct > 0 {
         words += &format!(" · {pct}% read");
     }
-    let (y, tapped, jump) = list(cx, &words, &rows, here, y, covered, bar_h);
-    let act = tapped.map(|i| match doc.toc.get(i) {
-        // The one you are in: where you stopped in it, not its heading.
-        Some(e) if here != Some(i) => Act::Book(Some(crate::shelf::Place { section: e.section, block: e.block, byte: 0 })),
-        _ => Act::Book(None),
+    // A book's contents stay in the book's order: entries sit under one another.
+    let (y, hit) = list(cx, &words, &rows, here, None, y, covered, bar_h);
+    let act = hit.map(|h| match h {
+        Hit::Row(i) => match doc.toc.get(i) {
+            // The one you are in: where you stopped in it, not its heading.
+            Some(e) if here != Some(i) => Act::Book(Some(crate::shelf::Place { section: e.section, block: e.block, byte: 0 })),
+            _ => Act::Book(None),
+        },
+        Hit::Jump(to) => Act::Jump(to),
+        Hit::Flip => Act::Flip,
     });
-    (y, act.or(jump.map(Act::Jump)))
+    (y, act)
+}
+
+// Your place, found from the comic.
+
+/// Paragraphs of a chapter's opening the finder shows.
+const FIND_PARAS: usize = 4;
+/// A chapter the server was already fetching is asked for again after this long.
+const FIND_AGAIN_NS: u64 = 3_000_000_000;
+/// Lines of the opening shown.
+const FIND_LINES: usize = 7;
+
+/// Finding where the comic has got to in its novel (the owner, 2026-12-10: "a way for the novels
+/// to know where you're at based on the comics so I can pick up right where I left off").
+/// Nothing says which novel chapter a comic chapter was drawn from, and a comic's chapters are
+/// pictures, so Leaf asks: it shows how a chapter opens, and you say whether the comic has been
+/// there. Each answer halves what is left, so a novel of 500 chapters takes nine. The place
+/// found is where the novel is read on from, every chapter before it marked read.
+pub struct Find {
+    pub series: i64,
+    /// The first chapter the comic has not reached lies in `lo..=hi` (`hi` at the count: the
+    /// comic is past the novel's end).
+    lo: u32,
+    hi: u32,
+    /// The ranges before each answer, to take one back.
+    past: Vec<(u32, u32)>,
+    /// The chapter asked for and not answered yet.
+    asked: Option<u32>,
+    /// A chapter's opening (its number, its first paragraphs), or why it didn't come.
+    shown: Option<(u32, Result<Vec<String>, String>)>,
+    again_ns: u64,
+}
+
+impl Find {
+    pub fn new(series: i64, chapters: u32) -> Find {
+        Find { series, lo: 0, hi: chapters, past: Vec::new(), asked: None, shown: None, again_ns: 0 }
+    }
+
+    /// The chapter to ask about next; None once the place is found.
+    pub fn probe(&self) -> Option<u32> {
+        (self.lo < self.hi).then(|| self.lo + (self.hi - self.lo) / 2)
+    }
+
+    /// The comic has been through the chapter asked about (`read`), or hasn't got there.
+    pub fn answer(&mut self, read: bool) {
+        let Some(mid) = self.probe() else { return };
+        self.past.push((self.lo, self.hi));
+        if read {
+            self.lo = mid + 1;
+        } else {
+            self.hi = mid;
+        }
+    }
+
+    /// Take the last answer back. False when there is none.
+    pub fn back(&mut self) -> bool {
+        match self.past.pop() {
+            Some((lo, hi)) => {
+                (self.lo, self.hi) = (lo, hi);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The place, once found: the first chapter the comic has not reached (the count: none).
+    pub fn found(&self) -> Option<u32> {
+        (self.lo == self.hi).then_some(self.lo)
+    }
+
+    /// Questions left, at most.
+    pub fn left(&self) -> u32 {
+        let n = self.hi - self.lo + 1;
+        n.next_power_of_two().trailing_zeros()
+    }
+
+    /// The chapter asked about is shown (its opening came, or why it didn't).
+    pub fn ready(&self) -> bool {
+        self.probe().is_some_and(|n| self.shown.as_ref().is_some_and(|s| s.0 == n))
+    }
+
+    /// Made-up text for a shot.
+    pub fn show(&mut self, paras: Vec<String>) {
+        if let Some(n) = self.probe() {
+            self.shown = Some((n, Ok(paras)));
+        }
+    }
+}
+
+/// Start finding the place in a series' novel (one the server keeps, with chapters listed).
+pub fn find_start(app: &mut App, series: i64) {
+    let Some(n) = app.novels.of(series).map(|d| d.chapters.len() as u32).filter(|n| *n > 0) else { return };
+    app.novels.find = Some(Find::new(series, n));
+}
+
+/// Once a frame: the chapter the finder asks about is asked of the server (or read from this
+/// phone), one at a time. It is the phone waiting, so it is fetched at once, within the site's
+/// budget; a chapter is kept for good, so none is fetched twice.
+fn tick_find(app: &mut App) {
+    let now = app.now_ns;
+    let Some(f) = app.novels.find.as_ref() else { return };
+    let (series, Some(n)) = (f.series, f.probe()) else { return };
+    if f.asked.is_some() || f.shown.as_ref().is_some_and(|s| s.0 == n) {
+        return;
+    }
+    if now < f.again_ns {
+        let at = f.again_ns;
+        app.wake_at(at);
+        return;
+    }
+    let Some(key) = app.novels.of(series).and_then(|d| d.chapters.get(n as usize)).map(|c| c.key.clone()) else {
+        // The list changed under it: nothing to ask about.
+        app.novels.find = None;
+        return;
+    };
+    if let Some(f) = app.novels.find.as_mut() {
+        f.asked = Some(n);
+        f.shown = None;
+    }
+    app.ask(Job::NovelText(series, n, key, true));
+}
+
+/// What the finder's sheet asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FindAct {
+    Read,
+    NotYet,
+    Back,
+    Retry,
+    Close,
+    /// Read on from this chapter (the count: the comic is past the end, all of it is read).
+    Start(u32),
+}
+
+/// The finder's sheet, over the series' page: a chapter's name and how it opens, with "Not yet"
+/// and "Yes" under it; once found, the place and "Start here".
+pub fn find_sheet(cx: &mut kit::Ctx, f: &Find, d: &NovelDetail, now_ns: u64) -> Option<FindAct> {
+    let x = PAD + 4.0;
+    let w = WIDTH - 2.0 * x;
+    let body_t = Text::new(ty::UI, t::INK2).line(1.45);
+    let name_t = Text::new(ty::BODY, t::INK).semi();
+    let body_h = FIND_LINES as f32 * body_t.lh();
+    let (top, outside) = kit::sheet(cx, 76.0 + 6.0 + name_t.lh() + 8.0 + body_h + 20.0 + 48.0 + 18.0);
+    if outside {
+        return Some(FindAct::Close);
+    }
+    let title_t = Text::new(ty::SECTION, t::INK).semi();
+    let sub_t = Text::new(ty::CAPTION, t::INK3);
+    let ny = top + 76.0 + 6.0;
+    let by = ny + name_t.lh() + 8.0;
+    let ky = by + body_h + 20.0;
+    let bw = (w - 10.0) / 2.0;
+    let count = d.chapters.len() as u32;
+    let mut out = None;
+    // An answer can be taken back, from either state.
+    let back = !f.past.is_empty();
+    let mut title_w = w;
+    if back {
+        let (pw, tapped) = kit::pill(cx, x + w, top + 20.0, "Back one", false);
+        title_w -= pw + 10.0;
+        if tapped {
+            out = Some(FindAct::Back);
+        }
+    }
+    if let Some(at) = f.found() {
+        cx.c.text_fit("Your place", x, top + 26.0, title_w, title_t);
+        cx.c.text_fit("Where the comic has got to in its novel", x, top + 50.0, w, sub_t);
+        let (name, words) = match d.chapters.get(at as usize) {
+            Some(c) if at == 0 => (c.name.as_str(), "The comic hasn't got past how the novel opens. It starts from its first chapter.".to_string()),
+            Some(c) => (c.name.as_str(), format!("The novel goes on from here. The {} before it {} marked read.", crate::logic::chapters_words(at as usize), if at == 1 { "is" } else { "are" })),
+            None => ("Past the last chapter", format!("The comic has been through all {} of the novel. They are marked read.", crate::logic::chapters_words(count as usize))),
+        };
+        cx.c.text_fit(name, x, ny, w, name_t);
+        cx.c.para(&words, x, by, w, body_t, FIND_LINES);
+        if kit::plain(cx, x, ky, bw, 48.0, "Not now", None) {
+            out = Some(FindAct::Close);
+        }
+        if kit::primary(cx, x + bw + 10.0, ky, bw, 48.0, if at < count { "Start here" } else { "Mark all read" }, None) {
+            out = Some(FindAct::Start(at));
+        }
+    } else if let Some(n) = f.probe() {
+        cx.c.text_fit("Has the comic got this far?", x, top + 26.0, title_w, title_t);
+        let left = f.left();
+        let sub = if left <= 1 { "The last one".to_string() } else { format!("{left} more at most, and your place is found") };
+        cx.c.text_fit(&sub, x, top + 50.0, w, sub_t);
+        let name = d.chapters.get(n as usize).map_or("", |c| c.name.as_str());
+        cx.c.text_fit(name, x, ny, w, name_t);
+        let mut answer = true;
+        match f.shown.as_ref().filter(|s| s.0 == n) {
+            Some((_, Ok(paras))) => {
+                let text = paras.join(" ");
+                cx.c.para(&text, x, by, w, body_t, FIND_LINES);
+            }
+            Some((_, Err(e))) => {
+                answer = false;
+                let h = cx.c.para(e, x, by, w, body_t.color(t::WARN), 3);
+                if kit::plain(cx, x, by + h + 12.0, 120.0, 40.0, "Try again", None) {
+                    out = Some(FindAct::Retry);
+                }
+            }
+            // On its way: quiet bars where its lines will be, and a mark turning by the name.
+            None => {
+                answer = false;
+                for i in 0..4 {
+                    cx.c.rect(x, by + 4.0 + i as f32 * body_t.lh(), w * (0.96 - 0.14 * i as f32), 11.0, 4.0, t::S2);
+                }
+                let turn = (now_ns as f64 / 1e9 * 0.9).fract() as f32;
+                let nw = cx.c.measure(name, name_t).min(w - 22.0);
+                cx.c.arc(x + nw + 14.0, ny + name_t.lh() / 2.0, 5.0, 2.0, turn, turn + 0.7, t::INK3, false);
+            }
+        }
+        // Both keys are answers: neither is the filled one.
+        if answer {
+            if kit::plain(cx, x, ky, bw, 48.0, "Not yet", None) {
+                out = Some(FindAct::NotYet);
+            }
+            if kit::plain(cx, x + bw + 10.0, ky, bw, 48.0, "Yes", None) {
+                out = Some(FindAct::Read);
+            }
+        } else {
+            for (i, words) in ["Not yet", "Yes"].iter().enumerate() {
+                let kx = x + i as f32 * (bw + 10.0);
+                cx.c.rect(kx, ky, bw, 48.0, t::KEY_R, t::S1.mix(t::S2, 0.5));
+                let kt = Text::new(ty::BODY, t::INK3).semi().center();
+                cx.c.text(words, kx + bw / 2.0, ky + (48.0 - kt.lh()) / 2.0, kt);
+            }
+        }
+    }
+    cx.ui.tap = None;
+    out
+}
+
+/// The finder's sheet was answered.
+pub fn find_act(app: &mut App, act: FindAct) {
+    let Some(f) = app.novels.find.as_mut() else { return };
+    let series = f.series;
+    match act {
+        FindAct::Read => f.answer(true),
+        FindAct::NotYet => f.answer(false),
+        FindAct::Back => {
+            f.back();
+        }
+        FindAct::Retry => {
+            f.shown = None;
+            f.again_ns = 0;
+        }
+        FindAct::Close => app.novels.find = None,
+        FindAct::Start(n) => {
+            app.novels.find = None;
+            start_at(app, series, n);
+        }
+    }
+}
+
+/// Read a series' novel on from chapter `n`: every chapter before it is read, none from it on,
+/// and the place is its start. `n` at the count: all of it is read. Said to the server at once.
+pub fn start_at(app: &mut App, series: i64, n: u32) {
+    let now_ms = crate::shelf::now_ms();
+    let nv = &mut app.novels;
+    let Some(d) = nv.detail.get_mut(&series).and_then(|l| l.data.as_mut()) else { return };
+    let count = d.chapters.len() as u32;
+    if count == 0 {
+        return;
+    }
+    let (mut read, mut unread) = (Vec::new(), Vec::new());
+    for (i, c) in d.chapters.iter_mut().enumerate() {
+        let before = (i as u32) < n;
+        if before && !c.read {
+            read.push(i as u32);
+        } else if !before && c.read {
+            unread.push(i as u32);
+        }
+        c.read = before;
+    }
+    let place = NovelPlace { chapter: n.min(count - 1), block: 0, byte: 0, at: now_ms };
+    d.place = Some(place);
+    let l = nv.local.entry(series).or_default();
+    l.place = Some(place);
+    // What the server has not heard of yet, of the chapters before the place.
+    l.read.retain(|x| *x < n);
+    for r in &read {
+        if !l.read.contains(r) {
+            l.read.push(*r);
+        }
+    }
+    let p = NovelProgress { place: Some(place), read: l.read.clone(), unread };
+    nv.count(series);
+    nv.keep_local(&app.data, series);
+    app.ask(Job::NovelProgress(series, p));
+    if n < count {
+        open(app, series, n);
+    } else {
+        app.toast(&format!("All {} marked read", crate::logic::chapters_words(count as usize)));
+    }
 }
 
 // Your own book as a series' novel.
@@ -1298,6 +1676,35 @@ mod tests {
     fn detail(n: u32, read: u32) -> NovelDetail {
         let chapters = (0..n).map(|i| NovelChapter { n: i, key: format!("c{i}"), name: format!("Chapter {}: Name", i + 1), read: i < read, kept: false }).collect();
         NovelDetail { series: 7, title: "Ash and Ivory".into(), author: None, status: "completed".into(), chapters, place: None }
+    }
+
+    #[test]
+    fn the_finder_halves_its_way_to_any_place_and_takes_an_answer_back() {
+        for n in [1u32, 2, 7, 40, 535] {
+            let most = (n + 1).next_power_of_two().trailing_zeros();
+            assert_eq!(Find::new(7, n).left(), most);
+            // Wherever the comic has got to (`n`: past the novel's end), it is found within that.
+            for place in 0..=n {
+                let mut f = Find::new(7, n);
+                let mut asked = 0;
+                while let Some(p) = f.probe() {
+                    assert!(p < n, "only chapters the novel has are asked about");
+                    f.answer(p < place);
+                    asked += 1;
+                    assert!(f.left() <= most - asked.min(most), "each answer leaves fewer to ask");
+                }
+                assert_eq!(f.found(), Some(place), "{n} chapters, the comic at {place}");
+                assert!(asked <= most);
+            }
+        }
+        assert_eq!(Find::new(7, 535).left(), 10, "a long novel takes ten at most");
+        let mut f = Find::new(7, 40);
+        assert!(!f.back(), "nothing answered yet");
+        let first = f.probe();
+        f.answer(true);
+        assert_ne!(f.probe(), first);
+        assert!(f.back());
+        assert_eq!(f.probe(), first, "an answer taken back asks the same chapter again");
     }
 
     #[test]
