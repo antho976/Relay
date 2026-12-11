@@ -1699,6 +1699,52 @@ fn the_end_of_the_newest_chapter_offers_the_series_nearest_its_end_and_opens_it(
 }
 
 #[test]
+fn a_series_read_to_its_end_is_counted_at_once_and_not_offered_back_as_a_chapter_left() {
+    let (mut app, mut t, dir) = app_with("next-up-read", 8, 2340.0);
+    app.shot = false;
+    // Series 1 and 7 each have their last chapter left (progress that came with them); the rest six.
+    let mut d = comic(1, &[2, 2]);
+    d.chapters[0].read = true;
+    measure(&mut app, &d);
+    let mut next = comic(7, &[2; 10]);
+    for c in &mut next.chapters {
+        c.id += 7000;
+        c.read = c.number <= 9.0;
+    }
+    measure(&mut app, &next);
+    if let Some(l) = &mut app.library.data {
+        l[0].bell = true;
+        (l[0].chapters, l[0].read_upto, l[0].unread, l[0].latest, l[0].last_read_at) = (2, Some(1.0), 1, Some(2.0), 0);
+        let s = l.iter_mut().find(|s| s.id == 7).unwrap();
+        (s.read_upto, s.unread) = (Some(9.0), 1);
+    }
+    d.series = app.library.data.as_ref().unwrap()[0].clone();
+    app.series.insert(1, loaded(d.clone()));
+    app.series.insert(7, loaded(next));
+    app.open_chapter(&d, 1, 0);
+    assert_eq!(reader(&app).next_up.as_ref().map(|(s, n)| (s.id, *n)), Some((7, 1)));
+    step(&mut app, &mut t);
+    scroll(&mut app, &mut t, 1e5);
+    assert!(app.reported.iter().any(|(c, p)| *c == 1002 && p.done), "read to its end: {:?}", app.reported);
+    // Next up's row: the other series opens, and the one just finished is counted before the
+    // server says anything (there is none here).
+    let h = app.canvas.h;
+    tap(&mut app, &mut t, WIDTH / 2.0, h - 352.0 + 268.0);
+    assert_eq!(reader(&app).series, 7);
+    let one = app.library.data.as_ref().unwrap()[0].clone();
+    assert_eq!((one.unread, one.read_upto), (0, Some(2.0)), "nothing left of it");
+    assert!(one.last_read_at > 0, "and it was read here now");
+    assert_eq!(crate::logic::left_to_read(&one), 0);
+    assert_eq!(app.series[&1].data.as_ref().unwrap().series.unread, 0, "its page says the same");
+    let offered = reader(&app).next_up.as_ref().map(|(s, n)| (s.id, *n));
+    assert!(offered.is_some_and(|(id, n)| id != 1 && n == 6), "not offered back as a chapter left: {offered:?}");
+    // Closed and counted once: leaving the reader takes nothing more off.
+    app.pop();
+    assert_eq!(app.library.data.as_ref().unwrap()[0].unread, 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn the_end_of_the_newest_chapter_offers_the_bell_says_when_the_next_comes_and_shows_paid_chapters() {
     let (mut app, mut t, dir) = app("end-extras");
     let d = comic(1, &[2, 2]);

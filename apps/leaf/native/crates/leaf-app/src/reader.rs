@@ -593,6 +593,15 @@ impl Reader {
         self.pos = p;
     }
 
+    /// Next up as the library has it now: another series' chapters are asked for anew when the
+    /// end comes near.
+    pub fn set_next_up(&mut self, next: Option<(leaf_proto::Series, u32)>) {
+        if self.next_up.as_ref().map(|(s, _)| s.id) != next.as_ref().map(|(s, _)| s.id) {
+            self.next_asked = false;
+        }
+        self.next_up = next;
+    }
+
     /// What the reader last told (or holds back to tell) the server of each chapter.
     pub fn places(&self) -> Vec<(i64, Progress)> {
         self.chapters.iter().filter_map(|c| self.gate.place(c.id).map(|p| (c.id, p))).collect()

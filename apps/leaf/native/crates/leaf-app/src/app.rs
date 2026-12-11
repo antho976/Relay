@@ -944,16 +944,10 @@ impl App {
             r.restore(index.min(d.chapters.len().saturating_sub(1)), p);
         }
         r.speed = self.speed_of(d.series.id);
-        if let Some(list) = &self.library.data {
-            let downloaded = self.saver.series_ids();
-            // Your own Next up list says what comes next; with none, the series nearest caught up.
-            // Each in the order asked of it: the list's own key, Settings › Reading for the rest.
-            let taste = self.taste();
-            r.next_up = logic::next_listed(self.lists.data.as_deref().unwrap_or(&[]), list, d.series.id, |l| self.list_order(l), &taste)
-                .or_else(|| logic::next_up(list, d.series.id, |s| logic::in_space(s, downloaded.contains(&s.id)), self.prefs.next_up, &taste))
-                .map(|(s, n)| (s.clone(), n));
-        }
+        // The reader before this one closes first: what it just finished is counted before Next
+        // up is worked out, so the series you came from is not offered back as still to read.
         self.close_reader();
+        r.next_up = self.next_up_for(d.series.id);
         let series = r.series;
         self.reader = Some(r);
         self.immersive(true);
@@ -965,6 +959,38 @@ impl App {
             self.shown();
         } else {
             self.push(Route::Reader);
+        }
+    }
+
+    /// What the end of `current`'s newest chapter offers next, from the library as it is now: your
+    /// own Next up list says; with none, the series nearest caught up. Each in the order asked of
+    /// it: the list's own key, Settings › Reading for the rest.
+    fn next_up_for(&self, current: i64) -> Option<(leaf_proto::Series, u32)> {
+        let list = self.library.data.as_ref()?;
+        let downloaded = self.saver.series_ids();
+        let taste = self.taste();
+        logic::next_listed(self.lists.data.as_deref().unwrap_or(&[]), list, current, |l| self.list_order(l), &taste)
+            .or_else(|| logic::next_up(list, current, |s| logic::in_space(s, downloaded.contains(&s.id)), self.prefs.next_up, &taste))
+            .map(|(s, n)| (s.clone(), n))
+    }
+
+    /// Chapters the reader just finished, counted in the series' own row at once (the owner,
+    /// 2026-12-11: a series read to its end was still offered as "1 chapter left"): the library
+    /// said so until the server answered, and the next reader's Next up read it meanwhile. Call
+    /// before the chapters are shown read ([`App::mark_read`]): only ones unread until now count.
+    fn count_read(&mut self, series: i64, done: &[i64]) {
+        let Some(d) = self.series.get_mut(&series).and_then(|l| l.data.as_mut()) else { return };
+        let fresh: Vec<f64> = d.chapters.iter().filter(|c| !c.read && done.contains(&c.id)).map(|c| c.number).collect();
+        let Some(top) = fresh.iter().copied().reduce(f64::max) else { return };
+        let now = crate::shelf::now_ms();
+        let count = |s: &mut leaf_proto::Series| {
+            s.unread = s.unread.saturating_sub(fresh.len() as u32);
+            s.read_upto = Some(s.read_upto.map_or(top, |r| r.max(top)));
+            s.last_read_at = s.last_read_at.max(now);
+        };
+        count(&mut d.series);
+        if let Some(s) = self.library.data.as_mut().and_then(|l| l.iter_mut().find(|s| s.id == series)) {
+            count(s);
         }
     }
 
@@ -1969,6 +1995,14 @@ impl App {
                                 l.error = None;
                                 l.loading = false;
                                 self.settle_lists();
+                                // The reader's Next up was worked out as it opened: from what
+                                // the server says now, so it never offers what is read since.
+                                if let Some(series) = self.reader.as_ref().filter(|r| r.local.is_none()).map(|r| r.series) {
+                                    let next = self.next_up_for(series);
+                                    if let Some(r) = &mut self.reader {
+                                        r.set_next_up(next);
+                                    }
+                                }
                             }
                         }
                         Err(f) => {
@@ -2919,6 +2953,8 @@ impl App {
             self.immersive(false);
             // What was read shows as read on the pages under it at once, before the server answers
             // (and when it can't: reading offline).
+            let done: Vec<i64> = r.places().into_iter().filter(|(_, p)| p.done).map(|(c, _)| c).collect();
+            self.count_read(r.series, &done);
             for (chapter, p) in r.places() {
                 if p.done {
                     self.mark_read(chapter, true);

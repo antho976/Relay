@@ -152,6 +152,10 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   and Continue rather than "Not started"; then caught up; then not started (`logic::recent_key`).
 - Next up (2026-11-25): under the end of the newest chapter, the series in My space with the
   fewest chapters left (not On hold, Dropped or Done), opened where you are (`logic::next_up`).
+  It is worked out from the library as it is when the reader opens and again when the server's
+  library arrives (`App::next_up_for`), and chapters the reader finished are counted in the
+  series' own row as it closes (`App::count_read`), before the server answers: a series just
+  read to its end was offered back as "1 chapter left" (the owner, 2026-12-11).
 - Imported progress (2026-11-25): a series page with unread chapters below the furthest read shows
   "N chapters before X are unread · Mark read" (`logic::holes`); ⋯ → "I've read up to…" marks every
   chapter to N read and every one after unread (`ReadBefore::unread_after`).
