@@ -150,8 +150,16 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
 - Recent (2026-11-25): what was read here, last read first; then series partway through but never
   opened here (progress that came with them), fewest chapters left first, saying "2 chapters left"
   and Continue rather than "Not started"; then caught up; then not started (`logic::recent_key`).
+  A completed or cancelled series read to its end never says "Caught up" (nothing more is
+  coming): "All 177 chapters" under "Read" (`logic::over`; the owner, 2026-12-11). On hiatus
+  it is still caught up. The reader's end says "That's the last chapter, 177" and "The series
+  is completed." for one, not "the latest" and that new ones arrive, and offers no bell.
 - Next up (2026-11-25): under the end of the newest chapter, the series in My space with the
   fewest chapters left (not On hold, Dropped or Done), opened where you are (`logic::next_up`).
+  It is worked out from the library as it is when the reader opens and again when the server's
+  library arrives (`App::next_up_for`), and chapters the reader finished are counted in the
+  series' own row as it closes (`App::count_read`), before the server answers: a series just
+  read to its end was offered back as "1 chapter left" (the owner, 2026-12-11).
 - Imported progress (2026-11-25): a series page with unread chapters below the furthest read shows
   "N chapters before X are unread · Mark read" (`logic::holes`); ⋯ → "I've read up to…" marks every
   chapter to N read and every one after unread (`ReadBefore::unread_after`).
@@ -194,8 +202,14 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   once, the pick's cover stands in for the entry's, and the chapters fill in as the server answers.
   The server asks for Top picks' pages (and the first six of each Because rail) as it makes the
   day's picks, in the background lane, and keeps them a day (`warm_previews`, `WARM_KEEP_MS`).
-- Your stars (2026-11-25): a series' readings line ends with "You gave 4" or "Rate"; a tap opens
-  the sheet (`POST /v1/series/{id}/rating`, kept as `stars:{id}` on the server). Picks weigh a
+- Your rating is three thumbs (the owner, 2026-12-10: "the thumbs up like Netflix"; it was five
+  stars): Not for me, I like this, Love this, in a row on the sheet (`series::thumbs_sheet`,
+  `logic::Thumb`); a tap on the one given takes it back. The thumb given bounces where it is (a
+  swell, a dip, a ring going out; `thumb_bounce`, 620 ms) with a haptic tick, then the sheet
+  closes itself; the rating is sent on the tap, not after the bounce. The server is unchanged and still keeps
+  stars, so a thumb is sent as 1, 4 or 5 and stars given before read as the nearest thumb.
+- Your stars (2026-11-25): a series' readings line ends with your thumb ("You like it") or
+  "Rate"; a tap opens the sheet (`POST /v1/series/{id}/rating`, `stars:{id}` on the server). Picks weigh a
   series by them (`recs::weight`: 1–2 stars point nowhere and lead no rail, 4 counts 1.4, 5
   counts 2), and "Because you finished X" is the series finished last (`recs::recent`), from the
   same AniList answer and within the same daily search allowance: no request more.
@@ -224,10 +238,10 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
 - Your lists (the owner, 2026-11-26: "a wait list for the next series"; `lists.rs`, server
   `lists.rs`, `GET`/`POST /v1/lists` with the whole set, `leaf_proto::tidy_lists`): a name and
   series in your order. My space has a fifth tab, Lists, with every list, on Home or not; a list
-  put on Home is a rail of its own under Continue reading (its name opens it, a long press offers
-  Remove from Home). A series' ⋯ has "Add to list…"; a preview's ⋯ is that alone (it is added to
+  put on Home is a rail of its own under Continue reading (its name opens it, a long press opens
+  its edit sheet). A series' ⋯ has "Add to list…"; a preview's ⋯ is that alone (it is added to
   the library first, nothing more). A list's page: Add series (a picker of your library), a long
-  press for Move to top / Remove, ⋯ for Home, Rename, Delete. The sheets are drawn over any page
+  press for Move to top / Remove, ⋯ for Order, Home, Rename, Delete. The sheets are drawn over any page
   (`lists::draw_sheet`, as the update sheet). A merge carries a series' place on lists over; a
   series removed leaves them. The five tab names shrink a step only when they don't fit.
 - List kinds (the owner, 2026-12-10: "a next up where when you read a chapter or two it gets
@@ -246,6 +260,34 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   Lists tab. The reader's end offers your Next up list's first series before the old rule
   (`logic::next_listed`). A kind a newer build made reads as `Unknown` and behaves as plain: an
   unknown kind must never cost the lists.
+- A list's order and its edit sheet (the owner, 2026-12-10; `logic::Order`, `lists::Sheet::Edit`
+  and `Sheet::Order`): every list shows in Your order (the rule's own, for one that fills
+  itself), Most likely to like, Most chapters unread or Fewest chapters unread, from the key by
+  the count on its page (as Following's sort) or its edit sheet. One order per list, the same
+  on its page, in My space and on its Home rail; kept on this phone (`list_orders` in the
+  config, as the chapter order keys are), never sent, and your own order is never lost under
+  it. By chapters unread, a series with nothing left goes last either way. "Most likely to
+  like" is `logic::Taste`: your thumb for the series first, then how its genres have gone for
+  you (thumbs, how far you read each, dropped ones against), from the library alone. While
+  another order shows, a series held offers Remove only (Move to top would change nothing you
+  could see). A list held, in My space's Lists or by its name on Home, opens the edit sheet:
+  Open list, Add series, Order, Home, Rename, Kind, and Delete apart in the danger ink. Add
+  series is the list's last row (a plus where a cover would be), not a pill beside the count.
+  The reader's Next up reads your Next up list in its order; with no such list, Settings ›
+  Reading › Next up chooses Fewest unread (as it always was), Most unread or Likely to like
+  (`ReadPrefs::next_up`).
+- Completed, On hiatus and Cancelled are said wherever a comic is seen or chosen (the owner,
+  2026-12-10; `logic::ended_word`): a tag on the cover's lower left where covers are 88 or
+  more (`kit::ended_tag`: My space's rows, a list's rows, Home's rails, picks' rails), words
+  after the line where they are smaller (Search, the list picker, Updates, the reader's Next
+  up). Ongoing is not said: it is the usual case. Search results from sources carry no status
+  (`Candidate` has none), so they say nothing.
+- Readers also like (2026-12-10): six picks, two rows (`series::ALSO_SHOWN`); the answer is
+  kept on the phone six hours (`net::ALSO_FRESH_MS`, `also/<id>.json`; an older copy still
+  answers when the server doesn't) and let go of when a pick is followed or hidden. A series
+  page left for a page opened from it keeps the tab it showed (`App::tabs_left`): Back from a
+  pick, the reader or its Downloads returns to that tab, while a page opened afresh starts on
+  Chapters.
 - The progress line glides (the owner, 2026-12-10: "instead of skipping to pages from pages it
   could drag down fast"; `reader::Scrub`): the finger asks for a place in pages and parts of a
   page, the strip eases to it (`SCRUB_EASE`) and finishes the glide when let go. In pages, not
@@ -275,8 +317,12 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   and calls `App::sweep_rows` after `page_end`; `flows.rs` tests each list.
 - Long presses are timed on the frames' clock (`Ui::begin_frame` stamps the touch), so tests pass
   time in rather than sleep.
-- The app asks for a newer build when it opens and whenever it comes back to the front, at most
-  every 15 minutes (`update::due`); Later still hides that build for a day (2026-11-23).
+- The app asks for a newer build every time it opens (the time of the last ask is not kept
+  between runs) and whenever it comes back to the front, at most once a minute (`update::due`;
+  it was 15 minutes, and the owner reopened Leaf after a publish and saw nothing, 2026-12-10).
+  Settings ends with "Check for updates" under the build (`update::check_now`): it asks at once,
+  offers a build put off with Later again, and says "You have the newest Leaf" or why the server
+  didn't answer; asks the app makes by itself stay silent. Later still hides a build for a day.
 - Webtoon (2026-11-23): a series' paid row ("Chapters 9–23 are on Webtoon (paid)") is cut at send
   time to what the series has (`webtoon::still_paid`), so a chapter another source brings drops out
   of it at once; each Webtoon list page is read at most once a day (`wt:{url}`). A search result
@@ -375,6 +421,19 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
     asks through reqwest and nothing else in the server does (2026-12-10, the owner: "try to make
     it work"). Speaking the protocol is all that was done: a challenge page is still an error
     that pauses the line, never something to solve or route around (no FlareSolverr here).
+  - Its chapters list oldest first, with the comic's own order key by the count ("Oldest ⇅",
+    kept per series in `novel_newest`; the owner, 2026-12-10). A book's contents keep the book's
+    order.
+  - Your place from the comic (the owner, 2026-12-10: "a way for the novels to know where you're
+    at based on the comics"; `novel::Find`): nothing says which novel chapter a comic chapter was
+    drawn from, so Leaf asks. The sheet shows how a chapter opens and you answer Not yet or Yes;
+    each answer halves what is left (ten at most for 535 chapters), "Back one" takes an answer
+    back, and Start here marks every chapter before the place read, takes back any read after
+    it, and opens it (`start_at`). From the series' ⋯ ("Find my place in its novel") and from a
+    row over the Novel tab's list while the novel isn't begun and the comic is. Each chapter
+    asked about is fetched at once through the same budget as any chapter and kept for good; one
+    on this phone is read here and asks nothing (`Job::NovelText` reads the phone's file first).
+    Don't guess the place from chapter counts: the two don't keep pace.
   - Your own copy (the owner, 2026-12-10: "I want both"): a book on the shelf can stand as a
     series' novel (`Novels::books`, `novel_books` in the phone's config; "Use a book from your
     shelf" on the search for a series' novel). The tab is then the book's contents and the book

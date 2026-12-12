@@ -49,8 +49,10 @@ pub enum Sheet {
     Menu(i64),
     /// Delete this list?
     Delete(i64),
-    /// A list's rail on Home, held: open it, or take it off Home.
-    Home(i64),
+    /// A list held (its row in My space, its name on Home): everything to change of it.
+    Edit(i64),
+    /// The order a list shows its series in.
+    Order(i64),
     /// A series on a list, held (list, series).
     Row(i64, i64),
     /// Which kind: of a new list (with a series to put on it), or of list `of`, changed.
@@ -76,6 +78,10 @@ const NAME_FIELD: &str = "list-name";
 const ROW_H: f32 = crate::space::ROW_H;
 /// A row of the picker.
 const PICK_H: f32 = 64.0;
+/// "Add series", the last row of a list you fill.
+const ADD_H: f32 = 60.0;
+/// A row of the edit sheet.
+const EDIT_H: f32 = 50.0;
 
 /// A kind's name and what it does, as the kind sheet says them.
 pub fn kind_words(kind: ListKind) -> (&'static str, &'static str) {
@@ -156,6 +162,11 @@ pub fn series_of<'a>(l: &List, library: &'a [Series]) -> Vec<&'a Series> {
     leaf_proto::list_series(l, library).iter().filter_map(|id| library.iter().find(|s| s.id == *id)).collect()
 }
 
+/// [`series_of`] in the order asked of the list ([`logic::Order`], kept on this phone).
+pub fn in_order<'a>(l: &List, library: &'a [Series], orders: &HashMap<i64, logic::Order>, taste: &logic::Taste) -> Vec<&'a Series> {
+    logic::ordered(series_of(l, library), orders.get(&l.id).copied().unwrap_or_default(), taste)
+}
+
 /// What a list that fills itself says when it holds nothing.
 fn empty_words(kind: ListKind) -> &'static str {
     match kind {
@@ -217,14 +228,28 @@ pub enum TabAct {
     Open(i64),
     Home(i64, bool),
     New,
+    /// A list held: its edit sheet.
+    Edit(i64),
+}
+
+/// What the Lists tab draws from.
+pub struct TabOf<'a> {
+    pub lists: Loaded<'a>,
+    pub library: &'a [Series],
+    pub orders: &'a HashMap<i64, logic::Order>,
+    pub taste: &'a logic::Taste,
+    /// A sheet is over the page: nothing under it is held.
+    pub covered: bool,
 }
 
 /// My space's Lists tab, from `y`: how many, New list, then a row per list (its covers, name, how
-/// many and whether on Home, the first titles, and On Home at the right). Returns where it ends.
-#[allow(clippy::too_many_arguments)]
-pub fn tab(cx: &mut Ctx, im: &mut crate::images::Images, lists: &Loaded, library: &[Series], query: &str, mut y: f32, now: u64, act: &mut Option<TabAct>) -> f32 {
+/// many and whether on Home, the first titles, and On Home at the right); a list held opens its
+/// edit sheet. Returns where it ends.
+pub fn tab(cx: &mut Ctx, im: &mut crate::images::Images, of: &TabOf, query: &str, mut y: f32, now: u64, act: &mut Option<TabAct>) -> f32 {
+    let (lists, library) = (&of.lists, of.library);
     let x0 = PAD;
     let w = WIDTH - 2.0 * PAD;
+    let held_at = if of.covered { None } else { cx.ui.resting(now).filter(|(_, ns)| *ns >= crate::series::LONG_PRESS_NS).map(|(p, _)| p) };
     let all = lists.0.unwrap_or(&[]);
     let shown: Vec<&List> = all.iter().filter(|l| logic::title_matches(&l.name, query) || series_of(l, library).iter().any(|s| logic::title_matches(&s.title, query))).collect();
     y += 10.0;
@@ -259,7 +284,7 @@ pub fn tab(cx: &mut Ctx, im: &mut crate::images::Images, lists: &Loaded, library
     }
     let rh = ROW_H;
     for l in shown {
-        let on = series_of(l, library);
+        let on = in_order(l, library, of.orders, of.taste);
         if cx.pressed(0.0, y, WIDTH, rh) {
             cx.c.rect(0.0, y, WIDTH, rh, 0.0, t::WASH);
         }
@@ -297,7 +322,10 @@ pub fn tab(cx: &mut Ctx, im: &mut crate::images::Images, lists: &Loaded, library
             "Nothing on it yet".to_string()
         };
         cx.c.text_fit(&titles, tx, ty0 + title_t.lh() + 3.0 + line_t.lh() + 2.0, tw, last_t);
-        if home_tap {
+        if held_on(held_at, y, rh, cx.c.dy) {
+            cx.ui.swallow();
+            *act = Some(TabAct::Edit(l.id));
+        } else if home_tap {
             *act = Some(TabAct::Home(l.id, !l.home));
         } else if cx.tap(0.0, y, WIDTH, rh) {
             *act = Some(TabAct::Open(l.id));
@@ -325,7 +353,9 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         return true;
     }
     let library: Vec<Series> = app.library.data.clone().unwrap_or_default();
-    let on: Vec<Series> = list.as_ref().map(|l| series_of(l, &library).into_iter().cloned().collect()).unwrap_or_default();
+    let order = app.list_order(id);
+    let taste = if order == logic::Order::Likely { app.taste() } else { logic::Taste::default() };
+    let on: Vec<Series> = list.as_ref().map(|l| logic::ordered(series_of(l, &library), order, &taste).into_iter().cloned().collect()).unwrap_or_default();
     let kind = list.as_ref().map_or(ListKind::Plain, |l| l.kind);
     let fills = kind.fills_itself();
     // A list you fill is short, and its rows say where you are from each series' chapters. One
@@ -347,15 +377,21 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let mut open: Option<i64> = None;
     let mut go: Option<i64> = None;
     let mut add = false;
+    let mut ask_order = false;
     let mut held_row: Option<i64> = None;
     let held_at = cx.ui.resting(now).filter(|(_, ns)| *ns >= crate::series::LONG_PRESS_NS).map(|(p, _)| p);
     if let Some(l) = &list {
         let head_h = 40.0;
         let ht = Text::new(ty::UI, t::INK2);
         cx.c.text(&count_words(on.len(), l.home), x0, y + (head_h - ht.lh()) / 2.0, ht);
-        if !on.is_empty() && !fills {
-            let (_, tapped) = kit::pill(&mut cx, WIDTH - PAD, y + (head_h - 32.0) / 2.0, "Add series", false);
-            add = tapped;
+        // Its order, at the line's right as Following's is: there is one once there are two.
+        if on.len() > 1 {
+            let words = order.short(fills);
+            let ot = Text::new(ty::UI, t::INK).medium().right();
+            let ow = cx.c.measure(words, ot);
+            cx.c.text(words, WIDTH - PAD - 22.0, y + (head_h - ot.lh()) / 2.0, ot);
+            cx.c.icon("chevron-down", WIDTH - PAD - 8.0, y + head_h / 2.0, 15.0, t::INK2);
+            ask_order = cx.tap(WIDTH - PAD - 30.0 - ow, y, ow + 30.0 + PAD, head_h);
         }
         y += head_h;
         // A list with a rule says it, once, under its count.
@@ -387,6 +423,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 cx.c.rect(0.0, y, WIDTH, rh, 0.0, t::WASH);
             }
             collage(&mut cx, &mut app.images, &[s.id], 0.0, y, rh, 0.0, now);
+            kit::ended_tag(cx.c, 0.0, y, rh, &s.status);
             let tx = rh + 14.0;
             let done = logic::finished(s, d);
             let key = if done {
@@ -414,6 +451,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 parts.extend(logic::status_word(&s.status));
                 parts.join(" · ")
             };
+
             cx.c.text_fit(&last, tx, ty0 + title_t.lh() + 3.0 + line_t.lh() + 2.0, tw, last_t);
             if !fills && held_on(held_at, y, rh, cx.c.dy) {
                 cx.ui.swallow();
@@ -424,6 +462,18 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 open = Some(s.id);
             }
             y += rh;
+        }
+        // Add series: the list's last row, a plus where a cover would be (it was a pill beside
+        // the count, which read as a second title key; the owner, 2026-12-10).
+        if !on.is_empty() && !fills {
+            if cx.pressed(0.0, y, WIDTH, ADD_H) {
+                cx.c.rect(0.0, y, WIDTH, ADD_H, 0.0, t::WASH);
+            }
+            cx.c.icon("plus", rh / 2.0, y + ADD_H / 2.0, 20.0, t::INK2);
+            let at = Text::new(ty::BODY, t::INK2).medium();
+            cx.c.text("Add series", rh + 14.0, y + (ADD_H - at.lh()) / 2.0, at);
+            add |= cx.tap(0.0, y, WIDTH, ADD_H);
+            y += ADD_H;
         }
     } else {
         y += 30.0;
@@ -447,6 +497,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         app.pop();
     } else if more {
         app.st.lists.sheet = Some(Sheet::Menu(id));
+    } else if ask_order {
+        app.st.lists.sheet = Some(Sheet::Order(id));
     } else if let Some(s) = held_row {
         app.st.lists.sheet = Some(Sheet::Row(id, s));
     } else if add {
@@ -513,7 +565,7 @@ pub fn draw_add(app: &mut App, id: i64, dt: f32) -> bool {
         let ty0 = y + (rh - title_t.lh() - 3.0 - line_t.lh()) / 2.0;
         cx.c.text_fit(&s.title, tx, ty0, tw, title_t);
         let d = app.series.get(&s.id).and_then(|l| l.data.as_ref());
-        cx.c.text_fit(&where_words(s, d), tx, ty0 + title_t.lh() + 3.0, tw, line_t);
+        cx.c.text_fit(&logic::and_ended(where_words(s, d), &s.status), tx, ty0 + title_t.lh() + 3.0, tw, line_t);
         if cx.tap(0.0, y, WIDTH, rh) {
             toggle = Some(s.id);
         }
@@ -571,7 +623,7 @@ pub enum RailAct {
     Sheet(Sheet),
 }
 
-/// A list on Home, from `y`: its name (a tap opens it, a long press offers Remove from Home), then
+/// A list on Home, from `y`: its name (a tap opens it, a long press opens its edit sheet), then
 /// its covers in a row as Continue reading's, each with where you are; an empty list keeps one
 /// cell, Add series. Returns its height.
 #[allow(clippy::too_many_arguments)]
@@ -595,7 +647,7 @@ pub fn rail(
     let hh = head_t.lh();
     if held_on(held_at, y - 10.0, hh + 20.0, cx.c.dy) {
         cx.ui.swallow();
-        *act = Some(RailAct::Sheet(Sheet::Home(l.id)));
+        *act = Some(RailAct::Sheet(Sheet::Edit(l.id)));
     } else if !covered && cx.tap(0.0, y - 10.0, WIDTH, hh + 20.0) {
         *act = Some(RailAct::Open(l.id));
     }
@@ -627,6 +679,7 @@ pub fn rail(
     for (s, words) in on {
         if x + side > -10.0 && x < WIDTH + 10.0 {
             collage(cx, im, &[s.id], x, y, side, COVER_R, now);
+            kit::ended_tag(cx.c, x, y, side, &s.status);
             if cx.pressed(x, y, side, cell_h) {
                 cx.c.rect(x, y, side, side, COVER_R, t::WASH);
             }
@@ -666,6 +719,7 @@ pub fn tab_act(app: &mut App, a: TabAct) {
         TabAct::Open(id) => app.push(Route::List(id)),
         TabAct::Home(id, on) => set_home(app, id, on),
         TabAct::New => ask_new(app, None),
+        TabAct::Edit(id) => app.st.lists.sheet = Some(Sheet::Edit(id)),
     }
 }
 
@@ -697,6 +751,8 @@ enum Out {
     NewOf(ListKind, Option<i64>),
     AskKind(i64),
     SetKind(i64, ListKind),
+    AskOrder(i64),
+    SetOrder(i64, logic::Order),
 }
 
 /// The sheet open, over the page (the page takes no tap meanwhile: [`crate::app`]).
@@ -792,11 +848,12 @@ pub fn draw_sheet(app: &mut App) {
             let mut cx = cx!(app);
             let top = cx.c.inset_top + 56.0;
             // A list that fills itself has nothing to add and no other kind to become.
-            let words: &[&str] = if fills { &[home_words, "Rename", "Delete list"] } else { &["Add series", home_words, "Rename", "Change kind", "Delete list"] };
+            let words: &[&str] = if fills { &["Order", home_words, "Rename", "Delete list"] } else { &["Add series", "Order", home_words, "Rename", "Change kind", "Delete list"] };
             match kit::menu(&mut cx, top, words) {
                 Some(i) if i < words.len() => {
                     out = Some(match words[i] {
                         "Add series" => Out::Add(*id),
+                        "Order" => Out::AskOrder(*id),
                         "Rename" => Out::Rename(*id),
                         "Change kind" => Out::AskKind(*id),
                         "Delete list" => Out::AskDelete(*id),
@@ -816,22 +873,91 @@ pub fn draw_sheet(app: &mut App) {
                 None => {}
             }
         }
-        Sheet::Home(id) => {
-            let name = name_of(*id);
+        Sheet::Edit(id) => {
+            let Some(l) = lists.iter().find(|l| l.id == *id) else {
+                app.st.lists.sheet = None;
+                return;
+            };
+            let fills = l.kind.fills_itself();
+            let order = app.list_order(*id);
+            let on_page = app.route() == &Route::List(*id);
+            let n = app.library.data.as_deref().map_or(l.series.len(), |lib| series_of(l, lib).len());
+            // Each row: its words, what it stands at (said at the right), what it does.
+            let mut rows: Vec<(&str, Option<&str>, Out)> = Vec::new();
+            if !on_page {
+                rows.push(("Open list", None, Out::Open(*id)));
+            }
+            if !fills {
+                rows.push(("Add series", None, Out::Add(*id)));
+            }
+            rows.push(("Order", Some(order.short(fills)), Out::AskOrder(*id)));
+            rows.push((if l.home { "Remove from Home" } else { "Show on Home" }, None, Out::Home(*id, !l.home)));
+            rows.push(("Rename", None, Out::Rename(*id)));
+            if !fills {
+                rows.push(("Kind", Some(kind_words(l.kind).0), Out::AskKind(*id)));
+            }
+            rows.push(("Delete list", None, Out::AskDelete(*id)));
+            let sub = match kind_tag(l) {
+                Some(tag) => format!("{} · {tag}", count_words(n, l.home)),
+                None => count_words(n, l.home),
+            };
             let mut cx = cx!(app);
-            match kit::choices(&mut cx, &name, Some("It stays in My space › Lists"), &[("Open list", false), ("Remove from Home", false)]) {
-                Some(0) => out = Some(Out::Open(*id)),
-                Some(1) => out = Some(Out::Home(*id, false)),
+            // Delete sits apart at the end, in the danger ink.
+            let gap = 9.0;
+            let (top, outside) = kit::sheet(&mut cx, 76.0 + EDIT_H * rows.len() as f32 + gap + 12.0);
+            let x = PAD + 4.0;
+            let w = WIDTH - 2.0 * x;
+            cx.c.text_fit(&l.name, x, top + 26.0, w, Text::new(ty::SECTION, t::INK).semi());
+            cx.c.text_fit(&sub, x, top + 50.0, w, Text::new(ty::CAPTION, t::INK3));
+            let mut hit = None;
+            let last = rows.len() - 1;
+            for (i, (words, value, _)) in rows.iter().enumerate() {
+                let y = top + 76.0 + EDIT_H * i as f32 + if i == last { gap } else { 0.0 };
+                if i == last {
+                    cx.c.rect(x, y - gap / 2.0 - 0.5, w, 1.0, 0.0, t::INK.a(0.08));
+                }
+                if cx.pressed(0.0, y, WIDTH, EDIT_H) {
+                    cx.c.rect(8.0, y, WIDTH - 16.0, EDIT_H, 10.0, t::WASH);
+                }
+                let tt = Text::new(ty::BODY, if i == last { t::DANGER } else { t::INK });
+                let vt = Text::new(ty::UI, t::INK3).right();
+                let vw = value.map_or(0.0, |v| cx.c.measure(v, vt) + 30.0);
+                cx.c.text_fit(words, x, y + (EDIT_H - tt.lh()) / 2.0, w - vw, tt);
+                if let Some(v) = value {
+                    cx.c.text(v, x + w - 18.0, y + (EDIT_H - vt.lh()) / 2.0, vt);
+                    cx.c.icon("chevron-right", x + w - 6.0, y + EDIT_H / 2.0, 14.0, t::INK3);
+                }
+                if cx.tap(0.0, y, WIDTH, EDIT_H) {
+                    hit = Some(i);
+                }
+            }
+            cx.ui.tap = None;
+            if outside {
+                out = Some(Out::Close);
+            } else if let Some(i) = hit {
+                out = Some(rows.swap_remove(i).2);
+            }
+        }
+        Sheet::Order(id) => {
+            let fills = lists.iter().any(|l| l.id == *id && l.kind.fills_itself());
+            let now_order = app.list_order(*id);
+            let name = name_of(*id);
+            let items: Vec<(&str, bool)> = logic::Order::ALL.iter().map(|o| (o.words(fills), *o == now_order)).collect();
+            let mut cx = cx!(app);
+            match kit::choices(&mut cx, "Order", Some(&format!("{name}, here and on Home")), &items) {
+                Some(i) if i < items.len() => out = Some(Out::SetOrder(*id, logic::Order::ALL[i])),
                 Some(_) => out = Some(Out::Close),
                 None => {}
             }
         }
         Sheet::Row(list, series) => {
             let (name, title) = (name_of(*list), title_of(*series));
+            // Move to top changes your order: offered only while the list shows it.
+            let own = app.list_order(*list) == logic::Order::Own;
+            let items: &[(&str, bool)] = if own { &[("Move to top", false), ("Remove from this list", false)] } else { &[("Remove from this list", false)] };
             let mut cx = cx!(app);
-            match kit::choices(&mut cx, &title, Some(&format!("On {name}")), &[("Move to top", false), ("Remove from this list", false)]) {
-                Some(0) => out = Some(Out::Top(*list, *series)),
-                Some(1) => out = Some(Out::Off(*list, *series)),
+            match kit::choices(&mut cx, &title, Some(&format!("On {name}")), items) {
+                Some(i) if i < items.len() => out = Some(if items[i].0 == "Move to top" { Out::Top(*list, *series) } else { Out::Off(*list, *series) }),
                 Some(_) => out = Some(Out::Close),
                 None => {}
             }
@@ -851,6 +977,13 @@ pub fn draw_sheet(app: &mut App) {
         Out::NewName(add) => ask_new(app, add),
         Out::NewOf(kind, add) => ask_name_of(app, None, add, kind),
         Out::AskKind(id) => app.st.lists.sheet = Some(Sheet::Kind { add: None, of: Some(id) }),
+        Out::AskOrder(id) => app.st.lists.sheet = Some(Sheet::Order(id)),
+        Out::SetOrder(id, order) => {
+            close(app);
+            app.set_list_order(id, order);
+            // The rail starts again from its first series, now another.
+            app.st.lists.rails.remove(&id);
+        }
         Out::SetKind(id, kind) => {
             close(app);
             let changed = lists.iter().any(|l| l.id == id && l.kind != kind);
@@ -899,6 +1032,8 @@ pub fn draw_sheet(app: &mut App) {
             close(app);
             let name = name_of(id);
             app.edit_lists(|v| v.retain(|l| l.id != id));
+            // Its order goes with it: a list made later may get its id.
+            app.set_list_order(id, logic::Order::Own);
             app.toast(&format!("{name} deleted"));
         }
         Out::Open(id) => {

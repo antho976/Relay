@@ -304,9 +304,15 @@ struct Config {
     /// Series whose chapters are listed oldest first.
     #[serde(default)]
     oldest_first: Vec<i64>,
+    /// Series whose novel's chapters are listed newest first (a novel lists oldest first).
+    #[serde(default)]
+    novel_newest: Vec<i64>,
     /// How Following is sorted ([`crate::logic::FOLLOWING_SORTS`]).
     #[serde(default)]
     following_sort: u8,
+    /// The order each list shows its series in, where it is not its own ([`logic::Order`]).
+    #[serde(default)]
+    list_orders: Vec<(i64, logic::Order)>,
     /// Notifications were asked for once (the first bell turned on).
     #[serde(default)]
     asked_notifications: bool,
@@ -320,9 +326,6 @@ struct Config {
     updates_all: bool,
     #[serde(default)]
     backup: Option<BackupInfo>,
-    /// When the server was last asked for a newer app (ms).
-    #[serde(default)]
-    update_checked_ms: i64,
     /// The last copy of the books this phone made on the server ([`crate::booksync`]).
     #[serde(default)]
     books_copied: crate::booksync::Copied,
@@ -376,6 +379,9 @@ pub struct ReadPrefs {
     pub night_to: u16,
     pub night_dim: f32,
     pub night_warm: f32,
+    /// Which series the end of a chapter offers next, when no Next up list of yours says: the
+    /// fewest chapters unread (as it always was), the most, or what you'd most likely like.
+    pub next_up: logic::Order,
 }
 
 impl Default for ReadPrefs {
@@ -395,6 +401,7 @@ impl Default for ReadPrefs {
             night_to: 7 * 60,
             night_dim: 0.25,
             night_warm: 0.6,
+            next_up: logic::Order::Fewest,
         }
     }
 }
@@ -543,7 +550,11 @@ pub struct App {
     pub reading_type: crate::typeset::Type,
     /// Series listed oldest first (Newest ⇅ on the series page).
     pub oldest_first: HashSet<i64>,
+    /// Series whose novel is listed newest first (the key on its Novel tab).
+    pub novel_newest: HashSet<i64>,
     pub following_sort: u8,
+    /// The order asked of a list (its key by the count, its sheet), by list; absent: its own.
+    pub list_orders: HashMap<i64, logic::Order>,
     asked_notifications: bool,
     pub prefs: ReadPrefs,
     pub notify: crate::notices::Notify,
@@ -649,6 +660,9 @@ pub struct App {
     recs_asked_ms: i64,
     /// "Readers also like", per series.
     pub also: HashMap<i64, Loaded<Vec<Rec>>>,
+    /// Series pages left for a page opened from them: (their depth in `nav`, the series, the
+    /// Novel tab showing, Readers also like showing), read back by [`App::tab_left`].
+    tabs_left: Vec<(usize, i64, bool, bool)>,
     /// Series' novels: their chapters, the texts this phone holds, the search ([`crate::novel`]).
     pub novels: crate::novel::Novels,
     /// Titles not added yet, by preview id ([`Preview`]).
@@ -723,7 +737,9 @@ impl App {
             docs: HashMap::new(),
             reading_type: crate::typeset::Type::default(),
             oldest_first: config.oldest_first.iter().copied().collect(),
+            novel_newest: config.novel_newest.iter().copied().collect(),
             following_sort: config.following_sort.min(2),
+            list_orders: config.list_orders.iter().copied().collect(),
             asked_notifications: config.asked_notifications,
             prefs: {
                 let mut p = config.reading.clone();
@@ -788,11 +804,13 @@ impl App {
             recs: Loaded::default(),
             recs_asked_ms: 0,
             also: HashMap::new(),
+            tabs_left: Vec::new(),
             novels: crate::novel::Novels::with_books(&config.novel_books),
             previews: HashMap::new(),
             adopting: None,
             pending: None,
-            update_checked_ms: config.update_checked_ms,
+            // Not kept between runs: opening the app always asks.
+            update_checked_ms: 0,
             update_later: config.update_later,
             toast: None,
             toast_undo: None,
@@ -926,14 +944,10 @@ impl App {
             r.restore(index.min(d.chapters.len().saturating_sub(1)), p);
         }
         r.speed = self.speed_of(d.series.id);
-        if let Some(list) = &self.library.data {
-            let downloaded = self.saver.series_ids();
-            // Your own Next up list says what comes next; with none, the series nearest caught up.
-            r.next_up = logic::next_listed(self.lists.data.as_deref().unwrap_or(&[]), list, d.series.id)
-                .or_else(|| logic::next_up(list, d.series.id, |s| logic::in_space(s, downloaded.contains(&s.id))))
-                .map(|(s, n)| (s.clone(), n));
-        }
+        // The reader before this one closes first: what it just finished is counted before Next
+        // up is worked out, so the series you came from is not offered back as still to read.
         self.close_reader();
+        r.next_up = self.next_up_for(d.series.id);
         let series = r.series;
         self.reader = Some(r);
         self.immersive(true);
@@ -945,6 +959,38 @@ impl App {
             self.shown();
         } else {
             self.push(Route::Reader);
+        }
+    }
+
+    /// What the end of `current`'s newest chapter offers next, from the library as it is now: your
+    /// own Next up list says; with none, the series nearest caught up. Each in the order asked of
+    /// it: the list's own key, Settings › Reading for the rest.
+    fn next_up_for(&self, current: i64) -> Option<(leaf_proto::Series, u32)> {
+        let list = self.library.data.as_ref()?;
+        let downloaded = self.saver.series_ids();
+        let taste = self.taste();
+        logic::next_listed(self.lists.data.as_deref().unwrap_or(&[]), list, current, |l| self.list_order(l), &taste)
+            .or_else(|| logic::next_up(list, current, |s| logic::in_space(s, downloaded.contains(&s.id)), self.prefs.next_up, &taste))
+            .map(|(s, n)| (s.clone(), n))
+    }
+
+    /// Chapters the reader just finished, counted in the series' own row at once (the owner,
+    /// 2026-12-11: a series read to its end was still offered as "1 chapter left"): the library
+    /// said so until the server answered, and the next reader's Next up read it meanwhile. Call
+    /// before the chapters are shown read ([`App::mark_read`]): only ones unread until now count.
+    fn count_read(&mut self, series: i64, done: &[i64]) {
+        let Some(d) = self.series.get_mut(&series).and_then(|l| l.data.as_mut()) else { return };
+        let fresh: Vec<f64> = d.chapters.iter().filter(|c| !c.read && done.contains(&c.id)).map(|c| c.number).collect();
+        let Some(top) = fresh.iter().copied().reduce(f64::max) else { return };
+        let now = crate::shelf::now_ms();
+        let count = |s: &mut leaf_proto::Series| {
+            s.unread = s.unread.saturating_sub(fresh.len() as u32);
+            s.read_upto = Some(s.read_upto.map_or(top, |r| r.max(top)));
+            s.last_read_at = s.last_read_at.max(now);
+        };
+        count(&mut d.series);
+        if let Some(s) = self.library.data.as_mut().and_then(|l| l.iter_mut().find(|s| s.id == series)) {
+            count(s);
         }
     }
 
@@ -967,7 +1013,7 @@ impl App {
         self.keep_place();
     }
 
-    /// The app came back to the front: a newer app is asked for (at most every 15 minutes), and,
+    /// The app came back to the front: a newer app is asked for (at most once a minute), and,
     /// out of reach before, the server is tried again at once.
     pub fn resumed(&mut self) {
         self.back = true;
@@ -1395,16 +1441,21 @@ impl App {
         static WRITTEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
         let mut oldest: Vec<i64> = self.oldest_first.iter().copied().collect();
         oldest.sort_unstable();
+        let mut novel_newest: Vec<i64> = self.novel_newest.iter().copied().collect();
+        novel_newest.sort_unstable();
+        let mut list_orders: Vec<(i64, logic::Order)> = self.list_orders.iter().map(|(k, v)| (*k, *v)).collect();
+        list_orders.sort_unstable_by_key(|(k, _)| *k);
         let config = Config {
             server: self.server.clone(),
             oldest_first: oldest,
+            novel_newest,
             following_sort: self.following_sort,
+            list_orders,
             asked_notifications: self.asked_notifications,
             reading: self.prefs.clone(),
             notify: self.notify,
             updates_all: self.updates_all,
             backup: self.backup.clone(),
-            update_checked_ms: self.update_checked_ms,
             update_later: self.update_later,
             books_copied: self.books_copied,
             searches: self.searches.clone(),
@@ -1537,20 +1588,23 @@ impl App {
         self.ask(Job::Recs(now));
     }
 
-    /// Ask whether the server holds a newer app: when the app opens and whenever it comes back to
-    /// the front ([`App::resumed`]), at most every [`crate::update::CHECK_EVERY_MS`].
+    /// Ask whether the server holds a newer app: every time the app opens (the time of the last
+    /// ask isn't kept between runs) and whenever it comes back to the front ([`App::resumed`]), at
+    /// most every [`crate::update::CHECK_EVERY_MS`]. Settings asks by hand
+    /// ([`crate::update::check_now`]).
     pub fn check_update(&mut self) {
         let ms = crate::shelf::now_ms();
         if self.shot || self.server.is_none() || !crate::update::due(self.update_checked_ms, ms) {
             return;
         }
         self.update_checked_ms = ms;
-        self.save_config();
         self.ask(Job::AppLatest);
     }
 
     /// Take a recommendation out of every list it is shown in (added, or not interesting).
     pub fn drop_rec(&mut self, anilist: i64) {
+        // The copies of "Readers also like" on this phone still show it.
+        crate::net::forget_also(&self.data);
         if let Some(r) = &mut self.recs.data {
             r.top.retain(|x| x.anilist_id != anilist);
             for b in &mut r.because {
@@ -1686,6 +1740,36 @@ impl App {
             self.oldest_first.insert(id);
         }
         self.save_config();
+    }
+
+    /// Oldest or newest first on a series' Novel tab, kept.
+    pub fn flip_novel_order(&mut self, id: i64) {
+        if !self.novel_newest.remove(&id) {
+            self.novel_newest.insert(id);
+        }
+        self.save_config();
+    }
+
+    /// The order a list shows its series in.
+    pub fn list_order(&self, list: i64) -> logic::Order {
+        self.list_orders.get(&list).copied().unwrap_or_default()
+    }
+
+    /// Keep a list's order (its own order keeps nothing).
+    pub fn set_list_order(&mut self, list: i64, order: logic::Order) {
+        let changed = if order == logic::Order::Own { self.list_orders.remove(&list).is_some() } else { self.list_orders.insert(list, order) != Some(order) };
+        if changed {
+            self.save_config();
+        }
+    }
+
+    /// What you seem to like, from the library as it stands ([`logic::Taste`]).
+    pub fn taste(&self) -> logic::Taste {
+        let none: &[String] = &[];
+        logic::Taste::of(self.library.data.iter().flatten().map(|s| {
+            let m = self.more.get(&s.id);
+            (s, m.and_then(|m| m.stars), m.map_or(none, |m| m.genres.as_slice()))
+        }))
     }
 
     pub fn set_following_sort(&mut self, by: u8) {
@@ -1911,6 +1995,14 @@ impl App {
                                 l.error = None;
                                 l.loading = false;
                                 self.settle_lists();
+                                // The reader's Next up was worked out as it opened: from what
+                                // the server says now, so it never offers what is read since.
+                                if let Some(series) = self.reader.as_ref().filter(|r| r.local.is_none()).map(|r| r.series) {
+                                    let next = self.next_up_for(series);
+                                    if let Some(r) = &mut self.reader {
+                                        r.set_next_up(next);
+                                    }
+                                }
                             }
                         }
                         Err(f) => {
@@ -2440,11 +2532,7 @@ impl App {
                         Err(f) => l.error = Some(f.words(&label)),
                     }
                 }
-                Done::AppLatest(r) => match r {
-                    Ok(Some(l)) => crate::update::offered(self, l),
-                    Ok(None) => {}
-                    Err(f) => self.host.log(&format!("app update: {}", f.words(&label))),
-                },
+                Done::AppLatest(r) => crate::update::answered(self, r.map_err(|f| f.words(&label))),
                 Done::Repinned(id, r) => {
                     self.st.series.repinning = false;
                     match r {
@@ -2485,7 +2573,7 @@ impl App {
         let _ = std::fs::remove_dir_all(crate::novel::dir(&self.data, id));
         self.also.remove(&id);
         self.alternatives.remove(&id);
-        let order = self.oldest_first.remove(&id);
+        let order = self.oldest_first.remove(&id) | self.novel_newest.remove(&id);
         let speed = self.prefs.speeds.remove(&id).is_some();
         if order || speed {
             self.save_config();
@@ -2829,6 +2917,12 @@ impl App {
         if self.route() == &route {
             return;
         }
+        // A series page left for another page keeps the tab it showed, for coming back.
+        if let Route::Series(id) = *self.route() {
+            let depth = self.nav.len();
+            self.tabs_left.retain(|(d, ..)| *d < depth);
+            self.tabs_left.push((depth, id, self.st.series.novel, self.st.series.also));
+        }
         self.nav.push((route, Scroll::default()));
         self.shown();
     }
@@ -2838,6 +2932,7 @@ impl App {
         self.close_reader();
         self.close_book();
         self.nav = vec![(route, Scroll::default())];
+        self.tabs_left.clear();
         self.shown();
     }
 
@@ -2858,6 +2953,8 @@ impl App {
             self.immersive(false);
             // What was read shows as read on the pages under it at once, before the server answers
             // (and when it can't: reading offline).
+            let done: Vec<i64> = r.places().into_iter().filter(|(_, p)| p.done).map(|(c, _)| c).collect();
+            self.count_read(r.series, &done);
             for (chapter, p) in r.places() {
                 if p.done {
                     self.mark_read(chapter, true);
@@ -2896,8 +2993,20 @@ impl App {
             self.close_book();
         }
         self.nav.pop();
+        // What deeper pages left behind is gone with them.
+        let depth = self.nav.len();
+        self.tabs_left.retain(|(d, ..)| *d <= depth);
         self.shown();
         true
+    }
+
+    /// The tabs (novel, also) series `id`'s page showed when it was left for the page just
+    /// closed: once, as it opens again.
+    pub fn tab_left(&mut self, id: i64) -> Option<(bool, bool)> {
+        let depth = self.nav.len();
+        let i = self.tabs_left.iter().position(|(d, s, ..)| *d == depth && *s == id)?;
+        let (_, _, novel, also) = self.tabs_left.remove(i);
+        Some((novel, also))
     }
 
     /// Back: typing stops first, then a menu or dialog closes, then the page, then Search and My
@@ -2932,6 +3041,10 @@ impl App {
         }
         if self.nav.len() == 1 && matches!(self.route(), Route::Search | Route::Space) {
             self.go_tab(0);
+            return true;
+        }
+        if matches!(self.route(), Route::Series(_)) && self.novels.find.take().is_some() {
+            self.ui.reset();
             return true;
         }
         if matches!(self.route(), Route::Series(_)) && self.st.series.close_over() {
