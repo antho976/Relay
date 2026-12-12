@@ -1745,6 +1745,29 @@ fn a_series_read_to_its_end_is_counted_at_once_and_not_offered_back_as_a_chapter
 }
 
 #[test]
+fn the_end_of_a_completed_series_says_it_is_over_and_offers_no_bell() {
+    let (mut app, mut t, dir) = app("end-over");
+    let d = comic(1, &[2, 2]);
+    measure(&mut app, &d);
+    app.series.insert(1, loaded(d.clone()));
+    let mut s = series(1, "Series 1");
+    s.status = "completed".into();
+    app.library.data = Some(vec![s]);
+    app.open_chapter(&d, 0, 0);
+    step(&mut app, &mut t);
+    let e = reader(&app).end.clone();
+    assert_eq!(e.over, Some("The series is completed."));
+    assert_eq!(e.bell_for, None, "no chapter is coming to be told of");
+    // On hiatus more may come: the end is the usual one.
+    app.pop();
+    app.library.data.as_mut().unwrap()[0].status = "hiatus".into();
+    app.open_chapter(&d, 0, 0);
+    step(&mut app, &mut t);
+    assert_eq!(reader(&app).end.over, None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn the_end_of_the_newest_chapter_offers_the_bell_says_when_the_next_comes_and_shows_paid_chapters() {
     let (mut app, mut t, dir) = app("end-extras");
     let d = comic(1, &[2, 2]);

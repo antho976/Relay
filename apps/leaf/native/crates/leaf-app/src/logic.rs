@@ -96,6 +96,7 @@ pub fn library_lines(s: &Series) -> Vec<String> {
     match s.read_upto {
         None if s.chapters == 0 => vec!["No chapters yet".into()],
         None => vec![format!("{} chapters", s.chapters)],
+        Some(_) if s.unread == 0 && over(&s.status) => vec![format!("{} read", all_chapters_words(s.chapters)), "All read".into()],
         Some(_) if s.unread == 0 => vec!["Caught up".into()],
         Some(r) => {
             let of = s.latest.map(|l| format!(" of {}", num(l))).unwrap_or_default();
@@ -122,6 +123,18 @@ pub fn ended_word(status: &str) -> Option<&'static str> {
         "cancelled" => Some("Cancelled"),
         _ => None,
     }
+}
+
+/// A series no more chapters will come to (completed, cancelled). Read to its end it is not
+/// "caught up", which says more is coming, but read: "All 177 chapters" (the owner, 2026-12-11).
+/// One on hiatus is still caught up.
+pub fn over(status: &str) -> bool {
+    matches!(status, "completed" | "cancelled")
+}
+
+/// "All 177 chapters", for a series that is [`over`] and read to its end.
+pub fn all_chapters_words(n: u32) -> String {
+    if n == 1 { "Its one chapter".into() } else { format!("All {n} chapters") }
 }
 
 /// `line` with [`ended_word`] after it: "Chapter 39 of 40 · Completed".
@@ -1605,6 +1618,13 @@ mod tests {
         assert!((read_fraction(&s) - 13.0 / 350.0).abs() < 1e-6);
         s.unread = 0;
         assert_eq!(library_line(&s), "Caught up");
+        // One that ended is not "caught up": nothing more is coming.
+        s.status = "completed".into();
+        assert_eq!(library_line(&s), "All 350 chapters read");
+        s.status = "hiatus".into();
+        assert_eq!(library_line(&s), "Caught up", "more may come");
+        assert_eq!(all_chapters_words(1), "Its one chapter");
+        s.status = "ongoing".into();
         assert_eq!(num(12.5), "12.5");
         assert_eq!(status_word("completed").as_deref(), Some("Completed"));
         assert_eq!(status_word("unknown"), None);

@@ -561,6 +561,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                             _ if s.last_read_at > 0 => format!("Last read {}", logic::ago(s.last_read_at, now_ms)),
                             Some(1) => "1 chapter left".into(),
                             Some(n) if n > 0 => format!("{n} chapters left"),
+                            // Under "Read": one that ended says how much that was.
+                            Some(_) if logic::over(&s.status) => logic::all_chapters_words(s.chapters),
                             Some(_) => "Caught up".into(),
                             None => "Not started".into(),
                         };

@@ -65,6 +65,9 @@ pub struct EndExtras {
     /// The bell is off: the key offers the chapter after the newest ("Tell me when 85 comes").
     pub bell_for: Option<f64>,
     pub paid: Option<leaf_proto::PaidAhead>,
+    /// The series is over ([`logic::over`]): the end says so instead of promising more chapters
+    /// (the owner, 2026-12-11).
+    pub over: Option<&'static str>,
 }
 
 impl EndExtras {
@@ -80,10 +83,15 @@ impl EndExtras {
             return EndExtras::default();
         }
         let s = app.library.data.as_ref().and_then(|l| l.iter().find(|s| s.id == r.series));
-        let ongoing = s.is_some_and(|s| s.status != "completed");
+        let ongoing = s.is_some_and(|s| !logic::over(&s.status));
+        let over = s.and_then(|s| match s.status.as_str() {
+            "completed" => Some("The series is completed."),
+            "cancelled" => Some("The series was cancelled."),
+            _ => None,
+        });
         let usual = s.and_then(|s| app.more.get(&s.id).and_then(|m| crate::rhythm::words(&m.uploads, &s.status, now_ms, crate::shelf::zone_offset())));
         let bell_for = s.filter(|s| ongoing && !s.bell).and_then(|_| r.chapters.last()).map(|c| c.number.floor() + 1.0);
-        EndExtras { usual, bell_for, paid: app.paid.get(&r.series).cloned() }
+        EndExtras { usual, bell_for, paid: app.paid.get(&r.series).cloned(), over }
     }
 }
 /// A chapter whose length did not come is asked again after this long, doubling each time up to
@@ -1025,12 +1033,14 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                     let last = r.chapters.last();
                     let words = match last {
                         _ if r.local.is_some() => "The end".to_string(),
+                        Some(ch) if r.end.over.is_some() => format!("That's the last chapter, {}", logic::num(ch.number)),
                         Some(ch) => format!("That's the latest chapter, {}", logic::num(ch.number)),
                         None => "No chapters yet".into(),
                     };
                     c.text(&words, WIDTH / 2.0, y + 56.0, Text::new(ty::BODY, t::INK).semi().center());
                     let sub = match &r.end.usual {
                         _ if r.local.is_some() => "Back to your library when you're done.",
+                        _ if r.end.over.is_some() => r.end.over.unwrap_or_default(),
                         Some(words) => words.as_str(),
                         None => "New ones arrive in your library as your server finds them.",
                     };

@@ -150,6 +150,10 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
 - Recent (2026-11-25): what was read here, last read first; then series partway through but never
   opened here (progress that came with them), fewest chapters left first, saying "2 chapters left"
   and Continue rather than "Not started"; then caught up; then not started (`logic::recent_key`).
+  A completed or cancelled series read to its end never says "Caught up" (nothing more is
+  coming): "All 177 chapters" under "Read" (`logic::over`; the owner, 2026-12-11). On hiatus
+  it is still caught up. The reader's end says "That's the last chapter, 177" and "The series
+  is completed." for one, not "the latest" and that new ones arrive, and offers no bell.
 - Next up (2026-11-25): under the end of the newest chapter, the series in My space with the
   fewest chapters left (not On hold, Dropped or Done), opened where you are (`logic::next_up`).
   It is worked out from the library as it is when the reader opens and again when the server's
