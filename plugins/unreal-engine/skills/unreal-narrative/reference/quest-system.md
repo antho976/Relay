@@ -1,4 +1,6 @@
-# Quest System: Design and C++ Implementation
+# Quest system: design and C++
+
+Uses `story-state.md`. Signatures read in 5.9, not compiled there.
 
 ## 1. Design model
 
@@ -8,7 +10,6 @@ Inactive ──Start (StartCondition met)──> Active[Stage 0] ─objectives d
                                               └── any FailFlag set / fail event ──> Failed (or fail-forward: branch)
 ```
 
-- **Quest**: a unit of story or reward with one player-facing title. Its *stages* are sequential beats.
 - **Objective**: a countable condition within a stage, satisfied by **story events** (`Event.Kill.Wolf`,
   `Event.Talk.Mira`, `Event.Enter.Harbor`) sent through `UStoryStateSubsystem::SendStoryEvent`.
   Optional objectives don't block the stage.
@@ -117,7 +118,11 @@ public:
 
 	// Save integration: copy into / out of the game's USaveGame (a UPROPERTY TMap there).
 	const TMap<FGameplayTag, FQuestRuntimeState>& GetAllQuests() const { return Quests; }
-	void RestoreQuests(const TMap<FGameplayTag, FQuestRuntimeState>& Saved) { Quests = Saved; }
+	void RestoreQuests(const TMap<FGameplayTag, FQuestRuntimeState>& Saved)
+	{
+		Quests = Saved;
+		for (const auto& Pair : Saved) { OnQuestUpdated.Broadcast(Pair.Key, Pair.Value.State); }   // or the HUD stays empty
+	}
 
 private:
 	UFUNCTION() void HandleStoryEvent(FGameplayTag Event, int32 Count);
@@ -289,7 +294,8 @@ if (UStoryStateSubsystem* S = GetGameInstance()->GetSubsystem<UStoryStateSubsyst
 ```
 
 Other good emitters: pickup actors (`Event.Item.Pickup.<Item>`), trigger volumes (`Event.Enter.<Area>`, sent once and
-guarded by a flag), dialogue nodes (the `StoryEvent` field), and Sequencer event keys (`Event.Cutscene.<Name>.Done`).
+guarded by a flag), dialogue nodes (the `StoryEvent` field), and the one function that ends a cutscene, played or skipped (`unreal-cinematics`). Not the events inside a
+sequence: a skip jumps over them. [source]
 Level Blueprints should only *send* events, and never contain quest logic.
 
 ## 5. Journal and HUD

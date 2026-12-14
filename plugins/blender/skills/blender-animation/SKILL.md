@@ -10,8 +10,8 @@ You cannot watch an animation. You write keys with bpy, then measure them with
 `blender-fundamentals` first (bpy, context, files) and `blender-rigging` for the skeleton, props
 and constraints. Verified snippets are in
 [reference/animation-recipes.md](reference/animation-recipes.md) - read it before writing
-keyframe, loop, bake, root-motion or partner code. After import, `unreal-animation-verification`
-repeats these checks in Unreal (`ue_anim_inspect`, `ue_anim_preview`); `unreal-animation` covers
+keyframe, loop, bake, root-motion or partner code. After import, `unreal-animation`
+repeats these checks in Unreal (`ue_anim_inspect`, `ue_anim_preview`) and covers
 Animation Blueprints, montages, root motion settings and the IK Retargeter; `blender-to-unreal`
 covers the export itself.
 
@@ -218,6 +218,6 @@ For every action, before export:
 6. `blender_render {file, objects, action, frames: [key frames], views: ["front", "right"]}` -
    look at anticipation, contact, extreme and recovery poses. Front views mirror: the character's
    right hand appears on the image's left; trust `side` from `blender_anim_inspect`, not the image.
-7. After import, `unreal-animation-verification` in Unreal.
+7. After import, `unreal-animation` in Unreal.
 8. Report: actions and ranges, fps, speeds for locomotion, contact frames and distances, the
    images you looked at, and the .blend files you changed.

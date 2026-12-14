@@ -24,7 +24,7 @@ call, and compare the numbers. Fix one cause at a time. Python for the fixes:
 | Forward `[1,0,0]` or `[-1,0,0]` | built facing +-X | rotate 90 about Z to face -Y, apply |
 | Lying on its back or face (rotated 90 about X) | `axis_forward`/`axis_up` overridden, or a rotation of 90 on the object left unapplied (common after importing from Y-up tools) | restore default axes (`-Z` / `Y`); apply rotation in Blender |
 | Facing reversed after import (problem says "mirrored or turned around") | negative scale on the armature or mesh; `.L`/`.R` names on the wrong sides (left must be +X when facing -Y) | apply scale and recalculate normals; rename bones and vertex groups consistently; never mirror with scale -1 |
-| Props point the wrong way in Unreal | modelled along Blender -Y or +Y for an item Unreal expects along +X | rotate the mesh data so the long axis is +X, apply; or fix the socket rotation (`unreal-animation-verification`) |
+| Props point the wrong way in Unreal | modelled along Blender -Y or +Y for an item Unreal expects along +X | rotate the mesh data so the long axis is +X, apply; or fix the socket rotation (`unreal-animation`) |
 | Rotations off by 90 on imported bones | exporter bone axes overridden (`primary_bone_axis`) | keep defaults (Y / X); do not rotate bones to "fix" it |
 
 ## Skeleton and bones
@@ -78,7 +78,7 @@ call, and compare the numbers. Fix one cause at a time. Python for the fixes:
 | Attached item 100x too big, or rolled 90 degrees | the socket kept the FBX unit conversion (scale 100, roll -90) | import with `blender_to_unreal`, which divides the scale back and zeroes the rotation of sockets whose empty had none (`sockets`); otherwise set the socket's scale to 1 and fix its roll in the Static Mesh editor |
 | LODs arrive as separate assets or merged into LOD0 | importer does not group `_LODn` children | per-LOD export and LOD import in the Static Mesh editor, or Unreal-generated LODs / Nanite |
 | Prop floats above or sinks into the floor when placed | origin not at the base | set origin to the centre of the base, re-export |
-| Held item offset from the hand | pivot not at the grip, or socket not at the palm | origin at the grip (prep recipes); tune the socket (`unreal-animation-verification`) |
+| Held item offset from the hand | pivot not at the grip, or socket not at the palm | origin at the grip (prep recipes); tune the socket (`unreal-animation`) |
 
 ## Tool and import errors
 
@@ -89,4 +89,4 @@ call, and compare the numbers. Fix one cause at a time. Python for the fixes:
 | `skeletal export needs an armature among the objects` | `objects` lists only meshes | list the armature (its skinned meshes come along) |
 | `nothing was imported` | FBX rejected; read `import_log` | common: animation without `skeleton`, bone mismatch, empty mesh |
 | Import settings seem ignored; `Interchange` in the log | UE 5.5+ Interchange pipeline | set the options in the Interchange pipeline; import one asset and inspect; record settings in the project docs |
-| Tool cannot reach Unreal | editor closed, or the Unreal plugin/Remote Control not running | `blender_export` and hand over the FBX; `ue_setup_check` (`unreal-editor-automation`) |
+| Tool cannot reach Unreal | editor closed, or the Unreal plugin/Remote Control not running | `blender_export` and hand over the FBX; `ue_setup_check` (`unreal-pipeline`) |

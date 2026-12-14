@@ -1,48 +1,37 @@
 ---
 name: unreal-cpp
-description: Writing Unreal Engine 5 C++ - UCLASS/UPROPERTY/UFUNCTION specifiers, Epic's coding standard, containers and strings, delegates, timers, logging, check/ensure, subsystems, interfaces, async tasks, smart pointers, Live Coding, and compile, link and UHT errors. Use whenever creating or editing .h/.cpp files in an Unreal project.
+description: Writing Unreal Engine 5 C++ - UCLASS/UPROPERTY/UFUNCTION specifiers, Epic's coding standard, containers and strings, delegates, timers, logging, check/ensure, subsystems, interfaces, async tasks, smart pointers, Live Coding (Windows only), and compile, link and UHT errors. Use whenever creating or editing .h/.cpp files in an Unreal project.
 ---
 
 # Unreal C++
 
-Load `unreal-fundamentals` first if you have not (modules, UObject/GC, CDO, paths). Deeper
-material:
+Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion. The samples were checked against the headers, not compiled.
 
-- `reference/specifiers.md` - full tables of UCLASS, USTRUCT, UENUM, UPROPERTY, UFUNCTION
-  specifiers and meta keys. Read it whenever you write a macro whose specifier you are not 100%
-  sure of.
-- `reference/delegates-and-timers.md` - every delegate kind with declare/bind/broadcast code,
-  lifetime rules, and the timer manager API. Read it before adding any event, callback or timer.
+Load `unreal-fundamentals` first (modules, garbage collection, CDO, paths). Then:
+- `reference/specifiers.md`: every valid specifier, the useful meta keys. Read it before you write a specifier you aren't sure of.
+- `reference/delegates-and-timers.md`: events, callbacks, timers, signatures of the engine's own delegates.
 
-For gameplay classes (GameMode, Pawn, Character, input, spawning) see `unreal-gameplay-framework`.
-For exposing C++ to Blueprint and the C++/Blueprint split see `unreal-blueprints`. Replication
-and RPCs: `unreal-multiplayer`. UMG widget C++: `unreal-ui-umg`. Build configurations and
-packaging: `unreal-build-packaging`. Profiling: `unreal-performance`.
+Elsewhere: GameMode, pawn, input, spawning in `unreal-gameplay-framework`. Exposing C++ to Blueprint in `unreal-blueprints`. Replication in `unreal-multiplayer`. Builds, packaging, tests in `unreal-pipeline`.
 
-## Workflow for a C++ change
+## A change, step by step
 
-1. Find the module the code belongs in (`ue_project_info`, `Source/<Module>`). Match its layout
-   (`Public/`+`Private/` or flat).
-2. Write the header and .cpp. File name = type name without prefix.
-3. Add any new module dependencies to `<Module>.Build.cs`.
-4. Build: close the editor (or ask the human to) and run `ue_build`. If the change touches only
-   .cpp function bodies and the editor is open, the human can press Ctrl+Alt+F11 (Live Coding)
-   instead.
-5. Read the errors `ue_build` extracts; fix the first error first (later ones are often cascades).
-6. Start the editor / check `ue_log` for runtime errors, ensure failures and warnings from your
-   log category.
+1. Find the module (`ue_project_info`) and match its layout.
+2. Grep the engine header for every engine function you call. `UE_DEPRECATED(5.x, "...")` above it names the replacement.
+3. Write header and `.cpp`. New module used? Add it to `<Module>.Build.cs`.
+4. Close the editor, run `ue_build`. Only `Result: Succeeded` counts. Fix the first error first, the others often follow from it.
+5. Start the editor, run the thing, read `ue_log`.
 
 ## Class skeleton
 
 ```cpp
-// Public/Components/HealthComponent.h
+// HealthComponent.h
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "HealthComponent.generated.h"
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnHealthChangedSignature, float, NewHealth, float, Delta);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnHealthChangedSignature, float, NewHealth, float, HealthDelta);
 
 UCLASS(ClassGroup = (Combat), meta = (BlueprintSpawnableComponent))
 class MYGAME_API UHealthComponent : public UActorComponent
@@ -53,10 +42,7 @@ public:
     UHealthComponent();
 
     UFUNCTION(BlueprintCallable, Category = "Health")
-    void ApplyHealthDelta(float Delta);
-
-    UFUNCTION(BlueprintPure, Category = "Health")
-    float GetHealth() const { return Health; }
+    void ApplyHealthDelta(float HealthDelta);
 
     UPROPERTY(BlueprintAssignable, Category = "Health")
     FOnHealthChangedSignature OnHealthChanged;
@@ -67,195 +53,124 @@ protected:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Health", meta = (ClampMin = "1.0"))
     float MaxHealth = 100.f;
 
-private:
-    UPROPERTY(VisibleInstanceOnly, Category = "Health")
-    float Health = 0.f;
+    UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Health")
+    float CurrentHealth = 0.f;
 };
-```
 
-```cpp
-// Private/Components/HealthComponent.cpp
-#include "Components/HealthComponent.h"
+// HealthComponent.cpp
+#include "HealthComponent.h"
 
 UHealthComponent::UHealthComponent()
 {
-    PrimaryComponentTick.bCanEverTick = false;   // do not tick unless you need to
+    PrimaryComponentTick.bCanEverTick = false;
 }
 
 void UHealthComponent::BeginPlay()
 {
     Super::BeginPlay();
-    Health = MaxHealth;
+    CurrentHealth = MaxHealth;
 }
 
-void UHealthComponent::ApplyHealthDelta(float Delta)
+void UHealthComponent::ApplyHealthDelta(float HealthDelta)
 {
-    const float Old = Health;
-    Health = FMath::Clamp(Health + Delta, 0.f, MaxHealth);
-    if (Health != Old)
+    const float OldHealth = CurrentHealth;
+    CurrentHealth = FMath::Clamp(CurrentHealth + HealthDelta, 0.f, MaxHealth);
+    if (CurrentHealth != OldHealth)
     {
-        OnHealthChanged.Broadcast(Health, Health - Old);
+        OnHealthChanged.Broadcast(CurrentHealth, CurrentHealth - OldHealth);
     }
 }
 ```
-
-Rules:
-- Always call `Super::` in overridden lifecycle functions (`BeginPlay`, `EndPlay`, `Tick`,
-  `PostInitializeComponents`, `SetupPlayerInputComponent`...).
-- Initialize members in-class (`float MaxHealth = 100.f;`) or in the constructor.
-- Turn tick off (`PrimaryActorTick.bCanEverTick = false` / `PrimaryComponentTick`) unless needed.
-- Keep UPROPERTYs `protected`/`private` with `BlueprintReadOnly` + getters where possible.
-  Private members exposed to Blueprint need `meta = (AllowPrivateAccess = "true")`.
-
-## Macro essentials (see `reference/specifiers.md` for everything)
+- Call `Super::` in every lifecycle override.
+- Tick off unless needed.
+- Private members shown to Blueprint need `meta = (AllowPrivateAccess = "true")`.
 
 | Want | Write |
 |---|---|
-| Editable default on the Blueprint class, not per placed instance | `UPROPERTY(EditDefaultsOnly)` |
-| Editable per placed instance too | `UPROPERTY(EditAnywhere)` |
-| Visible, not editable (component pointers) | `UPROPERTY(VisibleAnywhere)` |
-| Blueprint get / get+set | `BlueprintReadOnly` / `BlueprintReadWrite` (needs `Category`) |
+| Set on the Blueprint class only | `UPROPERTY(EditDefaultsOnly)` |
+| Set per placed actor too | `UPROPERTY(EditAnywhere)` |
+| Component pointers | `UPROPERTY(VisibleAnywhere)`, never `EditAnywhere` |
 | Not saved | `Transient` |
-| Blueprint-callable function with exec pins | `UFUNCTION(BlueprintCallable)` |
-| Pure getter node (no exec pins) | `UFUNCTION(BlueprintPure)` |
-| Implemented only in Blueprint | `UFUNCTION(BlueprintImplementableEvent)` |
-| C++ default, Blueprint may override | `UFUNCTION(BlueprintNativeEvent)` + `Foo_Implementation` |
-| Button in Details panel (editor) | `UFUNCTION(CallInEditor)` |
+| Blueprint calls it | `UFUNCTION(BlueprintCallable)`, getters `BlueprintPure` |
+| Only Blueprint implements it | `UFUNCTION(BlueprintImplementableEvent)` |
+| C++ default, Blueprint may replace it | `UFUNCTION(BlueprintNativeEvent)` plus `virtual void Foo_Implementation()` |
+| Button in the Details panel | `UFUNCTION(CallInEditor)` |
+| Python and agent tools call it, Blueprint doesn't see it | `UFUNCTION(meta = (PythonCallable))` [source] |
 
-`Category` is required for any Blueprint-exposed property or function in engine and plugin code
-and strongly recommended everywhere.
+UHT demands a `Category` only in engine modules [source]. Write it anyway.
 
 ## Containers
 
-```cpp
-TArray<int32> Ids;               // contiguous, like std::vector
-Ids.Reserve(16);
-Ids.Add(3); Ids.Emplace(4); Ids.AddUnique(3);
-if (Ids.Contains(4)) { Ids.Remove(4); }          // removes all equal elements, keeps order
-Ids.RemoveAtSwap(0);                              // O(1), changes order
-const int32 Index = Ids.IndexOfByKey(3);          // INDEX_NONE (-1) if absent
-if (Ids.IsValidIndex(Index)) { ... }
-Ids.Sort();                                       // or Ids.Sort([](int32 A, int32 B){ return A > B; });
-int32* Found = Ids.FindByPredicate([](int32 V){ return V > 2; });
-Ids.RemoveAll([](int32 V){ return V < 0; });
-
-TMap<FName, int32> Counts;       // hash map
-Counts.Add(TEXT("Apple"), 1);                     // overwrites existing key
-int32& C = Counts.FindOrAdd(TEXT("Pear"));
-if (int32* P = Counts.Find(TEXT("Apple"))) { ++*P; }
-int32 V = Counts.FindRef(TEXT("Kiwi"));           // value copy, default if missing
-for (const TPair<FName, int32>& Pair : Counts) { /* Pair.Key, Pair.Value */ }
-
-TSet<FName> Tags;                // hash set
-Tags.Add(TEXT("Enemy"));
-```
-- Never add/remove while range-iterating. Iterate backwards by index, collect then remove, or use
-  `RemoveAll`. For maps use `for (auto It = Map.CreateIterator(); It; ++It) { if (...) It.RemoveCurrent(); }`.
-- Indices are `int32`, `Num()` returns `int32`.
-- `UPROPERTY` supports `TArray`, `TMap`, `TSet` but not nested containers (`TArray<TArray<int32>>`).
-  Wrap the inner container in a `USTRUCT`. TMap/TSet UPROPERTYs cannot be replicated.
-- Custom struct keys in `TMap`/`TSet` need `operator==` and a `GetTypeHash` overload.
-- Use `TArray<TObjectPtr<UFoo>>` inside UPROPERTY for UObject arrays.
+Only what differs from other languages:
+- `TArray::Remove` removes **all** equal elements. `RemoveSingle` one. `RemoveAtSwap(i)` is fast and changes the order. `IndexOfByKey` gives `INDEX_NONE` when absent.
+- `TMap::Find` gives a pointer or null, `FindRef` a copy or the default, `FindOrAdd` a reference that is invalid after the next add. `Add` overwrites.
+- Don't add or remove in a range-for. Use `RemoveAll(Predicate)`, or an iterator with `It.RemoveCurrent()`.
+- "Don't shrink" is `EAllowShrinking::No`, no longer a bool [source].
+- A `UPROPERTY` can't hold a container in a container (`can not be used as a value in a TArray`). Wrap the inner one in a `USTRUCT`.
+- `TMap` and `TSet` properties can't be replicated.
+- Own structs as keys need `operator==` and `GetTypeHash`.
 
 ## Strings
 
-| Type | Use | Notes |
-|---|---|---|
-| `FString` | Mutable general string, file paths, debug text | Heap allocated, `TCHAR` |
-| `FName` | Identifiers: asset names, bone/socket names, tags, map keys | Case-insensitive, interned, fast compare, immutable |
-| `FText` | Anything shown to the player | Localizable; never build UI text from `FString` in shipping content |
+| Type | Use |
+|---|---|
+| `FString` | Text you build, paths, debug output |
+| `FName` | Identifiers: bones, sockets, rows, tags. Ignores case, cheap to compare |
+| `FText` | Everything the player reads. Never build it from an `FString` |
 
 ```cpp
-FString S = FString::Printf(TEXT("Score: %d, Name: %s"), Score, *Name);   // *FString gives const TCHAR*
-FName N(TEXT("Muzzle"));  FName N2 = FName(*S);
-FString FromName = N.ToString();
-FText T = FText::FromString(S);          // non-localized; ok for debug/dynamic data
-FString FromText = T.ToString();
-
+FString Line = FString::Printf(TEXT("Score: %d, Name: %s"), Score, *PlayerLabel);   // * on every FString
+FName SocketId(TEXT("Muzzle"));
 #define LOCTEXT_NAMESPACE "MyHUD"
-FText Msg = FText::Format(LOCTEXT("AmmoFmt", "Ammo: {0}"), FText::AsNumber(Ammo));
+FText AmmoText = FText::Format(LOCTEXT("AmmoFmt", "Ammo: {0}"), FText::AsNumber(Ammo));
 #undef LOCTEXT_NAMESPACE
-FText Other = NSLOCTEXT("MyGame", "GameOver", "Game Over");
 ```
-- Always wrap literals in `TEXT()` for `FString`/`FName`.
-- `%s` in `Printf`/`UE_LOG` needs `*MyFString`, never the FString itself.
-- Conversions: `FString::FromInt`, `FString::SanitizeFloat`, `LexToString(Value)`,
-  `FCString::Atoi`, `LexFromString(OutValue, *Str)`. UTF-8 for external APIs: `TCHAR_TO_UTF8(*S)`
-  (temporary, do not store the pointer) or `FTCHARToUTF8`.
-- `NAME_None` is the empty FName; test with `Name.IsNone()`.
+`#undef LOCTEXT_NAMESPACE` at the end of the file: in a unity build it leaks into the next one. `TCHAR_TO_UTF8(*S)` lives until the end of the statement, don't store it. `NAME_None` is tested with `IsNone()`.
 
 ## Logging
 
 ```cpp
-// MyGame.h (module public header)
-DECLARE_LOG_CATEGORY_EXTERN(LogMyGame, Log, All);
-// MyGame.cpp
-DEFINE_LOG_CATEGORY(LogMyGame);
+DECLARE_LOG_CATEGORY_EXTERN(LogMyGame, Log, All);     // MyGame.h
+DEFINE_LOG_CATEGORY(LogMyGame);                       // MyGame.cpp
 
-// anywhere that includes MyGame.h
-UE_LOG(LogMyGame, Warning, TEXT("Spawned %s at %s"), *GetNameSafe(Actor), *Location.ToString());
-UE_CLOG(bFailed, LogMyGame, Error, TEXT("Load failed for %s"), *Path);
-
-// file-local category
-DEFINE_LOG_CATEGORY_STATIC(LogInventory, Log, All);
+UE_LOG(LogMyGame, Warning, TEXT("Spawned %s"), *GetNameSafe(Actor));
+UE_LOGF(LogMyGame, Warning, "Spawned %ls", *GetNameSafe(Actor));             // no TEXT(), and %ls for FString
+UE_LOGFMT(LogMyGame, Log, "Hit {Target} for {Damage}", GetNameSafe(Target), Damage);   // "Logging/StructuredLog.h"
 ```
-- Verbosity: `Fatal` (crashes), `Error`, `Warning`, `Display`, `Log`, `Verbose`, `VeryVerbose`.
-  The second arg of DECLARE is the default runtime verbosity; the third is the compile-time max.
-- UE 5.2+: structured logging `UE_LOGFMT(LogMyGame, Log, "Hit {Target} for {Damage}", GetNameSafe(Target), Damage);`
-  with `#include "Logging/StructuredLog.h"`.
-- Change verbosity at runtime: console `Log LogMyGame Verbose` (via `ue_console`), or
-  `[Core.Log]` section in `DefaultEngine.ini`: `LogMyGame=Verbose`.
-- On-screen debug: `if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Yellow, TEXT("..."));`
-- Read results with `ue_log` using `filter: "LogMyGame"`.
+- The engine's own code uses `UE_LOGF` in 5.9, with a plain literal instead of `TEXT()`. `UE_LOG` still works. Don't mix them: `%s` with a `TCHAR` string in `UE_LOGF` is wrong, it takes `%ls` [source: LogMacros.h].
+- Conditional: `UE_CLOG(Condition, ...)`, `UE_CLOGF`.
+- Verbosity: `Fatal` (crashes), `Error`, `Warning`, `Display`, `Log`, `Verbose`, `VeryVerbose`. At runtime `Log LogMyGame Verbose` in the console, for good `[Core.Log]` with `LogMyGame=Verbose` in `DefaultEngine.ini`.
+- Read it with `ue_log`, `filter: "LogMyGame"`.
 
 ## Assertions
 
-| Macro | Shipping build | On failure | Use for |
-|---|---|---|---|
-| `check(Expr)` / `checkf(Expr, TEXT("fmt"), ...)` | Compiled out (expression not evaluated) | Crash with callstack | Invariants that must never be false |
-| `checkSlow(Expr)` | Only in Debug builds | Crash | Expensive invariants |
-| `checkNoEntry()` | Compiled out | Crash if reached | Unreachable branches |
-| `verify(Expr)` / `verifyf` | Expression still evaluated, not checked | Crash (non-shipping) | Expressions with side effects |
-| `ensure(Expr)` / `ensureMsgf(Expr, TEXT("fmt"), ...)` | Expression evaluated, returns bool | Logs error + callstack once per call site per session, continues | Recoverable bugs: `if (!ensure(Ptr)) return;` |
-| `ensureAlways(Expr)` / `ensureAlwaysMsgf` | Evaluated | Reports every time | Rare, when each failure matters |
+| Macro | In Shipping | When it fails |
+|---|---|---|
+| `check(E)`, `checkf(E, TEXT("..."), ...)` | Gone, `E` is **not** evaluated | Crash |
+| `checkSlow(E)` | Debug builds only | Crash |
+| `checkNoEntry()`, `unimplemented()` | Gone | Crash |
+| `verify(E)`, `verifyf` | `E` still runs | Crash outside Shipping |
+| `ensure(E)`, `ensureMsgf` | `E` runs, gives a bool | Logs a callstack once per place, goes on |
+| `ensureAlways(E)`, `ensureAlwaysMsgf` | Runs | Logs every time |
 
-Never put side effects inside `check()`. Prefer `ensure` + early return in gameplay code so a bug
-does not crash the editor for the human. Never use `check` to validate data from assets or users;
-handle it and log.
+In gameplay code write `if (!ensure(Ptr)) return;`. A `check` takes the whole editor down, with unsaved work in it. Never use `check` for data from assets or players.
 
 ## Subsystems
 
-Engine-managed singletons scoped to a lifetime. Prefer them over manual singletons or stuffing
-everything into GameInstance.
+Singletons that the engine creates for you. Better than your own singleton or a fat GameInstance.
 
-| Base class | Lifetime | Access |
+| Base | Lives as long as | Get it |
 |---|---|---|
-| `UEngineSubsystem` | Engine (editor + game) | `GEngine->GetEngineSubsystem<T>()` |
-| `UEditorSubsystem` (module `EditorSubsystem`, editor modules only) | Editor | `GEditor->GetEditorSubsystem<T>()` |
-| `UGameInstanceSubsystem` | Game instance (survives level travel) | `GetGameInstance()->GetSubsystem<T>()`, `UGameInstance::GetSubsystem<T>(GI)` |
-| `UWorldSubsystem` / `UTickableWorldSubsystem` | One world (editor worlds too) | `GetWorld()->GetSubsystem<T>()` |
-| `ULocalPlayerSubsystem` | One local player | `LocalPlayer->GetSubsystem<T>()`, `ULocalPlayer::GetSubsystem<T>(LP)` |
+| `UEngineSubsystem` | The process | `GEngine->GetEngineSubsystem<T>()` |
+| `UEditorSubsystem` (module `EditorSubsystem`) | The editor | `GEditor->GetEditorSubsystem<T>()` |
+| `UGameInstanceSubsystem` | The session, across level travel | `GetGameInstance()->GetSubsystem<T>()` |
+| `UWorldSubsystem`, `UTickableWorldSubsystem` | One world | `GetWorld()->GetSubsystem<T>()` |
+| `ULocalPlayerSubsystem` | One local player | `ULocalPlayer::GetSubsystem<T>(LocalPlayer)` |
 
-```cpp
-UCLASS()
-class MYGAME_API UScoreSubsystem : public UGameInstanceSubsystem
-{
-    GENERATED_BODY()
-public:
-    virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-    virtual void Deinitialize() override;
-
-    UFUNCTION(BlueprintCallable, Category = "Score")
-    void AddScore(int32 Amount) { Score += Amount; }
-private:
-    int32 Score = 0;
-};
-```
-- Subsystems are created automatically; no registration. Override
-  `ShouldCreateSubsystem(UObject* Outer) const` to opt out (e.g. `UWorldSubsystem` for non-game
-  worlds: override `DoesSupportWorldType(EWorldType::Type)`).
-- Declare init order dependencies with `Collection.InitializeDependency<UOtherSubsystem>();`.
-- They are automatically exposed to Blueprint as "Get <Name>" nodes.
+- Override `Initialize(FSubsystemCollectionBase&)` and `Deinitialize()`. Needs another subsystem first? `Collection.InitializeDependency<UOther>();`
+- A world subsystem is made for game, PIE **and editor** worlds. Game only: override `DoesSupportWorldType(const EWorldType::Type WorldType) const` [source].
+- `OnWorldBeginPlay(UWorld&)` is the place for "the game starts now".
+- Blueprint gets them as "Get <Name>" nodes.
 
 ## Interfaces
 
@@ -268,129 +183,95 @@ class MYGAME_API IInteractable
     GENERATED_BODY()
 public:
     UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interaction")
-    void Interact(AActor* Instigator);
+    void Interact(AActor* Interactor);          // not "Instigator": AActor has a member of that name
 };
 
-// implementer
 UCLASS()
 class AMyDoor : public AActor, public IInteractable
 {
     GENERATED_BODY()
 public:
-    virtual void Interact_Implementation(AActor* Instigator) override;
+    virtual void Interact_Implementation(AActor* Interactor) override;
 };
 
-// caller: works for C++ AND Blueprint implementers
 if (Target && Target->Implements<UInteractable>())
 {
-    IInteractable::Execute_Interact(Target, this);
+    IInteractable::Execute_Interact(Target, this);          // C++ and Blueprint implementers
 }
 ```
-- `Cast<IInteractable>(Obj)` only succeeds for C++ implementers. For interfaces Blueprints may
-  implement, always use `Implements<U...>()` + `Execute_...`.
-- Store references as `TScriptInterface<IInteractable>` in UPROPERTY.
-- Interfaces with `BlueprintNativeEvent`/`BlueprintImplementableEvent` functions must be
-  `Blueprintable`. Pure C++ interfaces use `UINTERFACE(meta = (CannotImplementInterfaceInBlueprint))`
-  with plain virtual functions.
+- `Cast<IInteractable>(Obj)` finds C++ implementers only.
+- Store it as `TScriptInterface<IInteractable>`. An `IInteractable*` in a `UPROPERTY` or `UFUNCTION` is a UHT error.
+- C++ only: `UINTERFACE(meta = (CannotImplementInterfaceInBlueprint))` with plain virtual functions. Such an interface can't have Blueprint events.
 
-## Non-UObject memory
+## Threads
 
-- `TUniquePtr<T>` + `MakeUnique<T>(...)`: sole ownership.
-- `TSharedPtr<T>` / `TSharedRef<T>` (non-null) + `MakeShared<T>(...)`; `TWeakPtr<T>` to observe.
-  Thread-safe reference counting is the default in UE5 (`ESPMode::ThreadSafe`).
-- `TSharedFromThis<T>` for `AsShared()`. Slate widgets use `TSharedRef`/`SNew`.
-- Never hold a UObject in `TSharedPtr`/`TUniquePtr`. Never hold a TSharedPtr in a UPROPERTY
-  (unsupported).
-
-## Async and threads
-
-UObjects are not thread safe. Touch them only on the game thread. Pattern: compute on a worker,
-return to the game thread to apply.
+UObjects belong to the game thread. Compute elsewhere, apply here.
 
 ```cpp
 #include "Async/Async.h"
 
 TWeakObjectPtr<AMyActor> WeakThis(this);
-Async(EAsyncExecution::ThreadPool, [WeakThis, Input = CopyOfData]()
+Async(EAsyncExecution::ThreadPool, [WeakThis, Input = MoveTemp(InputCopy)]()
 {
-    FResult Result = HeavyCompute(Input);             // no UObject access here
+    FMyResult Result = HeavyCompute(Input);                 // no UObjects in here
     AsyncTask(ENamedThreads::GameThread, [WeakThis, Result = MoveTemp(Result)]()
     {
         if (AMyActor* Self = WeakThis.Get()) { Self->ApplyResult(Result); }
     });
 });
 ```
-- `AsyncTask(ENamedThreads::..., Lambda)` fires a task-graph task. `Async(...)` returns a `TFuture`.
-  `UE::Tasks::Launch(UE_SOURCE_LOCATION, Lambda)` (`#include "Tasks/Task.h"`) is the newer tasks
-  system. `ParallelFor(Num, [](int32 i){...})` for data-parallel loops.
-- `FRunnable` + `FRunnableThread::Create(Runnable, TEXT("Name"))` for a long-lived dedicated
-  thread: implement `Init`, `Run`, `Stop`, `Exit`; signal stop with a `std::atomic<bool>` or
-  `FThreadSafeBool`, and `Kill(true)`/delete the thread on shutdown.
-- For latent gameplay waiting prefer timers (`reference/delegates-and-timers.md`) over threads.
+- New code can use `UE::Tasks::Launch(UE_SOURCE_LOCATION, Lambda)` (`Tasks/Task.h`). Loops over data: `ParallelFor`.
+- A thread of your own is an `FRunnable`. Stop it with `std::atomic<bool>`: `FThreadSafeBool` is deprecated [source].
+- Waiting in gameplay is a timer, not a thread.
+- `TSharedPtr`, `TUniquePtr` are for non-UObjects, and never in a `UPROPERTY`.
 
-## Live Coding vs full rebuild
+## Build and Live Coding
 
-- Live Coding (Ctrl+Alt+F11 in the editor, enabled by default in UE5) patches function bodies in
-  the running editor. Safe for .cpp logic changes.
-- Changes to reflected headers (new/removed UPROPERTY, UFUNCTION, UCLASS, USTRUCT, changed
-  specifiers, class layout) need the editor closed and a full `ue_build`, then restart. Live Coding
-  may appear to work and then corrupt Blueprint data or crash.
-- Hot Reload (UE4 era) is superseded; do not rely on it.
-- If the build fails with "Unable to build while Live Coding is active" or locked DLLs, the editor
-  is open: ask the human to close it, or to use Live Coding if the change qualifies.
+- **Linux and Mac have no Live Coding.** `bWithLiveCoding` is on only for Windows x64 [source: TargetRules.cs]. Every change there is: close the editor, `ue_build`, start again. Put numbers you want to tune into properties or console variables, so that you don't need a build for them.
+- On Windows Ctrl+Alt+F11, or `LiveCodingToolset.CompileLiveCoding`, patches function bodies in the running editor. Changed headers with `UPROPERTY`, `UFUNCTION`, `UCLASS` or another memory layout still need the full build.
+- "Unable to build while Live Coding is active" means the editor is open.
 
-## Include what you use
+## Includes
 
-- Include `CoreMinimal.h` then the specific headers you need; do not include `Engine.h` or
-  `EngineMinimal.h` (monolithic, slow, deprecated patterns).
-- Forward declare in headers (`class UStaticMeshComponent;`) and include in the .cpp. A
-  `TObjectPtr<UFoo>` member needs only a forward declaration.
-- Common headers: `GameFramework/Actor.h`, `GameFramework/Character.h`,
-  `GameFramework/CharacterMovementComponent.h`, `Components/StaticMeshComponent.h`,
-  `Components/CapsuleComponent.h`, `Camera/CameraComponent.h`, `GameFramework/SpringArmComponent.h`,
-  `Kismet/GameplayStatics.h`, `Kismet/KismetMathLibrary.h`, `Engine/World.h`, `TimerManager.h`,
-  `EnhancedInputComponent.h`, `EnhancedInputSubsystems.h`, `Blueprint/UserWidget.h`,
-  `Net/UnrealNetwork.h`. When unsure, grep the engine source for `class ENGINE_API UFoo` /
-  `class <MODULE>_API UFoo` to find the header path relative to `Public/` or `Classes/`.
-- Unity builds merge .cpp files and hide missing includes; a file that compiles today may break when
-  unity grouping changes. To check, build with `bUseUnity = false;` in the `.Build.cs` temporarily
-  (revert after), or ask the human to. `IWYUSupport = IWYUSupport.Full;` (5.2+, replaces
-  `bEnforceIWYU`) enforces IWYU rules for the module.
+- `CoreMinimal.h`, then the headers you use. Forward declare in headers, include in the `.cpp`. Not `Engine.h`.
+- The path in the `#include` starts below `Public/` or `Classes/`. Find it with a grep for `class .*_API UFoo`.
+- Unity builds hide missing includes. They come out when files are regrouped. To find them early set `bUseUnity = false;` in the `.Build.cs` for one build.
 
-## Compile, link and UHT errors
+## Error messages [source: UHT]
 
-| Symptom | Likely cause |
+| Message | Cause |
 |---|---|
-| `LNK2019`/`undefined reference` to an engine symbol | Module missing from `.Build.cs`; or the class is not exported (`MinimalAPI` classes only export some functions) |
-| `LNK2019` to your own class from another module | Missing `MYGAME_API` on the class |
-| `'X.generated.h' must be the last include` | Reorder includes |
-| `Missing '*' in Expected a pointer type` / `Unrecognized type` in UHT | Type not reflected, not included, or not a supported UPROPERTY type (e.g. `TSharedPtr`, raw nested containers, `std::` types) |
-| `BlueprintReadWrite should not be used on private members` | Add `meta = (AllowPrivateAccess = "true")` or make protected |
-| `Unable to find 'class', 'delegate', 'enum', or 'struct' with name` | Delegate/struct declared after use, or in a header not included |
-| `use of undefined type` / incomplete type | Forward declared but not included in the .cpp |
-| `C4458: declaration hides class member` (treated as error) | Rename local/parameter shadowing a member |
-| `No matching overloaded function` on `AddDynamic` | Bound function not a `UFUNCTION()` or signature mismatch |
-| Unresolved external `X_Implementation` | A `BlueprintNativeEvent` (or RPC `_Implementation`/`_Validate`) was declared but not defined in the .cpp. Call sites call `X(...)` (or `Execute_X` for interfaces), never `X_Implementation` directly from outside |
-| Editor crashes on startup after adding a UPROPERTY | Stale binaries vs. Blueprint data; full rebuild with editor closed |
+| `undefined symbol` (Linux), `LNK2019` (Windows) | Module missing in `.Build.cs`, `MYGAME_API` missing, or a `MinimalAPI` class whose function isn't exported |
+| The same for `Foo_Implementation` or `Foo_Validate` | Declared by the macro, never written |
+| `#include found after .generated.h file` | It has to be the last include |
+| `Expected a GENERATED_BODY() at the start of the class` | Missing, or not first |
+| `Unknown specifier 'X' found while parsing ...` | Typo, or a meta key outside of `meta = (...)` |
+| `'X' cannot be defined in 'Y' as it is already defined in scope 'Z' (shadowing is not allowed)`, `declaration shadows a field` | Name clash with a member. Rename yours |
+| `Two headers with the same name is not allowed.` | Also across folders |
+| `BlueprintReadWrite should not be used on private members` | `AllowPrivateAccess`, or make it protected |
+| `Type 'X' is not supported by blueprint.` | Often `uint32`, `uint16`, or a struct without `BlueprintType` |
+| `UFunctions cannot take a TObjectPtr as a function parameter or return value.` | Use `T*` |
+| `Class variables cannot be stored in TSoftObjectPtr, use TSoftClassPtr instead.` | As it says |
+| `UProperties should not be wrapped by WITH_EDITOR, use WITH_EDITORONLY_DATA instead.` | As it says |
+| Long template error at `AddDynamic` | Parameter types differ, compare `const` and `&` too |
+| `ensure`: `Unable to bind delegate to ...` | The function has no `UFUNCTION()` |
 
-## Common pitfalls
+## What goes wrong in practice
 
-- Using `GetWorld()` in a constructor (null). Use `BeginPlay`.
-- `CreateDefaultSubobject` outside the constructor (crash). Use `NewObject` + `RegisterComponent`
-  at runtime.
-- Binding a delegate to a lambda capturing raw `this` without weak protection.
-- Forgetting `Super::` calls.
-- Heavy work in `Tick`; prefer events, timers, or reduced `TickInterval`.
-- `float` vs `double`: UE5 math types (`FVector`, `FRotator`) are double precision; use `FVector3f`
-  only where APIs require float. Literals like `1.f` are fine for float members.
-- Comparing floats with `==`; use `FMath::IsNearlyEqual`.
+| What you see | Why, and what to do |
+|---|---|
+| A build breaks with a name that looks harmless: `Turn`, `Now`, `Speed`, `Shoulder` | It clashes with a member of the base class, or with a file that the unity build puts next to yours. Use longer names that say what they belong to [tested] |
+| A sound loaded by name crashes the game while it plays | Only a local held it, and the garbage collector took it. Hold it in a `UPROPERTY` until it is done [tested] |
+| A function called on an actor of a streamed level uses null members | The actor exists before its `BeginPlay`. Ask `HasActorBegunPlay()`, and otherwise remember the call and run it in `BeginPlay` [tested] |
+| Your fix changes nothing | The build failed and the old program ran. Read the last line of the build [tested] |
+| Crash some minutes after a level change | A lambda holds a raw `this`, or a UObject member lacks `UPROPERTY` |
+| `GetWorld()` is null | You are in a constructor |
+| `CreateDefaultSubobject` crashes | Constructor only. At runtime `NewObject` and `RegisterComponent()` |
 
-## Verify your work
+## Check before you report
 
-- [ ] `ue_build` succeeds with no new warnings in your files.
-- [ ] Every UObject member pointer is a `UPROPERTY()` (or deliberately weak).
-- [ ] Every overridden lifecycle function calls `Super::`.
-- [ ] New dependencies are in `.Build.cs`; no runtime module depends on `UnrealEd`.
-- [ ] Blueprint-exposed members have `Category`.
-- [ ] `ue_log` shows no `Ensure condition failed`, `Error` or `Warning` from your code after a PIE run.
-- [ ] If headers changed, the human knows the editor must be restarted (not Live Coded).
+- [ ] `ue_build` succeeded, without new warnings in your files.
+- [ ] Every UObject member is a `UPROPERTY` or weak on purpose.
+- [ ] Lifecycle overrides call `Super::`. No runtime module depends on `UnrealEd`.
+- [ ] After a run `ue_log` shows no `Ensure condition failed`, no `Error` from your code.
+- [ ] You said what was only compiled and what was really tried.
