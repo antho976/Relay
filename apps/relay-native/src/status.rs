@@ -200,6 +200,7 @@ const HISTORY: usize = 30;
 struct ResourceView {
     tiles: Vec<(gtk::Label, gtk::DrawingArea)>,
     engine: gtk::Label,
+    machine: ResourceList,
     tabs: [gtk::ToggleButton; 2],
     sessions: ResourceList,
     worktrees: ResourceList,
@@ -207,6 +208,8 @@ struct ResourceView {
 
 struct ResourceList {
     root: gtk::Box,
+    /// Rows stay in the order given rather than largest first.
+    fixed: bool,
     /// Sorted, so a reordering alone does not rebuild the list.
     keys: Vec<String>,
     rows: Vec<(String, ResourceRow)>,
@@ -214,6 +217,7 @@ struct ResourceList {
 
 struct ResourceRow {
     root: gtk::Box,
+    note: gtk::Label,
     bar: gtk::ProgressBar,
     value: gtk::Label,
     size: gtk::Label,
@@ -244,6 +248,40 @@ fn project_of(path: &str) -> &str {
     root.rsplit('/').next().unwrap_or(root)
 }
 
+/// The machine's memory row says this, in the warning colour, when little is left.
+const RUNNING_OUT: &str = "running out";
+/// What a session holds beside its programs is said on its row from here (MB).
+const WORTH_SAYING: f64 = 512.;
+
+/// The faint text after a session's name: graphics memory, and files it keeps in memory.
+fn held(gpu: f64, files: f64) -> String {
+    let mut parts = Vec::new();
+    if gpu >= WORTH_SAYING {
+        parts.push(format!("{} graphics", amount(gpu)));
+    }
+    if files >= WORTH_SAYING {
+        parts.push(format!("{} in /tmp", amount(files)));
+    }
+    parts.join(" · ")
+}
+
+/// Everything a session's figure is made of, a line each.
+fn holds(p: &Value) -> String {
+    let num = |key: &str| p[key].as_f64().unwrap_or(0.);
+    let mut lines = vec![format!("{} · pid {}", text(p, "session"), p["pid"])];
+    let mut line = |what: &str, mb: f64| if mb >= 1. { lines.push(format!("{what}: {}", amount(mb))) };
+    line("Programs", num("memory_mb") - num("files_mb"));
+    line("Files in /tmp and shared memory", num("files_mb"));
+    line("Of both, swapped out", num("swap_mb"));
+    line("Graphics memory", num("gpu_mb"));
+    match p["killed"].as_u64().unwrap_or(0) {
+        0 => {}
+        1 => lines.push("The system ended 1 of its programs when memory ran out".into()),
+        n => lines.push(format!("The system ended {n} of its programs when memory ran out")),
+    }
+    lines.join("\n")
+}
+
 /// Unchanged text is left alone: resetting a label's tooltip hides one being read.
 fn set_tip(widget: &impl IsA<gtk::Widget>, s: &str) {
     if widget.tooltip_text().as_deref() != Some(s) {
@@ -262,11 +300,10 @@ fn resource_row(item: &RowData) -> ResourceRow {
     let name = label(&item.name, "resource-name");
     name.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.append(&name);
-    if !item.note.is_empty() {
-        let note = label(&item.note, "resource-note");
-        note.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        title.append(&note);
-    }
+    // Written by `sync`: a session's note is a reading, so it changes while the row stays.
+    let note = label("", "resource-note");
+    note.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.append(&note);
     root.append(&title);
     let value = label("", "resource-value");
     value.set_size_request(58, -1);
@@ -282,7 +319,7 @@ fn resource_row(item: &RowData) -> ResourceRow {
     size.set_size_request(60, -1);
     size.set_xalign(1.);
     root.append(&size);
-    ResourceRow { root, bar, value, size }
+    ResourceRow { root, note, bar, value, size }
 }
 
 /// The two column captions over a list, aligned with its value and size columns.
@@ -311,7 +348,7 @@ impl ResourceList {
     fn new() -> Self {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.add_css_class("resource-list");
-        ResourceList { root, keys: Vec::new(), rows: Vec::new() }
+        ResourceList { root, fixed: false, keys: Vec::new(), rows: Vec::new() }
     }
 
     /// Rebuilds when the set of rows (or the footnote) changed, largest first; then writes
@@ -321,7 +358,9 @@ impl ResourceList {
         keys.extend(footnote.clone());
         keys.sort();
         if keys != self.keys {
-            items.sort_by(|a, b| b.size.total_cmp(&a.size));
+            if !self.fixed {
+                items.sort_by(|a, b| b.size.total_cmp(&a.size));
+            }
             clear(&self.root);
             self.rows.clear();
             if items.is_empty() {
@@ -344,6 +383,13 @@ impl ResourceList {
                 continue;
             };
             set_tip(&row.root, &item.tip);
+            row.note.set_visible(!item.note.is_empty());
+            row.note.set_text(&item.note);
+            if item.note == RUNNING_OUT {
+                row.note.add_css_class("low");
+            } else {
+                row.note.remove_css_class("low");
+            }
             row.bar.set_fraction(item.fraction.clamp(0., 1.));
             row.value.set_text(&item.value);
             row.size.set_text(&amount(item.size));
@@ -424,6 +470,10 @@ fn build_resources(body: &gtk::Box, history: &Rc<RefCell<VecDeque<[f64; 3]>>>) -
     let engine = label("", "resource-engine");
     engine.set_ellipsize(gtk::pango::EllipsizeMode::End);
     body.append(&engine);
+    let mut machine = ResourceList::new();
+    machine.fixed = true;
+    machine.root.add_css_class("resource-machine");
+    body.append(&machine.root);
 
     let strip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     strip.add_css_class("resource-tabs");
@@ -452,7 +502,7 @@ fn build_resources(body: &gtk::Box, history: &Rc<RefCell<VecDeque<[f64; 3]>>>) -
         });
     }
     body.append(&stack);
-    ResourceView { tiles, engine, tabs: [sessions_tab, worktrees_tab], sessions, worktrees }
+    ResourceView { tiles, engine, machine, tabs: [sessions_tab, worktrees_tab], sessions, worktrees }
 }
 
 fn render_resources(
@@ -466,7 +516,7 @@ fn render_resources(
     let num = |v: &Value, key: &str| v[key].as_f64().unwrap_or(0.);
     let relay = &v["relay"];
     let cpu = panes.iter().map(|p| num(p, "cpu_pct")).sum::<f64>() + num(relay, "cpu_pct");
-    let memory = num(v, "total_rss_mb");
+    let memory = panes.iter().map(|p| num(p, "memory_mb")).sum::<f64>() + num(relay, "rss_mb");
     let disk = trees.iter().map(|t| num(t, "disk_mb")).sum::<f64>();
     {
         let mut history = history.borrow_mut();
@@ -488,10 +538,38 @@ fn render_resources(
         amount(num(v, "store_mb")),
     ));
 
+    let machine = &v["machine"];
+    let row = |name: &str, note: &str, total: f64, used: f64| RowData {
+        key: name.to_owned(),
+        name: name.to_owned(),
+        note: note.to_owned(),
+        tip: format!("{name}: {} of {} used", amount(used), amount(total)),
+        fraction: used / total.max(1.),
+        value: amount(used),
+        size: total - used,
+    };
+    let mut parts = Vec::new();
+    if machine.is_object() {
+        let total = num(machine, "total_mb");
+        parts.push(row("Memory", if machine["short"] == true { RUNNING_OUT } else { "" }, total, total - num(machine, "available_mb")));
+        if num(machine, "swap_total_mb") > 0. {
+            parts.push(row("Swap", "", num(machine, "swap_total_mb"), num(machine, "swap_used_mb")));
+        }
+        let gpu = &machine["gpu"];
+        if gpu.is_object() {
+            parts.push(row("Graphics memory", "", num(gpu, "total_mb"), num(gpu, "total_mb") - num(gpu, "free_mb")));
+        }
+        if machine["tmp_total_mb"].is_number() {
+            parts.push(row("/tmp", "kept in memory", num(machine, "tmp_total_mb"), num(machine, "tmp_used_mb")));
+        }
+    }
+    view.machine.root.set_visible(!parts.is_empty());
+    view.machine.sync(parts, ("Used", "Free"), None, "");
+
     // A parked session has no process: it is counted, not listed.
     let (live, parked): (Vec<_>, Vec<_>) = panes.iter().partition(|p| p["pid"].as_i64().is_some());
     // Each session's share of what they use together: six alike are six sixths, not six full bars.
-    let total_rss = live.iter().map(|p| num(p, "rss_mb")).sum::<f64>().max(1.);
+    let total_memory = live.iter().map(|p| num(p, "memory_mb")).sum::<f64>().max(1.);
     let sessions = live
         .iter()
         .map(|p| {
@@ -499,15 +577,18 @@ fn render_resources(
             RowData {
                 key: name.to_owned(),
                 name: name.to_owned(),
-                note: String::new(),
-                tip: format!("{name} · pid {}", p["pid"]),
-                fraction: num(p, "rss_mb") / total_rss,
+                note: held(num(p, "gpu_mb"), num(p, "files_mb")),
+                tip: holds(p),
+                fraction: num(p, "memory_mb") / total_memory,
                 value: format!("{:.1}%", num(p, "cpu_pct")),
-                size: num(p, "rss_mb"),
+                size: num(p, "memory_mb"),
             }
         })
         .collect();
+    let left = num(machine, "left_behind_mb");
     let footnote = match parked.len() {
+        // In whole gigabytes: the list is rebuilt when the line changes.
+        _ if left >= WORTH_SAYING => Some(format!("About {:.0} GB of files in /tmp from sessions that have ended", (left * 1.048576 / 1000.).max(1.))),
         0 => None,
         1 => Some("1 parked session, using no memory".to_owned()),
         n => Some(format!("{n} parked sessions, using no memory")),
@@ -541,7 +622,7 @@ fn render_resources(
 
 #[cfg(test)]
 mod tests {
-    use super::{amount, project_of};
+    use super::{amount, held, holds, project_of};
 
     #[test]
     fn amounts_read_in_the_unit_people_use() {
@@ -549,6 +630,14 @@ mod tests {
         assert_eq!(amount(75.4), "79 MB");
         assert_eq!(amount(2432.7), "2.6 GB");
         assert_eq!(amount(64887.8), "68 GB");
+    }
+
+    #[test]
+    fn a_session_says_what_it_holds_beside_its_programs_when_it_matters() {
+        assert_eq!(held(12., 100.), "");
+        assert_eq!(held(4586., 3598.), "4.8 GB graphics · 3.8 GB in /tmp");
+        let tip = holds(&serde_json::json!({"session": "rusty-crane", "pid": 7, "memory_mb": 3742., "files_mb": 3598., "swap_mb": 3709., "gpu_mb": null, "killed": 1}));
+        assert_eq!(tip, "rusty-crane · pid 7\nPrograms: 151 MB\nFiles in /tmp and shared memory: 3.8 GB\nOf both, swapped out: 3.9 GB\nThe system ended 1 of its programs when memory ran out");
     }
 
     #[test]

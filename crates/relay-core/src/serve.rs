@@ -87,6 +87,8 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
     // Retention: soft-deleted rows past the undo window, old notifications and mail (purge).
     crate::purge::spawn_timer(&engine);
     crate::gaming::spawn_worker(&engine);
+    // Memory running short while agents work is said once, to the person and the biggest user.
+    crate::machine::spawn_watch(&engine);
     // Arbiter's strategies wake on their bars (arbiter::spawn_runner).
     crate::arbiter::spawn_runner(&engine);
     // Aide's jobs wake on their schedules and on the person's data (aide::spawn).

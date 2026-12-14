@@ -1112,3 +1112,14 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   merely ended is no longer mailed to every peer, only the person is notified; a `session.done`
   still is. The cost: what Claude peers say to each other is in their transcripts, not in
   `mailbox.list`.
+- **D169 A session's memory is its systemd scope's, not its agent process's.** The Resources panel
+  showed the agent CLI's resident memory, some 400 MB, while the engine it had started and 10 GB of
+  frames it had written to a tmpfs `/tmp` took the machine down with nobody warned. Agents already
+  live in scopes of their own (gaming mode), and the kernel keeps each scope's sums, so a reading is
+  `memory.stat`, `memory.swap.current` and `cpu.stat` (`machine.rs`). The disk cache is left out,
+  since it is given back on demand. Files in a tmpfs are charged to the scope that wrote them and
+  outlive the writer; once swapped the kernel no longer says which part they are, so they are taken
+  as what the scope has swapped beyond its processes' `VmSwap`. Graphics memory is `nvidia-smi`,
+  asked off every lock and only while someone looks. While agents run, one read of `/proc/meminfo`
+  every ten seconds decides whether memory is short (under 8%, or under 20% with swap nearly full):
+  then the person is notified and the session using most is mailed, once until there is room again.

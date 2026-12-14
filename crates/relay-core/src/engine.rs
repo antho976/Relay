@@ -845,6 +845,14 @@ impl Engine {
     pub fn pty(&self, session_id: Id) -> Option<Arc<Pty>> {
         self.ptys.lock().unwrap_or_else(PoisonError::into_inner).get(&session_id).cloned()
     }
+    /// Every running agent: its session and its process. A person's shell is not one.
+    pub(crate) fn agent_pids(&self) -> Vec<(Id, u32)> {
+        let shells = self.shell_ptys.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        self.ptys.lock().unwrap_or_else(PoisonError::into_inner).iter()
+            .filter(|(id, _)| !shells.contains(id))
+            .map(|(id, pty)| (*id, pty.pid()))
+            .collect()
+    }
     /// The live PTY for a session name, if it has one. `None` also means "not in the map" —
     /// callers that need to tell an unknown session from an unspawned one must ask the store.
     pub fn pty_named(&self, name: &str) -> Option<(Id, Arc<Pty>)> {

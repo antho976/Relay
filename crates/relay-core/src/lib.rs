@@ -23,6 +23,7 @@ pub mod handlers;
 pub mod hooks;
 pub mod linked;
 pub mod local_models;
+pub mod machine;
 pub mod mirror;
 pub mod paths;
 pub mod peer;

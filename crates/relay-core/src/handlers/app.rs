@@ -87,16 +87,18 @@ pub fn register(e: &mut Engine) {
         steps.insert("import".into(), if imports > 0 { "done" } else if projects > 0 { "skipped" } else { "todo" }.into());
         Ok(FirstRunOut { needed: workspaces == 0 || projects == 0, steps })
     });
-    e.register::<ResourcesGet>(|ctx: &mut Ctx, _| {
-        // Answer from the disk cache so the walk never runs under the store mutex (D144), then
-        // re-measure on a worker once the transaction is gone. The fresh numbers arrive as the
-        // same `resource.sample` event the panel already listens to.
-        let snapshot = resources(ctx.tx(), ctx.engine())?;
+    e.register_unlocked::<ResourcesGet>(|ctx, _| {
+        // Answer from the disk cache so the walk is nobody's wait (D144), then re-measure on a
+        // worker. The fresh numbers arrive as the same `resource.sample` event the panel already
+        // listens to. /proc and the scopes are read with the store released.
+        let rows = ctx.read(resource_rows)?;
+        let snapshot = resource_snapshot(rows, ctx.engine(), false)?;
         ctx.after_commit(|engine| {
             std::thread::Builder::new()
                 .name("resource-disk".into())
                 .spawn(move || {
                     crate::background_priority();
+                    crate::machine::refresh_gpu();
                     refresh_disk_cache(&engine)
                 })
                 .ok();
@@ -170,8 +172,9 @@ pub fn register(e: &mut Engine) {
 /// The resource watch re-measures disk on every this-many ticks (30 s at one tick per 2 s).
 const DISK_EVERY: u32 = 15;
 
-/// One resource-watch tick, without its timer. CPU and RSS are two /proc reads, so most ticks
-/// publish a `resource.sample` with them and the cached disk numbers. Disk is a tree walk, so
+/// One resource-watch tick, without its timer. CPU and memory are a few /proc and
+/// cgroup reads, and the graphics card is asked by a 30 ms subprocess here, off every lock, so
+/// most ticks publish a `resource.sample` with them and the cached disk numbers. Disk is a tree walk, so
 /// every [`DISK_EVERY`]th tick re-measures it instead, on a thread of its own rather than a
 /// pool one, so the walk can run niced without leaving a pool thread demoted for whatever runs
 /// there next; that thread publishes its own sample. Returns it when one was started.
@@ -190,6 +193,7 @@ fn watch_tick(engine: &Arc<Engine>, tick: u32) -> Option<std::thread::JoinHandle
         let conn = engine.store.lock();
         resource_rows(&conn).ok()
     };
+    crate::machine::refresh_gpu();
     let value = rows.and_then(|rows| resource_snapshot(rows, engine, false).ok()).and_then(|value| serde_json::to_value(value).ok());
     if let Some(value) = value { engine.emit_system("resource.sample", value); }
     None
@@ -248,12 +252,24 @@ fn resource_snapshot(rows: Vec<ResourceRow>, engine: &Engine, refresh_disk: bool
     let mut panes = Vec::new();
     let mut worktree_paths = HashSet::new();
     let mut total_rss_mb = 0.0;
+    let gpu = crate::machine::gpu();
     for (session, pid, worktree) in rows {
         if !worktree.is_empty() { worktree_paths.insert(worktree); }
         let rss_mb = pid.and_then(proc_rss_mb).unwrap_or(0.0);
-        let cpu_pct = pid.and_then(|pid| proc_ticks(pid).map(|ticks| cpu_pct(engine, pid, ticks))).unwrap_or(0.0);
+        let usage = pid.and_then(|pid| crate::machine::session_usage(pid, gpu.as_deref()));
+        // Everything the session runs when its scope says, in the clock ticks /proc counts in.
+        let ticks = match &usage {
+            Some(usage) => Some(usage.cpu_usec * clock_ticks() as u64 / 1_000_000),
+            None => pid.and_then(proc_ticks),
+        };
+        let cpu_pct = pid.zip(ticks).map(|(pid, ticks)| cpu_pct(engine, pid, ticks)).unwrap_or(0.0);
         total_rss_mb += rss_mb;
-        panes.push(PaneResource { session, pid, rss_mb, cpu_pct });
+        let measured = usage.is_some();
+        let usage = usage.unwrap_or(crate::machine::Usage { memory: rss_mb, ..Default::default() });
+        panes.push(PaneResource {
+            session, pid, rss_mb, cpu_pct, memory_mb: usage.memory, swap_mb: usage.swap, files_mb: usage.files,
+            gpu_mb: (measured && gpu.is_some()).then_some(usage.gpu), killed: usage.killed,
+        });
     }
     // A cold cache is still a cache-only read. Missing entries arrive from the
     // background scan, never from the request holding the global store mutex.
@@ -283,7 +299,26 @@ fn resource_snapshot(rows: Vec<ResourceRow>, engine: &Engine, refresh_disk: bool
     // not be measured against its predecessor's ticks.
     let sampled: HashSet<i64> = panes.iter().filter_map(|pane| pane.pid).chain([relay_pid]).collect();
     engine.resource_cpu.lock().unwrap().retain(|pid, _| sampled.contains(&pid.abs()));
-    Ok(ResourcesOut { relay, panes, worktrees, store_mb, total_rss_mb })
+    let machine = crate::machine::Memory::read().map(|memory| {
+        let tmp = crate::machine::tmp_in_memory();
+        MachineMemory {
+            total_mb: memory.total,
+            available_mb: memory.available,
+            swap_total_mb: memory.swap_total,
+            swap_used_mb: memory.swap_total - memory.swap_free,
+            tmp_total_mb: tmp.map(|(total, _)| total),
+            tmp_used_mb: tmp.map(|(_, used)| used),
+            left_behind_mb: crate::machine::left_behind(),
+            short: memory.short(),
+            gpu: gpu.map(|gpu| GpuMemory { name: gpu.name.clone(), total_mb: gpu.total, used_mb: gpu.used, free_mb: gpu.free }),
+        }
+    });
+    Ok(ResourcesOut { relay, panes, worktrees, store_mb, total_rss_mb, machine })
+}
+
+/// The kernel's clock ticks per second, the unit of /proc's CPU times.
+fn clock_ticks() -> i64 {
+    unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1)
 }
 
 fn bytes_mb(bytes: u64) -> f64 { bytes as f64 / (1024.0 * 1024.0) }
@@ -312,7 +347,7 @@ const CPU_MIN_WINDOW: std::time::Duration = std::time::Duration::from_millis(500
 fn cpu_pct(engine: &Engine, pid: i64, ticks: u64) -> f64 {
     let now = Instant::now();
     let mut samples = engine.resource_cpu.lock().unwrap();
-    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64;
+    let hz = clock_ticks() as f64;
     let pct = |(prior, at): (u64, Instant)| {
         (ticks.saturating_sub(prior) as f64 / hz / now.duration_since(at).as_secs_f64() * 100.0).max(0.0)
     };
