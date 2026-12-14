@@ -544,19 +544,26 @@ fn approve(ctx: &mut Ctx, hold: relay_bus::types::Hold, scope: Option<GrantScope
             GrantScope::Once => "for one use",
             GrantScope::Session => "for the rest of this session",
         };
-        if let Some(message) = super::notes::send_system_priority(
-            ctx.tx(), project_id, session,
-            &format!(
-                "Guardrail exception {} approved {lasting} by {}: you may now {}. Retry the action.",
-                hold.id, grants::by_line(&ctx.actor), grants::describe(exception.kind, &exception.value),
-            ),
-            None, &ctx.now,
-        )? {
+        let text = format!(
+            "Guardrail exception {} approved {lasting} by {}: you may now {}. Retry the action.",
+            hold.id, grants::by_line(&ctx.actor), grants::describe(exception.kind, &exception.value),
+        );
+        if let Some(message) = super::notes::send_system_priority(ctx.tx(), project_id, session, &text, None, &ctx.now)? {
             ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
         }
+        wake(ctx, hold.session_id, text);
     }
     let outcome = Response::ok(ctx.req_id, serde_json::to_value(&exception).map_err(crate::engine::internal)?);
     Ok(ConfirmOut { hold: resolved, outcome })
+}
+
+/// A session that went to sleep waiting for this answer is told it now; its mail keeps it for one
+/// at work.
+fn wake(ctx: &mut Ctx, session_id: Option<Id>, text: String) {
+    let Some(session_id) = session_id else { return };
+    ctx.after_commit(move |engine| {
+        let _ = std::thread::Builder::new().name("relay-tell".into()).spawn(move || engine.wake(session_id, &format!("[Relay] {text}")));
+    });
 }
 
 /// `guardrail.grant.revoke`: end an approved exception early.
@@ -1001,6 +1008,7 @@ fn reject(ctx: &mut Ctx, payload: RejectIn) -> Result<RejectOut, BusError> {
         if let Some(message) = super::notes::send_system_priority(ctx.tx(), project_id, session, &text, None, &ctx.now)? {
             ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
         }
+        wake(ctx, hold.session_id, text);
     }
     ctx.emit("guardrail.resolved", json!({"hold_id": hold.id, "state": "rejected", "by": ctx.actor.to_string(), "reason": payload.reason}));
     if is_request {

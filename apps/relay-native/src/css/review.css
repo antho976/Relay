@@ -1,0 +1,40 @@
+/* The review window (review/): a clip with notes on it, or versions to pick from. What lies over
+   the picture is opaque and dark in every mode: it is read against the clip, not the page. */
+window.review-window { padding: 0; margin: 0; border: 0; box-shadow: none; background: @wall_solid; }
+.review { padding: 16px 20px 14px; }
+.review-clip, .review-version { border-radius: 10px; background: @screen; }
+.review-chip { margin: 12px; padding: 8px 12px; border-radius: 8px; background: rgba(12, 12, 12, 0.86); }
+.review-chip .review-title { color: #ededed; }
+.review-chip .review-detail { color: #b4b4b4; }
+.review-title { color: @ink; font-size: 13px; font-weight: 600; }
+.review-question { color: @ink; font-size: 18px; font-weight: 600; }
+.review-detail { color: @secondary; font-size: 13px; }
+.review-note { padding: 10px 10px 8px 12px; border: 1px solid #333333; border-radius: 10px; background: #111111; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); color: #ededed; }
+.review-note scrolledwindow, .review-note viewport { background: transparent; }
+textview.review-words { padding: 0; }
+textview.review-words, textview.review-words text { background: transparent; color: #ededed; caret-color: #ededed; font-size: 13.5px; }
+.review-note .review-time { color: #a3a3a3; }
+.review-note button { min-height: 26px; background: #1c1c1c; border-color: #333333; color: #ededed; }
+.review-note button.quiet { background: transparent; border-color: transparent; color: #a3a3a3; }
+.review-note button:hover { background: #262626; color: #ffffff; }
+.review-timeline { margin-top: 8px; color: @ink; }
+.review-bar { margin-top: 6px; }
+.review-time { color: @faint; font-family: 'Geist Mono', monospace; font-size: 12.5px; }
+.review-now { margin-left: 8px; color: @ink; }
+.review-slow { min-height: 28px; padding: 0 8px; font-family: 'Geist Mono', monospace; font-size: 12.5px; }
+.review-bar button.quiet:checked { background: @wash; color: @ink; }
+.review-problem { margin-top: 6px; color: @held_text; font-size: 12.5px; }
+.review-list { padding: 0 0 0 20px; }
+button.review-row { padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; font-weight: 400; }
+button.review-row:hover { background: @glass_hover; }
+button.review-row.selected { background: @glass_selected; }
+.review-said { color: @ink; font-size: 13px; font-weight: 400; }
+.review-number { min-width: 18px; min-height: 18px; border-radius: 9px; background: @ink; color: @wall_solid; font-size: 11px; font-weight: 600; }
+.review-version { border: 3px solid transparent; }
+.review-version.selected { border-color: @ink; }
+.review-check { margin: 10px; padding: 5px; border-radius: 999px; background: #ededed; color: #111111; }
+button.review-large { margin: 8px; background: rgba(12, 12, 12, 0.72); color: #ededed; }
+button.review-large:hover { background: rgba(12, 12, 12, 0.92); color: #ffffff; }
+.review-name { color: @secondary; font-size: 13px; }
+.review-name.selected { color: @ink; font-weight: 600; }
+.review-sound { padding: 14px 16px; color: @secondary; }

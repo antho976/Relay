@@ -670,8 +670,9 @@ pub fn role_allowlist(cfg: &GuardrailConfig, role: Role) -> &Vec<String> {
 /// cannot shut them out. Designs are the person's to ask for and to undo (every `design.apply`
 /// carries its inverse, and the board's Undo replays it); `design.purge` stays the person's
 /// alone by its registry actors. Videos likewise (D167): every change to one is undone by its
-/// inverse or a version, and the Video plugin decides where they exist at all.
-pub const OPEN_TO_EVERY_ROLE: &[&str] = &["design.*", "video.*"];
+/// inverse or a version, and the Video plugin decides where they exist at all. Asking the person
+/// something (`ask.*`, D171) is the way out for a role that may do little else.
+pub const OPEN_TO_EVERY_ROLE: &[&str] = &["ask.*", "design.*", "video.*"];
 
 /// Would layer 3 admit `op` for `role`? The escape hatches (`bus_writes`, `allow_ui`) are a
 /// property of the session, not the role, so callers apply those separately.

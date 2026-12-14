@@ -1017,7 +1017,8 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
     // With the Video plugin on, the project's videos folder is a write root; the kit beside it
     // (its sources, Remotion's types) is there to read as well (D167).
     let videos = engine.store.videos_dir();
-    let mut reads = vec![assets.as_path()];
+    let asks = engine.store.asks_dir();
+    let mut reads = vec![assets.as_path(), asks.as_path()];
     if write_roots.iter().any(|root| root.starts_with(&videos)) {
         reads.push(videos.as_path());
     }

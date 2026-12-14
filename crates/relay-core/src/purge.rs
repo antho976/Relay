@@ -170,6 +170,13 @@ pub fn run(tx: &Transaction, store_dir: &Path) -> rusqlite::Result<Purged> {
         )?;
     note(n, "old notification(s)");
 
+    // Answered questions with the clips and pictures they kept.
+    let cutoff = crate::time::days_ago(crate::asks::KEEP_DAYS);
+    let asked: Vec<String> = tx.prepare_cached("SELECT dir FROM asks WHERE state!='open' AND answered_at < ?1 AND dir IS NOT NULL")?
+        .query_map([&cutoff], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    paths.extend(asked.iter().map(|dir| store_dir.join("asks").join(dir)));
+    note(tx.execute("DELETE FROM asks WHERE state!='open' AND answered_at < ?1", [&cutoff])?, "answered question(s)");
+
     let (holds, held_texts) = crate::guardrail::prune_holds(tx, &crate::time::days_ago(ANSWERED_HOLD_DAYS))?;
     note(holds, "answered guardrail hold(s)");
     paths.extend(held_texts);
@@ -272,6 +279,7 @@ pub fn spawn_timer(engine: &std::sync::Arc<crate::engine::Engine>) {
             // scratch space closed sessions left behind (`disk_sweep`).
             crate::disk_sweep::sweep_design_assets(&engine);
             crate::disk_sweep::run(&engine);
+            crate::asks::sweep(&engine);
             drop(engine);
             wait = EVERY;
         }

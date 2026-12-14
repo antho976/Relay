@@ -82,6 +82,8 @@ mod design;
 mod design_store;
 #[path = "device_lease.rs"]
 mod device_lease;
+#[path = "asks.rs"]
+mod asks;
 #[path = "machine_turns.rs"]
 mod machine_turns;
 #[path = "device_run_worker.rs"]

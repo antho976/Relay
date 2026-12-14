@@ -1135,3 +1135,14 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   running sessions to finish, and can end at a time. Running programs are asked and never killed; that
   stays the person's choice. Priority mail also reaches a working Claude session now, through what its
   hooks may add to a tool's result, once per message: before, it was seen only at its next Relay call.
+- **D171 An agent asks in one list, and the answer wakes it.** Two sessions once waited hours for a
+  yes nobody knew about, because a question in a terminal is seen only by whoever looks at that
+  terminal. A yes, a choice and a clip to look at are the same thing (an agent waiting on the person),
+  so they are one domain, `ask.*`, one table and one list in the bell, beside guardrail requests and
+  terminal dialogs. "Yes to all" covers yes-or-no questions and exception requests, asks twice, and
+  leaves out held actions, whose exact payload must be read first. A model reads pictures and not
+  video, so each note carries its frame with the drawing on it and the moments around it; ffmpeg gives
+  the first frame at or after a time, so it is asked a quarter of a frame early and returns the one the
+  person saw. The player is GStreamer directly (`review/player.rs`): GtkMediaStream has no half speed
+  and tells its time to a tenth of a second, three frames off. An idle session is woken by typing at
+  its prompt, pasted with the Enter on its own; that now also carries the answer to a guardrail request.

@@ -133,7 +133,11 @@ command may wait a few seconds for it, or be refused with `build.seeding` while 
 once for every new session — `bus.wait` on `build.seed.ready`, then retry. When a guardrail refuses something you cannot progress without, do not work around \
 it: call `guardrail.request` with the `kind` and `value` its hint names and a `reason`, then \
 `bus.wait` for `guardrail.request_resolved` matching your `request_id` and retry once approved; \
-only the user can approve it. Work on `task` first; `tasks` is the remaining ordered queue. Report each current \
+only the user can approve it. When you need the person's yes, a choice or their eyes, do not leave it \
+as a line in your terminal, which they may not see for hours: `ask.question` puts it in their list, \
+`ask.review` shows them a video, picture or sound to write and draw on, and `ask.pick` two to six \
+versions to choose from. Go on with other work, or end your turn: the answer is the person's own and \
+wakes you. Work on `task` first; `tasks` is the remaining ordered queue. Report each current \
 task through `session.done` with `status` `completed`, `blocked` or `partial`. All builders must \
 finish before the task enters review. A shared-worktree group stays on that task until every \
 reviewer finishes; do not begin queued work while peers are still building or reviewing. Relay \

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 38;
+pub const SCHEMA_VERSION: i64 = 39;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -600,6 +600,29 @@ pub const MIGRATIONS: &[&str] = &[
       UNIQUE(session_id, client_id)
     );
     "#,
+    // v39 - what an agent asked the person (ask.*): a question, a clip to look at, versions to
+    // choose from. `dir` names its folder under asks/; options, clips and answer are JSON.
+    r#"
+    CREATE TABLE asks (
+      id INTEGER PRIMARY KEY,
+      project_id INTEGER NOT NULL REFERENCES projects(id),
+      session_id INTEGER NOT NULL REFERENCES sessions(id),
+      session TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT,
+      options TEXT NOT NULL DEFAULT '[]',
+      clips TEXT NOT NULL DEFAULT '[]',
+      dir TEXT,
+      state TEXT NOT NULL DEFAULT 'open',
+      answer TEXT,
+      created_at TEXT NOT NULL,
+      answered_at TEXT
+    );
+    CREATE INDEX asks_state ON asks(state, created_at);
+    CREATE INDEX asks_project ON asks(project_id);
+    CREATE INDEX asks_session ON asks(session_id, state);
+    "#,
 ];
 
 pub struct Store {
@@ -787,6 +810,15 @@ impl Store {
         match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             Some(dir) => dir.join("video-stills"),
             None => std::env::temp_dir().join(format!("relay-video-stills-{}", std::process::id())),
+        }
+    }
+
+    /// The clips agents sent the person, and the pictures of the notes they left (`ask.*`), a
+    /// folder a question.
+    pub fn asks_dir(&self) -> PathBuf {
+        match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            Some(dir) => dir.join("asks"),
+            None => std::env::temp_dir().join(format!("relay-asks-{}", std::process::id())),
         }
     }
 

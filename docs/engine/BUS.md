@@ -1499,6 +1499,31 @@ waited ten minutes: then room is kept for it, for fifteen. `machine.turns.change
 While the person plays (gaming mode) nothing new starts. Each session with a turn running gets one
 priority mail asking it to finish; nothing is stopped for them, and the line goes on when they are done.
 
+### 10.23 ask
+
+What an agent needs from the person (D171): a yes, a choice, a look at a clip. It waits in the bell's
+"Waiting for you" with everything else that waits for them, and the answer goes to the session that
+asked: typed at its prompt when it sleeps there, else as priority mail. Every role may ask, at most 12
+open a session; only the person answers.
+
+| op | attrs | payload → result |
+|---|---|---|
+| `ask.question` | mutation · agent | `{ question, detail?, options? }` → `Ask` — yes or no, or one of 2 to 6 `options` |
+| `ask.review` | mutation · agent · staged | `{ path, title?, question? }` → `Ask` — a video, picture or sound (absolute, or from the session's checkout) the person writes and draws on |
+| `ask.pick` | mutation · agent · staged | `{ question, detail?, versions: { path, label? }[] }` → `Ask` — one of 2 to 6 files of one kind, played together |
+| `ask.get` | query | `{ ask_id }` → `Ask` |
+| `ask.list` | query | `{ project_id?, session?, open_only? = true, limit? = 50 }` → `{ asks }` — newest first; an agent sees its own project's |
+| `ask.withdraw` | mutation | `{ ask_id }` → `Ask` — the session that asked, or the person, who closes one without an answer (the session is told that this is no yes) |
+| `ask.answer` | mutation · user · staged | `{ ask_id, yes?, choice?, note?, notes?: { text, at_ms?, spot?, strokes? }[] }` → `Ask` — `choice` from 1; `yes: false` on a pick is "none of these"; a question may be answered with a `note` alone. At most 60 notes |
+| `ask.waiting` | query · user | `{}` → `{ asks, holds, terminals }` — everything open in every project: these, guardrail requests and held actions, and sessions stopped at a dialog in their terminal |
+
+`Ask = { id, project_id, session, kind: "question"|"review"|"pick", title, detail?, options?, clips?, state: "open"|"answered"|"withdrawn", answer?, created_at, answered_at? }`.
+A clip is copied into `asks/<id>/` beside the store when it is sent (one over 1 GiB is shown where it
+is), so the agent may render over its own. Each note of a review comes back with its frame number and
+up to three pictures an agent can open: the very frame the person stopped on with their drawing on it,
+and half a second before and after. Answered ones go after 30 days. Events: `ask.changed`
+(`{ ask_id, session, project_id, state }`) and `ask.answered`.
+
 ## 11. Entity shapes (results)
 
 Common: every row has `id: Id`, `created_at`, `updated_at` (RFC 3339 UTC); soft-deletable rows
