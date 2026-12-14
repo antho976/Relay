@@ -956,7 +956,7 @@ mod tests {
         let said = |text: &str| claude_user_text(text).unwrap();
         assert_eq!(said("Call session.bootstrap first, then begin this assignment: make the icons crisp"), ("user", json!({"text": "make the icons crisp"})));
         assert_eq!(said("Call session.bootstrap first, then begin current Task #42. Work through queued tasks one at a time; session.done completes only the current task."), ("note", json!({"text": "Relay started Task #42", "kind": "relay"})));
-        assert_eq!(said("Call session.bootstrap first, then begin the review-group work for current Task #7. Watch Relay mailbox for file-ready messages from the builders.").1["text"], "Relay started the review of Task #7");
+        assert_eq!(said("Call session.bootstrap first, then begin the review-group work for current Task #7. The builders message you as files become ready.").1["text"], "Relay started the review of Task #7");
         let restarted = said("Call session.bootstrap first. This session was launched earlier with these instructions, which may already be done; check before acting on them: ship it");
         assert_eq!((restarted.0, &restarted.1["kind"], &restarted.1["detail"]), ("note", &json!("relay"), &json!("ship it")));
         assert_eq!(said("Your current assignment is Task #9. Read session.bootstrap for the task and group context before continuing.").1["text"], "Relay assigned Task #9");

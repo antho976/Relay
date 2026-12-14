@@ -490,6 +490,7 @@ fn a_session_falling_idle_notifies_once_whether_or_not_it_reported_done() {
         );
     };
 
+    let mailed = || -> i64 { f.engine.store.lock().query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0)).unwrap() };
     // A: works, then simply stops. No session.done anywhere.
     report(f.a_name(), "session_start");
     report(f.a_name(), "tool_use");
@@ -505,6 +506,7 @@ fn a_session_falling_idle_notifies_once_whether_or_not_it_reported_done() {
         "idle"
     );
     assert_eq!(count("agent_done"), 1, "a bare Stop hook must notify");
+    assert_eq!(mailed(), 0, "a turn that ended is the person's news, not mail for every peer");
     let link: String = f
         .engine
         .store
@@ -529,6 +531,7 @@ fn a_session_falling_idle_notifies_once_whether_or_not_it_reported_done() {
         "session.done",
         json!({"session":f.b_name(), "summary":"Reviewed"}),
     );
+    assert_eq!(mailed(), 1, "finished work is still told to the peers");
     assert_eq!(count("agent_done"), 2);
     report(f.b_name(), "stop");
     assert_eq!(

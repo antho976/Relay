@@ -76,12 +76,6 @@ pub fn session_brief_path(session: &str) -> String {
     format!(".relay/sessions/{session}/session-brief.md")
 }
 
-/// The one line that overrides an agent's reflex to reach for its provider's own messaging.
-pub const COMMS_HINT: &str = "Coordinate with peers through Relay mailbox.send \
-(`$RELAY_BIN q mailbox.send`). It reaches every provider, including Codex sessions; your \
-provider's own cross-agent messaging does not see them. Send \
-`{\"to\":\"*\",\"text\":\"...\"}` to broadcast; mailbox.outbox shows what you sent.";
-
 /// The live peer table. `engine` supplies each peer's most recent PTY output, which is the
 /// only signal Relay has for a provider that runs no lifecycle hooks at all (D108).
 pub fn peers(
@@ -447,7 +441,7 @@ pub fn brief(
     );
     let text = format!(
         "# Relay session brief\n\n## Current state\n{}\n\n## Live peers\n{}\n\n## Adjacent tasks\n{}\n\n## Comms\n{}\n\n## Enabled skills\n{}\n\n## Enabled plugins\n{}",
-        parts.state, parts.peers, parts.adjacent, COMMS_HINT, parts.skills, parts.plugins,
+        parts.state, parts.peers, parts.adjacent, crate::providers::comms_hint(session.provider), parts.skills, parts.plugins,
     );
     Ok(BriefOut {
         text,
@@ -576,7 +570,7 @@ pub fn bootstrap(
         peers: peers(conn, session.project_id, Some(&session.name), Some(engine))?,
         can_call,
         discovery: crate::providers::DISCOVERY_HINT.to_string(),
-        comms: COMMS_HINT.to_string(),
+        comms: crate::providers::comms_hint(session.provider).to_string(),
         guardrails,
     })
 }

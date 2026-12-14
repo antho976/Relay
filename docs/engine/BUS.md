@@ -975,7 +975,7 @@ before each provider launch. It comes in two halves, because delivering it whole
 
 - **compact** — state (worktree, branch, project, module, task title+body+changelog), peer table
   (§10.8 `session.peers`), adjacent tasks (`task.list {module_id}` titles+states), and the
-  comms hint. Notes are not part of it: an agent works from its task and reads a note
+  comms hint, which differs by provider (D168). Notes are not part of it: an agent works from its task and reads a note
   (`notes.get`, `notes.standing`) only when it asks for one (D166). This is delivered on **every**
   spawn, appended to the provider-native role instruction — Claude's appended-system-prompt file
   or Codex `developer_instructions` — because a session spawned with no assignment is exactly the

@@ -1100,3 +1100,15 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   agents' edits never pass through Relay, each check, still and render records the folder's code
   as a version when it changed (content-addressed blobs), which is what restore and undo work
   from.
+- **D168 Claude sessions talk through Claude; Relay mail is for what that cannot reach.** D101
+  steered every agent to `mailbox.send`, because it reaches every provider. But mail does not wake
+  anyone: a session sleeping at its prompt read it only when a person next typed there, so people
+  told their agents to stop using it, and three days of a several-session project ran on Claude
+  Code's own SendMessage, which starts a turn. Rather than rebuild that in the mailbox, the role
+  instructions and `session.bootstrap.comms` now differ by provider (`providers::comms_hint`): a
+  Claude session messages a live Claude peer with SendMessage, by its Relay name, and mails only a
+  Codex peer, one that is not running, or one SendMessage cannot find. The mailbox stays for those,
+  for Relay's own notices (assignments, guardrail answers) and for the assistant. A turn that
+  merely ended is no longer mailed to every peer, only the person is notified; a `session.done`
+  still is. The cost: what Claude peers say to each other is in their transcripts, not in
+  `mailbox.list`.
