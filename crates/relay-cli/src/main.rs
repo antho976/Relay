@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod design_calls;
 mod mcp;
@@ -22,6 +22,7 @@ mod blender_sandbox;
 mod remote;
 mod cloud;
 mod write_targets;
+mod turn;
 
 #[derive(Parser)]
 #[command(name = "relay", version, about = "RELAY v4 command bus CLI", long_about = None)]
@@ -78,6 +79,8 @@ enum Command {
         #[arg(long, default_value = "phone")]
         remote_ops: String,
     },
+    /// Wait for room on the machine, then run a command that takes a lot of it: `relay turn --memory 11 --gpu 5 -- UnrealEditor …`
+    Turn(turn::TurnArgs),
     /// Serve callable bus ops as MCP tools over stdio
     Mcp,
     /// The Unreal Engine plugin's MCP server (stdio): project, build, log and live-editor tools
@@ -447,6 +450,7 @@ async fn run(cli: Cli) -> Result<u8> {
             }
             Ok(0)
         }
+        Command::Turn(args) => turn::run(instance, cli.actor.as_deref(), args).await,
         Command::Hook { hook: HookCommand::PrePush } => pre_push(instance, cli.actor.as_deref()).await,
         Command::Cmd { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, false).await,
         Command::Q { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, true).await,
@@ -757,6 +761,7 @@ async fn codex_notify(instance: Instance, actor_override: Option<&str>, raw: &st
 async fn lifecycle_report(instance: Instance, actor_override: Option<&str>, kind: &str, data: Value) -> Result<()> {
     let session = std::env::var("RELAY_SESSION").context("RELAY_SESSION is missing")?;
     let (actor, token) = actor_from_env(actor_override)?;
+    let event = data["hook_event_name"].as_str().map(str::to_string);
     let mut client = connect(instance).await?;
     let mut request = Request::new(actor, "session.report", json!({
         "session": session,
@@ -765,7 +770,19 @@ async fn lifecycle_report(instance: Instance, actor_override: Option<&str>, kind
     }));
     if let Some(token) = token { request = request.with_token(token); }
     let response = client.call(&request, |_| {}).await?;
+    if let Some(told) = response.mail.as_ref().and_then(|mail| mail_context(event.as_deref(), mail.priority)) {
+        println!("{told}");
+    }
     response.into_result().map(|_| ()).map_err(|error| anyhow!("{}: {}", error.code, error.message))
+}
+
+/// What Claude Code is given with a tool's result when priority mail has arrived: without it a
+/// session hears of its mail only when it next calls Relay, which can be an hour into a build.
+/// The engine hints here once per message. Only these events take added context.
+fn mail_context(event: Option<&str>, unread: u32) -> Option<Value> {
+    let event = event.filter(|event| matches!(*event, "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit"))?;
+    Some(json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": format!(
+        "RELAY priority mail: {unread} unread. Finish the current atomic action, then call mailbox.list with unread_only true and acknowledge each message.")}}))
 }
 
 /// The hook payload as `session.report` gets it. A PostToolUse payload carries the tool's whole

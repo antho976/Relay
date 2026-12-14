@@ -783,6 +783,7 @@ fn retire_session(ctx: &mut Ctx, s: &Session) -> Result<(), BusError> {
     let (session_id, project_id, branch) = (s.id, s.project_id, s.branch.clone());
     ctx.after_commit(move |engine| {
         crate::handlers::device_lease::release_session(&engine, session_id);
+        crate::handlers::machine::release_session(&engine, session_id);
         // Tests drive the cleanup synchronously instead (`branch_cleanup::run`).
         if engine.instance != crate::Instance::Test {
             crate::branch_cleanup::after_close(engine, project_id, branch);
@@ -1208,6 +1209,7 @@ fn finish_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, Bus
         );
         if exited.unwrap_or(false) {
             crate::handlers::device_lease::release_session(&engine, sid);
+            crate::handlers::machine::release_session(&engine, sid);
         }
     }).map_err(|error| match error.downcast_ref::<crate::pty::CwdMissing>() {
         Some(gone) => BusError::conflict("session.worktree_missing", gone.to_string()),

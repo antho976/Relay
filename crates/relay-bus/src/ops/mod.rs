@@ -43,6 +43,7 @@ pub mod guardrail;
 pub mod git;
 pub mod file;
 pub mod device;
+pub mod machine;
 pub mod provider;
 pub mod notify;
 pub mod ui;
@@ -73,6 +74,7 @@ pub fn all() -> Vec<crate::registry::OpEntry> {
     v.extend(git::entries());
     v.extend(file::entries());
     v.extend(device::entries());
+    v.extend(machine::entries());
     v.extend(provider::entries());
     v.extend(notify::entries());
     v.extend(ui::entries());

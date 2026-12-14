@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 450,
+  "op_count": 453,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -206,7 +206,7 @@
       }
     },
     "app.resources.get": {
-      "summary": "Per-pane RAM/CPU, per-worktree disk, store size",
+      "summary": "Memory, swap, files in /tmp, graphics memory and CPU per session, the machine's own, per-worktree disk, store size",
       "kind": "query",
       "audit": "never",
       "undo": "none",
@@ -3906,6 +3906,65 @@
       },
       "result": {
         "$ref": "#/$defs/DeviceReleaseOut"
+      }
+    },
+    "machine.turns": {
+      "summary": "Who has a turn on the machine, who waits for one and why",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/Empty"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineTurnsOut"
+      }
+    },
+    "machine.claim": {
+      "summary": "Ask for a turn on the machine before starting something large (a game engine, a local model, a render). Answers `running`, or `waiting` with why; wait with bus.wait on machine.turn.granted, or end your turn and be woken. From a shell, `relay turn -- command` does all of it",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed",
+        "machine.turn.granted"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineClaimIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineTurn"
+      }
+    },
+    "machine.release": {
+      "summary": "Give back a turn on the machine, or stop waiting for one (the person may give back any)",
+      "kind": "mutation",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineReleaseIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineReleaseOut"
       }
     },
     "provider.list": {
@@ -9532,6 +9591,12 @@
         "on": {
           "type": "boolean"
         },
+        "until": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "auto": {
           "type": "boolean"
         },
@@ -9595,6 +9660,16 @@
         "total_rss_mb": {
           "type": "number",
           "format": "double"
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineMemory"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -9642,17 +9717,52 @@
         },
         "rss_mb": {
           "type": "number",
-          "format": "double"
+          "format": "double",
+          "description": "The agent's own process alone."
         },
         "cpu_pct": {
           "type": "number",
-          "format": "double"
+          "format": "double",
+          "description": "Of everything the session runs, like the fields below, where the session has a systemd\nscope of its own; of the agent's own process where it does not."
+        },
+        "memory_mb": {
+          "type": "number",
+          "format": "double",
+          "description": "Everything the session holds: its programs, and the files it keeps in memory, swapped out\nor not. The kernel's cache of disk files is not counted."
+        },
+        "swap_mb": {
+          "type": "number",
+          "format": "double",
+          "description": "The part of `memory_mb` that is swapped out."
+        },
+        "files_mb": {
+          "type": "number",
+          "format": "double",
+          "description": "The part of `memory_mb` that is files in `/tmp` (where that is a tmpfs) and shared memory."
+        },
+        "gpu_mb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "Graphics memory; absent without an NVIDIA card or a recent reading."
+        },
+        "killed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Programs of this session the kernel has ended because memory ran out."
         }
       },
       "required": [
         "session",
         "rss_mb",
-        "cpu_pct"
+        "cpu_pct",
+        "memory_mb",
+        "swap_mb",
+        "files_mb",
+        "killed"
       ]
     },
     "WorktreeDisk": {
@@ -9676,6 +9786,96 @@
       "required": [
         "path",
         "disk_mb"
+      ]
+    },
+    "MachineMemory": {
+      "type": "object",
+      "properties": {
+        "total_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "available_mb": {
+          "type": "number",
+          "format": "double",
+          "description": "What a new program could take without swapping."
+        },
+        "swap_total_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "swap_used_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "tmp_total_mb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "`/tmp`, when it is kept in memory."
+        },
+        "tmp_used_mb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "left_behind_mb": {
+          "type": "number",
+          "format": "double",
+          "description": "Files in memory whose session has ended."
+        },
+        "short": {
+          "type": "boolean",
+          "description": "Memory is running out: the person and the biggest user have been told."
+        },
+        "gpu": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GpuMemory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "total_mb",
+        "available_mb",
+        "swap_total_mb",
+        "swap_used_mb",
+        "left_behind_mb",
+        "short"
+      ]
+    },
+    "GpuMemory": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "total_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "used_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "free_mb": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "name",
+        "total_mb",
+        "used_mb",
+        "free_mb"
       ]
     },
     "ResourcesWatchIn": {
@@ -18994,6 +19194,200 @@
           "items": {
             "$ref": "#/$defs/DeviceLease"
           }
+        }
+      },
+      "required": [
+        "released"
+      ]
+    },
+    "MachineTurnsOut": {
+      "type": "object",
+      "properties": {
+        "turns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineTurn"
+          },
+          "description": "Running first, then the line in order."
+        },
+        "playing": {
+          "type": "boolean",
+          "description": "The person is playing (gaming mode): nothing new starts until they are done."
+        }
+      },
+      "required": [
+        "turns",
+        "playing"
+      ]
+    },
+    "MachineTurn": {
+      "type": "object",
+      "properties": {
+        "turn_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Absent for the person's own."
+        },
+        "what": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "`waiting` or `running`."
+        },
+        "memory_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "gpu_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "asked_at": {
+          "type": "string"
+        },
+        "granted_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Its place in the line, from 1."
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it waits, in a sentence."
+        },
+        "expires_in_s": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "A claim's time left; a command's turn lasts as long as the command."
+        }
+      },
+      "required": [
+        "turn_id",
+        "what",
+        "state",
+        "memory_mb",
+        "gpu_mb",
+        "asked_at"
+      ]
+    },
+    "MachineClaimIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "type": "string",
+          "description": "What you will run, in a few words: the others read it."
+        },
+        "memory_gb": {
+          "type": "number",
+          "format": "double",
+          "description": "Memory it will take at its largest, in GB."
+        },
+        "gpu_gb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "Graphics memory it will take at its largest, in GB."
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A name shared by programs that should not all run at once, such as `unreal`."
+        },
+        "at_once": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many of `kind` may run at once."
+        },
+        "alone": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Nothing else that took a turn runs beside it: for measuring speed."
+        },
+        "pid": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The process the turn belongs to: it ends when that does. `relay turn` sets it."
+        },
+        "minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Without a `pid`, how long to hold it once it starts. Default 60, at most 480."
+        }
+      },
+      "required": [
+        "what",
+        "memory_gb"
+      ]
+    },
+    "MachineReleaseIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turn_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Omit to give back every turn you hold or wait for."
+        }
+      }
+    },
+    "MachineReleaseOut": {
+      "type": "object",
+      "properties": {
+        "released": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "required": [

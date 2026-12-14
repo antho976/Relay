@@ -1123,3 +1123,15 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   asked off every lock and only while someone looks. While agents run, one read of `/proc/meminfo`
   every ten seconds decides whether memory is short (under 8%, or under 20% with swap nearly full):
   then the person is notified and the session using most is mailed, once until there is room again.
+- **D170 Large programs take turns, and the person's game goes first.** Several agents each starting
+  a game engine is what ran the machine out of memory, and they had taken to asking each other by
+  message. `machine.claim` is the device lease's idea for memory and graphics memory (`turns.rs`): say
+  what a program takes at its largest, wait, start. It counts what a running turn will still take
+  (asked less used) and not only what is free now, because an engine needs minutes to reach its size.
+  A large ask does not block smaller ones until it has waited ten minutes, and then only for fifteen, so nothing stops the line. It is cooperative: nothing
+  stops a program that did not ask, since guessing sizes from command lines would refuse ordinary
+  work. `relay turn -- command` is the way agents are told to use it, because a turn tied to a process
+  cannot be forgotten. Gaming mode is the same switch as "I'm playing": it now holds the line, asks
+  running sessions to finish, and can end at a time. Running programs are asked and never killed; that
+  stays the person's choice. Priority mail also reaches a working Claude session now, through what its
+  hooks may add to a tool's result, once per message: before, it was seen only at its next Relay call.

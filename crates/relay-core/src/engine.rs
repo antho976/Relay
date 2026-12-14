@@ -583,6 +583,10 @@ pub struct Engine {
     pub(crate) resource_disk_refresh: std::sync::Mutex<(bool, Option<Instant>)>,
     /// Who holds which Android device (`device_lease`). Its own lock; never the store's.
     pub(crate) device_leases: crate::device_lease::Leases,
+    /// Who runs something large on the machine and who waits to (`turns`). Its own lock.
+    pub(crate) turns: crate::turns::Turns,
+    /// The newest priority message each session's hooks have been told of ([`Engine::mail_hint`]).
+    mail_hinted: std::sync::Mutex<HashMap<Id, Id>>,
     /// The desktop apps that offered to draw designs for `design.render`, and the renders
     /// waiting on them (`design_render`). Its own lock; never the store's.
     pub(crate) renders: crate::design_render::Renders,
@@ -657,6 +661,8 @@ impl Engine {
                 resource_disk: std::sync::Mutex::new(HashMap::new()),
                 resource_disk_refresh: std::sync::Mutex::new((false, None)),
                 device_leases: Default::default(),
+                turns: crate::turns::Turns::default(),
+                mail_hinted: std::sync::Mutex::new(HashMap::new()),
                 renders: Default::default(),
                 pictures: Default::default(),
                 build_seeds: Default::default(),
@@ -844,6 +850,37 @@ impl Engine {
 
     pub fn pty(&self, session_id: Id) -> Option<Arc<Pty>> {
         self.ptys.lock().unwrap_or_else(PoisonError::into_inner).get(&session_id).cloned()
+    }
+    /// Start a turn in a session that is asleep at its prompt, with `text` as what it is told. A
+    /// session in the middle of a turn is left alone: false, and whatever it must hear has to
+    /// reach it another way (its mail). Never with the store held.
+    pub(crate) fn wake(&self, session_id: Id, text: &str) -> bool {
+        let Some(pty) = self.pty(session_id) else { return false };
+        if !pty.claim_idle_edge() {
+            return false;
+        }
+        let woken = self.system_write("session.nudge", None, None, Some(session_id), json!({"text": text}), |tx, now| {
+            let changed = tx.execute("UPDATE sessions SET state='running',updated_at=?1 WHERE id=?2 AND state='idle'", rusqlite::params![now, session_id]).map_err(internal)?;
+            let mut events = Vec::new();
+            if changed > 0 {
+                if let Some(row) = crate::sessions::by_id(tx, session_id)? {
+                    events.push(("session.changed".to_string(), serde_json::to_value(row.session).map_err(internal)?));
+                }
+            }
+            Ok((changed > 0, events))
+        });
+        if !matches!(woken, Ok(true)) {
+            return false;
+        }
+        // One line: a line break would send the first part alone.
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        match pty.write(format!("{line}\r").as_bytes()) {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(session_id, %error, "could not wake a session");
+                false
+            }
+        }
     }
     /// Every running agent: its session and its process. A person's shell is not one.
     pub(crate) fn agent_pids(&self) -> Vec<(Id, u32)> {
@@ -1108,11 +1145,20 @@ impl Engine {
                 return None;
             }
         }
-        let count: i64 = conn
+        let (count, newest): (i64, Option<Id>) = conn
             .prepare_cached(UNREAD_PRIORITY_SQL)
             .ok()?
-            .query_row([row.session.id], |row| row.get(0))
+            .query_row([row.session.id], |row| Ok((row.get(0)?, row.get(1)?)))
             .ok()?;
+        // The lifecycle hooks report every tool call, and what they are told is put before the
+        // agent: there a message is mentioned once. The agent's own calls are told every time.
+        if req.op == "session.report" {
+            let newest = newest?;
+            let mut hinted = self.mail_hinted.lock().unwrap_or_else(PoisonError::into_inner);
+            if hinted.insert(row.session.id, newest).is_some_and(|before| before >= newest) {
+                return None;
+            }
+        }
         (count > 0).then(|| MailHint {
             priority: u32::try_from(count).unwrap_or(u32::MAX),
         })
@@ -1684,7 +1730,7 @@ impl Engine {
 
 }
 
-const UNREAD_PRIORITY_SQL: &str = "SELECT COUNT(*) FROM message_recipients r
+const UNREAD_PRIORITY_SQL: &str = "SELECT COUNT(*), MAX(m.id) FROM message_recipients r
      JOIN messages m ON m.id = r.message_id
      WHERE r.session_id = ?1 AND r.acked_at IS NULL AND m.priority = 1";
 

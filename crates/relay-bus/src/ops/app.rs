@@ -11,9 +11,9 @@ op!(Version, "app.version", Empty => VersionOut, OpMeta::query(Scope::Global, 1,
 
 // Gaming mode (`settings: performance.gaming`): while `active`, agents and what they run share
 // `threads` CPU threads at the lowest CPU and disk priority. `supported` is false without a
-// systemd user manager; `game` is what `auto` found running. `gaming.changed` carries the same.
+// systemd user manager; `game` is what `auto` found running; `until` is when `on` turns itself off. `gaming.changed` carries the same.
 result!(#[schemars(rename = "GamingStatus")] GamingStatus {
-    pub supported: bool, pub on: bool, pub auto: bool, pub threads: u32, pub active: bool, pub game: Option<String>,
+    pub supported: bool, pub on: bool, pub until: Option<String>, pub auto: bool, pub threads: u32, pub active: bool, pub game: Option<String>,
 });
 result!(#[schemars(rename = "AppStatusOut")] StatusOut {
     pub pid: u32, pub uptime_s: u64, pub store_path: String, pub socket_path: String,

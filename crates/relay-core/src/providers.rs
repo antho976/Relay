@@ -121,7 +121,13 @@ never poll. Android devices are shared between sessions: an `adb install`, `adb 
 `gradlew install*` takes a lease on the device, and while a peer holds one yours is refused with \
 `device.busy` naming who is using it, for what, and since when — `bus.wait` on \
 `device.lease.released`, then retry, rather than retrying in a loop. `device.list` shows each \
-device's holder; `device.claim` holds a device across several steps and `device.release` frees it. A new \
+device's holder; `device.claim` holds a device across several steps and `device.release` frees it. Memory and the \
+graphics card are shared too: start a program that takes several GB of either (a game engine, a local \
+model, a large render or simulation) in the background as `$RELAY_BIN turn --memory <GB> --gpu <GB> \
+--for \"<what>\" -- <command>`, with what it takes at its largest; it waits until there is room, runs \
+the command, and gives the turn back when the command ends. `machine.claim` holds a turn across \
+several steps, `machine.turns` shows who runs and who waits, and nothing new starts while the person \
+plays a game. A new \
 worktree's `target/` arrives as a copy of the project's prebuilt dependencies: a first `cargo` \
 command may wait a few seconds for it, or be refused with `build.seeding` while Relay builds them \
 once for every new session — `bus.wait` on `build.seed.ready`, then retry. When a guardrail refuses something you cannot progress without, do not work around \

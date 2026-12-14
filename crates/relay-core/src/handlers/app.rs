@@ -42,7 +42,7 @@ pub fn register(e: &mut Engine) {
             providers: crate::providers::list(ctx.tx())?,
             gaming: {
                 let g = crate::gaming::status();
-                relay_bus::ops::app::GamingStatus { supported: g.supported, on: g.on, auto: g.auto, threads: g.threads, active: g.active, game: g.game }
+                relay_bus::ops::app::GamingStatus { supported: g.supported, on: g.on, until: g.until, auto: g.auto, threads: g.threads, active: g.active, game: g.game }
             },
         })
     });
