@@ -294,6 +294,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         app.st.space.dupes = false;
     }
     let covered = app.st.space.covered();
+    // The Lists tab shows each list in its own order; taste is worked out only when one asks.
+    let lists_taste = if app.st.space.tab == LISTS && app.list_orders.values().any(|o| *o == logic::Order::Likely) { app.taste() } else { logic::Taste::default() };
     let pg = app.page_begin(dt, top_h);
     let mut cx = cx!(app);
     let held = if covered { kit::hold(&mut cx) } else { None };
@@ -469,6 +471,8 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                         Some(n) => format!("Chapter {} · {n}", logic::num(u.number)),
                         None => format!("Chapter {}", logic::num(u.number)),
                     };
+                    // A chapter of a series that has ended since is its last: said.
+                    let line = logic::and_ended(line, series.iter().find(|s| s.id == u.series).map_or("", |s| s.status.as_str()));
                     cx.c.text_fit(&line, tx, ty0 + title_t.lh() + 4.0, room, line_t);
                     if held_on(held_at, y, rh, cx.c.dy) {
                         cx.ui.swallow();
@@ -550,12 +554,15 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 let (title, line, new, last, key, f, row_act, key_act) = match r {
                     Ok(s) => {
                         cover(&mut cx, &mut app.images, s, 0.0, y, cw, rh, 0.0, now);
+                        kit::ended_tag(cx.c, 0.0, y, rh, &s.status);
                         let line = logic::place_words(s, app.series.get(&s.id).and_then(|l| l.data.as_ref()));
                         // Progress that came with it but never read here: how much is left, not "Not started".
                         let last = match left {
                             _ if s.last_read_at > 0 => format!("Last read {}", logic::ago(s.last_read_at, now_ms)),
                             Some(1) => "1 chapter left".into(),
                             Some(n) if n > 0 => format!("{n} chapters left"),
+                            // Under "Read": one that ended says how much that was.
+                            Some(_) if logic::over(&s.status) => logic::all_chapters_words(s.chapters),
                             Some(_) => "Caught up".into(),
                             None => "Not started".into(),
                         };
@@ -701,6 +708,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 }
                 let cw = rh;
                 cover(&mut cx, &mut app.images, s, 0.0, y, cw, rh, 0.0, now);
+                kit::ended_tag(cx.c, 0.0, y, rh, &s.status);
                 if new_of[&s.id] > 0 {
                     new_tag(cx.c, 5.0, y + 5.0, "NEW");
                 }
@@ -724,6 +732,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                     None if s.updated_at > 0 => format!("Updated {}", logic::local_date(s.updated_at)),
                     None => format!("Added {}", logic::local_date(s.added_at)),
                 };
+
                 cx.c.text_fit(&updated, tx, ty0 + title_t.lh() + 5.0, tw, line_t);
                 if held_on(held_at, y, rh, cx.c.dy) {
                     cx.ui.swallow();
@@ -736,8 +745,14 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
         }
         LISTS => {
             let all: Vec<Series> = app.library.data.clone().unwrap_or_default();
-            let lists = (app.lists.data.as_deref(), app.lists.loading && app.lists.data.is_none());
-            y = crate::lists::tab(&mut cx, &mut app.images, &lists, &all, &query, y, now, &mut list_act);
+            let of = crate::lists::TabOf {
+                lists: (app.lists.data.as_deref(), app.lists.loading && app.lists.data.is_none()),
+                library: &all,
+                orders: &app.list_orders,
+                taste: &lists_taste,
+                covered: covered || app.st.lists.sheet.is_some(),
+            };
+            y = crate::lists::tab(&mut cx, &mut app.images, &of, &query, y, now, &mut list_act);
         }
         _ => {
             // What is on this phone, from its own folder: no server needed.
@@ -810,6 +825,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 if let Some(key) = app.images.row(cx.c, of, now) {
                     cx.c.image_cover(&key, 0.0, y, cw, rh, 0.0, Rgba::WHITE);
                 }
+                kit::ended_tag(cx.c, 0.0, y, rh, series.iter().find(|s| s.id == g.series).map_or("", |s| s.status.as_str()));
                 let tx = cw + 14.0;
                 let right = if selecting.is_some() { WIDTH - PAD - 34.0 } else { WIDTH - PAD };
                 let tw = right - tx;

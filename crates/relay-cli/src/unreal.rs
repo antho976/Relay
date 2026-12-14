@@ -78,7 +78,7 @@ fn lane(name: &str, args: &Value) -> crate::mcp::Lane {
 const SERVER: crate::mcp::PluginServer = crate::mcp::PluginServer {
     name: "unreal",
     title: "Unreal Engine (Relay plugin)",
-    instructions: "Unreal Engine bridge for the project in this checkout. Start with ue_project_info. ue_build and ue_log work without the editor; ue_python, ue_call, ue_property, ue_search_assets, ue_level_actors and ue_console need the editor open with its Remote Control web server running (check with ue_editor_status, diagnose with ue_setup_check). Load the unreal-editor-automation skill before editor scripting.",
+    instructions: "Unreal Engine bridge for the project in this checkout. Start with ue_project_info. ue_build and ue_log work without the editor; ue_python, ue_call, ue_property, ue_search_assets, ue_level_actors and ue_console need the editor open with its Remote Control web server running (check with ue_editor_status, diagnose with ue_setup_check). Load the unreal-pipeline skill before editor scripting.",
     tools,
     call,
 };

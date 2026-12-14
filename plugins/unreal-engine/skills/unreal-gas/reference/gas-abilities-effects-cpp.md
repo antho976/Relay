@@ -1,9 +1,6 @@
 # GAS abilities and effects in C++ (melee ability, damage execution, cost MMC)
 
-Continues `gas-setup-cpp.md`: uses its `UMyAttributeSet` (Health, MaxHealth, Mana, MaxMana,
-Armor, meta attribute IncomingDamage) and native tags (`TAG_Event_Montage_Hit`,
-`TAG_Data_Damage`, `TAG_State_Dead`). Replace `MYGAME_API` with the module's API macro.
-The GE assets these classes plug into are listed in section 6 of `gas-setup-cpp.md`.
+Continues `gas-setup-cpp.md` and uses its attributes and tags. Signatures read in 5.9, not compiled there.
 
 ## 1. Melee ability with a montage and a hit event
 
@@ -50,8 +47,8 @@ UGA_MeleeAttack::UGA_MeleeAttack()
 {
     InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
     NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
+    SetAssetTags(FGameplayTagContainer(TAG_Ability_Attack));   // constructor only
     ActivationBlockedTags.AddTag(TAG_State_Dead);
-    // Asset tag identifying this ability. 5.5+: use SetAssetTags(); older: AbilityTags.AddTag(...).
 }
 
 void UGA_MeleeAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -88,6 +85,7 @@ void UGA_MeleeAttack::OnHitEvent(FGameplayEventData Payload)
     if (!TargetASC) { return; }
 
     FGameplayEffectSpecHandle Spec = MakeOutgoingGameplayEffectSpec(DamageEffect, GetAbilityLevel());
+    if (!Spec.IsValid()) { return; }
     Spec.Data->SetSetByCallerMagnitude(TAG_Data_Damage, BaseDamage);
     GetAbilitySystemComponentFromActorInfo()->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
 }
@@ -158,12 +156,11 @@ void UDamageExecution::Execute_Implementation(const FGameplayEffectCustomExecuti
     if (FinalDamage > 0.f)
     {
         OutExecutionOutput.AddOutputModifier(FGameplayModifierEvaluatedData(
-            UMyAttributeSet::GetIncomingDamageAttribute(), EGameplayModOp::Additive, FinalDamage));
+            UMyAttributeSet::GetIncomingDamageAttribute(), EGameplayModOp::AddBase, FinalDamage));
     }
 }
 ```
-Editor: create `GE_Damage` (Blueprint of GameplayEffect), Duration Policy = Instant,
-Executions > + > Calculation Class = `DamageExecution`. Leave the Modifiers array empty.
+The effect is instant, with this class under Executions and no modifiers.
 
 ## 3. Mana cost MMC (10% of max mana)
 
@@ -205,8 +202,50 @@ float UMMC_ManaCost::CalculateBaseMagnitude_Implementation(const FGameplayEffect
     EvalParams.TargetTags = Spec.CapturedTargetTags.GetAggregatedTags();
     float MaxMana = 0.f;
     GetCapturedAttributeMagnitude(MaxManaDef, Spec, EvalParams, MaxMana);
-    return -0.1f * FMath::Max(MaxMana, 0.f); // negative: used with an Additive modifier on Mana
+    return -0.1f * FMath::Max(MaxMana, 0.f); // negative: used with an Add modifier on Mana
 }
 ```
-Editor: `GE_Cost_Attack` Instant, Modifier: Attribute = `MyAttributeSet.Mana`, Op = Add,
-Magnitude Calculation Type = Custom Calculated Magnitude, Calculation Class = `MMC_ManaCost`.
+The effect is instant, with one modifier: Mana, Add, Custom Calculation Class, this class.
+
+## 4. The effects in C++
+
+Text can be reviewed and merged, a Blueprint can't. Point the ability's `CostGameplayEffectClass` and
+`CooldownGameplayEffectClass` at these in its constructor.
+
+```cpp
+UCLASS() class MYGAME_API UGE_Cooldown_Attack : public UGameplayEffect { GENERATED_BODY() public: UGE_Cooldown_Attack(); };
+
+#include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
+UGE_Cooldown_Attack::UGE_Cooldown_Attack()
+{
+    DurationPolicy = EGameplayEffectDurationType::HasDuration;
+    DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(1.f));
+
+    // In a constructor only this way. AddComponent<T>() uses NewObject without a name and the engine stops.
+    auto* Tags = CreateDefaultSubobject<UTargetTagsGameplayEffectComponent>(TEXT("Tags"));
+    FInheritedTagContainer Granted;
+    Granted.AddTag(TAG_Cooldown_Attack);
+    Tags->SetAndApplyTargetTagChanges(Granted);
+    GEComponents.Add(Tags);
+}
+
+UGE_Damage::UGE_Damage()
+{
+    DurationPolicy = EGameplayEffectDurationType::Instant;
+    FGameplayEffectExecutionDefinition Run;
+    Run.CalculationClass = UDamageExecution::StaticClass();
+    Executions.Add(Run);
+}
+
+UGE_Cost_Attack::UGE_Cost_Attack()
+{
+    DurationPolicy = EGameplayEffectDurationType::Instant;
+    FCustomCalculationBasedFloat Cost;
+    Cost.CalculationClassMagnitude = UMMC_ManaCost::StaticClass();
+    FGameplayModifierInfo Mana;
+    Mana.Attribute = UMyAttributeSet::GetManaAttribute();
+    Mana.ModifierOp = EGameplayModOp::AddBase;
+    Mana.ModifierMagnitude = FGameplayEffectModifierMagnitude(Cost);
+    Modifiers.Add(Mana);
+}
+```

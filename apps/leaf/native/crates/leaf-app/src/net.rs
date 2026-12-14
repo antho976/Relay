@@ -872,6 +872,25 @@ fn post_json<T: Serialize>(client: &Client, server: &Option<Server>, path: &str,
 /// Forget the copy of a series kept on disk (its id now names another series).
 pub fn forget_series_copy(data: &Path, id: i64) {
     let _ = std::fs::remove_file(series_file(data, id));
+    let _ = std::fs::remove_file(also_file(data, id));
+}
+
+/// "Readers also like" is asked of the server again only once the phone's copy is this old (the
+/// server makes it once a day).
+pub const ALSO_FRESH_MS: i64 = 6 * 3_600_000;
+
+fn also_file(data: &Path, id: i64) -> PathBuf {
+    data.join("also").join(format!("{id}.json"))
+}
+
+/// Forget every "Readers also like" kept on this phone: a pick was followed or hidden, and the
+/// copies still show it as it was.
+pub fn forget_also(data: &Path) {
+    if let Ok(dir) = std::fs::read_dir(data.join("also")) {
+        for f in dir.flatten() {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
 }
 
 fn series_file(data: &Path, id: i64) -> PathBuf {
@@ -1301,6 +1320,11 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
             send(Done::NovelDetached(series, r));
         }
         Job::NovelText(series, n, key, now) => {
+            // On this phone already (the finder asks for chapters wherever they are): read here,
+            // and the server is not asked.
+            if let Some(kept) = crate::novel::text_file(data, series, &key).and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<crate::novel::Kept>(&b).ok()) {
+                return send(Done::NovelText(series, n, Ok(Some(kept.paras))));
+            }
             let Some(s) = &server else { return send(Done::NovelText(series, n, no_server())) };
             let path = format!("/v1/series/{series}/novel/chapters/{n}{}", if now { "?now=1" } else { "" });
             let r = client.get(s, &path).and_then(|b| {
@@ -1326,11 +1350,27 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
             send(Done::NovelProgress(series, p, r));
         }
         Job::Also(id) => {
+            // Kept on this phone a while (the owner, 2026-12-10: "cache the results for a while
+            // that way it doesn't refetch it"): a young copy is the answer and the server is
+            // not asked; an old one still answers when the server doesn't.
+            let file = also_file(data, id);
+            let disk = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Vec<leaf_proto::Rec>>(&b).ok());
+            let age = std::fs::metadata(&file).ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).map_or(i64::MAX, |d| d.as_millis() as i64);
+            if let Some(list) = disk.as_ref().filter(|_| age < ALSO_FRESH_MS) {
+                return send(Done::Also(id, Ok(list.clone())));
+            }
             let r = match &server {
-                Some(s) => client.json(s, &format!("/v1/series/{id}/also")),
+                Some(s) => client.get(s, &format!("/v1/series/{id}/also")).and_then(|b| {
+                    let list = serde_json::from_slice::<Vec<leaf_proto::Rec>>(&b).map_err(|_| Fail::Garbled)?;
+                    if let Some(dir) = file.parent() {
+                        let _ = std::fs::create_dir_all(dir);
+                    }
+                    let _ = write_atomic(&file, &b);
+                    Ok(list)
+                }),
                 None => no_server(),
             };
-            send(Done::Also(id, r));
+            send(Done::Also(id, r.or_else(|f| disk.ok_or(f))));
         }
         Job::AppLatest => {
             let r = match &server {

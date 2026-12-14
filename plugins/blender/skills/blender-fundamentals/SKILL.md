@@ -19,7 +19,7 @@ Everything is Python against the data, then images you ask for.
 Sibling skills: `blender-modeling` (game-ready meshes), `blender-rigging` (armatures, weights),
 `blender-animation` (actions, NLA), `blender-materials-baking` (materials, baking), `blender-to-unreal`
 (export and import conventions). On the engine side: `unreal-fundamentals`, `unreal-animation`,
-`unreal-animation-verification`, `unreal-materials-vfx`.
+`unreal-materials-vfx`.
 
 ## What to take on, and what to push back on
 

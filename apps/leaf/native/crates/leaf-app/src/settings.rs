@@ -359,6 +359,23 @@ pub fn draw(cx: &mut Ctx, mut p: Parts, part: Part, x: f32, mut y: f32, w: f32, 
                 acts.push(Act::Save);
             }
             y += h;
+            // Which series the end of a chapter offers next (the owner, 2026-12-10).
+            {
+                const NEXT: [logic::Order; 3] = [logic::Order::Fewest, logic::Order::Most, logic::Order::Likely];
+                let tt = Text::new(ty::BODY, t::INK);
+                let st = Text::new(ty::CAPTION, t::INK3).line(1.4);
+                cx.c.text("Next up", x, y + 12.0, tt);
+                let sub = "The series the end of a chapter offers, when no Next up list of yours has one.";
+                let sub_h = cx.c.para(sub, x, y + 12.0 + tt.lh() + 4.0, w, st, 3);
+                let sy = y + 12.0 + tt.lh() + 4.0 + sub_h + 10.0;
+                let on = NEXT.iter().position(|o| *o == p.prefs.next_up).unwrap_or(0);
+                let words = NEXT.map(|o| o.short(false));
+                if let Some(i) = kit::segmented(cx, x, sy, w, &words, on) {
+                    p.prefs.next_up = NEXT[i];
+                    acts.push(Act::Save);
+                }
+                y = sy + 36.0 + 14.0;
+            }
             let (h, tap) = toggle_row(cx, x, y, w, "Dimmer and warmer at night", "In these hours the page keeps its own brightness and warmth: what you set in the reader at night.", p.prefs.night);
             if tap {
                 p.prefs.night = !p.prefs.night;
@@ -689,12 +706,15 @@ pub struct Index<'a> {
     pub health: &'a Loaded<Vec<SourceHealth>>,
     pub server: &'a Loaded<crate::net::ServerInfo>,
     pub now_ms: i64,
+    /// "Check for updates" was tapped and the server hasn't answered yet.
+    pub checking: bool,
 }
 
-/// The index: the server on a card, the groups of rows, the build. Returns where it ends and the
-/// page tapped.
-pub fn index(cx: &mut Ctx, ix: Index, x: f32, mut y: f32, w: f32, now_ns: u64) -> (f32, Option<Part>) {
+/// The index: the server on a card, the groups of rows, the build and "Check for updates".
+/// Returns where it ends, the page tapped, and whether the check was asked for.
+pub fn index(cx: &mut Ctx, ix: Index, x: f32, mut y: f32, w: f32, now_ns: u64) -> (f32, Option<Part>, bool) {
     let mut open = None;
+    let mut check = false;
     // The server, as an account would be: where it is and how it answered.
     let tt = Text::new(ty::BODY, t::INK).semi();
     let lt = Text::new(ty::CAPTION, t::INK3);
@@ -767,7 +787,20 @@ pub fn index(cx: &mut Ctx, ix: Index, x: f32, mut y: f32, w: f32, now_ns: u64) -
         cx.c.text(&build, x + w / 2.0, y, Text::new(ty::CAPTION, t::INK3).center());
         y += Text::new(ty::CAPTION, t::INK3).lh();
     }
-    (y, open)
+    // Asking for a newer one by hand (the app asks by itself when it opens and comes back): a
+    // small quiet key under the build. While the server is asked it says so and takes no tap.
+    y += 14.0;
+    let (kw, kh) = (190.0_f32.min(w), 40.0);
+    let kx = x + (w - kw) / 2.0;
+    if ix.checking {
+        cx.c.rect(kx, y, kw, kh, t::KEY_R, t::S2);
+        let kt = Text::new(ty::BODY, t::INK3).semi().center();
+        cx.c.text("Asking your server", kx + kw / 2.0, y + (kh - kt.lh()) / 2.0, kt);
+    } else if kit::plain(cx, kx, y, kw, kh, "Check for updates", None) {
+        check = true;
+    }
+    y += kh;
+    (y, open, check)
 }
 
 /// The one reading a row shows at its right: how the sources are doing, whether AniList is

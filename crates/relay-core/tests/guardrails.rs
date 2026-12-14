@@ -330,7 +330,7 @@ fn roles_scope_shape_exec_and_commit_caps_resist_bypass() {
         "$RELAY_BIN q session.bootstrap; touch x", "$RELAY_BIN q session.bootstrap > out.json",
         "$RELAY_BIN --actor user q guardrail.confirm '{\"hold_id\":1}'", "RELAY_SESSION= $RELAY_BIN q task.create",
         "$RELAY_BIN q x \"$(touch y)\"", "relay-evil q session.done", "git -c core.pager=sh diff",
-        "git diff --output=patch.txt", "rg --pre ./run.sh x", "git commit -m x", "cat a | tee b",
+        "git diff --output=patch.txt", "rg --pre ./run.sh x", "git commit -m x", "cat a | tee b", "$RELAY_BIN turn --memory 1 -- cargo test",
     ] {
         assert_eq!(error(&gate(command)).code, "actor.allowlist", "a reviewer may not run {command:?}");
     }

@@ -3543,6 +3543,7 @@ mod denied_tests {
             "rm -rf build", "rm -fr build", "rm -r -f build", "rm -rfv build", "rm -Rf build",
             "rm --recursive --force build", "/bin/rm -rf build", "\"rm\" -rf build", "rm '-rf' build",
             "\\rm -rf build", "sudo rm -rf build", "find . -name x -exec rm -rf {} ;",
+            "$RELAY_BIN turn --memory 8 -- rm -rf build", "relay turn --gpu 4 --for 'a render' -- sh -c 'rm -rf build'",
             "git reset --hard", "git reset HEAD~1 --hard", "git -C ../app reset --hard",
             "git -c core.x=y reset --hard origin/main",
             "git clean -fd", "git clean -df", "git clean -fdx", "git clean -xfd", "git clean -f -d",

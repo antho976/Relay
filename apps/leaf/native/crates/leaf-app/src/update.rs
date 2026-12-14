@@ -1,9 +1,11 @@
 //! App updates from the owner's server: the app knows its own build number (`LEAF_BUILD`, the
 //! commit count `tools/build-lib.sh` builds at, the same number Gradle's `versionCode` takes), asks
-//! `GET /v1/app/latest` when it opens and whenever it comes back to the front, at most every
-//! [`CHECK_EVERY_MS`] (15 minutes; it was 6 h, and an update went unseen), and offers a newer
-//! build in a calm sheet: "Leaf 0.N is ready · 18 MB", Update or Later (Later hides that build for
-//! a day).
+//! `GET /v1/app/latest` every time it opens and whenever it comes back to the front (at most every
+//! [`CHECK_EVERY_MS`], a minute: it was 6 h, then 15 minutes, and both times an update just
+//! published went unseen), and offers a newer build in a calm sheet: "Leaf 0.N is ready · 18 MB",
+//! Update or Later (Later hides that build for a day). Settings has "Check for updates"
+//! ([`check_now`]): it asks at once, offers a build put off with Later again, and says how it
+//! went when there is nothing newer or the server didn't answer.
 //!
 //! Update downloads `/v1/app/apk` into the cache on a thread of its own, checks its SHA-256
 //! against the one `latest` named, then hands it to Android's installer through `LeafActivity`.
@@ -27,8 +29,10 @@ use crate::theme::{self as t, PAD, ty};
 /// This app's build: the commit count it was built at (`LEAF_BUILD`), 0 for a build without one.
 pub const BUILD: u32 = parse(option_env!("LEAF_BUILD"));
 
-/// The server is asked for a newer app at most this often.
-pub const CHECK_EVERY_MS: i64 = 15 * 60_000;
+/// Coming back to the front asks the server for a newer app at most this often: the ask is one
+/// small file from the owner's own server, so this only spares it a burst of returns (back from
+/// Android's installer, a permission page). Opening the app always asks.
+pub const CHECK_EVERY_MS: i64 = 60_000;
 /// "Later" hides a build this long.
 const LATER_MS: i64 = 24 * 3_600_000;
 
@@ -73,6 +77,9 @@ pub struct State {
     pub ready: Option<PathBuf>,
     /// One line under the title: why it waits, or what went wrong.
     pub note: Option<String>,
+    /// Settings' "Check for updates" was tapped and the server hasn't answered yet: the answer is
+    /// said, whatever it is.
+    pub by_hand: bool,
 }
 
 /// The server holds `l`: offered when it is newer than this app and not put off.
@@ -87,6 +94,44 @@ pub fn offered(app: &mut App, l: AppLatest) {
         }
         st.latest = Some(l);
         st.open = true;
+    }
+}
+
+/// Settings' "Check for updates": ask now, whenever the last ask was.
+pub fn check_now(app: &mut App) {
+    if app.server.is_none() || app.st.update.by_hand {
+        return;
+    }
+    app.st.update.by_hand = true;
+    app.update_checked_ms = crate::shelf::now_ms();
+    app.ask(crate::net::Job::AppLatest);
+}
+
+/// The server answered an ask for a newer app (`Err`: why it didn't, in words). An ask the app
+/// made by itself offers what is newer and is otherwise silent; one made by hand offers a build
+/// put off with Later too, and says so when there is nothing newer or no answer.
+pub fn answered(app: &mut App, r: Result<Option<AppLatest>, String>) {
+    let by_hand = std::mem::take(&mut app.st.update.by_hand);
+    match r {
+        Ok(Some(l)) if l.build > BUILD => {
+            if by_hand && app.update_later.take().is_some() {
+                app.save_config();
+            }
+            offered(app, l);
+        }
+        Ok(_) => {
+            if by_hand {
+                app.toast("You have the newest Leaf");
+            }
+        }
+        Err(why) => {
+            // Not an answer: the next return to the front asks again.
+            app.update_checked_ms = 0;
+            app.host.log(&format!("app update: {why}"));
+            if by_hand {
+                app.toast(&why);
+            }
+        }
     }
 }
 
@@ -239,12 +284,12 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_app_is_asked_for_every_quarter_hour_at_most() {
+    fn a_newer_app_is_asked_for_once_a_minute_at_most() {
         let t = 1_700_000_000_000;
         assert!(due(0, t), "never asked");
-        assert!(!due(t, t + 60_000), "a minute after");
-        assert!(!due(t, t + 14 * 60_000));
-        assert!(due(t, t + 15 * 60_000), "a quarter of an hour after");
+        assert!(!due(t, t + 1_000), "a second after");
+        assert!(!due(t, t + 59_000));
+        assert!(due(t, t + 60_000), "a minute after");
         assert!(due(t, t - 60_000), "the clock went back");
     }
 }

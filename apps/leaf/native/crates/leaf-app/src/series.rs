@@ -84,6 +84,8 @@ pub struct State {
     pub download: bool,
     /// Your rating's sheet.
     pub stars: bool,
+    /// The thumb just given there (None: taken back) and when: it bounces, then the sheet goes.
+    pub thumbed: Option<(Option<logic::Thumb>, u64)>,
     /// The series' novel instead of Chapters ([`crate::novel`]).
     pub novel: bool,
     /// "Remove its novel?" is open.
@@ -107,6 +109,7 @@ impl State {
         self.info = false;
         self.download = false;
         self.stars = false;
+        self.thumbed = None;
         self.novel_confirm = false;
         open
     }
@@ -129,19 +132,63 @@ pub fn shelf_sheet(cx: &mut kit::Ctx, title: &str, on: logic::Shelf) -> Option<O
     }
 }
 
-/// Your rating: Some(Some(stars)) picked, Some(None) cleared, None still open; a tap outside is
-/// Some(Some(current)).
-fn stars_sheet(cx: &mut kit::Ctx, title: &str, on: Option<u8>) -> Option<Option<u8>> {
-    let words = ["5 stars", "4 stars", "3 stars", "2 stars", "1 star"];
-    let mut items: Vec<(&str, bool)> = words.iter().enumerate().map(|(i, w)| (*w, on == Some(5 - i as u8))).collect();
-    if on.is_some() {
-        items.push(("No rating", false));
+/// Your rating, three thumbs in a row (down, up, two up): Some(Some(thumb)) picked, Some(None)
+/// taken back (a tap on the one that is on), None still open; a tap outside is Some(current).
+///
+/// `pop`: the thumb just given and how far its bounce has got (0 to 1; the owner, 2026-12-10:
+/// "thumbs animation when selecting one"). It swells past its size, dips under and settles, a
+/// ring going out from it; meanwhile the keys take no tap.
+fn thumbs_sheet(cx: &mut kit::Ctx, title: &str, on: Option<logic::Thumb>, pop: Option<(logic::Thumb, f32)>) -> Option<Option<logic::Thumb>> {
+    let (kh, gap) = (84.0, 10.0);
+    let (top, outside) = kit::sheet(cx, 76.0 + 6.0 + kh + 20.0);
+    if outside {
+        return Some(on);
     }
-    match kit::choices(cx, title, Some("Yours alone: picks lean on it, one or two stars lead none"), &items)? {
-        i if i < 5 => Some(Some(5 - i as u8)),
-        5 => Some(None),
-        _ => Some(on),
+    let x = PAD + 4.0;
+    let w = WIDTH - 2.0 * x;
+    cx.c.text_fit(title, x, top + 26.0, w, Text::new(ty::SECTION, t::INK).semi());
+    cx.c.text_fit("Yours alone. Your picks lean on it.", x, top + 50.0, w, Text::new(ty::CAPTION, t::INK3));
+    let kw = (w - 2.0 * gap) / 3.0;
+    let ky = top + 76.0 + 6.0;
+    let mut out = None;
+    for (i, th) in logic::Thumb::ALL.into_iter().enumerate() {
+        let kx = x + i as f32 * (kw + gap);
+        let is_on = on == Some(th);
+        let ground = if cx.pressed(kx, ky, kw, kh) {
+            t::S3
+        } else if is_on {
+            t::ACCENT_DIM
+        } else {
+            t::S2
+        };
+        cx.c.rect(kx, ky, kw, kh, t::KEY_R, ground);
+        let tau = pop.filter(|(p, _)| *p == th).map(|(_, tau)| tau.clamp(0.0, 1.0));
+        let bounce = tau.map_or(0.0, thumb_bounce);
+        let (ix, iy) = (kx + kw / 2.0, ky + 32.0 - 6.0 * bounce.max(0.0));
+        if let Some(tau) = tau.filter(|tau| *tau < 0.6) {
+            // Kept inside the key, clear of its words.
+            let (r, fade) = (14.0 + 9.0 * crate::draw::ease_out(tau / 0.6), 1.0 - tau / 0.6);
+            cx.c.outline(ix - r, iy - r, 2.0 * r, 2.0 * r, r, 1.5, t::ACCENT.a(0.45 * fade));
+        }
+        cx.c.icon(th.glyph(), ix, iy, 28.0 * (1.0 + bounce), if is_on { t::ACCENT } else { t::INK });
+        let lt = Text::new(13.0, if is_on { t::INK } else { t::INK2 }).medium().center();
+        cx.c.text(th.words(), kx + kw / 2.0, ky + 56.0, lt);
+        if pop.is_none() && cx.tap(kx, ky, kw, kh) {
+            out = Some(if is_on { None } else { Some(th) });
+        }
     }
+    cx.ui.tap = None;
+    out
+}
+
+/// How long a thumb just given bounces before its sheet goes, and one taken back rests.
+const THUMB_NS: u64 = 620_000_000;
+const THUMB_BACK_NS: u64 = 180_000_000;
+
+/// How much bigger than itself a thumb is `tau` (0 to 1) into its bounce: up to about 1.4 times
+/// early on, a dip under its size, then still.
+fn thumb_bounce(tau: f32) -> f32 {
+    0.8 * (-4.5 * tau).exp() * (9.0 * tau).sin()
 }
 
 /// The pictures saved from a series: a row of them under its story.
@@ -156,6 +203,8 @@ pub const PIC: (f32, f32) = (72.0, 54.0);
 const PAID_H: f32 = 70.0;
 /// The row under it, for a series only Webtoon has: tell me when another source has it.
 pub const WATCH_H: f32 = 56.0;
+/// "Readers also like" shows this many: two rows of three.
+pub const ALSO_SHOWN: usize = 2 * crate::recs::COLS;
 /// The fixed key at the bottom, and the band it sits on.
 const KEY_H: f32 = 50.0;
 const BAR_H: f32 = KEY_H + 24.0;
@@ -197,6 +246,12 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         // Opened (not back to the front: a screen timeout keeps the selection, a sheet, the tab).
         if !app.back {
             app.st.series = State::default();
+            // Back from a page opened from here (a pick of Readers also like, the reader): the
+            // tab that was showing shows again (the owner, 2026-12-10).
+            if let Some((novel, also)) = app.tab_left(id) {
+                app.st.series.novel = novel;
+                app.st.series.also = also;
+            }
         }
         // Not again when it opened held for the answer it has (App::open_held).
         let just_answered = app.opened_asked.take() == Some(id);
@@ -241,7 +296,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         app.ask(Job::Also(id));
     }
     let also = app.also.get(&id).map(|l| (l.data.clone(), l.loading, l.error.clone()));
-    let covered = app.st.series.covered() || app.st.recs.sheet.is_some();
+    let finding = app.novels.find.as_ref().is_some_and(|f| f.series == id);
+    let covered = app.st.series.covered() || app.st.recs.sheet.is_some() || finding;
     let oldest = app.oldest_first.contains(&id);
     let paid = app.paid.get(&id).cloned();
     let webtoon_ask = app.webtoon_asks(id, crate::shelf::now_ms()).filter(|_| id > 0);
@@ -324,9 +380,10 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
         if s.shelf.is_some() {
             items.push((None, logic::shelf_of(s).words().to_string(), false));
         }
-        // Yours, after the source's: "You gave 4", or "Rate" (a tap on the line opens the sheet).
+        // Yours, after the source's: your thumb and its words ("You like it"), or "Rate" (a tap
+        // on the line opens the sheet).
         let rate = id > 0 && !preview;
-        let mine = extra.as_ref().and_then(|m| m.stars);
+        let mine = logic::Thumb::of(extra.as_ref().and_then(|m| m.stars));
         let line_y = y;
         if !items.is_empty() || rate {
             let mut mx = x0;
@@ -342,17 +399,23 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             }
             if rate {
                 let (words, tt) = match mine {
-                    Some(n) => (format!("You gave {n}"), Text::new(14.0, t::INK).semi()),
-                    None => ("Rate".to_string(), Text::new(14.0, t::ACCENT).semi()),
+                    Some(th) => (th.said(), Text::new(14.0, t::INK).semi()),
+                    None => ("Rate", Text::new(14.0, t::ACCENT).semi()),
                 };
-                let ww = 18.0 + cx.c.measure(&words, tt);
+                let ww = 20.0 + cx.c.measure(words, tt);
                 // A line too full puts yours under it.
                 if mx + ww > x0 + w && mx > x0 {
                     mx = x0;
                     y += lh + 6.0;
                 }
-                cx.c.icon("star", mx + 7.0, y + tt.lh() / 2.0, 14.0, if mine.is_some() { t::ACCENT } else { t::INK3 });
-                cx.c.text(&words, mx + 18.0, y, tt);
+                // A thumb down is said quietly: the accent is for what you like.
+                let ink = match mine {
+                    Some(logic::Thumb::Down) => t::INK2,
+                    Some(_) => t::ACCENT,
+                    None => t::INK3,
+                };
+                cx.c.icon(mine.map_or("thumb-up", logic::Thumb::glyph), mx + 8.0, y + tt.lh() / 2.0, 16.0, ink);
+                cx.c.text(words, mx + 20.0, y, tt);
             }
             y += lh;
             if rate && !covered && cx.tap(x0 - 8.0, line_y - 10.0, w + 16.0, y - line_y + 20.0) {
@@ -471,7 +534,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             cx.c.rect(-1000.0, y + 42.0, WIDTH + 2000.0, 1.0, 0.0, t::LINE);
             y += 43.0;
             if novel_tab {
-                let (ny, a) = crate::novel::tab(&mut cx, &crate::novel::TabOf { nv: &app.novels, shelf: &app.shelf, docs: &app.docs }, id, y, covered, BAR_H);
+                let (ny, a) = crate::novel::tab(&mut cx, &crate::novel::TabOf { nv: &app.novels, shelf: &app.shelf, docs: &app.docs, newest: app.novel_newest.contains(&id), comic_read: series.as_ref().map_or(0, |s| s.chapters.saturating_sub(s.unread)) }, id, y, covered, BAR_H);
                 y = ny;
                 novel_act = a;
             } else if also_tab {
@@ -481,9 +544,11 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
                 y += cx.c.para(&line, x0, y, w, Text::new(12.5, t::INK3).line(1.4), 2) + 14.0;
                 match &also {
                     Some((Some(list), _, _)) if !list.is_empty() => {
+                        // Two rows are enough (the owner, 2026-12-10): the six it leads with.
+                        let list = &list[..list.len().min(ALSO_SHOWN)];
                         let (h, hit) = crate::recs::grid(&mut cx, &mut app.images, list, y, now, covered, false);
                         if let Some(h) = hit {
-                            also_hit = Some((h, list.clone()));
+                            also_hit = Some((h, list.to_vec()));
                         }
                         y += h + 16.0;
                     }
@@ -1005,6 +1070,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     let mut removed_panel: Option<i64> = None;
     let mut new_stars: Option<Option<u8>> = None;
     let mut find_novel = false;
+    let mut find_place = false;
+    let mut find_act = None;
     let mut drop_novel = false;
     let mut drop_book = false;
     if covered {
@@ -1018,18 +1085,55 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             }
         } else if st.stars {
             let title = series.as_ref().map_or("This series", |s| s.title.as_str());
-            if let Some(picked) = stars_sheet(&mut cx, title, extra.as_ref().and_then(|m| m.stars)) {
-                st.stars = false;
-                if picked != extra.as_ref().and_then(|m| m.stars) {
-                    new_stars = Some(picked);
+            let on = logic::Thumb::of(extra.as_ref().and_then(|m| m.stars));
+            match st.thumbed {
+                // A thumb just given bounces where it is, then the sheet goes by itself.
+                Some((th, at)) => {
+                    let gone = now.saturating_sub(at);
+                    let pop = th.map(|th| (th, gone as f32 / THUMB_NS as f32));
+                    let closed = thumbs_sheet(&mut cx, title, th, pop).is_some();
+                    if closed || gone >= if th.is_some() { THUMB_NS } else { THUMB_BACK_NS } {
+                        st.stars = false;
+                        st.thumbed = None;
+                    }
+                }
+                None => {
+                    if let Some(picked) = thumbs_sheet(&mut cx, title, on, None) {
+                        // Stars given before stay as they are until another thumb is chosen.
+                        if picked != on {
+                            new_stars = Some(picked.map(logic::Thumb::stars));
+                            st.thumbed = Some((picked, now));
+                            cx.host.tick();
+                        } else {
+                            st.stars = false;
+                        }
+                    }
                 }
             }
         } else if let Some(s) = &app.st.recs.sheet {
             rec_act = crate::recs::sheet(&mut cx, &mut app.images, s, now);
+        } else if let (Some(f), Some(d)) = (app.novels.find.as_ref().filter(|f| f.series == id), app.novels.of(id)) {
+            find_act = crate::novel::find_sheet(&mut cx, f, d, now);
         } else if st.menu {
             let shelf_words = format!("Shelf: {}", on_shelf.words());
             let novel_words = if has_novel { "Remove its novel" } else { "Find its novel" };
-            match kit::menu_ending(&mut cx, top + 52.0, &["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, novel_words, "Wrong series?", "Remove from My space"], true) {
+            let mut items = vec!["Select chapters", "I've read up to…", "Add to list…", "Download next 5", "Download all unread", &shelf_words, novel_words, "Wrong series?", "Remove from My space"];
+            // A novel the server keeps: where the comic has got to in it, found by asking. Its
+            // row comes after the novel's, and the rows after it keep their numbers below.
+            let finder = has_novel && !has_book && app.novels.of(id).is_some_and(|d| d.chapters.len() > 1);
+            if finder {
+                items.insert(7, "Find my place in its novel");
+            }
+            let picked = match kit::menu_ending(&mut cx, top + 52.0, &items, true) {
+                Some(7) if finder => {
+                    st.menu = false;
+                    find_place = true;
+                    None
+                }
+                Some(i) if finder && i > 7 && i < items.len() => Some(i - 1),
+                p => p,
+            };
+            match picked {
                 Some(0) => {
                     st.menu = false;
                     st.select = Some(BTreeSet::new());
@@ -1317,6 +1421,17 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
     if find_novel {
         crate::novel::find_for(app, id);
     }
+    if find_place {
+        crate::novel::find_start(app, id);
+    }
+    if let Some(a) = find_act {
+        let starts = matches!(a, crate::novel::FindAct::Start(_));
+        crate::novel::find_act(app, a);
+        // Its chapter opened over this page.
+        if starts && app.route() == &crate::app::Route::Book {
+            return true;
+        }
+    }
     if drop_novel {
         app.ask(Job::NovelDetach(id));
     }
@@ -1333,6 +1448,8 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             return true;
         }
         Some(crate::novel::Act::Unlink) => crate::novel::detach_book(app, id),
+        Some(crate::novel::Act::Flip) => app.flip_novel_order(id),
+        Some(crate::novel::Act::Find) => crate::novel::find_start(app, id),
         Some(crate::novel::Act::Retry) => {
             app.novels.detail.remove(&id);
         }
@@ -1400,7 +1517,7 @@ pub fn draw(app: &mut App, id: i64, dt: f32) -> bool {
             }
         }
     }
-    pg.moving || swept || loading && !crate::wake::has()
+    pg.moving || swept || app.st.series.thumbed.is_some() || loading && !crate::wake::has()
 }
 
 /// Download chapters of the series shown to this phone; a preview is added first, and its

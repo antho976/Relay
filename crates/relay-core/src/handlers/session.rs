@@ -226,7 +226,7 @@ fn launch_nudge(row: &Row_, first_launch: bool) -> Option<String> {
             "Call session.bootstrap first, then begin current Task #{task_id}. Work through queued tasks one at a time; session.done completes only the current task."
         ),
         Role::Reviewer => format!(
-            "Call session.bootstrap first, then begin the review-group work for current Task #{task_id}. Watch Relay mailbox for file-ready messages from the builders."
+            "Call session.bootstrap first, then begin the review-group work for current Task #{task_id}. The builders message you as files become ready."
         ),
         Role::Docs => format!(
             "Call session.bootstrap first, then begin the documentation work for current Task #{task_id}."
@@ -459,16 +459,8 @@ fn notify_completion(ctx: &mut Ctx, s: &Session, summary: &str) -> Result<(), Bu
     if !record_agent_notification(ctx, s, Ping::Finished, "agent_done", &format!("{} finished", s.name), summary, &link)? {
         return Ok(());
     }
-    if let Some(message) = crate::handlers::notes::send_system(
-        ctx.tx(),
-        s.project_id,
-        "*",
-        &format!("{} finished: {}", s.name, summary),
-        s.task_id,
-        &ctx.now,
-    )? {
-        ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
-    }
+    // Not mailed to the peers: a turn that ended is news for the person, and `session.peers` says
+    // it to anyone who asks. A `session.done` is mailed, because it ends a piece of work.
     ctx.emit(
         "notify.new",
         json!({"category":"agent_done", "project_id":s.project_id, "session":s.name}),
@@ -791,6 +783,7 @@ fn retire_session(ctx: &mut Ctx, s: &Session) -> Result<(), BusError> {
     let (session_id, project_id, branch) = (s.id, s.project_id, s.branch.clone());
     ctx.after_commit(move |engine| {
         crate::handlers::device_lease::release_session(&engine, session_id);
+        crate::handlers::machine::release_session(&engine, session_id);
         // Tests drive the cleanup synchronously instead (`branch_cleanup::run`).
         if engine.instance != crate::Instance::Test {
             crate::branch_cleanup::after_close(engine, project_id, branch);
@@ -1011,7 +1004,7 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
     )?;
     let instructions = format!(
         "{}\n\n{}",
-        crate::providers::role_instructions(row.session.role),
+        crate::providers::role_instructions(row.session.role, row.session.provider),
         brief_compact,
     );
     write_session_file(
@@ -1216,6 +1209,7 @@ fn finish_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, Bus
         );
         if exited.unwrap_or(false) {
             crate::handlers::device_lease::release_session(&engine, sid);
+            crate::handlers::machine::release_session(&engine, sid);
         }
     }).map_err(|error| match error.downcast_ref::<crate::pty::CwdMissing>() {
         Some(gone) => BusError::conflict("session.worktree_missing", gone.to_string()),

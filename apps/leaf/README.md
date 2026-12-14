@@ -108,7 +108,11 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
     that names a series of yours has Add. A series' ⋯ has "Find its novel" (Search for its title,
     whatever is picked goes to that series) or "Remove its novel". The series page gains a Novel
     tab between Chapters and Readers also like: the chapters with Read / Continue, how many are
-    read and saved, and the bottom key reading on where you are. Chapters are read in the book
+    read and saved, and the bottom key reading on where you are. The list turns newest first
+    from the key by its count. "Find my place" (the tab, while the novel isn't begun, and the
+    series' ⋯) asks whether the comic has got as far as a chapter's opening and halves what is
+    left with each answer; the place found is read on from, the chapters before it marked
+    read. Chapters are read in the book
     reader, one section a chapter, the novel as one scroll; the phone keeps the next 10 after the
     place as text (`novels/<series>/t-<key>.json`), asked of the owner's server one at a time, so
     they open offline. A chapter is read once you scroll on into the next. No highlights, notes
@@ -184,7 +188,9 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
     Retry"), and Read or Continue; read rows are dimmed. Offline with chapters downloaded, the list
     is those alone, under an "Offline" note. When Webtoon sells episodes ahead (`paid`), a row at the newest end says "Chapters
     9–23 are on Webtoon (paid)" and Open hands its link to the Webtoon app or the browser.
-    Readers also like is `/v1/series/{id}/also`, three across, "Yours" on ones in My space.
+    Readers also like is `/v1/series/{id}/also`, three across and two rows (six picks), "Yours"
+    on ones in My space; the answer is kept on the phone six hours (`also/<id>.json`), and Back
+    from a pick returns to the tab.
   - **Select** (a long press on a chapter, or ⋯ → Select chapters): taps add or take chapters away,
     and a long press dragged without lifting sweeps every chapter the finger passes (`sweep.rs`:
     the range from where it began to the finger, dragging back lets go, starting on a selected row
@@ -198,8 +204,8 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
     My space".
   - **App updates** (`update.rs`): the app knows its build (`LEAF_BUILD`, the commit count
     `tools/build-lib.sh` builds at; Gradle's `versionCode` is the same number, `versionName`
-    "0.<build>"). When it opens and whenever it comes back to the front, at most every 15
-    minutes, it asks `/v1/app/latest`; a newer build is
+    "0.<build>"). Every time it opens, and whenever it comes back to the front (at most once a
+    minute), it asks `/v1/app/latest`, and Settings' "Check for updates" asks by hand; a newer build is
     offered in a sheet, "Leaf 0.N is ready · 18 MB", Update or Later (Later hides that build for a
     day). Update downloads `/v1/app/apk` into the cache on a thread, checks its SHA-256, and hands
     it to Android's installer through `LeafActivity` (a FileProvider link); when Leaf may not

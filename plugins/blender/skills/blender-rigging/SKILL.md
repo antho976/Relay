@@ -183,7 +183,7 @@ hierarchy is not a clean game skeleton. Options:
   pick-up frame with the inverse matrix set at that frame; at the drop frame key the object's
   own transform to its visual transform and influence 1 -> 0 (recipe 8, verified: no jump at
   either switch). In Unreal the same thing is an attach/detach at a notify; see
-  `blender-animation` and `unreal-animation-verification`.
+  `blender-animation` and `unreal-animation`.
 - `blender_export` skeletal exports do **not** include props parented to bones. Export props as
   static meshes; attach them in Unreal.
 

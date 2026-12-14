@@ -80,8 +80,8 @@ end against your own phone.
 
 **Plugins** bundle skills, standing agent rules, documentation and MCP servers, and are switched
 on per project from the Plugins page or the plugin key on a project's sidebar row. The first is
-[Unreal Engine](plugins/unreal-engine/README.md): 20 game-development skills (design, levels,
-narrative, UI, animation, AI, C++, Blueprints, GAS, networking and more) and `relay unreal-mcp`,
+[Unreal Engine](plugins/unreal-engine/README.md): 16 skills checked against 5.9 (animation without motion capture,
+cinematics, worlds, gameplay and AI, UI, performance, C++, networking and more) and `relay unreal-mcp`,
 which builds the project, reads its log and drives a running editor through Remote Control and
 Python: play sessions with screenshots, tests, profiling, Blueprint reading, asset audits, and
 animation checks. The second is [Blender](plugins/blender/README.md): 6 skills and

@@ -9,8 +9,10 @@
 //! running, a build halfway through included. Nothing is written to disk: a reboot clears it,
 //! and the engine applies the setting again when it starts.
 //!
-//! Settings (`performance.gaming`): `on` (the switch), `auto` (also on while a game runs) and
-//! `threads` (the cap, default 2). One worker thread owns the state: it sleeps until a setting
+//! Nothing large starts meanwhile either: turns on the machine (`turns`) wait until it is off.
+//!
+//! Settings (`performance.gaming`): `on` (the switch), `until` (when the switch turns itself off),
+//! `auto` (also on while a game runs) and `threads` (the cap, default 2). One worker thread owns the state: it sleeps until a setting
 //! changes, and while `auto` is set it looks for a running game every few seconds.
 //!
 //! Linux with a systemd user manager only; elsewhere [`Status::supported`] is false and every
@@ -35,6 +37,8 @@ pub struct Status {
     /// A systemd user manager is there to cap agents with.
     pub supported: bool,
     pub on: bool,
+    /// When `on` turns itself off (RFC 3339).
+    pub until: Option<String>,
     pub auto: bool,
     pub threads: u32,
     /// The cap is in force: `on`, or `auto` with a game running.
@@ -163,7 +167,7 @@ pub fn nudge() {
     }
 }
 
-fn read_settings(engine: &crate::engine::Engine) -> (bool, bool, u32) {
+fn read_settings(engine: &crate::engine::Engine) -> (bool, bool, u32, Option<String>) {
     let conn = engine.store.lock();
     let leaf = |path: &str| -> Option<serde_json::Value> {
         conn.prepare_cached("SELECT value FROM settings WHERE path=?1").ok()?
@@ -173,7 +177,26 @@ fn read_settings(engine: &crate::engine::Engine) -> (bool, bool, u32) {
     let on = leaf("performance.gaming.on").and_then(|v| v.as_bool()).unwrap_or(false);
     let auto = leaf("performance.gaming.auto").and_then(|v| v.as_bool()).unwrap_or(false);
     let threads = leaf("performance.gaming.threads").and_then(|v| v.as_u64()).map(|n| n.clamp(1, 64) as u32).unwrap_or(DEFAULT_THREADS);
-    (on, auto, threads)
+    let until = leaf("performance.gaming.until").and_then(|v| v.as_str().map(str::to_string)).filter(|_| on);
+    (on, auto, threads, until)
+}
+
+/// How long until `until`; `None` when it has passed. A moment that cannot be read never ends it.
+fn remaining(until: &str, now: jiff::Timestamp) -> Option<Duration> {
+    let Ok(at) = until.parse::<jiff::Timestamp>() else { return Some(Duration::MAX) };
+    Duration::try_from(at.duration_since(now)).ok().filter(|left| !left.is_zero())
+}
+
+/// The time the person chose has come: the switch goes off as if they had turned it off.
+fn turn_off(engine: &crate::engine::Engine) {
+    let off = engine.system_write("settings.set", None, None, None, serde_json::json!({"path": "performance.gaming.on", "value": false, "reason": "until"}), |tx, now| {
+        crate::handlers::settings::set(tx, "performance.gaming.on", &serde_json::json!(false), now)?;
+        crate::handlers::settings::set(tx, "performance.gaming.until", &serde_json::Value::Null, now)?;
+        Ok(((), vec![("settings.changed".to_string(), serde_json::json!({"path": "performance.gaming.on", "value": false}))]))
+    });
+    if let Err(error) = off {
+        tracing::warn!(%error, "could not turn gaming mode off at its time");
+    }
 }
 
 /// A game running now, by a process only games have: Steam's launch reaper (named with the
@@ -211,12 +234,19 @@ pub fn spawn_worker(engine: &Arc<crate::engine::Engine>) {
     let spawned = std::thread::Builder::new().name("gaming".into()).spawn(move || {
         crate::background_priority();
         let mut applied: Option<Option<u32>> = None;
+        let mut played = false;
         loop {
             let Some(engine) = weak.upgrade() else { return };
             if engine.is_quitting() {
                 return;
             }
-            let (on, auto, threads) = read_settings(&engine);
+            let (mut on, auto, threads, mut until) = read_settings(&engine);
+            let left = until.as_deref().map(|at| remaining(at, jiff::Timestamp::now()));
+            if left == Some(None) {
+                turn_off(&engine);
+                (on, until) = (false, None);
+            }
+            let left = left.flatten().filter(|left| *left < Duration::MAX);
             let game = if auto { detect() } else { None };
             let active = on || game.is_some();
             let cap = active.then_some(threads);
@@ -226,7 +256,7 @@ pub fn spawn_worker(engine: &Arc<crate::engine::Engine>) {
                 }
                 applied = Some(cap);
             }
-            let now = Status { supported: true, on, auto, threads, active, game };
+            let now = Status { supported: true, on, until, auto, threads, active, game };
             let changed = {
                 let mut status = STATUS.lock().unwrap_or_else(|p| p.into_inner());
                 let changed = status.as_ref() != Some(&now);
@@ -236,11 +266,16 @@ pub fn spawn_worker(engine: &Arc<crate::engine::Engine>) {
             if changed {
                 engine.emit_system("gaming.changed", serde_json::to_value(&now).unwrap_or_default());
             }
+            if played != now.active {
+                played = now.active;
+                crate::turns::playing(&engine, now.active, now.until.as_deref());
+            }
             drop(engine);
-            if auto {
-                std::thread::park_timeout(POLL);
-            } else {
-                std::thread::park();
+            match (auto, left) {
+                (true, left) => std::thread::park_timeout(left.map_or(POLL, |left| left.min(POLL))),
+                // A long sleep is a clock that may be changed under it: look again every minute.
+                (false, Some(left)) => std::thread::park_timeout(left.min(Duration::from_secs(60))),
+                (false, None) => std::thread::park(),
             }
         }
     });
@@ -264,6 +299,15 @@ mod tests {
         if let Some(game) = &found {
             assert!(game.contains("Steam") || game == "gamescope" || game.contains("Lutris"), "{game}");
         }
+    }
+
+    #[test]
+    fn the_time_chosen_ends_it_and_an_unreadable_one_does_not() {
+        let now: jiff::Timestamp = "2026-12-14T20:00:00Z".parse().unwrap();
+        assert_eq!(remaining("2026-12-14T15:00:30-05:00", now), Some(Duration::from_secs(30)));
+        assert_eq!(remaining("2026-12-14T20:00:00Z", now), None);
+        assert_eq!(remaining("2026-12-14T19:00:00Z", now), None);
+        assert_eq!(remaining("tonight", now), Some(Duration::MAX));
     }
 
     #[test]

@@ -119,7 +119,7 @@ fn role_instructions_only_name_operations_that_role_can_call() {
         (reviewer["name"].as_str().unwrap(), relay_bus::types::Role::Reviewer),
         (docs["name"].as_str().unwrap(), relay_bus::types::Role::Docs),
     ] {
-        let instructions = relay_core::providers::role_instructions(role);
+        let instructions = relay_core::providers::role_instructions(role, relay_bus::types::Provider::Claude);
         let listed = ok(&f.engine, Actor::agent(session), "bus.ops", json!({}));
         let rows = listed["ops"].as_array().unwrap();
         let mentioned: Vec<&str> = relay_bus::registry::Registry::global().entries().iter()
@@ -409,7 +409,7 @@ fn bootstrap_and_the_brief_disclose_what_the_engine_already_knows() {
     // How to reach the peers rides in the role instructions the compact half is always sent
     // behind, once, not again in the brief.
     assert!(!compact.contains("## Comms"));
-    assert!(relay_core::providers::role_instructions(relay_bus::types::Role::Builder).contains("mailbox.send"));
+    assert!(relay_core::providers::role_instructions(relay_bus::types::Role::Builder, relay_bus::types::Provider::Claude).contains("mailbox.send"));
     // With nothing installed the skills section says so; when skills exist it names them and
     // the folders they are registered in, and still never inlines a body (see awareness.rs).
     assert!(

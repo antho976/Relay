@@ -95,7 +95,9 @@ returned without re-executing (§5.3).
 
 `mail` is live, unaudited response metadata for an authenticated agent session. It is omitted
 when there is no unread priority mail and is recomputed after every op, including errors,
-acknowledgements, and idempotent replays. It does not change an op's typed `result`.
+acknowledgements, and idempotent replays. It does not change an op's typed `result`. On
+`session.report` it comes once per message: Claude's tool hooks put it before the agent, and every
+tool call reports.
 
 ### 1.3 Events
 
@@ -538,6 +540,9 @@ relay q   <op> [<json>]                      alias of cmd for queries; prints re
 relay events [--filter <glob>]               subscribe and print Event lines until killed
 relay schema [<op>]                          print bus.v1.json, or one op's payload+result schema
 relay ops [--mine]                           list ops (with --mine: only those my actor may call)
+relay turn [--memory GB] [--gpu GB] [--kind NAME [--at-once N]] [--alone] [--for TEXT] -- <command…>
+                                             wait for a turn on the machine (§10.22), run the command, give the
+                                             turn back when it ends; exits with the command's code
 relay ping                                   liveness; exit 0 if the engine answers
 relay mcp                                    stdio MCP server; actor bound from this environment
 relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns the socket)
@@ -608,8 +613,8 @@ allow-sets, straight from SPEC §3's agent action list plus reads:
 
 | role | may call |
 |---|---|
-| `builder` | all queries · `task.link_commit` · `task.changelog.write` (own) · `task.comment` (own) · `task.update` (own; body/changelog only) · `mailbox.*` · `notes.append` · `overlap.flag/ack` · `integration.request` · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `usage.report` · `guardrail.gate/check` |
-| `reviewer` | all queries · `mailbox.*` · `notes.append` · `overlap.flag` · `task.changelog.write` / `task.comment` on the reviewed task · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `usage.report` · `guardrail.check` — **nothing** that writes files, commits, or moves the task |
+| `builder` | all queries · `task.link_commit` · `task.changelog.write` (own) · `task.comment` (own) · `task.update` (own; body/changelog only) · `mailbox.*` · `notes.append` · `overlap.flag/ack` · `integration.request` · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `usage.report` · `guardrail.gate/check` |
+| `reviewer` | all queries · `mailbox.*` · `notes.append` · `overlap.flag` · `task.changelog.write` / `task.comment` on the reviewed task · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `usage.report` · `guardrail.check` — **nothing** that writes files, commits, or moves the task |
 | `docs` | builder's set minus `task.link_commit`/`integration.request`, plus `notes.create/update` |
 
 **Open to every role:** `design.*` and `video.*` (`guardrail::OPEN_TO_EVERY_ROLE`) pass layer 3 for
@@ -813,9 +818,9 @@ All `app.*` mutations except `app.resources.watch` are `user_only` (§9.1 layer 
 | op | attrs | payload → result |
 |---|---|---|
 | `app.version` | query | `{}` → `{ version, instance, build: {profile, git_sha, built_at} }` |
-| `app.status` | query | `{}` → `{ pid, uptime_s, store_path, socket_path, sessions_live: number, providers: ProviderInfo[], gaming: GamingStatus }` — `GamingStatus = { supported, on, auto, threads, active, game? }`: gaming mode (`settings: performance.gaming.{on, auto, threads}`, default off, off, 2). While `active` (`on`, or `auto` with a game running: Steam's launch reaper, gamescope or Lutris's wrapper), every agent and what it runs share `threads` CPU threads at the lowest CPU and disk priority — each agent is moved into a scope under the user manager's `relay-agents.slice`, and the cap is that slice's `CPUQuota`/`CPUWeight`/`IOWeight`, so the engine and the window stay uncapped. `supported` is false without a systemd user manager. The engine emits `gaming.changed` (the same object) when it changes |
+| `app.status` | query | `{}` → `{ pid, uptime_s, store_path, socket_path, sessions_live: number, providers: ProviderInfo[], gaming: GamingStatus }` — `GamingStatus = { supported, on, auto, threads, active, game?, until? }`: gaming mode (`settings: performance.gaming.{on, auto, threads, until}`, default off, off, 2, null; `until` is when it turns itself off, and setting `on` clears it, so set it after). While it is active no new turn on the machine starts (§10.22). While `active` (`on`, or `auto` with a game running: Steam's launch reaper, gamescope or Lutris's wrapper), every agent and what it runs share `threads` CPU threads at the lowest CPU and disk priority — each agent is moved into a scope under the user manager's `relay-agents.slice`, and the cap is that slice's `CPUQuota`/`CPUWeight`/`IOWeight`, so the engine and the window stay uncapped. `supported` is false without a systemd user manager. The engine emits `gaming.changed` (the same object) when it changes |
 | `app.quit` | mutation · always · global | `{ force?: bool }` → `{}` — refuses (`conflict`/`app.sessions_live`) unless `force` or no live sessions |
-| `app.resources.get` | query | `{}` → `{ relay: {pid, rss_mb, cpu_pct}, panes: {session, pid, rss_mb, cpu_pct}[], worktrees: {path, disk_mb}[], store_mb, total_rss_mb }` |
+| `app.resources.get` | query · unlocked | `{}` → `{ relay: {pid, rss_mb, cpu_pct}, panes: {session, pid, rss_mb, cpu_pct, memory_mb, swap_mb, files_mb, gpu_mb?, killed}[], worktrees: {path, disk_mb, build_mb?}[], store_mb, total_rss_mb, machine?: {total_mb, available_mb, swap_total_mb, swap_used_mb, tmp_total_mb?, tmp_used_mb?, left_behind_mb, short, gpu?: {name, total_mb, used_mb, free_mb}} }` — `rss_mb` is the agent's own process; `memory_mb`, `cpu_pct` and the rest count everything the session runs, from its systemd scope (D169): programs and files in `/tmp` (`files_mb`), swapped out (`swap_mb`) or not. `left_behind_mb`: files in memory whose session has ended. `gpu` is the last `nvidia-smi` reading under 30 s old. The engine warns the person and the biggest user once when `short` |
 | `app.resources.watch` | mutation · never · global | `{ on: bool }` → `{}` — while any client watches, `resource.sample` events flow (§1.3); otherwise none |
 | `app.recovery.last` | query | `{}` → `{ at, reaped_pids: number[], fsck_fixes: string[], dirty_worktrees: string[], tasks_reset_offered: Id[] } \| null` — what crash recovery did at the last launch (SPEC §14) |
 | `app.log.tail` | query · stream | `{ level?: "trace"\|"debug"\|"info"\|"warn"\|"error", filter?: string }` → attaches `log` stream. **Not built yet:** answers `unavailable`/`bus.not_implemented`; the engine logs to stderr only |
@@ -975,7 +980,7 @@ before each provider launch. It comes in two halves, because delivering it whole
 
 - **compact** — state (worktree, branch, project, module, task title+body+changelog), peer table
   (§10.8 `session.peers`), adjacent tasks (`task.list {module_id}` titles+states), and the
-  comms hint. Notes are not part of it: an agent works from its task and reads a note
+  comms hint, which differs by provider (D168). Notes are not part of it: an agent works from its task and reads a note
   (`notes.get`, `notes.standing`) only when it asks for one (D166). This is delivered on **every**
   spawn, appended to the provider-native role instruction — Claude's appended-system-prompt file
   or Codex `developer_instructions` — because a session spawned with no assignment is exactly the
@@ -1472,6 +1477,27 @@ ops are disk reads registered unlocked, and in `PHONE_OPS`.
 |---|---|---|
 | `phone.app.latest` | query | `{}` → `{ build, version, size, sha256, made_at } \| null` — the published build (`build` is the commit count, Gradle's `versionCode`), or null when none is |
 | `phone.app.apk` | query | `{ offset?, len?, sha256? }` → `{ size, bytes_b64, eof }` — the APK from `offset`, at most `len` and 3 MiB decoded (well under the remote door's 8 MiB cap); `eof` on the last piece. `not_found`/`phone.app_missing` when nothing is published; with `sha256` (the build being downloaded), `conflict`/`phone.app_changed` once another build is published |
+
+### 10.22 machine
+
+Turns on the machine (D170): a session about to start something large (a game engine, a local model,
+a render) asks first and starts when there is room. The turns are in the engine's memory only and
+every role may call these. `relay turn -- command` (§8.1) is all of it from a shell, and the guardrails
+read the command after its `--` as if it were typed alone.
+
+| op | attrs | payload → result |
+|---|---|---|
+| `machine.turns` | query | `{}` → `{ turns: MachineTurn[], playing }` — running first, then the line in order. `MachineTurn = { turn_id, session?, what, state: "waiting"\|"running", memory_mb, gpu_mb, kind?, asked_at, granted_at?, position?, why?, expires_in_s? }`; `why` says in a sentence what a waiting one waits for |
+| `machine.claim` | mutation | `{ what, memory_gb, gpu_gb?, kind?, at_once?, alone?, pid?, minutes? }` → `MachineTurn` — what it takes at its largest. With `pid` the turn lasts as long as that process, and asking again with it is the same turn; without one it lasts `minutes` (60, at most 480) from its start. `at_once` caps how many of one `kind` run together; `alone` runs beside no other turn. Refused: `machine.claim` (a missing or impossible field), `machine.too_big` (more than the machine has) |
+| `machine.release` | mutation · never | `{ turn_id? }` → `{ released }` — one turn, or every one the caller holds or waits for; another session's is `machine.not_yours`, the person may end any. A session's turns also end with it |
+
+A turn starts when the memory free now, less what the running turns have asked for and not taken yet,
+covers it and leaves 5%. One that does not fit does not block a smaller one behind it, until it has
+waited ten minutes: then room is kept for it, for fifteen. `machine.turns.changed` (the `machine.turns` result) fires on every change and
+`machine.turn.granted` (the turn) when one starts; a session asleep at its prompt is woken with it.
+
+While the person plays (gaming mode) nothing new starts. Each session with a turn running gets one
+priority mail asking it to finish; nothing is stopped for them, and the line goes on when they are done.
 
 ## 11. Entity shapes (results)
 

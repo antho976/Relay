@@ -1120,6 +1120,8 @@ mod fake {
                     st.phone.insert((kind.to_string(), name.to_string()), body.clone());
                     (200, "application/json", b"{\"ok\":true}".to_vec())
                 }
+                // "Readers also like": nine picks, whatever the series.
+                ("GET", ["v1", "series", _, "also"]) => (200, "application/json", serde_json::to_vec(&super::picks(9, None).top).unwrap()),
                 ("GET", ["v1", "phone", "files", kind, name]) => match st.phone.get(&(kind.to_string(), name.to_string())) {
                     Some(b) => (200, "application/octet-stream", b.clone()),
                     None => (404, "text/plain", b"no".to_vec()),
@@ -1693,6 +1695,75 @@ fn the_end_of_the_newest_chapter_offers_the_series_nearest_its_end_and_opens_it(
     let r = reader(&app);
     assert_eq!(r.series, 7);
     assert!(matches!(r.pos.item, crate::strip::Item::Head(9) | crate::strip::Item::Page(9, _)), "at chapter 10, where reading got to: {:?}", r.pos);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_series_read_to_its_end_is_counted_at_once_and_not_offered_back_as_a_chapter_left() {
+    let (mut app, mut t, dir) = app_with("next-up-read", 8, 2340.0);
+    app.shot = false;
+    // Series 1 and 7 each have their last chapter left (progress that came with them); the rest six.
+    let mut d = comic(1, &[2, 2]);
+    d.chapters[0].read = true;
+    measure(&mut app, &d);
+    let mut next = comic(7, &[2; 10]);
+    for c in &mut next.chapters {
+        c.id += 7000;
+        c.read = c.number <= 9.0;
+    }
+    measure(&mut app, &next);
+    if let Some(l) = &mut app.library.data {
+        l[0].bell = true;
+        (l[0].chapters, l[0].read_upto, l[0].unread, l[0].latest, l[0].last_read_at) = (2, Some(1.0), 1, Some(2.0), 0);
+        let s = l.iter_mut().find(|s| s.id == 7).unwrap();
+        (s.read_upto, s.unread) = (Some(9.0), 1);
+    }
+    d.series = app.library.data.as_ref().unwrap()[0].clone();
+    app.series.insert(1, loaded(d.clone()));
+    app.series.insert(7, loaded(next));
+    app.open_chapter(&d, 1, 0);
+    assert_eq!(reader(&app).next_up.as_ref().map(|(s, n)| (s.id, *n)), Some((7, 1)));
+    step(&mut app, &mut t);
+    scroll(&mut app, &mut t, 1e5);
+    assert!(app.reported.iter().any(|(c, p)| *c == 1002 && p.done), "read to its end: {:?}", app.reported);
+    // Next up's row: the other series opens, and the one just finished is counted before the
+    // server says anything (there is none here).
+    let h = app.canvas.h;
+    tap(&mut app, &mut t, WIDTH / 2.0, h - 352.0 + 268.0);
+    assert_eq!(reader(&app).series, 7);
+    let one = app.library.data.as_ref().unwrap()[0].clone();
+    assert_eq!((one.unread, one.read_upto), (0, Some(2.0)), "nothing left of it");
+    assert!(one.last_read_at > 0, "and it was read here now");
+    assert_eq!(crate::logic::left_to_read(&one), 0);
+    assert_eq!(app.series[&1].data.as_ref().unwrap().series.unread, 0, "its page says the same");
+    let offered = reader(&app).next_up.as_ref().map(|(s, n)| (s.id, *n));
+    assert!(offered.is_some_and(|(id, n)| id != 1 && n == 6), "not offered back as a chapter left: {offered:?}");
+    // Closed and counted once: leaving the reader takes nothing more off.
+    app.pop();
+    assert_eq!(app.library.data.as_ref().unwrap()[0].unread, 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_end_of_a_completed_series_says_it_is_over_and_offers_no_bell() {
+    let (mut app, mut t, dir) = app("end-over");
+    let d = comic(1, &[2, 2]);
+    measure(&mut app, &d);
+    app.series.insert(1, loaded(d.clone()));
+    let mut s = series(1, "Series 1");
+    s.status = "completed".into();
+    app.library.data = Some(vec![s]);
+    app.open_chapter(&d, 0, 0);
+    step(&mut app, &mut t);
+    let e = reader(&app).end.clone();
+    assert_eq!(e.over, Some("The series is completed."));
+    assert_eq!(e.bell_for, None, "no chapter is coming to be told of");
+    // On hiatus more may come: the end is the usual one.
+    app.pop();
+    app.library.data.as_mut().unwrap()[0].status = "hiatus".into();
+    app.open_chapter(&d, 0, 0);
+    step(&mut app, &mut t);
+    assert_eq!(reader(&app).end.over, None);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -3210,7 +3281,7 @@ fn downloads_and_a_series_downloads_select_by_sweeping_too() {
 }
 
 #[test]
-fn a_newer_app_is_asked_for_on_coming_back_at_most_every_quarter_hour() {
+fn a_newer_app_is_asked_for_on_coming_back_at_most_once_a_minute() {
     let (mut app, mut t, dir) = app("update-check");
     nowhere(&mut app);
     app.shot = false;
@@ -3218,18 +3289,70 @@ fn a_newer_app_is_asked_for_on_coming_back_at_most_every_quarter_hour() {
     app.resumed();
     let first = app.update_checked_ms;
     assert!(first > 0, "back to the front: asked");
-    step(&mut app, &mut t);
-    app.update_checked_ms = first - 14 * 60_000;
+    app.update_checked_ms = first - 59_000;
     app.resumed();
-    assert_eq!(app.update_checked_ms, first - 14 * 60_000, "14 minutes after: not again");
-    app.update_checked_ms = first - 15 * 60_000;
+    assert_eq!(app.update_checked_ms, first - 59_000, "59 seconds after: not again");
+    app.update_checked_ms = first - 60_000;
     app.resumed();
-    assert!(app.update_checked_ms >= first, "a quarter of an hour after: asked again");
+    assert!(app.update_checked_ms >= first, "a minute after: asked again");
     // Opening the app (Home's first frame) asks too.
     app.update_checked_ms = 0;
     app.reset_to(Route::Home);
     step(&mut app, &mut t);
     assert!(app.update_checked_ms > 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn opening_the_app_asks_for_a_newer_one_however_lately_it_asked() {
+    // The time of the last ask isn't kept: a config that holds one (an older build wrote it) is
+    // read without it, and the first Home of a run asks.
+    let (mut app, mut t, dir) = app("update-open");
+    nowhere(&mut app);
+    app.shot = false;
+    assert_eq!(app.update_checked_ms, 0, "a new run has asked nothing yet");
+    app.reset_to(Route::Home);
+    step(&mut app, &mut t);
+    assert!(app.update_checked_ms > 0, "opened: asked");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn settings_checks_for_an_update_by_hand_and_says_how_it_went() {
+    let (mut app, mut t, dir) = app("update-hand");
+    nowhere(&mut app);
+    let latest = |build| leaf_proto::AppLatest { build, version: String::new(), size: 18_000_000, sha256: String::new(), made_at: 0 };
+    // An ask the app made by itself says nothing when there is nothing newer.
+    crate::update::answered(&mut app, Ok(None));
+    assert_eq!(app.toast_words(), None);
+    // The key under Settings' rows (no build line in a build without a number): asked at once,
+    // and with no server there, said so.
+    app.push(Route::Connect);
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    let top = app.canvas.inset_top + 56.0 + 8.0;
+    let key = top + 72.0 + 26.0 + 26.0 + 4.0 * 56.0 + 6.0 + 26.0 + 26.0 + 3.0 * 56.0 + 4.0 + 26.0 + 14.0;
+    app.update_checked_ms = crate::shelf::now_ms();
+    tap(&mut app, &mut t, WIDTH / 2.0, key + 20.0);
+    assert!(app.st.update.by_hand, "the key asks, however lately the app asked");
+    assert!(until(&mut app, &mut t, 10.0, |a| !a.st.update.by_hand));
+    assert!(app.toast_words().is_some_and(|w| w.starts_with("Can't reach your server")), "{:?}", app.toast_words());
+    assert_eq!(app.update_checked_ms, 0, "no answer: the next return to the front asks again");
+    assert_eq!(app.route(), &Route::Connect);
+    // Nothing newer: said in a word, no sheet.
+    app.st.update.by_hand = true;
+    crate::update::answered(&mut app, Ok(Some(latest(crate::update::BUILD))));
+    assert!(!app.st.update.by_hand && !app.st.update.open);
+    assert_eq!(app.toast_words(), Some("You have the newest Leaf"));
+    // A build put off with Later is offered again when asked for by hand, not otherwise.
+    let build = crate::update::BUILD + 1;
+    app.update_later = Some((build, crate::shelf::now_ms() + 3_600_000));
+    crate::update::answered(&mut app, Ok(Some(latest(build))));
+    assert!(!app.st.update.open, "put off: not offered by itself");
+    app.st.update.by_hand = true;
+    crate::update::answered(&mut app, Ok(Some(latest(build))));
+    assert!(app.st.update.open, "asked for by hand: offered");
+    assert!(app.update_later.is_none());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -3334,6 +3457,108 @@ fn a_list_is_named_filled_ordered_and_put_on_home() {
     app.reset_to(Route::Home);
     step(&mut app, &mut t);
     step(&mut app, &mut t);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A list held opens its edit sheet (the owner, 2026-12-10: "list edit modal when holding it
+/// down"), and its order is chosen there or from the key on its page: kept by list, shown on its
+/// page, in My space and on Home alike, and read by the reader's Next up.
+#[test]
+fn a_list_held_opens_its_edit_sheet_and_shows_in_the_order_chosen() {
+    use crate::lists::Sheet;
+    use crate::logic::Order;
+    let (mut app, mut t, dir) = app("list-order");
+    // Series 1 has six chapters left, series 2 one, series 3 none.
+    for s in app.library.data.as_mut().unwrap() {
+        match s.id {
+            2 => (s.unread, s.read_upto) = (1, Some(9.0)),
+            3 => (s.unread, s.read_upto) = (0, Some(10.0)),
+            _ => {}
+        }
+    }
+    app.lists.data = Some(vec![leaf_proto::List { id: 1, name: "Wait list".into(), series: vec![1, 2, 3], home: true, ..Default::default() }]);
+    app.st.space.tab = crate::space::LISTS;
+    app.reset_to(Route::Space);
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    // Held, the list's row opens the sheet (found from below: nothing lies under the one row).
+    let mut y = 420.0;
+    while app.st.lists.sheet.is_none() && y > 200.0 {
+        hold(&mut app, &mut t, 200.0, y);
+        y -= 20.0;
+    }
+    assert_eq!((app.st.lists.sheet.clone(), app.route()), (Some(Sheet::Edit(1)), &Route::Space), "the row took no tap");
+    step(&mut app, &mut t);
+    // Seven rows: Open list, Add series, Order, Remove from Home, Rename, Kind, and Delete apart.
+    let top = app.canvas.h - (76.0 + 50.0 * 7.0 + 9.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 50.0 * 2.0 + 25.0);
+    assert_eq!(app.st.lists.sheet, Some(Sheet::Order(1)));
+    step(&mut app, &mut t);
+    let top = app.canvas.h - (76.0 + 52.0 * 4.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 52.0 * 3.0 + 26.0);
+    assert_eq!((app.list_order(1), app.st.lists.sheet.clone()), (Order::Fewest, None));
+    let shown = |app: &App| {
+        let (l, lib) = (app.lists.data.as_ref().unwrap()[0].clone(), app.library.data.clone().unwrap());
+        crate::lists::in_order(&l, &lib, &app.list_orders, &app.taste()).iter().map(|s| s.id).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&app), vec![2, 1, 3], "fewest first, the one read through last");
+    assert_eq!(app.lists.data.as_ref().unwrap()[0].series, vec![1, 2, 3], "your own order is not lost");
+    // The key by the count on its page opens the same sheet: most unread.
+    app.push(Route::List(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, WIDTH - 40.0, 60.0 + 8.0 + 20.0);
+    assert_eq!(app.st.lists.sheet, Some(Sheet::Order(1)));
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 52.0 * 2.0 + 26.0);
+    assert_eq!((app.list_order(1), shown(&app)), (Order::Most, vec![1, 2, 3]));
+    // While another order shows, a series held is not offered Move to top (it would do nothing
+    // you could see): Remove alone.
+    app.st.lists.sheet = Some(Sheet::Row(1, 2));
+    step(&mut app, &mut t);
+    let top = app.canvas.h - (76.0 + 52.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 26.0);
+    assert_eq!(app.lists.data.as_ref().unwrap()[0].series, vec![1, 3], "removed");
+    // On its page the sheet has no Open list; from ⋯ the order is offered too.
+    app.st.lists.sheet = Some(Sheet::Edit(1));
+    step(&mut app, &mut t);
+    let top = app.canvas.h - (76.0 + 50.0 * 6.0 + 9.0 + 12.0);
+    tap(&mut app, &mut t, 200.0, top + 76.0 + 50.0 + 25.0);
+    assert_eq!(app.st.lists.sheet, Some(Sheet::Order(1)));
+    crate::lists::close(&mut app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The reader's Next up reads the order: your Next up list's own, and Settings › Reading's for
+/// the rule when no list says.
+#[test]
+fn next_up_after_a_chapter_follows_the_order_asked_for() {
+    use crate::logic::Order;
+    let (mut app, mut t, dir) = app_with("next-order", 4, 2340.0);
+    for s in app.library.data.as_mut().unwrap() {
+        match s.id {
+            2 => (s.unread, s.read_upto) = (1, Some(9.0)),
+            3 => (s.unread, s.read_upto) = (3, Some(7.0)),
+            _ => {}
+        }
+    }
+    let next = |app: &mut App, t: &mut u64| {
+        let d = detail(1, 10);
+        app.open_chapter(&d, 0, 0);
+        step(app, t);
+        let n = app.reader.as_ref().and_then(|r| r.next_up.as_ref().map(|(s, _)| s.id));
+        app.pop();
+        step(app, t);
+        n
+    };
+    assert_eq!(next(&mut app, &mut t), Some(2), "the fewest left, as it always was");
+    app.prefs.next_up = Order::Most;
+    assert_eq!(next(&mut app, &mut t), Some(4), "six left, and read last");
+    // A Next up list of yours leads, in the order its key says.
+    app.lists.data = Some(vec![leaf_proto::List { id: 5, name: "Next up".into(), series: vec![4, 3, 2], kind: leaf_proto::ListKind::NextUp, ..Default::default() }]);
+    assert_eq!(next(&mut app, &mut t), Some(4));
+    app.set_list_order(5, Order::Fewest);
+    assert_eq!(next(&mut app, &mut t), Some(2));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -3465,7 +3690,7 @@ fn coming_back_to_the_front_keeps_a_selection_on_the_series_page() {
         assert!(app.back());
     }
     step(&mut app, &mut t);
-    assert_eq!((app.st.series.select.clone(), app.st.series.also), (None, false), "shown again, it starts afresh");
+    assert_eq!((app.st.series.select.clone(), app.st.series.also), (None, true), "shown again, it starts afresh but for its tab");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -3640,6 +3865,226 @@ fn a_series_with_a_novel_has_a_novel_tab_and_its_bottom_key_reads_on_where_you_a
     tap(&mut app, &mut t, 60.0, y0 + 20.0);
     assert_eq!(app.route(), &Route::Book);
     assert_eq!(app.novels.reading, Some((1, 0)), "the first row is the first chapter");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_novels_chapters_turn_newest_first_and_a_row_still_opens_its_own_chapter() {
+    let (mut app, mut t, dir) = app("novel-order");
+    app.series.insert(1, loaded(detail(1, 10)));
+    novel(&mut app, 40);
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    app.st.series.novel = true;
+    step(&mut app, &mut t);
+    // "Oldest", at the right of the count's line, just over the first row.
+    let head = crate::draw::Text::new(crate::theme::ty::UI, crate::theme::INK).semi().lh();
+    let y0 = first_row(&app);
+    tap(&mut app, &mut t, WIDTH - crate::theme::PAD - 20.0, y0 - 12.0 - head / 2.0);
+    assert!(app.novel_newest.contains(&1), "the key turns the list round, and it is kept");
+    assert_eq!(app.route(), &Route::Series(1), "and opens nothing");
+    step(&mut app, &mut t);
+    // Your place (the fourth chapter) is far down now: the page stays where it was, and the
+    // first row is the last chapter.
+    let y0 = first_row(&app);
+    tap(&mut app, &mut t, 60.0, y0 + 20.0);
+    assert_eq!(app.route(), &Route::Book);
+    assert_eq!(app.novels.reading, Some((1, 39)), "newest first: the first row is the last chapter");
+    assert!(app.back());
+    while app.route() == &Route::Book && app.back() {}
+    step(&mut app, &mut t);
+    let y0 = first_row(&app);
+    tap(&mut app, &mut t, WIDTH - crate::theme::PAD - 20.0, y0 - 12.0 - head / 2.0);
+    assert!(!app.novel_newest.contains(&1), "and back again");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_novels_place_is_found_from_the_comic_by_asking_and_read_on_from_there() {
+    let (mut app, mut t, dir) = app("novel-find");
+    nowhere(&mut app);
+    app.series.insert(1, loaded(detail(1, 10)));
+    // Five chapters, all on this phone: the finder reads them here and asks no server.
+    novel(&mut app, 5);
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    app.st.series.novel = true;
+    step(&mut app, &mut t);
+    // The series' menu has it under the novel's own item, and the rows after keep working.
+    // Rows 48 tall from 4 under the menu's top.
+    let item = |app: &App, i: f32| app.canvas.inset_top + 52.0 + 4.0 + 48.0 * i + 24.0;
+    app.st.series.menu = true;
+    step(&mut app, &mut t);
+    let y = item(&app, 7.0);
+    tap(&mut app, &mut t, 230.0, y);
+    assert!(!app.st.series.menu);
+    assert!(app.novels.find.as_ref().is_some_and(|f| f.series == 1), "Find my place in its novel");
+    // Back closes it and leaves the page.
+    assert!(app.back());
+    assert!(app.novels.find.is_none());
+    assert_eq!(app.route(), &Route::Series(1));
+    app.st.series.menu = true;
+    step(&mut app, &mut t);
+    let y = item(&app, 8.0);
+    tap(&mut app, &mut t, 230.0, y);
+    assert!(app.st.series.alternatives, "the row after it is still Wrong series?");
+    app.st.series.close_over();
+    crate::novel::find_start(&mut app, 1);
+    let h = app.canvas.h;
+    let (no, yes, keys) = (60.0, WIDTH - 60.0, h - 18.0 - 24.0);
+    let probe = |a: &App| a.novels.find.as_ref().and_then(|f| f.probe());
+    // The middle chapter first; its opening comes from this phone.
+    assert_eq!(probe(&app), Some(2));
+    assert!(until(&mut app, &mut t, 5.0, |a| a.novels.find.as_ref().is_some_and(|f| f.ready())), "the chapter's opening shows");
+    // The sheet holds the page: the bottom key under it opens nothing.
+    tap(&mut app, &mut t, yes, keys);
+    assert_eq!(app.route(), &Route::Series(1));
+    assert_eq!(probe(&app), Some(4), "the comic has been there: the later half");
+    assert!(until(&mut app, &mut t, 5.0, |a| a.novels.find.as_ref().is_some_and(|f| f.ready())));
+    tap(&mut app, &mut t, no, keys);
+    assert_eq!(probe(&app), Some(3));
+    assert!(until(&mut app, &mut t, 5.0, |a| a.novels.find.as_ref().is_some_and(|f| f.ready())));
+    tap(&mut app, &mut t, yes, keys);
+    assert_eq!(app.novels.find.as_ref().and_then(|f| f.found()), Some(4), "found: the fifth chapter");
+    step(&mut app, &mut t);
+    // Start here: every chapter before it is read, the place is its start, and it opens.
+    tap(&mut app, &mut t, yes, keys);
+    assert!(app.novels.find.is_none());
+    let d = app.novels.of(1).unwrap();
+    assert_eq!(d.chapters.iter().map(|c| c.read).collect::<Vec<_>>(), vec![true, true, true, true, false]);
+    assert_eq!(d.place.map(|p| (p.chapter, p.block)), Some((4, 0)));
+    assert_eq!(app.route(), &Route::Book);
+    assert_eq!(app.novels.reading, Some((1, 4)));
+    // An earlier place takes back what was read after it.
+    assert!(app.back());
+    while app.route() == &Route::Book && app.back() {}
+    crate::novel::start_at(&mut app, 1, 1);
+    let d = app.novels.of(1).unwrap();
+    assert_eq!(d.chapters.iter().map(|c| c.read).collect::<Vec<_>>(), vec![true, false, false, false, false]);
+    assert_eq!(d.place.map(|p| p.chapter), Some(1));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_novel_not_begun_offers_to_find_your_place_once_the_comic_is_read() {
+    let (mut app, mut t, dir) = app("novel-find-row");
+    app.series.insert(1, loaded(detail(1, 10)));
+    novel(&mut app, 40);
+    if let Some(d) = app.novels.detail.get_mut(&1).and_then(|l| l.data.as_mut()) {
+        d.place = None;
+        d.chapters.iter_mut().for_each(|c| c.read = false);
+    }
+    // Series 1 has chapters read (the test library's): the row shows over the list.
+    assert!(app.library.data.as_ref().unwrap().iter().any(|s| s.id == 1 && s.chapters > s.unread), "the comic is partly read");
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    app.st.series.novel = true;
+    step(&mut app, &mut t);
+    // The row sits where the list began, the list 60 lower for it.
+    let y0 = first_row(&app);
+    tap(&mut app, &mut t, 60.0, y0 - 12.0);
+    assert!(app.novels.find.is_some(), "the row finds your place");
+    assert_eq!(app.route(), &Route::Series(1));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn your_rating_is_three_thumbs_and_a_tap_on_the_one_given_takes_it_back() {
+    let (mut app, mut t, dir) = app("thumbs");
+    app.series.insert(1, loaded(detail(1, 10)));
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    app.st.series.stars = true;
+    step(&mut app, &mut t);
+    // Three keys in a row at the sheet's foot: down, up, two up.
+    let h = app.canvas.h;
+    let key = h - 20.0 - 42.0;
+    tap(&mut app, &mut t, WIDTH / 2.0, key);
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(4), "a thumb up is kept as four stars, at once");
+    // The thumb bounces where it is before the sheet goes; a tap meanwhile gives no other.
+    assert!(app.st.series.stars && app.st.series.thumbed.is_some_and(|(th, _)| th == Some(crate::logic::Thumb::Up)));
+    tap(&mut app, &mut t, 60.0, key);
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(4));
+    let closed = |app: &mut App, t: &mut u64| {
+        *t += 700_000_000;
+        step(app, t);
+        step(app, t);
+        !app.st.series.stars && app.st.series.thumbed.is_none()
+    };
+    assert!(closed(&mut app, &mut t), "then the sheet closes by itself");
+    assert_eq!(app.route(), &Route::Series(1));
+    app.st.series.stars = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, WIDTH - 60.0, key);
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(5), "two thumbs up: five");
+    assert!(closed(&mut app, &mut t));
+    app.st.series.stars = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 60.0, key);
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), Some(1), "a thumb down: one");
+    assert!(closed(&mut app, &mut t));
+    // The one that is on, tapped again, takes the rating back.
+    app.st.series.stars = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, 60.0, key);
+    assert_eq!(app.more.get(&1).and_then(|m| m.stars), None);
+    assert!(closed(&mut app, &mut t));
+    // Back closes a sheet whose thumb is still bouncing, and nothing is left of it.
+    app.st.series.stars = true;
+    step(&mut app, &mut t);
+    tap(&mut app, &mut t, WIDTH / 2.0, key);
+    assert!(app.back());
+    assert!(!app.st.series.stars && app.st.series.thumbed.is_none());
+    assert_eq!(app.route(), &Route::Series(1));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Back from a pick opened from Readers also like, the tab is still Readers also like (the
+/// owner, 2026-12-10: it "sends you to chapters"); the picks are six, and the answer is kept on
+/// the phone so coming back, or opening the app again, asks the server nothing.
+#[test]
+fn readers_also_like_is_six_picks_kept_on_the_phone_and_still_showing_on_the_way_back() {
+    let fake = fake::Fake::start();
+    let (mut app, mut t, dir) = app("also-kept");
+    app.server = Some(fake.server());
+    app.series.insert(1, loaded(detail(1, 10)));
+    app.series.insert(2, loaded(detail(2, 10)));
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    step(&mut app, &mut t);
+    let (x, y) = second_tab(&mut app);
+    tap(&mut app, &mut t, x, y);
+    assert!(app.st.series.also);
+    assert!(until(&mut app, &mut t, 5.0, |a| a.also.get(&1).is_some_and(|l| l.data.is_some())));
+    assert_eq!(fake.hits("/v1/series/1/also"), 1);
+    assert_eq!(app.also[&1].data.as_ref().map(Vec::len), Some(9), "what the server sent is kept whole");
+    assert_eq!(crate::series::ALSO_SHOWN, 6, "two rows of three are shown");
+    // Another series' page opened from here, then Back (the gesture is Back): still this tab.
+    app.push(Route::Series(2));
+    step(&mut app, &mut t);
+    assert!(!app.st.series.also, "the page opened starts on its chapters");
+    assert!(app.back());
+    step(&mut app, &mut t);
+    assert_eq!((app.route(), app.st.series.also), (&Route::Series(1), true));
+    // Opened afresh, the page starts on its chapters as ever.
+    assert!(app.back());
+    step(&mut app, &mut t);
+    app.push(Route::Series(1));
+    step(&mut app, &mut t);
+    assert!(!app.st.series.also);
+    // The app's own copy gone (as after a restart), the phone's file answers: no request more.
+    app.also.clear();
+    app.st.series.also = true;
+    step(&mut app, &mut t);
+    assert!(until(&mut app, &mut t, 5.0, |a| a.also.get(&1).is_some_and(|l| l.data.is_some())));
+    assert_eq!(fake.hits("/v1/series/1/also"), 1, "answered from the phone");
+    // A pick followed or hidden lets go of the copies, which still show it.
+    app.drop_rec(101);
+    app.also.clear();
+    step(&mut app, &mut t);
+    assert!(until(&mut app, &mut t, 5.0, |a| a.also.get(&1).is_some_and(|l| l.data.is_some())));
+    assert_eq!(fake.hits("/v1/series/1/also"), 2);
     let _ = std::fs::remove_dir_all(dir);
 }
 

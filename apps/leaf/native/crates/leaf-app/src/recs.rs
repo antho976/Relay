@@ -201,6 +201,8 @@ pub fn rail(cx: &mut Ctx, im: &mut Images, hs: &mut HScroll, recs: &[Rec], y: f3
             if r.in_space.is_some() {
                 yours(cx.c, x + 6.0, y + 6.0);
             }
+            // A rail says nothing under its titles: whether it is finished goes on the cover.
+            kit::ended_tag(cx.c, x, y, RAIL_H, &r.status);
             cx.c.text_fit(&r.title, x, y + RAIL_H + 8.0, RAIL_W, title_t);
             if !still && held_on(cx, now, x, y, RAIL_W, cell_h) {
                 hit = Some(Hit::Hold(i));
@@ -227,8 +229,11 @@ pub fn facts(r: &Rec) -> String {
     if let Some(n) = r.chapters.filter(|n| *n > 0) {
         line.push(logic::chapters_words(n as usize));
     }
-    if r.status == "completed" {
-        line.push("finished".into());
+    match r.status.as_str() {
+        "completed" => line.push("finished".into()),
+        "hiatus" => line.push("on hiatus".into()),
+        "cancelled" => line.push("cancelled".into()),
+        _ => {}
     }
     line.join(" · ")
 }

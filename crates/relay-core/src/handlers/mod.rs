@@ -7,6 +7,7 @@ pub mod bus;
 pub mod design;
 pub mod device;
 pub mod device_lease;
+pub mod machine;
 pub mod file;
 pub mod git;
 pub mod guardrail;
@@ -38,6 +39,7 @@ pub fn register_all(e: &mut Engine) {
     bus::register(e);
     device::register(e);
     device_lease::register(e);
+    machine::register(e);
     app::register(e);
     audit::register(e);
     settings::register(e);

@@ -47,9 +47,9 @@ pub fn defaults() -> &'static Value {
                 "denied_commands": ["rm -rf", "git reset --hard", "git clean -fd", "git push --force"],
                 "allowed_write_roots": [],
                 "roles": {
-                    "builder": ["task.link_commit", "task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "overlap.flag", "overlap.ack", "integration.request", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "usage.report", "guardrail.gate"],
-                    "reviewer": ["mailbox.*", "notes.append", "overlap.flag", "task.changelog.write", "task.comment", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "usage.report"],
-                    "docs": ["task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "notes.create", "notes.update", "overlap.flag", "overlap.ack", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "usage.report", "guardrail.gate"]
+                    "builder": ["task.link_commit", "task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "overlap.flag", "overlap.ack", "integration.request", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "usage.report", "guardrail.gate"],
+                    "reviewer": ["mailbox.*", "notes.append", "overlap.flag", "task.changelog.write", "task.comment", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "usage.report"],
+                    "docs": ["task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "notes.create", "notes.update", "overlap.flag", "overlap.ack", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "usage.report", "guardrail.gate"]
                 },
                 "projects": {},
             },
@@ -62,8 +62,9 @@ pub fn defaults() -> &'static Value {
             },
             "undo": { "grace_days": 7 },
             // Gaming mode (gaming.rs): `on` caps every agent to `threads` CPU threads at the
-            // lowest CPU and disk priority; `auto` also does while a game runs.
-            "performance": { "gaming": { "on": false, "auto": false, "threads": 2 } },
+            // lowest CPU and disk priority; `auto` also does while a game runs. `until` (RFC 3339)
+            // is when `on` turns itself off.
+            "performance": { "gaming": { "on": false, "auto": false, "threads": 2, "until": null } },
             // `hook_retention_days`: allowed hook calls (purge.rs), a row per agent tool call.
             "audit": { "retention_days": 180, "hook_retention_days": 30 },
             // `layout.current.<project>` is the shell's last arrangement (ui.rs).
@@ -365,6 +366,11 @@ pub fn register(e: &mut Engine) {
     e.register::<SettingsSet>(|ctx: &mut Ctx, p| {
         let before = get(ctx.tx(), Some(&p.path))?;
         set(ctx.tx(), &p.path, &p.value, &ctx.now.clone())?;
+        // A time chosen for an earlier game would end this one at once: whoever wants a time sets
+        // it after the switch.
+        if p.path == "performance.gaming.on" {
+            set(ctx.tx(), "performance.gaming.until", &Value::Null, &ctx.now.clone())?;
+        }
         // Read the touched guardrail layers back, as guardrail.config.set does: a value of the
         // wrong type or out of range fails the typed read, and the transaction rolls back.
         for (_, scope, _) in guardrail_layers(&p.path, &p.value)? {

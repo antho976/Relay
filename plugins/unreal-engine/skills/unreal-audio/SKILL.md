@@ -1,386 +1,168 @@
 ---
 name: unreal-audio
-description: Unreal Engine 5 audio - Sound Waves and Cues, MetaSounds, playing sounds from C++, Blueprint and notifies, attenuation and occlusion, concurrency, classes, mixes and submixes, Audio Modulation, music with Quartz, dialogue and subtitles, budgets. Use for any SFX, music, footsteps, UI sound, volume setting, ducking or audio bug.
+description: Unreal Engine 5.9 audio - Sound Waves, Cues and MetaSounds (also built by script), playing sounds from C++, Blueprint and notifies, attenuation and occlusion, concurrency, classes and submixes, Audio Modulation, music with Quartz, voice lines and subtitles, recording the game's mix to a wav, budgets. Use for any SFX, music, footsteps, UI sound, volume setting, ducking, a crash while a sound plays, or silence where a sound should be.
 ---
 
-# Unreal Audio
+# Unreal audio
 
-UE5 uses the Audio Mixer (software mixing on all platforms). Sound assets are binary: import
-and configure them through `ue_python` or give the human click-paths; C++ and Blueprint
-only trigger and parameterize them at runtime.
+Checked against the 5.9 source. [source] = read in the engine, [tested] = happened in our test project,
+[practice] = common in studios, [judgement] = our opinion.
 
-Related: `unreal-gas` (Gameplay Cues for ability sounds), `unreal-multiplayer` (who should
-hear what), `unreal-materials-vfx` (pair VFX with sound), `unreal-animation` (notifies),
-`unreal-ui-umg` (subtitle and settings widgets), `unreal-blueprints`.
+**You can't hear.** So never report "it sounds good". For every sound write down what is said or what it is, the length,
+the loudness and where it plays. Then let a person judge by ear. Never replace a sound a person has picked. [tested]
 
-## Asset types and when to use each
+Code, footsteps, sliders and the recording recipe are in `reference/audio-cookbook.md`: read it before you write code.
 
-| Asset | Use for |
-|---|---|
-| **Sound Wave** | Imported audio file (.wav preferred; newer 5.x versions also import formats such as .ogg/.flac/.aiff). The raw data plus compression, loading and subtitle settings. |
-| **Sound Cue** | Legacy node graph: random variation, pitch/volume modulation, looping, switch by parameter. Still fully supported and simple. |
-| **MetaSound Source** | Procedural, sample-accurate audio graph (5.0+). Preferred for new work: variations, layered/interactive sounds, engines, music stems, synthesis. |
-| **MetaSound Patch** | Reusable sub-graph used inside MetaSound Sources (no playback by itself). |
-| **Sound Attenuation** | Shared distance/spatialization settings. |
-| **Sound Concurrency** | Voice limiting rules for a group of sounds. |
-| **Sound Class** | Category hierarchy (Master > SFX/Music/Dialogue/UI) for volume/pitch control and properties. |
-| **Sound Mix** | Legacy snapshot that adjusts Sound Classes (ducking, pause menu). |
-| **Sound Submix** | DSP bus graph: effects (reverb, EQ, compression) applied to the summed audio of routed sounds. |
-| **Control Bus / Control Bus Mix** | Audio Modulation plugin: parameter buses for volume sliders, ducking, dynamic mixing. |
-| **Dialogue Voice / Dialogue Wave** | Localizable dialogue with speaker/listener context and subtitles. |
+Related: `unreal-animation` (notifies), `unreal-gas` (Gameplay Cues), `unreal-multiplayer` (who hears what),
+`unreal-materials-vfx` (impacts), `unreal-ui` (sliders, subtitle widget), `unreal-cinematics`, `unreal-narrative`.
 
-Decision: new projects use MetaSounds for anything with logic, Sound Waves directly for
-simple one-offs, Audio Modulation for the user-facing volume settings and mix states. Keep
-Sound Cues if the project already uses them - do not migrate for its own sake.
+## Crash: sounds loaded by name
 
-## Importing and configuring sound waves
+A sound that is loaded by name and played once with `PlaySound...` belongs to nobody. Garbage collection can take it away
+**while it is playing**, and the game crashes, often minutes later and somewhere else. Hold every sound in a `UPROPERTY`:
+on the actor, or in one subsystem with `UPROPERTY() TArray<TObjectPtr<USoundBase>>` that loads them at the start. That also
+removes the hitch at the first play. [tested]
 
-- Source audio: 48 kHz (or 44.1 kHz), 16- or 24-bit WAV, mono for anything spatialized
-  (footsteps, impacts, voices in the world), stereo for music/ambient beds/UI.
-- Import via drag-and-drop, or Python:
-  ```python
-  import unreal
-  task = unreal.AssetImportTask()
-  task.set_editor_property("filename", "D:/Audio/SFX/Footstep_Grass_01.wav")
-  task.set_editor_property("destination_path", "/Game/Audio/SFX/Footsteps")
-  task.set_editor_property("automated", True)
-  task.set_editor_property("replace_existing", True)
-  task.set_editor_property("save", True)
-  unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-  print(task.get_editor_property("imported_object_paths"))
-  ```
-- Batch settings (sound class, attenuation, looping):
-  ```python
-  import unreal
-  sfx_class = unreal.load_asset("/Game/Audio/Classes/SC_SFX")
-  att = unreal.load_asset("/Game/Audio/Attenuation/ATT_Footsteps")
-  with unreal.ScopedEditorTransaction("Configure footstep waves"):
-      for p in unreal.EditorAssetLibrary.list_assets("/Game/Audio/SFX/Footsteps", recursive=True):
-          w = unreal.load_asset(p)
-          if isinstance(w, unreal.SoundWave):
-              w.set_editor_property("sound_class_object", sfx_class)
-              w.set_editor_property("attenuation_settings", att)
-              w.set_editor_property("looping", False)
-              unreal.EditorAssetLibrary.save_asset(p)
-  ```
-  If a property name fails, list them with `dir(w)` / `help(unreal.SoundWave)` rather than guessing.
-- Naming: follow the project's existing convention. This skill uses `SC_` for Sound Classes,
-  `SCue_` for cues, `MSS_`/`MSP_` for MetaSound Sources/Patches, `ATT_` attenuation, `CON_`
-  concurrency, `MIX_` sound mixes, `CB_`/`CBM_` control buses/mixes.
+## Who can do what
 
-## Playing sounds
+| Job | First choice | Second |
+|---|---|---|
+| Import, class, attenuation, concurrency on many waves | `ue_python` | `EditorToolset.SoundWaveToolset` (`ImportFile`, `ExportWav`), `ObjectToolset.SetProperties` |
+| Make Attenuation, Concurrency, Class, Submix assets | Python with the asset's factory | Content Browser > Add > Audio |
+| MetaSound graph | `MetaSoundToolset` (`MetaSoundAuthoringToolset`, `...DiscoveryToolset`, `...InspectionToolset`) | Python with `unreal.MetaSoundBuilderSubsystem` and `MetaSoundEditorSubsystem` |
+| Sound Cue graph | Don't. Use a MetaSound or pick the wave in code | Sound Cue editor |
+| Cutting, joining, loudness of files | ffmpeg before the import | |
 
-C++ (`#include "Kismet/GameplayStatics.h"`, `#include "Components/AudioComponent.h"`; no extra
-Build.cs module needed; hold assets as `UPROPERTY(EditDefaultsOnly) TObjectPtr<USoundBase>` -
-`USoundBase` accepts Waves, Cues and MetaSound Sources):
+The toolsets are experimental. Setup is in `unreal-pipeline`, `reference/engine-tools.md`. We have not tried the MetaSound one. [source]
 
-```cpp
-// Fire-and-forget 3D one-shot
-UGameplayStatics::PlaySoundAtLocation(this, ImpactSound, Hit.ImpactPoint, FRotator::ZeroRotator,
-    /*Volume*/ 1.f, /*Pitch*/ 1.f, /*StartTime*/ 0.f, ImpactAttenuation, ImpactConcurrency);
+## Choose the asset
 
-// 2D (UI, stingers, local-only feedback)
-UGameplayStatics::PlaySound2D(this, UIClickSound);
+- **MetaSound Source** for anything with logic: variations, layers, engines, stems.
+- **Sound Wave** alone for a plain one-off and for voice lines.
+- **Sound Cue** only where a project already has them.
+- **Audio Modulation** for volume sliders and mix states. The plugin is finished (2.0, not beta) but **off by default**. [source]
+- **Attenuation** and **Concurrency** as shared assets per kind of sound, never per sound.
 
-// Need control afterwards (stop, fade, parameters): get a component
-UAudioComponent* AC = UGameplayStatics::SpawnSoundAttached(EngineLoop, GetMesh(), TEXT("Exhaust"));
-if (AC) { AC->SetFloatParameter(TEXT("RPM"), Rpm); }
-```
+## Files
 
-Persistent component (engine loops, ambient emitters, music):
-```cpp
-// Header
-UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Audio")
-TObjectPtr<UAudioComponent> EngineAudio;
+- 48 kHz, 16 or 24 bit. **Mono for everything that has a place in the world**, stereo for music, beds and UI.
+- 5.9 imports wav, aiff, ogg, flac, opus and mp3. Use wav: ogg, opus and mp3 get compressed a second time. [source: SoundFactory.cpp]
+- Three to eight takes of each frequent sound, random without repeats, pitch within 3 to 5 %, volume within 1 to 2 dB. [practice]
+- Set the loudness per category before the import, not with hundreds of volumes on assets.
 
-// Constructor
-EngineAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("EngineAudio"));
-EngineAudio->SetupAttachment(GetRootComponent());
-EngineAudio->bAutoActivate = false;
-
-// Runtime
-EngineAudio->SetSound(EngineMetaSound);
-EngineAudio->SetFloatParameter(TEXT("RPM"), 900.f);   // set before Play to affect the start
-EngineAudio->Play();
-EngineAudio->FadeOut(0.5f, 0.f);                     // fade then stop
-EngineAudio->FadeIn(1.0f);
-EngineAudio->SetVolumeMultiplier(0.8f);
-EngineAudio->OnAudioFinished.AddDynamic(this, &AMyActor::HandleAudioFinished); // UFUNCTION() void HandleAudioFinished();
-```
-Parameters on an audio component (work for MetaSound inputs and Sound Cue parameter nodes):
-`SetFloatParameter`, `SetIntParameter`, `SetBoolParameter`, `SetTriggerParameter` (MetaSound
-trigger inputs), `SetWaveParameter`, `SetObjectParameter`. Names are `FName`s and must
-match the MetaSound input name exactly; a wrong name is silently ignored.
-
-Parameters on a fire-and-forget sound: pass `UInitialActiveSoundParams` (the last argument
-of `PlaySoundAtLocation`/`PlaySound2D`), filled with `FAudioParameter` entries, e.g.
-`Params->AudioParams.Add(FAudioParameter(TEXT("Surface"), 2));`. Check the constructor
-overloads in `AudioParameter.h` if the type is ambiguous. Otherwise use a component.
-
-Blueprint: "Play Sound at Location", "Play Sound 2D", "Spawn Sound Attached", "Spawn Sound at
-Location", then "Set Float Parameter", "Execute Trigger Parameter" on the returned component.
-
-Networking: sounds are cosmetic and local. The acting player hears their own action
-immediately (play locally on input), others hear it via unreliable multicast or an OnRep.
-Dedicated servers have no audio device; skip sound work there.
-
-## Sound Cues (legacy graph)
-
-Typical one-shot variation cue: `Wave Player` x N -> `Random` (check "Randomize Without
-Replacement") -> `Modulator` (Pitch 0.95-1.05, Volume 0.9-1.0) -> Output. Other nodes:
-`Looping`, `Concatenator`, `Mixer`, `Delay`, `Branch` (bool param), `Switch` (int param),
-`Crossfade by Param`, `Attenuation`, `Continuous Modulator` (param-driven volume/pitch).
-Creating cue graphs is a human task in the editor; the agent can assign cues and set parameters.
+Voice lines [tested]:
+- Join takes with **one plain gain for the whole line, and a limiter**. Loudness normalising (`loudnorm` and the like) pumps:
+  it turns breaths up and shouts down.
+- One mood per take. Two moods in one take give neither.
+- Measure the silence at the start of each file. It decides whether a subtitle or a mouth seems late.
 
 ## MetaSounds
 
-Create: Content Browser > Add > Audio > MetaSound Source (or MetaSound Patch). Key concepts:
-- Graph inputs = parameters settable at runtime (Float, Int32, Bool, Trigger, Wave Asset,
-  Time, arrays). Outputs are audio channels (mono/stereo chosen in Source settings) plus
-  interface outputs.
-- Interfaces: every Source has `On Play` (trigger). `UE.Source.OneShot` adds an `On Finished`
-  output - **a one-shot Source must trigger On Finished**, or it plays (silently) until
-  stopped and keeps its voice. Sources without OneShot are treated as looping/continuous.
-  `UE.Attenuation` exposes listener distance; `UE.Spatialization` exposes azimuth/elevation.
-- Common nodes: `Wave Player` (mono/stereo, loop, start time, pitch shift), `Random Get`
-  (pick a wave from an array input, no-repeat option), `Trigger Repeat`, `Trigger Delay`,
-  `Trigger Sequence`, `Trigger Route`, `AD Envelope`/`ADSR Envelope`, `Mixer` (mono/stereo),
-  filters (`Biquad Filter`, `One-Pole`, `State Variable Filter`), `Delay`, `Map Range`,
-  `Interp To`, oscillators and noise for synthesis.
-- Presets: right-click a Source > "Create MetaSound Preset" to reuse a graph with different
-  input defaults (e.g. one "Footstep" graph, per-surface presets).
-- Patches: shared logic (e.g. a "randomized one-shot" patch) referenced as a node.
-- Graph authoring requires the MetaSound editor (human task). The MetaSound Builder API
-  (runtime/editor graph construction from Blueprint/Python) exists in newer 5.x releases; it
-  is not the default path - verify availability with `help(unreal.MetaSoundEditorSubsystem)`
-  / engine docs before relying on it.
-- Referencing the `UMetaSoundSource` type in C++ needs `MetasoundEngine` in Build.cs; prefer
-  `USoundBase*` properties and avoid the dependency.
+- Runtime parameters are graph inputs. The name in code must match exactly; a wrong name is ignored without a word.
+- A one-shot Source (interface `UE.Source.OneShot`) has to trigger **On Finished**, or its voice never ends.
+- One footstep graph with presets per surface beats ten graphs. A preset can only change input defaults.
+- Keep `USoundBase*` in C++. The module `MetasoundEngine` is then not needed.
 
-## Attenuation and spatialization
+With the toolset [source, from its own guidance]:
+- `BuildToAsset` always makes a **new** asset. To change one: `AttachBuilderToAsset`, edit, `CommitBuilderToAsset`.
+  Building from an attached builder leaves you with a silent copy.
+- Read pin names with `DescribeNodeClass`. The output of a mono wave player isn't called "Out".
+- An input takes one wire. Join triggers with Trigger Any or Trigger Accumulate.
+- A cycle is refused only at the build. Break it with a delayed variable.
+- Wave Player loop and repeat counts: 0 means forever. Print Log nodes stay in a shipped game.
+- It can't play a sound, so it can't tell you how it sounds.
 
-Create a Sound Attenuation asset per category (footsteps, weapons, ambience, voices) and
-share it; per-sound overrides are hard to maintain.
-- **Attenuate (Volume)**: Shape (Sphere, Capsule, Box, Cone), Inner Radius (full volume),
-  Falloff Distance, Attenuation Function (Linear, Logarithmic, Inverse, Log Reverse, Natural
-  Sound, Custom curve). Natural Sound is a good default for realistic falloff.
-- **Spatialize**: Panning (default, cheap) or Binaural (HRTF; requires a spatialization
-  plugin selected in Project Settings > Platforms > <Platform> > Audio). Non-Spatialized
-  Radius blends to 2D near the listener; Stereo Spread for multichannel sources.
-- **Air absorption** (Attenuate with Low Pass Filter): distance-based LPF - sells distance
-  more than volume alone.
-- **Occlusion**: line trace per sound on a channel, applies LPF/volume when blocked. Costs a
-  trace per playing sound; enable only for important sounds (enemy footsteps, gunfire).
-- **Reverb Send**: per-distance send amount to the reverb submix.
-- **Focus**: boost sounds in front of the listener, attenuate behind; good for shooters.
-- **Priority attenuation**: lowers priority with distance so voice stealing picks far sounds.
-- Listener is the player camera by default; for third-person games consider
-  `PlayerController->SetAudioListenerOverride(Component, Location, Rotation)` (or the
-  attenuation override position) so distances are measured from the character.
-Debug in PIE: `au.3dVisualize.Enabled 1` draws active sounds; `stat SoundWaves`,
-`stat SoundCues`, `stat Sounds` list what is playing.
+## Attenuation
 
-## Concurrency (voice limiting)
+- Start with the `Natural Sound` curve, a small inner radius, and Attenuate with Low Pass Filter. The loss of highs tells
+  distance better than volume does.
+- Occlusion is a trace per playing sound. Only for enemies, shots, voices.
+- Binaural needs a spatialisation plugin, chosen in Project Settings > Platforms > your platform > Audio.
+- Third person: `PlayerController->SetAudioListenerOverride(Component, Location, Rotation)` measures distance from the character
+  and not from the camera.
+- Rooms: an Audio Volume with reverb and interior settings. Priority decides where two overlap.
 
-Sound Concurrency asset: **Max Count**, **Limit to Owner** (per actor), **Resolution Rule**
-(Prevent New, Stop Oldest, Stop Farthest Then Prevent New, Stop Farthest Then Oldest, Stop
-Lowest Priority, Stop Quietest, Stop Lowest Priority Then Prevent New), **Retrigger Time**
-(min seconds between starts), **Volume Scale** ducking of older voices.
-Guidelines: footsteps per character Limit to Owner, max 2-3; impacts global max 6-8 with Stop
-Farthest Then Oldest; UI clicks max 1-2 with Stop Oldest; weapon fire per owner.
-The project default concurrency lives in Project Settings > Audio. The hardware voice limit
-is **Max Channels** (Project Settings > Platforms > <Platform> > Audio); beyond it the
-lowest-priority sounds are culled or virtualized.
+## Voices: concurrency and virtualisation
 
-## Sound Classes, Mixes and Submixes
+Concurrency asset: Max Count, Limit to Owner, Retrigger Time and a Resolution Rule. The default rule is Stop Farthest Then Oldest.
 
-- Sound Class hierarchy: `SC_Master` > `SC_Music`, `SC_SFX` (> Weapons, Footsteps, Ambience),
-  `SC_Dialogue`, `SC_UI`. Assign every sound (via Details > Sound Class, or batch Python).
-  Set the default in Project Settings > Audio > Default Sound Class.
-- Legacy volume control: a Sound Mix with class adjusters, then
-  ```cpp
-  UGameplayStatics::SetSoundMixClassOverride(this, UserMix, MusicClass, Volume, 1.f, 0.f, true);
-  UGameplayStatics::PushSoundMixModifier(this, UserMix);  // the override only applies while the mix is pushed
-  ```
-  Pause menu or ducking: push a mix, pop it with `PopSoundMixModifier`. Sound Classes can
-  have Passive Sound Mix Modifiers (duck music whenever dialogue plays).
-- Submixes: DSP routing graph, Master Submix at the root; project defaults (Master, Reverb,
-  EQ, base default submix) in Project Settings > Audio. Route sounds with the Submix setting
-  on the sound (or its Sound Class). Put effects on submixes, not on hundreds of sources:
-  Submix Effect Presets such as Reverb, EQ, Dynamics Processor (compressor/limiter,
-  sidechain ducking), Delay. A limiter on the master submix prevents clipping.
-- Source Effect Chains apply per-voice effects (filters, bitcrush, etc.); more CPU per voice.
+| Sound | Start with [judgement] |
+|---|---|
+| Footsteps | Limit to Owner, 2 |
+| Impacts | 6 to 8 for all, Stop Farthest Then Oldest |
+| Voice | 1 per speaker, Stop Oldest. Limit to Owner |
+| UI | 1 or 2, Stop Oldest |
 
-## Audio Modulation (recommended for volume settings and mix states)
+Virtualisation says what happens to a sound nobody hears [source: SoundBase.h]:
+- `Disabled`: it is stopped for good. A loop stays gone when you come back. The usual reason for "the fire is silent".
+- `Play When Silent`: goes on playing and **keeps its voice**.
+- `Restart`: gives the voice up and starts from the beginning when it is heard again. Right for most loops.
+- `Seek Restart`: gives the voice up and comes back at the right place. Experimental since 5.6.
 
-Enable plugin **Audio Modulation**; Build.cs `AudioModulation` if used from C++.
-- Control Bus (e.g. `CB_Music`, parameter Volume), Control Bus Mix (a set of bus values:
-  `CBM_UserSettings`, `CBM_PauseMenu`, `CBM_Combat`), Modulation Generators (LFO, envelope
-  follower), Modulation Patches (combine buses/curves).
-- Attach buses in the Modulation section of sounds, Sound Classes or Submixes (e.g. every
-  music sound or the Music submix gets Volume modulation from `CB_Music`).
-- User volume sliders (C++):
-  ```cpp
-  #include "AudioModulationStatics.h"
-  UAudioModulationStatics::ActivateBusMix(this, UserSettingsMix);          // once, e.g. at game start
-  FSoundControlBusMixStage Stage = UAudioModulationStatics::CreateBusMixStage(this, MusicBus, SliderValue01);
-  UAudioModulationStatics::UpdateMix(this, UserSettingsMix, { Stage });
-  ```
-  Save the slider values in your settings/save game and re-apply on startup.
-- Mix states (combat, underwater, pause): `ActivateBusMix` / `DeactivateBusMix` with attack/
-  release times set on the mix stages.
+## Mix
 
-## Reverb and environment
+- Classes: Master > Music, SFX, Voice, UI. Every sound has one; set a default in Project Settings > Audio.
+- Effects go on submixes, not on single sounds. A limiter on the master submix.
+- Sliders and ducking: Audio Modulation. A volume bus takes a linear gain from 0 to 1, so 0.5 is -6 dB. [source]
+- The old way, `SetSoundMixClassOverride`, does nothing until you also call `PushSoundMixModifier`.
+- What the player has to hear (enemy steps, reload, voice) wins: duck beds and music under it. Silence before a loud moment
+  does more than a louder moment. [judgement]
 
-- **Audio Volume** actor (brush): Reverb Settings (Reverb Effect asset, volume, fade time) and
-  Interior Settings (exterior volume/LPF for sounds outside the volume - rooms feel enclosed).
-  Priority decides which volume wins when nested.
-- **Submix reverb**: a reverb submix with a Reverb submix effect, fed by per-sound reverb
-  sends (attenuation Reverb Send). Convolution reverb is available through the Synthesis
-  plugin's Convolution Reverb submix effect (needs an impulse response asset).
-- Ambience: layered loops (bed + random one-shots via a MetaSound with Trigger Repeat and
-  random delay/position), placed as Ambient Sound actors with attenuation, plus Audio Volumes.
+## Music
 
-## Music systems
+- Layers: one MetaSound with one trigger for all Wave Players, each with its own gain through `InterpTo`. Same length and tempo.
+- Changes on the beat: Quartz. See the cookbook.
+- Music that goes on in the pause menu needs `bIsUISound = true` on its component.
 
-- Put music on `SC_Music` / its own submix, non-spatialized, with its own concurrency (max 1-2
-  per layer) and `bIsUISound = true` on the component if it must keep playing while paused.
-- **Layered/stem music**: one MetaSound Source with N `Wave Player` nodes started by the same
-  trigger (sample-accurate sync), each multiplied by a gain input (`Interp To` for smooth
-  fades), summed in a Mixer. Drive `Intensity` (float) from gameplay; the graph maps it to
-  stem gains. Keep all stems the same length and tempo.
-- **Horizontal transitions** (switching sections): use Quartz so changes land on bar/beat
-  boundaries.
-- **Quartz** (sample-accurate clock in the audio renderer): Blueprint flow - Get Quartz
-  Subsystem > Create New Clock (name, time signature) > Set Beats Per Minute > Start Clock;
-  then on an Audio Component "Play Quantized" with a Quantization Boundary (Bar, Beat, etc.);
-  "Subscribe to Quantization Event" on the clock handle to fire gameplay (lights, beat-synced
-  VFX, rhythm input windows) exactly on the beat. The C++ API mirrors these nodes
-  (`UQuartzSubsystem`, `UQuartzClockHandle`, `UAudioComponent::PlayQuantized`); read the
-  headers in the project's engine version for exact signatures before writing C++.
-- Stingers (one-shot musical accents): 2D, play quantized to the next beat.
+## Subtitles in 5.9
 
-## Dialogue and subtitles
+- **Dialogue Waves send their text to the new plugin `SubtitlesAndClosedCaptions` (beta, off by default).** The variable
+  `au.UseNewSubtitles` is 1. With the plugin off no subtitle comes up: turn the plugin on, or set the variable to 0. [source: DialogueWave.cpp]
+- The plugin has Subtitle assets that hang on a sound, a Sequencer track, captions and audio description, and its own widget.
+  From code: `USubtitlesBlueprintFunctionLibrary::QueueSingleSubtitle` (`QueueSubtitle` is deprecated in 5.8).
+- For a game with a dialogue system, show the line from your own data in your own widget: see `unreal-narrative`.
+- Compare the start of the subtitle and the start of the **voice** by measuring both, not the start of the file. [tested]
 
-- Simple: Sound Waves with subtitle entries (Sound Wave > Subtitles: time + text; also
-  "Comment" and "Mature" flags). The engine's built-in subtitle display is basic; for a
-  styled UMG subtitle widget, drive it from your dialogue system data or listen to the
-  engine subtitle manager's text delegate (`FSubtitleManager` in `SubtitleManager.h` - verify
-  the delegate name in your version).
-- Localized/contextual: Dialogue Voice assets (speaker) + Dialogue Wave (spoken text, context
-  mappings speaker -> listeners -> Sound Wave). Play with
-  `UGameplayStatics::PlayDialogueAtLocation(this, DialogueWave, Context, Location)` or
-  `PlayDialogue2D` / `SpawnDialogueAttached`, where `FDialogueContext` has `Speaker` and
-  `Targets`. Dialogue Waves participate in localization gathering (per-culture audio).
-- Dialogue gets its own Sound Class, concurrency (1 per speaker, Stop Oldest or Prevent New
-  depending on priority), and ducks music/SFX via a passive mix or a bus mix.
+## Silent in an off-screen run
 
-## Sounds from animation
+- A window without focus has volume 0. Set `au.DisableAppVolume 1`, or `[Audio] UnfocusedVolumeMultiplier=1.0` in
+  `DefaultEngine.ini`. [source: AudioDevice.cpp]
+- `-nosound` is right for tests that don't need sound. Never play test sounds on the person's speakers.
+- To get the mix as a file, record it: cookbook, last section.
 
-- Built-in notify: in the Animation Sequence/Montage editor, Notifies track > Add Notify >
-  Play Sound; set Sound, "Follow" and "Attach Name" (socket) for moving sources.
-- Surface-aware footsteps (custom notify):
-  ```cpp
-  UCLASS(meta = (DisplayName = "Footstep"))
-  class MYGAME_API UAnimNotify_Footstep : public UAnimNotify
-  {
-      GENERATED_BODY()
-  public:
-      virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
-                          const FAnimNotifyEventReference& EventReference) override;
-      UPROPERTY(EditAnywhere) FName FootSocket = TEXT("foot_l");
-      UPROPERTY(EditAnywhere) TMap<TEnumAsByte<EPhysicalSurface>, TObjectPtr<USoundBase>> SurfaceSounds;
-      UPROPERTY(EditAnywhere) TObjectPtr<USoundBase> DefaultSound;
-  };
-  ```
-  ```cpp
-  #include "Kismet/GameplayStatics.h"
-  #include "PhysicalMaterials/PhysicalMaterial.h"   // Build.cs: PhysicsCore
+## Memory and CPU
 
-  void UAnimNotify_Footstep::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
-                                    const FAnimNotifyEventReference& EventReference)
-  {
-      Super::Notify(MeshComp, Animation, EventReference);
-      UWorld* World = MeshComp ? MeshComp->GetWorld() : nullptr;
-      if (!World || World->GetNetMode() == NM_DedicatedServer) { return; }
+- Loading Behavior per wave or class: `Retain On Load` for shots, steps and UI, `Prime On Load` for soon, `Load On Demand` for
+  music and voices.
+- Compression: Bink Audio by default. RAD Audio sounds better at about the same cost, but only at 24, 32, 44.1 or 48 kHz. ADPCM
+  for very short, very frequent sounds. [source: SoundWave.h]
+- Play the player's own shot, step and click on the input, not after the server answered.
 
-      const FVector Start = MeshComp->GetSocketLocation(FootSocket) + FVector(0, 0, 20);
-      const FVector End = Start - FVector(0, 0, 60);
-      FCollisionQueryParams Params(SCENE_QUERY_STAT(FootstepTrace), false, MeshComp->GetOwner());
-      Params.bReturnPhysicalMaterial = true;
-      FHitResult Hit;
-      USoundBase* Sound = DefaultSound;
-      if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
-      {
-          const EPhysicalSurface Surface = UPhysicalMaterial::DetermineSurfaceType(Hit.PhysMaterial.Get());
-          if (const TObjectPtr<USoundBase>* Found = SurfaceSounds.Find(Surface)) { Sound = *Found; }
-      }
-      if (Sound) { UGameplayStatics::PlaySoundAtLocation(World, Sound, Hit.bBlockingHit ? Hit.ImpactPoint : Start); }
-  }
-  ```
-  Surface types are defined in Project Settings > Physics > Physical Surface and assigned
-  through Physical Materials on landscape layers/materials. Alternatively pass the surface as
-  an Int parameter to one footstep MetaSound.
-- Notify State for loops (whoosh during a swing): start on `NotifyBegin`, `FadeOut` on `NotifyEnd`.
-- Montage/section-level sounds in GAS abilities: prefer Gameplay Cues (see `unreal-gas`).
+## Look inside
 
-## Budgets and optimization
+`au.Debug.Sounds 1`, `au.Debug.SoundWaves`, `au.Debug.SoundMixes`, `au.Debug.Modulation`, `au.3dVisualize.Enabled 1`, `stat Sounds`, `stat AudioMixer`.
+The plugin Audio Insights is on by default and records voices, submixes and buses with Unreal Insights. Log: `LogAudio`,
+`LogAudioMixer`, `LogMetaSound`.
 
-- **Voices**: Max Channels per platform; concurrency everywhere; priorities (weapons/dialogue
-  high, ambience low). **Virtualization Mode** on looping sounds: `Play When Silent` keeps
-  tracking playback while inaudible/culled and resumes in place; `Restart` restarts the sound
-  when it becomes audible again; `Disabled` stops it for good when culled.
-- **Memory/loading**: stream caching is standard in UE5 (per-platform cache size in Project
-  Settings > Platforms > <Platform> > Audio). Per wave "Loading Behavior Override": `Retain On
-  Load` for latency-critical short sounds (weapons, footsteps, UI), `Prime On Load` for
-  sounds needed soon, `Load On Demand` for long/rare audio (music, dialogue).
-- **Compression**: Sound Wave > Compression Quality and Sound Asset Compression Type (options
-  depend on version: ADPCM, PCM, Bink Audio, Opus, and RAD Audio in newer releases).
-  ADPCM for short, frequently-triggered sounds (cheap to decode); perceptual codecs for music,
-  dialogue and long ambience. Downsample where inaudible (per-platform Sample Rate overrides).
-- **CPU**: effects on submixes not sources; limit occlusion and binaural to important sounds;
-  MetaSounds cost per voice - keep one-shot graphs small; stop inaudible loops
-  (attenuation + virtualization) rather than leaving hundreds playing at zero volume.
-- Profiling: `stat audio`, `stat SoundWaves`, `stat SoundCues`, `stat Sounds`,
-  `au.3dVisualize.Enabled 1`, and Unreal Insights (audio channels; the Audio Insights plugin in
-  newer 5.x versions - check availability). Read `ue_log` filtered on `LogAudio|LogAudioMixer|LogMetaSound`.
+## Symptoms
 
-## Sound design for game feel
+| You see | Cause |
+|---|---|
+| Crash in the audio code, at random | A sound nobody holds was collected |
+| Silent off-screen, fine in the editor | Window without focus |
+| A loop is gone after you walked away | Virtualisation `Disabled` |
+| New sounds don't start after a while | One-shots without On Finished, or no concurrency |
+| Comes from nowhere | Stereo file, or no attenuation asset |
+| Slider does nothing | Mix not activated or not pushed, sound without class or bus |
+| A parameter does nothing | Name, or set on a fire-and-forget sound |
+| Only the host hears it | Played in server-only code |
+| No subtitle from a Dialogue Wave | `au.UseNewSubtitles` without the plugin |
 
-- **Latency kills feel**: play the player's own action sounds locally on input (weapon fire,
-  jump, UI), not after a server round trip. Keep attack/impact sounds Retain On Load.
-- **Variation**: 3-8 takes per frequent sound, random without repeat, pitch +-3-5%, volume
-  +-1-2 dB. Repetition is the fastest way to make a game sound cheap.
-- **Layering**: transient (click/snap) + body + tail/reverb; distant variants for weapons
-  (swap by distance or crossfade via attenuation/MetaSound Distance input).
-- **Sync**: impacts on the exact frame (anim notifies, hit events); music-reactive gameplay via Quartz.
-- **Readability and priority**: important information (enemy footsteps, reload, low health)
-  must win the mix; duck ambience/music under dialogue and critical cues; limit simultaneous
-  impacts so the mix does not turn to noise.
-- **Consistency**: normalize source loudness per category before import; mix with Sound
-  Classes/Buses, not by editing hundreds of per-asset volumes.
-- **Space**: reverb and LPF sell environment and distance; silence and contrast make big
-  moments land.
-- **Accessibility**: separate volume sliders (Master, Music, SFX, Dialogue, UI), subtitles with
-  speaker names, and visual cues for critical sounds.
+## Check before you finish
 
-## Common pitfalls
-
-- Stereo file on a spatialized sound - it does not localize well; use mono for 3D.
-- One-shot MetaSound without `On Finished` connected - voices never free.
-- `SetSoundMixClassOverride` without `PushSoundMixModifier` - no effect.
-- Playing sounds in Tick or on every overlap without concurrency - voice spam and clipping.
-- Parameter name typos (MetaSound inputs, cue params) - silently ignored.
-- Using `GetPlayerController(0)` for listener logic in split screen or on a listen server.
-- Sounds played on the server only in multiplayer - clients hear nothing (see `unreal-multiplayer`).
-- Music and SFX in the same Sound Class - volume sliders cannot separate them.
-
-## Verify your work
-
-- [ ] Every new sound has a Sound Class (and submix routing), attenuation (if 3D) and concurrency.
-- [ ] 3D sources are mono; music/UI are 2D.
-- [ ] Parameter names in code match MetaSound inputs / cue params exactly.
-- [ ] PIE: `au.3dVisualize.Enabled 1` and `stat Sounds` show expected voices; nothing lingers after one-shots end.
-- [ ] Volume sliders persist and affect the right categories.
-- [ ] `ue_build` passes (Build.cs has `AudioModulation`/`PhysicsCore`/`MetasoundEngine` only if used); `ue_log` has no `LogAudio` errors.
-- [ ] Human told which audio assets were created/changed and saved.
+- [ ] Every sound is held by a `UPROPERTY`.
+- [ ] Every sound has a class, attenuation if it has a place, and concurrency.
+- [ ] World sounds are mono. Loops have the right virtualisation.
+- [ ] Voices go back to the old number after a one-shot (`au.Debug.Sounds 1`).
+- [ ] You recorded the mix and measured it: not silent, peak below 0 dB, line starts where they belong.
+- [ ] The person got a list with words, length and loudness, and was asked to listen.

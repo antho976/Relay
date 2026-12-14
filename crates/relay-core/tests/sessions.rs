@@ -1056,7 +1056,7 @@ fn a_plugin_that_is_on_reaches_every_agent_of_its_project() {
     let skill = off_tree.join(".claude/skills/unreal-fundamentals");
     wait_until("plugin skills in a running worktree", || skill.join(marker).is_file());
     assert!(std::fs::read_to_string(skill.join("SKILL.md")).unwrap().starts_with("---\nname: unreal-fundamentals"));
-    wait_until("plugin skills in .agents", || off_tree.join(".agents/skills/unreal-editor-automation").join(marker).is_file());
+    wait_until("plugin skills in .agents", || off_tree.join(".agents/skills/unreal-pipeline").join(marker).is_file());
     wait_until("plugin skills in the project root", || f.repo.join(".claude/skills/unreal-cpp").join(marker).is_file());
     ok(&f.engine, "session.close", json!({"session": off_name}));
 

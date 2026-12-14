@@ -241,6 +241,7 @@ pub fn draw(app: &mut App, dt: f32) -> bool {
                 (Some(r), None) => format!("Read to chapter {}", crate::logic::num(r)),
                 _ => "Not started".to_string(),
             };
+            let line = crate::logic::and_ended(line, &s.status);
             cx.c.text_fit(&line, tx, ty0 + title_t.lh() + 4.0, tw, line_t);
             cx.c.icon("chevron-right", WIDTH - PAD - 10.0, y + rh / 2.0, 16.0, t::INK3);
             if cx.tap(0.0, y, WIDTH, rh) {

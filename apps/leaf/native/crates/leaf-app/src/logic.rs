@@ -96,6 +96,7 @@ pub fn library_lines(s: &Series) -> Vec<String> {
     match s.read_upto {
         None if s.chapters == 0 => vec!["No chapters yet".into()],
         None => vec![format!("{} chapters", s.chapters)],
+        Some(_) if s.unread == 0 && over(&s.status) => vec![format!("{} read", all_chapters_words(s.chapters)), "All read".into()],
         Some(_) if s.unread == 0 => vec!["Caught up".into()],
         Some(r) => {
             let of = s.latest.map(|l| format!(" of {}", num(l))).unwrap_or_default();
@@ -110,6 +111,39 @@ pub fn read_fraction(s: &Series) -> f32 {
         return 0.0;
     }
     (s.chapters.saturating_sub(s.unread) as f32 / s.chapters as f32).clamp(0.0, 1.0)
+}
+
+/// A series that is not coming out any more, or not for now, in a word: said wherever a comic
+/// is seen or chosen (the owner, 2026-12-10). Nothing for one still coming out: that is the
+/// usual case, and saying it on every row would say nothing.
+pub fn ended_word(status: &str) -> Option<&'static str> {
+    match status {
+        "completed" => Some("Completed"),
+        "hiatus" => Some("On hiatus"),
+        "cancelled" => Some("Cancelled"),
+        _ => None,
+    }
+}
+
+/// A series no more chapters will come to (completed, cancelled). Read to its end it is not
+/// "caught up", which says more is coming, but read: "All 177 chapters" (the owner, 2026-12-11).
+/// One on hiatus is still caught up.
+pub fn over(status: &str) -> bool {
+    matches!(status, "completed" | "cancelled")
+}
+
+/// "All 177 chapters", for a series that is [`over`] and read to its end.
+pub fn all_chapters_words(n: u32) -> String {
+    if n == 1 { "Its one chapter".into() } else { format!("All {n} chapters") }
+}
+
+/// `line` with [`ended_word`] after it: "Chapter 39 of 40 · Completed".
+pub fn and_ended(line: String, status: &str) -> String {
+    match ended_word(status) {
+        Some(w) if line.is_empty() => w.to_string(),
+        Some(w) => format!("{line} · {w}"),
+        None => line,
+    }
 }
 
 /// "Ongoing" from "ongoing"; nothing for "unknown".
@@ -563,23 +597,224 @@ pub fn left_words(n: u32) -> String {
 /// The series the end of the newest chapter offers next (the owner, 2026-11-25): in My space, not
 /// `current`, with chapters left to read, not put On hold, Dropped or Done; the fewest left first,
 /// then the one read last, then the one added last.
-pub fn next_up(list: &[Series], current: i64, in_space: impl Fn(&Series) -> bool) -> Option<(&Series, u32)> {
-    next_ups(list, current, in_space, 1).into_iter().next()
+pub fn next_up<'a>(list: &'a [Series], current: i64, in_space: impl Fn(&Series) -> bool, order: Order, taste: &Taste) -> Option<(&'a Series, u32)> {
+    let mut out = next_ups(list, current, in_space, usize::MAX);
+    // Settings › Reading may ask for another order: the most left, or what you'd like most.
+    match order {
+        Order::Most => out.sort_by_key(|(s, n)| (std::cmp::Reverse(*n), std::cmp::Reverse(s.last_read_at), std::cmp::Reverse(s.added_at))),
+        Order::Likely => {
+            let mut scored: Vec<(f32, (&Series, u32))> = out.into_iter().map(|x| (taste.score(x.0), x)).collect();
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+            out = scored.into_iter().map(|(_, x)| x).collect();
+        }
+        Order::Fewest | Order::Own => {}
+    }
+    out.into_iter().next()
 }
 
 /// What your own Next up lists say comes next (the owner, 2026-12-10): the first series on one,
 /// in the lists' order then each list's, that is not `current`, has chapters left and is not set
 /// aside; with how many are left.
-pub fn next_listed<'a>(lists: &[leaf_proto::List], library: &'a [Series], current: i64) -> Option<(&'a Series, u32)> {
+pub fn next_listed<'a>(lists: &[leaf_proto::List], library: &'a [Series], current: i64, order_of: impl Fn(i64) -> Order, taste: &Taste) -> Option<(&'a Series, u32)> {
     lists
         .iter()
         .filter(|l| l.kind == leaf_proto::ListKind::NextUp)
-        .flat_map(|l| l.series.iter())
-        .filter(|id| **id != current)
-        .filter_map(|id| library.iter().find(|s| s.id == *id))
+        .flat_map(|l| {
+            let on: Vec<&Series> = l.series.iter().filter_map(|id| library.iter().find(|s| s.id == *id)).collect();
+            ordered(on, order_of(l.id), taste)
+        })
+        .filter(|s| s.id != current)
         .filter(|s| matches!(shelf_of(s), Shelf::Reading | Shelf::Plan))
-        .map(|s| (s, left_after(s, None).unwrap_or(s.unread)))
+        .map(|s| (s, left_to_read(s)))
         .find(|(_, n)| *n > 0)
+}
+
+/// Chapters left to read as the library alone knows: after the furthest read, or all of them
+/// when none is.
+pub fn left_to_read(s: &Series) -> u32 {
+    left_after(s, None).unwrap_or(s.unread)
+}
+
+/// The order a list shows its series in, and the reader's end offers the next one in (the owner,
+/// 2026-12-10: "settings to order from most likely to like, most chapter unread and least
+/// chapter unread"). Kept on this phone, by list.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Order {
+    /// As it stands: your order on a list you fill, the rule's on one that fills itself.
+    #[default]
+    Own,
+    Likely,
+    Most,
+    Fewest,
+}
+
+impl Order {
+    pub const ALL: [Order; 4] = [Order::Own, Order::Likely, Order::Most, Order::Fewest];
+
+    /// As the order sheet says it. `fills`: the list fills itself, so its own order is not yours.
+    pub fn words(self, fills: bool) -> &'static str {
+        match self {
+            Order::Own if fills => "As it fills",
+            Order::Own => "Your order",
+            Order::Likely => "Most likely to like",
+            Order::Most => "Most chapters unread",
+            Order::Fewest => "Fewest chapters unread",
+        }
+    }
+
+    /// On the key by a list's count.
+    pub fn short(self, fills: bool) -> &'static str {
+        match self {
+            Order::Likely => "Likely to like",
+            Order::Most => "Most unread",
+            Order::Fewest => "Fewest unread",
+            Order::Own => self.words(fills),
+        }
+    }
+}
+
+/// `on` in `order`. By chapters unread, a series with nothing left to read goes last either way:
+/// it is not what you came to the list for. Ties keep the order they came in.
+pub fn ordered<'a>(mut on: Vec<&'a Series>, order: Order, taste: &Taste) -> Vec<&'a Series> {
+    match order {
+        Order::Own => {}
+        Order::Likely => {
+            let mut scored: Vec<(f32, &Series)> = on.into_iter().map(|s| (taste.score(s), s)).collect();
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+            return scored.into_iter().map(|(_, s)| s).collect();
+        }
+        Order::Most => on.sort_by_key(|s| {
+            let n = left_to_read(s);
+            (n == 0, std::cmp::Reverse(n))
+        }),
+        Order::Fewest => on.sort_by_key(|s| {
+            let n = left_to_read(s);
+            (n == 0, n)
+        }),
+    }
+    on
+}
+
+/// What you seem to like, told from your own library alone: each genre weighs what you made of
+/// the series that carry it (your thumbs first, then how much of each you read, a dropped one
+/// against). Nothing is asked of anyone.
+#[derive(Default, Debug, Clone)]
+pub struct Taste {
+    genres: HashMap<String, f32>,
+    /// By series: your thumb, its genres as the weights are keyed, and how far in you are (0 to
+    /// 1, a dropped one 0).
+    of: HashMap<i64, (Option<Thumb>, Vec<String>, f32)>,
+}
+
+impl Taste {
+    /// From each series with your stars for it and its genres.
+    pub fn of<'a>(library: impl Iterator<Item = (&'a Series, Option<u8>, &'a [String])>) -> Taste {
+        let mut sums: HashMap<String, (f32, f32)> = HashMap::new();
+        let mut of = HashMap::new();
+        for (s, stars, genres) in library {
+            let thumb = Thumb::of(stars);
+            let mut keys: Vec<String> = genres.iter().map(|g| g.trim().to_lowercase()).filter(|g| !g.is_empty()).collect();
+            keys.sort();
+            keys.dedup();
+            let read = if s.read_upto.is_some() { s.chapters.saturating_sub(s.unread) } else { 0 };
+            let said = match (thumb, shelf_of(s)) {
+                (Some(Thumb::Love), _) => Some(2.0),
+                (Some(Thumb::Up), _) => Some(1.4),
+                (Some(Thumb::Down), _) => Some(-1.5),
+                (None, Shelf::Dropped) => Some(-1.0),
+                // Forty chapters in is a series you stayed with; a few is a look.
+                (None, _) if read > 0 => Some(0.2 + 0.8 * (read as f32 / 40.0).min(1.0)),
+                (None, _) => None,
+            };
+            if let Some(w) = said {
+                for k in &keys {
+                    let e = sums.entry(k.clone()).or_default();
+                    e.0 += w;
+                    e.1 += 1.0;
+                }
+            }
+            let stayed = if shelf_of(s) == Shelf::Dropped { 0.0 } else { (read as f32 / 40.0).min(1.0) };
+            of.insert(s.id, (thumb, keys, stayed));
+        }
+        // Two series' worth of doubt: one series does not make a genre yours.
+        let genres = sums.into_iter().map(|(k, (sum, n))| (k, sum / (n + 2.0))).collect();
+        Taste { genres, of }
+    }
+
+    /// How likely you are to like `s`: your own thumb for it above all, then how its genres
+    /// have gone for you, and a little for one you are already well into. A dropped series falls
+    /// to the end.
+    pub fn score(&self, s: &Series) -> f32 {
+        let (thumb, keys, stayed) = self.of.get(&s.id).map(|(t, k, r)| (*t, k.as_slice(), *r)).unwrap_or((None, &[], 0.0));
+        let by_genre = if keys.is_empty() { 0.0 } else { keys.iter().map(|k| self.genres.get(k).copied().unwrap_or(0.0)).sum::<f32>() / keys.len() as f32 };
+        let own = match thumb {
+            Some(Thumb::Love) => 3.0,
+            Some(Thumb::Up) => 2.0,
+            Some(Thumb::Down) => -3.0,
+            None => 0.0,
+        };
+        let aside = if shelf_of(s) == Shelf::Dropped { -2.0 } else { 0.0 };
+        by_genre + own + aside + 0.5 * stayed
+    }
+}
+
+/// Your rating of a series, as three thumbs (the owner, 2026-12-10: "thumbs up like Netflix").
+/// The server still keeps a number of stars, which the picks weigh (`recs::weight`), so a thumb
+/// is sent as one: down as 1 (points nowhere, leads no rail), up as 4, two up as 5. Stars given
+/// before read as the nearest thumb.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Thumb {
+    Down,
+    Up,
+    Love,
+}
+
+impl Thumb {
+    pub const ALL: [Thumb; 3] = [Thumb::Down, Thumb::Up, Thumb::Love];
+
+    pub fn of(stars: Option<u8>) -> Option<Thumb> {
+        match stars? {
+            0 => None,
+            1 | 2 => Some(Thumb::Down),
+            3 | 4 => Some(Thumb::Up),
+            _ => Some(Thumb::Love),
+        }
+    }
+
+    pub fn stars(self) -> u8 {
+        match self {
+            Thumb::Down => 1,
+            Thumb::Up => 4,
+            Thumb::Love => 5,
+        }
+    }
+
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Thumb::Down => "thumb-down",
+            Thumb::Up => "thumb-up",
+            Thumb::Love => "thumbs-up",
+        }
+    }
+
+    /// The key's words, yours to say.
+    pub fn words(self) -> &'static str {
+        match self {
+            Thumb::Down => "Not for me",
+            Thumb::Up => "I like this",
+            Thumb::Love => "Love this",
+        }
+    }
+
+    /// What the series page says once it is given.
+    pub fn said(self) -> &'static str {
+        match self {
+            Thumb::Down => "Not for you",
+            Thumb::Up => "You like it",
+            Thumb::Love => "You love it",
+        }
+    }
 }
 
 /// `words` cut to `max` characters, an ellipsis for the rest.
@@ -1383,9 +1618,21 @@ mod tests {
         assert!((read_fraction(&s) - 13.0 / 350.0).abs() < 1e-6);
         s.unread = 0;
         assert_eq!(library_line(&s), "Caught up");
+        // One that ended is not "caught up": nothing more is coming.
+        s.status = "completed".into();
+        assert_eq!(library_line(&s), "All 350 chapters read");
+        s.status = "hiatus".into();
+        assert_eq!(library_line(&s), "Caught up", "more may come");
+        assert_eq!(all_chapters_words(1), "Its one chapter");
+        s.status = "ongoing".into();
         assert_eq!(num(12.5), "12.5");
         assert_eq!(status_word("completed").as_deref(), Some("Completed"));
         assert_eq!(status_word("unknown"), None);
+        // Said on rows and covers only when it is not simply coming out.
+        assert_eq!([ended_word("completed"), ended_word("hiatus"), ended_word("cancelled")], [Some("Completed"), Some("On hiatus"), Some("Cancelled")]);
+        assert_eq!((ended_word("ongoing"), ended_word("unknown"), ended_word("")), (None, None, None));
+        assert_eq!(and_ended("Chapter 39 of 40".into(), "completed"), "Chapter 39 of 40 · Completed");
+        assert_eq!((and_ended("Not started".into(), "ongoing"), and_ended(String::new(), "hiatus")), ("Not started".to_string(), "On hiatus".to_string()));
     }
 
     #[test]
@@ -1433,6 +1680,16 @@ mod tests {
     }
 
     #[test]
+    fn a_thumb_is_kept_as_stars_and_stars_given_before_read_as_a_thumb() {
+        assert_eq!(Thumb::ALL.map(Thumb::stars), [1, 4, 5]);
+        for t in Thumb::ALL {
+            assert_eq!(Thumb::of(Some(t.stars())), Some(t), "what is sent reads back as itself");
+        }
+        assert_eq!([1, 2, 3, 4, 5].map(|n| Thumb::of(Some(n))), [Some(Thumb::Down), Some(Thumb::Down), Some(Thumb::Up), Some(Thumb::Up), Some(Thumb::Love)]);
+        assert_eq!((Thumb::of(None), Thumb::of(Some(0))), (None, None));
+    }
+
+    #[test]
     fn your_next_up_list_says_what_comes_next() {
         use leaf_proto::{List, ListKind};
         let s = |id: i64, read_upto: Option<f64>, unread: u32| Series { id, ..series(read_upto, unread, 0, 0) };
@@ -1440,9 +1697,13 @@ mod tests {
         let l = |id: i64, kind: ListKind, series: Vec<i64>| List { id, name: "L".into(), series, kind, ..Default::default() };
         // The first on it with chapters left, never the one being read; a plain list says nothing.
         let lists = vec![l(1, ListKind::Plain, vec![4]), l(2, ListKind::NextUp, vec![3, 1, 2, 4])];
-        assert_eq!(next_listed(&lists, &library, 1).map(|(s, n)| (s.id, n)), Some((2, 10)), "3 is read, 1 is open now");
-        assert_eq!(next_listed(&lists, &library, 9).map(|(s, n)| (s.id, n)), Some((1, 1)));
-        assert_eq!(next_listed(&lists[..1], &library, 9), None);
+        let t = Taste::default();
+        assert_eq!(next_listed(&lists, &library, 1, |_| Order::Own, &t).map(|(s, n)| (s.id, n)), Some((2, 10)), "3 is read, 1 is open now");
+        assert_eq!(next_listed(&lists, &library, 9, |_| Order::Own, &t).map(|(s, n)| (s.id, n)), Some((1, 1)));
+        assert_eq!(next_listed(&lists[..1], &library, 9, |_| Order::Own, &t), None);
+        // The list's own order setting decides which comes first.
+        assert_eq!(next_listed(&lists, &library, 9, |_| Order::Most, &t).map(|(s, n)| (s.id, n)), Some((2, 10)));
+        assert_eq!(next_listed(&lists, &library, 9, |id| if id == 2 { Order::Fewest } else { Order::Own }, &t).map(|(s, _)| s.id), Some(1));
         assert_eq!(clipped("Overgeared", 28), "Overgeared");
         assert_eq!(clipped("Shadow System: Harnessing Shadow Power", 16), "Shadow System:\u{2026}");
     }
@@ -1469,10 +1730,45 @@ mod tests {
             mk(5, None, 10, None),
             mk(6, Some(9.5), 1, Some("hold")),
         ];
-        let pick = |current: i64| next_up(&list, current, |_| true).map(|(s, n)| (s.id, n));
+        let t = Taste::default();
+        let pick = |current: i64| next_up(&list, current, |_| true, Order::Fewest, &t).map(|(s, n)| (s.id, n));
         assert_eq!(pick(9), Some((1, 1)));
         assert_eq!(pick(1), Some((2, 2)), "not the one being read; not dropped, on hold, caught up or unstarted");
-        assert_eq!(next_up(&list, 9, |s| s.id != 1).map(|(s, _)| s.id), Some(2), "only what is in My space");
+        assert_eq!(next_up(&list, 9, |s| s.id != 1, Order::Fewest, &t).map(|(s, _)| s.id), Some(2), "only what is in My space");
+        assert_eq!(next_up(&list, 9, |_| true, Order::Most, &t).map(|(s, n)| (s.id, n)), Some((2, 2)), "the most left, when Settings asks for it");
+    }
+
+    #[test]
+    fn a_list_is_shown_in_the_order_asked_for() {
+        let mk = |id: i64, upto: Option<f64>, unread: u32, chapters: u32| Series { id, chapters, latest: Some(chapters as f64), ..series(upto, unread, 0, 0) };
+        // 1: 2 left. 2: not started, 30 to read. 3: read. 4: 9 left.
+        let lib = [mk(1, Some(8.0), 2, 10), mk(2, None, 30, 30), mk(3, Some(10.0), 0, 10), mk(4, Some(1.0), 9, 10)];
+        let ids = |order: Order, t: &Taste| ordered(lib.iter().collect(), order, t).iter().map(|s| s.id).collect::<Vec<_>>();
+        let none = Taste::default();
+        assert_eq!(ids(Order::Own, &none), [1, 2, 3, 4]);
+        assert_eq!(ids(Order::Fewest, &none), [1, 4, 2, 3], "nothing left goes last, not first");
+        assert_eq!(ids(Order::Most, &none), [2, 4, 1, 3]);
+        assert_eq!(ids(Order::Likely, &none), [1, 2, 3, 4], "nothing known: as it was");
+    }
+
+    #[test]
+    fn what_you_would_like_is_told_from_your_thumbs_and_what_you_read() {
+        let mk = |id: i64, read: u32, shelf: Option<&str>| Series { id, chapters: 100, shelf: shelf.map(String::from), ..series((read > 0).then_some(read as f64), 100 - read, 0, 0) };
+        let g = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+        let (murim, romance, mixed, none) = (g(&["Action", "Murim"]), g(&["Romance"]), g(&["MURIM ", "Romance"]), g(&[]));
+        // Loved a murim, read another through; dropped a romance and thumbed one down. 5 to 8 are
+        // untouched: a murim, a romance, one of both, one with no genres.
+        let lib = [mk(1, 80, None), mk(2, 60, None), mk(3, 5, Some("dropped")), mk(4, 10, None), mk(5, 0, None), mk(6, 0, None), mk(7, 0, None), mk(8, 0, None)];
+        let stars = [Some(5), None, None, Some(1), None, None, None, None];
+        let genres = [&murim, &murim, &romance, &romance, &murim, &romance, &mixed, &none];
+        let t = Taste::of(lib.iter().zip(stars).zip(genres).map(|((s, st), g)| (s, st, g.as_slice())));
+        let sc = |id: i64| t.score(&lib[id as usize - 1]);
+        assert!(sc(5) > sc(7) && sc(7) > sc(8) && sc(8) > sc(6), "murim, then half murim, then unknown, then romance: {} {} {} {}", sc(5), sc(7), sc(8), sc(6));
+        assert!(sc(1) > sc(2) && sc(2) > sc(5), "your own thumb leads, then what you read of it counts through its genres");
+        assert!(sc(4) < sc(6) && sc(3) < sc(6), "thumbed down and dropped fall under the untouched");
+        let order: Vec<i64> = ordered(lib.iter().collect(), Order::Likely, &t).iter().map(|s| s.id).collect();
+        assert_eq!(order[0], 1);
+        assert_eq!(*order.last().unwrap(), 4);
     }
 
     #[test]

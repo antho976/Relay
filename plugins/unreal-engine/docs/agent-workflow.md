@@ -16,8 +16,8 @@ what a human reviewer should expect to see.
 | --- | --- |
 | Rules, systems, data structures, performance-critical code | C++ (`unreal-cpp`) |
 | Tunable numbers, content lists, dialogue, loot | Data Assets / Data Tables / Curve Tables, authored as CSV or JSON where possible |
-| Wiring, one-off level logic, designer-facing behaviour | Blueprints, created and configured through `ue_python`; graph wiring handed to the human with exact steps (`unreal-blueprints`) |
-| Asset creation, import, placement, bulk edits | `ue_python` (`unreal-editor-automation`) |
+| Wiring, one-off level logic, designer-facing behaviour | Blueprints, created and configured through `ue_python`; graphs through the engine's agent toolsets, or handed to the human with exact steps (`unreal-blueprints`) |
+| Asset creation, import, placement, bulk edits | `ue_python` (`unreal-pipeline`) |
 | Engine, rendering, input, project settings | `Config/Default*.ini` |
 
 ## 3. Change in small, verifiable steps
@@ -25,7 +25,7 @@ what a human reviewer should expect to see.
 - C++: edit → `ue_build` (editor closed) or Live Coding → `ue_log` with `Error|Warning`.
 - Editor: one `ue_python` script per logical change, inside `unreal.ScopedEditorTransaction`,
   ending with an explicit save and a printed summary of what changed.
-- Animation, attachments and character interactions: the `unreal-animation-verification` loop
+- Animation, attachments and character interactions: the measure-and-look loop in `unreal-animation`
   (`ue_anim_inspect` numbers, `ue_anim_preview` images) before and after each change.
 - Keep the game playable after every step; prefer a greybox that works to a polished piece that
   does not.
@@ -33,10 +33,11 @@ what a human reviewer should expect to see.
 ## 4. Verify
 
 - Build succeeds; the log has no new errors.
-- Automation tests pass where the project has them (`unreal-testing-debugging`).
-- For gameplay: describe exactly how to test it in PIE, and what the player should see.
+- Automation tests pass where the project has them (`unreal-pipeline`).
+- For gameplay: run it with `ue_play` first, then give the person one short thing to play and what to look for.
+- Say what was seen working, what only compiles, and what nobody tried.
 - For animation work: `ue_anim_inspect` passes and the preview images match the design.
-- For performance-sensitive work: numbers from `stat unit` / Unreal Insights, not impressions.
+- For performance-sensitive work: numbers from the packaged game or `ue_profile`, and say which.
 
 ## 5. Hand over
 

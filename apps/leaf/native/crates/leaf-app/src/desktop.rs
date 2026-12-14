@@ -424,7 +424,12 @@ fn fake_library(app: &mut App) {
             title: title.to_string(),
             author: None,
             source: String::new(),
-            status: if i == 11 { "completed" } else { "ongoing" }.into(),
+            status: match i {
+                4 | 11 => "completed",
+                6 => "hiatus",
+                _ => "ongoing",
+            }
+            .into(),
             chapters: *chapters,
             read_upto: (*read > 0).then_some(*read as f64),
             unread: chapters - read,
@@ -677,7 +682,8 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     let server = Server { base: crate::logic::normalize_server(&base).map_err(|e| e.to_string())?, token: arg(args, "--token"), alt: None };
     let id = arg(args, "--id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
     // `--fake-lists "*Wait list=100,98;Weekend=23"`: lists on the shot's own copy (a * shows it on
-    // Home); `--list-sheet pick:ID|name|menu:ID|kind|kind:ID|row:LIST:ID` opens a list's sheet over the page.
+    // Home); `--list-sheet pick:ID|name|menu:ID|edit:ID|order:ID|kind|kind:ID|row:LIST:ID` opens a list's sheet
+    // over the page; `--list-order ID=likely|most|fewest` sets a list's order.
     if let Some(spec) = arg(args, "--fake-lists") {
         let lists = spec
             .split(';')
@@ -698,6 +704,10 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
     if arg(args, "--fake-library").is_some() {
         app.st.online.off = true;
     }
+    if let Some((list, order)) = arg(args, "--list-order").as_deref().and_then(|v| v.split_once('=')) {
+        let order = serde_json::from_value(serde_json::Value::String(order.to_string())).unwrap_or_default();
+        app.list_orders.insert(list.parse().unwrap_or(1), order);
+    }
     if let Some(sheet) = arg(args, "--list-sheet") {
         let parts: Vec<&str> = sheet.split(':').collect();
         let n = |i: usize| parts.get(i).and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
@@ -705,7 +715,8 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             "pick" => crate::lists::Sheet::Pick(n(1), "This series".into()),
             "name" => crate::lists::Sheet::Name { rename: None, add: None },
             "menu" => crate::lists::Sheet::Menu(n(1)),
-            "home" => crate::lists::Sheet::Home(n(1)),
+            "home" | "edit" => crate::lists::Sheet::Edit(n(1)),
+            "order" => crate::lists::Sheet::Order(n(1)),
             "kind" => crate::lists::Sheet::Kind { add: None, of: parts.get(1).and_then(|v| v.parse::<i64>().ok()) },
             _ => crate::lists::Sheet::Row(n(1), n(2)),
         });
@@ -859,6 +870,13 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             // `--fake-novel N`: the series has a novel of N chapters; `--tab novel` shows it.
             if let Some(n) = arg(args, "--fake-novel").and_then(|v| v.parse::<u32>().ok()) {
                 fake_novel(&mut app, &dir, id, n);
+                // `--novel-new 1`: none of it read yet (the tab offers to find your place).
+                if arg(args, "--novel-new").is_some()
+                    && let Some(d) = app.novels.detail.get_mut(&id).and_then(|l| l.data.as_mut())
+                {
+                    d.place = None;
+                    d.chapters.iter_mut().for_each(|c| c.read = false);
+                }
             }
             // `--novel-book FILE`: that book, imported, stands as the series' novel; `--at N`
             // puts its place at the N-th contents entry.
@@ -1081,6 +1099,33 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
                 app.ask(crate::net::Job::Alternatives(id));
             }
             "info" => st.info = true,
+            // `--sheet rate` (`--thumb down|up|love` for one given already).
+            "rate" => {
+                st.stars = true;
+                let stars = match arg(args, "--thumb").as_deref() {
+                    Some("down") => Some(1),
+                    Some("up") => Some(4),
+                    Some("love") => Some(5),
+                    _ => None,
+                };
+                app.more.entry(id).or_default().stars = stars;
+            }
+            // `--sheet find` (with `--fake-novel N`): finding your place in the novel, a
+            // chapter's opening shown; `--answers ryr…` answers first (r read it, n not yet).
+            "find" => {
+                crate::novel::find_start(&mut app, id);
+                if let Some(f) = app.novels.find.as_mut() {
+                    for a in arg(args, "--answers").unwrap_or_default().chars() {
+                        f.answer(a == 'r');
+                    }
+                    f.show(vec![
+                        "The road out of the valley was older than the village and narrower than the cart. My father walked ahead with the reins in one hand and his other hand on the wheel, as if the wood could feel him there.".into(),
+                        "\u{201C}You are counting again,\u{201D} he said without turning.".into(),
+                        "\u{201C}Steps,\u{201D} I said. \u{201C}It is four thousand to the well.\u{201D}".into(),
+                        "He laughed, the short laugh he kept for things that were true and useless. Then the cart lurched, and for a while neither of us had breath for counting.".into(),
+                    ]);
+                }
+            }
             "zoom" => st.zoom = Some(crate::zoom::Zoom::new(crate::images::CoverOf::Series(id))),
             "range" => {
                 st.range = true;
@@ -1095,6 +1140,14 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             other => return Err(format!("unknown sheet: {other}")),
         }
         settle(&mut app, &gfx, &mut clock, 30.0);
+    }
+    // `--pop 0.2` (with `--sheet rate --thumb up`): the thumb just given, that far into its bounce.
+    if screen == "series"
+        && let Some(frac) = arg(args, "--pop").and_then(|v| v.parse::<f64>().ok())
+    {
+        let th = crate::logic::Thumb::of(app.more.get(&id).and_then(|m| m.stars));
+        app.st.series.stars = true;
+        app.st.series.thumbed = Some((th, clock.saturating_sub((frac * 620_000_000.0) as u64)));
     }
     if screen == "library-empty" {
         // What a first library looks like, before anything is followed (the owner's server
@@ -1117,7 +1170,7 @@ fn shot(args: &[String], out: &str) -> Result<(), String> {
             settle(&mut app, &gfx, &mut clock, 30.0);
         }
         if let Some(list) = &app.library.data {
-            r.next_up = crate::logic::next_up(list, id, |s| crate::logic::in_space(s, false)).map(|(s, n)| (s.clone(), n));
+            r.next_up = crate::logic::next_up(list, id, |s| crate::logic::in_space(s, false), app.prefs.next_up, &app.taste()).map(|(s, n)| (s.clone(), n));
         }
         app.reader = Some(r);
         app.push(Route::Reader);

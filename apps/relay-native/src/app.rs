@@ -2045,7 +2045,7 @@ impl Ui {
                         return;
                     }
                     *ui.client.borrow_mut() = Some(client);
-                    if let Err(e)=ui.call("bus.subscribe",json!({"events":["project.changed","project.deleted","workspace.changed","workspace.deleted","session.changed","task.changed","task.deleted","mailbox.new","mailbox.changed","guardrail.held","guardrail.resolved","guardrail.grant_used","overlap.changed","notes.changed","notes.deleted","file.changed","git.changed","worktree.changed","module.changed","module.deleted","skill.changed","skill.deleted","plugin.changed","settings.changed","provider.update.changed","notify.new","notify.changed","device.changed","device.lease.acquired","device.lease.released","run.changed","run.crash","device.signing.changed","avd.changed","layout.changed","ui.changed","ui.toast","usage.changed","integration.changed","integration.result","money.changed","arbiter.changed","gym.changed","aide.changed","clips.changed","thread.changed","thread.message","thread.delta","thread.local","thread.proposal","thread.ask","gaming.changed","design.changed","design.deleted","video.changed","video.render.changed","video.render.finished","video.kit.changed","video.kit.progress"]})).await {
+                    if let Err(e)=ui.call("bus.subscribe",json!({"events":["project.changed","project.deleted","workspace.changed","workspace.deleted","session.changed","task.changed","task.deleted","mailbox.new","mailbox.changed","guardrail.held","guardrail.resolved","guardrail.grant_used","overlap.changed","notes.changed","notes.deleted","file.changed","git.changed","worktree.changed","module.changed","module.deleted","skill.changed","skill.deleted","plugin.changed","settings.changed","provider.update.changed","notify.new","notify.changed","device.changed","device.lease.acquired","device.lease.released","run.changed","run.crash","device.signing.changed","avd.changed","layout.changed","ui.changed","ui.toast","usage.changed","integration.changed","integration.result","money.changed","arbiter.changed","gym.changed","aide.changed","clips.changed","thread.changed","thread.message","thread.delta","thread.local","thread.proposal","thread.ask","gaming.changed","machine.turns.changed","design.changed","design.deleted","video.changed","video.render.changed","video.render.finished","video.kit.changed","video.kit.progress"]})).await {
                         if generation == ui.generation.get() {
                             ui.show_error(&e.to_string());
                         }
@@ -2122,6 +2122,10 @@ impl Ui {
                                     }
                                     "device.changed" | "run.changed" => ui.refresh_devices(),
                                     // The status bar's key is all that shows it.
+                                    "machine.turns.changed" => {
+                                        gaming_key::render_turns(&e.payload);
+                                        continue;
+                                    }
                                     "gaming.changed" => {
                                         gaming_key::render(&e.payload);
                                         continue;
