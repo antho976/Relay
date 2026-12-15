@@ -150,6 +150,8 @@ mod sessions;
 mod shell_session;
 #[path = "task_comments.rs"]
 mod task_comments;
+#[path = "task_edges.rs"]
+mod task_edges;
 #[path = "threads.rs"]
 mod threads;
 #[path = "upload.rs"]
