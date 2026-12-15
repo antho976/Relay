@@ -484,9 +484,12 @@ fn a_large_rewrite_holds_only_when_the_content_would_be_lost() {
     assert_eq!(check("tracked.rs")["verdict"], "hold", "uncommitted edits would be lost");
 
     // Ignored: as often `.env` or local config as build output, and git cannot restore it (RA-094).
-    std::fs::write(worktree.join(".gitignore"), "generated.rs\n").unwrap();
+    std::fs::write(worktree.join(".gitignore"), "generated.rs\n.env\n").unwrap();
+    std::fs::write(worktree.join(".env"), &long).unwrap();
+    assert_eq!(check(".env")["verdict"], "hold", "git cannot bring an ignored file back");
+    // Unless the session made it, outside the dot files and folders that hold settings (D173).
     std::fs::write(worktree.join("generated.rs"), &long).unwrap();
-    assert_eq!(check("generated.rs")["verdict"], "hold", "git cannot bring an ignored file back");
+    assert_eq!(check("generated.rs")["verdict"], "allow", "made by this session");
 
     // The escape is a setting, not a law. Back to the committed content first, which the escape
     // allows, so the hold below can only come from switching it off.

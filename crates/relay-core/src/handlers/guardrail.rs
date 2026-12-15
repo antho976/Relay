@@ -171,7 +171,7 @@ pub fn register(engine: &mut Engine) {
             diff: payload.diff.as_deref(),
             command: payload.command.as_deref(),
             skip_policy: None,
-            grants: None, path_only: false, probes: None,
+            grants: None, path_only: false, probes: None, cwd: None,
         };
         let first = guardrail::evaluate_with(&cfg, &request)?;
         let (decision, _) = guardrail::granted_retry(&cfg, &request, first, &granted)?;
@@ -220,7 +220,7 @@ pub fn register(engine: &mut Engine) {
                 diff: Some(""),
                 command: None,
                 skip_policy: None,
-                grants: None, path_only: false, probes: None,
+                grants: None, path_only: false, probes: None, cwd: None,
             });
             let item = match decision {
                 Ok(guardrail::Decision::Allow) => ExplainItem {
@@ -255,7 +255,7 @@ pub fn register(engine: &mut Engine) {
                 diff: None,
                 command: Some(&command),
                 skip_policy: None,
-                grants: None, path_only: false, probes: None,
+                grants: None, path_only: false, probes: None, cwd: None,
             })?;
             let item = match decision {
                 guardrail::Decision::Allow => ExplainItem {
@@ -637,7 +637,7 @@ fn warm_gate(ctx: &Unlocked, actor: Actor, payload: &GateIn, skip_policy: Option
             diff: payload.diff.as_deref(),
             command: payload.command.as_deref(),
             skip_policy,
-            grants: None, path_only: false, probes: Some(&probes),
+            grants: None, path_only: false, probes: Some(&probes), cwd: payload.cwd.as_deref().map(Path::new),
         }, &granted);
     }
     probes
@@ -665,7 +665,7 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
             diff: payload.diff.as_deref(),
             command: payload.command.as_deref(),
             skip_policy,
-            grants: None, path_only: false, probes: Some(probes),
+            grants: None, path_only: false, probes: Some(probes), cwd: payload.cwd.as_deref().map(Path::new),
         },
         Some(session.session.id),
     )?;
@@ -781,7 +781,7 @@ fn confirm(
             diff: gate_payload.diff.as_deref(),
             command: gate_payload.command.as_deref(),
             skip_policy: Some(&hold.policy),
-            grants: None, path_only: false, probes: Some(probes),
+            grants: None, path_only: false, probes: Some(probes), cwd: gate_payload.cwd.as_deref().map(Path::new),
         },
     )?;
 
@@ -911,7 +911,7 @@ pub(crate) fn warm_enforce(
     if let Ok((cfg, granted)) = read {
         guardrail::warm(&cfg, &GateRequest {
             actor: &ctx.actor, project_id, worktree, kind, path, new_text, diff, command,
-            skip_policy: None, grants: None, path_only: false, probes: Some(&probes),
+            skip_policy: None, grants: None, path_only: false, probes: Some(&probes), cwd: None,
         }, &granted);
     }
     probes
@@ -934,7 +934,7 @@ fn enforce_request(
     let session_id = ctx.actor_session_id();
     let (decision, used) = guardrail::evaluate_granted(ctx.tx(), &GateRequest {
         actor: &ctx.actor, project_id, worktree, kind, path, new_text, diff, command,
-        skip_policy: ctx.skip_policy(), grants: None, path_only, probes,
+        skip_policy: ctx.skip_policy(), grants: None, path_only, probes, cwd: None,
     }, session_id)?;
     match decision {
         Decision::Allow => use_grants(ctx, &used, None),

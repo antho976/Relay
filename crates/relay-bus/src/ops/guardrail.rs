@@ -11,6 +11,8 @@ use serde_json::Value;
 payload!(#[schemars(rename = "GuardrailGateIn")] GateIn {
     pub session: String, pub kind: GateKind, pub path: Option<String>, pub new_text: Option<String>,
     pub diff: Option<String>, pub command: Option<String>,
+    /// The shell's working directory, absolute, with `command`: where its relative paths lead.
+    pub cwd: Option<String>,
 });
 result!(#[schemars(rename = "GuardrailGateOut")] GateOut {
     /// Always `allow`. A refusal arrives as a typed `refused` error and a hold as a typed `held`

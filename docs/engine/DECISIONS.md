@@ -1156,3 +1156,18 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   undoes the rebase and names the files: solving it is work, not queueing. To the guardrails it is the
   `git push origin <branch>` it makes. Afterwards every session hears what landed, and those whose files
   moved hear it with priority. An Unreal project's check is its own `Tools/build.sh` and `Tools/check.sh`.
+- **D173 What a session made is its own to replace and remove.** `destructive_write` stopped an agent
+  replacing a video it had rendered a minute before, and the recursive removal was refused for a folder
+  it had just made, so each asked the person for something nobody needed to judge. A file or folder is
+  the session's own when it is in a checkout Relay made for that session alone (under
+  `.relay/worktrees/`, no partner and nobody else in it: never the person's own checkout), git ignores
+  all of it and tracks none of it, no part of its path starts with a dot (Relay's hooks and brief, the
+  providers' settings, `.env`, `.dev/`), and it and everything in it were born after the session
+  began. Birth time and not change time, so a checkout reused from an earlier session keeps what it
+  held, and a file moved into a new folder keeps its old birth. For `rm` the line must be that one
+  command, every word made of letters, digits and `._/+,@%:-` (zsh expands `=word`, `<->` and more
+  besides globs and variables), no links, and a relative path is read from the shell's directory the
+  hook now sends (Codex's `workdir` when it gives one), or refused without it. It is carried on the session's
+  grants, so it is asked only when a rule would otherwise refuse, and costs the common write nothing.
+  Claude's scratch folder is not included: its name no longer says whose it is, and everything else in
+  `/tmp` belongs to someone.

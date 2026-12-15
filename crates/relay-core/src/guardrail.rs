@@ -59,6 +59,9 @@ pub struct GateRequest<'a> {
     /// What the disk and git said, read before the store lock was taken (D149). `None` reads
     /// them on the spot, which is what an in-transaction caller (`file.*`) still does.
     pub probes: Option<&'a Probes>,
+    /// The shell's working directory, for a command: where its relative paths lead. Only an
+    /// agent's own removal of what it made reads it ([`GateRequest::removes_own`]).
+    pub cwd: Option<&'a Path>,
 }
 
 /// The file a write would replace, as the destructive-write rule can measure it.
@@ -81,6 +84,7 @@ pub struct Probes {
     old: RefCell<HashMap<PathBuf, Arc<OldFile>>>,
     recoverable: RefCell<HashMap<PathBuf, Option<&'static str>>>,
     numstat: RefCell<HashMap<PathBuf, Result<String, BusError>>>,
+    made: RefCell<HashMap<PathBuf, bool>>,
 }
 
 impl GateRequest<'_> {
@@ -97,6 +101,65 @@ impl GateRequest<'_> {
             Some(probes) => *probes.recoverable.borrow_mut().entry(self.worktree.join(path)).or_insert_with(|| recoverable(self.worktree, path)),
             None => recoverable(self.worktree, path),
         }
+    }
+
+    /// Whether this session made `absolute` (D173): it is in the session's own checkout, git
+    /// ignores everything there is of it and tracks none of it, and it came into being after the
+    /// session began. Asked only on the retry with the session's grants, which carry its start.
+    fn made_here(&self, absolute: &Path) -> bool {
+        let Some(since) = self.grants.and_then(|grants| grants.since) else { return false };
+        let probe = || made_since(self.worktree, absolute, since);
+        let made = match self.probes {
+            Some(probes) => *probes.made.borrow_mut().entry(absolute.to_path_buf()).or_insert_with(probe),
+            None => probe(),
+        };
+        if made {
+            tracing::debug!(path = %absolute.display(), "allowed: the session made it, and git ignores it");
+        }
+        made
+    }
+
+    /// Whether `words`, a lone `rm` that matched a denied pattern, removes only what this session
+    /// made: every operand a plain path (no glob, variable or `~` the shell would change), read
+    /// from the shell's working directory, and [`GateRequest::made_here`].
+    fn removes_own(&self, words: &[Word]) -> bool {
+        let Some((program, args)) = words.split_first() else { return false };
+        if canonical_program(&program.text) != "rm" {
+            return false;
+        }
+        // A short list of characters, not a list of dangerous ones: zsh alone expands `=ls` to a
+        // program's path and `<->` to every numbered file, besides globs, variables and `~`.
+        let plain = |word: &Word| {
+            !word.text.is_empty() && !word.text.starts_with('=')
+                && word.text.chars().all(|c| c.is_ascii_alphanumeric() || "._/+,@%:-".contains(c) || word.quoted && c == ' ')
+        };
+        if !args.iter().all(plain) {
+            return false;
+        }
+        let mut operands = Vec::new();
+        let mut options = true;
+        for word in args {
+            match word.text.as_str() {
+                "--" if options => options = false,
+                flag if options && flag.starts_with('-') && flag.len() > 1 => {}
+                path => operands.push(path),
+            }
+        }
+        !operands.is_empty() && operands.iter().all(|operand| {
+            let path = Path::new(operand);
+            let absolute = match (path.is_absolute(), self.cwd) {
+                (true, _) => path.to_path_buf(),
+                (false, Some(cwd)) if cwd.is_absolute() => cwd.join(path),
+                _ => return false,
+            };
+            // `rm` takes the last part as it is, a link included: only a real file or folder whose
+            // place, found through the folders above it, is in the checkout.
+            let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) else { return false };
+            if operand.ends_with('/') || std::fs::symlink_metadata(&absolute).is_ok_and(|meta| meta.file_type().is_symlink()) {
+                return false;
+            }
+            self.made_here(&resolve(parent).join(name))
+        })
     }
 
     fn staged_numstat(&self) -> Result<String, BusError> {
@@ -909,6 +972,9 @@ fn unmeasured(cfg: &GuardrailConfig, request: &GateRequest<'_>, path: &Path, mes
     if cfg.destructive_write.allow_if_recoverable && request.recoverable(path).is_some() {
         return Decision::Allow;
     }
+    if request.made_here(&resolve(request.worktree).join(path)) {
+        return Decision::Allow;
+    }
     refuse_or_user_hold(request.actor, "destructive_write", "guardrail.destructive_write", message, details)
 }
 
@@ -1097,6 +1163,59 @@ fn recoverable(worktree: &Path, path: &Path) -> Option<&'static str> {
     }
 }
 
+/// [`GateRequest::made_here`] without the cache: `absolute` is already resolved.
+fn made_since(worktree: &Path, absolute: &Path, since: std::time::SystemTime) -> bool {
+    let Ok(relative) = absolute.strip_prefix(resolve(worktree)) else { return false };
+    if relative.as_os_str().is_empty() || crate::linked::containing(worktree, relative).is_some() {
+        return false;
+    }
+    // Relay's hooks and brief and the providers' settings are written when the session starts,
+    // and git ignores them; `.env`, `.dev/` and their like are the person's. None is the session's.
+    if relative.components().any(|part| part.as_os_str().to_string_lossy().starts_with('.')) {
+        return false;
+    }
+    // Birth, not change: a file the person left in a reused checkout keeps its old birth however
+    // often it is written. A filesystem that does not record it never says yes.
+    let Ok(meta) = std::fs::symlink_metadata(absolute) else { return false };
+    if !meta.created().is_ok_and(|born| born >= since) {
+        return false;
+    }
+    // A folder made today may hold what was moved into it, which keeps its old birth.
+    if meta.is_dir() && !all_born_since(absolute, since, &mut 0) {
+        return false;
+    }
+    let relative = relative.to_string_lossy();
+    if !git_output(worktree, &["ls-files", "-z", "--", &relative]).is_ok_and(|out| out.is_empty()) {
+        return false;
+    }
+    let Ok(status) = git_output(worktree, &["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--", &relative]) else {
+        return false;
+    };
+    let entries: Vec<&str> = status.split('\0').filter(|entry| !entry.is_empty()).collect();
+    // Nothing listed is an empty folder, which holds nothing to lose.
+    (!entries.is_empty() || meta.is_dir()) && entries.iter().all(|entry| entry.starts_with("!! "))
+}
+
+/// Whether everything under `dir` was born at or after `since`. Links are not followed, as `rm`
+/// does not; past [`MADE_WALK_MAX`] entries the answer is no.
+fn all_born_since(dir: &Path, since: std::time::SystemTime, seen: &mut usize) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    for entry in entries {
+        *seen += 1;
+        let Ok(entry) = entry else { return false };
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { return false };
+        if *seen > MADE_WALK_MAX || !meta.created().is_ok_and(|born| born >= since) {
+            return false;
+        }
+        if meta.is_dir() && !all_born_since(&entry.path(), since, seen) {
+            return false;
+        }
+    }
+    true
+}
+
+const MADE_WALK_MAX: usize = 200_000;
+
 fn destructive_decision(
     cfg: &GuardrailConfig,
     request: &GateRequest<'_>,
@@ -1123,6 +1242,9 @@ fn destructive_decision(
                 tracing::debug!(path = %path.display(), reason, "large rewrite allowed: git can restore it");
                 return Ok(Decision::Allow);
             }
+        }
+        if request.made_here(&resolve(request.worktree).join(path)) {
+            return Ok(Decision::Allow);
         }
         let share = match removed_pct {
             Some(pct) => format!(" ({pct:.1}% of the file)"),
@@ -1482,7 +1604,7 @@ pub fn recheck_branch(
     let judge = |diff: &str, skip_policy: Option<&str>| -> Result<Option<BusError>, BusError> {
         let request = GateRequest {
             actor, project_id, worktree, kind: GateKind::Commit, path: None, new_text: None, diff: Some(diff),
-            command: None, skip_policy, grants: None, path_only: false, probes: None,
+            command: None, skip_policy, grants: None, path_only: false, probes: None, cwd: None,
         };
         let first = evaluate_with(&cfg, &request)?;
         Ok(match granted_retry(&cfg, &request, first, &grants)?.0 {
@@ -1648,6 +1770,8 @@ fn evaluate_exec(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<Dec
     }
     let uncovered = denied_matches_in(&cfg.denied_commands, &commands).into_iter().find(|hit| {
         !request.grants.is_some_and(|grants| grants.covers_command(&hit.words, &commands))
+            // A command before it could move the shell, or the file, first.
+            && !(commands.len() == 1 && request.removes_own(&hit.words))
     });
     if let Some(DeniedMatch { pattern, words, .. }) = uncovered {
         let argv: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
@@ -3841,7 +3965,7 @@ mod probe_tests {
             let request = GateRequest {
                 actor: &Actor::User, project_id: 1, worktree: dir.path(), kind: GateKind::Write, path: Some("a.txt"),
                 new_text: None, diff: Some(diff), command: None, skip_policy: None, grants: None, path_only: false,
-                probes: Some(&probes),
+                probes: Some(&probes), cwd: None,
             };
             assert!(matches!(evaluate_with(&cfg, &request).unwrap(), Decision::Allow));
             let read = probes.old.borrow().len();
@@ -3849,6 +3973,37 @@ mod probe_tests {
         };
         assert_eq!(judge("--- a/a.txt\n+++ b/a.txt\n@@ -2,0 +3 @@\n+three\n"), 0);
         assert_eq!(judge("--- a/a.txt\n+++ b/a.txt\n@@ -2 +2 @@\n-two\n+2\n"), 1);
+    }
+}
+
+#[cfg(test)]
+mod made_tests {
+    use super::made_since;
+    use std::process::Command;
+    use std::time::{Duration, SystemTime};
+
+    /// A checkout taken over from an earlier session: what was born before this one began
+    /// stays protected, however git sees it.
+    #[test]
+    fn what_was_there_before_the_session_is_not_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        assert!(Command::new("git").args(["init", "-q"]).current_dir(&root).status().unwrap().success());
+        std::fs::write(root.join(".gitignore"), "out/\n").unwrap();
+        std::fs::create_dir(root.join("out")).unwrap();
+        std::fs::write(root.join("out/a.bin"), [1u8, 2]).unwrap();
+        let file = root.join("out/a.bin");
+        if std::fs::metadata(&file).unwrap().created().is_err() {
+            eprintln!("skipped: this filesystem keeps no birth times");
+            return;
+        }
+        let before = SystemTime::now() - Duration::from_secs(60);
+        assert!(made_since(&root, &file, before));
+        assert!(made_since(&root, &root.join("out"), before));
+        assert!(!made_since(&root, &file, SystemTime::now() + Duration::from_secs(60)), "born before the session began");
+        assert!(!made_since(&root, &root.join(".gitignore"), before), "not ignored");
+        assert!(!made_since(&root, &root.join("out/none"), before), "not there");
+        assert!(!made_since(&root, &root, before), "the checkout itself");
     }
 }
 

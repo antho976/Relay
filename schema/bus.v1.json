@@ -15498,6 +15498,13 @@
             "string",
             "null"
           ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The shell's working directory, absolute, with `command`: where its relative paths lead."
         }
       },
       "required": [

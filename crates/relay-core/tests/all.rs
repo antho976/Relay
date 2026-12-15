@@ -86,6 +86,8 @@ mod device_lease;
 mod asks;
 #[path = "landed.rs"]
 mod landed;
+#[path = "made_here.rs"]
+mod made_here;
 #[path = "machine_turns.rs"]
 mod machine_turns;
 #[path = "device_run_worker.rs"]
