@@ -3198,6 +3198,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relay-chat"
+version = "4.0.0-dev"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "relay-cli"
 version = "4.0.0-dev"
 dependencies = [
