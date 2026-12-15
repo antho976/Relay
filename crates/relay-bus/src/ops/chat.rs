@@ -1,0 +1,123 @@
+//! `chat.*` — an agent session run as a chat (docs/V5.md).
+//!
+//! A chat is a session whose agent runs as a stream in place of a terminal: the engine reads
+//! what it writes, keeps it as events in its own SQLite file (`chats.db`), and hands a window
+//! those events, so a chat reopens from Relay's copy and survives the engine restarting. The
+//! session is the same one `session.*` knows: its checkout, its guardrails, its token.
+//!
+//! `chat.write` is how a chat starts, goes on and is carried on: it hands the words to the
+//! running agent, or starts one for a session that has none, resuming its conversation when it
+//! had one (a session from a terminal included). One session never runs in both: a session
+//! live in a terminal is refused with `chat.in_terminal` until it is parked or closed there.
+//!
+//! An event is one of `relay_chat::Event`, as JSON with its kind in `t`: `user`, `started`,
+//! the partial `open`, `delta` and `thinking`, the finished `text`, `thought` and `call`,
+//! `output`, `helper`, `ask`, `answered`, `limit`, `note`, `done` and `ended`. A finished block
+//! takes the place of its partial events, which the engine then drops.
+//!
+//! Events on the bus: `chat.event` `{session, session_id, seq, at, event}` for every event as it
+//! is stored, and `chat.changed` `{chat}` when a chat starts or stops working, gains or loses its
+//! agent, or is named.
+//!
+//! `chat.send` (in `session.*`'s file, older than these) is the phone's message to an agent: it
+//! reaches a chat's agent as it reaches a terminal's.
+use crate::registry::{Actors, OpMeta, Scope};
+use crate::types::Id;
+use crate::op;
+use serde_json::Value;
+
+result!(#[schemars(rename = "ChatView")] ChatView {
+    /// The session's name: what every `chat.*` op takes.
+    pub session: String,
+    pub session_id: Id,
+    pub project_id: Id,
+    /// The start of its first message; the session's intent or name before there is one.
+    pub title: String,
+    /// `working` (a turn is under way), `idle` (its agent runs, the turn is over), `asleep` (no
+    /// agent runs: the next `chat.write` resumes it), `terminal` (it runs in a terminal) or `new`
+    /// (it never started).
+    pub state: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub branch: String,
+    pub worktree: String,
+    /// The number of its last event; 0 when Relay holds none.
+    pub last_seq: i64,
+    /// The start of the last words in it.
+    pub preview: Option<String>,
+    /// Asks waiting for the person.
+    pub asks: u32,
+    pub updated_at: String,
+});
+
+payload!(#[schemars(rename = "ChatListIn")] ListIn {
+    /// Only this project's.
+    pub project_id: Option<Id>,
+});
+result!(#[schemars(rename = "ChatListOut")] ListOut { pub chats: Vec<ChatView> });
+op!(List, "chat.list", ListIn => ListOut,
+    OpMeta::query(Scope::Global, 5, "Every agent session as a chat, most recently used first: Claude's, open or asleep, a terminal's included").actors(Actors::UserOnly));
+
+payload!(#[schemars(rename = "ChatGetIn")] GetIn {
+    pub session: String,
+    /// Only the events after this number, from the oldest on.
+    pub after: Option<i64>,
+    /// Only the events before this number: the page before one already shown.
+    pub before: Option<i64>,
+});
+result!(#[schemars(rename = "ChatEvent")] ChatEvent {
+    /// Rising within a chat, with gaps where partial events were dropped.
+    pub seq: i64,
+    /// RFC 3339 UTC.
+    pub at: String,
+    /// A `relay_chat::Event`.
+    pub event: Value,
+});
+result!(#[schemars(rename = "ChatGetOut")] GetOut {
+    pub chat: ChatView,
+    /// Oldest first, about 1 MiB of them at most: the newest, or with `after` the oldest after it.
+    pub events: Vec<ChatEvent>,
+    /// Older events were left out: `before` the first number reads them.
+    pub earlier: bool,
+    /// Newer events were left out (only with `after`): `after` the last number reads them.
+    pub later: bool,
+});
+op!(Get, "chat.get", GetIn => GetOut,
+    OpMeta::query(Scope::Global, 5, "One chat and its newest events (about 1 MiB), oldest first. A session Relay holds no events of is read from its provider's log first, and again when a terminal added to it").actors(Actors::UserOnly));
+
+payload!(#[schemars(rename = "ChatWriteIn")] WriteIn {
+    pub session: String,
+    pub text: String,
+});
+result!(#[schemars(rename = "ChatWriteOut")] WriteOut {
+    pub chat: ChatView,
+    /// The number of the `user` event these words became.
+    pub seq: i64,
+});
+op!(Write, "chat.write", WriteIn => WriteOut,
+    OpMeta::mutation(Scope::Global, 5, "Write in a chat. A running agent takes the words into its turn; a session with no agent gets one, resuming its conversation if it had one. Refused with chat.in_terminal while the session runs in a terminal")
+        .actors(Actors::UserOnly).emits(&["chat.event", "chat.changed", "session.changed"]));
+
+payload!(#[schemars(rename = "ChatSessionIn")] SessionIn { pub session: String });
+result!(#[schemars(rename = "ChatStopOut")] StopOut {
+    /// A turn was under way and was told to stop; its `done` event says when it has.
+    pub stopped: bool,
+});
+op!(Stop, "chat.stop", SessionIn => StopOut,
+    OpMeta::mutation(Scope::Global, 5, "Stop the turn under way in a chat. Its agent stays and takes the next message; one that does not stop within 5 s is closed, and the next message resumes it")
+        .actors(Actors::UserOnly).emits(&["chat.event", "chat.changed"]));
+
+payload!(#[schemars(rename = "ChatAnswerIn")] AnswerIn {
+    pub session: String,
+    /// The `ask` event's `id`. Only an ask whose `source` is `agent`: a `guardrail` one is
+    /// answered with `guardrail.confirm` or `guardrail.reject`.
+    pub ask: String,
+    pub allow: bool,
+    /// With a no: what the agent is told, so it can do something else.
+    pub reason: Option<String>,
+});
+op!(Answer, "chat.answer", AnswerIn => crate::Empty,
+    OpMeta::mutation(Scope::Global, 5, "Answer what an agent asked before a call: yes runs it, no hands the agent the reason")
+        .actors(Actors::UserOnly).emits(&["chat.event"]));
+
+entries!(List, Get, Write, Stop, Answer);

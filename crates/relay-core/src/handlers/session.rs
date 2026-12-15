@@ -809,7 +809,7 @@ struct LaunchPlan {
 }
 
 /// A launch whose external work is done: only the PTY and the row update remain.
-struct PreparedLaunch {
+pub(crate) struct PreparedLaunch {
     session_id: Id,
     name: String,
     /// The state and epoch the row had when it was read. A launch whose row moved on meanwhile
@@ -1157,16 +1157,7 @@ fn stage_launch(
 /// everything slow already happened in [`prepare_launch`].
 fn finish_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, BusError> {
     let PreparedLaunch { session_id: sid, name, expect, epoch: seen_epoch, kind, launch_prompt, clear, spec } = prepared;
-    let current = sessions::by_id(ctx.tx(), sid)?
-        .ok_or_else(|| BusError::not_found("session.not_found", format!("no session {name}")))?;
-    if current.session.state != expect || current.epoch != seen_epoch {
-        let state = sessions::state_str(current.session.state);
-        return Err(if sessions::is_live(current.session.state) {
-            BusError::conflict("session.already_spawned", format!("session {name} is {state}"))
-        } else {
-            BusError::conflict("session.state", format!("session {name} became {state} while it was launching"))
-        });
-    }
+    let current = launch_row(ctx, sid, &name, expect, seen_epoch)?;
     if let Some(launch_prompt) = launch_prompt {
         ctx.tx().execute(
             "UPDATE sessions SET launch_prompt=?1,updated_at=?2 WHERE id=?3",
@@ -1188,44 +1179,12 @@ fn finish_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, Bus
     let req_id = ctx.req_id;
     let pty = Pty::spawn(spec, move |code| {
         let Some(engine) = engine.and_then(|weak| weak.upgrade()) else { return };
-        let exited = engine.system_write(
-            "session.spawn.completed", Some(req_id), Some(project_id), Some(sid), json!({ "exit_code": code }),
-            |tx, now| {
-                let mut events = Vec::new();
-                let changed = tx.execute(
-                    "UPDATE sessions SET state='exited',exit_code=?1,pid=NULL,updated_at=?2
-                     WHERE id=?3 AND epoch=?4 AND state IN ('spawning','running','idle','blocked')",
-                    params![code, now, sid, epoch as i64],
-                ).map_err(crate::engine::internal)?;
-                if changed > 0 {
-                    if let Some(row) = sessions::by_id(tx, sid)? {
-                        if row.session.role == Role::Builder {
-                          if let Some(task_id) = row.session.task_id {
-                            let changed = exit_fails_task(tx, &row.session, task_id, now).map_err(crate::engine::internal)?;
-                            if changed > 0 {
-                                events.push(("task.changed".into(), json!({"task_id":task_id,"state":"failed"})));
-                            }
-                          }
-                        }
-                        events.push(("session.changed".into(), serde_json::to_value(&row.session).unwrap_or(Value::Null)));
-                    }
-                }
-                Ok((changed > 0, events))
-            },
-        );
-        if exited.unwrap_or(false) {
-            crate::handlers::device_lease::release_session(&engine, sid);
-            crate::handlers::machine::session_exited(&engine, sid);
-        }
+        child_exited(&engine, req_id, project_id, sid, epoch, code);
     }).map_err(|error| match error.downcast_ref::<crate::pty::CwdMissing>() {
         Some(gone) => BusError::conflict("session.worktree_missing", gone.to_string()),
         None => BusError::unavailable("session.spawn_failed", error.to_string()),
     })?;
-    ctx.tx().execute(
-        "UPDATE sessions SET state='running',pid=?1,epoch=?2,spawned_at=COALESCE(spawned_at,?3),
-         exit_code=NULL,restore_reason=NULL,done_pending_stop=NULL,updated_at=?3 WHERE id=?4",
-        params![pty.pid() as i64, epoch as i64, ctx.now, sid],
-    ).bus()?;
+    record_launch(ctx, sid, pty.pid(), epoch)?;
     // Into the agents' slice, where gaming mode can cap it and everything it starts. Not the
     // person's own shell: what they run in it is theirs, gaming or not.
     if !is_shell(&current.session) {
@@ -1263,6 +1222,99 @@ fn finish_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, Bus
             });
         }
     }
+    emit_session(ctx, &updated.session);
+    Ok(updated.session)
+}
+
+/// The row of a launch about to start its agent, refused when it moved on since the launch was
+/// prepared (closed, parked, launched by a concurrent request) rather than started twice.
+fn launch_row(ctx: &Ctx, sid: Id, name: &str, expect: SessionState, seen_epoch: u64) -> Result<Row_, BusError> {
+    let current = sessions::by_id(ctx.tx(), sid)?
+        .ok_or_else(|| BusError::not_found("session.not_found", format!("no session {name}")))?;
+    if current.session.state != expect || current.epoch != seen_epoch {
+        let state = sessions::state_str(current.session.state);
+        return Err(if sessions::is_live(current.session.state) {
+            BusError::conflict("session.already_spawned", format!("session {name} is {state}"))
+        } else {
+            BusError::conflict("session.state", format!("session {name} became {state} while it was launching"))
+        });
+    }
+    Ok(current)
+}
+
+/// A session's agent started as `pid`, in a terminal or as a chat's stream: its row says so.
+fn record_launch(ctx: &Ctx, sid: Id, pid: u32, epoch: u64) -> Result<(), BusError> {
+    ctx.tx().execute(
+        "UPDATE sessions SET state='running',pid=?1,epoch=?2,spawned_at=COALESCE(spawned_at,?3),
+         exit_code=NULL,restore_reason=NULL,done_pending_stop=NULL,updated_at=?3 WHERE id=?4",
+        params![pid as i64, epoch as i64, ctx.now, sid],
+    ).bus()?;
+    Ok(())
+}
+
+/// A session's agent left by itself, a terminal's or a chat's: its row reads `exited`, a
+/// builder's task fails unless it was done, and what it held on the machine is released. Nothing
+/// when the row already moved on (parked, closed, launched again).
+pub(crate) fn child_exited(engine: &Arc<Engine>, req_id: uuid::Uuid, project_id: Id, sid: Id, epoch: u64, code: Option<i32>) {
+    let exited = engine.system_write(
+        "session.spawn.completed", Some(req_id), Some(project_id), Some(sid), json!({ "exit_code": code }),
+        |tx, now| {
+            let mut events = Vec::new();
+            let changed = tx.execute(
+                "UPDATE sessions SET state='exited',exit_code=?1,pid=NULL,updated_at=?2
+                 WHERE id=?3 AND epoch=?4 AND state IN ('spawning','running','idle','blocked')",
+                params![code, now, sid, epoch as i64],
+            ).map_err(crate::engine::internal)?;
+            if changed > 0 {
+                if let Some(row) = sessions::by_id(tx, sid)? {
+                    if row.session.role == Role::Builder {
+                      if let Some(task_id) = row.session.task_id {
+                        let changed = exit_fails_task(tx, &row.session, task_id, now).map_err(crate::engine::internal)?;
+                        if changed > 0 {
+                            events.push(("task.changed".into(), json!({"task_id":task_id,"state":"failed"})));
+                        }
+                      }
+                    }
+                    events.push(("session.changed".into(), serde_json::to_value(&row.session).unwrap_or(Value::Null)));
+                }
+            }
+            Ok((changed > 0, events))
+        },
+    );
+    if exited.unwrap_or(false) {
+        crate::handlers::device_lease::release_session(engine, sid);
+        crate::handlers::machine::session_exited(engine, sid);
+    }
+}
+
+/// [`stage_launch`] for a session about to run as a chat (`chat.write`): fresh when it never
+/// ran, else resumed by the conversation it had, in a terminal or as a chat.
+pub(crate) fn stage_chat_launch(ctx: &crate::engine::Unlocked, session: &str) -> Result<PreparedLaunch, BusError> {
+    let fresh = {
+        let session = ctx.read(|conn| sessions::by_name(conn, session))?.session;
+        session.spawned_at.is_none() && session.provider_ref.is_none()
+    };
+    stage_launch(ctx, session, if fresh { LaunchKind::Fresh } else { LaunchKind::Resume }, |row| match row.session.state {
+        SessionState::Created | SessionState::Restorable | SessionState::Exited | SessionState::Parked => Ok(()),
+        state => Err(BusError::conflict(
+            "session.state",
+            format!("session {} is {} and Relay holds no agent for it", row.session.name, sessions::state_str(state)),
+        ).with_hint("park it (session.park) and write again")),
+    }, |_| {})
+}
+
+/// The locked half of a chat's launch: [`finish_launch`] with the agent started as a stream
+/// (`crate::chat::spawn`) in place of a PTY. No opening line is typed: the person's first
+/// message is what it starts on.
+pub(crate) fn finish_chat_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, BusError> {
+    let PreparedLaunch { session_id: sid, name, expect, epoch: seen_epoch, spec, .. } = prepared;
+    let current = launch_row(ctx, sid, &name, expect, seen_epoch)?;
+    let epoch = spec.epoch;
+    let engine = ctx.engine().arc().ok_or_else(|| BusError::unavailable("session.spawn_failed", "the engine is stopping"))?;
+    let pid = crate::chat::spawn(&engine, &current.session, spec, ctx.req_id)?;
+    record_launch(ctx, sid, pid, epoch)?;
+    crate::gaming::adopt(pid, &name);
+    let updated = sessions::by_id(ctx.tx(), sid)?.ok_or_else(|| BusError::internal("session vanished"))?;
     emit_session(ctx, &updated.session);
     Ok(updated.session)
 }
@@ -1669,19 +1721,24 @@ pub fn register(e: &mut Engine) {
         if !sessions::is_live(row.session.state) {
             return Err(BusError::conflict("session.state", format!("session {} is {}; only live sessions park", row.session.name, sessions::state_str(row.session.state))));
         }
-        let pty = ctx.engine().take_pty(row.session.id)
-            .ok_or_else(|| BusError::conflict("session.not_spawned", format!("session {} has no PTY", row.session.name)))?;
+        // An agent run as a chat is closed with it (`take_pty`), and has no screen to keep.
+        let chat = crate::chat::is_live(ctx.engine(), row.session.id);
+        let Some(pty) = ctx.engine().take_pty(row.session.id) else {
+            return if chat { Ok((row.session.id, None)) }
+                else { Err(BusError::conflict("session.not_spawned", format!("session {} has no PTY", row.session.name))) };
+        };
         pty.silence_exit();
         pty.kill(Duration::from_secs(3));
-        let (text, epoch, seq) = pty.scrollback(None);
-        Ok((row.session.id, text, epoch, seq))
-    }, |ctx: &mut Ctx, p, (id, text, epoch, seq): (Id, String, u64, u64)| {
+        Ok((row.session.id, Some(pty.scrollback(None))))
+    }, |ctx: &mut Ctx, p, (id, screen): (Id, Option<(String, u64, u64)>)| {
         let row = sessions::by_id(ctx.tx(), id)?
             .ok_or_else(|| BusError::not_found("session.not_found", format!("no session {}", p.session)))?;
         if !sessions::is_live(row.session.state) {
             return Err(BusError::conflict("session.state", format!("session {} became {} while it was parking", row.session.name, sessions::state_str(row.session.state))));
         }
-        sessions::save_scrollback(ctx.tx(), id, &text, epoch, seq, &ctx.now)?;
+        if let Some((text, epoch, seq)) = screen {
+            sessions::save_scrollback(ctx.tx(), id, &text, epoch, seq, &ctx.now)?;
+        }
         ctx.tx().execute(
             "UPDATE sessions SET state='parked',pid=NULL,restore_reason=NULL,updated_at=?1 WHERE id=?2",
             params![ctx.now, id],
@@ -2410,13 +2467,14 @@ pub fn register(e: &mut Engine) {
         }
         // Stop writers before undoing their hooks and deleting their checkout, with a bounded
         // grace period.
-        let stopped = remove
-            .then(|| ctx.engine().take_pty(s.id))
-            .flatten()
-            .map(|pty| {
+        let stopped = remove.then(|| {
+            // An agent run as a chat has no PTY: it is ended the same way, and as surely.
+            let chat = crate::chat::close_now(ctx.engine(), s.id, Duration::from_millis(150));
+            ctx.engine().take_pty(s.id).map(|pty| {
                 pty.silence_exit();
                 pty.kill(Duration::from_millis(150));
-            });
+            }).or(chat.then_some(()))
+        }).flatten();
         // The check above ran while the agent could still write. What it wrote since is found
         // here, now that it has stopped: the checkout and its hooks are kept, and the session,
         // its agent gone, reads `exited` rather than `closed` — a later close or
@@ -2605,6 +2663,23 @@ pub fn register(e: &mut Engine) {
         }
         if p.text.trim().is_empty() || p.text.len() > 256 * 1024 {
             return Err(BusError::invalid("chat.text", "text is the words to send: not empty, at most 256 KiB"));
+        }
+        // An agent run as a chat has no terminal to type into: the words go down its stream,
+        // once, and are kept under the sender's id as a terminal's are.
+        let chat = ctx.read(|conn| sessions::by_name(conn, &p.session))?.session.id;
+        if crate::chat::is_live(ctx.engine(), chat) {
+            let sent_before = ctx.read(|conn| {
+                conn.prepare_cached("SELECT 1 FROM chat_sends WHERE session_id=?1 AND client_id=?2").bus()?
+                    .exists(params![chat, p.client_id]).bus()
+            })?;
+            if !sent_before {
+                let said = crate::chat::say(ctx.engine(), chat, &p.text, relay_chat::Who::Person);
+                let (Some((_, deliver)), Some(engine)) = (said, ctx.engine().arc()) else {
+                    return Err(BusError::conflict("session.not_spawned", format!("session {} has no agent running", p.session)));
+                };
+                deliver(engine);
+            }
+            return Ok((chat, None, !sent_before));
         }
         let (id, pty) = live_pty(ctx, &p.session)?;
         let row = ctx.read(|conn| sessions::by_id(conn, id)?.ok_or_else(|| BusError::not_found("session.not_found", format!("session {} not found", p.session))))?;

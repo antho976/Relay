@@ -3258,6 +3258,7 @@ dependencies = [
  "relay-aide",
  "relay-arbiter",
  "relay-bus",
+ "relay-chat",
  "relay-client",
  "relay-gym",
  "relay-money",

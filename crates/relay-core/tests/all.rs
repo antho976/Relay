@@ -26,6 +26,8 @@ mod audit_low_g;
 mod awareness;
 #[path = "board.rs"]
 mod board;
+#[path = "chat.rs"]
+mod chat;
 #[path = "clips.rs"]
 mod clips;
 #[path = "bounded_payloads.rs"]

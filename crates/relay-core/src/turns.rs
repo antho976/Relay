@@ -502,8 +502,8 @@ fn uses_now(engine: &Engine, gpu: Option<&Gpu>, ask: &Ask, session: Option<Id>) 
     if let Some(pid) = ask.pid {
         return machine::tree_usage(i64::from(pid), gpu);
     }
-    session.and_then(|id| engine.pty(id))
-        .and_then(|pty| machine::session_usage(i64::from(pty.pid()), gpu))
+    session.and_then(|id| engine.pty(id).map(|pty| pty.pid()).or_else(|| crate::chat::pid(engine, id)))
+        .and_then(|pid| machine::session_usage(i64::from(pid), gpu))
         .map_or((0.0, 0.0), |usage| (usage.memory, usage.gpu))
 }
 

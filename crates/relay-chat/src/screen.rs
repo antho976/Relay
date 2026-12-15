@@ -117,7 +117,7 @@ impl Screen {
             }
             Event::Started { agent_ref, model, .. } => self.agent = Some((model.clone(), agent_ref.clone())),
             Event::Open { parent, index, block } => {
-                self.working = true;
+                self.own(parent);
                 self.open.push((parent.clone(), *index, seq));
                 self.items.push(item(parent, match block {
                     Block::Text => ItemKind::Text { text: String::new(), partial: true },
@@ -129,7 +129,7 @@ impl Screen {
                 }));
             }
             Event::Delta { parent, index, piece, text } => {
-                self.working = true;
+                self.own(parent);
                 let found = self.open.iter().find(|(p, i, _)| p == parent && i == index).map(|(_, _, seq)| *seq);
                 // A page that begins in the middle of a block has its pieces without its start.
                 let at_seq = found.unwrap_or_else(|| {
@@ -152,6 +152,7 @@ impl Screen {
                 }
             }
             Event::Thinking { parent, tokens } => {
+                self.own(parent);
                 let open = &self.open;
                 let thought = self.items.iter_mut().rev().find(|i| i.parent == *parent && open.iter().any(|(_, _, seq)| *seq == i.seq) && matches!(i.kind, ItemKind::Thought { .. }));
                 if let Some(Item { kind: ItemKind::Thought { tokens: so_far, .. }, .. }) = thought {
@@ -224,9 +225,16 @@ impl Screen {
         self.items.iter_mut().rev().map(|i| &mut i.kind).find(|kind| matches!(kind, ItemKind::Call { id: call, .. } if call == id))
     }
 
+    /// The chat's own agent writing is a turn under way, whoever started it (a background task
+    /// that finished starts one too). A helper's lines say nothing of the turn: one that
+    /// outlives it writes on after `done`.
+    fn own(&mut self, parent: &Parent) {
+        self.working |= parent.is_none();
+    }
+
     /// A finished block: what was being written under its parent gives way to it.
     fn finish(&mut self, item: Item) {
-        self.working = true;
+        self.own(&item.parent);
         let written: Vec<i64> = self.open.iter().filter(|(parent, _, _)| *parent == item.parent).map(|(_, _, seq)| *seq).collect();
         if !written.is_empty() {
             self.open.retain(|(parent, _, _)| *parent != item.parent);

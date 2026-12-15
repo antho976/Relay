@@ -1,0 +1,1089 @@
+//! Chats: an agent session run as a stream (docs/V5.md; the ops are `relay_bus::ops::chat`).
+//!
+//! A chat's agent is Claude Code started as `-p` with JSON lines both ways, in the session's
+//! checkout and with the session's own launch: its hooks, its token, Relay's tools. The engine
+//! holds its pipes where a terminal session has a PTY. Every line it writes is read into
+//! [`relay_chat::Event`]s, and each event is stored in `chats.db` before anybody is told of it
+//! (`chat.event`), so what a window showed is what the file holds, wherever the engine stops.
+//!
+//! `chats.db` sits beside the store behind its own mutex, as `threads.db` does: nothing here
+//! takes the store's lock while holding it, and reading a chat never waits on a request.
+//!
+//! What ends, and how the chat says so:
+//!
+//! - a turn: Claude's `result` (`done`). Asks nobody answered are answered no.
+//! - the agent: it left by itself (`ended` `exited`; the session reads `exited` too), Relay
+//!   closed it for a park or a close (`closed`), or Relay stopped (`restart`). An engine that
+//!   was killed says `restart` for it when it next opens the file ([`Store::settle`]).
+
+use crate::engine::Engine;
+use relay_bus::ops::chat::{ChatEvent, ChatView};
+use relay_bus::types::{Id, Provider, Session, SessionState};
+use relay_bus::BusError;
+use relay_chat::{Event, Parent, Reader, Who};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::path::Path;
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::time::Duration;
+use uuid::Uuid;
+
+/// What makes Claude Code a stream: lines of JSON both ways, each block as it is written, and
+/// its asks sent to whoever runs it instead of refused.
+const STREAM_ARGS: [&str; 9] = [
+    "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+    "--include-partial-messages", "--permission-prompt-tool", "stdio",
+];
+/// The longest message a chat takes, in characters.
+pub const MAX_TEXT: usize = 400_000;
+/// About how many bytes of events one `chat.get` answers with.
+pub const GET_BUDGET: usize = 1024 * 1024;
+/// How long a stopped turn has to end before its agent is closed.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+/// How long a closed agent has to leave before it is killed.
+const CLOSE_GRACE: Duration = Duration::from_secs(3);
+const UNANSWERED: &str = "The turn ended before it was answered";
+/// Why a chat's agent ended when the engine stopped under it.
+const RESTART: &str = "restart";
+
+const SCHEMA: &str = "
+CREATE TABLE chat (
+    session_id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_seq INTEGER NOT NULL DEFAULT 0,
+    preview TEXT,
+    live INTEGER NOT NULL DEFAULT 0,
+    log_ref TEXT,
+    log_bytes INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE event (
+    session_id INTEGER NOT NULL REFERENCES chat(session_id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    partial INTEGER NOT NULL DEFAULT 0,
+    parent TEXT,
+    at TEXT NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY (session_id, seq)
+) WITHOUT ROWID;
+CREATE INDEX event_partial ON event(session_id, seq) WHERE partial = 1;
+CREATE TABLE ask (
+    session_id INTEGER NOT NULL REFERENCES chat(session_id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    PRIMARY KEY (session_id, id)
+) WITHOUT ROWID;
+";
+
+/// `chats.db`: each chat's events in order.
+pub struct Store {
+    conn: Connection,
+}
+
+/// What `chats.db` holds of one chat, beside its events.
+#[derive(Debug, Clone, Default)]
+pub struct Kept {
+    pub title: String,
+    pub updated_at: String,
+    pub last_seq: i64,
+    pub preview: Option<String>,
+    pub asks: u32,
+    /// The provider log read into it, and how far.
+    log_ref: Option<String>,
+    log_bytes: u64,
+}
+
+/// A page of events, and whether the chat has more on either side of it.
+#[derive(Default)]
+pub struct Page {
+    pub events: Vec<ChatEvent>,
+    pub earlier: bool,
+    pub later: bool,
+}
+
+const KEPT_COLUMNS: &str = "c.session_id, c.title, c.updated_at, c.last_seq, c.preview, c.log_ref, c.log_bytes,
+    (SELECT COUNT(*) FROM ask a WHERE a.session_id = c.session_id)";
+
+fn kept(row: &rusqlite::Row) -> rusqlite::Result<(Id, Kept)> {
+    Ok((row.get(0)?, Kept {
+        title: row.get(1)?, updated_at: row.get(2)?, last_seq: row.get(3)?, preview: row.get(4)?,
+        log_ref: row.get(5)?, log_bytes: row.get::<_, i64>(6)?.max(0) as u64, asks: row.get(7)?,
+    }))
+}
+
+/// The first line of `text`, cut for a list.
+fn first_line(text: &str, max: usize) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let (mut cut, longer) = relay_chat::cut(line, max);
+    if longer {
+        cut.push('…');
+    }
+    Some(cut)
+}
+
+impl Store {
+    pub fn open(path: &Path) -> rusqlite::Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        // A commit reaches the file's log without a sync: an engine that is killed loses
+        // nothing, and a delta costs a write, not a flush of the disk.
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        crate::private::private_db(path);
+        Self::migrate(conn)
+    }
+
+    pub fn open_in_memory() -> rusqlite::Result<Self> {
+        Self::migrate(Connection::open_in_memory()?)
+    }
+
+    fn migrate(conn: Connection) -> rusqlite::Result<Self> {
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version == 0 {
+            conn.execute_batch(SCHEMA)?;
+            conn.pragma_update(None, "user_version", 1)?;
+        }
+        let store = Store { conn };
+        store.settle(&crate::time::now())?;
+        Ok(store)
+    }
+
+    /// Chats whose agent ran when the engine last stopped without saying so: the agent went with
+    /// it. Each says `restart`, and what its agent asked is answered no.
+    fn settle(&self, now: &str) -> rusqlite::Result<()> {
+        let cut: Vec<Id> = self.conn.prepare("SELECT session_id FROM chat WHERE live = 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        for id in cut {
+            for ask in self.asks(id, "agent")? {
+                self.answer(id, &ask, false, Some(UNANSWERED), now)?;
+            }
+            self.append(id, &Event::Ended { why: RESTART.into(), detail: None }, now)?;
+            self.set_live(id, false)?;
+        }
+        Ok(())
+    }
+
+    pub fn kept(&self, id: Id) -> rusqlite::Result<Option<Kept>> {
+        self.conn.prepare_cached(&format!("SELECT {KEPT_COLUMNS} FROM chat c WHERE c.session_id = ?1"))?.query_row([id], kept).optional().map(|k| k.map(|(_, k)| k))
+    }
+
+    pub fn all(&self) -> rusqlite::Result<HashMap<Id, Kept>> {
+        self.conn.prepare_cached(&format!("SELECT {KEPT_COLUMNS} FROM chat c"))?.query_map([], kept)?.collect()
+    }
+
+    /// Make the chat's row if it has none.
+    pub fn ensure(&self, id: Id, now: &str) -> rusqlite::Result<()> {
+        self.conn.prepare_cached("INSERT OR IGNORE INTO chat (session_id, created_at, updated_at) VALUES (?1, ?2, ?2)")?.execute(params![id, now])?;
+        Ok(())
+    }
+
+    /// Store `event` as the chat's next; its number.
+    pub fn append(&self, id: Id, event: &Event, at: &str) -> rusqlite::Result<i64> {
+        let body = serde_json::to_string(event).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let tx = self.conn.unchecked_transaction()?;
+        let seq = self.append_body(id, event, &crate::redact::text(&body), at)?;
+        tx.commit()?;
+        Ok(seq)
+    }
+
+    fn append_body(&self, id: Id, event: &Event, body: &str, at: &str) -> rusqlite::Result<i64> {
+        self.ensure(id, at)?;
+        let seq: i64 = self.conn
+            .prepare_cached("UPDATE chat SET last_seq = last_seq + 1, updated_at = ?2 WHERE session_id = ?1 RETURNING last_seq")?
+            .query_row(params![id, at], |r| r.get(0))?;
+        self.conn
+            .prepare_cached("INSERT INTO event (session_id, seq, partial, parent, at, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
+            .execute(params![id, seq, event.partial(), event.parent(), at, body])?;
+        // The list shows the last words, and names the chat by its first.
+        match event {
+            Event::User { text, from: Who::Person } => {
+                self.conn.prepare_cached("UPDATE chat SET preview = ?2, title = CASE WHEN title = '' THEN ?3 ELSE title END WHERE session_id = ?1")?
+                    .execute(params![id, first_line(text, 120), crate::threads::title_from(text)])?;
+            }
+            Event::Text { parent: None, text } => {
+                self.conn.prepare_cached("UPDATE chat SET preview = ?2 WHERE session_id = ?1")?.execute(params![id, first_line(text, 120)])?;
+            }
+            _ => {}
+        }
+        Ok(seq)
+    }
+
+    /// Drop the partial events of `parent` from `from` up to `before`: a finished block took
+    /// their place.
+    pub fn prune(&self, id: Id, parent: Option<&str>, from: i64, before: i64) -> rusqlite::Result<usize> {
+        self.conn
+            .prepare_cached("DELETE FROM event WHERE session_id = ?1 AND partial = 1 AND seq >= ?2 AND seq < ?3 AND parent IS ?4")?
+            .execute(params![id, from, before, parent])
+    }
+
+    /// Events read from a provider's log, each with its own time, and how far the log was read.
+    pub fn import(&self, id: Id, events: &[(String, Event)], log_ref: &str, log_bytes: u64, now: &str) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.ensure(id, now)?;
+        for (at, event) in events {
+            let body = serde_json::to_string(event).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+            self.append_body(id, event, &crate::redact::text(&body), at)?;
+        }
+        self.set_log(id, log_ref, log_bytes)?;
+        tx.commit()
+    }
+
+    pub fn set_log(&self, id: Id, log_ref: &str, log_bytes: u64) -> rusqlite::Result<()> {
+        self.conn.prepare_cached("UPDATE chat SET log_ref = ?2, log_bytes = ?3 WHERE session_id = ?1")?.execute(params![id, log_ref, log_bytes as i64])?;
+        Ok(())
+    }
+
+    pub fn set_live(&self, id: Id, live: bool) -> rusqlite::Result<()> {
+        self.conn.prepare_cached("UPDATE chat SET live = ?2 WHERE session_id = ?1")?.execute(params![id, live])?;
+        Ok(())
+    }
+
+    /// An ask waits; false when it already did.
+    pub fn ask(&self, id: Id, ask: &str, source: &str) -> rusqlite::Result<bool> {
+        Ok(self.conn.prepare_cached("INSERT OR IGNORE INTO ask (session_id, id, source) VALUES (?1, ?2, ?3)")?.execute(params![id, ask, source])? > 0)
+    }
+
+    /// The asks of `source` still waiting in a chat.
+    pub fn asks(&self, id: Id, source: &str) -> rusqlite::Result<Vec<String>> {
+        self.conn.prepare_cached("SELECT id FROM ask WHERE session_id = ?1 AND source = ?2")?.query_map(params![id, source], |r| r.get(0))?.collect()
+    }
+
+    /// The chat an ask waits in.
+    pub fn asked_in(&self, ask: &str) -> rusqlite::Result<Option<Id>> {
+        self.conn.prepare_cached("SELECT session_id FROM ask WHERE id = ?1")?.query_row([ask], |r| r.get(0)).optional()
+    }
+
+    /// Answer a waiting ask and store the answer; its number, `None` when no such ask waits.
+    pub fn answer(&self, id: Id, ask: &str, allow: bool, reason: Option<&str>, at: &str) -> rusqlite::Result<Option<i64>> {
+        let tx = self.conn.unchecked_transaction()?;
+        if self.conn.prepare_cached("DELETE FROM ask WHERE session_id = ?1 AND id = ?2")?.execute(params![id, ask])? == 0 {
+            return Ok(None);
+        }
+        let event = Event::Answered { id: ask.to_string(), allow, reason: reason.map(str::to_string) };
+        let body = serde_json::to_string(&event).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let seq = self.append_body(id, &event, &body, at)?;
+        tx.commit()?;
+        Ok(Some(seq))
+    }
+
+    /// One page of a chat's events, oldest first: the newest that fit `budget` bytes, or with
+    /// `after` the oldest after it.
+    pub fn page(&self, id: Id, after: Option<i64>, before: Option<i64>, budget: usize) -> rusqlite::Result<Page> {
+        let (lo, hi) = (after.unwrap_or(0), before.unwrap_or(i64::MAX));
+        let event = |row: &rusqlite::Row| -> rusqlite::Result<(ChatEvent, usize)> {
+            let body: String = row.get(2)?;
+            Ok((ChatEvent { seq: row.get(0)?, at: row.get(1)?, event: serde_json::from_str(&body).unwrap_or(Value::Null) }, body.len() + 64))
+        };
+        let mut out = Page::default();
+        let mut used = 0;
+        if after.is_some() {
+            // From the cursor on, so a reader that keeps the last number never skips one.
+            let mut stmt = self.conn.prepare_cached("SELECT seq, at, body FROM event WHERE session_id = ?1 AND seq > ?2 AND seq < ?3 ORDER BY seq")?;
+            for row in stmt.query_map(params![id, lo, hi], event)? {
+                let (event, size) = row?;
+                used += size;
+                if used > budget && !out.events.is_empty() {
+                    out.later = true;
+                    break;
+                }
+                out.events.push(event);
+            }
+            return Ok(out);
+        }
+        let mut stmt = self.conn.prepare_cached("SELECT seq, at, body FROM event WHERE session_id = ?1 AND seq < ?2 ORDER BY seq DESC")?;
+        for row in stmt.query_map(params![id, hi], event)? {
+            let (event, size) = row?;
+            used += size;
+            if used > budget && !out.events.is_empty() {
+                out.earlier = true;
+                break;
+            }
+            out.events.push(event);
+        }
+        out.events.reverse();
+        Ok(out)
+    }
+
+    /// Forget a chat and its events.
+    pub fn delete(&self, id: Id) -> rusqlite::Result<()> {
+        self.conn.prepare_cached("DELETE FROM chat WHERE session_id = ?1")?.execute([id])?;
+        Ok(())
+    }
+}
+
+/// One running agent.
+pub(crate) struct Agent {
+    session_id: Id,
+    name: String,
+    project_id: Id,
+    worktree: String,
+    pid: u32,
+    /// Which start this is: one that was replaced cannot end its successor.
+    serial: u64,
+    /// The session's launch counter at this start, as a PTY's.
+    epoch: u64,
+    /// The request that started it, for the audit row its exit writes.
+    req_id: Uuid,
+    /// Written with nothing else locked: an agent that stops reading must hold up nobody.
+    stdin: Mutex<ChildStdin>,
+    turn: Mutex<Turn>,
+    /// Why Relay closed it; unset while it runs, and when it leaves by itself.
+    closing: Mutex<Option<&'static str>>,
+    gone: AtomicBool,
+}
+
+#[derive(Default)]
+struct Turn {
+    working: bool,
+    /// Per agent (the chat's own, or a helper by its call), the first partial event no finished
+    /// block has taken the place of.
+    partial_from: HashMap<Parent, i64>,
+    /// What Claude asked and waits on: its request's id and the input it asked about.
+    asks: HashMap<String, Value>,
+    /// How many stops it was sent; a watchdog that finds another count leaves it alone.
+    stops: u64,
+}
+
+/// The engine's chats: the file, opened on first use, and the agents running now.
+#[derive(Default)]
+pub struct Hub {
+    db: Mutex<Option<Store>>,
+    live: Mutex<HashMap<Id, Arc<Agent>>>,
+    serial: AtomicU64,
+    watching: OnceLock<()>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn sql(e: rusqlite::Error) -> BusError {
+    BusError::internal(format!("chats.db: {e}"))
+}
+
+/// Runs `f` on `chats.db`, opening it beside the store on first use (in memory when the store
+/// is, as in tests).
+pub fn with_db<T>(engine: &Engine, f: impl FnOnce(&Store) -> rusqlite::Result<T>) -> Result<T, BusError> {
+    let mut slot = lock(&engine.chats.db);
+    if slot.is_none() {
+        let store = engine.store.path();
+        let opened = if store == Path::new(":memory:") { Store::open_in_memory() } else { Store::open(&store.with_file_name("chats.db")) };
+        *slot = Some(opened.map_err(sql)?);
+    }
+    f(slot.as_ref().expect("opened above")).map_err(sql)
+}
+
+fn agent(engine: &Engine, session_id: Id) -> Option<Arc<Agent>> {
+    lock(&engine.chats.live).get(&session_id).cloned()
+}
+
+/// Whether an agent runs for the session as a chat.
+pub fn is_live(engine: &Engine, session_id: Id) -> bool {
+    lock(&engine.chats.live).contains_key(&session_id)
+}
+
+/// Each chat agent's process and its session's name, for the socket door: its tree speaks as
+/// the session and never as the person (`peer::identify`).
+pub(crate) fn pids(engine: &Engine) -> Vec<(u32, String)> {
+    lock(&engine.chats.live).values().map(|a| (a.pid, a.name.clone())).collect()
+}
+
+/// The process of the session's agent, when it runs as a chat.
+pub(crate) fn pid(engine: &Engine, session_id: Id) -> Option<u32> {
+    agent(engine, session_id).map(|agent| agent.pid)
+}
+
+/// Each chat agent's session and process.
+pub(crate) fn agent_pids(engine: &Engine) -> Vec<(Id, u32)> {
+    lock(&engine.chats.live).values().map(|a| (a.session_id, a.pid)).collect()
+}
+
+/// Store `event` and tell whoever listens; its number. Stored first: nobody is shown what the
+/// file does not hold.
+fn record(engine: &Engine, session_id: Id, name: &str, event: &Event) -> Option<i64> {
+    let at = crate::time::now();
+    match with_db(engine, |db| db.append(session_id, event, &at)) {
+        Ok(seq) => {
+            told(engine, session_id, name, seq, &at, event);
+            Some(seq)
+        }
+        Err(e) => {
+            tracing::warn!(session = name, "storing a chat event failed: {}", e.message);
+            None
+        }
+    }
+}
+
+fn told(engine: &Engine, session_id: Id, name: &str, seq: i64, at: &str, event: &Event) {
+    // As stored: a key in it is blanked in what is sent too.
+    let shown = serde_json::to_string(event).ok().and_then(|body| serde_json::from_str::<Value>(&crate::redact::text(&body)).ok()).unwrap_or(Value::Null);
+    engine.emit_system("chat.event", json!({"session": name, "session_id": session_id, "seq": seq, "at": at, "event": shown}));
+}
+
+/// The session `id` as the store has it now.
+fn session_of(engine: &Engine, id: Id) -> Option<Session> {
+    engine.read_store("chat.view", |conn| crate::sessions::by_id(conn, id)).ok().flatten().map(|row| row.session)
+}
+
+fn emit_changed(engine: &Engine, session_id: Id) {
+    if let Some(session) = session_of(engine, session_id) {
+        let kept = with_db(engine, |db| db.kept(session_id)).ok().flatten();
+        engine.emit_system("chat.changed", json!({"chat": view(engine, &session, kept.as_ref())}));
+    }
+}
+
+/// A session as a chat: what `chats.db` holds of it, and whether an agent runs.
+pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView {
+    let state = match agent(engine, session.id) {
+        Some(agent) if lock(&agent.turn).working => "working",
+        Some(_) => "idle",
+        None if engine.pty(session.id).is_some_and(|pty| !pty.exited()) => "terminal",
+        None if session.spawned_at.is_none() && kept.is_none_or(|k| k.last_seq == 0) => "new",
+        None => "asleep",
+    };
+    let title = kept.map(|k| k.title.clone()).filter(|t| !t.is_empty())
+        .or_else(|| session.intent.clone().filter(|i| !i.trim().is_empty()))
+        .unwrap_or_else(|| session.name.clone());
+    ChatView {
+        session: session.name.clone(), session_id: session.id, project_id: session.project_id, title, state: state.into(),
+        model: session.model.clone(), effort: session.effort.clone(), branch: session.branch.clone(), worktree: session.worktree.clone(),
+        last_seq: kept.map_or(0, |k| k.last_seq), preview: kept.and_then(|k| k.preview.clone()), asks: kept.map_or(0, |k| k.asks),
+        updated_at: kept.map(|k| k.updated_at.clone()).filter(|_| kept.is_some_and(|k| k.last_seq > 0)).unwrap_or_else(|| session.updated_at.clone()),
+    }
+}
+
+/// Whether a session can be a chat: an agent Claude runs, not closed.
+pub fn is_chat(session: &Session) -> bool {
+    session.provider == Provider::Claude && session.state != SessionState::Closed
+}
+
+/// The line Claude reads a message from.
+fn user_line(text: &str) -> String {
+    let mut line = json!({"type": "user", "message": {"role": "user", "content": text}}).to_string();
+    line.push('\n');
+    line
+}
+
+fn write_line(agent: &Agent, line: &str) -> std::io::Result<()> {
+    let mut stdin = lock(&agent.stdin);
+    stdin.write_all(line.as_bytes()).and_then(|()| stdin.flush())
+}
+
+/// Write `text` into the session's running chat: stored now, and handed to the agent by the
+/// returned step, to run once nothing is locked. `None` when no agent runs for it.
+pub(crate) fn say(engine: &Engine, session_id: Id, text: &str, from: Who) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
+    let agent = agent(engine, session_id)?;
+    let seq = record(engine, session_id, &agent.name, &Event::User { text: text.to_string(), from })?;
+    let started = {
+        let mut turn = lock(&agent.turn);
+        !std::mem::replace(&mut turn.working, true)
+    };
+    let line = user_line(text);
+    Some((seq, move |engine: Arc<Engine>| {
+        if started {
+            emit_changed(&engine, session_id);
+        }
+        if let Err(e) = write_line(&agent, &line) {
+            // Its reader says the rest when the pipe closes; this says the words went nowhere.
+            record(&engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
+        }
+    }))
+}
+
+/// Start a turn in an idle chat with Relay's own words (mail, a wake), as [`Engine::wake`] types
+/// them into a terminal. False when no agent runs for the session or it is mid-turn.
+pub(crate) fn wake(engine: &Engine, session_id: Id, text: &str) -> bool {
+    if agent(engine, session_id).is_none() || working(engine, session_id) {
+        return false;
+    }
+    match (say(engine, session_id, text, Who::Relay), engine.arc()) {
+        (Some((_, deliver)), Some(engine)) => {
+            deliver(engine);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Start the session's agent as a stream from its prepared launch; its pid. The caller holds
+/// the session's row and records the start in it.
+pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::SpawnSpec, req_id: Uuid) -> Result<u32, BusError> {
+    if !spec.cwd.is_dir() {
+        return Err(BusError::conflict("session.worktree_missing", format!("working directory {} is gone", spec.cwd.display())));
+    }
+    let failed = |what: &str| BusError::unavailable("session.spawn_failed", what.to_string());
+    let mut cmd = Command::new(&spec.cmd);
+    cmd.args(STREAM_ARGS).args(&spec.args).current_dir(&spec.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    for name in &spec.env_remove {
+        cmd.env_remove(name);
+    }
+    cmd.envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Its own group, so a close reaches its tools and its MCP servers too.
+        cmd.process_group(0);
+    }
+    let mut child = cmd.spawn().map_err(|e| failed(&format!("spawning {}: {e}", spec.cmd)))?;
+    let (Some(stdin), Some(stdout), Some(mut stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
+        let _ = child.kill();
+        return Err(failed("could not open the agent's pipes"));
+    };
+    let pid = child.id();
+    let started = Arc::new(Agent {
+        session_id: session.id, name: session.name.clone(), project_id: session.project_id, worktree: session.worktree.clone(), pid,
+        serial: engine.chats.serial.fetch_add(1, Ordering::Relaxed) + 1, epoch: spec.epoch, req_id,
+        stdin: Mutex::new(stdin), turn: Mutex::default(), closing: Mutex::new(None), gone: AtomicBool::new(false),
+    });
+    // Known to the socket door before it can ask for anything: its MCP server connects at once.
+    if let Some(replaced) = lock(&engine.chats.live).insert(session.id, started.clone()) {
+        shut(&replaced, "closed");
+    }
+    let now = crate::time::now();
+    if let Err(e) = with_db(engine, |db| db.ensure(session.id, &now).and_then(|()| db.set_live(session.id, true))) {
+        tracing::warn!(session = %session.name, "marking a chat live failed: {}", e.message);
+    }
+
+    let tail = Arc::new(Mutex::new(String::new()));
+    let tail_writer = tail.clone();
+    let watch = |name: String, f: Box<dyn FnOnce() + Send>| std::thread::Builder::new().name(name).spawn(f).map_err(|e| failed(&format!("could not watch the agent: {e}")));
+    let watched = watch(format!("chat-{}-stderr", session.id), Box::new(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = stderr.read(&mut buf) {
+            if n == 0 { break; }
+            let mut t = lock(&tail_writer);
+            t.push_str(&String::from_utf8_lossy(&buf[..n]));
+            if t.len() > 4000 {
+                let from = t.len() - 2000;
+                let from = (from..t.len()).find(|i| t.is_char_boundary(*i)).unwrap_or(t.len());
+                t.drain(..from);
+            }
+        }
+    })).and_then(|_| {
+        let (weak, agent) = (Arc::downgrade(engine), started.clone());
+        watch(format!("chat-{}", session.id), Box::new(move || {
+            let mut reader = Reader::default();
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                let Ok(line) = serde_json::from_str::<Value>(&line) else { continue };
+                let Some(engine) = weak.upgrade() else { break };
+                heard(&engine, &agent, &mut reader, &line);
+            }
+            let code = child.wait().ok().and_then(|status| status.code());
+            agent.gone.store(true, Ordering::SeqCst);
+            if let Some(engine) = weak.upgrade() {
+                ended(&engine, &agent, code, &lock(&tail));
+            }
+        }))
+    });
+    if let Err(error) = watched {
+        lock(&engine.chats.live).remove(&session.id);
+        shut(&started, "closed");
+        return Err(error);
+    }
+    watch_guardrails(engine);
+    Ok(pid)
+}
+
+/// One line the agent wrote.
+fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, line: &Value) {
+    if line["type"] == "control_request" {
+        let Some(id) = line["request_id"].as_str() else { return };
+        if line["request"]["subtype"] == "can_use_tool" {
+            lock(&agent.turn).asks.insert(id.to_string(), line["request"]["input"].clone());
+        } else {
+            // Something only a program built on Claude's own kit answers: said so, so it does
+            // not wait for an answer that will never come.
+            let refusal = json!({"type": "control_response", "response": {"subtype": "error", "request_id": id, "error": "Relay does not answer this request"}});
+            let _ = write_line(agent, &format!("{refusal}\n"));
+            return;
+        }
+    }
+    for event in reader.read(line) {
+        // What it writes after the engine said it stopped was shown to nobody.
+        if *lock(&agent.closing) == Some(RESTART) {
+            return;
+        }
+        match &event {
+            Event::Started { agent_ref, servers, .. } => {
+                remember(engine, agent, agent_ref);
+                // Without Relay's tools it cannot plan, ask or wait: said in the chat rather than
+                // found out from what it then fails to do.
+                let relay = servers.iter().find(|s| s.name == "relay").map(|s| s.status.as_str());
+                if !matches!(relay, Some("connected" | "pending")) {
+                    let text = format!("The agent started without Relay's tools ({}).", relay.unwrap_or("missing"));
+                    record(engine, agent.session_id, &agent.name, &Event::Note { kind: "no_tools".into(), text });
+                }
+            }
+            Event::Ask { id, .. } => {
+                let _ = with_db(engine, |db| db.ask(agent.session_id, id, "agent"));
+            }
+            Event::Done { .. } => unanswered(engine, agent),
+            _ => {}
+        }
+        // The chat's own agent writing is a turn under way, whoever started it (a background
+        // task that finished starts one too); a helper's lines say nothing about the turn.
+        let own = event.parent().is_none() && (event.partial() || event.finishes());
+        let changed = {
+            let mut turn = lock(&agent.turn);
+            if matches!(event, Event::Done { .. }) {
+                std::mem::replace(&mut turn.working, false)
+            } else {
+                own && !std::mem::replace(&mut turn.working, true)
+            }
+        };
+        // Held while it is stored, so the stop's own line ([`shutdown`]) is the chat's last:
+        // nothing else is locked under it.
+        let stored = {
+            let closing = lock(&agent.closing);
+            if *closing == Some(RESTART) {
+                return;
+            }
+            record(engine, agent.session_id, &agent.name, &event)
+        };
+        if let Some(seq) = stored {
+            let parent: Parent = event.parent().map(str::to_string);
+            let mut turn = lock(&agent.turn);
+            if event.partial() {
+                turn.partial_from.entry(parent).or_insert(seq);
+            } else if event.finishes() {
+                if let Some(from) = turn.partial_from.remove(&parent) {
+                    drop(turn);
+                    let _ = with_db(engine, |db| db.prune(agent.session_id, parent.as_deref(), from, seq));
+                }
+            } else if event.ends_turn() {
+                // What was being written when the turn was cut stays: it was on screen.
+                turn.partial_from.clear();
+            }
+        }
+        if changed {
+            emit_changed(engine, agent.session_id);
+        }
+    }
+}
+
+/// Claude's own id for the conversation, kept on the session: what the next start resumes, in a
+/// chat or in a terminal.
+fn remember(engine: &Engine, agent: &Agent, agent_ref: &str) {
+    if !crate::providers::is_provider_ref(agent_ref) {
+        return;
+    }
+    let (sid, reference) = (agent.session_id, agent_ref.to_string());
+    let written = engine.system_write("chat.started", Some(agent.req_id), Some(agent.project_id), Some(sid), json!({"provider_ref": reference}), |tx, now| {
+        let changed = tx.execute(
+            "UPDATE sessions SET provider_ref=?1,updated_at=?2 WHERE id=?3 AND provider_ref IS NOT ?1",
+            params![reference, now, sid],
+        ).map_err(crate::engine::internal)?;
+        let mut events = Vec::new();
+        if changed > 0 {
+            if let Some(row) = crate::sessions::by_id(tx, sid)? {
+                events.push(("session.changed".to_string(), serde_json::to_value(&row.session).unwrap_or(Value::Null)));
+            }
+        }
+        Ok(((), events))
+    });
+    if let Err(e) = written {
+        tracing::warn!(session = %agent.name, "keeping a chat's conversation id failed: {}", e.message);
+    }
+}
+
+/// What Claude asked and nobody answered is answered no: its turn is over, or it is gone.
+fn unanswered(engine: &Engine, agent: &Agent) {
+    lock(&agent.turn).asks.clear();
+    for ask in with_db(engine, |db| db.asks(agent.session_id, "agent")).unwrap_or_default() {
+        answered(engine, agent.session_id, &agent.name, &ask, false, Some(UNANSWERED));
+    }
+}
+
+/// Store an ask's answer and tell whoever listens; false when no such ask waits.
+fn answered(engine: &Engine, session_id: Id, name: &str, ask: &str, allow: bool, reason: Option<&str>) -> bool {
+    let at = crate::time::now();
+    match with_db(engine, |db| db.answer(session_id, ask, allow, reason, &at)) {
+        Ok(Some(seq)) => {
+            told(engine, session_id, name, seq, &at, &Event::Answered { id: ask.to_string(), allow, reason: reason.map(str::to_string) });
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The agent's output ended: Relay closed it, or it left by itself.
+fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &str) {
+    let ours = {
+        let mut live = lock(&engine.chats.live);
+        let ours = live.get(&agent.session_id).is_some_and(|a| a.serial == agent.serial);
+        if ours {
+            live.remove(&agent.session_id);
+        }
+        ours
+    };
+    let closing = *lock(&agent.closing);
+    // An engine that is stopping said so for every chat at once ([`shutdown`]).
+    if closing != Some(RESTART) {
+        unanswered(engine, agent);
+        let detail = if closing.is_some() { None } else {
+            stderr.lines().rev().find(|l| !l.trim().is_empty()).map(|l| relay_chat::cut(l.trim(), 300).0)
+                .or_else(|| code.filter(|c| *c != 0).map(|c| format!("exit code {c}")))
+        };
+        record(engine, agent.session_id, &agent.name, &Event::Ended { why: closing.unwrap_or("exited").into(), detail });
+    }
+    // Its log holds everything this chat was told of: a later read of it starts after here.
+    let reference = session_of(engine, agent.session_id).and_then(|s| s.provider_ref);
+    let log = reference.as_deref().and_then(|r| crate::transcript::locate(Provider::Claude, r, Path::new(&agent.worktree)).map(|path| (r, path)));
+    let _ = with_db(engine, |db| {
+        if let Some((reference, size)) = log.and_then(|(r, path)| Some((r, std::fs::metadata(path).ok()?.len()))) {
+            db.set_log(agent.session_id, reference, size)?;
+        }
+        if ours { db.set_live(agent.session_id, false) } else { Ok(()) }
+    });
+    // Left by itself: the session's row says so, as a terminal's exit does. A close, a park or
+    // a shutdown wrote the row already.
+    if ours && closing.is_none() {
+        crate::handlers::session::child_exited(engine, agent.req_id, agent.project_id, agent.session_id, agent.epoch, code);
+    }
+    if ours {
+        emit_changed(engine, agent.session_id);
+    }
+}
+
+/// Signal the agent's whole group: it leads its own (`process_group(0)`), so its tools and its
+/// MCP servers go with it. `force` cannot be ignored.
+#[cfg(unix)]
+fn signal(pid: u32, force: bool) {
+    if let Ok(pid) = libc::pid_t::try_from(pid) {
+        unsafe {
+            libc::killpg(pid, if force { libc::SIGKILL } else { libc::SIGTERM });
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn signal(_pid: u32, _force: bool) {}
+
+/// Tell an agent to leave, saying `why` in its chat, and make sure it does.
+fn shut(agent: &Arc<Agent>, why: &'static str) {
+    lock(&agent.closing).get_or_insert(why);
+    signal(agent.pid, false);
+    let agent = agent.clone();
+    let _ = std::thread::Builder::new().name(format!("chat-{}-close", agent.session_id)).spawn(move || {
+        std::thread::sleep(CLOSE_GRACE);
+        if !agent.gone.load(Ordering::SeqCst) {
+            signal(agent.pid, true);
+        }
+    });
+}
+
+/// Close the session's agent, if one runs as a chat: a park, a close, a removal. Its chat says
+/// `closed`; the caller writes the session's row.
+pub(crate) fn close(engine: &Engine, session_id: Id) -> bool {
+    let Some(agent) = lock(&engine.chats.live).remove(&session_id) else { return false };
+    let _ = with_db(engine, |db| db.set_live(session_id, false));
+    shut(&agent, "closed");
+    true
+}
+
+/// Whether a turn is under way in the session's chat.
+pub(crate) fn working(engine: &Engine, session_id: Id) -> bool {
+    agent(engine, session_id).is_some_and(|agent| {
+        let working = lock(&agent.turn).working;
+        working
+    })
+}
+
+/// [`close`] for a checkout about to be removed under the agent: it has `grace` to leave, is
+/// killed after it, and is gone when this returns. Waits: never with the store held.
+pub(crate) fn close_now(engine: &Engine, session_id: Id, grace: Duration) -> bool {
+    let Some(agent) = lock(&engine.chats.live).remove(&session_id) else { return false };
+    let _ = with_db(engine, |db| db.set_live(session_id, false));
+    lock(&agent.closing).get_or_insert("closed");
+    let gone = |within: Duration| {
+        let deadline = std::time::Instant::now() + within;
+        while !agent.gone.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        agent.gone.load(Ordering::SeqCst)
+    };
+    signal(agent.pid, false);
+    if !gone(grace) {
+        signal(agent.pid, true);
+        gone(Duration::from_secs(2));
+    }
+    true
+}
+
+/// Stop the turn under way, if one is. The agent stays for the next message; one that has not
+/// stopped in [`STOP_GRACE`] is killed, and its session reads `exited`, to be resumed. Writes to
+/// the agent: never with the store held.
+pub(crate) fn stop(engine: &Arc<Engine>, session_id: Id) {
+    let Some(agent) = agent(engine, session_id) else { return };
+    let stops = {
+        let mut turn = lock(&agent.turn);
+        if !turn.working {
+            return;
+        }
+        turn.stops += 1;
+        turn.stops
+    };
+    let interrupt = json!({"type": "control_request", "request_id": format!("relay-stop-{stops}"), "request": {"subtype": "interrupt"}});
+    let sent = write_line(&agent, &format!("{interrupt}\n")).is_ok();
+    let weak = Arc::downgrade(engine);
+    let watchdog = std::thread::Builder::new().name(format!("chat-{session_id}-stop")).spawn(move || {
+        if sent {
+            std::thread::sleep(STOP_GRACE);
+        }
+        let stuck = {
+            let turn = lock(&agent.turn);
+            turn.working && turn.stops == stops
+        };
+        let Some(engine) = weak.upgrade() else { return };
+        // Still this start, still that turn: it never answered the stop. Its reader records
+        // the exit.
+        if stuck && lock(&engine.chats.live).get(&session_id).is_some_and(|a| a.serial == agent.serial) {
+            signal(agent.pid, true);
+        }
+    });
+    if watchdog.is_err() {
+        tracing::warn!(session_id, "could not watch a stopped chat turn");
+    }
+}
+
+/// The person's answer to what Claude asked before a call: stored now, and handed to the agent
+/// by the returned step, to run once nothing is locked.
+pub(crate) fn answer(engine: &Engine, session_id: Id, ask: &str, allow: bool, reason: Option<&str>) -> Result<impl FnOnce(Arc<Engine>) + Send + 'static, BusError> {
+    let waiting = || BusError::not_found("chat.ask_unknown", format!("No ask {ask} waits in this chat"))
+        .with_hint("it was answered, or its turn ended; an ask whose source is guardrail is answered with guardrail.confirm or guardrail.reject");
+    let agent = agent(engine, session_id).ok_or_else(waiting)?;
+    let input = lock(&agent.turn).asks.remove(ask).ok_or_else(waiting)?;
+    let reason = reason.map(str::trim).filter(|r| !r.is_empty());
+    let verdict = if allow {
+        json!({"behavior": "allow", "updatedInput": input})
+    } else {
+        json!({"behavior": "deny", "message": reason.unwrap_or("The person said no.")})
+    };
+    let line = json!({"type": "control_response", "response": {"subtype": "success", "request_id": ask, "response": verdict}});
+    answered(engine, session_id, &agent.name, ask, allow, reason);
+    Ok(move |engine: Arc<Engine>| {
+        if let Err(e) = write_line(&agent, &format!("{line}\n")) {
+            record(&engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the answer: {e}") });
+        }
+    })
+}
+
+/// Close every chat's agent: the engine is stopping. Their sessions read `restorable`, as the
+/// terminals' do, and each chat says `restart`.
+pub(crate) fn shutdown(engine: &Engine) {
+    let agents: Vec<Arc<Agent>> = lock(&engine.chats.live).drain().map(|(_, agent)| agent).collect();
+    if agents.is_empty() {
+        return;
+    }
+    let now = crate::time::now();
+    {
+        let conn = engine.store.lock();
+        for agent in &agents {
+            let _ = conn.execute(
+                "UPDATE sessions SET state='restorable',pid=NULL,restore_reason='app_restart',updated_at=?1
+                 WHERE id=?2 AND state IN ('spawning','running','idle','blocked')",
+                params![now, agent.session_id],
+            );
+        }
+    }
+    for agent in &agents {
+        *lock(&agent.closing) = Some(RESTART);
+        signal(agent.pid, false);
+    }
+    // Said here, not left to each agent's reader: this process may be gone before they get to
+    // it, and the file would then say it on the next start, at that start's time.
+    for agent in &agents {
+        unanswered(engine, agent);
+        record(engine, agent.session_id, &agent.name, &Event::Ended { why: RESTART.into(), detail: None });
+        let _ = with_db(engine, |db| db.set_live(agent.session_id, false));
+    }
+}
+
+/// Mirror the guardrail's asks into the chats they were made from: an agent that asks Relay for
+/// an exception (`guardrail.request`) shows a card in its chat, and the person's answer
+/// (`guardrail.confirm`, `guardrail.reject`) closes it. One watcher per engine, gone with it.
+fn watch_guardrails(engine: &Arc<Engine>) {
+    if engine.chats.watching.set(()).is_err() {
+        return;
+    }
+    let weak: Weak<Engine> = Arc::downgrade(engine);
+    let mut events = engine.subscribe();
+    let _ = std::thread::Builder::new().name("chat-guardrails".into()).spawn(move || loop {
+        let event = match events.blocking_recv() {
+            Ok(event) => event,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+        };
+        let request = match event.ev.as_str() {
+            "guardrail.requested" | crate::guardrail::grants::RESOLVED_EVENT => event.payload["request_id"].as_i64(),
+            _ => None,
+        };
+        let (Some(request), Some(engine)) = (request, weak.upgrade()) else { continue };
+        let ask = format!("guardrail-{request}");
+        let p = &event.payload;
+        if event.ev == "guardrail.requested" {
+            let Some(agent) = p["session"].as_str().and_then(|name| lock(&engine.chats.live).values().find(|a| a.name == name).cloned()) else { continue };
+            if with_db(&engine, |db| db.ask(agent.session_id, &ask, "guardrail")).unwrap_or(false) {
+                record(&engine, agent.session_id, &agent.name, &Event::Ask {
+                    id: ask, source: "guardrail".into(), tool: None, call: None,
+                    title: p["value"].as_str().unwrap_or_default().to_string(),
+                    input: json!({"request_id": request, "kind": p["kind"], "value": p["value"], "scope": p["scope"]}),
+                    reason: p["reason"].as_str().map(str::to_string),
+                });
+                emit_changed(&engine, agent.session_id);
+            }
+        } else if let Some(session_id) = with_db(&engine, |db| db.asked_in(&ask)).ok().flatten() {
+            let name = session_of(&engine, session_id).map(|s| s.name).unwrap_or_default();
+            if answered(&engine, session_id, &name, &ask, p["state"] == "confirmed", p["reason"].as_str()) {
+                emit_changed(&engine, session_id);
+            }
+        }
+    });
+}
+
+/// Read into the chat what its session's provider log holds and the chat does not: all of it
+/// for a session that only ever ran in a terminal, and what a terminal added since for one that
+/// was a chat in between. Nothing while an agent runs for it as a chat: the stream is the
+/// source then, and the log repeats it.
+pub fn sync(engine: &Engine, session: &Session) {
+    if is_live(engine, session.id) {
+        return;
+    }
+    let Some(reference) = session.provider_ref.as_deref() else { return };
+    let Some(path) = crate::transcript::locate(Provider::Claude, reference, Path::new(&session.worktree)) else { return };
+    let Ok(size) = std::fs::metadata(&path).map(|m| m.len()) else { return };
+    let kept = with_db(engine, |db| db.kept(session.id)).ok().flatten().unwrap_or_default();
+    let same = kept.log_ref.as_deref() == Some(reference);
+    if same && kept.log_bytes == size {
+        return;
+    }
+    // Records no newer than the chat's last event are in it already, from the stream or from
+    // an earlier read: a log is never written by a terminal and a chat at once.
+    let after = (kept.last_seq > 0).then(|| kept.updated_at.clone());
+    let from = if same && kept.log_bytes < size { kept.log_bytes } else { 0 };
+    let Ok((events, read_to)) = logged(&path, from, after.as_deref()) else { return };
+    if let Err(e) = with_db(engine, |db| db.import(session.id, &events, reference, read_to, &crate::time::now())) {
+        tracing::warn!(session = %session.name, "reading a session's log into its chat failed: {}", e.message);
+    }
+}
+
+/// The events of a provider log from byte `from` on, each with its record's time, leaving out
+/// records not after `after`; and the byte after the last whole line read.
+fn logged(path: &Path, from: u64, after: Option<&str>) -> std::io::Result<(Vec<(String, Event)>, u64)> {
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(from))?;
+    let mut lines = BufReader::with_capacity(256 * 1024, file);
+    let (mut reader, mut events, mut read_to, mut line) = (Reader::default(), Vec::new(), from, Vec::new());
+    loop {
+        line.clear();
+        let n = lines.read_until(b'\n', &mut line)?;
+        // A last line without its end is still being written: left for the next read.
+        if n == 0 || line.last() != Some(&b'\n') {
+            break;
+        }
+        read_to += n as u64;
+        // Most of a log is what was sent to the model, megabytes a line: only the three kinds
+        // of record a chat shows are parsed.
+        let has = |needle: &[u8]| memchr::memmem::find(&line, needle).is_some();
+        if !(has(b"\"type\":\"user\"") || has(b"\"type\":\"assistant\"") || has(b"compact_boundary")) {
+            continue;
+        }
+        let Ok(record) = serde_json::from_slice::<Value>(&line) else { continue };
+        let at = record["timestamp"].as_str().and_then(|t| t.parse::<jiff::Timestamp>().ok()).map(crate::time::stamp);
+        if let (Some(at), Some(after)) = (&at, after) {
+            if at.as_str() <= after {
+                continue;
+            }
+        }
+        let at = at.unwrap_or_else(crate::time::now);
+        events.extend(reader.logged(&record).into_iter().map(|event| (at.clone(), event)));
+    }
+    Ok((events, read_to))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(text: &str) -> Event {
+        Event::Text { parent: None, text: text.into() }
+    }
+
+    #[test]
+    fn events_are_numbered_and_a_finished_block_takes_its_partial_ones_place() {
+        let db = Store::open_in_memory().unwrap();
+        let at = "2026-12-15T00:00:00.000000000Z";
+        assert_eq!(db.append(7, &Event::User { text: "Fix the build\nplease".into(), from: Who::Person }, at).unwrap(), 1);
+        let open = db.append(7, &Event::Open { parent: None, index: 0, block: relay_chat::Block::Text }, at).unwrap();
+        db.append(7, &Event::Delta { parent: None, index: 0, piece: relay_chat::Piece::Text, text: "Do".into() }, at).unwrap();
+        // A helper's partial events are its own.
+        db.append(7, &Event::Delta { parent: Some("call".into()), index: 0, piece: relay_chat::Piece::Text, text: "x".into() }, at).unwrap();
+        let done = db.append(7, &text("Done."), at).unwrap();
+        assert_eq!(db.prune(7, None, open, done).unwrap(), 2);
+        let page = db.page(7, None, None, GET_BUDGET).unwrap();
+        assert_eq!(page.events.iter().map(|e| (e.seq, e.event["t"].as_str().unwrap())).collect::<Vec<_>>(), [(1, "user"), (4, "delta"), (5, "text")]);
+        let kept = db.kept(7).unwrap().unwrap();
+        assert_eq!((kept.title.as_str(), kept.preview.as_deref(), kept.last_seq), ("Fix the build", Some("Done."), 5));
+        // A reader that keeps the last number gets what came after, and pages back before.
+        assert_eq!(db.page(7, Some(4), None, GET_BUDGET).unwrap().events.len(), 1);
+        let small = db.page(7, None, None, 1).unwrap();
+        assert!(small.earlier && small.events.len() == 1 && small.events[0].seq == 5);
+        assert_eq!(db.page(7, None, Some(5), GET_BUDGET).unwrap().events.len(), 2);
+    }
+
+    #[test]
+    fn a_chat_whose_agent_ran_when_the_engine_died_says_so_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chats.db");
+        let now = crate::time::now();
+        {
+            let db = Store::open(&path).unwrap();
+            db.append(3, &Event::User { text: "go".into(), from: Who::Person }, &now).unwrap();
+            db.append(3, &Event::Delta { parent: None, index: 0, piece: relay_chat::Piece::Text, text: "Half an ans".into() }, &now).unwrap();
+            db.ask(3, "r1", "agent").unwrap();
+            db.ask(3, "guardrail-9", "guardrail").unwrap();
+            db.set_live(3, true).unwrap();
+            // Killed here: nothing is closed.
+        }
+        for _ in 0..2 {
+            let db = Store::open(&path).unwrap();
+            let kinds: Vec<String> = db.page(3, None, None, GET_BUDGET).unwrap().events.iter().map(|e| e.event["t"].as_str().unwrap().to_string()).collect();
+            assert_eq!(kinds, ["user", "delta", "answered", "ended"], "what was being written stays, and the restart is said once");
+            // The guardrail's ask is the person's to answer still.
+            assert_eq!(db.kept(3).unwrap().unwrap().asks, 1);
+        }
+    }
+
+    #[test]
+    fn a_log_is_read_from_where_the_chat_left_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log.jsonl");
+        let record = |at: &str, kind: &str, content: Value| json!({"type": kind, "timestamp": at, "message": {"role": kind, "content": content}}).to_string();
+        let first = [
+            json!({"type": "api-request-blob", "message": {"content": "\"type\":\"user\" inside a blob is not a record"}}).to_string(),
+            record("2026-12-01T10:00:00.100Z", "user", json!("Rename the flag")),
+            record("2026-12-01T10:00:02.000Z", "assistant", json!([{"type": "text", "text": "Renamed."}])),
+        ].join("\n") + "\n";
+        std::fs::write(&path, &first).unwrap();
+        let (events, read_to) = logged(&path, 0, None).unwrap();
+        assert_eq!(events.iter().map(|(at, e)| (at.as_str(), e.clone())).collect::<Vec<_>>(), [
+            ("2026-12-01T10:00:00.100000000Z", Event::User { text: "Rename the flag".into(), from: Who::Person }),
+            ("2026-12-01T10:00:02.000000000Z", text("Renamed.")),
+        ]);
+        assert_eq!(read_to, first.len() as u64);
+        // A terminal adds a turn, and is still writing the next line.
+        let more = record("2026-12-01T11:00:00.000Z", "user", json!("And the docs")) + "\n" + "{\"type\":\"assistant\",\"timest";
+        std::fs::write(&path, format!("{first}{more}")).unwrap();
+        let (events, next) = logged(&path, read_to, Some("2026-12-01T10:00:02.000000000Z")).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(next as usize, first.len() + more.find('\n').unwrap() + 1, "the unfinished line is left for the next read");
+        // The same log under another name (a resume that forked): only what is newer is read.
+        let (again, _) = logged(&path, 0, Some("2026-12-01T10:00:02.000000000Z")).unwrap();
+        assert_eq!(again, events);
+    }
+}

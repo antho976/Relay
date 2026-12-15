@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 466,
+  "op_count": 471,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -6150,6 +6150,105 @@
       },
       "result": {
         "$ref": "#/$defs/ThreadAsk"
+      }
+    },
+    "chat.list": {
+      "summary": "Every agent session as a chat, most recently used first: Claude's, open or asleep, a terminal's included",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatListIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatListOut"
+      }
+    },
+    "chat.get": {
+      "summary": "One chat and its newest events (about 1 MiB), oldest first. A session Relay holds no events of is read from its provider's log first, and again when a terminal added to it",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatGetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatGetOut"
+      }
+    },
+    "chat.write": {
+      "summary": "Write in a chat. A running agent takes the words into its turn; a session with no agent gets one, resuming its conversation if it had one. Refused with chat.in_terminal while the session runs in a terminal",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.event",
+        "chat.changed",
+        "session.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatWriteIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatWriteOut"
+      }
+    },
+    "chat.stop": {
+      "summary": "Stop the turn under way in a chat. Its agent stays and takes the next message; one that does not stop within 5 s is closed, and the next message resumes it",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.event",
+        "chat.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatSessionIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatStopOut"
+      }
+    },
+    "chat.answer": {
+      "summary": "Answer what an agent asked before a call: yes runs it, no hands the agent the reason",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.event"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatAnswerIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
       }
     },
     "arbiter.summary": {
@@ -26019,6 +26118,274 @@
       "required": [
         "id",
         "approve"
+      ]
+    },
+    "ChatListIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only this project's."
+        }
+      }
+    },
+    "ChatListOut": {
+      "type": "object",
+      "properties": {
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatView"
+          }
+        }
+      },
+      "required": [
+        "chats"
+      ]
+    },
+    "ChatView": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The session's name: what every `chat.*` op takes."
+        },
+        "session_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "title": {
+          "type": "string",
+          "description": "The start of its first message; the session's intent or name before there is one."
+        },
+        "state": {
+          "type": "string",
+          "description": "`working` (a turn is under way), `idle` (its agent runs, the turn is over), `asleep` (no\nagent runs: the next `chat.write` resumes it), `terminal` (it runs in a terminal) or `new`\n(it never started)."
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "type": "string"
+        },
+        "worktree": {
+          "type": "string"
+        },
+        "last_seq": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The number of its last event; 0 when Relay holds none."
+        },
+        "preview": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The start of the last words in it."
+        },
+        "asks": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Asks waiting for the person."
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "session_id",
+        "project_id",
+        "title",
+        "state",
+        "branch",
+        "worktree",
+        "last_seq",
+        "asks",
+        "updated_at"
+      ]
+    },
+    "ChatGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "after": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only the events after this number, from the oldest on."
+        },
+        "before": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only the events before this number: the page before one already shown."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "ChatGetOut": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatView"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatEvent"
+          },
+          "description": "Oldest first, about 1 MiB of them at most: the newest, or with `after` the oldest after it."
+        },
+        "earlier": {
+          "type": "boolean",
+          "description": "Older events were left out: `before` the first number reads them."
+        },
+        "later": {
+          "type": "boolean",
+          "description": "Newer events were left out (only with `after`): `after` the last number reads them."
+        }
+      },
+      "required": [
+        "chat",
+        "events",
+        "earlier",
+        "later"
+      ]
+    },
+    "ChatEvent": {
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Rising within a chat, with gaps where partial events were dropped."
+        },
+        "at": {
+          "type": "string",
+          "description": "RFC 3339 UTC."
+        },
+        "event": {
+          "description": "A `relay_chat::Event`."
+        }
+      },
+      "required": [
+        "seq",
+        "at",
+        "event"
+      ]
+    },
+    "ChatWriteIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "text"
+      ]
+    },
+    "ChatWriteOut": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatView"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The number of the `user` event these words became."
+        }
+      },
+      "required": [
+        "chat",
+        "seq"
+      ]
+    },
+    "ChatSessionIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "ChatStopOut": {
+      "type": "object",
+      "properties": {
+        "stopped": {
+          "type": "boolean",
+          "description": "A turn was under way and was told to stop; its `done` event says when it has."
+        }
+      },
+      "required": [
+        "stopped"
+      ]
+    },
+    "ChatAnswerIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "ask": {
+          "type": "string",
+          "description": "The `ask` event's `id`. Only an ask whose `source` is `agent`: a `guardrail` one is\nanswered with `guardrail.confirm` or `guardrail.reject`."
+        },
+        "allow": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "With a no: what the agent is told, so it can do something else."
+        }
+      },
+      "required": [
+        "session",
+        "ask",
+        "allow"
       ]
     },
     "ArbiterSummary": {

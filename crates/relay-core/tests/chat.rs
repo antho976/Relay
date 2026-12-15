@@ -1,0 +1,322 @@
+//! `chat.*`: an agent session run as a stream (docs/V5.md, step 1). The agent here is a stand-in
+//! that replays what Claude Code 2.1.348 really wrote (`relay-chat`'s recording), waits where
+//! Claude waited for an answer, and keeps what it was started with and what it was sent.
+
+mod common;
+
+use common::{call, call_as, code, committed_repo, engine_with_project, ok, wait_until, wait_until_within};
+use relay_bus::{Actor, Event as BusEvent};
+use relay_chat::{CallState, Event, ItemKind, Screen};
+use relay_core::engine::Engine;
+use relay_core::{Instance, Store};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::broadcast::Receiver;
+
+const RECORDING: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../relay-chat/tests/stream-2.1.348.jsonl");
+
+/// Claude Code as far as a chat can tell. Told `job`, it replays the recording, stopping at the
+/// write it asked about until it is answered. Told `stall`, it writes the recording's first lines
+/// and then nothing, until it is interrupted; told `deaf` too, not even then. Anything else gets
+/// two words.
+const AGENT: &str = r#"#!/usr/bin/env python3
+import json, os, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+lines = open("RECORDING").read().splitlines()
+def keep(name, what):
+    with open(os.path.join(here, name), "a") as f:
+        f.write(json.dumps(what) + "\n")
+def say(line):
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
+def done(ok):
+    say(json.dumps({"type": "result", "subtype": "success" if ok else "error_during_execution", "is_error": not ok, "duration_ms": 5, "num_turns": 1}))
+keep("args.log", sys.argv[1:])
+while True:
+    raw = sys.stdin.readline()
+    if not raw:
+        break
+    heard = json.loads(raw)
+    keep("heard.log", heard)
+    if heard.get("type") != "user":
+        continue
+    text = heard["message"]["content"]
+    if "job" in text:
+        for line in lines:
+            say(line)
+            if json.loads(line).get("type") == "control_request":
+                keep("heard.log", json.loads(sys.stdin.readline()))
+    elif "stall" in text:
+        for line in lines[:24]:
+            say(line)
+        while True:
+            raw = sys.stdin.readline()
+            if not raw:
+                sys.exit(0)
+            keep("heard.log", json.loads(raw))
+            if "deaf" not in text:
+                break
+        done(False)
+    else:
+        say(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Two words."}]}, "parent_tool_use_id": None}))
+        done(True)
+"#;
+
+struct Fixture {
+    root: PathBuf,
+    _tmp: tempfile::TempDir,
+    engine: Arc<Engine>,
+    /// The chat's session.
+    name: String,
+    id: i64,
+    events: Receiver<BusEvent>,
+    /// Every `chat.event` of the session so far, as a window that listens would have them.
+    seen: Vec<(i64, String, Event)>,
+}
+
+fn fixture() -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    let (ws, agent) = (root.join("ws"), root.join("agent"));
+    let repo = ws.join("app");
+    committed_repo(&repo, &[("README.md", "hi\n")]);
+    std::fs::create_dir_all(&agent).unwrap();
+    let script = agent.join("claude");
+    std::fs::write(&script, AGENT.replace("RECORDING", RECORDING)).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let engine = engine_with_project(&root, &ws, &repo);
+    ok(&engine, "settings.set", json!({"path": "providers.claude.path", "value": script}));
+    let session = ok(&engine, "session.create", json!({"project_id": 1, "provider": "claude"}));
+    let events = engine.subscribe();
+    Fixture { root, _tmp: tmp, name: session["name"].as_str().unwrap().into(), id: session["id"].as_i64().unwrap(), engine, events, seen: Vec::new() }
+}
+
+impl Fixture {
+    fn write(&self, text: &str) -> Value {
+        ok(&self.engine, "chat.write", json!({"session": self.name, "text": text}))
+    }
+    fn get(&self) -> Value {
+        ok(&self.engine, "chat.get", json!({"session": self.name}))
+    }
+    fn state(&self) -> String {
+        let chats = ok(&self.engine, "chat.list", json!({}));
+        chats["chats"].as_array().unwrap().iter().find(|c| c["session"] == self.name.as_str()).expect("the session is listed as a chat")["state"].as_str().unwrap().into()
+    }
+    fn session(&self) -> Value {
+        ok(&self.engine, "session.get", json!({"session": self.name}))
+    }
+    /// What the stand-in kept in `file`, a value a line.
+    fn kept(&self, file: &str) -> Vec<Value> {
+        std::fs::read_to_string(self.root.join("agent").join(file)).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+    /// Take in the chat's events sent so far.
+    fn listen(&mut self) {
+        while let Ok(event) = self.events.try_recv() {
+            if event.ev == "chat.event" && event.payload["session_id"] == self.id {
+                let p = &event.payload;
+                assert_eq!(p["session"], self.name.as_str());
+                self.seen.push((p["seq"].as_i64().unwrap(), p["at"].as_str().unwrap().into(), serde_json::from_value(p["event"].clone()).expect("an event a window can read")));
+            }
+        }
+    }
+    fn wait_for(&mut self, what: &str, mut found: impl FnMut(&Event) -> bool) {
+        wait_until(what, || {
+            self.listen();
+            self.seen.iter().any(|(_, _, event)| found(event))
+        });
+    }
+    fn wait_state(&self, state: &str) {
+        wait_until(&format!("the chat to be {state}"), || self.state() == state);
+    }
+    /// The chat as a window that listened from the start shows it.
+    fn shown(&mut self) -> Screen {
+        self.listen();
+        Screen::of(self.seen.iter().map(|(seq, at, event)| (*seq, at.as_str(), event)))
+    }
+}
+
+/// The chat as a window that opens now reads it.
+fn read(page: &Value) -> Screen {
+    let events: Vec<(i64, String, Event)> = page["events"].as_array().unwrap().iter()
+        .map(|e| (e["seq"].as_i64().unwrap(), e["at"].as_str().unwrap().to_string(), serde_json::from_value(e["event"].clone()).unwrap())).collect();
+    Screen::of(events.iter().map(|(seq, at, event)| (*seq, at.as_str(), event)))
+}
+
+fn kinds(page: &Value) -> Vec<&str> {
+    page["events"].as_array().unwrap().iter().map(|e| e["event"]["t"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn a_job_runs_as_a_chat_and_reads_back_as_it_was_shown() {
+    let mut f = fixture();
+    assert_eq!(f.state(), "new");
+    assert_eq!(code(call(&f.engine, "chat.write", json!({"session": f.name, "text": "  "}))), "chat.text");
+    // The person's alone: an agent neither reads another's chat nor writes into one.
+    assert_eq!(code(call_as(&f.engine, Actor::agent(&f.name), "chat.get", json!({"session": f.name}))), "actor.allowlist");
+
+    let written = f.write("Do the job\nand say when it is done");
+    assert_eq!((written["seq"].as_i64(), written["chat"]["state"].as_str(), written["chat"]["title"].as_str()), (Some(1), Some("working"), Some("Do the job")));
+    let session = f.session();
+    assert_eq!(session["state"], "running", "the session runs, as one in a terminal would");
+    let pid = session["pid"].as_i64().unwrap();
+
+    // Claude asks before it writes the file: the turn waits on the person, in the chat.
+    f.wait_for("Claude's ask", |event| matches!(event, Event::Ask { .. }));
+    let page = f.get();
+    assert_eq!(page["chat"]["asks"], 1);
+    let waiting = read(&page);
+    let ask = waiting.asks().next().expect("an ask waiting");
+    let ItemKind::Ask { id: ask, tool, .. } = &ask.kind else { unreachable!() };
+    assert_eq!(tool.as_deref(), Some("Write"));
+    assert!(waiting.doing().is_some_and(|doing| doing.asking), "{:?}", waiting.doing());
+    assert_eq!(code(call(&f.engine, "chat.answer", json!({"session": f.name, "ask": "nope", "allow": true}))), "chat.ask_unknown");
+    ok(&f.engine, "chat.answer", json!({"session": f.name, "ask": ask, "allow": true}));
+    assert_eq!(code(call(&f.engine, "chat.answer", json!({"session": f.name, "ask": ask, "allow": true}))), "chat.ask_unknown", "answered once");
+
+    f.wait_state("idle");
+    let shown = f.shown();
+    let page = f.get();
+    assert_eq!(read(&page), shown, "a window that opens now shows what one that listened did");
+    assert!(!shown.working && shown.asks().next().is_none());
+    assert!(shown.items.iter().all(|item| !matches!(&item.kind, ItemKind::Call { state: CallState::Writing | CallState::Running | CallState::Asking | CallState::Cut, .. })), "every call ended");
+    assert!(!kinds(&page).iter().any(|kind| matches!(*kind, "open" | "delta" | "thinking")), "a finished block took its pieces' place: {:?}", kinds(&page));
+    assert_eq!((page["earlier"].as_bool(), page["chat"]["asks"].as_u64()), (Some(false), Some(0)));
+    assert!(page["chat"]["preview"].as_str().is_some_and(|preview| !preview.is_empty()));
+
+    // What Claude was started with, and what it was sent.
+    let args = &f.kept("args.log")[0];
+    let args: Vec<&str> = args.as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+    assert_eq!(args[..3], ["-p", "--input-format", "stream-json"], "{args:?}");
+    assert!(args.windows(2).any(|pair| pair == ["--permission-prompt-tool", "stdio"]) && args.windows(2).any(|pair| pair == ["--name", f.name.as_str()]), "{args:?}");
+    assert!(args.contains(&"--mcp-config") && args.contains(&"--settings"), "the session's own launch: {args:?}");
+    let heard = f.kept("heard.log");
+    assert_eq!(heard[0]["message"]["content"], "Do the job\nand say when it is done");
+    let answer = &heard[1]["response"];
+    assert_eq!((answer["request_id"].as_str(), answer["response"]["behavior"].as_str()), (Some(ask.as_str()), Some("allow")));
+    assert_eq!(answer["response"]["updatedInput"]["file_path"], "/work/note.txt", "allowed as Claude asked it");
+    // Claude's own name for the conversation is the session's: what a later start resumes.
+    assert_eq!(f.session()["provider_ref"], "00000000-0000-4000-8000-000000000001");
+
+    // The next message goes to the same agent, and a later page starts where the last ended.
+    let last = page["chat"]["last_seq"].as_i64().unwrap();
+    f.write("And again");
+    f.wait_for("its answer", |event| matches!(event, Event::Text { text, .. } if text == "Two words."));
+    f.wait_state("idle");
+    assert_eq!(f.session()["pid"], pid);
+    let more = ok(&f.engine, "chat.get", json!({"session": f.name, "after": last}));
+    assert_eq!(kinds(&more), ["user", "text", "done"]);
+
+    // Parked, its agent is closed and the chat says so; the next message resumes the conversation.
+    ok(&f.engine, "session.park", json!({"session": f.name}));
+    f.wait_for("the close said", |event| matches!(event, Event::Ended { why, .. } if why == "closed"));
+    assert_eq!((f.state().as_str(), f.session()["state"].as_str()), ("asleep", Some("parked")));
+    f.write("One more");
+    f.wait_state("idle");
+    let args = f.kept("args.log");
+    assert_eq!(args.len(), 2);
+    assert!(args[1].as_array().unwrap().windows(2).any(|pair| pair[0] == "--resume" && pair[1] == "00000000-0000-4000-8000-000000000001"), "{}", args[1]);
+    assert_ne!(f.session()["pid"], pid);
+    assert_eq!(read(&f.get()), f.shown());
+    // Closed, the agent is gone before its checkout is.
+    let (pid, worktree) = (f.session()["pid"].as_i64().unwrap(), f.session()["worktree"].as_str().unwrap().to_string());
+    ok(&f.engine, "session.close", json!({"session": f.name, "discard_changes": true}));
+    assert!(!Path::new(&worktree).exists() && !std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z ")), "the agent outlived its checkout");
+    assert_eq!(code(call(&f.engine, "chat.get", json!({"session": f.name}))), "session.not_found");
+}
+
+#[test]
+fn a_turn_is_stopped_and_an_agent_that_will_not_stop_is_ended() {
+    let mut f = fixture();
+    assert_eq!(ok(&f.engine, "chat.stop", json!({"session": f.name}))["stopped"], false);
+    f.write("stall here");
+    f.wait_for("the reply under way", |event| event.partial());
+    assert_eq!(f.state(), "working");
+    assert_eq!(ok(&f.engine, "chat.stop", json!({"session": f.name}))["stopped"], true);
+    f.wait_state("idle");
+    assert_eq!(f.kept("heard.log")[1]["request"]["subtype"], "interrupt");
+    let stopped = f.shown();
+    assert_eq!(read(&f.get()), stopped);
+    assert!(stopped.items.iter().any(|item| matches!(item.kind, ItemKind::Done { ok: false, .. })), "the turn ended, cut");
+    assert_eq!(ok(&f.engine, "chat.stop", json!({"session": f.name}))["stopped"], false, "nothing left to stop");
+
+    // One that never answers the stop is killed, and its session reads exited, to be resumed.
+    f.write("stall, deaf");
+    wait_until("the second turn", || f.state() == "working");
+    ok(&f.engine, "chat.stop", json!({"session": f.name}));
+    wait_until_within("the agent ended", Duration::from_secs(20), || f.session()["state"] == "exited");
+    f.wait_for("the end said", |event| matches!(event, Event::Ended { why, .. } if why == "exited"));
+    assert_eq!(f.state(), "asleep");
+    assert_eq!(read(&f.get()), f.shown());
+    f.write("still there?");
+    f.wait_for("an answer from a new agent", |event| matches!(event, Event::Text { text, .. } if text == "Two words."));
+}
+
+#[test]
+fn what_was_shown_is_there_when_the_engine_comes_back() {
+    let mut f = fixture();
+    f.write("stall here");
+    // One call finished and the next half written: the second's input is on screen in pieces.
+    wait_until("half a call on screen", || {
+        f.shown().items.iter().any(|item| matches!(&item.kind, ItemKind::Call { state: CallState::Writing, writing, .. } if !writing.is_empty()))
+    });
+    let pid = f.session()["pid"].as_i64().unwrap();
+    f.engine.shutdown();
+    let before = f.shown();
+    assert!(before.items.iter().any(|item| matches!(&item.kind, ItemKind::Call { state: CallState::Cut, writing, .. } if !writing.is_empty())),
+        "half a call was on screen, and stays: {:?}", before.items);
+    wait_until("the agent gone with the engine", || !Path::new(&format!("/proc/{pid}")).exists());
+    let Fixture { engine, events, root, name, .. } = f;
+    drop(events);
+    drop(engine);
+
+    let engine = Engine::new(Instance::Test, Store::open(&root.join("store/store.db"), false).unwrap());
+    let page = ok(&engine, "chat.get", json!({"session": name}));
+    assert_eq!((page["chat"]["state"].as_str(), kinds(&page).last().copied()), (Some("asleep"), Some("ended")));
+    assert_eq!(page["events"].as_array().unwrap().last().unwrap()["event"]["why"], "restart");
+    assert_eq!(kinds(&page).iter().filter(|kind| **kind == "ended").count(), 1, "said once");
+    assert_eq!(read(&page), before, "what the window showed when the engine stopped is what the file holds");
+    assert_eq!(ok(&engine, "session.get", json!({"session": name}))["state"], "restorable");
+
+    // And the chat carries on.
+    ok(&engine, "chat.write", json!({"session": name, "text": "carry on"}));
+    wait_until("the answer", || kinds(&ok(&engine, "chat.get", json!({"session": name}))).last() == Some(&"done"));
+    engine.shutdown();
+}
+
+#[test]
+fn an_exception_an_agent_asks_relay_for_shows_in_its_chat() {
+    let mut f = fixture();
+    f.write("hello");
+    f.wait_state("idle");
+    let asked = common::ok_as(&f.engine, Actor::agent(&f.name), "guardrail.request", json!({
+        "kind": "command", "value": "git push --force origin main", "reason": "the branch was rebased",
+    }));
+    let request = asked["request"]["id"].as_i64().unwrap();
+    f.wait_for("the guardrail's ask", |event| matches!(event, Event::Ask { source, title, .. } if source == "guardrail" && title == "git push --force origin main"));
+    assert_eq!(f.get()["chat"]["asks"], 1);
+    // It is the guardrail's to answer, by the person: not an ask Claude waits on.
+    let ask = format!("guardrail-{request}");
+    assert_eq!(code(call(&f.engine, "chat.answer", json!({"session": f.name, "ask": ask, "allow": true}))), "chat.ask_unknown");
+    ok(&f.engine, "guardrail.reject", json!({"hold_id": request, "reason": "not on main"}));
+    f.wait_for("the answer", |event| matches!(event, Event::Answered { id, allow: false, reason } if *id == ask && reason.as_deref() == Some("not on main")));
+    let page = f.get();
+    assert_eq!(page["chat"]["asks"], 0);
+    assert_eq!(read(&page), f.shown());
+}
+
+#[test]
+fn a_session_in_a_terminal_is_not_also_a_chat() {
+    let f = fixture();
+    ok(&f.engine, "session.spawn", json!({"session": f.name}));
+    assert_eq!(f.state(), "terminal");
+    let refused = common::refused(call(&f.engine, "chat.write", json!({"session": f.name, "text": "hello"})));
+    assert_eq!(refused.code, "chat.in_terminal");
+    assert!(refused.hint.is_some_and(|hint| hint.contains("session.park")));
+    ok(&f.engine, "session.park", json!({"session": f.name}));
+    f.write("hello");
+    f.wait_state("idle");
+    assert!(f.kept("args.log").last().unwrap().as_array().unwrap().iter().any(|arg| arg == "-p"));
+}
