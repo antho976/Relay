@@ -1,0 +1,121 @@
+# Chats
+
+Step 1 of v5 (`docs/V5.md`): an agent session run as a chat. The code is `crates/relay-chat` (the
+events, how they are read, what a screen shows of them; no engine in it), `relay-core`'s `chat.rs`
+(the store and the agents) and `handlers/chat.rs` (the ops).
+
+## What a chat is
+
+A chat is a session: the same row, checkout, branch, token, hooks, brief, guardrails and Relay
+tools. What differs is how its agent runs. In a terminal Claude Code draws a screen in a PTY; as a
+chat it is started with `-p` and JSON lines both ways, and the engine holds its pipes. So everything
+that is true of a session stays true of a chat (`session.park`, `session.close`, peers, mail, device
+and machine turns), and a session moves between the two: one never runs in both at once, and each
+start resumes Claude's own conversation whichever ran last.
+
+The stream's extra arguments, before the session's usual ones:
+
+```
+-p --input-format stream-json --output-format stream-json --verbose
+--include-partial-messages --permission-prompt-tool stdio
+```
+
+No permission mode is passed: the person's own Claude settings decide what is asked, as in a
+terminal, and whatever is asked arrives as a card instead of being refused.
+
+## The ops
+
+All five are the person's alone. An agent neither reads another's chat nor writes into one, and
+`chat.*` events are left out of what agents are sent.
+
+| Op | Does |
+|---|---|
+| `chat.list` | Every Claude session not closed, as a chat: `working`, `idle`, `asleep` (no agent runs; a message starts one), `terminal` (it runs in a terminal) or `new`. |
+| `chat.get` | A page of events, newest that fit about 1 MiB; `before` pages back, `after` gives what came since a number. |
+| `chat.write` | Stores the words and hands them to the agent, starting or resuming it first when none runs. This is start, write and carry on. |
+| `chat.stop` | Interrupts the turn. The agent stays; one that has not stopped in 5 s is killed and its session reads `exited`. |
+| `chat.answer` | Yes or no to what Claude asked before a call. |
+
+`chat.send`, the phone's older op, reaches a chat's agent the same way it types into a terminal.
+
+A message written while a turn runs is folded into that turn by Claude Code: one `result` ends
+both. So `working` is not counted per message. It turns on with the person's message or the
+agent's own first line, and off at `result`.
+
+## Events
+
+`relay_chat::Event` is the whole vocabulary: `user`, `started`, `open`/`delta`/`thinking` (a block
+as it is written), `text`/`thought`/`call` (a block finished), `output`, `helper`, `ask`,
+`answered`, `limit`, `done`, `ended`, `note`. `Reader::read` turns a line of the stream into
+events; `Reader::logged` does the same for a record of Claude Code's session log.
+`relay_chat::Screen` is what a window draws from them, and `Screen::doing` is the line that says
+what is happening, on what and since when.
+
+Each event is stored, then sent as `chat.event {session, session_id, seq, at, event}`. `seq` counts
+from 1 per chat. `chat.changed {chat}` follows a change of state.
+
+## What is kept
+
+`chats.db`, beside the store and behind its own mutex, as `threads.db` is: reading a chat never
+waits on a request, and nothing here runs with the store's lock held except the short insert of the
+person's own message. WAL with `synchronous = NORMAL`: a commit survives the engine being killed
+without a disk flush per delta. Text is passed through `redact` before it is stored or sent.
+
+Partial events are kept until the block they belong to is finished, then deleted, since the
+finished block holds the same words. A reply that was cut keeps its pieces: they were on screen.
+The rule that makes this safe is in `Screen`: a finished block replaces what was being written
+under the same agent and goes last, so a screen drawn from the kept events equals the one drawn
+from all of them. `relay-chat`'s tests cut the recorded stream at every event to hold that.
+
+## How a chat ends
+
+| What | The chat says | The session reads |
+|---|---|---|
+| A turn ends | `done` | as it was |
+| Park, close, removal | `ended` `closed` | `parked`, `closed` |
+| The agent leaves by itself, or ignores a stop | `ended` `exited`, with its last error line | `exited` |
+| The engine stops | `ended` `restart` | `restorable` |
+| The engine is killed | `ended` `restart`, written when `chats.db` is next opened | `restorable` (recovery) |
+
+Asks nobody answered are answered no at each of these. A killed engine's agent is ended by
+recovery, which already ends every process that carries the instance's session variables.
+
+## Asks
+
+Two kinds show as cards, told apart by `source`:
+
+- `agent`: Claude asks before a call (`can_use_tool` on its stream). The turn waits as long as the
+  person takes. `chat.answer` allows it as asked or denies it with the reason, which Claude reads.
+- `guardrail`: the agent asked Relay for an exception (`guardrail.request`). The card mirrors the
+  guardrail's own hold, and the person answers with `guardrail.confirm` or `guardrail.reject` as
+  before; the answer closes the card.
+
+## Sessions that ran in a terminal
+
+`chat.get` and `chat.write` first read into the chat what the session's Claude log holds and the
+chat does not: all of it for a session that only ever ran in a terminal, and what a terminal added
+since for one that was a chat in between. Records no newer than the chat's last event are skipped,
+and the position reached is kept, so nothing is read twice. Only the person's words, the agent's
+blocks, call results and compactions are read; the megabytes of other records in a log are skipped
+before they are parsed.
+
+## Tests
+
+- `crates/relay-chat/tests/stream.rs`: a stream Claude Code 2.1.348 really wrote. When a new Claude
+  Code changes its stream, record it again and this says what moved.
+- `crates/relay-core/tests/chat.rs`: the engine with a stand-in agent that replays that recording:
+  a job with an ask, stop, an agent that ignores stop, a clean engine stop, a guardrail's ask, a
+  session in a terminal. `tests/transcript.rs` reads a log as a chat.
+- `cargo run -p relay-core --example chat_job`: the step's bar, with the real Claude Code (a few
+  Haiku turns, on an engine, store and repository of its own). It starts a job, kills the engine
+  with `SIGKILL` in the middle of a reply, starts a second engine on the same store, and checks
+  that a window open through the kill and one opened after show the same; then carries the job on,
+  has a guardrail's ask answered from the chat, and carries a terminal session on as a chat.
+
+## Left for later steps
+
+- The pre-tool hook still gives up after 20 s and blocks. Holding a call until the person answers
+  belongs with what agents get (step 4).
+- An idle agent is never closed for being idle: doing so would end commands it left running.
+- Local models (step 6) will write the same events; nothing here is Claude's except `Reader` and
+  the arguments.
