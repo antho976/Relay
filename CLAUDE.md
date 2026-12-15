@@ -25,6 +25,16 @@ The full list in `README.md` is for a developer machine with GTK.
 own `Cargo.lock`, so root can build it alone: check it with
 `cargo test --locked --manifest-path crates/relay-key-proxy/Cargo.toml` (and the same for clippy).
 
+## The check before a push
+
+An agent's `git push` (and `relay submit`) first runs the project's check, which for this
+repository is the two commands above and the native client's clippy. Two things let a push go
+without it (`crates/relay-core/src/check.rs`): it changes only paths `.relay-check-skip` lists,
+the apps with their own build and CI (Avex, Leaf, Relay Code, Tally); or the check already passed
+on exactly the files being sent. A crate of the root workspace that starts reading a file under
+a listed path must bring that path back in the list with `!`; a test in `check.rs` fails until it
+does.
+
 ## The phone app: `apps/relay-android`
 
 Relay's Android app (Kotlin, Compose, Room, Gradle; `docs/ANDROID.md`), independent of Cargo.

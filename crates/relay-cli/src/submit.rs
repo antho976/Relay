@@ -60,7 +60,9 @@ async fn land(instance: Instance, actor_override: Option<&str>, here: &Path, bra
         let commits = git(here, &["rev-list", "--count", &format!("{from}..{to}")])?;
         eprintln!("relay submit: {commits} commit(s){} {base}; checking and pushing", if before == to { " ahead of" } else { " rebased onto" });
         if !hooked(here) {
-            if let Some(failed) = checked(instance, actor_override, here, &from, &to).await? { return Ok(failed); }
+            // What the hook would be handed: the commit sent, and what the branch holds now.
+            let refs = format!("HEAD {to} refs/heads/{branch} {from}\n");
+            if let Some(failed) = checked(instance, actor_override, here, &refs).await? { return Ok(failed); }
         }
         match push(here, branch)? {
             Pushed::Yes => break (from, to),
@@ -148,7 +150,7 @@ fn relays_hook(here: &Path) -> bool {
 }
 
 /// Run the project's check here: the exit code when it fails.
-async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path, from: &str, to: &str) -> Result<Option<u8>> {
+async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path, refs: &str) -> Result<Option<u8>> {
     let command = match push_check(instance, actor_override, here).await {
         Ok(Some(command)) => command,
         Ok(None) => return Ok(None),
@@ -157,9 +159,21 @@ async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path, 
             return Ok(None);
         }
     };
-    let changed = relay_core::check::changed_between(from, to, here);
-    let status = relay_core::check::check_command_for(&command, here, changed.as_deref()).stdout(Stdio::inherit()).status().with_context(|| format!("running `{command}`"))?;
-    if status.success() { return Ok(None); }
+    let changed = relay_core::check::changed_files(refs, here);
+    let changed = changed.as_deref();
+    if let Some(why) = relay_core::check::unaffected(here, changed) {
+        eprintln!("relay submit: not checked: {why}");
+        return Ok(None);
+    }
+    if let Some(when) = relay_core::check::passed_before(here, refs, &command, changed) {
+        eprintln!("relay submit: `{command}` passed on these files {when}");
+        return Ok(None);
+    }
+    let status = relay_core::check::check_command_for(&command, here, changed).stdout(Stdio::inherit()).status().with_context(|| format!("running `{command}`"))?;
+    if status.success() {
+        relay_core::check::remember_pass(here, refs, &command, changed);
+        return Ok(None);
+    }
     eprintln!("relay submit: `{command}` failed; nothing was pushed.");
     Ok(Some(1))
 }

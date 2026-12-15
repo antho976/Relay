@@ -853,7 +853,8 @@ const CHECK_TAIL_LINES: usize = 80;
 
 /// `guardrails.check_on_push` (check.rs): run the project's check in the pushing worktree and
 /// refuse the push when it fails. Its output is shown only on failure, so a passing push costs
-/// the agent one line. Anything that stops the check from being found — no engine, a checkout
+/// the agent one line. A push that changes nothing the check reads, or whose files already
+/// passed it, is not checked again (check.rs). Anything that stops the check from being found — no engine, a checkout
 /// that is not a Relay project, a project with nothing to run — lets the push through with a
 /// note: this is a check the agent is meant to pass, not a fence, and GitHub's required checks
 /// are the fence.
@@ -872,15 +873,25 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
             return Ok(0);
         }
     };
+    let changed = relay_core::check::changed_files(&refs, &worktree);
+    let changed = changed.as_deref();
+    if let Some(why) = relay_core::check::unaffected(&worktree, changed) {
+        eprintln!("relay: not checked: {why}; pushing.");
+        return Ok(0);
+    }
+    if let Some(when) = relay_core::check::passed_before(&worktree, &refs, &command, changed) {
+        eprintln!("relay: `{command}` passed on these files {when}; pushing.");
+        return Ok(0);
+    }
     let started = std::time::Instant::now();
     // Said at once: a check can take minutes, and a silent push looks like one that hangs.
     eprintln!("relay: running `{command}` before the push; its output is shown if it fails");
-    let changed = relay_core::check::changed_files(&refs, &worktree);
-    let ran = relay_core::check::check_command_for(&command, &worktree, changed.as_deref())
+    let ran = relay_core::check::check_command_for(&command, &worktree, changed)
         .output()
         .with_context(|| format!("running `{command}`"))?;
     let seconds = started.elapsed().as_secs();
     if ran.status.success() {
+        relay_core::check::remember_pass(&worktree, &refs, &command, changed);
         eprintln!("relay: `{command}` passed in {seconds}s; pushing.");
         return Ok(0);
     }

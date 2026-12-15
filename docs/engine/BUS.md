@@ -1683,7 +1683,7 @@ interface GuardrailConfig {
   denied_commands: string[];   /* matched against parsed argv, never a raw substring */
   allowed_write_roots: string[]; /* absolute (a relative or ~ entry fails the config); the process temp dir is always allowed too */
   agent_builds: boolean;  /* default false: an agent's integration build waits for a person */
-  check_on_push: boolean; /* default true: an agent's `git push` first runs the project's build_cmd (else the detected tests) and is refused when it fails; a person's push never runs it. The command finds in $RELAY_CHANGED_FILES a file naming each path the push changes, one per line, so it can leave out what they do not need; unset when git cannot say, and then it should run everything */
+  check_on_push: boolean; /* default true: an agent's `git push` first runs the project's build_cmd (else the detected tests) and is refused when it fails; a person's push never runs it. Not run when the push changes only paths the checkout's `.relay-check-skip` lists, or when it already passed on exactly the files sent, told of the same changes (check.rs). The command finds in $RELAY_CHANGED_FILES a file naming each path the push changes, one per line, so it can leave out what they do not need; unset when git cannot say, and then it should run everything */
   roles: { builder: string[]; reviewer: string[]; docs: string[] };
 }
 interface AuditRow { id; ts; req_id; parent_req: string | null; actor; on_behalf_of: Actor | null;
