@@ -873,6 +873,7 @@ fn initial_scrollback(conn: &Connection, engine: &Engine, row: &Row_, kind: Laun
 /// the engine was started from inside a session, so nothing run in it acts on the bus as one.
 const AGENT_ENV: &[&str] = &[
     "RELAY_SESSION", "RELAY_TOKEN", "RELAY_INSTANCE", "RELAY_PROJECT", "RELAY_WORKTREE", "RELAY_BRIEF", "RELAY_BIN", "RELAY_STORE",
+    "RELAY_SHARED",
 ];
 
 /// What a shell does not inherit from the engine: [`AGENT_ENV`], every other `RELAY_` variable
@@ -1018,7 +1019,10 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
     // (its sources, Remotion's types) is there to read as well (D167).
     let videos = engine.store.videos_dir();
     let asks = engine.store.asks_dir();
-    let mut reads = vec![assets.as_path(), asks.as_path()];
+    // The project's shared files (D175), made now so the provider may be pointed at it.
+    let shared = crate::handlers::shared::dir_of(Path::new(&project_path));
+    let _ = std::fs::create_dir_all(&shared);
+    let mut reads = vec![assets.as_path(), asks.as_path(), shared.as_path()];
     if write_roots.iter().any(|root| root.starts_with(&videos)) {
         reads.push(videos.as_path());
     }
@@ -1077,6 +1081,7 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
                 "RELAY_STORE".into(),
                 engine.store.path().display().to_string(),
             ),
+            ("RELAY_SHARED".into(), shared.display().to_string()),
         ],
         // Claude takes a key from these before anything else, and its tools inherit them: one
         // exported where Relay started would reach every agent's shell and override the

@@ -130,7 +130,9 @@ several steps, `machine.turns` shows who runs and who waits, and nothing new sta
 plays a game. To put finished work on a branch others share, commit it and run `$RELAY_BIN submit \
 <branch>` in the background instead of `git push`: it waits its turn, rebases onto the branch as it is now, \
 runs the project's check, pushes, and tells the sessions whose files changed; a conflict is named and \
-left to you. A new \
+left to you. A big file other sessions need (a built map, a model, a render) goes in the project's \
+shared folder, `$RELAY_SHARED`, with `shared.put {path, note}`, which records who, when and from which \
+commit; read others' there, and `shared.list` says whose each is. A new \
 worktree's `target/` arrives as a copy of the project's prebuilt dependencies: a first `cargo` \
 command may wait a few seconds for it, or be refused with `build.seeding` while Relay builds them \
 once for every new session — `bus.wait` on `build.seed.ready`, then retry. When a guardrail refuses something you cannot progress without, do not work around \
@@ -217,7 +219,7 @@ pub fn codex_notify_config(relay: &Path) -> String {
 /// The variables a Relay launch adds to the agent's environment (see `prepare_launch`).
 const RELAY_LAUNCH_ENV: &[&str] = &[
     "RELAY_SESSION", "RELAY_TOKEN", "RELAY_INSTANCE", "RELAY_PROJECT", "RELAY_WORKTREE",
-    "RELAY_BRIEF", "RELAY_BIN", "RELAY_STORE",
+    "RELAY_BRIEF", "RELAY_BIN", "RELAY_STORE", "RELAY_SHARED",
 ];
 
 /// `--config` overrides that register one plugin MCP server with Codex, which takes no MCP

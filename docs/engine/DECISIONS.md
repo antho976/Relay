@@ -1182,3 +1182,11 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   it for the session would start an editor nobody watches, on a machine still short of memory. A session
   whose agent was ended keeps its jobs' turns while their processes live, and those that went with it
   are told: before, its exit dropped every turn and the very case this is for went unseen.
+- **D175 Big files are shared through one folder that says whose they are.** A built map or a render too
+  large for git was passed between checkouts by path, in a message, and nobody could tell which commit
+  it came from or whether its owner had finished with it. `.relay/shared/` in the main checkout is on disk
+  (not in `/tmp`, which is memory on many machines), is ignored by git already and outlives a session's
+  checkout. It is a copy and not a link, so a file changed later in its own checkout does not change under
+  those reading it. The record is made where the file goes in, so the folder is no write root, and a name
+  stays its maker's: another session shares under another name. The listing reads the folder and not the
+  table, so a file a person dropped in is there too, marked as nobody's.

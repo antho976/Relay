@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 39;
+pub const SCHEMA_VERSION: i64 = 40;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -622,6 +622,24 @@ pub const MIGRATIONS: &[&str] = &[
     CREATE INDEX asks_state ON asks(state, created_at);
     CREATE INDEX asks_project ON asks(project_id);
     CREATE INDEX asks_session ON asks(session_id, state);
+    "#,
+    // v40 - big files every checkout of a project sees (shared.*): who put each in the project's
+    // shared folder, when, and from which commit. The files are in `.relay/shared/` of the
+    // project's main checkout; a row whose file went is dropped when listed.
+    r#"
+    CREATE TABLE shared_files (
+      id INTEGER PRIMARY KEY,
+      project_id INTEGER NOT NULL REFERENCES projects(id),
+      name TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      session_id INTEGER,
+      session TEXT,
+      commit_sha TEXT,
+      branch TEXT,
+      note TEXT,
+      made_at TEXT NOT NULL,
+      UNIQUE(project_id, name)
+    );
     "#,
 ];
 

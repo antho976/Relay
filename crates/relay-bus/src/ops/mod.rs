@@ -44,6 +44,7 @@ pub mod git;
 pub mod file;
 pub mod device;
 pub mod ask;
+pub mod shared;
 pub mod machine;
 pub mod provider;
 pub mod notify;
@@ -76,6 +77,7 @@ pub fn all() -> Vec<crate::registry::OpEntry> {
     v.extend(file::entries());
     v.extend(device::entries());
     v.extend(ask::entries());
+    v.extend(shared::entries());
     v.extend(machine::entries());
     v.extend(provider::entries());
     v.extend(notify::entries());

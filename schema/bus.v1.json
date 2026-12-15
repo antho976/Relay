@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 463,
+  "op_count": 466,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -4088,6 +4088,64 @@
       },
       "result": {
         "$ref": "#/$defs/AskWaitingOut"
+      }
+    },
+    "shared.put": {
+      "summary": "Copy a big file into the project's shared folder ($RELAY_SHARED), every checkout sees it, recorded with who, when and from which commit",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "shared.changed"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/SharedPutIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SharedFile"
+      }
+    },
+    "shared.list": {
+      "summary": "The project's shared files: who put each there, when, and from which commit",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/SharedListIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SharedListOut"
+      }
+    },
+    "shared.remove": {
+      "summary": "Remove a shared file: the session that put it there, or the person",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "shared.changed"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/SharedRemoveIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
       }
     },
     "machine.turns": {
@@ -20074,6 +20132,149 @@
         "session",
         "project_id",
         "since"
+      ]
+    },
+    "SharedPutIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "path": {
+          "type": "string",
+          "description": "The file to share: absolute, or from your checkout. A copy goes in; yours stays."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Its name in the shared folder (default: the file's name); folders with `/`."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is and how it was made, in a line."
+        },
+        "replace": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Replace a file of that name you put there before. Another session's is never replaced."
+        }
+      },
+      "required": [
+        "project_id",
+        "path"
+      ]
+    },
+    "SharedFile": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its path in the shared folder, such as `maps/Area1.umap`."
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "made_by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The session that put it there; absent for the person, or a file Relay did not see arrive."
+        },
+        "made_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The commit its checkout was at, and the branch."
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recorded": {
+          "type": "boolean",
+          "description": "False for a file someone put in the folder by hand: nobody knows its maker."
+        }
+      },
+      "required": [
+        "name",
+        "size",
+        "recorded"
+      ]
+    },
+    "SharedListIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "SharedListOut": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "The folder itself, absolute."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SharedFile"
+          }
+        }
+      },
+      "required": [
+        "dir",
+        "files"
+      ]
+    },
+    "SharedRemoveIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "name"
       ]
     },
     "MachineTurnsOut": {

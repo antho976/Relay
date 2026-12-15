@@ -560,6 +560,7 @@ relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns
 | `RELAY_PROJECT` | default `project_id` for project-scoped ops; else resolved from cwd's repo root via `project.list`, else error `bus.project_required` |
 | `RELAY_ACTOR` | override actor (`user`/`test`); ignored if `RELAY_SESSION` is set unless `--actor` is passed explicitly |
 | `RELAY_BRIEF` | worktree-relative path of this session's brief; the role instruction points at it |
+| `RELAY_SHARED` | the project's shared folder (§10.24), the same for every session |
 | `RELAY_WORKTREE` | this session's worktree; also the default tree for `git.*` / `file.*` when the payload omits `worktree` (§9.1, D111) |
 | `RELAY_MCP_OPS` | deliberate override of the MCP tool selection: op names or `namespace.*`, comma-separated (§6.4) |
 
@@ -1537,6 +1538,22 @@ is), so the agent may render over its own. Each note of a review comes back with
 up to three pictures an agent can open: the very frame the person stopped on with their drawing on it,
 and half a second before and after. Answered ones go after 30 days. Events: `ask.changed`
 (`{ ask_id, session, project_id, state }`) and `ask.answered`.
+
+### 10.24 shared
+
+Big files every checkout of a project sees (D175), in `.relay/shared/` of its main checkout: git ignores
+it, and every session has it as `$RELAY_SHARED`. Sessions read there directly and put files there with
+`shared.put`, since it is in no root they may write to.
+
+| op | attrs | payload → result |
+|---|---|---|
+| `shared.put` | mutation · staged | `{ project_id, path, name?, note?, replace? }` → `SharedFile` — copies one file (absolute, or from the session's checkout) in, under its own name or `name` (`maps/Area1.umap`). Refused: `shared.exists` without `replace`, `shared.taken` for a name another session holds, `shared.name`, `shared.source` (not a file) |
+| `shared.list` | query | `{ project_id }` → `{ dir, files: SharedFile[] }` — what is in the folder now, at most 5000 |
+| `shared.remove` | mutation | `{ project_id, name }` → `{}` — by the session that put it there, or the person |
+
+`SharedFile = { name, size, made_by?, made_at?, commit?, branch?, note?, recorded }`: `made_by` is the session,
+absent for the person; `commit` and `branch` are where its checkout was when it was shared. `recorded: false` is a file put
+in the folder by hand. Event: `shared.changed` (`{ project_id, name }`).
 
 ## 11. Entity shapes (results)
 
