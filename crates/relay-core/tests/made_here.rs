@@ -95,3 +95,38 @@ fn a_session_removes_and_replaces_what_it_made_and_nothing_else() {
     assert_eq!(refused(gate(&name, json!({"kind": "write", "path": "notes.md", "new_text": "x"}))).code, "guardrail.destructive_write");
     assert_eq!(refused(gate(&name, json!({"kind": "write", "path": ".claude/settings.local.json", "new_text": "x"}))).code, "guardrail.destructive_write");
 }
+
+/// What was born after the session began is only its own where nobody else works: a partner, another
+/// session or the person (in their own checkout) may have made it just as well.
+#[test]
+fn nothing_is_a_sessions_own_in_a_checkout_others_work_in() {
+    let root = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(root.path()).unwrap();
+    let (ws, repo) = (base.join("ws"), base.join("ws/app"));
+    committed_repo(&repo, &[(".gitignore", "Saved/\n"), ("src/main.rs", "fn main() {}\n")]);
+    let e = engine_with_project(&base, &ws, &repo);
+    let made = || ok(&e, Actor::User, "session.create", json!({"project_id": 1, "provider": "claude", "role": "builder"}));
+    let (a, b) = (made(), made());
+    let (name, other) = (a["name"].as_str().unwrap(), b["name"].as_str().unwrap());
+    let at = Path::new(a["worktree"].as_str().unwrap());
+    for dir in [at, repo.as_path()] {
+        std::fs::create_dir_all(dir.join("Saved/run1")).unwrap();
+    }
+    let removes = |cwd: &Path| call(&e, Actor::agent(name), "guardrail.gate", json!({"session": name, "kind": "exec", "command": "rm -rf Saved/run1", "cwd": cwd})).ok;
+    let set = |sql: &str, who: &str, value: Option<&str>| assert_eq!(e.store.lock().execute(sql, rusqlite::params![value, who]).unwrap(), 1);
+    let worktree = "UPDATE sessions SET worktree=?1 WHERE name=?2";
+    let pair = "UPDATE sessions SET pair_with=?1 WHERE name=?2";
+    assert!(removes(at), "its own, alone");
+
+    set(pair, name, Some(other));
+    assert!(!removes(at), "a partner's as much as its own");
+    set(pair, name, None);
+
+    set(worktree, other, Some(a["worktree"].as_str().unwrap()));
+    assert!(!removes(at), "another session works here");
+    set(worktree, other, Some(b["worktree"].as_str().unwrap()));
+    assert!(removes(at), "alone again");
+
+    set(worktree, name, Some(repo.to_str().unwrap()));
+    assert!(!removes(&repo), "the person's own checkout");
+}
