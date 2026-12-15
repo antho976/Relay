@@ -69,6 +69,7 @@ pub fn serve() -> Result<u8> {
 /// Everything that drives the editor, builds or launches it shares one editor and waits its
 /// turn (the editor lock names this server's holder, so it cannot keep two of its own calls
 /// apart); reading the project, the log and crash reports runs beside a long build (RA-061).
+/// A film waits too: one turn on the machine at a time is this server's (`engine_turn`).
 fn lane(name: &str, args: &Value) -> crate::mcp::Lane {
     let reads = matches!(name, "ue_project_info" | "ue_log" | "ue_editor_status" | "ue_crash")
         || name == "ue_setup_check" && args["fix"] != true;
@@ -96,7 +97,7 @@ fn tools() -> Vec<Value> {
             "Whether the editor bridge is ready: the RemoteControl, PythonScriptPlugin and EditorScriptingUtilities plugins in the .uproject, whether the editor's Remote Control server answers, and whether remote Python runs. Also whether Use Less CPU when in Background is on. With fix=true, adds the missing plugins to the .uproject (takes effect after the editor restarts), writes the Remote Control settings, and turns the background throttle off in the running editor and in the project's config, so it stays off across restarts.",
             json!({"fix":{"type":"boolean","description":"Add missing bridge plugins to the .uproject"}}), &[], false),
         tool("ue_build",
-            "Build with UnrealBuildTool through the engine's Build script. Defaults: the project's Editor target, the host platform, Development. Close the editor first (or use Live Coding in the editor instead). Returns success, the error lines and the tail of the output.",
+            "Build with UnrealBuildTool through the engine's Build script. Defaults: the project's Editor target, the host platform, Development. Close the editor first (or use Live Coding in the editor instead). Returns success, and when it failed the error lines and the end of the output.",
             json!({
                 "target":{"type":"string","description":"Target name, e.g. MyGameEditor, MyGame, MyGameServer"},
                 "platform":{"type":"string","description":"Linux, Win64 or Mac; defaults to the host"},
@@ -244,10 +245,10 @@ fn tools() -> Vec<Value> {
                 "limit":{"type":"integer","minimum":1,"maximum":500,"description":"Default 50"}
             }), &[], false),
         tool("ue_asset_audit",
-            "Find asset problems with facts: textures (not power of two, oversized, normal maps with the wrong compression, masks in sRGB, Never Stream, no mips), static meshes (no collision, dense without Nanite or LODs), references to missing assets, and redirectors. Each finding says how to fix it.",
+            "Find asset problems with facts: textures (not power of two, oversized, normal maps with the wrong compression, masks in sRGB, Never Stream, no mips), static meshes (no collision, dense without Nanite or LODs), references to missing assets, redirectors, and imported assets whose source file was changed since. Each finding says how to fix it.",
             json!({
                 "path":{"type":"string","description":"Folder, default /Game"},
-                "checks":{"type":"array","items":{"type":"string","enum":["textures","meshes","references","redirectors"]}},
+                "checks":{"type":"array","items":{"type":"string","enum":["textures","meshes","references","redirectors","sources"]}},
                 "limit":{"type":"integer","minimum":1,"maximum":5000,"description":"Assets loaded per class, default 400"}
             }), &[], true),
         tool("ue_asset_refs",
@@ -276,12 +277,30 @@ fn tools() -> Vec<Value> {
                 "in_editor":{"type":"boolean"},
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200}
             }), &["filter"], false),
+        tool("ue_film",
+            "Film the game as it really runs, with no window: starts it beside the editor (-game, one fixed step per frame), films the seconds from_s to to_s and quits. Gives film.mp4 with its sound, one full-size picture per shot (cuts are found from the camera), and joints.json: where every person's joints are in the world and on the screen in every frame, and how the face stands. Reports per person and shot how much stands still and the longest freeze, joints that jump, and hands and feet that pass through things. Needs no game code; a scene is chosen as the game chooses it (map, extra_args, console). The project's editor target must be built. unreal-cinematics (film_look.py) finds the joint at a spot a person marked.",
+            json!({
+                "from_s":{"type":"number","minimum":0,"description":"Second of the game at which the film starts, default 0"},
+                "to_s":{"type":"number","description":"Second at which it ends; at most 180 s of film"},
+                "name":{"type":"string","description":"Folder name under Saved/Relay/Film"},
+                "map":{"type":"string","description":"/Game/Maps/Intro; default: the project's"},
+                "extra_args":{"type":"array","items":{"type":"string"},"description":"Command line of the game, e.g. a switch that starts a scene"},
+                "console":{"type":"array","items":{"type":"string"},"description":"Console commands when the game has started"},
+                "people":{"type":"array","items":{"type":"string"},"description":"Only actors whose name or class contains one of these; default: everyone with a body"},
+                "fps":{"type":"number","minimum":1,"maximum":120,"description":"Default 30"},
+                "width":{"type":"integer"},"height":{"type":"integer","description":"Default 1280 x 720"},
+                "sound":{"type":"boolean","description":"Default true"},
+                "contacts":{"type":"boolean","description":"Check hands and feet against things in every frame, default true"},
+                "timeout_s":{"type":"integer","minimum":30,"maximum":7200,"description":"For the game, default 1800"},
+                "wait_s":{"type":"integer","minimum":0,"maximum":7200,"description":"How long to wait for a turn on the machine, default 900"},
+                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default 10)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"}
+            }), &["to_s"], false),
         tool("ue_crash",
             "The most recent crash: error message, call stack and the last log lines, from Saved/Crashes.",
             json!({"index":{"type":"integer","minimum":0,"description":"0 = most recent"}}), &[], true),
         tool("ue_editor_launch",
-            "Start the Unreal editor on this checkout's project with the Remote Control server enabled: waits until the port is free (a closed editor holds it for a while), launches, and waits until Remote Control answers, reporting a failed bind from the new log. Returns when the editor is ready.",
-            json!({"timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"Default 900; first starts compile shaders"},"extra_args":{"type":"array","items":{"type":"string"}},"keep_background_throttle":{"type":"boolean","description":"Leave 'Use Less CPU when in Background' as configured (default: off for this session)"}}), &[], false),
+            "Start the Unreal editor on this checkout's project with the Remote Control server enabled: waits until the port is free (a closed editor holds it for a while), launches, and waits until Remote Control answers, reporting a failed bind from the new log. Returns when the editor is ready. In a Relay session it first waits for its turn on the machine, which the editor keeps until it closes.",
+            json!({"memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default 10)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"},"timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"Default 900; first starts compile shaders"},"offscreen":{"type":"boolean","description":"No window and no sound: for an agent working alone. Everything is still drawn, so ue_screenshot, ue_play and ue_anim_preview work"},"extra_args":{"type":"array","items":{"type":"string"},"description":"e.g. -ModelContextProtocolStartServer and -ModelContextProtocolPort=8123, to have the engine's own agent toolsets in the same editor"},"keep_background_throttle":{"type":"boolean","description":"Leave 'Use Less CPU when in Background' as configured (default: off for this session)"}}), &[], false),
         tool("ue_editor_quit",
             "Quit the editor cleanly (saving dirty packages unless save=false), wait for the process to exit and for the Remote Control port to be released. Refuses, leaving the editor running, when a package cannot be saved or when the editor does not answer Remote Control (nothing could be saved); force=true then terminates it without saving. Use before builds; ue_build restart_editor=true does quit, build and relaunch in one call.",
             json!({"save":{"type":"boolean"},"force":{"type":"boolean","description":"Terminate an editor that does not answer Remote Control, losing its unsaved work. Only when the human has said so."}}), &[], false),
@@ -294,7 +313,7 @@ fn tools() -> Vec<Value> {
 fn call(name: &str, args: &Value) -> Result<Value> {
     // Tools that run agent-supplied code or commands meet the guardrail first (RA-077; see
     // mcp::plugin_gate for what that can and cannot cover).
-    if matches!(name, "ue_python" | "ue_console" | "ue_call" | "ue_play" | "ue_profile") {
+    if matches!(name, "ue_python" | "ue_console" | "ue_call" | "ue_play" | "ue_profile" | "ue_film") {
         crate::mcp::plugin_gate(name, None, &[])?;
     }
     // Held, and kept fresh, until the call returns.
@@ -381,6 +400,11 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         "ue_data_table" => data_table(&Project::find()?, args),
         "ue_profile" => profile(&Project::find()?, args),
         "ue_run_tests" => run_tests(&Project::find()?, args),
+        "ue_film" => {
+            let project = Project::find()?;
+            let engine = engine_root(&project)?;
+            crate::unreal_film::film(&crate::unreal_film::Game { engine: &engine, uproject: &project.uproject, root: &project.root }, args)
+        }
         "ue_crash" => crash(&Project::find()?, args["index"].as_u64().unwrap_or(0) as usize),
         "ue_editor_lock" => {
             let project = Project::find()?;
@@ -689,7 +713,9 @@ fn quit_editor_locked(project: &Project, save: bool, force: bool) -> Result<Valu
     // A lingering editor may be signalled only once it has saved and been asked to quit, or
     // when the caller accepted losing its work.
     let mut may_signal = force;
-    if reachable {
+    // It answers and takes no Python, so it can be neither saved nor asked to quit.
+    let deaf = force && reachable && guard_project(project).is_err_and(|error| error.to_string().contains(NO_PYTHON));
+    if reachable && !deaf {
         guard_project(project)?;
         let code = if save {
             // save_dirty_packages runs without a dialog and silently skips what it cannot save
@@ -785,7 +811,6 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
     let _hold = LockHold::take(project, &holder_id())?;
     let engine = engine_root(project)?;
     let port = crate::unreal_process::port_of(&remote_base());
-    let started = std::time::Instant::now();
     let extra: Vec<String> = args["extra_args"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
     let mut extra = extra;
     // "Use Less CPU when in Background" comes back on every start, and a throttled editor runs
@@ -799,14 +824,22 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
         let _ = merge_ini_file(&ini, PERF_SECTION, &[(PERF_KEY.to_string(), "False".to_string())]);
         extra.push("-ini:EditorPerProjectUserSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False".to_string());
     }
+    // What the bridge needs, whatever the .uproject says, and without writing to it.
+    if !extra.iter().any(|arg| arg.starts_with("-EnablePlugins=")) {
+        extra.push(format!("-EnablePlugins={}", BRIDGE_PLUGINS.join(",")));
+    }
     // The log as it stood before the launch: until the new editor starts its own file, what is
     // on disk is the previous session's, and its bind failures are not this one's.
     let mark = log_mark(project);
-    let pid = crate::unreal_process::launch(&engine, &project.uproject, port, &extra)?;
     let timeout = Duration::from_secs(args["timeout_s"].as_u64().unwrap_or(900).clamp(30, 3600));
+    let turn = crate::engine_turn::take("the Unreal editor", crate::engine_turn::Size::from(args, 10.0, 5.5), timeout)?;
+    let started = std::time::Instant::now();
+    let pid = crate::unreal_process::launch(&engine, &project.uproject, port, &extra, args["offscreen"] == true)?;
+    // The editor outlives this server, so the turn is the editor's.
+    let turn_note = turn.hand_to(pid);
     loop {
         if remote("GET", "/remote/info", None, Duration::from_secs(3)).is_ok() {
-            return Ok(json!({"pid": pid, "reachable": true, "seconds": started.elapsed().as_secs(), "engine": engine, "args": extra}));
+            return Ok(json!({"pid": pid, "reachable": true, "seconds": started.elapsed().as_secs(), "engine": engine, "args": extra, "note": turn_note}));
         }
         // Every line since the launch that could be one, not a tail: the failure is logged
         // once, early, and later start-up logging would push it out of any window.
@@ -824,6 +857,8 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
         std::thread::sleep(Duration::from_secs(2));
     }
 }
+
+const NO_PYTHON: &str = "This project does not let Python in from outside";
 
 /// `Config/DefaultRemoteControl.ini` settings the bridge needs, merged into the project's file.
 /// Keys are checked against the engine's RemoteControlSettings.h when it can be found, so a
@@ -1379,8 +1414,10 @@ fn run_tests_headless(project: &Project, args: &Value, cmd: &Path, filter: &str,
         .arg("-TestExit=Automation Test Queue Empty")
         .arg(format!("-ReportExportPath={}", report.display()))
         .args(["-unattended", "-nopause", "-nosplash", "-nullrhi", "-NoSound", "-stdout", "-FullStdOutLogOutput"]);
+    // Without graphics, and still the whole editor in memory.
+    let _turn = crate::engine_turn::take("Unreal's automation tests", crate::engine_turn::Size { memory: 8.0, gpu: 0.0 }, Duration::from_secs(900))?;
     let started = std::time::Instant::now();
-    let output = relay_core::proc::output_with_timeout(&mut command, secs(args, "timeout_s", 1800))?
+    let output = relay_core::proc::output_of_tree(&mut command, secs(args, "timeout_s", 1800))?
         .ok_or_else(|| anyhow!("the test run did not finish within its timeout and was stopped"))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let index = std::fs::read_to_string(report.join("index.json")).ok()
@@ -1791,7 +1828,10 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     // between, another agent could launch the editor while the build tool writes its binaries.
     let _hold = if restart { Some(LockHold::take(project, &holder_id())?) } else { None };
     let mut quit = Value::Null;
-    if restart && !crate::unreal_process::editors_for(&project.uproject).is_empty() {
+    let running = if restart { crate::unreal_process::editors_for(&project.uproject) } else { Vec::new() };
+    // One that had no window comes back without one.
+    let offscreen = running.iter().any(|editor| editor.cmdline.iter().any(|arg| arg.eq_ignore_ascii_case("-RenderOffscreen")));
+    if !running.is_empty() {
         quit = quit_editor_locked(project, args["save"].as_bool().unwrap_or(true), args["force"] == true)?;
     }
     let pre = crate::unreal_process::prebuild(&project.uproject, args["keep_crash_reporters"] != true);
@@ -1819,11 +1859,17 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
         .arg("-WaitMutex")
         .arg("-FromMsBuild")
         .current_dir(&engine);
+    // An agent shell's checked `rm` spins for ever inside Unreal's build sandbox, where the link
+    // script calls it. The check stays; the sandbox goes.
+    let checked_rm = std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.to_string_lossy().contains("/rm-guard/")));
+    if checked_rm {
+        command.arg("-NoUBA");
+    }
     let started = std::time::Instant::now();
-    let output = relay_core::proc::output_with_timeout(&mut command, secs(args, "timeout_s", 3600))
+    let output = relay_core::proc::output_of_tree(&mut command, secs(args, "timeout_s", 3600))
         .with_context(|| format!("running {}", script.display()))?;
     let Some(output) = output else {
-        bail!("the build did not finish within its timeout and was stopped");
+        bail!("the build did not finish within its timeout and was stopped, with everything it started. If it stood still at linking, another build may hold the lock: look for UnrealBuildTool processes.");
     };
     let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     let errors: Vec<&str> = text
@@ -1849,7 +1895,7 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     }
     // A failed relaunch is reported beside the build's result, not instead of it (RA-290).
     let (relaunched, relaunch_error) = if restart && output.status.success() {
-        match launch_editor(project, &json!({"timeout_s": args["launch_timeout_s"]})) {
+        match launch_editor(project, &json!({"timeout_s": args["launch_timeout_s"], "offscreen": offscreen})) {
             Ok(value) => (Some(value), None),
             Err(error) => (None, Some(format!("{error:#}"))),
         }
@@ -1865,8 +1911,9 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
         "exit_code": output.status.code(),
         "command": format!("{} {target} {platform} {configuration} -Project=\"{}\" -WaitMutex -FromMsBuild", script.display(), project.uproject.display()),
         "seconds": started.elapsed().as_secs(),
-        "errors": errors,
-        "tail": tail(&text, 150),
+        // The output of a build that worked says nothing the agent needs.
+        "errors": if output.status.success() { Vec::new() } else { errors },
+        "tail": if output.status.success() { Value::Null } else { json!(tail(&text, 150)) },
         "hint": if output.status.success() { Value::Null } else { json!("Fix the first error first; later ones often cascade. A 'Unable to build while Live Coding is active' error means the editor is open: build with restart_editor=true.") },
     }))
 }
@@ -1946,7 +1993,7 @@ fn editor_status() -> Result<Value> {
             let advice = if !bind.is_empty() {
                 format!("The editor is running but its web server could not bind port {port} (a previous editor still held it). In the editor console run `WebControl.StopServer` and then `WebControl.StartServer` (StartServer alone does nothing), or ask the human to save and restart the editor. ue_editor_quit cannot save through a server it cannot reach, so it refuses rather than terminate the editor.")
             } else if !editors.is_empty() && port_free {
-                "The editor is running but no web server is listening: run `WebControl.StartServer` in its console, or turn on auto-start in Project Settings > Plugins > Remote Control (ue_setup_check with fix=true writes that setting).".to_string()
+                "An editor is running, but without the web server these tools talk to. With the Remote Control plugin on, `WebControl.StartServer` in its console starts it; without a window, the engine's own agent server runs that through its Python tool (`unreal.SystemLibrary.execute_console_command(None, 'WebControl.StartServer')`). Next time start it with ue_editor_launch (offscreen=true for no window, extra_args for the engine's own server: both work in one editor), or give your own start script `-EnablePlugins=RemoteControl,PythonScriptPlugin,EditorScriptingUtilities -RCWebControlEnable`.".to_string()
             } else if editors.is_empty() && !port_free {
                 format!("No editor is running for this project but port {port} is still held (a closed editor releases it after a while, or another program uses it). ue_editor_launch waits for it to free up.")
             } else if editors.is_empty() {
@@ -1979,9 +2026,19 @@ fn python_tx(code: &str, timeout: Duration, transaction: bool) -> Result<Value> 
     python_run(code, timeout, transaction).map(|(result, _)| result)
 }
 
+/// The engine runs a text as a file when the first `.py` in it ends a word, wherever that is: in a
+/// comment, or in a path the code writes to (PythonScriptPlugin.cpp, ExecPythonCommandEx). A first
+/// one that goes on keeps it code, at the cost of one line in a traceback's count.
+fn as_code(code: &str) -> std::borrow::Cow<'_, str> {
+    let lower = code.to_ascii_lowercase();
+    let file = lower.find(".py").is_some_and(|at| lower[at + 3..].chars().next().is_none_or(char::is_whitespace)) || lower.starts_with('"');
+    if file { format!("'.py_'\n{code}").into() } else { code.into() }
+}
+
 /// The result `python_tx` returns, with its output cut to a readable tail, and the whole output
 /// beside it: a tool's `RELAY_JSON:` line is often longer than that tail.
 fn python_run(code: &str, timeout: Duration, transaction: bool) -> Result<(Value, String)> {
+    let code = as_code(code);
     let body = json!({
         "objectPath": PYTHON_LIBRARY,
         "functionName": "ExecutePythonCommandEx",
@@ -2141,7 +2198,9 @@ fn remote_at(base: &str, method: &str, path: &str, body: Option<&Value>, timeout
     let text = String::from_utf8_lossy(&body).into_owned();
     let value: Value = if text.trim().is_empty() { json!({}) } else { serde_json::from_str(&text).unwrap_or(json!({"body": text})) };
     if !(200..300).contains(&status) {
-        bail!("Remote Control answered HTTP {status}: {}", serde_json::to_string(&value)?);
+        let refused = text.contains("remotely") || text.contains("Remote Python");
+        let hint = if refused { format!(". {NO_PYTHON}: run ue_setup_check with fix=true, show the person what it changed, and start the editor again") } else { String::new() };
+        bail!("Remote Control answered HTTP {status}: {}{hint}", serde_json::to_string(&value)?);
     }
     Ok(value)
 }
@@ -2222,7 +2281,7 @@ mod tests {
         let init = handle(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})).unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "unreal");
         let listed = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 25);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 26);
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let unknown = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nope"}})).unwrap();
         assert_eq!(unknown["error"]["code"], -32602);
@@ -2471,12 +2530,32 @@ mod tests {
         assert!(code.trim_end().ends_with("})"));
     }
 
+    #[test]
+    fn code_that_names_a_file_is_still_code() {
+        assert_eq!(as_code("import unreal\nprint(1)"), "import unreal\nprint(1)");
+        assert_eq!(as_code("open('a.python')"), "open('a.python')");
+        for code in ["# see common.py in here\nprint(1)", "import a  # a.py", "\"\"\"x.py \"\"\"\nprint(1)"] {
+            let sent = as_code(code);
+            assert!(sent.starts_with("'.py_'\n") && sent.ends_with(code), "{sent}");
+        }
+    }
+
     /// The pose maths is Python that runs inside the editor; `tests/run_inspect.py` runs it
     /// against a stand-in `unreal` module. Skipped only where no python3 exists.
     #[test]
     fn animation_checks_hold_against_a_stand_in_editor() {
-        let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/run_inspect.py");
-        let Ok(output) = Command::new("python3").arg(&runner).output() else {
+        python_holds("run_inspect.py");
+    }
+
+    /// The same for what a film's numbers say and for sources that changed after their import.
+    #[test]
+    fn film_and_source_checks_hold_without_an_engine() {
+        python_holds("run_film_and_sources.py");
+    }
+
+    fn python_holds(runner: &str) {
+        let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests").join(runner);
+        let Ok(output) = Command::new("python3").arg("-B").arg(&runner).output() else {
             eprintln!("python3 not found; skipping");
             return;
         };

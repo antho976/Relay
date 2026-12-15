@@ -364,7 +364,7 @@ pub(crate) fn use_instance(instance: Instance) {
     let _ = PLUGIN_INSTANCE.set(instance);
 }
 
-fn plugin_instance() -> Result<Instance> {
+pub(crate) fn plugin_instance() -> Result<Instance> {
     if let Some(instance) = PLUGIN_INSTANCE.get() {
         return Ok(*instance);
     }

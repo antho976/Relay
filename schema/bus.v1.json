@@ -20538,6 +20538,14 @@
           "format": "uint32",
           "minimum": 0,
           "description": "Without a `pid`, how long to hold it once it starts. Default 60, at most 480."
+        },
+        "turn_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "A turn of yours that already runs: from now on it belongs to `pid`, with its `command` and\n`cwd`. For a program that had to be started after its turn came."
         }
       },
       "required": [

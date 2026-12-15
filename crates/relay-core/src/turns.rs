@@ -335,6 +335,25 @@ impl Turns {
         Ok(id)
     }
 
+    /// Let a turn that runs belong to the process it was asked for, started since.
+    pub fn hand_over(&self, id: Id, session: Option<Id>, ask: Ask) -> Result<Id, BusError> {
+        let invalid = |message: String| BusError::invalid("machine.claim", message);
+        let pid = ask.pid.ok_or_else(|| invalid("say which process the turn is for (`pid`)".into()))?;
+        let at = started(pid).ok_or_else(|| invalid(format!("no process {pid} is running")))?;
+        let mut state = self.lock();
+        let turn = state.turns.iter_mut().find(|turn| turn.id == id && turn.session.as_ref().map(|(id, _)| *id) == session)
+            .ok_or_else(|| BusError::conflict("machine.not_yours", format!("turn {id} is not yours, or has ended")))?;
+        if turn.granted.is_none() {
+            return Err(BusError::conflict("machine.claim", format!("turn {id} has not come yet")));
+        }
+        turn.ask = Ask { pid: Some(pid), command: ask.command, cwd: ask.cwd, ..turn.ask.clone() };
+        turn.pid_started = Some(at);
+        // Counted from its own process now, not from what the session used before.
+        turn.baseline = (0.0, 0.0);
+        turn.marks = Some(Marks::read(pid));
+        Ok(id)
+    }
+
     /// Give turns back; returns how many there were.
     pub fn release(&self, which: impl Fn(Id, Option<Id>) -> bool) -> usize {
         let mut state = self.lock();
