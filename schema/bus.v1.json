@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 462,
+  "op_count": 463,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -4147,6 +4147,28 @@
       },
       "result": {
         "$ref": "#/$defs/MachineReleaseOut"
+      }
+    },
+    "machine.ended": {
+      "summary": "A turn's command has ended: `relay turn` says how, and Relay says why when it was ended rather than finished",
+      "kind": "mutation",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed",
+        "mailbox.new",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineEndedIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineEndedOut"
       }
     },
     "provider.list": {
@@ -20067,6 +20089,14 @@
         "playing": {
           "type": "boolean",
           "description": "The person is playing (gaming mode): nothing new starts until they are done."
+        },
+        "ended": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineEndedJob"
+          },
+          "description": "The last jobs that were ended instead of finishing, newest first (at most 10, since Relay started).",
+          "default": []
         }
       },
       "required": [
@@ -20142,6 +20172,19 @@
           "format": "uint64",
           "minimum": 0,
           "description": "A claim's time left; a command's turn lasts as long as the command."
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What `relay turn` runs, and where: how to start it again."
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -20151,6 +20194,67 @@
         "memory_mb",
         "gpu_mb",
         "asked_at"
+      ]
+    },
+    "MachineEndedJob": {
+      "type": "object",
+      "properties": {
+        "turn_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "what": {
+          "type": "string"
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memory_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "gpu_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "ended_at": {
+          "type": "string"
+        },
+        "signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "The signal that ended it, when its `relay turn` lived to say."
+        },
+        "why": {
+          "type": "string",
+          "description": "Why, in a sentence: memory ran out, its session's limit, the graphics card was full."
+        }
+      },
+      "required": [
+        "turn_id",
+        "what",
+        "memory_mb",
+        "gpu_mb",
+        "ended_at",
+        "why"
       ]
     },
     "MachineClaimIn": {
@@ -20206,6 +20310,20 @@
           "minimum": 0,
           "description": "The process the turn belongs to: it ends when that does. `relay turn` sets it."
         },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The command line it runs, to start it again after it was ended. `relay turn` sets it."
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where it runs, absolute."
+        },
         "minutes": {
           "type": [
             "integer",
@@ -20247,6 +20365,47 @@
       "required": [
         "released"
       ]
+    },
+    "MachineEndedIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turn_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Its exit code, when it exited."
+        },
+        "signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "The signal that ended it, when one did."
+        }
+      },
+      "required": [
+        "turn_id"
+      ]
+    },
+    "MachineEndedOut": {
+      "type": "object",
+      "properties": {
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it was ended, when it was not stopped on purpose; the session and the person are told."
+        }
+      }
     },
     "ProviderListOut": {
       "type": "object",

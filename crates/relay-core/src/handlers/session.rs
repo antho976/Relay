@@ -1210,7 +1210,7 @@ fn finish_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, Bus
         );
         if exited.unwrap_or(false) {
             crate::handlers::device_lease::release_session(&engine, sid);
-            crate::handlers::machine::release_session(&engine, sid);
+            crate::handlers::machine::session_exited(&engine, sid);
         }
     }).map_err(|error| match error.downcast_ref::<crate::pty::CwdMissing>() {
         Some(gone) => BusError::conflict("session.worktree_missing", gone.to_string()),

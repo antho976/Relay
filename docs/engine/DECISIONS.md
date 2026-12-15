@@ -1171,3 +1171,14 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   grants, so it is asked only when a rule would otherwise refuse, and costs the common write nothing.
   Claude's scratch folder is not included: its name no longer says whose it is, and everything else in
   `/tmp` belongs to someone.
+- **D174 A job that was ended is told, with how to start it again.** When memory ran out, the system
+  ended sessions and their running jobs, and each had to find out for itself what was lost and why.
+  A turn on the machine (D170) is already a long job tied to its process, so it is the record: `relay
+  turn` now sends its command and directory, and says how the command ended. Relay works out why from
+  what the kernel counts (programs ended for memory in the session's scope and on the machine since the
+  turn began, how long everything stalled for memory) and from the last look at the graphics card,
+  because a signal alone does not say: systemd-oomd ends a scope with the same SIGKILL a person sends.
+  The session hears it with the exact command to run again, which waits for room by itself; restarting
+  it for the session would start an editor nobody watches, on a machine still short of memory. A session
+  whose agent was ended keeps its jobs' turns while their processes live, and those that went with it
+  are told: before, its exit dropped every turn and the very case this is for went unseen.

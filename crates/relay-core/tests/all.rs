@@ -84,6 +84,8 @@ mod design_store;
 mod device_lease;
 #[path = "asks.rs"]
 mod asks;
+#[path = "jobs_ended.rs"]
+mod jobs_ended;
 #[path = "landed.rs"]
 mod landed;
 #[path = "made_here.rs"]

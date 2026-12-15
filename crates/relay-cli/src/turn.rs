@@ -33,7 +33,7 @@ pub struct TurnArgs {
 }
 
 pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArgs) -> Result<u8> {
-    wait(instance, actor_override, &payload(&args), "relay turn").await?;
+    let turn = wait(instance, actor_override, &payload(&args), "relay turn").await?;
     eprintln!("relay turn: go");
     let (program, rest) = args.command.split_first().expect("clap requires a command");
     let mut child = match tokio::process::Command::new(program).args(rest).spawn() {
@@ -41,16 +41,35 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArg
         Err(error) => return Err(anyhow::Error::new(Exit(127, format!("running {program}: {error}")))),
     };
     let status = forward_signals(&mut child).await?;
+    ended(instance, actor_override, turn, status).await;
     Ok(exit_code(status))
 }
 
-/// Wait for the turn `payload` asks for, saying why on stderr as `name`. It belongs to this process.
-pub async fn wait(instance: Instance, actor_override: Option<&str>, payload: &Value, name: &str) -> Result<()> {
+/// Say how the command ended, so Relay can say why when it was ended rather than finished, and
+/// tell the session and the person (D174). Best effort: the command's own exit code stands.
+async fn ended(instance: Instance, actor_override: Option<&str>, turn: Value, status: std::process::ExitStatus) {
+    use std::os::unix::process::ExitStatusExt;
+    let Ok((actor, token)) = actor_from_env(actor_override) else { return };
+    let mut request = Request::new(actor, "machine.ended", json!({"turn_id": turn, "code": status.code(), "signal": status.signal()}));
+    if let Some(token) = token {
+        request = request.with_token(token);
+    }
+    let told = async { connect(instance).await?.call(&request, |_| {}).await };
+    if let Ok(Ok(response)) = tokio::time::timeout(Duration::from_secs(10), told).await {
+        if let Some(why) = response.result.as_ref().and_then(|result| result["why"].as_str()) {
+            eprintln!("relay turn: it was ended: {why}");
+        }
+    }
+}
+
+/// Wait for the turn `payload` asks for, saying why on stderr as `name`. It belongs to this
+/// process. Answers its `turn_id`.
+pub async fn wait(instance: Instance, actor_override: Option<&str>, payload: &Value, name: &str) -> Result<Value> {
     let (actor, token) = actor_from_env(actor_override)?;
     let mut said = String::new();
     loop {
         match wait_for_turn(&instance.socket_path(), &actor, &token, payload, name, &mut said).await {
-            Ok(()) => return Ok(()),
+            Ok(turn) => return Ok(turn),
             // What the engine refused stays refused; a connection that went (Relay restarting)
             // comes back, and asking again keeps the same place while the engine remembers it.
             Err(error) if error.downcast_ref::<Exit>().is_some() => return Err(error),
@@ -70,6 +89,8 @@ fn payload(args: &TurnArgs) -> Value {
     json!({
         "what": what, "memory_gb": args.memory, "gpu_gb": args.gpu, "kind": args.kind, "at_once": args.at_once,
         "alone": args.alone, "pid": std::process::id(),
+        "command": args.command.iter().map(|word| relay_core::turns::quote(word)).collect::<Vec<_>>().join(" "),
+        "cwd": std::env::current_dir().ok(),
     })
 }
 
@@ -82,7 +103,7 @@ fn say(name: &str, said: &mut String, text: &str) {
     }
 }
 
-async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, payload: &Value, name: &str, said: &mut String) -> Result<()> {
+async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, payload: &Value, name: &str, said: &mut String) -> Result<Value> {
     let mut client = Client::connect(socket).await.context("no engine is answering")?;
     let mut ask = async |op: &str, payload: Value| -> Result<Value> {
         let mut request = Request::new(actor.clone(), op, payload);
@@ -99,7 +120,7 @@ async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, pay
         // Asking again is the same turn: its answer says whether it runs now.
         let turn = ask("machine.claim", payload.clone()).await?;
         if turn["state"] == "running" {
-            return Ok(());
+            return Ok(turn["turn_id"].clone());
         }
         let why = turn["why"].as_str().unwrap_or("");
         // A turn that can start does so in the moment after it was asked for.

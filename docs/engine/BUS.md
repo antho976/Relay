@@ -1493,12 +1493,22 @@ read the command after its `--` as if it were typed alone.
 |---|---|---|
 | `machine.turns` | query | `{}` → `{ turns: MachineTurn[], playing }` — running first, then the line in order. `MachineTurn = { turn_id, session?, what, state: "waiting"\|"running", memory_mb, gpu_mb, kind?, asked_at, granted_at?, position?, why?, expires_in_s? }`; `why` says in a sentence what a waiting one waits for |
 | `machine.claim` | mutation | `{ what, memory_gb, gpu_gb?, kind?, at_once?, alone?, pid?, minutes? }` → `MachineTurn` — what it takes at its largest. With `pid` the turn lasts as long as that process, and asking again with it is the same turn; without one it lasts `minutes` (60, at most 480) from its start. `at_once` caps how many of one `kind` run together; `alone` runs beside no other turn. Refused: `machine.claim` (a missing or impossible field), `machine.too_big` (more than the machine has) |
+| `machine.ended` | mutation · never | `{ turn_id, code?, signal? }` → `{ why: string \| null }` — what `relay turn` says when its command ends. When it was ended rather than finished (§10.22, D174), `why` says so in a sentence and the session and the person are told; one stopped on purpose (SIGINT, SIGTERM, SIGHUP, SIGPIPE) or that exited is not news. Another session's turn is `machine.not_yours` |
 | `machine.release` | mutation · never | `{ turn_id? }` → `{ released }` — one turn, or every one the caller holds or waits for; another session's is `machine.not_yours`, the person may end any. A session's turns also end with it |
 
 A turn starts when the memory free now, less what the running turns have asked for and not taken yet,
 covers it and leaves 5%. One that does not fit does not block a smaller one behind it, until it has
 waited ten minutes: then room is kept for it, for fifteen. `machine.turns.changed` (the `machine.turns` result) fires on every change and
 `machine.turn.granted` (the turn) when one starts; a session asleep at its prompt is woken with it.
+
+A job that is ended instead of finishing is told (D174): to its session as priority mail, or typed
+at its prompt when it sleeps, with the command that starts it again (`relay turn` sends its command
+and directory in `machine.claim`'s `command` and `cwd`), and to the person as a notification.
+`machine.turns` keeps the last ten in `ended` (`EndedJob = { turn_id, session?, what, command?, cwd?,
+memory_mb, gpu_mb, ended_at, signal?, why }`). Why is read from the kernel: programs it ended for
+memory in the session's scope and on the machine, and how long everything stalled for memory, since
+the turn began; else the graphics card nearly full while the job used it, or the signal. A job whose
+`relay turn` went with it (its session's agent was ended, say) is found gone by Relay and told the same.
 
 While the person plays (gaming mode) nothing new starts. Each session with a turn running gets one
 priority mail asking it to finish; nothing is stopped for them, and the line goes on when they are done.
