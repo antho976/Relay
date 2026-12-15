@@ -104,9 +104,10 @@ What it shows:
 - **The start is paid on every turn.** Nine tasks under `plain` took 132 calls and 6.1 million
   tokens in: each turn sends the start again with everything read so far. A thousand tokens off
   the start is a thousand off every turn.
-- **A limit of `plain`:** its first turn in a copy is the size it is in an empty folder, so the
-  project's `CLAUDE.md` does not seem to load by itself in a fresh copy. A real session has it
-  from the first turn. To settle before `plain` stands for today's start.
+- **A limit of `plain`:** the project's `CLAUDE.md` does not load in it, so its first turn is the
+  size it is in an empty folder. The likely cause is `CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS=0`,
+  which an agent's shell hands to every Claude it starts; the runner leaves it alone. An arm that
+  stands for a real start has to be launched by Relay, or by the owner from their own terminal.
 
 A first reading of the fix tasks failed for the runner's own fault: the copy left out all of
 `apps/avex`, and `relay-gym` compiles a file there. Those two rows are not in the results.

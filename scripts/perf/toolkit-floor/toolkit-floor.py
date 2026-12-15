@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What a window costs at rest, per toolkit: GTK 4 (each renderer) against wgpu.
+"""What a window costs at rest, per toolkit: GTK 4 (each renderer), GPUI and wgpu.
 
 Every window opens inside a private `kwin_wayland --virtual`, never on the desktop. For each
 case the window is started, left to settle, then watched for a while with nobody touching it:
@@ -11,6 +11,8 @@ the window, thread count and the card memory nvidia-smi gives the process.
 The GTK side is gtk_floor.c beside this file (compiled into target/toolkit-floor). The wgpu side
 is Relay Code's desktop window on a fresh data folder (its pairing screen), which must already be
 built: cargo build --release --manifest-path apps/relay-code/native/Cargo.toml -p relay-code
+The GPUI side is gpui_floor beside this file, its own small workspace, built with
+CARGO_TARGET_DIR=target/gpui-floor cargo build --release --manifest-path scripts/perf/toolkit-floor/gpui_floor/Cargo.toml
 """
 import argparse, json, os, signal, subprocess, sys, time
 from pathlib import Path
@@ -132,6 +134,11 @@ def main():
         cases.append(("wgpu (relay-code)", [str(wgpu), "--data", str(OUT / "relay-code-data")], base))
     else:
         print("no wgpu binary at", wgpu, file=sys.stderr)
+    gpui = ROOT / "target/gpui-floor/release/gpui_floor"
+    if gpui.exists():
+        cases.append(("gpui", [str(gpui)], base))
+    else:
+        print("no GPUI binary at", gpui, file=sys.stderr)
     if a.only:
         cases = [c for c in cases if a.only in c[0]]
     rows = []

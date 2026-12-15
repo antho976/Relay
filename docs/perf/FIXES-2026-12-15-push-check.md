@@ -7,7 +7,8 @@ client's clippy, on every push, whatever the push changes. AMD Ryzen 7 9800X3D, 
 
 **Every reading taken "here" was under gaming mode:** a game was open, so agents and what they
 run shared two CPU threads (`relay-agents.slice`, `cpu.max` 200000 100000; `gaming.rs`). The
-check's time without that cap is not measured yet. The numbers from use mix both states.
+check was read again the same evening with the game closed (below). The numbers from use mix both
+states.
 
 ## Before
 
@@ -60,6 +61,10 @@ resource watch 6.6 s. `relay-cli`: 41 s summed, 39 s of it five tests (Blender o
 15.0 s, an editor that will not save 12.3 s, a waiting turn 6.2 s). `relay-remote`'s
 `tests/remote.rs`: 22 s summed, 21 s of it seven tests of timeouts.
 
-To do, in this order: read the check without the cap; then decide between more test threads
-while capped, shorter waits in the tests above, and running the test programs side by side.
+**Without the cap** (game closed, nothing to compile, two runs): tests 69.2 and 69.3 s, clippy
+0.3 s, native clippy 0.1 s. So the cap costs about 60 s of the 129, and 69 s is there on an idle
+machine: the tests that wait, and test programs that run one after another.
+
+To do, in this order: run the test programs side by side (the longest is the floor), then shorten
+the waits in the tests above. More test threads only help while capped.
 
