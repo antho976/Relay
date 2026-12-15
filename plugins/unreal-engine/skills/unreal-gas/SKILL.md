@@ -16,6 +16,19 @@ Names and signatures were read in the 5.9 source; the code here was not compiled
 Related: `unreal-multiplayer`, `unreal-gameplay-framework`, `unreal-animation` (montages, notifies), `unreal-gameplay` (what the
 numbers should be).
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_build,mcp__unreal__ue_play,mcp__unreal__ue_console,mcp__unreal__ue_data_table,mcp__unreal__ue_run_tests,mcp__unreal__ue_log`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_console` | one console command or variable |
+| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
+| `ue_run_tests` | run the automation tests, without a window |
+| `ue_log` | the editor's or game's log, filtered |
+
 ## Use it or not
 
 Use it for many abilities with costs, cooldowns and stacking effects, or for an online game that needs prediction. Don't use it

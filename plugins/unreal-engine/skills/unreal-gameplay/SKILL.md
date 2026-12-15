@@ -1,12 +1,26 @@
 ---
 name: unreal-gameplay
-description: Gameplay and design in Unreal 5.9 - controls, camera, shooting, melee, enemies and their AI (Behavior Tree, StateTree, EQS, perception, navmesh), ammo, checkpoints, difficulty, playtests, design documents. Load for requests like "add an enemy", "the AI does not move", "balance this", "make the gun feel better" or "write a design document", before tuning a number, writing a robot player or asking a person to play.
+description: Gameplay and design in Unreal 5.9 - controls, camera, shooting, melee, dodge and stamina, bosses, perks and loot, enemies and their AI (Behavior Tree, StateTree, EQS, perception, navmesh), ammo, checkpoints, difficulty, playtests, design documents. Load for "add an enemy", "the AI does not move", "balance this", "make a boss", "make the gun feel better" or "write a design document", before tuning a number, writing a robot player or asking a person to play.
 ---
 
 # Gameplay: fights, enemies, balance, when you can't play it yourself
 
 Tags: [tested] measured in our test project, [source] read in the 5.9 source, [docs] Epic's documentation, [practice] studios, named in `reference/sources.md`, [judgement] our opinion.
 Characters, Enhanced Input, saving: `unreal-gameplay-framework`. Bodies that move: `unreal-animation`. Places: `unreal-world`. Sounds: `unreal-audio`. Starting and filming the game: `unreal-pipeline`.
+
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_film,mcp__unreal__ue_data_table,mcp__unreal__ue_run_tests,mcp__unreal__ue_profile,mcp__unreal__ue_console,mcp__unreal__ue_property`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
+| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
+| `ue_run_tests` | run the automation tests, without a window |
+| `ue_profile` | frame, game, draw and GPU times while the game runs |
+| `ue_console` | one console command or variable |
+| `ue_property` | read or set one property of an object |
 
 ## Which page to read when
 | You are asked to | Read |
@@ -17,7 +31,10 @@ Characters, Enhanced Input, saving: `unreal-gameplay-framework`. Bodies that mov
 | Build a Behavior Tree, write a task or service | `reference/behavior-tree.md` |
 | Build a StateTree, with transitions and bindings from Python | `reference/statetree.md` |
 | "Make the gun, the punch, the walking feel better" | `reference/feel.md` |
-| Shake, rumble, flash, field of view, jumping | `reference/feel-recipes.md` |
+| Shake, rumble, flash, field of view, jumping, dashing, gliding | `reference/feel-recipes.md` |
+| A dodge, protected frames, stamina, what may break off what | `reference/dodge-and-stamina.md` |
+| A boss, or any enemy with strings of attacks | `reference/bosses.md`, after the page above |
+| Weapons, perks, builds, loot, recoil patterns, damage numbers | `reference/builds-and-loot.md` |
 | "Balance this", tables, CSV, prices, curves, telemetry | `reference/balancing.md` |
 | Ammunition, healing, checkpoints, difficulty, the first enemy | `reference/pacing-and-supplies.md` |
 | "Write a design document", a spec, plan or cut a feature, settings for everybody | `reference/design-documents.md` |
@@ -25,6 +42,7 @@ Characters, Enhanced Input, saving: `unreal-gameplay-framework`. Bodies that mov
 | Where a number comes from | `reference/sources.md` |
 
 `python3 -B scripts/fight_sim.py --sweep windup 0.35 0.65 1.0` plays thousands of fights outside the engine in seconds. Plain Python, `--help` lists the rest.
+`python3 -B scripts/dodge_check.py boss.json` reads a table of attacks and says which can be dodged, by whom, how long the press works, what it costs in stamina, and whether a blow fits into the opening. `--example` prints such a table.
 
 ## What good looks like
 - The character moves on the frame the game reads the key, and stops when it is released.

@@ -37,7 +37,10 @@ Offline (editor not needed):
 | `ue_project_info` | First call in any project: name, engine version, modules, plugins, targets | `{}` |
 | `ue_setup_check` | Is the bridge usable; `fix` adds missing plugins | `{"fix": true}` |
 | `ue_build` | Compile C++ (editor closed, or use Live Coding instead) | `{"target": "MyGameEditor", "configuration": "Development"}` |
+| `ue_film` | Film the running game with sound, and measure everybody in it; no editor, no window | `{"map": "/Game/Maps/Scene", "from_s": 2, "to_s": 12}` |
 | `ue_log` | Read `Saved/Logs/<Project>.log` after any script or build | `{"lines": 200, "filter": "Error\|Warning\|LogPython"}` |
+
+`ue_editor_launch` with `{"offscreen": true}` starts an editor without a window that the live tools below can use.
 
 Live (editor open, web server running):
 

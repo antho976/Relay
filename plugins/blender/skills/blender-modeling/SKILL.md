@@ -16,6 +16,8 @@ Related skills: `blender-fundamentals` (bpy, context, units, saving), `blender-m
 `blender-to-unreal` (export and import). Unreal side: `unreal-fundamentals`,
 `unreal-world`, `unreal-materials-vfx`, `unreal-performance`.
 
+Claude shows only the names of these tools until they are loaded. Load them in one go with ToolSearch: `select:mcp__blender__blender_info,mcp__blender__blender_python,mcp__blender__blender_render,mcp__blender__blender_rig_check,mcp__blender__blender_mesh_check,mcp__blender__blender_export,mcp__blender__blender_to_unreal`.
+
 ## 1. Know what you are good and bad at
 
 Do it (reliable from code):

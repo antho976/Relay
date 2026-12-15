@@ -16,6 +16,18 @@ Code, footsteps, sliders and the recording recipe are in `reference/audio-cookbo
 Related: `unreal-animation` (notifies), `unreal-gas` (Gameplay Cues), `unreal-multiplayer` (who hears what),
 `unreal-materials-vfx` (impacts), `unreal-ui` (sliders, subtitle widget), `unreal-cinematics`, `unreal-narrative`.
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_search_assets,mcp__unreal__ue_python,mcp__unreal__ue_play,mcp__unreal__ue_console`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
+| `ue_search_assets` | find assets by name, class or folder |
+| `ue_python` | run Python in the editor: create, change and save assets |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_console` | one console command or variable |
+
 ## Crash: sounds loaded by name
 
 A sound that is loaded by name and played once with `PlaySound...` belongs to nobody. Garbage collection can take it away

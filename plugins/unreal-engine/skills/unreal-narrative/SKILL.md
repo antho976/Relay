@@ -13,11 +13,24 @@ Read before you start:
 - `reference/story-state.md`: flags, counters, events and the save, in C++.
 - `reference/dialogue-system.md`: conversations as data, the code that runs them, choices, barks.
 - `reference/quest-system.md`: stages, objectives, fail states, in C++.
+- `reference/story-in-things.md`: a story without cutscenes, told by items, places, a few people and how a boss enters.
 
 Cutscenes, cameras, skipping: `unreal-cinematics`, its `reference/level-sequences.md`.
 
 Related: `unreal-audio`, `unreal-ui` (dialogue and subtitle widgets), `unreal-world` (places that tell something), `unreal-gameplay` (pacing),
 `unreal-gameplay-framework` (saving), `unreal-multiplayer`.
+
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_data_table,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_search_assets,mcp__unreal__ue_python`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
+| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_search_assets` | find assets by name, class or folder |
+| `ue_python` | run Python in the editor: create, change and save assets |
 
 ## What to expect
 

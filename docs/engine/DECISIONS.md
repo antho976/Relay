@@ -1190,3 +1190,29 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   those reading it. The record is made where the file goes in, so the folder is no write root, and a name
   stays its maker's: another session shares under another name. The listing reads the folder and not the
   table, so a file a person dropped in is there too, marked as nobody's.
+- **D176 Plugin texts can be read live from a folder.** A plugin is compiled into the engine (D159), so one
+  changed word in a skill cost a build and a restart of every session, and sessions kept the old text
+  without knowing. `plugins.dir` (the person's setting, empty by default) names a folder such as a
+  checkout's `plugins/`: the engine follows it, and an edit is in every checkout's skill folders within a
+  second. Built in stays the default, so an installed Relay needs nothing beside its binary. Only texts come
+  from the folder: skills with their scripts, docs, the standing rules and the version. What the engine runs
+  or is told by a manifest (MCP servers, where agents work, the video kit's runtime) stays the built-in one,
+  because a folder agents can write to must not name what Relay starts. A plugin there that does not read
+  is the built-in one, with a warning. The brief's heading names the version and the folder, so two sessions
+  can see that they read different texts. Texts in use are never freed: callers hold them for as long as
+  they like, and unchanged files are shared between readings.
+- **D177 An engine started by a tool takes a turn on the machine, and the turn follows the program.** The
+  Unreal tools started editors and games beside the turns (D170), so two of them filled the graphics card
+  while `relay turn` users waited politely. `ue_film`, `ue_editor_launch` and headless `ue_run_tests` now
+  ask for one themselves. The turn is taken by the tool's server before anything starts and handed to the
+  program once it runs (`machine.claim` with `turn_id` and `pid`), because an editor outlives the call and
+  even the session. A session that already holds an `unreal` turn uses it. Without an engine that knows
+  the hand-over the tool goes on and says so: a missing queue is no reason not to work.
+- **D178 A claim of a session that is not running is told and stops nobody.** Sessions that stopped hours ago
+  kept others from their files. `session.claim` now says each holder's state, and only a holder that runs, idles or
+  waits stops an `exclusive` claim. The claim itself stays: the session gets its files back when it resumes.
+- **D179 The film of a game is recorded from inside it, by Python.** `ue_film` needs no code in the project:
+  the recorder is run by the engine's own Python in `-game`, off-screen at a fixed step, so the picture, the
+  sound and every joint are of the same frames of the same run. Epic's `RecordViewport` has no sound and
+  knows no joints; a Sequencer render does not show a scene that lives in code. Judging happens in the same
+  place, because only the running game has the blends, the IK and the things on the table.

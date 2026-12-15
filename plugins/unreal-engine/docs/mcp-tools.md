@@ -11,6 +11,12 @@ output (a summary, or data written to a file in the project). `ue_call` and `ue_
 and `ue_python`'s `result`, longer than 60,000 bytes of JSON come back as `truncated: true` with
 the first 60,000 bytes in `json_head`.
 
+**A turn on the machine.** An engine takes 8 to 12 GB of memory and 5 to 7 GB on the graphics card. Inside
+a Relay session `ue_film`, `ue_editor_launch` and a headless `ue_run_tests` therefore wait for their turn
+(`machine.turns` shows the line) and give it back when the program ends: for an editor that is when
+it quits, not when the call returns. `memory_gb` and `gpu_gb` say what it takes at its largest. A session that already holds a turn
+of kind `unreal` uses that one. `note` in the reply says when it ran without a turn.
+
 ## Offline tools
 
 ### `ue_project_info` — `{}`
@@ -53,9 +59,12 @@ Afterwards it warns when `UnrealEditor.modules` names a numbered hot-reload modu
 from a running editor, the project log, a surrounding source tree, `Install.ini` or common folders.
 
 Runs `Engine/Build/BatchFiles/<Linux|Mac>/Build.sh` (or `Build.bat`) with
-`<target> <platform> <configuration> -Project=<uproject> -WaitMutex -FromMsBuild`.
+`<target> <platform> <configuration> -Project=<uproject> -WaitMutex -FromMsBuild`, with `-NoUBA` where
+the PATH holds an agent shell's checked `rm`, which hangs inside Unreal's build sandbox.
 Defaults: the `*Editor` target, the host platform, `Development`, one hour. Returns `success`,
-`exit_code`, extracted `errors`, `warnings`, the last 150 lines and the exact command.
+`exit_code`, `warnings`, the seconds and the exact command; a build that failed also has the extracted
+`errors` and the last 150 lines (`tail`). At `timeout_s` the build ends with everything it started. An
+editor that ran off-screen before `restart_editor` comes back off-screen.
 
 ### `ue_log` — `{ lines?, filter?, file? }`
 The tail of `Saved/Logs/<Project>.log` (or another file in `Saved/Logs`), optionally filtered by a
@@ -109,10 +118,15 @@ Actors of the open level with label, class, object path, outliner folder and loc
 ### `ue_console` — `{ command }`
 Runs a console command in the editor world. Output lands in the log; read it with `ue_log`.
 
-### `ue_editor_launch` — `{ timeout_s?, extra_args?, keep_background_throttle? }` and `ue_editor_quit` — `{ save?, force? }`
+### `ue_editor_launch` — `{ offscreen?, timeout_s?, extra_args?, keep_background_throttle?, memory_gb?, gpu_gb? }` and `ue_editor_quit` — `{ save?, force? }`
 Launch waits for the Remote Control port to be free, starts the editor with `-RCWebControlEnable`
 (and with "Use Less CPU when in Background" overridden off unless `keep_background_throttle`),
-and waits until Remote Control answers, failing early on a bind error in the new log. The editor
+and waits until Remote Control answers, failing early on a bind error in the new log. The bridge's plugins
+are switched on for this run by `-EnablePlugins=`, without touching the `.uproject`.
+`offscreen: true` opens no window on any screen (`-RenderOffscreen`, and no display in its
+environment). The engine's own agent server can run in the same editor: `extra_args:
+["-ModelContextProtocolStartServer", "-ModelContextProtocolPort=8123"]`. A project that does not let
+Python in from outside answers but refuses every live tool: `ue_setup_check` with `fix`. The editor
 does not carry the agent's `RELAY_*` environment: it belongs to the person, and Relay's crash
 recovery would otherwise take it for the agent's orphan. Quit saves dirty packages (unless
 `save: false`), asks the editor to quit, sends a terminate signal if it is still running 20 s
@@ -133,6 +147,26 @@ still held with no editor.
 Who holds the editor lock; `release` gives up your own.
 
 ## Playing, testing and profiling
+
+### `ue_film` — `{ to_s, from_s?, map?, fps?, width?, height?, people?, contacts?, console?, extra_args?, sound?, name?, memory_gb?, gpu_gb?, wait_s?, timeout_s? }`
+Runs the game itself (`-game`, off-screen, no window, no editor needed) at a fixed step and films from second
+`from_s` to `to_s`, counted from the first frame with a player. No code in the game is needed: the
+recorder is Python that runs inside it. Everything lands in `Saved/Relay/Film/<name>/`:
+- `film.mp4`, 30 frames a second, with the game's own sound, as long as the pictures;
+- `shot-NN.png`, one full-size still per shot; shots are found from the camera;
+- `joints.json`: the camera and, for every person in every frame, each joint in the world and on the
+  screen, how it is turned, and the face's curves;
+- `film.log`, the game's log.
+
+The reply lists the `shots`, for each person and shot how much stands still and the longest freeze
+(`motion`), joints that jump from one frame to the next (`jumps`), and hands, fingers and feet that pass
+through something, with the thing, the seconds and the depth (`through`). `people` films only those whose name
+contains one of the words. `console` runs commands at the start, `extra_args` go to the game: start your
+scene with them. A game that ends by itself leaves a shorter film and a note. Without `-NoSound` and
+without a sound device there is still a film, silent, and a note.
+
+Read it with `unreal-cinematics/scripts/film_look.py` (a spot the person marked, the path of hands, the face)
+and `face_check.py`, show it with `ask.review`.
 
 ### `ue_play` — `{ mode?, seconds?, checkpoints?, screenshots?, width?, height?, console?, probe?, log_filter?, stop?, stop_existing? }`
 Starts Play In Editor (`mode: "simulate"` for Simulate), waits until it runs, runs `console`
@@ -181,9 +215,11 @@ call takes the editor lock.
 
 ### `ue_asset_audit` — `{ path?, checks?, limit? }`
 Textures (non-power-of-two, over 4096, normal maps without Normalmap compression, masks in sRGB,
-Never Stream on large textures, world textures without mips), static meshes (no simple collision,
+Never Stream on large textures, world textures without mips), assets whose source file changed after
+it was imported (`sources`: by time, and by content where the import recorded it, so a fresh checkout is
+no false alarm), static meshes (no simple collision,
 over 50k vertices with one LOD and no Nanite), references to missing assets, and redirectors. Each
-finding has a fix. Loads assets, bounded by `limit` per class.
+finding has a fix. Loads assets, bounded by `limit` per class; `sources` and the references read the registry only.
 
 ### `ue_asset_refs` — `{ path, depth? }`
 Dependencies and referencers, level by level.

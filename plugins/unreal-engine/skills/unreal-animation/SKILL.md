@@ -9,6 +9,22 @@ Tags: [tested] measured in our test project (a third-person horror game, UE 5.9,
 [docs] the maker's documentation or licence, [practice] published studies and practitioners, [judgement] our opinion.
 Cutscenes, Sequencer and faces are in `unreal-cinematics`, engine runs and editor tools in `unreal-pipeline`, ability montages in `unreal-gas`.
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_anim_inspect,mcp__unreal__ue_anim_preview,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_search_assets,mcp__unreal__ue_python,mcp__unreal__ue_blueprint_info`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_anim_inspect` | measure a pose or clip: where hands, feet and held things are, grips, clipping, hands that should touch |
+| `ue_anim_preview` | pictures of a clip at chosen times and from chosen sides, with the held thing on |
+| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_search_assets` | find assets by name, class or folder |
+| `ue_python` | run Python in the editor: create, change and save assets |
+| `ue_blueprint_info` | read a Blueprint's variables, functions and graphs; `compile: true` checks it |
+
+For Anim Blueprint graphs, Control Rig and cloth the engine has agent tools of its own, in a running editor: `reference/engine-5.9.md`.
+
 ## Read the page you need
 
 | You are about to | Read |

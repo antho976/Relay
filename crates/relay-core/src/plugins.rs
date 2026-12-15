@@ -438,6 +438,29 @@ mod tests {
     /// The brief carries a plugin's instructions and not its skill list (the provider lists the
     /// skills, descriptions and all): so the instructions are where an agent learns which skill
     /// to load, and must name every one, and stay short, since every session pays for them.
+    /// An agent sees only the names of a server's tools until it loads them, so a skill that does
+    /// not say which are for its work leaves them unused.
+    #[test]
+    fn every_skill_beside_tools_says_which_to_load() {
+        for (id, whole) in [("unreal-engine", "unreal-pipeline"), ("blender", "blender-fundamentals")] {
+            let plugin = get(id).unwrap();
+            let server = &plugin.manifest.mcp_servers[0];
+            let prefix = format!("mcp__{}__", server.name);
+            for skill in &plugin.skills {
+                let line = skill.body.lines().find(|line| line.contains(&format!("`select:{prefix}"))).unwrap_or_else(|| panic!("{} loads no tools", skill.dir));
+                let list = line.split("`select:").nth(1).unwrap().split('`').next().unwrap();
+                let named: Vec<&str> = list.split(',').map(|tool| tool.strip_prefix(&prefix).unwrap_or_else(|| panic!("{}: {tool}", skill.dir))).collect();
+                for tool in &named {
+                    assert!(server.tools.iter().any(|known| known == tool), "{} loads {tool}, which is not served", skill.dir);
+                    assert!(skill.body.matches(*tool).count() > 1, "{} does not say what {tool} is for", skill.dir);
+                }
+                if skill.dir == whole {
+                    assert_eq!(named.len(), server.tools.len(), "{whole} lists every tool");
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_plugins_standing_rules_name_its_skills_and_stay_short() {
         for plugin in all() {

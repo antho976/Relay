@@ -21,6 +21,8 @@ Sibling skills: `blender-modeling` (game-ready meshes), `blender-rigging` (armat
 (export and import conventions). On the engine side: `unreal-fundamentals`, `unreal-animation`,
 `unreal-materials-vfx`.
 
+Claude shows only the names of these tools until they are loaded. Load them in one go with ToolSearch: `select:mcp__blender__blender_info,mcp__blender__blender_python,mcp__blender__blender_render,mcp__blender__blender_rig_check,mcp__blender__blender_mesh_check,mcp__blender__blender_anim_inspect,mcp__blender__blender_export,mcp__blender__blender_to_unreal`.
+
 ## What to take on, and what to push back on
 
 Agents are good at: procedural and hard-surface modeling, kitbashing from existing parts,

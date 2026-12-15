@@ -39,7 +39,9 @@ Sliding in the running game is different: log the world position of both foot bo
 - A row that is black from end to end: a joint was overwritten.
 - Good: patches of different length, starting one after the other.
 
-**The trail:** draw the wrists, the head and the hips as dots, one per frame, onto one still from the film camera. Arcs, not corners. Dots close together at both ends and far apart in the middle. Equal gaps mean even timing. In the editor `PinSocketMotionTrail` from the Sequencer Anim Tools does it [source]; projecting points with the camera matrix in Python is less trouble.
+**The trail:** draw the wrists, the head and the hips as dots, one per frame, onto one still from the film camera. Arcs, not corners. Dots close together at both ends and far apart in the middle. Equal gaps mean even timing. Two scripts draw it, with the stops in red:
+- of a clip: `python3 -B scripts/motion_check.py clip.json --trail trail.png`, from the front and the side
+- of the running game, over the film's own picture: `film_look.py trail` in `unreal-cinematics/scripts`, after `ue_film`
 
 **The onion skin:** 5 to 8 poses in one picture, the early ones fainter. Good for jumps, turns, falls. Useless for small moves.
 
@@ -67,7 +69,7 @@ Pictures for each kind of doubt: is it stiff → strip. Is it ugly → trail. Is
 - Say what you already know is weak. Don't make the person find it.
 - For what they play themselves they need a build, not a film: starting, stopping, letting go of a key, the first frames after a press.
 
-In the engine `RecordViewport` and `StartViewportRecording` of the SceneCapture toolset record an MP4 [source]; we could not confirm that its encoder works on Linux. The Media toolset that reads films back (`SkimVideo`, `SampleFrames`) is Windows only [source]. On Linux cut frames with ffmpeg: `ffmpeg -ss 3.0 -i film.mp4 -frames:v 12 -vf fps=10,scale=480:-1,tile=4x3 sheet.png`.
+`ue_film` makes this film from the running game, with its sound, and no window opens. In the engine `RecordViewport` and `StartViewportRecording` of the SceneCapture toolset record an MP4 [source]; we could not confirm that its encoder works on Linux. The Media toolset that reads films back (`SkimVideo`, `SampleFrames`) is Windows only [source]. On Linux cut frames with ffmpeg: `ffmpeg -ss 3.0 -i film.mp4 -frames:v 12 -vf fps=10,scale=480:-1,tile=4x3 sheet.png`.
 
 ## What to report
 

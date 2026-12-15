@@ -16,6 +16,26 @@ Story, dialogue data and subtitle wording are in `unreal-narrative`. Body moveme
 | `reference/cuts-and-filming.md` | Writing the camera code, filming, reviewing |
 | `reference/level-sequences.md` | Building a Level Sequence, playing it from C++, skipping it |
 
+| Script | What it answers (`python3 -B scripts/...`, `--help` says the rest) |
+|---|---|
+| `cutcheck.py` | which cuts begin or end on a wrong frame |
+| `film_look.py` | after `ue_film`: `at` which joint of whom is at this spot in this second (a mark from `ask.review`), `trail` the path of hands and head, `clip` the movement for `motion_check.py`, `face` the face curves |
+| `face_check.py` | what a face holds through a whole line, and whether a smile reaches the eyes |
+
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_play,mcp__unreal__ue_anim_inspect,mcp__unreal__ue_anim_preview,mcp__unreal__ue_level_actors,mcp__unreal__ue_python`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
+| `ue_screenshot` | a picture from any place in the level |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_anim_inspect` | measure a pose or clip: where hands, feet and held things are, grips, clipping, hands that should touch |
+| `ue_anim_preview` | pictures of a clip at chosen times and from chosen sides, with the held thing on |
+| `ue_level_actors` | what stands in the open level, and where |
+| `ue_python` | run Python in the editor: create, change and save assets |
+
 ## What good looks like
 
 A good scene makes you watch the people, not the camera. Each shot shows one thing. Each cut has a reason: someone speaks, someone looks, something happens. Faces are lit from a place you could point at. Eyes catch a light. Somebody reacts before the next line.
@@ -59,9 +79,9 @@ Faces from sound: the engine's speech-to-face model, offline, in the off-screen 
 
 **7. Give the eyes and the head something to do.** Where each person looks is a track of its own, as important as the lines. Turn eyes, then head, then shoulders.
 
-**8. Film off-screen with sound, at fixed time step.** Never judge from a capture of one viewport.
+**8. Film off-screen with sound, at fixed time step: `ue_film`.** Never judge from a capture of one viewport.
 
-**9. Review in this order:** `python3 scripts/cutcheck.py film.mp4 strips/` (needs ffmpeg and numpy, lists cuts whose first or last frame looks wrong and writes a strip of each), one full-size frame per shot, full-size crops of faces, hands, necks and cuffs, then subtitles against voice. Then ask the person one question about feel.
+**9. Review in this order:** `python3 scripts/cutcheck.py film.mp4 strips/` (needs ffmpeg and numpy, lists cuts whose first or last frame looks wrong and writes a strip of each), one full-size frame per shot, full-size crops of faces, hands, necks and cuffs, then subtitles against voice. Then ask the person one question about feel: `ask.review` shows them the film, and they can mark a spot. `film_look.py at` turns that mark into "right hand, 4 cm from the glass".
 
 ## Numbers
 
@@ -99,7 +119,7 @@ Exact names, steps and traps are in `reference/level-sequences.md`. `ue_screensh
 |---|---|---|
 | First frame smeared or doubled | The cut was not announced. The engine's own guess needs a turn over 75 degrees or 100 m, and even then TSR keeps its history [source] | `SetGameCameraCutThisFrame()` in the same frame as the jump |
 | First frame black or dark | The light came on with the cut. A light at intensity 0 is not in the scene at all [source: LightComponent.cpp] | On a quarter of a second earlier |
-| **Last** frame dark | The light was faded out before the cut. We had two such frames. "Black at the cut" in the notes did not say which side [tested] | Switch off after the cut |
+| **Last** frame dark | The light was faded out before the cut. We had two such frames. "Black at the cut" in the notes did not say which side [tested] | A light made for one shot goes out exactly **on** the cut, in the frame in which the camera jumps |
 | First frame in the old pose, hair jumps | Clip blends in, or body and hair pick detail levels apart | Start without blend, refresh the pose, LODSync |
 | Skin like wax | One colour channel is clipped. In our close-up 85% of the cheek had red at 250 or more while brightness never passed 216 of 255 [tested] | Less saturated key, less exposure |
 | Dead eyes | Nothing reflects in them, or no small eye movements | A catch light, eye darts |

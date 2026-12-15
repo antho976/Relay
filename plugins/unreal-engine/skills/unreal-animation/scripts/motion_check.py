@@ -3,6 +3,8 @@
     python3 motion_check.py clip.json [clip.json ...]                    one line of numbers per clip
     python3 motion_check.py finished.json --before raw1.json raw2.json   a finished clip against the takes it was made from
     ... --strip out.png                                                  one picture, a band per clip (needs Pillow)
+    ... --trail out.png                                                  the paths of both hands and the head, from the front and from the side, red where they stand still
+    (a film of the running game: `film_look.py` of unreal-cinematics draws the trail on the picture, and writes a person's clip for this script)
 
 Needs numpy. A clip is JSON: {"fps": 30, "loop": false, "bones": {"pelvis": {"p": [[x,y,z], ...], "q": [[x,y,z,w], ...]}, ...}},
 transforms relative to the parent bone, centimetres, z up. A track with one key means the bone doesn't move.
@@ -16,6 +18,7 @@ for s in "lr":
     PARENT |= {f"clavicle_{s}": "spine_05", f"upperarm_{s}": f"clavicle_{s}", f"lowerarm_{s}": f"upperarm_{s}", f"hand_{s}": f"lowerarm_{s}",
                f"thigh_{s}": "pelvis", f"calf_{s}": f"thigh_{s}", f"foot_{s}": f"calf_{s}", f"ball_{s}": f"foot_{s}"}
 MAIN = [j for j in PARENT if not j.startswith("ball")]
+STILL_CM = 1.5                 # cm a second: a hand slower than this stands still
 STILL, FROZEN = 1.5, 2.0        # degrees a second: below this one joint counts as still, or the average of all joints as frozen
 
 
@@ -84,6 +87,27 @@ def strip(clips, path):
     Image.fromarray(np.vstack([np.vstack([np.pad(b, ((0, 0), (0, W - b.shape[1]))), np.full((6, W), 90, np.uint8)]) for b in bands])).save(path)
 
 
+def trail(clips, path):
+    """A row per clip: seen from the front, then from the side. A dot per frame, so wide gaps are fast, and a red dot stands still for at least 0.3 s.
+    A good gesture is a clean arc with wide gaps in the middle; a corner is a jolt, a knot of red is a freeze, one straight line back and forth is a robot."""
+    from PIL import Image, ImageDraw
+    S, M = 420, 14; out = Image.new("RGB", (2 * S, S * len(clips)), (24, 24, 26)); d = ImageDraw.Draw(out); colour = {"hand_l": (90, 200, 255), "hand_r": (120, 255, 120), "head": (255, 230, 90)}
+    for row, (local, place, fps, _) in enumerate(clips):
+        pts = {j: place[j] - place["pelvis"].mean(0) for j in colour}; everything = np.concatenate(list(pts.values())); mid = (everything.max(0) + everything.min(0)) / 2
+        scale = (S - 2 * M) / max(float((everything.max(0) - everything.min(0)).max()), 20.)                # a clip that hardly moves is not blown up to look lively
+        for side, ax in ((0, 0), (1, 1)):                                                                   # x across and z up, then y across: front and side of a UE mannequin
+            x0, y0 = side * S + S / 2, row * S + S / 2; d.rectangle([side * S, row * S, (side + 1) * S - 1, (row + 1) * S - 1], outline=(60, 60, 64))
+            for j, c in colour.items():
+                p = pts[j]; v = np.linalg.norm(np.diff(p, axis=0), axis=1) * fps; still = np.append(v, v[-1]) < STILL_CM; need = max(int(.3 * fps), 1); red = np.zeros(len(p), bool); run = 0
+                for i, s in enumerate(still):
+                    run = run + 1 if s else 0
+                    if run >= need: red[i - run + 1:i + 1] = True
+                xy = [(x0 + (a[ax] - mid[ax]) * scale, y0 - (a[2] - mid[2]) * scale) for a in p]; d.line(xy, fill=tuple(k // 2 for k in c))
+                for i, (x, y) in enumerate(xy): r = 3 if red[i] else 2; d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 40, 40) if red[i] else c)
+                if side == 0: d.text((xy[0][0] + 5, xy[0][1] - 6), j, fill=c)
+    out.save(path)
+
+
 def export_from_editor(asset, path, loop=False, mesh=None):
     """Run inside the Unreal editor's Python (no screen needed): writes an AnimSequence as JSON for this script."""
     import unreal
@@ -99,11 +123,13 @@ def export_from_editor(asset, path, loop=False, mesh=None):
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:]; picture = None
+    args = sys.argv[1:]; picture = paths = None
     if "--strip" in args: i = args.index("--strip"); picture = args[i + 1]; del args[i:i + 2]
+    if "--trail" in args: i = args.index("--trail"); paths = args[i + 1]; del args[i:i + 2]
     i = args.index("--before") if "--before" in args else len(args); main, before = args[:i], args[i + 1:]
     clips = {p: load(p) for p in main + before}; rows = [(p, check(*clips[p])) for p in main]
     if before: ms = [check(*clips[p]) for p in before]; rows.append((f"middle of {len(ms)} takes before", {k: float(np.median([m[k] for m in ms])) for k in ms[0]}))
     print(f"{'clip':34}" + "".join(f"{k:>10}" for k in rows[0][1]))
     for n, m in rows: print(f"{n[-33:]:34}" + "".join(f"{v:10.2f}" for v in m.values()))
     if picture: strip(list(clips.values()), picture)
+    if paths: trail(list(clips.values()), paths)

@@ -19,6 +19,8 @@ Hard rule: **never report an animation as done until `blender_anim_inspect` pass
 the grips, partner and contacts of the move) and you have looked at `blender_render` images at
 its key frames.** If a check cannot run, say the result is unverified.
 
+Claude shows only the names of these tools until they are loaded. Load them in one go with ToolSearch: `select:mcp__blender__blender_info,mcp__blender__blender_render,mcp__blender__blender_anim_inspect,mcp__blender__blender_export,mcp__blender__blender_to_unreal`.
+
 ## 1. Organisation
 
 - **One action per move**, named `A_<Char>_<Move>` (`A_Hero_Walk`, `A_Hero_Punch_L`,

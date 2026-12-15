@@ -1,6 +1,8 @@
 # Filming, robots and pictures that show the problem
 
 ## Filming off-screen [tested]
+**First try `ue_film`**: second A to second B, with the sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things. What follows is for a film it can't make.
+
 ```bash
 "$UE/Engine/Binaries/Linux/UnrealEditor" "$PWD/Game.uproject" /Game/Maps/Start -game -RenderOffscreen -Unattended -DeterministicAudio \
   -ResX=1920 -ResY=1080 -ForceRes -usefixedtimestep -fps=30 -dumpmovie -dpcvars=my.Scene=1,my.Film=1 > film.log 2>&1 &

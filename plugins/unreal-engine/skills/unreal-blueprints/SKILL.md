@@ -13,6 +13,23 @@ Since 5.9 an agent can read and write Blueprint graphs as text, in the editor, w
 
 First: `unreal-fundamentals` (paths, CDO), `unreal-cpp` (specifiers). Widgets: `unreal-ui`. Animation Blueprints: `unreal-animation`. Materials: `unreal-materials-vfx`. Turning the tools on: `unreal-pipeline` `reference/engine-tools.md`.
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_blueprint_info,mcp__unreal__ue_python,mcp__unreal__ue_call,mcp__unreal__ue_property,mcp__unreal__ue_asset_refs,mcp__unreal__ue_data_table,mcp__unreal__ue_play,mcp__unreal__ue_log`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_blueprint_info` | read a Blueprint's variables, functions and graphs; `compile: true` checks it |
+| `ue_python` | run Python in the editor: create, change and save assets |
+| `ue_call` | call one function of an object |
+| `ue_property` | read or set one property of an object |
+| `ue_asset_refs` | what uses an asset, and what it uses |
+| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_log` | the editor's or game's log, filtered |
+
+For writing graphs the engine has agent tools of its own (the Blueprint toolset), in a running editor: `unreal-pipeline`, `reference/engine-tools.md`.
+
 ## C++ or Blueprint
 
 1. A **C++ base class** holds state, logic and events.

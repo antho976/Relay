@@ -62,6 +62,8 @@ If you place a thing in the hand yourself instead of attaching it, do it **after
 - Feet that slide are a question of speed, not of IK (`locomotion.md`).
 - Aim and gaze have limits: about 60 degrees for the head, then the chest, then the feet.
 
+**Never place a thing by the feet of a person.** The capsule can stand 2 cm off the floor, and the bottle beside him floats with it. Trace down to the floor or the table top and put it there. Then look for a gap between the thing and its shadow. [tested]
+
 ## Two people
 
 - **Distance first.** A pair of clips is made for one distance and one facing. Find it by sweeping `partner.location` and `time_offset` until the touches pass and nothing else clips. Those numbers go into the code: put both in place (snap, slide for 0.2 s, or Motion Warping) before the pair starts.

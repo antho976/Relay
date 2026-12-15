@@ -7,6 +7,39 @@ description: Working on an Unreal Engine 5 project as an agent - starting the ed
 
 Tags: [tested] seen in our project, [source] read in the 5.9 source, [judgement] our opinion.
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_setup_check,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_editor_status,mcp__unreal__ue_python,mcp__unreal__ue_call,mcp__unreal__ue_property,mcp__unreal__ue_search_assets,mcp__unreal__ue_level_actors,mcp__unreal__ue_console,mcp__unreal__ue_screenshot,mcp__unreal__ue_anim_inspect,mcp__unreal__ue_anim_preview,mcp__unreal__ue_play,mcp__unreal__ue_blueprint_info,mcp__unreal__ue_asset_audit,mcp__unreal__ue_asset_refs,mcp__unreal__ue_data_table,mcp__unreal__ue_profile,mcp__unreal__ue_run_tests,mcp__unreal__ue_film,mcp__unreal__ue_crash,mcp__unreal__ue_editor_launch,mcp__unreal__ue_editor_quit,mcp__unreal__ue_editor_lock`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_project_info` | engine version, modules, plugins, maps, targets. First in every task |
+| `ue_setup_check` | is the bridge to the editor ready; `fix: true` repairs it |
+| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
+| `ue_log` | the editor's or game's log, filtered |
+| `ue_editor_status` | is an editor up, and is it this project |
+| `ue_python` | run Python in the editor: create, change and save assets |
+| `ue_call` | call one function of an object |
+| `ue_property` | read or set one property of an object |
+| `ue_search_assets` | find assets by name, class or folder |
+| `ue_level_actors` | what stands in the open level, and where |
+| `ue_console` | one console command or variable |
+| `ue_screenshot` | a picture from any place in the level |
+| `ue_anim_inspect` | measure a pose or clip: where hands, feet and held things are, grips, clipping, hands that should touch |
+| `ue_anim_preview` | pictures of a clip at chosen times and from chosen sides, with the held thing on |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_blueprint_info` | read a Blueprint's variables, functions and graphs; `compile: true` checks it |
+| `ue_asset_audit` | oversized textures, missing references, source files newer than their import |
+| `ue_asset_refs` | what uses an asset, and what it uses |
+| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
+| `ue_profile` | frame, game, draw and GPU times while the game runs |
+| `ue_run_tests` | run the automation tests, without a window |
+| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
+| `ue_crash` | the last crash: message, call stack, log |
+| `ue_editor_launch` | start the editor and wait until it answers; `offscreen: true` for no window |
+| `ue_editor_quit` | save and close it |
+| `ue_editor_lock` | who drives the editor; `release` when you are done |
+
 ## Which page to read
 
 | You are about to | Read |
@@ -31,10 +64,10 @@ and every question about feel, movement, voices and fear goes to the person, wit
 | Compile | `Build.sh <Project>Editor Linux Development -Project=...` with this checkout's editor closed | No Live Coding on Linux. Only `Result: Succeeded` counts |
 | Change assets or maps | Editor off-screen with the engine's MCP server, or Relay's `ue_python` | Python and about 45 toolsets, and you can look at the result |
 | Import many files | `UnrealEditor-Cmd ... -run=pythonscript -script=... -nullrhi` | No graphics memory. Not for anything that renders, captures or compiles shaders you need to see |
-| Play or film | `UnrealEditor ... -game -RenderOffscreen` | Closer to the real game than play-in-editor, 5 to 7 GB on the card |
+| Play or film | `ue_film`, or `UnrealEditor ... -game -RenderOffscreen` | Closer to the real game than play-in-editor, 5 to 7 GB on the card |
 | Judge speed, missing assets, materials | The packaged game | Only the cook shows what was forgotten |
 
-Starting the editor off-screen [tested]:
+Starting the editor off-screen: `ue_editor_launch` with `offscreen: true`. It takes a turn on the machine, opens no window and serves Relay's tools. With `extra_args: ["-ModelContextProtocolStartServer", "-ModelContextProtocolPort=8123"]` the same editor serves the engine's own tools too. By hand [tested]:
 ```bash
 env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=dummy "$UE/Engine/Binaries/Linux/UnrealEditor" "$PWD/Game.uproject" \
   -RenderOffscreen -Unattended -NoSplash -NoSound -ResX=1280 -ResY=720 \
@@ -80,6 +113,8 @@ Join steps with `&&`. With `;` a failed build gets filmed or pushed. Both happen
 | You see | It is |
 |---|---|
 | Your fix changed nothing in the film | The build failed and the old game ran |
+| A build stands still at linking, one core busy, other builds wait behind it | It was started in an agent's shell. Unreal's link script calls `rm`, gets Claude Code's checked `rm` from the PATH, and that one spins for ever inside Unreal's build sandbox (UBA). Use `ue_build`, or `-NoUBA` on the `Build.sh` line. Give every build a time limit: ours take 1 to 3 minutes [tested] |
+| You imported half a file | Another agent was still writing it. Write into a draft folder and rename when it is complete: a rename is one step, a copy isn't. `ue_asset_audit` with `checks: ["sources"]` lists assets whose source file changed after the import [tested] |
 | Grey checkerboard, or plain grey metal in `-game` or the package | The material was never saved with that usage (Nanite, skeletal mesh, morph targets). The editor sets it in memory and doesn't tell |
 | Things missing only in the package | Loaded by name from code: add the folder to `DirectoriesToAlwaysCook` and the map to `MapsToCook` |
 | Meshes import without an error but are empty | Faces with many corners: triangulate in the export, and count triangles after the import |

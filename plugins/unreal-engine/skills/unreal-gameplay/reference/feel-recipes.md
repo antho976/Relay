@@ -92,6 +92,25 @@ After a real jump the count is already 1, so it can't be used twice. In a networ
 **Faster down than up**: `GravityScale` larger while `Velocity.Z < 0`.
 **Steering in the air**: `AirControl` 0.3 to 0.8 for a platformer, near 0 for a heavy man. [judgement]
 
+## Moving through the air
+For a game where the air is a place and not a mistake. [judgement] where nothing else stands.
+
+| | Start | |
+|---|---|---|
+| Jump | `JumpZVelocity` 600 to 700, `GravityScale` 1.6 to 2 | the engine starts with 420 and 1.0, which floats [source]. Epic's platforming template: 350 with gravity 2.5, and held up to a limit [source] |
+| Steering | `AirControl` 0.6 to 1 | 0.05 is the engine's default [source]: he can hardly steer |
+| Second jump | 80% of the first, sets the fall to 0 first | or it is useless when falling fast |
+| Dash in the air | 500 to 700 cm in 0.25 s, gravity 0 while it lasts, once until he lands | Epic's platforming template does exactly this: `GravityScale` 0 during the clip [source] |
+| Gliding | fall speed held at 150 to 250 cm/s, forwards 800 | costs stamina or a charge, or nobody walks any more |
+| Landing | no stop under 6 m. Above it a roll if he presses, else 0.3 s of crouching | every landing sounds, and deeper from higher |
+
+- **The body in the air is a layer, not a clip**: one pose going up, one at the top, one falling, mixed by `Velocity.Z`. Legs trail behind a change of direction by 0.1 to 0.2 s, the chest leads. Arms go out when he steers.
+- **Anticipation costs latency.** The crouch before the jump is at most 2 frames, or happens while he already rises. The weight comes back at the landing.
+- Aiming works in the air as on the ground, or the air is worth nothing in a fight. Enemies need an answer to it: one attack that only hurts those above the ground.
+- The camera doesn't follow every jump: let it lag in height while he is within 1 m of the ground he left.
+- Show him where he comes down: a soft shadow straight below him, even without sun.
+- Measure: highest point, distance and time for each kind of jump, in a table. The level is built from that table (`unreal-world`), so fix it before the level.
+
 ## Is it good?
 1. Switch all of this off. Is the action still clear? If not, repair the action first.
 2. Switch on one layer at a time. What adds nothing goes out again.

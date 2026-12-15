@@ -12,6 +12,22 @@ Checked against the 5.9 source. Tags: [source] read in the engine source, [teste
 
 Where to go next: `unreal-cpp` (C++), `unreal-blueprints` (Blueprint and data assets), `unreal-gameplay-framework` (GameMode, pawn, input, saving, travel), `unreal-pipeline` (editor tools for agents, Python, builds, tests, git), `unreal-animation`, `unreal-cinematics`, `unreal-gameplay` (AI, design), `unreal-gas`, `unreal-multiplayer`, `unreal-ui`, `unreal-audio`, `unreal-narrative`, `unreal-world`, `unreal-materials-vfx`, `unreal-performance`.
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_setup_check,mcp__unreal__ue_editor_status,mcp__unreal__ue_editor_launch,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_search_assets,mcp__unreal__ue_asset_refs`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_project_info` | engine version, modules, plugins, maps, targets. First in every task |
+| `ue_setup_check` | is the bridge to the editor ready; `fix: true` repairs it |
+| `ue_editor_status` | is an editor up, and is it this project |
+| `ue_editor_launch` | start the editor and wait until it answers; `offscreen: true` for no window |
+| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
+| `ue_log` | the editor's or game's log, filtered |
+| `ue_python` | run Python in the editor: create, change and save assets |
+| `ue_search_assets` | find assets by name, class or folder |
+| `ue_asset_refs` | what uses an asset, and what it uses |
+
 ## First moves in an unfamiliar project
 
 1. `ue_project_info`: name, engine version, modules, plugins, targets. `ue_setup_check` if you need the live editor.
