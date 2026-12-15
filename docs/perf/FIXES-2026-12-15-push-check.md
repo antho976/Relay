@@ -3,7 +3,11 @@
 An agent's `git push` first runs the project's check (`guardrails.check_on_push`). For this
 repository that is `cargo test --locked`, `cargo clippy --locked --all-targets` and the native
 client's clippy, on every push, whatever the push changes. AMD Ryzen 7 9800X3D, CachyOS, rustc
-1.100.0, dev profile; a game was open during the readings here (load 4 to 6).
+1.100.0, dev profile.
+
+**Every reading taken "here" was under gaming mode:** a game was open, so agents and what they
+run shared two CPU threads (`relay-agents.slice`, `cpu.max` 200000 100000; `gaming.rs`). The
+check's time without that cap is not measured yet. The numbers from use mix both states.
 
 ## Before
 
@@ -47,9 +51,15 @@ Neither takes effect for agents until Relay is rebuilt: the hook runs the instal
 
 ## Not done: the check itself
 
-A push that touches the root workspace still waits for all of it. 37 test programs run one after
-another, 124 s summed: `relay-core`'s `tests/all.rs` 60.1 s (795 tests, 49%), `relay-cli`'s own
-tests 23.1 s (129 tests), `relay-remote`'s `tests/remote.rs` 11.8 s (30 tests), `relay-core`'s
-unit tests 11.2 s. Next: find the slow tests in those three programs, and run the programs side
-by side. A push that changes one small crate (`relay-gym` alone was 6% of the commits) could run
-that crate's tests only; the list has no way to say so yet.
+Under the two-thread cap, the test harness runs two tests at a time, and most of the slow tests
+wait rather than compute, so each one holds half the lane. `relay-core`'s `tests/all.rs`, one
+run each, under the cap: 2 test threads 59.4 s, 8 threads 33.8 s, 16 threads 78.0 s, 32 threads
+101.7 s. Per test (`--report-time`): 116 s summed over 795 tests, 24 of them a second or more
+(74 s): a fake app crashing 10.2 s, an Android capture 8.7 s, Aide's rule settling 7.5 s, the
+resource watch 6.6 s. `relay-cli`: 41 s summed, 39 s of it five tests (Blender on a real rig
+15.0 s, an editor that will not save 12.3 s, a waiting turn 6.2 s). `relay-remote`'s
+`tests/remote.rs`: 22 s summed, 21 s of it seven tests of timeouts.
+
+To do, in this order: read the check without the cap; then decide between more test threads
+while capped, shorter waits in the tests above, and running the test programs side by side.
+
