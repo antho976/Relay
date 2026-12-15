@@ -24,7 +24,7 @@
 use crate::engine::{Engine, IntoBus};
 use crate::machine::{self, Gpu, Memory};
 use relay_bus::error::BusError;
-use relay_bus::ops::machine::{Turn as View, TurnsOut};
+use relay_bus::ops::machine::{EndedJob, Turn as View, TurnsOut};
 use relay_bus::types::Id;
 use serde_json::json;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -68,6 +68,8 @@ pub struct Ask {
     pub alone: bool,
     pub pid: Option<u32>,
     pub minutes: Option<u32>,
+    pub command: Option<String>,
+    pub cwd: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -88,6 +90,50 @@ struct Turn {
     uses: (f64, f64),
     /// Why it still waits.
     why: String,
+    /// The kills counted when it started, to tell afterwards whether it was one.
+    marks: Option<Marks>,
+    /// The graphics card was nearly full at the last look while it ran and used it.
+    card_full: bool,
+}
+
+/// What the kernel had counted when a turn started.
+#[derive(Clone, Debug)]
+struct Marks {
+    /// The agent's scope its process runs in, and what the kernel had ended there.
+    scope: Option<(std::path::PathBuf, u64)>,
+    /// What the kernel had ended on the whole machine.
+    system: u64,
+}
+
+impl Marks {
+    fn read(pid: u32) -> Marks {
+        let scope = machine::scope_of(i64::from(pid)).map(|scope| {
+            let killed = scope_kills(&scope);
+            (scope, killed)
+        });
+        Marks { scope, system: system_kills() }
+    }
+}
+
+fn counter(text: &str, key: &str) -> u64 {
+    text.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix(' ')?.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Programs the kernel ended in `scope` because memory ran out, there or on the machine.
+fn scope_kills(scope: &std::path::Path) -> u64 {
+    counter(&std::fs::read_to_string(scope.join("memory.events")).unwrap_or_default(), "oom_kill")
+}
+
+fn system_kills() -> u64 {
+    counter(&std::fs::read_to_string("/proc/vmstat").unwrap_or_default(), "oom_kill")
+}
+
+/// The share of the last ten seconds every program stalled for memory (`full avg10`).
+fn memory_stalled() -> f64 {
+    std::fs::read_to_string("/proc/pressure/memory").unwrap_or_default().lines()
+        .find(|line| line.starts_with("full"))
+        .and_then(|line| line.split_whitespace().find_map(|part| part.strip_prefix("avg10=")?.parse().ok()))
+        .unwrap_or(0.0)
 }
 
 impl Turn {
@@ -97,6 +143,10 @@ impl Turn {
     }
     fn who(&self) -> &str {
         self.session.as_ref().map_or("you", |(_, name)| name)
+    }
+    /// Its process is still the one that asked; a claim without one lives until its time is up.
+    fn alive(&self) -> bool {
+        self.ask.pid.is_none_or(|pid| started(pid).is_some_and(|at| self.pid_started == Some(at)))
     }
     fn expires(&self) -> Option<Instant> {
         let (at, _) = self.granted.as_ref()?;
@@ -116,6 +166,34 @@ impl Turn {
             position,
             why: self.granted.is_none().then(|| self.why.clone()),
             expires_in_s: self.expires().map(|at| at.saturating_duration_since(Instant::now()).as_secs()),
+            command: self.ask.command.clone(),
+            cwd: self.ask.cwd.clone(),
+        }
+    }
+
+    /// Why it was ended, or `None` when it finished or was stopped on purpose. `signal` is what
+    /// its `relay turn` saw; `None` with `watched` false is that nothing lived to say.
+    fn why_ended(&self, signal: Option<i32>, watched: bool) -> Option<String> {
+        let killed_here = self.marks.as_ref().and_then(|marks| marks.scope.as_ref()).is_some_and(|(scope, before)| scope_kills(scope) > *before);
+        let killed_anywhere = self.marks.as_ref().is_some_and(|marks| system_kills() > marks.system);
+        let killed = signal == Some(9) || !watched;
+        if killed_here && killed_anywhere || killed && (killed_anywhere || memory_stalled() >= 10.0) {
+            return Some("the machine ran out of memory, and the system ended it".into());
+        }
+        if killed_here {
+            return Some("it reached its session's memory limit".into());
+        }
+        if self.card_full && (signal.is_some() || !watched) {
+            return Some("the graphics card's memory was full".into());
+        }
+        match signal {
+            _ if !watched => Some("it ended without a word: the program that watched it was ended too".into()),
+            // Stopped on purpose: by its session, the terminal, or a pipe it wrote to closing.
+            None | Some(1 | 2 | 13 | 15) => None,
+            Some(9) => Some("something ended it (SIGKILL)".into()),
+            Some(11) => Some("it crashed (SIGSEGV)".into()),
+            Some(6) => Some("it gave up (SIGABRT)".into()),
+            Some(other) => Some(format!("signal {other} ended it")),
         }
     }
 }
@@ -212,7 +290,11 @@ struct State {
     turns: Vec<Turn>,
     last: Id,
     playing: bool,
+    /// Newest first, at most [`ENDED_KEPT`].
+    ended: std::collections::VecDeque<EndedJob>,
 }
+
+const ENDED_KEPT: usize = 10;
 
 static WORKER: OnceLock<std::thread::Thread> = OnceLock::new();
 
@@ -248,7 +330,7 @@ impl Turns {
         let id = state.last;
         state.turns.push(Turn {
             id, session, ask, pid_started: started, asked: Instant::now(), asked_at: crate::time::now(),
-            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: "starting in a moment".into(),
+            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: "starting in a moment".into(), marks: None, card_full: false,
         });
         Ok(id)
     }
@@ -270,7 +352,40 @@ impl Turns {
             line += 1;
             turn.view(Some(line))
         }));
-        TurnsOut { turns, playing: state.playing }
+        TurnsOut { turns, playing: state.playing, ended: state.ended.iter().cloned().collect() }
+    }
+
+    /// Take a turn whose command has ended, if it is `session`'s (or anyone's, for the person).
+    fn take(&self, id: Id, session: Option<Id>, person: bool) -> Result<Option<Turn>, BusError> {
+        let mut state = self.lock();
+        let Some(at) = state.turns.iter().position(|turn| turn.id == id) else { return Ok(None) };
+        if !person && state.turns[at].session.as_ref().map(|(id, _)| *id) != session {
+            return Err(BusError::conflict("machine.not_yours", format!("turn {id} is not yours")));
+        }
+        Ok(Some(state.turns.remove(at)))
+    }
+
+    /// A session's turns whose process is gone, taken out: it ended, and they with it.
+    fn take_gone(&self, session: Id) -> Vec<Turn> {
+        let mut state = self.lock();
+        let (gone, kept): (Vec<Turn>, Vec<Turn>) = std::mem::take(&mut state.turns).into_iter()
+            .partition(|turn| turn.session.as_ref().is_some_and(|(id, _)| *id == session) && turn.granted.is_some() && !turn.alive());
+        state.turns = kept;
+        gone
+    }
+
+    /// A session's claims without a process of their own: they end with it.
+    pub fn release_claims(&self, session: Id) -> usize {
+        let mut state = self.lock();
+        let before = state.turns.len();
+        state.turns.retain(|turn| turn.ask.pid.is_some() || turn.session.as_ref().is_none_or(|(id, _)| *id != session));
+        before - state.turns.len()
+    }
+
+    fn remember(&self, job: EndedJob) {
+        let mut state = self.lock();
+        state.ended.push_front(job);
+        state.ended.truncate(ENDED_KEPT);
     }
 
     pub fn get(&self, id: Id) -> Option<View> {
@@ -282,19 +397,26 @@ impl Turns {
     }
 
     /// Drop the turns whose process has ended or whose time is up, then start what fits. Returns
-    /// the turns that just started, and whether anything changed.
-    fn look(&self, room: Option<&Room>, uses: &Uses) -> (Vec<Started>, bool) {
+    /// the turns that just started, the running ones whose process went without its `relay turn`
+    /// saying so, and whether anything changed.
+    fn look(&self, room: Option<&Room>, uses: &Uses) -> (Vec<Started>, Vec<Turn>, bool) {
         let mut state = self.lock();
         let now = Instant::now();
         let before = state.turns.len();
+        let mut gone = Vec::new();
         state.turns.retain(|turn| {
-            let alive = turn.ask.pid.is_none_or(|pid| started(pid).is_some_and(|at| turn.pid_started == Some(at)));
-            alive && turn.expires().is_none_or(|at| at > now) && (turn.granted.is_some() || now.saturating_duration_since(turn.asked) < WAITS_AT_MOST)
+            let keep = turn.alive() && turn.expires().is_none_or(|at| at > now) && (turn.granted.is_some() || now.saturating_duration_since(turn.asked) < WAITS_AT_MOST);
+            if !turn.alive() && turn.granted.is_some() {
+                gone.push(turn.clone());
+            }
+            keep
         });
         let mut changed = state.turns.len() != before;
+        let card = machine::gpu();
         for turn in state.turns.iter_mut().filter(|turn| turn.granted.is_some()) {
             let now = uses(&turn.ask, turn.session.as_ref().map(|(id, _)| *id));
             turn.uses = ((now.0 - turn.baseline.0).max(0.0), (now.1 - turn.baseline.1).max(0.0));
+            turn.card_full = turn.uses.1 > 256.0 && card.as_ref().is_some_and(|card| card.free < card.total * 0.03);
         }
         let mut started = Vec::new();
         while let Some(room) = room {
@@ -313,10 +435,11 @@ impl Turns {
             if turn.ask.pid.is_none() {
                 turn.baseline = uses(&turn.ask, turn.session.as_ref().map(|(id, _)| *id));
             }
+            turn.marks = turn.ask.pid.map(Marks::read);
             started.push((turn.session.as_ref().map(|(id, _)| *id), turn.view(None), turn.ask.pid.is_none()));
             changed = true;
         }
-        (started, changed)
+        (started, gone, changed)
     }
 
     /// The sessions with a turn running, when the person has just started to play.
@@ -367,7 +490,10 @@ pub fn look(engine: &Arc<Engine>) {
     let waits = turns.lock().turns.iter().any(|turn| turn.granted.is_none());
     let gpu = if waits { machine::refresh_gpu() } else { machine::gpu() };
     let room = if waits { Room::read(gpu.as_deref()) } else { None };
-    let (started, changed) = turns.look(room.as_ref(), &|ask, session| uses_now(engine, gpu.as_deref(), ask, session));
+    let (started, gone, changed) = turns.look(room.as_ref(), &|ask, session| uses_now(engine, gpu.as_deref(), ask, session));
+    for turn in gone {
+        ended(engine, turn, None, false);
+    }
     for (session, turn, wake) in started {
         engine.emit_system(GRANTED, serde_json::to_value(&turn).unwrap_or_default());
         // A process is waiting on its own turn. A session that claimed one may have gone to sleep.
@@ -377,6 +503,109 @@ pub fn look(engine: &Arc<Engine>) {
     }
     if changed {
         announce(engine);
+    }
+}
+
+/// A turn that was ended, and why: told with [`tell`].
+pub struct Ending {
+    turn: Turn,
+    signal: Option<i32>,
+    why: String,
+}
+
+impl Ending {
+    pub fn why(&self) -> &str {
+        &self.why
+    }
+}
+
+/// The command of a turn has ended (`machine.ended`): take its turn, and say why when it was
+/// ended rather than finished. Reads the kernel's counters: never with the store held.
+pub fn report(engine: &Engine, id: Id, session: Option<Id>, person: bool, signal: Option<i32>) -> Result<Option<Ending>, BusError> {
+    let Some(turn) = engine.turns.take(id, session, person)? else { return Ok(None) };
+    announce(engine);
+    nudge();
+    let why = turn.granted.as_ref().and_then(|_| turn.why_ended(signal, true));
+    Ok(why.map(|why| Ending { turn, signal, why }))
+}
+
+/// A session's agent ended: its jobs whose process went with it were ended too.
+pub fn session_gone(engine: &Engine, session: Id) {
+    for turn in engine.turns.take_gone(session) {
+        ended(engine, turn, None, false);
+    }
+}
+
+/// Tell the session and the person that `turn` was ended and why, with how to start it again.
+fn ended(engine: &Engine, turn: Turn, signal: Option<i32>, watched: bool) {
+    if let Some(why) = turn.why_ended(signal, watched) {
+        tell(engine, Ending { turn, signal, why });
+    }
+}
+
+/// Tell the session and the person, and keep it in `machine.turns`' `ended`.
+pub fn tell(engine: &Engine, ending: Ending) {
+    let Ending { turn, signal, why } = ending;
+    let job = EndedJob {
+        turn_id: turn.id, session: turn.session.as_ref().map(|(_, name)| name.clone()), what: turn.ask.what.clone(),
+        command: turn.ask.command.clone(), cwd: turn.ask.cwd.clone(), memory_mb: turn.ask.memory, gpu_mb: turn.ask.gpu,
+        ended_at: crate::time::now(), signal, why: why.clone(),
+    };
+    engine.turns.remember(job.clone());
+    let again = again(&turn.ask);
+    let session = turn.session.as_ref().map(|(id, _)| *id);
+    let told = engine.system_write("machine.ended", None, None, session, json!({"turn_id": turn.id, "why": why}), |tx, now| {
+        let row = match session { Some(id) => crate::sessions::by_id(tx, id)?, None => None };
+        let mut events = Vec::new();
+        let who = row.as_ref().map_or("Your", |row| row.session.name.as_str());
+        let title = format!("{} was ended", turn.ask.what);
+        let body = format!("{who}{} {}: {why}.", if row.is_some() { "'s" } else { "" }, turn.ask.what);
+        tx.execute(
+            "INSERT INTO notifications(project_id,category,title,body,link,read,created_at) VALUES (?1,'system',?2,?3,NULL,0,?4)",
+            rusqlite::params![row.as_ref().map(|row| row.session.project_id), title, body, now],
+        ).bus()?;
+        events.push(("notify.new".to_string(), json!({"category": "system", "title": title})));
+        if let Some(row) = &row {
+            let text = format!("Your {} (turn {}) was ended: {why}. {again}", turn.ask.what, turn.id);
+            if let Some(message) = crate::handlers::notes::send_system_priority(tx, row.session.project_id, &row.session.name, &text, None, now)? {
+                events.push(("mailbox.new".into(), serde_json::to_value(message).bus()?));
+            }
+        }
+        Ok(((), events))
+    });
+    if let Err(error) = told {
+        tracing::warn!(turn = turn.id, %error, "could not tell that a job was ended");
+    }
+    if let Some(id) = session {
+        engine.wake(id, &format!("Relay: your {} was ended: {why}. {again}", turn.ask.what));
+    }
+    announce(engine);
+}
+
+/// How to start a job again, as the session started it.
+fn again(ask: &Ask) -> String {
+    let Some(command) = &ask.command else {
+        return "Ask for another turn when you start it again.".into();
+    };
+    let gb = |mb: f64| format!("{}", (mb / 1024.0 * 10.0).round() / 10.0);
+    let mut line = String::new();
+    if let Some(cwd) = &ask.cwd {
+        line.push_str(&format!("cd {} && ", quote(cwd)));
+    }
+    line.push_str(&format!("$RELAY_BIN turn --memory {}", gb(ask.memory)));
+    if ask.gpu > 0.0 {
+        line.push_str(&format!(" --gpu {}", gb(ask.gpu)));
+    }
+    line.push_str(&format!(" --for {} -- {command}", quote(&ask.what)));
+    format!("To start it again (it waits for room): {line}")
+}
+
+/// `word` as one shell word.
+pub fn quote(word: &str) -> String {
+    if !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:,+@%".contains(c)) {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
     }
 }
 
@@ -464,7 +693,7 @@ mod tests {
     fn turn(id: Id, ask: Ask, waited: Duration) -> Turn {
         Turn {
             id, session: Some((id, format!("s{id}"))), ask, pid_started: None, asked: Instant::now() - waited, asked_at: String::new(),
-            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(),
+            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(), marks: None, card_full: false,
         }
     }
     fn running(id: Id, ask: Ask, uses: (f64, f64)) -> Turn {
@@ -474,6 +703,20 @@ mod tests {
         let waiting: Vec<&Turn> = waiting.iter().collect();
         let (chosen, why) = next(&waiting, &running.iter().collect::<Vec<_>>(), room, false, Instant::now());
         (chosen.map(|at| waiting[at].id), why)
+    }
+
+    /// Only a job that was ended is news; one stopped on purpose is not, and a crash says which.
+    #[test]
+    fn why_a_job_ended_is_said_only_when_it_was_ended() {
+        let job = running(1, ask(1.0, 2.0), (0.5, 1.5));
+        assert_eq!(job.why_ended(None, true), None, "it finished");
+        assert_eq!(job.why_ended(Some(15), true), None, "stopped on purpose");
+        assert_eq!(job.why_ended(Some(11), true).as_deref(), Some("it crashed (SIGSEGV)"));
+        let full = Turn { card_full: true, ..job };
+        assert_eq!(full.why_ended(Some(6), true).as_deref(), Some("the graphics card's memory was full"));
+        assert_eq!(full.why_ended(None, true), None, "a full card is no news when nothing ended it");
+        let line = again(&Ask { command: Some("UnrealEditor 'My Game.uproject' -game".into()), cwd: Some("/w/it's".into()), ..ask(11.0, 5.2) });
+        assert_eq!(line, "To start it again (it waits for room): cd '/w/it'\\''s' && $RELAY_BIN turn --memory 11 --gpu 5.2 --for 'the editor' -- UnrealEditor 'My Game.uproject' -game");
     }
 
     #[test]
@@ -533,7 +776,7 @@ mod tests {
         assert!(turns.look(Some(&ROOM), &nothing).0.is_empty());
         assert_eq!(turns.get(a).unwrap().why.unwrap(), "you are playing; it starts by itself afterwards");
         turns.play(false);
-        let (started, changed) = turns.look(Some(&ROOM), &nothing);
+        let (started, _, changed) = turns.look(Some(&ROOM), &nothing);
         assert_eq!((started.len(), started[0].1.turn_id, started[0].2, changed), (1, a, false, true));
         let waits = turns.get(b).unwrap();
         assert_eq!((waits.state.as_str(), waits.position, waits.why.as_deref()), ("waiting", Some(1), Some("needs 10.0 GB of memory and 8.5 GB is to spare")));
@@ -543,7 +786,7 @@ mod tests {
 
         child.kill().unwrap();
         child.wait().unwrap();
-        let (started, _) = turns.look(Some(&ROOM), &nothing);
+        let (started, _, _) = turns.look(Some(&ROOM), &nothing);
         assert_eq!((started.len(), started[0].1.turn_id, started[0].2), (1, b, true), "a claim without a process wakes its session");
         assert!(turns.get(a).is_none());
         assert_eq!(turns.release(|_, session| session == Some(2)), 1);

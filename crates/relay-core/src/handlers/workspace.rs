@@ -1111,6 +1111,10 @@ fn remove_project(ctx: &mut Ctx, project_id: Id, force: bool, remove_worktrees: 
         "DELETE FROM session_scrollback WHERE session_id IN (SELECT id FROM sessions WHERE project_id=?1)",
         "DELETE FROM claims WHERE project_id=?1",
         "DELETE FROM task_sessions WHERE session_id IN (SELECT id FROM sessions WHERE project_id=?1) OR task_id IN (SELECT id FROM tasks WHERE project_id=?1)",
+        // The questions go with the sessions that asked; `asks::sweep` takes their folders.
+        "DELETE FROM asks WHERE project_id=?1",
+        // The records only: the files stay in the checkout, which is the person's.
+        "DELETE FROM shared_files WHERE project_id=?1",
         "DELETE FROM sessions WHERE project_id=?1",
         "DELETE FROM task_commits WHERE task_id IN (SELECT id FROM tasks WHERE project_id=?1)",
         "DELETE FROM attachments WHERE task_id IN (SELECT id FROM tasks WHERE project_id=?1)",

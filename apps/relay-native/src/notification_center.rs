@@ -12,6 +12,7 @@ use std::rc::{Rc, Weak};
 struct Center {
     ui: Weak<Ui>,
     popover: gtk::Popover,
+    waiting: Rc<super::waiting::Waiting>,
     list: gtk::Box,
     summary: gtk::Label,
     mark_all: gtk::Button,
@@ -42,7 +43,14 @@ pub(super) fn install(ui: &Rc<Ui>, key: &gtk::Button) {
     popover.set_position(gtk::PositionType::Bottom);
     popover.set_parent(key);
     let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    frame.set_size_request(400, -1);
+    frame.set_size_request(420, -1);
+    let of = popover.downgrade();
+    let waiting = super::waiting::Waiting::new(ui, move || {
+        if let Some(popover) = of.upgrade() {
+            popover.popdown();
+        }
+    });
+    frame.append(&waiting.root);
     let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     heading.add_css_class("notification-heading");
     let titles = gtk::Box::new(gtk::Orientation::Vertical, 1);
@@ -64,11 +72,19 @@ pub(super) fn install(ui: &Rc<Ui>, key: &gtk::Button) {
         .propagate_natural_height(true)
         .max_content_height(480)
         .build();
+    // Two lists, one popover: what waits comes first and takes the room.
+    let of = scroll.downgrade();
+    waiting.root.connect_visible_notify(move |waiting| {
+        if let Some(scroll) = of.upgrade() {
+            scroll.set_max_content_height(if waiting.is_visible() { 220 } else { 480 });
+        }
+    });
     frame.append(&scroll);
     popover.set_child(Some(&frame));
     let center = Rc::new(Center {
         ui: Rc::downgrade(ui),
         popover,
+        waiting,
         list,
         summary,
         mark_all,
@@ -144,13 +160,18 @@ impl Center {
         let center = self.clone();
         glib::spawn_future_local(async move {
             while center.stale.replace(false) {
-                let result = ui.call("notify.list", json!({"limit": 100})).await;
+                let (result, waiting) = tokio::join!(ui.call("notify.list", json!({"limit": 100})), ui.call("ask.waiting", json!({})));
                 if center.stale.get() {
                     continue;
                 }
+                // An engine from before questions answers neither; the list below still shows.
+                let waiting = waiting.unwrap_or_default();
+                center.waiting.render(&waiting);
                 match result {
                     Ok(data) => {
-                        let entries = rows(&data, "notifications");
+                        let mut entries = rows(&data, "notifications");
+                        // What waits is above, with its answer: not again as news.
+                        entries.retain(|n| !still_waits(n, &waiting));
                         // Unread across all notifications, not only the newest 100 listed: an
                         // older unread one still counts, and Mark all read must still clear it.
                         let unread = data["unread"].as_u64().map_or_else(
@@ -399,6 +420,17 @@ impl Center {
     }
 }
 
+/// Whether `item` announces a question or held action that is in `waiting`.
+fn still_waits(item: &Value, waiting: &Value) -> bool {
+    let payload = &item["link"]["payload"];
+    let listed = |list: &str, id: &Value| id.is_i64() && rows(waiting, list).iter().any(|w| w["id"] == *id);
+    match text(&item["link"], "op") {
+        "ask.get" => listed("asks", &payload["ask_id"]),
+        "guardrail.confirm" => listed("holds", &payload["hold_id"]),
+        _ => false,
+    }
+}
+
 /// How much of a body a row keeps; two lines show well under this, and the rest is the link's.
 const EXCERPT_CHARS: usize = 240;
 
@@ -456,7 +488,7 @@ fn route(item: &Value) -> Option<&str> {
         "task.get" => "board",
         // A hold or exception request waits on its session's tile (D121), which the focus
         // in follow() brings forward; the Guardrails page would leave that focus on a hidden wall.
-        "session.get" | "guardrail.confirm" => "agents",
+        "session.get" | "guardrail.confirm" | "ask.get" => "agents",
         // Aide's notifications carry no link: its Overview holds the message and what waits.
         _ if text(item, "category") == "aide" => "aide-home",
         _ if text(item, "category") == "clips" => "clips-home",
@@ -475,6 +507,15 @@ mod tests {
         assert_eq!(excerpt("  Short.  "), ("Short.".into(), false));
         assert_eq!(excerpt(""), (String::new(), false));
         assert_eq!(excerpt("2026 was a year"), ("2026 was a year".into(), false));
+    }
+
+    #[test]
+    fn what_still_waits_is_not_listed_as_news_too() {
+        let waiting = json!({"asks": [{"id": 4}], "holds": [{"id": 9}]});
+        let ask = |id: i64| json!({"link": {"op": "ask.get", "payload": {"ask_id": id, "session": "a"}}});
+        assert!(still_waits(&ask(4), &waiting) && !still_waits(&ask(5), &waiting));
+        assert!(still_waits(&json!({"link": {"op": "guardrail.confirm", "payload": {"hold_id": 9}}}), &waiting));
+        assert!(!still_waits(&json!({"link": null}), &waiting) && !still_waits(&ask(4), &Value::Null));
     }
 
     #[test]

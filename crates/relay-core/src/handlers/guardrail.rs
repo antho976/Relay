@@ -171,7 +171,7 @@ pub fn register(engine: &mut Engine) {
             diff: payload.diff.as_deref(),
             command: payload.command.as_deref(),
             skip_policy: None,
-            grants: None, path_only: false, probes: None,
+            grants: None, path_only: false, probes: None, cwd: None,
         };
         let first = guardrail::evaluate_with(&cfg, &request)?;
         let (decision, _) = guardrail::granted_retry(&cfg, &request, first, &granted)?;
@@ -220,7 +220,7 @@ pub fn register(engine: &mut Engine) {
                 diff: Some(""),
                 command: None,
                 skip_policy: None,
-                grants: None, path_only: false, probes: None,
+                grants: None, path_only: false, probes: None, cwd: None,
             });
             let item = match decision {
                 Ok(guardrail::Decision::Allow) => ExplainItem {
@@ -255,7 +255,7 @@ pub fn register(engine: &mut Engine) {
                 diff: None,
                 command: Some(&command),
                 skip_policy: None,
-                grants: None, path_only: false, probes: None,
+                grants: None, path_only: false, probes: None, cwd: None,
             })?;
             let item = match decision {
                 guardrail::Decision::Allow => ExplainItem {
@@ -544,19 +544,26 @@ fn approve(ctx: &mut Ctx, hold: relay_bus::types::Hold, scope: Option<GrantScope
             GrantScope::Once => "for one use",
             GrantScope::Session => "for the rest of this session",
         };
-        if let Some(message) = super::notes::send_system_priority(
-            ctx.tx(), project_id, session,
-            &format!(
-                "Guardrail exception {} approved {lasting} by {}: you may now {}. Retry the action.",
-                hold.id, grants::by_line(&ctx.actor), grants::describe(exception.kind, &exception.value),
-            ),
-            None, &ctx.now,
-        )? {
+        let text = format!(
+            "Guardrail exception {} approved {lasting} by {}: you may now {}. Retry the action.",
+            hold.id, grants::by_line(&ctx.actor), grants::describe(exception.kind, &exception.value),
+        );
+        if let Some(message) = super::notes::send_system_priority(ctx.tx(), project_id, session, &text, None, &ctx.now)? {
             ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
         }
+        wake(ctx, hold.session_id, text);
     }
     let outcome = Response::ok(ctx.req_id, serde_json::to_value(&exception).map_err(crate::engine::internal)?);
     Ok(ConfirmOut { hold: resolved, outcome })
+}
+
+/// A session that went to sleep waiting for this answer is told it now; its mail keeps it for one
+/// at work.
+fn wake(ctx: &mut Ctx, session_id: Option<Id>, text: String) {
+    let Some(session_id) = session_id else { return };
+    ctx.after_commit(move |engine| {
+        let _ = std::thread::Builder::new().name("relay-tell".into()).spawn(move || engine.wake(session_id, &format!("[Relay] {text}")));
+    });
 }
 
 /// `guardrail.grant.revoke`: end an approved exception early.
@@ -630,7 +637,7 @@ fn warm_gate(ctx: &Unlocked, actor: Actor, payload: &GateIn, skip_policy: Option
             diff: payload.diff.as_deref(),
             command: payload.command.as_deref(),
             skip_policy,
-            grants: None, path_only: false, probes: Some(&probes),
+            grants: None, path_only: false, probes: Some(&probes), cwd: payload.cwd.as_deref().map(Path::new),
         }, &granted);
     }
     probes
@@ -658,7 +665,7 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
             diff: payload.diff.as_deref(),
             command: payload.command.as_deref(),
             skip_policy,
-            grants: None, path_only: false, probes: Some(probes),
+            grants: None, path_only: false, probes: Some(probes), cwd: payload.cwd.as_deref().map(Path::new),
         },
         Some(session.session.id),
     )?;
@@ -774,7 +781,7 @@ fn confirm(
             diff: gate_payload.diff.as_deref(),
             command: gate_payload.command.as_deref(),
             skip_policy: Some(&hold.policy),
-            grants: None, path_only: false, probes: Some(probes),
+            grants: None, path_only: false, probes: Some(probes), cwd: gate_payload.cwd.as_deref().map(Path::new),
         },
     )?;
 
@@ -904,7 +911,7 @@ pub(crate) fn warm_enforce(
     if let Ok((cfg, granted)) = read {
         guardrail::warm(&cfg, &GateRequest {
             actor: &ctx.actor, project_id, worktree, kind, path, new_text, diff, command,
-            skip_policy: None, grants: None, path_only: false, probes: Some(&probes),
+            skip_policy: None, grants: None, path_only: false, probes: Some(&probes), cwd: None,
         }, &granted);
     }
     probes
@@ -927,7 +934,7 @@ fn enforce_request(
     let session_id = ctx.actor_session_id();
     let (decision, used) = guardrail::evaluate_granted(ctx.tx(), &GateRequest {
         actor: &ctx.actor, project_id, worktree, kind, path, new_text, diff, command,
-        skip_policy: ctx.skip_policy(), grants: None, path_only, probes,
+        skip_policy: ctx.skip_policy(), grants: None, path_only, probes, cwd: None,
     }, session_id)?;
     match decision {
         Decision::Allow => use_grants(ctx, &used, None),
@@ -1001,6 +1008,7 @@ fn reject(ctx: &mut Ctx, payload: RejectIn) -> Result<RejectOut, BusError> {
         if let Some(message) = super::notes::send_system_priority(ctx.tx(), project_id, session, &text, None, &ctx.now)? {
             ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
         }
+        wake(ctx, hold.session_id, text);
     }
     ctx.emit("guardrail.resolved", json!({"hold_id": hold.id, "state": "rejected", "by": ctx.actor.to_string(), "reason": payload.reason}));
     if is_request {

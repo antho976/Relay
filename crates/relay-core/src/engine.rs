@@ -872,9 +872,13 @@ impl Engine {
         if !matches!(woken, Ok(true)) {
             return false;
         }
-        // One line: a line break would send the first part alone.
-        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        match pty.write(format!("{line}\r").as_bytes()) {
+        // As a paste, so its line breaks stay in it, and its Enter on its own a moment later, so
+        // the program does not take the two as one (as chat.send types).
+        let typed = pty.write(&crate::pty::paste_bytes(text, pty.bracketed_paste())).and_then(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(90));
+            pty.write(b"\r")
+        });
+        match typed {
             Ok(_) => true,
             Err(error) => {
                 tracing::warn!(session_id, %error, "could not wake a session");

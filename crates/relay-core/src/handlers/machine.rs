@@ -4,7 +4,7 @@ use crate::engine::{Ctx, Engine, IntoBus};
 use crate::sessions;
 use crate::turns::{self, Ask, Room};
 use relay_bus::error::BusError;
-use relay_bus::ops::machine::{Claim, ClaimIn, Release, ReleaseOut, Turns};
+use relay_bus::ops::machine::{Claim, ClaimIn, Ended, EndedOut, Release, ReleaseOut, Turns};
 
 pub fn register(e: &mut Engine) {
     e.register_unlocked::<Turns>(|ctx, _| Ok(ctx.engine().turns.list()));
@@ -32,6 +32,18 @@ pub fn register(e: &mut Engine) {
                 turns::nudge();
             });
             ctx.engine().turns.get(id).ok_or_else(|| BusError::internal("the turn vanished"))
+        },
+    );
+
+    // Why is read off the store (the kernel's counters); the telling writes its own, afterwards.
+    e.register_staged::<Ended, Option<turns::Ending>>(
+        |ctx, p| turns::report(ctx.engine(), p.turn_id, ctx.actor_session_id(), !ctx.actor.is_agent(), p.signal),
+        |ctx: &mut Ctx, _, ending| {
+            let why = ending.as_ref().map(|ending| ending.why().to_string());
+            if let Some(ending) = ending {
+                ctx.after_commit(move |engine| turns::tell(&engine, ending));
+            }
+            Ok(EndedOut { why })
         },
     );
 
@@ -73,10 +85,22 @@ fn ask(p: ClaimIn) -> Result<Ask, BusError> {
     Ok(Ask {
         what, memory: p.memory_gb * 1024.0, gpu: gpu * 1024.0, kind, at_once: p.at_once, alone: p.alone.unwrap_or(false),
         pid: p.pid, minutes: p.minutes.map(|minutes| minutes.clamp(1, turns::CLAIM_MAX_MINUTES)),
+        command: p.command.map(|command| command.trim().to_string()).filter(|command| !command.is_empty() && command.len() <= 4000 && !command.contains('\n')),
+        cwd: p.cwd.filter(|cwd| std::path::Path::new(cwd).is_absolute() && !cwd.contains('\n')),
     })
 }
 
-/// A session exited or closed: its turns go back, and whoever waited may start.
+/// A session's agent exited, by itself or killed. Its jobs that went with it were ended, and are
+/// told as such; one still running keeps its turn, which ends with it.
+pub fn session_exited(engine: &std::sync::Arc<Engine>, session_id: relay_bus::types::Id) {
+    turns::session_gone(engine, session_id);
+    if engine.turns.release_claims(session_id) > 0 {
+        turns::announce(engine);
+    }
+    turns::nudge();
+}
+
+/// A session closed: its turns go back, and whoever waited may start.
 pub fn release_session(engine: &Engine, session_id: relay_bus::types::Id) {
     if engine.turns.release(|_, holder| holder == Some(session_id)) > 0 {
         turns::announce(engine);

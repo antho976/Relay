@@ -22,6 +22,7 @@ mod blender_sandbox;
 mod remote;
 mod cloud;
 mod write_targets;
+mod submit;
 mod turn;
 
 #[derive(Parser)]
@@ -81,6 +82,8 @@ enum Command {
     },
     /// Wait for room on the machine, then run a command that takes a lot of it: `relay turn --memory 11 --gpu 5 -- UnrealEditor …`
     Turn(turn::TurnArgs),
+    /// Put this checkout's commits on a shared branch, one session at a time: `relay submit dev` waits its turn, rebases, checks, pushes and tells the others
+    Submit(submit::SubmitArgs),
     /// Serve callable bus ops as MCP tools over stdio
     Mcp,
     /// The Unreal Engine plugin's MCP server (stdio): project, build, log and live-editor tools
@@ -451,6 +454,7 @@ async fn run(cli: Cli) -> Result<u8> {
             Ok(0)
         }
         Command::Turn(args) => turn::run(instance, cli.actor.as_deref(), args).await,
+        Command::Submit(args) => submit::run(instance, cli.actor.as_deref(), args).await,
         Command::Hook { hook: HookCommand::PrePush } => pre_push(instance, cli.actor.as_deref()).await,
         Command::Cmd { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, false).await,
         Command::Q { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, true).await,
@@ -492,11 +496,7 @@ fn claude_payloads(input: &Value, session: &str) -> Result<Vec<Value>> {
     Ok(match tool {
         "Bash" => {
             let command = required_string(tool_input, "command")?;
-            let mut payloads = vec![json!({
-                "session": session,
-                "kind": "exec",
-                "command": command,
-            })];
+            let mut payloads = vec![exec_gate(input, session, command)];
             payloads.extend(shell_write_gates(input, session, command));
             payloads
         }
@@ -620,12 +620,31 @@ fn refusal_text(error: Option<&relay_bus::BusError>) -> String {
     }
 }
 
+/// The gate for a shell command, with the directory it runs in when the hook says: the tool's
+/// own `workdir` (Codex runs a command there), else the hook's `cwd`.
+fn exec_gate(input: &Value, session: &str, command: &str) -> Value {
+    let mut gate = json!({"session": session, "kind": "exec", "command": command});
+    if let Some(cwd) = command_dir(input) {
+        gate["cwd"] = json!(cwd);
+    }
+    gate
+}
+
+fn command_dir(input: &Value) -> Option<PathBuf> {
+    let cwd = input["cwd"].as_str().map(PathBuf::from).filter(|cwd| cwd.is_absolute());
+    match input["tool_input"]["workdir"].as_str() {
+        Some(workdir) if Path::new(workdir).is_absolute() => Some(PathBuf::from(workdir)),
+        Some(workdir) => cwd.map(|cwd| cwd.join(workdir)),
+        None => cwd,
+    }
+}
+
 /// Write gates for the files a shell command visibly writes (write_targets). Overwrites and
 /// deletions say how many lines go, so the destructive-write rule can weigh them; edits in
 /// place and appends carry an empty diff, which still meets protected paths, write roots and
 /// shape gates.
 fn shell_write_gates(input: &Value, session: &str, command: &str) -> Vec<Value> {
-    let Some(cwd) = input["cwd"].as_str().map(PathBuf::from).or_else(|| std::env::current_dir().ok()) else {
+    let Some(cwd) = command_dir(input).or_else(|| std::env::current_dir().ok()) else {
         return Vec::new();
     };
     write_targets::shell_writes(command, &cwd)
@@ -688,11 +707,7 @@ fn codex_payloads(input: &Value, session: &str) -> Result<Vec<Value>> {
     let command = required_string(tool_input, "command")?;
     Ok(match tool {
         "Bash" => {
-            let mut payloads = vec![json!({
-                "session": session,
-                "kind": "exec",
-                "command": command,
-            })];
+            let mut payloads = vec![exec_gate(input, session, command)];
             payloads.extend(shell_write_gates(input, session, command));
             payloads
         }
@@ -1084,7 +1099,7 @@ mod tests {
         let gates = |tool: &str, tool_input: Value| claude_payloads(&hook_input(&root, tool, tool_input), "calm-otter");
 
         let bash = gates("Bash", json!({"command": "cargo test && echo done > out.txt", "description": "test"})).unwrap();
-        assert_eq!(bash[0], json!({"session": "calm-otter", "kind": "exec", "command": "cargo test && echo done > out.txt"}));
+        assert_eq!(bash[0], json!({"session": "calm-otter", "kind": "exec", "command": "cargo test && echo done > out.txt", "cwd": root}));
         assert_eq!(bash[1], json!({"session": "calm-otter", "kind": "write", "path": root.join("out.txt"), "diff": ""}));
         assert_eq!(bash.len(), 2);
 
@@ -1174,7 +1189,10 @@ mod tests {
         let lib = root.join("src/lib.rs");
 
         let bash = gates("Bash", json!({"command": "rm -f src/lib.rs"})).unwrap();
-        assert_eq!(bash[0], json!({"session": "calm-otter", "kind": "exec", "command": "rm -f src/lib.rs"}));
+        assert_eq!(bash[0], json!({"session": "calm-otter", "kind": "exec", "command": "rm -f src/lib.rs", "cwd": root}));
+        // Codex runs a command in its `workdir`, which is where its paths lead.
+        let elsewhere = gates("Bash", json!({"command": "true", "workdir": "src"})).unwrap();
+        assert_eq!(elsewhere[0]["cwd"], json!(root.join("src")));
         assert_eq!(bash[1], json!({"session": "calm-otter", "kind": "write", "path": lib, "diff": "-\n"}));
 
         // apply_patch (and its Edit/Write aliases) are writes, never exec gates on the patch text.

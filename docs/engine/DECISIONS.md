@@ -1135,3 +1135,58 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   running sessions to finish, and can end at a time. Running programs are asked and never killed; that
   stays the person's choice. Priority mail also reaches a working Claude session now, through what its
   hooks may add to a tool's result, once per message: before, it was seen only at its next Relay call.
+- **D171 An agent asks in one list, and the answer wakes it.** Two sessions once waited hours for a
+  yes nobody knew about, because a question in a terminal is seen only by whoever looks at that
+  terminal. A yes, a choice and a clip to look at are the same thing (an agent waiting on the person),
+  so they are one domain, `ask.*`, one table and one list in the bell, beside guardrail requests and
+  terminal dialogs. "Yes to all" covers yes-or-no questions and exception requests, asks twice, and
+  leaves out held actions, whose exact payload must be read first. A model reads pictures and not
+  video, so each note carries its frame with the drawing on it and the moments around it; ffmpeg gives
+  the first frame at or after a time, so it is asked a quarter of a frame early and returns the one the
+  person saw. The player is GStreamer directly (`review/player.rs`): GtkMediaStream has no half speed
+  and tells its time to a tenth of a second, three frames off. An idle session is woken by typing at
+  its prompt, pasted with the Enter on its own; that now also carries the answer to a guardrail request.
+- **D172 Shared branches take one session at a time.** Sessions racing to one `dev` each rebased,
+  waited minutes for the check, found the branch moved and began again, or pushed what had been checked
+  against an older one. `relay submit <branch>` is a turn on the machine (D170) with a kind per
+  repository and branch, so the line, its place and its end with the process come free. It runs in the
+  agent's terminal and not in the engine: the check's output belongs to who must fix it, the hooks of its
+  checkout apply, and nothing long holds the bus. The push is checked once, by the pre-push hook where
+  there is one; what is checked is what lands, so uncommitted and untracked files stop it. A conflict
+  undoes the rebase and names the files: solving it is work, not queueing. To the guardrails it is the
+  `git push origin <branch>` it makes. Afterwards every session hears what landed, and those whose files
+  moved hear it with priority. An Unreal project's check is its own `Tools/build.sh` and `Tools/check.sh`.
+- **D173 What a session made is its own to replace and remove.** `destructive_write` stopped an agent
+  replacing a video it had rendered a minute before, and the recursive removal was refused for a folder
+  it had just made, so each asked the person for something nobody needed to judge. A file or folder is
+  the session's own when it is in a checkout Relay made for that session alone (under
+  `.relay/worktrees/`, no partner and nobody else in it: never the person's own checkout), git ignores
+  all of it and tracks none of it, no part of its path starts with a dot (Relay's hooks and brief, the
+  providers' settings, `.env`, `.dev/`), and it and everything in it were born after the session
+  began. Birth time and not change time, so a checkout reused from an earlier session keeps what it
+  held, and a file moved into a new folder keeps its old birth. For `rm` the line must be that one
+  command, every word made of letters, digits and `._/+,@%:-` (zsh expands `=word`, `<->` and more
+  besides globs and variables), no links, and a relative path is read from the shell's directory the
+  hook now sends (Codex's `workdir` when it gives one), or refused without it. It is carried on the session's
+  grants, so it is asked only when a rule would otherwise refuse, and costs the common write nothing.
+  Claude's scratch folder is not included: its name no longer says whose it is, and everything else in
+  `/tmp` belongs to someone.
+- **D174 A job that was ended is told, with how to start it again.** When memory ran out, the system
+  ended sessions and their running jobs, and each had to find out for itself what was lost and why.
+  A turn on the machine (D170) is already a long job tied to its process, so it is the record: `relay
+  turn` now sends its command and directory, and says how the command ended. Relay works out why from
+  what the kernel counts (programs ended for memory in the session's scope and on the machine since the
+  turn began, how long everything stalled for memory) and from the last look at the graphics card,
+  because a signal alone does not say: systemd-oomd ends a scope with the same SIGKILL a person sends.
+  The session hears it with the exact command to run again, which waits for room by itself; restarting
+  it for the session would start an editor nobody watches, on a machine still short of memory. A session
+  whose agent was ended keeps its jobs' turns while their processes live, and those that went with it
+  are told: before, its exit dropped every turn and the very case this is for went unseen.
+- **D175 Big files are shared through one folder that says whose they are.** A built map or a render too
+  large for git was passed between checkouts by path, in a message, and nobody could tell which commit
+  it came from or whether its owner had finished with it. `.relay/shared/` in the main checkout is on disk
+  (not in `/tmp`, which is memory on many machines), is ignored by git already and outlives a session's
+  checkout. It is a copy and not a link, so a file changed later in its own checkout does not change under
+  those reading it. The record is made where the file goes in, so the folder is no write root, and a name
+  stays its maker's: another session shares under another name. The listing reads the folder and not the
+  table, so a file a person dropped in is there too, marked as nobody's.

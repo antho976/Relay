@@ -87,7 +87,9 @@ pub fn is_lifecycle_request(op: &str) -> bool {
     op.starts_with("design.picture.")
         || matches!(
             op,
-            "session.create"
+            // Cuts each note's pictures before it answers.
+            "ask.answer"
+                | "session.create"
                 | "session.close"
                 | "session.park"
                 | "session.wake"
@@ -112,6 +114,7 @@ fn request_timeout(op: &str) -> Duration {
         // A new checkout may hydrate large LFS assets after the bounded fetch.
         "session.create" | "worktree.create" | "task.dispatch" => Duration::from_secs(180),
         // A backtest reads up to two years of candles from the exchange, 350 at a time.
+        "ask.answer" => Duration::from_secs(120),
         "arbiter.backtest" => Duration::from_secs(180),
         // These wait on the exchange: a key's check, a market sell, cancelling every order.
         "arbiter.key.set" | "arbiter.flatten" | "arbiter.halt" | "arbiter.refresh" => Duration::from_secs(60),

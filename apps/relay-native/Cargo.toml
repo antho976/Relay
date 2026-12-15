@@ -32,4 +32,8 @@ sourceview5 = { version = "0.11.2", features = ["v5_18"] }
 # The device mirror's H.264 decoder: libavcodec's types and constants, bound by bindgen against
 # the installed headers. The library itself is opened at run time (`mirror/avcodec.rs`), so a
 # machine without it still runs everything but the mirror.
+# The review window's player: GtkMediaStream has no speed and tells its time to a tenth of a second,
+# where a note needs the frame. GTK's own media backend is the same GStreamer, so it is there.
+gstreamer = "0.25"
+gstreamer-app = "0.25"
 ffmpeg-sys-next = { version = "=9.1.1", default-features = false, features = ["avcodec"] }

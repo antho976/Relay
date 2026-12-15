@@ -780,6 +780,48 @@ pub fn register(e: &mut Engine) {
             Ok(relay_bus::Empty {})
         },
     );
+    // `relay submit` pushed: the others hear which of their files moved under them.
+    e.register_staged::<Landed, _>(
+        |ctx, p| {
+            let session = ctx.actor_session_id().ok_or_else(|| BusError::actor("only a session says what it landed"))?;
+            let at = ctx.read(|conn| Ok(crate::sessions::by_id(conn, session)?.ok_or_else(|| BusError::internal("bound session vanished"))?.session.worktree))?;
+            let here = std::fs::canonicalize(&p.worktree).ok();
+            if here.is_none() || here != std::fs::canonicalize(&at).ok() {
+                return Err(BusError::not_own("checkout"));
+            }
+            let id = |id: &str| (id.len() >= 40 && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| id.to_string())
+                .ok_or_else(|| BusError::invalid("git.commit", format!("{id:?} is not a full commit id")));
+            let range = format!("{}..{}", id(&p.from)?, id(&p.to)?);
+            let read = |args: &[&str]| crate::worktree::git_mutate(Path::new(&at), args).map_err(|e| BusError::conflict("git.commit", e.to_string()));
+            let titles: Vec<String> = read(&["log", "--format=%s", "--max-count=200", &range])?.lines().map(str::to_string).collect();
+            let files: Vec<String> = read(&["-c", "core.quotePath=false", "diff", "--name-only", &range])?.lines().map(str::to_string).collect();
+            Ok((session, titles, files))
+        },
+        |ctx: &mut Ctx, p, (session, titles, files)| {
+            let me = crate::sessions::by_id(ctx.tx(), session)?.ok_or_else(|| BusError::internal("bound session vanished"))?.session;
+            ctx.set_project(me.project_id);
+            let others: Vec<(i64, String)> = ctx.tx().prepare_cached(
+                "SELECT id, name FROM sessions WHERE project_id=?1 AND id!=?2 AND state!='closed' AND provider!='shell' AND worktree!=?3 ORDER BY name",
+            ).bus()?.query_map(rusqlite::params![me.project_id, me.id, me.worktree], |r| Ok((r.get(0)?, r.get(1)?))).bus()?.collect::<rusqlite::Result<_>>().bus()?;
+            let mut out = LandedOut { told: Vec::new(), touching: Vec::new() };
+            for (id, name) in others {
+                let held: Vec<String> = ctx.tx().prepare_cached("SELECT DISTINCT path FROM claims WHERE session_id=?1 ORDER BY path").bus()?
+                    .query_map([id], |r| r.get(0)).bus()?.collect::<rusqlite::Result<_>>().bus()?;
+                let moved: Vec<&String> = files.iter().filter(|file| held.iter().any(|held| holds(held, file))).collect();
+                let text = landed_text(&me.name, &p.branch, &titles, files.len(), &moved);
+                let sent = if moved.is_empty() {
+                    super::notes::send_system(ctx.tx(), me.project_id, &name, &text, None, &ctx.now)?
+                } else {
+                    out.touching.push(name.clone());
+                    super::notes::send_system_priority(ctx.tx(), me.project_id, &name, &text, None, &ctx.now)?
+                };
+                if let Some(sent) = sent { ctx.emit("mailbox.new", serde_json::to_value(sent).bus()?); }
+                out.told.push(name);
+            }
+            changed(ctx, me.project_id, Path::new(&me.worktree));
+            Ok(out)
+        },
+    );
     // `git pull --ff-only`: network and hooks, never under the store lock.
     e.register_staged::<Pull, _>(
         |ctx, p| {
@@ -1424,6 +1466,28 @@ fn resolve_root_unlocked(
         .read(|conn| crate::handlers::file::root_choice(conn, session_id, project_id, requested))?;
     let chosen = crate::handlers::file::root_verify(&project, chosen, "git.worktree")?;
     Ok((project, chosen))
+}
+
+/// Whether a claim on `held` (a file, or a folder) covers `file`.
+fn holds(held: &str, file: &str) -> bool {
+    let held = held.trim_end_matches('/');
+    file == held || file.strip_prefix(held).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// What another session is told of a push: whose, what, and which of its own files moved.
+fn landed_text(who: &str, branch: &str, titles: &[String], files: usize, moved: &[&String]) -> String {
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
+    let mut text = format!("{who} pushed {} commit{} to {branch} ({files} file{}): {}", titles.len(), plural(titles.len()), plural(files),
+        titles.iter().take(5).cloned().collect::<Vec<_>>().join("; "));
+    if titles.len() > 5 { text.push_str(&format!("; and {} more", titles.len() - 5)); }
+    if moved.is_empty() {
+        text.push_str(&format!(". None of the files you hold. Rebase onto origin/{branch} when it suits you."));
+    } else {
+        text.push_str(&format!(". It changed files you hold: {}{}. Rebase onto origin/{branch} before you change them further.",
+            moved.iter().take(8).map(|f| f.as_str()).collect::<Vec<_>>().join(", "),
+            if moved.len() > 8 { format!(" and {} more", moved.len() - 8) } else { String::new() }));
+    }
+    text
 }
 
 fn validate_path(path: &str) -> Result<(), BusError> {

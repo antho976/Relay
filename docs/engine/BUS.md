@@ -543,6 +543,9 @@ relay ops [--mine]                           list ops (with --mine: only those m
 relay turn [--memory GB] [--gpu GB] [--kind NAME [--at-once N]] [--alone] [--for TEXT] -- <command…>
                                              wait for a turn on the machine (§10.22), run the command, give the
                                              turn back when it ends; exits with the command's code
+relay submit <branch> [--memory GB] [--untracked]
+                                             put this checkout's commits on a shared branch, one session at a
+                                             time (D172): turn, fetch, rebase, check and push, `git.landed`
 relay ping                                   liveness; exit 0 if the engine answers
 relay mcp                                    stdio MCP server; actor bound from this environment
 relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns the socket)
@@ -557,6 +560,7 @@ relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns
 | `RELAY_PROJECT` | default `project_id` for project-scoped ops; else resolved from cwd's repo root via `project.list`, else error `bus.project_required` |
 | `RELAY_ACTOR` | override actor (`user`/`test`); ignored if `RELAY_SESSION` is set unless `--actor` is passed explicitly |
 | `RELAY_BRIEF` | worktree-relative path of this session's brief; the role instruction points at it |
+| `RELAY_SHARED` | the project's shared folder (§10.24), the same for every session |
 | `RELAY_WORKTREE` | this session's worktree; also the default tree for `git.*` / `file.*` when the payload omits `worktree` (§9.1, D111) |
 | `RELAY_MCP_OPS` | deliberate override of the MCP tool selection: op names or `namespace.*`, comma-separated (§6.4) |
 
@@ -656,13 +660,13 @@ instead: `session.peers` with neither means "my project, minus me".
 | policy | applies to | outcome |
 |---|---|---|
 | protected paths | `guardrail.gate {kind: write}`, `file.write/create/rename/move/delete`, `git.commit` / `gate {kind: commit}` touching them | `refused` / `guardrail.protected_path` |
-| destructive write (> N lines removed, or > P% of a file of at least `min_file_lines`) | `gate {kind: write}`, `file.write` | `held` / `guardrail.destructive_write`; `confirm: guardrail.confirm {hold_id}`; notification. The old size is read from the file on disk, for a `new_text` and a `diff` alike; the percentage is skipped for short files, where a share measures nothing (D112) |
+| destructive write (> N lines removed, or > P% of a file of at least `min_file_lines`) | `gate {kind: write}`, `file.write` | `held` / `guardrail.destructive_write`; `confirm: guardrail.confirm {hold_id}`; notification. The old size is read from the file on disk, for a `new_text` and a `diff` alike; the percentage is skipped for short files, where a share measures nothing (D112). A file the session made is its own (D173) |
 | shape gates (registered validators for critical files) | `gate {kind: write}`, `file.write` | `held` / `guardrail.shape_gate` with `details.validator`, `details.reason` |
 | per-task caps (files, lines) | `gate {kind: commit}`, `git.commit`, `session.done` | `refused` / `guardrail.cap` with the numbers |
 | branch re-check | `session.done {status: completed}` from an agent on a task | every commit since base (newest 200) against protected paths, the net diff against caps and protected paths, and each shape-gated file the branch changes as it is at `HEAD`; uses the session's grants without spending them; `refused` with the policy's code (a per-commit refusal names `details.commit`). A hook can be skipped, so this is the check a skipped hook cannot dodge (RA-109). git runs with the settings that change its output pinned (`-c core.quotePath=true`, `color.ui=never`, `diff.noprefix=false`, …). If git still cannot measure — no base, no history in common with it, a config value git refuses to read — the done is `refused` / `guardrail.unmeasured`, never taken as within limits; `blocked`/`partial` stay sayable, and the person moves the task |
 | hook bypass | `gate {kind: exec}` from an agent | `git commit -n`/`--no-verify` (also in flag clusters and abbreviations), any `core.hooksPath` override (`-c`, `--config-env`, `GIT_CONFIG_*`) and `git config` writes to it: `refused` / `guardrail.hook_bypass`, not grantable |
 | write roots | `gate {kind: write}` with a path outside the worktree | allowed inside `guardrails.allowed_write_roots` or the process temp directory (scratch space is not a repo-integrity concern); otherwise `refused` / `guardrail.write_root`, naming the roots that would have worked (D102) |
-| denied commands | `gate {kind: exec}` | matched against the **parsed argv** of each command in the line, never a raw substring, so quoted data naming a pattern is not a match; a `relay … guardrail.check` command is exempt so the dry run is always askable (D103). The defaults are `rm -rf`, `git reset --hard`, `git clean -fd` and `git push --force`, and a `git push … -f` pattern covers every push that can destroy what the remote holds: `--force`, `-f`, `+ref`, `:ref`, `--force-with-lease`, `--force-if-includes`, `--mirror`, `--delete`/`-d` and `--prune`. `git push` and `git push -u origin <branch>` are not |
+| denied commands | `gate {kind: exec}` | matched against the **parsed argv** of each command in the line, never a raw substring, so quoted data naming a pattern is not a match; a `relay … guardrail.check` command is exempt so the dry run is always askable (D103). The defaults are `rm -rf`, `git reset --hard`, `git clean -fd` and `git push --force`, and a `git push … -f` pattern covers every push that can destroy what the remote holds: `--force`, `-f`, `+ref`, `:ref`, `--force-with-lease`, `--force-if-includes`, `--mirror`, `--delete`/`-d` and `--prune`. `git push` and `git push -u origin <branch>` are not. An agent's lone `rm` of plain paths it made is not refused either (D173): read from `cwd`, the shell's directory the hook sends, or absolute |
 | user bypass | any of the above when actor is `user` | `held` / `guardrail.user_bypass` — you confirm, it proceeds, audit says you did |
 
 ### 9.3 Enforcement doors — how a policy actually binds an agent
@@ -1016,7 +1020,7 @@ Provider-neutral Markdown; the same for both providers.
 
 | op | attrs | payload → result |
 |---|---|---|
-| `guardrail.gate` | mutation · always · session · agent | `{ session, kind: "write"\|"commit"\|"exec", path?, new_text?, diff?, command? }` → `{ verdict: "allow" }` — the enforcement door (§9.3); may create a hold. Refuse and hold arrive as typed `refused` / `held` errors, never as a verdict |
+| `guardrail.gate` | mutation · always · session · agent | `{ session, kind: "write"\|"commit"\|"exec", path?, new_text?, diff?, command?, cwd? }` → `{ verdict: "allow" }` — the enforcement door (§9.3); may create a hold. Refuse and hold arrive as typed `refused` / `held` errors, never as a verdict |
 | `guardrail.holds.list` | query | `{ project_id?, session?, open_only? = true, limit? (200, ≤1000) }` → `{ holds: Hold[] }` — newest first; a string over 64 KiB in `details` is cut to its first 4 KiB. An agent sees its own project's only (another `project_id` is `actor.scope`) |
 | `guardrail.hold.get` | query · user | `{ hold_id, full? }` → `{ hold, request, elided? }` — the frozen action without its auth; unless `full`, each string over 64 KiB in `request.payload` or `hold.details` is cut to its first 4 KiB and its JSON pointer listed in `elided`. `guardrail.confirm` replays the stored action whole |
 | `guardrail.confirm` | mutation · always · user | `{ hold_id, scope? }` → `{ hold: Hold, outcome: Response }` (§9.4); for an exception request `scope` is `once`\|`session` and nothing is replayed (§9.5) |
@@ -1054,6 +1058,7 @@ Provider-neutral Markdown; the same for both providers.
 | `git.commit` | mutation · always | `{ project_id, worktree?, message, all?: bool }` → `{ sha }` — caps and protected paths apply |
 | `git.fetch` | mutation · agent_only | `{ project_id }` → `{ ahead, behind }` |
 | `git.push` | mutation · always | `{ project_id, worktree?, set_upstream? = auto }` → `{}` — a branch without an upstream is first-pushed as `git push -u origin <branch>`; explicit `false` keeps plain-push behavior |
+| `git.landed` | mutation · agent | `{ worktree, branch, from, to }` → `{ told, touching }` — what `relay submit` says after its push: every other open session of the project gets one mail with the commits' titles, and one that claimed a changed file gets it as priority mail naming the files. `worktree` must be the caller's own, `from` and `to` full commit ids |
 | `git.pr.list` | query | `{ project_id, refresh? }` → `{ pull_requests: { number, branch, draft, url, title }[] }` — GitHub PRs reported by the authenticated `gh` CLI: every open one, and the 100 most recently updated closed or merged ones (`complete: false` when that page failed). One listing, or one failure, answers for a minute per repository (D130: redraws must not repeat the network request); `refresh` asks GitHub now, and `git.push` / `git.pr.open` drop the cached one |
 | `git.pr.open` | mutation · always | `{ project_id, worktree?, title?, body? }` → `{ url }` — `gh pr create` runs before the store lock, with a 25 s deadline; `git.pr_timeout` means the outcome is unknown |
 | `git.pr.checks` | query | `{ project_id, number, refresh? }` → `{ checks: { name, state, link?, required }[] }` — `gh pr checks` twice at once (all, and `--required`), off the store lock, 10 s each; `state` is gh's bucket (`pass`, `fail`, `pending`, `skipping`, `cancel`). One reading answers for 20 s per pull request; `refresh` asks again. A failed `--required` reading leaves every check unrequired rather than failing the call |
@@ -1489,6 +1494,7 @@ read the command after its `--` as if it were typed alone.
 |---|---|---|
 | `machine.turns` | query | `{}` → `{ turns: MachineTurn[], playing }` — running first, then the line in order. `MachineTurn = { turn_id, session?, what, state: "waiting"\|"running", memory_mb, gpu_mb, kind?, asked_at, granted_at?, position?, why?, expires_in_s? }`; `why` says in a sentence what a waiting one waits for |
 | `machine.claim` | mutation | `{ what, memory_gb, gpu_gb?, kind?, at_once?, alone?, pid?, minutes? }` → `MachineTurn` — what it takes at its largest. With `pid` the turn lasts as long as that process, and asking again with it is the same turn; without one it lasts `minutes` (60, at most 480) from its start. `at_once` caps how many of one `kind` run together; `alone` runs beside no other turn. Refused: `machine.claim` (a missing or impossible field), `machine.too_big` (more than the machine has) |
+| `machine.ended` | mutation · never | `{ turn_id, code?, signal? }` → `{ why: string \| null }` — what `relay turn` says when its command ends. When it was ended rather than finished (§10.22, D174), `why` says so in a sentence and the session and the person are told; one stopped on purpose (SIGINT, SIGTERM, SIGHUP, SIGPIPE) or that exited is not news. Another session's turn is `machine.not_yours` |
 | `machine.release` | mutation · never | `{ turn_id? }` → `{ released }` — one turn, or every one the caller holds or waits for; another session's is `machine.not_yours`, the person may end any. A session's turns also end with it |
 
 A turn starts when the memory free now, less what the running turns have asked for and not taken yet,
@@ -1496,8 +1502,58 @@ covers it and leaves 5%. One that does not fit does not block a smaller one behi
 waited ten minutes: then room is kept for it, for fifteen. `machine.turns.changed` (the `machine.turns` result) fires on every change and
 `machine.turn.granted` (the turn) when one starts; a session asleep at its prompt is woken with it.
 
+A job that is ended instead of finishing is told (D174): to its session as priority mail, or typed
+at its prompt when it sleeps, with the command that starts it again (`relay turn` sends its command
+and directory in `machine.claim`'s `command` and `cwd`), and to the person as a notification.
+`machine.turns` keeps the last ten in `ended` (`EndedJob = { turn_id, session?, what, command?, cwd?,
+memory_mb, gpu_mb, ended_at, signal?, why }`). Why is read from the kernel: programs it ended for
+memory in the session's scope and on the machine, and how long everything stalled for memory, since
+the turn began; else the graphics card nearly full while the job used it, or the signal. A job whose
+`relay turn` went with it (its session's agent was ended, say) is found gone by Relay and told the same.
+
 While the person plays (gaming mode) nothing new starts. Each session with a turn running gets one
 priority mail asking it to finish; nothing is stopped for them, and the line goes on when they are done.
+
+### 10.23 ask
+
+What an agent needs from the person (D171): a yes, a choice, a look at a clip. It waits in the bell's
+"Waiting for you" with everything else that waits for them, and the answer goes to the session that
+asked: typed at its prompt when it sleeps there, else as priority mail. Every role may ask, at most 12
+open a session; only the person answers.
+
+| op | attrs | payload → result |
+|---|---|---|
+| `ask.question` | mutation · agent | `{ question, detail?, options? }` → `Ask` — yes or no, or one of 2 to 6 `options` |
+| `ask.review` | mutation · agent · staged | `{ path, title?, question? }` → `Ask` — a video, picture or sound (absolute, or from the session's checkout) the person writes and draws on |
+| `ask.pick` | mutation · agent · staged | `{ question, detail?, versions: { path, label? }[] }` → `Ask` — one of 2 to 6 files of one kind, played together |
+| `ask.get` | query | `{ ask_id }` → `Ask` |
+| `ask.list` | query | `{ project_id?, session?, open_only? = true, limit? = 50 }` → `{ asks }` — newest first; an agent sees its own project's |
+| `ask.withdraw` | mutation | `{ ask_id }` → `Ask` — the session that asked, or the person, who closes one without an answer (the session is told that this is no yes) |
+| `ask.answer` | mutation · user · staged | `{ ask_id, yes?, choice?, note?, notes?: { text, at_ms?, spot?, strokes? }[] }` → `Ask` — `choice` from 1; `yes: false` on a pick is "none of these"; a question may be answered with a `note` alone. At most 60 notes |
+| `ask.waiting` | query · user | `{}` → `{ asks, holds, terminals }` — everything open in every project: these, guardrail requests and held actions, and sessions stopped at a dialog in their terminal |
+
+`Ask = { id, project_id, session, kind: "question"|"review"|"pick", title, detail?, options?, clips?, state: "open"|"answered"|"withdrawn", answer?, created_at, answered_at? }`.
+A clip is copied into `asks/<id>/` beside the store when it is sent (one over 1 GiB is shown where it
+is), so the agent may render over its own. Each note of a review comes back with its frame number and
+up to three pictures an agent can open: the very frame the person stopped on with their drawing on it,
+and half a second before and after. Answered ones go after 30 days. Events: `ask.changed`
+(`{ ask_id, session, project_id, state }`) and `ask.answered`.
+
+### 10.24 shared
+
+Big files every checkout of a project sees (D175), in `.relay/shared/` of its main checkout: git ignores
+it, and every session has it as `$RELAY_SHARED`. Sessions read there directly and put files there with
+`shared.put`, since it is in no root they may write to.
+
+| op | attrs | payload → result |
+|---|---|---|
+| `shared.put` | mutation · staged | `{ project_id, path, name?, note?, replace? }` → `SharedFile` — copies one file (absolute, or from the session's checkout) in, under its own name or `name` (`maps/Area1.umap`). Refused: `shared.exists` without `replace`, `shared.taken` for a name another session holds, `shared.name`, `shared.source` (not a file) |
+| `shared.list` | query | `{ project_id }` → `{ dir, files: SharedFile[] }` — what is in the folder now, at most 5000 |
+| `shared.remove` | mutation | `{ project_id, name }` → `{}` — by the session that put it there, or the person |
+
+`SharedFile = { name, size, made_by?, made_at?, commit?, branch?, note?, recorded }`: `made_by` is the session,
+absent for the person; `commit` and `branch` are where its checkout was when it was shared. `recorded: false` is a file put
+in the folder by hand. Event: `shared.changed` (`{ project_id, name }`).
 
 ## 11. Entity shapes (results)
 

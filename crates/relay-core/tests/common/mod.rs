@@ -32,6 +32,8 @@ fn hermetic_git() {
         libc::setenv(c"GIT_CONFIG_GLOBAL".as_ptr(), c"/dev/null".as_ptr(), 1);
         libc::setenv(c"GIT_CONFIG_NOSYSTEM".as_ptr(), c"1".as_ptr(), 1);
         libc::unsetenv(c"RELAY_SESSION".as_ptr());
+        // Nor does a v3 import read the developer's own project list; a test that wants one names it.
+        libc::setenv(c"RELAY_V3_SESSIONS_JSON".as_ptr(), c"/nonexistent/relay-v3-sessions.json".as_ptr(), 1);
     }
 }
 

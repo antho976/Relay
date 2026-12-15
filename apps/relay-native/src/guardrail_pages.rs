@@ -677,6 +677,7 @@ pub fn exception_card(ui: &Rc<Ui>, request: &Value, compact: bool) -> (gtk::Box,
         keys.append(&spacer);
         let later = crate::app::icon_button("close", "Answer later from Guardrails");
         later.set_focus_on_click(false);
+        later.set_widget_name("guardrail-later");
         let weak = Rc::downgrade(ui);
         later.connect_clicked(move |_| {
             if let Some(ui) = weak.upgrade() {

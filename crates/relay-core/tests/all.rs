@@ -82,6 +82,14 @@ mod design;
 mod design_store;
 #[path = "device_lease.rs"]
 mod device_lease;
+#[path = "asks.rs"]
+mod asks;
+#[path = "jobs_ended.rs"]
+mod jobs_ended;
+#[path = "landed.rs"]
+mod landed;
+#[path = "made_here.rs"]
+mod made_here;
 #[path = "machine_turns.rs"]
 mod machine_turns;
 #[path = "device_run_worker.rs"]
@@ -142,12 +150,16 @@ mod sessions;
 mod shell_session;
 #[path = "task_comments.rs"]
 mod task_comments;
+#[path = "task_edges.rs"]
+mod task_edges;
 #[path = "threads.rs"]
 mod threads;
 #[path = "upload.rs"]
 mod upload;
 #[path = "video.rs"]
 mod video;
+#[path = "shared_files.rs"]
+mod shared_files;
 #[path = "video_e2e.rs"]
 mod video_e2e;
 #[path = "worktree_dirty.rs"]

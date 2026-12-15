@@ -80,10 +80,6 @@ name = "store"
 path = "tests/store.rs"
 
 [[test]]
-name = "task_edges"
-path = "tests/task_edges.rs"
-
-[[test]]
 name = "transcript"
 path = "tests/transcript.rs"
 

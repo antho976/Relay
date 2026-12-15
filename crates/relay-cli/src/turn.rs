@@ -33,21 +33,7 @@ pub struct TurnArgs {
 }
 
 pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArgs) -> Result<u8> {
-    let payload = payload(&args);
-    let (actor, token) = actor_from_env(actor_override)?;
-    let mut said = String::new();
-    loop {
-        match wait_for_turn(&instance.socket_path(), &actor, &token, &payload, &mut said).await {
-            Ok(()) => break,
-            // What the engine refused stays refused; a connection that went (Relay restarting)
-            // comes back, and asking again keeps the same place while the engine remembers it.
-            Err(error) if error.downcast_ref::<Exit>().is_some() => return Err(error),
-            Err(error) => {
-                say(&mut said, &format!("Relay cannot be reached, trying again ({error:#})"));
-                tokio::time::sleep(Duration::from_secs(5)).await;
-            }
-        }
-    }
+    let turn = wait(instance, actor_override, &payload(&args), "relay turn").await?;
     eprintln!("relay turn: go");
     let (program, rest) = args.command.split_first().expect("clap requires a command");
     let mut child = match tokio::process::Command::new(program).args(rest).spawn() {
@@ -55,7 +41,44 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArg
         Err(error) => return Err(anyhow::Error::new(Exit(127, format!("running {program}: {error}")))),
     };
     let status = forward_signals(&mut child).await?;
+    ended(instance, actor_override, turn, status).await;
     Ok(exit_code(status))
+}
+
+/// Say how the command ended, so Relay can say why when it was ended rather than finished, and
+/// tell the session and the person (D174). Best effort: the command's own exit code stands.
+async fn ended(instance: Instance, actor_override: Option<&str>, turn: Value, status: std::process::ExitStatus) {
+    use std::os::unix::process::ExitStatusExt;
+    let Ok((actor, token)) = actor_from_env(actor_override) else { return };
+    let mut request = Request::new(actor, "machine.ended", json!({"turn_id": turn, "code": status.code(), "signal": status.signal()}));
+    if let Some(token) = token {
+        request = request.with_token(token);
+    }
+    let told = async { connect(instance).await?.call(&request, |_| {}).await };
+    if let Ok(Ok(response)) = tokio::time::timeout(Duration::from_secs(10), told).await {
+        if let Some(why) = response.result.as_ref().and_then(|result| result["why"].as_str()) {
+            eprintln!("relay turn: it was ended: {why}");
+        }
+    }
+}
+
+/// Wait for the turn `payload` asks for, saying why on stderr as `name`. It belongs to this
+/// process. Answers its `turn_id`.
+pub async fn wait(instance: Instance, actor_override: Option<&str>, payload: &Value, name: &str) -> Result<Value> {
+    let (actor, token) = actor_from_env(actor_override)?;
+    let mut said = String::new();
+    loop {
+        match wait_for_turn(&instance.socket_path(), &actor, &token, payload, name, &mut said).await {
+            Ok(turn) => return Ok(turn),
+            // What the engine refused stays refused; a connection that went (Relay restarting)
+            // comes back, and asking again keeps the same place while the engine remembers it.
+            Err(error) if error.downcast_ref::<Exit>().is_some() => return Err(error),
+            Err(error) => {
+                say(name, &mut said, &format!("Relay cannot be reached, trying again ({error:#})"));
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        }
+    }
 }
 
 fn payload(args: &TurnArgs) -> Value {
@@ -66,19 +89,21 @@ fn payload(args: &TurnArgs) -> Value {
     json!({
         "what": what, "memory_gb": args.memory, "gpu_gb": args.gpu, "kind": args.kind, "at_once": args.at_once,
         "alone": args.alone, "pid": std::process::id(),
+        "command": args.command.iter().map(|word| relay_core::turns::quote(word)).collect::<Vec<_>>().join(" "),
+        "cwd": std::env::current_dir().ok(),
     })
 }
 
-fn say(said: &mut String, text: &str) {
+fn say(name: &str, said: &mut String, text: &str) {
     // The same reason with other numbers is not news.
     let coarse: String = text.chars().filter(|c| !c.is_ascii_digit() && *c != '.').collect();
     if *said != coarse {
-        eprintln!("relay turn: {text}");
+        eprintln!("{name}: {text}");
         *said = coarse;
     }
 }
 
-async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, payload: &Value, said: &mut String) -> Result<()> {
+async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, payload: &Value, name: &str, said: &mut String) -> Result<Value> {
     let mut client = Client::connect(socket).await.context("no engine is answering")?;
     let mut ask = async |op: &str, payload: Value| -> Result<Value> {
         let mut request = Request::new(actor.clone(), op, payload);
@@ -95,12 +120,12 @@ async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, pay
         // Asking again is the same turn: its answer says whether it runs now.
         let turn = ask("machine.claim", payload.clone()).await?;
         if turn["state"] == "running" {
-            return Ok(());
+            return Ok(turn["turn_id"].clone());
         }
         let why = turn["why"].as_str().unwrap_or("");
         // A turn that can start does so in the moment after it was asked for.
         if asked.elapsed() > Duration::from_secs(2) {
-            say(said, &format!("waiting, number {} in line: {why}", turn["position"]));
+            say(name, said, &format!("waiting, number {} in line: {why}", turn["position"]));
         }
         let wait = json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": if asked.elapsed() > Duration::from_secs(2) { 30_000 } else { 1_000 }, "since": turn["asked_at"]});
         ask("bus.wait", wait).await?;
@@ -160,11 +185,11 @@ mod tests {
     #[test]
     fn the_same_reason_is_said_once() {
         let mut said = String::new();
-        say(&mut said, "needs 8.0 GB and 7.1 GB is to spare");
+        say("relay turn", &mut said, "needs 8.0 GB and 7.1 GB is to spare");
         let first = said.clone();
-        say(&mut said, "needs 8.0 GB and 6.4 GB is to spare");
+        say("relay turn", &mut said, "needs 8.0 GB and 6.4 GB is to spare");
         assert_eq!(said, first);
-        say(&mut said, "you are playing");
+        say("relay turn", &mut said, "you are playing");
         assert_ne!(said, first);
     }
 
@@ -195,7 +220,7 @@ mod tests {
         });
         let socket = server.path.clone();
         let payload = asked("the second", std::process::id());
-        let second = tokio::spawn(async move { wait_for_turn(&socket, &Actor::User, &None, &payload, &mut String::new()).await });
+        let second = tokio::spawn(async move { wait_for_turn(&socket, &Actor::User, &None, &payload, "t", &mut String::new()).await });
         tokio::time::sleep(Duration::from_millis(1500)).await;
         assert!(!second.is_finished(), "it went while the first still ran");
         let release = Request::new(Actor::User, "machine.release", json!({"turn_id": first["turn_id"]}));
@@ -203,7 +228,7 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(3), second).await.expect("woken when the first ended").unwrap().unwrap();
 
         // What the engine refuses ends the wait, rather than being asked again for ever.
-        let refused = wait_for_turn(&server.path, &Actor::User, &None, &json!({"what": "x", "memory_gb": 1e6}), &mut String::new()).await;
+        let refused = wait_for_turn(&server.path, &Actor::User, &None, &json!({"what": "x", "memory_gb": 1e6}), "t", &mut String::new()).await;
         assert!(refused.unwrap_err().downcast_ref::<Exit>().is_some());
         looker.abort();
         other.kill().await.unwrap();

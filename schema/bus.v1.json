@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 453,
+  "op_count": 466,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -3051,6 +3051,27 @@
         "$ref": "#/$defs/Empty"
       }
     },
+    "git.landed": {
+      "summary": "Tell the project's other sessions what you pushed to a shared branch (relay submit does it)",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "git.changed",
+        "mailbox.new"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/GitLandedIn"
+      },
+      "result": {
+        "$ref": "#/$defs/GitLandedOut"
+      }
+    },
     "git.pull": {
       "summary": "Fast-forward the branch to its upstream (git pull --ff-only); refused when it cannot simply move forward",
       "kind": "mutation",
@@ -3908,6 +3929,225 @@
         "$ref": "#/$defs/DeviceReleaseOut"
       }
     },
+    "ask.question": {
+      "summary": "Ask the person something and go on working: it waits in their list and the answer comes to you, waking you. Yes or no, or give options",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskQuestionIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.review": {
+      "summary": "Have the person look at a video, picture or sound: they pause, write and draw on it, and you get each note with its time and pictures of the moment",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskReviewIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.pick": {
+      "summary": "Have the person choose one of several versions of a video, picture or sound, side by side",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskPickIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.get": {
+      "summary": "One question to the person, and their answer",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskGetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.list": {
+      "summary": "Questions to the person, open ones by default",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskListIn"
+      },
+      "result": {
+        "$ref": "#/$defs/AskListOut"
+      }
+    },
+    "ask.withdraw": {
+      "summary": "Take back a question you no longer need answered (the person may close any)",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "mailbox.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskWithdrawIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.answer": {
+      "summary": "Answer a session's question: it is told at once",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "ask.changed",
+        "ask.answered",
+        "mailbox.new",
+        "session.changed"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/AskAnswerIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Ask"
+      }
+    },
+    "ask.waiting": {
+      "summary": "Everything that waits for the person, in every project",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/Empty"
+      },
+      "result": {
+        "$ref": "#/$defs/AskWaitingOut"
+      }
+    },
+    "shared.put": {
+      "summary": "Copy a big file into the project's shared folder ($RELAY_SHARED), every checkout sees it, recorded with who, when and from which commit",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "shared.changed"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/SharedPutIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SharedFile"
+      }
+    },
+    "shared.list": {
+      "summary": "The project's shared files: who put each there, when, and from which commit",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/SharedListIn"
+      },
+      "result": {
+        "$ref": "#/$defs/SharedListOut"
+      }
+    },
+    "shared.remove": {
+      "summary": "Remove a shared file: the session that put it there, or the person",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "shared.changed"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/SharedRemoveIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      }
+    },
     "machine.turns": {
       "summary": "Who has a turn on the machine, who waits for one and why",
       "kind": "query",
@@ -3965,6 +4205,28 @@
       },
       "result": {
         "$ref": "#/$defs/MachineReleaseOut"
+      }
+    },
+    "machine.ended": {
+      "summary": "A turn's command has ended: `relay turn` says how, and Relay says why when it was ended rather than finished",
+      "kind": "mutation",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed",
+        "mailbox.new",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineEndedIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineEndedOut"
       }
     },
     "provider.list": {
@@ -15316,6 +15578,13 @@
             "string",
             "null"
           ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The shell's working directory, absolute, with `command`: where its relative paths lead."
         }
       },
       "required": [
@@ -17306,6 +17575,56 @@
         "project_id"
       ]
     },
+    "GitLandedIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "worktree": {
+          "type": "string",
+          "description": "The checkout the commits came from."
+        },
+        "branch": {
+          "type": "string",
+          "description": "The shared branch they are on now."
+        },
+        "from": {
+          "type": "string",
+          "description": "Where it was, and where it is: full commit ids."
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree",
+        "branch",
+        "from",
+        "to"
+      ]
+    },
+    "GitLandedOut": {
+      "type": "object",
+      "properties": {
+        "told": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Every session told."
+        },
+        "touching": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Those of them holding a file this changed, told with priority."
+        }
+      },
+      "required": [
+        "told",
+        "touching"
+      ]
+    },
     "GitPullOut": {
       "type": "object",
       "properties": {
@@ -19200,6 +19519,764 @@
         "released"
       ]
     },
+    "AskQuestionIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "question": {
+          "type": "string",
+          "description": "What you want to know, in one sentence the person can answer without your terminal."
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is about and what happens on yes, if the question does not say it."
+        },
+        "options": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Two to six answers to choose from. Without them it is yes or no."
+        }
+      },
+      "required": [
+        "question"
+      ]
+    },
+    "Ask": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AskKind"
+        },
+        "title": {
+          "type": "string",
+          "description": "The question, or the clip's name."
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskClip"
+          }
+        },
+        "state": {
+          "$ref": "#/$defs/AskState"
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AskAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "answered_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "session",
+        "kind",
+        "title",
+        "state",
+        "created_at"
+      ]
+    },
+    "AskKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "question",
+          "description": "Yes or no, or one of `options`."
+        },
+        {
+          "type": "string",
+          "const": "review",
+          "description": "Look at one clip, picture or sound and leave notes on it."
+        },
+        {
+          "type": "string",
+          "const": "pick",
+          "description": "Choose one of several versions."
+        }
+      ]
+    },
+    "AskClip": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The file to show: Relay's own copy, so the agent may go on writing to its file. The file\nitself when it is too large to copy."
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the agent had it."
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media": {
+          "$ref": "#/$defs/AskMedia"
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "seconds": {
+          "type": "number",
+          "format": "double"
+        },
+        "fps": {
+          "type": "number",
+          "format": "double"
+        },
+        "poster": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A small picture of it."
+        }
+      },
+      "required": [
+        "path",
+        "source",
+        "media",
+        "width",
+        "height",
+        "seconds",
+        "fps"
+      ]
+    },
+    "AskMedia": {
+      "type": "string",
+      "enum": [
+        "video",
+        "picture",
+        "sound"
+      ]
+    },
+    "AskState": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "open",
+            "answered"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "withdrawn",
+          "description": "Taken back by the session that asked, or closed by the person without an answer."
+        }
+      ]
+    },
+    "AskAnswer": {
+      "type": "object",
+      "properties": {
+        "yes": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Yes or no to a question; true for a clip that looks good, false for a pick of none."
+        },
+        "choice": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The option or version chosen, from 1."
+        },
+        "chosen": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Its words."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the person added."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskNote"
+          }
+        }
+      }
+    },
+    "AskNote": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "at_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "Absent for a note about the whole clip."
+        },
+        "frame": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "spot": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Where on the picture, as shares of its width and height."
+        },
+        "strokes": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "description": "What the person drew: strokes of points, as shares of the width and height."
+        },
+        "pictures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskPicture"
+          },
+          "description": "The moment itself (with the drawing), and half a second before and after it: files to open."
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "AskPicture": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "at_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "The moment it shows, in ms. Absent for a note on a picture."
+        },
+        "drawn": {
+          "type": "boolean",
+          "description": "The person's drawing is on it."
+        }
+      },
+      "required": [
+        "path",
+        "drawn"
+      ]
+    },
+    "AskReviewIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The file: absolute, or from your worktree. Video, picture or sound."
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is, in a few words. Default: the file's name."
+        },
+        "question": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What to look at."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "AskPickIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "versions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskVersion"
+          },
+          "description": "Two to six files of one kind. Videos play together, at the same moment."
+        }
+      },
+      "required": [
+        "question",
+        "versions"
+      ]
+    },
+    "AskVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What is different about it, in a few words."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "AskGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ask_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "ask_id"
+      ]
+    },
+    "AskListIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "open_only": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Default true."
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Newest first; default 50, at most 200."
+        }
+      }
+    },
+    "AskListOut": {
+      "type": "object",
+      "properties": {
+        "asks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ask"
+          }
+        }
+      },
+      "required": [
+        "asks"
+      ]
+    },
+    "AskWithdrawIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ask_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "ask_id"
+      ]
+    },
+    "AskAnswerIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ask_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "yes": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "choice": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "From 1."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskNoteIn"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "ask_id"
+      ]
+    },
+    "AskNoteIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "at_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "spot": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "strokes": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "AskWaitingOut": {
+      "type": "object",
+      "properties": {
+        "asks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ask"
+          },
+          "description": "Open questions, oldest first."
+        },
+        "holds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Hold"
+          },
+          "description": "Guardrail requests and held actions, oldest first."
+        },
+        "terminals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskTerminal"
+          },
+          "description": "Sessions stopped at a dialog in their own terminal: only there can they be answered."
+        }
+      },
+      "required": [
+        "asks",
+        "holds",
+        "terminals"
+      ]
+    },
+    "AskTerminal": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "since": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "project_id",
+        "since"
+      ]
+    },
+    "SharedPutIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "path": {
+          "type": "string",
+          "description": "The file to share: absolute, or from your checkout. A copy goes in; yours stays."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Its name in the shared folder (default: the file's name); folders with `/`."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is and how it was made, in a line."
+        },
+        "replace": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Replace a file of that name you put there before. Another session's is never replaced."
+        }
+      },
+      "required": [
+        "project_id",
+        "path"
+      ]
+    },
+    "SharedFile": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its path in the shared folder, such as `maps/Area1.umap`."
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "made_by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The session that put it there; absent for the person, or a file Relay did not see arrive."
+        },
+        "made_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The commit its checkout was at, and the branch."
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recorded": {
+          "type": "boolean",
+          "description": "False for a file someone put in the folder by hand: nobody knows its maker."
+        }
+      },
+      "required": [
+        "name",
+        "size",
+        "recorded"
+      ]
+    },
+    "SharedListIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "SharedListOut": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "The folder itself, absolute."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SharedFile"
+          }
+        }
+      },
+      "required": [
+        "dir",
+        "files"
+      ]
+    },
+    "SharedRemoveIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "name"
+      ]
+    },
     "MachineTurnsOut": {
       "type": "object",
       "properties": {
@@ -19213,6 +20290,14 @@
         "playing": {
           "type": "boolean",
           "description": "The person is playing (gaming mode): nothing new starts until they are done."
+        },
+        "ended": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineEndedJob"
+          },
+          "description": "The last jobs that were ended instead of finishing, newest first (at most 10, since Relay started).",
+          "default": []
         }
       },
       "required": [
@@ -19288,6 +20373,19 @@
           "format": "uint64",
           "minimum": 0,
           "description": "A claim's time left; a command's turn lasts as long as the command."
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What `relay turn` runs, and where: how to start it again."
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -19297,6 +20395,67 @@
         "memory_mb",
         "gpu_mb",
         "asked_at"
+      ]
+    },
+    "MachineEndedJob": {
+      "type": "object",
+      "properties": {
+        "turn_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "what": {
+          "type": "string"
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memory_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "gpu_mb": {
+          "type": "number",
+          "format": "double"
+        },
+        "ended_at": {
+          "type": "string"
+        },
+        "signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "The signal that ended it, when its `relay turn` lived to say."
+        },
+        "why": {
+          "type": "string",
+          "description": "Why, in a sentence: memory ran out, its session's limit, the graphics card was full."
+        }
+      },
+      "required": [
+        "turn_id",
+        "what",
+        "memory_mb",
+        "gpu_mb",
+        "ended_at",
+        "why"
       ]
     },
     "MachineClaimIn": {
@@ -19352,6 +20511,20 @@
           "minimum": 0,
           "description": "The process the turn belongs to: it ends when that does. `relay turn` sets it."
         },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The command line it runs, to start it again after it was ended. `relay turn` sets it."
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where it runs, absolute."
+        },
         "minutes": {
           "type": [
             "integer",
@@ -19393,6 +20566,47 @@
       "required": [
         "released"
       ]
+    },
+    "MachineEndedIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turn_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "Its exit code, when it exited."
+        },
+        "signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "The signal that ended it, when one did."
+        }
+      },
+      "required": [
+        "turn_id"
+      ]
+    },
+    "MachineEndedOut": {
+      "type": "object",
+      "properties": {
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it was ended, when it was not stopped on purpose; the session and the person are told."
+        }
+      }
     },
     "ProviderListOut": {
       "type": "object",

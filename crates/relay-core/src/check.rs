@@ -69,7 +69,15 @@ pub fn detect(root: &Path) -> Option<String> {
         };
         return Some(format!("{runner} test"));
     }
-    None
+    unreal(root)
+}
+
+/// An Unreal project builds with the engine, wherever that is: the scripts it keeps in `Tools/`
+/// know, and nothing generic does.
+fn unreal(root: &Path) -> Option<String> {
+    let project = fs::read_dir(root).ok()?.flatten().any(|file| Path::new(&file.file_name()).extension().is_some_and(|ext| ext == "uproject"));
+    let scripts: Vec<&str> = ["Tools/build.sh", "Tools/check.sh"].into_iter().filter(|script| project && root.join(script).is_file()).collect();
+    (!scripts.is_empty()).then(|| scripts.iter().map(|script| format!("bash {script}")).collect::<Vec<_>>().join(" && "))
 }
 
 /// npm writes `echo "Error: no test specified" && exit 1` into every new package.json; a
@@ -112,6 +120,19 @@ mod tests {
         assert_eq!(detect(root).as_deref(), Some("go test ./..."));
         std::fs::write(root.join("Cargo.toml"), "").unwrap();
         assert_eq!(detect(root).as_deref(), Some("cargo test"), "a Cargo workspace wins over the tools beside it");
+    }
+
+    #[test]
+    fn an_unreal_project_is_checked_by_its_own_scripts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("Tools")).unwrap();
+        std::fs::write(root.join("Tools/check.sh"), "").unwrap();
+        assert_eq!(detect(root), None, "a Tools folder alone says nothing");
+        std::fs::write(root.join("Game.uproject"), "{}").unwrap();
+        assert_eq!(detect(root).as_deref(), Some("bash Tools/check.sh"));
+        std::fs::write(root.join("Tools/build.sh"), "").unwrap();
+        assert_eq!(detect(root).as_deref(), Some("bash Tools/build.sh && bash Tools/check.sh"));
     }
 
     #[test]

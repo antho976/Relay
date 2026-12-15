@@ -41,6 +41,9 @@ pub struct Grant {
 #[derive(Debug, Default)]
 pub struct Grants {
     pub list: Vec<Grant>,
+    /// When the session began: what it made since then in its own checkout, and git ignores, is
+    /// its own to replace and remove (D173). Not a grant anyone gave, so never used up.
+    pub since: Option<std::time::SystemTime>,
     used: RefCell<Vec<Id>>,
 }
 
@@ -71,11 +74,21 @@ impl Grants {
                 Some(Grant { id, kind: grant.kind?, value: grant.value, scope: grant.scope? })
             })
             .collect();
-        Ok(Grants { list, used: RefCell::default() })
+        // Only a checkout Relay made for this session alone: not the person's own (a primary
+        // checkout), and not one a partner or anyone else works in.
+        let since = conn.prepare_cached(
+            "SELECT s.created_at FROM sessions s JOIN projects p ON p.id = s.project_id
+             WHERE s.id = ?1 AND s.state != 'closed' AND s.pair_with IS NULL
+               AND substr(s.worktree, 1, length(p.path) + 18) = p.path || '/.relay/worktrees/'
+               AND NOT EXISTS (SELECT 1 FROM sessions o WHERE o.worktree = s.worktree AND o.id != s.id AND o.state != 'closed')",
+        ).bus()?
+            .query_row([session_id], |r| r.get::<_, String>(0)).optional().bus()?
+            .and_then(|at| at.parse::<jiff::Timestamp>().ok()).map(std::time::SystemTime::from);
+        Ok(Grants { list, since, used: RefCell::default() })
     }
 
     pub fn is_empty(&self) -> bool {
-        self.list.is_empty()
+        self.list.is_empty() && self.since.is_none()
     }
 
     /// Grants an evaluation used, in first-use order.
@@ -510,7 +523,7 @@ mod tests {
     fn covered(grant: &str, line: &str) -> bool {
         let grants = Grants {
             list: vec![Grant { id: 1, kind: ExceptionKind::Command, value: grant.into(), scope: GrantScope::Session }],
-            used: Default::default(),
+            since: None, used: Default::default(),
         };
         let patterns = ["rm -rf".to_string(), "git push --force".to_string()];
         let commands = super::super::shell_commands(line);
