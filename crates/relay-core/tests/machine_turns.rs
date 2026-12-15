@@ -82,7 +82,8 @@ fn a_running_turn_is_handed_to_the_program_it_was_for() {
     child.kill().unwrap();
     child.wait().unwrap();
     relay_core::turns::look(&e);
-    assert_eq!(ok(&e, Actor::User, "machine.turns", json!({}))["turns"], json!([]), "it ends with the program");
+    let after = ok(&e, Actor::User, "machine.turns", json!({}));
+    assert_eq!((&after["turns"], &after["ended"]), (&json!([]), &json!([])), "it ends with the program, which nobody calls lost");
 }
 
 #[test]

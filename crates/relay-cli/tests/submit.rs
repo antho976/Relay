@@ -103,7 +103,8 @@ async fn two_sessions_submit_at_once_and_both_land_checked() {
         assert!(!out.status.success() && said(&out).contains("push refused") && said(&out).contains("not pushed"), "{}", said(&out));
         assert_eq!(git(&origin, &["rev-parse", "dev"]), before);
         relay_core::turns::look(&e);
-        assert_eq!(ask(&e, Actor::User, "machine.turns", json!({}))["turns"], json!([]), "a turn ends with its process");
+        let turns = ask(&e, Actor::User, "machine.turns", json!({}));
+        assert_eq!((&turns["turns"], &turns["ended"]), (&json!([]), &json!([])), "a turn ends with its process, and none was lost");
         assert_eq!(git(&b.at, &["status", "--porcelain"]), "");
     }).await.unwrap();
 }

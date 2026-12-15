@@ -37,25 +37,32 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: SubmitA
         "what": format!("submit to {name} {branch}"), "memory_gb": args.memory, "pid": std::process::id(),
         "kind": format!("submit {} {branch}", repo.display()), "at_once": 1,
     });
-    turn::wait(instance, actor_override, &turn, "relay submit").await?;
+    let turn = turn::wait(instance, actor_override, &turn, "relay submit").await?;
+    let landed = land(instance, actor_override, &here, branch).await;
+    // Said, or a push that landed is told to the session as a job that was lost.
+    turn::ended(instance, actor_override, turn, Some(landed.as_ref().map_or(1, |code| i32::from(*code))), None).await;
+    landed
+}
 
+/// Rebase, check and push, again when the branch moves meanwhile.
+async fn land(instance: Instance, actor_override: Option<&str>, here: &Path, branch: &str) -> Result<u8> {
     let mut tries = 0;
     let (from, to) = loop {
         tries += 1;
-        let base = fetch(&here, branch)?;
-        let before = git(&here, &["rev-parse", "HEAD"])?;
-        rebase(&here, &base)?;
-        let (from, to) = (git(&here, &["rev-parse", &base])?, git(&here, &["rev-parse", "HEAD"])?);
+        let base = fetch(here, branch)?;
+        let before = git(here, &["rev-parse", "HEAD"])?;
+        rebase(here, &base)?;
+        let (from, to) = (git(here, &["rev-parse", &base])?, git(here, &["rev-parse", "HEAD"])?);
         if from == to {
             println!("relay submit: nothing to submit: every commit here is on {base} already.");
             return Ok(0);
         }
-        let commits = git(&here, &["rev-list", "--count", &format!("{from}..{to}")])?;
+        let commits = git(here, &["rev-list", "--count", &format!("{from}..{to}")])?;
         eprintln!("relay submit: {commits} commit(s){} {base}; checking and pushing", if before == to { " ahead of" } else { " rebased onto" });
-        if !hooked(&here) {
-            if let Some(failed) = checked(instance, actor_override, &here, &from, &to).await? { return Ok(failed); }
+        if !hooked(here) {
+            if let Some(failed) = checked(instance, actor_override, here, &from, &to).await? { return Ok(failed); }
         }
-        match push(&here, branch)? {
+        match push(here, branch)? {
             Pushed::Yes => break (from, to),
             Pushed::Behind if tries < TRIES => eprintln!("relay submit: {branch} moved while the check ran; once more from what it is now"),
             Pushed::Behind => bail!(Exit(1, format!("{branch} moved {TRIES} times while this was being checked. Nothing was pushed; run it again."))),
@@ -67,7 +74,7 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: SubmitA
     };
     println!("relay submit: pushed {} to {branch}.", &to[..to.len().min(9)]);
     // The push stands whatever becomes of the telling.
-    if let Err(error) = tell(instance, actor_override, &here, branch, &from, &to).await {
+    if let Err(error) = tell(instance, actor_override, here, branch, &from, &to).await {
         eprintln!("relay submit: the other sessions were not told: {error:#}");
     }
     Ok(0)

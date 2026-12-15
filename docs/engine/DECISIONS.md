@@ -1207,7 +1207,8 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   ask for one themselves. The turn is taken by the tool's server before anything starts and handed to the
   program once it runs (`machine.claim` with `turn_id` and `pid`), because an editor outlives the call and
   even the session. A session that already holds an `unreal` turn uses it. Without an engine that knows
-  the hand-over the tool goes on and says so: a missing queue is no reason not to work.
+  the hand-over the tool goes on and says so: a missing queue is no reason not to work. Nobody watches such
+  a program, so its end is told as a lost job (D174) only when memory ran out: people close editors.
 - **D178 A claim of a session that is not running is told and stops nobody.** Sessions that stopped hours ago
   kept others from their files. `session.claim` now says each holder's state, and only a holder that runs, idles or
   waits stops an `exclusive` claim. The claim itself stays: the session gets its files back when it resumes.

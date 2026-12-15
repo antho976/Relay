@@ -41,16 +41,16 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArg
         Err(error) => return Err(anyhow::Error::new(Exit(127, format!("running {program}: {error}")))),
     };
     let status = forward_signals(&mut child).await?;
-    ended(instance, actor_override, turn, status).await;
+    use std::os::unix::process::ExitStatusExt;
+    ended(instance, actor_override, turn, status.code(), status.signal()).await;
     Ok(exit_code(status))
 }
 
 /// Say how the command ended, so Relay can say why when it was ended rather than finished, and
 /// tell the session and the person (D174). Best effort: the command's own exit code stands.
-async fn ended(instance: Instance, actor_override: Option<&str>, turn: Value, status: std::process::ExitStatus) {
-    use std::os::unix::process::ExitStatusExt;
+pub async fn ended(instance: Instance, actor_override: Option<&str>, turn: Value, code: Option<i32>, signal: Option<i32>) {
     let Ok((actor, token)) = actor_from_env(actor_override) else { return };
-    let mut request = Request::new(actor, "machine.ended", json!({"turn_id": turn, "code": status.code(), "signal": status.signal()}));
+    let mut request = Request::new(actor, "machine.ended", json!({"turn_id": turn, "code": code, "signal": signal}));
     if let Some(token) = token {
         request = request.with_token(token);
     }
