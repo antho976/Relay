@@ -1146,3 +1146,13 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   person saw. The player is GStreamer directly (`review/player.rs`): GtkMediaStream has no half speed
   and tells its time to a tenth of a second, three frames off. An idle session is woken by typing at
   its prompt, pasted with the Enter on its own; that now also carries the answer to a guardrail request.
+- **D172 Shared branches take one session at a time.** Sessions racing to one `dev` each rebased,
+  waited minutes for the check, found the branch moved and began again, or pushed what had been checked
+  against an older one. `relay submit <branch>` is a turn on the machine (D170) with a kind per
+  repository and branch, so the line, its place and its end with the process come free. It runs in the
+  agent's terminal and not in the engine: the check's output belongs to who must fix it, the hooks of its
+  checkout apply, and nothing long holds the bus. The push is checked once, by the pre-push hook where
+  there is one; what is checked is what lands, so uncommitted and untracked files stop it. A conflict
+  undoes the rebase and names the files: solving it is work, not queueing. To the guardrails it is the
+  `git push origin <branch>` it makes. Afterwards every session hears what landed, and those whose files
+  moved hear it with priority. An Unreal project's check is its own `Tools/build.sh` and `Tools/check.sh`.

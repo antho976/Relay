@@ -127,7 +127,10 @@ model, a large render or simulation) in the background as `$RELAY_BIN turn --mem
 --for \"<what>\" -- <command>`, with what it takes at its largest; it waits until there is room, runs \
 the command, and gives the turn back when the command ends. `machine.claim` holds a turn across \
 several steps, `machine.turns` shows who runs and who waits, and nothing new starts while the person \
-plays a game. A new \
+plays a game. To put finished work on a branch others share, commit it and run `$RELAY_BIN submit \
+<branch>` in the background instead of `git push`: it waits its turn, rebases onto the branch as it is now, \
+runs the project's check, pushes, and tells the sessions whose files changed; a conflict is named and \
+left to you. A new \
 worktree's `target/` arrives as a copy of the project's prebuilt dependencies: a first `cargo` \
 command may wait a few seconds for it, or be refused with `build.seeding` while Relay builds them \
 once for every new session — `bus.wait` on `build.seed.ready`, then retry. When a guardrail refuses something you cannot progress without, do not work around \

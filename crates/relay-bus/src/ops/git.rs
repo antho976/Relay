@@ -142,6 +142,23 @@ result!(#[schemars(rename = "GitFetchOut")] FetchOut { pub ahead: Option<i64>, p
 op!(Fetch, "git.fetch", ProjectIn => FetchOut, OpMeta::mutation(Scope::Project, 8, "Fetch upstream").audit(Audit::AgentOnly).emits(&["git.changed"]));
 payload!(#[schemars(rename = "GitPushIn")] PushIn { pub project_id: Id, pub worktree: Option<String>, pub set_upstream: Option<bool> });
 op!(Push, "git.push", PushIn => Empty, OpMeta::mutation(Scope::Project, 8, "Push (system git)").emits(&["git.changed"]));
+payload!(#[schemars(rename = "GitLandedIn")] LandedIn {
+    /// The checkout the commits came from.
+    pub worktree: String,
+    /// The shared branch they are on now.
+    pub branch: String,
+    /// Where it was, and where it is: full commit ids.
+    pub from: String,
+    pub to: String,
+});
+result!(#[schemars(rename = "GitLandedOut")] LandedOut {
+    /// Every session told.
+    pub told: Vec<String>,
+    /// Those of them holding a file this changed, told with priority.
+    pub touching: Vec<String>,
+});
+op!(Landed, "git.landed", LandedIn => LandedOut, OpMeta::mutation(Scope::Session, 8, "Tell the project's other sessions what you pushed to a shared branch (relay submit does it)")
+    .actors(Actors::AgentOnly).emits(&["git.changed", "mailbox.new"]));
 result!(#[schemars(rename = "GitPullOut")] PullOut {
     /// Already level with its upstream: nothing moved.
     pub up_to_date: bool,
@@ -272,6 +289,7 @@ entries!(
     CommitOp,
     Fetch,
     Push,
+    Landed,
     Pull,
     PrList,
     PrOpen,

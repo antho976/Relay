@@ -22,6 +22,7 @@ mod blender_sandbox;
 mod remote;
 mod cloud;
 mod write_targets;
+mod submit;
 mod turn;
 
 #[derive(Parser)]
@@ -81,6 +82,8 @@ enum Command {
     },
     /// Wait for room on the machine, then run a command that takes a lot of it: `relay turn --memory 11 --gpu 5 -- UnrealEditor …`
     Turn(turn::TurnArgs),
+    /// Put this checkout's commits on a shared branch, one session at a time: `relay submit dev` waits its turn, rebases, checks, pushes and tells the others
+    Submit(submit::SubmitArgs),
     /// Serve callable bus ops as MCP tools over stdio
     Mcp,
     /// The Unreal Engine plugin's MCP server (stdio): project, build, log and live-editor tools
@@ -451,6 +454,7 @@ async fn run(cli: Cli) -> Result<u8> {
             Ok(0)
         }
         Command::Turn(args) => turn::run(instance, cli.actor.as_deref(), args).await,
+        Command::Submit(args) => submit::run(instance, cli.actor.as_deref(), args).await,
         Command::Hook { hook: HookCommand::PrePush } => pre_push(instance, cli.actor.as_deref()).await,
         Command::Cmd { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, false).await,
         Command::Q { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, true).await,

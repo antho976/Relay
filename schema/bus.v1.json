@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 461,
+  "op_count": 462,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -3049,6 +3049,27 @@
       },
       "result": {
         "$ref": "#/$defs/Empty"
+      }
+    },
+    "git.landed": {
+      "summary": "Tell the project's other sessions what you pushed to a shared branch (relay submit does it)",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "git.changed",
+        "mailbox.new"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/GitLandedIn"
+      },
+      "result": {
+        "$ref": "#/$defs/GitLandedOut"
       }
     },
     "git.pull": {
@@ -17465,6 +17486,56 @@
       },
       "required": [
         "project_id"
+      ]
+    },
+    "GitLandedIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "worktree": {
+          "type": "string",
+          "description": "The checkout the commits came from."
+        },
+        "branch": {
+          "type": "string",
+          "description": "The shared branch they are on now."
+        },
+        "from": {
+          "type": "string",
+          "description": "Where it was, and where it is: full commit ids."
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree",
+        "branch",
+        "from",
+        "to"
+      ]
+    },
+    "GitLandedOut": {
+      "type": "object",
+      "properties": {
+        "told": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Every session told."
+        },
+        "touching": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Those of them holding a file this changed, told with priority."
+        }
+      },
+      "required": [
+        "told",
+        "touching"
       ]
     },
     "GitPullOut": {

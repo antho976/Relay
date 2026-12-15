@@ -2057,6 +2057,7 @@ fn expand(line: &str, depth: usize, out: &mut Vec<Vec<Word>>) {
     let stdin_script = commands.iter().any(|command| reads_stdin_script(command));
     scripts.extend(git_alias_scripts(&commands));
     scripts.extend(commands.iter().filter_map(|command| env_split_string(command)));
+    scripts.extend(commands.iter().filter_map(|command| submitted_push(command)));
     for command in &commands {
         if let Some(code) = inline_code(command) {
             scripts.extend(literal_lines(code));
@@ -2074,6 +2075,18 @@ fn expand(line: &str, depth: usize, out: &mut Vec<Vec<Word>>) {
             expand(&script, depth + 1, out);
         }
     }
+}
+
+/// The push `relay submit <branch>` makes, so a rule about pushing there holds for it too.
+fn submitted_push(command: &[Word]) -> Option<String> {
+    let words: Vec<&str> = command.iter().map(|word| word.text.as_str()).collect();
+    (0..words.len()).filter(|&at| !data_only(command) && program_at(command, at) && is_relay(words[at])).find_map(|at| {
+        let sub = skip_cli_flags(&words, at + 1);
+        (words.get(sub) == Some(&"submit")).then_some(())?;
+        // The branch, past `--memory 2`.
+        let branch = words[sub + 1..].iter().enumerate().find(|(i, word)| !word.starts_with('-') && (*i == 0 || words[sub + i] != "--memory"))?.1;
+        Some(format!("git push origin {branch}"))
+    })
 }
 
 /// The command line GNU `env -S` / `--split-string` splits and runs (`env -S 'rm -rf build'`,
@@ -3561,6 +3574,19 @@ mod denied_tests {
         ] {
             assert!(denied(line), "{line:?} runs a denied command");
         }
+    }
+
+    /// `relay submit` pushes, so a person who denied a push to a branch denied it this way too.
+    #[test]
+    fn a_submit_is_the_push_it_makes() {
+        let rules = ["git push origin main".to_string()];
+        for line in ["relay submit main", "$RELAY_BIN submit --memory 4 main", "cd x && /usr/bin/relay --instance dev submit main --untracked"] {
+            assert!(!denied_matches(&rules, line).is_empty(), "{line:?} pushes to main");
+        }
+        for line in ["relay submit dev", "relay turn --for submit -- make main", "echo relay submit main"] {
+            assert!(denied_matches(&rules, line).is_empty(), "{line:?} does not");
+        }
+        assert!(!denied_matches(&["git push".to_string()], "relay submit dev").is_empty());
     }
 
     /// D103 still holds: naming a command is not running it.
