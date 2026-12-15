@@ -53,7 +53,7 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: SubmitA
         let commits = git(&here, &["rev-list", "--count", &format!("{from}..{to}")])?;
         eprintln!("relay submit: {commits} commit(s){} {base}; checking and pushing", if before == to { " ahead of" } else { " rebased onto" });
         if !hooked(&here) {
-            if let Some(failed) = checked(instance, actor_override, &here).await? { return Ok(failed); }
+            if let Some(failed) = checked(instance, actor_override, &here, &from, &to).await? { return Ok(failed); }
         }
         match push(&here, branch)? {
             Pushed::Yes => break (from, to),
@@ -139,7 +139,7 @@ fn relays_hook(here: &Path) -> bool {
 }
 
 /// Run the project's check here: the exit code when it fails.
-async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path) -> Result<Option<u8>> {
+async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path, from: &str, to: &str) -> Result<Option<u8>> {
     let command = match push_check(instance, actor_override, here).await {
         Ok(Some(command)) => command,
         Ok(None) => return Ok(None),
@@ -148,7 +148,8 @@ async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path) 
             return Ok(None);
         }
     };
-    let status = relay_core::check::check_command(&command, here).stdout(Stdio::inherit()).status().with_context(|| format!("running `{command}`"))?;
+    let changed = relay_core::check::changed_between(from, to, here);
+    let status = relay_core::check::check_command_for(&command, here, changed.as_deref()).stdout(Stdio::inherit()).status().with_context(|| format!("running `{command}`"))?;
     if status.success() { return Ok(None); }
     eprintln!("relay submit: `{command}` failed; nothing was pushed.");
     Ok(Some(1))

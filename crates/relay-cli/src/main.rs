@@ -871,7 +871,10 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
         }
     };
     let started = std::time::Instant::now();
-    let ran = relay_core::check::check_command(&command, &worktree)
+    // Said at once: a check can take minutes, and a silent push looks like one that hangs.
+    eprintln!("relay: running `{command}` before the push; its output is shown if it fails");
+    let changed = relay_core::check::changed_files(&refs, &worktree);
+    let ran = relay_core::check::check_command_for(&command, &worktree, changed.as_deref())
         .output()
         .with_context(|| format!("running `{command}`"))?;
     let seconds = started.elapsed().as_secs();

@@ -14117,7 +14117,7 @@
             "boolean",
             "null"
           ],
-          "description": "Refuse the whole claim if any path is already claimed by a peer, instead of recording\nit alongside theirs and reporting the collision."
+          "description": "Refuse the whole claim if a peer that is running already holds one of the paths, instead\nof recording it alongside theirs and reporting the collision."
         }
       },
       "required": [
@@ -14160,13 +14160,18 @@
         },
         "since": {
           "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/SessionState",
+          "description": "What the holder is doing now. One that is `restorable`, `parked` or `exited` is not\nworking: its claim stands for when it is resumed, and does not stop `exclusive`."
         }
       },
       "required": [
         "path",
         "symbol",
         "session",
-        "since"
+        "since",
+        "state"
       ]
     },
     "SessionReleaseIn": {

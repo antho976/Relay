@@ -6,7 +6,7 @@
 //! several modules) says so in `build_cmd`.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// What git exports to a hook that points at *its* repository (`git rev-parse
@@ -42,6 +42,54 @@ pub fn check_command(command: &str, worktree: &Path) -> Command {
         check.env_remove(name);
     }
     check
+}
+
+/// Names the file that lists what is pushed, for a check that need not run all of itself.
+pub const CHANGED_FILES: &str = "RELAY_CHANGED_FILES";
+
+/// [`check_command`] told what this push changes: [`CHANGED_FILES`] names a file with one changed
+/// path per line, a renamed or deleted file's old path too. What may be skipped is the project's
+/// to say, in its own command: here a `.md` is compiled into the engine, there it is only read.
+/// Not set when git cannot say, and then everything has to run.
+pub fn check_command_for(command: &str, worktree: &Path, changed: Option<&[String]>) -> Command {
+    let mut check = check_command(command, worktree);
+    check.env_remove(CHANGED_FILES);
+    let list = changed.and_then(|changed| {
+        let list = PathBuf::from(git(worktree, &["rev-parse", "--path-format=absolute", "--git-path", "relay-changed-files"])?.trim_end());
+        fs::write(&list, changed.iter().map(|path| format!("{path}\n")).collect::<String>()).ok()?;
+        Some(list)
+    });
+    if let Some(list) = list {
+        check.env(CHANGED_FILES, list);
+    }
+    check
+}
+
+/// What a push changes on the remote, from a pre-push hook's stdin: against what each branch held
+/// there, or, for a branch that is new there, against where it left the default branch. `None`
+/// when one of them cannot be told.
+pub fn changed_files(refs: &str, worktree: &Path) -> Option<Vec<String>> {
+    let gone = |sha: &str| sha.bytes().all(|byte| byte == b'0');
+    let mut all = Vec::new();
+    for line in refs.lines() {
+        let [_, local, _, remote] = line.split_whitespace().collect::<Vec<_>>()[..] else { return None };
+        if gone(local) { continue }
+        let from = if gone(remote) { git(worktree, &["merge-base", "refs/remotes/origin/HEAD", local])?.trim().to_string() } else { remote.to_string() };
+        all.extend(changed_between(&from, local, worktree)?);
+    }
+    all.sort();
+    all.dedup();
+    Some(all)
+}
+
+pub fn changed_between(from: &str, to: &str, worktree: &Path) -> Option<Vec<String>> {
+    let paths = git(worktree, &["-c", "core.quotepath=false", "diff", "--name-only", "--no-renames", from, to, "--"])?;
+    Some(paths.lines().map(str::to_string).collect())
+}
+
+fn git(worktree: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new("git").args(args).current_dir(worktree).stdin(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// The test command for the build tool at `root`, or `None` when nothing there names one.
@@ -99,7 +147,7 @@ pub fn pushes_commits(refs: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_command, detect, pushes_commits, GIT_LOCAL_ENV};
+    use super::{changed_files, check_command, check_command_for, detect, pushes_commits, CHANGED_FILES, GIT_LOCAL_ENV};
 
     #[test]
     fn each_build_tool_names_its_tests() {
@@ -142,6 +190,43 @@ mod tests {
         assert!(!pushes_commits(""));
         assert!(!pushes_commits(&format!("(delete) {zero} refs/heads/old {sha}\n")));
         assert!(pushes_commits(&format!("refs/heads/main {sha} refs/heads/main {zero}\n")));
+    }
+
+    #[test]
+    fn a_check_is_told_what_the_push_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git").args(["-c", "user.name=T", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"])
+                .args(args).current_dir(root).output().unwrap();
+            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("old.txt"), "the same words in both").unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "one"]);
+        let first = git(&["rev-parse", "HEAD"]);
+        std::fs::rename(root.join("old.txt"), root.join("né.md")).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "two"]);
+        let second = git(&["rev-parse", "HEAD"]);
+        let zero = "0".repeat(40);
+
+        let moved = Some(vec!["né.md".to_string(), "old.txt".to_string()]);
+        assert_eq!(changed_files(&format!("refs/heads/main {second} refs/heads/main {first}\n"), root), moved);
+        let new = format!("refs/heads/x {second} refs/heads/x {zero}\n(delete) {zero} refs/heads/y {first}\n");
+        assert_eq!(changed_files(&new, root), None, "without a default branch to compare with, nobody knows");
+        git(&["update-ref", "refs/remotes/origin/main", &first]);
+        git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+        assert_eq!(changed_files(&new, root), moved);
+
+        let told = |changed: Option<&[String]>| {
+            let out = check_command_for(&format!("cat \"${{{CHANGED_FILES}:-/dev/null}}\""), root, changed).output().unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(told(moved.as_deref()), "né.md\nold.txt\n");
+        assert_eq!(told(None), "", "a list from an earlier push is not this one's");
     }
 
     /// Every variable this git says points at a repository is cleared, by the push check and by

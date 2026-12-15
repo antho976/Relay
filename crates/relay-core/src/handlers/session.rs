@@ -2019,9 +2019,9 @@ pub fn register(e: &mut Engine) {
         let mut collisions = Vec::new();
         for path in &paths {
             let mut stmt = ctx.tx().prepare_cached(
-                "SELECT session, symbol, created_at FROM claims
-                 WHERE project_id=?1 AND path=?2 AND session_id!=?3
-                   AND (symbol='' OR ?4='' OR symbol=?4) ORDER BY session",
+                "SELECT c.session, c.symbol, c.created_at, s.state FROM claims c JOIN sessions s ON s.id=c.session_id
+                 WHERE c.project_id=?1 AND c.path=?2 AND c.session_id!=?3
+                   AND (c.symbol='' OR ?4='' OR c.symbol=?4) ORDER BY c.session",
             ).bus()?;
             let held = stmt.query_map(params![own.project_id, path, session_id, symbol], |row| {
                 Ok(Collision {
@@ -2029,19 +2029,24 @@ pub fn register(e: &mut Engine) {
                     symbol: row.get("symbol")?,
                     session: row.get("session")?,
                     since: row.get("created_at")?,
+                    state: sessions::parse_state(&row.get::<_, String>("state")?),
                 })
             }).bus()?.collect::<rusqlite::Result<Vec<_>>>().bus()?;
             collisions.extend(held);
         }
-        if p.exclusive.unwrap_or(false) && !collisions.is_empty() {
+        // A session that is not running changes nothing until it is resumed, which may be never:
+        // its claim is kept and told, and whoever takes the file now is not made to wait for it.
+        let working: Vec<&Collision> = collisions.iter()
+            .filter(|c| matches!(c.state, SessionState::Created | SessionState::Spawning | SessionState::Running | SessionState::Idle | SessionState::Blocked)).collect();
+        if let (true, Some(first)) = (p.exclusive.unwrap_or(false), working.first()) {
             return Err(BusError::conflict(
                 "session.claim_held",
                 format!(
                     "{} already claimed by {}",
-                    collisions[0].path,
-                    collisions.iter().map(|c| c.session.as_str()).collect::<Vec<_>>().join(", "),
+                    first.path,
+                    working.iter().map(|c| c.session.as_str()).collect::<Vec<_>>().join(", "),
                 ),
-            ).with_details(serde_json::to_value(&collisions).bus()?)
+            ).with_details(serde_json::to_value(&working).bus()?)
              .with_hint("drop exclusive to work alongside them, or coordinate with mailbox.send"));
         }
         for path in &paths {

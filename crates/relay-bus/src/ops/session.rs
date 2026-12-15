@@ -67,12 +67,15 @@ payload!(#[schemars(rename = "SessionClaimIn")] ClaimIn {
     /// Narrow the claim to one symbol within each path.
     pub symbol: Option<String>,
     pub note: Option<String>,
-    /// Refuse the whole claim if any path is already claimed by a peer, instead of recording
-    /// it alongside theirs and reporting the collision.
+    /// Refuse the whole claim if a peer that is running already holds one of the paths, instead
+    /// of recording it alongside theirs and reporting the collision.
     pub exclusive: Option<bool>,
 });
 result!(#[schemars(rename = "SessionClaimCollision")] Collision {
     pub path: String, pub symbol: String, pub session: String, pub since: Ts,
+    /// What the holder is doing now. One that is `restorable`, `parked` or `exited` is not
+    /// working: its claim stands for when it is resumed, and does not stop `exclusive`.
+    pub state: SessionState,
 });
 result!(#[schemars(rename = "SessionClaimOut")] ClaimOut {
     pub claimed: Vec<String>,

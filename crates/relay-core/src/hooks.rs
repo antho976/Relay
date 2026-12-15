@@ -280,6 +280,7 @@ pub fn install_git(
         .as_deref()
         .map(shell_quote_path)
         .unwrap_or_else(|| "''".to_string());
+    // The gate's answer is JSON on stdout, noise on every commit it allows; a refusal is on stderr.
     let script = format!(
         "#!/bin/sh\n\
          set -u\n\
@@ -294,9 +295,9 @@ pub fn install_git(
              exit 2\n\
            fi\n\
            payload=$(printf '{{\"session\":\"%s\",\"kind\":\"commit\"}}' \"$RELAY_SESSION\")\n\
-           exec \"$relay_bin\" --instance {} cmd guardrail.gate \"$payload\"\n\
+           exec \"$relay_bin\" --instance {} cmd guardrail.gate \"$payload\" >/dev/null\n\
          fi\n\
-         exec \"$relay_bin\" --instance {} --actor user cmd guardrail.gate {}\n",
+         exec \"$relay_bin\" --instance {} --actor user cmd guardrail.gate {} >/dev/null\n",
         shell_quote_path(relay),
         shell_quote(instance.as_str()),
         shell_quote(instance.as_str()),
