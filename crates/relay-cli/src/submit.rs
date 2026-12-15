@@ -103,8 +103,10 @@ fn fetch(here: &Path, branch: &str) -> Result<String> {
     if git(here, &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{there}")]).is_ok() {
         return Ok(there);
     }
-    let default = git(here, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).ok()
-        .or_else(|| ["origin/main", "origin/master"].into_iter().find(|b| git(here, &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{b}")]).is_ok()).map(str::to_string))
+    // Git writes origin/HEAD down once, at the clone: the branch it names may be long gone.
+    let exists = |b: &String| git(here, &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{b}")]).is_ok();
+    let default = git(here, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).ok().filter(exists)
+        .or_else(|| ["origin/main", "origin/master"].map(String::from).into_iter().find(exists))
         .ok_or_else(|| anyhow::Error::new(Exit(1, format!("{there} does not exist, and origin has no default branch to start it from"))))?;
     eprintln!("relay submit: {there} does not exist; starting it from {default}");
     Ok(default)
@@ -239,6 +241,13 @@ mod tests {
         rebase(&b, &base).unwrap();
         assert!(matches!(push(&b, "dev").unwrap(), Pushed::Yes));
         assert_eq!(git(&b, &["log", "--format=%s", "-3"]).unwrap(), "three.txt\ntwo.txt\none.txt");
+    }
+
+    #[test]
+    fn a_default_branch_that_is_gone_is_not_started_from() {
+        let (_dir, _origin, a) = fixture();
+        git(&a, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone"]).unwrap();
+        assert_eq!(fetch(&a, "dev").unwrap(), "origin/main");
     }
 
     #[test]
