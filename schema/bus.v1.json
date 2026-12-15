@@ -21088,6 +21088,13 @@
         "version": {
           "type": "string"
         },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The folder its texts are read from live (the `plugins.dir` setting); absent when they are\nthe ones built into Relay."
+        },
         "category": {
           "type": "string"
         },

@@ -74,6 +74,8 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
     // Renders this engine's last run left queued or running did not finish (video::jobs).
     crate::video::jobs::reconcile(&engine);
     crate::video::kit::warm(&engine);
+    // Plugin texts from the folder the person set, before anything writes them out.
+    crate::plugin_folder::spawn(&engine);
     // Every checkout picks up the app-wide skill folders once at start, so a workspace that
     // already existed when a skill was installed does not wait for its next launch (D147).
     // One shot on a worker, not a timer: nothing here repeats.

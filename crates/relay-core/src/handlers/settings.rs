@@ -29,6 +29,8 @@ pub fn defaults() -> &'static Value {
                 "claude": { "enabled": true, "five_hour": true, "weekly": true, "fable": true },
                 "codex": { "enabled": true, "five_hour": true, "weekly": true }
             },
+            // Plugin texts read live from this folder instead of the built-in ones (plugin_folder.rs).
+            "plugins": { "dir": null },
             // `mirror` (handlers/device.rs, BUS.md §10.14 "Mirror launch"): `max_fps` null follows
             // the device's refresh rate; `video_codec_options` is extra encoder keys
             // (`key[:type]=value,…`), null for none; `pin_refresh_rate` holds an adaptive panel
@@ -355,6 +357,10 @@ fn set_bounded_undo(ctx: &mut Ctx, path: &str, before: Value) {
     }
 }
 
+fn touches_plugins(path: &str) -> bool {
+    path.is_empty() || path == "plugins" || path.starts_with("plugins.")
+}
+
 /// A change at or around `performance.gaming` (the subtree, a leaf in it, or an ancestor).
 fn touches_gaming(path: &str) -> bool {
     const GAMING: &str = "performance.gaming";
@@ -364,6 +370,9 @@ fn touches_gaming(path: &str) -> bool {
 pub fn register(e: &mut Engine) {
     e.register::<SettingsGet>(|ctx, p| Ok(ValueOut { value: get(ctx.tx(), p.path.as_deref())? }));
     e.register::<SettingsSet>(|ctx: &mut Ctx, p| {
+        if p.path == crate::plugin_folder::SETTING && !p.value.is_null() && !p.value.as_str().is_some_and(|dir| dir.is_empty() || std::path::Path::new(dir).is_absolute()) {
+            return Err(BusError::invalid("plugins.dir", "the plugin folder is a whole path, such as /home/me/relay/plugins"));
+        }
         let before = get(ctx.tx(), Some(&p.path))?;
         set(ctx.tx(), &p.path, &p.value, &ctx.now.clone())?;
         // A time chosen for an earlier game would end this one at once: whoever wants a time sets
@@ -385,6 +394,9 @@ pub fn register(e: &mut Engine) {
         if touches_gaming(&p.path) {
             ctx.after_commit(|_| crate::gaming::nudge());
         }
+        if touches_plugins(&p.path) {
+            ctx.after_commit(|_| crate::plugin_folder::nudge());
+        }
         Ok(ValueOut { value })
     });
     e.register::<SettingsReset>(|ctx: &mut Ctx, p| {
@@ -398,6 +410,9 @@ pub fn register(e: &mut Engine) {
         let value = get(ctx.tx(), Some(&path))?;
         if touches_gaming(&path) {
             ctx.after_commit(|_| crate::gaming::nudge());
+        }
+        if touches_plugins(&path) {
+            ctx.after_commit(|_| crate::plugin_folder::nudge());
         }
         ctx.emit("settings.changed", json!({ "path": path, "value": value }));
         Ok(ValueOut { value })

@@ -890,6 +890,12 @@ fn agents(ui: &Rc<Ui>, stack: &gtk::Stack, form: &Form, data: &Value, providers:
     }
     reprobe_saved_paths(ui, &page, form, data, mounted);
 
+    let plugins = section(&page, "Plugins", Some(&label("Empty means the built-in texts", "settings-aside")));
+    let plugins = card(&plugins);
+    let input = path_entry(form, "plugins.dir", data["plugins"]["dir"].as_str().unwrap_or(""));
+    input.set_placeholder_text(Some("Built in"));
+    row(&plugins, "Plugin folder", "Skills and rules are read from here, and an edit reaches running agents at once. Their tools stay the built-in ones.", Some(&input));
+
     let terminal = section(&page, "Terminal", None::<&gtk::Widget>);
     let terminal = card(&terminal);
     let size = stepper("setting:terminal.font_size", data["terminal.font_size"].as_f64().unwrap_or(9.75).clamp(8., 24.), 8., 24., 0.25, ("Smaller text", "Larger text"));

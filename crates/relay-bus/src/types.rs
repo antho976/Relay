@@ -795,6 +795,10 @@ pub struct Plugin {
     pub id: String,
     pub name: String,
     pub version: String,
+    /// The folder its texts are read from live (the `plugins.dir` setting); absent when they are
+    /// the ones built into Relay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     pub category: String,
     pub summary: String,
     pub description: String,

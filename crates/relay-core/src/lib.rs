@@ -32,6 +32,7 @@ pub mod peer;
 pub mod picture;
 pub mod plaid;
 pub mod pictures;
+pub mod plugin_folder;
 pub mod plugins;
 pub mod private;
 pub mod proc;
