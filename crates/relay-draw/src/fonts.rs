@@ -1,0 +1,236 @@
+//! Words measured and shaped with no window.
+//!
+//! The seven faces every render has (Geist, Geist Mono, Sora) are built into this crate; the
+//! machine's own fonts are read only when the design names a family that is none of those, since
+//! that costs time and memory. A family that is still not found is drawn in Geist and said in
+//! [`Fonts::missing`]. Words are shaped by cosmic-text the way the v5 window's toolkit does on
+//! Linux, and measured by the same rules as `apps/relay-desktop/src/canvas.rs`: a line is
+//! `line_height` (1.3 by default) times the size, the default face is Geist 400 at 16 px.
+
+use cosmic_text::{
+    fontdb, Attrs, Buffer, CacheKey, CacheKeyFlags, Command, Family, FontSystem, Metrics, PlatformFallback, Shaping, Style, SwashCache, UnderlineStyle, Weight, Wrap,
+};
+use relay_bus::design::Node;
+use relay_client::design::layout::Measure;
+use relay_client::design::{text, Scene};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+
+/// The families every render has, whatever the machine holds.
+pub const FAMILIES: [&str; 3] = ["Geist", "Geist Mono", "Sora"];
+
+const FACES: [&[u8]; 7] = [
+    include_bytes!("../fonts/geist-latin-400-normal.ttf"),
+    include_bytes!("../fonts/geist-latin-500-normal.ttf"),
+    include_bytes!("../fonts/geist-latin-600-normal.ttf"),
+    include_bytes!("../fonts/geist-latin-700-normal.ttf"),
+    include_bytes!("../fonts/geist-mono-latin-400-normal.ttf"),
+    include_bytes!("../fonts/geist-mono-latin-500-normal.ttf"),
+    include_bytes!("../fonts/sora-latin-600-normal.ttf"),
+];
+
+/// One line of shaped words, in px from the top left of the text's box.
+pub(crate) struct Line {
+    /// How wide its words are.
+    pub w: f32,
+    /// Its glyphs' outlines, one path per colour: 0 is the text's own, `i` the colour of run `i - 1`.
+    pub paths: Vec<(usize, tiny_skia::Path)>,
+    /// Underlines and strikes: `x, y, w, h` and the colour as in `paths`.
+    pub marks: Vec<([f32; 4], usize)>,
+}
+
+/// A text's words shaped: its lines, and its runs' own colours.
+pub(crate) struct Shaped {
+    pub lines: Vec<Line>,
+    pub colors: Vec<Option<String>>,
+}
+
+pub struct Fonts {
+    system: RefCell<FontSystem>,
+    cache: RefCell<SwashCache>,
+    sizes: RefCell<HashMap<u64, (f64, f64)>>,
+    /// Every family found, lower case.
+    known: HashSet<String>,
+    missing: Vec<String>,
+}
+
+/// The families `n` names, its runs' included.
+fn named(n: &Node) -> impl Iterator<Item = &str> {
+    n.font.as_deref().into_iter().chain(n.runs.iter().flatten().filter_map(|r| r.font.as_deref()))
+}
+
+impl Fonts {
+    /// The fonts a render of `scene` needs.
+    pub fn new(scene: &Scene) -> Fonts {
+        let mut db = fontdb::Database::new();
+        for face in FACES {
+            db.load_font_data(face.to_vec());
+        }
+        let mut wanted: Vec<String> = Vec::new();
+        for stored in scene.to_nodes() {
+            let Some(n) = scene.node(&stored.id) else { continue };
+            for family in named(n) {
+                if !FAMILIES.iter().any(|f| f.eq_ignore_ascii_case(family)) && !wanted.iter().any(|w| w.eq_ignore_ascii_case(family)) {
+                    wanted.push(family.to_string());
+                }
+            }
+        }
+        if !wanted.is_empty() {
+            db.load_system_fonts();
+        }
+        let known: HashSet<String> = db.faces().flat_map(|face| face.families.iter().map(|(name, _)| name.to_lowercase())).collect();
+        let missing = wanted.into_iter().filter(|w| !known.contains(&w.to_lowercase())).collect();
+        let system = FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, PlatformFallback);
+        Fonts { system: RefCell::new(system), cache: RefCell::new(SwashCache::new()), sizes: RefCell::new(HashMap::new()), known, missing }
+    }
+
+    /// The families `scene` names that are not on this machine.
+    pub fn missing(&self) -> Vec<String> {
+        self.missing.clone()
+    }
+
+    /// The family words are drawn in: the one named when it is here, else Geist.
+    fn family<'a>(&self, name: Option<&'a str>) -> &'a str {
+        match name {
+            Some(name) if self.known.contains(&name.to_lowercase()) => name,
+            _ => "Geist",
+        }
+    }
+
+
+    /// How a stretch of words looks, `meta` saying whose colour it takes.
+    #[allow(clippy::too_many_arguments)]
+    fn attrs<'a>(&self, size: f64, line: f64, family: Option<&'a str>, weight: Option<u16>, italic: Option<bool>, own: Option<f64>, spacing: Option<f64>, underline: Option<bool>, strike: Option<bool>, meta: usize) -> Attrs<'a> {
+        let own = own.filter(|s| s.is_finite() && *s > 0.).unwrap_or(size);
+        let mut a = Attrs::new()
+            .family(Family::Name(self.family(family)))
+            .weight(Weight(weight.unwrap_or(400).clamp(1, 1000)))
+            .metadata(meta)
+            .cache_key_flags(CacheKeyFlags::DISABLE_HINTING)
+            .metrics(Metrics::new(own as f32, line as f32));
+        if italic == Some(true) {
+            a = a.style(Style::Italic);
+        }
+        // The design's spacing is in px; cosmic-text's in ems.
+        if let Some(px) = spacing.filter(|s| s.is_finite() && *s != 0.) {
+            a = a.letter_spacing((px / own) as f32);
+        }
+        if underline == Some(true) {
+            a = a.underline(UnderlineStyle::Single);
+        }
+        if strike == Some(true) {
+            a = a.strikethrough();
+        }
+        a
+    }
+
+    /// The words of `n` shaped, wrapped at `wrap` px; `None` for no words or a size that cannot be drawn.
+    pub(crate) fn shape(&self, n: &Node, wrap: Option<f64>) -> Option<Shaped> {
+        let (words, starts) = text::shown(n);
+        let size = n.font_size.unwrap_or(16.);
+        let line = n.line_height.unwrap_or(1.3) * size;
+        if words.is_empty() || !(size.is_finite() && size > 0. && line.is_finite() && line > 0.) {
+            return None;
+        }
+        let plain = self.attrs(size, line, n.font.as_deref(), n.font_weight, n.italic, None, n.letter_spacing, n.underline, n.strike, 0);
+        // Each run's own look over its stretch, the text's own between them.
+        let mut spans: Vec<(&str, Attrs)> = Vec::new();
+        let mut colors = Vec::new();
+        let mut at = 0;
+        for (start, end, run) in text::run_bytes(n, &starts) {
+            let (start, end) = (start as usize, (end as usize).min(words.len()));
+            if start < at || end <= start || !words.is_char_boundary(start) || !words.is_char_boundary(end) {
+                continue;
+            }
+            if start > at {
+                spans.push((&words[at..start], plain.clone()));
+            }
+            colors.push(run.color.clone());
+            let own = self.attrs(size, line, 
+                run.font.as_deref().or(n.font.as_deref()), run.font_weight.or(n.font_weight), run.italic.or(n.italic), run.font_size.or(n.font_size),
+                run.letter_spacing.or(n.letter_spacing), run.underline.or(n.underline), run.strike.or(n.strike), colors.len(),
+            );
+            spans.push((&words[start..end], own));
+            at = end;
+        }
+        if at < words.len() {
+            spans.push((&words[at..], plain.clone()));
+        }
+        let mut system = self.system.try_borrow_mut().ok()?;
+        let mut cache = self.cache.try_borrow_mut().ok()?;
+        let mut buffer = Buffer::new(&mut system, Metrics::new(size as f32, line as f32));
+        buffer.set_wrap(if wrap.is_some() { Wrap::WordOrGlyph } else { Wrap::None });
+        buffer.set_size(wrap.filter(|w| w.is_finite()).map(|w| w.max(1.) as f32), None);
+        buffer.set_rich_text(spans, &plain, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut system, false);
+        let most = n.max_lines.map_or(usize::MAX, |m| usize::from(m).max(1));
+        let mut lines = Vec::new();
+        for run in buffer.layout_runs().take(most) {
+            let mut builders: Vec<(usize, tiny_skia::PathBuilder)> = Vec::new();
+            for glyph in run.glyphs {
+                let key = CacheKey::new(glyph.font_id, glyph.glyph_id, glyph.font_size, (0., 0.), glyph.font_weight, glyph.cache_key_flags).0;
+                let Some(commands) = cache.get_outline_commands(&mut system, key) else { continue };
+                let (gx, gy) = (glyph.x + glyph.font_size * glyph.x_offset, run.line_y + glyph.y - glyph.font_size * glyph.y_offset);
+                let at = match builders.iter().position(|(m, _)| *m == glyph.metadata) {
+                    Some(i) => i,
+                    None => {
+                        builders.push((glyph.metadata, tiny_skia::PathBuilder::new()));
+                        builders.len() - 1
+                    }
+                };
+                let pb = &mut builders[at].1;
+                // An outline's y runs up; the page's runs down.
+                for command in commands {
+                    match *command {
+                        Command::MoveTo(p) => pb.move_to(gx + p.x, gy - p.y),
+                        Command::LineTo(p) => pb.line_to(gx + p.x, gy - p.y),
+                        Command::CurveTo(a, b, p) => pb.cubic_to(gx + a.x, gy - a.y, gx + b.x, gy - b.y, gx + p.x, gy - p.y),
+                        Command::QuadTo(a, p) => pb.quad_to(gx + a.x, gy - a.y, gx + p.x, gy - p.y),
+                        Command::Close => pb.close(),
+                    }
+                }
+            }
+            let mut marks = Vec::new();
+            for span in run.decorations {
+                let glyphs = run.glyphs.get(span.glyph_range.clone()).unwrap_or(&[]);
+                let Some(first) = glyphs.first() else { continue };
+                let x0 = glyphs.iter().map(|g| g.x).fold(f32::INFINITY, f32::min);
+                let x1 = glyphs.iter().map(|g| g.x + g.w).fold(f32::NEG_INFINITY, f32::max);
+                let (deco, fs) = (&span.data, span.font_size);
+                let thick = (fs / 14.).max(1.);
+                if deco.text_decoration.underline != UnderlineStyle::None {
+                    marks.push(([x0, run.line_y - deco.underline_metrics.offset * fs, x1 - x0, thick], first.metadata));
+                }
+                if deco.text_decoration.strikethrough {
+                    marks.push(([x0, run.line_y - deco.strikethrough_metrics.offset * fs - thick / 2., x1 - x0, thick], first.metadata));
+                }
+            }
+            let paths = builders.into_iter().filter_map(|(m, pb)| pb.finish().map(|p| (m, p))).collect();
+            lines.push(Line { w: run.line_w, paths, marks });
+        }
+        Some(Shaped { lines, colors })
+    }
+}
+
+impl Measure for Fonts {
+    fn measure(&self, n: &Node, wrap: Option<f64>) -> (f64, f64) {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (n.text.as_deref(), n.font.as_deref(), n.font_size.map(f64::to_bits), n.font_weight, n.italic, n.line_height.map(f64::to_bits), n.max_lines, wrap.map(f64::to_bits)).hash(&mut hasher);
+        (n.letter_spacing.map(f64::to_bits), format!("{:?}{:?}", n.text_case, n.runs)).hash(&mut hasher);
+        let key = hasher.finish();
+        if let Some(size) = self.sizes.borrow().get(&key) {
+            return *size;
+        }
+        let line = n.line_height.unwrap_or(1.3) * n.font_size.unwrap_or(16.);
+        let size = match self.shape(n, wrap) {
+            Some(shaped) if !shaped.lines.is_empty() => {
+                let wide = shaped.lines.iter().map(|l| f64::from(l.w)).fold(0., f64::max);
+                (wide.ceil() + 1., shaped.lines.len() as f64 * line)
+            }
+            _ => (2., line),
+        };
+        self.sizes.borrow_mut().insert(key, size);
+        size
+    }
+}

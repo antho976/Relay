@@ -16,7 +16,7 @@ pub mod check;
 pub mod told;
 pub mod device;
 pub mod device_lease;
-mod design_render;
+pub mod design_render;
 pub mod disk_sweep;
 pub mod engine;
 pub mod gaming;

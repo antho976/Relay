@@ -1,0 +1,24 @@
+[package]
+name = "relay-draw"
+description = "A design's page drawn with no window: words measured and shaped, shapes rasterized, a PNG out. What design.render answers when no desktop app offers to draw. No GTK and no display, so CI tests it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+relay-bus.workspace = true
+relay-client.workspace = true
+base64.workspace = true
+# The rasterizer and its PNG writer.
+tiny-skia = "0.12"
+# Words shaped and measured as the v5 window's toolkit does on Linux (the same crate and version).
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+# An icon's outline, read from SVG path data with its arcs.
+kurbo = "0.13"
+# The pictures a design shows.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -297,7 +297,7 @@ with tempfile.TemporaryDirectory(prefix="relay-design-shot-") as temporary:
     runtime = base / "runtime"; runtime.mkdir(mode=0o700)
     env = dict(os.environ, XDG_DATA_HOME=str(base / "data"), XDG_CONFIG_HOME=str(base / "config"),
                XDG_CACHE_HOME=str(base / "cache"), XDG_RUNTIME_DIR=str(runtime), RELAY_INSTANCE="test",
-               RELAY_BIN=str(ENGINE), NO_COLOR="1", RELAY_SMOKE_DIR=str(base), RELAY_PICTURE_FIXTURES=str(FIXTURES),
+               RELAY_BIN=str(ENGINE), NO_COLOR="1", RELAY_SMOKE_DIR=str(base), RELAY_PICTURE_FIXTURES=str(FIXTURES), RELAY_NO_OWN_RENDERER="1",
                CLAUDE_CONFIG_DIR=str(base / "claude"))
     for key in ("RELAY_SESSION", "RELAY_TOKEN", "RELAY_BRIEF", "WAYLAND_DISPLAY"):
         env.pop(key, None)

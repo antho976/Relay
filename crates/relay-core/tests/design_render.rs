@@ -360,6 +360,38 @@ async fn the_request_is_not_broadcast() {
     }
 }
 
+/// With the engine's own renderer on (`design_render::draw_here`, as a served engine has it) and
+/// no desktop app, the agent gets its picture: a PNG the engine drew, the boxes and the issues.
+/// An app that offers is asked first; when it leaves, the engine draws again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_engine_draws_when_no_app_offers() {
+    let fx = fixture().await;
+    relay_core::design_render::draw_here(&fx.engine);
+    let own = |payload: Value| async { fx.send(fx.render(payload)).await.within(Duration::from_secs(30)).await.into_result().unwrap() };
+    let out = own(json!({"scale": 2})).await;
+    let path = PathBuf::from(out["png"]["path"].as_str().unwrap());
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    // The card is 320 by 200 with the page's margin about it, drawn at 2.
+    assert_eq!((out["png"]["w"].as_u64(), out["png"]["h"].as_u64(), out["area"]["w"].as_f64()), (Some(768), Some(528), Some(384.0)));
+    // "Hello" was measured with real fonts, not read as a text of no size.
+    let title = out["boxes"]["rows"].as_array().unwrap().iter().find(|row| row[0] == "title").unwrap().clone();
+    assert!(title[5].as_f64().unwrap() > 20.0 && title[6].as_f64().unwrap() > 10.0, "{title}");
+    // The other page, boxes alone, and a time of its motion drawn at rest with a word about it.
+    let still = own(json!({"page": "checkout", "png": false, "at_ms": 250})).await;
+    assert!(still["png"].is_null() && still["warnings"][0].as_str().unwrap().starts_with("drawn at rest"), "{still}");
+    assert_eq!(ok(&fx.engine, "design.fonts", json!({}))["families"], json!(["Geist", "Geist Mono", "Sora"]));
+
+    // An app that offers is newer, so the request is its.
+    let mut renderer = Renderer::serve(&fx).await;
+    let call = fx.send(fx.render(json!({}))).await;
+    renderer.request().await;
+    drop(renderer);
+    assert_eq!(code_of(&call.within(Duration::from_secs(5)).await), "design.render.renderer_gone");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(own(json!({})).await["png"]["path"].is_string());
+}
+
 /// 5. A renderer that closes cleanly takes its lease with it at once: the next render is
 /// `no_renderer`, not sent to it. One that closes mid-render ends that render.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

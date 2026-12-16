@@ -446,6 +446,21 @@ connection closed first); `invalid` / `design.render.args` for an option out of 
 `design.render.failed` (`details.reason`) or `.no_surface` from the app. A client that wants only boxes and
 issues passes `png: false`.
 
+**The engine's own renderer** (`design_render::draw_here`, `crates/relay-draw`; V5.md step 7). A
+served engine holds the oldest offer itself: a queue in its own process that takes the same
+request line, reads the design afresh (`design.get` of the page), lays it out with the code
+every canvas shares, measures and shapes words with `cosmic-text` (the seven bundled faces of
+Geist, Geist Mono and Sora; the machine's fonts only when the design names another family),
+rasterizes with `tiny-skia`, and answers through the checks every answer passes. One picture at
+a time, on a blocking thread, and nothing held between two. So `design.render` has a picture
+with no window open, on a headless engine and for the phone; an app that offers is newer and is
+asked first, and `design.fonts` answers those three families until one does. Short of an app's
+picture: it is at rest (`at_ms` and `frames` answer the still with a warning), a picture of
+some nodes shows the page's area they cover with whatever else stands there, and `blur`,
+`blend`, `backdrop_blur` and inset shadows are not drawn. An engine built without it (the
+tests' own, and the v4 smoke run through `RELAY_NO_OWN_RENDERER`) answers
+`design.render.no_renderer` as before.
+
 The socket is served by whichever process owns the engine: `relay serve` (headless engine —
 what the test suite and CI drive; also how you run Relay's core on a machine with no display),
 or `relay serve --remote` with the phone door in the same process. The desktop app is a client

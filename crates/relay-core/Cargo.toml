@@ -18,6 +18,8 @@ relay-gym = { workspace = true, features = ["store", "avex"] }
 relay-aide = { workspace = true, features = ["store"] }
 # A v5 chat's events, read from the agent's stream (docs/V5.md).
 relay-chat.workspace = true
+# A design drawn with no window: what design.render answers when no desktop app offers to draw.
+relay-draw.workspace = true
 rust_decimal = { version = "1.43", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true

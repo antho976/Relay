@@ -7,10 +7,10 @@ on per project from the **Plugins** page or the plugin key on the project's row 
 The `design.*` tools themselves are available to every agent role. What the plugin adds is the
 know-how that makes their designs good: drawn as markup in one call a screen (`design.draw`),
 laid out with auto layout, named, edited in place, reused through parts, colours and styles,
-animated with keyframes, and checked by looking at the result (which needs the desktop app
-open). The skill is a short page; what a drawing seldom needs (every field, pins, components,
-motion, `design.apply`'s edit lists) is in its `reference/` files, read when wanted. Stock photographs are a separate plugin,
-Pictures.
+animated with keyframes, and checked by looking at the result (drawn by the engine itself
+when no desktop app is open). The skill is a short page; what a drawing seldom needs (every
+field, pins, components, motion, `design.apply`'s edit lists) is in its `reference/` files,
+read when wanted. Stock photographs are a separate plugin, Pictures.
 
 ## What an agent gets
 
