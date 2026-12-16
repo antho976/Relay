@@ -20,6 +20,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
+use std::sync::OnceLock;
 
 /// A refusal of edit `ops[i]` told by the line its tag was written on.
 fn lined(mut error: BusError, lines: &[u32]) -> BusError {
@@ -54,6 +55,19 @@ fn kept(conn: &rusqlite::Connection, design: i64) -> rusqlite::Result<BTreeMap<S
     Ok(serde_json::from_str(&stored).unwrap_or_default())
 }
 
+/// The ready parts: what the Design plugin's `parts/relay.markup` names, placed in any design
+/// with no `<part>` of its own (Relay's window, sidebar, chat and panel; V5.md, step 7). A
+/// part the design keeps under the same name comes first.
+pub(crate) fn ready() -> &'static BTreeMap<String, String> {
+    static READY: OnceLock<BTreeMap<String, String>> = OnceLock::new();
+    READY.get_or_init(|| {
+        let Some(set) = crate::plugins::get("design").and_then(|plugin| plugin.file("parts/relay.markup")) else { return BTreeMap::new() };
+        parts::place(markup::read(set, false).els, &|_| None)
+            .map(|placed| placed.named.into_iter().filter_map(|(name, part)| Some((name, part?))).collect())
+            .unwrap_or_default()
+    })
+}
+
 pub(super) fn register(e: &mut Engine) {
     e.register::<Draw>(|ctx: &mut Ctx, p| {
         let made = p.design_id.is_none();
@@ -68,7 +82,7 @@ pub(super) fn register(e: &mut Engine) {
         // The parts it names are taken out and kept, and the uses of a part, one named here or
         // one the design keeps, become the part's own markup.
         let mut parts = kept(ctx.tx(), design.id).bus()?;
-        let placed = parts::place(read.els, &|name| parts.get(name).cloned()).map_err(|why| BusError::invalid("design.markup", why))?;
+        let placed = parts::place(read.els, &|name| parts.get(name).or_else(|| ready().get(name)).cloned()).map_err(|why| BusError::invalid("design.markup", why))?;
         let named: Vec<String> = placed.named.iter().map(|(name, _)| name.clone()).collect();
         for (name, part) in placed.named {
             match part {

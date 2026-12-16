@@ -69,6 +69,8 @@ second, small call.
 
   A part holds one node; its attributes besides `name` are what a use may say, each with its
   default. What else a use says is said of the part's node, and what it holds goes at `<slot/>`.
+  **A screen of Relay itself** starts from parts every design has (`<relay-window>`,
+  `<relay-sidebar>`, `<relay-page>`, `<relay-field>`…): `reference/relay.md`.
 - **Icons** are outline icons by name: `<icon icon=search size=16 stroke=#888/>`. Common names
   are there (home, search, settings, user, bell, plus, x, check, chevron-right, arrow-left,
   trash, edit, file, folder, calendar, clock, play, lock, star, heart…); `design.icon.list

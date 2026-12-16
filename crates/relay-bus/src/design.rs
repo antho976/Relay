@@ -196,7 +196,7 @@ pub const ICONS: &[&str] = &[
     "map", "navigation", "compass", "package", "truck", "store", "database", "server", "cpu",
     "rotate-ccw", "repeat", "shuffle", "skip-forward", "skip-back", "volume", "maximize",
     "minimize", "plus-circle", "check-circle", "x-circle", "log-in", "user-plus", "sparkles",
-    "timer", "history",
+    "timer", "history", "panel-left", "columns", "note", "puzzle", "pen-tool",
 ];
 
 /// How a connector runs between its ends.

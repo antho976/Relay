@@ -36,7 +36,7 @@ inbox, archive, layers, external-link, paperclip, at-sign, hash, smile, thumbs-u
 target, shield, key, mic, video, headphones, smartphone, laptop, printer, map, navigation, compass,
 package, truck, store, database, server, cpu, rotate-ccw, repeat, shuffle, skip-forward, skip-back,
 volume, maximize, minimize, plus-circle, check-circle, x-circle, log-in, user-plus, sparkles, timer,
-history.
+history, panel-left, columns, note, puzzle, pen-tool.
 
 **When none fits, save one to Relay's set instead of reusing a near miss** (one icon for three
 different things reads as one thing). `design.icon.list {query?}` names Relay's own and every saved

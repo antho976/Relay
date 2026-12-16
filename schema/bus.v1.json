@@ -32177,7 +32177,12 @@
                 "user-plus",
                 "sparkles",
                 "timer",
-                "history"
+                "history",
+                "panel-left",
+                "columns",
+                "note",
+                "puzzle",
+                "pen-tool"
               ]
             },
             {

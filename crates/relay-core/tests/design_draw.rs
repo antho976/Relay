@@ -165,6 +165,40 @@ fn a_part_is_named_once_kept_by_the_design_and_placed_with_one_tag() {
     assert_eq!(ok(&e, "design.read", json!({"design_id": design})).get("parts"), None);
 }
 
+/// Relay's own window is in every design: its parts are placed with nothing named first, a part
+/// the design names under one of their names comes first, and the page that teaches them names
+/// each one.
+#[test]
+fn relays_window_is_ready_in_every_design() {
+    let (e, _root) = project();
+    let drawn = ok(&e, "design.draw", json!({"project_id": 1, "markup": r##"<relay-window id=win title="Notes">
+  <relay-sidebar id=side><relay-nav id=notes icon=note label=Notes fill=#242424/><relay-project label=relay><relay-chat id=one title="Tidy the wire"/></relay-project></relay-sidebar>
+  <relay-page id=page><relay-said id=said>Hello</relay-said><relay-work/><relay-field id=field hint="Add a note"/></relay-page>
+  <relay-panel><relay-tab icon=folder label=Files/></relay-panel>
+</relay-window>"##}));
+    assert!(drawn.get("warnings").is_none() && drawn.get("parts").is_none(), "{drawn}");
+    let design = drawn["design_id"].as_i64().unwrap();
+    let win = node(&e, design, "win");
+    assert_eq!((win["w"].as_f64(), win["h"].as_f64(), win["fill"].as_str()), (Some(1440.), Some(900.), Some("#070707")));
+    assert_eq!(node(&e, design, "notes")["fill"], "#242424");
+    let words: Vec<String> = nodes(&e, design).iter().filter_map(|node| node["text"].as_str().map(str::to_string)).collect();
+    for said in ["Notes", "relay", "Tidy the wire", "Hello", "Add a note", "Files", "Nothing running"] {
+        assert!(words.iter().any(|word| word == said), "{said} is not among {words:?}");
+    }
+    // The design keeps none of them: they are Relay's, not its own.
+    assert!(ok(&e, "design.read", json!({"design_id": design})).get("parts").is_none());
+    ok(&e, "design.draw", json!({"design_id": design, "markup": "<part name=relay-chat title=x><row h=40><text>{title}</text></row></part><relay-chat id=two title=Mine/>"}));
+    assert_eq!(node(&e, design, "two")["h"].as_f64(), Some(40.));
+
+    let set = relay_core::plugins::get("design").unwrap().file("parts/relay.markup").unwrap();
+    let page = include_str!("../../../plugins/design/skills/design-canvas/reference/relay.md");
+    let names: Vec<&str> = set.split("<part name=").skip(1).map(|rest| rest.split([' ', '>']).next().unwrap()).collect();
+    assert!(names.len() >= 10, "{names:?}");
+    for name in names {
+        assert!(page.contains(&format!("`{name}`")), "reference/relay.md does not name {name}");
+    }
+}
+
 #[test]
 fn an_agent_that_names_no_design_draws_a_new_one_in_its_own_project() {
     let (e, _root) = project();

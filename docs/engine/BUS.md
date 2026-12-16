@@ -1326,7 +1326,12 @@ tag holds is inside it.
   drew are plain nodes: changing a part changes nothing already drawn, and an undo of the
   draw leaves the part named. A part takes any name of small letters, digits, `-` and `_`
   that is not a tag of markup itself (`button` and `card` are free; `row` and `text` are not).
-  Parts may place parts, twelve deep.
+  Parts may place parts, twelve deep. **Relay's own window is in every design**: a tag no part
+  of the design answers is looked up among the parts the Design plugin ships
+  (`plugins/design/parts/relay.markup`: `relay-window`, `relay-sidebar`, `relay-page`,
+  `relay-field`… listed in the skill's `reference/relay.md`), read once per engine. They are
+  placed as plain nodes like any part and are not kept by the design; a part the design names
+  itself under one of their names comes first.
 
 `design.read` writes a design the same way, and what it writes draws the same nodes
 (`markup::write`, held by tests on both sides). On design 55's three pages (3,918 nodes) the

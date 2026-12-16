@@ -1,0 +1,68 @@
+<part name=relay-key icon=plus tone=#A8A8A8>
+  <row w=28 h=28 r=7 justify=center items=center><icon icon={icon} size=16 stroke={tone} sw=1.25/></row>
+</part>
+
+<part name=relay-window title="New chat">
+  <col w=1440 h=900 fill=#070707 color=#EDEDED font=Geist size=13 clip>
+    <row w=fill h=40 pad="0 6" gap=2 items=center>
+      <relay-key icon=panel-left/><relay-key icon=chevron-left tone=#4A4A4A/><relay-key icon=chevron-right tone=#4A4A4A/>
+      <rect w=174 h=1 fill=#00000000/>
+      <text w=fill color=#A8A8A8 max_lines=1>{title}</text>
+      <relay-key icon=minus/><relay-key icon=minimize/><relay-key icon=x/>
+    </row>
+    <row w=fill h=fill gap=8 pad="0 8 8 0"><slot/></row>
+  </col>
+</part>
+
+<part name=relay-sidebar status="Nothing running" lamp=#4A4A4A>
+  <col w=256 h=fill pad="0 0 0 8">
+    <col w=fill h=fill gap=1><slot/></col>
+    <row w=fill h=28 pad="0 4 0 10" gap=8 items=center font="Geist Mono" size=11.5 color=#8E8E8E>
+      <ellipse w=6 h=6 fill={lamp}/><text w=fill max_lines=1>{status}</text><relay-key icon=settings/>
+    </row>
+  </col>
+</part>
+
+<part name=relay-nav icon=plus label="New chat" tone=#A8A8A8>
+  <row w=fill h=32 pad="0 8" gap=10 items=center r=8 color=#CFCFCF><icon icon={icon} size=16 stroke={tone} sw=1.25/><text>{label}</text></row>
+</part>
+
+<part name=relay-project label=relay>
+  <col w=fill gap=1 pad="10 0 0">
+    <row h=26 pad="0 8" gap=6 items=center size=11.5 weight=500 color=#8E8E8E><text>{label}</text><icon icon=chevron-down size=12 stroke=#8E8E8E sw=1.25/></row>
+    <slot/>
+  </col>
+</part>
+
+<part name=relay-chat title="A chat">
+  <row w=fill h=32 pad="0 10" items=center r=8 color=#CFCFCF><text w=fill max_lines=1>{title}</text></row>
+</part>
+
+<part name=relay-page>
+  <col w=fill h=fill fill=#0F0F0F r=12 clip><slot/></col>
+</part>
+
+<part name=relay-said>
+  <row w=fill justify=end><row w=hug pad="10 14" r=14 fill=#171717 size=14><slot/></row></row>
+</part>
+
+<part name=relay-work label="Read 3 files, edited 1 file, ran 1 command · 33 s">
+  <row gap=6 items=center size=13 color=#8E8E8E><text>{label}</text><icon icon=chevron-right size=12 stroke=#8E8E8E sw=1.25/></row>
+</part>
+
+<part name=relay-field hint="Reply" model="Fable · High">
+  <col w=fill pad="14 12 10 16" gap=14 r=14 fill=#171717 stroke=#FFFFFF12>
+    <text size=14 color=#8E8E8E>{hint}</text>
+    <row w=fill gap=10 items=center justify=end><slot/><text color=#A8A8A8>{model}</text>
+      <row w=28 h=28 r=8 fill=#EDEDED justify=center items=center><icon icon=arrow-up size=16 stroke=#070707 sw=1.5/></row>
+    </row>
+  </col>
+</part>
+
+<part name=relay-panel>
+  <col w=656 h=fill fill=#0F0F0F r=12 clip><slot/></col>
+</part>
+
+<part name=relay-tab icon=file label=Files>
+  <row h=28 pad="0 10" gap=8 items=center r=8 color=#A8A8A8 weight=500><icon icon={icon} size=16 stroke=#A8A8A8 sw=1.25/><text>{label}</text></row>
+</part>
