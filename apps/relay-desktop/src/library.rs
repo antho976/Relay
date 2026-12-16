@@ -353,10 +353,14 @@ impl Library {
             Kind::Design => format!("Design, {} {}", made.layers, if made.layers == 1 { "layer" } else { "layers" }),
         };
         let place = made.project.and_then(|id| self.projects.iter().find(|project| project.0 == id)).map(|project| project.1.clone());
-        let after = match (made.stands, place) {
-            (Some(stands), _) => stands.to_string(),
-            (None, Some(place)) => format!("{place}, {}", day(&made.at)),
-            (None, None) => day(&made.at),
+        // A design opens beside a chat of its project: with none to open beside, the tile says why.
+        let shut = (made.kind == Kind::Design && self.read_once && self.beside(made).is_none()).then_some(made.project).flatten();
+        let after = match (made.stands, place, shut) {
+            (Some(stands), ..) => stands.to_string(),
+            (None, Some(place), Some(project)) if self.draws.contains(&project) => format!("No chat in {place} yet"),
+            (None, Some(place), Some(_)) => format!("Design is off in {place}"),
+            (None, Some(place), None) => format!("{place}, {}", day(&made.at)),
+            (None, None, _) => day(&made.at),
         };
         let tile = div().id(("made", at)).w(px(288.)).flex_none().flex().flex_col().gap(px(8.)).rounded(px(10.))
             .child(plate)

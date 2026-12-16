@@ -311,7 +311,7 @@ impl Pane {
                     .child(div().max_w(relative(0.82)).px(px(14.)).py(px(9.)).rounded(px(14.)).bg(rgb(CONTROL)).text_color(rgb(INK)).child(SharedString::from(text.clone())))
                     .into_any_element(),
                 // Relay's own words to the agent: mail it handed over, a wake.
-                relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(format!("Relay told it: {text}"))).into_any_element(),
+                relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(relay_chat::relayed(text))).into_any_element(),
             },
             Some(Row::Text { seq, text, .. }) if text.contains("```chart") => self.said_with_charts(*seq, text, cx).into_any_element(),
             Some(Row::Text { seq, text, .. }) => div().w_full().text_color(rgb(INK))
@@ -502,6 +502,7 @@ fn step(step: &Step) -> Div {
         What::Think => "lightbulb",
         What::Web => "globe",
         What::Plan => "list",
+        What::Aside => "message",
         What::Tool => "wrench",
         What::Draw => "pen-tool",
         What::Load => "cpu",

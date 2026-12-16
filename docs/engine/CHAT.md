@@ -137,8 +137,10 @@ What differs is what a small model can carry, and all of it is Threads' own, use
 ### Mail
 
 A chat has no mailbox to read, so what is written to it (`mailbox.send`: a peer's `message`, or
-Relay's own notices) is handed to its agent as a line of Relay's (`user` from `relay`, drawn as
-"Relay told it: …") and marked read in the same breath:
+Relay's own notices) is handed to its agent as a line of Relay's (`user` from `relay`) and marked
+read in the same breath. The chat says whose words they are once (`relay_chat::relayed`): a
+peer's line as it stands ("jade-urchin wrote: …"), the person's mail as "You sent it: …", and
+anything else as "Relay told it: …":
 
 - **Its agent runs and is idle:** the message starts a turn.
 - **It is at work:** the message joins the turn, as what the person adds does.
@@ -229,7 +231,11 @@ above the field, so every window reads a chat the same way. A row is what was sa
 work, an ask or a notice. A stretch is the calls between two things said: reads bundled together,
 searches together, edits of one file with their lines summed, a helper as one step named by what
 it was asked, each step with how long it took and, when it failed, its output. Folded, it reads
-"Read 6 files, searched 3 times" and counts what failed. A `call` carries `plus` and `minus`, the
+"Read 6 files, searched 3 times" and counts what failed. A call of one of Relay's own tools reads
+as what it did ("Showed you the changes to src/wire.rs", "Asked you: …", "Planned 4 steps",
+"Looked up who else works here"); a plan, an ask, a wait and something shown are named where
+they stand and not counted, and a stretch of nothing else is named by the last of them. Only a
+tool Relay has no words for keeps its name. A `call` carries `plus` and `minus`, the
 lines an edit adds and takes away, worked out when the call is read.
 
 Each event is stored, then sent as `chat.event {session, session_id, seq, at, event}`. `seq` counts

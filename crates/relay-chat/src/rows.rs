@@ -31,6 +31,9 @@ pub enum What {
     Propose,
     /// A design drawn or changed (`design.draw`).
     Draw,
+    /// Something beside the work, through one of Relay's own tools: the person asked, something
+    /// shown them, a wait. Named where it stands, never counted.
+    Aside,
 }
 
 /// One line of a stretch of work: a call, or several alike that are done.
@@ -108,7 +111,9 @@ impl Work {
             (count(What::Tool), "used", "tool", "tools"),
         ].into_iter().filter(|(n, ..)| *n > 0).map(|(n, verb, one, many)| format!("{verb} {}", plural(n, one, many))).collect();
         // Nothing but a model loading or thinking: its own words say it ("Thought for 4 s").
-        let mut label = match self.steps.iter().rfind(|s| matches!(s.what, What::Load | What::Propose)).or(self.steps.iter().rfind(|s| s.what == What::Think)) {
+        // Or a plan written, something shown: the last of them says it.
+        let alone = self.steps.iter().rfind(|s| matches!(s.what, What::Load | What::Propose)).or(self.steps.iter().rfind(|s| s.what == What::Think)).or(self.steps.last());
+        let mut label = match alone {
             Some(alone) if parts.is_empty() => alone.label.clone(),
             _ => parts.join(", "),
         };
@@ -170,9 +175,25 @@ fn kind(name: &str) -> What {
         _ => match name.strip_prefix("mcp__relay__") {
             Some("money_tx_add" | "money_tx_update" | "money_tx_restore" | "money_invest_add") => What::Change,
             Some(tool) if tool == "data" || tool.starts_with("money_") || tool.starts_with("gym_") => What::Data,
+            // What a chat reads of Relay itself: who works beside it, what would be refused, a design.
+            Some("who" | "design_read" | "design_find" | "design_list" | "design_render" | "design_icon_list") => What::Data,
             Some("thread_propose") => What::Propose,
+            Some("plan") => What::Plan,
+            Some("ask" | "wait" | "show" | "guardrail") => What::Aside,
             _ => What::Tool,
         },
+    }
+}
+
+/// What Relay told a chat's agent, as the person reads it: mail already says whose it is, and
+/// anything else is Relay's own.
+pub fn relayed(text: &str) -> String {
+    if let Some(sent) = text.strip_prefix("The person sent you this: ") {
+        return format!("You sent it: {sent}");
+    }
+    match text.split_once(" wrote: ") {
+        Some((peer, _)) if !peer.is_empty() && !peer.contains(char::is_whitespace) => text.to_string(),
+        _ => format!("Relay told it: {text}"),
     }
 }
 
@@ -202,6 +223,12 @@ fn call_label(name: &str, summary: &str, state: CallState, helper: Option<&Helpe
         What::Draw if summary.is_empty() => ("Drawing", "Drew on the canvas"),
         What::Draw => ("Drawing", "Drew"),
         What::Plan => ("Planning", "Planned"),
+        What::Aside => match name.rsplit("__").next() {
+            Some("ask") => ("Asking you:", "Asked you:"),
+            Some("show") => ("Showing you", "Showed you"),
+            Some("guardrail") => ("Asking the guardrails", "Asked the guardrails"),
+            _ => ("Waiting on", "Waited on"),
+        },
         What::Load => {
             return match state {
                 CallState::Done => format!("Loaded {summary} on this PC"),
@@ -585,6 +612,41 @@ mod tests {
         let steps: Vec<&str> = work.steps.iter().map(|step| step.label.as_str()).collect();
         assert_eq!(steps, ["Loaded Qwen3.5 4B on this PC", "Looked up entries matching Metro", "Proposed a change: Entered twice."]);
         assert_eq!((source.as_str(), title.as_str(), text.as_str()), ("proposal", "Delete 1 entry", "Answered in 6 s"));
+    }
+
+    #[test]
+    fn what_relay_told_the_agent_says_whose_words_they_are_once() {
+        assert_eq!(relayed("jade-urchin wrote: wire.rs is yours"), "jade-urchin wrote: wire.rs is yours");
+        assert_eq!(relayed("The person sent you this: stop after the tests"), "You sent it: stop after the tests");
+        assert_eq!(relayed("Your push landed on dev."), "Relay told it: Your push landed on dev.");
+        assert_eq!(relayed("The reviewer wrote: fine"), "Relay told it: The reviewer wrote: fine");
+    }
+
+    #[test]
+    fn relays_own_tools_read_as_what_they_did() {
+        let label = |tool: &str, input: serde_json::Value, state| call_label(&format!("mcp__relay__{tool}"), &crate::summary(&format!("mcp__relay__{tool}"), &input), state, None, "/w");
+        assert_eq!(label("show", json!({"change": "src/wire.rs"}), CallState::Done), "Showed you the changes to src/wire.rs");
+        assert_eq!(label("show", json!({"file": "docs/V5.md"}), CallState::Running), "Showing you docs/V5.md");
+        assert_eq!(label("show", json!({"design": 12, "layer": "login"}), CallState::Done), "Showed you a design");
+        assert_eq!(label("plan", json!({"steps": [{"text": "Read"}, {"text": "Fix"}]}), CallState::Done), "Planned 2 steps");
+        assert_eq!(label("who", json!({}), CallState::Done), "Looked up who else works here");
+        assert_eq!(label("ask", json!({"question": "Keep the old key?", "options": ["Yes", "No"]}), CallState::Done), "Asked you: Keep the old key?");
+        assert_eq!(label("wait", json!({"for": ["design.changed"], "seconds": 30}), CallState::Running), "Waiting on Relay");
+        assert_eq!(label("guardrail", json!({"paths": ["src/wire.rs"]}), CallState::Done), "Asked the guardrails about src/wire.rs");
+        assert_eq!(label("guardrail", json!({"paths": ["a.rs", "b.rs"], "commands": ["git push"]}), CallState::Done), "Asked the guardrails about 2 paths and 1 command");
+        assert_eq!(label("guardrail", json!({"request": {"kind": "command", "value": "git push --force", "reason": "The branch was rebased."}}), CallState::Done), "Asked the guardrails for an exception: git push --force");
+        assert_eq!(label("design_read", json!({"design_id": 12}), CallState::Done), "Looked up the design");
+        assert_eq!(label("design_render", json!({"design_id": 12}), CallState::Running), "Looking up a picture of the design");
+        // A tool Relay has no words for keeps its name.
+        assert_eq!(label("video_render", json!({"video_id": 3}), CallState::Done), "Relay video.render  video_id 3");
+
+        // Alone in a stretch, the call names it; beside the work, it is not counted.
+        let alone = vec![call("s1", "mcp__relay__show", json!({"change": "src/wire.rs"})), output("s1", false, "{}")];
+        let [Row::Work(work)] = &rows(&screen(&alone), "")[..] else { panic!("{:#?}", rows(&screen(&alone), "")) };
+        assert_eq!(work.label(), "Showed you the changes to src/wire.rs");
+        let beside = [alone, vec![call("r1", "Read", json!({"file_path": "/w/a.rs"})), output("r1", false, "…"), call("w1", "mcp__relay__who", json!({})), output("w1", false, "…")]].concat();
+        let [Row::Work(work)] = &rows(&screen(&beside), "")[..] else { panic!("{:#?}", rows(&screen(&beside), "")) };
+        assert_eq!(work.label(), "Read 1 file, looked up 1 thing");
     }
 
     #[test]

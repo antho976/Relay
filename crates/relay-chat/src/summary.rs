@@ -8,7 +8,7 @@ const MAX: usize = 160;
 /// when the input names nothing a person would read.
 pub fn summary(name: &str, input: &Value) -> String {
     let text = |key: &str| input[key].as_str().map(str::trim).filter(|t| !t.is_empty());
-    if let Some(looked) = name.strip_prefix("mcp__relay__").and_then(|tool| data(tool, input)) {
+    if let Some(looked) = name.strip_prefix("mcp__relay__").and_then(|tool| own(tool, input).or_else(|| data(tool, input))) {
         return looked;
     }
     let found = match name {
@@ -60,6 +60,49 @@ fn day(date: &str) -> String {
         (Some(_), Some(month @ 1..=12), Some(day)) if date.len() == 10 => format!("{} {day}", MONTHS[month - 1]),
         _ => date.to_string(),
     }
+}
+
+/// What a call of one of a chat's own tools (`relay-cli`'s `chat_tools`) or of a design's reads
+/// is about, for the verb its row gives it: "Showed you" "the changes to src/wire.rs". `None`
+/// for any other tool.
+fn own(tool: &str, input: &Value) -> Option<String> {
+    let text = |value: &Value| value.as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_string);
+    let counted = |n: usize, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
+    Some(match tool {
+        "plan" => counted(input["steps"].as_array().map_or(0, Vec::len), "step"),
+        "who" => "who else works here".to_string(),
+        "ask" => text(&input["question"])?,
+        "wait" => "Relay".to_string(),
+        "show" => match (text(&input["file"]), text(&input["change"])) {
+            (Some(file), _) => file,
+            (None, Some(change)) => format!("the changes to {change}"),
+            (None, None) if input["design"].is_number() => "a design".to_string(),
+            _ => return None,
+        },
+        "guardrail" => match text(&input["request"]["value"]) {
+            Some(value) => format!("for an exception: {value}"),
+            None => {
+                let listed = |key: &str| input[key].as_array().map(Vec::as_slice).unwrap_or_default();
+                let (paths, commands) = (listed("paths"), listed("commands"));
+                match (paths, commands) {
+                    ([one], []) | ([], [one]) => format!("about {}", text(one)?),
+                    _ => {
+                        let parts: Vec<String> = [(paths.len(), "path"), (commands.len(), "command")].into_iter().filter(|(n, _)| *n > 0).map(|(n, one)| counted(n, one)).collect();
+                        if parts.is_empty() {
+                            return None;
+                        }
+                        format!("about {}", parts.join(" and "))
+                    }
+                }
+            }
+        },
+        "design_read" => "the design".to_string(),
+        "design_find" => "layers of the design".to_string(),
+        "design_list" => "this project's designs".to_string(),
+        "design_render" => "a picture of the design".to_string(),
+        "design_icon_list" => "Relay's icons".to_string(),
+        _ => return None,
+    })
 }
 
 /// What one of Relay's money or gym tools looks up or changes, in the person's words: "entries
@@ -165,7 +208,9 @@ mod tests {
         assert_eq!(summary("Grep", &json!({"pattern": "fn main", "path": "src"})), "fn main");
         assert_eq!(summary("Agent", &json!({"description": "Find the callers", "prompt": "…"})), "Find the callers");
         assert_eq!(summary("TodoWrite", &json!({"todos": [{}, {}, {}]})), "3 steps");
-        assert_eq!(summary("mcp__relay__design_render", &json!({"design_id": 55, "page": "page-2"})), "design_id 55");
+        assert_eq!(summary("mcp__relay__design_render", &json!({"design_id": 55, "page": "page-2"})), "a picture of the design");
+        // A tool Relay has no words for: the first short thing its input says.
+        assert_eq!(summary("mcp__relay__video_render", &json!({"video_id": 3})), "video_id 3");
         // A drawing by its design's name, else its first tag's: the markup itself is never the summary.
         assert_eq!(summary("mcp__relay__design_draw", &json!({"markup": "<col id=login w=390 name=\"Log in\">\n<text>Hi</text></col>", "title": "Phone login"})), "Phone login");
         assert_eq!(summary("mcp__relay__design_draw", &json!({"markup": "<col id=login w=390 name=\"Log in\">\n<text>Hi</text></col>", "design_id": 4})), "Log in");
