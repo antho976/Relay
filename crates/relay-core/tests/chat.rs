@@ -34,6 +34,7 @@ def say(line):
 def done(ok):
     say(json.dumps({"type": "result", "subtype": "success" if ok else "error_during_execution", "is_error": not ok, "duration_ms": 5, "num_turns": 1}))
 keep("args.log", sys.argv[1:])
+keep("env.log", {name: os.environ.get(name) for name in ("TMPDIR", "RELAY_MCP_STYLE")})
 while True:
     raw = sys.stdin.readline()
     if not raw:
@@ -245,8 +246,12 @@ fn a_turn_is_stopped_and_an_agent_that_will_not_stop_is_ended() {
     assert_eq!(ok(&f.engine, "chat.stop", json!({"session": f.name}))["stopped"], true);
     f.wait_state("idle");
     assert_eq!(f.kept("heard.log")[1]["request"]["subtype"], "interrupt");
-    let stopped = f.shown();
-    assert_eq!(read(&f.get()), stopped);
+    // The chat reads idle a moment before the last of the turn's events reach a listener.
+    let mut stopped = f.shown();
+    wait_until("what was listened to and what is read to agree", || {
+        stopped = f.shown();
+        read(&f.get()) == stopped
+    });
     assert!(stopped.items.iter().any(|item| matches!(item.kind, ItemKind::Done { ok: false, .. })), "the turn ended, cut");
     assert_eq!(ok(&f.engine, "chat.stop", json!({"session": f.name}))["stopped"], false, "nothing left to stop");
 
@@ -327,4 +332,66 @@ fn a_session_in_a_terminal_is_not_also_a_chat() {
     f.write("hello");
     f.wait_state("idle");
     assert!(f.kept("args.log").last().unwrap().as_array().unwrap().iter().any(|arg| arg == "-p"));
+}
+
+#[test]
+fn a_chats_agent_is_told_the_short_text_and_keeps_a_plan_and_a_folder_for_what_is_temporary() {
+    let f = fixture();
+    f.write("hello");
+    f.wait_state("idle");
+    // What it is told: v5's few lines, with where it is, in place of the role's text and the brief.
+    let session = ok(&f.engine, "session.get", json!({"session": f.name}));
+    let worktree = PathBuf::from(session["session"]["worktree"].as_str().or(session["worktree"].as_str()).unwrap());
+    let told = std::fs::read_to_string(worktree.join(format!(".relay/sessions/{}/role-instructions.md", f.name))).unwrap();
+    assert!(told.starts_with(&format!("You work in Relay, in the chat \"{}\".", f.name)), "{told}");
+    assert!(told.contains(&format!("Here: {}, on ", worktree.display())) && told.contains("Nobody else works here now."), "{told}");
+    assert!(!told.contains("session.bootstrap") && told.split_whitespace().count() < 320, "{told}");
+    // Its temporary files have a folder of its own, and its Relay tools are a chat's.
+    let env = f.kept("env.log").remove(0);
+    let tmp = PathBuf::from(env["TMPDIR"].as_str().unwrap());
+    assert!(tmp.ends_with(format!("chat-tmp/{}", f.name)) && tmp.is_dir(), "{tmp:?}");
+    assert_eq!(env["RELAY_MCP_STYLE"], "chat");
+    // Relay's own tools are not asked about call by call: the engine decides each.
+    let args = f.kept("args.log").remove(0);
+    let settings = args.as_array().unwrap().iter().skip_while(|arg| *arg != "--settings").nth(1).and_then(Value::as_str).unwrap().to_string();
+    let settings: Value = serde_json::from_str(&settings).unwrap();
+    assert!(settings["permissions"]["allow"].as_array().unwrap().contains(&json!("mcp__relay")), "{settings}");
+
+    // Its plan: the files of the steps not done are what it holds, the step under way what it does.
+    let me = || Actor::agent(&f.name);
+    let plan = common::ok_as(&f.engine, me(), "chat.plan", json!({"steps": [
+        {"text": "Read how the sidebar draws", "files": ["src/old.rs"], "state": "done"},
+        {"text": " Fix the repaint ", "files": ["src/side.rs"], "state": "doing"},
+        {"text": "Test it", "files": ["src/side.rs", "tests/side.rs"]},
+    ]}));
+    assert_eq!(plan["held"], json!([]));
+    assert_eq!(plan["steps"][1], json!({"text": "Fix the repaint", "files": ["src/side.rs"], "state": "doing"}));
+    assert_eq!(ok(&f.engine, "chat.plan.get", json!({"session": f.name}))["steps"].as_array().unwrap().len(), 3);
+    let peer = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude"}));
+    let peer = peer["name"].as_str().unwrap().to_string();
+    let seen = common::ok_as(&f.engine, Actor::agent(&peer), "session.peers", json!({}));
+    let mine = seen["peers"].as_array().unwrap().iter().find(|p| p["session"] == f.name.as_str()).unwrap();
+    assert_eq!((&mine["claimed"], &mine["intent"]), (&json!(["src/side.rs", "tests/side.rs"]), &json!("Fix the repaint")));
+    // Another chat planning on one of those files is told who holds it, and holds it too.
+    let theirs = common::ok_as(&f.engine, Actor::agent(&peer), "chat.plan", json!({"steps": [{"text": "Rename the side list", "files": ["src/side.rs", "src/new.rs"]}]}));
+    assert_eq!(theirs["held"], json!([{"file": "src/side.rs", "by": f.name}]));
+    // A plan written again takes the place of the one before: a finished step lets its files go.
+    common::ok_as(&f.engine, me(), "chat.plan", json!({"steps": [{"text": "Fix the repaint", "files": ["src/side.rs"], "state": "done"}]}));
+    let seen = common::ok_as(&f.engine, Actor::agent(&peer), "session.peers", json!({}));
+    let mine = seen["peers"].as_array().unwrap().iter().find(|p| p["session"] == f.name.as_str()).unwrap();
+    assert_eq!((&mine["claimed"], &mine["intent"]), (&json!([]), &Value::Null));
+    for bad in [json!({"steps": [{"text": "  "}]}), json!({"steps": [{"text": "Out", "files": ["../x"]}]}), json!({"steps": vec![json!({"text": "One"}); 61]})] {
+        let refused = code(call_as(&f.engine, me(), "chat.plan", bad));
+        assert!(refused == "chat.plan" || refused == "session.claim_path", "{refused}");
+    }
+    // Only a chat writes its plan.
+    assert!(call(&f.engine, "chat.plan", json!({"steps": []})).error.is_some());
+
+    // Closed, its temporary folder goes with the next sweep; an open chat's stays.
+    std::fs::write(tmp.join("scratch.bin"), vec![0u8; 4096]).unwrap();
+    let other = f.engine.chat_tmp().join(&peer);
+    std::fs::create_dir_all(&other).unwrap();
+    ok(&f.engine, "session.close", json!({"session": f.name, "remove_worktree": false}));
+    let swept = relay_core::disk_sweep::run(&f.engine).unwrap();
+    assert!(!tmp.exists() && other.is_dir() && swept.scratch.contains(&tmp), "{swept:?}");
 }

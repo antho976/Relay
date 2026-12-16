@@ -376,14 +376,14 @@ fn overlay_live_output(ctx: &Ctx, sessions: &mut [Session]) {
 
 /// Claims name worktree-relative paths, like every other path on the bus, spelled as
 /// `overlap.flag` spells them so the two always meet (RA-387).
-fn claim_path(raw: &str) -> Result<String, BusError> {
+pub(super) fn claim_path(raw: &str) -> Result<String, BusError> {
     crate::handlers::overlap::normalize_relative(raw).ok_or_else(|| BusError::invalid(
         "session.claim_path",
         format!("{raw:?} must be worktree-relative and contain no .."),
     ))
 }
 
-fn emit_session(ctx: &mut Ctx, s: &Session) {
+pub(super) fn emit_session(ctx: &mut Ctx, s: &Session) {
     ctx.set_project(s.project_id);
     ctx.set_session(s.id);
     ctx.emit(
@@ -817,6 +817,8 @@ struct LaunchPlan {
     brief_skills: String,
     write_roots: Vec<PathBuf>,
     initial_scrollback: Vec<u8>,
+    /// For an agent started as a chat: what it is told in place of the role's text and the brief.
+    told: Option<String>,
 }
 
 /// A launch whose external work is done: only the PTY and the row update remain.
@@ -835,7 +837,7 @@ pub(crate) struct PreparedLaunch {
     spec: SpawnSpec,
 }
 
-fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, git: &str) -> Result<LaunchPlan, BusError> {
+fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, git: &str, chat: bool) -> Result<LaunchPlan, BusError> {
     let cmd = crate::providers::executable(conn, row.session.provider)?;
     let relay_bin = crate::hooks::relay_bin();
     let project = crate::handlers::workspace::get_project(conn, row.session.project_id)?;
@@ -855,11 +857,29 @@ fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, 
     // no assignment is exactly the one that most needs to know who its peers are (D101).
     let brief = crate::awareness::brief(conn, &row.session.name, Some(engine), git)?;
     let cfg = crate::guardrail::config(conn, Some(row.session.project_id))?;
-    let write_roots = crate::guardrail::write_roots(&cfg, &cwd).into_iter().filter(|root| root != &cwd).collect();
+    let write_roots: Vec<PathBuf> = crate::guardrail::write_roots(&cfg, &cwd).into_iter().filter(|root| root != &cwd).collect();
     let initial_scrollback = initial_scrollback(conn, engine, &row, kind)?;
+    let told = if chat {
+        let kept = crate::chat::with_db(engine, |db| db.kept(row.session.id)).ok().flatten();
+        let plugins = crate::plugins::brief_section(conn, row.session.project_id).bus()?;
+        let tmp = crate::paths::chat_tmp_root();
+        Some(crate::told::text(&crate::told::Told {
+            title: kept.map(|kept| kept.title).filter(|title| !title.trim().is_empty()).unwrap_or_else(|| row.session.name.clone()),
+            folder: row.session.worktree.clone(), branch: row.session.branch.clone(), base: project.base_branch.clone(),
+            peers: crate::awareness::peers(conn, row.session.project_id, Some(&row.session.name), Some(engine))?
+                // A chat nobody has written in yet works on nothing.
+                .into_iter().filter(|peer| peer.state != SessionState::Created).map(|peer| (peer.session, peer.intent, peer.claimed)).collect(),
+            // The temporary folders are named by what they are for, not by where they are.
+            writes: write_roots.iter().filter(|root| **root != tmp && **root != std::env::temp_dir()).map(|root| root.display().to_string()).collect(),
+            refused: cfg.denied_commands.clone(),
+            plugins: if crate::plugins::enabled_ids(conn, row.session.project_id).bus()?.is_empty() { String::new() } else { plugins },
+        }))
+    } else {
+        None
+    };
     Ok(LaunchPlan {
         row, kind, cmd, project_path: PathBuf::from(&project.path), relay_bin, plugin_servers, skills,
-        brief_compact: brief.compact, brief_skills: brief.parts.skills, write_roots, initial_scrollback,
+        brief_compact: brief.compact, brief_skills: brief.parts.skills, write_roots, initial_scrollback, told,
     })
 }
 
@@ -932,7 +952,7 @@ fn shell_launch(row: Row_, kind: LaunchKind, cmd: PathBuf, project_path: &str, i
 /// The external half of a launch: git hooks, provider adapters, skill folders, the brief and
 /// role files. All of it is idempotent, so a launch refused afterwards leaves nothing wrong.
 fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, BusError> {
-    let LaunchPlan { row, kind, cmd, project_path, relay_bin, plugin_servers, skills, brief_compact, brief_skills, write_roots, initial_scrollback } = plan;
+    let LaunchPlan { row, kind, cmd, project_path, relay_bin, plugin_servers, skills, brief_compact, brief_skills, write_roots, initial_scrollback, told } = plan;
     let instance = engine.instance;
     let cwd = PathBuf::from(&row.session.worktree);
     if !cwd.is_dir() {
@@ -1014,11 +1034,18 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
         &brief_skills,
         "session.brief_write_failed",
     )?;
-    let instructions = format!(
+    // A chat is told v5's few lines (`told.rs`); a terminal's agent the role's text and the brief.
+    let chat_tmp = told.is_some().then(|| engine.chat_tmp().join(&row.session.name));
+    let instructions = told.unwrap_or_else(|| format!(
         "{}\n\n{}",
         crate::providers::role_instructions(row.session.role, row.session.provider),
         brief_compact,
-    );
+    ));
+    if let Some(tmp) = &chat_tmp {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(tmp)
+            .map_err(|error| BusError::unavailable("session.tmp", format!("cannot prepare {}: {error}", tmp.display())))?;
+    }
     write_session_file(
         &cwd,
         &role_path,
@@ -1055,6 +1082,15 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
             &write_roots,
         ),
     };
+    // A chat asks the person before a call its settings do not allow. Relay's own tools are
+    // not theirs to wave through one by one: the engine decides each of them as it always did.
+    if let Some(settings) = chat_tmp.as_ref().and_then(|_| args.iter().position(|arg| arg == "--settings")).and_then(|at| args.get_mut(at + 1)) {
+        if let Ok(mut parsed) = serde_json::from_str::<Value>(settings) {
+            let allow = parsed["permissions"]["allow"].as_array().cloned().unwrap_or_default();
+            parsed["permissions"]["allow"] = allow.into_iter().chain([json!("mcp__relay")]).collect();
+            *settings = parsed.to_string();
+        }
+    }
     if row.session.provider == Provider::Codex {
         args.extend([
             "--config".into(),
@@ -1077,10 +1113,13 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
             args.extend(["--add-dir".into(), root.display().to_string()]);
         }
     }
+    // A chat's temporary files are its own folder's, on disk, and its Relay tools the few a chat
+    // works with (`relay mcp`, the chat style): both reach what the agent starts.
+    let chat_env = chat_tmp.iter().flat_map(|tmp| [("TMPDIR".to_string(), tmp.display().to_string()), ("RELAY_MCP_STYLE".to_string(), "chat".to_string())]);
     let spec = SpawnSpec {
         cmd: cmd.display().to_string(),
         args,
-        env: vec![
+        env: chat_env.chain([
             ("RELAY_SESSION".into(), row.session.name.clone()),
             ("RELAY_TOKEN".into(), row.token.clone()),
             ("RELAY_INSTANCE".into(), instance.as_str().to_string()),
@@ -1093,7 +1132,7 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
                 engine.store.path().display().to_string(),
             ),
             ("RELAY_SHARED".into(), shared.display().to_string()),
-        ],
+        ]).collect(),
         // Claude takes a key from these before anything else, and its tools inherit them: one
         // exported where Relay started would reach every agent's shell and override the
         // session's own choice between the subscription and the key proxy.
@@ -1141,6 +1180,18 @@ fn stage_launch(
     check: impl FnOnce(&Row_) -> Result<(), BusError>,
     adjust: impl FnOnce(&mut Row_),
 ) -> Result<PreparedLaunch, BusError> {
+    stage_launch_as(ctx, session, kind, check, adjust, false)
+}
+
+/// [`stage_launch`], for an agent that runs in a terminal or, with `chat`, as a chat.
+fn stage_launch_as(
+    ctx: &crate::engine::Unlocked,
+    session: &str,
+    kind: LaunchKind,
+    check: impl FnOnce(&Row_) -> Result<(), BusError>,
+    adjust: impl FnOnce(&mut Row_),
+    chat: bool,
+) -> Result<PreparedLaunch, BusError> {
     let engine = ctx.engine();
     if ctx.read(|conn| sessions::by_name(conn, session))?.session.provider == Provider::Shell {
         let (row, project_path, cmd, initial) = ctx.read(|conn| {
@@ -1165,7 +1216,7 @@ fn stage_launch(
         let mut row = sessions::by_name(conn, session)?;
         check(&row)?;
         adjust(&mut row);
-        plan_launch(conn, engine, row, kind, &git)
+        plan_launch(conn, engine, row, kind, &git, chat)
     })?;
     prepare_launch(engine, plan)
 }
@@ -1311,13 +1362,13 @@ pub(crate) fn stage_chat_launch(ctx: &crate::engine::Unlocked, session: &str) ->
         let session = ctx.read(|conn| sessions::by_name(conn, session))?.session;
         session.spawned_at.is_none() && session.provider_ref.is_none()
     };
-    stage_launch(ctx, session, if fresh { LaunchKind::Fresh } else { LaunchKind::Resume }, |row| match row.session.state {
+    stage_launch_as(ctx, session, if fresh { LaunchKind::Fresh } else { LaunchKind::Resume }, |row| match row.session.state {
         SessionState::Created | SessionState::Restorable | SessionState::Exited | SessionState::Parked => Ok(()),
         state => Err(BusError::conflict(
             "session.state",
             format!("session {} is {} and Relay holds no agent for it", row.session.name, sessions::state_str(state)),
         ).with_hint("park it (session.park) and write again")),
-    }, |_| {})
+    }, |_| {}, true)
 }
 
 /// The locked half of a chat's launch: [`finish_launch`] with the agent started as a stream

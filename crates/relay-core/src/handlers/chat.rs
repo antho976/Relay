@@ -13,7 +13,24 @@ use relay_bus::ops::chat::*;
 use relay_bus::types::Session;
 use relay_bus::{BusError, Empty};
 use relay_chat::Who;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::json;
+
+/// The most steps a plan holds, the most files one step names, and a step's longest line.
+const PLAN_STEPS: usize = 60;
+const STEP_FILES: usize = 40;
+const STEP_TEXT: usize = 300;
+
+/// A session's plan as it was last written, and when.
+pub(crate) fn plan_of(conn: &Connection, session_id: i64) -> Result<(Vec<Step>, Option<String>), BusError> {
+    let kept: Option<(String, String)> = conn
+        .prepare_cached("SELECT steps, updated_at FROM chat_plans WHERE session_id = ?1").map_err(crate::engine::internal)?
+        .query_row([session_id], |row| Ok((row.get(0)?, row.get(1)?))).optional().map_err(crate::engine::internal)?;
+    Ok(match kept {
+        Some((steps, at)) => (serde_json::from_str(&steps).unwrap_or_default(), Some(at)),
+        None => (Vec::new(), None),
+    })
+}
 
 /// What `chat.write` found before its transaction.
 enum Staged {
@@ -94,6 +111,62 @@ pub fn register(e: &mut Engine) {
         ctx.after_commit(deliver);
         let kept = chat::with_db(ctx.engine(), |db| db.kept(session.id))?;
         Ok(WriteOut { chat: chat::view(ctx.engine(), &session, kept.as_ref()), seq })
+    });
+    e.register::<Plan>(|ctx, p| {
+        let sid = ctx.actor_session_id().ok_or_else(|| BusError::actor("chat.plan is a chat's own to write: it needs a bound agent session"))?;
+        let own = sessions::by_id(ctx.tx(), sid)?.ok_or_else(|| BusError::actor("bound session vanished"))?.session;
+        if p.steps.len() > PLAN_STEPS {
+            return Err(BusError::invalid("chat.plan", format!("a plan holds at most {PLAN_STEPS} steps: fold the finished ones into one")));
+        }
+        let mut steps = Vec::with_capacity(p.steps.len());
+        for step in p.steps {
+            let text = step.text.trim();
+            if text.is_empty() || text.chars().count() > STEP_TEXT || step.files.len() > STEP_FILES {
+                return Err(BusError::invalid("chat.plan", format!("a step is one line of at most {STEP_TEXT} characters, with at most {STEP_FILES} files")));
+            }
+            let files = step.files.iter().map(|raw| super::session::claim_path(raw)).collect::<Result<Vec<_>, _>>()?;
+            steps.push(Step { text: text.to_string(), files, state: step.state });
+        }
+        // What the plan holds: the files of every step not done, each once.
+        let mut wanted: Vec<&str> = steps.iter().filter(|step| step.state != StepState::Done).flat_map(|step| step.files.iter().map(String::as_str)).collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        let mut held = Vec::new();
+        for file in &wanted {
+            let mut stmt = ctx.tx().prepare_cached(
+                "SELECT DISTINCT c.session FROM claims c JOIN sessions s ON s.id = c.session_id
+                 WHERE c.project_id = ?1 AND c.path = ?2 AND c.session_id != ?3
+                   AND s.state IN ('created','spawning','running','idle','blocked') ORDER BY c.session",
+            ).map_err(crate::engine::internal)?;
+            let by = stmt.query_map(params![own.project_id, file, sid], |row| row.get::<_, String>(0)).map_err(crate::engine::internal)?
+                .collect::<rusqlite::Result<Vec<_>>>().map_err(crate::engine::internal)?;
+            held.extend(by.into_iter().map(|by| Held { file: file.to_string(), by }));
+        }
+        // The plan is what the chat holds: it takes the place of what it held before.
+        ctx.tx().execute("DELETE FROM claims WHERE session_id = ?1", [sid]).map_err(crate::engine::internal)?;
+        for file in &wanted {
+            ctx.tx().execute(
+                "INSERT INTO claims(project_id, session_id, session, path, symbol, note, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, '', 'plan', ?5, ?5)",
+                params![own.project_id, sid, own.name, file, ctx.now],
+            ).map_err(crate::engine::internal)?;
+        }
+        let doing: Option<String> = steps.iter().find(|step| step.state == StepState::Doing).map(|step| step.text.chars().take(200).collect());
+        ctx.tx().execute("UPDATE sessions SET intent = ?1, updated_at = ?2 WHERE id = ?3", params![doing, ctx.now, sid]).map_err(crate::engine::internal)?;
+        ctx.tx().execute(
+            "INSERT INTO chat_plans(session_id, steps, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(session_id) DO UPDATE SET steps = excluded.steps, updated_at = excluded.updated_at",
+            params![sid, serde_json::to_string(&steps).map_err(crate::engine::internal)?, ctx.now],
+        ).map_err(crate::engine::internal)?;
+        let updated = sessions::by_id(ctx.tx(), sid)?.ok_or_else(|| BusError::internal("session vanished"))?.session;
+        super::session::emit_session(ctx, &updated);
+        ctx.emit("overlap.changed", json!({"project_id": own.project_id, "session": own.name, "claimed": wanted}));
+        ctx.emit("chat.plan.changed", json!({"project_id": own.project_id, "session": own.name}));
+        Ok(PlanOut { steps, held })
+    });
+    e.register::<PlanGet>(|ctx, p| {
+        let session = sessions::by_name(ctx.tx(), &p.session)?.session;
+        let (steps, updated_at) = plan_of(ctx.tx(), session.id)?;
+        Ok(PlanGetOut { steps, updated_at })
     });
     e.register::<Stop>(|ctx, p| {
         let session = chat_session(ctx.tx(), &p.session)?;

@@ -19,6 +19,11 @@
 //! is stored, and `chat.changed` `{chat}` when a chat starts or stops working, gains or loses its
 //! agent, or is named.
 //!
+//! A chat's agent keeps a plan (`chat.plan`): the steps of its work, each naming the files it
+//! touches. It is what the board was for agents: the files of the steps not done are the chat's
+//! claims, so the others in the project keep off them, and the step under way is what the chat
+//! is said to be doing. `chat.plan.changed` `{session, project_id}` says a plan was written.
+//!
 //! `chat.send` (in `session.*`'s file, older than these) is the phone's message to an agent: it
 //! reaches a chat's agent as it reaches a terminal's.
 use crate::registry::{Actors, OpMeta, Scope};
@@ -132,4 +137,56 @@ op!(Answer, "chat.answer", AnswerIn => crate::Empty,
     OpMeta::mutation(Scope::Global, 5, "Answer what an agent asked before a call: yes runs it, no hands the agent the reason")
         .actors(Actors::UserOnly).emits(&["chat.event"]));
 
-entries!(List, Get, Tally, Write, Stop, Answer);
+/// How far a step of a plan is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ::serde::Serialize, ::serde::Deserialize, ::schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StepState {
+    #[default]
+    Todo,
+    Doing,
+    Done,
+}
+
+/// One step of a chat's plan.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "ChatPlanStep")]
+pub struct Step {
+    /// What the step does, in a line.
+    pub text: String,
+    /// The files it touches, from the folder's root. Others keep off them until it is done.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    /// `todo` when left out.
+    #[serde(default)]
+    pub state: StepState,
+}
+
+payload!(#[schemars(rename = "ChatPlanIn")] PlanIn {
+    /// The whole plan, in order: it takes the place of the one before. At most 60 steps.
+    pub steps: Vec<Step>,
+});
+result!(#[schemars(rename = "ChatPlanHeld")] Held {
+    pub file: String,
+    /// The session whose plan or claim already names it.
+    pub by: String,
+});
+result!(#[schemars(rename = "ChatPlanOut")] PlanOut {
+    pub steps: Vec<Step>,
+    /// Files of this plan that someone working in the project already holds. Empty is the
+    /// quiet, expected case; otherwise settle it with them before touching those files.
+    pub held: Vec<Held>,
+});
+op!(Plan, "chat.plan", PlanIn => PlanOut,
+    OpMeta::mutation(Scope::Session, 5, "Write this chat's plan: its steps in order, each with the files it touches and how far it is. The files of steps not done become what the chat holds, and the step under way what it is said to be doing")
+        .actors(Actors::AgentOnly).emits(&["chat.plan.changed", "overlap.changed", "session.changed"]));
+
+result!(#[schemars(rename = "ChatPlanGetOut")] PlanGetOut {
+    pub steps: Vec<Step>,
+    /// When it was last written; none when the chat never wrote one.
+    pub updated_at: Option<String>,
+});
+op!(PlanGet, "chat.plan.get", SessionIn => PlanGetOut,
+    OpMeta::query(Scope::Global, 5, "A chat's plan as its agent last wrote it"));
+
+entries!(List, Get, Tally, Write, Stop, Answer, Plan, PlanGet);

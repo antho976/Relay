@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 41;
+pub const SCHEMA_VERSION: i64 = 42;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -645,6 +645,16 @@ pub const MIGRATIONS: &[&str] = &[
     // and is closed with it. The session's name; null for every agent and for a shell of its own.
     r#"
     ALTER TABLE sessions ADD COLUMN beside TEXT;
+    "#,
+    // v42 - a chat's plan (`chat.plan`): its steps as its agent last wrote them, one JSON list.
+    // The files of the steps not done are rows of `claims`, as a claim made by hand is.
+    r#"
+    CREATE TABLE chat_plans (
+      session_id INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+      steps TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX chat_plans_session ON chat_plans(session_id);
     "#,
 ];
 

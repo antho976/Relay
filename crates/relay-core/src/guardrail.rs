@@ -734,8 +734,9 @@ pub fn role_allowlist(cfg: &GuardrailConfig, role: Role) -> &Vec<String> {
 /// carries its inverse, and the board's Undo replays it); `design.purge` stays the person's
 /// alone by its registry actors. Videos likewise (D167): every change to one is undone by its
 /// inverse or a version, and the Video plugin decides where they exist at all. Asking the person
-/// something (`ask.*`, D171) is the way out for a role that may do little else.
-pub const OPEN_TO_EVERY_ROLE: &[&str] = &["ask.*", "design.*", "video.*"];
+/// something (`ask.*`, D171) is the way out for a role that may do little else. A chat's plan
+/// (`chat.plan`) is its own to write, and what tells the others which files it works on.
+pub const OPEN_TO_EVERY_ROLE: &[&str] = &["ask.*", "design.*", "video.*", "chat.plan"];
 
 /// Would layer 3 admit `op` for `role`? The escape hatches (`bus_writes`, `allow_ui`) are a
 /// property of the session, not the role, so callers apply those separately.
@@ -1009,6 +1010,8 @@ pub fn write_roots(cfg: &GuardrailConfig, worktree: &Path) -> Vec<PathBuf> {
     }
     roots.extend(cfg.allowed_write_roots.iter().map(PathBuf::from).filter(|path| path.is_absolute()));
     roots.push(std::env::temp_dir());
+    // A chat's own temporary folder, which is on disk (`paths::chat_tmp_root`).
+    roots.push(crate::paths::chat_tmp_root());
     let mut seen = std::collections::HashSet::new();
     roots.retain(|root| seen.insert(root.clone()));
     roots

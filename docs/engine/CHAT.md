@@ -25,8 +25,9 @@ terminal, and whatever is asked arrives as a card instead of being refused.
 
 ## The ops
 
-All five are the person's alone. An agent neither reads another's chat nor writes into one, and
-`chat.*` events are left out of what agents are sent.
+Those of the table are the person's alone. An agent neither reads another's chat nor writes
+into one, and `chat.*` events are left out of what agents are sent. A chat's own agent writes its
+plan (`chat.plan`, below), and anyone may read one.
 
 | Op | Does |
 |---|---|
@@ -42,6 +43,46 @@ All five are the person's alone. An agent neither reads another's chat nor write
 A message written while a turn runs is folded into that turn by Claude Code: one `result` ends
 both. So `working` is not counted per message. It turns on with the person's message or the
 agent's own first line, and off at `result`.
+
+## What a chat's agent starts with
+
+An agent started by `chat.write` is not given what a terminal's is (the role's text, the brief,
+one tool per op). `handlers/session.rs` prepares the same launch with four differences:
+
+- **What it is told** is `told.rs`: v5's few lines (work in steps, ask through `ask`, never work
+  around a refusal, where temporary files go, `relay turn`, `relay submit`), then where it is,
+  who else works there and on which files, where it may write and what is refused, then what
+  the project's plugins say. About 300 words with two peers. A test holds it under that.
+- **Its Relay tools are six** (`relay mcp` with `RELAY_MCP_STYLE=chat`, `relay-cli`'s
+  `chat_tools.rs`): `plan`, `who`, `ask`, `guardrail`, `wait` and `message`, each standing for
+  the ops it names (`chat.plan`; `session.peers` with `device.leases` and `machine.turns`;
+  `ask.question`, `ask.pick`, `ask.review`; `guardrail.explain`, `guardrail.request`;
+  `bus.wait`; `mailbox.send`). The ops of the plugins on for the project come as they are
+  (`design.*`, `video.*`). Everything else is `$RELAY_BIN` in a shell.
+- **Relay's tools are not asked about.** A chat asks the person before a call its settings do
+  not allow; `mcp__relay` is allowed in the launch's settings, since the engine decides each of
+  those calls as it always did.
+- **Its temporary files have a folder**: `TMPDIR` is `/var/tmp/relay-<uid>/<instance>/<session>`,
+  on disk, since `/tmp` is memory and agents filled it. Claude Code's own scratch space lands
+  there too. It is a write root, and the disk sweep removes it once the session is closed.
+
+### The plan
+
+`chat.plan {steps: [{text, files?, state?}]}` is the whole plan each time, written by the chat's
+own agent; `chat.plan.get {session}` reads it. It is what the board was for agents:
+
+- the files of the steps not `done` become the session's claims, in place of what it held, so
+  `session.peers` and the write hooks tell the others to keep off them;
+- the step that is `doing` becomes what the session says it is doing (`intent`);
+- the answer's `held` names every file of the plan that someone working in the project already
+  holds, and by whom. It is told, not refused: two chats settle it between them.
+
+At most 60 steps of 300 characters, 40 files a step. `chat.plan.changed` `{session, project_id}`
+says one was written. Kept in the main store (`chat_plans`), since claims are.
+
+Tried on Claude Code 2.1.x with its smallest model, in a throwaway engine: asked to plan a step
+and see who else is there, it found both tools by name, wrote the plan, read the answer, and
+marked the step done unasked.
 
 ## Events
 
@@ -124,6 +165,9 @@ before they are parsed.
 
 ## Left for later steps
 
+- `data` and `show`, the last two of v5's always-there tools, come with the steps that make
+  them work (questions about data, and the panel opening on what an agent points at).
+- A message to an idle chat (`message`) is mail it reads on its next turn; it does not start one.
 - The pre-tool hook still gives up after 20 s and blocks. Holding a call until the person answers
   belongs with what agents get (step 4).
 - An idle agent is never closed for being idle: doing so would end commands it left running.

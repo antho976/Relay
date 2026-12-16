@@ -282,7 +282,8 @@ fn launch_passes_configured_and_memory_write_roots_to_both_providers() {
         let args = std::fs::read_to_string(captured).unwrap();
         let args: Vec<_> = args.lines().collect();
         // The roots written out from their documented locations, not asked of the code that
-        // builds them: each provider's memory folder, the configured root, and the temp dir.
+        // builds them: each provider's memory folder, the configured root, the temp dir, and
+        // the folder chats' temporary files are under.
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
         let codex = std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".codex"));
         let claude = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".claude"));
@@ -295,6 +296,7 @@ fn launch_passes_configured_and_memory_write_roots_to_both_providers() {
             claude.join("projects").join(project_key(&f.repo)).join("memory"),
             extra.clone(),
             std::env::temp_dir(),
+            relay_core::paths::chat_tmp_root(),
         ];
         let add_dirs: Vec<PathBuf> = args.windows(2).filter(|pair| pair[0] == "--add-dir").map(|pair| PathBuf::from(pair[1])).collect();
         // Claude takes them in its settings: each `--add-dir` folder asks for trust at launch.

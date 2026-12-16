@@ -122,6 +122,28 @@ fn live_now(conn: &Connection) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
+/// The names of the sessions that are not closed, now.
+fn open_now(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
+    conn.prepare_cached("SELECT name FROM sessions WHERE state != 'closed'")?.query_map([], |r| r.get::<_, String>(0))?.collect()
+}
+
+/// Removes the temporary folders of chats that are closed or gone: every folder of `root`
+/// (`Engine::chat_tmp`) that no session in `open` is named like. A session's row exists from
+/// before its folder is made, so `open`, read just before this, names every folder in use.
+pub fn remove_tmp(root: &Path, open: &HashSet<String>, removed: &mut Vec<PathBuf>) -> u64 {
+    let mut freed = 0;
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let dir = entry.path();
+        if open.contains(entry.file_name().to_string_lossy().as_ref()) || !is_dir(&dir) { continue; }
+        let size = worktree::dir_size(&dir);
+        if remove_tree(&dir).is_ok() {
+            freed += size;
+            removed.push(dir);
+        }
+    }
+    freed
+}
+
 /// Claude Code's scratch space: `<os tmpdir>/claude-<uid>/`.
 pub fn scratch_root() -> PathBuf {
     // SAFETY: getuid has no failure mode and touches no memory.
@@ -350,6 +372,13 @@ pub fn run(engine: &Engine) -> Option<Swept> {
                 total.trimmed += swept.trimmed;
                 total.scratch.extend(swept.scratch);
                 total.freed += swept.freed;
+                let open = {
+                    let conn = engine.store.lock();
+                    open_now(&conn)
+                };
+                if let Ok(open) = open {
+                    total.freed += remove_tmp(&engine.chat_tmp(), &open, &mut total.scratch);
+                }
             }
             Err(error) => tracing::warn!(error = %error, "disk sweep could not read the store"),
         }

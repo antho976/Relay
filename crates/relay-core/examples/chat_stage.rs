@@ -10,8 +10,8 @@
 //!
 //! It makes two projects and four chats: a long one (`--turns N`, 1,000 by default: 2,000
 //! messages), a finished job with a failed step, one that never started, and one in the second
-//! project. `--live` writes to the third a second after it is ready, so a job is under way
-//! without a hand on the window. It serves until it is ended; its folders go when it starts next.
+//! project. `--claude` runs the installed Claude Code in place of the stand-in. `--live` writes
+//! to the third a second after it is ready, so a job is under way without a hand on the window. It serves until it is ended; its folders go when it starts next.
 use relay_bus::envelope::Request;
 use relay_bus::Actor;
 use relay_chat::Event;
@@ -219,9 +219,15 @@ fn host(root: &Path, args: &[String]) {
     ok(&engine, "workspace.create", json!({"path": root.join("ws")}));
     ok(&engine, "project.add", json!({"workspace_id": 1, "path": root.join("ws").join("relay")}));
     ok(&engine, "project.add", json!({"workspace_id": 1, "path": root.join("ws").join("avex")}));
-    ok(&engine, "settings.set", json!({"path": "providers.claude.path", "value": script}));
+    // `--claude`: the chats run the Claude Code that is installed, on its smallest model, to
+    // measure what a real first turn takes. It spends the person's own usage: one turn at a time.
+    let real = args.iter().any(|a| a == "--claude");
+    if !real {
+        ok(&engine, "settings.set", json!({"path": "providers.claude.path", "value": script}));
+    }
     let chat = |project: i64| {
-        let session = ok(&engine, "session.create", json!({"project_id": project, "provider": "claude", "model": "fable", "effort": "high"}));
+        let asked = if real { json!({"project_id": project, "provider": "claude", "model": "haiku"}) } else { json!({"project_id": project, "provider": "claude", "model": "fable", "effort": "high"}) };
+        let session = ok(&engine, "session.create", asked);
         (session["id"].as_i64().unwrap(), session["name"].as_str().unwrap().to_string(), session["worktree"].as_str().unwrap_or_default().to_string())
     };
 

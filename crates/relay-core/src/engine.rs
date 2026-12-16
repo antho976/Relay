@@ -843,6 +843,15 @@ impl Engine {
         }
         self.quit.notified().await;
     }
+    /// Where chats keep their temporary files, a folder each by the session's name, which goes
+    /// when the chat closes (`disk_sweep`). A test engine's is beside its own store.
+    pub fn chat_tmp(&self) -> std::path::PathBuf {
+        match (self.instance, self.store.path().parent().filter(|dir| !dir.as_os_str().is_empty())) {
+            (Instance::Test, Some(dir)) => dir.join("chat-tmp"),
+            (Instance::Test, None) => std::env::temp_dir().join(format!("relay-chat-tmp-{}", std::process::id())),
+            (instance, _) => instance.chat_tmp(),
+        }
+    }
     pub fn is_quitting(&self) -> bool {
         self.quitting.load(Ordering::SeqCst)
     }
