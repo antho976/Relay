@@ -88,9 +88,9 @@ pub fn register(e: &mut Engine) {
         Ok(TallyOut { chat, tally: serde_json::to_value(&tally).map_err(crate::engine::internal)?, tmp_bytes, tmp_all_bytes, tmp_limit_bytes: crate::chat_tmp::CHAT_LIMIT })
     });
     e.register_staged::<Write, _>(|ctx, p| {
-        let text = p.text.trim();
-        if text.is_empty() || text.chars().count() > chat::MAX_TEXT {
-            return Err(BusError::invalid("chat.text", format!("text is the words to write: not empty, at most {} characters", chat::MAX_TEXT)));
+        let (text, sent) = (p.text.trim(), p.pictures.as_deref().unwrap_or_default());
+        if (text.is_empty() && sent.is_empty()) || text.chars().count() > chat::MAX_TEXT {
+            return Err(BusError::invalid("chat.text", format!("text is the words to write: not empty unless a picture goes with it, at most {} characters", chat::MAX_TEXT)));
         }
         if let Some(about) = &p.about {
             let within = |words: &str, most: usize| !words.trim().is_empty() && words.chars().count() <= most;
@@ -99,21 +99,28 @@ pub fn register(e: &mut Engine) {
             }
         }
         let session = ctx.read(|conn| chat_session(conn, &p.session))?;
-        if chat::is_live(ctx.engine(), session.id) {
-            return Ok(Staged::Live);
+        let local = chat::local::model_of(&session);
+        if local.is_some() && !sent.is_empty() {
+            return Err(BusError::invalid("chat.pictures", "A model on this PC reads no pictures").with_hint("send the words alone, or ask in a chat Claude answers"));
         }
+        let live = chat::is_live(ctx.engine(), session.id);
         // One session never runs in both.
-        if ctx.engine().pty(session.id).is_some_and(|pty| !pty.exited()) {
+        if !live && ctx.engine().pty(session.id).is_some_and(|pty| !pty.exited()) {
             return Err(BusError::conflict("chat.in_terminal", format!("session {} runs in a terminal", session.name))
                 .with_hint("park it there first (session.park), then write: the chat carries its conversation on"));
         }
+        // Copied now, with nothing locked: megabytes, from wherever they were dropped.
+        let pictures = chat::keep_pictures(ctx.engine(), &session.name, sent)?;
+        if live {
+            return Ok((Staged::Live, pictures));
+        }
         // A model on this PC loads first, on a thread of its own: the words are stored now.
-        if let Some(model) = chat::local::model_of(&session) {
-            return Ok(Staged::Local(model));
+        if let Some(model) = local {
+            return Ok((Staged::Local(model), pictures));
         }
         chat::sync(ctx.engine(), &session);
-        Ok(Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)))
-    }, |ctx: &mut Ctx, p, staged| {
+        Ok((Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)), pictures))
+    }, |ctx: &mut Ctx, p, (staged, pictures)| {
         let session = match staged {
             Staged::Launch(prepared) => super::session::finish_chat_launch(ctx, *prepared)?,
             Staged::Live => chat_session(ctx.tx(), &p.session)?,
@@ -137,7 +144,7 @@ pub fn register(e: &mut Engine) {
             }
             text
         });
-        let (seq, deliver) = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref()).ok_or_else(|| {
+        let (seq, deliver) = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref(), pictures).ok_or_else(|| {
             BusError::conflict("chat.agent_gone", "The agent left as this was written").with_hint("write it again: the chat resumes")
         })?;
         ctx.after_commit(deliver);

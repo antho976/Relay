@@ -6,10 +6,10 @@ use crate::link::{Incoming, Link, Refused, Told};
 use crate::panel::{Panel, Tab};
 use crate::theme::*;
 use gpui::{
-    AnyElement, Context, Div, Entity, FontWeight, MouseButton, SharedString, Stateful, Subscription, Task, Window, div, prelude::*,
+    AnyElement, Context, Div, Entity, ExternalPaths, FontWeight, MouseButton, SharedString, Stateful, Subscription, Task, Window, div, prelude::*,
     px, relative, rgb,
 };
-use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::input::{Input, InputEvent, InputState, Paste, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::ops::chat::ChatView;
 use serde_json::{Value, json};
@@ -128,6 +128,8 @@ pub struct Shell {
     /// The page of skills and rules, while it is the page in view.
     rules: Option<Entity<crate::rules::Rules>>,
     field: Entity<TextareaState>,
+    /// Pictures pasted or dropped on the new chat's field, to go with its first words.
+    held: Entity<crate::attach::Held>,
     project: Option<i64>,
     model: usize,
     /// The models on this PC (`thread.models`): id, name, and whether its file is here.
@@ -162,7 +164,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, held: cx.new(|_| crate::attach::Held::default()), project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -429,6 +431,9 @@ impl Shell {
     fn shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.menu, self.closing, self.said) = (None, false, None);
         self.error = None;
+        if let Some(pane) = self.pane.take() {
+            pane.update(cx, |pane, _| pane.leave(window));
+        }
         self.pane = match (&self.page, &self.link) {
             (Page::Chat(session), Some(link)) => self.chats.iter().find(|chat| &chat.session == session).cloned().map(|view| {
                 let link = link.clone();
@@ -553,9 +558,10 @@ impl Shell {
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.field.read(cx).value().trim().to_string();
         let (Some(link), project) = (self.link.clone(), self.picked()) else { return };
-        if text.is_empty() || self.starting {
+        if (text.is_empty() && self.held.read(cx).is_empty()) || self.starting {
             return;
         }
+        let pictures = self.held.update(cx, |held, cx| held.send(window, cx));
         self.starting = true;
         self.error = None;
         // A model on this PC takes no effort level: it has one way to think.
@@ -566,7 +572,9 @@ impl Shell {
         };
         cx.spawn_in(window, async move |this, cx| {
             let words = text.clone();
-            let got: Result<Value, Refused> = cx.background_executor().spawn(async move {
+            let (got, pictures): (Result<Value, Refused>, _) = cx.background_executor().spawn(async move {
+                let sent: Vec<_> = pictures.iter().map(|one| one.path.clone()).collect();
+                let got = (|| {
                 // A chat with no folder works in Relay's own, made the first time one is started.
                 let project = if project == NOWHERE { link.call("project.home", json!({}))?["id"].as_i64().unwrap_or_default() } else { project };
                 let mut ask = json!({"project_id": project, "provider": "claude", "worktree": place});
@@ -577,7 +585,13 @@ impl Shell {
                     ask["effort"] = json!(effort);
                 }
                 let session = link.call("session.create", ask)?;
-                link.call("chat.write", json!({"session": session["name"], "text": words}))
+                link.call("chat.write", json!({"session": session["name"], "text": words, "pictures": sent}))
+                })();
+                // The engine has its own copy of each: a paste's file of the window's goes.
+                if got.is_ok() {
+                    pictures.iter().for_each(crate::attach::One::done);
+                }
+                (got, pictures)
             }).await;
             this.update_in(cx, |shell, window, cx| {
                 shell.starting = false;
@@ -596,7 +610,10 @@ impl Shell {
                             shell.refresh(cx);
                         }
                     }
-                    Err(refused) => shell.error = Some(refused.words()),
+                    Err(refused) => {
+                        shell.held.update(cx, |held, cx| held.back(pictures, cx));
+                        shell.error = Some(refused.words());
+                    }
                 }
                 cx.notify();
             }).ok();
@@ -921,6 +938,17 @@ impl Shell {
         let column = div().w_full().flex().flex_none().flex_col().items_center().gap(px(28.))
             .child(div().text_size(px(28.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child("What's next?"))
             .child(div().w_full().rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).px(px(6.)).pt(px(6.)).pb(px(8.)).flex().flex_col()
+                // A model of this PC reads no pictures: a paste is the field's own then.
+                .when(self.local.is_none(), |card| card
+                    .capture_action(cx.listener(|shell, _: &Paste, _, cx| {
+                        if shell.held.update(cx, |held, cx| held.paste(cx)) {
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .on_drop(cx.listener(|shell, dropped: &ExternalPaths, _, cx| {
+                        shell.held.update(cx, |held, cx| held.dropped(dropped, cx));
+                    })))
+                .child(self.held.clone())
                 .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.field).appearance(false)))
                 .child(div().w_full().px(px(2.)).flex().items_center().gap(px(2.))
                     .child(folder)

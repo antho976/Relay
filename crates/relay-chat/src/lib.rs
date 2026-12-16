@@ -93,6 +93,9 @@ pub enum Event {
         /// own field (a layer picked on a design): a few words to show over them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         about: Option<String>,
+        /// Pictures sent with the words: files in the chat's own folder.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pictures: Vec<String>,
     },
     /// The agent's process started and said what it runs as.
     Started {

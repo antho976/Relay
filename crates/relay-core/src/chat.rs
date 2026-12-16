@@ -206,9 +206,15 @@ impl Store {
             .execute(params![id, seq, event.partial(), event.parent(), at, body])?;
         // The list shows the last words, and names the chat by its first.
         match event {
-            Event::User { text, from: Who::Person, .. } => {
+            Event::User { text, from: Who::Person, pictures, .. } => {
+                // Pictures sent with no words are what the message was.
+                let words = match (text.trim().is_empty(), pictures.len()) {
+                    (false, _) | (true, 0) => text.clone(),
+                    (true, 1) => "A picture".to_string(),
+                    (true, n) => format!("{n} pictures"),
+                };
                 self.conn.prepare_cached("UPDATE chat SET preview = ?2, title = CASE WHEN title = '' THEN ?3 ELSE title END WHERE session_id = ?1")?
-                    .execute(params![id, first_line(text, 120), crate::threads::title_from(text)])?;
+                    .execute(params![id, first_line(&words, 120), crate::threads::title_from(&words)])?;
             }
             Event::Text { parent: None, text } => {
                 self.conn.prepare_cached("UPDATE chat SET preview = ?2 WHERE session_id = ?1")?.execute(params![id, first_line(text, 120)])?;
@@ -544,25 +550,86 @@ fn write_line(agent: &Agent, line: &str) -> std::io::Result<()> {
 /// Write `text` into the session's running chat: stored now, and handed to the agent by the
 /// returned step, to run once nothing is locked. `None` when no agent runs for it.
 pub(crate) fn say(engine: &Engine, session_id: Id, text: &str, from: Who) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
-    say_with(engine, session_id, text, from, None, None)
+    say_with(engine, session_id, text, from, None, None, Vec::new())
 }
 
-/// What an agent reads of a message that is about something: the words, then what they are
-/// about, as Relay's own.
-pub(crate) fn about_told(text: &str, about: Option<&About>) -> String {
-    match about {
-        Some(about) => format!("{text}\n\n[Relay: {}]", about.told.trim()),
-        None => text.to_string(),
+/// What an agent reads of a message: the words, then, as Relay's own, what they are about and
+/// where the pictures sent with them are.
+pub(crate) fn as_told(text: &str, about: Option<&About>, pictures: &[String]) -> String {
+    let mut told = text.to_string();
+    if let Some(about) = about {
+        told.push_str(&format!("\n\n[Relay: {}]", about.told.trim()));
     }
+    match pictures {
+        [] => {}
+        [one] => told.push_str(&format!("\n\n[Relay: the person sent a picture with this. Look at it before you answer: {one}]")),
+        many => told.push_str(&format!("\n\n[Relay: the person sent {} pictures with this. Look at each before you answer:\n{}]", many.len(), many.join("\n"))),
+    }
+    told.trim_start().to_string()
+}
+
+/// The most pictures one message carries, and the largest of them.
+pub const MAX_PICTURES: usize = 8;
+const MAX_PICTURE: u64 = 20 << 20;
+
+/// What kind of picture a file is, by its first bytes: the kinds Claude reads.
+fn picture_kind(head: &[u8]) -> Option<&'static str> {
+    match head {
+        [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        [0xFF, 0xD8, 0xFF, ..] => Some("jpg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
+        _ => None,
+    }
+}
+
+/// Copies the pictures a message carries into the chat's own folder, where its agent may read
+/// them and from where they go when the chat is closed: their paths there. It reads and writes
+/// the disk: never with the store held.
+pub(crate) fn keep_pictures(engine: &Engine, session: &str, pictures: &[String]) -> Result<Vec<String>, BusError> {
+    use std::os::unix::fs::DirBuilderExt;
+    if pictures.is_empty() {
+        return Ok(Vec::new());
+    }
+    let refuse = |why: String| BusError::invalid("chat.pictures", why);
+    if pictures.len() > MAX_PICTURES {
+        return Err(refuse(format!("a message carries at most {MAX_PICTURES} pictures")));
+    }
+    let dir = engine.chat_tmp().join(session).join("pictures");
+    let failed = |what: &Path, error: std::io::Error| BusError::unavailable("chat.pictures", format!("{} was not kept: {error}", what.display()));
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|error| failed(&dir, error))?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_millis());
+    let mut kept = Vec::new();
+    for (n, sent) in pictures.iter().enumerate() {
+        let from = Path::new(sent);
+        let name = from.file_name().map_or_else(|| sent.clone(), |name| name.to_string_lossy().into_owned());
+        let meta = std::fs::metadata(from).ok().filter(|meta| meta.is_file()).ok_or_else(|| refuse(format!("{name} is not a file this PC can read")))?;
+        // One already kept: the same picture sent again.
+        if from.parent() == Some(dir.as_path()) {
+            kept.push(sent.clone());
+            continue;
+        }
+        if meta.len() > MAX_PICTURE {
+            return Err(refuse(format!("{name} is over 20 MiB")));
+        }
+        let mut head = [0u8; 12];
+        let read = std::fs::File::open(from).and_then(|mut file| file.read(&mut head)).map_err(|error| failed(from, error))?;
+        let kind = picture_kind(&head[..read]).ok_or_else(|| refuse(format!("{name} is not a PNG, JPEG, GIF or WebP picture")))?;
+        let to = dir.join(format!("{stamp}-{n}.{kind}"));
+        std::fs::copy(from, &to).map_err(|error| failed(from, error))?;
+        kept.push(to.to_string_lossy().into_owned());
+    }
+    Ok(kept)
 }
 
 /// [`say`], with words of Relay's own after the person's (`also`: mail that waited for the
 /// agent to start; `about`: what the words are about, a layer picked on a design). The chat
-/// keeps what the person wrote, with `about`'s few words over it; the agent reads all of it.
-pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, also: Option<String>, about: Option<&About>) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
+/// keeps what the person wrote, with `about`'s few words over it and the `pictures` sent with
+/// it ([`keep_pictures`]); the agent reads all of it.
+pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, also: Option<String>, about: Option<&About>, pictures: Vec<String>) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
     let agent = agent(engine, session_id)?;
-    let seq = record(engine, session_id, &agent.name, &Event::User { text: text.to_string(), from, about: about.map(|about| about.label.trim().to_string()) })?;
-    let told = about_told(text, about);
+    let told = as_told(text, about, &pictures);
+    let seq = record(engine, session_id, &agent.name, &Event::User { text: text.to_string(), from, about: about.map(|about| about.label.trim().to_string()), pictures })?;
     let text = told.as_str();
     let (started, rules) = {
         let mut turn = lock(&agent.turn);
@@ -1340,7 +1407,7 @@ mod tests {
     fn events_are_numbered_and_a_finished_block_takes_its_partial_ones_place() {
         let db = Store::open_in_memory().unwrap();
         let at = "2026-12-15T00:00:00.000000000Z";
-        assert_eq!(db.append(7, &Event::User { text: "Fix the build\nplease".into(), from: Who::Person, about: None }, at).unwrap(), 1);
+        assert_eq!(db.append(7, &Event::User { text: "Fix the build\nplease".into(), from: Who::Person, about: None, pictures: Vec::new() }, at).unwrap(), 1);
         let open = db.append(7, &Event::Open { parent: None, index: 0, block: relay_chat::Block::Text }, at).unwrap();
         db.append(7, &Event::Delta { parent: None, index: 0, piece: relay_chat::Piece::Text, text: "Do".into() }, at).unwrap();
         // A helper's partial events are its own.
@@ -1365,7 +1432,7 @@ mod tests {
         let now = crate::time::now();
         {
             let db = Store::open(&path).unwrap();
-            db.append(3, &Event::User { text: "go".into(), from: Who::Person, about: None }, &now).unwrap();
+            db.append(3, &Event::User { text: "go".into(), from: Who::Person, about: None, pictures: Vec::new() }, &now).unwrap();
             db.append(3, &Event::Delta { parent: None, index: 0, piece: relay_chat::Piece::Text, text: "Half an ans".into() }, &now).unwrap();
             db.ask(3, "r1", "agent").unwrap();
             db.ask(3, "guardrail-9", "guardrail").unwrap();
@@ -1394,7 +1461,7 @@ mod tests {
         std::fs::write(&path, &first).unwrap();
         let (events, read_to) = logged(&path, 0, None).unwrap();
         assert_eq!(events.iter().map(|(at, e)| (at.as_str(), e.clone())).collect::<Vec<_>>(), [
-            ("2026-12-01T10:00:00.100000000Z", Event::User { text: "Rename the flag".into(), from: Who::Person, about: None }),
+            ("2026-12-01T10:00:00.100000000Z", Event::User { text: "Rename the flag".into(), from: Who::Person, about: None, pictures: Vec::new() }),
             ("2026-12-01T10:00:02.000000000Z", text("Renamed.")),
         ]);
         assert_eq!(read_to, first.len() as u64);

@@ -130,6 +130,10 @@ payload!(#[schemars(rename = "ChatWriteIn")] WriteIn {
     pub text: String,
     /// What the words are about, when they were not written in the chat's own field.
     pub about: Option<About>,
+    /// Pictures sent with the words: up to 8 files of this PC (PNG, JPEG, GIF or WebP, 20 MiB
+    /// each). Each is copied into the chat's own folder, and the agent is told to look at them.
+    /// With a picture, `text` may be empty.
+    pub pictures: Option<Vec<String>>,
 });
 result!(#[schemars(rename = "ChatWriteOut")] WriteOut {
     pub chat: ChatView,

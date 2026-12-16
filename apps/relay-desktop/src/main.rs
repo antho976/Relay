@@ -6,6 +6,7 @@ mod canvas;
 mod changes;
 mod chart;
 mod agents;
+mod attach;
 mod chat;
 mod design;
 mod files;

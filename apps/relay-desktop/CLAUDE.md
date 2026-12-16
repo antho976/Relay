@@ -11,6 +11,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/link.rs` | The socket: requests on one thread's reader, events to the window. Never called on the window's thread. |
 | `src/shell.rs` | The window: title bar, side list of chats by project, the new-chat page, history. A chat with no folder (`project.home`) lists under "No folder", last; its panel has no Changes, Files or Terminal. A chat's row has a key (and a right press) to name it (`chat.rename`, the row becomes the field) and to close it (`session.close`, asked twice; a folder with changes not committed is kept and that is said at the list's foot). |
 | `src/chat.rs` | One chat: its rows, the line of what is happening, ask cards, the field. A chat on a model of this PC reads the same rows: the load, what was looked up, a proposal's card (Approve, Decline, then Undo), what the answer took. |
+| `src/attach.rs` | Pictures in a chat: those pasted or dropped on a field and held over it until sent (`chat.write`'s `pictures`; a paste is a file under `$XDG_RUNTIME_DIR/relay-v5` until the engine has its copy), and `small`, which makes a picture's file small off the window's thread. A message's pictures are made small when its row is first drawn and given back when the chat leaves the window (`Pane::leave`). |
 | `src/chart.rs` | A chart among what was said (`relay_chat::chart`): bars, lines or a ring painted on a canvas from a `chart` block's numbers, read from the engine when first drawn and, after the person's data changed, when next drawn. The label under the pointer is said in words under the plot. |
 | `src/panel.rs` | The panel beside a chat: its tab strip, and the tabs' shared pieces. A tab is made the first time it is shown; a closed panel holds nothing. |
 | `src/changes.rs` | Changes: what the chat did to its folder (`git.work`), one file's diff, the folder's history. |
@@ -79,8 +80,12 @@ stage's first project.
 `up --rows FILE.sql` runs SQL on the stage's main store before the chats are made, for what no op
 can make there (a rendered video for the Library); the engine holds that store alone, so nothing
 outside can write it. Clips have a store of their own (`store/clips.db` in the stage's folder),
-which `sqlite3` can fill while the stage runs. Do not click a Library tile on the stage: it
-starts the machine's player.
+which `sqlite3` can fill while the stage runs. Do not click a Library tile on the stage, nor a
+picture in a message: each starts the machine's own player or viewer, on the desktop.
+
+A picture is pasted on the stage through its own clipboard: `WAYLAND_DISPLAY=<"wayland" in
+target/desktop-stage/state.json> wl-copy --type image/png < shot.png`, then `stage.py key ctrl+v`
+with the field in focus. Nothing can be dropped there.
 
 `up --claude` gives the chats the Claude Code that is installed (its smallest model, or
 `--model M`, at `--effort E` when given) in place of the stand-in, to try what a real agent

@@ -554,6 +554,54 @@ fn what_a_message_is_about_is_told_to_the_agent_and_shown_as_a_few_words() {
     }
 }
 
+/// Pictures sent with a message are copied into the chat's own folder, kept with the words, and
+/// the agent is told where to look at them; what is no picture is refused and nothing is said.
+#[test]
+fn pictures_sent_with_a_message_are_kept_in_the_chats_folder_and_told_to_the_agent() {
+    let f = fixture();
+    let (shot, notes) = (f.root.join("Screenshot 1.png"), f.root.join("notes.txt"));
+    std::fs::write(&shot, [&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A][..], &[7u8; 64]].concat()).unwrap();
+    std::fs::write(&notes, "not a picture").unwrap();
+    for (pictures, why) in [(json!([notes]), "not a PNG"), (json!([f.root.join("gone.png")]), "not a file"), (json!(vec![&shot; 9]), "at most 8")] {
+        let refused = call(&f.engine, "chat.write", json!({"session": f.name, "text": "look", "pictures": pictures}));
+        assert!(common::err(&refused).code == "chat.pictures" && common::err(&refused).message.contains(why), "{refused:?}");
+    }
+    assert_eq!(code(call(&f.engine, "chat.write", json!({"session": f.name, "text": " ", "pictures": []}))), "chat.text");
+    assert!(f.get()["events"].as_array().unwrap().is_empty(), "a refused message leaves nothing");
+
+    // Words are not needed with a picture.
+    let written = ok(&f.engine, "chat.write", json!({"session": f.name, "text": "", "pictures": [shot]}));
+    assert_eq!(written["chat"]["title"], "A picture");
+    f.wait_state("idle");
+    let said = f.get()["events"].as_array().unwrap().iter().find(|event| event["seq"] == written["seq"]).unwrap()["event"].clone();
+    let kept = said["pictures"][0].as_str().unwrap().to_string();
+    assert!(Path::new(&kept).parent().unwrap().ends_with(Path::new(&f.name).join("pictures")) && kept.ends_with(".png"), "{kept}");
+    assert_eq!(std::fs::read(&kept).unwrap(), std::fs::read(&shot).unwrap());
+    assert_eq!(said, json!({"t": "user", "text": "", "pictures": [kept]}));
+    let heard: Vec<String> = f.kept("heard.log").iter().filter_map(|line| line["message"]["content"].as_str().map(str::to_string)).collect();
+    assert!(heard.contains(&format!("[Relay: the person sent a picture with this. Look at it before you answer: {kept}]")), "{heard:#?}");
+    let rows = relay_chat::rows(&read(&f.get()), "");
+    assert!(matches!(&rows[0], relay_chat::Row::User { text, pictures, .. } if text.is_empty() && pictures == std::slice::from_ref(&kept)), "{rows:#?}");
+
+    // One already kept goes again as it is, beside a new one.
+    ok(&f.engine, "chat.write", json!({"session": f.name, "text": "and these", "pictures": [kept, shot]}));
+    f.wait_state("idle");
+    let heard = f.kept("heard.log").iter().find_map(|line| line["message"]["content"].as_str().filter(|content| content.starts_with("and these")).map(str::to_string)).unwrap();
+    assert!(heard.starts_with(&format!("and these\n\n[Relay: the person sent 2 pictures with this. Look at each before you answer:\n{kept}\n")), "{heard}");
+}
+
+/// A model of this PC reads no pictures: a message with one is refused, in its own words.
+#[test]
+fn a_chat_on_a_model_of_this_pc_takes_no_picture() {
+    let f = fixture();
+    local_model(&f);
+    let shot = f.root.join("shot.png");
+    std::fs::write(&shot, [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]).unwrap();
+    let chat = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "model": "qwen35-4b"}))["name"].as_str().unwrap().to_string();
+    let refused = call(&f.engine, "chat.write", json!({"session": chat, "text": "what is this", "pictures": [shot]}));
+    assert_eq!((common::err(&refused).code.as_str(), common::err(&refused).message.as_str()), ("chat.pictures", "A model on this PC reads no pictures"));
+}
+
 /// A chat's agent points at a file or at a file's changes, and whoever shows the chat hears it.
 #[test]
 fn a_chats_agent_shows_a_file_or_its_changes_beside_the_chat() {

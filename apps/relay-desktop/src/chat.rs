@@ -6,9 +6,10 @@ use crate::icons::icon;
 use crate::link::{Link, Refused};
 use crate::theme::*;
 use gpui::{
-    AnyElement, Context, Div, Entity, FontWeight, MouseButton, SharedString, Stateful, Subscription, Task, Window, div, prelude::*, px, relative, rgb,
+    AnyElement, Context, Div, Entity, ExternalPaths, FontWeight, MouseButton, ObjectFit, RenderImage, SharedString, Stateful, Subscription, Task, Window, div, img, prelude::*, px,
+    relative, rgb,
 };
-use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::input::{InputEvent, Paste, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_component::text::TextView;
 use relay_bus::ops::chat::ChatView;
@@ -48,6 +49,11 @@ pub struct Pane {
     /// first drawn, kept so they are not read again at every frame.
     charts: HashMap<(i64, usize), Entity<crate::chart::Card>>,
     input: Entity<TextareaState>,
+    /// Pictures pasted or dropped on the field, to go with its words.
+    held: Entity<crate::attach::Held>,
+    /// The pictures of messages, made small when first drawn (`None` until then, and for a
+    /// file that is gone); given back when the chat leaves the window.
+    small: HashMap<String, Option<Arc<RenderImage>>>,
     /// The field's placeholder as last set.
     hint: &'static str,
     /// The model of this PC it runs on, by name: it answers about the person's data and reads
@@ -109,7 +115,7 @@ impl Pane {
         })];
         let list = cx.new(|cx| MessageScrollerState::new(1, cx));
         let mut pane = Pane {
-            link, view, screen: Screen::of(std::iter::empty()), rows: Vec::new(), list, opened: HashMap::new(), charts: HashMap::new(), input, hint: "", local, loading: true, earlier: false,
+            link, view, screen: Screen::of(std::iter::empty()), rows: Vec::new(), list, opened: HashMap::new(), charts: HashMap::new(), input, held: cx.new(|_| crate::attach::Held::default()), small: HashMap::new(), hint: "", local, loading: true, earlier: false,
             early: Vec::new(), error: None, ticker: None, _subs: subs,
         };
         pane.load(None, cx);
@@ -244,11 +250,84 @@ impl Pane {
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().trim().to_string();
-        if text.is_empty() {
+        if text.is_empty() && self.held.read(cx).is_empty() {
             return;
         }
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
-        self.call("chat.write", json!({"session": self.view.session, "text": text}), cx);
+        let pictures = self.held.update(cx, |held, cx| held.send(window, cx));
+        if pictures.is_empty() {
+            return self.call("chat.write", json!({"session": self.view.session, "text": text}), cx);
+        }
+        // The engine copies them into the chat's folder: a paste's own file goes once it has.
+        let (link, ask) = (self.link.clone(), json!({"session": self.view.session, "text": text, "pictures": pictures.iter().map(|one| one.path.clone()).collect::<Vec<_>>()}));
+        cx.spawn(async move |this, cx| {
+            let (got, pictures) = cx.background_executor().spawn(async move {
+                let got = link.call("chat.write", ask);
+                if got.is_ok() {
+                    pictures.iter().for_each(crate::attach::One::done);
+                }
+                (got, pictures)
+            }).await;
+            this.update(cx, |pane, cx| {
+                pane.error = got.err().map(|refused| {
+                    pane.held.update(cx, |held, cx| held.back(pictures, cx));
+                    refused.words()
+                });
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// The chat leaves the window: the pictures made small for it are given back.
+    pub fn leave(&mut self, window: &mut Window) {
+        for (_, small) in self.small.drain() {
+            if let Some(small) = small {
+                let _ = window.drop_image(small);
+            }
+        }
+    }
+
+    /// A message's pictures, small: each is read and made small off the window's thread the
+    /// first time its row is drawn, on a plate of the height it will have. A press opens the
+    /// file itself in the machine's own viewer.
+    fn pictures(&mut self, seq: i64, pictures: &[String], cx: &mut Context<Self>) -> Option<Div> {
+        if pictures.is_empty() {
+            return None;
+        }
+        let mut strip = div().max_w(relative(0.82)).flex().flex_wrap().justify_end().gap(px(6.));
+        for (at, path) in pictures.iter().enumerate() {
+            if !self.small.contains_key(path) {
+                self.small.insert(path.clone(), None);
+                let file = std::path::PathBuf::from(path);
+                let path = path.clone();
+                cx.spawn(async move |this, cx| {
+                    let made = cx.background_executor().spawn(async move { crate::attach::small(&file, 640) }).await;
+                    this.update(cx, |pane, cx| {
+                        pane.small.insert(path, made);
+                        cx.notify();
+                    }).ok();
+                }).detach();
+            }
+            let file = std::path::PathBuf::from(path);
+            let plate = div().id(("picture", (seq as u64) << 4 | at as u64)).h(px(150.)).flex_none().rounded(px(10.)).bg(rgb(CONTROL)).border_1().border_color(edge()).overflow_hidden().cursor_pointer()
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let file = file.clone();
+                    cx.background_executor().spawn(async move {
+                        use std::process::{Command, Stdio};
+                        let _ = Command::new("xdg-open").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+                    }).detach();
+                }));
+            strip = strip.child(match self.small.get(path).cloned().flatten() {
+                // As wide as its shape asks at this height; a very wide one is cut at its sides.
+                Some(small) => {
+                    let size = small.size(0);
+                    let wide = 150. * size.width.0 as f32 / (size.height.0 as f32).max(1.);
+                    plate.w(px(wide.clamp(60., 420.))).child(img(small).size_full().object_fit(ObjectFit::Cover))
+                }
+                None => plate.w(px(150.)),
+            });
+        }
+        Some(strip)
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
@@ -303,12 +382,14 @@ impl Pane {
         let row = ix.checked_sub(1).and_then(|at| self.rows.get(at)).cloned();
         let body: AnyElement = match &row {
             None => self.head(cx).into_any_element(),
-            Some(Row::User { text, from, about, .. }) => match from {
+            Some(Row::User { seq, text, from, about, pictures }) => match from {
                 // What the words are about, when they were written on a design: over them, small.
+                // Then the pictures sent with them, and the words when there are any.
                 relay_chat::Who::Person => div().w_full().flex().flex_col().items_end().gap(px(4.))
                     .children(about.clone().map(|about| div().max_w(relative(0.82)).pr(px(4.)).flex().items_center().gap(px(6.)).text_size(px(12.)).text_color(rgb(INK3))
                         .child(icon("pen-tool", 12, INK3)).child(div().min_w_0().truncate().child(SharedString::from(about)))))
-                    .child(div().max_w(relative(0.82)).px(px(14.)).py(px(9.)).rounded(px(14.)).bg(rgb(CONTROL)).text_color(rgb(INK)).child(SharedString::from(text.clone())))
+                    .children(self.pictures(*seq, pictures, cx))
+                    .children((!text.is_empty()).then(|| div().max_w(relative(0.82)).px(px(14.)).py(px(9.)).rounded(px(14.)).bg(rgb(CONTROL)).text_color(rgb(INK)).child(SharedString::from(text.clone()))))
                     .into_any_element(),
                 // Relay's own words to the agent: mail it handed over, a wake.
                 relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(relay_chat::relayed(text))).into_any_element(),
@@ -471,7 +552,27 @@ impl Pane {
             }
             effort
         })].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+        // A model of this PC reads no pictures: a paste there is the field's own.
+        let pictures = self.local.is_none();
         div().w_full().rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).px(px(6.)).pt(px(6.)).pb(px(8.)).flex().flex_col()
+            .when(pictures, |card| card
+                .capture_action(cx.listener(|pane, _: &Paste, _, cx| {
+                    if pane.held.update(cx, |held, cx| held.paste(cx)) {
+                        cx.stop_propagation();
+                    }
+                }))
+                // A file that is no picture is named in the words: the agent reads it there.
+                .on_drop(cx.listener(|pane, dropped: &ExternalPaths, window, cx| {
+                    let others = pane.held.update(cx, |held, cx| held.dropped(dropped, cx));
+                    if !others.is_empty() {
+                        let named = others.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>().join("\n");
+                        pane.input.update(cx, |input, cx| {
+                            let words = input.value().to_string();
+                            input.set_value(if words.trim().is_empty() { named } else { format!("{}\n{named}", words.trim_end()) }, window, cx);
+                        });
+                    }
+                })))
+            .child(self.held.clone())
             .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.input).appearance(false)))
             .child(div().w_full().px(px(8.)).flex().items_center().gap(px(10.))
                 .child(div().flex_1())

@@ -26979,6 +26979,16 @@
             }
           ],
           "description": "What the words are about, when they were not written in the chat's own field."
+        },
+        "pictures": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Pictures sent with the words: up to 8 files of this PC (PNG, JPEG, GIF or WebP, 20 MiB\neach). Each is copied into the chat's own folder, and the agent is told to look at them.\nWith a picture, `text` may be empty."
         }
       },
       "required": [
