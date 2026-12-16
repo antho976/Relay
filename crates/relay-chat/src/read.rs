@@ -150,9 +150,10 @@ impl Reader {
                 }),
                 Some("tool_use") => {
                     let name = block["name"].as_str().unwrap_or_default();
+                    let (plus, minus) = crate::lines(name, &block["input"]);
                     events.push(Event::Call {
                         parent, id: block["id"].as_str().unwrap_or_default().to_string(), name: name.to_string(),
-                        summary: crate::summary(name, &block["input"]), input: cut_strings(&block["input"], MAX_INPUT),
+                        summary: crate::summary(name, &block["input"]), input: cut_strings(&block["input"], MAX_INPUT), plus, minus,
                     });
                 }
                 _ => {}
@@ -316,7 +317,7 @@ mod tests {
         assert_eq!(said(user(json!("This session is being continued from a previous conversation that ran out of context."), json!({}))), [note("compacted", "")]);
         assert_eq!(said(json!({"type": "assistant", "isSidechain": true, "message": {"content": [{"type": "text", "text": "a helper's"}]}})), []);
         assert_eq!(said(json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}, {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}})),
-            [Event::Text { parent: None, text: "Done.".into() }, Event::Call { parent: None, id: "t1".into(), name: "Bash".into(), summary: "ls".into(), input: json!({"command": "ls"}) }]);
+            [Event::Text { parent: None, text: "Done.".into() }, Event::Call { parent: None, id: "t1".into(), name: "Bash".into(), summary: "ls".into(), input: json!({"command": "ls"}), plus: 0, minus: 0 }]);
         assert_eq!(said(user(json!([{"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "a"}, {"type": "image"}], "is_error": true}]), json!({}))),
             [Event::Output { parent: None, id: "t1".into(), error: true, text: "a\n[picture]".into() }]);
     }

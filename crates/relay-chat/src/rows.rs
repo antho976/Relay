@@ -1,0 +1,585 @@
+//! The rows a window draws of a [`Screen`], and the words on them.
+//!
+//! A chat that lists every call as its own line tells nobody anything. Here a stretch of work,
+//! the calls and thinking between two things the agent says, is one row: its steps bundled (six
+//! reads are "Read 6 files"), each with what it acts on, how it went and how long it took, and
+//! the stretch itself named by what was done in it. The wording lives here so every window says
+//! the same thing.
+
+use crate::{CallState, HelperView, Item, ItemKind, Screen, Who};
+
+/// What a step is, for its icon and for counting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum What {
+    Read,
+    Search,
+    Edit,
+    Write,
+    Run,
+    Helper,
+    Think,
+    Web,
+    Plan,
+    Tool,
+}
+
+/// One line of a stretch of work: a call, or several alike that are done.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    /// Its first item's number: the step's key.
+    pub seq: i64,
+    pub what: What,
+    /// A helper's kind, said before what it was asked: "general-purpose". Empty for any other step.
+    pub who: String,
+    /// "Edited crates/relay-core/src/check.rs", "Running cargo test".
+    pub label: String,
+    /// A figure for the right-hand side: "+148", "+3 −1", "3 calls". Empty when none.
+    pub figure: String,
+    pub state: CallState,
+    /// When it started, and when it answered.
+    pub since: String,
+    pub until: Option<String>,
+    /// What a failed one said, its last lines.
+    pub output: Option<String>,
+    /// How many calls it stands for.
+    pub count: usize,
+}
+
+/// A stretch of work.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Work {
+    /// Its first item's number: the row's key.
+    pub seq: i64,
+    pub steps: Vec<Step>,
+    /// The turn is at this stretch now.
+    pub live: bool,
+    pub since: String,
+    pub until: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Row {
+    User { seq: i64, text: String, from: Who },
+    Text { seq: i64, text: String, partial: bool },
+    Work(Work),
+    /// Something waits for the person's yes, or got it: `answer` is `(allowed, reason)`.
+    Ask { seq: i64, id: String, source: String, title: String, detail: String, reason: Option<String>, answer: Option<(bool, Option<String>)> },
+    /// One quiet line: a limit, a stop, the agent gone. `failed` when it says something went wrong.
+    Notice { seq: i64, text: String, failed: bool },
+}
+
+impl Row {
+    pub fn seq(&self) -> i64 {
+        match self {
+            Row::User { seq, .. } | Row::Text { seq, .. } | Row::Ask { seq, .. } | Row::Notice { seq, .. } => *seq,
+            Row::Work(work) => work.seq,
+        }
+    }
+}
+
+impl Work {
+    /// What was done in it, counted: "Read 6 files, searched 3 times".
+    pub fn label(&self) -> String {
+        let count = |what: What| self.steps.iter().filter(|s| s.what == what).map(|s| s.count).sum::<usize>();
+        let plural = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+        let files = |what: What| self.steps.iter().filter(|s| s.what == what).count();
+        let parts: Vec<String> = [
+            (count(What::Read), "read", "file", "files"),
+            (count(What::Search), "searched", "time", "times"),
+            (files(What::Edit) + files(What::Write), "edited", "file", "files"),
+            (count(What::Run), "ran", "command", "commands"),
+            (count(What::Helper), "started", "helper", "helpers"),
+            (count(What::Web), "looked up", "page", "pages"),
+            (count(What::Tool), "used", "tool", "tools"),
+        ].into_iter().filter(|(n, ..)| *n > 0).map(|(n, verb, one, many)| format!("{verb} {}", plural(n, one, many))).collect();
+        // Nothing but thinking: its own words say it ("Thought for 4 s").
+        let mut label = match self.steps.iter().rfind(|s| s.what == What::Think) {
+            Some(thought) if parts.is_empty() => thought.label.clone(),
+            _ => parts.join(", "),
+        };
+        if let Some(first) = label.get_mut(0..1) {
+            first.make_ascii_uppercase();
+        }
+        label
+    }
+
+    /// It is thinking and nothing else: there is nothing in it to open.
+    pub fn only_thought(&self) -> bool {
+        self.steps.iter().all(|s| s.what == What::Think)
+    }
+
+    /// One of its steps did not go well.
+    pub fn failed(&self) -> bool {
+        self.failures() > 0
+    }
+
+    /// How many of its steps did not go well.
+    pub fn failures(&self) -> usize {
+        self.steps.iter().filter(|s| s.state == CallState::Failed).count()
+    }
+}
+
+/// The line above the composer while a turn runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Status {
+    /// "Running cargo test -p relay-core", "Thinking", "Waiting for you".
+    pub text: String,
+    pub asking: bool,
+    /// When the turn began.
+    pub since: String,
+    /// Calls made in it so far, helpers' own left out.
+    pub calls: usize,
+}
+
+/// A path as the person reads it: without the checkout it is in.
+fn short(path: &str, root: &str) -> String {
+    let root = root.trim_end_matches('/');
+    match path.strip_prefix(root).and_then(|rest| rest.strip_prefix('/')) {
+        Some(rest) if !root.is_empty() && !rest.is_empty() => rest.to_string(),
+        _ => path.to_string(),
+    }
+}
+
+fn kind(name: &str) -> What {
+    match name {
+        "Read" | "NotebookRead" => What::Read,
+        "Grep" | "Glob" | "ToolSearch" => What::Search,
+        "Edit" | "MultiEdit" | "NotebookEdit" => What::Edit,
+        "Write" => What::Write,
+        "Bash" | "BashOutput" | "KillShell" => What::Run,
+        "Agent" | "Task" => What::Helper,
+        "WebFetch" | "WebSearch" => What::Web,
+        "TodoWrite" => What::Plan,
+        _ => What::Tool,
+    }
+}
+
+/// A tool's name as words: `mcp__relay__design_apply` is "Relay design.apply".
+fn tool_name(name: &str) -> String {
+    match name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
+        Some((server, tool)) => {
+            let mut server = server.to_string();
+            if let Some(first) = server.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            format!("{server} {}", tool.replacen('_', ".", 1))
+        }
+        None => name.to_string(),
+    }
+}
+
+/// The words for one call where it stands.
+fn call_label(name: &str, summary: &str, state: CallState, helper: Option<&HelperView>, root: &str) -> String {
+    let (going, done) = match kind(name) {
+        What::Read => ("Reading", "Read"),
+        What::Search => ("Searching for", "Searched for"),
+        What::Edit => ("Editing", "Edited"),
+        What::Write => ("Writing", "Wrote"),
+        What::Run => ("Running", "Ran"),
+        What::Web => ("Looking up", "Looked up"),
+        What::Plan => ("Planning", "Planned"),
+        // What it was asked; what it is on now changes under it and is its own business.
+        What::Helper => {
+            let about = if summary.is_empty() { helper.map(|h| h.description.as_str()).unwrap_or_default() } else { summary };
+            return if about.is_empty() { "Helper".to_string() } else { about.to_string() };
+        }
+        What::Think | What::Tool => {
+            let name = tool_name(name);
+            return if summary.is_empty() { name } else { format!("{name}  {summary}") };
+        }
+    };
+    let on = match kind(name) {
+        What::Read | What::Edit | What::Write => short(summary, root),
+        _ => summary.to_string(),
+    };
+    let verb = match state {
+        // Its input is still being written: only the tool is known.
+        CallState::Writing if on.is_empty() => return format!("{going}…"),
+        CallState::Writing | CallState::Running => going,
+        CallState::Asking => return format!("Wants to {} {on}", match kind(name) {
+            What::Read => "read",
+            What::Search => "search for",
+            What::Edit => "edit",
+            What::Write => "write",
+            What::Run => "run",
+            What::Web => "look up",
+            _ => "use",
+        }),
+        // A command that failed is named by itself: the colour says the rest.
+        CallState::Failed if kind(name) == What::Run => return on,
+        CallState::Done | CallState::Failed => done,
+        CallState::Cut => return format!("Stopped: {} {on}", going.to_lowercase()),
+    };
+    format!("{verb} {on}").trim_end().to_string()
+}
+
+fn figure(plus: u32, minus: u32) -> String {
+    match (plus, minus) {
+        (0, 0) => String::new(),
+        (plus, 0) => format!("+{plus}"),
+        (plus, minus) => format!("+{plus} \u{2212}{minus}"),
+    }
+}
+
+/// The last lines of what a failed call said.
+fn tail(output: &str) -> Option<String> {
+    let kept: Vec<&str> = output.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
+    let from = kept.len().saturating_sub(6);
+    (!kept.is_empty()).then(|| kept[from..].join("\n"))
+}
+
+/// The folder every one of `paths` is in, when they share one worth naming.
+fn shared_folder(paths: &[String]) -> Option<String> {
+    let mut shared: Vec<&str> = paths.first()?.rsplit_once('/')?.0.split('/').collect();
+    for path in &paths[1..] {
+        let folder: Vec<&str> = path.rsplit_once('/').map(|(folder, _)| folder.split('/').collect()).unwrap_or_default();
+        let same = shared.iter().zip(&folder).take_while(|(a, b)| a == b).count();
+        shared.truncate(same);
+    }
+    let folder = shared.join("/");
+    (!folder.is_empty() && folder != "/").then_some(folder)
+}
+
+/// A step for the call item `item`, and what it acts on (its path or pattern) for bundling.
+fn step(item: &Item, root: &str) -> Option<(Step, String)> {
+    match &item.kind {
+        ItemKind::Call { name, summary, state, output, helper, plus, minus, done_at, .. } => {
+            let what = kind(name);
+            let fig = match (what, helper) {
+                (What::Helper, Some(helper)) if helper.tools > 0 => format!("{} {}", helper.tools, if helper.tools == 1 { "call" } else { "calls" }),
+                _ => figure(*plus, *minus),
+            };
+            let on = match what {
+                What::Read | What::Edit | What::Write => short(summary, root),
+                _ => summary.clone(),
+            };
+            let who = match (what, helper) {
+                (What::Helper, Some(helper)) if !helper.kind.is_empty() => helper.kind.clone(),
+                (What::Helper, _) => "helper".to_string(),
+                _ => String::new(),
+            };
+            Some((Step {
+                seq: item.seq, what, who, label: call_label(name, summary, *state, helper.as_ref(), root), figure: fig, state: *state,
+                since: item.at.clone(), until: done_at.clone(),
+                output: output.as_deref().filter(|_| *state == CallState::Failed).and_then(tail), count: 1,
+            }, on))
+        }
+        ItemKind::Thought { partial, ms, .. } => {
+            // A thought that took no time to speak of is not a step of anything.
+            let (label, state) = match (partial, ms) {
+                (true, _) => ("Thinking".to_string(), CallState::Running),
+                (false, Some(ms)) if *ms >= 1000 => (format!("Thought for {}", span(*ms)), CallState::Done),
+                _ => return None,
+            };
+            Some((Step { seq: item.seq, what: What::Think, who: String::new(), label, figure: String::new(), state, since: item.at.clone(), until: None, output: None, count: 1 }, String::new()))
+        }
+        _ => None,
+    }
+}
+
+/// Add `next` to `steps`, into the step before it when the two are alike and done: reads with
+/// reads, searches with searches, edits of one file with each other.
+fn bundle(steps: &mut Vec<(Step, Vec<String>)>, next: Step, on: String) {
+    if let Some((last, ons)) = steps.last_mut() {
+        let done = |s: &Step| s.state == CallState::Done;
+        let alike = done(last) && done(&next) && last.what == next.what && match next.what {
+            What::Read | What::Search => true,
+            What::Edit | What::Write => ons.first() == Some(&on),
+            _ => false,
+        };
+        if alike {
+            last.count += 1;
+            last.until = next.until.or(last.until.take());
+            ons.push(on);
+            match next.what {
+                What::Read => {
+                    last.label = match shared_folder(ons) {
+                        Some(folder) => format!("Read {} files in {folder}", last.count),
+                        None => format!("Read {} files", last.count),
+                    };
+                }
+                What::Search => last.label = format!("Searched {} times", last.count),
+                _ => {
+                    // The same file again: its figures add up.
+                    let sum = |figure: &str| {
+                        let part = |sign: char| figure.split(' ').find_map(|p| p.strip_prefix(sign)).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+                        (part('+'), part('\u{2212}'))
+                    };
+                    let (a, b) = (sum(&last.figure), sum(&next.figure));
+                    last.figure = figure(a.0 + b.0, a.1 + b.1);
+                }
+            }
+            return;
+        }
+    }
+    steps.push((next, vec![on]));
+}
+
+/// The rows of `screen`, top to bottom. `root` is the chat's checkout, left off the paths shown.
+pub fn rows(screen: &Screen, root: &str) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    let mut steps: Vec<(Step, Vec<String>)> = Vec::new();
+    fn close(rows: &mut Vec<Row>, steps: &mut Vec<(Step, Vec<String>)>, until: Option<&str>) {
+        if steps.is_empty() {
+            return;
+        }
+        let steps: Vec<Step> = steps.drain(..).map(|(step, _)| step).collect();
+        let last = steps.iter().filter_map(|s| s.until.clone()).max();
+        rows.push(Row::Work(Work { seq: steps[0].seq, since: steps[0].since.clone(), until: until.map(str::to_string).or(last), steps, live: false }));
+    }
+    // A helper's own lines are its call's business: its call says what it is on.
+    // The person stopped the turn under way: its end has been said.
+    let mut stopped = false;
+    for item in screen.items.iter().filter(|item| item.parent.is_none()) {
+        if let Some((next, on)) = step(item, root) {
+            bundle(&mut steps, next, on);
+            continue;
+        }
+        if matches!(item.kind, ItemKind::Thought { .. }) {
+            continue;
+        }
+        close(&mut rows, &mut steps, Some(&item.at));
+        let seq = item.seq;
+        match &item.kind {
+            ItemKind::User { text, from } => rows.push(Row::User { seq, text: text.clone(), from: *from }),
+            ItemKind::Text { text, partial } => rows.push(Row::Text { seq, text: text.clone(), partial: *partial }),
+            ItemKind::Ask { id, source, tool, title, input, reason, answer, .. } => {
+                // An agent's ask names its tool; when it says nothing more than what the call acts
+                // on, the title is the act and the detail the thing.
+                let on = tool.as_deref().map(|tool| crate::summary(tool, input)).unwrap_or_default();
+                let (title, detail) = match tool.as_deref().map(|tool| (tool, kind(tool))) {
+                    Some((tool, what)) => {
+                        let act = match what {
+                            What::Read => "Read a file".to_string(),
+                            What::Edit => "Edit a file".to_string(),
+                            What::Write => "Write a file".to_string(),
+                            What::Run => "Run a command".to_string(),
+                            What::Web => "Open a page".to_string(),
+                            What::Helper => "Start a helper".to_string(),
+                            _ => format!("Use {}", tool_name(tool)),
+                        };
+                        let detail = if matches!(what, What::Read | What::Edit | What::Write) { short(&on, root) } else { on.clone() };
+                        // Claude's own description of a write is the file's name: nothing more than `on`.
+                        (if title.is_empty() || on.ends_with(title.as_str()) { act } else { title.clone() }, detail)
+                    }
+                    None => (title.clone(), String::new()),
+                };
+                rows.push(Row::Ask { seq, id: id.clone(), source: source.clone(), title, detail, reason: reason.clone(), answer: answer.clone() });
+            }
+            ItemKind::Limit { status, kind, resets_at } => {
+                let which = match kind.as_str() {
+                    "five_hour" => "5-hour ",
+                    "seven_day" | "seven_day_opus" | "seven_day_sonnet" => "weekly ",
+                    _ => "",
+                };
+                let text = match (status.as_str(), resets_at) {
+                    ("rejected", _) => format!("The {which}limit is reached."),
+                    _ => format!("Close to the {which}limit."),
+                };
+                rows.push(Row::Notice { seq, text, failed: status == "rejected" });
+            }
+            ItemKind::Note { text, kind } => {
+                stopped |= kind == "stopped";
+                rows.push(Row::Notice { seq, text: text.clone(), failed: kind == "error" || kind == "no_tools" });
+            }
+            ItemKind::Done { ok, stop, error, .. } => {
+                if !ok && !std::mem::take(&mut stopped) {
+                    let text = match (stop.as_str(), error) {
+                        (_, Some(error)) if !error.trim().is_empty() => error.trim().to_string(),
+                        ("error_max_turns", _) => "Stopped: it reached its limit of turns.".to_string(),
+                        _ => "Stopped before it finished.".to_string(),
+                    };
+                    rows.push(Row::Notice { seq, text, failed: true });
+                }
+            }
+            ItemKind::Ended { why, detail } => {
+                let text = match (why.as_str(), detail) {
+                    ("restart", _) => "Relay restarted while this chat was working. Write to carry on from here.".to_string(),
+                    // A parked chat's close says nothing: its place in the list does.
+                    ("closed", _) => String::new(),
+                    (_, Some(detail)) => format!("The agent stopped by itself: {detail}"),
+                    _ => "The agent stopped by itself. Write to carry on from here.".to_string(),
+                };
+                if !text.is_empty() {
+                    rows.push(Row::Notice { seq, text, failed: why != "closed" });
+                }
+            }
+            ItemKind::Thought { .. } | ItemKind::Call { .. } => {}
+        }
+    }
+    close(&mut rows, &mut steps, None);
+    // The turn is at its last stretch when nothing was said after it but what waits on the person.
+    if screen.working {
+        let after = rows.iter().rposition(|row| !matches!(row, Row::Ask { answer: None, .. })).map(|at| &mut rows[at]);
+        if let Some(Row::Work(work)) = after {
+            work.live = true;
+            work.until = None;
+        }
+    }
+    rows
+}
+
+/// What is happening now, for the line above the composer; `None` when no turn is under way.
+pub fn status(screen: &Screen, root: &str) -> Option<Status> {
+    let doing = screen.doing()?;
+    // The turn began with the last thing said to the agent, or after the last turn's end.
+    let own: Vec<&Item> = screen.items.iter().filter(|item| item.parent.is_none()).collect();
+    let from = match own.iter().rposition(|item| matches!(item.kind, ItemKind::User { .. } | ItemKind::Done { .. } | ItemKind::Ended { .. })) {
+        Some(at) if matches!(own[at].kind, ItemKind::User { .. }) => at,
+        Some(at) => at + 1,
+        None => 0,
+    };
+    let turn = &own[from..];
+    let live = turn.iter().rev().find_map(|item| match &item.kind {
+        ItemKind::Call { name, summary, state: state @ (CallState::Writing | CallState::Running | CallState::Asking), helper, .. } => {
+            Some(call_label(name, summary, *state, helper.as_ref(), root))
+        }
+        _ => None,
+    });
+    let text = match (doing.asking, live, doing.what.as_str()) {
+        (true, _, _) => "Waiting for you".to_string(),
+        (_, Some(label), _) => label,
+        (_, None, "thinking") => "Thinking".to_string(),
+        (_, None, "writing") => "Writing".to_string(),
+        _ => "Working".to_string(),
+    };
+    Some(Status {
+        text, asking: doing.asking,
+        since: turn.first().map_or(doing.since, |item| item.at.clone()),
+        calls: turn.iter().filter(|item| matches!(item.kind, ItemKind::Call { .. })).count(),
+    })
+}
+
+/// Milliseconds since the epoch of an event's time (`2026-12-15T23:06:01.250000000Z`).
+pub fn millis(at: &str) -> Option<i64> {
+    let n = |range: std::ops::Range<usize>| at.get(range)?.parse::<i64>().ok();
+    let (year, month, day) = (n(0..4)?, n(5..7)?, n(8..10)?);
+    let (hour, minute, second) = (n(11..13)?, n(14..16)?, n(17..19)?);
+    let fraction = at.get(19..)?.strip_prefix('.').map(|rest| rest.chars().take_while(char::is_ascii_digit).take(3).collect::<String>()).unwrap_or_default();
+    let ms = format!("{fraction:0<3}").parse::<i64>().ok()?;
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some((((days * 24 + hour) * 60 + minute) * 60 + second) * 1000 + ms)
+}
+
+/// A length of time as a person reads it: "41 s", "2 m 08 s", "1 h 04 m".
+pub fn span(ms: u64) -> String {
+    let s = ms / 1000;
+    match s {
+        0..=59 => format!("{s} s"),
+        60..=3599 => format!("{} m {:02} s", s / 60, s % 60),
+        _ => format!("{} h {:02} m", s / 3600, s % 3600 / 60),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Event;
+    use serde_json::json;
+
+    fn call(id: &str, name: &str, input: serde_json::Value) -> Event {
+        let (plus, minus) = crate::lines(name, &input);
+        Event::Call { parent: None, id: id.into(), name: name.into(), summary: crate::summary(name, &input), input, plus, minus }
+    }
+    fn output(id: &str, error: bool, text: &str) -> Event {
+        Event::Output { parent: None, id: id.into(), error, text: text.into() }
+    }
+    fn at(second: u32) -> String {
+        format!("2026-12-15T10:{:02}:{:02}.000000000Z", second / 60, second % 60)
+    }
+    /// A screen of `events`, one a second.
+    fn screen(events: &[Event]) -> Screen {
+        let times: Vec<String> = (0..events.len() as u32).map(at).collect();
+        Screen::of(events.iter().enumerate().map(|(n, event)| (n as i64 + 1, times[n].as_str(), event)))
+    }
+
+    #[test]
+    fn a_stretch_of_work_is_one_row_named_by_what_was_done() {
+        let mut events = vec![Event::User { text: "Make the push check skip the apps it never reads.".into(), from: Who::Person }];
+        for n in 0..6 {
+            events.push(call(&format!("r{n}"), "Read", json!({"file_path": format!("/w/crates/relay-core/src/f{n}.rs")})));
+            events.push(output(&format!("r{n}"), false, "…"));
+        }
+        for n in 0..3 {
+            events.push(call(&format!("g{n}"), "Grep", json!({"pattern": "check"})));
+            events.push(output(&format!("g{n}"), false, "…"));
+        }
+        events.push(Event::Text { parent: None, text: "The hook runs the whole suite on every push.".into() });
+        events.push(call("e1", "Edit", json!({"file_path": "/w/crates/relay-core/src/check.rs", "old_string": "a\nb\nc", "new_string": "a\nx\ny\nc"})));
+        events.push(output("e1", false, "ok"));
+        events.push(call("e2", "Edit", json!({"file_path": "/w/crates/relay-core/src/check.rs", "old_string": "q", "new_string": "q\nr"})));
+        events.push(output("e2", false, "ok"));
+        events.push(call("b1", "Bash", json!({"command": "cargo test -p relay-core check::"})));
+        events.push(output("b1", true, "running 8 tests\n\ntest skip ... FAILED\ngym.rs reads apps/avex/docs/RS_SYNC.md\n"));
+        events.push(call("b2", "Bash", json!({"command": "cargo test -p relay-core check::"})));
+        let shown = screen(&events);
+        let rows = rows(&shown, "/w");
+        let [Row::User { .. }, Row::Work(read), Row::Text { .. }, Row::Work(fix)] = &rows[..] else { panic!("{rows:#?}") };
+        assert_eq!((read.label().as_str(), read.live, read.steps.len()), ("Read 6 files, searched 3 times", false, 2));
+        assert_eq!(read.steps[0].label, "Read 6 files in crates/relay-core/src");
+        assert_eq!(read.steps[1].label, "Searched 3 times");
+        // From its first call to the words that came after it.
+        assert_eq!(millis(read.until.as_deref().unwrap()).unwrap() - millis(&read.since).unwrap(), 18_000);
+        assert!(fix.live && fix.until.is_none() && fix.failed());
+        let said: Vec<(&str, &str, CallState)> = fix.steps.iter().map(|s| (s.label.as_str(), s.figure.as_str(), s.state)).collect();
+        assert_eq!(said, [
+            ("Edited crates/relay-core/src/check.rs", "+3 \u{2212}1", CallState::Done),
+            ("cargo test -p relay-core check::", "", CallState::Failed),
+            ("Running cargo test -p relay-core check::", "", CallState::Running),
+        ]);
+        assert_eq!(fix.steps[1].output.as_deref(), Some("running 8 tests\ntest skip ... FAILED\ngym.rs reads apps/avex/docs/RS_SYNC.md"));
+        let status = status(&shown, "/w").unwrap();
+        assert_eq!((status.text.as_str(), status.calls, status.since.as_str()), ("Running cargo test -p relay-core check::", 13, at(0).as_str()));
+    }
+
+    #[test]
+    fn an_ask_and_an_end_are_rows_of_their_own() {
+        let mut events = vec![
+            Event::User { text: "Add the line".into(), from: Who::Person },
+            call("w1", "Write", json!({"file_path": "/home/a/.config/fish/conf.d/relay.fish", "content": "x\n"})),
+            Event::Ask { id: "q1".into(), source: "agent".into(), tool: Some("Write".into()), call: Some("w1".into()), title: "Write outside the worktree".into(),
+                input: json!({"file_path": "/home/a/.config/fish/conf.d/relay.fish"}), reason: Some("Your shell's settings.".into()) },
+        ];
+        let waiting = screen(&events);
+        let listed = rows(&waiting, "/w");
+        let [Row::User { .. }, Row::Work(work), Row::Ask { detail, answer: None, .. }] = &listed[..] else { panic!("{listed:#?}") };
+        assert!(work.live, "the turn is at this stretch, waiting");
+        assert_eq!((work.steps[0].label.as_str(), detail.as_str()), ("Wants to write /home/a/.config/fish/conf.d/relay.fish", "/home/a/.config/fish/conf.d/relay.fish"));
+        assert_eq!(status(&waiting, "/w").unwrap().text, "Waiting for you");
+        events.push(Event::Ended { why: "restart".into(), detail: None });
+        let listed = rows(&screen(&events), "/w");
+        assert!(matches!(listed.last(), Some(Row::Notice { failed: true, text, .. }) if text.starts_with("Relay restarted")), "{listed:#?}");
+        assert!(matches!(&listed[1], Row::Work(work) if !work.live && work.steps[0].label.starts_with("Stopped: writing")));
+        assert!(status(&screen(&events), "/w").is_none());
+    }
+
+    #[test]
+    fn a_turn_the_person_stopped_says_so_once_and_not_as_a_failure() {
+        let done = |ok: bool| Event::Done { ok, stop: if ok { "success" } else { "error_during_execution" }.into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0 };
+        let mut events = vec![
+            Event::User { text: "Tidy it".into(), from: Who::Person },
+            call("c1", "Bash", json!({"command": "cargo test"})),
+            Event::Note { kind: "stopped".into(), text: "You stopped it.".into() },
+            done(false),
+        ];
+        let listed = rows(&screen(&events), "/w");
+        let [Row::User { .. }, Row::Work(_), Row::Notice { text, failed: false, .. }] = &listed[..] else { panic!("{listed:#?}") };
+        assert_eq!(text, "You stopped it.");
+        // The next turn failing by itself is still a failure.
+        events.extend([Event::User { text: "Again".into(), from: Who::Person }, done(false)]);
+        assert!(matches!(rows(&screen(&events), "/w").last(), Some(Row::Notice { failed: true, text, .. }) if text == "Stopped before it finished."));
+    }
+
+    #[test]
+    fn times_read_as_a_person_says_them() {
+        assert_eq!([span(900), span(41_000), span(128_000), span(3_840_000)], ["0 s", "41 s", "2 m 08 s", "1 h 04 m"]);
+        assert_eq!(millis("1970-01-02T00:00:01.250000000Z"), Some(86_401_250));
+        assert_eq!(millis("2026-12-15T23:06:01Z").unwrap() - millis("2026-12-15T23:05:59.500Z").unwrap(), 1_500);
+        assert_eq!(millis("soon"), None);
+    }
+}

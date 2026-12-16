@@ -12,12 +12,14 @@
 //! them once it has stored it; a turn cut short keeps them, and that is what was on screen.
 
 mod read;
+mod rows;
 mod screen;
 mod summary;
 
 pub use read::Reader;
+pub use rows::{millis, rows, span, status, Row, Status, Step, What, Work};
 pub use screen::{CallState, Doing, HelperView, Item, ItemKind, Screen};
-pub use summary::summary;
+pub use summary::{lines, summary};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -44,6 +46,8 @@ pub enum Who {
 impl Who {
     fn is_person(&self) -> bool { *self == Who::Person }
 }
+
+fn is_zero(n: &u32) -> bool { *n == 0 }
 
 /// What a block being written is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +146,11 @@ pub enum Event {
         summary: String,
         /// Its input, each string cut to [`MAX_INPUT`].
         input: Value,
+        /// Lines an edit or a write adds and takes away, counted on the whole input ([`lines`]).
+        #[serde(default, skip_serializing_if = "is_zero")]
+        plus: u32,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        minus: u32,
     },
     /// A call's answer, cut to [`MAX_OUTPUT`].
     Output {

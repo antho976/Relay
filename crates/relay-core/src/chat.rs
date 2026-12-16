@@ -346,6 +346,8 @@ struct Turn {
     asks: HashMap<String, Value>,
     /// How many stops it was sent; a watchdog that finds another count leaves it alone.
     stops: u64,
+    /// The person stopped this turn: said once in the chat, however often they press.
+    stopping: bool,
 }
 
 /// The engine's chats: the file, opened on first use, and the agents running now.
@@ -631,6 +633,7 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, line: &V
         let changed = {
             let mut turn = lock(&agent.turn);
             if matches!(event, Event::Done { .. }) {
+                turn.stopping = false;
                 std::mem::replace(&mut turn.working, false)
             } else {
                 own && !std::mem::replace(&mut turn.working, true)
@@ -660,7 +663,8 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, line: &V
                 turn.partial_from.clear();
             }
         }
-        if changed {
+        // An ask is a change too: the chat's list entry counts what waits for the person.
+        if changed || matches!(event, Event::Ask { .. }) {
             emit_changed(engine, agent.session_id);
         }
     }
@@ -820,14 +824,18 @@ pub(crate) fn close_now(engine: &Engine, session_id: Id, grace: Duration) -> boo
 /// the agent: never with the store held.
 pub(crate) fn stop(engine: &Arc<Engine>, session_id: Id) {
     let Some(agent) = agent(engine, session_id) else { return };
-    let stops = {
+    let (stops, first) = {
         let mut turn = lock(&agent.turn);
         if !turn.working {
             return;
         }
         turn.stops += 1;
-        turn.stops
+        (turn.stops, !std::mem::replace(&mut turn.stopping, true))
     };
+    // The turn's end then reads as the person's own act, not as something that went wrong.
+    if first {
+        record(engine, session_id, &agent.name, &Event::Note { kind: "stopped".into(), text: "You stopped it.".into() });
+    }
     let interrupt = json!({"type": "control_request", "request_id": format!("relay-stop-{stops}"), "request": {"subtype": "interrupt"}});
     let sent = write_line(&agent, &format!("{interrupt}\n")).is_ok();
     let weak = Arc::downgrade(engine);
@@ -867,6 +875,7 @@ pub(crate) fn answer(engine: &Engine, session_id: Id, ask: &str, allow: bool, re
     let line = json!({"type": "control_response", "response": {"subtype": "success", "request_id": ask, "response": verdict}});
     answered(engine, session_id, &agent.name, ask, allow, reason);
     Ok(move |engine: Arc<Engine>| {
+        emit_changed(&engine, session_id);
         if let Err(e) = write_line(&agent, &format!("{line}\n")) {
             record(&engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the answer: {e}") });
         }

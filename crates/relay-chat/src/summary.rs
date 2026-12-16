@@ -36,6 +36,27 @@ pub fn summary(name: &str, input: &Value) -> String {
     cut
 }
 
+/// Lines the call adds and takes away, for the tools that change a file: counted on the whole
+/// input, before any of it is cut. An edit's are what differs once the lines its old and new
+/// text share at either end are set aside.
+pub fn lines(name: &str, input: &Value) -> (u32, u32) {
+    let text = |value: &Value, key: &str| value[key].as_str().unwrap_or_default().to_string();
+    let edit = |value: &Value| changed(&text(value, "old_string"), &text(value, "new_string"));
+    match name {
+        "Write" => (input["content"].as_str().map_or(0, |content| content.lines().count() as u32), 0),
+        "Edit" => edit(input),
+        "MultiEdit" => input["edits"].as_array().into_iter().flatten().map(edit).fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1)),
+        _ => (0, 0),
+    }
+}
+
+fn changed(old: &str, new: &str) -> (u32, u32) {
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+    ((new.len() - head - tail) as u32, (old.len() - head - tail) as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::summary;

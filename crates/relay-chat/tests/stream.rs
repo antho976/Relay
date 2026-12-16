@@ -122,3 +122,24 @@ fn nothing_shown_is_lost_wherever_the_engine_stops() {
         assert_eq!(screen(&stored).items, screen(&seen).items);
     }
 }
+
+/// The rows a window draws of the job: its work in stretches, each step in words.
+#[test]
+fn the_job_is_drawn_as_stretches_of_work_between_what_was_said() {
+    let events = recorded();
+    let shown = Screen::of(events.iter().map(|(seq, at, event)| (*seq, at.as_str(), event)));
+    let drawn: Vec<String> = relay_chat::rows(&shown, "/work").iter().map(|row| match row {
+        relay_chat::Row::Work(work) => format!("work: {} [{}]", work.label(), work.steps.iter().map(|s| format!("{} {} {}", s.who, s.label, s.figure).trim().to_string()).collect::<Vec<_>>().join(" | ")),
+        relay_chat::Row::Text { .. } => "text".into(),
+        relay_chat::Row::Ask { title, detail, answer, .. } => format!("ask: {title} {detail} {:?}", answer.as_ref().map(|a| a.0)),
+        relay_chat::Row::User { .. } => "user".into(),
+        relay_chat::Row::Notice { text, .. } => format!("notice: {text}"),
+    }).collect();
+    assert_eq!(drawn, [
+        "work: Edited 1 file, ran 2 commands, started 1 helper [Thought for 1 s | Ran echo one | Ran ls -la | general-purpose Run echo from-helper 1 call | Wrote note.txt +1]",
+        // The recording is the agent's side alone: the answer is the engine's to write.
+        "ask: Write a file note.txt None",
+        "text",
+    ], "{drawn:#?}");
+    assert!(relay_chat::status(&shown, "/work").is_none(), "the turn is over");
+}

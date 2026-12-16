@@ -51,6 +51,11 @@ pub enum ItemKind {
         state: CallState,
         output: Option<String>,
         helper: Option<HelperView>,
+        /// Lines it adds and takes away, for an edit or a write.
+        plus: u32,
+        minus: u32,
+        /// When it answered.
+        done_at: Option<String>,
     },
     Ask { id: String, source: String, tool: Option<String>, call: Option<String>, title: String, input: Value, reason: Option<String>, answer: Option<(bool, Option<String>)> },
     Limit { status: String, kind: String, resets_at: Option<i64> },
@@ -124,7 +129,7 @@ impl Screen {
                     Block::Thinking => ItemKind::Thought { text: String::new(), tokens: 0, ms: None, partial: true },
                     Block::Call { id, name } => ItemKind::Call {
                         id: id.clone(), name: name.clone(), summary: String::new(), input: Value::Null, writing: String::new(),
-                        state: CallState::Writing, output: None, helper: None,
+                        state: CallState::Writing, output: None, helper: None, plus: 0, minus: 0, done_at: None,
                     },
                 }));
             }
@@ -139,7 +144,7 @@ impl Screen {
                         Piece::Thinking => ItemKind::Thought { text: String::new(), tokens: 0, ms: None, partial: true },
                         Piece::Input => ItemKind::Call {
                             id: String::new(), name: String::new(), summary: String::new(), input: Value::Null, writing: String::new(),
-                            state: CallState::Writing, output: None, helper: None,
+                            state: CallState::Writing, output: None, helper: None, plus: 0, minus: 0, done_at: None,
                         },
                     }));
                     seq
@@ -161,14 +166,15 @@ impl Screen {
             }
             Event::Text { parent, text } => self.finish(item(parent, ItemKind::Text { text: text.clone(), partial: false })),
             Event::Thought { parent, text, tokens, ms } => self.finish(item(parent, ItemKind::Thought { text: text.clone(), tokens: *tokens, ms: *ms, partial: false })),
-            Event::Call { parent, id, name, summary, input } => self.finish(item(parent, ItemKind::Call {
+            Event::Call { parent, id, name, summary, input, plus, minus } => self.finish(item(parent, ItemKind::Call {
                 id: id.clone(), name: name.clone(), summary: summary.clone(), input: input.clone(), writing: String::new(),
-                state: CallState::Running, output: None, helper: None,
+                state: CallState::Running, output: None, helper: None, plus: *plus, minus: *minus, done_at: None,
             })),
             Event::Output { id, error, text, .. } => {
-                if let Some(ItemKind::Call { state, output, .. }) = self.call(id) {
+                if let Some(ItemKind::Call { state, output, done_at, .. }) = self.call(id) {
                     *state = if *error { CallState::Failed } else { CallState::Done };
                     *output = Some(text.clone());
+                    *done_at = Some(at.to_string());
                 }
             }
             Event::Helper { id, state, kind, description, tool, tokens, tools, ms } => {
