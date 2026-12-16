@@ -38,4 +38,20 @@ A creature with two arms and two legs can keep a person's bone **names**. Then e
 
 Make him grey first and get the movement liked. Skin comes after. A grey body can be grown from simple muscle shapes round the bones, joined into one surface, with the weights taken from the same shapes.
 
-Not solved here: fat and muscle that swing after a step, a foot that shuffles while he gets up (make it a lifted step), and faces.
+## The floor, on a big body
+
+Checks on joints passed while the creature hovered, knelt 12 cm into the ground and dug his toes in by 14 to 25 cm. [tested] On a body this size every one of those shows.
+
+- **Measure the skin, not the joints.** Skin the mesh in every frame and take the lowest point of each foot, shin, thigh and leaning hand. Ours at rest is 0.2 cm; we now allow 2.5 cm under. Also count the frames in which nothing of him touches the floor: in a walk or a blow that must be 0.
+- **Toes** point into the ground as soon as the heel lifts. Bend the toe bone flat while the ball of the foot is near the floor.
+- **A knee or shin under the floor:** raise the hips by that much, spread over about 13 frames, then solve the feet again so that they stay put.
+- **A foot that drags while he gets up:** stand, one lifted step, stand. Sum up the way each foot slides while it is down; ours went from 74 to 216 cm a move to under 7.
+- **Two steps never overlap.** Pushed back by a hit, both his feet were in the air for 10 frames. Give the steps their moments: one foot, then the other. Pressing the second foot down instead only turns the hover into a slide.
+- **A hand that leans on the floor** is pinned to the point where it lands, from the frame it lands. Pinned earlier, it jumps.
+- **Walks from a model:** count the footsteps of left and right, they must take turns. Kimodo 1.2 gives six contact columns (heel, toe, toe tip, for each foot), not four. Read as four, one foot is planted at the other one's steps and drags along; our takes went from 300 to 7 cm of slide when that was fixed. [tested]
+
+## More moves
+
+The same key poses made a sideways swing, a hit reaction and noticing someone. For noticing: the head comes round first, the body follows, he leans down to look, draws breath, then roars with his arms wide. A person's acted roar puts both hands beside the mouth, and arms this long then hide the face. Walks and charges came from a sentence and kept their own movement. [tested] on pictures and numbers only: nobody has judged these in motion yet.
+
+Not solved here: fat and muscle that swing after a step, and faces.
