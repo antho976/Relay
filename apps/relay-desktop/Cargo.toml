@@ -34,6 +34,10 @@ notify-rust = "4"
 # The chat's terminal: the parser the engine reads a terminal's screen with, and its frames'
 # encoding.
 vt100 = "0.16"
+# One allocator arena for the window (main.rs): the version GPUI already brings.
+libc = "0.2"
+# A design's pictures, decoded for the canvas: the version GPUI already brings.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 base64 = "0.23"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

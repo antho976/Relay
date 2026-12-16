@@ -3,6 +3,7 @@
 //! nothing and asks the engine nothing.
 use crate::agents::Agents;
 use crate::changes::Changes;
+use crate::design::Design;
 use crate::files::Files;
 use crate::icons::icon;
 use crate::link::Link;
@@ -11,11 +12,12 @@ use crate::terminal::{Apart, Own, Terminal, corner};
 use crate::theme::*;
 use gpui::{Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
 use relay_bus::ops::chat::ChatView;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
+    Design,
     Changes,
     Agents,
     Monitor,
@@ -24,7 +26,7 @@ pub enum Tab {
 }
 
 const TABS: &[(Tab, &str, &str)] =
-    &[(Tab::Changes, "Changes", "git-branch"), (Tab::Agents, "Agents", "users"), (Tab::Monitor, "Monitor", "activity"), (Tab::Files, "Files", "folder"), (Tab::Terminal, "Terminal", "terminal")];
+    &[(Tab::Design, "Design", "pen-tool"), (Tab::Changes, "Changes", "git-branch"), (Tab::Agents, "Agents", "users"), (Tab::Monitor, "Monitor", "activity"), (Tab::Files, "Files", "folder"), (Tab::Terminal, "Terminal", "terminal")];
 
 /// A section's name, with what it comes to at the right.
 pub fn heading(label: &'static str, right: impl Into<SharedString>) -> Div {
@@ -56,6 +58,9 @@ pub struct Panel {
     /// terminal to show.
     folder: bool,
     tab: Tab,
+    /// The Design plugin is on for the chat's project: `None` until the engine has said.
+    draws: Option<bool>,
+    design: Option<Entity<Design>>,
     changes: Option<Entity<Changes>>,
     agents: Option<Entity<Agents>>,
     monitor: Option<Entity<Monitor>>,
@@ -68,10 +73,41 @@ pub struct Panel {
 impl Panel {
     pub fn new(link: Arc<Link>, chat: ChatView, project: String, folder: bool, tab: Tab, cx: &mut Context<Self>) -> Self {
         let apart = cx.observe_global::<Apart>(|panel, cx| panel.show(panel.tab, cx));
-        let tab = if folder || matches!(tab, Tab::Agents | Tab::Monitor) { tab } else { Tab::Agents };
-        let mut panel = Panel { link, chat, project, folder, tab, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
+        let tab = if folder || matches!(tab, Tab::Design | Tab::Agents | Tab::Monitor) { tab } else { Tab::Agents };
+        let mut panel = Panel { link, chat, project, folder, tab, draws: None, design: None, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
         panel.show(tab, cx);
+        panel.plugins(cx);
         panel
+    }
+
+    /// Asks whether the Design plugin is on for the chat's project: its tab is there when it is.
+    fn plugins(&mut self, cx: &mut Context<Self>) {
+        let (link, project) = (self.link.clone(), self.chat.project_id);
+        cx.spawn(async move |this, cx| {
+            let listed = cx.background_executor().spawn(async move { link.call("plugin.list", json!({})) }).await;
+            this.update(cx, |panel, cx| {
+                let Ok(listed) = listed else { return };
+                let on = listed["plugins"].as_array().into_iter().flatten()
+                    .any(|plugin| plugin["id"] == "design" && plugin["enabled_in"].as_array().is_some_and(|projects| projects.iter().any(|id| id.as_i64() == Some(project))));
+                panel.draws = Some(on);
+                if !on {
+                    panel.design = None;
+                    if panel.tab == Tab::Design {
+                        panel.show(Tab::Agents, cx);
+                    }
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// Whether `tab` is one this chat has.
+    fn has(&self, tab: Tab) -> bool {
+        match tab {
+            Tab::Design => self.draws == Some(true),
+            Tab::Agents | Tab::Monitor => true,
+            _ => self.folder,
+        }
     }
 
     pub fn tab(&self) -> Tab {
@@ -97,6 +133,12 @@ impl Panel {
     fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
         match tab {
+            Tab::Design => {
+                if self.design.is_none() {
+                    let (link, chat) = (self.link.clone(), self.chat.clone());
+                    self.design = Some(cx.new(|cx| Design::new(link, &chat, cx)));
+                }
+            }
             Tab::Changes => {
                 if self.changes.is_none() {
                     let (link, chat) = (self.link.clone(), self.chat.clone());
@@ -134,6 +176,15 @@ impl Panel {
     /// The engine said something changed: the tabs it concerns read again, the one in view
     /// now and the others when they are next shown.
     pub fn told(&mut self, event: &str, payload: &Value, cx: &mut Context<Self>) {
+        if event == "plugin.changed" {
+            return self.plugins(cx);
+        }
+        if matches!(event, "design.changed" | "design.deleted") {
+            if payload["project_id"].as_i64() == Some(self.chat.project_id) && let Some(design) = &self.design {
+                design.update(cx, |design, cx| design.changed(payload, cx));
+            }
+            return;
+        }
         // A chat's turn began or ended, or a session said what it does or holds.
         if matches!(event, "chat.changed" | "session.changed") {
             if event == "session.changed" && let Some(terminal) = &self.terminal {
@@ -175,7 +226,7 @@ fn tab_key(id: usize, label: &'static str, glyph: &'static str, on: bool) -> Sta
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut strip = div().w_full().h(px(44.)).flex_none().flex().items_center().gap(px(2.)).px(px(8.));
-        for (nth, (tab, label, glyph)) in TABS.iter().enumerate().filter(|(_, (tab, ..))| self.folder || matches!(tab, Tab::Agents | Tab::Monitor)) {
+        for (nth, (tab, label, glyph)) in TABS.iter().enumerate().filter(|(_, (tab, ..))| self.has(*tab)) {
             let tab = *tab;
             strip = strip.child(tab_key(nth, label, glyph, self.tab == tab).on_click(cx.listener(move |panel, _, window, cx| {
                 panel.show(tab, cx);
@@ -195,6 +246,7 @@ impl Render for Panel {
             })));
         }
         let body = match self.tab {
+            Tab::Design => self.design.clone().map(|design| design.into_any_element()),
             Tab::Changes => self.changes.clone().map(|changes| changes.into_any_element()),
             Tab::Agents => self.agents.clone().map(|agents| agents.into_any_element()),
             Tab::Monitor => self.monitor.clone().map(|monitor| monitor.into_any_element()),

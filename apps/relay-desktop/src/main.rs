@@ -2,10 +2,12 @@
 //!
 //! It links no engine code. The engine is the one Relay runs; this talks to its socket (`link`)
 //! and draws what `relay_chat` says a chat shows.
+mod canvas;
 mod changes;
 mod chart;
 mod agents;
 mod chat;
+mod design;
 mod files;
 mod icons;
 mod kinds;
@@ -25,6 +27,15 @@ use gpui::{App, Bounds, WindowBounds, WindowDecorations, WindowOptions, prelude:
 use std::borrow::Cow;
 
 fn main() {
+    // glibc gives every thread that allocates an arena of its own and keeps what is freed in it.
+    // An answer parsed on a background thread (a 2,173-layer design is some megabytes of JSON)
+    // then stays held on each thread that ever parsed one: 150 MiB became 248 after fifteen
+    // reads, and closing the panel gave none back. With one arena it levels at 165 and goes back
+    // to 140 (docs/perf/V5-DESIGN-2026-12-16.md). Before any other thread exists.
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 1);
+    }
     gpui_platform::application().with_assets(icons::Assets).run(|cx: &mut App| {
         // The faces the design is drawn in, carried so the window reads the same on any machine.
         let _ = cx.text_system().add_fonts(vec![

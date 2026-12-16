@@ -71,7 +71,7 @@ fn took(since: &str, until: Option<&str>) -> Option<u64> {
 pub fn model_name(model: &str) -> String {
     let name = model.strip_prefix("claude-").unwrap_or(model);
     let (family, version) = name.split_once('-').unwrap_or((name, ""));
-    let version: Vec<&str> = version.split('-').filter(|part| part.len() <= 2 && part.chars().all(|c| c.is_ascii_digit())).collect();
+    let version: Vec<&str> = version.split('-').filter(|part| (1..=2).contains(&part.len()) && part.chars().all(|c| c.is_ascii_digit())).collect();
     let mut family = family.to_string();
     if let Some(first) = family.get_mut(0..1) {
         first.make_ascii_uppercase();
@@ -279,10 +279,13 @@ impl Pane {
         let row = ix.checked_sub(1).and_then(|at| self.rows.get(at)).cloned();
         let body: AnyElement = match &row {
             None => self.head(cx).into_any_element(),
-            Some(Row::User { text, from, .. }) => match from {
-                relay_chat::Who::Person => div().w_full().flex().justify_end().child(
-                    div().max_w(relative(0.82)).px(px(14.)).py(px(9.)).rounded(px(14.)).bg(rgb(CONTROL)).text_color(rgb(INK)).child(SharedString::from(text.clone())),
-                ).into_any_element(),
+            Some(Row::User { text, from, about, .. }) => match from {
+                // What the words are about, when they were written on a design: over them, small.
+                relay_chat::Who::Person => div().w_full().flex().flex_col().items_end().gap(px(4.))
+                    .children(about.clone().map(|about| div().max_w(relative(0.82)).pr(px(4.)).flex().items_center().gap(px(6.)).text_size(px(12.)).text_color(rgb(INK3))
+                        .child(icon("pen-tool", 12, INK3)).child(div().min_w_0().truncate().child(SharedString::from(about)))))
+                    .child(div().max_w(relative(0.82)).px(px(14.)).py(px(9.)).rounded(px(14.)).bg(rgb(CONTROL)).text_color(rgb(INK)).child(SharedString::from(text.clone())))
+                    .into_any_element(),
                 // Relay's own words to the agent: mail it handed over, a wake.
                 relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(format!("Relay told it: {text}"))).into_any_element(),
             },

@@ -205,7 +205,7 @@ def main():
         with socket.socket(socket.AF_UNIX) as link:
             link.connect(str(Path(state()["stage_runtime"]) / "relay-v4" / "test.sock"))
             # An id of its own each time: the engine refuses one it has seen with other words.
-            link.sendall((json.dumps({"v": 1, "id": str(__import__("uuid").uuid4()), "actor": "user", "op": args[0], "payload": json.loads(args[1]) if len(args) > 1 else {}}) + "\n").encode())
+            link.sendall((json.dumps({"v": 1, "id": str(__import__("uuid").uuid4()), "actor": "user", "op": args[0], "payload": json.loads(sys.stdin.read() if args[1] == "-" else args[1]) if len(args) > 1 else {}}) + "\n").encode())
             print(link.makefile().readline().strip())
     elif what == "stat":
         stat()

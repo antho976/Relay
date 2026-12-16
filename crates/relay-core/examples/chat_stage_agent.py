@@ -3,8 +3,9 @@
 
 It writes the lines Claude Code 2.1.348 writes with `--output-format stream-json`, at the pace of
 a real job: thinking, words a few at a time, calls that take a while, one that fails, a helper,
-and a write it asks about first. A message with "short" in it gets two sentences. An interrupt
-ends the turn. Nothing here runs a command or touches a file.
+and a write it asks about first. A message with "short" in it gets two sentences, one with
+"draw" a design drawn through the chat's own tool, written at the pace a model writes. An
+interrupt ends the turn. Nothing here runs a command or touches a file.
 """
 import json, queue, sys, threading, time, uuid
 
@@ -82,13 +83,17 @@ def text(words, pace=0.035):
     stream({"type": "content_block_stop", "index": 0})
 
 
-def call(name, given, answer, took=0.4, error=False, parent=None, ask=None):
+def call(name, given, answer, took=0.4, error=False, parent=None, ask=None, pace=0):
+    """One tool call. `answer` may be a function, run once the call is written: it gives the
+    answer and whether it failed. `pace` is how many characters of the input come a second."""
     serial[0] += 1
     ident = "toolu_stage%04d" % serial[0]
     stream({"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": ident, "name": name, "input": {}}}, parent)
     whole = json.dumps(given)
     for at in range(0, len(whole), 24):
         stream({"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": whole[at:at + 24]}}, parent)
+        if pace:
+            wait(24 / pace)
     message({"type": "tool_use", "id": ident, "name": name, "input": given}, parent)
     stream({"type": "content_block_stop", "index": 1}, parent)
     if ask:
@@ -106,6 +111,8 @@ def call(name, given, answer, took=0.4, error=False, parent=None, ask=None):
                 if not allowed:
                     answer, error = "The person said no.", True
                 break
+    if callable(answer):
+        answer, error = answer()
     wait(took)
     say({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": ident, "type": "tool_result", "content": answer, "is_error": error}]},
          "parent_tool_use_id": parent, "session_id": SID})
@@ -240,6 +247,57 @@ At this rate the account ends the spring lower, if nothing else changes:
 """
 
 
+SHAPES = """<col id=shapes name="What the canvas draws" w=760 fill=#101012 pad=32 gap=24 color=#EDEDED>
+ <text font=Sora size=28 weight=600>What the canvas draws</text>
+ <text w=fill color=#A8A8A8 size=15>Words that <b>wrap</b> at the column's width, with a <span color=#D97757>run of another colour</span>, an <u>underline</u> and a <s>strike</s>.</text>
+ <row gap=16 items=center>
+  <rect w=96 h=64 r=12 gradient="linear 135 #4C9DFF #A178FF" shadow="0 8 24 #000000A0"/>
+  <ellipse w=64 h=64 fill=#3FCF8E/>
+  <ellipse w=96 h=56 fill=#E5B454 stroke=#FFFFFF sw=2/>
+  <frame w=64 h=64>
+   <ellipse w=64 h=64 fill=#FFFFFF1F arc="0 360 0.8"/>
+   <ellipse w=64 h=64 fill=#D97757 arc="0 252 0.8 round"/>
+  </frame>
+  <polygon w=64 h=64 sides=6 fill=#6CB6FF color=#101012>6</polygon>
+  <star w=64 h=64 fill=#E5B454/>
+  <rect w=52 h=52 fill=#F0666A rotation=20 r=8/>
+  <rect w=64 h=64 r=12 fill=#FFFFFF opacity=0.35/>
+ </row>
+ <row gap=16 items=center>
+  <rect id=shapes-from w=120 h=48 r=10 fill=#1C1C1C stroke=#FFFFFF24>Start</rect>
+  <frame w=96 h=1/>
+  <rect id=shapes-to w=120 h=48 r=10 fill=#1C1C1C stroke=#FFFFFF66 dash="6 4">Dashed</rect>
+  <sticky w=170 h=90>A note beside it</sticky>
+ </row>
+ <line absolute from=shapes-from to=shapes-to arrow_end stroke=#A8A8A8/>
+ <row gap=24 items=center>
+  <line points="0,0 180,0" stroke=#6CB6FF sw=3 arrow_end arrow_start/>
+  <line points="0,40 40,4 80,40 120,12 160,40 160,60 0,60" closed smooth fill=#3FCF8E33 stroke=#3FCF8E/>
+  <icon icon=home/>
+  <icon icon=settings size=32 stroke=#D97757/>
+  <icon icon=git-branch size=40 sw=1.5 stroke=#6CB6FF/>
+  <text font="Geist Mono" size=12 color=#8E8E8E case=upper>12 of 40 layers</text>
+ </row>
+ <frame w=fill h=220 pad=16 r=12 fill=#171717 stroke=#FFFFFF12 chart='{"kind":"bar","labels":["Mon","Tue","Wed","Thu","Fri"],"series":[{"name":"Spent","values":[42,38,51,61,24]}],"prefix":"$","values":true}'/>
+</col>"""
+
+ROW = """<row id=shapes-more name="A second artboard" w=420 fill=#F4F1EA pad=24 gap=12 items=center color=#141414>
+ <ellipse w=40 h=40 fill=#D97757/>
+ <col gap=2><text weight=600>Drawn after the first</text><text size=13 color=#6B6B6B>The tab goes to what was drawn last.</text></col>
+</row>"""
+
+
+def draw(words):
+    """Draws a design the way a real agent does: the call's markup comes a piece at a time, then
+    the chat's own tool draws it. A second message draws another artboard on the same design."""
+    listed, failed = tool("design.list", {})
+    mine = [] if failed else [d for d in json.loads(listed).get("designs", []) if d.get("title") == "Shapes"]
+    given = {"design_id": mine[0]["id"], "markup": ROW, "look": False} if mine else {"title": "Shapes", "markup": SHAPES, "look": False}
+    text("I'll draw it.")
+    call("mcp__relay__design_draw", given, lambda: tool("design.draw", given), 0.2, pace=30 if "slow" in words else 900)
+    text("It is on the canvas beside this chat.")
+
+
 def local(words):
     """A model on this PC: it looks the person's money up and proposes what it may not change."""
     if "delete" in words or "twice" in words:
@@ -269,6 +327,8 @@ def turn(words, root):
             text(CHARTS, 0.01)
         elif "money" in words.lower() or "metro" in words.lower():
             data(words)
+        elif "draw" in words.lower():
+            draw(words)
         elif "short" in words:
             text("Two sentences, as asked. Nothing was changed.")
         else:

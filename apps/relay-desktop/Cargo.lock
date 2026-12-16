@@ -4841,6 +4841,8 @@ dependencies = [
  "gpui",
  "gpui-component",
  "gpui_platform",
+ "image",
+ "libc",
  "notify-rust",
  "relay-bus",
  "relay-chat",

@@ -23,7 +23,7 @@ const BAR: f32 = 40.;
 /// What the engine is asked to tell this window about.
 const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged",
     "rule.changed", "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed", "notes.changed", "notes.deleted",
-    "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed"];
+    "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed", "design.changed", "design.deleted"];
 /// The least a chat and the panel beside it are each drawn in.
 const NARROWEST: f32 = 380.;
 
@@ -193,7 +193,7 @@ impl Shell {
                 self.down = Some("Relay's engine stopped".into());
                 continue;
             };
-            if matches!(ev.as_str(), "chat.changed" | "session.changed" | "file.changed" | "git.changed")
+            if matches!(ev.as_str(), "chat.changed" | "session.changed" | "file.changed" | "git.changed" | "design.changed" | "design.deleted" | "plugin.changed")
                 && let Some(panel) = &self.panel
             {
                 panel.update(cx, |panel, cx| panel.told(&ev, &payload, cx));

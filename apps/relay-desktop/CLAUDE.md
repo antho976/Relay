@@ -17,6 +17,8 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/files.rs` | Files: the folder as a tree, files opened to read. Read only. |
 | `src/agents.rs` | Agents: the chat's agent and helpers (`chat.tally`), the plan it keeps (`chat.plan.get`, read only), and who else works in the project (`session.peers`). |
 | `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
+| `src/design.rs` | Design: the design the chat draws (`design.list`, `design.get` a page at a time), there when the Design plugin is on for the project. It opens on the first artboard and goes to what the chat's agent drew last (`design.changed`); drag, wheel, `+` `-` `0`, a double click for an artboard. A picked layer is what the field under the canvas tells the agent to change (`chat.write` with `about`). |
+| `src/canvas.rs` | A design's page painted: boxes as quads, shapes, lines and icons as paths, words shaped by the window's fonts, which also measure them for the shared layout (`relay_client::design`). Its head lists what it paints short of v4's canvas. |
 | `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
 | `src/rules.rs` | Skills and rules: the person's rules (`rule.*`) switched, written and deleted; skills and plugins switched for a project. A page in the chat's place, made when shown. |
 | `src/notes.rs` | Notes: lists of things to fix with their pictures, stored as the Markdown v4 writes (`relay_chat::note`), handed to a chat as its plan (`notes.hand`) and ticked as the plan is (`notes.hands`). A page in the chat's place; what is typed is stored 0.7 s after the last key and when the page is left. |
@@ -60,14 +62,16 @@ python3 apps/relay-desktop/scripts/stage.py shot <a folder on disk>/home.png
 python3 apps/relay-desktop/scripts/stage.py click 120 125            # also: drag, type, key, stat
 python3 apps/relay-desktop/scripts/stage.py drag 1585 600 0 -500     # from a point, by a distance
 python3 apps/relay-desktop/scripts/stage.py key ctrl+shift+v         # keys held together
-python3 apps/relay-desktop/scripts/stage.py ask session.list '{"project_id":1}'   # the stage's engine
+python3 apps/relay-desktop/scripts/stage.py ask session.list '{"project_id":1}'   # the stage's engine (`-` reads the payload from stdin)
 python3 apps/relay-desktop/scripts/stage.py down
 ```
 
 The stage's ledger has two months of spending, and its stand-in agent answers by a word of the
 message: "chart" with five charts, "money" or "metro" with a `data` call through the chat's own
-`relay mcp`, "short" with two sentences; in a chat on the model of this PC, "delete" proposes a
-change.
+`relay mcp`, "short" with two sentences, "draw" with a design drawn through the chat's own `design.draw`
+(a second "draw" adds an artboard; "draw slow" writes the call at 30 characters a second); in a
+chat on the model of this PC, "delete" proposes a change. The Design plugin is on in the
+stage's first project.
 
 `up --rows FILE.sql` runs SQL on the stage's main store before the chats are made, for what no op
 can make there (a rendered video for the Library); the engine holds that store alone, so nothing
@@ -95,13 +99,17 @@ within 1 s; a 2,000-message chat scrolled without a late frame. Readings are in
 `docs/perf/V5-WINDOW-2026-12-15.md`; add to it in the same form when a step changes the window.
 Do not time anything while the owner plays (`machine.turns` says `playing`).
 
-Four things that cost a bar, or would, so they do not come back:
+Five things that cost a bar, or would, so they do not come back:
 
 - A timer that never ends. The caret stands still after 8 s without typing; the clock in the
   status line runs only while a turn does. Nothing else may tick at rest.
 - The whole list told about one changed row. `Pane::changed` splices only the rows that differ,
   at either end.
 - A request on the window's thread. Every `Link::call` runs on the background executor.
+- Memory the allocator keeps. glibc gives each thread an arena and keeps what is freed in it,
+  so a big answer parsed on a background thread stayed held on every thread that parsed one:
+  `main` sets one arena, and the Design tab gives freed pages back (`malloc_trim`) when a read
+  is replaced and when it goes.
 - A tab that works while nobody looks. A panel tab reads again from its own `render`, so one that
   is not drawn asks nothing; the engine says when a folder changed (`file.changed`). Only Monitor
   reads on a clock, every 5 s while it is the tab in view, and Agents while its chat's turn runs.
