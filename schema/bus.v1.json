@@ -35114,7 +35114,7 @@
         },
         "markup": {
           "type": "string",
-          "description": "Nested tags, one per node: `<col id=login w=390 h=844 fill=#fff gap=16 pad=\"72 24\">` holding\n`<text size=30 weight=700>Welcome back</text>`. The tag is the kind (frame, also row and\ncol for a frame laid out; group, rect, ellipse, line, text, sticky, path, image, polygon,\nicon, page), an attribute a field, and what a tag holds is inside it. A tag with an `id`\nthe design has changes that node; `<del id>`, `<move id into>`, `<copy id as>`,\n`<color name=#hex>` and `<style name …>` are the other edits.",
+          "description": "Nested tags, one per node: `<col id=login w=390 h=844 fill=#fff gap=16 pad=\"72 24\">` holding\n`<text size=30 weight=700>Welcome back</text>`. The tag is the kind (frame, also row and\ncol for a frame laid out; group, rect, ellipse, line, text, sticky, path, image, polygon,\nicon, page), an attribute a field, and what a tag holds is inside it. A tag with an `id`\nthe design has changes that node; `<del id>`, `<move id into>`, `<copy id as>`,\n`<color name=#hex>` and `<style name …>` are the other edits. What is drawn more than\nonce is named once, `<part name=nav-row icon=file label=\"\">` holding one node that says\n`{icon}` and `{label}` where they go, and placed with `<nav-row icon=home label=Home/>`;\nthe design keeps its parts for later calls.",
           "minLength": 1,
           "maxLength": 524288
         },
@@ -35170,6 +35170,13 @@
             "null"
           ],
           "format": "int64"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The parts this markup named, which the design now keeps."
         },
         "warnings": {
           "type": "array",
@@ -35249,6 +35256,13 @@
           "additionalProperties": {
             "$ref": "#/$defs/DesignStyle"
           }
+        },
+        "parts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The parts the design keeps, each as the `<part>` that named it. Left out when only\nsome nodes were asked for."
         }
       },
       "required": [

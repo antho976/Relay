@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 44;
+pub const SCHEMA_VERSION: i64 = 45;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -682,6 +682,11 @@ pub const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX note_hands_note ON note_hands(note_id);
     CREATE INDEX note_hands_session ON note_hands(session_id);
+    "#,
+    // v45 — v5: a design's parts (`relay_bus::design::parts`): markup it names once and places
+    // with one tag. A JSON object, each name with its `<part>` as written.
+    r#"
+    ALTER TABLE designs ADD COLUMN parts TEXT NOT NULL DEFAULT '{}';
     "#,
 ];
 

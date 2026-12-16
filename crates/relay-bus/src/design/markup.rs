@@ -277,7 +277,7 @@ pub struct Edits {
 }
 
 /// The kinds whose words are their own (a text, a note, a shape's label).
-fn holds_words(kind: NodeKind) -> bool {
+pub(super) fn holds_words(kind: NodeKind) -> bool {
     matches!(kind, NodeKind::Text | NodeKind::Sticky | NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon)
 }
 
@@ -286,7 +286,7 @@ const INHERITED: &[&str] = &["color", "font", "font_size", "font_weight", "line_
 
 /// The node a tag is, with what the tag says beyond its kind (`<row>` is a frame laid out in a
 /// row). Kinds by their names, then the names agents use for them (`hints::KIND_HINTS`).
-fn kind_of(tag: &str) -> Option<(NodeKind, &'static [(&'static str, &'static str)])> {
+pub(super) fn kind_of(tag: &str) -> Option<(NodeKind, &'static [(&'static str, &'static str)])> {
     let preset: &[(&str, &str)] = match tag {
         "row" => &[("layout", "row")],
         "col" | "column" | "stack" => &[("layout", "column")],
@@ -310,6 +310,18 @@ fn kind_of(tag: &str) -> Option<(NodeKind, &'static [(&'static str, &'static str
         }
     })?;
     Some((kind, preset))
+}
+
+/// A tag markup itself has: a kind, or one of the names written for one. The other names taken
+/// for a kind (`button`, `card`: `hints::KIND_HINTS`) are free for a part.
+pub(super) fn core(tag: &str) -> bool {
+    NodeKind::ALL.into_iter().any(|kind| kind.name() == tag)
+        || matches!(tag, "row" | "col" | "column" | "stack" | "div" | "p" | "h1" | "h2" | "h3" | "h4" | "b" | "strong" | "i" | "em" | "span" | "triangle" | "diamond" | "hexagon" | "star" | "arrow")
+}
+
+/// The field an attribute sets, whichever of its names it was written with.
+pub(super) fn field(key: &str) -> String {
+    field_of(&snake(key)).to_string()
 }
 
 /// A name as a field's: `fontSize` and `font-size` are `font_size`.
@@ -758,7 +770,7 @@ impl Writer<'_> {
 }
 
 /// A value as an attribute's: bare where a tag can be read without quotes around it.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     let bare = !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || "_#$.%:-".contains(c)) && !matches!(text, "true" | "false" | "null") && number(text).is_none();
     if bare {
         return text.to_string();

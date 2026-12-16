@@ -1221,8 +1221,8 @@ to the parent; siblings paint in order, the last on top.
 | `design.delete` / `design.restore` | mutation · always · inverse | `{ design_id }` → `{}` / `Design` — soft (§5.4): the retention pass purges a deleted design past `undo.grace_days`. Any change to a deleted design is `conflict` / `design.deleted` |
 | `design.purge` | mutation · always · user_only | `{ design_id }` → `{}` — a deleted one only (`conflict` / `design.not_deleted`), nodes and all; emits `design.deleted` |
 | `design.apply` | mutation · always · inverse | `{ design_id, ops: DesignNodeOp[], base_rev?, lenient?, reply?, expect? }` → `ApplyOut`: short (`rev`, `prev_rev`, `ids`, `removed_count`, `audit_id`, `skipped`, `warnings`, `copied`, `rebased`, and for an agent `contrast`), or with `reply: "full"` also `design`, `nodes`, `removed`, `inverse`, `expect`, `colors`, `styles`, `reread` — below |
-| `design.draw` | mutation · always · inverse | `{ design_id?, project_id?, title?, page?, markup, base_rev? }` → `{ design_id, rev, prev_rev, ids, added, changed, audit_id, warnings? }` — the design written as markup, below. Without `design_id` it makes the design in `project_id` first, and its undo takes the design |
-| `design.read` | query · unlocked | `{ design_id, page?, nodes? }` → `{ design_id, title, rev, markup, colors?, styles? }` — what `design.get` answers, as the markup `design.draw` takes, every tag with its id |
+| `design.draw` | mutation · always · inverse | `{ design_id?, project_id?, title?, page?, markup, base_rev? }` → `{ design_id, rev, prev_rev, ids, added, changed, audit_id, parts?, warnings? }` — the design written as markup, below. Without `design_id` it makes the design in `project_id` first, and its undo takes the design |
+| `design.read` | query · unlocked | `{ design_id, page?, nodes? }` → `{ design_id, title, rev, markup, colors?, styles?, parts? }` — what `design.get` answers, as the markup `design.draw` takes, every tag with its id; `parts` (the design's, each as its `<part>`) with a whole design or a page |
 | `design.asset.add` | mutation · always | `{ design_id, path? \| bytes_b64? }` → `{ src, path, w, h }` — a PNG, JPEG, GIF, WebP or SVG, by its bytes (`invalid` / `design.asset` for anything else); an absolute `path` up to 20 MiB or `bytes_b64` up to 1 MiB. Stored once by content in `design-assets/` beside the store as `<32 hex of SHA-256>.<ext>`, the `src` an image node names; `w`/`h` its natural size (an SVG's `width`/`height` in px, else its `viewBox`, else 300×150). Staged: the file work runs unlocked. Emits no event: it changes no row a query shows (§3.3) |
 | `design.icon.save` | mutation · always · inverse | `{ name, path? \| svg?, keywords?, replace? }` → `{ icon: SavedIcon, replaced, warnings? }` — saves an outline icon to Relay's icon set (global, table `design_icons`, v31), for every project's designs: `path` is SVG path data on the 24-unit grid (at most 8,000 characters, 2,000 commands), stored in a plain form every painter reads; `svg` is an outline SVG whose path, line, polyline, polygon, circle, ellipse and rect shapes are joined and fitted from its viewBox onto the grid (a `transform`, `<use>` or text is refused; one with no stroke anywhere is saved with a warning that it looks filled). A built-in name is `invalid`; a saved one is `conflict` / `design.icon_exists` unless `replace`. The undo deletes it, or puts back the one it replaced |
 | `design.icon.list` | query · unlocked | `{ query? }` → `{ built_in: string[], saved: SavedIcon[] }` — Relay's own icons and the saved ones (`name`, `path`, `keywords`, `updated_by`, `updated_at`), by name or keyword |
@@ -1276,10 +1276,37 @@ tag holds is inside it.
 - **Place:** what is outermost goes on `page` (default the first). A frame there with no `x` or
   `y` is put 80 px right of what the page holds, the next beside it.
 
+- **Parts** (`relay_bus::design::parts`; `designs.parts`, v45): what is drawn more than once is
+  named once and placed with one tag.
+
+  ```text
+  <part name=nav-row icon=file label="">
+    <row w=fill h=32 pad="0 10" gap=8 items=center r=8>
+      <icon icon={icon} size=16/><text id=label size=13>{label}</text><slot/>
+    </row>
+  </part>
+  <nav-row id=library icon=layers label=Library fill=$selected/>
+  ```
+
+  A part holds one node. Its attributes besides `name` are what a use may say, each with what
+  holds when the use does not; `{icon}` in the part is that value. Whatever else the use says
+  is said of the part's node (its place, a fill), and what the use holds goes where `<slot/>`
+  is, or last. A use with an `id` gives every node it makes an id that follows from it
+  (`library.1`, and `library-label` for the one the part calls `label`), so the same use sent
+  again changes those nodes. The design keeps its parts for later calls (at most 128, 128 KiB;
+  `design.too_large` past that) and a copy of it keeps them; named again, a part is another
+  from then on, and one that holds nothing (`<part name=nav-row/>`) is taken away. What a use
+  drew are plain nodes: changing a part changes nothing already drawn, and an undo of the
+  draw leaves the part named. A part takes any name of small letters, digits, `-` and `_`
+  that is not a tag of markup itself (`button` and `card` are free; `row` and `text` are not).
+  Parts may place parts, twelve deep.
+
 `design.read` writes a design the same way, and what it writes draws the same nodes
 (`markup::write`, held by tests on both sides). On design 55's three pages (3,918 nodes) the
-markup is 49% of the bytes of the edit list that adds the same nodes, and 42% with ids only
-where something is inside, as an agent draws: `cargo run -p relay-bus --example markup_size`.
+markup is 49% of the bytes of the edit list that adds the same nodes, 42% with ids only where
+something is inside, as an agent draws, and 21% with each build of three nodes or more that is
+drawn twice named as a part: `cargo run -p relay-bus --example markup_size`
+(`docs/perf/V5-DESIGN-2026-12-16.md`).
 
 `design.apply` runs 1–2,000 `add` / `update` / `move` / `delete` / `copy` / `color` / `style` /
 `delete_style` edits in order inside the request's transaction, all or none, then bumps `rev`. A

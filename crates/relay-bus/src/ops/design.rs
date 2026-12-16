@@ -275,7 +275,10 @@ payload!(#[schemars(rename = "DesignDrawIn")] DrawIn {
     /// col for a frame laid out; group, rect, ellipse, line, text, sticky, path, image, polygon,
     /// icon, page), an attribute a field, and what a tag holds is inside it. A tag with an `id`
     /// the design has changes that node; `<del id>`, `<move id into>`, `<copy id as>`,
-    /// `<color name=#hex>` and `<style name …>` are the other edits.
+    /// `<color name=#hex>` and `<style name …>` are the other edits. What is drawn more than
+    /// once is named once, `<part name=nav-row icon=file label="">` holding one node that says
+    /// `{icon}` and `{label}` where they go, and placed with `<nav-row icon=home label=Home/>`;
+    /// the design keeps its parts for later calls.
     #[schemars(length(min = 1, max = MAX_MARKUP))]
     pub markup: String,
     /// Refuse (`design.stale`) when a node the markup changes was changed after this rev.
@@ -292,6 +295,9 @@ result!(#[schemars(rename = "DesignDrawOut")] DrawOut {
     pub changed: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit_id: Option<Id>,
+    /// The parts this markup named, which the design now keeps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
     /// What was put right or left out on the way, each with its line.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
@@ -318,6 +324,10 @@ result!(#[schemars(rename = "DesignReadOut")] ReadOut {
     pub colors: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub styles: BTreeMap<String, Style>,
+    /// The parts the design keeps, each as the `<part>` that named it. Left out when only
+    /// some nodes were asked for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parts: BTreeMap<String, String>,
 });
 op!(Read, "design.read", ReadIn => ReadOut,
     OpMeta::query(Scope::Project, 12, "A design as the markup design.draw takes, about half the size of design.get's nodes: all of it, one page, or some nodes with what is inside them"));

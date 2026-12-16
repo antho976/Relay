@@ -12,14 +12,14 @@ use super::{create, kind_of, live_design};
 use crate::engine::{Ctx, Engine, IntoBus};
 use crate::handlers::notes::assert_actor_project;
 use relay_bus::design::markup::{self, El, Part};
-use relay_bus::design::{explain, NodeKind, NodeOp};
+use relay_bus::design::{explain, parts, NodeKind, NodeOp};
 use relay_bus::error::BusError;
 use relay_bus::ops::design::{ApplyIn, Draw, DrawOut, GetIn, Read, ReadOut, Reply};
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// Between one screen and the next put beside it.
 const BESIDE: f64 = 80.;
@@ -53,6 +53,12 @@ fn given(els: &[El], ids: &mut HashSet<String>) {
     }
 }
 
+/// The parts a design keeps, each name with its `<part>` as written.
+fn kept(conn: &rusqlite::Connection, design: i64) -> rusqlite::Result<BTreeMap<String, String>> {
+    let stored: String = conn.prepare_cached("SELECT parts FROM designs WHERE id = ?1")?.query_row([design], |r| r.get(0))?;
+    Ok(serde_json::from_str(&stored).unwrap_or_default())
+}
+
 pub(super) fn register(e: &mut Engine) {
     e.register::<Draw>(|ctx: &mut Ctx, p| {
         let made = p.design_id.is_none();
@@ -63,6 +69,34 @@ pub(super) fn register(e: &mut Engine) {
         };
         assert_actor_project(ctx, design.project_id)?;
         let read = markup::read(&p.markup, false);
+        // The parts it names are taken out and kept, and the uses of a part, one named here or
+        // one the design keeps, become the part's own markup.
+        let mut parts = kept(ctx.tx(), design.id).bus()?;
+        let placed = parts::place(read.els, &|name| parts.get(name).cloned()).map_err(|why| BusError::invalid("design.markup", why))?;
+        let named: Vec<String> = placed.named.iter().map(|(name, _)| name.clone()).collect();
+        for (name, part) in placed.named {
+            match part {
+                Some(part) => drop(parts.insert(name, part)),
+                None => drop(parts.remove(&name)),
+            }
+        }
+        let size: usize = parts.iter().map(|(name, part)| name.len() + part.len()).sum();
+        if parts.len() > parts::MAX_PARTS || size > parts::MAX_BYTES {
+            return Err(BusError::invalid("design.too_large", format!(
+                "a design keeps at most {} parts and {} KiB of them; this would make {} and {} KiB. Take one away with <part name=…/>",
+                parts::MAX_PARTS, parts::MAX_BYTES / 1024, parts.len(), size.div_ceil(1024),
+            )));
+        }
+        if !named.is_empty() {
+            let stored = serde_json::to_string(&parts).map_err(|why| BusError::internal(format!("design {}: its parts do not write: {why}", design.id)))?;
+            ctx.tx().prepare_cached("UPDATE designs SET parts = ?2 WHERE id = ?1").bus()?.execute(params![design.id, stored]).bus()?;
+        }
+        let read = markup::Read { els: placed.els, warnings: read.warnings.into_iter().chain(placed.warnings).collect() };
+        if read.els.is_empty() && !named.is_empty() {
+            // Parts alone: kept for the markup that will place them, with nothing drawn yet.
+            let rev: i64 = ctx.tx().prepare_cached("SELECT rev FROM designs WHERE id = ?1").bus()?.query_row([design.id], |r| r.get(0)).bus()?;
+            return Ok(DrawOut { design_id: design.id, rev, prev_rev: rev, ids: Vec::new(), added: 0, changed: 0, audit_id: None, parts: named, warnings: read.warnings });
+        }
         let (page, next_node, mut edits) = {
             let tx = ctx.tx();
             let pages: Vec<(String, Option<String>)> = tx.prepare_cached("SELECT node_id, body FROM design_nodes WHERE design_id = ?1 AND kind = 'page' ORDER BY ord").bus()?
@@ -140,12 +174,14 @@ pub(super) fn register(e: &mut Engine) {
         let mut warnings = read.warnings;
         warnings.extend(edits.warnings);
         warnings.extend(applied.warnings);
-        Ok(DrawOut { design_id: design.id, rev: applied.rev, prev_rev: applied.prev_rev, ids: edits.outer, added, changed, audit_id: applied.audit_id, warnings })
+        Ok(DrawOut { design_id: design.id, rev: applied.rev, prev_rev: applied.prev_rev, ids: edits.outer, added, changed, audit_id: applied.audit_id, parts: named, warnings })
     });
     e.register_unlocked::<Read>(|ctx, p| {
+        let whole = p.nodes.is_none();
         let got = get(ctx, GetIn { design_id: p.design_id, page: p.page, pages_only: None, nodes: p.nodes, since_rev: None })?;
+        let parts = if whole { ctx.read(|conn| kept(conn, got.design.id).bus())? } else { BTreeMap::new() };
         let nodes = serde_json::to_value(&got).map_err(|why| BusError::internal(format!("design {}: its nodes do not write: {why}", p.design_id)))?;
         let markup = markup::write(nodes["nodes"].as_array().map(Vec::as_slice).unwrap_or_default());
-        Ok(ReadOut { design_id: got.design.id, title: got.design.title, rev: got.design.rev, markup, colors: got.colors, styles: got.styles })
+        Ok(ReadOut { design_id: got.design.id, title: got.design.title, rev: got.design.rev, markup, colors: got.colors, styles: got.styles, parts })
     });
 }

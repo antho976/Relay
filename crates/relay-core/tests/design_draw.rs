@@ -118,3 +118,48 @@ fn a_design_read_as_markup_draws_the_same_design() {
     let copy = ok(&e, "design.draw", json!({"project_id": 1, "markup": format!("<color ink=#141414/><style name=title size=30 weight=700 color=$ink/>{part}")}))["design_id"].as_i64().unwrap();
     assert_eq!(nodes(&e, copy), nodes(&e, design));
 }
+
+const NAV: &str = r##"<part name=nav-row icon=file label="">
+  <row w=fill h=32 pad="0 10" gap=8 items=center r=8><icon icon={icon} size=16 stroke=#888/><text id=label size=13 color=#141414>{label}</text><slot/></row>
+</part>"##;
+
+#[test]
+fn a_part_is_named_once_kept_by_the_design_and_placed_with_one_tag() {
+    let (e, _root) = project();
+    // Parts alone are kept, with nothing drawn and the design as it was.
+    let made = ok(&e, "design.draw", json!({"project_id": 1, "markup": NAV}));
+    let design = made["design_id"].as_i64().unwrap();
+    assert_eq!((made["parts"].clone(), made["added"].clone(), made["rev"].clone(), nodes(&e, design).len()), (json!(["nav-row"]), json!(0), made["prev_rev"].clone(), 1));
+    // A later call places them: one tag a row, with what it says filled in.
+    let drawn = ok(&e, "design.draw", json!({"design_id": design, "markup": r##"<col id=side w=240 h=400 fill=#fff pad=8 gap=2>
+  <nav-row id=home icon=home label=Home fill=#F0F0F0/>
+  <nav-row icon=layers label=Library><text size=11 color=#141414>3</text></nav-row>
+</col>"##}));
+    assert_eq!((drawn["added"].clone(), drawn.get("parts"), drawn.get("warnings")), (json!(8), None, None));
+    let home = node(&e, design, "home");
+    assert_eq!((home["kind"].clone(), home["layout"].clone(), home["fill"].clone(), home["parent"].clone()), (json!("frame"), json!("row"), json!("#F0F0F0"), json!("side")));
+    assert_eq!((node(&e, design, "home.1")["icon"].clone(), node(&e, design, "home-label")["text"].clone()), (json!("home"), json!("Home")));
+    let words: Vec<String> = nodes(&e, design).iter().filter_map(|n| n["text"].as_str().map(str::to_string)).collect();
+    assert_eq!(words, ["Home", "Library", "3"]);
+    // The same use again changes its nodes; none is drawn twice.
+    let again = ok(&e, "design.draw", json!({"design_id": design, "markup": "<nav-row id=home icon=star label=Start/>"}));
+    assert_eq!((again["added"].clone(), again["changed"].clone()), (json!(0), json!(3)));
+    assert_eq!((node(&e, design, "home.1")["icon"].clone(), node(&e, design, "home-label")["text"].clone(), nodes(&e, design).len()), (json!("star"), json!("Start"), 9));
+    // The design answers its parts with a whole read, and a copy of it keeps them.
+    let read = ok(&e, "design.read", json!({"design_id": design}));
+    assert!(read["parts"]["nav-row"].as_str().unwrap().starts_with("<part name=nav-row icon=file label=\"\"><row w=fill"), "{}", read["parts"]);
+    assert_eq!(ok(&e, "design.read", json!({"design_id": design, "nodes": ["home"]})).get("parts"), None);
+    let copy = ok(&e, "design.duplicate", json!({"design_id": design}))["id"].as_i64().unwrap();
+    assert_eq!(ok(&e, "design.draw", json!({"design_id": copy, "markup": "<nav-row id=more label=More/>"}))["added"], 3);
+    // Named again it is another part from then on; holding nothing, it is taken away.
+    ok(&e, "design.draw", json!({"design_id": design, "markup": "<part name=nav-row><rect w=10 h=10/></part><nav-row id=dot/>"}));
+    assert_eq!((node(&e, design, "dot")["kind"].clone(), node(&e, design, "home")["kind"].clone()), (json!("rect"), json!("frame")));
+    assert_eq!(ok(&e, "design.draw", json!({"design_id": design, "markup": "<part name=nav-row/>"}))["parts"], json!(["nav-row"]));
+    assert_eq!(ok(&e, "design.read", json!({"design_id": design})).get("parts"), None);
+    let unknown = refused(call(&e, "design.draw", json!({"design_id": design, "markup": "<nav-row/>"})));
+    assert_eq!(unknown.code, "design.markup");
+    // A part that cannot be one keeps nothing.
+    let pair = refused(call(&e, "design.draw", json!({"design_id": design, "markup": "<part name=ok><rect/></part>\n<part name=pair><rect/><rect/></part>"})));
+    assert!(pair.message.starts_with("line 2: part \"pair\" holds 2 nodes"), "{}", pair.message);
+    assert_eq!(ok(&e, "design.read", json!({"design_id": design})).get("parts"), None);
+}

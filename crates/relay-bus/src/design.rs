@@ -24,6 +24,7 @@ mod fields;
 mod hints;
 pub mod chart;
 pub mod markup;
+pub mod parts;
 pub mod motion;
 pub mod path_data;
 mod pins;
