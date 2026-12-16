@@ -222,6 +222,7 @@ impl Library {
         self.picturing = true;
         let link = self.link.clone();
         cx.spawn_in(window, async move |this, cx| {
+            let (began, count) = (std::time::Instant::now(), wanted.len());
             for (id, rev) in wanted {
                 let link = link.clone();
                 let picture = cx.background_executor().spawn(async move { poster(&link, id) }).await;
@@ -241,6 +242,10 @@ impl Library {
                 if here.is_err() {
                     return;
                 }
+            }
+            // With `V5_TIMES` set: how long the tiles took to get their pictures.
+            if std::env::var_os("V5_TIMES").is_some() {
+                eprintln!("library {count} pictures {:.0} ms", began.elapsed().as_secs_f64() * 1000.);
             }
             this.update_in(cx, |library, window, cx| {
                 library.picturing = false;
