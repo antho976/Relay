@@ -25,7 +25,7 @@ PEOPLE = [p.lower() for p in ARGS.get("people") or []]
 SOUND = ARGS.get("sound", True)
 # The joints a viewer reads; helper bones are left out.
 KEEP = re.compile(r"pelvis|hips|spine|neck|head|clavicle|shoulder|arm|hand|thumb|index|middle|ring|pinky|thigh|calf|leg|foot|ball", re.I)
-SKIP = re.compile(r"twist|correct|^ik_|_ik\b|bicep|tricep|metacarpal|_(in|out|fwd|bck|lat|pec|scap)_|string|spring", re.I)
+SKIP = re.compile(r"^facial_|twist|correct|^ik_|_ik\b|bicep|tricep|metacarpal|_(in|out|fwd|bck|lat|pec|scap)_|string|spring", re.I)
 FINGER = re.compile(r"thumb|index|middle|ring|pinky", re.I)
 LIMB_END = re.compile(r"hand|thumb|index|middle|ring|pinky|foot|ball", re.I)
 # Degrees a second, as in motion_check.py: below the first one joint counts as still, or below the

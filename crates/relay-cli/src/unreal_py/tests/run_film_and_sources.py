@@ -30,6 +30,10 @@ def turned(degrees):
     return (0.0, 0.0, math.sin(math.radians(degrees) / 2), math.cos(math.radians(degrees) / 2))
 
 
+# A MetaHuman's face mesh has 200 joints and no hands: counted, it wins over the body and the arms are never looked at.
+kept = [b for b in ("hand_l", "head", "FACIAL_C_NeckBackB", "FACIAL_L_ForeheadInSkin", "lowerarm_twist_01_l") if film["KEEP"].search(b) and not film["SKIP"].search(b)]
+check(kept == ["hand_l", "head"], "the joints that count: %s" % kept)
+
 # The whole body swings, stands still from frame 70 to 109 and swings on; the hand jumps at 20.
 angle = [20 * math.sin(k / 6) if k < 70 else 20 * math.sin(70 / 6) if k < 110 else 20 * math.sin((k - 40) / 6) for k in range(120)]
 person = {"from": 0, "bones": ["pelvis", "hand_r"], "parent": {"hand_r": "pelvis"}, "screen": [[[0.5, 0.5], [0.6, 0.5]]] * 120,
