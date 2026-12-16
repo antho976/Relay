@@ -118,10 +118,11 @@ they are now with the person's next message, once, after their own words and mar
 the chat shows what the person wrote, not the addition. Agents read rules (`rule.list` is open to
 every role) and change none.
 
-Not done: rules tied to paths, the owner's own `~/.claude/CLAUDE.md` moved into rules (Claude
-Code still reads it itself), and the page to edit them (step 5; until then `relay cmd rule.set`
-from the person's own shell). The store is a file a shell can reach: closing that is a guardrail
-change for all of Relay.
+The window's "Skills and rules" page lists, switches, writes and deletes them.
+
+Not done: rules tied to paths, and the owner's own `~/.claude/CLAUDE.md` moved into rules
+(Claude Code still reads it itself). The store is a file a shell can reach: closing that is a
+guardrail change for all of Relay.
 
 ### The plan
 

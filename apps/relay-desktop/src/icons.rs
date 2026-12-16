@@ -9,6 +9,7 @@ fn outline(name: &str) -> Option<&'static str> {
         "columns-2" => "M5 3 h14 a2 2 0 0 1 2 2 v14 a2 2 0 0 1 -2 2 H5 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z M12 3 v18",
         "note" => "M5 4 h14 v10 l-5 5 H5 z M14 19 v-5 h5 M8.5 8.5 h7 M8.5 12 h3.5",
         "stop" => "M7 7h10v10H7z",
+        "puzzle" => "M4 9 h4.5 a2.5 2.5 0 1 1 5 0 H18 v4 a2.5 2.5 0 1 1 0 5 V20 H4 z",
         // The kinds of file (design 55, sheet 12), saved to Relay's set from the design.
         "file-archive" => "M5 3 h14 v18 H5 z M12 3 v3 M12 8.5 v3 M10 14 h4 v3.5 h-4 z",
         "file-asset" => "M12 3 l8 4.5 v9 L12 21 l-8 -4.5 v-9 z M4 7.5 l8 4.5 l8 -4.5 M12 12 v9",

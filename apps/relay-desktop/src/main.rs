@@ -11,6 +11,7 @@ mod kinds;
 mod link;
 mod monitor;
 mod panel;
+mod rules;
 mod shell;
 mod terminal;
 mod theme;

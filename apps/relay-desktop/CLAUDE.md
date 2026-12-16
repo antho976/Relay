@@ -17,6 +17,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/agents.rs` | Agents: the chat's agent and helpers (`chat.tally`), the plan it keeps (`chat.plan.get`, read only), and who else works in the project (`session.peers`). |
 | `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
 | `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
+| `src/rules.rs` | Skills and rules: the person's rules (`rule.*`) switched, written and deleted; skills and plugins switched for a project. A page in the chat's place, made when shown. |
 | `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
 | `src/theme.rs`, `src/icons.rs` | Design 55's colours and type (code's colours too), and Relay's outline icons served as SVG. |
 
@@ -90,7 +91,7 @@ Four things that cost a bar, or would, so they do not come back:
 
 Load `house-style` before changing what it draws. Colours and type come from `theme.rs`, never a
 literal in a view. One accent, for what waits on the person. Nothing that does nothing: a key or
-a row appears when the step that makes it work lands (Settings, Notes and Library are step 5).
+a row appears when the step that makes it work lands (Settings, Notes and Library are the rest of step 5).
 
 ## The terminal
 

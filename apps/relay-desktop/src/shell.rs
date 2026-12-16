@@ -21,7 +21,8 @@ const SIDEBAR: f32 = 264.;
 const BAR: f32 = 40.;
 
 /// What the engine is asked to tell this window about.
-const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged"];
+const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged",
+    "rule.changed", "skill.changed", "skill.deleted", "plugin.changed"];
 /// The least a chat and the panel beside it are each drawn in.
 const NARROWEST: f32 = 380.;
 
@@ -35,6 +36,8 @@ enum Page {
     /// Where a new chat starts.
     Home,
     Chat(String),
+    /// Skills and rules: what agents start with.
+    Rules,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -73,6 +76,8 @@ pub struct Shell {
     resizing: bool,
     folded: HashSet<i64>,
     /// The new chat's field, folder and model.
+    /// The page of skills and rules, while it is the page in view.
+    rules: Option<Entity<crate::rules::Rules>>,
     field: Entity<TextareaState>,
     project: Option<i64>,
     model: usize,
@@ -98,7 +103,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), rules: None, field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -187,6 +192,11 @@ impl Shell {
                     }
                 }
                 "file.changed" | "git.changed" => {}
+                "rule.changed" | "skill.changed" | "skill.deleted" | "plugin.changed" => {
+                    if let Some(rules) = &self.rules {
+                        rules.update(cx, |rules, cx| rules.told(cx));
+                    }
+                }
                 // The agent of the chat in view points at something: the panel opens on it.
                 "chat.show" => {
                     if matches!(&self.page, Page::Chat(session) if payload["session"].as_str() == Some(session))
@@ -271,7 +281,20 @@ impl Shell {
             }),
             _ => None,
         };
-        if self.pane.is_none() {
+        // The page of rules is dropped when left, unless it holds words not yet saved.
+        let rules = self.page == Page::Rules;
+        let kept = self.rules.take().filter(|page| rules || page.read(cx).unsaved());
+        self.rules = match (&kept, &self.link) {
+            (None, Some(link)) if rules => {
+                let (link, projects) = (link.clone(), self.projects.iter().map(|project| (project.id, project.name.clone())).collect());
+                Some(cx.new(|cx| crate::rules::Rules::new(link, projects, window, cx)))
+            }
+            _ => kept,
+        };
+        if rules && let Some(page) = &self.rules {
+            page.update(cx, |page, cx| page.told(cx));
+        }
+        if self.pane.is_none() && !(rules && self.rules.is_some()) {
             self.page = Page::Home;
             self.field.update(cx, |field, cx| field.focus(window, cx));
         }
@@ -350,6 +373,7 @@ impl Shell {
     fn title(&self) -> String {
         match &self.page {
             Page::Home => "New chat".into(),
+            Page::Rules => "Skills and rules".into(),
             Page::Chat(session) => self.chats.iter().find(|chat| &chat.session == session).map_or(session.clone(), |chat| chat.title.clone()),
         }
     }
@@ -438,6 +462,7 @@ impl Shell {
         };
         div().w(px(SIDEBAR)).h_full().flex_none().flex().flex_col().px(px(8.)).pb(px(8.))
             .child(row("new", home).child(icon("plus", 16, INK)).child("New chat").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Home, window, cx))))
+            .child(row("rules", self.page == Page::Rules).child(icon("puzzle", 16, INK2)).child("Skills and rules").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Rules, window, cx))))
             .child(list)
             .child(div().h(px(28.)).px(px(10.)).flex().flex_none().items_center().gap(px(8.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3))
                 .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(if self.down.is_some() { HELD } else if live > 0 { LIVE } else { 0x4A4A4A })))
@@ -633,9 +658,10 @@ impl Render for Shell {
             meter.frame();
             window.request_animation_frame();
         }
-        let page: AnyElement = match &self.pane {
-            Some(pane) => pane.clone().into_any_element(),
-            None => self.home(cx).into_any_element(),
+        let page: AnyElement = match (&self.pane, &self.rules) {
+            (Some(pane), _) => pane.clone().into_any_element(),
+            (None, Some(rules)) if self.page == Page::Rules => rules.clone().into_any_element(),
+            _ => self.home(cx).into_any_element(),
         };
         let bar = self.bar(window, cx);
         let mut body = div().flex_1().min_h_0().w_full().flex();
