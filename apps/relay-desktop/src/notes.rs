@@ -84,7 +84,7 @@ pub struct Notes {
 impl EventEmitter<Opened> for Notes {}
 
 /// "Dec 4", from a time as the engine writes it.
-fn day(at: &str) -> String {
+pub fn day(at: &str) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let month = at.get(5..7).and_then(|month| month.parse::<usize>().ok()).and_then(|month| MONTHS.get(month.wrapping_sub(1)));
     match (month, at.get(8..10).and_then(|day| day.parse::<u32>().ok())) {

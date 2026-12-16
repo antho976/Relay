@@ -219,6 +219,11 @@ fn host(root: &Path, args: &[String]) {
     ok(&engine, "workspace.create", json!({"path": root.join("ws")}));
     ok(&engine, "project.add", json!({"workspace_id": 1, "path": root.join("ws").join("relay")}));
     ok(&engine, "project.add", json!({"workspace_id": 1, "path": root.join("ws").join("avex")}));
+    // `--rows FILE`: SQL for the main store, for what no op can make on a stage (a video that
+    // was rendered, for the Library). The engine holds its store alone, so nothing outside can.
+    if let Some(rows) = args.iter().position(|a| a == "--rows").and_then(|at| args.get(at + 1)) {
+        engine.store.lock().execute_batch(&std::fs::read_to_string(rows).expect("the rows' file")).expect("the rows");
+    }
     // `--claude`: the chats run the Claude Code that is installed, on its smallest model, to
     // measure what a real first turn takes. It spends the person's own usage: one turn at a time.
     let real = args.iter().any(|a| a == "--claude");

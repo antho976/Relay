@@ -22,7 +22,8 @@ const BAR: f32 = 40.;
 
 /// What the engine is asked to tell this window about.
 const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged",
-    "rule.changed", "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed", "notes.changed", "notes.deleted"];
+    "rule.changed", "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed", "notes.changed", "notes.deleted",
+    "video.changed", "video.render.changed", "clips.changed"];
 /// The least a chat and the panel beside it are each drawn in.
 const NARROWEST: f32 = 380.;
 
@@ -44,6 +45,7 @@ enum Page {
     /// Skills and rules: what agents start with.
     Rules,
     Notes,
+    Library,
     Settings,
 }
 
@@ -89,6 +91,8 @@ pub struct Shell {
     tell: crate::tell::Tell,
     /// Notes, while it is the page in view, and what hears it ask for a chat.
     notes: Option<(Entity<crate::notes::Notes>, Subscription)>,
+    /// Library, while it is the page in view.
+    library: Option<Entity<crate::library::Library>>,
     /// Settings, while it is the page in view.
     settings: Option<Entity<crate::settings::Settings>>,
     /// Where a new chat works, as Settings has it: `new` (a worktree of its own) or `primary`.
@@ -120,7 +124,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, settings: None, place: "new", rules: None, field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -218,6 +222,11 @@ impl Shell {
                     }
                 }
                 "file.changed" | "git.changed" => {}
+                "video.changed" | "video.render.changed" | "clips.changed" => {
+                    if let Some(library) = &self.library {
+                        library.update(cx, |library, cx| library.told(cx));
+                    }
+                }
                 "notes.changed" | "notes.deleted" | "chat.plan.changed" => {
                     if let Some((notes, _)) = &self.notes {
                         notes.update(cx, |notes, cx| notes.told(cx));
@@ -388,6 +397,14 @@ impl Shell {
             }
             _ => None,
         };
+        self.library = match (&self.page, &self.link, self.library.take()) {
+            (Page::Library, _, Some(kept)) => Some(kept),
+            (Page::Library, Some(link), None) => {
+                let (link, projects) = (link.clone(), self.projects.iter().map(|project| (project.id, project.name.clone())).collect());
+                Some(cx.new(|cx| crate::library::Library::new(link, projects, window, cx)))
+            }
+            _ => None,
+        };
         self.settings = match (&self.page, &self.link) {
             (Page::Settings, Some(link)) => {
                 let link = link.clone();
@@ -395,7 +412,7 @@ impl Shell {
             }
             _ => None,
         };
-        if self.pane.is_none() && !(rules && self.rules.is_some()) && self.settings.is_none() && self.notes.is_none() {
+        if self.pane.is_none() && !(rules && self.rules.is_some()) && self.settings.is_none() && self.notes.is_none() && self.library.is_none() {
             self.page = Page::Home;
             self.field.update(cx, |field, cx| field.focus(window, cx));
         }
@@ -476,6 +493,7 @@ impl Shell {
             Page::Home => "New chat".into(),
             Page::Rules => "Skills and rules".into(),
             Page::Notes => "Notes".into(),
+            Page::Library => "Library".into(),
             Page::Settings => "Settings".into(),
             Page::Chat(session) => self.chats.iter().find(|chat| &chat.session == session).map_or(session.clone(), |chat| chat.title.clone()),
         }
@@ -565,6 +583,7 @@ impl Shell {
         };
         div().w(px(SIDEBAR)).h_full().flex_none().flex().flex_col().px(px(8.)).pb(px(8.))
             .child(row("new", home).child(icon("plus", 16, INK)).child("New chat").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Home, window, cx))))
+            .child(row("library", self.page == Page::Library).child(icon("layers", 16, INK2)).child("Library").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Library, window, cx))))
             .child(row("notes", self.page == Page::Notes).child(icon("note", 16, INK2)).child("Notes").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Notes, window, cx))))
             .child(row("rules", self.page == Page::Rules).child(icon("puzzle", 16, INK2)).child("Skills and rules").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Rules, window, cx))))
             .child(list)
@@ -771,6 +790,7 @@ impl Render for Shell {
             (Page::Chat(_), Some(pane), ..) => pane.clone().into_any_element(),
             (Page::Rules, _, Some(rules), _) => rules.clone().into_any_element(),
             (Page::Settings, .., Some(settings)) => settings.clone().into_any_element(),
+            (Page::Library, ..) if self.library.is_some() => self.library.clone().map(|library| library.into_any_element()).expect("the library's page"),
             (Page::Notes, ..) if self.notes.is_some() => self.notes.as_ref().map(|(notes, _)| notes.clone().into_any_element()).expect("the page of notes"),
             _ => self.home(cx).into_any_element(),
         };

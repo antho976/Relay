@@ -8,6 +8,7 @@ mod chat;
 mod files;
 mod icons;
 mod kinds;
+mod library;
 mod link;
 mod monitor;
 mod notes;

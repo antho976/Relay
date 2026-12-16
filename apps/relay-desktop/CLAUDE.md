@@ -19,6 +19,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
 | `src/rules.rs` | Skills and rules: the person's rules (`rule.*`) switched, written and deleted; skills and plugins switched for a project. A page in the chat's place, made when shown. |
 | `src/notes.rs` | Notes: lists of things to fix with their pictures, stored as the Markdown v4 writes (`relay_chat::note`), handed to a chat as its plan (`notes.hand`) and ticked as the plan is (`notes.hands`). A page in the chat's place; what is typed is stored 0.7 s after the last key and when the page is left. |
+| `src/library.rs` | Library: every project's videos (`video.list`) and the clips that have a file (`clips.clip.list`), filtered by kind and project. A tile opens its file with `xdg-open`, off the window's thread. Designs join in step 7. |
 | `src/settings.rs` | Settings: the accent and text size, what the person is told, what a new chat starts with. Stored under `v5` in the engine's settings; the window reads them back on `settings.changed`. |
 | `src/tell.rs` | Being told: what is worth a notification (a chat needs the person, a chat is done), held while a game is open and said once after. Nothing is said while the window is in front. |
 | `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
@@ -61,6 +62,12 @@ python3 apps/relay-desktop/scripts/stage.py ask session.list '{"project_id":1}' 
 python3 apps/relay-desktop/scripts/stage.py down
 ```
 
+`up --rows FILE.sql` runs SQL on the stage's main store before the chats are made, for what no op
+can make there (a rendered video for the Library); the engine holds that store alone, so nothing
+outside can write it. Clips have a store of their own (`store/clips.db` in the stage's folder),
+which `sqlite3` can fill while the stage runs. Do not click a Library tile on the stage: it
+starts the machine's player.
+
 `up --claude` gives the chats the Claude Code that is installed (its smallest model) in place of
 the stand-in, to try what a real agent does with what Relay tells it. Each message spends the
 owner's usage: one small turn, for a reason.
@@ -99,7 +106,7 @@ Four things that cost a bar, or would, so they do not come back:
 Load `house-style` before changing what it draws. Colours and type come from `theme.rs`, never a
 literal in a view. One accent, for what waits on the person: `accent()`, which the person picks
 in Settings, as they pick the size of what is read at length (`body()`, `terminal()`). Nothing that does nothing: a key or
-a row appears when the step that makes it work lands (Library is the rest of step 5; a section of Settings appears with what it sets).
+a row appears when the step that makes it work lands (designs join the Library with step 7; a section of Settings appears with what it sets).
 
 ## The terminal
 
