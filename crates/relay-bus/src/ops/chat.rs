@@ -97,6 +97,14 @@ result!(#[schemars(rename = "ChatTallyOut")] TallyOut {
     pub chat: ChatView,
     /// A `relay_chat::Tally`: its time by what held it, tokens, calls and the last turn's helpers.
     pub tally: Value,
+    /// Bytes in the chat's temporary folder, in every chat's together, and what one chat may
+    /// keep: measured at most half a minute ago.
+    #[serde(default)]
+    pub tmp_bytes: u64,
+    #[serde(default)]
+    pub tmp_all_bytes: u64,
+    #[serde(default)]
+    pub tmp_limit_bytes: u64,
 });
 op!(Tally, "chat.tally", SessionIn => TallyOut,
     OpMeta::query(Scope::Global, 5, "What a chat took, counted from every event Relay holds of it: time in turns split between the model, calls and waiting for the person, tokens, calls, and the helpers of its last turn. A turn under way is counted up to now")

@@ -11,6 +11,7 @@ pub mod awareness;
 pub mod branch_cleanup;
 pub mod build_seed;
 pub mod chat;
+pub mod chat_tmp;
 pub mod check;
 pub mod told;
 pub mod device;

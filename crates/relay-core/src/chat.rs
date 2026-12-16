@@ -360,6 +360,8 @@ struct Turn {
     /// What Relay last told this agent, and when: a notice that is both mailed and typed (a
     /// turn that ended, an answer) is said once.
     told: std::collections::VecDeque<(std::time::Instant, String)>,
+    /// Its temporary folder is over its limit and it was told so (`chat_tmp`).
+    tmp_over: bool,
 }
 
 /// The engine's chats: the file, opened on first use, and the agents running now.
@@ -615,6 +617,18 @@ pub(crate) fn tell(engine: &Engine, session_id: Id, text: &str, at_work: bool) -
     }
 }
 
+/// Whether the chat's temporary folder is over its limit: sets it, and answers what it was.
+pub(crate) fn over_tmp(engine: &Engine, session_id: Id, over: bool) -> bool {
+    agent(engine, session_id).is_some_and(|agent| std::mem::replace(&mut lock(&agent.turn).tmp_over, over))
+}
+
+/// A line of Relay's own in a chat, for the person: nothing the agent reads.
+pub(crate) fn note(engine: &Engine, session_id: Id, kind: &str, text: &str) {
+    if let Some(agent) = agent(engine, session_id) {
+        record(engine, session_id, &agent.name, &Event::Note { kind: kind.into(), text: text.into() });
+    }
+}
+
 /// Mail for a chat is handed to it, not kept for it to list: a chat has no mailbox to read.
 /// Each chat whose agent runs gets the message now and the message is marked read; one whose
 /// agent does not run gets it with the person's next words ([`waiting_mail`]).
@@ -782,7 +796,10 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, line: &V
             Event::Ask { id, .. } => {
                 let _ = with_db(engine, |db| db.ask(agent.session_id, id, "agent"));
             }
-            Event::Done { .. } => unanswered(engine, agent),
+            Event::Done { .. } => {
+                unanswered(engine, agent);
+                crate::chat_tmp::after_turn(engine, agent.session_id, &agent.name);
+            }
             _ => {}
         }
         // The chat's own agent writing is a turn under way, whoever started it (a background

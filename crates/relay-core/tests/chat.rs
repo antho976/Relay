@@ -564,3 +564,27 @@ fn mail_for_a_chat_is_handed_to_its_agent() {
     ok(&f.engine, "chat.stop", json!({"session": f.name}));
     f.wait_state("idle");
 }
+
+/// What a chat keeps in its temporary folder is measured when its turn ends. Over its limit,
+/// its agent is told, once, with its largest files.
+#[test]
+fn a_chats_temporary_folder_is_measured_and_its_agent_told_when_it_holds_too_much() {
+    let f = fixture();
+    f.engine.chat_tmp_held.limit(4096, 1 << 20);
+    f.write("hello");
+    f.wait_state("idle");
+    let tmp = PathBuf::from(f.kept("env.log").remove(0)["TMPDIR"].as_str().unwrap());
+    std::fs::write(tmp.join("big.bin"), vec![0u8; 10_000]).unwrap();
+    let told = || f.kept("heard.log").iter().filter_map(|line| line["message"]["content"].as_str().map(str::to_string)).filter(|text| text.contains("temporary folder")).collect::<Vec<_>>();
+    f.write("again");
+    wait_until("its agent to be told", || told().len() == 1 && f.state() == "idle");
+    assert_eq!(told(), ["Your temporary folder ($TMPDIR) holds 10 KB: a chat may keep 4 KB. Its largest files: big.bin (10 KB). Delete what you are done with now. What is worth keeping goes in the repository or the project's shared folder."]);
+    let tally = ok(&f.engine, "chat.tally", json!({"session": f.name}));
+    assert_eq!((tally["tmp_bytes"].as_u64(), tally["tmp_all_bytes"].as_u64()), (Some(10_000), Some(10_000)), "{tally}");
+
+    // Still over at the next turn's end: not told again.
+    f.write("third");
+    f.wait_state("idle");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert_eq!(told().len(), 1);
+}

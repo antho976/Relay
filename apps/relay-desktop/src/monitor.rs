@@ -18,6 +18,8 @@ pub struct Monitor {
     /// Claude's usage windows, as `usage.get` gives them.
     usage: Value,
     tally: Tally,
+    /// Bytes in the chat's temporary folder, in every chat's, and what one chat may keep.
+    tmp: (u64, u64, u64),
     /// `app.resources.get`'s answer.
     resources: Value,
     error: Option<String>,
@@ -36,6 +38,17 @@ fn meter(share: f64, color: u32) -> Div {
 }
 
 /// One reading: its name, a word about it, and the figure.
+/// A size on disk, in the unit that fits.
+fn bytes(bytes: u64) -> String {
+    match bytes {
+        b if b >= 1 << 30 && b % (1 << 30) == 0 => format!("{} GB", b >> 30),
+        b if b >= 1 << 30 => format!("{:.1} GB", b as f64 / (1u64 << 30) as f64),
+        b if b >= 1 << 20 => format!("{} MB", b >> 20),
+        0 => "0".into(),
+        b => format!("{} KB", b.div_ceil(1024)),
+    }
+}
+
 fn fact(label: &'static str, detail: impl Into<SharedString>, figure: impl Into<SharedString>) -> Div {
     div().w_full().min_h(px(24.)).flex().items_center().gap(px(8.))
         .child(div().flex_none().text_size(px(13.)).child(label))
@@ -63,7 +76,7 @@ fn part(color: u32, label: &'static str, ms: u64) -> Div {
 
 impl Monitor {
     pub fn new(link: Arc<Link>, chat: &ChatView, cx: &mut Context<Self>) -> Self {
-        let mut monitor = Monitor { link, session: chat.session.clone(), usage: Value::Null, tally: Tally::default(), resources: Value::Null, error: None, working: false, stale: true, reading: false, soon: None };
+        let mut monitor = Monitor { link, session: chat.session.clone(), usage: Value::Null, tally: Tally::default(), tmp: (0, 0, 0), resources: Value::Null, error: None, working: false, stale: true, reading: false, soon: None };
         monitor.read(cx);
         monitor
     }
@@ -97,6 +110,7 @@ impl Monitor {
                 }
                 if let Some(Ok(mut out)) = tally {
                     monitor.working = out["chat"]["state"].as_str() == Some("working");
+                    monitor.tmp = (out["tmp_bytes"].as_u64().unwrap_or(0), out["tmp_all_bytes"].as_u64().unwrap_or(0), out["tmp_limit_bytes"].as_u64().unwrap_or(0));
                     monitor.tally = serde_json::from_value(out["tally"].take()).unwrap_or_default();
                 }
                 if let Ok(out) = resources {
@@ -155,6 +169,18 @@ impl Monitor {
             .children((tally.measured > 0).then(|| fact("Read", "cached tokens included", format!("{} tokens", tokens(tally.tokens_in)))))
             .children((tally.measured > 0).then(|| fact("Written", counted, format!("{} tokens", tokens(tally.tokens_out)))))
             .child(fact("Tool calls", calls.join(", "), tally.calls.to_string()))
+            .child(fact("Temporary files", self.kept(), bytes(self.tmp.0)))
+    }
+
+    /// Beside what the chat's temporary folder holds: its limit, and the other chats' share
+    /// when they hold any.
+    fn kept(&self) -> String {
+        let (mine, all, limit) = self.tmp;
+        let limit = if limit > 0 { format!("of {} a chat may keep", bytes(limit)) } else { String::new() };
+        match all.saturating_sub(mine) {
+            0 => limit,
+            others => format!("{limit}, {} in other chats", bytes(others)),
+        }
     }
 
     /// What each live agent holds, this chat's first, then the biggest.

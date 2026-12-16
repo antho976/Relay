@@ -26620,6 +26620,25 @@
         },
         "tally": {
           "description": "A `relay_chat::Tally`: its time by what held it, tokens, calls and the last turn's helpers."
+        },
+        "tmp_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Bytes in the chat's temporary folder, in every chat's together, and what one chat may\nkeep: measured at most half a minute ago.",
+          "default": 0
+        },
+        "tmp_all_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
+        },
+        "tmp_limit_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
         }
       },
       "required": [

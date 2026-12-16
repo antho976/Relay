@@ -74,6 +74,13 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
 - **Its temporary files have a folder**: `TMPDIR` is `/var/tmp/relay-<uid>/<instance>/<session>`,
   on disk, since `/tmp` is memory and agents filled it. Claude Code's own scratch space lands
   there too. It is a write root, and the disk sweep removes it once the session is closed.
+  While the chat is open it has a limit (`chat_tmp.rs`): 5 GB a chat and 20 GB for all chats
+  together, to be tuned. The folder is measured each time a turn ends, on a thread of its own.
+  Over the limit, files nobody read or wrote for a day are removed, oldest first, and the chat
+  says so in a line; if that is not enough the agent is told once, with its five largest
+  files, to delete what it is done with (which starts a turn). `chat.tally` carries
+  `tmp_bytes`, `tmp_all_bytes` and `tmp_limit_bytes`, at most half a minute old, and Monitor
+  shows them under "This chat".
 
 ### Mail
 

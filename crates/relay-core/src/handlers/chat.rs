@@ -82,7 +82,8 @@ pub fn register(e: &mut Engine) {
         if chat.state == "working" {
             tally.until(relay_chat::millis(&crate::time::now()).unwrap_or(0));
         }
-        Ok(TallyOut { chat, tally: serde_json::to_value(&tally).map_err(crate::engine::internal)? })
+        let (tmp_bytes, tmp_all_bytes) = crate::chat_tmp::held(engine, &session.name);
+        Ok(TallyOut { chat, tally: serde_json::to_value(&tally).map_err(crate::engine::internal)?, tmp_bytes, tmp_all_bytes, tmp_limit_bytes: crate::chat_tmp::CHAT_LIMIT })
     });
     e.register_staged::<Write, _>(|ctx, p| {
         let text = p.text.trim();
