@@ -29,6 +29,10 @@ gpui-component = { version = "1.0.0", features = [
     "tree-sitter-css", "tree-sitter-html", "tree-sitter-c", "tree-sitter-cpp",
 ] }
 async-channel = "2"
+# The chat's terminal: the parser the engine reads a terminal's screen with, and its frames'
+# encoding.
+vt100 = "0.16"
+base64 = "0.23"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"

@@ -1,7 +1,9 @@
 //! The engine's socket: JSON lines, a request answered by its id, events as they happen.
 //!
 //! One connection. A thread reads it; [`Link::call`] blocks until its answer or the time is up,
-//! so it is only ever called off the window's thread.
+//! so it is only ever called off the window's thread. What a terminal prints comes up the same
+//! connection as frames of its own (`session.attach`), handed to whoever asked for that session's.
+use base64::Engine as _;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -46,10 +48,13 @@ impl Refused {
 }
 
 type Waiting = Mutex<Option<HashMap<String, mpsc::Sender<Result<Value, Refused>>>>>;
+/// Who reads what each session's terminal prints.
+type Streams = Mutex<HashMap<String, async_channel::Sender<Vec<u8>>>>;
 
 pub struct Link {
     out: Mutex<UnixStream>,
     waiting: Arc<Waiting>,
+    streams: Arc<Streams>,
     serial: Mutex<u64>,
 }
 
@@ -79,12 +84,21 @@ impl Link {
         let read = stream.try_clone().map_err(|e| down(e.to_string()))?;
         let waiting: Arc<Waiting> = Arc::new(Mutex::new(Some(HashMap::new())));
         let (tell, told) = async_channel::unbounded();
-        let link = Arc::new(Link { out: Mutex::new(stream), waiting: waiting.clone(), serial: Mutex::new(0) });
+        let streams: Arc<Streams> = Arc::default();
+        let link = Arc::new(Link { out: Mutex::new(stream), waiting: waiting.clone(), streams: streams.clone(), serial: Mutex::new(0) });
         std::thread::Builder::new().name("link".into()).spawn(move || {
             for line in BufReader::new(read).lines() {
                 let Ok(line) = line else { break };
                 let Ok(mut value) = serde_json::from_str::<Value>(&line) else { continue };
-                if let Some(ev) = value["ev"].as_str() {
+                if value["stream"] == "pty" {
+                    let to = value["session"].as_str().and_then(|session| streams.lock().unwrap().get(session).cloned());
+                    let bytes = value["data"].as_str().and_then(|data| base64::engine::general_purpose::STANDARD.decode(data).ok());
+                    // A reader that fell behind holds this thread until it has room: the engine
+                    // drops frames for a connection that reads too slowly, and says so.
+                    if let (Some(to), Some(bytes)) = (to, bytes) {
+                        let _ = to.send_blocking(bytes);
+                    }
+                } else if let Some(ev) = value["ev"].as_str() {
                     let told = Told { ev: ev.to_string(), payload: value["payload"].take() };
                     if tell.send_blocking(Incoming::Told(told)).is_err() {
                         break;
@@ -112,8 +126,22 @@ impl Link {
         Ok((link, told))
     }
 
-    /// Sends `op` and waits for its answer. Blocks: never on the window's thread.
-    pub fn call(&self, op: &str, payload: Value) -> Result<Value, Refused> {
+    /// What `session`'s terminal prints from now on, once `session.attach` is asked: one reader
+    /// a session, the latest to ask. A few hundred frames wait for a reader that is busy.
+    pub fn stream(&self, session: &str) -> async_channel::Receiver<Vec<u8>> {
+        let (to, frames) = async_channel::bounded(256);
+        self.streams.lock().unwrap().insert(session.to_string(), to);
+        frames
+    }
+
+    /// Nobody reads `session`'s terminal any more.
+    pub fn unstream(&self, session: &str) {
+        self.streams.lock().unwrap().remove(session);
+    }
+
+    /// Writes one request and gives its id. The window is the person's own: the engine checks
+    /// that against the process that connected.
+    fn write(&self, op: &str, payload: Value, before: impl FnOnce(&str) -> bool) -> std::io::Result<()> {
         let id = {
             let mut serial = self.serial.lock().unwrap();
             *serial += 1;
@@ -121,15 +149,32 @@ impl Link {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
             format!("{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}", (now >> 32) as u32, (now >> 16) as u16, now as u16 & 0xfff, std::process::id() as u16 & 0xfff, *serial & 0xffff_ffff_ffff)
         };
-        let (to, answer) = mpsc::channel();
-        match self.waiting.lock().unwrap().as_mut() {
-            Some(waiting) => waiting.insert(id.clone(), to),
-            None => return Err(Refused::local("Relay's engine is not running")),
-        };
-        // The window is the person's own: the engine checks that against the process that connected.
+        if !before(&id) {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        }
         let line = format!("{}\n", json!({"v": 1, "id": id, "actor": "user", "op": op, "payload": payload}));
-        if let Err(e) = self.out.lock().unwrap().write_all(line.as_bytes()) {
-            return Err(Refused::local(&format!("Relay's engine is not running ({e})")));
+        self.out.lock().unwrap().write_all(line.as_bytes())
+    }
+
+    /// Sends `op` and waits for nothing: a key typed into a terminal, whose answer says nothing.
+    /// It writes to the socket, so it too stays off the window's thread.
+    pub fn tell(&self, op: &str, payload: Value) {
+        let _ = self.write(op, payload, |_| true);
+    }
+
+    /// Sends `op` and waits for its answer. Blocks: never on the window's thread.
+    pub fn call(&self, op: &str, payload: Value) -> Result<Value, Refused> {
+        let (to, answer) = mpsc::channel();
+        let mut id = String::new();
+        let sent = self.write(op, payload, |new| {
+            id = new.to_string();
+            self.waiting.lock().unwrap().as_mut().map(|waiting| waiting.insert(id.clone(), to)).is_some()
+        });
+        if let Err(e) = sent {
+            return Err(Refused::local(&match e.kind() {
+                std::io::ErrorKind::NotConnected => "Relay's engine is not running".to_string(),
+                _ => format!("Relay's engine is not running ({e})"),
+            }));
         }
         let limit = Duration::from_secs(if op == "session.create" { 180 } else { 30 });
         match answer.recv_timeout(limit) {

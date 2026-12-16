@@ -63,6 +63,8 @@ pub struct Shell {
     /// closed. `beside` remembers that it is open, its tab and its width across chats.
     panel: Option<Entity<Panel>>,
     beside: Option<Tab>,
+    /// The tab the panel last showed: the one it opens on again.
+    tab: Tab,
     /// As dragged; half the room until it is.
     panel_width: Option<f32>,
     resizing: bool,
@@ -93,7 +95,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, panel_width: None, resizing: false, folded: HashSet::new(), field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, tab: Tab::Changes, panel_width: None, resizing: false, folded: HashSet::new(), field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -156,6 +158,9 @@ impl Shell {
                 && let Some(panel) = &self.panel
             {
                 panel.update(cx, |panel, cx| panel.told(&ev, &payload, cx));
+            }
+            if ev == "session.changed" {
+                crate::terminal::Apart::told(&payload, cx);
             }
             match ev.as_str() {
                 "chat.event" => {
@@ -265,6 +270,10 @@ impl Shell {
 
     /// Makes the panel for the chat in view when it is open, and drops it otherwise.
     fn beside(&mut self, cx: &mut Context<Self>) {
+        if let Some(panel) = &self.panel {
+            self.tab = panel.read(cx).tab();
+            self.beside = self.beside.map(|_| self.tab);
+        }
         self.panel = match (&self.page, &self.link, self.beside) {
             (Page::Chat(session), Some(link), Some(tab)) => self.chats.iter().find(|chat| &chat.session == session).cloned().map(|chat| {
                 let link = link.clone();
@@ -364,7 +373,7 @@ impl Shell {
                 .on_click(cx.listener(|shell, _, _, cx| {
                     shell.beside = match shell.beside.take() {
                         Some(_) => None,
-                        None => Some(shell.panel.as_ref().map_or(Tab::Changes, |panel| panel.read(cx).tab())),
+                        None => Some(shell.tab),
                     };
                     shell.beside(cx);
                     cx.notify();

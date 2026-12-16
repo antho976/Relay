@@ -7,6 +7,7 @@ use crate::files::Files;
 use crate::icons::icon;
 use crate::link::Link;
 use crate::monitor::Monitor;
+use crate::terminal::{Apart, Own, Terminal, corner};
 use crate::theme::*;
 use gpui::{Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
 use relay_bus::ops::chat::ChatView;
@@ -19,10 +20,11 @@ pub enum Tab {
     Agents,
     Monitor,
     Files,
+    Terminal,
 }
 
 const TABS: &[(Tab, &str, &str)] =
-    &[(Tab::Changes, "Changes", "git-branch"), (Tab::Agents, "Agents", "users"), (Tab::Monitor, "Monitor", "activity"), (Tab::Files, "Files", "folder")];
+    &[(Tab::Changes, "Changes", "git-branch"), (Tab::Agents, "Agents", "users"), (Tab::Monitor, "Monitor", "activity"), (Tab::Files, "Files", "folder"), (Tab::Terminal, "Terminal", "terminal")];
 
 /// A section's name, with what it comes to at the right.
 pub fn heading(label: &'static str, right: impl Into<SharedString>) -> Div {
@@ -55,11 +57,15 @@ pub struct Panel {
     agents: Option<Entity<Agents>>,
     monitor: Option<Entity<Monitor>>,
     files: Option<Entity<Files>>,
+    terminal: Option<Entity<Terminal>>,
+    /// Hears a terminal leave for a window of its own, and come back.
+    _apart: gpui::Subscription,
 }
 
 impl Panel {
     pub fn new(link: Arc<Link>, chat: ChatView, project: String, tab: Tab, cx: &mut Context<Self>) -> Self {
-        let mut panel = Panel { link, chat, project, tab, changes: None, agents: None, monitor: None, files: None };
+        let apart = cx.observe_global::<Apart>(|panel, cx| panel.show(panel.tab, cx));
+        let mut panel = Panel { link, chat, project, tab, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
         panel.show(tab, cx);
         panel
     }
@@ -95,6 +101,12 @@ impl Panel {
                     self.files = Some(cx.new(|cx| Files::new(link, &chat, &project, cx)));
                 }
             }
+            Tab::Terminal => {
+                if self.terminal.is_none() && Apart::window(&self.chat.session, cx).is_none() {
+                    let (link, chat) = (self.link.clone(), self.chat.clone());
+                    self.terminal = Some(cx.new(|cx| Terminal::new(link, &chat, cx)));
+                }
+            }
         }
         cx.notify();
     }
@@ -104,6 +116,9 @@ impl Panel {
     pub fn told(&mut self, event: &str, payload: &Value, cx: &mut Context<Self>) {
         // A chat's turn began or ended, or a session said what it does or holds.
         if matches!(event, "chat.changed" | "session.changed") {
+            if event == "session.changed" && let Some(terminal) = &self.terminal {
+                terminal.update(cx, |terminal, cx| terminal.told(payload, cx));
+            }
             if let Some(agents) = &self.agents {
                 agents.update(cx, |agents, cx| agents.changed(cx));
             }
@@ -142,13 +157,40 @@ impl Render for Panel {
         let mut strip = div().w_full().h(px(44.)).flex_none().flex().items_center().gap(px(2.)).px(px(8.));
         for (nth, (tab, label, glyph)) in TABS.iter().enumerate() {
             let tab = *tab;
-            strip = strip.child(tab_key(nth, label, glyph, self.tab == tab).on_click(cx.listener(move |panel, _, _, cx| panel.show(tab, cx))));
+            strip = strip.child(tab_key(nth, label, glyph, self.tab == tab).on_click(cx.listener(move |panel, _, window, cx| {
+                panel.show(tab, cx);
+                // Asked for by hand, a terminal takes the keyboard.
+                if let (Tab::Terminal, Some(terminal)) = (tab, &panel.terminal) {
+                    terminal.read(cx).handle().focus(window, cx);
+                }
+            })));
+        }
+        // A terminal can have a window of its own: the key for it ends the strip.
+        if self.tab == Tab::Terminal && self.terminal.is_some() {
+            strip = strip.child(div().flex_1()).child(corner("apart", "external-link", "Open in its own window").on_click(cx.listener(|panel, _, _, cx| {
+                if let Some(terminal) = panel.terminal.take() {
+                    Own::open(terminal, &panel.chat, cx);
+                    cx.notify();
+                }
+            })));
         }
         let body = match self.tab {
             Tab::Changes => self.changes.clone().map(|changes| changes.into_any_element()),
             Tab::Agents => self.agents.clone().map(|agents| agents.into_any_element()),
             Tab::Monitor => self.monitor.clone().map(|monitor| monitor.into_any_element()),
             Tab::Files => self.files.clone().map(|files| files.into_any_element()),
+            Tab::Terminal => Some(match (&self.terminal, Apart::window(&self.chat.session, cx)) {
+                // In a window of its own, the panel says so and shows the way to it.
+                (_, Some(window)) => div().size_full().p(px(14.)).flex().flex_col().items_start().gap(px(10.))
+                    .child(quiet("This chat's terminal is in a window of its own. Closing that window brings it back here."))
+                    .child(div().id("to-window").h(px(28.)).px(px(10.)).flex().items_center().rounded(px(8.)).cursor_pointer()
+                        .border_1().border_color(edge2()).text_size(px(12.5)).text_color(rgb(INK)).hover(|key| key.bg(rgb(HOVER)))
+                        .child("Show the window")
+                        .on_click(move |_, _, cx| drop(window.update(cx, |_, window, _| window.activate_window()))))
+                    .into_any_element(),
+                (Some(terminal), None) => terminal.clone().into_any_element(),
+                (None, None) => div().into_any_element(),
+            }),
         };
         div().size_full().flex().flex_col().child(strip).child(div().flex_1().min_h_0().w_full().children(body))
     }

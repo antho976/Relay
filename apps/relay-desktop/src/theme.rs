@@ -21,6 +21,15 @@ pub const EDGE: u32 = 0xFFFFFF12;
 pub const EDGE2: u32 = 0xFFFFFF24;
 pub const DELETED_GROUND: u32 = 0xE5484D1A;
 
+/// What the pointer selected in a terminal.
+pub const PICKED: u32 = 0x3A3A3A;
+/// The sixteen colours a program in a terminal names by number: black, red, green, yellow, blue,
+/// magenta, cyan, white, then the bright ones. The states' own colours where they mean the same.
+pub const ANSI: [u32; 16] = [
+    0x1C1C1C, HELD, LIVE, WAIT, 0x6CB6FF, 0xB392F0, 0x5CCFE6, INK2,
+    0x7C7C7C, 0xFF8A8D, 0x6FE3AC, 0xF2CC7E, 0x9CCEFF, 0xCDB6FA, 0x8FE3F2, INK,
+];
+
 pub const SANS: &str = "Geist";
 pub const MONO: &str = "Geist Mono";
 

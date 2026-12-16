@@ -12,6 +12,7 @@ mod link;
 mod monitor;
 mod panel;
 mod shell;
+mod terminal;
 mod theme;
 
 use gpui::{App, Bounds, WindowBounds, WindowDecorations, WindowOptions, prelude::*, px, size};
@@ -29,6 +30,7 @@ fn main() {
         ]);
         gpui_component::init(cx);
         theme::apply(cx);
+        terminal::init(cx);
         let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
         // A test's compositor is the window's own: it fills it, so a picture of one is the other.
         let maximized = std::env::var("RELAY_DESKTOP_WINDOW").is_ok_and(|how| how == "maximized");
@@ -40,9 +42,15 @@ fn main() {
             ..Default::default()
         };
         cx.open_window(options, |window, cx| {
+            // The window Relay is: closed, the program ends, whatever terminals have their own.
+            let main = window.window_handle().window_id();
+            cx.on_window_closed(move |cx, closed| {
+                if closed == main {
+                    cx.quit();
+                }
+            }).detach();
             let shell = cx.new(|cx| shell::Shell::new(window, cx));
             cx.new(|cx| gpui_component::Root::new(shell, window, cx))
         }).detach_and_log_err(cx);
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
     });
 }

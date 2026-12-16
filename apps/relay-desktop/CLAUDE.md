@@ -16,6 +16,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/files.rs` | Files: the folder as a tree, files opened to read. Read only. |
 | `src/agents.rs` | Agents: the chat's agent and helpers (`chat.tally`), and who else works in the project (`session.peers`). |
 | `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
+| `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
 | `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
 | `src/theme.rs`, `src/icons.rs` | Design 55's colours and type (code's colours too), and Relay's outline icons served as SVG. |
 
@@ -51,11 +52,14 @@ cargo build -p relay-core --example chat_stage      # at the root, once
 python3 apps/relay-desktop/scripts/stage.py up --turns 1000 --live   # in the background
 python3 apps/relay-desktop/scripts/stage.py shot <a folder on disk>/home.png
 python3 apps/relay-desktop/scripts/stage.py click 120 125            # also: drag, type, key, stat
+python3 apps/relay-desktop/scripts/stage.py key ctrl+shift+v         # keys held together
+python3 apps/relay-desktop/scripts/stage.py ask session.list '{"project_id":1}'   # the stage's engine
 python3 apps/relay-desktop/scripts/stage.py down
 ```
 
 Look at the picture before calling a change done. The fake wheel does nothing in a GPUI window
-(it carries no click steps): drag the scrollbar's thumb instead.
+(it carries no click steps): drag the scrollbar's thumb instead, and in the terminal press
+Shift PageUp. The stage's keyboard is a US one, whatever the desktop's is.
 
 ## The bars it must keep
 
@@ -75,10 +79,23 @@ Four things that cost a bar, or would, so they do not come back:
 - A tab that works while nobody looks. A panel tab reads again from its own `render`, so one that
   is not drawn asks nothing; the engine says when a folder changed (`file.changed`). Only Monitor
   reads on a clock, every 5 s while it is the tab in view, and Agents while its chat's turn runs.
+  The terminal's cursor does not blink, and what its shell prints is parsed off the window's
+  thread, the window told once for all that arrived since it last drew.
 
 ## Rules of the look
 
 Load `house-style` before changing what it draws. Colours and type come from `theme.rs`, never a
 literal in a view. One accent, for what waits on the person. Nothing that does nothing: a key or
-a row appears when the step that makes it work lands (the Terminal tab is the rest of step 3, the
-plan in Agents is step 4, Settings, Notes and Library are step 5).
+a row appears when the step that makes it work lands (the plan in Agents is step 4, Settings,
+Notes and Library are step 5).
+
+## The terminal
+
+Off until its tab is opened, then one shell per chat: `session.create {provider: "shell", beside:
+<the chat's session>}`, which starts it in the chat's folder and closes it with the chat. Closing
+the panel or changing chats leaves the shell running; the tab finds it again (`session.list`) and
+the engine replays what it printed. A program that asks the terminal about itself (what it is,
+where the cursor is, its colours) is answered in `Asked`: unanswered, the owner's shell started
+late and printed its greeting out of order. Tab, Shift Tab and Ctrl C are bound in the "Terminal"
+context because the kit's Root takes them otherwise. Copy is Ctrl Shift C, paste Ctrl Shift V or
+Shift Insert.

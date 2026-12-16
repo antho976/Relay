@@ -11,7 +11,7 @@ the person's own Relay is touched, and no Claude usage is spent.
                                                           KWin's fake wheel carries no click steps, which GPUI wants)
     stage.py shot OUT.png                                 a picture of the window
     stage.py click X Y | move X Y | scroll X Y DY         pointer, in window pixels
-    stage.py type "words" | key enter|escape|...          the keyboard
+    stage.py type "words" | key enter|ctrl+c|shift+pageup  the keyboard, on a US layout whatever the desktop's is
     stage.py stat                                         the window's memory and processor time
     stage.py down
 
@@ -33,7 +33,19 @@ TCK = os.sysconf("SC_CLK_TCK")
 # evdev codes for what `type` and `key` can press.
 KEYS = {c: k for k, row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm")) for k, c in zip(range(k, k + len(row)), row)}
 KEYS.update({" ": 57, ".": 52, ",": 51, "-": 12, "/": 53, "1": 2, "2": 3, "3": 4, "4": 5, "5": 6, "6": 7, "7": 8, "8": 9, "9": 10, "0": 11})
-NAMED = {"enter": 28, "escape": 1, "tab": 15, "backspace": 14, "up": 103, "down": 108, "pageup": 104, "pagedown": 109, "home": 102, "end": 107}
+KEYS.update({";": 39, "'": 40, "`": 41, "\\": 43, "=": 13, "[": 26, "]": 27})
+# What Shift makes of a key on a US layout.
+SHIFTED = dict(zip('~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"))
+NAMED = {"enter": 28, "escape": 1, "tab": 15, "backspace": 14, "up": 103, "down": 108, "left": 105, "right": 106, "pageup": 104, "pagedown": 109,
+         "home": 102, "end": 107, "insert": 110, "delete": 111, "ctrl": 29, "shift": 42, "alt": 56}
+
+
+def code(char):
+    """The key that types `char`, with Shift held when it takes it; None for one the layout lacks."""
+    if char in KEYS:
+        return str(KEYS[char])
+    plain = SHIFTED.get(char, char.lower() if char.isupper() else None)
+    return f"42+{KEYS[plain]}" if plain in KEYS else None
 
 
 def clean_env():
@@ -75,7 +87,7 @@ def up(args):
     address = bus.stdout.readline().strip()
     env["DBUS_SESSION_BUS_ADDRESS"] = address
     kwin = subprocess.Popen(["kwin_wayland", "--virtual", "--no-lockscreen", f"--socket={sock}", "--width", width, "--height", height],
-                            env=dict(env, KWIN_WAYLAND_NO_PERMISSION_CHECKS="1"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                            env=dict(env, KWIN_WAYLAND_NO_PERMISSION_CHECKS="1", KWIN_XKB_DEFAULT_KEYMAP="1", XKB_DEFAULT_LAYOUT="us"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     children.append(kwin)
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     deadline = time.monotonic() + 15
@@ -183,9 +195,17 @@ def main():
     elif what == "type":
         # One client for the whole text, after a tap of Shift: the first key of a new fake
         # keyboard arrives with its keymap and is lost.
-        fake("keys", 0, 42, *[KEYS[char.lower()] for char in args[0] if char.lower() in KEYS])
+        fake("keys", 0, 42, *filter(None, map(code, args[0])))
     elif what == "key":
-        fake("keys", 0, 42, NAMED[args[0]])
+        # A named key or one character, after the keys held with it: ctrl+c, ctrl+shift+v.
+        fake("keys", 0, 42, "+".join(str(NAMED.get(name) or KEYS[name]) for name in args[0].split("+")))
+    elif what == "ask":
+        # One request to the stage's own throwaway engine, as the window sends them, and its answer.
+        import socket
+        with socket.socket(socket.AF_UNIX) as link:
+            link.connect(str(Path(state()["stage_runtime"]) / "relay-v4" / "test.sock"))
+            link.sendall((json.dumps({"v": 1, "id": "00000000-0000-4000-8000-000000000001", "actor": "user", "op": args[0], "payload": json.loads(args[1]) if len(args) > 1 else {}}) + "\n").encode())
+            print(link.makefile().readline().strip())
     elif what == "stat":
         stat()
     elif what == "down":
