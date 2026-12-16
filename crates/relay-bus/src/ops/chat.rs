@@ -113,7 +113,7 @@ result!(#[schemars(rename = "ChatWriteOut")] WriteOut {
 });
 op!(Write, "chat.write", WriteIn => WriteOut,
     OpMeta::mutation(Scope::Global, 5, "Write in a chat. A running agent takes the words into its turn; a session with no agent gets one, resuming its conversation if it had one. Refused with chat.in_terminal while the session runs in a terminal")
-        .actors(Actors::UserOnly).emits(&["chat.event", "chat.changed", "session.changed"]));
+        .actors(Actors::UserOnly).emits(&["chat.event", "chat.changed", "session.changed", "mailbox.changed"]));
 
 payload!(#[schemars(rename = "ChatSessionIn")] SessionIn { pub session: String });
 result!(#[schemars(rename = "ChatStopOut")] StopOut {

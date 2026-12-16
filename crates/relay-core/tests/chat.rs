@@ -527,3 +527,40 @@ fn a_chats_agent_shows_a_file_or_its_changes_beside_the_chat() {
     }
     assert!(!call(&f.engine, "chat.show", json!({"file": "README.md"})).ok, "only a chat's own agent shows");
 }
+
+/// A chat has no mailbox to read: what is written to it is handed to its agent. At once when
+/// the agent runs, starting a turn if it is idle, and with the person's next words when it
+/// does not. Either way the message is read.
+#[test]
+fn mail_for_a_chat_is_handed_to_its_agent() {
+    let f = fixture();
+    let peer = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    let send = |text: &str| common::ok_as(&f.engine, Actor::agent(&peer), "mailbox.send", json!({"project_id": 1, "to": f.name, "text": text}));
+    let unread = || ok(&f.engine, "mailbox.list", json!({"project_id": 1, "session": f.name, "unread_only": true}))["messages"].as_array().unwrap().len();
+    let heard = |start: &str| f.kept("heard.log").iter().filter_map(|line| line["message"]["content"].as_str().map(str::to_string)).filter(|text| text.contains(start)).collect::<Vec<_>>();
+
+    // No agent yet: it waits, and goes with the person's first words.
+    send("wire.rs is mine until noon");
+    assert_eq!(unread(), 1);
+    f.write("hello");
+    f.wait_state("idle");
+    assert_eq!(heard("hello"), [format!("hello\n\n[Relay: one message came while you were away:\n- {peer} wrote: wire.rs is mine until noon]")]);
+    assert_eq!(unread(), 0);
+
+    // An idle chat: the message starts a turn, and the chat shows it as Relay's.
+    send("wire.rs is yours again");
+    let told = format!("{peer} wrote: wire.rs is yours again");
+    wait_until("the message to start a turn that ends", || heard("yours again").len() == 1 && unread() == 0 && f.state() == "idle");
+    assert_eq!(heard("yours again"), std::slice::from_ref(&told));
+    let events = f.get()["events"].as_array().unwrap().clone();
+    assert!(events.iter().any(|e| e["event"]["t"] == "user" && e["event"]["from"] == "relay" && e["event"]["text"] == told.as_str()), "{events:?}");
+    assert!(events.iter().rev().take(4).any(|e| e["event"]["t"] == "done"), "the message started a turn that ended");
+
+    // A chat at work: it joins the turn.
+    f.write("stall");
+    f.wait_state("working");
+    send("stop touching wire.rs");
+    wait_until("the message to join the turn", || heard("stop touching").len() == 1 && unread() == 0);
+    ok(&f.engine, "chat.stop", json!({"session": f.name}));
+    f.wait_state("idle");
+}

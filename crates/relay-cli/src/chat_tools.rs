@@ -65,7 +65,7 @@ pub fn tools() -> Vec<Value> {
             "file": {"type": "string", "description": "A file, from the folder's root."},
             "change": {"type": "string", "description": "A file whose changes to show, from the folder's root."},
         }), &[]),
-        tool("message", "Write to someone else working here, by name; `*` is everyone. Only when it changes what they do next.", json!({
+        tool("message", "Write to someone else working here, by name; `*` is everyone. It reaches them at once and starts their turn if they are idle: only when it changes what they do next. What others write to you arrives in this chat by itself.", json!({
             "to": {"type": "string"}, "text": {"type": "string"},
         }), &["to", "text"]),
     ]

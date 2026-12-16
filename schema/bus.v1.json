@@ -6235,7 +6235,8 @@
       "emits": [
         "chat.event",
         "chat.changed",
-        "session.changed"
+        "session.changed",
+        "mailbox.changed"
       ],
       "since": "1.0",
       "phase": 5,

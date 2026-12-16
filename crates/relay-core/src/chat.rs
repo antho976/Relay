@@ -357,6 +357,9 @@ struct Turn {
     /// The person's rules changed since this agent was last told them: what they are now, to
     /// hand over with the person's next message. Empty text is "none is on".
     rules: Option<String>,
+    /// What Relay last told this agent, and when: a notice that is both mailed and typed (a
+    /// turn that ended, an answer) is said once.
+    told: std::collections::VecDeque<(std::time::Instant, String)>,
 }
 
 /// The engine's chats: the file, opened on first use, and the agents running now.
@@ -513,6 +516,12 @@ fn write_line(agent: &Agent, line: &str) -> std::io::Result<()> {
 /// Write `text` into the session's running chat: stored now, and handed to the agent by the
 /// returned step, to run once nothing is locked. `None` when no agent runs for it.
 pub(crate) fn say(engine: &Engine, session_id: Id, text: &str, from: Who) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
+    say_with(engine, session_id, text, from, None)
+}
+
+/// [`say`], with words of Relay's own after the person's (`also`: mail that waited for the
+/// agent to start). The chat keeps what the person wrote; the agent reads both.
+pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, also: Option<String>) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
     let agent = agent(engine, session_id)?;
     let seq = record(engine, session_id, &agent.name, &Event::User { text: text.to_string(), from })?;
     let (started, rules) = {
@@ -521,11 +530,16 @@ pub(crate) fn say(engine: &Engine, session_id: Id, text: &str, from: Who) -> Opt
         let rules = if from == Who::Person { turn.rules.take() } else { None };
         (!std::mem::replace(&mut turn.working, true), rules)
     };
-    let line = match rules {
-        Some(rules) if rules.is_empty() => user_line(&format!("{text}\n\n[Relay: the person switched their rules off since you were last told them. None is on now.]")),
-        Some(rules) => user_line(&format!("{text}\n\n[Relay: the person's rules changed since you were last told them. They are now:\n\n{}]", rules.trim_end())),
-        None => user_line(text),
-    };
+    let mut whole = text.to_string();
+    match rules {
+        Some(rules) if rules.is_empty() => whole.push_str("\n\n[Relay: the person switched their rules off since you were last told them. None is on now.]"),
+        Some(rules) => whole.push_str(&format!("\n\n[Relay: the person's rules changed since you were last told them. They are now:\n\n{}]", rules.trim_end())),
+        None => {}
+    }
+    if let Some(also) = also {
+        whole.push_str(&format!("\n\n[Relay: {}]", also.trim_end()));
+    }
+    let line = user_line(&whole);
     Some((seq, move |engine: Arc<Engine>| {
         if started {
             emit_changed(&engine, session_id);
@@ -556,8 +570,41 @@ pub(crate) fn rules_changed(engine: &Engine, project: Id, rules: String) {
 /// Start a turn in an idle chat with Relay's own words (mail, a wake), as [`Engine::wake`] types
 /// them into a terminal. False when no agent runs for the session or it is mid-turn.
 pub(crate) fn wake(engine: &Engine, session_id: Id, text: &str) -> bool {
-    if agent(engine, session_id).is_none() || working(engine, session_id) {
-        return false;
+    tell(engine, session_id, text, false)
+}
+
+/// How long two of Relay's notices that start alike count as one.
+const SAID_ONCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What makes two notices the same one: their first words, without Relay's own prefix. The
+/// mailed and the typed form of a notice differ further in (a turn's number).
+fn notice_key(text: &str) -> String {
+    let text = text.trim_start();
+    let text = text.strip_prefix("Relay: ").or_else(|| text.strip_prefix("[Relay] ")).unwrap_or(text);
+    let text = match text.find(" (turn ").and_then(|from| Some((from, from + text[from..].find(')')? + 1))) {
+        Some((from, to)) => format!("{}{}", &text[..from], &text[to..]),
+        None => text.to_string(),
+    };
+    text.chars().flat_map(char::to_lowercase).take(24).collect()
+}
+
+/// Relay's own words to a chat's agent. Idle, they start a turn. At work, they join the turn
+/// when `at_work` (mail: the agent reads it at its next step, as it reads what the person adds),
+/// and are refused otherwise. A notice it was told moments ago is not said twice. True when the
+/// agent has it.
+pub(crate) fn tell(engine: &Engine, session_id: Id, text: &str, at_work: bool) -> bool {
+    let Some(agent) = agent(engine, session_id) else { return false };
+    {
+        let mut turn = lock(&agent.turn);
+        let (now, key) = (std::time::Instant::now(), notice_key(text));
+        turn.told.retain(|(at, _)| now.duration_since(*at) < SAID_ONCE);
+        if turn.told.iter().any(|(_, told)| *told == key) {
+            return true;
+        }
+        if turn.working && !at_work {
+            return false;
+        }
+        turn.told.push_back((now, key));
     }
     match (say(engine, session_id, text, Who::Relay), engine.arc()) {
         (Some((_, deliver)), Some(engine)) => {
@@ -566,6 +613,60 @@ pub(crate) fn wake(engine: &Engine, session_id: Id, text: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// Mail for a chat is handed to it, not kept for it to list: a chat has no mailbox to read.
+/// Each chat whose agent runs gets the message now and the message is marked read; one whose
+/// agent does not run gets it with the person's next words ([`waiting_mail`]).
+fn mail_arrived(engine: &Arc<Engine>, mail: &Value) {
+    let (Some(id), Some(project), Some(from), Some(to), Some(text)) =
+        (mail["id"].as_i64(), mail["project_id"].as_i64(), mail["from"].as_str(), mail["to"].as_str(), mail["text"].as_str()) else { return };
+    let to: Vec<Arc<Agent>> = lock(&engine.chats.live).values()
+        .filter(|agent| agent.project_id == project && agent.name != from && (to == "*" || agent.name == to))
+        .cloned().collect();
+    for agent in to {
+        if !tell(engine, agent.session_id, &mail_line(from, text), true) {
+            continue;
+        }
+        let name = agent.name.clone();
+        let read = engine.system_write("mailbox.ack", None, Some(project), Some(agent.session_id), json!({"message_id": id}), |tx, now| {
+            tx.execute("UPDATE message_recipients SET acked_at = COALESCE(acked_at, ?1) WHERE message_id = ?2 AND session_id = ?3", rusqlite::params![now, id, agent.session_id]).map_err(crate::engine::internal)?;
+            Ok(((), vec![("mailbox.changed".to_string(), json!({"project_id": project, "message_id": id, "session": name, "acked_at": now}))]))
+        });
+        if let Err(error) = read {
+            tracing::warn!(message = id, %error, "a chat was handed mail that could not be marked read");
+        }
+    }
+}
+
+/// A message as a chat's agent reads it.
+fn mail_line(from: &str, text: &str) -> String {
+    match from {
+        "system" => text.to_string(),
+        "user" => format!("The person sent you this: {text}"),
+        peer => format!("{peer} wrote: {text}"),
+    }
+}
+
+/// The mail that waited for this chat's agent to run, marked read: what to hand it with the
+/// person's words, and the messages' ids. At most twenty, oldest first; the rest come next time.
+pub(crate) fn waiting_mail(tx: &rusqlite::Transaction, session_id: Id, now: &str) -> Result<Option<(String, Vec<Id>)>, BusError> {
+    let waiting: Vec<(Id, String, String)> = {
+        let mut read = tx.prepare_cached(
+            "SELECT m.id, m.from_session, m.text FROM message_recipients r JOIN messages m ON m.id = r.message_id
+             WHERE r.session_id = ?1 AND r.acked_at IS NULL ORDER BY m.id LIMIT 20").map_err(crate::engine::internal)?;
+        let rows = read.query_map([session_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(crate::engine::internal)?
+            .collect::<rusqlite::Result<_>>().map_err(crate::engine::internal)?;
+        rows
+    };
+    if waiting.is_empty() {
+        return Ok(None);
+    }
+    tx.execute("UPDATE message_recipients SET acked_at = ?1 WHERE session_id = ?2 AND acked_at IS NULL AND message_id <= ?3",
+        rusqlite::params![now, session_id, waiting[waiting.len() - 1].0]).map_err(crate::engine::internal)?;
+    let lines: Vec<String> = waiting.iter().map(|(_, from, text)| format!("- {}", mail_line(from, text))).collect();
+    let heading = if waiting.len() == 1 { "one message came while you were away".to_string() } else { format!("{} messages came while you were away", waiting.len()) };
+    Ok(Some((format!("{heading}:\n{}", lines.join("\n")), waiting.into_iter().map(|(id, ..)| id).collect())))
 }
 
 /// Start the session's agent as a stream from its prepared launch; its pid. The caller holds
@@ -988,6 +1089,12 @@ fn watch_guardrails(engine: &Arc<Engine>) {
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
             Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
         };
+        if event.ev == "mailbox.new" {
+            if let Some(engine) = weak.upgrade() {
+                mail_arrived(&engine, &event.payload);
+            }
+            continue;
+        }
         let held = matches!(event.ev.as_str(), "guardrail.held" | "guardrail.resolved");
         let request = match event.ev.as_str() {
             "guardrail.requested" | crate::guardrail::grants::RESOLVED_EVENT => event.payload["request_id"].as_i64(),
@@ -1127,6 +1234,21 @@ fn logged(path: &Path, from: u64, after: Option<&str>) -> std::io::Result<(Vec<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notice_mailed_and_typed_is_one_notice() {
+        // Each pair is what a site mails and what it types at the prompt.
+        for (mailed, typed) in [
+            ("Your render (turn 7) was ended: the person plays. Ask again later.", "Relay: your render was ended: the person plays. Ask again later."),
+            ("The person is playing a game now. Please finish the bake in the next 5 minutes", "Relay: The person is playing a game now. Please finish the bake in the next 5 minutes"),
+            ("The person approved your request 12.", "[Relay] The person approved your request 12."),
+        ] {
+            assert_eq!(notice_key(mailed), notice_key(typed), "{mailed}");
+        }
+        assert_ne!(notice_key("jade-urchin wrote: wire.rs is yours"), notice_key("spry-walrus wrote: wire.rs is yours"));
+        assert_eq!(mail_line("system", "Your turn has come."), "Your turn has come.");
+        assert_eq!(mail_line("user", "look at 12"), "The person sent you this: look at 12");
+    }
 
     fn text(text: &str) -> Event {
         Event::Text { parent: None, text: text.into() }

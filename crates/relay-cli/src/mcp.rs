@@ -1330,7 +1330,8 @@ fn strip_hidden(name: &str, arguments: &mut Value) {
 }
 
 fn mail_notice(mail: Option<&MailHint>) -> Option<Value> {
-    mail.map(|mail| {
+    // A chat is handed its mail by the engine (`relay_core::chat`): it has no mailbox to list.
+    mail.filter(|_| !Style::from_env().chat).map(|mail| {
         json!({
             "type": "text",
             "text": format!(

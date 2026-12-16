@@ -855,7 +855,9 @@ async fn lifecycle_report(instance: Instance, actor_override: Option<&str>, kind
     }));
     if let Some(token) = token { request = request.with_token(token); }
     let response = client.call(&request, |_| {}).await?;
-    if let Some(told) = response.mail.as_ref().and_then(|mail| mail_context(event.as_deref(), mail.priority)) {
+    // Not in a chat: the engine hands a chat its mail, and it has no mailbox to list.
+    let chat = std::env::var("RELAY_MCP_STYLE").is_ok_and(|style| style.split(',').any(|part| part.trim() == "chat"));
+    if let Some(told) = response.mail.as_ref().filter(|_| !chat).and_then(|mail| mail_context(event.as_deref(), mail.priority)) {
         println!("{told}");
     }
     response.into_result().map(|_| ()).map_err(|error| anyhow!("{}: {}", error.code, error.message))

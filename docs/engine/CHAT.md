@@ -75,6 +75,22 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   on disk, since `/tmp` is memory and agents filled it. Claude Code's own scratch space lands
   there too. It is a write root, and the disk sweep removes it once the session is closed.
 
+### Mail
+
+A chat has no mailbox to read, so what is written to it (`mailbox.send`: a peer's `message`, or
+Relay's own notices) is handed to its agent as a line of Relay's (`user` from `relay`, drawn as
+"Relay told it: …") and marked read in the same breath:
+
+- **Its agent runs and is idle:** the message starts a turn.
+- **It is at work:** the message joins the turn, as what the person adds does.
+- **No agent runs for it** (the chat was not written in since Relay started): it goes with the
+  person's next words, after them, up to twenty at a time; the chat shows only what the person
+  wrote.
+
+A notice Relay both mails and types at a prompt (a machine turn that ended, a guardrail's
+answer) reaches a chat once: two of Relay's lines that start alike within ten seconds are one.
+`relay mcp` and the hook leave out "priority mail: call mailbox.list" in a chat.
+
 ### Showing the person something
 
 `chat.show {file}` or `{change}`, by the chat's own agent: a path of its folder. It changes
@@ -121,7 +137,9 @@ waited on one card; Allow once in the window ran it with no second ask, and Deny
 had it say the person declined and stop there. With a rule on ("end every reply with the word
 …") its first reply ended with the word, and after the rule's word was changed mid-chat the
 next reply ended with the new one. Asked to show the person a file's changes, it called `show`
-and the panel opened on that diff.
+and the panel opened on that diff. Asked to tell another chat something, it called `message`;
+the other chat, idle, started a turn on "olive-marten wrote: …" and did what it said, with
+nothing left unread.
 
 ## Events
 
@@ -205,7 +223,6 @@ before they are parsed.
 ## Left for later steps
 
 - `data`, the last of v5's always-there tools, comes with questions about data (step 6).
-- A message to an idle chat (`message`) is mail it reads on its next turn; it does not start one.
 - An idle agent is never closed for being idle: doing so would end commands it left running.
 - Local models (step 6) will write the same events; nothing here is Claude's except `Reader` and
   the arguments.
