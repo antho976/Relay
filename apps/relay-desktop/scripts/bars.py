@@ -27,7 +27,7 @@ ROOT = HERE.parents[2]
 OUT = ROOT / "target" / "desktop-stage"
 STAGE = [sys.executable, str(HERE / "stage.py")]
 # The window is 1600 by 1000: the first two chats of the side, the card's Allow key, the scrollbar.
-FIRST, SECOND, ALLOW, BAR_X = (120, 125), (120, 158), (630, 804), 1584
+FIRST, SECOND, ALLOW, BAR_X = (120, 221), (120, 254), (630, 804), 1584
 
 
 def stage(*args):
