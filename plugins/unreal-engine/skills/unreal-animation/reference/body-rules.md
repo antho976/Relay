@@ -16,7 +16,7 @@ For layers made in code, for judging takes and for placing gestures on speech. M
   Head, chest and hips start almost **together** (within 50 ms). What separates them is speed: the head gets ahead by 9 degrees in a slow turn, 21 in a fast one. So don't type "the chest follows 300 ms later". Let all start, and let the head be faster. The feet are late: a turn with the feet moving at once looks like a turntable.
 - **Finish one after the other.** Hips settle first, then chest, upper arm, forearm, hand, fingers. Two to four frames between neighbours is the usual rule of animators [practice]; we found no study behind it. Heavy things trail longer.
 - **Settle.** A part that stops dead looks mechanical. It goes 2 to 5% past its goal and comes back within 4 to 8 frames. [judgement]
-- **Getting ready.** A fast move starts with a small one the other way, 3 to 8 frames. For a slow everyday move it is only the weight that shifts. Big wind-ups belong in cartoons. [judgement]
+- **Getting ready.** A fast everyday move starts with a small one the other way, 3 to 8 frames. For a slow one it is only the weight that shifts. An enemy's blow is different: the player has to read it, so the wind-up is long on purpose (`blows-and-giants.md`). [judgement]
 - **Arcs.** Hands go along curves. A straight line between two points is the sign of blended or typed poses.
 - **Standing still** is slow sway plus, now and then, a change of the standing leg. We could not confirm one number for how often. Let it come from a long take. Measured on clips: hips wander 0.3 cm (a calm recorded idle) to 3 cm (a restless one). [tested]
 

@@ -92,6 +92,13 @@ Takes are cheap machine time. A correction takes an hour and kills. So make more
 | Averaging takes | two lively takes make one dead one |
 | Smoothing the whole clip | smooth only the 10 frames around a snap |
 
+**The model doesn't know what he wears.** It acts with a slim, bare body. In a coat, our best talking take had hands and sleeves up to 14 cm inside the cloth, while the old stiff clip was clean. [tested] So:
+1. Measure it for every take before you choose: pose the real clothes and the real hands, and take the depth of each hand and forearm point behind the nearest cloth.
+2. Don't swap the take a person liked for a cleaner one. Ours was cleaner and was called bad.
+3. Find one other resting place for each arm (a turn at the shoulder and the elbow) that clears the cloth, and let it in only while the hand rests, only as far as that moment needs. The gesture itself stays. Hand speed against the raw take then correlated 0.99.
+4. The same turn held through the whole clip threw his hands above his shoulders at the gesture. Swinging the arm out frame by frame took 60 degrees and looked held.
+5. 1 to 2 cm of contact is cloth being pressed. Don't chase it to zero.
+
 Order: choose, move, cut, contacts, then fingers and layers. Measure after each step against the raw take. The step after which `still_%` jumps is the guilty one.
 
 ## Walks, idles, loops

@@ -35,6 +35,7 @@ For Anim Blueprint graphs, Control Rig and cloth the engine has agent tools of i
 | build or repair walking, starts, stops, turns | `reference/locomotion.md` |
 | write an anim instance, notify, montage call, weapon layers | `reference/animation-cpp.md` |
 | create clips, blend spaces, sockets, retargets by Python | `reference/assets-and-python.md` |
+| make a blow from key poses, or animate a giant or another big two-legged creature | `reference/blows-and-giants.md` |
 | put a thing in a hand, let two people touch, find clipping; symptom table | `reference/holding-and-contacts.md` |
 | call `ue_anim_inspect`, `ue_anim_preview` | `reference/inspect-recipes.md` |
 | say whether a move is good | `reference/judging-motion.md`, `scripts/motion_check.py` |
@@ -56,6 +57,9 @@ Two facts decide everything else.
 clips with the raw takes they came from: 21 were stiller than the middle raw take. The worst one, a person listening, had 34% of its joints at rest in the raw takes and
 91% after our corrections, and the whole body stood frozen for 6.0 of 6 seconds instead of 0.1. [tested] We had slowed the clip, pinned hips and feet, and typed in the head.
 
+**Left alone works.** We showed a person three pairs of films without saying which was which. The take as it was acted beat the corrected, looped clip for
+talking and for picking something up. The new blow lost to the old one, because its fist never closed. [tested] One wrong hand outweighs a good body.
+
 **You can't watch it.** Claude sees pictures. A pose can be right in every still and dead in motion. Measure, make pictures that show time, and let a person see a film. Never call a move good from stills.
 
 ## Choose a way
@@ -63,10 +67,11 @@ clips with the raw takes they came from: 21 were stiller than the middle raw tak
 | You need | Use | Not when |
 |---|---|---|
 | Acting, gestures, body moves, walks | **Text-to-motion model.** NVIDIA Kimodo: runs on Linux with under 3 GB on the card if the text encoder sits on the CPU, and its licence allows sale [docs] | The hands must work on a thing |
+| A blow, a wind-up, a big creature's attack, with nothing bought | **Key poses you write, movement between them by a pose-to-pose model** (NVIDIA MotionBricks, on the processor) | Calm acting: use a sentence |
 | Weapons, melee, vaults, deaths | Ready-made clips (Epic's for Unreal projects, Fab). Read each licence | One clip would be seen twice in a scene |
 | Breath, gaze, blinking, recoil, sway, leaning into a turn | **Procedural, added on top at run time**, never baked into a clip | As the only motion of a body |
 | Hand on a handle, foot on a step | The take, then IK in the last 5 to 15 cm | The hand is further away: pick another take |
-| Doors, levers, props, a camera | Keys typed in code | People. Arm poses typed in by an agent were rejected every time [tested] |
+| Doors, levers, props, a camera | Keys typed in code | People. Arms moved by typed keys alone were rejected every time [tested] |
 | Cloth ends, straps, hair, pouches | RigidBody node (`reference/engine-5.9.md`) | A hero coat in a close-up: Chaos Cloth |
 
 Models, licences and sentences: `reference/acting-with-models.md`.

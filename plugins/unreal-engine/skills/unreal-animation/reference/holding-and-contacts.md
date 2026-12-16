@@ -80,7 +80,9 @@ If you place a thing in the hand yourself instead of attaching it, do it **after
 | own body, by the arms, because the body is bulky | additive arm spread for this body, 5 to 10 degrees at the upper arm |
 | another person | distance, time offset, then IK |
 | a wall | the capsule doesn't cover arms. Trace ahead and pull the arm or weapon in |
-| clothes | not the clip's fault: cloth bodies, or the body under the cloth hidden |
+| clothes, by hands and sleeves | usually the clip: the model acted without the coat. Measure each take (`acting-with-models.md`, "Correcting") |
+| clothes, by the body under them | not the clip's fault: cloth bodies, or the body under the cloth hidden |
+| a stiff collar, by chin and neck | neither tying the collar to the neck bones nor pushing it out with balls inside the neck was enough [tested]. Cut the collar lower or wider, or simulate it |
 
 ## Symptoms
 
