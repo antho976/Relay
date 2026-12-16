@@ -160,6 +160,9 @@ python3 bench/threads/bench.py run --suite smoke --relay-bin /path/to/relay
 # the current suite (v4), three runs, recorded in results/RESULTS.md
 python3 bench/threads/bench.py run --runs 3 --append
 
+# the same through a v5 chat instead of a thread ("Through a chat")
+python3 bench/threads/bench.py run --runs 3 --chat
+
 # no model: start the engine, load the world, print what every task expects
 python3 bench/threads/bench.py run --check
 
@@ -342,6 +345,21 @@ that holds 0 is not a difference.
 Turn timeout is 240 s (`--turn-timeout`); a timed-out turn is stopped (`thread.stop`) and fails.
 Six task-runs in a row ending in the same error with no tool call stop the run (a model that will
 not load, Claude Code missing), and the result says why.
+
+## Through a chat
+
+`--chat` runs each task as a v5 chat instead of a thread (`docs/V5.md`, step 6): a session with no
+folder on the model (`project.home`, `session.create`), written to with `chat.write`, read with
+`chat.get` until the chat stops working, then closed. The agent is the same Claude Code with the
+same prompt, tools, summaries and figure check (`crates/relay-core/src/chat_local.rs` borrows them
+from `threads.rs`), so a suite should score the same either way; that is the step's bar, read by
+running one suite both ways on the same binary and comparing (`bench.py compare`). The result
+records `"through": "chat"`. `turns_of_chat` reads a chat's events as `turns_of` reads a thread's
+messages: the load (`relay.load`) is no call of the model's, and the first `check` note of a turn
+means the answer before it went back to the model and is not the one graded.
+
+A chat has no app beside it, so a variant with `"app": "source"` sends no app here: both
+summaries, as `baseline`.
 
 ## Variants
 

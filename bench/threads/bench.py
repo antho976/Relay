@@ -3,7 +3,7 @@
 
     bench.py run     [--gguf F] [--template T] [--name N] [--runs R] [--suite S] [--tasks IDS]
                      [--split dev|holdout|all] [--variant V] [--parallel N] [--relay-bin B] [--out F]
-                     [--append] [--capture DIR] [--check]
+                     [--append] [--capture DIR] [--check] [--chat]
     bench.py report  RESULT.json [--append] [--json]
     bench.py compare A.json B.json [--json]
     bench.py seen    CAPTURE_DIR
@@ -247,7 +247,7 @@ def cmd_run(args):
             log(f"model ready in {load_s}s: {json.dumps({k: v for k, v in llama.items() if k != 'argv'})}")
             r = runner.Runner(e, tasks, truths=truths.TRUTHS, runs=args.runs, parallel=spec.parallel,
                               currency=manifest["currency"], fingerprint=manifest["fingerprint"],
-                              turn_timeout=args.turn_timeout, raw_path=raw, app_from_source=variant.get("app") == "source")
+                              turn_timeout=args.turn_timeout, raw_path=raw, app_from_source=variant.get("app") == "source", chat=args.chat)
             started = time.time()
             # A copy: after an interruption, task-runs still in flight end when the engine stops,
             # with errors that are the bench's, not the model's; they are left out.
@@ -257,7 +257,7 @@ def cmd_run(args):
                 "wall_seconds": round(time.time() - started, 1),
                 "anchor": ANCHOR, "zone": ZONE, "model": model_info, "variant": variant, "relay": relay_info,
                 "claude_code": claude_version(e.cli_env()), "llama": llama, "gpu": gpu, "parallel": spec.parallel,
-                "runs": args.runs, "suite": args.suite, "split": args.split, "task_filter": args.tasks,
+                "runs": args.runs, "suite": args.suite, "split": args.split, "task_filter": args.tasks, "through": "chat" if args.chat else "thread",
                 "turn_timeout": args.turn_timeout, "world": manifest, "gave_up": r.broken,
                 "world_intact_after": fixtures.fingerprint(e) == manifest["fingerprint"],
                 "records": records,
@@ -427,6 +427,7 @@ def main(argv=None):
     r.add_argument("--append", action="store_true", help="add a line to results/RESULTS.md")
     r.add_argument("--capture", help="record every model request into this folder and measure what the model sees")
     r.add_argument("--check", action="store_true", help="no model: load the world and print every task's expected values")
+    r.add_argument("--chat", action="store_true", help="each task-run as a v5 chat (session.create, chat.write, chat.get) in place of a thread")
     r.add_argument("--keep", action="store_true", help="keep /tmp/relay-bench/<n>/ afterwards, for a look")
     r.set_defaults(fn=cmd_run)
     rp = sub.add_parser("report", help="summarize a result file")
