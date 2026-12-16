@@ -10,7 +10,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 |---|---|
 | `src/link.rs` | The socket: requests on one thread's reader, events to the window. Never called on the window's thread. |
 | `src/shell.rs` | The window: title bar, side list of chats by project, the new-chat page, history. A chat with no folder (`project.home`) lists under "No folder", last; its panel has no Changes, Files or Terminal. |
-| `src/chat.rs` | One chat: its rows, the line of what is happening, ask cards, the field. |
+| `src/chat.rs` | One chat: its rows, the line of what is happening, ask cards, the field. A chat on a model of this PC reads the same rows: the load, what was looked up, a proposal's card (Approve, Decline, then Undo), what the answer took. |
 | `src/panel.rs` | The panel beside a chat: its tab strip, and the tabs' shared pieces. A tab is made the first time it is shown; a closed panel holds nothing. |
 | `src/changes.rs` | Changes: what the chat did to its folder (`git.work`), one file's diff, the folder's history. |
 | `src/files.rs` | Files: the folder as a tree, files opened to read. Read only. |

@@ -107,6 +107,10 @@ pub struct Shell {
     field: Entity<TextareaState>,
     project: Option<i64>,
     model: usize,
+    /// The models on this PC (`thread.models`): id, name, and whether its file is here.
+    locals: Vec<(String, String, bool)>,
+    /// The one of them a new chat was given, in place of `model`.
+    local: Option<usize>,
     effort: usize,
     menu: Option<Menu>,
     starting: bool,
@@ -129,7 +133,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -294,8 +298,12 @@ impl Shell {
     fn read_settings(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else { return };
         cx.spawn(async move |this, cx| {
-            let got = cx.background_executor().spawn(async move { (link.call("settings.get", json!({"path": "v5"})), link.call("app.status", json!({}))) }).await;
+            let got = cx.background_executor().spawn(async move { (link.call("settings.get", json!({"path": "v5"})), link.call("app.status", json!({})), link.call("thread.models", json!({}))) }).await;
             this.update(cx, |shell, cx| {
+                if let Ok(models) = &got.2 {
+                    shell.locals = models["models"].as_array().into_iter().flatten()
+                        .filter_map(|model| Some((model["id"].as_str()?.to_string(), model["name"].as_str()?.to_string(), model["present"] == true))).collect();
+                }
                 if let Ok(set) = &got.0 {
                     let v5 = &set["value"];
                     let on = |key: &str| v5["tell"][key].as_bool().unwrap_or(true);
@@ -359,7 +367,8 @@ impl Shell {
         self.pane = match (&self.page, &self.link) {
             (Page::Chat(session), Some(link)) => self.chats.iter().find(|chat| &chat.session == session).cloned().map(|view| {
                 let link = link.clone();
-                let pane = cx.new(|cx| Pane::new(link, view, window, cx));
+                let local = self.locals.iter().find(|(id, ..)| view.model.as_deref() == Some(id)).map(|(_, name, _)| name.clone());
+                let pane = cx.new(|cx| Pane::new(link, view, local, window, cx));
                 pane.update(cx, |pane, cx| pane.focus(window, cx));
                 pane
             }),
@@ -467,7 +476,12 @@ impl Shell {
         }
         self.starting = true;
         self.error = None;
-        let (model, effort, place) = (MODELS[self.model].1, EFFORTS[self.effort].1, self.place);
+        // A model on this PC takes no effort level: it has one way to think.
+        let local = self.local.and_then(|at| self.locals.get(at)).map(|(id, ..)| id.clone());
+        let (model, effort, place) = match local {
+            Some(id) => (Some(id), None, self.place),
+            None => (MODELS[self.model].1.map(str::to_string), EFFORTS[self.effort].1, self.place),
+        };
         cx.spawn_in(window, async move |this, cx| {
             let words = text.clone();
             let got: Result<Value, Refused> = cx.background_executor().spawn(async move {
@@ -637,14 +651,30 @@ impl Shell {
                 }
             }
             Menu::Model => {
+                let caption = |words: &'static str| div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child(words);
                 for (at, (name, _)) in MODELS.iter().enumerate() {
-                    card = card.child(row(("model", at), self.model == at).child(*name).on_click(cx.listener(move |shell, _, _, cx| {
-                        shell.model = at;
+                    card = card.child(row(("model", at), self.local.is_none() && self.model == at).child(*name).on_click(cx.listener(move |shell, _, _, cx| {
+                        (shell.model, shell.local) = (at, None);
                         shell.menu = None;
                         cx.notify();
                     })));
                 }
-                card = card.child(div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child("Effort"));
+                // Those whose file is on this PC: one that is not cannot answer.
+                let here: Vec<(usize, String)> = self.locals.iter().enumerate().filter(|(_, (.., present))| *present).map(|(at, (_, name, _))| (at, name.clone())).collect();
+                if !here.is_empty() {
+                    card = card.child(caption("On this PC"));
+                }
+                for (at, name) in here {
+                    card = card.child(row(("local", at), self.local == Some(at)).child(SharedString::from(name)).on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.local = Some(at);
+                        shell.menu = None;
+                        cx.notify();
+                    })));
+                }
+                if self.local.is_some() {
+                    return deferred(anchored().snap_to_window().child(card)).with_priority(1).into_any_element();
+                }
+                card = card.child(caption("Effort"));
                 for (at, (name, _)) in EFFORTS.iter().enumerate() {
                     card = card.child(row(("effort", at), self.effort == at).child(*name).on_click(cx.listener(move |shell, _, _, cx| {
                         shell.effort = at;
@@ -671,11 +701,12 @@ impl Shell {
         };
         let folder = picker("folder", Some("folder"), project.unwrap_or_else(|| "No folder".into()), Menu::Project, self, cx);
         // "Fable · High", "Opus", "High effort", or the person's own default for both.
-        let chosen = match (MODELS[self.model], EFFORTS[self.effort]) {
-            ((_, None), (_, None)) => MODELS[0].0.to_string(),
-            ((model, Some(_)), (_, None)) => model.to_string(),
-            ((_, None), (effort, _)) => format!("{effort} effort"),
-            ((model, _), (effort, _)) => format!("{model} \u{b7} {effort}"),
+        let chosen = match (self.local.and_then(|at| self.locals.get(at)), MODELS[self.model], EFFORTS[self.effort]) {
+            (Some((_, name, _)), ..) => format!("{name} \u{b7} on this PC"),
+            (None, (_, None), (_, None)) => MODELS[0].0.to_string(),
+            (None, (model, Some(_)), (_, None)) => model.to_string(),
+            (None, (_, None), (effort, _)) => format!("{effort} effort"),
+            (None, (model, _), (effort, _)) => format!("{model} \u{b7} {effort}"),
         };
         let model = picker("model", None, chosen, Menu::Model, self, cx);
         let column = div().w_full().flex().flex_none().flex_col().items_center().gap(px(28.))

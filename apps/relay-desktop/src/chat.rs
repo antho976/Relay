@@ -39,6 +39,9 @@ pub struct Pane {
     input: Entity<TextareaState>,
     /// The field's placeholder as last set.
     hint: &'static str,
+    /// The model of this PC it runs on, by name: it answers about the person's data and reads
+    /// no folder.
+    local: Option<String>,
     loading: bool,
     /// Relay holds more of this chat than is shown.
     earlier: bool,
@@ -86,7 +89,7 @@ pub fn primary(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -
 }
 
 impl Pane {
-    pub fn new(link: Arc<Link>, view: ChatView, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(link: Arc<Link>, view: ChatView, local: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 10).submit_on_enter(true));
         let subs = vec![cx.subscribe_in(&input, window, |pane: &mut Pane, _, event: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { shift: false, .. } = event {
@@ -95,7 +98,7 @@ impl Pane {
         })];
         let list = cx.new(|cx| MessageScrollerState::new(1, cx));
         let mut pane = Pane {
-            link, view, screen: Screen::of(std::iter::empty()), rows: Vec::new(), list, opened: HashMap::new(), input, hint: "", loading: true, earlier: false,
+            link, view, screen: Screen::of(std::iter::empty()), rows: Vec::new(), list, opened: HashMap::new(), input, hint: "", local, loading: true, earlier: false,
             early: Vec::new(), error: None, ticker: None, _subs: subs,
         };
         pane.load(None, cx);
@@ -252,8 +255,23 @@ impl Pane {
             Some(Row::Text { seq, text, .. }) => div().w_full().text_color(rgb(INK))
                 .child(TextView::markdown(("said", *seq as u64), SharedString::from(text.clone())).selectable(true)).into_any_element(),
             Some(Row::Work(work)) => self.work(work, cx).into_any_element(),
-            Some(Row::Ask { seq, id, title, detail, reason, answer, .. }) => match answer {
+            Some(Row::Ask { seq, id, source, title, detail, reason, answer }) => match answer {
                 None => self.ask(*seq, id, title, detail, reason.as_deref(), cx).into_any_element(),
+                // What a model on this PC proposed, and what the person said to it.
+                Some((allowed, why)) if source == "proposal" => {
+                    // An approved change can be put back, once: Relay says when it was.
+                    let undone = self.screen.items.iter().any(|item| matches!(&item.kind, relay_chat::ItemKind::Note { kind, text } if kind == "undone" && text.ends_with(title.as_str())));
+                    let proposal = id.strip_prefix("proposal-").and_then(|n| n.parse::<i64>().ok()).filter(|_| *allowed && !undone);
+                    div().w_full().flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK3))
+                        .child(icon(if *allowed { "check" } else { "x" }, 14, INK3))
+                        .child(div().min_w_0().truncate().child(SharedString::from(match (*allowed, why.as_deref().filter(|why| !why.trim().is_empty())) {
+                            (true, _) => format!("Approved: {title}"),
+                            (false, Some(why)) => format!("{title}: {why}"),
+                            (false, None) => format!("Declined: {title}"),
+                        })))
+                        .children(proposal.map(|proposal| key(("undo", *seq as u64), "Undo").on_click(cx.listener(move |pane, _, _, cx| pane.call("thread.proposal.undo", json!({"id": proposal}), cx)))))
+                        .into_any_element()
+                }
                 // An ask the turn ended on was never the person's no.
                 Some((allowed, why)) => div().w_full().flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK3))
                     .child(icon(if *allowed { "check" } else { "x" }, 14, INK3))
@@ -264,6 +282,8 @@ impl Pane {
                     }).trim_end().to_string())))
                     .into_any_element(),
             },
+            // What a model on this PC took to answer: a caption under its words.
+            Some(Row::Took { text, .. }) => div().w_full().mt(px(-8.)).text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(text.clone())).into_any_element(),
             Some(Row::Notice { text, failed, .. }) => div().w_full().flex().items_start().gap(px(8.)).text_size(px(13.))
                 .text_color(rgb(if *failed { HELD } else { INK3 }))
                 .child(div().pt(px(3.)).child(icon(if *failed { "alert" } else { "info" }, 14, if *failed { HELD } else { INK3 })))
@@ -333,8 +353,10 @@ impl Pane {
     fn ask(&mut self, seq: i64, id: &str, title: &str, detail: &str, reason: Option<&str>, cx: &mut Context<Self>) -> Div {
         let (yes, always, no) = (id.to_string(), id.to_string(), id.to_string());
         let guardrail = id.starts_with("guardrail-");
+        // A change to the person's data that a model on this PC may not make alone.
+        let proposal = id.starts_with("proposal-");
         let mut card = div().w_full().p(px(16.)).rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).flex().flex_col().gap(px(10.))
-            .child(div().flex().items_center().gap(px(8.)).child(icon("shield", 16, accent()))
+            .child(div().flex().items_center().gap(px(8.)).child(icon(if proposal { "edit" } else { "shield" }, 16, accent()))
                 .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(title.to_string()))));
         if !detail.is_empty() {
             card = card.child(div().w_full().px(px(10.)).py(px(7.)).rounded(px(8.)).bg(rgb(CONTROL)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2))
@@ -344,9 +366,9 @@ impl Pane {
             card = card.child(div().text_size(px(13.)).text_color(rgb(INK2)).child(SharedString::from(reason.to_string())));
         }
         card.child(div().pt(px(2.)).flex().items_center().gap(px(6.))
-            .child(primary(("allow", seq as u64), "Allow once").on_click(cx.listener(move |pane, _, _, cx| pane.answer(&yes, true, false, cx))))
+            .child(primary(("allow", seq as u64), if proposal { "Approve" } else { "Allow once" }).on_click(cx.listener(move |pane, _, _, cx| pane.answer(&yes, true, false, cx))))
             .children(guardrail.then(|| key(("always", seq as u64), "Allow for this chat").on_click(cx.listener(move |pane, _, _, cx| pane.answer(&always, true, true, cx)))))
-            .child(key(("deny", seq as u64), "Deny").on_click(cx.listener(move |pane, _, _, cx| pane.answer(&no, false, false, cx)))))
+            .child(key(("deny", seq as u64), if proposal { "Decline" } else { "Deny" }).on_click(cx.listener(move |pane, _, _, cx| pane.answer(&no, false, false, cx)))))
     }
 
     /// The line above the field: what is happening, on what, for how long, and the way to stop it.
@@ -367,12 +389,20 @@ impl Pane {
     }
 
     fn composer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let hint = if self.screen.working { "Add to what it is doing" } else { "Reply" };
+        let hint = match (self.screen.working, self.local.is_some()) {
+            (true, _) => "Add to what it is doing",
+            (false, true) => "Ask about your money or training",
+            (false, false) => "Reply",
+        };
         if self.hint != hint {
             self.hint = hint;
             self.input.update(cx, |input, cx| input.set_placeholder(hint, window, cx));
         }
-        let model = [self.view.model.as_deref().map(model_name), self.view.effort.as_deref().map(|effort| {
+        let named = match &self.local {
+            Some(name) => Some(format!("{name} \u{b7} on this PC")),
+            None => self.view.model.as_deref().map(model_name),
+        };
+        let model = [named, self.view.effort.as_deref().map(|effort| {
             let mut effort = effort.to_string();
             if let Some(first) = effort.get_mut(0..1) {
                 first.make_ascii_uppercase();
@@ -411,6 +441,9 @@ fn step(step: &Step) -> Div {
         What::Web => "globe",
         What::Plan => "list",
         What::Tool => "wrench",
+        What::Load => "cpu",
+        What::Data => "database",
+        What::Change | What::Propose => "edit",
     };
     let failed = step.state == CallState::Failed;
     let live = matches!(step.state, CallState::Writing | CallState::Running | CallState::Asking);
