@@ -10,6 +10,9 @@ payload!(#[schemars(rename = "SessionCreateIn")] CreateIn {
     /// `"new"` (default: pooled worktree), `"primary"`, or an absolute path of an existing worktree.
     pub worktree: Option<String>,
     pub task_id: Option<Id>, pub module_id: Option<Id>, pub pair_with: Option<String>,
+    /// A shell only: the session to open it beside, in the same project. The shell starts in that
+    /// session's folder instead of the project's, and is closed when that session is.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub beside: Option<String>,
     pub bus_writes: Option<bool>, pub allow_ui: Option<bool>,
     /// Claude only: run on the API key the key proxy holds instead of the signed-in account.
     pub use_api_key: Option<bool>,
@@ -23,6 +26,10 @@ payload!(#[schemars(rename = "SessionSpawnIn")] SpawnIn {
     pub session: String,
     /// Omitted preserves the allocated assignment; an empty string explicitly clears it.
     pub prompt: Option<String>,
+    /// The terminal's size from its first byte, when the one who draws it knows it already:
+    /// what a program prints as it starts is laid out for these columns, not for 120 by 40.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub cols: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub rows: Option<u16>,
 });
 op!(Spawn, "session.spawn", SpawnIn => Session,
     OpMeta::mutation(Scope::Session, 3, "Start the provider CLI in the worktree with the brief").actors(Actors::UserOnly).emits(&["session.changed"]));

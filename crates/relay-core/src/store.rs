@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 40;
+pub const SCHEMA_VERSION: i64 = 41;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -640,6 +640,11 @@ pub const MIGRATIONS: &[&str] = &[
       made_at TEXT NOT NULL,
       UNIQUE(project_id, name)
     );
+    "#,
+    // v41 - the session a shell was opened beside: a chat's terminal starts in that chat's folder
+    // and is closed with it. The session's name; null for every agent and for a shell of its own.
+    r#"
+    ALTER TABLE sessions ADD COLUMN beside TEXT;
     "#,
 ];
 

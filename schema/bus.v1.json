@@ -12847,6 +12847,13 @@
             "null"
           ]
         },
+        "beside": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A shell only: the session to open it beside, in the same project. The shell starts in that\nsession's folder instead of the project's, and is closed when that session is."
+        },
         "bus_writes": {
           "type": [
             "boolean",
@@ -12966,6 +12973,13 @@
             "string",
             "null"
           ]
+        },
+        "beside": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A shell only: the session it was opened beside. It starts in that session's folder and is\nclosed with it (a chat's terminal)."
         },
         "bus_writes": {
           "type": "boolean"
@@ -14117,6 +14131,25 @@
             "null"
           ],
           "description": "Omitted preserves the allocated assignment; an empty string explicitly clears it."
+        },
+        "cols": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "The terminal's size from its first byte, when the one who draws it knows it already:\nwhat a program prints as it starts is laid out for these columns, not for 120 by 40."
+        },
+        "rows": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
         }
       },
       "required": [

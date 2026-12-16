@@ -762,6 +762,17 @@ fn retire_session(ctx: &mut Ctx, s: &Session) -> Result<(), BusError> {
         params![ctx.now, s.name],
     ).bus()?;
     ctx.tx().execute("DELETE FROM session_scrollback WHERE session_id=?1", [s.id]).bus()?;
+    // A shell opened beside it (a chat's terminal) goes with it: its folder may be gone next.
+    let beside: Vec<Id> = {
+        let mut stmt = ctx.tx().prepare_cached("SELECT id FROM sessions WHERE beside = ?1 AND state != 'closed' AND id != ?2").bus()?;
+        let ids = stmt.query_map(params![s.name, s.id], |row| row.get(0)).bus()?.collect::<Result<_, _>>().bus()?;
+        ids
+    };
+    for id in beside {
+        if let Some(shell) = sessions::by_id(ctx.tx(), id)? {
+            retire_session(ctx, &shell.session)?;
+        }
+    }
     release_claims(ctx, s)?;
     let expired = ctx.tx().execute(
         "UPDATE holds SET state = 'expired', resolved_at = ?1, resolved_by = 'system'
@@ -889,8 +900,8 @@ fn shell_env_remove(inherited: impl Iterator<Item = std::ffi::OsString>) -> Vec<
     names
 }
 
-/// A shell's launch: the person's login shell in the project's folder, or their home when the
-/// folder is gone. No hooks, brief, token or Relay variables: there is no agent to tell anything.
+/// A shell's launch: the person's login shell in the project's folder (or that of the session it
+/// was opened beside), or their home when the folder is gone. No hooks, brief, token or Relay variables: there is no agent to tell anything.
 fn shell_launch(row: Row_, kind: LaunchKind, cmd: PathBuf, project_path: &str, initial_scrollback: Vec<u8>) -> PreparedLaunch {
     let cwd = Some(PathBuf::from(project_path)).filter(|path| path.is_dir())
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_dir()))
@@ -1139,7 +1150,13 @@ fn stage_launch(
             let project = crate::handlers::workspace::get_project(conn, row.session.project_id)?;
             let cmd = crate::providers::executable(conn, Provider::Shell)?;
             let initial = initial_scrollback(conn, engine, &row, kind)?;
-            Ok((row, project.path, cmd, initial))
+            // Opened beside a session, it starts where that session works.
+            let folder = match row.session.beside.as_deref() {
+                Some(beside) => sessions::by_name(conn, beside).ok().map(|beside| beside.session.worktree)
+                    .filter(|folder| Path::new(folder).is_dir()).unwrap_or(project.path),
+                None => project.path,
+            };
+            Ok((row, folder, cmd, initial))
         })?;
         return Ok(shell_launch(row, kind, cmd, &project_path, initial));
     }
@@ -1423,6 +1440,15 @@ fn validate_create(conn: &Connection, p: &CreateIn) -> Result<relay_bus::types::
     if p.provider == Provider::Shell {
         validate_shell(p)?;
     }
+    if let Some(name) = p.beside.as_deref() {
+        if p.provider != Provider::Shell {
+            return Err(BusError::invalid("session.beside", "only a shell is opened beside a session"));
+        }
+        let beside = sessions::by_name(conn, name)?.session;
+        if is_shell(&beside) || beside.project_id != project.id {
+            return Err(BusError::invalid("session.beside", format!("a shell is opened beside an agent of its own project, and {name} is not one")));
+        }
+    }
     crate::providers::validate_options(p.provider, p.model.as_deref(), p.effort.as_deref())?;
     check_task_module(conn, project.id, p.task_id, p.module_id)?;
     Ok(project)
@@ -1478,13 +1504,13 @@ fn finish_create(ctx: &mut Ctx, p: &CreateIn, prepared: &mut PreparedCreate) -> 
     }
     ctx.tx().execute(
         "INSERT INTO sessions(name, project_id, provider, role, model, effort, branch, worktree, task_id, module_id, pair_with,
-                              bus_writes, allow_ui, state, token, epoch, created_at, updated_at, launch_prompt, use_api_key)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'created', ?14, 0, ?15, ?15, ?16, ?17)",
+                              bus_writes, allow_ui, state, token, epoch, created_at, updated_at, launch_prompt, use_api_key, beside)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'created', ?14, 0, ?15, ?15, ?16, ?17, ?18)",
         params![name, project.id, sessions::provider_str(p.provider), sessions::role_str(p.role.unwrap_or(relay_bus::types::Role::Builder)),
                 p.model, p.effort, branch, worktree_path, p.task_id, p.module_id, p.pair_with,
                 p.bus_writes.unwrap_or(false) as i64, p.allow_ui.unwrap_or(false) as i64, token, ctx.now,
                 p.prompt.as_deref().filter(|prompt| !prompt.trim().is_empty()),
-                (p.use_api_key.unwrap_or(false) && p.provider == relay_bus::types::Provider::Claude) as i64],
+                (p.use_api_key.unwrap_or(false) && p.provider == relay_bus::types::Provider::Claude) as i64, p.beside],
     ).bus()?;
     let id = ctx.tx().last_insert_rowid();
     if let Some(pair) = &pair {
@@ -1661,6 +1687,9 @@ pub fn register(e: &mut Engine) {
         })?;
         if let Some(prompt) = &p.prompt {
             prepared.launch_prompt = Some((!prompt.trim().is_empty()).then(|| prompt.clone()));
+        }
+        if let (Some(cols), Some(rows)) = (p.cols, p.rows) {
+            (prepared.spec.cols, prepared.spec.rows) = (cols.clamp(2, 1000), rows.clamp(2, 500));
         }
         Ok(prepared)
     }, |ctx: &mut Ctx, _p, prepared| finish_launch(ctx, prepared));

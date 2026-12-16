@@ -119,6 +119,35 @@ fn the_person_opens_a_shell_in_the_project_folder_with_no_agent_around_it() {
 }
 
 #[test]
+fn a_shell_opened_beside_a_session_starts_in_its_folder_and_is_closed_with_it() {
+    let f = fixture();
+    let e = &f.engine;
+    let agent = user(e, "session.create", json!({"project_id": 1, "provider": "claude"}));
+    let (agent, folder) = (name(&agent), agent["worktree"].as_str().unwrap().to_string());
+    assert_ne!(Path::new(&folder), f.app, "the agent has a checkout of its own");
+
+    // Only a shell is opened beside one, and only beside an agent.
+    assert_eq!(code(call(e, Actor::User, "session.create", json!({"project_id": 1, "provider": "claude", "beside": agent}))), "session.beside");
+    assert_eq!(code(call(e, Actor::User, "session.create", json!({"project_id": 1, "provider": "shell", "beside": "nobody"}))), "session.not_found");
+    let alone = name(&user(e, "session.create", json!({"project_id": 1, "provider": "shell"})));
+    assert_eq!(code(call(e, Actor::User, "session.create", json!({"project_id": 1, "provider": "shell", "beside": alone}))), "session.beside");
+
+    let shell = user(e, "session.create", json!({"project_id": 1, "provider": "shell", "beside": agent}));
+    assert_eq!((shell["beside"].as_str(), shell["worktree"].as_str()), (Some(agent.as_str()), Some("")), "it has no checkout of its own: {shell}");
+    let shell = name(&shell);
+    // Started at the size its window has, so nothing it prints first is laid out for another.
+    user(e, "session.spawn", json!({"session": shell, "cols": 84, "rows": 30}));
+    user(e, "session.input", json!({"session": shell, "data": "echo \"in=[$(pwd)] size=[$(stty size)]\"\r"}));
+    wait_for(e, &shell, &format!("in=[{folder}] size=[30 84]"));
+
+    // The agent's session closed, its checkout goes, and the shell that stood in it with it.
+    user(e, "session.close", json!({"session": agent, "discard_changes": true}));
+    assert_eq!(code(call(e, Actor::User, "session.get", json!({"session": shell}))), "session.not_found");
+    assert_eq!(user(e, "session.get", json!({"session": alone}))["state"], "created", "a shell of its own stays");
+    user(e, "session.close", json!({"session": alone}));
+}
+
+#[test]
 fn a_chat_message_is_typed_once_under_its_id_however_often_it_is_sent() {
     let f = fixture();
     let e = &f.engine;
