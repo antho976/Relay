@@ -13,6 +13,7 @@ apps/avex
 apps/leaf
 apps/relay-code
 apps/tally
-# The v5 window: its own workspace (GPUI), checked by hand until it has a CI job
+# The v5 window: its own workspace (GPUI) and its own CI job (relay-desktop.yml); how it looks
+# and the bars it keeps are checked by hand
 # (apps/relay-desktop/CLAUDE.md).
 apps/relay-desktop

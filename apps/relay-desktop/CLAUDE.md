@@ -48,7 +48,9 @@ cargo clippy --release --all-targets -- -D warnings
 The release profile is built for size (`opt-level = "s"`): the window's own code is the largest
 thing it holds, and this is 4 MiB less at rest with the frame bars kept.
 
-No CI job builds it yet: say so in a summary, and say which of the checks below you ran.
+CI lints and tests it (`.github/workflows/relay-desktop.yml`, in the dev profile, for changes
+here and in `relay-chat`, `relay-bus` and `relay-client`). It opens no window there: say in a
+summary which of the checks below you ran.
 
 ## See it, without opening a window on the desktop
 

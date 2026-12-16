@@ -81,9 +81,9 @@ Relay v5's window (`docs/V5.md`), Rust on GPUI, beside `apps/relay-native` until
 Its own Cargo workspace and its own instructions, `apps/relay-desktop/CLAUDE.md`: read them before
 changing anything there. It links none of the engine and talks to its socket; what a chat shows is
 decided in `crates/relay-chat` (`rows`, `status`), which plain `cargo test` covers. The push check
-skips it and no CI job builds it yet, so a change there is checked by hand: its clippy, a look at
-it on its hidden stage, and `scripts/bars.py` when the change could cost memory, processor time
-or frames.
+skips it; CI lints and tests it (`.github/workflows/relay-desktop.yml`) and opens no window, so a
+change there is still checked by hand: its clippy, a look at it on its hidden stage, and
+`scripts/bars.py` when the change could cost memory, processor time or frames.
 
 ## Tally: `apps/tally` and `crates/relay-money`
 
