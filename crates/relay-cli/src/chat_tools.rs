@@ -54,10 +54,16 @@ pub const DATA: &[(&str, &str, &str)] = &[
     ("videos", "video.list", "This project's videos."),
 ];
 
+/// How a chat shows a chart (`relay_chat::chart`): said with the list, since a chart is asked for
+/// with a series' arguments.
+const CHART: &str = "To show a chart, write a fenced block with the language `chart` holding one JSON object: `type` (bar, line or donut), \
+`title`, and `query` with money.series' arguments or `gym` with gym.series'. Relay draws it from the data and again when the data changes, so copy no figures into it.";
+
 /// What `data` answers when asked for nothing: every name with what it holds.
 pub fn menu() -> String {
     let mut lines = vec!["Call data again with `of`, and `with` for its arguments. Reading only: nothing here changes anything.".to_string()];
     lines.extend(DATA.iter().map(|(name, _, about)| format!("- {name}: {about}")));
+    lines.push(CHART.to_string());
     lines.join("\n")
 }
 
@@ -269,7 +275,7 @@ mod tests {
             assert_eq!(entry.meta.kind, relay_bus::OpKind::Query, "{name} reads {op}, which is no query");
         }
         let listed = menu();
-        assert!(listed.lines().count() == DATA.len() + 1 && listed.split_whitespace().count() < 420, "{} words", listed.split_whitespace().count());
+        assert!(listed.lines().count() == DATA.len() + 2 && listed.split_whitespace().count() < 420, "{} words", listed.split_whitespace().count());
     }
 
     #[test]

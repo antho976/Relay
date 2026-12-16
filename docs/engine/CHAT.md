@@ -303,6 +303,15 @@ then the entries, not as the ledger's JSON. The others answer as the op does. In
 `data` call reads as a lookup with the same words a local model's does ("Looked up entries
 matching Metro, last month").
 
+**Charts.** What is said may hold a `chart` block (docs/THREADS.md, "Charts": the same block a
+thread's agent writes). `relay_chat::chart` cuts what was said at its charts (`pieces`), says
+what a chart asks the engine (`money.series`, `gym.series`, or `money.lists` for the currency of
+amounts written in the reply), and turns the answer into the labels, series and unit a screen
+draws; a block still being written, or one that is no chart, stays the code it is. The window
+draws it (`apps/relay-desktop/src/chart.rs`) and reads it again, when it is next drawn, after
+`money.changed` or `gym.changed`. A model on this PC is told how to write one by Threads'
+prompt; a Claude chat by the last line of `data`'s list.
+
 Seen on the stage: the stand-in agent calls `data` through the chat's own `relay mcp` when a
 message to a Claude chat names money, first the list, then one reading
 (`chat_stage_agent.py`, `tool`). Not tried on the real Claude Code yet: whether it reaches for

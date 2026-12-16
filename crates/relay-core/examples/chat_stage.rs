@@ -263,6 +263,13 @@ fn host(root: &Path, args: &[String]) {
         for _ in 0..2 {
             ok(&engine, "money.tx.add", json!({"type": "EXPENSE", "amount": 4_250, "date": today, "account_id": account["id"], "category_id": groceries, "note": "Metro"}));
         }
+        // And enough of the weeks before for a chart to have a shape: a few categories, two months.
+        let category = |at: usize| lists["categories"].as_array().and_then(|all| all.iter().filter(|c| c["kind"] == "EXPENSE").nth(at)).map(|c| c["id"].clone()).unwrap_or(Value::Null);
+        for (days, cents, at, note) in [(3, 6_420, 0, "IGA"), (5, 1_890, 1, "Lunch"), (9, 12_000, 2, "Transit pass"), (12, 5_310, 0, "Metro"), (17, 2_640, 1, "Dinner"),
+            (24, 7_150, 0, "Costco"), (31, 3_980, 3, "Pharmacy"), (38, 6_020, 0, "Metro"), (45, 2_250, 1, "Lunch"), (52, 12_000, 2, "Transit pass")] {
+            let date = relay_core::time::days_ago(days)[..10].to_string();
+            ok(&engine, "money.tx.add", json!({"type": "EXPENSE", "amount": cents, "date": date, "account_id": account["id"], "category_id": category(at), "note": note}));
+        }
     }
     let chat = |project: i64| {
         let asked = if real { json!({"project_id": project, "provider": "claude", "model": "haiku"}) } else { json!({"project_id": project, "provider": "claude", "model": "fable", "effort": "high"}) };

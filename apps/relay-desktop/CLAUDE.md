@@ -11,6 +11,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/link.rs` | The socket: requests on one thread's reader, events to the window. Never called on the window's thread. |
 | `src/shell.rs` | The window: title bar, side list of chats by project, the new-chat page, history. A chat with no folder (`project.home`) lists under "No folder", last; its panel has no Changes, Files or Terminal. |
 | `src/chat.rs` | One chat: its rows, the line of what is happening, ask cards, the field. A chat on a model of this PC reads the same rows: the load, what was looked up, a proposal's card (Approve, Decline, then Undo), what the answer took. |
+| `src/chart.rs` | A chart among what was said (`relay_chat::chart`): bars, lines or a ring painted on a canvas from a `chart` block's numbers, read from the engine when first drawn and, after the person's data changed, when next drawn. The label under the pointer is said in words under the plot. |
 | `src/panel.rs` | The panel beside a chat: its tab strip, and the tabs' shared pieces. A tab is made the first time it is shown; a closed panel holds nothing. |
 | `src/changes.rs` | Changes: what the chat did to its folder (`git.work`), one file's diff, the folder's history. |
 | `src/files.rs` | Files: the folder as a tree, files opened to read. Read only. |
@@ -57,10 +58,16 @@ cargo build -p relay-core --example chat_stage      # at the root, once
 python3 apps/relay-desktop/scripts/stage.py up --turns 1000 --live   # in the background
 python3 apps/relay-desktop/scripts/stage.py shot <a folder on disk>/home.png
 python3 apps/relay-desktop/scripts/stage.py click 120 125            # also: drag, type, key, stat
+python3 apps/relay-desktop/scripts/stage.py drag 1585 600 0 -500     # from a point, by a distance
 python3 apps/relay-desktop/scripts/stage.py key ctrl+shift+v         # keys held together
 python3 apps/relay-desktop/scripts/stage.py ask session.list '{"project_id":1}'   # the stage's engine
 python3 apps/relay-desktop/scripts/stage.py down
 ```
+
+The stage's ledger has two months of spending, and its stand-in agent answers by a word of the
+message: "chart" with five charts, "money" or "metro" with a `data` call through the chat's own
+`relay mcp`, "short" with two sentences; in a chat on the model of this PC, "delete" proposes a
+change.
 
 `up --rows FILE.sql` runs SQL on the stage's main store before the chats are made, for what no op
 can make there (a rendered video for the Library); the engine holds that store alone, so nothing

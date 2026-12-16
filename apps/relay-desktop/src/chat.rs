@@ -36,6 +36,9 @@ pub struct Pane {
     list: Entity<MessageScrollerState>,
     /// Stretches of work the person opened or shut; the others are open while they run.
     opened: HashMap<i64, bool>,
+    /// The charts among what was said, by the text's event and their place in it: made when
+    /// first drawn, kept so they are not read again at every frame.
+    charts: HashMap<(i64, usize), Entity<crate::chart::Card>>,
     input: Entity<TextareaState>,
     /// The field's placeholder as last set.
     hint: &'static str,
@@ -98,7 +101,7 @@ impl Pane {
         })];
         let list = cx.new(|cx| MessageScrollerState::new(1, cx));
         let mut pane = Pane {
-            link, view, screen: Screen::of(std::iter::empty()), rows: Vec::new(), list, opened: HashMap::new(), input, hint: "", local, loading: true, earlier: false,
+            link, view, screen: Screen::of(std::iter::empty()), rows: Vec::new(), list, opened: HashMap::new(), charts: HashMap::new(), input, hint: "", local, loading: true, earlier: false,
             early: Vec::new(), error: None, ticker: None, _subs: subs,
         };
         pane.load(None, cx);
@@ -241,6 +244,37 @@ impl Pane {
         }
     }
 
+    /// The person's data changed: the charts drawn from it read again when next drawn.
+    pub fn told(&mut self, event: &str, cx: &mut Context<Self>) {
+        for card in self.charts.values() {
+            card.update(cx, |card, cx| card.told(event, cx));
+        }
+    }
+
+    /// What was said with charts in it: its words, and each chart where its block stood.
+    fn said_with_charts(&mut self, seq: i64, text: &str, cx: &mut Context<Self>) -> Div {
+        let mut said = div().w_full().flex().flex_col().gap(px(8.)).text_color(rgb(INK));
+        for (at, piece) in relay_chat::chart::pieces(text).into_iter().enumerate() {
+            said = match piece {
+                relay_chat::chart::Piece::Text(words) => said.child(TextView::markdown(gpui::ElementId::Name(format!("said-{seq}-{at}").into()), SharedString::from(words)).selectable(true)),
+                relay_chat::chart::Piece::Chart(spec) => {
+                    // The same block keeps its card; one rewritten while it streams gets a new one.
+                    let link = self.link.clone();
+                    let card = match self.charts.get(&(seq, at)).filter(|card| card.read(cx).spec == spec) {
+                        Some(card) => card.clone(),
+                        None => {
+                            let card = cx.new(|_| crate::chart::Card::new(link, spec));
+                            self.charts.insert((seq, at), card.clone());
+                            card
+                        }
+                    };
+                    said.child(card)
+                }
+            };
+        }
+        said
+    }
+
     fn row(&mut self, ix: usize, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let row = ix.checked_sub(1).and_then(|at| self.rows.get(at)).cloned();
         let body: AnyElement = match &row {
@@ -252,6 +286,7 @@ impl Pane {
                 // Relay's own words to the agent: mail it handed over, a wake.
                 relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(format!("Relay told it: {text}"))).into_any_element(),
             },
+            Some(Row::Text { seq, text, .. }) if text.contains("```chart") => self.said_with_charts(*seq, text, cx).into_any_element(),
             Some(Row::Text { seq, text, .. }) => div().w_full().text_color(rgb(INK))
                 .child(TextView::markdown(("said", *seq as u64), SharedString::from(text.clone())).selectable(true)).into_any_element(),
             Some(Row::Work(work)) => self.work(work, cx).into_any_element(),

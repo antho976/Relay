@@ -212,6 +212,34 @@ def data(words):
     text("That is what your budget holds." if not failed else "I could not read it.")
 
 
+CHARTS = """Here is where the money went, three ways, and one line worked out from it.
+
+```chart
+{"type": "bar", "title": "Spending by week", "query": {"by": "week", "periods": 2}}
+```
+
+Groceries lead both months.
+
+```chart
+{"type": "donut", "title": "Where the money went this month", "query": {"by": "category"}}
+```
+
+```chart
+{"type": "line", "title": "Spending pace", "query": {"by": "day", "cumulative": true, "periods": 2}}
+```
+
+At this rate the account ends the spring lower, if nothing else changes:
+
+```chart
+{"type": "line", "title": "Chequing, projected", "data": {"labels": ["Dec", "Jan", "Feb", "Mar", "Apr"], "series": [{"name": "Chequing", "values": [2100, 1850, 1600, 1350, 1100], "projected": true}]}}
+```
+
+```chart
+{"type": "line", "title": "Bench press, estimated max", "gym": {"measure": "e1rm", "lift": "Bench Press", "by": "week", "periods": 12}}
+```
+"""
+
+
 def local(words):
     """A model on this PC: it looks the person's money up and proposes what it may not change."""
     if "delete" in words or "twice" in words:
@@ -237,6 +265,8 @@ def turn(words, root):
         import os
         if os.environ.get("RELAY_MCP_OPS"):
             local(words)
+        elif "chart" in words.lower():
+            text(CHARTS, 0.01)
         elif "money" in words.lower() or "metro" in words.lower():
             data(words)
         elif "short" in words:
