@@ -155,6 +155,13 @@ fn load(engine: &Arc<Engine>, session: &Session, model: &'static Model, serial: 
     let loaded = local_models::status(engine).is_some_and(|(running, ready)| running.id == model.id && ready);
     let call = format!("relay-load-{}", uuid::Uuid::new_v4().simple());
     if !loaded {
+        // Written with the loads held: a stop takes this one out under the same lock before
+        // it writes its own words, so the call stands before them or is not written at all
+        // (after them, it would be a load nothing ever ends).
+        let loading = lock(&engine.chats.loading);
+        if !loading.get(&session.id).is_some_and(|waiting| waiting.serial == serial) {
+            return;
+        }
         record(engine, session.id, &session.name, &Event::Call { parent: None, id: call.clone(), name: LOAD.into(), summary: model.name.to_string(), input: json!({"model": model.id}), plus: 0, minus: 0 });
     }
     let port = local_models::ensure(engine, model);

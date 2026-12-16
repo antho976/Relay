@@ -710,6 +710,8 @@ fn a_chat_stopped_while_its_model_loads_starts_no_agent_for_what_was_stopped() {
     };
     ok(&f.engine, "chat.write", json!({"session": name, "text": "first"}));
     assert_eq!(state(), "working");
+    // The load says so on a thread of its own: stopped before it has, the chat holds no call.
+    wait_until("the load to show", || kinds(&ok(&f.engine, "chat.get", json!({"session": name}))).contains(&"call"));
     ok(&f.engine, "chat.stop", json!({"session": name}));
     assert_ne!(state(), "working", "stopped at once, the model still loading");
     let page = ok(&f.engine, "chat.get", json!({"session": name}));
