@@ -504,3 +504,26 @@ fn the_persons_rules_are_told_to_a_chat_and_only_the_person_changes_them() {
     ok(&f.engine, "rule.delete", json!({"id": 3}));
     assert_eq!(ok(&f.engine, "rule.list", json!({}))["rules"].as_array().unwrap().len(), 2);
 }
+
+/// A chat's agent points at a file or at a file's changes, and whoever shows the chat hears it.
+#[test]
+fn a_chats_agent_shows_a_file_or_its_changes_beside_the_chat() {
+    let mut f = fixture();
+    let agent = Actor::agent(&f.name);
+    common::ok_as(&f.engine, agent.clone(), "chat.show", json!({"change": "./src/wire.rs"}));
+    common::ok_as(&f.engine, agent.clone(), "chat.show", json!({"file": "README.md"}));
+    let mut shown = Vec::new();
+    while let Ok(event) = f.events.try_recv() {
+        if event.ev == "chat.show" {
+            shown.push(event.payload);
+        }
+    }
+    assert_eq!(shown, [
+        json!({"project_id": 1, "session": f.name, "what": "change", "path": "src/wire.rs"}),
+        json!({"project_id": 1, "session": f.name, "what": "file", "path": "README.md"}),
+    ]);
+    for payload in [json!({}), json!({"file": "a", "change": "b"}), json!({"file": "../outside"}), json!({"file": "/etc/passwd"})] {
+        assert!(!call_as(&f.engine, agent.clone(), "chat.show", payload.clone()).ok, "{payload}");
+    }
+    assert!(!call(&f.engine, "chat.show", json!({"file": "README.md"})).ok, "only a chat's own agent shows");
+}

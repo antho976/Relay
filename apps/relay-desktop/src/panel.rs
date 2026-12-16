@@ -74,6 +74,19 @@ impl Panel {
         self.tab
     }
 
+    /// Opens what the chat's agent pointed at (`chat.show`): a file in Files, or a file's
+    /// changes in Changes.
+    pub fn open(&mut self, change: bool, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(if change { Tab::Changes } else { Tab::Files }, cx);
+        if change {
+            if let Some(changes) = &self.changes {
+                changes.update(cx, |changes, cx| changes.show(path, cx));
+            }
+        } else if let Some(files) = &self.files {
+            files.update(cx, |files, cx| files.show(path, window, cx));
+        }
+    }
+
     fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
         match tab {

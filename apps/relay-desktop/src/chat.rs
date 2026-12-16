@@ -257,11 +257,11 @@ impl Pane {
                 // An ask the turn ended on was never the person's no.
                 Some((allowed, why)) => div().w_full().flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK3))
                     .child(icon(if *allowed { "check" } else { "x" }, 14, INK3))
-                    .child(SharedString::from(format!("{}: {title} {detail}", match (*allowed, why.as_deref()) {
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("{}: {title} {detail}", match (*allowed, why.as_deref()) {
                         (true, _) => "Allowed",
                         (false, Some(why)) if why.starts_with("The turn ended") => "Not answered",
                         (false, _) => "Denied",
-                    }).trim_end().to_string()))
+                    }).trim_end().to_string())))
                     .into_any_element(),
             },
             Some(Row::Notice { text, failed, .. }) => div().w_full().flex().items_start().gap(px(8.)).text_size(px(13.))

@@ -1,4 +1,4 @@
-//! The tools a chat's agent is given (docs/V5.md, "Relay's tools"): six, named for what they are
+//! The tools a chat's agent is given (docs/V5.md, "Relay's tools"): seven, named for what they are
 //! for, in place of one tool per bus op. Of 215 ops named to every agent, 20 made nine calls in
 //! ten; the rest stay a shell command away (`$RELAY_BIN`).
 //!
@@ -6,7 +6,7 @@
 //! own. `relay mcp` offers these when it is started for a chat (`RELAY_MCP_STYLE=chat`, set by the
 //! engine), with the ops of the plugins that are on for the project ([`PLUGIN_OPS`]).
 //!
-//! `data` and `show` of the plan come with the steps that make them work.
+//! `data` of the plan comes with the step that makes it work (questions about data).
 
 use serde_json::{Map, Value, json};
 
@@ -60,6 +60,10 @@ pub fn tools() -> Vec<Value> {
             "for": {"type": "array", "items": {"type": "string"}, "description": "Event names, or `prefix.*`. Empty is anything."},
             "matching": {"type": "object", "description": "Only an event whose payload has these keys with these values."},
             "seconds": {"type": "number", "description": "How long at most. 60 when left out."},
+        }), &[]),
+        tool("show", "Open a file, or a file's changes, in the panel beside this chat, for the person to look at.", json!({
+            "file": {"type": "string", "description": "A file, from the folder's root."},
+            "change": {"type": "string", "description": "A file whose changes to show, from the folder's root."},
         }), &[]),
         tool("message", "Write to someone else working here, by name; `*` is everyone. Only when it changes what they do next.", json!({
             "to": {"type": "string"}, "text": {"type": "string"},
@@ -117,6 +121,7 @@ pub fn call(name: &str, args: &Value, session: Option<&str>, project: Option<i64
             }
             Call::Op("bus.wait", Value::Object(payload))
         }
+        "show" => Call::Op("chat.show", Value::Object(taken(args, &[("file", "file"), ("change", "change")]))),
         "message" => Call::Op("mailbox.send", with_project(taken(args, &[("to", "to"), ("text", "text")]))),
         _ => return None,
     }))
@@ -180,6 +185,7 @@ mod tests {
         );
         assert_eq!(op("wait", json!({"for": ["ask.answered"], "seconds": 90})), ("bus.wait", json!({"events": ["ask.answered"], "timeout_ms": 90000})));
         assert_eq!(op("message", json!({"to": "jade-urchin", "text": "wire.rs is yours"})), ("mailbox.send", json!({"to": "jade-urchin", "text": "wire.rs is yours", "project_id": 3})));
+        assert_eq!(op("show", json!({"change": "src/wire.rs"})), ("chat.show", json!({"change": "src/wire.rs"})));
         assert_eq!(call("who", &json!({}), None, None), Some(Ok(Call::Who)));
         assert!(call("guardrail", &json!({}), Some("calm-otter"), Some(3)).unwrap().is_err());
         assert!(call("session.bootstrap", &json!({}), None, None).is_none());
@@ -191,9 +197,9 @@ mod tests {
     fn the_tools_are_few_and_short() {
         let tools = tools();
         let names: Vec<&str> = tools.iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["plan", "who", "ask", "guardrail", "wait", "message"]);
+        assert_eq!(names, ["plan", "who", "ask", "guardrail", "wait", "show", "message"]);
         let words = serde_json::to_string(&tools).unwrap().split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).count();
-        assert!(words < 560, "{words} words in the tools' names, fields and descriptions");
+        assert!(words < 620, "{words} words in the tools' names, fields and descriptions");
     }
 
     #[test]

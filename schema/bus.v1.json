@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 478,
+  "op_count": 479,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -6325,6 +6325,26 @@
       },
       "result": {
         "$ref": "#/$defs/ChatPlanGetOut"
+      }
+    },
+    "chat.show": {
+      "summary": "Open a file, or a file's changes, in the panel beside the calling chat, for the person to look at",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "agent_only",
+      "doors": "all",
+      "emits": [
+        "chat.show"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatShowIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
       }
     },
     "rule.list": {
@@ -26788,6 +26808,26 @@
       "required": [
         "steps"
       ]
+    },
+    "ChatShowIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A file of the chat's folder to open, from the folder's root."
+        },
+        "change": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A file of the chat's folder whose changes to open, from the folder's root."
+        }
+      }
     },
     "RuleListIn": {
       "type": "object",

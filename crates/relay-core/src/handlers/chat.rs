@@ -163,6 +163,19 @@ pub fn register(e: &mut Engine) {
         ctx.emit("chat.plan.changed", json!({"project_id": own.project_id, "session": own.name}));
         Ok(PlanOut { steps, held })
     });
+    e.register::<Show>(|ctx, p| {
+        let sid = ctx.actor_session_id().ok_or_else(|| BusError::actor("chat.show opens something beside a chat: it needs a bound agent session"))?;
+        let own = sessions::by_id(ctx.tx(), sid)?.ok_or_else(|| BusError::actor("bound session vanished"))?.session;
+        let (what, path) = match (p.file, p.change) {
+            (Some(file), None) => ("file", file),
+            (None, Some(change)) => ("change", change),
+            _ => return Err(BusError::invalid("chat.show", "name one thing to show: `file` or `change`")),
+        };
+        // A path of the folder, as a claim's is: the window opens it from the folder's root.
+        let path = super::session::claim_path(&path)?;
+        ctx.emit("chat.show", json!({"project_id": own.project_id, "session": own.name, "what": what, "path": path}));
+        Ok(Empty {})
+    });
     e.register::<PlanGet>(|ctx, p| {
         let session = sessions::by_name(ctx.tx(), &p.session)?.session;
         let (steps, updated_at) = plan_of(ctx.tx(), session.id)?;

@@ -65,6 +65,9 @@ pub struct Shell {
     beside: Option<Tab>,
     /// The tab the panel last showed: the one it opens on again.
     tab: Tab,
+    /// What the chat in view's agent pointed at (`chat.show`), until the next frame opens it:
+    /// whether it is a file's changes, and the file.
+    showing: Option<(bool, String)>,
     /// As dragged; half the room until it is.
     panel_width: Option<f32>,
     resizing: bool,
@@ -95,7 +98,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, tab: Tab::Changes, panel_width: None, resizing: false, folded: HashSet::new(), field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -184,6 +187,14 @@ impl Shell {
                     }
                 }
                 "file.changed" | "git.changed" => {}
+                // The agent of the chat in view points at something: the panel opens on it.
+                "chat.show" => {
+                    if matches!(&self.page, Page::Chat(session) if payload["session"].as_str() == Some(session))
+                        && let Some(path) = payload["path"].as_str()
+                    {
+                        self.showing = Some((payload["what"] == "change", path.to_string()));
+                    }
+                }
                 "bus.lagged" => {
                     lists = true;
                     if let Some(pane) = &self.pane {
@@ -608,6 +619,16 @@ impl Meter {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((change, path)) = self.showing.take() {
+            let tab = if change { Tab::Changes } else { Tab::Files };
+            if self.panel.is_none() {
+                self.beside = Some(tab);
+                self.beside(cx);
+            }
+            if let Some(panel) = &self.panel {
+                panel.update(cx, |panel, cx| panel.open(change, path, window, cx));
+            }
+        }
         if let Some(meter) = &mut self.meter {
             meter.frame();
             window.request_animation_frame();

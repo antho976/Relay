@@ -53,11 +53,11 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   around a refusal, where temporary files go, `relay turn`, `relay submit`), then where it is,
   who else works there and on which files, where it may write and what is refused, then what
   the project's plugins say. About 300 words with two peers. A test holds it under that.
-- **Its Relay tools are six** (`relay mcp` with `RELAY_MCP_STYLE=chat`, `relay-cli`'s
-  `chat_tools.rs`): `plan`, `who`, `ask`, `guardrail`, `wait` and `message`, each standing for
-  the ops it names (`chat.plan`; `session.peers` with `device.leases` and `machine.turns`;
-  `ask.question`, `ask.pick`, `ask.review`; `guardrail.explain`, `guardrail.request`;
-  `bus.wait`; `mailbox.send`). The ops of the plugins on for the project come as they are
+- **Its Relay tools are seven** (`relay mcp` with `RELAY_MCP_STYLE=chat`, `relay-cli`'s
+  `chat_tools.rs`): `plan`, `who`, `ask`, `guardrail`, `wait`, `show` and `message`, each
+  standing for the ops it names (`chat.plan`; `session.peers` with `device.leases` and
+  `machine.turns`; `ask.question`, `ask.pick`, `ask.review`; `guardrail.explain`,
+  `guardrail.request`; `bus.wait`; `chat.show`; `mailbox.send`). The ops of the plugins on for the project come as they are
   (`design.*`, `video.*`). Everything else is `$RELAY_BIN` in a shell.
 - **Relay's tools are not asked about.** A chat asks the person before a call its settings do
   not allow; `mcp__relay` is allowed in the launch's settings, since the engine decides each of
@@ -74,6 +74,14 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
 - **Its temporary files have a folder**: `TMPDIR` is `/var/tmp/relay-<uid>/<instance>/<session>`,
   on disk, since `/tmp` is memory and agents filled it. Claude Code's own scratch space lands
   there too. It is a write root, and the disk sweep removes it once the session is closed.
+
+### Showing the person something
+
+`chat.show {file}` or `{change}`, by the chat's own agent: a path of its folder. It changes
+nothing and says `chat.show {session, project_id, what: "file"|"change", path}`; the window, when
+that chat is the one in view, opens the panel beside it on Files with the file, or on Changes
+with that file's diff. A chat nobody is looking at shows nothing later: the call is in the
+chat's own record. A design joins these with the Design tab (step 7).
 
 ### The person's rules
 
@@ -112,7 +120,8 @@ marked the step done unasked. Asked to empty a 300-line file with a shell comman
 waited on one card; Allow once in the window ran it with no second ask, and Deny on the next
 had it say the person declined and stop there. With a rule on ("end every reply with the word
 …") its first reply ended with the word, and after the rule's word was changed mid-chat the
-next reply ended with the new one.
+next reply ended with the new one. Asked to show the person a file's changes, it called `show`
+and the panel opened on that diff.
 
 ## Events
 
@@ -195,8 +204,7 @@ before they are parsed.
 
 ## Left for later steps
 
-- `data` and `show`, the last two of v5's always-there tools, come with the steps that make
-  them work (questions about data, and the panel opening on what an agent points at).
+- `data`, the last of v5's always-there tools, comes with questions about data (step 6).
 - A message to an idle chat (`message`) is mail it reads on its next turn; it does not start one.
 - An idle agent is never closed for being idle: doing so would end commands it left running.
 - Local models (step 6) will write the same events; nothing here is Claude's except `Reader` and

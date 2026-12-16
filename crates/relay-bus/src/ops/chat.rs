@@ -28,7 +28,7 @@
 //! reaches a chat's agent as it reaches a terminal's.
 use crate::registry::{Actors, OpMeta, Scope};
 use crate::types::Id;
-use crate::op;
+use crate::{op, Empty};
 use serde_json::Value;
 
 result!(#[schemars(rename = "ChatView")] ChatView {
@@ -189,4 +189,13 @@ result!(#[schemars(rename = "ChatPlanGetOut")] PlanGetOut {
 op!(PlanGet, "chat.plan.get", SessionIn => PlanGetOut,
     OpMeta::query(Scope::Global, 5, "A chat's plan as its agent last wrote it"));
 
-entries!(List, Get, Tally, Write, Stop, Answer, Plan, PlanGet);
+payload!(#[schemars(rename = "ChatShowIn")] ShowIn {
+    /// A file of the chat's folder to open, from the folder's root.
+    pub file: Option<String>,
+    /// A file of the chat's folder whose changes to open, from the folder's root.
+    pub change: Option<String>,
+});
+op!(Show, "chat.show", ShowIn => Empty,
+    OpMeta::mutation(Scope::Session, 5, "Open a file, or a file's changes, in the panel beside the calling chat, for the person to look at").actors(Actors::AgentOnly).emits(&["chat.show"]));
+
+entries!(List, Get, Tally, Write, Stop, Answer, Plan, PlanGet, Show);

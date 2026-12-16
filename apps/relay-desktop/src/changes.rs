@@ -43,6 +43,8 @@ pub struct Changes {
     /// It changed again while being read, or while another tab was shown.
     stale: bool,
     soon: Option<Task<()>>,
+    /// A file asked for before the list was read.
+    wanted: Option<String>,
 }
 
 /// How long ago `at` was, as short as a column allows.
@@ -103,7 +105,7 @@ impl Changes {
         let mut changes = Changes {
             link, project: chat.project_id, worktree: Some(chat.worktree.clone()).filter(|root| !root.is_empty()), since: chat.started_at.clone(),
             work: None, error: None, which: Which::Chat, folded: HashSet::new(), picked: None, diff, note: None, asked: 0, history: None,
-            reading: false, stale: false, soon: None,
+            reading: false, stale: false, soon: None, wanted: None,
         };
         changes.read(cx);
         changes
@@ -159,6 +161,26 @@ impl Changes {
         if self.stale {
             self.read(cx);
         }
+        if let Some(path) = self.wanted.take() {
+            self.show(path, cx);
+        }
+        cx.notify();
+    }
+
+    /// Shows one file's changes, as the chat's agent asked: in what the chat changed when it is
+    /// there, else in what is not committed. One that is in neither list changes nothing.
+    pub fn show(&mut self, path: String, cx: &mut Context<Self>) {
+        let Some(work) = &self.work else {
+            // Still reading: shown when the list arrives.
+            self.wanted = Some(path);
+            return;
+        };
+        if !work.files.iter().any(|file| file.path == path) {
+            return;
+        }
+        self.which = Which::Chat;
+        self.picked = Some(path);
+        self.load(cx);
         cx.notify();
     }
 
