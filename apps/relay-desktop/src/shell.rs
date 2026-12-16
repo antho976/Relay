@@ -86,6 +86,8 @@ pub struct Shell {
     link: Option<Arc<Link>>,
     /// Why there is no engine to talk to.
     down: Option<String>,
+    /// The engine reached does not know a chat: it was started before v5 was built.
+    old: bool,
     projects: Vec<Project>,
     /// Relay's own folder for the chats that have none (`project.home`), once it was made.
     nowhere: Option<Project>,
@@ -166,7 +168,7 @@ impl Shell {
         }), cx.observe_window_activation(window, |shell, window, _| shell.tell.front(window.is_window_active()))];
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
-            link: None, down: None, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
+            link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
             sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, unlisted: Vec::new(), held: cx.new(|_| crate::attach::Held::default()), project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
@@ -396,6 +398,7 @@ impl Shell {
             let got = cx.background_executor().spawn(async move { (link.call("project.list", json!({"home": true})), link.call("chat.list", json!({}))) }).await;
             this.update(cx, |shell, cx| {
                 shell.refreshing = None;
+                shell.old = matches!(&got.1, Err(refused) if refused.code == "bus.unknown_op");
                 if let (Ok(projects), Ok(chats)) = got {
                     shell.projects = projects["projects"].as_array().into_iter().flatten()
                         .filter_map(|p| Some(Project { id: p["id"].as_i64()?, name: p["name"].as_str()?.to_string(), path: p["path"].as_str().unwrap_or_default().to_string() })).collect();
@@ -1025,6 +1028,7 @@ impl Shell {
                         .on_click(cx.listener(|shell, _, window, cx| shell.start(window, cx))))));
         let note = match (&self.down, &self.error, self.starting) {
             (Some(down), ..) => Some((format!("{down}. Start Relay, and this page connects by itself."), HELD)),
+            _ if self.old => Some(("The Relay that is running was started before v5 was built. Update it and start it again.".to_string(), HELD)),
             (None, Some(error), _) => Some((error.clone(), HELD)),
             (None, None, true) => Some(("Making its checkout and starting the agent".to_string(), INK3)),
             _ => None,
