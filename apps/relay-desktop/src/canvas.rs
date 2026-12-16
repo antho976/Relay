@@ -9,7 +9,8 @@
 //! first and last colour along its angle, and a radial or conic one its middle colour; a frame
 //! clips to its box, not to its rounded corners; only shapes turn (a turned frame or text is
 //! drawn upright); a run of text keeps the size of the text it is in; letters are not spaced;
-//! shadows are cast by boxes and circles only.
+//! shadows are cast by boxes and circles only; a text cut after two lines or more ends without
+//! its "…" (one cut to a single line has it).
 
 use gpui::{
     App, Background, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Edges, FontStyle, FontWeight, Hsla, LineCap, LineJoin, PathBuilder, PathStyle,
@@ -91,6 +92,13 @@ fn shaped(fonts: &WindowTextSystem, n: &Node, color: Hsla, wrap: Option<f64>, zo
     }
     if at < words.len() {
         runs.push(plain(words.len() - at));
+    }
+    // One line allowed and more words than fit in it: cut with "…", as every canvas shows it.
+    if let (Some(1), Some(room)) = (n.max_lines, wrap) {
+        let mut wrapper = fonts.line_wrapper(face(n.font.as_deref(), n.font_weight, n.italic), px(size * zoom));
+        let (cut, runs) = wrapper.truncate_line(words.into(), px(room as f32 * zoom), "\u{2026}", &runs, gpui::TruncateFrom::End);
+        let lines = fonts.shape_text(cut, px(size * zoom), &runs, None, None).ok()?;
+        return Some((lines.into_iter().collect(), line));
     }
     let lines = fonts.shape_text(words.into(), px(size * zoom), &runs, wrap.map(|wrap| px(wrap as f32 * zoom)), n.max_lines.map(usize::from)).ok()?;
     Some((lines.into_iter().collect(), line))

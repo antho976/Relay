@@ -162,6 +162,10 @@ impl Fonts {
         let mut buffer = Buffer::new(&mut system, Metrics::new(size as f32, line as f32));
         buffer.set_wrap(if wrap.is_some() { Wrap::WordOrGlyph } else { Wrap::None });
         buffer.set_size(wrap.filter(|w| w.is_finite()).map(|w| w.max(1.) as f32), None);
+        // What is cut after its last line allowed ends in "…", as every canvas shows it.
+        if let (Some(most), Some(_)) = (n.max_lines, wrap) {
+            buffer.set_ellipsize(cosmic_text::Ellipsize::End(cosmic_text::EllipsizeHeightLimit::Lines(usize::from(most).max(1))));
+        }
         buffer.set_rich_text(spans, &plain, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut system, false);
         let most = n.max_lines.map_or(usize::MAX, |m| usize::from(m).max(1));

@@ -91,6 +91,32 @@ fn words_are_dark_inside_their_box_and_measure_wider_and_taller_as_they_should()
     assert!(p.fonts.missing().is_empty());
 }
 
+/// Marks that stand high in their line leave its lower half clear, so the only thing dark
+/// there is the "…" a cut text ends in.
+#[test]
+fn a_text_cut_at_its_last_line_ends_in_an_ellipsis() {
+    let marks = "' ".repeat(40);
+    let low = |max_lines: Value| {
+        let p = page(json!([
+            {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+            {"id": "t", "kind": "text", "parent": "page-1", "x": 10, "y": 10, "w": 120, "text": marks, "font_size": 24, "color": "#000000", "max_lines": max_lines},
+        ]));
+        let r = p.placed.rect("t").unwrap();
+        let d = draw(&p, Rect::new(0., 0., 200., 200.), 1.);
+        (r.h, dark_in(&d, Rect::new(r.x, r.y + 18., r.w + 10., 12.)))
+    };
+    let (whole, cut) = (low(Value::Null), low(json!(1)));
+    assert!(whole.0 > cut.0 * 2., "it wraps when nothing cuts it: {whole:?} {cut:?}");
+    assert_eq!(whole.1, 0, "nothing stands low in a line of marks");
+    assert!(cut.1 > 3, "the dots stand low in the one line kept: {cut:?}");
+    let p = page(json!([
+        {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+        {"id": "t", "kind": "text", "parent": "page-1", "x": 10, "y": 10, "w": 120, "text": "' '", "font_size": 24, "color": "#000000", "max_lines": 1},
+    ]));
+    let d = draw(&p, Rect::new(0., 0., 200., 60.), 1.);
+    assert_eq!(dark_in(&d, Rect::new(10., 28., 130., 12.)), 0, "words that fit are not cut");
+}
+
 #[test]
 fn a_named_colour_is_drawn() {
     let mut styles = Styles::default();
