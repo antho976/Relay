@@ -13,6 +13,8 @@ the person's own Relay is touched, and no Claude usage is spent.
     stage.py click X Y | move X Y | scroll X Y DY         pointer, in window pixels
     stage.py type "words" | key enter|ctrl+c|shift+pageup  the keyboard, on a US layout whatever the desktop's is
     stage.py stat                                         the window's memory and processor time
+    stage.py told SECONDS [press]                         be the notification service for that long: each
+                                                          notification is printed, and pressed with `press`
     stage.py down
 
 Needs: kwin_wayland, dbus-run-session, python-gobject and Pillow; `cargo build -p relay-cli -p
@@ -158,6 +160,50 @@ def shot(out):
     print(f"{out} {image.width}x{image.height}")
 
 
+def told(seconds, press):
+    """Stands in for the desktop's notification service on the stage's bus for `seconds`: each
+    notification is printed, and pressed half a second later when `press`."""
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+    bus = Gio.DBusConnection.new_for_address_sync(state()["bus"], Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+    face = Gio.DBusNodeInfo.new_for_xml("""<node><interface name="org.freedesktop.Notifications">
+      <method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>
+        <arg type="as" direction="in"/><arg type="a{sv}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/></method>
+      <method name="GetCapabilities"><arg type="as" direction="out"/></method>
+      <method name="GetServerInformation"><arg type="s" direction="out"/><arg type="s" direction="out"/><arg type="s" direction="out"/><arg type="s" direction="out"/></method>
+      <method name="CloseNotification"><arg type="u" direction="in"/></method>
+      <signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal><signal name="NotificationClosed"><arg type="u"/><arg type="u"/></signal>
+    </interface></node>""").interfaces[0]
+    path, name, count = "/org/freedesktop/Notifications", "org.freedesktop.Notifications", [0]
+
+    def act(note):
+        if press:
+            bus.emit_signal(None, path, name, "ActionInvoked", GLib.Variant("(us)", (note, "default")))
+        bus.emit_signal(None, path, name, "NotificationClosed", GLib.Variant("(uu)", (note, 2)))
+        return False
+
+    def call(_bus, _sender, _path, _face, method, args, answer):
+        if method == "Notify":
+            count[0] += 1
+            _, _, _, title, body, actions, _, _ = args.unpack()
+            print(json.dumps({"title": title, "body": body, "actions": actions}), flush=True)
+            GLib.timeout_add(500, act, count[0])
+            answer.return_value(GLib.Variant("(u)", (count[0],)))
+        elif method == "GetCapabilities":
+            answer.return_value(GLib.Variant("(as)", (["actions", "body"],)))
+        elif method == "GetServerInformation":
+            answer.return_value(GLib.Variant("(ssss)", ("stage", "relay", "1", "1.2")))
+        else:
+            answer.return_value(None)
+
+    bus.register_object(path, face, call, None, None)
+    Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.NONE, None, None)
+    loop = GLib.MainLoop()
+    GLib.timeout_add(int(seconds * 1000), loop.quit)
+    loop.run()
+
+
 def fake(*args):
     s = state()
     subprocess.run(["python3", str(FAKE), *map(str, args)], env=dict(os.environ, WAYLAND_DISPLAY=s["wayland"]), check=True, timeout=20)
@@ -207,6 +253,9 @@ def main():
             # An id of its own each time: the engine refuses one it has seen with other words.
             link.sendall((json.dumps({"v": 1, "id": str(__import__("uuid").uuid4()), "actor": "user", "op": args[0], "payload": json.loads(sys.stdin.read() if args[1] == "-" else args[1]) if len(args) > 1 else {}}) + "\n").encode())
             print(link.makefile().readline().strip())
+    elif what == "told":
+        # told SECONDS [press]: be the notification service for that long, pressing each one.
+        told(float(args[0]), args[1:] == ["press"])
     elif what == "stat":
         stat()
     elif what == "down":

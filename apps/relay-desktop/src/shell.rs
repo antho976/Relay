@@ -29,7 +29,22 @@ const NARROWEST: f32 = 380.;
 
 /// Hands a notification to the desktop, off the window's thread.
 fn say(said: crate::tell::Said, cx: &mut Context<Shell>) {
-    cx.background_executor().spawn(async move { crate::tell::send(&said) }).detach();
+    // The wait for a press lasts as long as the notification stands, so it has a thread of
+    // its own: one of the executor's would be held from every other request.
+    let (pressed, wait) = async_channel::bounded(1);
+    let chat = said.chat.clone();
+    let _ = std::thread::Builder::new().name("told".into()).spawn(move || {
+        let _ = pressed.send_blocking(crate::tell::send(&said));
+    });
+    cx.spawn(async move |shell, cx| {
+        if wait.recv().await == Ok(true) {
+            let _ = shell.update(cx, |shell, cx| {
+                shell.pressed = Some(chat);
+                cx.notify();
+            });
+        }
+    })
+    .detach();
 }
 
 /// The models a new chat can ask for; `None` is whatever the person's own Claude settings say.
@@ -91,6 +106,8 @@ pub struct Shell {
     showing: Option<(bool, String)>,
     /// A design it pointed at, and a layer of it.
     showing_design: Option<(i64, Option<String>)>,
+    /// A notification was pressed: the chat it was about, if one, shown at the next frame.
+    pressed: Option<Option<String>>,
     /// As dragged; half the room until it is.
     panel_width: Option<f32>,
     resizing: bool,
@@ -137,7 +154,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -880,6 +897,12 @@ impl Render for Shell {
             }
             if let Some(panel) = &self.panel {
                 panel.update(cx, |panel, cx| panel.open(change, path, window, cx));
+            }
+        }
+        if let Some(chat) = self.pressed.take() {
+            window.activate_window();
+            if let Some(session) = chat.filter(|session| self.chats.iter().any(|chat| &chat.session == session)) {
+                self.show(Page::Chat(session), window, cx);
             }
         }
         if let Some((design, layer)) = self.showing_design.take() {

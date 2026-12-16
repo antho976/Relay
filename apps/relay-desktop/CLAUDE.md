@@ -24,7 +24,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/notes.rs` | Notes: lists of things to fix with their pictures, stored as the Markdown v4 writes (`relay_chat::note`), handed to a chat as its plan (`notes.hand`) and ticked as the plan is (`notes.hands`). A page in the chat's place; what is typed is stored 0.7 s after the last key and when the page is left. |
 | `src/library.rs` | Library: every project's designs (`design.list`), videos (`video.list`) and the clips that have a file (`clips.clip.list`), filtered by kind and project. A video or clip opens its file with `xdg-open`, off the window's thread. A design's tile is its first artboard as the engine draws it (`design.render`, one at a time, again only for a design that changed) and opens the Design tab beside the chat that drew it, else its project's newest; the pictures' textures are given back when the page is left (`leave`). |
 | `src/settings.rs` | Settings: the accent and text size, what the person is told, what a new chat starts with, and what answers a chat (Claude Code as it is installed; the models of this PC from `thread.models`, with Unload and how long an unused one keeps the card). Stored under `v5` in the engine's settings; the window reads them back on `settings.changed`, and the models on `thread.local`. |
-| `src/tell.rs` | Being told: what is worth a notification (a chat needs the person, a chat is done), held while a game is open and said once after. Nothing is said while the window is in front. |
+| `src/tell.rs` | Being told: what is worth a notification (a chat needs the person, a chat is done), held while a game is open and said once after. Nothing is said while the window is in front. Pressing one brings the window forward on its chat; the wait for the press is a thread of its own for as long as the notification stands. |
 | `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
 | `src/theme.rs`, `src/icons.rs` | Design 55's colours and type (code's colours too), and Relay's outline icons served as SVG. |
 
@@ -92,8 +92,10 @@ Look at the picture before calling a change done. The fake wheel does nothing in
 Shift PageUp. The stage's keyboard is a US one, whatever the desktop's is.
 
 The stage's bus is its own and has no notification service, so a notification reaches nobody's
-screen: `dbus-monitor --address <"bus" in target/desktop-stage/state.json>` shows the `Notify`
-call. Minimize the window first (its key at 1519,20): in front, it says nothing.
+screen: `stage.py told 40 press` stands in for one for 40 seconds, printing each notification
+and pressing it. The window says nothing while it is in front: minimize it first (its key at
+1519,20), or open any small window on the stage's compositor (`"wayland"` in
+`target/desktop-stage/state.json`) to take the focus from it.
 
 ## The bars it must keep
 

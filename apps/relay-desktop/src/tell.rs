@@ -1,6 +1,7 @@
 //! Being told (docs/V5.md): with no bell, a system notification when a chat needs the person or
 //! is done while the window is not in front. While a game is open nothing is said; what was held
-//! is said once when the game closes.
+//! is said once when the game closes. Pressing a notification brings the window forward on the
+//! chat it was about.
 use relay_bus::ops::chat::ChatView;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -11,11 +12,13 @@ pub enum Kind {
     Done,
 }
 
-/// A notification: its title and the line under it.
+/// A notification: its title, the line under it, and the chat pressing it opens (none when it
+/// is about several).
 #[derive(Clone, PartialEq, Debug)]
 pub struct Said {
     pub title: String,
     pub body: String,
+    pub chat: Option<String>,
 }
 
 pub struct Tell {
@@ -23,8 +26,8 @@ pub struct Tell {
     front: bool,
     /// A game is open.
     playing: bool,
-    /// What came up while a game was open, a chat once.
-    held: Vec<(Kind, String)>,
+    /// What came up while a game was open, a chat once: its title and its session.
+    held: Vec<(Kind, String, String)>,
     /// What the person wants to be told (Settings, "Tell me when").
     pub needs: bool,
     pub done: bool,
@@ -79,13 +82,14 @@ impl Tell {
         let title = short(&chat.title);
         if self.playing && !self.while_playing {
             // The latest of a chat stands for it: one that asked and then finished is done.
-            self.held.retain(|(_, held)| held != &title);
-            self.held.push((kind, title));
+            self.held.retain(|(_, _, held)| held != &chat.session);
+            self.held.push((kind, title, chat.session.clone()));
             return None;
         }
+        let about = Some(chat.session.clone());
         Some(match kind {
-            Kind::Needs => Said { title: format!("{title} needs you"), body: "It waits for your answer.".into() },
-            Kind::Done => Said { title: format!("{title} is done"), body: chat.preview.clone().unwrap_or_default() },
+            Kind::Needs => Said { title: format!("{title} needs you"), body: "It waits for your answer.".into(), chat: about },
+            Kind::Done => Said { title: format!("{title} is done"), body: chat.preview.clone().unwrap_or_default(), chat: about },
         })
     }
 
@@ -96,7 +100,7 @@ impl Tell {
             return None;
         }
         let held = std::mem::take(&mut self.held);
-        let names = |kind: Kind| held.iter().filter(|(held, _)| *held == kind).map(|(_, title)| title.as_str()).collect::<Vec<_>>();
+        let names = |kind: Kind| held.iter().filter(|(held, ..)| *held == kind).map(|(_, title, _)| title.as_str()).collect::<Vec<_>>();
         let (needs, done) = (names(Kind::Needs), names(Kind::Done));
         let mut lines = Vec::new();
         if !needs.is_empty() {
@@ -110,14 +114,26 @@ impl Tell {
             (needs, 0) => format!("{} {} you", chats(needs), if needs == 1 { "needs" } else { "need" }),
             (needs, done) => format!("{} {} you, {} done", chats(needs), if needs == 1 { "needs" } else { "need" }, done),
         };
-        Some(Said { title, body: lines.join("\n") })
+        // One chat held: pressing the notification opens it.
+        let chat = match held.as_slice() {
+            [(_, _, session)] => Some(session.clone()),
+            _ => None,
+        };
+        Some(Said { title, body: lines.join("\n"), chat })
     }
 }
 
-/// Hands a notification to the desktop. Blocks on the session bus: never on the window's thread.
-pub fn send(said: &Said) {
+/// Hands a notification to the desktop and waits until it is pressed or gone: whether it was
+/// pressed. Blocks on the session bus for as long as the notification stands: on a thread of
+/// its own, never the window's.
+pub fn send(said: &Said) -> bool {
+    // "default" is what a desktop calls when the notification itself is pressed.
+    let shown = notify_rust::Notification::new().appname("Relay").summary(&said.title).body(&said.body).action("default", "Open").show();
     // A desktop with nothing to show notifications has nothing to be told about either.
-    let _ = notify_rust::Notification::new().appname("Relay").summary(&said.title).body(&said.body).show();
+    let Ok(shown) = shown else { return false };
+    let mut pressed = false;
+    shown.wait_for_action(|action| pressed = action == "default");
+    pressed
 }
 
 #[cfg(test)]
@@ -125,8 +141,9 @@ mod tests {
     use super::*;
 
     fn chat(title: &str, state: &str, asks: u32) -> ChatView {
+        let session = if title == "Fix the list" { "amber-hare".to_string() } else { title.split(' ').next().unwrap_or_default().to_lowercase() };
         serde_json::from_value(serde_json::json!({
-            "session": "amber-hare", "session_id": 1, "project_id": 1, "title": title, "state": state, "model": null, "effort": null, "branch": "main",
+            "session": session, "session_id": 1, "project_id": 1, "title": title, "state": state, "model": null, "effort": null, "branch": "main",
             "worktree": "/w", "last_seq": 3, "preview": "Both tests pass.", "asks": asks, "updated_at": "2026-12-16T10:00:00Z", "started_at": "2026-12-16T09:00:00Z",
         })).unwrap()
     }
@@ -147,7 +164,7 @@ mod tests {
         assert_eq!(tell.chat(Kind::Done, &chat("Fix the list", "idle", 0)), None);
         tell.front(false);
         let said = tell.chat(Kind::Done, &chat("Fix the list", "idle", 0)).unwrap();
-        assert_eq!((said.title.as_str(), said.body.as_str()), ("Fix the list is done", "Both tests pass."));
+        assert_eq!((said.title.as_str(), said.body.as_str(), said.chat.as_deref()), ("Fix the list is done", "Both tests pass.", Some("amber-hare")));
         assert_eq!(tell.chat(Kind::Needs, &chat("Fix the list", "working", 1)).unwrap().title, "Fix the list needs you");
         tell.done = false;
         assert_eq!(tell.chat(Kind::Done, &chat("Fix the list", "idle", 0)), None);
@@ -165,6 +182,11 @@ mod tests {
         let said = tell.playing(false).unwrap();
         assert_eq!(said.title, "2 chats need you, 1 done");
         assert_eq!(said.body, "Need you: Draw the page, Cut the clip\nDone: Fix the list");
+        assert_eq!(said.chat, None, "about three chats, so it opens none of them");
+        // One chat alone is the one its notification opens.
+        tell.playing(true);
+        tell.chat(Kind::Done, &chat("Fix the list", "idle", 0));
+        assert_eq!(tell.playing(false).unwrap().chat.as_deref(), Some("amber-hare"));
         // Said once.
         tell.playing(true);
         assert_eq!(tell.playing(false), None);
