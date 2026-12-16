@@ -887,3 +887,34 @@ fn a_note_handed_to_a_chat_becomes_its_plan_and_ticks_as_the_plan_does() {
     ok(&f.engine, "notes.delete", json!({"note_id": id}));
     assert_eq!(hands(), json!([]));
 }
+
+/// A note moves to another project: the one it leaves is told it is gone, the one it joins that
+/// it is there, and the chat it was handed to still says what it did of it.
+#[test]
+fn a_note_moves_to_another_project_and_back() {
+    let mut f = fixture();
+    let other = f.root.join("ws/site");
+    committed_repo(&other, &[("README.md", "hi\n")]);
+    let to = ok(&f.engine, "project.add", json!({"workspace_id": 1, "path": other}))["id"].as_i64().unwrap();
+    let id = ok(&f.engine, "notes.create", json!({"project_id": 1, "title": "Fixes", "body": "1. Trim the popup\n", "pinned": true}))["id"].as_i64().unwrap();
+    ok(&f.engine, "notes.hand", json!({"note_id": id, "session": f.name}));
+    while f.events.try_recv().is_ok() {}
+    let moved = ok(&f.engine, "notes.move", json!({"note_id": id, "project_id": to}));
+    assert_eq!((moved["project_id"].as_i64(), moved["pinned"].as_bool(), moved["body"].as_str()), (Some(to), Some(true), Some("1. Trim the popup\n")));
+    let told: Vec<(String, Option<i64>)> = std::iter::from_fn(|| f.events.try_recv().ok()).filter(|event| event.ev.starts_with("notes.")).map(|event| (event.ev, event.project_id)).collect();
+    assert_eq!(told, [("notes.deleted".to_string(), Some(1)), ("notes.changed".to_string(), Some(to))]);
+    let titles = |project: i64| ok(&f.engine, "notes.list", json!({"project_id": project}))["notes"].as_array().unwrap().iter().map(|note| note["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    assert_eq!((titles(1), titles(to)), (vec![], vec![id]));
+    assert_eq!(ok(&f.engine, "notes.hands", json!({"project_id": to}))["hands"][0]["session"], f.name.as_str());
+    // Only the person moves one, never a project's standing note, and not to a project that is not there.
+    let refused = common::call_as(&f.engine, Actor::agent(&f.name), "notes.move", json!({"note_id": id, "project_id": 1}));
+    assert!(common::err(&refused).code.starts_with("actor."), "{refused:?}");
+    ok(&f.engine, "notes.append", json!({"project_id": 1, "text": "Keep the list short."}));
+    let standing = titles(1)[0];
+    assert_eq!(common::err(&common::call(&f.engine, "notes.move", json!({"note_id": standing, "project_id": to}))).code, "notes.move");
+    assert_eq!(common::err(&common::call(&f.engine, "notes.move", json!({"note_id": id, "project_id": 99}))).kind, relay_bus::error::ErrorKind::NotFound);
+    // Moved where it is already, nothing is written.
+    assert_eq!(ok(&f.engine, "notes.move", json!({"note_id": id, "project_id": to}))["updated_at"], moved["updated_at"]);
+    ok(&f.engine, "notes.move", json!({"note_id": id, "project_id": 1}));
+    assert_eq!((titles(1).contains(&id), titles(to)), (true, vec![]));
+}

@@ -198,7 +198,8 @@ step per item and answers the message to send the chat (the items in order, each
 of its pictures), and `notes.hands {project_id}` says which of them the plan has done since.
 Nothing ties an item to its step but its words, so the message asks the agent to keep them; a
 step it rewords stops ticking its item and loses nothing else. Kept in `note_hands`, which goes
-with the note or the session.
+with the note or the session. Handed to a chat that already has a plan, the note's items take
+that plan's place; a note moved to another project (`notes.move`) keeps what its chat did.
 
 Tried on Claude Code 2.1.x with its smallest model, in a throwaway engine: asked to plan a step
 and see who else is there, it found both tools by name, wrote the plan, read the answer, and

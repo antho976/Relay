@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 485,
+  "op_count": 486,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -1639,6 +1639,27 @@
       "phase": 5,
       "payload": {
         "$ref": "#/$defs/NotesIdIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Note"
+      }
+    },
+    "notes.move": {
+      "summary": "Move a note to another project; a project's standing note and its agent suggestions stay with it",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "inverse",
+      "scope": "project",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "notes.deleted",
+        "notes.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/NotesMoveIn"
       },
       "result": {
         "$ref": "#/$defs/Note"
@@ -14116,6 +14137,25 @@
       "required": [
         "note_id",
         "pinned"
+      ]
+    },
+    "NotesMoveIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "note_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The project that takes it."
+        }
+      },
+      "required": [
+        "note_id",
+        "project_id"
       ]
     },
     "NotesHandIn": {

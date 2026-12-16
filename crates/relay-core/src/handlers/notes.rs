@@ -436,6 +436,25 @@ pub fn register(e: &mut Engine) {
         })?;
         Ok(ListOut { notes })
     });
+    // A note changes projects. What it was handed to stays as it was: that chat did what it did.
+    e.register::<Move>(|ctx, p| {
+        let (before, standing, suggestions) = get_note(ctx.tx(), p.note_id, false)?;
+        crate::handlers::workspace::get_project(ctx.tx(), p.project_id)?;
+        if standing || suggestions {
+            return Err(BusError::invalid("notes.move", "a project's standing note and its agent suggestions stay with it"));
+        }
+        if before.project_id == p.project_id {
+            return Ok(before);
+        }
+        ctx.tx().execute("UPDATE notes SET project_id = ?1, updated_at = ?2 WHERE id = ?3", params![p.project_id, ctx.now, before.id]).bus()?;
+        // The project it leaves is told it is gone from there, the one it joins that it is new.
+        ctx.set_project(before.project_id);
+        ctx.emit("notes.deleted", json!({"id": before.id, "project_id": before.project_id}));
+        let note = get_note(ctx.tx(), before.id, false)?.0;
+        ctx.set_undo("notes.move", json!({"note_id": before.id, "project_id": before.project_id}), None);
+        emit_note(ctx, &note)?;
+        Ok(note)
+    });
     // v5: a note handed to a chat. The chat's plan is written here with the note's items, one
     // step each, before its agent reads a word: what it then marks done is what the note ticks.
     e.register::<Hand>(|ctx, p| {

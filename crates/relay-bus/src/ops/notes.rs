@@ -41,6 +41,14 @@ op!(Delete, "notes.delete", IdIn => Empty,
     OpMeta::mutation(Scope::Project, 5, "Soft-delete a note").undo(Undo::Inverse).emits(&["notes.deleted"]));
 op!(Restore, "notes.restore", IdIn => Note,
     OpMeta::mutation(Scope::Project, 5, "Restore a note").undo(Undo::Inverse).emits(&["notes.changed"]));
+payload!(#[schemars(rename = "NotesMoveIn")] MoveIn {
+    pub note_id: Id,
+    /// The project that takes it.
+    pub project_id: Id,
+});
+op!(Move, "notes.move", MoveIn => Note,
+    OpMeta::mutation(Scope::Project, 5, "Move a note to another project; a project's standing note and its agent suggestions stay with it")
+        .actors(Actors::UserOnly).undo(Undo::Inverse).emits(&["notes.deleted", "notes.changed"]));
 payload!(#[schemars(rename = "NotesHandIn")] HandIn {
     pub note_id: Id,
     /// The chat that takes it: a session of the note's project, as `session.create` answered.
@@ -128,6 +136,7 @@ entries!(
     Pin,
     Delete,
     Restore,
+    Move,
     Hand,
     Hands,
     Standing,
