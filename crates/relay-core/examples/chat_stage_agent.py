@@ -292,7 +292,8 @@ def draw(words):
     the chat's own tool draws it. A second message draws another artboard on the same design."""
     listed, failed = tool("design.list", {})
     mine = [] if failed else [d for d in json.loads(listed).get("designs", []) if d.get("title") == "Shapes"]
-    given = {"design_id": mine[0]["id"], "markup": ROW, "look": False} if mine else {"title": "Shapes", "markup": SHAPES, "look": False}
+    # The markup first, as a real agent writes it: what it draws on is not known until the end.
+    given = {"markup": ROW, "design_id": mine[0]["id"], "look": False} if mine else {"markup": SHAPES, "title": "Shapes", "look": False}
     text("I'll draw it.")
     call("mcp__relay__design_draw", given, lambda: tool("design.draw", given), 0.2, pace=30 if "slow" in words else 900)
     text("It is on the canvas beside this chat.")

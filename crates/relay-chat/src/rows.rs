@@ -29,6 +29,8 @@ pub enum What {
     Change,
     /// A change to it proposed, for the person to approve (the card that follows).
     Propose,
+    /// A design drawn or changed (`design.draw`).
+    Draw,
 }
 
 /// One line of a stretch of work: a call, or several alike that are done.
@@ -102,6 +104,7 @@ impl Work {
             (count(What::Web), "looked up", "page", "pages"),
             (count(What::Data), "looked up", "thing", "things"),
             (count(What::Change), "made", "change", "changes"),
+            (count(What::Draw), "drew", "time", "times"),
             (count(What::Tool), "used", "tool", "tools"),
         ].into_iter().filter(|(n, ..)| *n > 0).map(|(n, verb, one, many)| format!("{verb} {}", plural(n, one, many))).collect();
         // Nothing but a model loading or thinking: its own words say it ("Thought for 4 s").
@@ -163,6 +166,7 @@ fn kind(name: &str) -> What {
         "WebFetch" | "WebSearch" => What::Web,
         "TodoWrite" => What::Plan,
         "relay.load" => What::Load,
+        "design.draw" | "mcp__relay__design_draw" => What::Draw,
         _ => match name.strip_prefix("mcp__relay__") {
             Some("money_tx_add" | "money_tx_update" | "money_tx_restore" | "money_invest_add") => What::Change,
             Some(tool) if tool == "data" || tool.starts_with("money_") || tool.starts_with("gym_") => What::Data,
@@ -195,6 +199,8 @@ fn call_label(name: &str, summary: &str, state: CallState, helper: Option<&Helpe
         What::Write => ("Writing", "Wrote"),
         What::Run => ("Running", "Ran"),
         What::Web | What::Data => ("Looking up", "Looked up"),
+        What::Draw if summary.is_empty() => ("Drawing", "Drew on the canvas"),
+        What::Draw => ("Drawing", "Drew"),
         What::Plan => ("Planning", "Planned"),
         What::Load => {
             return match state {
@@ -237,6 +243,7 @@ fn call_label(name: &str, summary: &str, state: CallState, helper: Option<&Helpe
             What::Write => "write",
             What::Run => "run",
             What::Web => "look up",
+            What::Draw => "draw",
             _ => "use",
         }),
         // A command that failed is named by itself: the colour says the rest.
@@ -617,6 +624,16 @@ mod tests {
         assert_eq!(fix.steps[1].output.as_deref(), Some("running 8 tests\ntest skip ... FAILED\ngym.rs reads apps/avex/docs/RS_SYNC.md"));
         let status = status(&shown, "/w").unwrap();
         assert_eq!((status.text.as_str(), status.calls, status.since.as_str()), ("Running cargo test -p relay-core check::", 13, at(0).as_str()));
+    }
+
+    #[test]
+    fn a_drawing_reads_as_one_and_never_as_its_tool_or_its_markup() {
+        let label = |summary: &str, state| call_label("mcp__relay__design_draw", summary, state, None, "");
+        assert_eq!(label("", CallState::Writing), "Drawing…");
+        assert_eq!(label("Phone login", CallState::Running), "Drawing Phone login");
+        assert_eq!(label("Phone login", CallState::Done), "Drew Phone login");
+        assert_eq!(label("", CallState::Done), "Drew on the canvas");
+        assert_eq!(call_label("design.draw", "Log in", CallState::Asking, None, ""), "Wants to draw Log in");
     }
 
     #[test]

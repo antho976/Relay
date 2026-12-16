@@ -82,6 +82,8 @@ pub struct Shell {
     /// closed. `beside` remembers that it is open, its tab and its width across chats.
     panel: Option<Entity<Panel>>,
     beside: Option<Tab>,
+    /// The agent of the chat in view was drawing when its events were last heard.
+    drawing: bool,
     /// The tab the panel last showed: the one it opens on again.
     tab: Tab,
     /// What the chat in view's agent pointed at (`chat.show`), until the next frame opens it:
@@ -133,7 +135,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -298,6 +300,19 @@ impl Shell {
             }
             if let Some(pane) = &self.pane {
                 pane.update(cx, |pane, cx| pane.heard(events, cx));
+                // The chat's agent draws: the Design tab shows it as it is written, and a closed
+                // panel opens on it once, when the drawing begins.
+                let drawing = pane.read(cx).drawing();
+                if drawing.is_some() && !self.drawing && self.panel.is_none() {
+                    self.beside = Some(Tab::Design);
+                    self.beside(cx);
+                }
+                if (drawing.is_some() || self.drawing) && let Some(panel) = &self.panel {
+                    self.drawing = drawing.is_some();
+                    panel.update(cx, |panel, cx| panel.drawing(drawing, cx));
+                } else {
+                    self.drawing = drawing.is_some();
+                }
             }
         }
         if lists {

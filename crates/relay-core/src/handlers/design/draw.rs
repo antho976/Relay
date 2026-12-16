@@ -21,11 +21,6 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 
-/// Between one screen and the next put beside it.
-const BESIDE: f64 = 80.;
-/// The room a screen is given when nothing says how wide it is: it hugs what it holds.
-const UNSIZED: f64 = 400.;
-
 /// A refusal of edit `ops[i]` told by the line its tag was written on.
 fn lined(mut error: BusError, lines: &[u32]) -> BusError {
     let at = error.details.as_ref().and_then(|details| details["index"].as_u64()).map(|at| at as usize);
@@ -145,16 +140,9 @@ pub(super) fn register(e: &mut Engine) {
                 .filter_map(Result::ok).filter_map(|body| serde_json::from_str::<Value>(&body).ok())
                 .map(|node| {
                     let side = |field: &str| node[field].as_f64().unwrap_or(0.);
-                    (side("x") + if side("w") > 0. { side("w") } else { UNSIZED }, side("x"), side("y"))
+                    (side("x"), side("y"), side("w"))
                 }).collect();
-            let last = on_page.iter().copied().fold(None, |last: Option<(f64, f64, f64)>, frame| Some(last.map_or(frame, |last| if frame.0 > last.0 { frame } else { last })));
-            let (mut x, y) = last.map_or((0., 0.), |(right, _, y)| (right + BESIDE, y));
-            for at in std::mem::take(&mut edits.unplaced) {
-                let node = &mut edits.ops[at]["node"];
-                let wide = node["w"].as_f64().filter(|w| *w > 0.).unwrap_or(UNSIZED);
-                (node["x"], node["y"]) = (json!(x), json!(y));
-                x += wide + BESIDE;
-            }
+            markup::beside(&mut edits, on_page);
         }
         let mut ops = Vec::with_capacity(edits.ops.len());
         for (at, edit) in edits.ops.iter().enumerate() {
@@ -179,7 +167,7 @@ pub(super) fn register(e: &mut Engine) {
     });
     e.register_unlocked::<Read>(|ctx, p| {
         let whole = p.nodes.is_none();
-        let got = get(ctx, GetIn { design_id: p.design_id, page: p.page, pages_only: None, nodes: p.nodes, since_rev: None })?;
+        let got = get(ctx, GetIn { design_id: p.design_id, page: p.page, pages_only: None, nodes: p.nodes, since_rev: None, parts: None })?;
         let parts = if whole { ctx.read(|conn| kept(conn, got.design.id).bus())? } else { BTreeMap::new() };
         let nodes = serde_json::to_value(&got).map_err(|why| BusError::internal(format!("design {}: its nodes do not write: {why}", p.design_id)))?;
         let markup = markup::write(nodes["nodes"].as_array().map(Vec::as_slice).unwrap_or_default());

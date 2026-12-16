@@ -10,6 +10,10 @@
 //! it, a second click the one that holds it; what is typed in the field under the canvas is said
 //! to the chat (`chat.write` with `about`): the chat shows the words under the layer's name, and
 //! the agent is told which layer by its id.
+//!
+//! While the chat's agent writes a `design.draw` call, what it has written so far is drawn
+//! (`relay_bus::design::draft`): the edits its markup stands for, run on a copy of the page,
+//! every time more of it arrives. The call's answer, and the page read again, take its place.
 use crate::canvas::{Fonts, Paint, Picture};
 use crate::changes::ago;
 use crate::chat::model_name;
@@ -23,7 +27,7 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
-use relay_bus::design::{Node, NodeKind, Styles};
+use relay_bus::design::{Node, NodeKind, Styles, draft};
 use relay_bus::ops::chat::ChatView;
 use relay_client::design::geom::step_zoom;
 use relay_client::design::layout::{Placed, place};
@@ -31,7 +35,7 @@ use relay_client::design::names::{display_name, node_caption};
 use relay_client::design::{Camera, Rect, Scene, color, hit, shapes};
 use serde_json::{Value, json};
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -68,6 +72,19 @@ enum Fit {
     Node(String),
     /// The artboard holding this layer, only if none of it is in view.
     Reveal(String),
+    /// The artboard holding this layer, unless all of it is in view: one that grows as it is drawn.
+    Keep(String),
+}
+
+/// What the chat's agent is drawing, before its call has run.
+struct Drafted {
+    /// How much of the markup it was made from.
+    read: usize,
+    /// The page with the markup's edits run on it, and where its nodes stand.
+    scene: Rc<Scene>,
+    placed: Option<Rc<Placed>>,
+    /// The person moved the page since it began: it is no longer followed.
+    moved: bool,
 }
 
 /// The design on the canvas.
@@ -82,7 +99,12 @@ struct Shown {
     placed: Option<Rc<Placed>>,
     selected: Option<String>,
     pictures: Rc<HashMap<String, Picture>>,
+    /// The parts the design keeps, each name with its markup: a drawing may place them.
+    parts: BTreeMap<String, String>,
 }
+
+/// The id of a design that is not made yet: the page a first drawing is shown on.
+const UNMADE: i64 = 0;
 
 pub struct Design {
     link: Arc<Link>,
@@ -104,6 +126,9 @@ pub struct Design {
     /// it drew on when that is not the one on the canvas.
     drew: Option<String>,
     goes: Option<i64>,
+    /// The drawing the chat's agent is writing, and whether it is writing one.
+    draft: Option<Drafted>,
+    writes: bool,
     /// Where the canvas is in the window.
     spot: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Where the pointer went down, and whether it has moved the page since.
@@ -112,17 +137,26 @@ pub struct Design {
     field: Option<(Entity<TextareaState>, Subscription)>,
 }
 
+/// Runs `work`, and with `V5_TIMES` set says on standard error how long it took:
+/// for measuring the tab's three heavy steps on a real design.
+fn timed<T>(what: &str, work: impl FnOnce() -> T) -> T {
+    static ASKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ASKED.get_or_init(|| std::env::var_os("V5_TIMES").is_some()) {
+        return work();
+    }
+    let began = std::time::Instant::now();
+    let done = work();
+    eprintln!("{what} {:.2} ms", began.elapsed().as_secs_f64() * 1000.);
+    done
+}
+
 /// Gives back to the system what a design that is no longer shown held: the allocator keeps
 /// freed pages otherwise, and a big design is tens of megabytes of them.
 fn give_back() {
     #[cfg(target_env = "gnu")]
-    unsafe {
-        let began = std::time::Instant::now();
+    timed("trim", || unsafe {
         libc::malloc_trim(0);
-        if std::env::var_os("RELAY_DESKTOP_TRIM").is_some() {
-            eprintln!("trim {:?}", began.elapsed());
-        }
-    }
+    });
 }
 
 impl Drop for Design {
@@ -157,7 +191,7 @@ impl Design {
         });
         let mut design = Design {
             link, chat: chat.clone(), list: Vec::new(), shown: None, picking: false, error: None, reading: false, stale: false, fonts: None,
-            camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None,
+            camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, draft: None, writes: false, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None,
         };
         design.read(None, cx);
         design
@@ -183,7 +217,7 @@ impl Design {
         self.reading = true;
         self.stale = false;
         let (link, project, session) = (self.link.clone(), self.chat.project_id, self.chat.session.clone());
-        let wanted = open.or(self.goes.take().map(|id| (id, None))).or_else(|| self.shown.as_ref().map(|shown| (shown.id, Some(shown.page.clone()))));
+        let wanted = open.or(self.goes.take().map(|id| (id, None))).or_else(|| self.shown.as_ref().filter(|shown| shown.id != UNMADE).map(|shown| (shown.id, Some(shown.page.clone()))));
         let drew = self.drew.take();
         let drawn = drew.clone();
         let had: Vec<String> = self.shown.as_ref().map(|shown| shown.pictures.keys().cloned().collect()).unwrap_or_default();
@@ -195,7 +229,9 @@ impl Design {
                 let Some((id, page)) = wanted.filter(|(id, _)| rows.iter().any(|row| row["id"].as_i64() == Some(*id))) else {
                     return Ok((rows, None));
                 };
-                let pages: Vec<(String, String)> = link.call("design.get", json!({"design_id": id, "pages_only": true}))?["nodes"].as_array().into_iter().flatten().enumerate()
+                let mut listed = link.call("design.get", json!({"design_id": id, "pages_only": true, "parts": true}))?;
+                let parts: BTreeMap<String, String> = serde_json::from_value(listed["parts"].take()).unwrap_or_default();
+                let pages: Vec<(String, String)> = listed["nodes"].as_array().into_iter().flatten().enumerate()
                     .filter_map(|(at, page)| Some((page["id"].as_str()?.to_string(), page["name"].as_str().map_or_else(|| format!("Page {}", at + 1), str::to_string)))).collect();
                 // What the agent just drew says which page, unless a page was asked for.
                 let drawn_on = match (&drawn, &page) {
@@ -213,10 +249,13 @@ impl Design {
                 // The pictures it shows, read here, off the window's thread.
                 let pictures: HashMap<String, Option<Read>> = nodes.iter().filter_map(|node| node.src.clone())
                     .filter(|src| !had.contains(src)).map(|src| { let read = picture(&assets.join(&src)); (src, read) }).collect();
-                Ok((rows, Some((got, pages, page, Scene::new(nodes).with_styles(styles), pictures))))
+                Ok((rows, Some((got, pages, page, Scene::new(nodes).with_styles(styles), pictures, parts))))
             }).await;
             this.update(cx, |design, cx| {
                 design.reading = false;
+                // The page as the engine has it takes the drawing's place; one still being
+                // written is drawn on it again when more of it arrives.
+                design.draft = None;
                 // What the read before this one held is let go when this one has replaced it.
                 cx.background_executor().spawn(async { give_back() }).detach();
                 match read {
@@ -225,7 +264,7 @@ impl Design {
                         design.error = None;
                         design.list = rows;
                         match opened {
-                            Some((got, pages, page, scene, read)) => {
+                            Some((got, pages, page, scene, read, parts)) => {
                                 let id = got["design"]["id"].as_i64().unwrap_or(0);
                                 let before = design.shown.take().filter(|shown| shown.id == id && shown.page == page);
                                 // A page shown for the first time opens on its first artboard.
@@ -246,11 +285,12 @@ impl Design {
                                     }
                                 }
                                 pictures.extend(read.into_iter().map(|(src, read)| (src, read.map_or(Picture::Missing, |(image, size)| Picture::Ready(image, size)))));
-                                pictures.retain(|src, _| scene.to_nodes().iter().any(|node| node.src.as_deref() == Some(src.as_str())));
+                                let used: HashSet<String> = scene.to_nodes().into_iter().filter_map(|node| node.src).collect();
+                                pictures.retain(|src, _| used.contains(src));
                                 let selected = before.and_then(|shown| shown.selected).filter(|id| scene.node(id).is_some());
                                 design.shown = Some(Shown {
                                     id, title: got["design"]["title"].as_str().unwrap_or_default().to_string(), pages, page, scene: Rc::new(scene), placed: None, selected,
-                                    pictures: Rc::new(pictures),
+                                    pictures: Rc::new(pictures), parts,
                                 });
                                 design.picking = false;
                             }
@@ -264,6 +304,107 @@ impl Design {
         }).detach();
     }
 
+    /// The chat's agent is writing a drawing (`design.draw`), has written it, or its call
+    /// answered (`None`). What is written so far is drawn on a copy of the page it goes on.
+    pub fn drafting(&mut self, drawing: Option<crate::chat::Draw>, cx: &mut Context<Self>) {
+        match drawing {
+            Some(crate::chat::Draw::Writing(writing)) => {
+                self.writes = true;
+                self.draw(&writing, cx);
+            }
+            // Whole, and the engine runs it: what is drawn stands until the page is read again.
+            Some(crate::chat::Draw::Runs) => self.writes = false,
+            None => {
+                self.writes = false;
+                // A call that changed the design is followed by its page read again, which takes
+                // the drawing away; one that was refused changed nothing.
+                if !(self.stale || self.reading) {
+                    self.draft = None;
+                    if self.shown.as_ref().is_some_and(|shown| shown.id == UNMADE) {
+                        self.shown = None;
+                        self.read(None, cx);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Draws what `writing`, the input of a `design.draw` call so far, would add.
+    fn draw(&mut self, writing: &str, cx: &mut Context<Self>) {
+        let said = draft::read(writing);
+        let Some(markup) = said.markup else { return };
+        if self.draft.as_ref().is_some_and(|drawn| drawn.read == markup.len()) || self.reading {
+            return;
+        }
+        // The design it names; with none named yet (a model often writes the markup first), the
+        // one this chat drew when that is on the canvas, else one that is not made yet.
+        let own = |shown: &Shown| self.list.iter().any(|row| row["id"].as_i64() == Some(shown.id) && row["session"].as_str() == Some(self.chat.session.as_str()));
+        match (said.design_id, &self.shown) {
+            (Some(id), Some(shown)) if shown.id == id => {}
+            (Some(id), _) => {
+                self.goes = Some(id);
+                self.stale = true;
+                return;
+            }
+            (None, Some(shown)) if own(shown) || shown.id == UNMADE => {}
+            (None, _) => {
+                let page: Vec<Node> = serde_json::from_value(json!([{"id": "page-1", "kind": "page"}])).unwrap_or_default();
+                self.shown = Some(Shown {
+                    id: UNMADE, title: "New design".to_string(), pages: vec![("page-1".to_string(), "Page 1".to_string())], page: "page-1".to_string(),
+                    scene: Rc::new(Scene::new(page)), placed: None, selected: None, pictures: Rc::new(HashMap::new()), parts: BTreeMap::new(),
+                });
+                self.picking = false;
+                self.draft = None;
+            }
+        }
+        let Some(shown) = self.shown.as_mut() else { return };
+        if let Some(title) = said.title.filter(|_| shown.id == UNMADE) {
+            shown.title = title;
+        }
+        // The page it goes on: the one it names, else the design's first, as the engine has it.
+        let onto = said.page.as_ref().and_then(|named| shown.pages.iter().find(|(id, name)| id == named || name == named)).or(shown.pages.first()).map(|(id, _)| id.clone());
+        let Some(page) = onto else { return };
+        if page != shown.page {
+            let id = shown.id;
+            return self.read(Some((id, Some(page))), cx);
+        }
+        let base = &shown.scene;
+        let frames: Vec<(f64, f64, f64)> = base.children(&page).iter().filter_map(|id| base.stored(id)).filter(|node| node.kind == NodeKind::Frame).map(|node| (node.x, node.y, node.w)).collect();
+        let Some(ops) = timed("draft read", || draft::edits(&markup, &page, &|id| base.node(id).map(|node| node.kind), &|name| shown.parts.get(name).cloned(), frames)) else { return };
+        // The first node it adds or changes is what the canvas follows.
+        let mut first = None;
+        let scene = timed("draft apply", || {
+            let mut scene = (**base).clone();
+            for op in &ops {
+                let id = match op {
+                    relay_bus::design::NodeOp::Add { node, .. } => Some(&node.id),
+                    relay_bus::design::NodeOp::Update { id, .. } => Some(id),
+                    _ => None,
+                };
+                if scene.apply(op).is_ok() && first.is_none() {
+                    first = id.cloned();
+                }
+            }
+            scene
+        });
+        let moved = self.draft.as_ref().is_some_and(|drawn| drawn.moved);
+        if let Some(first) = first.filter(|_| !moved) {
+            // An artboard it adds is kept whole in view as it grows; one the design has is only
+            // brought into view.
+            let added = base.node(board(&scene, &page, &first)).is_none();
+            self.fit.set(Some(if added { Fit::Keep(first) } else { Fit::Reveal(first) }));
+        }
+        self.draft = Some(Drafted { read: markup.len(), scene: Rc::new(scene), placed: None, moved });
+    }
+
+    /// The person moved the page: a drawing under way is no longer followed.
+    fn moved(&mut self) {
+        if let Some(drawn) = &mut self.draft {
+            drawn.moved = true;
+        }
+    }
+
     /// The whole page in view.
     fn fit(&mut self, cx: &mut Context<Self>) {
         self.fit.set(Some(Fit::Page));
@@ -275,6 +416,7 @@ impl Design {
         let mut camera = self.camera.get();
         camera.zoom_at(f64::from(f32::from(spot.size.width)) / 2., f64::from(f32::from(spot.size.height)) / 2., step_zoom(camera.zoom, dir));
         self.camera.set(camera);
+        self.moved();
         cx.notify();
     }
 
@@ -390,15 +532,21 @@ impl Render for Design {
             (field, heard)
         }).0.clone();
         let Some(shown) = self.shown.as_mut() else { return div().into_any_element() };
-        let placed = shown.placed.get_or_insert_with(|| Rc::new(place(&shown.scene, &shown.page, &*fonts))).clone();
+        // What the agent is drawing stands in the page's place while it does.
+        let (scene, placed) = match &mut self.draft {
+            Some(drawn) => (drawn.scene.clone(), drawn.placed.get_or_insert_with(|| Rc::new(timed("draft place", || place(&drawn.scene, &shown.page, &*fonts)))).clone()),
+            None => (shown.scene.clone(), shown.placed.get_or_insert_with(|| Rc::new(place(&shown.scene, &shown.page, &*fonts))).clone()),
+        };
         let camera = self.camera.get();
-        let boards: Vec<&String> = shown.scene.children(&shown.page).iter().filter(|id| shown.scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame)).collect();
-        let layers = shown.scene.len().saturating_sub(1);
+        let boards = scene.children(&shown.page).iter().filter(|id| scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame)).count();
+        let layers = scene.len().saturating_sub(1);
         let count = |count: usize, one: &str| format!("{count} {one}{}", if count == 1 { "" } else { "s" });
-        let status = format!("{}   {}   {:.0}%", count(boards.len(), "artboard"), count(layers, "layer"), camera.zoom * 100.);
-        let ground = shown.scene.node(&shown.page).and_then(color::fill_of).unwrap_or_else(|| color::CANVAS.to_string());
+        let status = format!("{}   {}   {:.0}%", count(boards, "artboard"), count(layers, "layer"), camera.zoom * 100.);
+        let ground = scene.node(&shown.page).and_then(color::fill_of).unwrap_or_else(|| color::CANVAS.to_string());
+        let agent = self.chat.model.as_deref().map_or("The agent".to_string(), model_name);
+        let drawing = (self.writes || self.draft.is_some()).then(|| format!("{agent} is drawing"));
 
-        let (scene, page, pictures, selected) = (shown.scene.clone(), shown.page.clone(), shown.pictures.clone(), shown.selected.clone());
+        let (page, pictures, selected) = (shown.page.clone(), shown.pictures.clone(), shown.selected.clone());
         let (view, fit, spot) = (self.camera.clone(), self.fit.clone(), self.spot.clone());
         let page_ground = crate::canvas::ink(&ground, 1.);
         // What the tab writes on the page is read against the page's own colour, which is the design's.
@@ -416,10 +564,11 @@ impl Render for Design {
                         Fit::First => scene.children(&page).iter().find(|id| scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame)).and_then(|id| placed.rect(id)),
                         Fit::Node(layer) => board(layer),
                         Fit::Reveal(layer) => board(layer).filter(|r| !r.intersects(&seen)),
+                        Fit::Keep(layer) => board(layer).filter(|r| r.x < seen.x || r.y < seen.y || r.x + r.w > seen.x + seen.w || r.y + r.h > seen.y + seen.h),
                     };
                     // Everything on the page, when that was asked or the page has no artboard.
                     let onto = match (&what, onto) {
-                        (Fit::Reveal(_), None) => None,
+                        (Fit::Reveal(_) | Fit::Keep(_), None) => None,
                         (_, Some(r)) => Some(r),
                         (_, None) => Some(Rect::bounds(scene.children(&page).iter().filter_map(|id| placed.rects.get(id.as_str()))).unwrap_or(Rect::new(0., 0., wide, tall))),
                     };
@@ -468,7 +617,10 @@ impl Render for Design {
             let on = page == here;
             top = top.child(over(("page", at), name, on).on_click(cx.listener(move |design, _, _, cx| design.read(Some((id, Some(page.clone()))), cx))));
         }
-        top = top.child(div().flex_1()).child(over("fit", status, false).font_family(MONO).text_size(px(11.5))
+        top = top.child(div().flex_1())
+            .children(drawing.map(|drawing| div().flex().flex_none().items_center().gap(px(7.)).mr(px(6.)).text_size(px(12.)).text_color(rgb(INK2))
+                .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(LIVE))).child(drawing)))
+            .child(over("fit", status, false).font_family(MONO).text_size(px(11.5))
             .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Show the whole page").build(window, cx)).on_click(cx.listener(|design, _, _, cx| design.fit(cx))));
 
         let said = shown.selected.as_ref().and_then(|id| shown.scene.node(id)).map(|node| {
@@ -495,6 +647,7 @@ impl Render for Design {
                     camera.pan(f64::from(f32::from(by.x)), f64::from(f32::from(by.y)));
                     design.camera.set(camera);
                     (*from, *moved) = (event.position, true);
+                    design.moved();
                     cx.notify();
                 }
             }))
@@ -514,6 +667,7 @@ impl Render for Design {
                     camera.pan(f64::from(f32::from(by.x)), f64::from(f32::from(by.y)));
                 }
                 design.camera.set(camera);
+                design.moved();
                 cx.notify();
             }))
             .on_key_down(cx.listener(|design, event: &KeyDownEvent, _, cx| match event.keystroke.key.as_str() {

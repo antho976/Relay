@@ -15,7 +15,7 @@ use relay_bus::ops::design::{Get, GetIn, GetOut, GET_NODES_MAX};
 use relay_bus::types::{Design, Id};
 use rusqlite::params;
 use serde_json::json;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 /// Every row of a design. A row of a kind this build does not know fails to parse, which is how a
@@ -351,12 +351,13 @@ pub(super) fn get(ctx: &mut Unlocked, p: GetIn) -> Result<GetOut, BusError> {
     check_reach(&p)?;
     let cut = p.page.is_some() || p.nodes.is_some();
     let (session_id, agent) = (ctx.actor_session_id(), ctx.actor.is_agent());
-    let (design, rows, removed, styles) = ctx.read(|conn| {
+    let (design, rows, removed, (styles, parts)) = ctx.read(|conn| {
         let design = get_design(conn, p.design_id)?;
         check_project(conn, design.project_id, session_id, agent)?;
         // Its colours and styles, copied out as text and parsed once the store is free.
-        let (styles, tracked_from): (String, i64) = conn.prepare_cached("SELECT styles, tracked_from FROM designs WHERE id = ?1").bus()?
-            .query_row([design.id], |r| Ok((r.get(0)?, r.get(1)?))).bus()?;
+        let (styles, tracked_from, parts): (String, i64, String) = conn.prepare_cached("SELECT styles, tracked_from, parts FROM designs WHERE id = ?1").bus()?
+            .query_row([design.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).bus()?;
+        let styles = (styles, parts);
         let Some(since) = p.since_rev else {
             let mut stmt = conn.prepare_cached(if pages_only { PAGE_ROWS } else { ROWS }).bus()?;
             let rows = stmt.query_map([design.id], |r| Ok(Raw {
@@ -395,7 +396,8 @@ pub(super) fn get(ctx: &mut Unlocked, p: GetIn) -> Result<GetOut, BusError> {
     // Where each picture it shows came from, read from the files beside them, unlocked.
     let pictures = read.nodes.iter().filter(|n| n.kind == NodeKind::Image).filter_map(|n| n.src.as_deref());
     let credits = crate::pictures::credits_for(&ctx.engine().store.design_assets_dir(), pictures);
-    Ok(GetOut { design, nodes: read.nodes, assets_dir, removed, indexes, left: read.left, colors, styles, credits })
+    let parts = if p.parts == Some(true) { serde_json::from_str(&parts).unwrap_or_default() } else { BTreeMap::new() };
+    Ok(GetOut { design, nodes: read.nodes, assets_dir, removed, indexes, left: read.left, colors, styles, credits, parts })
 }
 
 #[cfg(test)]

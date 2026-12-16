@@ -1214,7 +1214,7 @@ to the parent; siblings paint in order, the last on top.
 | op | attrs | payload → result |
 |---|---|---|
 | `design.list` | query | `{ project_id, session?, include_deleted? }` → `{ designs: Design[] }` — newest change first |
-| `design.get` | query | `{ design_id, page?, pages_only?, nodes?, since_rev? }` → `{ design, nodes: DesignNode[], assets_dir, colors, styles, credits?, removed?, indexes?, left? }` — pages in their order, then each page's nodes in pre-order, siblings bottom to top; `page` (an id, or a name no other page has) keeps one page and what is on it (`not_found` / `design.page_not_found`); `pages_only` answers the pages without what is on them (with `page`, that one) and is refused with `nodes` or `since_rev` (`design.pages_only`); `nodes` (1 to 500 ids) answers those nodes and what is inside them, an unknown id is `not_found` / `design.node_not_found` naming the nearest id it holds and the rev it was removed at, when on record; `since_rev` answers what changed since that rev (below); `colors` and `styles` are always whole; `credits` is the credit of each picture added with `design.picture.add`, by `src` (at most 128, and 256 KiB). A deleted design still reads |
+| `design.get` | query | `{ design_id, page?, pages_only?, nodes?, since_rev?, parts? }` → `{ design, nodes: DesignNode[], assets_dir, colors, styles, credits?, removed?, indexes?, left?, parts? }` (`parts: true` also answers the parts the design keeps, each name with its `<part>`) — pages in their order, then each page's nodes in pre-order, siblings bottom to top; `page` (an id, or a name no other page has) keeps one page and what is on it (`not_found` / `design.page_not_found`); `pages_only` answers the pages without what is on them (with `page`, that one) and is refused with `nodes` or `since_rev` (`design.pages_only`); `nodes` (1 to 500 ids) answers those nodes and what is inside them, an unknown id is `not_found` / `design.node_not_found` naming the nearest id it holds and the rev it was removed at, when on record; `since_rev` answers what changed since that rev (below); `colors` and `styles` are always whole; `credits` is the credit of each picture added with `design.picture.add`, by `src` (at most 128, and 256 KiB). A deleted design still reads |
 | `design.create` | mutation · always · inverse | `{ project_id, title? = "Untitled design", session? }` → `DesignGetOut` — one empty page, `page-1`. An agent's design is its own session's (layer 2 refuses another name); the person may name any session of the project (`invalid` / `design.session`) or none. Titles are 1–200 characters (`design.title`) |
 | `design.update` | mutation · always · inverse | `{ design_id, title?, session?: string \| null }` → `Design` — bumps `rev` |
 | `design.duplicate` | mutation · always · inverse | `{ design_id, title? = "<title> copy" }` → `Design` — every node, with its id, and the id counter |
@@ -1274,7 +1274,14 @@ tag holds is inside it.
   so a markup sent twice draws once; any other tag adds a node, named `{kind}-{n}` when it gives
   no id.
 - **Place:** what is outermost goes on `page` (default the first). A frame there with no `x` or
-  `y` is put 80 px right of what the page holds, the next beside it.
+  `y` is put 80 px right of what the page holds, the next beside it (`markup::beside`).
+- **While it is written** (`relay_bus::design::draft`): a window that hears a `design.draw` call
+  being written (a chat's `delta` events of piece `input`) draws it before it runs. `draft::read`
+  takes the call's JSON as far as it is written (the markup, cut where it stops, an escape cut
+  in the middle left out; the other fields once whole, in whatever order the model writes them)
+  and `draft::edits` the edits that markup would be if it ended there: a tag cut off is left
+  out, one still open stands as it is, a tag with no id is `draft-{kind}-{n}`, the same at
+  every reading. The engine has no part in it: what the call draws is decided when it runs.
 
 - **Parts** (`relay_bus::design::parts`; `designs.parts`, v45): what is drawn more than once is
   named once and placed with one tag.

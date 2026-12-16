@@ -12,7 +12,7 @@ use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_component::text::TextView;
 use relay_bus::ops::chat::ChatView;
-use relay_chat::{CallState, Event, Row, Screen, Step, What, Work};
+use relay_chat::{CallState, Event, ItemKind, Row, Screen, Step, What, Work};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,6 +26,14 @@ pub type Heard = (i64, String, Event);
 
 pub fn heard(value: &Value) -> Option<Heard> {
     Some((value["seq"].as_i64()?, value["at"].as_str()?.to_string(), serde_json::from_value(value["event"].clone()).ok()?))
+}
+
+/// A `design.draw` call of the chat's agent that has not answered yet.
+pub enum Draw {
+    /// Its input as far as it is written.
+    Writing(String),
+    /// Its input is whole and the engine runs it.
+    Runs,
 }
 
 pub struct Pane {
@@ -169,6 +177,22 @@ impl Pane {
             }
         }
         self.changed(cx);
+    }
+
+    /// The drawing the chat's agent is making in the turn under way, until its call answers.
+    pub fn drawing(&self) -> Option<Draw> {
+        if !self.screen.working {
+            return None;
+        }
+        // The turn's last call to design.draw, by the name Claude Code gives the tool or the op's own.
+        self.screen.items.iter().rev().take_while(|item| !matches!(item.kind, ItemKind::User { .. })).find_map(|item| match &item.kind {
+            ItemKind::Call { name, writing, state, .. } if item.parent.is_none() && matches!(name.as_str(), "mcp__relay__design_draw" | "design.draw") => Some(match state {
+                CallState::Writing => Some(Draw::Writing(writing.clone())),
+                CallState::Running | CallState::Asking => Some(Draw::Runs),
+                _ => None,
+            }),
+            _ => None,
+        }).flatten()
     }
 
     /// The engine dropped events: what is shown may have holes.
@@ -479,6 +503,7 @@ fn step(step: &Step) -> Div {
         What::Web => "globe",
         What::Plan => "list",
         What::Tool => "wrench",
+        What::Draw => "pen-tool",
         What::Load => "cpu",
         What::Data => "database",
         What::Change | What::Propose => "edit",

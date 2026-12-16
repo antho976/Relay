@@ -31427,6 +31427,13 @@
           "format": "int64",
           "description": "Only what changed after this rev (0 to the design's rev): `nodes` are those added,\nchanged or moved since, in this answer's usual order, each with its place in `indexes`,\nand `removed` the ids gone since. It reaches back 1000 revs (older is\ndesign.since_too_old: read it whole). With `page` or `nodes`, what changed in what they\nname, a changed node with what is inside it (unless it is the page or a node named), and\nin `left` what changed outside them.",
           "minimum": 0
+        },
+        "parts": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Also the parts the design keeps (design.draw), in `parts`."
         }
       },
       "required": [
@@ -31499,6 +31506,13 @@
             "$ref": "#/$defs/DesignPictureCredit"
           },
           "description": "Where each picture came from, by `src`, for those stored with a credit\n(design.picture.add): at most 128 of them."
+        },
+        "parts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "With `parts`: the parts the design keeps, each name with the `<part>` that named it."
         }
       },
       "required": [

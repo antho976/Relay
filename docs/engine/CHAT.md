@@ -304,7 +304,8 @@ reading a model on this PC is given, worked out and in plain text, whatever styl
 started in: a month's entries matching a word come as their totals by category, week and day and
 then the entries, not as the ledger's JSON. The others answer as the op does. In the window a
 `data` call reads as a lookup with the same words a local model's does ("Looked up entries
-matching Metro, last month").
+matching Metro, last month"), and a `design.draw` call as a drawing named by its design or by
+what its first tag is called ("Drawing…", "Drew Phone login"), never by the tool or its markup.
 
 **Charts.** What is said may hold a `chart` block (docs/THREADS.md, "Charts": the same block a
 thread's agent writes). `relay_chat::chart` cuts what was said at its charts (`pieces`), says

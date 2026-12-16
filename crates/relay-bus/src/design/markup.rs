@@ -276,6 +276,29 @@ pub struct Edits {
     pub outer: Vec<String>,
 }
 
+/// Between one screen and the next put beside it.
+const BESIDE: f64 = 80.;
+/// The room a screen is given when nothing says how wide it is: it hugs what it holds.
+const UNSIZED: f64 = 400.;
+
+/// Gives a place to each add that names none: beside what the page holds, and the next beside
+/// it. `frames` are the page's own frames as stored, each one's `x`, `y` and `w` (0 for none).
+pub fn beside(edits: &mut Edits, frames: impl IntoIterator<Item = (f64, f64, f64)>) {
+    if edits.unplaced.is_empty() {
+        return;
+    }
+    // The frame that reaches furthest right, by its right edge and its top.
+    let last = frames.into_iter().map(|(x, y, w)| (x + if w > 0. { w } else { UNSIZED }, y))
+        .fold(None, |last: Option<(f64, f64)>, frame| Some(last.map_or(frame, |last| if frame.0 > last.0 { frame } else { last })));
+    let (mut x, y) = last.map_or((0., 0.), |(right, y)| (right + BESIDE, y));
+    for at in std::mem::take(&mut edits.unplaced) {
+        let node = &mut edits.ops[at]["node"];
+        let wide = node["w"].as_f64().filter(|w| *w > 0.).unwrap_or(UNSIZED);
+        (node["x"], node["y"]) = (serde_json::json!(x), serde_json::json!(y));
+        x += wide + BESIDE;
+    }
+}
+
 /// The kinds whose words are their own (a text, a note, a shape's label).
 pub(super) fn holds_words(kind: NodeKind) -> bool {
     matches!(kind, NodeKind::Text | NodeKind::Sticky | NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon)

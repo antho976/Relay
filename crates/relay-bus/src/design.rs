@@ -23,6 +23,7 @@ mod expect;
 mod fields;
 mod hints;
 pub mod chart;
+pub mod draft;
 pub mod markup;
 pub mod parts;
 pub mod motion;

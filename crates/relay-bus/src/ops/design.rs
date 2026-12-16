@@ -58,6 +58,8 @@ payload!(#[schemars(rename = "DesignGetIn")] GetIn {
     /// in `left` what changed outside them.
     #[schemars(range(min = 0))]
     pub since_rev: Option<i64>,
+    /// Also the parts the design keeps (design.draw), in `parts`.
+    pub parts: Option<bool>,
 });
 result!(#[schemars(rename = "DesignGetOut")] GetOut {
     pub design: Design,
@@ -92,6 +94,9 @@ result!(#[schemars(rename = "DesignGetOut")] GetOut {
     /// (design.picture.add): at most 128 of them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub credits: BTreeMap<String, PictureCredit>,
+    /// With `parts`: the parts the design keeps, each name with the `<part>` that named it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parts: BTreeMap<String, String>,
 });
 op!(Get, "design.get", GetIn => GetOut,
     OpMeta::query(Scope::Project, 12, "A design and its nodes: all, one page's (by id or name), the pages alone, some nodes with what is inside them, or only what changed since a rev"));

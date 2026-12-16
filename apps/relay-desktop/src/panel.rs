@@ -173,6 +173,13 @@ impl Panel {
         cx.notify();
     }
 
+    /// The chat's agent is writing a drawing, or stopped: the Design tab draws what is written.
+    pub fn drawing(&mut self, drawing: Option<crate::chat::Draw>, cx: &mut Context<Self>) {
+        if let Some(design) = &self.design {
+            design.update(cx, |design, cx| design.drafting(drawing, cx));
+        }
+    }
+
     /// The engine said something changed: the tabs it concerns read again, the one in view
     /// now and the others when they are next shown.
     pub fn told(&mut self, event: &str, payload: &Value, cx: &mut Context<Self>) {

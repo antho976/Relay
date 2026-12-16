@@ -21,6 +21,8 @@ pub fn summary(name: &str, input: &Value) -> String {
         "WebSearch" | "ToolSearch" => text("query"),
         "Skill" => text("skill"),
         "TodoWrite" => return input["todos"].as_array().map(|t| format!("{} steps", t.len())).unwrap_or_default(),
+        // A drawing is named by its design, else by what its first tag is called: never by its markup.
+        "design.draw" | "mcp__relay__design_draw" => return text("title").map(str::to_string).or_else(|| named(text("markup")?)).unwrap_or_default(),
         _ => None,
     };
     // Any other tool (Relay's own among them): the first short thing its input says.
@@ -37,6 +39,17 @@ pub fn summary(name: &str, input: &Value) -> String {
         cut.push('…');
     }
     cut
+}
+
+/// The `name` the first tag of a markup gives: `<col id=login name="Log in">` is "Log in".
+fn named(markup: &str) -> Option<String> {
+    let tag = &markup[..markup.find('>')?];
+    let said = &tag[tag.find(" name=")? + 6..];
+    let name = match said.strip_prefix('"') {
+        Some(quoted) => &quoted[..quoted.find('"')?],
+        None => said.split_whitespace().next()?.trim_end_matches('/'),
+    };
+    Some(name.to_string()).filter(|name| !name.is_empty())
 }
 
 /// "2026-12-01" as "Dec 1"; anything else as it is.
@@ -153,6 +166,10 @@ mod tests {
         assert_eq!(summary("Agent", &json!({"description": "Find the callers", "prompt": "…"})), "Find the callers");
         assert_eq!(summary("TodoWrite", &json!({"todos": [{}, {}, {}]})), "3 steps");
         assert_eq!(summary("mcp__relay__design_render", &json!({"design_id": 55, "page": "page-2"})), "design_id 55");
+        // A drawing by its design's name, else its first tag's: the markup itself is never the summary.
+        assert_eq!(summary("mcp__relay__design_draw", &json!({"markup": "<col id=login w=390 name=\"Log in\">\n<text>Hi</text></col>", "title": "Phone login"})), "Phone login");
+        assert_eq!(summary("mcp__relay__design_draw", &json!({"markup": "<col id=login w=390 name=\"Log in\">\n<text>Hi</text></col>", "design_id": 4})), "Log in");
+        assert_eq!(summary("design.draw", &json!({"markup": "<frame id=clips fill=#101010><text>Hi</text></frame>", "design_id": 4})), "");
         assert_eq!(summary("mcp__relay__session_peers", &json!({})), "");
         assert_eq!(summary("Bash", &json!({"command": "x".repeat(400)})).chars().count(), 161);
     }
