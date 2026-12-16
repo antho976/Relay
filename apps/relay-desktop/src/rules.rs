@@ -90,7 +90,7 @@ fn kits(list: &Value, about: &str) -> Vec<Kit> {
 }
 
 /// A key with an edge, for an act beside the filled one.
-fn edged(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+pub fn edged(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     key(id, label).border_1().border_color(edge2())
 }
 

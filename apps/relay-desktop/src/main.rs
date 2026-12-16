@@ -10,6 +10,7 @@ mod icons;
 mod kinds;
 mod link;
 mod monitor;
+mod notes;
 mod panel;
 mod rules;
 mod settings;
