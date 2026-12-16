@@ -306,10 +306,14 @@ impl Shell {
     }
 
     fn bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        // The window's own three keys are the pointer's: Tab passes them, so a stray Enter never
+        // closes the window (the desktop's shortcuts do that from the keyboard).
         let tool = |id: &'static str, glyph: &'static str, on: bool| {
+            let stop = on && !matches!(id, "min" | "max" | "close");
             div().id(id).size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(7.))
                 .border_2().border_color(clear())
-                .when(on, |key| key.cursor_pointer().tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER))))
+                .when(on, |key| key.cursor_pointer().hover(|s| s.bg(rgb(HOVER))))
+                .when(stop, |key| key.tab_index(0).focus_visible(ring_in))
                 .child(icon(glyph, 16, if on { INK2 } else { 0x4A4A4A }))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };

@@ -74,6 +74,16 @@ The phone app's Rust rewrite (wgpu, coding only, Relay design 44), installed bes
 its own instructions, `apps/relay-code/CLAUDE.md`: read them before changing anything there. It
 talks to the same door, so every op it sends must be in `PHONE_OPS` too.
 
+## The v5 window: `apps/relay-desktop`
+
+Relay v5's window (`docs/V5.md`), Rust on GPUI, beside `apps/relay-native` until it replaces it.
+Its own Cargo workspace and its own instructions, `apps/relay-desktop/CLAUDE.md`: read them before
+changing anything there. It links none of the engine and talks to its socket; what a chat shows is
+decided in `crates/relay-chat` (`rows`, `status`), which plain `cargo test` covers. The push check
+skips it and no CI job builds it yet, so a change there is checked by hand: its clippy, a look at
+it on its hidden stage, and `scripts/bars.py` when the change could cost memory, processor time
+or frames.
+
 ## Tally: `apps/tally` and `crates/relay-money`
 
 Tally, the budget tracker, is Tally RS: Rust drawn with wgpu, for Android (a GameActivity shell in

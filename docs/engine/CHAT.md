@@ -33,7 +33,7 @@ All five are the person's alone. An agent neither reads another's chat nor write
 | `chat.list` | Every Claude session not closed, as a chat: `working`, `idle`, `asleep` (no agent runs; a message starts one), `terminal` (it runs in a terminal) or `new`. |
 | `chat.get` | A page of events, newest that fit about 1 MiB; `before` pages back, `after` gives what came since a number. |
 | `chat.write` | Stores the words and hands them to the agent, starting or resuming it first when none runs. This is start, write and carry on. |
-| `chat.stop` | Interrupts the turn. The agent stays; one that has not stopped in 5 s is killed and its session reads `exited`. |
+| `chat.stop` | Interrupts the turn, and writes a `note` of kind `stopped` once per turn, so its end reads as the person's act and not as a failure. The agent stays; one that has not stopped in 5 s is killed and its session reads `exited`. |
 | `chat.answer` | Yes or no to what Claude asked before a call. |
 
 `chat.send`, the phone's older op, reaches a chat's agent the same way it types into a terminal.
@@ -51,8 +51,17 @@ events; `Reader::logged` does the same for a record of Claude Code's session log
 `relay_chat::Screen` is what a window draws from them, and `Screen::doing` is the line that says
 what is happening, on what and since when.
 
+`relay_chat::rows` is the screen as the rows a window lists, and `relay_chat::status` the line
+above the field, so every window reads a chat the same way. A row is what was said, a stretch of
+work, an ask or a notice. A stretch is the calls between two things said: reads bundled together,
+searches together, edits of one file with their lines summed, a helper as one step named by what
+it was asked, each step with how long it took and, when it failed, its output. Folded, it reads
+"Read 6 files, searched 3 times" and counts what failed. A `call` carries `plus` and `minus`, the
+lines an edit adds and takes away, worked out when the call is read.
+
 Each event is stored, then sent as `chat.event {session, session_id, seq, at, event}`. `seq` counts
-from 1 per chat. `chat.changed {chat}` follows a change of state.
+from 1 per chat. `chat.changed {chat}` follows a change of state, and an ask arriving or being
+answered, since a chat's entry counts what waits for the person.
 
 ## What is kept
 
