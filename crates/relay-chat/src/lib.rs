@@ -11,6 +11,7 @@
 //! ([`Event::Text`], [`Event::Thought`], [`Event::Call`]) takes their place, so the engine drops
 //! them once it has stored it; a turn cut short keeps them, and that is what was on screen.
 
+pub mod note;
 mod read;
 mod rows;
 mod screen;

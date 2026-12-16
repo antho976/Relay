@@ -588,3 +588,41 @@ fn a_chats_temporary_folder_is_measured_and_its_agent_told_when_it_holds_too_muc
     std::thread::sleep(std::time::Duration::from_millis(400));
     assert_eq!(told().len(), 1);
 }
+
+/// A note handed to a chat: its items are the chat's plan before its agent reads a word, and
+/// the note says which of them the plan has done, however the agent spaced their words.
+#[test]
+fn a_note_handed_to_a_chat_becomes_its_plan_and_ticks_as_the_plan_does() {
+    let f = fixture();
+    let note = ok(&f.engine, "notes.create", json!({"project_id": 1, "title": "Window fixes",
+        "body": "1. The side list jumps when a chat ends\n![Image 1](/p/.relay/notes/images/a.png)\n\n2. Trim the popup\n\n3. Monitor says 5.0 GB\n"}));
+    let id = note["id"].as_i64().unwrap();
+    let handed = ok(&f.engine, "notes.hand", json!({"note_id": id, "session": f.name}));
+    assert_eq!(handed["items"], 3);
+    let text = handed["text"].as_str().unwrap();
+    assert!(text.starts_with("Window fixes: a note of mine with 3 things to do") && text.contains("   Picture: /p/.relay/notes/images/a.png"), "{text}");
+    let plan = ok(&f.engine, "chat.plan.get", json!({"session": f.name}));
+    let steps: Vec<&str> = plan["steps"].as_array().unwrap().iter().map(|step| step["text"].as_str().unwrap()).collect();
+    assert_eq!(steps, ["The side list jumps when a chat ends", "Trim the popup", "Monitor says 5.0 GB"]);
+    let hands = || ok(&f.engine, "notes.hands", json!({"project_id": 1}))["hands"].clone();
+    assert_eq!(hands(), json!([{"note_id": id, "session": f.name, "handed_at": hands()[0]["handed_at"], "items": steps, "done": [], "doing": null}]));
+
+    // The agent works through it, with a step of its own, and writes one step a little differently.
+    common::ok_as(&f.engine, Actor::agent(&f.name), "chat.plan", json!({"steps": [
+        {"text": "The side list jumps when a chat ends", "state": "done"},
+        {"text": "Read how the popup is sized", "state": "done"},
+        {"text": "trim the  popup.", "state": "done"},
+        {"text": "Monitor says 5.0 GB", "state": "doing"},
+    ]}));
+    assert_eq!(hands()[0]["done"], json!(["The side list jumps when a chat ends", "Trim the popup"]));
+    assert_eq!(hands()[0]["doing"], "Monitor says 5.0 GB");
+
+    // Only the person hands a note over, to a chat of its project, and not an empty one.
+    let refused = common::call_as(&f.engine, Actor::agent(&f.name), "notes.hand", json!({"note_id": id, "session": f.name}));
+    assert!(common::err(&refused).code.starts_with("actor."), "{refused:?}");
+    let empty = ok(&f.engine, "notes.create", json!({"project_id": 1, "body": "\n"}))["id"].as_i64().unwrap();
+    assert_eq!(common::err(&common::call(&f.engine, "notes.hand", json!({"note_id": empty, "session": f.name}))).code, "notes.hand");
+    // A deleted note is no longer listed as handed.
+    ok(&f.engine, "notes.delete", json!({"note_id": id}));
+    assert_eq!(hands(), json!([]));
+}

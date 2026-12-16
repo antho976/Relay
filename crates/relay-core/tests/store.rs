@@ -59,6 +59,7 @@ const SHIPPED_MIGRATIONS: &[&str] = &[
     "ad8ca989642366a986bd2103053632135e80a42974f5d40e91e893a42fb31164", // v41
     "a08e256366f291ae145bb6d7ed4cbd5ced9884cd31ef21bc3c812dde1cb1bc9b", // v42
     "d6eeac34fd3fac051213f50a5beda04b44b2902ba22641bfca7e6ae811f651f8", // v43
+    "f9ccd31cb1b499eed31a0c356980ce552e9d81f39e1e29408d9c786d9414a36e", // v44
 ];
 
 #[test]

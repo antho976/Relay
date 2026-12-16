@@ -1,5 +1,5 @@
 //! `notes.*` / `mailbox.*` — BUS.md §10.7.
-use crate::registry::{Audit, OpMeta, Scope, Undo};
+use crate::registry::{Actors, Audit, OpMeta, Scope, Undo};
 use crate::types::{Id, Message, Note, SessionState, Ts};
 use crate::{op, Empty};
 
@@ -41,6 +41,35 @@ op!(Delete, "notes.delete", IdIn => Empty,
     OpMeta::mutation(Scope::Project, 5, "Soft-delete a note").undo(Undo::Inverse).emits(&["notes.deleted"]));
 op!(Restore, "notes.restore", IdIn => Note,
     OpMeta::mutation(Scope::Project, 5, "Restore a note").undo(Undo::Inverse).emits(&["notes.changed"]));
+payload!(#[schemars(rename = "NotesHandIn")] HandIn {
+    pub note_id: Id,
+    /// The chat that takes it: a session of the note's project, as `session.create` answered.
+    pub session: String,
+});
+result!(#[schemars(rename = "NotesHandOut")] HandOut {
+    /// What to write to the chat next (`chat.write`): the note's items and their pictures.
+    pub text: String,
+    /// How many items were handed over.
+    pub items: u32,
+});
+op!(Hand, "notes.hand", HandIn => HandOut,
+    OpMeta::mutation(Scope::Project, 5, "Hand a note to a chat (v5): its items become the chat's plan, one step each, and notes.hands then says which of them the chat has done")
+        .actors(Actors::UserOnly).emits(&["notes.changed", "chat.plan.changed"]));
+payload!(#[schemars(rename = "NotesHandsIn")] HandsIn { pub project_id: Id });
+result!(#[schemars(rename = "NoteHand")] NoteHand {
+    pub note_id: Id,
+    /// The chat it was handed to.
+    pub session: String,
+    pub handed_at: Ts,
+    /// The items handed over, each as the plan step it became.
+    pub items: Vec<String>,
+    /// Those of them the chat's plan has done.
+    pub done: Vec<String>,
+    /// The one its plan says it is on, when it is one of them.
+    pub doing: Option<String>,
+});
+result!(#[schemars(rename = "NotesHandsOut")] HandsOut { pub hands: Vec<NoteHand> });
+op!(Hands, "notes.hands", HandsIn => HandsOut, OpMeta::query(Scope::Project, 5, "The project's notes handed to chats, and how far each chat's plan is with its note").actors(Actors::UserOnly));
 payload!(#[schemars(rename = "NotesStandingIn")] StandingIn { pub project_id: Id });
 result!(#[schemars(rename = "NotesStandingOut")] StandingOut { pub text: String });
 op!(Standing, "notes.standing", StandingIn => StandingOut, OpMeta::query(Scope::Project, 5, "The project's standing note: agents read it on request; it is not injected into briefs"));
@@ -99,6 +128,8 @@ entries!(
     Pin,
     Delete,
     Restore,
+    Hand,
+    Hands,
     Standing,
     MailboxSend,
     MailboxList,

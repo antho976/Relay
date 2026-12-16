@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 479,
+  "op_count": 481,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -1624,6 +1624,45 @@
       },
       "result": {
         "$ref": "#/$defs/Note"
+      }
+    },
+    "notes.hand": {
+      "summary": "Hand a note to a chat (v5): its items become the chat's plan, one step each, and notes.hands then says which of them the chat has done",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "project",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "notes.changed",
+        "chat.plan.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/NotesHandIn"
+      },
+      "result": {
+        "$ref": "#/$defs/NotesHandOut"
+      }
+    },
+    "notes.hands": {
+      "summary": "The project's notes handed to chats, and how far each chat's plan is with its note",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/NotesHandsIn"
+      },
+      "result": {
+        "$ref": "#/$defs/NotesHandsOut"
       }
     },
     "notes.standing": {
@@ -13985,6 +14024,114 @@
       "required": [
         "note_id",
         "pinned"
+      ]
+    },
+    "NotesHandIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "note_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": "string",
+          "description": "The chat that takes it: a session of the note's project, as `session.create` answered."
+        }
+      },
+      "required": [
+        "note_id",
+        "session"
+      ]
+    },
+    "NotesHandOut": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What to write to the chat next (`chat.write`): the note's items and their pictures."
+        },
+        "items": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many items were handed over."
+        }
+      },
+      "required": [
+        "text",
+        "items"
+      ]
+    },
+    "NotesHandsIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "NotesHandsOut": {
+      "type": "object",
+      "properties": {
+        "hands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoteHand"
+          }
+        }
+      },
+      "required": [
+        "hands"
+      ]
+    },
+    "NoteHand": {
+      "type": "object",
+      "properties": {
+        "note_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": "string",
+          "description": "The chat it was handed to."
+        },
+        "handed_at": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The items handed over, each as the plan step it became."
+        },
+        "done": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Those of them the chat's plan has done."
+        },
+        "doing": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The one its plan says it is on, when it is one of them."
+        }
+      },
+      "required": [
+        "note_id",
+        "session",
+        "handed_at",
+        "items",
+        "done"
       ]
     },
     "NotesStandingIn": {

@@ -138,6 +138,13 @@ own agent; `chat.plan.get {session}` reads it. It is what the board was for agen
 At most 60 steps of 300 characters, 40 files a step. `chat.plan.changed` `{session, project_id}`
 says one was written. Kept in the main store (`chat_plans`), since claims are.
 
+A note's list can be the plan a chat starts with: `notes.hand {note_id, session}` writes one
+step per item and answers the message to send the chat (the items in order, each with the paths
+of its pictures), and `notes.hands {project_id}` says which of them the plan has done since.
+Nothing ties an item to its step but its words, so the message asks the agent to keep them; a
+step it rewords stops ticking its item and loses nothing else. Kept in `note_hands`, which goes
+with the note or the session.
+
 Tried on Claude Code 2.1.x with its smallest model, in a throwaway engine: asked to plan a step
 and see who else is there, it found both tools by name, wrote the plan, read the answer, and
 marked the step done unasked. Asked to empty a 300-line file with a shell command, its call
@@ -147,7 +154,10 @@ had it say the person declined and stop there. With a rule on ("end every reply 
 next reply ended with the new one. Asked to show the person a file's changes, it called `show`
 and the panel opened on that diff. Asked to tell another chat something, it called `message`;
 the other chat, idle, started a turn on "olive-marten wrote: …" and did what it said, with
-nothing left unread.
+nothing left unread. Handed a note of two sums, it wrote the plan again with the note's words,
+each step doing and then done, and the note showed both ticked. Before that it tried a shell
+command to read its own plan, which waited on a card: the message now says the plan holds each
+item's first line, so there is nothing to look up.
 
 ## Events
 
