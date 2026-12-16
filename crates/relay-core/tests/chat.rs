@@ -678,6 +678,11 @@ fn a_chat_with_no_folder_has_a_folder_of_relays_own_that_no_list_shows() {
     let told = std::fs::read_to_string(folder.join(format!(".relay/sessions/{name}/role-instructions.md"))).unwrap();
     assert!(told.contains("put them in `plan`") && told.contains("do not work around it") && told.contains("Relay's own tools"), "{told}");
     assert!(told.contains("This chat has no project folder") && !told.contains("Here: ") && !told.contains("submit <branch>") && !told.contains("`ask`"), "{told}");
+    // Another chat with no folder is no peer of it: they share Relay's folder and nothing else.
+    let other = ok(&f.engine, "session.create", json!({"project_id": home["id"], "provider": "claude"}));
+    ok(&f.engine, "chat.write", json!({"session": other["name"], "text": "hello"}));
+    assert_eq!(ok(&f.engine, "session.peers", json!({"session": name}))["peers"], json!([]));
+    assert_eq!(common::ok_as(&f.engine, Actor::agent(name), "session.peers", json!({}))["peers"], json!([]));
     let chats = ok(&f.engine, "chat.list", json!({}));
     assert!(chats["chats"].as_array().unwrap().iter().any(|chat| chat["session"] == name && chat["project_id"] == home["id"]), "{chats}");
 }

@@ -1968,6 +1968,10 @@ pub fn register(e: &mut Engine) {
                 ))
             }
         };
+        // Chats with no folder share nothing but Relay's own folder: none works beside another.
+        if super::workspace::is_home(ctx.engine(), ctx.tx(), project_id) {
+            return Ok(PeersOut { peers: Vec::new() });
+        }
         Ok(PeersOut {
             peers: crate::awareness::peers(
                 ctx.tx(),

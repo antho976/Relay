@@ -99,7 +99,8 @@ the point: guardrails, the temporary folder, the plan and asks all hold as they 
 `workspace.list` leaves its workspace out, so v4's window and the phone never show it. A session
 made in it runs in that folder whatever checkout was asked for, and its agent is told three of the
 lines above (the plan, refusals, what "design" means) and that it has no project folder, in place
-of where it is and who else is there.
+of where it is and who else is there. `session.peers` answers none there: two such chats share
+nothing but that folder, and neither works beside the other.
 
 ### A model on this PC
 
