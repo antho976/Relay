@@ -9,6 +9,8 @@
 /// Where a chat's agent is, and who else is there.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Told {
+    /// The chat has no folder (`project.home`): it is told what holds anywhere and no more.
+    pub none: bool,
     pub title: String,
     pub folder: String,
     pub branch: String,
@@ -53,7 +55,21 @@ const PEERS: usize = 8;
 const FILES: usize = 6;
 
 pub fn text(told: &Told) -> String {
-    let mut out = format!("You work in Relay, in the chat \"{}\". The person reads this chat, not a terminal.\n\n{ASKED}\n\n", told.title.trim());
+    let mut out = format!("You work in Relay, in the chat \"{}\". The person reads this chat, not a terminal.\n\n", told.title.trim());
+    if told.none {
+        // No folder: nothing of files, branches or who else is here applies.
+        let lines: Vec<&str> = ASKED.lines().collect();
+        out.push_str(&[lines[0], lines[2], lines[3]].join("\n"));
+        out.push_str("\n\nThis chat has no project folder: it is for questions and for work that Relay's own tools do.\n");
+        if !told.plugins.trim().is_empty() {
+            out.push_str(&format!("\n{}\n", told.plugins.trim()));
+        }
+        if !told.rules.is_empty() {
+            out.push_str(&format!("\n{}", rules(&told.rules)));
+        }
+        return out;
+    }
+    out.push_str(&format!("{ASKED}\n\n"));
     out.push_str(&format!("Here: {}, on {}, based on {}.\n", told.folder, told.branch, told.base));
     if told.peers.is_empty() {
         out.push_str("Nobody else works here now.\n");
@@ -94,6 +110,7 @@ mod tests {
 
     fn told() -> Told {
         Told {
+            none: false,
             title: "Fix the sidebar".into(), folder: "/home/a/relay/.relay/worktrees/calm-otter".into(), branch: "relay/calm-otter".into(), base: "main".into(),
             peers: vec![
                 ("jade-urchin".into(), Some("the phone's link".into()), vec!["crates/relay-remote/src/wire.rs".into()]),

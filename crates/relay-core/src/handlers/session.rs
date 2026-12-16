@@ -864,6 +864,7 @@ fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, 
         let plugins = crate::plugins::brief_section(conn, row.session.project_id).bus()?;
         let tmp = crate::paths::chat_tmp_root();
         Some(crate::told::text(&crate::told::Told {
+            none: super::workspace::is_home(engine, conn, row.session.project_id),
             title: kept.map(|kept| kept.title).filter(|title| !title.trim().is_empty()).unwrap_or_else(|| row.session.name.clone()),
             folder: row.session.worktree.clone(), branch: row.session.branch.clone(), base: project.base_branch.clone(),
             peers: crate::awareness::peers(conn, row.session.project_id, Some(&row.session.name), Some(engine))?
@@ -1638,6 +1639,9 @@ pub fn register(e: &mut Engine) {
         // store mutex: existing sessions must remain responsive.
         let repo = PathBuf::from(&prepared.project.path);
         let requested = p.worktree.as_deref().or(pair_worktree.as_deref()).unwrap_or(prepared.default_checkout);
+        // Chats with no folder share Relay's own: a worktree of it would hold nothing.
+        let home = ctx.read(|conn| Ok(super::workspace::is_home(ctx.engine(), conn, prepared.project.id)))?;
+        let requested = if home { "primary" } else { requested };
         let (worktree_path, branch) = match requested {
             "primary" => {
                 let all = worktree::list_with_dirty(&repo, false).bus()?;

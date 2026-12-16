@@ -854,6 +854,15 @@ impl Store {
         }
     }
 
+    /// Relay's own workspace, beside the store: it holds the folder of the chats that have none
+    /// (`project.home`). The lists of workspaces and projects leave it out.
+    pub fn home_dir(&self) -> PathBuf {
+        match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            Some(dir) => dir.join("home"),
+            None => std::env::temp_dir().join(format!("relay-home-{}", std::process::id())),
+        }
+    }
+
     /// Where videos live, beside the store (D167): the kit (`package.json`, `node_modules/`,
     /// `.relay/`) and one folder per project (`p<id>/`) holding a folder of code per video, so
     /// every video resolves the kit's packages by walking up.

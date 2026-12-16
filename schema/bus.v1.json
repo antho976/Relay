@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 481,
+  "op_count": 482,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -593,6 +593,24 @@
       },
       "result": {
         "$ref": "#/$defs/ProjectCloneOut"
+      }
+    },
+    "project.home": {
+      "summary": "The project of chats that have no folder: a folder of Relay's own, made the first time it is asked for. project.list leaves it out unless asked",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/Empty"
+      },
+      "result": {
+        "$ref": "#/$defs/Project"
       }
     },
     "project.list": {
@@ -11325,6 +11343,13 @@
             "null"
           ],
           "format": "int64"
+        },
+        "home": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Also list the project of chats with no folder (`project.home`), when it was made."
         }
       }
     },
@@ -11336,6 +11361,14 @@
           "items": {
             "$ref": "#/$defs/Project"
           }
+        },
+        "home": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The project of chats with no folder, when it was made: listed or not."
         }
       },
       "required": [

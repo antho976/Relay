@@ -589,6 +589,43 @@ fn a_chats_temporary_folder_is_measured_and_its_agent_told_when_it_holds_too_muc
     assert_eq!(told().len(), 1);
 }
 
+/// A chat with no folder works in a folder of Relay's own: a project like any other to the
+/// engine, which the lists of projects and workspaces leave out, and whose agent is told only
+/// what holds anywhere.
+#[test]
+fn a_chat_with_no_folder_has_a_folder_of_relays_own_that_no_list_shows() {
+    let f = fixture();
+    let listed = |payload: Value| ok(&f.engine, "project.list", payload);
+    assert!(listed(json!({"home": true})).get("home").is_none(), "none before it is asked for");
+    let home = ok(&f.engine, "project.home", json!({}));
+    let folder = PathBuf::from(home["path"].as_str().unwrap());
+    assert!(folder.join(".git").is_dir() && folder.starts_with(&f.root), "{folder:?}");
+    assert_eq!(home["name"], "No folder");
+    // Asked for again, it is the same one.
+    assert_eq!(ok(&f.engine, "project.home", json!({}))["id"], home["id"]);
+    // Only who asks for it sees it listed; everyone is told which one it is.
+    let ids = |page: &Value| page["projects"].as_array().unwrap().iter().map(|project| project["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    assert_eq!((ids(&listed(json!({}))), listed(json!({}))["home"].clone()), (vec![1], home["id"].clone()));
+    assert_eq!(ids(&listed(json!({"home": true}))), vec![1, home["id"].as_i64().unwrap()]);
+    let workspaces = ok(&f.engine, "workspace.list", json!({}));
+    assert_eq!(workspaces["workspaces"].as_array().unwrap().len(), 1, "{workspaces}");
+    // An agent may not make it: the person's window does.
+    let refused = common::call_as(&f.engine, Actor::agent(&f.name), "project.home", json!({}));
+    assert!(common::err(&refused).code.starts_with("actor."), "{refused:?}");
+
+    // A chat in it runs as any chat does, in that folder, told the few lines that hold anywhere.
+    // No worktree is made for it, whatever new chats are set to start in.
+    let session = ok(&f.engine, "session.create", json!({"project_id": home["id"], "provider": "claude", "worktree": "new"}));
+    let name = session["name"].as_str().unwrap();
+    assert_eq!(session["worktree"], home["path"]);
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "hello"}));
+    let told = std::fs::read_to_string(folder.join(format!(".relay/sessions/{name}/role-instructions.md"))).unwrap();
+    assert!(told.contains("put them in `plan`") && told.contains("do not work around it") && told.contains("Relay's own tools"), "{told}");
+    assert!(told.contains("This chat has no project folder") && !told.contains("Here: ") && !told.contains("submit <branch>") && !told.contains("`ask`"), "{told}");
+    let chats = ok(&f.engine, "chat.list", json!({}));
+    assert!(chats["chats"].as_array().unwrap().iter().any(|chat| chat["session"] == name && chat["project_id"] == home["id"]), "{chats}");
+}
+
 /// A note handed to a chat: its items are the chat's plan before its agent reads a word, and
 /// the note says which of them the plan has done, however the agent spaced their words.
 #[test]

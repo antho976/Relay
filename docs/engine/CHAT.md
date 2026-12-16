@@ -82,6 +82,18 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   `tmp_bytes`, `tmp_all_bytes` and `tmp_limit_bytes`, at most half a minute old, and Monitor
   shows them under "This chat".
 
+### A chat with no folder
+
+Every session has a project, so a chat with no folder has one too: `project.home` makes a folder
+of Relay's own beside the store, a git repository with one empty commit, and registers it as a
+project named "No folder" in a workspace of its own. Nothing else is special about it, which is
+the point: guardrails, the temporary folder, the plan and asks all hold as they do anywhere.
+`project.list` leaves it out unless asked (`home: true`) and always says which id it is, and
+`workspace.list` leaves its workspace out, so v4's window and the phone never show it. A session
+made in it runs in that folder whatever checkout was asked for, and its agent is told three of the
+lines above (the plan, refusals, what "design" means) and that it has no project folder, in place
+of where it is and who else is there.
+
 ### Mail
 
 A chat has no mailbox to read, so what is written to it (`mailbox.send`: a peer's `message`, or
