@@ -571,7 +571,14 @@ fn a_chats_agent_shows_a_file_or_its_changes_beside_the_chat() {
         json!({"project_id": 1, "session": f.name, "what": "change", "path": "src/wire.rs"}),
         json!({"project_id": 1, "session": f.name, "what": "file", "path": "README.md"}),
     ]);
-    for payload in [json!({}), json!({"file": "a", "change": "b"}), json!({"file": "../outside"}), json!({"file": "/etc/passwd"})] {
+    // A design of the chat's project, and a layer of it to go to.
+    let design = common::ok(&f.engine, "design.create", json!({"project_id": 1, "title": "Login"}))["design"]["id"].as_i64().unwrap();
+    common::ok_as(&f.engine, agent.clone(), "chat.show", json!({"design_id": design, "layer": "hero"}));
+    let said = std::iter::from_fn(|| f.events.try_recv().ok()).find(|event| event.ev == "chat.show").unwrap().payload;
+    assert_eq!(said, json!({"project_id": 1, "session": f.name, "what": "design", "design_id": design, "layer": "hero"}));
+    for payload in [json!({}), json!({"file": "a", "change": "b"}), json!({"file": "../outside"}), json!({"file": "/etc/passwd"}),
+        json!({"design_id": design, "file": "a"}), json!({"file": "a", "layer": "hero"}), json!({"design_id": design + 40})]
+    {
         assert!(!call_as(&f.engine, agent.clone(), "chat.show", payload.clone()).ok, "{payload}");
     }
     assert!(!call(&f.engine, "chat.show", json!({"file": "README.md"})).ok, "only a chat's own agent shows");

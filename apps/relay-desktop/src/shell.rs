@@ -89,6 +89,8 @@ pub struct Shell {
     /// What the chat in view's agent pointed at (`chat.show`), until the next frame opens it:
     /// whether it is a file's changes, and the file.
     showing: Option<(bool, String)>,
+    /// A design it pointed at, and a layer of it.
+    showing_design: Option<(i64, Option<String>)>,
     /// As dragged; half the room until it is.
     panel_width: Option<f32>,
     resizing: bool,
@@ -99,7 +101,7 @@ pub struct Shell {
     /// Notes, while it is the page in view, and what hears it ask for a chat.
     notes: Option<(Entity<crate::notes::Notes>, Subscription)>,
     /// Library, while it is the page in view.
-    library: Option<Entity<crate::library::Library>>,
+    library: Option<(Entity<crate::library::Library>, gpui::Subscription)>,
     /// Settings, while it is the page in view.
     settings: Option<Entity<crate::settings::Settings>>,
     /// Where a new chat works, as Settings has it: `new` (a worktree of its own) or `primary`.
@@ -135,7 +137,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -200,6 +202,11 @@ impl Shell {
             {
                 panel.update(cx, |panel, cx| panel.told(&ev, &payload, cx));
             }
+            if matches!(ev.as_str(), "video.changed" | "video.render.changed" | "clips.changed" | "design.changed" | "design.deleted" | "plugin.changed")
+                && let Some((library, _)) = &self.library
+            {
+                library.update(cx, |library, cx| library.told(cx));
+            }
             if ev == "session.changed" {
                 crate::terminal::Apart::told(&payload, cx);
             }
@@ -233,11 +240,7 @@ impl Shell {
                     }
                 }
                 "file.changed" | "git.changed" => {}
-                "video.changed" | "video.render.changed" | "clips.changed" => {
-                    if let Some(library) = &self.library {
-                        library.update(cx, |library, cx| library.told(cx));
-                    }
-                }
+                "video.changed" | "video.render.changed" | "clips.changed" => {}
                 "notes.changed" | "notes.deleted" | "chat.plan.changed" => {
                     if let Some((notes, _)) = &self.notes {
                         notes.update(cx, |notes, cx| notes.told(cx));
@@ -275,10 +278,12 @@ impl Shell {
                 }
                 // The agent of the chat in view points at something: the panel opens on it.
                 "chat.show" => {
-                    if matches!(&self.page, Page::Chat(session) if payload["session"].as_str() == Some(session))
-                        && let Some(path) = payload["path"].as_str()
-                    {
-                        self.showing = Some((payload["what"] == "change", path.to_string()));
+                    if matches!(&self.page, Page::Chat(session) if payload["session"].as_str() == Some(session)) {
+                        if let Some(path) = payload["path"].as_str() {
+                            self.showing = Some((payload["what"] == "change", path.to_string()));
+                        } else if let Some(design) = payload["design_id"].as_i64() {
+                            self.showing_design = Some((design, payload["layer"].as_str().map(str::to_string)));
+                        }
                     }
                 }
                 "bus.lagged" => {
@@ -444,9 +449,26 @@ impl Shell {
             (Page::Library, _, Some(kept)) => Some(kept),
             (Page::Library, Some(link), None) => {
                 let (link, projects) = (link.clone(), self.projects.iter().map(|project| (project.id, project.name.clone())).collect());
-                Some(cx.new(|cx| crate::library::Library::new(link, projects, window, cx)))
+                let mut chats: Vec<&ChatView> = self.chats.iter().collect();
+                chats.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+                let chats = chats.into_iter().map(|chat| (chat.project_id, chat.session.clone())).collect();
+                let library = cx.new(|cx| crate::library::Library::new(link, projects, chats, window, cx));
+                // A design's tile: its chat, with the panel on that design.
+                let asked = cx.subscribe_in(&library, window, |shell: &mut Shell, _, opened: &crate::library::Opened, window, cx| {
+                    (shell.beside, shell.tab) = (Some(Tab::Design), Tab::Design);
+                    shell.show(Page::Chat(opened.session.clone()), window, cx);
+                    if let Some(panel) = &shell.panel {
+                        panel.update(cx, |panel, cx| panel.design(opened.design, None, cx));
+                    }
+                });
+                Some((library, asked))
             }
-            _ => None,
+            (.., gone) => {
+                if let Some((library, _)) = gone {
+                    library.update(cx, |library, _| library.leave(window));
+                }
+                None
+            }
         };
         self.settings = match (&self.page, &self.link) {
             (Page::Settings, Some(link)) => {
@@ -860,6 +882,15 @@ impl Render for Shell {
                 panel.update(cx, |panel, cx| panel.open(change, path, window, cx));
             }
         }
+        if let Some((design, layer)) = self.showing_design.take() {
+            if self.panel.is_none() {
+                self.beside = Some(Tab::Design);
+                self.beside(cx);
+            }
+            if let Some(panel) = &self.panel {
+                panel.update(cx, |panel, cx| panel.design(design, layer, cx));
+            }
+        }
         if let Some(meter) = &mut self.meter {
             meter.frame();
             window.request_animation_frame();
@@ -868,7 +899,7 @@ impl Render for Shell {
             (Page::Chat(_), Some(pane), ..) => pane.clone().into_any_element(),
             (Page::Rules, _, Some(rules), _) => rules.clone().into_any_element(),
             (Page::Settings, .., Some(settings)) => settings.clone().into_any_element(),
-            (Page::Library, ..) if self.library.is_some() => self.library.clone().map(|library| library.into_any_element()).expect("the library's page"),
+            (Page::Library, ..) if self.library.is_some() => self.library.as_ref().map(|library| library.0.clone().into_any_element()).expect("the library's page"),
             (Page::Notes, ..) if self.notes.is_some() => self.notes.as_ref().map(|(notes, _)| notes.clone().into_any_element()).expect("the page of notes"),
             _ => self.home(cx).into_any_element(),
         };

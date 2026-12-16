@@ -319,6 +319,17 @@ def local(words):
     text("Two entries at Metro this month, $42.50 each, and none last month.")
 
 
+def point():
+    """Points at a design of the project without changing it: the one changed longest ago, so
+    it is seldom the one the tab already shows."""
+    listed, failed = tool("design.list", {})
+    designs = [] if failed else json.loads(listed).get("designs", [])
+    if not designs:
+        return text("There is no design in this project to show.")
+    given = {"design": designs[-1]["id"]}
+    call("mcp__relay__show", given, lambda: tool("show", given), 0.2)
+    text("It is open beside this chat.")
+
 def turn(words, root):
     try:
         import os
@@ -330,6 +341,8 @@ def turn(words, root):
             data(words)
         elif "draw" in words.lower():
             draw(words)
+        elif "point" in words.lower():
+            point()
         elif "short" in words:
             text("Two sentences, as asked. Nothing was changed.")
         else:

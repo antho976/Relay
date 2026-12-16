@@ -117,9 +117,11 @@ pub fn tools() -> Vec<Value> {
             "matching": {"type": "object", "description": "Only an event whose payload has these keys with these values."},
             "seconds": {"type": "number", "description": "How long at most. 60 when left out."},
         }), &[]),
-        tool("show", "Open a file, or a file's changes, in the panel beside this chat, for the person to look at.", json!({
+        tool("show", "Open a file, a file's changes or a design in the panel beside this chat, for the person to look at.", json!({
             "file": {"type": "string", "description": "A file, from the folder's root."},
             "change": {"type": "string", "description": "A file whose changes to show, from the folder's root."},
+            "design": {"type": "integer", "description": "A design's id."},
+            "layer": {"type": "string", "description": "With design: the layer to go to."},
         }), &[]),
         tool("data", "Look up the person's own data: money, training, clips, notes, videos. With nothing, it lists what there is.", json!({
             "of": {"type": "string", "description": "What to read, as the list names it: `money`, `gym.lift`."},
@@ -181,7 +183,7 @@ pub fn call(name: &str, args: &Value, session: Option<&str>, project: Option<i64
             }
             Call::Op("bus.wait", Value::Object(payload))
         }
-        "show" => Call::Op("chat.show", Value::Object(taken(args, &[("file", "file"), ("change", "change")]))),
+        "show" => Call::Op("chat.show", Value::Object(taken(args, &[("file", "file"), ("change", "change"), ("design", "design_id"), ("layer", "layer")]))),
         "data" => {
             let Some(of) = args.get("of").and_then(Value::as_str).map(str::trim).filter(|of| !of.is_empty()) else { return Some(Ok(Call::Menu)) };
             let Some((_, op, _)) = DATA.iter().find(|(name, ..)| *name == of) else {
@@ -257,6 +259,7 @@ mod tests {
         assert_eq!(op("wait", json!({"for": ["ask.answered"], "seconds": 90})), ("bus.wait", json!({"events": ["ask.answered"], "timeout_ms": 90000})));
         assert_eq!(op("message", json!({"to": "jade-urchin", "text": "wire.rs is yours"})), ("mailbox.send", json!({"to": "jade-urchin", "text": "wire.rs is yours", "project_id": 3})));
         assert_eq!(op("show", json!({"change": "src/wire.rs"})), ("chat.show", json!({"change": "src/wire.rs"})));
+        assert_eq!(op("show", json!({"design": 12, "layer": "login"})), ("chat.show", json!({"design_id": 12, "layer": "login"})));
         assert_eq!(call("who", &json!({}), None, None), Some(Ok(Call::Who)));
         assert_eq!(op("data", json!({"of": "money.entries", "with": {"period_offset": -1, "query": "coffee"}})), ("money.tx.list", json!({"period_offset": -1, "query": "coffee"})));
         assert_eq!(op("data", json!({"of": "notes"})), ("notes.list", json!({"project_id": 3})));

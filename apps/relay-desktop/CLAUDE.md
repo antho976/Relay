@@ -17,12 +17,12 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/files.rs` | Files: the folder as a tree, files opened to read. Read only. |
 | `src/agents.rs` | Agents: the chat's agent and helpers (`chat.tally`), the plan it keeps (`chat.plan.get`, read only), and who else works in the project (`session.peers`). |
 | `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
-| `src/design.rs` | Design: the design the chat draws (`design.list`, `design.get` a page at a time), there when the Design plugin is on for the project. It opens on the first artboard and goes to what the chat's agent drew last (`design.changed`); drag, wheel, `+` `-` `0`, a double click for an artboard. A picked layer is what the field under the canvas tells the agent to change (`chat.write` with `about`). While the chat's agent writes a `design.draw` call, what it has written is drawn on a copy of the page (`relay_bus::design::draft`), at every batch of events; `V5_TIMES=1` in the window's environment says on standard error what each such redraw took. |
+| `src/design.rs` | Design: the design the chat draws (`design.list`, `design.get` a page at a time), there when the Design plugin is on for the project. It opens on the first artboard and goes to what the chat's agent drew last (`design.changed`), to a design the agent points at (`chat.show`) or one opened from the Library; drag, wheel, `+` `-` `0`, a double click for an artboard. A picked layer is what the field under the canvas tells the agent to change (`chat.write` with `about`). While the chat's agent writes a `design.draw` call, what it has written is drawn on a copy of the page (`relay_bus::design::draft`), at every batch of events; `V5_TIMES=1` in the window's environment says on standard error what each such redraw took. |
 | `src/canvas.rs` | A design's page painted: boxes as quads, shapes, lines and icons as paths, words shaped by the window's fonts, which also measure them for the shared layout (`relay_client::design`). Its head lists what it paints short of v4's canvas. |
 | `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
 | `src/rules.rs` | Skills and rules: the person's rules (`rule.*`) switched, written and deleted; skills and plugins switched for a project. A page in the chat's place, made when shown. |
 | `src/notes.rs` | Notes: lists of things to fix with their pictures, stored as the Markdown v4 writes (`relay_chat::note`), handed to a chat as its plan (`notes.hand`) and ticked as the plan is (`notes.hands`). A page in the chat's place; what is typed is stored 0.7 s after the last key and when the page is left. |
-| `src/library.rs` | Library: every project's videos (`video.list`) and the clips that have a file (`clips.clip.list`), filtered by kind and project. A tile opens its file with `xdg-open`, off the window's thread. Designs join in step 7. |
+| `src/library.rs` | Library: every project's designs (`design.list`), videos (`video.list`) and the clips that have a file (`clips.clip.list`), filtered by kind and project. A video or clip opens its file with `xdg-open`, off the window's thread. A design's tile is its first artboard as the engine draws it (`design.render`, one at a time, again only for a design that changed) and opens the Design tab beside the chat that drew it, else its project's newest; the pictures' textures are given back when the page is left (`leave`). |
 | `src/settings.rs` | Settings: the accent and text size, what the person is told, what a new chat starts with, and what answers a chat (Claude Code as it is installed; the models of this PC from `thread.models`, with Unload and how long an unused one keeps the card). Stored under `v5` in the engine's settings; the window reads them back on `settings.changed`, and the models on `thread.local`. |
 | `src/tell.rs` | Being told: what is worth a notification (a chat needs the person, a chat is done), held while a game is open and said once after. Nothing is said while the window is in front. |
 | `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
@@ -69,7 +69,8 @@ python3 apps/relay-desktop/scripts/stage.py down
 The stage's ledger has two months of spending, and its stand-in agent answers by a word of the
 message: "chart" with five charts, "money" or "metro" with a `data` call through the chat's own
 `relay mcp`, "short" with two sentences, "draw" with a design drawn through the chat's own `design.draw`
-(a second "draw" adds an artboard; "draw slow" writes the call at 30 characters a second); in a
+(a second "draw" adds an artboard; "draw slow" writes the call at 30 characters a second),
+"point" with the project's oldest design shown through the chat's own `show`; in a
 chat on the model of this PC, "delete" proposes a change. The Design plugin is on in the
 stage's first project.
 
@@ -122,7 +123,7 @@ Five things that cost a bar, or would, so they do not come back:
 Load `house-style` before changing what it draws. Colours and type come from `theme.rs`, never a
 literal in a view. One accent, for what waits on the person: `accent()`, which the person picks
 in Settings, as they pick the size of what is read at length (`body()`, `terminal()`). Nothing that does nothing: a key or
-a row appears when the step that makes it work lands (designs join the Library with step 7; a section of Settings appears with what it sets).
+a row appears when the step that makes it work lands (a section of Settings appears with what it sets).
 
 ## The terminal
 

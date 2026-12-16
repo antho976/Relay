@@ -219,9 +219,14 @@ payload!(#[schemars(rename = "ChatShowIn")] ShowIn {
     pub file: Option<String>,
     /// A file of the chat's folder whose changes to open, from the folder's root.
     pub change: Option<String>,
+    /// A design of the chat's project to open.
+    pub design_id: Option<Id>,
+    /// With `design_id`: the layer to go to, an artboard or anything in one.
+    #[schemars(length(min = 1, max = 64))]
+    pub layer: Option<String>,
 });
 op!(Show, "chat.show", ShowIn => Empty,
-    OpMeta::mutation(Scope::Session, 5, "Open a file, or a file's changes, in the panel beside the calling chat, for the person to look at").actors(Actors::AgentOnly).emits(&["chat.show"]));
+    OpMeta::mutation(Scope::Session, 5, "Open a file, a file's changes or a design in the panel beside the calling chat, for the person to look at").actors(Actors::AgentOnly).emits(&["chat.show"]));
 
 op!(Start, "chat.start", SessionIn => Empty,
     OpMeta::mutation(Scope::Global, 8, "Relay's own: start the agent of a chat whose model on this PC has just loaded, and hand it the words that waited (chat.write does the waiting)").actors(Actors::UserOnly).emits(&["chat.changed", "session.changed"]));

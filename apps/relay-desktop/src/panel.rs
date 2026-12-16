@@ -114,6 +114,19 @@ impl Panel {
         self.tab
     }
 
+    /// Shows a design of the chat's project on the Design tab, at a layer of it when one is
+    /// named: the Library's tile, or what the chat's agent pointed at (`chat.show`).
+    pub fn design(&mut self, id: i64, layer: Option<String>, cx: &mut Context<Self>) {
+        match &self.design {
+            Some(design) => design.update(cx, |design, cx| design.go(id, layer, cx)),
+            None => {
+                let (link, chat) = (self.link.clone(), self.chat.clone());
+                self.design = Some(cx.new(|cx| Design::new(link, &chat, Some((id, layer)), cx)));
+            }
+        }
+        self.show(Tab::Design, cx);
+    }
+
     /// Opens what the chat's agent pointed at (`chat.show`): a file in Files, or a file's
     /// changes in Changes.
     pub fn open(&mut self, change: bool, path: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -136,7 +149,7 @@ impl Panel {
             Tab::Design => {
                 if self.design.is_none() {
                     let (link, chat) = (self.link.clone(), self.chat.clone());
-                    self.design = Some(cx.new(|cx| Design::new(link, &chat, cx)));
+                    self.design = Some(cx.new(|cx| Design::new(link, &chat, None, cx)));
                 }
             }
             Tab::Changes => {

@@ -159,7 +159,7 @@ fn timed<T>(what: &str, work: impl FnOnce() -> T) -> T {
 
 /// Gives back to the system what a design that is no longer shown held: the allocator keeps
 /// freed pages otherwise, and a big design is tens of megabytes of them.
-fn give_back() {
+pub fn give_back() {
     #[cfg(target_env = "gnu")]
     timed("trim", || unsafe {
         libc::malloc_trim(0);
@@ -186,7 +186,9 @@ fn picture(path: &std::path::Path) -> Option<Read> {
 }
 
 impl Design {
-    pub fn new(link: Arc<Link>, chat: &ChatView, cx: &mut Context<Self>) -> Self {
+    /// `open` is the design to begin on, and a layer of it, when one was asked for (the
+    /// Library's tile, the agent's `chat.show`).
+    pub fn new(link: Arc<Link>, chat: &ChatView, open: Option<(i64, Option<String>)>, cx: &mut Context<Self>) -> Self {
         // The two faces a design may ask for that the window itself never draws, carried from
         // the first time a design is looked at.
         static FACES: std::sync::Once = std::sync::Once::new();
@@ -200,7 +202,10 @@ impl Design {
             link, chat: chat.clone(), list: Vec::new(), shown: None, picking: false, error: None, reading: false, stale: false, fonts: None,
             camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, draft: None, writes: false, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None,
         };
-        design.read(None, cx);
+        match open {
+            Some((id, layer)) => design.go(id, layer, cx),
+            None => design.read(None, cx),
+        }
         design
     }
 
@@ -214,6 +219,18 @@ impl Design {
             }
             // Read when the tab is next drawn, one read at a time.
             self.goes = Some(id).filter(|id| self.shown.as_ref().is_none_or(|shown| shown.id != *id));
+        }
+        cx.notify();
+    }
+
+    /// Goes to a design of the project, and to a layer of it when one is named: read when the
+    /// tab is next drawn.
+    pub fn go(&mut self, id: i64, layer: Option<String>, cx: &mut Context<Self>) {
+        (self.goes, self.stale, self.picking) = (Some(id), true, false);
+        if let Some(layer) = layer {
+            // The layer says which page, and its artboard is framed whether in view or not.
+            self.fit.set(Some(Fit::Node(layer.clone())));
+            self.drew = Some(layer);
         }
         cx.notify();
     }

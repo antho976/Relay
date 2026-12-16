@@ -152,11 +152,14 @@ answer) reaches a chat once: two of Relay's lines that start alike within ten se
 
 ### Showing the person something
 
-`chat.show {file}` or `{change}`, by the chat's own agent: a path of its folder. It changes
-nothing and says `chat.show {session, project_id, what: "file"|"change", path}`; the window, when
-that chat is the one in view, opens the panel beside it on Files with the file, or on Changes
-with that file's diff. A chat nobody is looking at shows nothing later: the call is in the
-chat's own record. A design joins these with the Design tab (step 7).
+`chat.show {file}`, `{change}` or `{design_id, layer?}`, by the chat's own agent: a path of
+its folder, or a design of its project (`design.not_found` for another's, `design.deleted`)
+and a layer of it to go to. It changes nothing and says `chat.show {session, project_id, what:
+"file"|"change", path}` or `{…, what: "design", design_id, layer}`; the window, when that chat
+is the one in view, opens the panel beside it on Files with the file, on Changes with that
+file's diff, or on Design with that design, the layer's artboard framed. A chat nobody is
+looking at shows nothing later: the call is in the chat's own record. The chat's tool is
+`show {file | change | design, layer}`.
 
 ### The person's rules
 

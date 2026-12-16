@@ -6407,7 +6407,7 @@
       }
     },
     "chat.show": {
-      "summary": "Open a file, or a file's changes, in the panel beside the calling chat, for the person to look at",
+      "summary": "Open a file, a file's changes or a design in the panel beside the calling chat, for the person to look at",
       "kind": "mutation",
       "audit": "always",
       "undo": "none",
@@ -27133,6 +27133,23 @@
             "null"
           ],
           "description": "A file of the chat's folder whose changes to open, from the folder's root."
+        },
+        "design_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "A design of the chat's project to open."
+        },
+        "layer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "With `design_id`: the layer to go to, an artboard or anything in one.",
+          "minLength": 1,
+          "maxLength": 64
         }
       }
     },

@@ -77,7 +77,7 @@ fn get_design(conn: &Connection, id: Id) -> Result<Design, BusError> {
 }
 
 /// Design `id` if it is not deleted: what every change to one needs.
-fn live_design(conn: &Connection, id: Id) -> Result<Design, BusError> {
+pub(in crate::handlers) fn live_design(conn: &Connection, id: Id) -> Result<Design, BusError> {
     let design = get_design(conn, id)?;
     if design.deleted_at.is_some() {
         return Err(BusError::conflict("design.deleted", format!("design {id} is deleted"))

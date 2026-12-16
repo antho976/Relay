@@ -198,11 +198,22 @@ pub fn register(e: &mut Engine) {
     e.register::<Show>(|ctx, p| {
         let sid = ctx.actor_session_id().ok_or_else(|| BusError::actor("chat.show opens something beside a chat: it needs a bound agent session"))?;
         let own = sessions::by_id(ctx.tx(), sid)?.ok_or_else(|| BusError::actor("bound session vanished"))?.session;
-        let (what, path) = match (p.file, p.change) {
-            (Some(file), None) => ("file", file),
-            (None, Some(change)) => ("change", change),
-            _ => return Err(BusError::invalid("chat.show", "name one thing to show: `file` or `change`")),
+        let (what, path) = match (p.file, p.change, p.design_id) {
+            (Some(file), None, None) => ("file", file),
+            (None, Some(change), None) => ("change", change),
+            // A design of the chat's own project: the Design tab shows no other's.
+            (None, None, Some(id)) => {
+                if super::design::live_design(ctx.tx(), id)?.project_id != own.project_id {
+                    return Err(BusError::not_found("design.not_found", format!("no design {id} in this chat's project")));
+                }
+                ctx.emit("chat.show", json!({"project_id": own.project_id, "session": own.name, "what": "design", "design_id": id, "layer": p.layer}));
+                return Ok(Empty {});
+            }
+            _ => return Err(BusError::invalid("chat.show", "name one thing to show: `file`, `change` or `design_id`")),
         };
+        if p.layer.is_some() {
+            return Err(BusError::invalid("chat.show", "`layer` goes with `design_id`"));
+        }
         // A path of the folder, as a claim's is: the window opens it from the folder's root.
         let path = super::session::claim_path(&path)?;
         ctx.emit("chat.show", json!({"project_id": own.project_id, "session": own.name, "what": what, "path": path}));
