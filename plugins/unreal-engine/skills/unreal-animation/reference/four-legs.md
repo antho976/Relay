@@ -2,7 +2,7 @@
 
 How we made a lizard nearly 11 m long, with no bought clips and no recording: body, walk, charge, threat, bite, tail blow, being hit. Tags as in SKILL.md.
 Models for people can't help here: they know one skeleton. The moves are computed from **footsteps and a few curves**, on the processor, in seconds.
-Checked on numbers and stills; no person has judged these in motion yet.
+The person who asked for him watched the six moves in a film and called them perfect. [tested] For a game he still lacks the moves between them: standing idle, starting, stopping, turning on the spot, backing off, dying.
 
 ## The order that worked
 
