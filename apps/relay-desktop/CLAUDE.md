@@ -79,9 +79,10 @@ outside can write it. Clips have a store of their own (`store/clips.db` in the s
 which `sqlite3` can fill while the stage runs. Do not click a Library tile on the stage: it
 starts the machine's player.
 
-`up --claude` gives the chats the Claude Code that is installed (its smallest model) in place of
-the stand-in, to try what a real agent does with what Relay tells it. Each message spends the
-owner's usage: one small turn, for a reason.
+`up --claude` gives the chats the Claude Code that is installed (its smallest model, or
+`--model M`, at `--effort E` when given) in place of the stand-in, to try what a real agent
+does with what Relay tells it. Each message spends the owner's usage: one small turn, for a
+reason.
 
 Look at the picture before calling a change done. The fake wheel does nothing in a GPUI window
 (it carries no click steps): drag the scrollbar's thumb instead, and in the terminal press

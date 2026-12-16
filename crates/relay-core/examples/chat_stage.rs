@@ -242,6 +242,9 @@ fn host(root: &Path, args: &[String]) {
     // `--claude`: the chats run the Claude Code that is installed, on its smallest model, to
     // measure what a real first turn takes. It spends the person's own usage: one turn at a time.
     let real = args.iter().any(|a| a == "--claude");
+    // `--model M` and `--effort E` with it, for a reading on the model the person uses.
+    let chosen = |flag: &str| args.iter().position(|a| a == flag).and_then(|at| args.get(at + 1)).cloned();
+    let (model, effort) = (chosen("--model").unwrap_or_else(|| "haiku".into()), chosen("--effort"));
     if !real {
         ok(&engine, "settings.set", json!({"path": "providers.claude.path", "value": script}));
         // A model on this PC, as far as Relay can tell: a file of its name and a server that
@@ -274,7 +277,7 @@ fn host(root: &Path, args: &[String]) {
         }
     }
     let chat = |project: i64| {
-        let asked = if real { json!({"project_id": project, "provider": "claude", "model": "haiku"}) } else { json!({"project_id": project, "provider": "claude", "model": "fable", "effort": "high"}) };
+        let asked = if real { json!({"project_id": project, "provider": "claude", "model": model, "effort": effort}) } else { json!({"project_id": project, "provider": "claude", "model": "fable", "effort": "high"}) };
         let session = ok(&engine, "session.create", asked);
         (session["id"].as_i64().unwrap(), session["name"].as_str().unwrap().to_string(), session["worktree"].as_str().unwrap_or_default().to_string())
     };

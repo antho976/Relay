@@ -54,6 +54,13 @@ fn board<'a>(scene: &'a Scene, page: &str, layer: &'a str) -> &'a str {
     scene.ancestors(layer).into_iter().rev().find(|id| *id != page).unwrap_or(layer)
 }
 
+/// The colours and styles a read answers. Either is left out when the design has none, and one
+/// missing must not cost the other: every `$name` would then draw as its kind's default.
+fn styles_of(got: &Value) -> Styles {
+    let named: serde_json::Map<String, Value> = ["colors", "styles"].into_iter().filter(|key| got[*key].is_object()).map(|key| (key.to_string(), got[key].clone())).collect();
+    serde_json::from_value(Value::Object(named)).unwrap_or_default()
+}
+
 /// Where an artboard's name is written, on the page: over its top left corner, unless it is
 /// too narrow on screen to be read or the design has something of its own there (a heading).
 fn named(scene: &Scene, placed: &Placed, page: &str, board: &str, zoom: f64) -> Option<Rect> {
@@ -244,7 +251,7 @@ impl Design {
                 };
                 let mut got = link.call("design.get", json!({"design_id": id, "page": page}))?;
                 let nodes: Vec<Node> = serde_json::from_value(got["nodes"].take()).unwrap_or_default();
-                let styles: Styles = serde_json::from_value(json!({"colors": got["colors"], "styles": got["styles"]})).unwrap_or_default();
+                let styles = styles_of(&got);
                 let assets = PathBuf::from(got["assets_dir"].as_str().unwrap_or_default());
                 // The pictures it shows, read here, off the window's thread.
                 let pictures: HashMap<String, Option<Read>> = nodes.iter().filter_map(|node| node.src.clone())
@@ -717,6 +724,15 @@ mod tests {
         let scene = Scene::new(serde_json::from_value(nodes).unwrap());
         let placed = place(&scene, "page-1", &Fixed);
         (scene, placed)
+    }
+
+    #[test]
+    fn a_designs_colours_are_read_when_it_names_no_styles() {
+        let styles = styles_of(&json!({"colors": {"ink": "#141414"}}));
+        assert_eq!(styles.colors.get("ink").map(String::as_str), Some("#141414"));
+        let styles = styles_of(&json!({"styles": {"card": {"fill": "#FFFFFF"}}}));
+        assert!(styles.styles.contains_key("card") && styles.colors.is_empty());
+        assert_eq!(styles_of(&json!({})), Styles::default());
     }
 
     #[test]

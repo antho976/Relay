@@ -105,7 +105,7 @@ fn a_design_read_as_markup_draws_the_same_design() {
     assert_eq!(read["markup"], r##"<page id=page-1 name="Page 1">
  <col id=login name="Log in" x=40 y=20 w=390 h=844 fill=#fff gap=16 pad="72 24 32 24">
   <text id=hello style=title>Welcome <span weight=700>back</span></text>
-  <row id=go w=fill h=52 fill=#141414 r=12 shadow="0 4 16 #0000001F" justify=center items=center>
+  <row id=go h=52 fill=#141414 r=12 shadow="0 4 16 #0000001F" justify=center items=center>
    <text id=go-label color=#fff>Continue</text>
   </row>
   <icon id=lock size=16 stroke=#888 icon=lock/>

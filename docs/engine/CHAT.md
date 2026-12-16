@@ -62,7 +62,10 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   (`video.*`; of Design's, the nine a drawing takes: `design.draw` and `design.read` for the
   markup, `design.find`, `design.render`, `design.list`, `design.asset.add`, `design.icon.list`
   and the two for pictures). `design.draw` answers with the picture of what it drew unless
-  `look` is false. Everything else is `$RELAY_BIN` in a shell.
+  `look` is false. The eight, `design.draw` and `design.read` are marked as loaded with the
+  chat (`_meta`'s `anthropic/alwaysLoad`, `chat_tools::AT_HAND`): Claude Code otherwise looks
+  a tool up before its first call (`ToolSearch`), a round of the model more. Everything else
+  is `$RELAY_BIN` in a shell.
 - **Relay's tools are not asked about.** A chat asks the person before a call its settings do
   not allow; `mcp__relay` is allowed in the launch's settings, since the engine decides each of
   those calls as it always did.

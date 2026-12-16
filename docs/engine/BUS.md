@@ -1267,9 +1267,14 @@ tag holds is inside it.
 - **Words** are what a text, a note or a shape's label holds, read as a web page shows them
   (blanks run together, `<br>` or a written `\n` breaks the line); `<b>`, `<i>`, `<u>`, `<s>` and
   `<span size= color=>` inside them are `runs`. Words straight in a frame are a text in it.
-- **What a mockup wants is the default:** a frame inside another has no fill, a laid-out frame
-  hugs what it holds, and what a frame says of text (`color`, `font`, `size`, `weight`…) holds
-  for the text inside it that has no style of its own.
+- **What a mockup wants is the default:** a frame inside another has no fill; a laid-out frame
+  hugs what it holds, but one written with no width straight in a column that sets no `items`
+  is as wide as that column, as a block in a web page is (`w=hug` for one that is not); what a
+  frame says of text (`color`, `font`, `size`, `weight`…) holds for the text inside it that
+  has no style of its own. A text's `fill` with no `color` beside it is the colour of its
+  words, as SVG and most tools mean it; the ground behind them is `bg`, which is how
+  `design.read` writes it. Both ways of the markup go by the same rules, so what is read back
+  draws as it was.
 - **Ids:** a tag with an `id` the design has changes that node (only what the tag says is set),
   so a markup sent twice draws once; any other tag adds a node, named `{kind}-{n}` when it gives
   no id.

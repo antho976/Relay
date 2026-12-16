@@ -365,6 +365,13 @@ fn snake(name: &str) -> String {
     out
 }
 
+/// Whether a laid-out frame written with no width is as wide as the frame it sits in: in a
+/// column that does not say where its children stand across it, as a block in a page is. Both
+/// ways of the markup go by it, so what is read back draws as it was.
+fn stretches(layout: Option<&str>, items: bool) -> bool {
+    layout == Some("column") && !items
+}
+
 /// The field an attribute names: the short forms markup is written in, then what agents write
 /// from CSS and other tools (`hints::FIELD_HINTS` names the same ones to refuse them).
 fn field_of(key: &str) -> &str {
@@ -610,7 +617,7 @@ struct Writer<'a> {
 pub fn edits<'a>(els: &[El], page: &str, known: &'a dyn Fn(&str) -> Option<NodeKind>, fresh: &'a mut dyn FnMut(NodeKind) -> String) -> Result<Edits, String> {
     let mut writer = Writer { known, fresh, added: HashMap::new(), out: Edits::default() };
     for el in els {
-        if let Some(id) = writer.el(el, page, NodeKind::Page, &Map::new())? {
+        if let Some(id) = writer.el(el, page, NodeKind::Page, false, &Map::new())? {
             writer.out.outer.push(id);
         }
     }
@@ -628,7 +635,9 @@ impl Writer<'_> {
     }
 
     /// One tag's edits, and what is inside it; the id of the node it is, when it is one.
-    fn el(&mut self, el: &El, parent: &str, parent_kind: NodeKind, inherited: &Map<String, Value>) -> Result<Option<String>, String> {
+    /// `across`: the tag sits in a column that does not say where its children stand across it
+    /// ([`stretches`]).
+    fn el(&mut self, el: &El, parent: &str, parent_kind: NodeKind, across: bool, inherited: &Map<String, Value>) -> Result<Option<String>, String> {
         let attr = |name: &str| el.attrs.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
         match el.tag.as_str() {
             // <color ink=#141414 card=#171717/>, or name and value.
@@ -691,8 +700,11 @@ impl Writer<'_> {
         let mut fields = Map::new();
         let mut passed = inherited.clone();
         let written = preset.iter().filter(|_| stored.is_none()).map(|(key, raw)| (key.to_string(), raw.to_string())).chain(el.attrs.iter().cloned());
+        // A text's `fill`, as SVG and most tools mean it, is the colour of its words.
+        let mut inked = false;
         for (key, raw) in written {
             let key = snake(&key);
+            inked |= kind == NodeKind::Text && key == "fill";
             let sized = raw.ends_with('%') || number(&raw).is_none();
             let (field, value) = match key.as_str() {
                 "id" => continue,
@@ -723,7 +735,13 @@ impl Writer<'_> {
                 self.warn(el, format!("{key} is no field{hint}, and was left out"));
             }
         }
+        if inked && !fields.contains_key("color") {
+            if let Some(ink) = fields.remove("fill") {
+                fields.insert("color".into(), ink);
+            }
+        }
         let id = id.unwrap_or_else(|| (self.fresh)(kind));
+        let within = stored.is_none() && kind == NodeKind::Frame && stretches(fields.get("layout").and_then(Value::as_str), fields.contains_key("items"));
         let mut inside: Vec<&Part> = Vec::new();
         if holds_words(kind) {
             let (text, runs) = words_of(el, &mut self.out.warnings);
@@ -758,7 +776,8 @@ impl Writer<'_> {
                 if fields.get("layout").is_some_and(|layout| layout != "none") {
                     for (size, sizing) in [("w", "w_sizing"), ("h", "h_sizing")] {
                         if !fields.contains_key(size) && !fields.contains_key(sizing) {
-                            fields.insert(sizing.into(), json!("hug"));
+                            // As a block in a page is: a stack in a column is as wide as it.
+                            fields.insert(sizing.into(), json!(if across && size == "w" { "fill" } else { "hug" }));
                         }
                     }
                 }
@@ -778,12 +797,12 @@ impl Writer<'_> {
         }
         for part in inside {
             match part {
-                Part::El(child) => drop(self.el(child, &id, kind, &passed)?),
+                Part::El(child) => drop(self.el(child, &id, kind, within, &passed)?),
                 // Words straight in a frame are a text in it: <row …>Continue</row>.
                 Part::Text(text) => {
                     let said = El { tag: "text".into(), attrs: Vec::new(), parts: vec![Part::Text(text.clone())], line: el.line, open: false };
                     if !text.trim().is_empty() {
-                        self.el(&said, &id, kind, &passed)?;
+                        self.el(&said, &id, kind, within, &passed)?;
                     }
                 }
             }
@@ -914,13 +933,13 @@ pub fn write(nodes: &[Value]) -> String {
     }
     let mut out = String::new();
     for node in outer {
-        tag(node, None, &inside, 0, &mut out);
+        tag(node, None, false, &inside, 0, &mut out);
     }
     out
 }
 
 /// One node and what is inside it; `holder` is the kind it sits in, when that is written too.
-fn tag(node: &Value, holder: Option<&str>, inside: &HashMap<&str, Vec<&Value>>, depth: usize, out: &mut String) {
+fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, Vec<&Value>>, depth: usize, out: &mut String) {
     let Some(fields) = node.as_object() else { return };
     let text = |field: &str| fields.get(field).and_then(Value::as_str);
     let (kind, id) = (text("kind").unwrap_or("frame"), text("id").unwrap_or_default());
@@ -947,8 +966,10 @@ fn tag(node: &Value, holder: Option<&str>, inside: &HashMap<&str, Vec<&Value>>, 
     for (size, sizing) in [("w", "w_sizing"), ("h", "h_sizing")].into_iter().filter(|_| !square) {
         let fixed = side(size);
         match text(sizing) {
+            // What a tag with no size would be given is left unsaid.
+            Some("fill") if laid && across && size == "w" => {}
             Some("fill") => attr(size, "fill".into()),
-            Some("hug") if !laid => attr(size, "hug".into()),
+            Some("hug") if !laid || (across && size == "w") => attr(size, "hug".into()),
             Some("hug") => {}
             _ if fixed != 0. || laid => attr(size, num(fixed).to_string()),
             _ => {}
@@ -970,7 +991,8 @@ fn tag(node: &Value, holder: Option<&str>, inside: &HashMap<&str, Vec<&Value>>, 
         if !skip {
             // What markup has no short way to say is JSON, in quotes a JSON string never ends.
             let value = written(field, value).unwrap_or_else(|| format!("'{}'", value.to_string().replace('&', "&amp;").replace('\'', "&#39;")));
-            attr(short(field), value);
+            // A ground behind a text's words is written `bg`: its `fill` would read as their colour.
+            attr(if field == "fill" && kind == "text" { "bg" } else { short(field) }, value);
         }
     }
     let children = inside.get(id).map(Vec::as_slice).unwrap_or_default();
@@ -980,8 +1002,9 @@ fn tag(node: &Value, holder: Option<&str>, inside: &HashMap<&str, Vec<&Value>>, 
         (None, true) => out.push_str("/>\n"),
         (None, false) => {
             out.push_str(">\n");
+            let within = kind == "frame" && stretches(text("layout"), fields.contains_key("items"));
             for child in children {
-                tag(child, Some(kind), inside, depth + 1, out);
+                tag(child, Some(kind), within, inside, depth + 1, out);
             }
             out.push_str(&format!("{}</{name}>\n", " ".repeat(depth)));
         }
@@ -1017,7 +1040,7 @@ mod tests {
             json!({"op": "add", "node": {"id": "go", "parent": "login", "kind": "frame", "layout": "row", "w_sizing": "fill", "h": 52, "radius": 12, "fill": "#141414", "justify": "center", "items": "center"}}),
             json!({"op": "add", "node": {"id": "text-2", "parent": "go", "kind": "text", "text": "Continue", "color": "#fff"}}),
             // A frame inside another: no fill, and as large as what it holds.
-            json!({"op": "add", "node": {"id": "frame-3", "parent": "login", "kind": "frame", "layout": "row", "gap": 8, "fill": "#00000000", "w_sizing": "hug", "h_sizing": "hug"}}),
+            json!({"op": "add", "node": {"id": "frame-3", "parent": "login", "kind": "frame", "layout": "row", "gap": 8, "fill": "#00000000", "w_sizing": "fill", "h_sizing": "hug"}}),
             json!({"op": "add", "node": {"id": "icon-4", "parent": "frame-3", "kind": "icon", "icon": "lock", "w": 16, "h": 16, "stroke": "#888"}}),
             // A style of its own: the frame's colour is not put over it.
             json!({"op": "add", "node": {"id": "text-5", "parent": "frame-3", "kind": "text", "style": "cap", "text": "Private"}}),
@@ -1108,6 +1131,32 @@ mod tests {
     }
 
     #[test]
+    fn a_texts_fill_is_the_colour_of_its_words_and_bg_the_ground_behind_them() {
+        let edits = drawn("<text fill=#6B6B6B>Sign in</text><text fill=#FFE58A color=#141414>Marked</text><text bg=#FFE58A>Ground</text><text id=old-text fill=#fff/><rect fill=#fff/>");
+        let node = |at: usize| &edits.ops[at]["node"];
+        assert_eq!((&node(0)["color"], &node(0)["fill"]), (&json!("#6B6B6B"), &Value::Null));
+        // With a colour of its own beside it, a fill is the ground, as `bg` always is.
+        assert_eq!((&node(1)["color"], &node(1)["fill"]), (&json!("#141414"), &json!("#FFE58A")));
+        assert_eq!((&node(2)["color"], &node(2)["fill"]), (&Value::Null, &json!("#FFE58A")));
+        assert_eq!(node(4)["fill"], "#fff");
+        // Written back, the ground is `bg`, so it reads as it was.
+        assert_eq!(write(&[json!({"id": "t", "kind": "text", "parent": "page-1", "text": "Ground", "fill": "#FFE58A"})]), "<text id=t bg=#FFE58A>Ground</text>\n");
+    }
+
+    #[test]
+    fn a_stack_in_a_column_is_as_wide_as_it_unless_either_says_otherwise() {
+        let edits = drawn("<col id=a w=390><col id=form><row id=field h=52/></col><col id=chip w=hug/><row id=bar><col id=side/></row></col><col id=b w=390 items=center><col id=card/></col>");
+        let wide = |id: &str| edits.ops.iter().find(|op| op["node"]["id"] == id).map(|op| op["node"]["w_sizing"].clone()).unwrap();
+        assert_eq!((wide("form"), wide("field"), wide("bar")), (json!("fill"), json!("fill"), json!("fill")));
+        // Not one that says its width, one in a row, or one in a column that places its children.
+        assert_eq!((wide("chip"), wide("side"), wide("card")), (json!("hug"), json!("hug"), json!("hug")));
+        // Written back, each says only what a tag with no width would not be given.
+        let nodes: Vec<Value> = edits.ops.iter().map(|op| op["node"].clone()).collect();
+        let markup = write(&nodes);
+        assert!(markup.contains("<col id=form>") && markup.contains("<row id=field h=52/>") && markup.contains("<col id=chip w=hug/>") && markup.contains("<col id=side/>") && markup.contains("<col id=card/>"), "{markup}");
+    }
+
+    #[test]
     fn a_design_written_as_markup_reads_back_as_the_same_nodes() {
         let nodes = vec![
             json!({"id": "page-1", "kind": "page", "name": "Main page", "fill": "#161514"}),
@@ -1128,7 +1177,7 @@ mod tests {
  <col id=shot name='Log in · "iPhone"' x=80 y=40 w=390 h=844 gap=16 pad="72 24 32 24">
   <text id=title size=30 weight=700>8.4 <span color=#8C877F size=14>km</span> &lt;today&gt;<br/>A &amp; B</text>
   <text id=odd w=fill text=" two  blanks "/>
-  <row id=card w=fill r=12 shadow="0 4 16 #0000001F" shadows='[{"blur":4,"color":"#4AF0FFCC"}]' clip=false justify=space_between>
+  <row id=card r=12 shadow="0 4 16 #0000001F" shadows='[{"blur":4,"color":"#4AF0FFCC"}]' clip=false justify=space_between>
    <frame id=white w=40 h=40 fill=#FFFFFF/>
    <ellipse id=ring w=24 h=24 arc="0 252 0.82 round" gradient="conic 350 #4C9DFF #fff #A178FF"/>
    <frame id=plot w=200 h=120 fill=$card chart='{"kind":"bar","labels":["Jan","it&#39;s"],"series":[{"name":"Spent","values":[420,380]}]}'/>

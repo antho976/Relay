@@ -12,9 +12,11 @@ board). They can undo any change you make.
 A **design** belongs to a project and holds **pages**; a page holds **nodes**. You draw and
 change with `design.draw`, which takes markup, and read with `design.read`, which answers it.
 
-**The person watches the drawing appear as you write it.** So do not compose the whole screen
-before you start: settle the screen's frame and the order of what goes in it, then write the
-call, top of the screen first. One screen, one call.
+**The person watches the drawing appear as you write it,** and until the call begins they look
+at an empty canvas. So think for a few lines only: what the screen is for, its frame, the order
+of its parts. Never write markup, copy, sizes or colours in your thinking: decide them in the
+call, as you write it, top of the screen first. One screen, one call; what comes out wrong is a
+second, small call.
 
 ## Draw: `design.draw`
 
@@ -37,9 +39,11 @@ call, top of the screen first. One screen, one call.
   `arc="0 252 0.82 round"` read in that order; anything else is JSON in single quotes.
 - **Words** read as a web page shows them: blanks run together, `<br>` breaks the line, and
   `<b>`, `<i>`, `<u>`, `<s>`, `<span size= color=>` style part of them.
-- **A mockup's defaults:** a frame inside another has no fill, a laid-out frame hugs what it
-  holds, and what a frame says of text (`color`, `font`, `size`, `weight`) holds for the text
-  in it. A screen on the page is white unless you say; the page is dark.
+- **A mockup's defaults:** a frame inside another has no fill; a `row` or `col` hugs what it
+  holds, but straight in a `col` it is as wide as that column, as a block in a web page is
+  (`w=hug`, or `items=` on the column, for one that is not). What a frame says of text
+  (`color`, `font`, `size`, `weight`) holds for the text in it; a text's `fill` is the colour
+  of its words. A screen on the page is white unless you say; the page is dark.
 - **Never place by guessing `y`.** You cannot measure text. Stack with `col` and `row`, `gap`
   and `pad`; `justify` (start, center, end, space_between) along the direction, `items` (start,
   center, end, stretch) across it; `w=fill` takes the room left. `layout=wrap` for chips.
@@ -86,12 +90,14 @@ field was left out: read them) and a picture of what it drew with its `issues`, 
 | --- | --- |
 | `design.draw {design_id?, title?, page?, markup, look?}` | Draw or change. Everything above. |
 | `design.read {design_id, page?, nodes?}` | The design as markup, with its `colors`, `styles` and `parts`. `nodes`: only these ids and what is inside them. |
-| `design.list {project_id?}` | The project's designs, newest change first: find before you make. |
+| `design.list {project_id?}` | The project's designs, newest change first, when asked to change one you were not given the id of. |
 | `design.find {design_id, kind?, name?, text?, fill?, color?, font?, inside?}` | The ids that match, without reading the design. |
-| `design.render {design_id, page?, nodes?}` | A picture, and what is wrong in it (`reference/render.md`). |
+| `design.render {design_id, page?, nodes?}` | A picture, and what is wrong in it, when you did not just draw (`reference/render.md`). |
 
-Every other `design.*` tool (edit lists with `design.apply`, copies of a design, saved icons)
-is in `reference/edits.md`.
+**A new screen is one `design.draw` and nothing before it:** no `design_id` makes the design,
+and the picture comes with the answer, so no list, find or render around it. Every other
+`design.*` tool (edit lists with `design.apply`, copies of a design, saved icons) is in
+`reference/edits.md`.
 
 ## Revise: change exactly what was asked
 
