@@ -164,7 +164,7 @@ impl Render for Agents {
             .children(self.error.clone().map(|error| div().py(px(4.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error))))
             .child(heading("Agents", ""))
             .child(who(
-                if chat.asks > 0 { Some(ACCENT) } else if chat.state == "working" { Some(LIVE) } else { None },
+                if chat.asks > 0 { Some(accent()) } else if chat.state == "working" { Some(LIVE) } else { None },
                 self.session.clone(), format!("lead · {}{state}", chat.model.as_deref().map(model_name).unwrap_or_else(|| "Claude".into())), right,
             ))
             // What it says it is doing is its plan's step under way, when it keeps a plan: said once, there.
@@ -198,7 +198,7 @@ impl Render for Agents {
                 .child(who(
                     match peer["state"].as_str() {
                         Some("running") => Some(LIVE),
-                        Some("blocked") => Some(ACCENT),
+                        Some("blocked") => Some(accent()),
                         _ => None,
                     },
                     peer["session"].as_str().unwrap_or_default().to_string(),

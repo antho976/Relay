@@ -18,8 +18,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 const CONTEXT: &str = "Terminal";
-const SIZE: Pixels = px(12.5);
-const LINE: Pixels = px(18.);
+/// The letters' size and their line's height, as the person's text size has them.
+fn size_now() -> Pixels { crate::theme::terminal().0 }
+fn line_now() -> Pixels { crate::theme::terminal().1 }
 const PAD: Pixels = px(10.);
 /// Lines kept above the screen to scroll back to.
 const KEPT: usize = 2000;
@@ -164,7 +165,7 @@ impl Terminal {
         }).detach();
         Terminal {
             link, chat: chat.session.clone(), project: chat.project_id, shell: None,
-            screen: Arc::new(Mutex::new(screen((24, 80), 0))), grid: (0, 0), origin: Point::default(), cell: size(px(7.5), LINE),
+            screen: Arc::new(Mutex::new(screen((24, 80), 0))), grid: (0, 0), origin: Point::default(), cell: size(px(7.5), line_now()),
             focus: cx.focus_handle(), state: State::Fresh, picked: None, picking: false, wheel: 0., out, feed: None,
         }
     }
@@ -338,7 +339,7 @@ impl Terminal {
         if !matches!(self.state, State::Open) {
             return;
         }
-        let turned = f32::from(event.delta.pixel_delta(LINE).y) / f32::from(LINE) + self.wheel;
+        let turned = f32::from(event.delta.pixel_delta(line_now()).y) / f32::from(line_now()) + self.wheel;
         let lines = turned.trunc();
         self.wheel = turned - lines;
         if lines == 0. {
@@ -571,7 +572,7 @@ fn shape(text: &str, look: Look, window: &Window) -> ShapedLine {
     let ink: Hsla = rgb(look.ink).into();
     let underline = look.underline.then(|| UnderlineStyle { thickness: px(1.), color: Some(ink), wavy: false });
     let run = TextRun { len: text.len(), font, color: ink, background_color: None, underline, strikethrough: None };
-    window.text_system().shape_line(SharedString::from(text.to_string()), SIZE, &[run], None)
+    window.text_system().shape_line(SharedString::from(text.to_string()), size_now(), &[run], None)
 }
 
 impl Render for Terminal {
@@ -581,7 +582,7 @@ impl Render for Terminal {
         let grid = canvas(
             move |bounds, window, cx| {
                 let face = window.text_system().resolve_font(&gpui::font(MONO));
-                let cell = size(window.text_system().ch_advance(face, SIZE).unwrap_or(px(7.5)), LINE);
+                let cell = size(window.text_system().ch_advance(face, size_now()).unwrap_or(px(7.5)), line_now());
                 let fits = |room: Pixels, each: Pixels, least: f32| ((room - PAD * 2.) / each).floor().clamp(least, 500.) as u16;
                 let (rows, cols) = (fits(bounds.size.height, cell.height, 2.), fits(bounds.size.width, cell.width, 8.));
                 let origin = bounds.origin + point(PAD, PAD);
@@ -622,7 +623,7 @@ impl Render for Terminal {
                     window.paint_quad(fill(bounds, ground));
                 }
                 for (at, line) in &drawn.words {
-                    let _ = line.paint(*at, LINE, gpui::TextAlign::Left, None, window, cx);
+                    let _ = line.paint(*at, line_now(), gpui::TextAlign::Left, None, window, cx);
                 }
                 if let Some((bounds, under)) = drawn.cursor {
                     if here {
@@ -631,7 +632,7 @@ impl Render for Terminal {
                         window.paint_quad(outline(bounds, rgb(INK3), gpui::BorderStyle::Solid));
                     }
                     if let Some(line) = under {
-                        let _ = line.paint(bounds.origin, LINE, gpui::TextAlign::Left, None, window, cx);
+                        let _ = line.paint(bounds.origin, line_now(), gpui::TextAlign::Left, None, window, cx);
                     }
                 }
             },

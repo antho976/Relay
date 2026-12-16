@@ -140,7 +140,7 @@ impl Monitor {
     /// This chat's time by what held it, and what it read, wrote and called.
     fn chat(&self) -> Div {
         let tally = &self.tally;
-        let parts = [(INK, "The model writing", tally.model_ms), (INK3, "Tools running", tally.tools_ms), (ACCENT, "Waiting for you", tally.waiting_ms)];
+        let parts = [(INK, "The model writing", tally.model_ms), (INK3, "Tools running", tally.tools_ms), (accent(), "Waiting for you", tally.waiting_ms)];
         let whole = tally.model_ms + tally.tools_ms + tally.waiting_ms;
         let mut bar = div().w_full().h(px(6.)).mt(px(2.)).mb(px(6.)).flex().gap(px(2.)).rounded(px(3.)).overflow_hidden();
         bar = if whole == 0 { bar.bg(edge()) } else {

@@ -1,6 +1,7 @@
 //! The look, as design 55 names it: a near-black ground, off-white ink, one accent for what asks
 //! for you, state colours only where they mean state.
-use gpui::{App, Hsla, Rgba, px, rgb, rgba};
+use gpui::{App, Hsla, Pixels, Rgba, px, rgb, rgba};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 use gpui_component::theme::{Theme, ThemeMode};
 
 pub const GROUND: u32 = 0x070707;
@@ -12,7 +13,11 @@ pub const SELECTED: u32 = 0x242424;
 pub const INK: u32 = 0xEDEDED;
 pub const INK2: u32 = 0xA8A8A8;
 pub const INK3: u32 = 0x8E8E8E;
-pub const ACCENT: u32 = 0xD97757;
+/// The accents a person picks from (sheet 14); Relay starts with the first.
+pub const ACCENTS: [u32; 6] = [0xD97757, 0xE5B454, 0x3FCF8E, 0x6CB6FF, 0xA178FF, 0xEDEDED];
+static ACCENT: AtomicU32 = AtomicU32::new(ACCENTS[0]);
+/// The size text is read at: 0 small, 1 normal, 2 large.
+static TEXT: AtomicUsize = AtomicUsize::new(1);
 pub const LIVE: u32 = 0x3FCF8E;
 pub const HELD: u32 = 0xF0666A;
 pub const WAIT: u32 = 0xE5B454;
@@ -32,6 +37,26 @@ pub const ANSI: [u32; 16] = [
 
 pub const SANS: &str = "Geist";
 pub const MONO: &str = "Geist Mono";
+
+/// The one accent, for what waits on the person.
+pub fn accent() -> u32 { ACCENT.load(Relaxed) }
+/// What a chat says, and the kit's own fields.
+pub fn body() -> Pixels { px([13., 14., 16.][TEXT.load(Relaxed)]) }
+/// A terminal's letters and the line they stand in.
+pub fn terminal() -> (Pixels, Pixels) {
+    let (size, line) = [(11.5, 16.5), (12.5, 18.), (14., 20.)][TEXT.load(Relaxed)];
+    (px(size), px(line))
+}
+
+/// Takes the accent and text size the person set; says whether either changed.
+pub fn look(accent: u32, text: usize, cx: &mut App) -> bool {
+    let text = text.min(2);
+    let changed = (ACCENT.swap(accent, Relaxed) != accent) | (TEXT.swap(text, Relaxed) != text);
+    if changed {
+        apply(cx);
+    }
+    changed
+}
 
 pub fn edge() -> Rgba { rgba(EDGE) }
 pub fn edge2() -> Rgba { rgba(EDGE2) }
@@ -79,9 +104,9 @@ pub fn apply(cx: &mut App) {
         theme.colors.warning = c(WAIT);
         theme.colors.ring = rgba(0xEDEDED59).into();
         theme.font_family = SANS.into();
-        theme.font_size = px(14.);
+        theme.font_size = body();
         theme.mono_font_family = MONO.into();
-        theme.mono_font_size = px(12.);
+        theme.mono_font_size = px([11., 12., 13.5][TEXT.load(Relaxed)]);
         theme.radius = px(8.);
         theme.radius_lg = px(12.);
         if let Ok(code) = serde_json::from_value(code()) {

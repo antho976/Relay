@@ -18,6 +18,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
 | `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
 | `src/rules.rs` | Skills and rules: the person's rules (`rule.*`) switched, written and deleted; skills and plugins switched for a project. A page in the chat's place, made when shown. |
+| `src/settings.rs` | Settings: the accent and text size, what the person is told, what a new chat starts with. Stored under `v5` in the engine's settings; the window reads them back on `settings.changed`. |
 | `src/tell.rs` | Being told: what is worth a notification (a chat needs the person, a chat is done), held while a game is open and said once after. Nothing is said while the window is in front. |
 | `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
 | `src/theme.rs`, `src/icons.rs` | Design 55's colours and type (code's colours too), and Relay's outline icons served as SVG. |
@@ -95,8 +96,9 @@ Four things that cost a bar, or would, so they do not come back:
 ## Rules of the look
 
 Load `house-style` before changing what it draws. Colours and type come from `theme.rs`, never a
-literal in a view. One accent, for what waits on the person. Nothing that does nothing: a key or
-a row appears when the step that makes it work lands (Settings, Notes and Library are the rest of step 5).
+literal in a view. One accent, for what waits on the person: `accent()`, which the person picks
+in Settings, as they pick the size of what is read at length (`body()`, `terminal()`). Nothing that does nothing: a key or
+a row appears when the step that makes it work lands (Notes and Library are the rest of step 5; a section of Settings appears with what it sets).
 
 ## The terminal
 

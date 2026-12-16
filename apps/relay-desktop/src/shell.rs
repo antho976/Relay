@@ -33,8 +33,8 @@ fn say(said: crate::tell::Said, cx: &mut Context<Shell>) {
 
 /// The models a new chat can ask for; `None` is whatever the person's own Claude settings say.
 /// Claude Code's own names for its newest models and its effort levels (`claude --help`).
-const MODELS: &[(&str, Option<&str>)] = &[("Your default", None), ("Fable", Some("fable")), ("Opus", Some("opus")), ("Sonnet", Some("sonnet")), ("Haiku", Some("haiku"))];
-const EFFORTS: &[(&str, Option<&str>)] = &[("Your default", None), ("Low", Some("low")), ("Medium", Some("medium")), ("High", Some("high")), ("Extra high", Some("xhigh")), ("Max", Some("max"))];
+pub const MODELS: &[(&str, Option<&str>)] = &[("Your default", None), ("Fable", Some("fable")), ("Opus", Some("opus")), ("Sonnet", Some("sonnet")), ("Haiku", Some("haiku"))];
+pub const EFFORTS: &[(&str, Option<&str>)] = &[("Your default", None), ("Low", Some("low")), ("Medium", Some("medium")), ("High", Some("high")), ("Extra high", Some("xhigh")), ("Max", Some("max"))];
 
 #[derive(Clone, PartialEq)]
 enum Page {
@@ -43,6 +43,7 @@ enum Page {
     Chat(String),
     /// Skills and rules: what agents start with.
     Rules,
+    Settings,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -83,6 +84,10 @@ pub struct Shell {
     /// The new chat's field, folder and model.
     /// What the person is told when they are not looking (a chat needs them, a chat is done).
     tell: crate::tell::Tell,
+    /// Settings, while it is the page in view.
+    settings: Option<Entity<crate::settings::Settings>>,
+    /// Where a new chat works, as Settings has it: `new` (a worktree of its own) or `primary`.
+    place: &'static str,
     /// The page of skills and rules, while it is the page in view.
     rules: Option<Entity<crate::rules::Rules>>,
     field: Entity<TextareaState>,
@@ -110,7 +115,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), rules: None, field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), settings: None, place: "new", rules: None, field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -127,7 +132,7 @@ impl Shell {
                             shell.link = Some(link);
                             shell.down = None;
                             shell.refresh(cx);
-                            shell.settings(cx);
+                            shell.read_settings(cx);
                             if let Some(pane) = &shell.pane {
                                 pane.update(cx, |pane, cx| pane.reload(cx));
                             }
@@ -210,8 +215,11 @@ impl Shell {
                     }
                 }
                 "settings.changed" => {
-                    if payload["path"].as_str().is_some_and(|path| path.starts_with("v5")) {
-                        self.settings(cx);
+                    if payload["path"].as_str().is_some_and(|path| path.is_empty() || path.starts_with("v5")) {
+                        self.read_settings(cx);
+                    }
+                    if let Some(settings) = &self.settings {
+                        settings.update(cx, |settings, cx| settings.told(cx));
                     }
                 }
                 "rule.changed" | "skill.changed" | "skill.deleted" | "plugin.changed" => {
@@ -255,14 +263,21 @@ impl Shell {
     }
 
     /// Reads what the person set for this window, and whether a game is open.
-    fn settings(&mut self, cx: &mut Context<Self>) {
+    fn read_settings(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else { return };
         cx.spawn(async move |this, cx| {
             let got = cx.background_executor().spawn(async move { (link.call("settings.get", json!({"path": "v5"})), link.call("app.status", json!({}))) }).await;
             this.update(cx, |shell, cx| {
                 if let Ok(set) = &got.0 {
-                    let on = |key: &str, default: bool| set["value"]["tell"][key].as_bool().unwrap_or(default);
-                    (shell.tell.needs, shell.tell.done, shell.tell.while_playing) = (on("needs", true), on("done", true), on("playing", false));
+                    let v5 = &set["value"];
+                    let on = |key: &str| v5["tell"][key].as_bool().unwrap_or(true);
+                    (shell.tell.needs, shell.tell.done, shell.tell.while_playing) = (on("needs"), on("done"), !on("hold"));
+                    // What a new chat starts with, until the person picks otherwise for one.
+                    (shell.model, shell.effort) = (crate::settings::picked(MODELS, &v5["new"]["model"]), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
+                    shell.place = crate::settings::place_of(v5);
+                    if crate::theme::look(crate::settings::accent_of(v5), crate::settings::text_of(v5), cx) {
+                        cx.refresh_windows();
+                    }
                 }
                 if let Some(said) = got.1.ok().and_then(|status| shell.tell.playing(status["gaming"]["active"] == true)) {
                     say(said, cx);
@@ -333,7 +348,14 @@ impl Shell {
         if rules && let Some(page) = &self.rules {
             page.update(cx, |page, cx| page.told(cx));
         }
-        if self.pane.is_none() && !(rules && self.rules.is_some()) {
+        self.settings = match (&self.page, &self.link) {
+            (Page::Settings, Some(link)) => {
+                let link = link.clone();
+                Some(self.settings.take().unwrap_or_else(|| cx.new(|cx| crate::settings::Settings::new(link, window, cx))))
+            }
+            _ => None,
+        };
+        if self.pane.is_none() && !(rules && self.rules.is_some()) && self.settings.is_none() {
             self.page = Page::Home;
             self.field.update(cx, |field, cx| field.focus(window, cx));
         }
@@ -374,11 +396,11 @@ impl Shell {
         }
         self.starting = true;
         self.error = None;
-        let (model, effort) = (MODELS[self.model].1, EFFORTS[self.effort].1);
+        let (model, effort, place) = (MODELS[self.model].1, EFFORTS[self.effort].1, self.place);
         cx.spawn_in(window, async move |this, cx| {
             let words = text.clone();
             let got: Result<Value, Refused> = cx.background_executor().spawn(async move {
-                let mut ask = json!({"project_id": project, "provider": "claude"});
+                let mut ask = json!({"project_id": project, "provider": "claude", "worktree": place});
                 if let Some(model) = model {
                     ask["model"] = json!(model);
                 }
@@ -413,6 +435,7 @@ impl Shell {
         match &self.page {
             Page::Home => "New chat".into(),
             Page::Rules => "Skills and rules".into(),
+            Page::Settings => "Settings".into(),
             Page::Chat(session) => self.chats.iter().find(|chat| &chat.session == session).map_or(session.clone(), |chat| chat.title.clone()),
         }
     }
@@ -484,7 +507,7 @@ impl Shell {
                 let on = self.page == Page::Chat(chat.session.clone());
                 let session = chat.session.clone();
                 // What asks for you is the accent's; what runs is green; the rest says nothing.
-                let dot = if chat.asks > 0 { Some(ACCENT) } else if chat.state == "working" { Some(LIVE) } else { None };
+                let dot = if chat.asks > 0 { Some(accent()) } else if chat.state == "working" { Some(LIVE) } else { None };
                 list = list.child(row(("chat", chat.session_id as u64), on)
                     .child(div().flex_1().min_w_0().truncate().child(SharedString::from(chat.title.clone())))
                     .children(dot.map(|color| div().size(px(6.)).flex_none().rounded_full().bg(rgb(color))))
@@ -505,7 +528,12 @@ impl Shell {
             .child(list)
             .child(div().h(px(28.)).px(px(10.)).flex().flex_none().items_center().gap(px(8.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3))
                 .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(if self.down.is_some() { HELD } else if live > 0 { LIVE } else { 0x4A4A4A })))
-                .child(SharedString::from(foot)))
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(foot)))
+                .child(div().id("settings").size(px(28.)).mr(px(-6.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).cursor_pointer()
+                    .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)))
+                    .when(self.page == Page::Settings, |key| key.bg(rgb(SELECTED)))
+                    .child(icon("settings", 16, if self.page == Page::Settings { INK } else { INK2 }))
+                    .on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Settings, window, cx)))))
     }
 
     /// A list that drops from the key that opened it.
@@ -598,7 +626,7 @@ impl Shell {
             for chat in waiting {
                 let session = chat.session.clone();
                 asks = asks.child(row(("waits", chat.session_id as u64), false).h(px(38.))
-                    .child(icon("shield", 16, ACCENT))
+                    .child(icon("shield", 16, accent()))
                     .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(rgb(INK)).child(SharedString::from(chat.title.clone())))
                     .child(div().flex_1().min_w_0().truncate().text_color(rgb(INK2)).child(if chat.asks == 1 { "asks for your yes".to_string() } else { format!("asks for {} answers", chat.asks) }))
                     .child(icon("chevron-right", 16, INK3))
@@ -697,9 +725,10 @@ impl Render for Shell {
             meter.frame();
             window.request_animation_frame();
         }
-        let page: AnyElement = match (&self.pane, &self.rules) {
-            (Some(pane), _) => pane.clone().into_any_element(),
-            (None, Some(rules)) if self.page == Page::Rules => rules.clone().into_any_element(),
+        let page: AnyElement = match (&self.page, &self.pane, &self.rules, &self.settings) {
+            (Page::Chat(_), Some(pane), ..) => pane.clone().into_any_element(),
+            (Page::Rules, _, Some(rules), _) => rules.clone().into_any_element(),
+            (Page::Settings, .., Some(settings)) => settings.clone().into_any_element(),
             _ => self.home(cx).into_any_element(),
         };
         let bar = self.bar(window, cx);

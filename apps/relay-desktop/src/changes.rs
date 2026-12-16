@@ -339,7 +339,7 @@ impl Changes {
                     "?" => ("U", LIVE),
                     "D" => ("D", HELD),
                     "R" => ("R", INK2),
-                    "U" => ("!", ACCENT),
+                    "U" => ("!", accent()),
                     _ => ("M", WAIT),
                 };
                 list = list.child(file_row(SharedString::from(format!("file {path}")), &file.path, on, if folder.is_empty() { 6. } else { 24. })

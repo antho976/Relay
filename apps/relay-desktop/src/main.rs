@@ -12,6 +12,7 @@ mod link;
 mod monitor;
 mod panel;
 mod rules;
+mod settings;
 mod shell;
 mod tell;
 mod terminal;

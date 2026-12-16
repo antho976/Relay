@@ -334,7 +334,7 @@ impl Pane {
         let (yes, always, no) = (id.to_string(), id.to_string(), id.to_string());
         let guardrail = id.starts_with("guardrail-");
         let mut card = div().w_full().p(px(16.)).rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).flex().flex_col().gap(px(10.))
-            .child(div().flex().items_center().gap(px(8.)).child(icon("shield", 16, ACCENT))
+            .child(div().flex().items_center().gap(px(8.)).child(icon("shield", 16, accent()))
                 .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(title.to_string()))));
         if !detail.is_empty() {
             card = card.child(div().w_full().px(px(10.)).py(px(7.)).rounded(px(8.)).bg(rgb(CONTROL)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2))
@@ -359,7 +359,7 @@ impl Pane {
         }
         let facts: String = facts.iter().map(|fact| format!("\u{b7}  {fact}")).collect::<Vec<_>>().join("  ");
         Some(div().w_full().h(px(30.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK2))
-            .child(div().size(px(7.)).flex_none().rounded_full().bg(rgb(if status.asking { ACCENT } else { LIVE })))
+            .child(div().size(px(7.)).flex_none().rounded_full().bg(rgb(if status.asking { accent() } else { LIVE })))
             .child(div().min_w_0().truncate().child(SharedString::from(status.text.clone())))
             .child(div().flex_none().child(SharedString::from(facts)))
             .child(div().flex_1())
@@ -430,7 +430,7 @@ fn step(step: &Step) -> Div {
         line = line.child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(facts.join(" \u{b7} "))));
     }
     if live {
-        line = line.child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(if step.state == CallState::Asking { ACCENT } else { LIVE })));
+        line = line.child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(if step.state == CallState::Asking { accent() } else { LIVE })));
     }
     let column = div().w_full().flex().flex_col().child(line);
     match &step.output {
@@ -455,7 +455,7 @@ impl Render for Pane {
             foot = foot.child(status);
         }
         foot = foot.child(if self.view.state == "terminal" { self.in_terminal(cx) } else { self.composer(window, cx) });
-        div().size_full().flex().flex_col().text_size(px(14.)).line_height(relative(1.55))
+        div().size_full().flex().flex_col().text_size(body()).line_height(relative(1.55))
             .child(div().flex_1().min_h_0().child(list))
             .child(div().w_full().flex().justify_center().px(px(24.)).pb(px(16.)).pt(px(4.)).child(foot))
             .on_mouse_down(MouseButton::Left, |_, _, _| {})
