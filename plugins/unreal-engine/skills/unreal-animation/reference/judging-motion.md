@@ -71,6 +71,19 @@ Pictures for each kind of doubt: is it stiff → strip. Is it ugly → trail. Is
 
 `ue_film` makes this film from the running game, with its sound, and no window opens. In the engine `RecordViewport` and `StartViewportRecording` of the SceneCapture toolset record an MP4 [source]; we could not confirm that its encoder works on Linux. The Media toolset that reads films back (`SkimVideo`, `SampleFrames`) is Windows only [source]. On Linux cut frames with ffmpeg: `ffmpeg -ss 3.0 -i film.mp4 -frames:v 12 -vf fps=10,scale=480:-1,tile=4x3 sheet.png`.
 
+## People and creatures are judged differently
+
+The same tools, the same week, two verdicts. [tested]
+- **A creature** made from key poses: "perfect". Weight, timing and warning carry it, and nobody knows how it should behave.
+- **A person** standing alone in an empty test room, who passed every number: "almost paralyzed". He looked at nobody, one hand hung limp in the air, and nothing he did belonged to a word.
+
+So numbers only reject. For a person who talks, before you send the film:
+- [ ] the partner is there, and he looks at them when he speaks to them
+- [ ] one gesture that belongs to one word. The rest of the time the hands lie on something: the table, his knee, the other hand
+- [ ] no hand hangs in the air for more than a second without a reason, no wrist stays bent
+- [ ] voice and face run along
+- [ ] the arms are still where the raw take had them. We lifted a forearm by up to 18 cm to get it out of a coat, and the clean cloth cost us the acting. Change the cloth or the take instead
+
 ## What to report
 
 "Finished clip: 29% still against 28% in the raw takes, no freeze, jerk 0.8 against 0.7, hand on the handle for 14 frames at under 1 cm. Looked at the strip and 12 frames at the touch. Not judged: whether it feels alive. Film is here." That is honest. "The animation looks natural now" is not.

@@ -36,6 +36,7 @@ For Anim Blueprint graphs, Control Rig and cloth the engine has agent tools of i
 | write an anim instance, notify, montage call, weapon layers | `reference/animation-cpp.md` |
 | create clips, blend spaces, sockets, retargets by Python | `reference/assets-and-python.md` |
 | make a blow from key poses, or animate a giant or another big two-legged creature | `reference/blows-and-giants.md` |
+| animate a creature on four legs, or anything with a tail | `reference/four-legs.md` |
 | put a thing in a hand, let two people touch, find clipping; symptom table | `reference/holding-and-contacts.md` |
 | call `ue_anim_inspect`, `ue_anim_preview` | `reference/inspect-recipes.md` |
 | say whether a move is good | `reference/judging-motion.md`, `scripts/motion_check.py` |

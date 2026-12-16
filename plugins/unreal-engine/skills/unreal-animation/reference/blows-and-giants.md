@@ -27,7 +27,7 @@ Six poses were enough for a whole attack: [tested]
 
 ## A giant
 
-A creature with two arms and two legs can keep a person's bone **names**. Then everything made for people plays on him, models included. [tested] Four legs need another way.
+A creature with two arms and two legs can keep a person's bone **names**. Then everything made for people plays on him, models included. [tested] Four legs need another way: `four-legs.md`.
 
 1. **Skeleton:** a person's, with other lengths: ours has legs 1.7 times as long, a back of 2.5 to 2.9 and arms of 3.1 to 3.7. The head low and in front of the shoulders. Short legs, long arms and a small head say "big" more than size does.
 2. **Clip:** keep the turns, take his own lengths, carry the hips by the ratio of the legs, then put the feet by IK where the person's went times that ratio, a little wider.
@@ -52,6 +52,6 @@ Checks on joints passed while the creature hovered, knelt 12 cm into the ground 
 
 ## More moves
 
-The same key poses made a sideways swing, a hit reaction and noticing someone. For noticing: the head comes round first, the body follows, he leans down to look, draws breath, then roars with his arms wide. A person's acted roar puts both hands beside the mouth, and arms this long then hide the face. Walks and charges came from a sentence and kept their own movement. [tested] on pictures and numbers only: nobody has judged these in motion yet.
+The same key poses made a sideways swing, a hit reaction and noticing someone. For noticing: the head comes round first, the body follows, he leans down to look, draws breath, then roars with his arms wide. A person's acted roar puts both hands beside the mouth, and arms this long then hide the face. Walks and charges came from a sentence and kept their own movement. The person who asked for him watched all six in a film and called them perfect; only the body itself still needs work. [tested]
 
 Not solved here: fat and muscle that swing after a step, and faces.
