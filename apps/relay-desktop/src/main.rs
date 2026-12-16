@@ -3,11 +3,13 @@
 //! It links no engine code. The engine is the one Relay runs; this talks to its socket (`link`)
 //! and draws what `relay_chat` says a chat shows.
 mod changes;
+mod agents;
 mod chat;
 mod files;
 mod icons;
 mod kinds;
 mod link;
+mod monitor;
 mod panel;
 mod shell;
 mod theme;

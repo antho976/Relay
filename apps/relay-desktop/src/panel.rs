@@ -1,10 +1,12 @@
 //! The panel beside a chat: what the chat's work looks like from outside it. A tab is made the
 //! first time it is shown and the panel is dropped when it is closed, so a closed panel holds
 //! nothing and asks the engine nothing.
+use crate::agents::Agents;
 use crate::changes::Changes;
 use crate::files::Files;
 use crate::icons::icon;
 use crate::link::Link;
+use crate::monitor::Monitor;
 use crate::theme::*;
 use gpui::{Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
 use relay_bus::ops::chat::ChatView;
@@ -14,10 +16,34 @@ use std::sync::Arc;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
     Changes,
+    Agents,
+    Monitor,
     Files,
 }
 
-const TABS: &[(Tab, &str, &str)] = &[(Tab::Changes, "Changes", "git-branch"), (Tab::Files, "Files", "folder")];
+const TABS: &[(Tab, &str, &str)] =
+    &[(Tab::Changes, "Changes", "git-branch"), (Tab::Agents, "Agents", "users"), (Tab::Monitor, "Monitor", "activity"), (Tab::Files, "Files", "folder")];
+
+/// A section's name, with what it comes to at the right.
+pub fn heading(label: &'static str, right: impl Into<SharedString>) -> Div {
+    div().w_full().h(px(34.)).pt(px(8.)).flex().items_center().gap(px(8.)).text_size(px(12.)).text_color(rgb(INK3))
+        .child(div().flex_1().child(label))
+        .child(div().flex_none().font_family(MONO).text_size(px(11.5)).child(right.into()))
+}
+
+/// A line that says a section is empty.
+pub fn quiet(text: impl Into<SharedString>) -> Div {
+    div().w_full().py(px(3.)).text_size(px(12.5)).text_color(rgb(INK3)).child(text.into())
+}
+
+/// A count of tokens as a person reads it: "950", "38k", "1.2M".
+pub fn tokens(count: u64) -> String {
+    match count {
+        0..1000 => count.to_string(),
+        1000..1_000_000 => format!("{}k", (count + 500) / 1000),
+        _ => format!("{:.1}M", count as f64 / 1_000_000.),
+    }
+}
 
 pub struct Panel {
     link: Arc<Link>,
@@ -26,12 +52,14 @@ pub struct Panel {
     project: String,
     tab: Tab,
     changes: Option<Entity<Changes>>,
+    agents: Option<Entity<Agents>>,
+    monitor: Option<Entity<Monitor>>,
     files: Option<Entity<Files>>,
 }
 
 impl Panel {
     pub fn new(link: Arc<Link>, chat: ChatView, project: String, tab: Tab, cx: &mut Context<Self>) -> Self {
-        let mut panel = Panel { link, chat, project, tab, changes: None, files: None };
+        let mut panel = Panel { link, chat, project, tab, changes: None, agents: None, monitor: None, files: None };
         panel.show(tab, cx);
         panel
     }
@@ -49,6 +77,18 @@ impl Panel {
                     self.changes = Some(cx.new(|cx| Changes::new(link, &chat, cx)));
                 }
             }
+            Tab::Agents => {
+                if self.agents.is_none() {
+                    let (link, chat, project) = (self.link.clone(), self.chat.clone(), self.project.clone());
+                    self.agents = Some(cx.new(|cx| Agents::new(link, &chat, &project, cx)));
+                }
+            }
+            Tab::Monitor => {
+                if self.monitor.is_none() {
+                    let (link, chat) = (self.link.clone(), self.chat.clone());
+                    self.monitor = Some(cx.new(|cx| Monitor::new(link, &chat, cx)));
+                }
+            }
             Tab::Files => {
                 if self.files.is_none() {
                     let (link, chat, project) = (self.link.clone(), self.chat.clone(), self.project.clone());
@@ -62,8 +102,14 @@ impl Panel {
     /// The engine said something changed: the tabs it concerns read again, the one in view
     /// now and the others when they are next shown.
     pub fn told(&mut self, event: &str, payload: &Value, cx: &mut Context<Self>) {
-        // A chat or a session changing moves nothing a folder's tabs show.
+        // A chat's turn began or ended, or a session said what it does or holds.
         if matches!(event, "chat.changed" | "session.changed") {
+            if let Some(agents) = &self.agents {
+                agents.update(cx, |agents, cx| agents.changed(cx));
+            }
+            if let Some(monitor) = &self.monitor {
+                monitor.update(cx, |monitor, _| monitor.changed());
+            }
             return;
         }
         let here = payload["project_id"].as_i64() == Some(self.chat.project_id)
@@ -100,6 +146,8 @@ impl Render for Panel {
         }
         let body = match self.tab {
             Tab::Changes => self.changes.clone().map(|changes| changes.into_any_element()),
+            Tab::Agents => self.agents.clone().map(|agents| agents.into_any_element()),
+            Tab::Monitor => self.monitor.clone().map(|monitor| monitor.into_any_element()),
             Tab::Files => self.files.clone().map(|files| files.into_any_element()),
         };
         div().size_full().flex().flex_col().child(strip).child(div().flex_1().min_h_0().w_full().children(body))

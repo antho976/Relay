@@ -153,7 +153,10 @@ def fake(*args):
 
 def stat():
     """What the window holds: its share of memory with what was swapped out counted (a busy
-    machine swaps an idle window out, and that memory is still the window's)."""
+    machine swaps an idle window out, and that memory is still the window's). That share moves
+    with how many other programs have the graphics driver loaded, by 20 MiB for the same window
+    (and what no other program shares moves with it): to compare two builds, read `rss_mib`,
+    which only the window moves, on a machine that is not swapping."""
     pid = state()["window"]
     roll = {}
     for line in open(f"/proc/{pid}/smaps_rollup"):

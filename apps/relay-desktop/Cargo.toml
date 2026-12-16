@@ -35,3 +35,9 @@ anyhow = "1"
 
 [profile.release]
 debug = false
+# The window's own code is the largest thing it holds in memory that Relay decides: 32.6 MiB of
+# it at opt-level 3, most of it resident. Built for size it is 24.1 MiB and the window holds
+# 4 MiB less at rest, with every frame bar kept (docs/perf/V5-WINDOW-2026-12-15.md). Built as
+# one unit (`lto = "fat"`, one codegen unit) it holds 6 MiB less and takes 5 min 38 s to build
+# each time, against a minute and a half: not worth the wait.
+opt-level = "s"
