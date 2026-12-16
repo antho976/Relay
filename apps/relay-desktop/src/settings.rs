@@ -1,7 +1,8 @@
-//! Settings (design 55, sheet 14): how the window looks, when the person is told, and what a new
-//! chat starts with. What it stores is under `v5` in the engine's settings (`settings.set`), which
-//! the window reads back when the engine says they changed; how many threads agents get during a
-//! game is the engine's own `performance.gaming.threads`.
+//! Settings (design 55, sheets 14 and 15): how the window looks, when the person is told, what a
+//! new chat starts with, and what answers a chat. What it stores is under `v5` in the engine's
+//! settings (`settings.set`), which the window reads back when the engine says they changed; how
+//! many threads agents get during a game is the engine's own `performance.gaming.threads`, and
+//! how long an unused model keeps the graphics card its `threads.local.idle_minutes`.
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, anchored, deferred, div, prelude::*, px, rgb};
@@ -26,7 +27,11 @@ enum Menu {
     Model,
     Place,
     Threads,
+    Idle,
 }
+
+/// Minutes an unused model keeps the graphics card, as offered; 0 never gives it back.
+const IDLE: [u64; 6] = [2, 5, 15, 30, 60, 0];
 
 pub struct Settings {
     link: Arc<Link>,
@@ -34,6 +39,10 @@ pub struct Settings {
     v5: Value,
     /// Threads agents share while a game is open.
     threads: u64,
+    /// The models of this PC, as `thread.models` gives them.
+    models: Value,
+    /// Claude Code as `provider.list` knows it.
+    claude: Value,
     menu: Option<Menu>,
     error: Option<String>,
     reading: bool,
@@ -66,17 +75,17 @@ fn label(text: &'static str) -> Div {
 }
 
 /// One setting: what it is, a line about it when it needs one, and its control at the right.
-fn row(title: &'static str, note: Option<String>, control: impl IntoElement) -> Div {
+fn row(title: impl Into<SharedString>, note: Option<String>, control: impl IntoElement) -> Div {
     div().w_full().min_h(px(44.)).py(px(8.)).flex().items_center().gap(px(24.))
         .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
-            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(title))
+            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(title.into()))
             .children(note.map(|note| div().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(note)))))
         .child(div().flex_none().child(control))
 }
 
 impl Settings {
     pub fn new(link: Arc<Link>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, menu: None, error: None, reading: false, stale: false };
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, models: Value::Null, claude: Value::Null, menu: None, error: None, reading: false, stale: false };
         settings.read(window, cx);
         settings
     }
@@ -95,17 +104,22 @@ impl Settings {
         let link = self.link.clone();
         cx.spawn_in(window, async move |this, cx| {
             let got = cx.background_executor().spawn(async move {
-                (link.call("settings.get", json!({"path": "v5"})), link.call("settings.get", json!({"path": "performance.gaming.threads"})))
+                (link.call("settings.get", json!({"path": "v5"})), link.call("settings.get", json!({"path": "performance.gaming.threads"})),
+                 link.call("thread.models", json!({})), link.call("provider.list", json!({})))
             }).await;
             this.update(cx, |settings, cx| {
                 settings.reading = false;
-                match got {
+                let (v5, threads, models, providers) = got;
+                match (v5, threads) {
                     (Ok(v5), Ok(threads)) => {
                         settings.v5 = v5["value"].clone();
                         settings.threads = threads["value"].as_u64().unwrap_or(2);
                     }
                     (Err(refused), _) | (_, Err(refused)) => settings.error = Some(refused.words()),
                 }
+                // An engine without them shows no section for them.
+                settings.models = models.unwrap_or(Value::Null);
+                settings.claude = providers.ok().and_then(|list| list["providers"].as_array().and_then(|all| all.iter().find(|p| p["provider"] == "claude").cloned())).unwrap_or(Value::Null);
                 cx.notify();
             }).ok();
         }).detach();
@@ -122,6 +136,10 @@ impl Settings {
                 at = &mut at[part];
             }
             *at = value.clone();
+        } else if path == "threads.local.idle_minutes" {
+            if self.models.is_object() {
+                self.models["idle_minutes"] = value.clone();
+            }
         } else if let Some(threads) = value.as_u64() {
             self.threads = threads;
         }
@@ -236,6 +254,97 @@ impl Settings {
     }
 }
 
+/// A file's size as a person says it: "4.3 GB", "640 MB".
+pub fn size(bytes: u64) -> String {
+    if bytes >= 1_000_000_000 { format!("{:.1} GB", bytes as f64 / 1e9) } else { format!("{} MB", bytes.div_ceil(1_000_000)) }
+}
+
+/// A folder as it is written, the home folder as `~`.
+pub fn folder(path: &str, home: Option<&str>) -> String {
+    match home.filter(|home| !home.is_empty()).and_then(|home| path.strip_prefix(home)) {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{rest}"),
+        _ => path.to_string(),
+    }
+}
+
+/// How long an unused model is kept: "15 minutes", "1 hour", "Never".
+pub fn idle(minutes: u64) -> String {
+    match minutes {
+        0 => "Never".to_string(),
+        1 => "1 minute".to_string(),
+        60 => "1 hour".to_string(),
+        minutes => format!("{minutes} minutes"),
+    }
+}
+
+/// The line under a model of this PC whose file is here: its size and whether it holds the card.
+pub fn model_note(model: &Value, running: Option<&str>, ready: bool) -> String {
+    let file = model["bytes"].as_u64().map_or_else(|| "Its file is here".to_string(), |bytes| format!("{} file", size(bytes)));
+    match (running.is_some() && running == model["id"].as_str(), ready) {
+        (true, true) => format!("{file}. Loaded: it holds the graphics card."),
+        (true, false) => format!("{file}. Loading."),
+        (false, _) => format!("{file}. Not loaded."),
+    }
+}
+
+/// One line for the models whose file is not here: what each is called and where its file goes.
+pub fn missing(models: &[Value], dir: &str) -> Option<String> {
+    let named: Vec<String> = models.iter().filter(|model| model["present"] != true)
+        .map(|model| format!("{} ({})", model["name"].as_str().unwrap_or_default(), model["file"].as_str().unwrap_or_default())).collect();
+    let all = named.len() == models.len();
+    let list = match named.as_slice() {
+        [] => return None,
+        [one] => one.clone(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    };
+    Some(if all { format!("No model's file is in {dir}. It can run {list}.") } else { format!("Also runs {list}, once the file is in {dir}.") })
+}
+
+impl Settings {
+    /// Stops the model the PC runs, which gives the graphics card back.
+    fn unload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let link = self.link.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = cx.background_executor().spawn(async move { link.call("thread.pick", json!({})) }).await;
+            this.update(cx, |settings, cx| {
+                settings.error = answer.err().map(|refused| refused.words());
+                settings.told(cx);
+            }).ok();
+        }).detach();
+    }
+
+    /// What answers a chat: Claude Code as it is installed, and the models of this PC.
+    fn answers(&self, cx: &mut Context<Self>) -> Div {
+        let mut section = div().w_full().flex().flex_col();
+        if self.claude.is_object() {
+            let note = match (self.claude["installed"] == true, self.claude["version"].as_str(), self.claude["signed_in_as"].as_str()) {
+                (false, ..) => "Not found on this PC.".to_string(),
+                (_, version, Some(who)) => format!("{}Signed in as {who}. Relay never sees the login.", version.map(|v| format!("Version {v}. ")).unwrap_or_default()),
+                (_, version, None) => format!("{}You sign in there; Relay never sees the login.", version.map(|v| format!("Version {v}. ")).unwrap_or_default()),
+            };
+            section = section.child(label("Claude")).child(row("Claude Code", Some(note), div()));
+        }
+        let Some(models) = self.models["models"].as_array() else { return section };
+        let home = std::env::var("HOME").ok();
+        let dir = folder(self.models["dir"].as_str().unwrap_or("the models folder"), home.as_deref());
+        let (running, ready) = (self.models["running"].as_str(), self.models["ready"] == true);
+        section = section.child(label("Models on this PC"))
+            .children(self.models["server_error"].as_str().map(|error| div().py(px(4.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error.to_string()))));
+        for (at, model) in models.iter().enumerate().filter(|(_, model)| model["present"] == true) {
+            let loaded = running.is_some() && running == model["id"].as_str();
+            let control = div().when(loaded, |control| control.child(key(("unload", at), "Unload").on_click(cx.listener(|settings, _, window, cx| settings.unload(window, cx)))));
+            section = section.child(row(model["name"].as_str().unwrap_or_default().to_string(), Some(model_note(model, running, ready)), control));
+        }
+        if models.iter().any(|model| model["present"] == true) {
+            let kept = self.models["idle_minutes"].as_u64().unwrap_or(15);
+            let choices = IDLE.into_iter().chain((!IDLE.contains(&kept)).then_some(kept))
+                .map(|minutes| self.choice(("idle", minutes), idle(minutes), minutes == kept, "threads.local.idle_minutes", json!(minutes), cx)).collect();
+            section = section.child(row("Unload a model after", Some("Unused this long, it gives the graphics card back. It loads again with your next message.".into()), self.chooser("idle", Menu::Idle, idle(kept), choices, cx)));
+        }
+        section.children(missing(models, &dir).map(|line| div().py(px(8.)).text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(line))))
+    }
+}
+
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.stale {
@@ -247,7 +356,8 @@ impl Render for Settings {
             .child(div().w_full().max_w(px(680.)).flex().flex_col()
                 .child(self.look(cx))
                 .child(self.tell(cx))
-                .child(self.new_chats(cx)))
+                .child(self.new_chats(cx))
+                .child(self.answers(cx)))
     }
 }
 
@@ -265,5 +375,24 @@ mod tests {
         assert_eq!((MODELS[picked(MODELS, &set["new"]["model"])].0, EFFORTS[picked(EFFORTS, &set["new"]["effort"])].0), ("Opus", "High"));
         // A colour that is not one of the six, typed into the store by hand, is not drawn.
         assert_eq!(accent_of(&json!({"look": {"accent": "#FF00FF"}})), ACCENTS[0]);
+    }
+
+    #[test]
+    fn a_model_of_this_pc_says_its_size_and_whether_it_holds_the_card() {
+        let here = json!({"id": "qwen35-4b", "name": "Qwen3.5 4B", "file": "Qwen3.5-4B-Q8_0.gguf", "present": true, "bytes": 4_280_000_000u64});
+        assert_eq!(model_note(&here, None, false), "4.3 GB file. Not loaded.");
+        assert_eq!(model_note(&here, Some("qwen35-4b"), false), "4.3 GB file. Loading.");
+        assert_eq!(model_note(&here, Some("qwen35-4b"), true), "4.3 GB file. Loaded: it holds the graphics card.");
+        // Another model loaded says nothing of this one.
+        assert_eq!(model_note(&here, Some("qwen35-9b"), true), "4.3 GB file. Not loaded.");
+        // The ones whose file is not here are one line, not a row each.
+        let nine = json!({"id": "qwen35-9b", "name": "Qwen3.5 9B", "file": "Qwen3.5-9B-Q5_K_M.gguf", "present": false});
+        assert_eq!(missing(&[here.clone(), nine.clone()], "~/models").unwrap(), "Also runs Qwen3.5 9B (Qwen3.5-9B-Q5_K_M.gguf), once the file is in ~/models.");
+        assert_eq!(missing(std::slice::from_ref(&nine), "~/models").unwrap(), "No model's file is in ~/models. It can run Qwen3.5 9B (Qwen3.5-9B-Q5_K_M.gguf).");
+        assert_eq!(missing(&[here], "~/models"), None);
+        assert_eq!((size(640_000_001), size(6_400_000_000)), ("641 MB".to_string(), "6.4 GB".to_string()));
+        assert_eq!((folder("/home/sam/models", Some("/home/sam")), folder("/home/samuel/models", Some("/home/sam")), folder("/mnt/models", None)),
+            ("~/models".to_string(), "/home/samuel/models".to_string(), "/mnt/models".to_string()));
+        assert_eq!([idle(0), idle(15), idle(60)], ["Never", "15 minutes", "1 hour"]);
     }
 }

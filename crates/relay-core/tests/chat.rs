@@ -760,6 +760,11 @@ fn a_local_models_proposal_is_asked_and_answered_in_its_chat() {
 fn a_chat_on_a_model_of_this_pc_loads_it_first_and_runs_as_a_threads_agent_does() {
     let f = fixture();
     local_model(&f);
+    // What Settings shows of it: the file's size where it is here, and where a missing one goes.
+    let models = ok(&f.engine, "thread.models", json!({}));
+    let sizes: Vec<(&str, Option<u64>)> = models["models"].as_array().unwrap().iter().map(|m| (m["id"].as_str().unwrap(), m["bytes"].as_u64())).collect();
+    assert_eq!(sizes, [("bonsai25-27b", None), ("qwen35-9b", None), ("qwen35-4b", Some(8))]);
+    assert_eq!(models["dir"], json!(f.root.join("models")));
     let home = ok(&f.engine, "project.home", json!({}));
     let session = ok(&f.engine, "session.create", json!({"project_id": home["id"], "provider": "claude", "model": "qwen35-4b"}));
     let name = session["name"].as_str().unwrap().to_string();

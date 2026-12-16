@@ -107,8 +107,12 @@ pub fn register(e: &mut Engine) {
     e.register_unlocked::<Models>(|ctx, _: Empty| {
         let engine = ctx.engine();
         let dir = local_models::dir(engine);
-        let models = local_models::MODELS.iter().map(|m| LocalModel {
-            id: m.id.into(), name: m.name.into(), file: m.file.into(), present: m.file_in(&dir).is_some(),
+        let models = local_models::MODELS.iter().map(|m| {
+            let file = m.file_in(&dir);
+            LocalModel {
+                id: m.id.into(), name: m.name.into(), file: m.file.into(), present: file.is_some(),
+                bytes: file.and_then(|(path, _)| std::fs::metadata(path).ok()).map(|meta| meta.len()),
+            }
         }).collect();
         let status = local_models::status(engine);
         // llama.cpp's own build, which runs most of them; one that needs another says so when
@@ -121,6 +125,7 @@ pub fn register(e: &mut Engine) {
             idle_minutes: local_models::idle_minutes(engine),
             server: server.as_ref().ok().map(|p| p.display().to_string()),
             server_error: server.err(),
+            dir: dir.display().to_string(),
         })
     });
     e.register::<Pick>(|ctx, p| {

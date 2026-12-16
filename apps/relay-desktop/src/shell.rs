@@ -23,7 +23,7 @@ const BAR: f32 = 40.;
 /// What the engine is asked to tell this window about.
 const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged",
     "rule.changed", "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed", "notes.changed", "notes.deleted",
-    "video.changed", "video.render.changed", "clips.changed"];
+    "video.changed", "video.render.changed", "clips.changed", "thread.local"];
 /// The least a chat and the panel beside it are each drawn in.
 const NARROWEST: f32 = 380.;
 
@@ -244,6 +244,12 @@ impl Shell {
                 "gaming.changed" => {
                     if let Some(said) = self.tell.playing(payload["active"] == true) {
                         say(said, cx);
+                    }
+                }
+                // A model of this PC loaded or gave the card back: Settings says which.
+                "thread.local" => {
+                    if let Some(settings) = &self.settings {
+                        settings.update(cx, |settings, cx| settings.told(cx));
                     }
                 }
                 "settings.changed" => {

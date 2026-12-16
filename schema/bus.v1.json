@@ -26064,12 +26064,17 @@
             "string",
             "null"
           ]
+        },
+        "dir": {
+          "type": "string",
+          "description": "The models folder (`threads.local.dir`, `~/models` when unset): where a missing file goes."
         }
       },
       "required": [
         "models",
         "ready",
-        "idle_minutes"
+        "idle_minutes",
+        "dir"
       ]
     },
     "ThreadLocalModel": {
@@ -26089,6 +26094,15 @@
         "present": {
           "type": "boolean",
           "description": "The file, or its MTP copy, is in the models folder, so the model can run."
+        },
+        "bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The size of the file that would run, when it is there."
         }
       },
       "required": [
