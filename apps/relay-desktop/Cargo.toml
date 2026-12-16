@@ -29,6 +29,8 @@ gpui-component = { version = "1.0.0", features = [
     "tree-sitter-css", "tree-sitter-html", "tree-sitter-c", "tree-sitter-cpp",
 ] }
 async-channel = "2"
+# Being told: a notification through the desktop's own service, on the bus library GPUI brings.
+notify-rust = "4"
 # The chat's terminal: the parser the engine reads a terminal's screen with, and its frames'
 # encoding.
 vt100 = "0.16"

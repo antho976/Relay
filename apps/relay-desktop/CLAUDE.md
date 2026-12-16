@@ -18,6 +18,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
 | `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
 | `src/rules.rs` | Skills and rules: the person's rules (`rule.*`) switched, written and deleted; skills and plugins switched for a project. A page in the chat's place, made when shown. |
+| `src/tell.rs` | Being told: what is worth a notification (a chat needs the person, a chat is done), held while a game is open and said once after. Nothing is said while the window is in front. |
 | `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
 | `src/theme.rs`, `src/icons.rs` | Design 55's colours and type (code's colours too), and Relay's outline icons served as SVG. |
 
@@ -65,6 +66,10 @@ owner's usage: one small turn, for a reason.
 Look at the picture before calling a change done. The fake wheel does nothing in a GPUI window
 (it carries no click steps): drag the scrollbar's thumb instead, and in the terminal press
 Shift PageUp. The stage's keyboard is a US one, whatever the desktop's is.
+
+The stage's bus is its own and has no notification service, so a notification reaches nobody's
+screen: `dbus-monitor --address <"bus" in target/desktop-stage/state.json>` shows the `Notify`
+call. Minimize the window first (its key at 1519,20): in front, it says nothing.
 
 ## The bars it must keep
 

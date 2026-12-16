@@ -4841,6 +4841,7 @@ dependencies = [
  "gpui",
  "gpui-component",
  "gpui_platform",
+ "notify-rust",
  "relay-bus",
  "relay-chat",
  "relay-client",

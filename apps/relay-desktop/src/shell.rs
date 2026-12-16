@@ -22,9 +22,14 @@ const BAR: f32 = 40.;
 
 /// What the engine is asked to tell this window about.
 const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged",
-    "rule.changed", "skill.changed", "skill.deleted", "plugin.changed"];
+    "rule.changed", "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed"];
 /// The least a chat and the panel beside it are each drawn in.
 const NARROWEST: f32 = 380.;
+
+/// Hands a notification to the desktop, off the window's thread.
+fn say(said: crate::tell::Said, cx: &mut Context<Shell>) {
+    cx.background_executor().spawn(async move { crate::tell::send(&said) }).detach();
+}
 
 /// The models a new chat can ask for; `None` is whatever the person's own Claude settings say.
 /// Claude Code's own names for its newest models and its effort levels (`claude --help`).
@@ -76,6 +81,8 @@ pub struct Shell {
     resizing: bool,
     folded: HashSet<i64>,
     /// The new chat's field, folder and model.
+    /// What the person is told when they are not looking (a chat needs them, a chat is done).
+    tell: crate::tell::Tell,
     /// The page of skills and rules, while it is the page in view.
     rules: Option<Entity<crate::rules::Rules>>,
     field: Entity<TextareaState>,
@@ -99,11 +106,11 @@ impl Shell {
             if let InputEvent::PressEnter { shift: false, .. } = event {
                 shell.start(window, cx);
             }
-        })];
+        }), cx.observe_window_activation(window, |shell, window, _| shell.tell.front(window.is_window_active()))];
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), rules: None, field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), rules: None, field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -120,6 +127,7 @@ impl Shell {
                             shell.link = Some(link);
                             shell.down = None;
                             shell.refresh(cx);
+                            shell.settings(cx);
                             if let Some(pane) = &shell.pane {
                                 pane.update(cx, |pane, cx| pane.reload(cx));
                             }
@@ -179,6 +187,10 @@ impl Shell {
                 }
                 "chat.changed" => {
                     if let Ok(view) = serde_json::from_value::<ChatView>(payload["chat"].take()) {
+                        let worth = self.chats.iter().find(|chat| chat.session_id == view.session_id).and_then(|before| crate::tell::worth(before, &view));
+                        if let Some(said) = worth.and_then(|kind| self.tell.chat(kind, &view)) {
+                            say(said, cx);
+                        }
                         if let Some(pane) = self.pane.as_ref().filter(|_| self.page == Page::Chat(view.session.clone())) {
                             pane.update(cx, |pane, cx| {
                                 pane.view = view.clone();
@@ -192,6 +204,16 @@ impl Shell {
                     }
                 }
                 "file.changed" | "git.changed" => {}
+                "gaming.changed" => {
+                    if let Some(said) = self.tell.playing(payload["active"] == true) {
+                        say(said, cx);
+                    }
+                }
+                "settings.changed" => {
+                    if payload["path"].as_str().is_some_and(|path| path.starts_with("v5")) {
+                        self.settings(cx);
+                    }
+                }
                 "rule.changed" | "skill.changed" | "skill.deleted" | "plugin.changed" => {
                     if let Some(rules) = &self.rules {
                         rules.update(cx, |rules, cx| rules.told(cx));
@@ -230,6 +252,23 @@ impl Shell {
             self.refresh(cx);
         }
         cx.notify();
+    }
+
+    /// Reads what the person set for this window, and whether a game is open.
+    fn settings(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else { return };
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { (link.call("settings.get", json!({"path": "v5"})), link.call("app.status", json!({}))) }).await;
+            this.update(cx, |shell, cx| {
+                if let Ok(set) = &got.0 {
+                    let on = |key: &str, default: bool| set["value"]["tell"][key].as_bool().unwrap_or(default);
+                    (shell.tell.needs, shell.tell.done, shell.tell.while_playing) = (on("needs", true), on("done", true), on("playing", false));
+                }
+                if let Some(said) = got.1.ok().and_then(|status| shell.tell.playing(status["gaming"]["active"] == true)) {
+                    say(said, cx);
+                }
+            }).ok();
+        }).detach();
     }
 
     /// Reads the projects and the chats again, once however many asked.

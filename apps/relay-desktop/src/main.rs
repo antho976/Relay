@@ -13,6 +13,7 @@ mod monitor;
 mod panel;
 mod rules;
 mod shell;
+mod tell;
 mod terminal;
 mod theme;
 
