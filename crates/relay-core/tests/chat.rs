@@ -893,6 +893,31 @@ fn a_note_handed_to_a_chat_becomes_its_plan_and_ticks_as_the_plan_does() {
     assert_eq!(hands(), json!([]));
 }
 
+/// The person names a chat: the name holds whatever is written in it next, a chat with nothing
+/// in it can be named too, and closing its session takes it off the list.
+#[test]
+fn a_chat_is_named_by_the_person_and_closed_with_its_session() {
+    let mut f = fixture();
+    ok(&f.engine, "chat.write", json!({"session": f.name, "text": "Do the job"}));
+    let named = ok(&f.engine, "chat.rename", json!({"session": f.name, "title": "  Push check,\n the apps  "}));
+    assert_eq!(named["chat"]["title"], "Push check, the apps");
+    wait_until("the name to be told", || std::iter::from_fn(|| f.events.try_recv().ok()).any(|event| event.ev == "chat.changed" && event.payload["chat"]["title"] == "Push check, the apps"));
+    ok(&f.engine, "chat.write", json!({"session": f.name, "text": "And another thing"}));
+    let title_of = |name: &str| ok(&f.engine, "chat.list", json!({}))["chats"].as_array().unwrap().iter().find(|chat| chat["session"] == name).map(|chat| chat["title"].clone());
+    assert_eq!(title_of(&f.name), Some(json!("Push check, the apps")));
+    // One with nothing in it yet, and its first words do not rename it.
+    let fresh = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    ok(&f.engine, "chat.rename", json!({"session": fresh, "title": "Later"}));
+    assert_eq!(ok(&f.engine, "chat.list", json!({}))["chats"].as_array().unwrap().iter().find(|chat| chat["session"] == fresh.as_str()).map(|chat| (chat["title"].clone(), chat["state"].clone())), Some((json!("Later"), json!("new"))));
+    // No name, and not an agent's to give.
+    assert_eq!(common::err(&common::call(&f.engine, "chat.rename", json!({"session": f.name, "title": " \n "}))).code, "chat.title");
+    let refused = common::call_as(&f.engine, Actor::agent(&f.name), "chat.rename", json!({"session": f.name, "title": "Mine"}));
+    assert!(common::err(&refused).code.starts_with("actor."), "{refused:?}");
+    // Closed, it is no chat any more.
+    ok(&f.engine, "session.close", json!({"session": fresh}));
+    assert_eq!(title_of(&fresh), None);
+}
+
 /// A note moves to another project: the one it leaves is told it is gone, the one it joins that
 /// it is there, and the chat it was handed to still says what it did of it.
 #[test]

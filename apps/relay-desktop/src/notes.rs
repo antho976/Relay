@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{AnyElement, ClipboardEntry, Context, Div, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight, ImageFormat, SharedString, Subscription, Task, Window, anchored, deferred, div, img, prelude::*, px, rgb};
+use gpui::{AnyElement, ClipboardEntry, Context, Div, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight, ImageFormat, SharedString, Subscription, Task, Window, div, img, prelude::*, px, rgb};
 use gpui_component::input::{Backspace, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_chat::note::{self, Item};
@@ -625,7 +625,7 @@ impl Notes {
                 let id = *id;
                 card = card.child(Self::choice(("in", at), None, name).on_click(cx.listener(move |notes, _, window, cx| notes.create(id, window, cx))));
             }
-            deferred(anchored().snap_to_window().child(card)).with_priority(1)
+            crate::theme::dropped("new-in", card)
         });
         let mut list = div().id("notes-list").flex_1().min_h_0().overflow_y_scrollbar().flex().flex_col().gap(px(2.));
         for listed in &self.list {
@@ -704,7 +704,7 @@ impl Notes {
                 card = card.child(Self::choice(("to", at), Some("message"), if talk.title.is_empty() { "Untitled" } else { &talk.title })
                     .on_click(cx.listener(move |notes, _, window, cx| notes.hand(Some(session.clone()), window, cx))));
             }
-            deferred(anchored().snap_to_window().child(card)).with_priority(1)
+            crate::theme::dropped("hand-to", card)
         });
         // Its project: with another to go to, the name is the key that moves it there.
         let place = div().flex().items_center().gap(px(6.)).text_size(px(13.)).text_color(rgb(INK2)).child(icon("folder", 14, INK3)).child(SharedString::from(self.project_name(project)));
@@ -715,7 +715,7 @@ impl Notes {
                     let id = *id;
                     card = card.child(Self::choice(("move", at), None, name).on_click(cx.listener(move |notes, _, _, cx| notes.move_to(id, cx))));
                 }
-                deferred(anchored().snap_to_window().child(card)).with_priority(1)
+                crate::theme::dropped("move-to", card)
             });
             div().flex_none().child(key("place", "").child(place).child(icon("chevron-down", 12, INK3)).on_click(cx.listener(|notes, _, _, cx| {
                 notes.toggle(Menu::Move);

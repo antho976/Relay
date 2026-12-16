@@ -145,7 +145,7 @@ impl Changes {
 
     fn got(&mut self, work: Result<Value, Refused>, log: Option<Result<Value, Refused>>, cx: &mut Context<Self>) {
         self.reading = false;
-        match work.and_then(|value| serde_json::from_value::<WorkOut>(value).map_err(|error| Refused { message: error.to_string(), hint: None })) {
+        match work.and_then(|value| serde_json::from_value::<WorkOut>(value).map_err(|error| Refused { code: String::new(), message: error.to_string(), hint: None })) {
             Ok(work) => (self.work, self.error) = (Some(work), None),
             Err(refused) => self.error = Some(refused.words()),
         }

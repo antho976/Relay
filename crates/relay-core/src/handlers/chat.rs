@@ -246,6 +246,18 @@ pub fn register(e: &mut Engine) {
         ctx.after_commit(move |engine| chat::local::deliver(&engine, session.id));
         Ok(Empty {})
     });
+    e.register::<Rename>(|ctx, p| {
+        let session = chat_session(ctx.tx(), &p.session)?;
+        // One line, whatever was pasted.
+        let title = p.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        if title.is_empty() {
+            return Err(BusError::invalid("chat.title", "a chat's name needs a word in it"));
+        }
+        let chat = chat::rename(ctx.engine(), &session, &title)?;
+        let id = session.id;
+        ctx.after_commit(move |engine| chat::emit_changed(&engine, id));
+        Ok(RenameOut { chat })
+    });
     e.register::<Answer>(|ctx, p| {
         let session = chat_session(ctx.tx(), &p.session)?;
         // A proposal of a local model's: approving it applies it, as the person.

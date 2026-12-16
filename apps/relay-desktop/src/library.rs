@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{AnyElement, Context, Div, EventEmitter, FontWeight, ObjectFit, RenderImage, SharedString, Window, anchored, deferred, div, img, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, Div, EventEmitter, FontWeight, ObjectFit, RenderImage, SharedString, Window, div, img, prelude::*, px, rgb};
 use gpui_component::scroll::ScrollableElement as _;
 use serde_json::{Value, json};
 
@@ -327,7 +327,7 @@ impl Library {
                         cx.notify();
                     })));
             }
-            deferred(anchored().snap_to_window().child(card)).with_priority(1)
+            crate::theme::dropped("projects", card)
         });
         let projects = div().flex_none()
             .child(div().id("projects").h(px(30.)).px(px(10.)).flex().items_center().gap(px(7.)).rounded(px(8.)).text_size(px(13.)).text_color(rgb(INK2)).cursor_pointer()

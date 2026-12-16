@@ -1,6 +1,6 @@
 //! The look, as design 55 names it: a near-black ground, off-white ink, one accent for what asks
 //! for you, state colours only where they mean state.
-use gpui::{App, Hsla, Pixels, Rgba, px, rgb, rgba};
+use gpui::{Animation, AnimationExt as _, App, Deferred, ElementId, Hsla, IntoElement, Pixels, Rgba, anchored, deferred, div, ease_out_quint, prelude::*, px, rgb, rgba};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 use gpui_component::theme::{Theme, ThemeMode};
 
@@ -134,4 +134,12 @@ fn code() -> serde_json::Value {
             "text.literal": ink("#D8A27A"), "label": ink("#D48CCB"), "embedded": ink("#DADADA"),
         },
     }})
+}
+
+/// A list that drops from the key that opened it, over what is under it: it arrives in 120 ms,
+/// fading in as it settles 4 px down into its place, and then holds still. `id` is the list's
+/// own, so one opened in another's place arrives too.
+pub fn dropped(id: impl Into<ElementId>, card: impl IntoElement) -> Deferred {
+    let arriving = div().child(card).with_animation(id, Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()), |card, t| card.opacity(t).mt(px(-4. * (1. - t))));
+    deferred(anchored().snap_to_window().child(arriving)).with_priority(1)
 }

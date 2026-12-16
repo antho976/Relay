@@ -4,7 +4,7 @@
 //! changes any of them, so every key here is theirs.
 use std::sync::Arc;
 
-use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Stateful, Subscription, Window, anchored, deferred, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Stateful, Subscription, Window, div, prelude::*, px, rgb};
 use gpui_component::Sizable as _;
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
@@ -256,7 +256,7 @@ impl Rules {
                     cx.notify();
                 })));
         }
-        deferred(anchored().snap_to_window().child(card)).with_priority(1).into_any_element()
+        crate::theme::dropped("rule-menu", card).into_any_element()
     }
 
     /// A key that names a project and opens the list of them.

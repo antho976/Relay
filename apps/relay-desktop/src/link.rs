@@ -29,13 +29,15 @@ pub enum Incoming {
 /// Why a request has no result.
 #[derive(Debug, Clone)]
 pub struct Refused {
+    /// The engine's name for the refusal (`worktree.dirty`); empty for one of the window's own.
+    pub code: String,
     pub message: String,
     pub hint: Option<String>,
 }
 
 impl Refused {
     fn local(message: &str) -> Self {
-        Refused { message: message.into(), hint: None }
+        Refused { code: String::new(), message: message.into(), hint: None }
     }
 
     /// The message, and what to do about it when the engine said.
@@ -109,6 +111,7 @@ impl Link {
                     } else {
                         let error = &value["error"];
                         Err(Refused {
+                            code: error["code"].as_str().unwrap_or_default().to_string(),
                             message: error["message"].as_str().unwrap_or("The engine refused it").to_string(),
                             hint: error["hint"].as_str().map(str::to_string),
                         })
@@ -176,7 +179,8 @@ impl Link {
                 _ => format!("Relay's engine is not running ({e})"),
             }));
         }
-        let limit = Duration::from_secs(if op == "session.create" { 180 } else { 30 });
+        // Making a checkout and taking one away are the two that take a while.
+        let limit = Duration::from_secs(if matches!(op, "session.create" | "session.close") { 180 } else { 30 });
         match answer.recv_timeout(limit) {
             Ok(answer) => answer,
             Err(mpsc::RecvTimeoutError::Timeout) => {

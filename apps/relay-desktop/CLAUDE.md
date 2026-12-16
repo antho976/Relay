@@ -9,7 +9,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | File | What it holds |
 |---|---|
 | `src/link.rs` | The socket: requests on one thread's reader, events to the window. Never called on the window's thread. |
-| `src/shell.rs` | The window: title bar, side list of chats by project, the new-chat page, history. A chat with no folder (`project.home`) lists under "No folder", last; its panel has no Changes, Files or Terminal. |
+| `src/shell.rs` | The window: title bar, side list of chats by project, the new-chat page, history. A chat with no folder (`project.home`) lists under "No folder", last; its panel has no Changes, Files or Terminal. A chat's row has a key (and a right press) to name it (`chat.rename`, the row becomes the field) and to close it (`session.close`, asked twice; a folder with changes not committed is kept and that is said at the list's foot). |
 | `src/chat.rs` | One chat: its rows, the line of what is happening, ask cards, the field. A chat on a model of this PC reads the same rows: the load, what was looked up, a proposal's card (Approve, Decline, then Undo), what the answer took. |
 | `src/chart.rs` | A chart among what was said (`relay_chat::chart`): bars, lines or a ring painted on a canvas from a `chart` block's numbers, read from the engine when first drawn and, after the person's data changed, when next drawn. The label under the pointer is said in words under the plot. |
 | `src/panel.rs` | The panel beside a chat: its tab strip, and the tabs' shared pieces. A tab is made the first time it is shown; a closed panel holds nothing. |
@@ -128,6 +128,8 @@ Load `house-style` before changing what it draws. Colours and type come from `th
 literal in a view. One accent, for what waits on the person: `accent()`, which the person picks
 in Settings, as they pick the size of what is read at length (`body()`, `terminal()`). Nothing that does nothing: a key or
 a row appears when the step that makes it work lands (a section of Settings appears with what it sets).
+A list that drops from a key goes through `theme::dropped`, which is the one place its arrival
+(120 ms, then still) is set.
 
 ## The terminal
 

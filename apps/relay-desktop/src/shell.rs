@@ -6,10 +6,10 @@ use crate::link::{Incoming, Link, Refused, Told};
 use crate::panel::{Panel, Tab};
 use crate::theme::*;
 use gpui::{
-    AnyElement, Context, Div, Entity, FontWeight, MouseButton, SharedString, Stateful, Subscription, Task, Window, anchored, deferred, div, prelude::*,
+    AnyElement, Context, Div, Entity, FontWeight, MouseButton, SharedString, Stateful, Subscription, Task, Window, div, prelude::*,
     px, relative, rgb,
 };
-use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::ops::chat::ChatView;
 use serde_json::{Value, json};
@@ -68,6 +68,8 @@ enum Page {
 enum Menu {
     Project,
     Model,
+    /// What can be done to a chat of the side list, by its session's id.
+    Chat(i64),
 }
 
 struct Project {
@@ -134,6 +136,12 @@ pub struct Shell {
     local: Option<usize>,
     effort: usize,
     menu: Option<Menu>,
+    /// A chat's list was asked to close it: the next press does.
+    closing: bool,
+    /// A chat being named: its session and the field its row became.
+    naming: Option<(String, Entity<InputState>, Subscription)>,
+    /// What the side list says of the last thing done to a chat, and whether it was refused.
+    said: Option<(String, bool)>,
     starting: bool,
     error: Option<String>,
     /// One read of the lists is on its way.
@@ -154,7 +162,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -389,10 +397,18 @@ impl Shell {
                     let own = projects["home"].as_i64();
                     shell.nowhere = shell.projects.iter().position(|project| Some(project.id) == own).map(|at| shell.projects.remove(at));
                     shell.chats = chats["chats"].as_array().into_iter().flatten().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
-                    // A chat that is gone is not a page any more.
-                    if let Page::Chat(session) = &shell.page && !shell.chats.iter().any(|chat| &chat.session == session) {
+                    // A chat that is gone is not a page any more, here or in where Back leads.
+                    let gone = |page: &Page, chats: &[ChatView]| matches!(page, Page::Chat(session) if !chats.iter().any(|chat| &chat.session == session));
+                    if gone(&shell.page, &shell.chats) {
                         shell.page = Page::Home;
                         shell.pane = None;
+                    }
+                    for pages in [&mut shell.back, &mut shell.forward] {
+                        pages.retain(|page| !gone(page, &shell.chats));
+                        pages.dedup();
+                    }
+                    if shell.back.last() == Some(&shell.page) {
+                        shell.back.pop();
                     }
                 }
                 cx.notify();
@@ -411,7 +427,7 @@ impl Shell {
 
     /// The page changed: its chat is opened, or the new chat's field takes the keys.
     fn shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.menu = None;
+        (self.menu, self.closing, self.said) = (None, false, None);
         self.error = None;
         self.pane = match (&self.page, &self.link) {
             (Page::Chat(session), Some(link)) => self.chats.iter().find(|chat| &chat.session == session).cloned().map(|view| {
@@ -663,14 +679,43 @@ impl Shell {
                 continue;
             }
             for chat in chats {
+                // Being named, its row is the field.
+                if let Some((_, field, _)) = self.naming.as_ref().filter(|naming| naming.0 == chat.session) {
+                    list = list.child(div().w_full().h(px(32.)).flex().flex_none().items_center().rounded(px(8.)).bg(rgb(SELECTED)).text_size(px(13.))
+                        .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {
+                            if event.keystroke.key == "escape" {
+                                shell.named(None, cx);
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .child(Input::new(field).appearance(false)));
+                    continue;
+                }
                 let on = self.page == Page::Chat(chat.session.clone());
-                let session = chat.session.clone();
+                let (id, session) = (chat.session_id, chat.session.clone());
+                let open = self.menu == Some(Menu::Chat(id));
                 // What asks for you is the accent's; what runs is green; the rest says nothing.
                 let dot = if chat.asks > 0 { Some(accent()) } else if chat.state == "working" { Some(LIVE) } else { None };
-                list = list.child(row(("chat", chat.session_id as u64), on)
-                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(chat.title.clone())))
-                    .children(dot.map(|color| div().size(px(6.)).flex_none().rounded_full().bg(rgb(color))))
-                    .on_click(cx.listener(move |shell, _, window, cx| shell.show(Page::Chat(session.clone()), window, cx))));
+                let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                    (shell.menu, shell.closing) = ((shell.menu != Some(Menu::Chat(id))).then_some(Menu::Chat(id)), false);
+                    cx.notify();
+                };
+                // What can be done to it: there for the chat in view, and under the pointer.
+                let more = div().id(("more", id as u64)).size(px(28.)).mr(px(-6.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).cursor_pointer()
+                    .border_2().border_color(clear()).hover(|s| s.bg(rgb(CONTROL))).child(icon("more-horizontal", 14, INK2))
+                    .on_click(cx.listener(move |shell, _, _, cx| {
+                        cx.stop_propagation();
+                        pick(shell, cx);
+                    }));
+                let more = if on || open { more.tab_index(0).focus_visible(ring_in) } else { more.invisible().group_hover("chat", |s| s.visible()) };
+                list = list.child(div().w_full().flex_none()
+                    .child(row(("chat", id as u64), on).group("chat")
+                        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(chat.title.clone())))
+                        .children(dot.map(|color| div().size(px(6.)).flex_none().rounded_full().bg(rgb(color))))
+                        .child(more)
+                        .on_mouse_down(MouseButton::Right, cx.listener(move |shell, _, _, cx| pick(shell, cx)))
+                        .on_click(cx.listener(move |shell, _, window, cx| shell.show(Page::Chat(session.clone()), window, cx))))
+                    .children(open.then(|| self.chat_menu(chat, cx))));
             }
         }
         let live = self.chats.iter().filter(|chat| chat.state == "working").count();
@@ -687,6 +732,7 @@ impl Shell {
             .child(row("notes", self.page == Page::Notes).child(icon("note", 16, INK2)).child("Notes").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Notes, window, cx))))
             .child(row("rules", self.page == Page::Rules).child(icon("puzzle", 16, INK2)).child("Skills and rules").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Rules, window, cx))))
             .child(list)
+            .children(self.said.clone().map(|(words, refused)| div().w_full().flex_none().px(px(10.)).py(px(6.)).text_size(px(12.)).text_color(rgb(if refused { HELD } else { INK3 })).child(SharedString::from(words))))
             .child(div().h(px(28.)).px(px(10.)).flex().flex_none().items_center().gap(px(8.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3))
                 .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(if self.down.is_some() { HELD } else if live > 0 { LIVE } else { 0x4A4A4A })))
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(foot)))
@@ -695,6 +741,101 @@ impl Shell {
                     .when(self.page == Page::Settings, |key| key.bg(rgb(SELECTED)))
                     .child(icon("settings", 16, if self.page == Page::Settings { INK } else { INK2 }))
                     .on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Settings, window, cx)))))
+    }
+
+    /// What can be done to a chat, under its row: a name of the person's own, and closing it,
+    /// which is asked twice since nothing brings a closed chat back.
+    fn chat_menu(&self, chat: &ChatView, cx: &mut Context<Self>) -> AnyElement {
+        let (id, closing) = (chat.session_id as u64, self.closing);
+        let (rename, close) = (chat.session.clone(), chat.session.clone());
+        let card = div().occlude().mt(px(2.)).ml(px(8.)).min_w(px(168.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+            .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
+                (shell.menu, shell.closing) = (None, false);
+                cx.notify();
+            }))
+            .child(row(("rename", id), false).child("Rename").on_click(cx.listener(move |shell, _, window, cx| shell.name(&rename, window, cx))))
+            .child(row(("close", id), false).when(closing, |row| row.text_color(rgb(INK)).font_weight(FontWeight::MEDIUM)).child(if closing { "Close it for good" } else { "Close" })
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    if shell.closing {
+                        shell.close(close.clone(), cx);
+                    } else {
+                        shell.closing = true;
+                        cx.notify();
+                    }
+                })));
+        crate::theme::dropped(("chat-menu", id), card).into_any_element()
+    }
+
+    /// A chat's row becomes a field with its name in it: Enter keeps what is typed, Escape
+    /// or a press elsewhere leaves the name as it was.
+    fn name(&mut self, session: &str, window: &mut Window, cx: &mut Context<Self>) {
+        (self.menu, self.closing) = (None, false);
+        let Some(title) = self.chats.iter().find(|chat| chat.session == session).map(|chat| chat.title.clone()) else { return };
+        // One line, with the whole name picked: typing replaces it.
+        let field = cx.new(|cx| InputState::new(window, cx));
+        field.update(cx, |field, cx| {
+            field.set_value(title, window, cx);
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+        let heard = cx.subscribe_in(&field, window, |shell: &mut Shell, field, event: &InputEvent, _, cx| match event {
+            InputEvent::PressEnter { .. } => {
+                let typed = field.read(cx).value().to_string();
+                shell.named(Some(typed), cx);
+            }
+            InputEvent::Blur => shell.named(None, cx),
+            _ => {}
+        });
+        self.naming = Some((session.to_string(), field, heard));
+        cx.notify();
+    }
+
+    /// The naming is over: with a name, the chat takes it.
+    fn named(&mut self, title: Option<String>, cx: &mut Context<Self>) {
+        let Some((session, ..)) = self.naming.take() else { return };
+        cx.notify();
+        let title = title.map(|title| title.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|title| !title.is_empty());
+        let (Some(title), Some(link)) = (title, self.link.clone()) else { return };
+        // Shown at once; `chat.changed` has it as the engine keeps it.
+        match self.chats.iter_mut().find(|chat| chat.session == session) {
+            Some(chat) if chat.title != title => chat.title = title.clone(),
+            _ => return,
+        }
+        cx.spawn(async move |this, cx| {
+            let done = cx.background_executor().spawn(async move { link.call("chat.rename", json!({"session": session, "title": title})) }).await;
+            if let Err(refused) = done {
+                this.update(cx, |shell, cx| {
+                    shell.said = Some((refused.words(), true));
+                    shell.refresh(cx);
+                    cx.notify();
+                }).ok();
+            }
+        }).detach();
+    }
+
+    /// Closes a chat: its agent ends and it leaves the list. A folder of its own goes with it,
+    /// unless it holds changes that are not committed: then the folder stays, and that is said.
+    fn close(&mut self, session: String, cx: &mut Context<Self>) {
+        (self.menu, self.closing, self.said) = (None, false, None);
+        let Some(link) = self.link.clone() else { return };
+        cx.spawn(async move |this, cx| {
+            let done: Result<bool, Refused> = cx.background_executor().spawn(async move {
+                match link.call("session.close", json!({"session": session})) {
+                    Ok(_) => Ok(false),
+                    Err(refused) if refused.code == "worktree.dirty" => link.call("session.close", json!({"session": session, "remove_worktree": false, "purge_build": false})).map(|_| true),
+                    Err(refused) => Err(refused),
+                }
+            }).await;
+            this.update(cx, |shell, cx| {
+                shell.said = match done {
+                    Ok(false) => None,
+                    Ok(true) => Some(("Its folder is kept: it holds changes that are not committed.".to_string(), false)),
+                    Err(refused) => Some((refused.words(), true)),
+                };
+                shell.refresh(cx);
+                cx.notify();
+            }).ok();
+        }).detach();
     }
 
     /// A list that drops from the key that opened it.
@@ -716,6 +857,8 @@ impl Shell {
                     })));
                 }
             }
+            // A chat's own list hangs under its row (`chat_menu`).
+            Menu::Chat(_) => {}
             Menu::Model => {
                 let caption = |words: &'static str| div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child(words);
                 for (at, (name, _)) in MODELS.iter().enumerate() {
@@ -738,7 +881,7 @@ impl Shell {
                     })));
                 }
                 if self.local.is_some() {
-                    return deferred(anchored().snap_to_window().child(card)).with_priority(1).into_any_element();
+                    return crate::theme::dropped("models", card).into_any_element();
                 }
                 card = card.child(caption("Effort"));
                 for (at, (name, _)) in EFFORTS.iter().enumerate() {
@@ -750,7 +893,7 @@ impl Shell {
                 }
             }
         }
-        deferred(anchored().snap_to_window().child(card)).with_priority(1).into_any_element()
+        crate::theme::dropped("picks", card).into_any_element()
     }
 
     /// Where a chat starts: the field, the folder it works in, and the chats that wait for a yes.

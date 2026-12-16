@@ -5,7 +5,7 @@
 //! how long an unused model keeps the graphics card its `threads.local.idle_minutes`.
 use std::sync::Arc;
 
-use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, anchored, deferred, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_component::Sizable as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
@@ -175,7 +175,7 @@ impl Settings {
                     cx.notify();
                 }))
                 .children(choices);
-            deferred(anchored().snap_to_window().child(card)).with_priority(1)
+            crate::theme::dropped("choices", card)
         });
         div().child(key(id, chosen).child(icon("chevron-down", 12, INK3)).on_click(cx.listener(move |settings, _, _, cx| {
             settings.menu = if open { None } else { Some(which) };

@@ -238,6 +238,13 @@ impl Store {
         tx.commit()
     }
 
+    /// Name a chat: its first words no longer do.
+    pub fn rename(&self, id: Id, title: &str, now: &str) -> rusqlite::Result<()> {
+        self.ensure(id, now)?;
+        self.conn.prepare_cached("UPDATE chat SET title = ?2 WHERE session_id = ?1")?.execute(params![id, title])?;
+        Ok(())
+    }
+
     pub fn set_log(&self, id: Id, log_ref: &str, log_bytes: u64) -> rusqlite::Result<()> {
         self.conn.prepare_cached("UPDATE chat SET log_ref = ?2, log_bytes = ?3 WHERE session_id = ?1")?.execute(params![id, log_ref, log_bytes as i64])?;
         Ok(())
@@ -478,7 +485,15 @@ fn session_of(engine: &Engine, id: Id) -> Option<Session> {
     engine.read_store("chat.view", |conn| crate::sessions::by_id(conn, id)).ok().flatten().map(|row| row.session)
 }
 
-fn emit_changed(engine: &Engine, session_id: Id) {
+/// The person named the chat of `session`: how it reads now. Its `chat.changed` is the
+/// caller's to send once its request has committed ([`emit_changed`] reads the store).
+pub(crate) fn rename(engine: &Engine, session: &Session, title: &str) -> Result<ChatView, BusError> {
+    with_db(engine, |db| db.rename(session.id, title, &crate::time::now()))?;
+    let kept = with_db(engine, |db| db.kept(session.id))?;
+    Ok(view(engine, session, kept.as_ref()))
+}
+
+pub(crate) fn emit_changed(engine: &Engine, session_id: Id) {
     if let Some(session) = session_of(engine, session_id) {
         let kept = with_db(engine, |db| db.kept(session_id)).ok().flatten();
         engine.emit_system("chat.changed", json!({"chat": view(engine, &session, kept.as_ref())}));

@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 486,
+  "op_count": 487,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -6365,6 +6365,26 @@
       },
       "result": {
         "$ref": "#/$defs/ChatStopOut"
+      }
+    },
+    "chat.rename": {
+      "summary": "Name a chat: its first words name it until then",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatRenameIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatRenameOut"
       }
     },
     "chat.answer": {
@@ -27016,6 +27036,36 @@
       },
       "required": [
         "stopped"
+      ]
+    },
+    "ChatRenameIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "description": "The chat's name from now on: one line.",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "session",
+        "title"
+      ]
+    },
+    "ChatRenameOut": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatView"
+        }
+      },
+      "required": [
+        "chat"
       ]
     },
     "ChatAnswerIn": {

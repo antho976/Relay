@@ -149,6 +149,16 @@ op!(Stop, "chat.stop", SessionIn => StopOut,
     OpMeta::mutation(Scope::Global, 5, "Stop the turn under way in a chat. Its agent stays and takes the next message; one that does not stop within 5 s is closed, and the next message resumes it")
         .actors(Actors::UserOnly).emits(&["chat.event", "chat.changed"]));
 
+payload!(#[schemars(rename = "ChatRenameIn")] RenameIn {
+    pub session: String,
+    /// The chat's name from now on: one line.
+    #[schemars(length(min = 1, max = 120))]
+    pub title: String,
+});
+result!(#[schemars(rename = "ChatRenameOut")] RenameOut { pub chat: ChatView });
+op!(Rename, "chat.rename", RenameIn => RenameOut,
+    OpMeta::mutation(Scope::Global, 5, "Name a chat: its first words name it until then").actors(Actors::UserOnly).emits(&["chat.changed"]));
+
 payload!(#[schemars(rename = "ChatAnswerIn")] AnswerIn {
     pub session: String,
     /// The `ask` event's `id`. Only an ask whose `source` is `agent`: a `guardrail` one is
@@ -230,4 +240,4 @@ op!(Show, "chat.show", ShowIn => Empty,
 
 op!(Start, "chat.start", SessionIn => Empty,
     OpMeta::mutation(Scope::Global, 8, "Relay's own: start the agent of a chat whose model on this PC has just loaded, and hand it the words that waited (chat.write does the waiting)").actors(Actors::UserOnly).emits(&["chat.changed", "session.changed"]));
-entries!(List, Get, Tally, Write, Start, Stop, Answer, Plan, PlanGet, Show);
+entries!(List, Get, Tally, Write, Start, Stop, Rename, Answer, Plan, PlanGet, Show);
