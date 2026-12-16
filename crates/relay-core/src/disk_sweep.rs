@@ -558,7 +558,7 @@ fn named_pictures(engine: &Engine, since: &str) -> Option<HashSet<String>> {
     }
     // The edits an undo of the window would make (the canvas's own and audit.undo's), a batch of
     // rows at a time in the order the (op, ts) index keeps them.
-    for op in ["design.apply", "audit.undo"] {
+    for op in ["design.apply", "design.draw", "audit.undo"] {
         let (mut ts, mut id) = (since.to_string(), 0i64);
         loop {
             let conn = engine.store.lock();

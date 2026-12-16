@@ -1221,6 +1221,8 @@ to the parent; siblings paint in order, the last on top.
 | `design.delete` / `design.restore` | mutation · always · inverse | `{ design_id }` → `{}` / `Design` — soft (§5.4): the retention pass purges a deleted design past `undo.grace_days`. Any change to a deleted design is `conflict` / `design.deleted` |
 | `design.purge` | mutation · always · user_only | `{ design_id }` → `{}` — a deleted one only (`conflict` / `design.not_deleted`), nodes and all; emits `design.deleted` |
 | `design.apply` | mutation · always · inverse | `{ design_id, ops: DesignNodeOp[], base_rev?, lenient?, reply?, expect? }` → `ApplyOut`: short (`rev`, `prev_rev`, `ids`, `removed_count`, `audit_id`, `skipped`, `warnings`, `copied`, `rebased`, and for an agent `contrast`), or with `reply: "full"` also `design`, `nodes`, `removed`, `inverse`, `expect`, `colors`, `styles`, `reread` — below |
+| `design.draw` | mutation · always · inverse | `{ design_id?, project_id?, title?, page?, markup, base_rev? }` → `{ design_id, rev, prev_rev, ids, added, changed, audit_id, warnings? }` — the design written as markup, below. Without `design_id` it makes the design in `project_id` first, and its undo takes the design |
+| `design.read` | query · unlocked | `{ design_id, page?, nodes? }` → `{ design_id, title, rev, markup, colors?, styles? }` — what `design.get` answers, as the markup `design.draw` takes, every tag with its id |
 | `design.asset.add` | mutation · always | `{ design_id, path? \| bytes_b64? }` → `{ src, path, w, h }` — a PNG, JPEG, GIF, WebP or SVG, by its bytes (`invalid` / `design.asset` for anything else); an absolute `path` up to 20 MiB or `bytes_b64` up to 1 MiB. Stored once by content in `design-assets/` beside the store as `<32 hex of SHA-256>.<ext>`, the `src` an image node names; `w`/`h` its natural size (an SVG's `width`/`height` in px, else its `viewBox`, else 300×150). Staged: the file work runs unlocked. Emits no event: it changes no row a query shows (§3.3) |
 | `design.icon.save` | mutation · always · inverse | `{ name, path? \| svg?, keywords?, replace? }` → `{ icon: SavedIcon, replaced, warnings? }` — saves an outline icon to Relay's icon set (global, table `design_icons`, v31), for every project's designs: `path` is SVG path data on the 24-unit grid (at most 8,000 characters, 2,000 commands), stored in a plain form every painter reads; `svg` is an outline SVG whose path, line, polyline, polygon, circle, ellipse and rect shapes are joined and fitted from its viewBox onto the grid (a `transform`, `<use>` or text is refused; one with no stroke anywhere is saved with a warning that it looks filled). A built-in name is `invalid`; a saved one is `conflict` / `design.icon_exists` unless `replace`. The undo deletes it, or puts back the one it replaced |
 | `design.icon.list` | query · unlocked | `{ query? }` → `{ built_in: string[], saved: SavedIcon[] }` — Relay's own icons and the saved ones (`name`, `path`, `keywords`, `updated_by`, `updated_at`), by name or keyword |
@@ -1236,6 +1238,48 @@ to the parent; siblings paint in order, the last on top.
 | `design.picture.add` | mutation · always · plugin `pictures` | `{ design_id, id }` → `{ src, path, w, h, credit }` — stores the photo for the design with its credit beside it (`<stem>.credit.json`; the first credit for those bytes is kept); answers the `src` an image node names, as `design.asset.add` does. Emits no event, as `design.asset.add` |
 | `design.picture.key_set` | mutation · never · user_only | `{ key }` → `{ saved }` — checks a Pexels API key with Pexels and keeps it in the system keyring; never audited, since the payload is the key |
 | `design.picture.key_remove` | mutation · always · user_only | `{}` → `{ saved }` — forgets the saved Pexels key |
+
+**Markup** (`relay_bus::design::markup`, V5.md step 7). `design.draw` takes a design as nested
+tags and runs it as one `design.apply`: the tag is the kind, an attribute a field, and what a
+tag holds is inside it.
+
+```text
+<col id=login name="Log in" w=390 h=844 fill=#fff gap=16 pad="72 24 32" color=#141414>
+  <text size=30 weight=700>Welcome back</text>
+  <row id=go w=fill h=52 r=12 fill=#141414 justify=center items=center color=#fff>Continue</row>
+</col>
+```
+
+- **Tags:** the kinds (`frame`, `group`, `rect`, `ellipse`, `line`, `text`, `sticky`, `path`,
+  `image`, `polygon`, `icon`, `page`), `row` and `col` for a frame laid out, and the names
+  `KIND_HINTS` knows (`div`, `button`, `circle`, `img`, `star`…). Any other is refused
+  (`design.markup`), by line. `<del id="a b">`, `<move id into index>`, `<copy id as dx dy
+  instance>`, `<color ink=#141414 card=#171717>` and `<style name=title size=30 bold>` are the
+  edits of those names.
+- **Attributes** are the fields, with short forms (`r`, `pad`, `size`, `weight`, `sw`; `w=fill`,
+  `w=hug`; a bare `clip`) and the names agents write from CSS (`background`, `border-radius`,
+  `fontSize`, `align-items`…), which an edit list refuses. A value is a number, a word, numbers
+  apart by blanks (`pad="72 24"`, `points="0,0 40,0"`), CSS's order for `shadow="0 4 16 #0000001F"`,
+  `gradient="linear 135 #4C9DFF #A178FF"`, `arc="0 252 0.82 round"`, or JSON for the rest
+  (`chart='{…}'`). A name that is no field, or one the kind does not take, is left out with a
+  warning that names its line; the values are judged by `design.apply`'s own rules, and its
+  refusals come back as `line 12: add "hero": fill: …` with `details.line`.
+- **Words** are what a text, a note or a shape's label holds, read as a web page shows them
+  (blanks run together, `<br>` or a written `\n` breaks the line); `<b>`, `<i>`, `<u>`, `<s>` and
+  `<span size= color=>` inside them are `runs`. Words straight in a frame are a text in it.
+- **What a mockup wants is the default:** a frame inside another has no fill, a laid-out frame
+  hugs what it holds, and what a frame says of text (`color`, `font`, `size`, `weight`…) holds
+  for the text inside it that has no style of its own.
+- **Ids:** a tag with an `id` the design has changes that node (only what the tag says is set),
+  so a markup sent twice draws once; any other tag adds a node, named `{kind}-{n}` when it gives
+  no id.
+- **Place:** what is outermost goes on `page` (default the first). A frame there with no `x` or
+  `y` is put 80 px right of what the page holds, the next beside it.
+
+`design.read` writes a design the same way, and what it writes draws the same nodes
+(`markup::write`, held by tests on both sides). On design 55's three pages (3,918 nodes) the
+markup is 49% of the bytes of the edit list that adds the same nodes, and 42% with ids only
+where something is inside, as an agent draws: `cargo run -p relay-bus --example markup_size`.
 
 `design.apply` runs 1–2,000 `add` / `update` / `move` / `delete` / `copy` / `color` / `style` /
 `delete_style` edits in order inside the request's transaction, all or none, then bumps `rev`. A

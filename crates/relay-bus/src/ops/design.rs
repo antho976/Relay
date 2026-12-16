@@ -257,6 +257,71 @@ op!(Apply, "design.apply", ApplyIn => ApplyOut,
     OpMeta::mutation(Scope::Project, 12, "Add, change, move, copy or delete a design's nodes and name its colours and styles, in one all-or-none list of up to 2000 edits, only when the person asked for it (a design holds at most 5000 nodes and 1536 KiB; an id an edit adds can be a parent later in the list); returns the new rev and each edit's node id; see the result with design.render")
         .undo(Undo::Inverse).emits(&["design.changed"]));
 
+/// The most markup one `design.draw` takes, in bytes.
+pub const MAX_MARKUP: usize = 512 * 1024;
+
+payload!(#[schemars(rename = "DesignDrawIn")] DrawIn {
+    /// The design to draw on. Left out, a new design is made, named by `title`.
+    pub design_id: Option<Id>,
+    /// The project a new design is made in.
+    pub project_id: Option<Id>,
+    /// A new design's name.
+    pub title: Option<String>,
+    /// The page what is outermost goes on: its id, or its name when no other page has that name.
+    /// Default: the design's first page.
+    pub page: Option<String>,
+    /// Nested tags, one per node: `<col id=login w=390 h=844 fill=#fff gap=16 pad="72 24">` holding
+    /// `<text size=30 weight=700>Welcome back</text>`. The tag is the kind (frame, also row and
+    /// col for a frame laid out; group, rect, ellipse, line, text, sticky, path, image, polygon,
+    /// icon, page), an attribute a field, and what a tag holds is inside it. A tag with an `id`
+    /// the design has changes that node; `<del id>`, `<move id into>`, `<copy id as>`,
+    /// `<color name=#hex>` and `<style name …>` are the other edits.
+    #[schemars(length(min = 1, max = MAX_MARKUP))]
+    pub markup: String,
+    /// Refuse (`design.stale`) when a node the markup changes was changed after this rev.
+    pub base_rev: Option<i64>,
+});
+result!(#[schemars(rename = "DesignDrawOut")] DrawOut {
+    pub design_id: Id,
+    pub rev: i64,
+    pub prev_rev: i64,
+    /// The outermost tags' nodes, in the order written.
+    pub ids: Vec<String>,
+    /// Nodes added, and nodes changed.
+    pub added: u32,
+    pub changed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_id: Option<Id>,
+    /// What was put right or left out on the way, each with its line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+});
+op!(Draw, "design.draw", DrawIn => DrawOut,
+    OpMeta::mutation(Scope::Project, 12, "Draw on a design, or change what is on it, from markup: nested tags, one per node, applied all or none, only when the person asked for it; with no design_id it makes the design; returns the outermost nodes' ids and the new rev")
+        .undo(Undo::Inverse).emits(&["design.changed"]));
+
+payload!(#[schemars(rename = "DesignReadIn")] ReadIn {
+    pub design_id: Id,
+    /// Only this page and what is on it: its id, or its name when no other page has that name.
+    pub page: Option<String>,
+    /// Only these nodes (1 to 500 ids) and what is inside them.
+    #[schemars(length(min = 1, max = GET_NODES_MAX))]
+    pub nodes: Option<Vec<String>>,
+});
+result!(#[schemars(rename = "DesignReadOut")] ReadOut {
+    pub design_id: Id,
+    pub title: String,
+    pub rev: i64,
+    /// The nodes as the markup `design.draw` takes, every tag with its id.
+    pub markup: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub colors: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub styles: BTreeMap<String, Style>,
+});
+op!(Read, "design.read", ReadIn => ReadOut,
+    OpMeta::query(Scope::Project, 12, "A design as the markup design.draw takes, about half the size of design.get's nodes: all of it, one page, or some nodes with what is inside them"));
+
 payload!(#[schemars(rename = "DesignFindIn")] FindIn {
     pub design_id: Id,
     /// Only on this page: its id, or its name when no other page has that name.
@@ -701,6 +766,8 @@ pub fn entries() -> Vec<OpEntry> {
         OpEntry::of::<Restore>(),
         OpEntry::of::<Purge>(),
         OpEntry::of::<Apply>().located(crate::design::locate),
+        OpEntry::of::<Draw>(),
+        OpEntry::of::<Read>(),
         OpEntry::of::<Find>(),
         OpEntry::of::<Fonts>(),
         OpEntry::of::<IconSave>(),

@@ -1,0 +1,151 @@
+//! `design.draw` and `design.read`: a design written and read as markup
+//! (`relay_bus::design::markup`), in place of a list of JSON edits and the nodes as stored.
+//!
+//! A draw is a `design.apply` of the edits its markup stands for: one set of rules, one undo
+//! step, one event. What this file adds is what an edit list made its writer do by hand: an id
+//! for every tag that gives none, room on the page for a screen that names no place, and a new
+//! design when none is named.
+
+use super::apply::apply;
+use super::get::{get, named_page, resolve_page};
+use super::{create, kind_of, live_design};
+use crate::engine::{Ctx, Engine, IntoBus};
+use crate::handlers::notes::assert_actor_project;
+use relay_bus::design::markup::{self, El, Part};
+use relay_bus::design::{explain, NodeKind, NodeOp};
+use relay_bus::error::BusError;
+use relay_bus::ops::design::{ApplyIn, Draw, DrawOut, GetIn, Read, ReadOut, Reply};
+use rusqlite::{params, OptionalExtension};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::HashSet;
+
+/// Between one screen and the next put beside it.
+const BESIDE: f64 = 80.;
+/// The room a screen is given when nothing says how wide it is: it hugs what it holds.
+const UNSIZED: f64 = 400.;
+
+/// A refusal of edit `ops[i]` told by the line its tag was written on.
+fn lined(mut error: BusError, lines: &[u32]) -> BusError {
+    let at = error.details.as_ref().and_then(|details| details["index"].as_u64()).map(|at| at as usize);
+    if let Some((at, line)) = at.and_then(|at| Some((at, lines.get(at)?))) {
+        let told = format!("ops[{at}]");
+        if let Some(rest) = error.message.strip_prefix(&told) {
+            error.message = format!("line {line}:{rest}");
+        }
+        if let Some(details) = error.details.as_mut() {
+            details["line"] = json!(line);
+        }
+    }
+    error
+}
+
+/// Every id the markup gives, so none made up for a tag without one takes it.
+fn given(els: &[El], ids: &mut HashSet<String>) {
+    for el in els {
+        ids.extend(el.attrs.iter().filter(|(key, _)| key == "id" || key == "as").map(|(_, id)| id.clone()));
+        let inside: Vec<El> = el.parts.iter().filter_map(|part| match part {
+            Part::El(el) => Some(el.clone()),
+            Part::Text(_) => None,
+        }).collect();
+        given(&inside, ids);
+    }
+}
+
+pub(super) fn register(e: &mut Engine) {
+    e.register::<Draw>(|ctx: &mut Ctx, p| {
+        let made = p.design_id.is_none();
+        let design = match (p.design_id, p.project_id) {
+            (Some(id), _) => live_design(ctx.tx(), id)?,
+            (None, Some(project)) => create(ctx, project, p.title.as_deref(), None)?.0,
+            (None, None) => return Err(BusError::invalid("design.draw", "give the design_id to draw on, or the project_id a new design is made in")),
+        };
+        assert_actor_project(ctx, design.project_id)?;
+        let read = markup::read(&p.markup, false);
+        let (page, next_node, mut edits) = {
+            let tx = ctx.tx();
+            let pages: Vec<(String, Option<String>)> = tx.prepare_cached("SELECT node_id, body FROM design_nodes WHERE design_id = ?1 AND kind = 'page' ORDER BY ord").bus()?
+                .query_map([design.id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).bus()?
+                .filter_map(Result::ok).filter_map(|(id, body)| named_page(&id, &body)).collect();
+            let page = match p.page.as_deref() {
+                Some(wanted) => resolve_page(&pages, wanted)?,
+                None => pages.first().map(|(id, _)| id.clone()).ok_or_else(|| BusError::not_found("design.page_not_found", format!("design {} has no pages", design.id)))?,
+            };
+            let failed = RefCell::new(None);
+            let kind = |id: &str| -> Option<NodeKind> {
+                let found = tx.prepare_cached("SELECT kind FROM design_nodes WHERE design_id = ?1 AND node_id = ?2")
+                    .and_then(|mut stmt| stmt.query_row(params![design.id, id], |r| r.get::<_, String>(0)).optional());
+                match found {
+                    Ok(found) => found.as_deref().and_then(kind_of),
+                    Err(why) => {
+                        failed.borrow_mut().get_or_insert(why);
+                        None
+                    }
+                }
+            };
+            let mut taken = HashSet::new();
+            given(&read.els, &mut taken);
+            let mut next: i64 = tx.prepare_cached("SELECT next_node FROM designs WHERE id = ?1").bus()?.query_row([design.id], |r| r.get(0)).bus()?;
+            let mut fresh = |made: NodeKind| loop {
+                let id = format!("{}-{next}", made.name());
+                next += 1;
+                if kind(&id).is_none() && taken.insert(id.clone()) {
+                    return id;
+                }
+            };
+            let edits = markup::edits(&read.els, &page, &kind, &mut fresh).map_err(|why| BusError::invalid("design.markup", why))?;
+            if let Some(why) = failed.into_inner() {
+                return Err(why).bus();
+            }
+            (page, next, edits)
+        };
+        if edits.ops.is_empty() {
+            return Err(BusError::invalid("design.markup", "the markup draws nothing: it holds no tag. Write one tag per node, such as <frame id=home w=390 h=844 fill=#fff></frame>"));
+        }
+        // A screen that names no place goes beside what the page holds, and the next beside it.
+        if !edits.unplaced.is_empty() {
+            let on_page: Vec<(f64, f64, f64)> = ctx.tx().prepare_cached("SELECT body FROM design_nodes WHERE design_id = ?1 AND parent_id = ?2 AND kind = 'frame'").bus()?
+                .query_map(params![design.id, page], |r| r.get::<_, String>(0)).bus()?
+                .filter_map(Result::ok).filter_map(|body| serde_json::from_str::<Value>(&body).ok())
+                .map(|node| {
+                    let side = |field: &str| node[field].as_f64().unwrap_or(0.);
+                    (side("x") + if side("w") > 0. { side("w") } else { UNSIZED }, side("x"), side("y"))
+                }).collect();
+            let last = on_page.iter().copied().fold(None, |last: Option<(f64, f64, f64)>, frame| Some(last.map_or(frame, |last| if frame.0 > last.0 { frame } else { last })));
+            let (mut x, y) = last.map_or((0., 0.), |(right, _, y)| (right + BESIDE, y));
+            for at in std::mem::take(&mut edits.unplaced) {
+                let node = &mut edits.ops[at]["node"];
+                let wide = node["w"].as_f64().filter(|w| *w > 0.).unwrap_or(UNSIZED);
+                (node["x"], node["y"]) = (json!(x), json!(y));
+                x += wide + BESIDE;
+            }
+        }
+        let mut ops = Vec::with_capacity(edits.ops.len());
+        for (at, edit) in edits.ops.iter().enumerate() {
+            ops.push(NodeOp::deserialize(edit).map_err(|_| {
+                let unread = explain(at, edit);
+                lined(BusError::invalid("design.node_invalid", unread.message.clone()).with_details(unread.details()), &edits.lines)
+            })?);
+        }
+        let count = |op: &str| edits.ops.iter().filter(|edit| edit["op"] == op).count() as u32;
+        let (added, changed) = (count("add"), count("update"));
+        ctx.tx().prepare_cached("UPDATE designs SET next_node = ?2 WHERE id = ?1").bus()?.execute(params![design.id, next_node]).bus()?;
+        let applied = apply(ctx, ApplyIn { design_id: design.id, ops, base_rev: p.base_rev, lenient: None, reply: Some(Reply::Short), expect: None })
+            .map_err(|error| lined(error, &edits.lines))?;
+        if made {
+            // Taking back the drawing of a design this call made takes the design with it.
+            ctx.set_undo("design.delete", json!({"design_id": design.id}), None);
+        }
+        let mut warnings = read.warnings;
+        warnings.extend(edits.warnings);
+        warnings.extend(applied.warnings);
+        Ok(DrawOut { design_id: design.id, rev: applied.rev, prev_rev: applied.prev_rev, ids: edits.outer, added, changed, audit_id: applied.audit_id, warnings })
+    });
+    e.register_unlocked::<Read>(|ctx, p| {
+        let got = get(ctx, GetIn { design_id: p.design_id, page: p.page, pages_only: None, nodes: p.nodes, since_rev: None })?;
+        let nodes = serde_json::to_value(&got).map_err(|why| BusError::internal(format!("design {}: its nodes do not write: {why}", p.design_id)))?;
+        let markup = markup::write(nodes["nodes"].as_array().map(Vec::as_slice).unwrap_or_default());
+        Ok(ReadOut { design_id: got.design.id, title: got.design.title, rev: got.design.rev, markup, colors: got.colors, styles: got.styles })
+    });
+}

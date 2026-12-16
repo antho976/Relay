@@ -54,6 +54,8 @@ mod design_components;
 mod design_contrast;
 #[path = "design_diff.rs"]
 mod design_diff;
+#[path = "design_draw.rs"]
+mod design_draw;
 #[path = "design_errors.rs"]
 mod design_errors;
 #[path = "design_expect.rs"]

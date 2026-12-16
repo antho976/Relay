@@ -59,7 +59,10 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   standing for the ops it names (`chat.plan`; `session.peers` with `device.leases` and
   `machine.turns`; `ask.question`, `ask.pick`, `ask.review`; `guardrail.explain`,
   `guardrail.request`; `bus.wait`; `chat.show`; the reads of `chat_tools::DATA`; `mailbox.send`). The ops of the plugins on for the project come as they are
-  (`design.*`, `video.*`). Everything else is `$RELAY_BIN` in a shell.
+  (`video.*`; of Design's, the nine a drawing takes: `design.draw` and `design.read` for the
+  markup, `design.find`, `design.render`, `design.list`, `design.asset.add`, `design.icon.list`
+  and the two for pictures). `design.draw` answers with the picture of what it drew unless
+  `look` is false. Everything else is `$RELAY_BIN` in a shell.
 - **Relay's tools are not asked about.** A chat asks the person before a call its settings do
   not allow; `mcp__relay` is allowed in the launch's settings, since the engine decides each of
   those calls as it always did.

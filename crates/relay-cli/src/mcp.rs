@@ -659,7 +659,10 @@ async fn call_tool_as(instance: Instance, actor: &Actor, token: Option<&str>, na
     // design.apply's own arguments here: a picture of what it changed, and a refused list sent
     // again with only its corrections (`design_calls`).
     let apply = name == relay_bus::ops::design::Apply::NAME;
-    let render = match apply.then(|| crate::design_calls::prepare(&mut arguments)).transpose() {
+    // design.draw answers with the picture of what it drew, unless told not to.
+    let draw = name == relay_bus::ops::design::Draw::NAME;
+    let asked = if draw { Some(crate::design_calls::look(&mut arguments)) } else { apply.then(|| crate::design_calls::prepare(&mut arguments)) };
+    let render = match asked.transpose() {
         Ok(render) => render.flatten(),
         Err(why) => return Ok(tool_error(json!({"kind":"invalid","code":"bus.schema","message":why}), None)),
     };
@@ -762,9 +765,9 @@ async fn call_tool_as(instance: Instance, actor: &Actor, token: Option<&str>, na
         }
         if apply {
             crate::design_calls::applied(value["design_id"].as_i64());
-            if let Some(options) = render {
-                return Ok(apply_and_look(&mut client, actor, token, value, options, mail).await);
-            }
+        }
+        if let Some(options) = render.filter(|_| apply || draw) {
+            return Ok(apply_and_look(&mut client, actor, token, value, options, mail).await);
         }
         if name == relay_bus::ops::picture::Thumb::NAME {
             return Ok(thumb_success(value, mail.as_ref()));
@@ -1268,6 +1271,9 @@ fn op_tool(entry: &OpEntry) -> Value {
     });
     if entry.name == relay_bus::ops::design::Apply::NAME {
         crate::design_calls::extend_tool(&mut tool);
+    }
+    if entry.name == relay_bus::ops::design::Draw::NAME {
+        crate::design_calls::extend_draw(&mut tool);
     }
     tool
 }

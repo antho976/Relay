@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 483,
+  "op_count": 485,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -7324,6 +7324,44 @@
       },
       "result": {
         "$ref": "#/$defs/DesignApplyOut"
+      }
+    },
+    "design.draw": {
+      "summary": "Draw on a design, or change what is on it, from markup: nested tags, one per node, applied all or none, only when the person asked for it; with no design_id it makes the design; returns the outermost nodes' ids and the new rev",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "inverse",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "design.changed"
+      ],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/DesignDrawIn"
+      },
+      "result": {
+        "$ref": "#/$defs/DesignDrawOut"
+      }
+    },
+    "design.read": {
+      "summary": "A design as the markup design.draw takes, about half the size of design.get's nodes: all of it, one page, or some nodes with what is inside them",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 12,
+      "payload": {
+        "$ref": "#/$defs/DesignReadIn"
+      },
+      "result": {
+        "$ref": "#/$defs/DesignReadOut"
       }
     },
     "design.find": {
@@ -35038,6 +35076,186 @@
         "code",
         "ids",
         "message"
+      ]
+    },
+    "DesignDrawIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "design_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The design to draw on. Left out, a new design is made, named by `title`."
+        },
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The project a new design is made in."
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A new design's name."
+        },
+        "page": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The page what is outermost goes on: its id, or its name when no other page has that name.\nDefault: the design's first page."
+        },
+        "markup": {
+          "type": "string",
+          "description": "Nested tags, one per node: `<col id=login w=390 h=844 fill=#fff gap=16 pad=\"72 24\">` holding\n`<text size=30 weight=700>Welcome back</text>`. The tag is the kind (frame, also row and\ncol for a frame laid out; group, rect, ellipse, line, text, sticky, path, image, polygon,\nicon, page), an attribute a field, and what a tag holds is inside it. A tag with an `id`\nthe design has changes that node; `<del id>`, `<move id into>`, `<copy id as>`,\n`<color name=#hex>` and `<style name …>` are the other edits.",
+          "minLength": 1,
+          "maxLength": 524288
+        },
+        "base_rev": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Refuse (`design.stale`) when a node the markup changes was changed after this rev."
+        }
+      },
+      "required": [
+        "markup"
+      ]
+    },
+    "DesignDrawOut": {
+      "type": "object",
+      "properties": {
+        "design_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "rev": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "prev_rev": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The outermost tags' nodes, in the order written."
+        },
+        "added": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Nodes added, and nodes changed."
+        },
+        "changed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "audit_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What was put right or left out on the way, each with its line."
+        }
+      },
+      "required": [
+        "design_id",
+        "rev",
+        "prev_rev",
+        "ids",
+        "added",
+        "changed"
+      ]
+    },
+    "DesignReadIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "design_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "page": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only this page and what is on it: its id, or its name when no other page has that name."
+        },
+        "nodes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Only these nodes (1 to 500 ids) and what is inside them.",
+          "minItems": 1,
+          "maxItems": 500
+        }
+      },
+      "required": [
+        "design_id"
+      ]
+    },
+    "DesignReadOut": {
+      "type": "object",
+      "properties": {
+        "design_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "title": {
+          "type": "string"
+        },
+        "rev": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "markup": {
+          "type": "string",
+          "description": "The nodes as the markup `design.draw` takes, every tag with its id."
+        },
+        "colors": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "styles": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/DesignStyle"
+          }
+        }
+      },
+      "required": [
+        "design_id",
+        "title",
+        "rev",
+        "markup"
       ]
     },
     "DesignFindIn": {

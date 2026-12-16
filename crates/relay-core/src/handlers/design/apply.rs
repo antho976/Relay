@@ -6,7 +6,7 @@ use crate::engine::{Ctx, Engine, IntoBus};
 use crate::handlers::notes::{actor_name, assert_actor_project};
 use relay_bus::design::{details, field_of, label, nearest, path_data, Conflict, ConflictReason, Node, NodeKind, NodeOp, Styles, MAX_COORD, MAX_DEPTH, MAX_DESIGN_BYTES, MAX_LENIENT_OPS, MAX_NODES, MAX_OPS, ICONS};
 use relay_bus::error::BusError;
-use relay_bus::ops::design::{Apply, ApplyOut, Reply};
+use relay_bus::ops::design::{Apply, ApplyIn, ApplyOut, Reply};
 use relay_bus::types::{Design, Id};
 use relay_bus::ErrorKind;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -1495,300 +1495,304 @@ impl Run<'_> {
 }
 
 pub(super) fn register(e: &mut Engine) {
-    e.register::<Apply>(|ctx: &mut Ctx, p| {
-        // An undo re-adds every node a delete took, one edit each, so a lenient list of the
-        // person's (an undo or a redo) may hold a whole design's worth besides a list's. An
-        // agent's lists, lenient or not, stay within MAX_OPS.
-        let (lenient, agent) = (p.lenient.unwrap_or(false), ctx.actor.is_agent());
-        let most = if lenient && !agent { MAX_LENIENT_OPS } else { MAX_OPS };
-        if p.ops.is_empty() || p.ops.len() > most {
-            return Err(BusError::invalid("design.ops", format!("give 1 to {most} edits; this list has {}", p.ops.len())));
+    e.register::<Apply>(apply);
+}
+
+/// One list of edits run against the request's transaction: `design.apply`, and what
+/// `design.draw` runs its markup as.
+pub(super) fn apply(ctx: &mut Ctx, p: ApplyIn) -> Result<ApplyOut, BusError> {
+    // An undo re-adds every node a delete took, one edit each, so a lenient list of the
+    // person's (an undo or a redo) may hold a whole design's worth besides a list's. An
+    // agent's lists, lenient or not, stay within MAX_OPS.
+    let (lenient, agent) = (p.lenient.unwrap_or(false), ctx.actor.is_agent());
+    let most = if lenient && !agent { MAX_LENIENT_OPS } else { MAX_OPS };
+    if p.ops.is_empty() || p.ops.len() > most {
+        return Err(BusError::invalid("design.ops", format!("give 1 to {most} edits; this list has {}", p.ops.len())));
+    }
+    let design = live_design(ctx.tx(), p.design_id)?;
+    assert_actor_project(ctx, design.project_id)?;
+    // An edit of many nodes is an edit a node from here on, each keeping its index as sent.
+    let mut many = super::many::expand(ctx.tx(), design.id, p.ops)?;
+    let ops = &many.ops;
+    // W5: an agent reads what changed with design.get or design.render; the person's clients
+    // keep the nodes and the undo.
+    let full = p.reply.unwrap_or(if agent { Reply::Short } else { Reply::Full }) == Reply::Full;
+    // W6: a list sent against an older rev applies on top of what changed since, unless it
+    // writes a node that changed: refused, or when lenient, that node's edits skipped.
+    let (mut rebased, mut stale) = (false, HashMap::new());
+    if let Some(base) = p.base_rev.filter(|&base| base != design.rev) {
+        if base > design.rev {
+            return Err(revs::ahead(&design, base));
         }
-        let design = live_design(ctx.tx(), p.design_id)?;
-        assert_actor_project(ctx, design.project_id)?;
-        // An edit of many nodes is an edit a node from here on, each keeping its index as sent.
-        let mut many = super::many::expand(ctx.tx(), design.id, p.ops)?;
-        let ops = &many.ops;
-        // W5: an agent reads what changed with design.get or design.render; the person's clients
-        // keep the nodes and the undo.
-        let full = p.reply.unwrap_or(if agent { Reply::Short } else { Reply::Full }) == Reply::Full;
-        // W6: a list sent against an older rev applies on top of what changed since, unless it
-        // writes a node that changed: refused, or when lenient, that node's edits skipped.
-        let (mut rebased, mut stale) = (false, HashMap::new());
-        if let Some(base) = p.base_rev.filter(|&base| base != design.rev) {
-            if base > design.rev {
-                return Err(revs::ahead(&design, base));
-            }
-            let conflicts = revs::base_conflicts(ctx.tx(), design.id, ops, base)?;
-            if !conflicts.is_empty() && !lenient {
-                return Err(revs::stale(&design, base, &conflicts));
-            }
-            rebased = conflicts.is_empty();
-            for conflict in conflicts {
-                stale.entry(conflict.id.clone()).or_insert_with(Vec::new).push(conflict);
-            }
+        let conflicts = revs::base_conflicts(ctx.tx(), design.id, ops, base)?;
+        if !conflicts.is_empty() && !lenient {
+            return Err(revs::stale(&design, base, &conflicts));
         }
-        // W7, W8: what the nodes must still hold (an undo's `expect`): refused when they do not,
-        // or when lenient, just the fields or edits that would overwrite a later change skipped.
-        if let Some(expect) = p.expect.as_deref().filter(|expect| !expect.is_empty()) {
-            let conflicts = expect::expect_conflicts(ctx.tx(), design.id, ops, expect, false)?;
-            if !conflicts.is_empty() && !lenient {
-                return Err(expect::stale(&design, &conflicts));
-            }
-            for conflict in conflicts {
-                stale.entry(conflict.id.clone()).or_insert_with(Vec::new).push(conflict);
-            }
+        rebased = conflicts.is_empty();
+        for conflict in conflicts {
+            stale.entry(conflict.id.clone()).or_insert_with(Vec::new).push(conflict);
         }
-        let by = actor_name(ctx)?;
-        let (bytes, next_node, components, fill_charts): (i64, i64, bool, String) = ctx.tx()
-            .prepare_cached("SELECT bytes, next_node, components, fill_charts FROM designs WHERE id = ?1").bus()?
-            .query_row([design.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).bus()?;
-        // A list this build cannot read is started again by the next chart that fills.
-        let fill_charts: Vec<String> = serde_json::from_str(&fill_charts).unwrap_or_default();
-        let tombstones: bool = ctx.tx().prepare_cached("SELECT EXISTS(SELECT 1 FROM design_removed WHERE design_id = ?1)").bus()?
-            .query_row([design.id], |r| r.get(0)).bus()?;
-        let assets = ctx.engine().store.design_assets_dir();
-        let mut run = Run {
-            tx: ctx.tx(),
-            design: design.id,
-            lenient,
-            agent,
-            warnings: many.warnings.clone(),
-            pages: design.pages,
-            nodes: design.nodes,
-            bytes,
-            next_node,
-            rev: design.rev + 1,
-            tombstones,
-            at: 0,
-            label: String::new(),
-            target: None,
-            touched: Vec::new(),
-            seen: HashSet::new(),
-            removed: Vec::new(),
-            ids: Vec::with_capacity(ops.len()),
-            inverse: Vec::with_capacity(ops.len()),
-            parents: HashMap::new(),
-            last_depth: None,
-            refs: Vec::new(),
-            removed_at: HashMap::new(),
-            crossed: HashMap::new(),
-            assets,
-            conflicts: stale,
-            skipped_adds: HashSet::new(),
-            skipped: Vec::new(),
-            skipped_total: 0,
-            updated: HashMap::new(),
-            moved: HashSet::new(),
-            added: HashSet::new(),
-            styles: None,
-            styles_len: 0,
-            styles_changed: false,
-            copied: BTreeMap::new(),
-            copy_ids: Vec::new(),
-            resized: Vec::new(),
-            set_here: HashSet::new(),
-            fonts: ctx.engine().renders.fonts(),
-            warned: HashSet::new(),
-            siblings: RefCell::new(HashMap::new()),
-            last_placed: RefCell::new(None),
-            has_mains: Some(components),
-            syncing: false,
-            charts: Vec::new(),
-            fill_charts,
-            fill_charts_changed: false,
-            fit_reached: Vec::new(),
-            reached: Vec::new(),
-            mains_gone: Vec::new(),
+    }
+    // W7, W8: what the nodes must still hold (an undo's `expect`): refused when they do not,
+    // or when lenient, just the fields or edits that would overwrite a later change skipped.
+    if let Some(expect) = p.expect.as_deref().filter(|expect| !expect.is_empty()) {
+        let conflicts = expect::expect_conflicts(ctx.tx(), design.id, ops, expect, false)?;
+        if !conflicts.is_empty() && !lenient {
+            return Err(expect::stale(&design, &conflicts));
+        }
+        for conflict in conflicts {
+            stale.entry(conflict.id.clone()).or_insert_with(Vec::new).push(conflict);
+        }
+    }
+    let by = actor_name(ctx)?;
+    let (bytes, next_node, components, fill_charts): (i64, i64, bool, String) = ctx.tx()
+        .prepare_cached("SELECT bytes, next_node, components, fill_charts FROM designs WHERE id = ?1").bus()?
+        .query_row([design.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).bus()?;
+    // A list this build cannot read is started again by the next chart that fills.
+    let fill_charts: Vec<String> = serde_json::from_str(&fill_charts).unwrap_or_default();
+    let tombstones: bool = ctx.tx().prepare_cached("SELECT EXISTS(SELECT 1 FROM design_removed WHERE design_id = ?1)").bus()?
+        .query_row([design.id], |r| r.get(0)).bus()?;
+    let assets = ctx.engine().store.design_assets_dir();
+    let mut run = Run {
+        tx: ctx.tx(),
+        design: design.id,
+        lenient,
+        agent,
+        warnings: many.warnings.clone(),
+        pages: design.pages,
+        nodes: design.nodes,
+        bytes,
+        next_node,
+        rev: design.rev + 1,
+        tombstones,
+        at: 0,
+        label: String::new(),
+        target: None,
+        touched: Vec::new(),
+        seen: HashSet::new(),
+        removed: Vec::new(),
+        ids: Vec::with_capacity(ops.len()),
+        inverse: Vec::with_capacity(ops.len()),
+        parents: HashMap::new(),
+        last_depth: None,
+        refs: Vec::new(),
+        removed_at: HashMap::new(),
+        crossed: HashMap::new(),
+        assets,
+        conflicts: stale,
+        skipped_adds: HashSet::new(),
+        skipped: Vec::new(),
+        skipped_total: 0,
+        updated: HashMap::new(),
+        moved: HashSet::new(),
+        added: HashSet::new(),
+        styles: None,
+        styles_len: 0,
+        styles_changed: false,
+        copied: BTreeMap::new(),
+        copy_ids: Vec::new(),
+        resized: Vec::new(),
+        set_here: HashSet::new(),
+        fonts: ctx.engine().renders.fonts(),
+        warned: HashSet::new(),
+        siblings: RefCell::new(HashMap::new()),
+        last_placed: RefCell::new(None),
+        has_mains: Some(components),
+        syncing: false,
+        charts: Vec::new(),
+        fill_charts,
+        fill_charts_changed: false,
+        fit_reached: Vec::new(),
+        reached: Vec::new(),
+        mains_gone: Vec::new(),
+    };
+    // B59: past the last edit that can make the design smaller (any but an add or a copy),
+    // the list only grows it, so one over the cap by then is refused at the edit that took
+    // it over rather than after writing the rest.
+    let grows_from = ops.iter().rposition(|op| !matches!(op, NodeOp::Add { .. } | NodeOp::Copy { .. }));
+    // Nodes an edit of many nodes picked that an earlier edit of the list deleted, by the
+    // index of that edit as sent.
+    let mut gone_before: BTreeMap<usize, usize> = BTreeMap::new();
+    for (at, op) in std::mem::take(&mut many.ops).into_iter().enumerate() {
+        let sent_at = many.origin[at];
+        if many.picked[at] && run.removed_at.contains_key(op.target()) && run.row(op.target())?.is_none() {
+            *gone_before.entry(sent_at).or_default() += 1;
+            run.ids.push(String::new());
+            continue;
+        }
+        (run.at, run.label) = (sent_at, label(sent_at, &op));
+        run.target = Some(op.target()).filter(|id| !id.is_empty()).map(str::to_string);
+        let id = match op {
+            NodeOp::Add { node, index } => run.add(node, index)?,
+            NodeOp::Update { id, set } => run.update(id, set)?,
+            NodeOp::Move { id, parent, index, keep_position } => run.move_(id, parent, index, keep_position == Some(true))?,
+            NodeOp::Delete { id } => run.delete(id)?,
+            NodeOp::Copy { id, as_id, parent, index, dx, dy, rename, instance } => run.copy(id, as_id, parent, index, dx, dy, rename, instance == Some(true))?,
+            NodeOp::Color { name, value } => run.color(name, value)?,
+            NodeOp::Style { name, set } => run.style(name, set)?,
+            NodeOp::DeleteStyle { name } => run.delete_style(name)?,
+            NodeOp::UpdateMany { .. } | NodeOp::DeleteMany { .. } => return Err(BusError::internal("an edit of many nodes reached the list unexpanded")),
         };
-        // B59: past the last edit that can make the design smaller (any but an add or a copy),
-        // the list only grows it, so one over the cap by then is refused at the edit that took
-        // it over rather than after writing the rest.
-        let grows_from = ops.iter().rposition(|op| !matches!(op, NodeOp::Add { .. } | NodeOp::Copy { .. }));
-        // Nodes an edit of many nodes picked that an earlier edit of the list deleted, by the
-        // index of that edit as sent.
-        let mut gone_before: BTreeMap<usize, usize> = BTreeMap::new();
-        for (at, op) in std::mem::take(&mut many.ops).into_iter().enumerate() {
-            let sent_at = many.origin[at];
-            if many.picked[at] && run.removed_at.contains_key(op.target()) && run.row(op.target())?.is_none() {
-                *gone_before.entry(sent_at).or_default() += 1;
-                run.ids.push(String::new());
-                continue;
-            }
-            (run.at, run.label) = (sent_at, label(sent_at, &op));
-            run.target = Some(op.target()).filter(|id| !id.is_empty()).map(str::to_string);
-            let id = match op {
-                NodeOp::Add { node, index } => run.add(node, index)?,
-                NodeOp::Update { id, set } => run.update(id, set)?,
-                NodeOp::Move { id, parent, index, keep_position } => run.move_(id, parent, index, keep_position == Some(true))?,
-                NodeOp::Delete { id } => run.delete(id)?,
-                NodeOp::Copy { id, as_id, parent, index, dx, dy, rename, instance } => run.copy(id, as_id, parent, index, dx, dy, rename, instance == Some(true))?,
-                NodeOp::Color { name, value } => run.color(name, value)?,
-                NodeOp::Style { name, set } => run.style(name, set)?,
-                NodeOp::DeleteStyle { name } => run.delete_style(name)?,
-                NodeOp::UpdateMany { .. } | NodeOp::DeleteMany { .. } => return Err(BusError::internal("an edit of many nodes reached the list unexpanded")),
-            };
-            run.ids.push(id.unwrap_or_default());
-            if run.bytes > MAX_DESIGN_BYTES && run.bytes > bytes && grows_from.is_none_or(|last| at >= last) && run.settled() {
-                return Err(run.too_large(true));
-            }
+        run.ids.push(id.unwrap_or_default());
+        if run.bytes > MAX_DESIGN_BYTES && run.bytes > bytes && grows_from.is_none_or(|last| at >= last) && run.settled() {
+            return Err(run.too_large(true));
         }
-        for (sent_at, n) in gone_before {
-            if run.warnings.len() < MAX_WARNINGS {
-                run.warnings.push(format!("ops[{sent_at}]: {n} node{} it found went with an earlier delete of this list, and {} left out",
-                    if n == 1 { "" } else { "s" }, if n == 1 { "was" } else { "were" }));
-            }
+    }
+    for (sent_at, n) in gone_before {
+        if run.warnings.len() < MAX_WARNINGS {
+            run.warnings.push(format!("ops[{sent_at}]: {n} node{} it found went with an earlier delete of this list, and {} left out",
+                if n == 1 { "" } else { "s" }, if n == 1 { "was" } else { "were" }));
         }
-        run.draw_charts()?;
-        run.sync_components()?;
-        run.follow_pins()?;
-        // A chart the layout or a pin resized is drawn at its new size, and what it holds pinned
-        // follows it.
-        run.fit_charts()?;
-        run.follow_pins()?;
-        run.draw_charts()?;
-        run.release_ends()?;
-        run.check_refs()?;
-        run.write_styles()?;
-        // B60: a design over the cap (one counted before ids were) can still be edited down; a
-        // list is refused only for growing it past the cap.
-        if run.bytes > MAX_DESIGN_BYTES && run.bytes > bytes {
-            return Err(run.too_large(false));
-        }
-        if run.skipped_total > run.skipped.len() && run.warnings.len() < MAX_WARNINGS {
-            run.warnings.push(format!("{} more edits were skipped; skipped lists the first {MAX_SKIPPED}", run.skipped_total - run.skipped.len()));
-        }
-        let skipped = std::mem::take(&mut run.skipped);
-        let prev_rev = design.rev;
-        let mut out = ApplyOut {
-            design_id: design.id,
-            rev: prev_rev,
-            prev_rev,
-            rebased,
-            ids: many.collapse(std::mem::take(&mut run.ids)),
-            matched: many.matched.clone(),
-            removed_count: 0,
-            audit_id: None,
-            skipped,
-            warnings: Vec::new(),
-            copied: std::mem::take(&mut run.copied),
-            contrast: Vec::new(),
-            design: None,
-            nodes: None,
-            removed: None,
-            inverse: None,
-            expect: None,
-            colors: None,
-            styles: None,
-            reread: false,
-        };
-        if run.inverse.is_empty() {
-            // TM-58, MODEL-SPEC §1 #20: every edit found what it sent already there, or was
-            // skipped. The design stays as it was: the same rev, no event and no undo.
-            out.warnings = std::mem::take(&mut run.warnings);
-            if full {
-                (out.design, out.nodes, out.removed, out.inverse) = (Some(design), Some(Vec::new()), Some(Vec::new()), Some(Vec::new()));
-            }
-            return Ok(out);
-        }
-        ctx.tx().prepare_cached(
-            "UPDATE designs SET rev = rev + 1, pages = ?2, nodes = ?3, bytes = ?4, next_node = ?5, updated_by = ?6, updated_at = ?7 WHERE id = ?1",
-        ).bus()?.execute(params![design.id, run.pages, run.nodes, run.bytes, run.next_node, by, ctx.now]).bus()?;
-        if !run.removed.is_empty() {
-            revs::prune(ctx.tx(), design.id, run.rev)?;
-        }
-        // Each node touched as stored now, and what it costs a full answer (B7): its body, id
-        // and parent, and the JSON around them.
-        let mut nodes = Vec::with_capacity(run.touched.len());
-        let mut nodes_len = 0;
-        for id in std::mem::take(&mut run.touched) {
-            if let Some(row) = run.row(&id)? {
-                nodes_len += row.body.len() + id.len() + row.parent.as_ref().map_or(0, String::len) + 32;
-                nodes.push(node_of(id, row.parent, &row.body)?);
-            }
-        }
-        // What is gone now: a node deleted and added back in the same list is in `nodes`.
-        let mut gone: HashSet<String> = nodes.iter().map(|n| n.id.clone()).collect();
-        let removed: Vec<String> = std::mem::take(&mut run.removed).into_iter()
-            .filter(|id| gone.insert(id.clone()))
-            .collect();
-        let inverse: Vec<NodeOp> = std::mem::take(&mut run.inverse).into_iter().rev().flatten().collect();
-        // W7: what the undo expects to find, kept with it in the audit and given to the person's
-        // clients with it.
-        let expect = expect::undo_expect(ctx.tx(), design.id, &nodes, &run.updated, &run.moved, &run.added)?;
-        let mut warnings = std::mem::take(&mut run.warnings);
-        let (pages, count) = (run.pages, run.nodes);
-        let design = Design { rev: prev_rev + 1, pages, nodes: count, updated_by: by, updated_at: ctx.now.clone(), ..design };
-        // The audit keeps the undo uncapped (payloads and results stop at 64 KiB): a big delete's
-        // would store every node it took. Past UNDO_KEPT only the caller's copy, in the answer,
-        // can undo it. The replay's own answer, which audit.undo drops, is kept short.
-        let undo = json!({"design_id": design.id, "ops": inverse, "lenient": true, "reply": "short"});
-        let kept = json!({"nodes": expect});
-        let undo_len = json_len(&undo).saturating_add(json_len(&kept));
-        if undo_len <= UNDO_KEPT {
-            ctx.set_undo("design.apply", undo, Some(kept));
-        } else if warnings.len() < MAX_WARNINGS {
-            warnings.push(format!("this change is too large for the audit log to undo (over {} KiB)", UNDO_KEPT >> 10));
-        }
-        emit_applied(ctx, &design, prev_rev, nodes.iter().map(|n| n.id.as_str()), &removed, run.styles_changed)?;
-        // The audit row this request's answer is written as, in this transaction (audit.undo's
-        // replay answers with the row of the undo itself, which it does not return).
-        out.audit_id = Some(crate::audit::next_id(ctx.tx()).bus()?);
-        (out.rev, out.removed_count) = (design.rev, removed.len() as u32);
-        if ctx.actor.is_agent() {
-            // What the change did to contrast, worked out once it has committed and the store is
-            // released: it lays the pages out twice, which the lock must not wait on.
-            let applied = check::Applied {
-                design: design.id,
-                rev: design.rev,
-                inverse: inverse.clone(),
-                touched: nodes.iter().map(|n| n.id.clone()).chain(removed.iter().cloned()).collect(),
-                restyled: run.styles_changed,
-            };
-            ctx.finish_reply(move |engine, reply| {
-                let (contrast, warning, pins) = match check::new_contrast(engine, applied) {
-                    Ok(found) => (found.contrast, found.warning, found.pins),
-                    Err(why) => (Vec::new(), Some(format!("this change's contrast could not be checked ({}); design.render checks it", why.message)), Vec::new()),
-                };
-                if !contrast.is_empty() {
-                    reply["contrast"] = json!(contrast);
-                }
-                for warning in pins.into_iter().chain(warning) {
-                    match reply.get_mut("warnings").and_then(Value::as_array_mut) {
-                        Some(list) => list.push(json!(warning)),
-                        None => reply["warnings"] = json!([warning]),
-                    }
-                }
-            });
-        }
+    }
+    run.draw_charts()?;
+    run.sync_components()?;
+    run.follow_pins()?;
+    // A chart the layout or a pin resized is drawn at its new size, and what it holds pinned
+    // follows it.
+    run.fit_charts()?;
+    run.follow_pins()?;
+    run.draw_charts()?;
+    run.release_ends()?;
+    run.check_refs()?;
+    run.write_styles()?;
+    // B60: a design over the cap (one counted before ids were) can still be edited down; a
+    // list is refused only for growing it past the cap.
+    if run.bytes > MAX_DESIGN_BYTES && run.bytes > bytes {
+        return Err(run.too_large(false));
+    }
+    if run.skipped_total > run.skipped.len() && run.warnings.len() < MAX_WARNINGS {
+        run.warnings.push(format!("{} more edits were skipped; skipped lists the first {MAX_SKIPPED}", run.skipped_total - run.skipped.len()));
+    }
+    let skipped = std::mem::take(&mut run.skipped);
+    let prev_rev = design.rev;
+    let mut out = ApplyOut {
+        design_id: design.id,
+        rev: prev_rev,
+        prev_rev,
+        rebased,
+        ids: many.collapse(std::mem::take(&mut run.ids)),
+        matched: many.matched.clone(),
+        removed_count: 0,
+        audit_id: None,
+        skipped,
+        warnings: Vec::new(),
+        copied: std::mem::take(&mut run.copied),
+        contrast: Vec::new(),
+        design: None,
+        nodes: None,
+        removed: None,
+        inverse: None,
+        expect: None,
+        colors: None,
+        styles: None,
+        reread: false,
+    };
+    if run.inverse.is_empty() {
+        // TM-58, MODEL-SPEC §1 #20: every edit found what it sent already there, or was
+        // skipped. The design stays as it was: the same rev, no event and no undo.
+        out.warnings = std::mem::take(&mut run.warnings);
         if full {
-            // B7: a full answer stays under the clients' 2 MiB line: past REPLY_BUDGET it leaves
-            // out the nodes (the client reads the design again), and past it without them the
-            // undo too, which the person is told.
-            // What every full answer carries besides: the copies, and the colours and styles
-            // when an edit changed them.
-            let styles = run.styles.as_ref().filter(|_| run.styles_changed);
-            let rest = serde_json::to_vec(&out.copied).map_or(0, |b| b.len()) + styles.and_then(|s| serde_json::to_vec(s).ok()).map_or(0, |b| b.len());
-            let removed_len = removed.iter().map(|id| id.len() + 3).sum::<usize>() + rest;
-            out.reread = nodes_len + undo_len + removed_len > REPLY_BUDGET;
-            if !out.reread {
-                out.nodes = Some(nodes);
-            }
-            if undo_len + removed_len > REPLY_BUDGET {
-                if warnings.len() < MAX_WARNINGS {
-                    warnings.push("this change is too large to undo from the board".to_string());
-                }
-            } else {
-                (out.inverse, out.expect, out.removed) = (Some(inverse), Some(expect), Some(removed));
-            }
-            out.design = Some(design);
-            if let Some(styles) = run.styles.take().filter(|_| run.styles_changed) {
-                (out.colors, out.styles) = (Some(styles.colors), Some(styles.styles));
-            }
+            (out.design, out.nodes, out.removed, out.inverse) = (Some(design), Some(Vec::new()), Some(Vec::new()), Some(Vec::new()));
         }
-        out.warnings = warnings;
-        Ok(out)
-    });
+        return Ok(out);
+    }
+    ctx.tx().prepare_cached(
+        "UPDATE designs SET rev = rev + 1, pages = ?2, nodes = ?3, bytes = ?4, next_node = ?5, updated_by = ?6, updated_at = ?7 WHERE id = ?1",
+    ).bus()?.execute(params![design.id, run.pages, run.nodes, run.bytes, run.next_node, by, ctx.now]).bus()?;
+    if !run.removed.is_empty() {
+        revs::prune(ctx.tx(), design.id, run.rev)?;
+    }
+    // Each node touched as stored now, and what it costs a full answer (B7): its body, id
+    // and parent, and the JSON around them.
+    let mut nodes = Vec::with_capacity(run.touched.len());
+    let mut nodes_len = 0;
+    for id in std::mem::take(&mut run.touched) {
+        if let Some(row) = run.row(&id)? {
+            nodes_len += row.body.len() + id.len() + row.parent.as_ref().map_or(0, String::len) + 32;
+            nodes.push(node_of(id, row.parent, &row.body)?);
+        }
+    }
+    // What is gone now: a node deleted and added back in the same list is in `nodes`.
+    let mut gone: HashSet<String> = nodes.iter().map(|n| n.id.clone()).collect();
+    let removed: Vec<String> = std::mem::take(&mut run.removed).into_iter()
+        .filter(|id| gone.insert(id.clone()))
+        .collect();
+    let inverse: Vec<NodeOp> = std::mem::take(&mut run.inverse).into_iter().rev().flatten().collect();
+    // W7: what the undo expects to find, kept with it in the audit and given to the person's
+    // clients with it.
+    let expect = expect::undo_expect(ctx.tx(), design.id, &nodes, &run.updated, &run.moved, &run.added)?;
+    let mut warnings = std::mem::take(&mut run.warnings);
+    let (pages, count) = (run.pages, run.nodes);
+    let design = Design { rev: prev_rev + 1, pages, nodes: count, updated_by: by, updated_at: ctx.now.clone(), ..design };
+    // The audit keeps the undo uncapped (payloads and results stop at 64 KiB): a big delete's
+    // would store every node it took. Past UNDO_KEPT only the caller's copy, in the answer,
+    // can undo it. The replay's own answer, which audit.undo drops, is kept short.
+    let undo = json!({"design_id": design.id, "ops": inverse, "lenient": true, "reply": "short"});
+    let kept = json!({"nodes": expect});
+    let undo_len = json_len(&undo).saturating_add(json_len(&kept));
+    if undo_len <= UNDO_KEPT {
+        ctx.set_undo("design.apply", undo, Some(kept));
+    } else if warnings.len() < MAX_WARNINGS {
+        warnings.push(format!("this change is too large for the audit log to undo (over {} KiB)", UNDO_KEPT >> 10));
+    }
+    emit_applied(ctx, &design, prev_rev, nodes.iter().map(|n| n.id.as_str()), &removed, run.styles_changed)?;
+    // The audit row this request's answer is written as, in this transaction (audit.undo's
+    // replay answers with the row of the undo itself, which it does not return).
+    out.audit_id = Some(crate::audit::next_id(ctx.tx()).bus()?);
+    (out.rev, out.removed_count) = (design.rev, removed.len() as u32);
+    if ctx.actor.is_agent() {
+        // What the change did to contrast, worked out once it has committed and the store is
+        // released: it lays the pages out twice, which the lock must not wait on.
+        let applied = check::Applied {
+            design: design.id,
+            rev: design.rev,
+            inverse: inverse.clone(),
+            touched: nodes.iter().map(|n| n.id.clone()).chain(removed.iter().cloned()).collect(),
+            restyled: run.styles_changed,
+        };
+        ctx.finish_reply(move |engine, reply| {
+            let (contrast, warning, pins) = match check::new_contrast(engine, applied) {
+                Ok(found) => (found.contrast, found.warning, found.pins),
+                Err(why) => (Vec::new(), Some(format!("this change's contrast could not be checked ({}); design.render checks it", why.message)), Vec::new()),
+            };
+            if !contrast.is_empty() {
+                reply["contrast"] = json!(contrast);
+            }
+            for warning in pins.into_iter().chain(warning) {
+                match reply.get_mut("warnings").and_then(Value::as_array_mut) {
+                    Some(list) => list.push(json!(warning)),
+                    None => reply["warnings"] = json!([warning]),
+                }
+            }
+        });
+    }
+    if full {
+        // B7: a full answer stays under the clients' 2 MiB line: past REPLY_BUDGET it leaves
+        // out the nodes (the client reads the design again), and past it without them the
+        // undo too, which the person is told.
+        // What every full answer carries besides: the copies, and the colours and styles
+        // when an edit changed them.
+        let styles = run.styles.as_ref().filter(|_| run.styles_changed);
+        let rest = serde_json::to_vec(&out.copied).map_or(0, |b| b.len()) + styles.and_then(|s| serde_json::to_vec(s).ok()).map_or(0, |b| b.len());
+        let removed_len = removed.iter().map(|id| id.len() + 3).sum::<usize>() + rest;
+        out.reread = nodes_len + undo_len + removed_len > REPLY_BUDGET;
+        if !out.reread {
+            out.nodes = Some(nodes);
+        }
+        if undo_len + removed_len > REPLY_BUDGET {
+            if warnings.len() < MAX_WARNINGS {
+                warnings.push("this change is too large to undo from the board".to_string());
+            }
+        } else {
+            (out.inverse, out.expect, out.removed) = (Some(inverse), Some(expect), Some(removed));
+        }
+        out.design = Some(design);
+        if let Some(styles) = run.styles.take().filter(|_| run.styles_changed) {
+            (out.colors, out.styles) = (Some(styles.colors), Some(styles.styles));
+        }
+    }
+    out.warnings = warnings;
+    Ok(out)
 }
 
 #[cfg(test)]

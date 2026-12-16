@@ -7,7 +7,7 @@
 
 use super::revs::removed_rev;
 use super::{get_design, kind_of};
-use crate::engine::{Engine, IntoBus};
+use crate::engine::{Engine, IntoBus, Unlocked};
 use crate::handlers::notes::check_project;
 use relay_bus::design::{nearest, Node, NodeKind, Styles, SINCE_WINDOW};
 use relay_bus::error::BusError;
@@ -341,58 +341,61 @@ fn unknown_nodes(conn: &rusqlite::Connection, design: Id, unknown: &[&str], ids:
 }
 
 pub(super) fn register(e: &mut Engine) {
-    // Only copying the rows out holds the store; ordering and parsing them runs after.
-    e.register_unlocked::<Get>(|ctx, p| {
-        let pages_only = check_pages_only(&p)?;
-        check_reach(&p)?;
-        let cut = p.page.is_some() || p.nodes.is_some();
-        let (session_id, agent) = (ctx.actor_session_id(), ctx.actor.is_agent());
-        let (design, rows, removed, styles) = ctx.read(|conn| {
-            let design = get_design(conn, p.design_id)?;
-            check_project(conn, design.project_id, session_id, agent)?;
-            // Its colours and styles, copied out as text and parsed once the store is free.
-            let (styles, tracked_from): (String, i64) = conn.prepare_cached("SELECT styles, tracked_from FROM designs WHERE id = ?1").bus()?
-                .query_row([design.id], |r| Ok((r.get(0)?, r.get(1)?))).bus()?;
-            let Some(since) = p.since_rev else {
-                let mut stmt = conn.prepare_cached(if pages_only { PAGE_ROWS } else { ROWS }).bus()?;
-                let rows = stmt.query_map([design.id], |r| Ok(Raw {
-                    id: r.get(0)?, parent: r.get(1)?, ord: r.get(2)?, known: true, changed: true, body: Some(r.get(3)?),
-                })).bus()?.collect::<rusqlite::Result<Vec<_>>>().bus()?;
-                return Ok((design, rows, None, styles));
-            };
-            check_since(&design, tracked_from, since)?;
-            let rows = conn.prepare_cached(DELTA_ROWS).bus()?
-                .query_map(params![design.id, since, cut], |r| Ok(Raw {
-                    id: r.get(0)?, parent: r.get(1)?, ord: r.get(2)?, known: known_kind(r, 3)?, changed: r.get(4)?, body: r.get(5)?,
-                })).bus()?.collect::<rusqlite::Result<Vec<_>>>().bus()?;
-            let removed: Vec<String> = conn.prepare_cached(REMOVED).bus()?
-                .query_map(params![design.id, since], |r| r.get(0)).bus()?.collect::<rusqlite::Result<_>>().bus()?;
-            Ok((design, rows, Some(removed), styles))
-        })?;
-        if let Some(named) = &p.nodes {
-            // A node named that went since a `since_rev` is in `removed`: that is the answer.
-            let have: HashSet<&str> = rows.iter().map(|r| r.id.as_str()).chain(removed.iter().flatten().map(String::as_str)).collect();
-            let unknown: Vec<&str> = named.iter().map(String::as_str).filter(|id| !have.contains(id)).collect();
-            if !unknown.is_empty() {
-                let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
-                return Err(ctx.read(|conn| unknown_nodes(conn, design.id, &unknown, &ids))?);
-            }
-        }
-        let scope = Scope {
-            page: p.page.as_deref(),
-            named: p.nodes.as_ref().map(|named| named.iter().map(String::as_str).collect()),
-            delta: p.since_rev.is_some(),
+    e.register_unlocked::<Get>(get);
+}
+
+/// `design.get`, and the nodes `design.read` writes as markup. Only copying the rows out holds
+/// the store; ordering and parsing them runs after.
+pub(super) fn get(ctx: &mut Unlocked, p: GetIn) -> Result<GetOut, BusError> {
+    let pages_only = check_pages_only(&p)?;
+    check_reach(&p)?;
+    let cut = p.page.is_some() || p.nodes.is_some();
+    let (session_id, agent) = (ctx.actor_session_id(), ctx.actor.is_agent());
+    let (design, rows, removed, styles) = ctx.read(|conn| {
+        let design = get_design(conn, p.design_id)?;
+        check_project(conn, design.project_id, session_id, agent)?;
+        // Its colours and styles, copied out as text and parsed once the store is free.
+        let (styles, tracked_from): (String, i64) = conn.prepare_cached("SELECT styles, tracked_from FROM designs WHERE id = ?1").bus()?
+            .query_row([design.id], |r| Ok((r.get(0)?, r.get(1)?))).bus()?;
+        let Some(since) = p.since_rev else {
+            let mut stmt = conn.prepare_cached(if pages_only { PAGE_ROWS } else { ROWS }).bus()?;
+            let rows = stmt.query_map([design.id], |r| Ok(Raw {
+                id: r.get(0)?, parent: r.get(1)?, ord: r.get(2)?, known: true, changed: true, body: Some(r.get(3)?),
+            })).bus()?.collect::<rusqlite::Result<Vec<_>>>().bus()?;
+            return Ok((design, rows, None, styles));
         };
-        let read = ordered(design.id, rows, &scope)?;
-        let indexes = scope.delta.then_some(read.indexes);
-        let assets_dir = ctx.engine().store.design_assets_dir().display().to_string();
-        let Styles { colors, styles } = serde_json::from_str(&styles)
-            .map_err(|why| BusError::internal(format!("design {}: its colours and styles do not read: {why}", design.id)))?;
-        // Where each picture it shows came from, read from the files beside them, unlocked.
-        let pictures = read.nodes.iter().filter(|n| n.kind == NodeKind::Image).filter_map(|n| n.src.as_deref());
-        let credits = crate::pictures::credits_for(&ctx.engine().store.design_assets_dir(), pictures);
-        Ok(GetOut { design, nodes: read.nodes, assets_dir, removed, indexes, left: read.left, colors, styles, credits })
-    });
+        check_since(&design, tracked_from, since)?;
+        let rows = conn.prepare_cached(DELTA_ROWS).bus()?
+            .query_map(params![design.id, since, cut], |r| Ok(Raw {
+                id: r.get(0)?, parent: r.get(1)?, ord: r.get(2)?, known: known_kind(r, 3)?, changed: r.get(4)?, body: r.get(5)?,
+            })).bus()?.collect::<rusqlite::Result<Vec<_>>>().bus()?;
+        let removed: Vec<String> = conn.prepare_cached(REMOVED).bus()?
+            .query_map(params![design.id, since], |r| r.get(0)).bus()?.collect::<rusqlite::Result<_>>().bus()?;
+        Ok((design, rows, Some(removed), styles))
+    })?;
+    if let Some(named) = &p.nodes {
+        // A node named that went since a `since_rev` is in `removed`: that is the answer.
+        let have: HashSet<&str> = rows.iter().map(|r| r.id.as_str()).chain(removed.iter().flatten().map(String::as_str)).collect();
+        let unknown: Vec<&str> = named.iter().map(String::as_str).filter(|id| !have.contains(id)).collect();
+        if !unknown.is_empty() {
+            let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+            return Err(ctx.read(|conn| unknown_nodes(conn, design.id, &unknown, &ids))?);
+        }
+    }
+    let scope = Scope {
+        page: p.page.as_deref(),
+        named: p.nodes.as_ref().map(|named| named.iter().map(String::as_str).collect()),
+        delta: p.since_rev.is_some(),
+    };
+    let read = ordered(design.id, rows, &scope)?;
+    let indexes = scope.delta.then_some(read.indexes);
+    let assets_dir = ctx.engine().store.design_assets_dir().display().to_string();
+    let Styles { colors, styles } = serde_json::from_str(&styles)
+        .map_err(|why| BusError::internal(format!("design {}: its colours and styles do not read: {why}", design.id)))?;
+    // Where each picture it shows came from, read from the files beside them, unlocked.
+    let pictures = read.nodes.iter().filter(|n| n.kind == NodeKind::Image).filter_map(|n| n.src.as_deref());
+    let credits = crate::pictures::credits_for(&ctx.engine().store.design_assets_dir(), pictures);
+    Ok(GetOut { design, nodes: read.nodes, assets_dir, removed, indexes, left: read.left, colors, styles, credits })
 }
 
 #[cfg(test)]

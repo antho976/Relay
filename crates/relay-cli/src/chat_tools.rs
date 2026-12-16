@@ -14,8 +14,13 @@
 
 use serde_json::{Map, Value, json};
 
-/// Ops a chat is offered as they are, each when its plugin is on for the project.
-pub const PLUGIN_OPS: &[&str] = &["design.*", "video.*"];
+/// Ops a chat is offered as they are, each when its plugin is on for the project. Of Design's,
+/// the few a drawing takes (V5.md): the markup way in and out, finding, looking, and pictures.
+/// The others stay a shell command away, design.apply's edit lists among them.
+pub const PLUGIN_OPS: &[&str] = &[
+    "design.draw", "design.read", "design.find", "design.render", "design.list", "design.asset.add", "design.icon.list", "design.picture.search", "design.picture.add",
+    "video.*",
+];
 
 /// What a call of one of the tools asks the bus for.
 #[derive(Debug, PartialEq)]
