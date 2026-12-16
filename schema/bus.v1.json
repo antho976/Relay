@@ -15811,6 +15811,15 @@
             "null"
           ],
           "description": "The shell's working directory, absolute, with `command`: where its relative paths lead."
+        },
+        "waits_s": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The caller keeps the call waiting this many seconds for the person's answer to a hold\nand sends the same gate again itself (a chat's hook does). An answer given in that time\nis not also sent to the session as mail, which would have it run the call twice."
         }
       },
       "required": [

@@ -693,7 +693,9 @@ callers of it wherever the provider lets us:
   `Write`/`Edit`/`MultiEdit`/`Bash`; its thin CLI adapter translates the hook's stdin into
   `guardrail.gate` and exits 2 on hold/refusal or infrastructure failure, including a gate that
   has not answered within 20 s: the provider kills a hook at 30 s and then runs the tool
-  unchecked (D163). A `Bash` call meets the `exec` gate and then one `write` gate per file the
+  unchecked (D163). In a chat (`RELAY_HOLD_WAIT`, docs/engine/CHAT.md) a hold is not an exit
+  yet: the hook waits up to an hour for `guardrail.resolved`, sends the gate again on a yes
+  and tells Claude Code the call is allowed, and the hook's timeout is an hour and a minute. A `Bash` call meets the `exec` gate and then one `write` gate per file the
   command visibly writes — redirections, `tee`, `sed -i`, `truncate`, `rm`, `cp`/`mv` and the
   like, inside `sh -c` too — with an overwrite or delete carrying the line count it removes.
   Targets built from variables or globs, and files a program opens by itself, are not seen
@@ -1020,7 +1022,7 @@ Provider-neutral Markdown; the same for both providers.
 
 | op | attrs | payload → result |
 |---|---|---|
-| `guardrail.gate` | mutation · always · session · agent | `{ session, kind: "write"\|"commit"\|"exec", path?, new_text?, diff?, command?, cwd? }` → `{ verdict: "allow" }` — the enforcement door (§9.3); may create a hold. Refuse and hold arrive as typed `refused` / `held` errors, never as a verdict |
+| `guardrail.gate` | mutation · always · session · agent | `{ session, kind: "write"\|"commit"\|"exec", path?, new_text?, diff?, command?, cwd?, waits_s? }` → `{ verdict: "allow" }` — the enforcement door (§9.3); may create a hold, announced as `guardrail.held {hold_id, session, policy, message}`. `waits_s`: the caller keeps the call waiting that long for the person's answer and sends the same gate again itself (a chat's hook), so an answer given in that time is not also mailed to the session. Refuse and hold arrive as typed `refused` / `held` errors, never as a verdict |
 | `guardrail.holds.list` | query | `{ project_id?, session?, open_only? = true, limit? (200, ≤1000) }` → `{ holds: Hold[] }` — newest first; a string over 64 KiB in `details` is cut to its first 4 KiB. An agent sees its own project's only (another `project_id` is `actor.scope`) |
 | `guardrail.hold.get` | query · user | `{ hold_id, full? }` → `{ hold, request, elided? }` — the frozen action without its auth; unless `full`, each string over 64 KiB in `request.payload` or `hold.details` is cut to its first 4 KiB and its JSON pointer listed in `elided`. `guardrail.confirm` replays the stored action whole |
 | `guardrail.confirm` | mutation · always · user | `{ hold_id, scope? }` → `{ hold: Hold, outcome: Response }` (§9.4); for an exception request `scope` is `once`\|`session` and nothing is replayed (§9.5) |

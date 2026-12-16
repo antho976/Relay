@@ -981,7 +981,8 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
     let writes = crate::hooks::writes();
     crate::hooks::install_git(&project_path, &cwd, &row.session.name, instance, &relay_bin).bus()?;
     if row.session.provider == Provider::Claude {
-        crate::hooks::install_claude(&cwd, instance, &relay_bin).bus()?;
+        // A chat's hook keeps a held call waiting for the person; a terminal's blocks at once.
+        crate::hooks::install_claude_for(&cwd, instance, &relay_bin, if told.is_some() { crate::hooks::HOLD_WAIT_S } else { 0 }).bus()?;
         crate::hooks::add_claude_mcp_servers(&cwd, &plugin_servers).bus()?;
         // The key itself is the key proxy's (docs/KEY-PROXY.md); without its pass token, or with
         // the proxy down, Claude could only fail. A loopback connect answers at once either way,
@@ -1115,7 +1116,10 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
     }
     // A chat's temporary files are its own folder's, on disk, and its Relay tools the few a chat
     // works with (`relay mcp`, the chat style): both reach what the agent starts.
-    let chat_env = chat_tmp.iter().flat_map(|tmp| [("TMPDIR".to_string(), tmp.display().to_string()), ("RELAY_MCP_STYLE".to_string(), "chat".to_string())]);
+    let chat_env = chat_tmp.iter().flat_map(|tmp| [
+        ("TMPDIR".to_string(), tmp.display().to_string()), ("RELAY_MCP_STYLE".to_string(), "chat".to_string()),
+        ("RELAY_HOLD_WAIT".to_string(), crate::hooks::HOLD_WAIT_S.to_string()),
+    ]);
     let spec = SpawnSpec {
         cmd: cmd.display().to_string(),
         args,

@@ -402,7 +402,7 @@ pub(crate) fn plugin_gate(tool: &str, file: Option<&Path>, writes: &[&Path]) -> 
     let outcome = std::thread::scope(|scope| {
         scope.spawn(|| {
             tokio::runtime::Builder::new_current_thread().enable_all().build()?
-                .block_on(crate::first_refusal(connect(instance), actor, token, payloads, crate::GATE_DEADLINE))
+                .block_on(crate::first_refusal(connect(instance), actor, token, payloads, crate::GATE_DEADLINE, None, &mut false))
         }).join()
     }).map_err(|_| anyhow::anyhow!("the guardrail check panicked"))?;
     match outcome {

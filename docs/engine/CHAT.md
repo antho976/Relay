@@ -62,6 +62,15 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
 - **Relay's tools are not asked about.** A chat asks the person before a call its settings do
   not allow; `mcp__relay` is allowed in the launch's settings, since the engine decides each of
   those calls as it always did.
+- **A call a guardrail holds waits for the person.** In a terminal the hook blocks the call
+  and the agent is mailed the answer to try again. In a chat the hold is a card (`ask`, source
+  `guardrail`, id `hold-<id>`, tied to the call that waits, so the chat reads "Waiting for
+  you"), and the hook keeps the call waiting up to an hour (`RELAY_HOLD_WAIT`, with a hook
+  timeout to match): on a yes it sends the same gate again, which the yes lets through once,
+  and tells Claude Code the person allowed the call, so it does not ask a second time; on a no
+  the call is blocked in those words. No mail either way while the call waits
+  (`guardrail.gate {waits_s}`). After the hour it is blocked as in a terminal, and the card
+  stays to be answered.
 - **Its temporary files have a folder**: `TMPDIR` is `/var/tmp/relay-<uid>/<instance>/<session>`,
   on disk, since `/tmp` is memory and agents filled it. Claude Code's own scratch space lands
   there too. It is a write root, and the disk sweep removes it once the session is closed.
@@ -82,7 +91,9 @@ says one was written. Kept in the main store (`chat_plans`), since claims are.
 
 Tried on Claude Code 2.1.x with its smallest model, in a throwaway engine: asked to plan a step
 and see who else is there, it found both tools by name, wrote the plan, read the answer, and
-marked the step done unasked.
+marked the step done unasked. Asked to empty a 300-line file with a shell command, its call
+waited on one card; Allow once in the window ran it with no second ask, and Deny on the next
+had it say the person declined and stop there.
 
 ## Events
 
@@ -168,8 +179,6 @@ before they are parsed.
 - `data` and `show`, the last two of v5's always-there tools, come with the steps that make
   them work (questions about data, and the panel opening on what an agent points at).
 - A message to an idle chat (`message`) is mail it reads on its next turn; it does not start one.
-- The pre-tool hook still gives up after 20 s and blocks. Holding a call until the person answers
-  belongs with what agents get (step 4).
 - An idle agent is never closed for being idle: doing so would end commands it left running.
 - Local models (step 6) will write the same events; nothing here is Claude's except `Reader` and
   the arguments.

@@ -34,7 +34,7 @@ def say(line):
 def done(ok):
     say(json.dumps({"type": "result", "subtype": "success" if ok else "error_during_execution", "is_error": not ok, "duration_ms": 5, "num_turns": 1}))
 keep("args.log", sys.argv[1:])
-keep("env.log", {name: os.environ.get(name) for name in ("TMPDIR", "RELAY_MCP_STYLE")})
+keep("env.log", {name: os.environ.get(name) for name in ("TMPDIR", "RELAY_MCP_STYLE", "RELAY_HOLD_WAIT")})
 while True:
     raw = sys.stdin.readline()
     if not raw:
@@ -351,6 +351,10 @@ fn a_chats_agent_is_told_the_short_text_and_keeps_a_plan_and_a_folder_for_what_i
     let tmp = PathBuf::from(env["TMPDIR"].as_str().unwrap());
     assert!(tmp.ends_with(format!("chat-tmp/{}", f.name)) && tmp.is_dir(), "{tmp:?}");
     assert_eq!(env["RELAY_MCP_STYLE"], "chat");
+    // Its hook keeps a held call waiting for the person, and Claude Code leaves it the time.
+    assert_eq!(env["RELAY_HOLD_WAIT"], "3600");
+    let hooks: Value = serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(f.session()["worktree"].as_str().unwrap()).join(".claude/settings.local.json")).unwrap()).unwrap();
+    assert_eq!(hooks["hooks"]["PreToolUse"].as_array().unwrap().last().unwrap()["hooks"][0]["timeout"], 3660, "{hooks}");
     // Relay's own tools are not asked about call by call: the engine decides each.
     let args = f.kept("args.log").remove(0);
     let settings = args.as_array().unwrap().iter().skip_while(|arg| *arg != "--settings").nth(1).and_then(Value::as_str).unwrap().to_string();
@@ -394,4 +398,50 @@ fn a_chats_agent_is_told_the_short_text_and_keeps_a_plan_and_a_folder_for_what_i
     ok(&f.engine, "session.close", json!({"session": f.name, "remove_worktree": false}));
     let swept = relay_core::disk_sweep::run(&f.engine).unwrap();
     assert!(!tmp.exists() && other.is_dir() && swept.scratch.contains(&tmp), "{swept:?}");
+}
+
+/// A call a guardrail holds for the person's yes is a card in the chat it was made from, and
+/// the answer closes it. While the caller still waits on the hold it sends the gate again
+/// itself, so the session is not also told by mail to retry.
+#[test]
+fn a_held_call_is_asked_in_its_chat_and_answered_without_mail_while_it_waits() {
+    let mut f = fixture();
+    f.write("hello");
+    f.wait_state("idle");
+    let worktree = std::path::PathBuf::from(f.session()["worktree"].as_str().unwrap());
+    std::fs::write(worktree.join("big.txt"), (0..300).map(|line| format!("line-{line}\n")).collect::<String>()).unwrap();
+    let (engine, name) = (f.engine.clone(), f.name.clone());
+    let agent = Actor::agent(&name);
+    let gate = |waits: Option<u32>| {
+        let mut payload = json!({"session": name, "kind": "write", "path": "big.txt", "new_text": "short\n"});
+        if let Some(waits) = waits {
+            payload["waits_s"] = json!(waits);
+        }
+        call_as(&engine, agent.clone(), "guardrail.gate", payload)
+    };
+    let mail = || ok(&engine, "mailbox.list", json!({"project_id": 1, "session": name}))["messages"].as_array().unwrap().len();
+
+    // Held, and waited on: the card, the yes, the same gate again, and no mail.
+    let held = gate(Some(3600));
+    let hold = held.error.as_ref().unwrap().confirm.as_ref().expect("a rewrite this size is held").payload["hold_id"].as_i64().unwrap();
+    let ask = format!("hold-{hold}");
+    f.wait_for("the held call asked in the chat", |event| matches!(event, Event::Ask { id, source, tool, .. } if *id == ask && source == "guardrail" && tool.as_deref() == Some("Write")));
+    assert_eq!(f.state(), "idle");
+    let before = mail();
+    ok(&f.engine, "guardrail.confirm", json!({"hold_id": hold}));
+    f.wait_for("the answer", |event| matches!(event, Event::Answered { id, allow: true, .. } if *id == ask));
+    assert_eq!(mail(), before, "the caller waits: it is not also told by mail");
+    assert!(gate(Some(3600)).ok, "the person's yes lets the same gate through once");
+
+    // A no, to a caller that waits: closed in the chat, and again no mail.
+    let hold = gate(Some(3600)).error.unwrap().confirm.unwrap().payload["hold_id"].as_i64().unwrap();
+    ok(&f.engine, "guardrail.reject", json!({"hold_id": hold, "reason": "keep it"}));
+    let ask = format!("hold-{hold}");
+    f.wait_for("the no", |event| matches!(event, Event::Answered { id, allow: false, .. } if *id == ask));
+    assert_eq!(mail(), before);
+
+    // A caller that does not wait is told by mail, as a terminal's agent always was.
+    let hold = gate(None).error.unwrap().confirm.unwrap().payload["hold_id"].as_i64().unwrap();
+    ok(&f.engine, "guardrail.confirm", json!({"hold_id": hold}));
+    assert_eq!(mail(), before + 1);
 }

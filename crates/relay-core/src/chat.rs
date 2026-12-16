@@ -946,8 +946,11 @@ pub(crate) fn shutdown(engine: &Engine) {
 }
 
 /// Mirror the guardrail's asks into the chats they were made from: an agent that asks Relay for
-/// an exception (`guardrail.request`) shows a card in its chat, and the person's answer
-/// (`guardrail.confirm`, `guardrail.reject`) closes it. One watcher per engine, gone with it.
+/// an exception (`guardrail.request`), or whose call a guardrail holds for the person's yes
+/// (`guardrail.held`), shows a card in its chat, and the person's answer (`guardrail.confirm`,
+/// `guardrail.reject`) closes it. An exception's ask is `guardrail-<id>`, a held call's
+/// `hold-<id>`: only the first can be allowed for longer than once. One watcher per engine,
+/// gone with it.
 fn watch_guardrails(engine: &Arc<Engine>) {
     if engine.chats.watching.set(()).is_err() {
         return;
@@ -960,14 +963,43 @@ fn watch_guardrails(engine: &Arc<Engine>) {
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
             Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
         };
+        let held = matches!(event.ev.as_str(), "guardrail.held" | "guardrail.resolved");
         let request = match event.ev.as_str() {
             "guardrail.requested" | crate::guardrail::grants::RESOLVED_EVENT => event.payload["request_id"].as_i64(),
+            "guardrail.held" | "guardrail.resolved" => event.payload["hold_id"].as_i64(),
             _ => None,
         };
         let (Some(request), Some(engine)) = (request, weak.upgrade()) else { continue };
-        let ask = format!("guardrail-{request}");
+        let ask = format!("{}-{request}", if held { "hold" } else { "guardrail" });
         let p = &event.payload;
-        if event.ev == "guardrail.requested" {
+        if event.ev == "guardrail.held" {
+            // An exception asked for is announced as a hold too; its card is the request's.
+            if p["policy"] == crate::guardrail::grants::POLICY {
+                continue;
+            }
+            let Some(agent) = p["session"].as_str().and_then(|name| lock(&engine.chats.live).values().find(|a| a.name == name).cloned()) else { continue };
+            // What was held, as the hold keeps it: a command, or a write to a file. Tied to
+            // the call that waits on it, so the chat reads as waiting for the person and the
+            // card as the agent's own asks do.
+            let gate = {
+                let conn = engine.store.lock();
+                crate::guardrail::frozen_envelope(&conn, request, false).map(|(frozen, _)| frozen.payload).unwrap_or_default()
+            };
+            let (call, tool, input) = match held_call(&engine, agent.session_id, &gate) {
+                Some((call, tool, input)) => (Some(call), tool, input),
+                None => match gate["command"].as_str() {
+                    Some(command) => (None, "Bash".to_string(), json!({"command": command})),
+                    None => (None, "Write".to_string(), json!({"file_path": gate["path"]})),
+                },
+            };
+            if with_db(&engine, |db| db.ask(agent.session_id, &ask, "guardrail")).unwrap_or(false) {
+                record(&engine, agent.session_id, &agent.name, &Event::Ask {
+                    id: ask, source: "guardrail".into(), tool: Some(tool), call, title: String::new(), input,
+                    reason: p["message"].as_str().map(str::to_string),
+                });
+                emit_changed(&engine, agent.session_id);
+            }
+        } else if event.ev == "guardrail.requested" {
             let Some(agent) = p["session"].as_str().and_then(|name| lock(&engine.chats.live).values().find(|a| a.name == name).cloned()) else { continue };
             if with_db(&engine, |db| db.ask(agent.session_id, &ask, "guardrail")).unwrap_or(false) {
                 record(&engine, agent.session_id, &agent.name, &Event::Ask {
@@ -985,6 +1017,26 @@ fn watch_guardrails(engine: &Arc<Engine>) {
             }
         }
     });
+}
+
+/// The call a hold keeps waiting, among the chat's newest events: its id, tool and input. The
+/// newest call with no output yet that does what was held: a write to that file by a tool
+/// that writes, or else a command, since a command's writes are held too.
+fn held_call(engine: &Engine, session_id: Id, gate: &Value) -> Option<(String, String, Value)> {
+    let page = with_db(engine, |db| db.page(session_id, None, None, 256 * 1024)).ok()?;
+    let done: std::collections::HashSet<&str> = page.events.iter().filter(|e| e.event["t"] == "output").filter_map(|e| e.event["id"].as_str()).collect();
+    let waiting = |fits: &dyn Fn(&str, &Value) -> bool| page.events.iter().rev().find_map(|e| {
+        let (id, name) = (e.event["id"].as_str()?, e.event["name"].as_str()?);
+        (e.event["t"] == "call" && !done.contains(id) && fits(name, &e.event["input"])).then(|| (id.to_string(), name.to_string(), e.event["input"].clone()))
+    });
+    let command = |name: &str, _: &Value| name == "Bash";
+    match gate["path"].as_str() {
+        Some(path) => waiting(&|name, input| {
+            matches!(name, "Write" | "Edit" | "MultiEdit" | "NotebookEdit")
+                && input["file_path"].as_str().or(input["notebook_path"].as_str()).is_some_and(|file| file.ends_with(path))
+        }).or_else(|| waiting(&command)),
+        None => waiting(&command),
+    }
 }
 
 /// Read into the chat what its session's provider log holds and the chat does not: all of it

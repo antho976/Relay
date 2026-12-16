@@ -13,6 +13,10 @@ payload!(#[schemars(rename = "GuardrailGateIn")] GateIn {
     pub diff: Option<String>, pub command: Option<String>,
     /// The shell's working directory, absolute, with `command`: where its relative paths lead.
     pub cwd: Option<String>,
+    /// The caller keeps the call waiting this many seconds for the person's answer to a hold
+    /// and sends the same gate again itself (a chat's hook does). An answer given in that time
+    /// is not also sent to the session as mail, which would have it run the call twice.
+    pub waits_s: Option<u32>,
 });
 result!(#[schemars(rename = "GuardrailGateOut")] GateOut {
     /// Always `allow`. A refusal arrives as a typed `refused` error and a hold as a typed `held`

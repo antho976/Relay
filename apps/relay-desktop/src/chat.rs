@@ -226,9 +226,12 @@ impl Pane {
     }
 
     /// Yes or no to an ask. What Claude asked is the chat's to answer; an exception an agent
-    /// asked Relay for is a guardrail's, and its yes can last the chat (`lasting`).
+    /// asked Relay for is a guardrail's, and its yes can last the chat (`lasting`); a call a
+    /// guardrail holds is a guardrail's too, and its yes is for that call alone.
     fn answer(&mut self, ask: &str, allow: bool, lasting: bool, cx: &mut Context<Self>) {
-        match ask.strip_prefix("guardrail-").and_then(|id| id.parse::<i64>().ok()) {
+        let held = ask.strip_prefix("hold-").and_then(|id| id.parse::<i64>().ok());
+        match held.or_else(|| ask.strip_prefix("guardrail-").and_then(|id| id.parse::<i64>().ok())) {
+            Some(hold) if allow && held.is_some() => self.call("guardrail.confirm", json!({"hold_id": hold}), cx),
             Some(hold) if allow => self.call("guardrail.confirm", json!({"hold_id": hold, "scope": if lasting { "session" } else { "once" }}), cx),
             Some(hold) => self.call("guardrail.reject", json!({"hold_id": hold, "reason": "Denied from the chat"}), cx),
             None => self.call("chat.answer", json!({"session": self.view.session, "ask": ask, "allow": allow}), cx),

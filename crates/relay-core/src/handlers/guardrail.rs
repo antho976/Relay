@@ -720,7 +720,7 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
             )?;
             error = error.with_confirm("guardrail.confirm", json!({"hold_id": hold_id}));
             ctx.commit_error(Some(hold_id));
-            ctx.emit("guardrail.held", json!({"hold_id": hold_id, "session": payload.session, "policy": policy}));
+            ctx.emit("guardrail.held", json!({"hold_id": hold_id, "session": payload.session, "policy": policy, "message": error.message}));
             ctx.emit("notify.new", json!({"category": "guardrail", "project_id": project_id, "hold_id": hold_id}));
             Err(error)
         }
@@ -815,7 +815,7 @@ fn confirm(
             error = error.with_confirm("guardrail.confirm", json!({"hold_id": next_id}));
             // A new hold, as gate() would have made it: every surface that follows holds and
             // the notification centre hear of it (RA-380).
-            ctx.emit("guardrail.held", json!({"hold_id": next_id, "session": gate_payload.session, "policy": policy}));
+            ctx.emit("guardrail.held", json!({"hold_id": next_id, "session": gate_payload.session, "policy": policy, "message": error.message}));
             ctx.emit("notify.new", json!({"category": "guardrail", "project_id": session.session.project_id, "hold_id": next_id}));
             Response::err(ctx.req_id, error)
         }
@@ -837,7 +837,9 @@ fn confirm(
     ctx.set_session(session.session.id);
     ctx.audit_as(frozen.op, hold.actor.clone());
     ctx.emit("guardrail.resolved", json!({"hold_id": hold.id, "state": "confirmed", "by": ctx.actor.to_string()}));
-    if let (Some(project_id), Some(session)) = (hold.project_id, hold.session.as_deref()) {
+    // A caller that still waits on this hold sends the gate again itself: no mail to say so.
+    let told = (!still_waited(&gate_payload, &hold.created_at, &ctx.now)).then_some(()).and(hold.session.as_deref());
+    if let (Some(project_id), Some(session)) = (hold.project_id, told) {
         let text = if allowed {
             format!("Guardrail hold {} was confirmed by {}. Retry the identical action once and it will go through; anything different is checked afresh.", hold.id, ctx.actor)
         } else {
@@ -852,6 +854,13 @@ fn confirm(
         }
     }
     Ok(ConfirmOut { hold: resolved, outcome })
+}
+
+/// True while the caller that made a gate hold still keeps its call waiting for the answer
+/// (`GateIn::waits_s`): the hold is younger than the wait it said.
+fn still_waited(gate: &GateIn, held_at: &str, now: &str) -> bool {
+    let (Some(waits), Ok(held_at), Ok(now)) = (gate.waits_s, held_at.parse::<jiff::Timestamp>(), now.parse::<jiff::Timestamp>()) else { return false };
+    now.as_second() - held_at.as_second() < i64::from(waits)
 }
 
 /// What a confirmed gate hold lets through: the same policy held for the same action — same
@@ -995,7 +1004,11 @@ fn reject(ctx: &mut Ctx, payload: RejectIn) -> Result<RejectOut, BusError> {
     }
     let is_request = hold.op == grants::OP;
     let reason = payload.reason.as_deref().unwrap_or("no reason provided");
-    if let (Some(project_id), Some(session)) = (hold.project_id, hold.session.as_deref()) {
+    // A caller that still waits on a gate hold is told no by the call itself.
+    let waited = hold.op == "guardrail.gate" && guardrail::frozen_envelope(ctx.tx(), hold.id, false).ok()
+        .and_then(|(frozen, _)| serde_json::from_value::<GateIn>(frozen.payload).ok())
+        .is_some_and(|gate| still_waited(&gate, &hold.created_at, &ctx.now));
+    if let (Some(project_id), Some(session)) = (hold.project_id, hold.session.as_deref().filter(|_| !waited)) {
         let text = if is_request {
             let asked = grants::exception(&hold);
             format!(
