@@ -563,6 +563,7 @@ async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result
             let entry = Registry::global().get(name).filter(|entry| offered && exposed(entry))?;
             Some(op_tool(entry))
         }));
+        at_hand(&mut tools);
         report_tool_count(&mut client, actor, token, tools.len()).await;
         return Ok(json!({"tools":tools}));
     }
@@ -595,6 +596,17 @@ async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result
 
     report_tool_count(&mut client, actor, token, tools.len()).await;
     Ok(json!({"tools":tools}))
+}
+
+/// Marks the tools a chat starts with as loaded with it: its own few, and the plugin ops a first
+/// move takes ([`crate::chat_tools::AT_HAND`]). The rest stay looked for when wanted.
+fn at_hand(tools: &mut [Value]) {
+    let own: Vec<Value> = crate::chat_tools::tools().iter().map(|tool| tool["name"].clone()).collect();
+    for tool in tools {
+        if own.contains(&tool["name"]) || tool["name"].as_str().is_some_and(|name| crate::chat_tools::AT_HAND.contains(&name)) {
+            tool["_meta"] = json!({"anthropic/alwaysLoad": true});
+        }
+    }
 }
 
 /// A session that receives zero tools currently fails in silence — the integration looks
@@ -1505,6 +1517,18 @@ async fn connect(instance: Instance) -> Result<Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chat_starts_with_its_own_tools_and_the_two_a_drawing_begins_with() {
+        let mut tools = crate::chat_tools::tools();
+        let own = tools.len();
+        tools.extend(["design.draw", "design.read", "design.find", "video.list"].map(|name| json!({"name": name})));
+        at_hand(&mut tools);
+        let loaded: Vec<&str> = tools.iter().filter(|tool| tool["_meta"]["anthropic/alwaysLoad"] == true).filter_map(|tool| tool["name"].as_str()).collect();
+        assert_eq!(loaded.len(), own + 2);
+        assert_eq!(loaded[own..], ["design.draw", "design.read"]);
+        assert!(tools.iter().filter(|tool| tool["name"] == "design.find" || tool["name"] == "video.list").all(|tool| tool.get("_meta").is_none()));
+    }
 
     #[test]
     fn bus_ops_through_the_door_is_the_callable_set_a_line_each() {

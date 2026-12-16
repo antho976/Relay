@@ -22,6 +22,12 @@ pub const PLUGIN_OPS: &[&str] = &[
     "video.*",
 ];
 
+/// The plugin ops a chat's first move takes: Claude Code is told to load them with the chat
+/// (`_meta`'s `anthropic/alwaysLoad`), as it is the chat's own few tools, where any other is
+/// looked for before its first call (`ToolSearch`, a whole round of the model). A drawing asked
+/// for is a `design.draw` straight away; revising one begins with `design.read`.
+pub const AT_HAND: &[&str] = &["design.draw", "design.read"];
+
 /// What a call of one of the tools asks the bus for.
 #[derive(Debug, PartialEq)]
 pub enum Call {
