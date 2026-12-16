@@ -52,6 +52,9 @@ pub struct Panel {
     chat: ChatView,
     /// The name of the chat's project.
     project: String,
+    /// The chat works in a folder of the person's: one with no folder has no changes, files or
+    /// terminal to show.
+    folder: bool,
     tab: Tab,
     changes: Option<Entity<Changes>>,
     agents: Option<Entity<Agents>>,
@@ -63,9 +66,10 @@ pub struct Panel {
 }
 
 impl Panel {
-    pub fn new(link: Arc<Link>, chat: ChatView, project: String, tab: Tab, cx: &mut Context<Self>) -> Self {
+    pub fn new(link: Arc<Link>, chat: ChatView, project: String, folder: bool, tab: Tab, cx: &mut Context<Self>) -> Self {
         let apart = cx.observe_global::<Apart>(|panel, cx| panel.show(panel.tab, cx));
-        let mut panel = Panel { link, chat, project, tab, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
+        let tab = if folder || matches!(tab, Tab::Agents | Tab::Monitor) { tab } else { Tab::Agents };
+        let mut panel = Panel { link, chat, project, folder, tab, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
         panel.show(tab, cx);
         panel
     }
@@ -77,6 +81,9 @@ impl Panel {
     /// Opens what the chat's agent pointed at (`chat.show`): a file in Files, or a file's
     /// changes in Changes.
     pub fn open(&mut self, change: bool, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.folder {
+            return;
+        }
         self.show(if change { Tab::Changes } else { Tab::Files }, cx);
         if change {
             if let Some(changes) = &self.changes {
@@ -98,8 +105,8 @@ impl Panel {
             }
             Tab::Agents => {
                 if self.agents.is_none() {
-                    let (link, chat, project) = (self.link.clone(), self.chat.clone(), self.project.clone());
-                    self.agents = Some(cx.new(|cx| Agents::new(link, &chat, &project, cx)));
+                    let (link, chat, project) = (self.link.clone(), self.chat.clone(), self.folder.then(|| self.project.clone()));
+                    self.agents = Some(cx.new(|cx| Agents::new(link, &chat, project.as_deref(), cx)));
                 }
             }
             Tab::Monitor => {
@@ -168,7 +175,7 @@ fn tab_key(id: usize, label: &'static str, glyph: &'static str, on: bool) -> Sta
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut strip = div().w_full().h(px(44.)).flex_none().flex().items_center().gap(px(2.)).px(px(8.));
-        for (nth, (tab, label, glyph)) in TABS.iter().enumerate() {
+        for (nth, (tab, label, glyph)) in TABS.iter().enumerate().filter(|(_, (tab, ..))| self.folder || matches!(tab, Tab::Agents | Tab::Monitor)) {
             let tab = *tab;
             strip = strip.child(tab_key(nth, label, glyph, self.tab == tab).on_click(cx.listener(move |panel, _, window, cx| {
                 panel.show(tab, cx);

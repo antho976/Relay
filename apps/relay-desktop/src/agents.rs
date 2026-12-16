@@ -21,7 +21,8 @@ pub struct Agents {
     session: String,
     project: i64,
     /// The project's name.
-    place: SharedString,
+    /// `None` for a chat with no folder: nobody shares a place with it.
+    place: Option<SharedString>,
     chat: ChatView,
     tally: Tally,
     /// The agent's plan, as it last wrote it.
@@ -81,9 +82,9 @@ fn holds(peer: &Value) -> Option<Div> {
 }
 
 impl Agents {
-    pub fn new(link: Arc<Link>, chat: &ChatView, project: &str, cx: &mut Context<Self>) -> Self {
+    pub fn new(link: Arc<Link>, chat: &ChatView, project: Option<&str>, cx: &mut Context<Self>) -> Self {
         let mut agents = Agents {
-            link, session: chat.session.clone(), project: chat.project_id, place: project.to_string().into(), chat: chat.clone(),
+            link, session: chat.session.clone(), project: chat.project_id, place: project.map(|project| project.to_string().into()), chat: chat.clone(),
             tally: Tally::default(), plan: Vec::new(), peers: Vec::new(), error: None, reading: false, stale: false, soon: None,
         };
         agents.read(cx);
@@ -99,13 +100,13 @@ impl Agents {
     fn read(&mut self, cx: &mut Context<Self>) {
         self.reading = true;
         self.stale = false;
-        let (link, session, project) = (self.link.clone(), self.session.clone(), self.project);
+        let (link, session, project) = (self.link.clone(), self.session.clone(), self.place.is_some().then_some(self.project));
         cx.spawn(async move |this, cx| {
             let (tally, plan, peers) = cx.background_executor().spawn(async move {
                 (
                     link.call("chat.tally", json!({"session": session})),
                     link.call("chat.plan.get", json!({"session": session})),
-                    link.call("session.peers", json!({"project_id": project})),
+                    project.map_or_else(|| Ok(json!({"peers": []})), |project| link.call("session.peers", json!({"project_id": project}))),
                 )
             }).await;
             this.update(cx, |agents, cx| {
@@ -189,10 +190,13 @@ impl Render for Agents {
         let done = self.plan.iter().filter(|step| step.state == StepState::Done).count();
         list = list.child(heading("Plan", if self.plan.is_empty() { String::new() } else { format!("{done} of {}", self.plan.len()) }));
         list = if self.plan.is_empty() { list.child(quiet("No plan written.")) } else { list.children(self.plan.iter().map(|at| step(at, chat.state == "working"))) };
+        let Some(place) = self.place.clone() else {
+            return div().size_full().border_t_1().border_color(edge()).child(div().id("agents").size_full().overflow_y_scrollbar().child(list));
+        };
         let live = |peer: &Value| matches!(peer["state"].as_str(), Some("running" | "idle" | "blocked" | "spawning"));
         let others: Vec<&Value> = self.peers.iter().filter(|peer| peer["session"].as_str() != Some(&self.session)).collect();
         let asleep = others.iter().filter(|peer| !live(peer)).count();
-        list = list.child(heading("Also in this project", self.place.clone()));
+        list = list.child(heading("Also in this project", place));
         for peer in others.iter().filter(|peer| live(peer)) {
             list = list
                 .child(who(

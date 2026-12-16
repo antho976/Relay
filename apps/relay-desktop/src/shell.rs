@@ -62,11 +62,16 @@ struct Project {
     path: String,
 }
 
+/// In place of a project's id on the new-chat page: the chat is to have no folder.
+const NOWHERE: i64 = 0;
+
 pub struct Shell {
     link: Option<Arc<Link>>,
     /// Why there is no engine to talk to.
     down: Option<String>,
     projects: Vec<Project>,
+    /// Relay's own folder for the chats that have none (`project.home`), once it was made.
+    nowhere: Option<Project>,
     chats: Vec<ChatView>,
     page: Page,
     pane: Option<Entity<Pane>>,
@@ -123,7 +128,7 @@ impl Shell {
         }), cx.observe_window_activation(window, |shell, window, _| shell.tell.front(window.is_window_active()))];
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
-            link: None, down: None, projects: Vec::new(), chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
+            link: None, down: None, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
             sidebar: true, panel: None, beside: None, tab: Tab::Changes, showing: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
@@ -318,12 +323,14 @@ impl Shell {
         self.refreshing = Some(cx.spawn(async move |this, cx| {
             // A moment, so a run of changes is read once.
             cx.background_executor().timer(Duration::from_millis(150)).await;
-            let got = cx.background_executor().spawn(async move { (link.call("project.list", json!({})), link.call("chat.list", json!({}))) }).await;
+            let got = cx.background_executor().spawn(async move { (link.call("project.list", json!({"home": true})), link.call("chat.list", json!({}))) }).await;
             this.update(cx, |shell, cx| {
                 shell.refreshing = None;
                 if let (Ok(projects), Ok(chats)) = got {
                     shell.projects = projects["projects"].as_array().into_iter().flatten()
                         .filter_map(|p| Some(Project { id: p["id"].as_i64()?, name: p["name"].as_str()?.to_string(), path: p["path"].as_str().unwrap_or_default().to_string() })).collect();
+                    let own = projects["home"].as_i64();
+                    shell.nowhere = shell.projects.iter().position(|project| Some(project.id) == own).map(|at| shell.projects.remove(at));
                     shell.chats = chats["chats"].as_array().into_iter().flatten().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
                     // A chat that is gone is not a page any more.
                     if let Page::Chat(session) = &shell.page && !shell.chats.iter().any(|chat| &chat.session == session) {
@@ -429,8 +436,9 @@ impl Shell {
         self.panel = match (&self.page, &self.link, self.beside) {
             (Page::Chat(session), Some(link), Some(tab)) => self.chats.iter().find(|chat| &chat.session == session).cloned().map(|chat| {
                 let link = link.clone();
-                let project = self.projects.iter().find(|project| project.id == chat.project_id).map(|project| project.name.clone()).unwrap_or_default();
-                cx.new(|cx| Panel::new(link, chat, project, tab, cx))
+                let folder = self.nowhere.as_ref().is_none_or(|nowhere| nowhere.id != chat.project_id);
+                let project = self.projects.iter().chain(&self.nowhere).find(|project| project.id == chat.project_id).map(|project| project.name.clone()).unwrap_or_default();
+                cx.new(|cx| Panel::new(link, chat, project, folder, tab, cx))
             }),
             _ => None,
         };
@@ -444,10 +452,16 @@ impl Shell {
         }
     }
 
+    /// Where a new chat is to work: the project picked, the first one when none was, and
+    /// [`NOWHERE`] when the person has no project or chose none.
+    fn picked(&self) -> i64 {
+        self.project.filter(|id| *id == NOWHERE || self.projects.iter().any(|project| project.id == *id)).or(self.projects.first().map(|project| project.id)).unwrap_or(NOWHERE)
+    }
+
     /// Starts a chat with the field's words: a session in the folder picked, then its first message.
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.field.read(cx).value().trim().to_string();
-        let (Some(link), Some(project)) = (self.link.clone(), self.project.or(self.projects.first().map(|p| p.id))) else { return };
+        let (Some(link), project) = (self.link.clone(), self.picked()) else { return };
         if text.is_empty() || self.starting {
             return;
         }
@@ -457,6 +471,8 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let words = text.clone();
             let got: Result<Value, Refused> = cx.background_executor().spawn(async move {
+                // A chat with no folder works in Relay's own, made the first time one is started.
+                let project = if project == NOWHERE { link.call("project.home", json!({}))?["id"].as_i64().unwrap_or_default() } else { project };
                 let mut ask = json!({"project_id": project, "provider": "claude", "worktree": place});
                 if let Some(model) = model {
                     ask["model"] = json!(model);
@@ -478,6 +494,10 @@ impl Shell {
                                 shell.chats.push(view);
                             }
                             shell.show(Page::Chat(session), window, cx);
+                        }
+                        // Its folder may be new to this window.
+                        if shell.nowhere.is_none() {
+                            shell.refresh(cx);
                         }
                     }
                     Err(refused) => shell.error = Some(refused.words()),
@@ -542,7 +562,7 @@ impl Shell {
     fn side(&mut self, cx: &mut Context<Self>) -> Div {
         let home = self.page == Page::Home;
         let mut list = div().id("chats").flex_1().min_h_0().overflow_y_scrollbar().flex().flex_col().gap(px(1.));
-        for project in &self.projects {
+        for project in self.projects.iter().chain(&self.nowhere) {
             let mut chats: Vec<&ChatView> = self.chats.iter().filter(|chat| chat.project_id == project.id).collect();
             if chats.is_empty() {
                 continue;
@@ -606,10 +626,10 @@ impl Shell {
             }));
         match which {
             Menu::Project => {
-                let picked = self.project.or(self.projects.first().map(|p| p.id));
-                for project in &self.projects {
-                    let id = project.id;
-                    card = card.child(row(("pick", id as u64), picked == Some(id)).child(SharedString::from(project.name.clone())).on_click(cx.listener(move |shell, _, _, cx| {
+                let picked = self.picked();
+                // The person's projects, then the choice of none.
+                for (id, name) in self.projects.iter().map(|project| (project.id, project.name.clone())).chain([(NOWHERE, "No folder".to_string())]) {
+                    card = card.child(row(("pick", id as u64), picked == id).child(SharedString::from(name)).on_click(cx.listener(move |shell, _, _, cx| {
                         shell.project = Some(id);
                         shell.menu = None;
                         cx.notify();
@@ -639,7 +659,7 @@ impl Shell {
 
     /// Where a chat starts: the field, the folder it works in, and the chats that wait for a yes.
     fn home(&mut self, cx: &mut Context<Self>) -> Div {
-        let project = self.project.or(self.projects.first().map(|p| p.id)).and_then(|id| self.projects.iter().find(|p| p.id == id)).map(|p| p.name.clone());
+        let project = self.projects.iter().find(|p| p.id == self.picked()).map(|p| p.name.clone());
         let picker = |id: &'static str, glyph: Option<&'static str>, label: String, which: Menu, shell: &mut Shell, cx: &mut Context<Shell>| {
             let open = shell.menu == Some(which);
             div().relative().child(key(id, "").children(glyph.map(|glyph| icon(glyph, 14, INK3))).child(SharedString::from(label)).child(icon("chevron-down", 12, INK3))
@@ -649,7 +669,7 @@ impl Shell {
                 })))
                 .children(open.then(|| div().absolute().top_full().left_0().child(shell.menu(which, cx))))
         };
-        let folder = picker("folder", Some("folder"), project.unwrap_or_else(|| "No project yet".into()), Menu::Project, self, cx);
+        let folder = picker("folder", Some("folder"), project.unwrap_or_else(|| "No folder".into()), Menu::Project, self, cx);
         // "Fable · High", "Opus", "High effort", or the person's own default for both.
         let chosen = match (MODELS[self.model], EFFORTS[self.effort]) {
             ((_, None), (_, None)) => MODELS[0].0.to_string(),
