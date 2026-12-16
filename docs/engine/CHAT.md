@@ -32,6 +32,7 @@ All five are the person's alone. An agent neither reads another's chat nor write
 |---|---|
 | `chat.list` | Every Claude session not closed, as a chat: `working`, `idle`, `asleep` (no agent runs; a message starts one), `terminal` (it runs in a terminal) or `new`. |
 | `chat.get` | A page of events, newest that fit about 1 MiB; `before` pages back, `after` gives what came since a number. |
+| `chat.tally` | What the chat took, counted from every event Relay holds of it (`relay_chat::Tally`): time in turns split between the model, calls and waiting for the person; tokens; calls, failed and refused; the slowest call; the helpers of the last turn. A turn under way counts up to now. The Monitor and Agents tabs read it. |
 | `chat.write` | Stores the words and hands them to the agent, starting or resuming it first when none runs. This is start, write and carry on. |
 | `chat.stop` | Interrupts the turn, and writes a `note` of kind `stopped` once per turn, so its end reads as the person's act and not as a failure. The agent stays; one that has not stopped in 5 s is killed and its session reads `exited`. |
 | `chat.answer` | Yes or no to what Claude asked before a call. |

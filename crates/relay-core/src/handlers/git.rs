@@ -14,6 +14,8 @@ use similar::{ChangeTag, TextDiff};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+mod work;
+
 /// Live sessions of a project as (branch, name), for `git.branches`.
 fn worktree_owners_by_branch(
     conn: &Connection,
@@ -279,58 +281,7 @@ pub fn register(e: &mut Engine) {
     });
     e.register_unlocked::<Diff>(|ctx, p| {
         let (_project, root) = resolve_root_unlocked(ctx, p.project_id, p.worktree.as_deref())?;
-        // One repository, one comparison tree and one index for every file, not one of each
-        // per file (RA-157).
-        let mut repo = gix::open(&root).map_err(gix_err("git.open_failed"))?;
-        repo.object_cache_size_if_unset(16 * 1024 * 1024);
-        let old_tree = revision_tree(&repo, p.base.as_deref().unwrap_or("HEAD"))?;
-        let mut files = match (&p.base, &old_tree) {
-            (Some(_), Some(old_tree)) => {
-                let new_tree = repo
-                    .head_commit()
-                    .map_err(gix_err("git.diff_failed"))?
-                    .tree()
-                    .map_err(gix_err("git.diff_failed"))?;
-                tree_diff_files(&repo, old_tree, &new_tree, "git.diff_failed")?
-            }
-            _ => Vec::new(),
-        };
-        let staged = p.staged == Some(true);
-        let index = if staged {
-            Some(repo.index_or_empty().map_err(gix_err("git.index"))?)
-        } else {
-            None
-        };
-        for status in status_files(&root)? {
-            if staged && status.index.is_empty() {
-                continue;
-            }
-            // A rename's old side is its source, not an empty file at its new name.
-            let source = status.renamed_from.as_deref().unwrap_or(&status.path);
-            let old = tree_side(&repo, old_tree.as_ref(), source, DIFF_COUNT_MAX)?;
-            let new = match &index {
-                Some(index) => index_side(&repo, index, &status.path, DIFF_COUNT_MAX)?,
-                None => work_side(&root, &status.path, DIFF_COUNT_MAX)?,
-            };
-            let file = diff_file(
-                status.path,
-                status.renamed_from,
-                if !status.index.is_empty() {
-                    status.index
-                } else {
-                    status.worktree
-                },
-                &old,
-                &new,
-            );
-            if let Some(existing) = files.iter_mut().find(|existing| existing.path == file.path) {
-                *existing = file;
-            } else {
-                files.push(file);
-            }
-        }
-        files.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(DiffOut { files })
+        Ok(DiffOut { files: diff_files(&root, p.base.as_deref(), p.staged == Some(true))? })
     });
     e.register_unlocked::<DiffFileOp>(|ctx, p| {
         let (_project, root) = resolve_root_unlocked(ctx, p.project_id, p.worktree.as_deref())?;
@@ -402,6 +353,12 @@ pub fn register(e: &mut Engine) {
             )?);
         }
         Ok(LogOut { commits })
+    });
+    e.register_unlocked::<Work>(|ctx, p| {
+        let (project, root) = resolve_root_unlocked(ctx, p.project_id, p.worktree.as_deref())?;
+        // Whoever asks what changed is told when it changes again (`file.changed`).
+        crate::watch::ensure_after_commit(ctx, root.clone(), project.id);
+        work::work(&root, p.since.as_deref())
     });
     e.register_unlocked::<Show>(|ctx, p| {
         let project = ctx.read(|conn| get_project(conn, p.project_id))?;
@@ -1446,6 +1403,62 @@ fn branch_cleaned(ctx: &mut Ctx, project: &relay_bus::types::Project, rows: Vec<
         ctx.emit("worktree.changed", json!({ "project_id": project.id }));
     }
     rows
+}
+
+/// Changed files with their counts: the working tree (or, `staged`, the index) against `base`,
+/// HEAD when none is named. With a base, what was committed since it counts too.
+fn diff_files(root: &Path, base: Option<&str>, staged: bool) -> Result<Vec<DiffFile>, BusError> {
+    // One repository, one comparison tree and one index for every file, not one of each
+    // per file (RA-157).
+    let mut repo = gix::open(root).map_err(gix_err("git.open_failed"))?;
+    repo.object_cache_size_if_unset(16 * 1024 * 1024);
+    let old_tree = revision_tree(&repo, base.unwrap_or("HEAD"))?;
+    let mut files = match (base, &old_tree) {
+        (Some(_), Some(old_tree)) => {
+            let new_tree = repo
+                .head_commit()
+                .map_err(gix_err("git.diff_failed"))?
+                .tree()
+                .map_err(gix_err("git.diff_failed"))?;
+            tree_diff_files(&repo, old_tree, &new_tree, "git.diff_failed")?
+        }
+        _ => Vec::new(),
+    };
+    let index = if staged {
+        Some(repo.index_or_empty().map_err(gix_err("git.index"))?)
+    } else {
+        None
+    };
+    for status in status_files(root)? {
+        if staged && status.index.is_empty() {
+            continue;
+        }
+        // A rename's old side is its source, not an empty file at its new name.
+        let source = status.renamed_from.as_deref().unwrap_or(&status.path);
+        let old = tree_side(&repo, old_tree.as_ref(), source, DIFF_COUNT_MAX)?;
+        let new = match &index {
+            Some(index) => index_side(&repo, index, &status.path, DIFF_COUNT_MAX)?,
+            None => work_side(root, &status.path, DIFF_COUNT_MAX)?,
+        };
+        let file = diff_file(
+            status.path,
+            status.renamed_from,
+            if !status.index.is_empty() {
+                status.index
+            } else {
+                status.worktree
+            },
+            &old,
+            &new,
+        );
+        if let Some(existing) = files.iter_mut().find(|existing| existing.path == file.path) {
+            *existing = file;
+        } else {
+            files.push(file);
+        }
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
 }
 
 fn status_files(root: &Path) -> Result<Vec<FileStatus>, BusError> {

@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 471,
+  "op_count": 473,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -217,7 +217,7 @@
       "since": "1.0",
       "phase": 9,
       "payload": {
-        "$ref": "#/$defs/Empty"
+        "$ref": "#/$defs/ResourcesGetIn"
       },
       "result": {
         "$ref": "#/$defs/ResourcesOut"
@@ -2857,6 +2857,24 @@
       },
       "result": {
         "$ref": "#/$defs/GitLogOut"
+      }
+    },
+    "git.work": {
+      "summary": "What was committed in a checkout and is still in its history, with what those commits and the uncommitted edits change, and how much of it a remote branch holds",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "project",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/GitWorkIn"
+      },
+      "result": {
+        "$ref": "#/$defs/GitWorkOut"
       }
     },
     "git.show": {
@@ -6186,6 +6204,24 @@
       },
       "result": {
         "$ref": "#/$defs/ChatGetOut"
+      }
+    },
+    "chat.tally": {
+      "summary": "What a chat took, counted from every event Relay holds of it: time in turns split between the model, calls and waiting for the person, tokens, calls, and the helpers of its last turn. A turn under way is counted up to now",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatSessionIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatTallyOut"
       }
     },
     "chat.write": {
@@ -9993,6 +10029,19 @@
             "boolean",
             "null"
           ]
+        }
+      }
+    },
+    "ResourcesGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disk": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "`false`: the worktrees' disk is not measured again after the answer (a walk of every\ncheckout, at most every 30 s). For a reader that shows none of it and asks often."
         }
       }
     },
@@ -17306,6 +17355,88 @@
         "subject",
         "body",
         "refs"
+      ]
+    },
+    "GitWorkIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "worktree": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only commits made here since this moment (RFC 3339): for a checkout that is older than\nthe work asked about, as the project's own checkout is for a session without a worktree."
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "GitWorkOut": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "base": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What `files` are compared with: the commit before the oldest of `commits`, HEAD when\nthere are none. `git.diff.file` takes it as `base`. None before the first commit."
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Commit"
+          },
+          "description": "Commits made in this checkout that its history still holds, newest first: its own\ncommits, as they are after an amend or a rebase, and none it only fetched."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffFile"
+          },
+          "description": "What those commits and the edits not committed yet change, by path."
+        },
+        "dirty": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The paths among `files` with edits not committed."
+        },
+        "remote": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The remote branch that holds the most of this history (`origin/dev`), as last fetched."
+        },
+        "unpushed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "How many of `commits` that branch does not hold; all of them when there is no `remote`."
+        }
+      },
+      "required": [
+        "branch",
+        "commits",
+        "files",
+        "dirty",
+        "unpushed"
       ]
     },
     "GitShowIn": {
@@ -26209,6 +26340,10 @@
         },
         "updated_at": {
           "type": "string"
+        },
+        "started_at": {
+          "type": "string",
+          "description": "When its session was made: `git.work` takes it as `since` for a chat that shares its\ncheckout."
         }
       },
       "required": [
@@ -26221,7 +26356,8 @@
         "worktree",
         "last_seq",
         "asks",
-        "updated_at"
+        "updated_at",
+        "started_at"
       ]
     },
     "ChatGetIn": {
@@ -26303,6 +26439,33 @@
         "event"
       ]
     },
+    "ChatSessionIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "ChatTallyOut": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatView"
+        },
+        "tally": {
+          "description": "A `relay_chat::Tally`: its time by what held it, tokens, calls and the last turn's helpers."
+        }
+      },
+      "required": [
+        "chat",
+        "tally"
+      ]
+    },
     "ChatWriteIn": {
       "type": "object",
       "additionalProperties": false,
@@ -26334,18 +26497,6 @@
       "required": [
         "chat",
         "seq"
-      ]
-    },
-    "ChatSessionIn": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "session": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "session"
       ]
     },
     "ChatStopOut": {

@@ -171,6 +171,12 @@ impl Store {
         self.conn.prepare_cached(&format!("SELECT {KEPT_COLUMNS} FROM chat c WHERE c.session_id = ?1"))?.query_row([id], kept).optional().map(|k| k.map(|(_, k)| k))
     }
 
+    /// The finished events of a chat after `after`, as stored, oldest first: `(seq, at, body)`.
+    pub fn finished(&self, id: Id, after: i64) -> rusqlite::Result<Vec<(i64, String, String)>> {
+        self.conn.prepare_cached("SELECT seq, at, body FROM event WHERE session_id = ?1 AND seq > ?2 AND partial = 0 ORDER BY seq")?
+            .query_map(params![id, after], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
+    }
+
     pub fn all(&self) -> rusqlite::Result<HashMap<Id, Kept>> {
         self.conn.prepare_cached(&format!("SELECT {KEPT_COLUMNS} FROM chat c"))?.query_map([], kept)?.collect()
     }
@@ -355,6 +361,8 @@ struct Turn {
 pub struct Hub {
     db: Mutex<Option<Store>>,
     live: Mutex<HashMap<Id, Arc<Agent>>>,
+    /// What each chat took, as far as it was last counted: the number of the last event in it.
+    tallies: Mutex<HashMap<Id, (i64, relay_chat::Tally)>>,
     serial: AtomicU64,
     watching: OnceLock<()>,
 }
@@ -369,6 +377,29 @@ fn sql(e: rusqlite::Error) -> BusError {
 
 /// Runs `f` on `chats.db`, opening it beside the store on first use (in memory when the store
 /// is, as in tests).
+/// What a chat took (`chat.tally`). Counted once and kept: asking again reads only the events
+/// since, so a tab that asks every few seconds does not parse a long chat each time. The chats'
+/// file is held for the read alone, never for the parsing.
+pub fn tally(engine: &Engine, id: Id) -> Result<relay_chat::Tally, BusError> {
+    let (mut seq, mut tally) = lock(&engine.chats.tallies).get(&id).cloned().unwrap_or_default();
+    let news = with_db(engine, |db| db.finished(id, seq))?;
+    if news.is_empty() {
+        return Ok(tally);
+    }
+    for (number, at, body) in &news {
+        if let Ok(event) = serde_json::from_str(body) {
+            tally.apply(at, &event);
+        }
+        seq = *number;
+    }
+    // Two askers at once count the same events: the one further along stays.
+    let mut kept = lock(&engine.chats.tallies);
+    if kept.get(&id).is_none_or(|(known, _)| *known < seq) {
+        kept.insert(id, (seq, tally.clone()));
+    }
+    Ok(tally)
+}
+
 pub fn with_db<T>(engine: &Engine, f: impl FnOnce(&Store) -> rusqlite::Result<T>) -> Result<T, BusError> {
     let mut slot = lock(&engine.chats.db);
     if slot.is_none() {
@@ -455,6 +486,7 @@ pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView
         model: session.model.clone(), effort: session.effort.clone(), branch: session.branch.clone(), worktree: session.worktree.clone(),
         last_seq: kept.map_or(0, |k| k.last_seq), preview: kept.and_then(|k| k.preview.clone()), asks: kept.map_or(0, |k| k.asks),
         updated_at: kept.map(|k| k.updated_at.clone()).filter(|_| kept.is_some_and(|k| k.last_seq > 0)).unwrap_or_else(|| session.updated_at.clone()),
+        started_at: session.created_at.clone(),
     }
 }
 

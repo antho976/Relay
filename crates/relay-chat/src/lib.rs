@@ -4,7 +4,7 @@
 //! session's log, into [`Event`]s: the one vocabulary the engine stores (`chats.db`), sends
 //! (`chat.event`) and answers with (`chat.get`). [`Screen`] is what a window shows of them: the
 //! messages, the calls with what each is doing, the asks, and the one line of what is happening
-//! now. Both are plain data, so the whole of a chat is tested with no window and no engine.
+//! now, and [`Tally`] what the chat took. All are plain data, so the whole of a chat is tested with no window and no engine.
 //!
 //! Events are kept in order, and three of them are **partial**: [`Event::Open`], [`Event::Delta`]
 //! and [`Event::Thinking`] say what is being written before it is finished. The finished block
@@ -15,11 +15,13 @@ mod read;
 mod rows;
 mod screen;
 mod summary;
+mod tally;
 
 pub use read::Reader;
 pub use rows::{millis, rows, span, status, Row, Status, Step, What, Work};
 pub use screen::{CallState, Doing, HelperView, Item, ItemKind, Screen};
 pub use summary::{lines, summary};
+pub use tally::{Helper, Slowest, Tally};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

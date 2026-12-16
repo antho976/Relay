@@ -1,6 +1,6 @@
 //! `worktree.*` / `git.*` / `integration.*` — BUS.md §10.12.
 use crate::registry::{Actors, Audit, OpMeta, Scope};
-use crate::types::{Branch, Commit, DiffFile, FileStatus, Hunk, Id, Integration, Worktree};
+use crate::types::{Branch, Commit, DiffFile, FileStatus, Hunk, Id, Integration, Ts, Worktree};
 use crate::{Empty, op};
 
 payload!(#[schemars(rename = "GitProjectIn")] ProjectIn { pub project_id: Id });
@@ -73,6 +73,30 @@ payload!(#[schemars(rename = "GitDiffFileIn")] DiffFileIn {
 });
 result!(#[schemars(rename = "GitDiffFileOut")] DiffFileOut { pub old: String, pub new: String, pub hunks: Vec<Hunk> });
 op!(DiffFileOp, "git.diff.file", DiffFileIn => DiffFileOut, OpMeta::query(Scope::Project, 8, "One file's old/new text and hunks (for @codemirror/merge)"));
+payload!(#[schemars(rename = "GitWorkIn")] WorkIn {
+    pub project_id: Id, pub worktree: Option<String>,
+    /// Only commits made here since this moment (RFC 3339): for a checkout that is older than
+    /// the work asked about, as the project's own checkout is for a session without a worktree.
+    pub since: Option<Ts>,
+});
+result!(#[schemars(rename = "GitWorkOut")] WorkOut {
+    pub branch: String,
+    /// What `files` are compared with: the commit before the oldest of `commits`, HEAD when
+    /// there are none. `git.diff.file` takes it as `base`. None before the first commit.
+    pub base: Option<String>,
+    /// Commits made in this checkout that its history still holds, newest first: its own
+    /// commits, as they are after an amend or a rebase, and none it only fetched.
+    pub commits: Vec<Commit>,
+    /// What those commits and the edits not committed yet change, by path.
+    pub files: Vec<DiffFile>,
+    /// The paths among `files` with edits not committed.
+    pub dirty: Vec<String>,
+    /// The remote branch that holds the most of this history (`origin/dev`), as last fetched.
+    pub remote: Option<String>,
+    /// How many of `commits` that branch does not hold; all of them when there is no `remote`.
+    pub unpushed: u64,
+});
+op!(Work, "git.work", WorkIn => WorkOut, OpMeta::query(Scope::Project, 8, "What was committed in a checkout and is still in its history, with what those commits and the uncommitted edits change, and how much of it a remote branch holds"));
 payload!(#[schemars(rename = "GitLogIn")] LogIn { pub project_id: Id, pub worktree: Option<String>, pub branch: Option<String>, pub limit: Option<u32> });
 result!(#[schemars(rename = "GitLogOut")] LogOut { pub commits: Vec<Commit> });
 op!(Log, "git.log", LogIn => LogOut, OpMeta::query(Scope::Project, 8, "History"));
@@ -279,6 +303,7 @@ entries!(
     Diff,
     DiffFileOp,
     Log,
+    Work,
     Show,
     Branches,
     BranchCreate,

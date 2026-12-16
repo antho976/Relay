@@ -200,12 +200,20 @@ fn a_job_runs_as_a_chat_and_reads_back_as_it_was_shown() {
     // Claude's own name for the conversation is the session's: what a later start resumes.
     assert_eq!(f.session()["provider_ref"], "00000000-0000-4000-8000-000000000001");
 
+    // What it took, counted from its events: one turn that said its tokens, its calls.
+    let took = ok(&f.engine, "chat.tally", json!({"session": f.name}));
+    assert_eq!((took["tally"]["turns"].as_u64(), took["tally"]["measured"].as_u64(), took["chat"]["state"].as_str()), (Some(1), Some(1), Some("idle")), "{took}");
+    assert!(took["tally"]["calls"].as_u64() >= Some(1) && took["tally"]["tokens_out"].as_u64() > Some(0), "{took}");
+
     // The next message goes to the same agent, and a later page starts where the last ended.
     let last = page["chat"]["last_seq"].as_i64().unwrap();
     f.write("And again");
     f.wait_for("its answer", |event| matches!(event, Event::Text { text, .. } if text == "Two words."));
     f.wait_state("idle");
     assert_eq!(f.session()["pid"], pid);
+    // Asked again, the count goes on from where it stood.
+    let again = ok(&f.engine, "chat.tally", json!({"session": f.name}));
+    assert_eq!((again["tally"]["turns"].as_u64(), again["tally"]["measured"].as_u64(), &again["tally"]["calls"]), (Some(2), Some(2), &took["tally"]["calls"]), "{again}");
     let more = ok(&f.engine, "chat.get", json!({"session": f.name, "after": last}));
     assert_eq!(kinds(&more), ["user", "text", "done"]);
 

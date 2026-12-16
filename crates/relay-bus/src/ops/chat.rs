@@ -48,6 +48,9 @@ result!(#[schemars(rename = "ChatView")] ChatView {
     /// Asks waiting for the person.
     pub asks: u32,
     pub updated_at: String,
+    /// When its session was made: `git.work` takes it as `since` for a chat that shares its
+    /// checkout.
+    pub started_at: String,
 });
 
 payload!(#[schemars(rename = "ChatListIn")] ListIn {
@@ -85,6 +88,15 @@ result!(#[schemars(rename = "ChatGetOut")] GetOut {
 op!(Get, "chat.get", GetIn => GetOut,
     OpMeta::query(Scope::Global, 5, "One chat and its newest events (about 1 MiB), oldest first. A session Relay holds no events of is read from its provider's log first, and again when a terminal added to it").actors(Actors::UserOnly));
 
+result!(#[schemars(rename = "ChatTallyOut")] TallyOut {
+    pub chat: ChatView,
+    /// A `relay_chat::Tally`: its time by what held it, tokens, calls and the last turn's helpers.
+    pub tally: Value,
+});
+op!(Tally, "chat.tally", SessionIn => TallyOut,
+    OpMeta::query(Scope::Global, 5, "What a chat took, counted from every event Relay holds of it: time in turns split between the model, calls and waiting for the person, tokens, calls, and the helpers of its last turn. A turn under way is counted up to now")
+        .actors(Actors::UserOnly));
+
 payload!(#[schemars(rename = "ChatWriteIn")] WriteIn {
     pub session: String,
     pub text: String,
@@ -120,4 +132,4 @@ op!(Answer, "chat.answer", AnswerIn => crate::Empty,
     OpMeta::mutation(Scope::Global, 5, "Answer what an agent asked before a call: yes runs it, no hands the agent the reason")
         .actors(Actors::UserOnly).emits(&["chat.event"]));
 
-entries!(List, Get, Write, Stop, Answer);
+entries!(List, Get, Tally, Write, Stop, Answer);

@@ -56,6 +56,17 @@ pub fn register(e: &mut Engine) {
         let (kept, page) = chat::with_db(engine, |db| Ok((db.kept(session.id)?, db.page(session.id, p.after, p.before, chat::GET_BUDGET)?)))?;
         Ok(GetOut { chat: chat::view(engine, &session, kept.as_ref()), events: page.events, earlier: page.earlier, later: page.later })
     });
+    e.register_unlocked::<Tally>(|ctx, p| {
+        let session = ctx.read(|conn| chat_session(conn, &p.session))?;
+        let engine = ctx.engine();
+        let mut tally = chat::tally(engine, session.id)?;
+        let kept = chat::with_db(engine, |db| db.kept(session.id))?;
+        let chat = chat::view(engine, &session, kept.as_ref());
+        if chat.state == "working" {
+            tally.until(relay_chat::millis(&crate::time::now()).unwrap_or(0));
+        }
+        Ok(TallyOut { chat, tally: serde_json::to_value(&tally).map_err(crate::engine::internal)? })
+    });
     e.register_staged::<Write, _>(|ctx, p| {
         let text = p.text.trim();
         if text.is_empty() || text.chars().count() > chat::MAX_TEXT {

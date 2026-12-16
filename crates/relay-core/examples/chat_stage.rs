@@ -53,9 +53,12 @@ fn drive(args: &[String]) {
     for name in ["relay", "avex"] {
         let repo = root.join("ws").join(name);
         std::fs::create_dir_all(&repo).unwrap();
-        for git in [&["init", "-q", "-b", "main"][..], &["-c", "user.email=stage@relay.test", "-c", "user.name=Stage", "commit", "-q", "--allow-empty", "-m", "init"]] {
-            assert!(Command::new("git").arg("-C").arg(&repo).args(git).status().is_ok_and(|s| s.success()), "git {git:?}");
+        git(&repo, &["init", "-q", "-b", "main"]);
+        for (path, text) in SEED {
+            write(&repo, path, text);
         }
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
     }
     println!("runtime {}", runtime.display());
     let mut cmd = Command::new(&exe);
@@ -118,6 +121,89 @@ fn turn(n: u64, root: &str) -> Vec<(u64, Event)> {
     events
 }
 
+/// What a project's folder holds before any chat works in it.
+const SEED: &[(&str, &str)] = &[
+    ("Cargo.toml", "[workspace]\nmembers = [\"crates/relay-core\"]\nresolver = \"2\"\n"),
+    ("README.md", "# Relay\n\nA place to work with agents.\n\n## The check before a push\n\nEvery push runs the whole test suite first.\n"),
+    ("docs/push.md", "# Pushing\n\nThe check is `cargo test`, whatever changed.\n"),
+    ("scripts/perf.py", "#!/usr/bin/env python3\nimport sys\n\n\ndef main() -> int:\n    print(\"nothing measured yet\")\n    return 0\n\n\nsys.exit(main())\n"),
+    ("crates/relay-core/src/check.rs", CHECK_RS),
+];
+
+const CHECK_RS: &str = r#"//! The check a push runs first.
+use std::path::Path;
+use std::process::Command;
+
+/// Environment a hook sets that must not reach the check.
+const GIT_LOCAL_ENV: &[&str] = &["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
+
+pub fn check_command(command: &str, worktree: &Path) -> Command {
+    let mut check = Command::new("sh");
+    check.arg("-c").arg(format!("exec 2>&1\n{command}")).current_dir(worktree);
+    for name in GIT_LOCAL_ENV {
+        check.env_remove(name);
+    }
+    check
+}
+
+/// The test command for the build tool at `root`, or `None` when nothing there names one.
+pub fn detect(root: &Path) -> Option<String> {
+    if root.join("Cargo.toml").is_file() {
+        return Some("cargo test".into());
+    }
+    if root.join("go.mod").is_file() {
+        return Some("go test ./...".into());
+    }
+    if root.join("gradlew").is_file() {
+        return Some("./gradlew test".into());
+    }
+    None
+}
+
+/// Whether the push needs the check at all.
+pub fn needed(changed: &[String]) -> bool {
+    !changed.is_empty()
+}
+
+/// What the person is told when the check fails.
+pub fn failed(command: &str, code: i32) -> String {
+    format!("{command} ended with {code}; the push was not sent")
+}
+"#;
+
+/// A chat's work in its checkout: two commits, an edit not committed and a file git does not
+/// know, so the panel's Changes has something of every kind to show.
+fn work(root: &Path) {
+    let check = root.join("crates/relay-core/src/check.rs");
+    let text = std::fs::read_to_string(&check).unwrap()
+        .replace("pub fn needed(changed: &[String]) -> bool {\n    !changed.is_empty()", "pub fn needed(changed: &[String], skip: &[String]) -> bool {\n    // An app with its own build and CI is not read by this check.\n    changed.iter().any(|path| !skip.iter().any(|app| path.starts_with(app.as_str())))")
+        .replace("    if root.join(\"go.mod\").is_file() {\n        return Some(\"go test ./...\".into());\n    }\n", "");
+    std::fs::write(&check, text).unwrap();
+    write(root, "crates/relay-core/src/skip.rs", "//! The paths a push check never reads.\nuse std::path::Path;\n\npub fn listed(root: &Path) -> Vec<String> {\n    std::fs::read_to_string(root.join(\".relay-check-skip\"))\n        .map(|text| text.lines().filter(|line| !line.starts_with('#')).map(str::to_owned).collect())\n        .unwrap_or_default()\n}\n");
+    write(root, ".relay-check-skip", "# Apps with their own build and CI.\napps/avex\napps/tally\n");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "Push check: skip the apps it never reads"]);
+    std::fs::remove_file(root.join("docs/push.md")).unwrap();
+    write(root, "README.md", "# Relay\n\nA place to work with agents.\n\n## The check before a push\n\nA push runs the tests of what it changed. Apps with their own build are skipped.\n");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "Say what the check skips"]);
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"crates/relay-core\", \"crates/relay-check\"]\nresolver = \"2\"\n");
+    write(root, "notes.txt", "Ask whether Leaf belongs in the list.\n");
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let path = root.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// Git as the stage itself: the work it stands in for was done before the picture starts, so a
+/// session's commit hook, which asks an engine that is not serving yet, is not run.
+fn git(root: &Path, args: &[&str]) {
+    let done = Command::new("git").arg("-C").arg(root).args(["-c", "user.email=stage@relay.test", "-c", "user.name=Stage", "-c", "core.hooksPath=/dev/null"]).args(args).output().expect("git runs");
+    assert!(done.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&done.stderr));
+}
+
 /// The engine: the projects, the chats, then it serves until it is ended.
 fn host(root: &Path, args: &[String]) {
     let turns: u64 = args.iter().position(|a| a == "--turns").and_then(|at| args.get(at + 1)).and_then(|n| n.parse().ok()).unwrap_or(1000);
@@ -149,6 +235,8 @@ fn host(root: &Path, args: &[String]) {
         when += last + 20;
     }
     keep(&engine, long, 0, &events);
+
+    work(Path::new(&long_root));
 
     let (done, _, done_root) = chat(1);
     let call = |id: &str, name: &str, input: Value| {
