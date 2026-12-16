@@ -25,6 +25,19 @@ use std::sync::Arc;
 const FOLDER: &str = "relay-chat-stage-";
 const AGENT: &str = include_str!("chat_stage_agent.py");
 
+/// llama-server as far as Relay can tell: after two seconds it answers `/health`.
+const MODEL_SERVER: &str = r#"#!/usr/bin/env python3
+import sys, time, http.server
+port = int(sys.argv[sys.argv.index("--port") + 1])
+time.sleep(2)
+class Health(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", port), Health).serve_forever()
+"#;
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -229,6 +242,27 @@ fn host(root: &Path, args: &[String]) {
     let real = args.iter().any(|a| a == "--claude");
     if !real {
         ok(&engine, "settings.set", json!({"path": "providers.claude.path", "value": script}));
+        // A model on this PC, as far as Relay can tell: a file of its name and a server that
+        // says it is ready after two seconds. Nothing starts until a chat asks for it.
+        let models = root.join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join("Qwen3.5-4B-Q8_0.gguf"), b"stand-in").unwrap();
+        let server = root.join("llama-server");
+        std::fs::write(&server, MODEL_SERVER).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        ok(&engine, "settings.set", json!({"path": "threads.local.dir", "value": models}));
+        ok(&engine, "settings.set", json!({"path": "threads.local.server", "value": server}));
+        // Something for it to look up: the same purchase entered twice.
+        let today = relay_core::time::now()[..10].to_string();
+        let account = ok(&engine, "money.account.add", json!({"name": "Chequing", "type": "CHEQUING", "opening_balance": 250_000}));
+        let lists = ok(&engine, "money.lists", json!({}));
+        let groceries = lists["categories"].as_array().and_then(|all| all.iter().find(|c| c["name"] == "Groceries")).map(|c| c["id"].clone()).unwrap_or(Value::Null);
+        for _ in 0..2 {
+            ok(&engine, "money.tx.add", json!({"type": "EXPENSE", "amount": 4_250, "date": today, "account_id": account["id"], "category_id": groceries, "note": "Metro"}));
+        }
     }
     let chat = |project: i64| {
         let asked = if real { json!({"project_id": project, "provider": "claude", "model": "haiku"}) } else { json!({"project_id": project, "provider": "claude", "model": "fable", "effort": "high"}) };
@@ -280,6 +314,28 @@ fn host(root: &Path, args: &[String]) {
         (4, event(json!({"t": "text", "text": "All seven are in and the planner's parity tests pass."}))),
         (5, event(json!({"t": "done", "ok": true, "stop": "success", "ms": 5000}))),
     ]);
+    // A chat with no folder, answered by a model on this PC.
+    if !real {
+        let home = ok(&engine, "project.home", json!({}));
+        let local = ok(&engine, "session.create", json!({"project_id": home["id"], "provider": "claude", "model": "qwen35-4b"}));
+        let looked = |id: &str, input: Value, found: &str, at: u64| [
+            (at, event(json!({"t": "call", "id": id, "name": "mcp__relay__money_tx_list", "summary": relay_chat::summary("mcp__relay__money_tx_list", &input), "input": input}))),
+            (at + 1, event(json!({"t": "output", "id": id, "text": found}))),
+        ];
+        let mut said = vec![
+            (0, event(json!({"t": "user", "text": "How much did I spend on food this month, and is it more than November?"}))),
+            (0, event(json!({"t": "call", "id": "l0", "name": "relay.load", "summary": "Qwen3.5 4B", "input": {"model": "qwen35-4b"}}))),
+            (3, event(json!({"t": "output", "id": "l0", "text": ""}))),
+        ];
+        said.extend(looked("l1", json!({"query": "food", "from": "2026-12-01", "to": "2026-12-15"}), "41 entries", 3));
+        said.extend(looked("l2", json!({"query": "food", "period_offset": -1}), "96 entries", 5));
+        said.extend([
+            (7, event(json!({"t": "text", "text": "$412 so far in December, against $655 for all of November. At this pace December ends near $850, about $195 more. Restaurants are the difference: $236 already, $210 in all of November."}))),
+            (7, event(json!({"t": "note", "kind": "local", "text": "Answered in 6 s \u{b7} 38 tokens a second \u{b7} Nothing left this PC"}))),
+            (7, event(json!({"t": "done", "ok": true, "stop": "success", "ms": 6000, "tokens_out": 228}))),
+        ]);
+        keep(&engine, local["id"].as_i64().unwrap(), 0, &said);
+    }
     println!("ready live={live} turns={turns}");
     if args.iter().any(|a| a == "--live") {
         std::thread::sleep(std::time::Duration::from_secs(1));

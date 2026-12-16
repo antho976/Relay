@@ -21,6 +21,14 @@ pub enum What {
     Web,
     Plan,
     Tool,
+    /// A model on this PC being loaded.
+    Load,
+    /// The person's own data looked up (Relay's money and gym tools).
+    Data,
+    /// The person's data changed.
+    Change,
+    /// A change to it proposed, for the person to approve (the card that follows).
+    Propose,
 }
 
 /// One line of a stretch of work: a call, or several alike that are done.
@@ -66,12 +74,14 @@ pub enum Row {
     Ask { seq: i64, id: String, source: String, title: String, detail: String, reason: Option<String>, answer: Option<(bool, Option<String>)> },
     /// One quiet line: a limit, a stop, the agent gone. `failed` when it says something went wrong.
     Notice { seq: i64, text: String, failed: bool },
+    /// What an answer of a model on this PC took, under it.
+    Took { seq: i64, text: String },
 }
 
 impl Row {
     pub fn seq(&self) -> i64 {
         match self {
-            Row::User { seq, .. } | Row::Text { seq, .. } | Row::Ask { seq, .. } | Row::Notice { seq, .. } => *seq,
+            Row::User { seq, .. } | Row::Text { seq, .. } | Row::Ask { seq, .. } | Row::Notice { seq, .. } | Row::Took { seq, .. } => *seq,
             Row::Work(work) => work.seq,
         }
     }
@@ -90,11 +100,13 @@ impl Work {
             (count(What::Run), "ran", "command", "commands"),
             (count(What::Helper), "started", "helper", "helpers"),
             (count(What::Web), "looked up", "page", "pages"),
+            (count(What::Data), "looked up", "thing", "things"),
+            (count(What::Change), "made", "change", "changes"),
             (count(What::Tool), "used", "tool", "tools"),
         ].into_iter().filter(|(n, ..)| *n > 0).map(|(n, verb, one, many)| format!("{verb} {}", plural(n, one, many))).collect();
-        // Nothing but thinking: its own words say it ("Thought for 4 s").
-        let mut label = match self.steps.iter().rfind(|s| s.what == What::Think) {
-            Some(thought) if parts.is_empty() => thought.label.clone(),
+        // Nothing but a model loading or thinking: its own words say it ("Thought for 4 s").
+        let mut label = match self.steps.iter().rfind(|s| matches!(s.what, What::Load | What::Propose)).or(self.steps.iter().rfind(|s| s.what == What::Think)) {
+            Some(alone) if parts.is_empty() => alone.label.clone(),
             _ => parts.join(", "),
         };
         if let Some(first) = label.get_mut(0..1) {
@@ -105,7 +117,7 @@ impl Work {
 
     /// It is thinking and nothing else: there is nothing in it to open.
     pub fn only_thought(&self) -> bool {
-        self.steps.iter().all(|s| s.what == What::Think)
+        self.steps.iter().all(|s| s.what == What::Think) || (self.steps.len() == 1 && self.steps[0].what == What::Load && self.steps[0].state != CallState::Failed)
     }
 
     /// One of its steps did not go well.
@@ -150,7 +162,13 @@ fn kind(name: &str) -> What {
         "Agent" | "Task" => What::Helper,
         "WebFetch" | "WebSearch" => What::Web,
         "TodoWrite" => What::Plan,
-        _ => What::Tool,
+        "relay.load" => What::Load,
+        _ => match name.strip_prefix("mcp__relay__") {
+            Some("money_tx_add" | "money_tx_update" | "money_tx_restore" | "money_invest_add") => What::Change,
+            Some(tool) if tool.starts_with("money_") || tool.starts_with("gym_") => What::Data,
+            Some("thread_propose") => What::Propose,
+            _ => What::Tool,
+        },
     }
 }
 
@@ -176,8 +194,24 @@ fn call_label(name: &str, summary: &str, state: CallState, helper: Option<&Helpe
         What::Edit => ("Editing", "Edited"),
         What::Write => ("Writing", "Wrote"),
         What::Run => ("Running", "Ran"),
-        What::Web => ("Looking up", "Looked up"),
+        What::Web | What::Data => ("Looking up", "Looked up"),
         What::Plan => ("Planning", "Planned"),
+        What::Load => {
+            return match state {
+                CallState::Done => format!("Loaded {summary} on this PC"),
+                CallState::Failed => format!("{summary} did not load"),
+                CallState::Cut => format!("Stopped: loading {summary}"),
+                _ => format!("Loading {summary} on this PC"),
+            };
+        }
+        What::Change => match name.rsplit("__").next() {
+            Some("money_tx_add") => ("Adding", "Added"),
+            Some("money_tx_restore") => ("Bringing back", "Brought back"),
+            Some("money_invest_add") => ("Recording", "Recorded"),
+            _ => ("Changing", "Changed"),
+        },
+        // What it proposes is on the card that follows; this is why.
+        What::Propose => return if summary.is_empty() { "Proposed a change".to_string() } else { format!("Proposed a change: {summary}") },
         // What it was asked; what it is on now changes under it and is its own business.
         What::Helper => {
             let about = if summary.is_empty() { helper.map(|h| h.description.as_str()).unwrap_or_default() } else { summary };
@@ -319,13 +353,16 @@ fn bundle(steps: &mut Vec<(Step, Vec<String>)>, next: Step, on: String) {
 pub fn rows(screen: &Screen, root: &str) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     let mut steps: Vec<(Step, Vec<String>)> = Vec::new();
-    fn close(rows: &mut Vec<Row>, steps: &mut Vec<(Step, Vec<String>)>, until: Option<&str>) {
-        if steps.is_empty() {
-            return;
+    // A proposal is asked while the call that makes it still runs: its card waits for the
+    // stretch of work to end, so the stretch reads whole and the card stands under it.
+    let mut held: Vec<Row> = Vec::new();
+    fn close(rows: &mut Vec<Row>, steps: &mut Vec<(Step, Vec<String>)>, held: &mut Vec<Row>, until: Option<&str>) {
+        if !steps.is_empty() {
+            let steps: Vec<Step> = steps.drain(..).map(|(step, _)| step).collect();
+            let last = steps.iter().filter_map(|s| s.until.clone()).max();
+            rows.push(Row::Work(Work { seq: steps[0].seq, since: steps[0].since.clone(), until: until.map(str::to_string).or(last), steps, live: false }));
         }
-        let steps: Vec<Step> = steps.drain(..).map(|(step, _)| step).collect();
-        let last = steps.iter().filter_map(|s| s.until.clone()).max();
-        rows.push(Row::Work(Work { seq: steps[0].seq, since: steps[0].since.clone(), until: until.map(str::to_string).or(last), steps, live: false }));
+        rows.append(held);
     }
     // A helper's own lines are its call's business: its call says what it is on.
     // The person stopped the turn under way: its end has been said.
@@ -338,8 +375,14 @@ pub fn rows(screen: &Screen, root: &str) -> Vec<Row> {
         if matches!(item.kind, ItemKind::Thought { .. }) {
             continue;
         }
-        close(&mut rows, &mut steps, Some(&item.at));
         let seq = item.seq;
+        if let ItemKind::Ask { id, source, title, reason, answer, .. } = &item.kind {
+            if source == "proposal" && !steps.is_empty() {
+                held.push(Row::Ask { seq, id: id.clone(), source: source.clone(), title: title.clone(), detail: String::new(), reason: reason.clone(), answer: answer.clone() });
+                continue;
+            }
+        }
+        close(&mut rows, &mut steps, &mut held, Some(&item.at));
         match &item.kind {
             ItemKind::User { text, from } => rows.push(Row::User { seq, text: text.clone(), from: *from }),
             ItemKind::Text { text, partial } => rows.push(Row::Text { seq, text: text.clone(), partial: *partial }),
@@ -378,6 +421,7 @@ pub fn rows(screen: &Screen, root: &str) -> Vec<Row> {
                 };
                 rows.push(Row::Notice { seq, text, failed: status == "rejected" });
             }
+            ItemKind::Note { text, kind } if kind == "local" => rows.push(Row::Took { seq, text: text.clone() }),
             ItemKind::Note { text, kind } => {
                 stopped |= kind == "stopped";
                 rows.push(Row::Notice { seq, text: text.clone(), failed: kind == "error" || kind == "no_tools" });
@@ -397,17 +441,18 @@ pub fn rows(screen: &Screen, root: &str) -> Vec<Row> {
                     ("restart", _) => "Relay restarted while this chat was working. Write to carry on from here.".to_string(),
                     // A parked chat's close says nothing: its place in the list does.
                     ("closed", _) => String::new(),
+                    ("unloaded", _) => "Its model was unloaded. Write to load it again.".to_string(),
                     (_, Some(detail)) => format!("The agent stopped by itself: {detail}"),
                     _ => "The agent stopped by itself. Write to carry on from here.".to_string(),
                 };
                 if !text.is_empty() {
-                    rows.push(Row::Notice { seq, text, failed: why != "closed" });
+                    rows.push(Row::Notice { seq, text, failed: !matches!(why.as_str(), "closed" | "unloaded") });
                 }
             }
             ItemKind::Thought { .. } | ItemKind::Call { .. } => {}
         }
     }
-    close(&mut rows, &mut steps, None);
+    close(&mut rows, &mut steps, &mut held, None);
     // The turn is at its last stretch when nothing was said after it but what waits on the person.
     if screen.working {
         let after = rows.iter().rposition(|row| !matches!(row, Row::Ask { answer: None, .. })).map(|at| &mut rows[at]);
@@ -446,7 +491,8 @@ pub fn status(screen: &Screen, root: &str) -> Option<Status> {
     Some(Status {
         text, asking: doing.asking,
         since: turn.first().map_or(doing.since, |item| item.at.clone()),
-        calls: turn.iter().filter(|item| matches!(item.kind, ItemKind::Call { .. })).count(),
+        // A model loading is no call of the agent's.
+        calls: turn.iter().filter(|item| matches!(&item.kind, ItemKind::Call { name, .. } if name != "relay.load")).count(),
     })
 }
 
@@ -496,6 +542,42 @@ mod tests {
     fn screen(events: &[Event]) -> Screen {
         let times: Vec<String> = (0..events.len() as u32).map(at).collect();
         Screen::of(events.iter().enumerate().map(|(n, event)| (n as i64 + 1, times[n].as_str(), event)))
+    }
+
+    /// A model on this PC: its load and what it looked up are one stretch, the change it
+    /// proposes is asked under that stretch, and what the answer took is said under the answer.
+    #[test]
+    fn a_local_models_turn_reads_as_a_load_lookups_a_proposal_and_what_it_took() {
+        let mut events = vec![
+            Event::User { text: "Metro is in there twice, delete one".into(), from: Who::Person },
+            call("l0", "relay.load", json!({"model": "qwen35-4b"})),
+        ];
+        // The engine names the model in the call's summary.
+        if let Event::Call { summary, .. } = &mut events[1] {
+            *summary = "Qwen3.5 4B".into();
+        }
+        let loading = screen(&events);
+        let [Row::User { .. }, Row::Work(load)] = &rows(&loading, "")[..] else { panic!("{:#?}", rows(&loading, "")) };
+        assert_eq!((load.label().as_str(), load.only_thought()), ("Loading Qwen3.5 4B on this PC", true));
+        let now = status(&loading, "").unwrap();
+        assert_eq!((now.text.as_str(), now.calls), ("Loading Qwen3.5 4B on this PC", 0));
+
+        events.push(output("l0", false, ""));
+        events.push(call("d1", "mcp__relay__money_tx_list", json!({"query": "Metro"})));
+        events.push(output("d1", false, "2 entries"));
+        events.push(call("p1", "mcp__relay__thread_propose", json!({"action": {"money.tx.delete": [{"id": 7}]}, "why": "Entered twice."})));
+        // Relay asks while the proposing call still runs.
+        events.push(Event::Ask { id: "proposal-3".into(), source: "proposal".into(), tool: None, call: None, title: "Delete 1 entry".into(), input: json!({"proposal": 3}), reason: Some("Entered twice.".into()) });
+        events.push(output("p1", false, "{}"));
+        events.push(Event::Text { parent: None, text: "I proposed deleting one of the two.".into() });
+        events.push(Event::Note { kind: "local".into(), text: "Answered in 6 s".into() });
+        events.push(Event::Done { ok: true, stop: "success".into(), error: None, ms: 6000, turns: 1, cost: None, tokens_in: 0, tokens_out: 0 });
+        let listed = rows(&screen(&events), "");
+        let [Row::User { .. }, Row::Work(work), Row::Ask { source, title, answer: None, .. }, Row::Text { .. }, Row::Took { text, .. }] = &listed[..] else { panic!("{listed:#?}") };
+        assert_eq!(work.label(), "Looked up 1 thing");
+        let steps: Vec<&str> = work.steps.iter().map(|step| step.label.as_str()).collect();
+        assert_eq!(steps, ["Loaded Qwen3.5 4B on this PC", "Looked up entries matching Metro", "Proposed a change: Entered twice."]);
+        assert_eq!((source.as_str(), title.as_str(), text.as_str()), ("proposal", "Delete 1 entry", "Answered in 6 s"));
     }
 
     #[test]

@@ -38,6 +38,8 @@ enum Staged {
     Live,
     /// None does: this launch starts one.
     Launch(Box<super::session::PreparedLaunch>),
+    /// None does, and the chat runs on this model of this PC: it loads first.
+    Local(&'static crate::local_models::Model),
 }
 
 /// The session `name`, if it can be a chat.
@@ -99,12 +101,27 @@ pub fn register(e: &mut Engine) {
             return Err(BusError::conflict("chat.in_terminal", format!("session {} runs in a terminal", session.name))
                 .with_hint("park it there first (session.park), then write: the chat carries its conversation on"));
         }
+        // A model on this PC loads first, on a thread of its own: the words are stored now.
+        if let Some(model) = chat::local::model_of(&session) {
+            return Ok(Staged::Local(model));
+        }
         chat::sync(ctx.engine(), &session);
         Ok(Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)))
     }, |ctx: &mut Ctx, p, staged| {
         let session = match staged {
             Staged::Launch(prepared) => super::session::finish_chat_launch(ctx, *prepared)?,
             Staged::Live => chat_session(ctx.tx(), &p.session)?,
+            Staged::Local(model) => {
+                let session = chat_session(ctx.tx(), &p.session)?;
+                // Its agent started meanwhile: it takes the words as any running one does.
+                if !chat::is_live(ctx.engine(), session.id) {
+                    let (seq, load) = chat::local::begin(ctx.engine(), &session, model, p.text.trim())?;
+                    ctx.after_commit(load);
+                    let kept = chat::with_db(ctx.engine(), |db| db.kept(session.id))?;
+                    return Ok(WriteOut { chat: chat::view(ctx.engine(), &session, kept.as_ref()), seq });
+                }
+                session
+            }
         };
         // Mail that came while no agent ran for the chat goes with the person's words.
         let waited = chat::waiting_mail(ctx.tx(), session.id, &ctx.now)?;
@@ -199,8 +216,26 @@ pub fn register(e: &mut Engine) {
         }
         Ok(StopOut { stopped })
     });
+    // The agent of a chat on a local model, once the model has loaded (`chat::local`).
+    e.register_staged::<Start, _>(|ctx, p| {
+        let session = ctx.read(|conn| chat_session(conn, &p.session))?;
+        if chat::local::launching(ctx.engine(), session.id).is_none() {
+            return Err(BusError::conflict("chat.not_loading", format!("No model has just loaded for the chat of {}", session.name))
+                .with_hint("write to the chat (chat.write): it loads the model and starts the agent"));
+        }
+        super::session::stage_chat_launch(ctx, &p.session)
+    }, |ctx: &mut Ctx, _, prepared| {
+        let session = super::session::finish_chat_launch(ctx, prepared)?;
+        ctx.after_commit(move |engine| chat::local::deliver(&engine, session.id));
+        Ok(Empty {})
+    });
     e.register::<Answer>(|ctx, p| {
         let session = chat_session(ctx.tx(), &p.session)?;
+        // A proposal of a local model's: approving it applies it, as the person.
+        if let Some(proposal) = chat::local::proposal_of(&p.ask) {
+            super::thread::answer_for_chat(ctx, session.id, proposal, p.allow)?;
+            return Ok(Empty {});
+        }
         let deliver = chat::answer(ctx.engine(), session.id, &p.ask, p.allow, p.reason.as_deref())?;
         ctx.after_commit(deliver);
         Ok(Empty {})

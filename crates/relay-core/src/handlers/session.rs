@@ -1116,6 +1116,22 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
             args.extend(["--add-dir".into(), root.display().to_string()]);
         }
     }
+    // A chat on a model of this PC (`chat::local`): Claude Code with a small model's own prompt
+    // and tools, in a folder of Relay's own, speaking to the money and gym ops as a thread's
+    // agent does. Nothing of the session reaches it: it reads no file and runs no command.
+    let local = chat_tmp.as_ref().and_then(|_| crate::chat::local::model_of(&row.session).zip(crate::chat::local::launching(engine, row.session.id)));
+    if let (Some((model, port)), Some(tmp)) = (local, &chat_tmp) {
+        let folder = crate::threads::agent_dir(engine);
+        fs::create_dir_all(&folder).map_err(|error| BusError::unavailable("session.spawn_failed", format!("cannot prepare {}: {error}", folder.display())))?;
+        let spec = SpawnSpec {
+            cmd: cmd.display().to_string(),
+            args: crate::chat::local::args(engine, &row.session, model),
+            env: [("TMPDIR".to_string(), tmp.display().to_string())].into_iter().chain(crate::chat::local::env(port, model)).collect(),
+            env_remove: ["ANTHROPIC_API_KEY", "RELAY_SESSION", "RELAY_TOKEN", "RELAY_PROJECT", "RELAY_PROJECT_ID", "RELAY_WORKTREE", "RELAY_BRIEF"].map(String::from).to_vec(),
+            cwd: folder, cols: 120, rows: 40, epoch: row.epoch + 1, initial_scrollback,
+        };
+        return Ok(PreparedLaunch { session_id: row.session.id, name: row.session.name.clone(), expect: row.session.state, epoch: row.epoch, kind, launch_prompt: None, clear: false, spec });
+    }
     // A chat's temporary files are its own folder's, on disk, and its Relay tools the few a chat
     // works with (`relay mcp`, the chat style): both reach what the agent starts.
     let chat_env = chat_tmp.iter().flat_map(|tmp| [

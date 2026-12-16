@@ -134,6 +134,7 @@ fn the_job_is_drawn_as_stretches_of_work_between_what_was_said() {
         relay_chat::Row::Ask { title, detail, answer, .. } => format!("ask: {title} {detail} {:?}", answer.as_ref().map(|a| a.0)),
         relay_chat::Row::User { .. } => "user".into(),
         relay_chat::Row::Notice { text, .. } => format!("notice: {text}"),
+        relay_chat::Row::Took { text, .. } => format!("took: {text}"),
     }).collect();
     assert_eq!(drawn, [
         "work: Edited 1 file, ran 2 commands, started 1 helper [Thought for 1 s | Ran echo one | Ran ls -la | general-purpose Run echo from-helper 1 call | Wrote note.txt +1]",

@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 482,
+  "op_count": 483,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -6302,6 +6302,27 @@
       },
       "result": {
         "$ref": "#/$defs/ChatWriteOut"
+      }
+    },
+    "chat.start": {
+      "summary": "Relay's own: start the agent of a chat whose model on this PC has just loaded, and hand it the words that waited (chat.write does the waiting)",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.changed",
+        "session.changed"
+      ],
+      "since": "1.0",
+      "phase": 8,
+      "payload": {
+        "$ref": "#/$defs/ChatSessionIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
       }
     },
     "chat.stop": {

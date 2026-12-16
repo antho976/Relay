@@ -8,6 +8,9 @@ const MAX: usize = 160;
 /// when the input names nothing a person would read.
 pub fn summary(name: &str, input: &Value) -> String {
     let text = |key: &str| input[key].as_str().map(str::trim).filter(|t| !t.is_empty());
+    if let Some(looked) = name.strip_prefix("mcp__relay__").and_then(|tool| data(tool, input)) {
+        return looked;
+    }
     let found = match name {
         "Bash" | "BashOutput" => text("command").or(text("description")),
         "Read" | "Edit" | "Write" | "MultiEdit" => text("file_path"),
@@ -34,6 +37,67 @@ pub fn summary(name: &str, input: &Value) -> String {
         cut.push('…');
     }
     cut
+}
+
+/// "2026-12-01" as "Dec 1"; anything else as it is.
+fn day(date: &str) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let mut parts = date.split('-').map(|part| part.parse::<usize>().ok());
+    match (parts.next().flatten(), parts.next().flatten(), parts.next().flatten()) {
+        (Some(_), Some(month @ 1..=12), Some(day)) if date.len() == 10 => format!("{} {day}", MONTHS[month - 1]),
+        _ => date.to_string(),
+    }
+}
+
+/// What one of Relay's money or gym tools looks up or changes, in the person's words: "entries
+/// matching coffee, last month". `None` for any other tool.
+fn data(tool: &str, input: &Value) -> Option<String> {
+    let text = |key: &str| input[key].as_str().map(str::trim).filter(|t| !t.is_empty());
+    // The days it covers: a budget month counted back from this one, or two dates.
+    let days = || match (input["period_offset"].as_i64(), text("from"), text("to")) {
+        (_, Some(from), Some(to)) => format!(", {} to {}", day(from), day(to)),
+        (_, Some(from), None) => format!(", since {}", day(from)),
+        (_, None, Some(to)) => format!(", up to {}", day(to)),
+        (Some(0), ..) => ", this month".to_string(),
+        (Some(-1), ..) => ", last month".to_string(),
+        (Some(-2), ..) => ", the month before last".to_string(),
+        (Some(back), ..) if back < 0 => format!(", {} months back", -back),
+        _ => String::new(),
+    };
+    let by = |what: &str| match (text("measure"), text("by")) {
+        (Some(measure), Some(by)) => format!("{} by {by}", measure.replace('_', " ")),
+        (Some(measure), None) => measure.replace('_', " "),
+        (None, Some(by)) => format!("{what} by {by}"),
+        (None, None) => what.to_string(),
+    };
+    Some(match tool {
+        "money_summary" => "your budget and accounts".to_string(),
+        "money_lists" => "your accounts and categories".to_string(),
+        "money_tx_list" => format!("entries{}{}", text("query").map(|query| format!(" matching {query}")).unwrap_or_default(), days()),
+        "money_series" => by("spending"),
+        "money_invest_summary" => "your investments".to_string(),
+        "money_invest_list" => "investment activity".to_string(),
+        "gym_summary" => "your training".to_string(),
+        "gym_sessions" => format!("workouts{}", days()),
+        "gym_session_get" => "one workout".to_string(),
+        "gym_lifts" => "your lifts".to_string(),
+        "gym_lift_get" => text("name").or(text("lift")).map_or_else(|| "one lift".to_string(), str::to_string),
+        "gym_cardio" => format!("cardio{}", days()),
+        "gym_series" => by("training"),
+        "money_tx_add" => {
+            let kind = match text("type") {
+                Some("income") => "income",
+                Some("transfer") => "a transfer",
+                _ => "an expense",
+            };
+            let amount = text("amount").map(|amount| format!(" of {amount}")).unwrap_or_default();
+            format!("{kind}{amount}{}", text("date").map(|date| format!(", {}", day(date))).unwrap_or_default())
+        }
+        "money_tx_update" | "money_tx_restore" => input["id"].as_i64().map_or_else(|| "an entry".to_string(), |id| format!("entry {id}")),
+        "money_invest_add" => "an investment activity".to_string(),
+        "thread_propose" => text("why").unwrap_or("a change").to_string(),
+        _ => return None,
+    })
 }
 
 /// Lines the call adds and takes away, for the tools that change a file: counted on the whole
@@ -72,5 +136,18 @@ mod tests {
         assert_eq!(summary("mcp__relay__design_render", &json!({"design_id": 55, "page": "page-2"})), "design_id 55");
         assert_eq!(summary("mcp__relay__session_peers", &json!({})), "");
         assert_eq!(summary("Bash", &json!({"command": "x".repeat(400)})).chars().count(), 161);
+    }
+
+    #[test]
+    fn a_look_at_the_persons_data_says_what_was_looked_up() {
+        let tool = |name: &str, input: serde_json::Value| summary(&format!("mcp__relay__{name}"), &input);
+        assert_eq!(tool("money_tx_list", json!({"period_offset": -1, "query": "coffee"})), "entries matching coffee, last month");
+        assert_eq!(tool("money_tx_list", json!({"from": "2026-12-01", "to": "2026-12-15"})), "entries, Dec 1 to Dec 15");
+        assert_eq!(tool("money_summary", json!({})), "your budget and accounts");
+        assert_eq!(tool("gym_series", json!({"measure": "top_weight", "by": "week", "lift": "Bench Press"})), "top weight by week");
+        assert_eq!(tool("gym_sessions", json!({"from": "2026-11-20"})), "workouts, since Nov 20");
+        assert_eq!(tool("money_tx_add", json!({"type": "expense", "amount": "42.18", "date": "2026-12-14", "account": "Chequing"})), "an expense of 42.18, Dec 14");
+        assert_eq!(tool("money_tx_update", json!({"id": 42, "note": "lunch"})), "entry 42");
+        assert_eq!(tool("thread_propose", json!({"action": {}, "why": "You asked to delete both."})), "You asked to delete both.");
     }
 }

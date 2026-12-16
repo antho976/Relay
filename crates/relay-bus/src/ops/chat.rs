@@ -206,4 +206,6 @@ payload!(#[schemars(rename = "ChatShowIn")] ShowIn {
 op!(Show, "chat.show", ShowIn => Empty,
     OpMeta::mutation(Scope::Session, 5, "Open a file, or a file's changes, in the panel beside the calling chat, for the person to look at").actors(Actors::AgentOnly).emits(&["chat.show"]));
 
-entries!(List, Get, Tally, Write, Stop, Answer, Plan, PlanGet, Show);
+op!(Start, "chat.start", SessionIn => Empty,
+    OpMeta::mutation(Scope::Global, 8, "Relay's own: start the agent of a chat whose model on this PC has just loaded, and hand it the words that waited (chat.write does the waiting)").actors(Actors::UserOnly).emits(&["chat.changed", "session.changed"]));
+entries!(List, Get, Tally, Write, Start, Stop, Answer, Plan, PlanGet, Show);

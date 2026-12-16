@@ -340,6 +340,8 @@ pub(crate) struct Agent {
     /// Why Relay closed it; unset while it runs, and when it leaves by itself.
     closing: Mutex<Option<&'static str>>,
     gone: AtomicBool,
+    /// It runs on a model of this PC.
+    local: Option<local::Local>,
 }
 
 #[derive(Default)]
@@ -364,11 +366,16 @@ struct Turn {
     tmp_over: bool,
 }
 
+#[path = "chat_local.rs"]
+pub(crate) mod local;
+
 /// The engine's chats: the file, opened on first use, and the agents running now.
 #[derive(Default)]
 pub struct Hub {
     db: Mutex<Option<Store>>,
     live: Mutex<HashMap<Id, Arc<Agent>>>,
+    /// The chats that wait for a model on this PC to load, or for their agent to start on it.
+    loading: Mutex<HashMap<Id, local::Loading>>,
     /// What each chat took, as far as it was last counted: the number of the last event in it.
     tallies: Mutex<HashMap<Id, (i64, relay_chat::Tally)>>,
     serial: AtomicU64,
@@ -430,7 +437,8 @@ pub fn is_live(engine: &Engine, session_id: Id) -> bool {
 /// Each chat agent's process and its session's name, for the socket door: its tree speaks as
 /// the session and never as the person (`peer::identify`).
 pub(crate) fn pids(engine: &Engine) -> Vec<(u32, String)> {
-    lock(&engine.chats.live).values().map(|a| (a.pid, a.name.clone())).collect()
+    // One on a local model speaks as a thread's agent instead (`local::pids`).
+    lock(&engine.chats.live).values().filter(|a| a.local.is_none()).map(|a| (a.pid, a.name.clone())).collect()
 }
 
 /// The process of the session's agent, when it runs as a chat.
@@ -482,6 +490,7 @@ pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView
     let state = match agent(engine, session.id) {
         Some(agent) if lock(&agent.turn).working => "working",
         Some(_) => "idle",
+        None if local::loading(engine, session.id) => "working",
         None if engine.pty(session.id).is_some_and(|pty| !pty.exited()) => "terminal",
         None if session.spawned_at.is_none() && kept.is_none_or(|k| k.last_seq == 0) => "new",
         None => "asleep",
@@ -532,7 +541,14 @@ pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, a
         let rules = if from == Who::Person { turn.rules.take() } else { None };
         (!std::mem::replace(&mut turn.working, true), rules)
     };
-    let mut whole = text.to_string();
+    // A local model hears how its proposals were answered before the person's words.
+    let (mut whole, heard) = match &agent.local {
+        Some(local) => {
+            let (content, answers) = local.turn(engine, text);
+            (content, Some(answers))
+        }
+        None => (text.to_string(), None),
+    };
     match rules {
         Some(rules) if rules.is_empty() => whole.push_str("\n\n[Relay: the person switched their rules off since you were last told them. None is on now.]"),
         Some(rules) => whole.push_str(&format!("\n\n[Relay: the person's rules changed since you were last told them. They are now:\n\n{}]", rules.trim_end())),
@@ -546,9 +562,17 @@ pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, a
         if started {
             emit_changed(&engine, session_id);
         }
-        if let Err(e) = write_line(&agent, &line) {
+        match write_line(&agent, &line) {
+            Ok(()) => {
+                if let Some(answers) = heard {
+                    crate::threads::proposals::told(&engine, &answers);
+                    crate::local_models::touch(&engine);
+                }
+            }
             // Its reader says the rest when the pipe closes; this says the words went nowhere.
-            record(&engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
+            Err(e) => {
+                record(&engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
+            }
         }
     }))
 }
@@ -712,6 +736,7 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
         session_id: session.id, name: session.name.clone(), project_id: session.project_id, worktree: session.worktree.clone(), pid,
         serial: engine.chats.serial.fetch_add(1, Ordering::Relaxed) + 1, epoch: spec.epoch, req_id,
         stdin: Mutex::new(stdin), turn: Mutex::default(), closing: Mutex::new(None), gone: AtomicBool::new(false),
+        local: local::starting(engine, session.id),
     });
     // Known to the socket door before it can ask for anything: its MCP server connects at once.
     if let Some(replaced) = lock(&engine.chats.live).insert(session.id, started.clone()) {
@@ -777,10 +802,20 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, line: &V
             return;
         }
     }
+    if let Some(local) = &agent.local {
+        local.observe(line);
+    }
     for event in reader.read(line) {
         // What it writes after the engine said it stopped was shown to nobody.
         if *lock(&agent.closing) == Some(RESTART) {
             return;
+        }
+        // A local model's answer is checked before its turn is over; figures that do not match
+        // go back to it, and the turn goes on.
+        if let (Some(local), Event::Done { ok: true, tokens_out, .. }) = (&agent.local, &event) {
+            if local.finished(engine, agent, *tokens_out) {
+                continue;
+            }
         }
         match &event {
             Event::Started { agent_ref, servers, .. } => {
@@ -920,8 +955,8 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
         if ours { db.set_live(agent.session_id, false) } else { Ok(()) }
     });
     // Left by itself: the session's row says so, as a terminal's exit does. A close, a park or
-    // a shutdown wrote the row already.
-    if ours && closing.is_none() {
+    // a shutdown wrote the row already. One whose model was unloaded is as one that left.
+    if ours && (closing.is_none() || closing == Some(local::UNLOADED)) {
         crate::handlers::session::child_exited(engine, agent.req_id, agent.project_id, agent.session_id, agent.epoch, code);
     }
     if ours {
@@ -967,7 +1002,7 @@ pub(crate) fn close(engine: &Engine, session_id: Id) -> bool {
 
 /// Whether a turn is under way in the session's chat.
 pub(crate) fn working(engine: &Engine, session_id: Id) -> bool {
-    agent(engine, session_id).is_some_and(|agent| {
+    local::loading(engine, session_id) || agent(engine, session_id).is_some_and(|agent| {
         let working = lock(&agent.turn).working;
         working
     })
@@ -998,6 +1033,7 @@ pub(crate) fn close_now(engine: &Engine, session_id: Id, grace: Duration) -> boo
 /// stopped in [`STOP_GRACE`] is killed, and its session reads `exited`, to be resumed. Writes to
 /// the agent: never with the store held.
 pub(crate) fn stop(engine: &Arc<Engine>, session_id: Id) {
+    local::stop_loading(engine, session_id);
     let Some(agent) = agent(engine, session_id) else { return };
     let (stops, first) = {
         let mut turn = lock(&agent.turn);

@@ -36,7 +36,8 @@ plan (`chat.plan`, below), and anyone may read one.
 | `chat.tally` | What the chat took, counted from every event Relay holds of it (`relay_chat::Tally`): time in turns split between the model, calls and waiting for the person; tokens; calls, failed and refused; the slowest call; the helpers of the last turn. A turn under way counts up to now. The Monitor and Agents tabs read it. |
 | `chat.write` | Stores the words and hands them to the agent, starting or resuming it first when none runs. This is start, write and carry on. |
 | `chat.stop` | Interrupts the turn, and writes a `note` of kind `stopped` once per turn, so its end reads as the person's act and not as a failure. The agent stays; one that has not stopped in 5 s is killed and its session reads `exited`. |
-| `chat.answer` | Yes or no to what Claude asked before a call. |
+| `chat.answer` | Yes or no to what Claude asked before a call, or to what a model on this PC proposed. |
+| `chat.start` | Relay's own, never a window's: starts the agent of a chat whose model on this PC has just loaded. Refused (`chat.not_loading`) at any other time. |
 
 `chat.send`, the phone's older op, reaches a chat's agent the same way it types into a terminal.
 
@@ -93,6 +94,39 @@ the point: guardrails, the temporary folder, the plan and asks all hold as they 
 made in it runs in that folder whatever checkout was asked for, and its agent is told three of the
 lines above (the plan, refusals, what "design" means) and that it has no project folder, in place
 of where it is and who else is there.
+
+### A model on this PC
+
+A session whose model is one of `local_models::MODELS` is a chat like any other: the same
+events, the same reader, the same ops. Its agent is still Claude Code, pointed at llama-server.
+What differs is what a small model can carry, and all of it is Threads' own, used and not copied
+(`chat_local.rs` beside `threads.rs`):
+
+- **The model loads first.** `chat.write` stores the words and answers at once; a thread then
+  starts the model's server (`local_models::ensure`, up to three minutes), which the chat shows
+  as a call named `relay.load` ("Loading Qwen3.5 4B on this PC"), and asks `chat.start` to
+  launch the agent. The chat reads `working` all the while. What is written meanwhile waits and
+  is handed over in order with the first words. `chat.stop` ends the turn there; the model
+  loads on, and no agent starts for what was stopped.
+- **What it starts with** is a thread's: `threads::LOCAL_PROMPT` in place of Claude Code's own
+  prompt, no tools of Claude's, and Relay's money and gym tools alone (`threads::local_ops`,
+  the lean door). Nothing of the session reaches it, neither its folder nor its token: it runs
+  in a folder of Relay's own and can read no file and run no command.
+- **Who it is to the door.** Each such chat has a thread row of kind `chat` that no list shows
+  (`threads::of_chat`), and the agent's process is known to the socket door as that thread, so
+  it may call what a thread's agent may and nothing a session may.
+- **The data comes to it.** The first words of an agent arrive after the person's budget and
+  training as they are now (`threads::prefetched`), so an easy question needs no call. The chat
+  keeps the person's own words.
+- **Its figures are checked.** A reply that ends a turn is read against what the agent was
+  given (`figures::check`). A figure the data does not bear out is handed back once, as a
+  `note` of kind `check`, and the turn goes on; the second reply stands.
+- **What it may not change alone, it proposes** (`thread.propose`): the chat shows an ask of
+  source `proposal`, id `proposal-<n>`, and `chat.answer` applies or declines it. The agent
+  hears the answer before the person's next words.
+- **It closes with its model.** When the server stops (idle, another model picked, it died),
+  the agents that spoke to it are closed with `ended` `unloaded`, which reads as a quiet notice.
+  The next message loads the model and resumes the conversation.
 
 ### Mail
 
@@ -227,6 +261,8 @@ Two kinds show as cards, told apart by `source`:
 - `guardrail`: the agent asked Relay for an exception (`guardrail.request`). The card mirrors the
   guardrail's own hold, and the person answers with `guardrail.confirm` or `guardrail.reject` as
   before; the answer closes the card.
+- `proposal`: a model on this PC proposes a change to the person's data it may not make alone.
+  `chat.answer` applies or declines it, as `thread.proposal.resolve` does in Threads.
 
 ## Sessions that ran in a terminal
 
@@ -243,7 +279,9 @@ before they are parsed.
   Code changes its stream, record it again and this says what moved.
 - `crates/relay-core/tests/chat.rs`: the engine with a stand-in agent that replays that recording:
   a job with an ask, stop, an agent that ignores stop, a clean engine stop, a guardrail's ask, a
-  session in a terminal. `tests/transcript.rs` reads a log as a chat.
+  session in a terminal; and, with a stand-in for llama-server, a chat on a model of this PC:
+  loaded then answered, a wrong total handed back, a proposal asked and answered, stopped while
+  it loads, closed with its model. `tests/transcript.rs` reads a log as a chat.
 - `cargo run -p relay-core --example chat_job`: the step's bar, with the real Claude Code (a few
   Haiku turns, on an engine, store and repository of its own). It starts a job, kills the engine
   with `SIGKILL` in the middle of a reply, starts a second engine on the same store, and checks

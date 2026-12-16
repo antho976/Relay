@@ -157,9 +157,41 @@ def job(root):
          "`relay-gym` reads two files under `apps/avex`, so those two are back in the list with `!`.")
 
 
+def relay(op, payload):
+    """Asks the stage's engine as a local model's tool call does: from this process's tree, which
+    the socket's door knows as the chat's own (`peer.rs`)."""
+    import os, subprocess
+    done = subprocess.run([os.environ["RELAY_BIN"], "--instance", os.environ.get("RELAY_INSTANCE", "test"), "--actor", "user", "q", op, json.dumps(payload)],
+                          capture_output=True, text=True, timeout=20)
+    return (done.stdout or done.stderr).strip(), done.returncode != 0
+
+
+def local(words):
+    """A model on this PC: it looks the person's money up and proposes what it may not change."""
+    if "delete" in words or "twice" in words:
+        found, failed = relay("money.tx.list", {"query": "Metro"})
+        call("mcp__relay__money_tx_list", {"query": "Metro"}, found, 0.6, error=failed)
+        same = [] if failed else [entry["id"] for entry in json.loads(found).get("transactions", [])]
+        if len(same) < 2:
+            text("I found no entry that is there twice.")
+            return
+        asked = {"action": {"money.tx.delete": [{"id": same[0]}]}, "why": "The same Metro purchase is entered twice on one day."}
+        said, failed = relay("thread.propose", asked)
+        call("mcp__relay__thread_propose", asked, said, 0.4, error=failed)
+        text("Metro is entered twice on the same day for the same amount. I proposed deleting one of the two: it goes when you approve it.")
+        return
+    for asked in [{"query": "Metro", "period_offset": 0}, {"query": "Metro", "period_offset": -1}]:
+        found, failed = relay("money.tx.list", asked)
+        call("mcp__relay__money_tx_list", asked, found, 0.7, error=failed)
+    text("Two entries at Metro this month, $42.50 each, and none last month.")
+
+
 def turn(words, root):
     try:
-        if "short" in words:
+        import os
+        if os.environ.get("RELAY_MCP_OPS"):
+            local(words)
+        elif "short" in words:
             text("Two sentences, as asked. Nothing was changed.")
         else:
             job(root)

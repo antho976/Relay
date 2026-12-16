@@ -34,7 +34,18 @@ def say(line):
 def done(ok):
     say(json.dumps({"type": "result", "subtype": "success" if ok else "error_during_execution", "is_error": not ok, "duration_ms": 5, "num_turns": 1}))
 keep("args.log", sys.argv[1:])
-keep("env.log", {name: os.environ.get(name) for name in ("TMPDIR", "RELAY_MCP_STYLE", "RELAY_HOLD_WAIT")})
+# What a model's tool call would do: asked of Relay's socket as its MCP server asks, from this process.
+if os.path.exists(os.path.join(here, "calls.json")):
+    import socket, uuid
+    door = socket.socket(socket.AF_UNIX)
+    door.connect(open(os.path.join(here, "sock")).read())
+    wire = door.makefile("rw")
+    for op, payload in json.load(open(os.path.join(here, "calls.json"))):
+        wire.write(json.dumps({"v": 1, "id": str(uuid.uuid4()), "actor": "user", "op": op, "payload": payload}) + "\n")
+        wire.flush()
+        keep("answers.log", json.loads(wire.readline()))
+    os.remove(os.path.join(here, "calls.json"))
+keep("env.log", {name: os.environ.get(name) for name in ("TMPDIR", "RELAY_MCP_STYLE", "RELAY_HOLD_WAIT", "RELAY_MCP_OPS", "RELAY_SESSION", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL")})
 while True:
     raw = sys.stdin.readline()
     if not raw:
@@ -60,9 +71,27 @@ while True:
             if "deaf" not in text:
                 break
         done(False)
+    elif "groceries" in text:
+        say(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "- Vet: $412.35\n- Food: $60.86\n- Toys: $54.66\n\n**Total: $527.80**"}]}, "parent_tool_use_id": None}))
+        done(True)
     else:
         say(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Two words."}]}, "parent_tool_use_id": None}))
         done(True)
+"#;
+
+/// llama-server as far as Relay can tell: it answers `/health`, late when a file named `slow`
+/// lies beside it.
+const MODEL_SERVER: &str = r#"#!/usr/bin/env python3
+import os, sys, time, http.server
+port = int(sys.argv[sys.argv.index("--port") + 1])
+if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "slow")):
+    time.sleep(1.5)
+class Health(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", port), Health).serve_forever()
 "#;
 
 struct Fixture {
@@ -624,6 +653,167 @@ fn a_chat_with_no_folder_has_a_folder_of_relays_own_that_no_list_shows() {
     assert!(told.contains("This chat has no project folder") && !told.contains("Here: ") && !told.contains("submit <branch>") && !told.contains("`ask`"), "{told}");
     let chats = ok(&f.engine, "chat.list", json!({}));
     assert!(chats["chats"].as_array().unwrap().iter().any(|chat| chat["session"] == name && chat["project_id"] == home["id"]), "{chats}");
+}
+
+/// A stand-in for llama-server and the model's file, set as the engine's.
+fn local_model(f: &Fixture) {
+    let models = f.root.join("models");
+    std::fs::create_dir(&models).unwrap();
+    std::fs::write(models.join("Qwen3.5-4B-Q8_0.gguf"), b"stand-in").unwrap();
+    let server = f.root.join("llama-server");
+    std::fs::write(&server, MODEL_SERVER).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+    ok(&f.engine, "settings.set", json!({"path": "threads.local.dir", "value": models}));
+    ok(&f.engine, "settings.set", json!({"path": "threads.local.server", "value": server}));
+}
+
+/// Stopped while its model loads, a chat's turn ends there and no agent starts when the model
+/// is up; what is written next waits for the same load and is answered.
+#[test]
+fn a_chat_stopped_while_its_model_loads_starts_no_agent_for_what_was_stopped() {
+    let f = fixture();
+    local_model(&f);
+    std::fs::write(f.root.join("slow"), b"").unwrap();
+    let session = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "model": "qwen35-4b"}));
+    let name = session["name"].as_str().unwrap().to_string();
+    let state = || {
+        let chats = ok(&f.engine, "chat.list", json!({}));
+        chats["chats"].as_array().unwrap().iter().find(|c| c["session"] == name.as_str()).unwrap()["state"].as_str().unwrap().to_string()
+    };
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "first"}));
+    assert_eq!(state(), "working");
+    ok(&f.engine, "chat.stop", json!({"session": name}));
+    assert_ne!(state(), "working", "stopped at once, the model still loading");
+    let page = ok(&f.engine, "chat.get", json!({"session": name}));
+    assert_eq!(kinds(&page), ["user", "call", "note", "done"], "{page}");
+    assert!(matches!(&relay_chat::rows(&read(&page), "")[1], relay_chat::Row::Work(work) if work.label() == "Stopped: loading Qwen3.5 4B"), "{:?}", relay_chat::rows(&read(&page), ""));
+
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "second"}));
+    wait_until_within("the answer to what was written after", Duration::from_secs(20), || state() == "idle");
+    assert_eq!(f.kept("args.log").len(), 1, "one agent, for the second message");
+    let heard = f.kept("heard.log");
+    let told: Vec<&str> = heard.iter().filter(|line| line["type"] == "user").map(|line| line["message"]["content"].as_str().unwrap()).collect();
+    assert!(told.len() == 1 && told[0].ends_with("My message:]\nsecond"), "{told:?}");
+    ok(&f.engine, "thread.pick", json!({}));
+}
+
+/// What a local model may not change alone it proposes, as in a thread: the chat asks, the
+/// person answers there, and the model hears the answer before their next words.
+#[test]
+fn a_local_models_proposal_is_asked_and_answered_in_its_chat() {
+    let f = fixture();
+    local_model(&f);
+    let account = ok(&f.engine, "money.account.add", json!({"name": "Chequing", "type": "CHEQUING", "opening_balance": 100_000}));
+    let lists = ok(&f.engine, "money.lists", json!({}));
+    let category = lists["categories"].as_array().unwrap().iter().find(|c| c["name"] == "Groceries").unwrap().clone();
+    let entry = ok(&f.engine, "money.tx.add", json!({"type": "EXPENSE", "amount": 4_250, "date": "2026-10-05", "account_id": account["id"], "category_id": category["id"], "note": "Metro"}));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let server = runtime.block_on(relay_core::socket::SocketServer::start_in(f.engine.clone(), f.root.join("run"))).unwrap();
+    let agent = f.root.join("agent");
+    std::fs::write(agent.join("sock"), server.path.display().to_string()).unwrap();
+    std::fs::write(agent.join("calls.json"), json!([
+        ["thread.propose", {"action": {"money.tx.delete": [{"id": entry["id"]}]}, "why": "Logged twice"}],
+        // Its door answers a thread's ops and nothing of a session's.
+        ["session.list", {}],
+    ]).to_string()).unwrap();
+
+    let session = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "model": "qwen35-4b"}));
+    let name = session["name"].as_str().unwrap().to_string();
+    let chat = || {
+        let chats = ok(&f.engine, "chat.list", json!({}));
+        chats["chats"].as_array().unwrap().iter().find(|c| c["session"] == name.as_str()).unwrap().clone()
+    };
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "delete the Metro entry"}));
+    wait_until("the proposal asked in the chat", || chat()["state"] == "idle" && chat()["asks"] == 1);
+    let answers = f.kept("answers.log");
+    assert_eq!((&answers[0]["ok"], &answers[1]["ok"]), (&json!(true), &json!(false)), "{answers:?}");
+    let proposal = answers[0]["result"]["id"].as_i64().unwrap();
+    let page = ok(&f.engine, "chat.get", json!({"session": name}));
+    let ask = page["events"].as_array().unwrap().iter().map(|e| &e["event"]).find(|e| e["t"] == "ask").expect("an ask").clone();
+    assert_eq!((&ask["id"], &ask["source"], &ask["reason"]), (&json!(format!("proposal-{proposal}")), &json!("proposal"), &json!("Logged twice")), "{ask}");
+    assert!(ask["title"].as_str().unwrap().contains("Metro"), "{ask}");
+
+    // Asked in another chat it is no ask of that chat's; in its own, a yes applies it.
+    let refused = call(&f.engine, "chat.answer", json!({"session": f.name, "ask": ask["id"], "allow": true}));
+    assert_eq!(code(refused), "chat.ask_unknown");
+    ok(&f.engine, "chat.answer", json!({"session": name, "ask": ask["id"], "allow": true}));
+    assert_eq!(ok(&f.engine, "thread.proposal.get", json!({"id": proposal}))["status"], "approved");
+    wait_until("the ask answered in the chat", || chat()["asks"] == 0);
+    let page = ok(&f.engine, "chat.get", json!({"session": name}));
+    assert_eq!(page["events"].as_array().unwrap().last().unwrap()["event"]["t"], "answered", "{page}");
+    assert!(ok(&f.engine, "money.tx.list", json!({"today": "2026-10-07"}))["transactions"].as_array().unwrap().is_empty(), "the entry is gone");
+
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "thanks"}));
+    wait_until("the next answer", || chat()["state"] == "idle" && f.kept("heard.log").iter().filter(|line| line["type"] == "user").count() == 2);
+    let heard = f.kept("heard.log");
+    let told = heard.iter().filter(|line| line["type"] == "user").nth(1).unwrap()["message"]["content"].as_str().unwrap().to_string();
+    assert!(told.starts_with(&format!("[Relay: the person approved proposal {proposal} (")) && told.ends_with("\n\nthanks"), "{told}");
+    ok(&f.engine, "thread.pick", json!({}));
+    drop(server);
+}
+
+/// A chat on a model of this PC: the message is kept at once and the model loads behind it, the
+/// agent is Claude Code with a small model's prompt and tools at the model's own address, the
+/// person's data is put before their first words, and the agent closes with the model's server.
+#[test]
+fn a_chat_on_a_model_of_this_pc_loads_it_first_and_runs_as_a_threads_agent_does() {
+    let f = fixture();
+    local_model(&f);
+    let home = ok(&f.engine, "project.home", json!({}));
+    let session = ok(&f.engine, "session.create", json!({"project_id": home["id"], "provider": "claude", "model": "qwen35-4b"}));
+    let name = session["name"].as_str().unwrap().to_string();
+    let state = || {
+        let chats = ok(&f.engine, "chat.list", json!({}));
+        chats["chats"].as_array().unwrap().iter().find(|c| c["session"] == name.as_str()).unwrap()["state"].as_str().unwrap().to_string()
+    };
+    let page = || ok(&f.engine, "chat.get", json!({"session": name}));
+    // Written: kept and working before any model has loaded.
+    let written = ok(&f.engine, "chat.write", json!({"session": name, "text": "hello there"}));
+    assert_eq!((written["chat"]["state"].as_str(), written["seq"].as_i64()), (Some("working"), Some(1)), "{written}");
+    wait_until("the local chat's first answer", || state() == "idle");
+    let first = page();
+    assert_eq!(kinds(&first), ["user", "call", "output", "text", "note", "done"], "{first}");
+    assert_eq!(first["events"][4]["event"], json!({"t": "note", "kind": "local", "text": "Answered in under a second \u{b7} Nothing left this PC"}));
+    assert_eq!((&first["events"][1]["event"]["name"], &first["events"][1]["event"]["summary"]), (&json!("relay.load"), &json!("Qwen3.5 4B")), "{first}");
+    let rows = relay_chat::rows(&read(&first), "");
+    assert!(matches!(&rows[1], relay_chat::Row::Work(work) if work.label() == "Loaded Qwen3.5 4B on this PC"), "{rows:?}");
+
+    // What it was started with: a small model's prompt and Relay's tools alone, nothing of a session.
+    let args: Vec<String> = serde_json::from_value(f.kept("args.log").remove(0)).unwrap();
+    let after = |flag: &str| args.iter().skip_while(|arg| *arg != flag).nth(1).cloned().unwrap_or_default();
+    assert!(after("--system-prompt").starts_with("You are the assistant in Relay Threads") && after("--tools").is_empty() && after("--model") == "qwen35-4b", "{args:?}");
+    assert!(!args.iter().any(|arg| arg == "--append-system-prompt-file" || arg == "--settings"), "{args:?}");
+    let env = f.kept("env.log").remove(0);
+    assert_eq!(env["RELAY_MCP_OPS"].as_str().unwrap(), relay_core::threads::local_ops().join(","));
+    assert!(env["RELAY_MCP_STYLE"].as_str().unwrap().contains("lean") && env["RELAY_SESSION"].is_null(), "{env}");
+    assert!(env["ANTHROPIC_BASE_URL"].as_str().unwrap().starts_with("http://127.0.0.1:") && env["ANTHROPIC_MODEL"] == "qwen35-4b", "{env}");
+    // Their data first, then their words; the chat keeps the words alone.
+    let heard = f.kept("heard.log");
+    let told = heard[0]["message"]["content"].as_str().unwrap();
+    assert!(told.starts_with("[Relay attached my data as it is now") && told.ends_with("My message:]\nhello there"), "{told}");
+    assert_eq!(first["events"][0]["event"]["text"], "hello there");
+
+    // The next message goes to the agent that runs. A figure it did not read goes back to it once.
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "what did I spend on groceries"}));
+    wait_until("the checked answer", || state() == "idle" && kinds(&page()).iter().filter(|kind| **kind == "done").count() == 2);
+    let second = page();
+    assert_eq!(kinds(&second)[6..], ["user", "text", "note", "text", "note", "done"], "{second}");
+    assert_eq!((&second["events"][8]["event"]["kind"], &second["events"][10]["event"]["kind"]), (&json!("check"), &json!("local")), "{second}");
+    let heard = f.kept("heard.log");
+    assert_eq!(heard.iter().filter(|line| line["type"] == "user").count(), 3, "its two messages and the figures handed back: {heard:?}");
+    assert_eq!(f.kept("args.log").len(), 1, "one agent for both");
+
+    // The model's server stops: its agent goes with it, and the next message loads it again.
+    ok(&f.engine, "thread.pick", json!({}));
+    wait_until("the agent to close with its model", || state() == "asleep");
+    let closed = page();
+    assert_eq!(closed["events"].as_array().unwrap().last().unwrap()["event"], json!({"t": "ended", "why": "unloaded"}), "{closed}");
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "still there?"}));
+    wait_until("the answer after loading again", || state() == "idle");
+    assert_eq!(kinds(&page())[13..], ["user", "call", "output", "text", "note", "done"]);
+    assert_eq!(f.kept("args.log").len(), 2, "a second agent, on the model loaded again");
+    ok(&f.engine, "thread.pick", json!({}));
 }
 
 /// A note handed to a chat: its items are the chat's plan before its agent reads a word, and
