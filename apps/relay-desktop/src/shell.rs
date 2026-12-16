@@ -128,6 +128,9 @@ pub struct Shell {
     /// The page of skills and rules, while it is the page in view.
     rules: Option<Entity<crate::rules::Rules>>,
     field: Entity<TextareaState>,
+    /// Repositories in the person's workspaces that are no project yet, read when the folder
+    /// list opens: the workspace's id, the path, the name.
+    unlisted: Vec<(i64, String, String)>,
     /// Pictures pasted or dropped on the new chat's field, to go with its first words.
     held: Entity<crate::attach::Held>,
     project: Option<i64>,
@@ -164,7 +167,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, held: cx.new(|_| crate::attach::Held::default()), project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, unlisted: Vec::new(), held: cx.new(|_| crate::attach::Held::default()), project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -554,6 +557,57 @@ impl Shell {
         self.project.filter(|id| *id == NOWHERE || self.projects.iter().any(|project| project.id == *id)).or(self.projects.first().map(|project| project.id)).unwrap_or(NOWHERE)
     }
 
+    /// Reads which repositories of the person's workspaces Relay holds no project for: a walk
+    /// of those folders, asked when the folder list opens and never otherwise.
+    fn discover(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else { return };
+        let held: Vec<String> = self.projects.iter().map(|project| project.path.clone()).collect();
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move {
+                let workspaces = link.call("workspace.list", json!({})).ok()?;
+                let mut found = Vec::new();
+                for workspace in workspaces["workspaces"].as_array()? {
+                    let Some(id) = workspace["id"].as_i64() else { continue };
+                    let Ok(inside) = link.call("workspace.discover", json!({"path": workspace["path"]})) else { continue };
+                    found.extend(inside["repositories"].as_array().into_iter().flatten()
+                        .filter_map(|repo| Some((id, repo["path"].as_str()?.to_string(), repo["name"].as_str()?.to_string())))
+                        .filter(|(_, path, _)| !held.contains(path)));
+                }
+                found.sort_by_key(|repo| repo.2.to_lowercase());
+                Some(found)
+            }).await;
+            this.update(cx, |shell, cx| {
+                shell.unlisted = found.unwrap_or_default();
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// Makes a repository of a workspace a project, and the folder the new chat starts in.
+    fn add(&mut self, workspace: i64, path: String, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else { return };
+        (self.menu, self.error) = (None, None);
+        cx.spawn(async move |this, cx| {
+            let added = cx.background_executor().spawn(async move { link.call("project.add", json!({"workspace_id": workspace, "path": path})) }).await;
+            this.update(cx, |shell, cx| {
+                match added {
+                    Ok(project) => {
+                        if let (Some(id), Some(name)) = (project["id"].as_i64(), project["name"].as_str()) {
+                            let path = project["path"].as_str().unwrap_or_default().to_string();
+                            shell.unlisted.retain(|(_, other, _)| *other != path);
+                            if !shell.projects.iter().any(|held| held.id == id) {
+                                shell.projects.push(Project { id, name: name.to_string(), path });
+                            }
+                            shell.project = Some(id);
+                        }
+                    }
+                    Err(refused) => shell.error = Some(refused.words()),
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
     /// Starts a chat with the field's words: a session in the folder picked, then its first message.
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.field.read(cx).value().trim().to_string();
@@ -857,6 +911,7 @@ impl Shell {
 
     /// A list that drops from the key that opened it.
     fn menu(&mut self, which: Menu, cx: &mut Context<Self>) -> AnyElement {
+        let caption = |words: &'static str| div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child(words);
         let mut card = div().occlude().mt(px(6.)).min_w(px(200.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
             .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
                 shell.menu = None;
@@ -873,11 +928,19 @@ impl Shell {
                         cx.notify();
                     })));
                 }
+                // Repositories of the person's workspaces Relay holds no project for: a press
+                // makes one a project and picks it.
+                if !self.unlisted.is_empty() {
+                    card = card.child(caption("Not in Relay yet"));
+                }
+                for (at, (workspace, path, name)) in self.unlisted.iter().take(8).cloned().enumerate() {
+                    card = card.child(row(("add", at), false).child(icon("plus", 14, INK3)).child(div().flex_1().min_w_0().truncate().child(SharedString::from(name)))
+                        .on_click(cx.listener(move |shell, _, _, cx| shell.add(workspace, path.clone(), cx))));
+                }
             }
             // A chat's own list hangs under its row (`chat_menu`).
             Menu::Chat(_) => {}
             Menu::Model => {
-                let caption = |words: &'static str| div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child(words);
                 for (at, (name, _)) in MODELS.iter().enumerate() {
                     card = card.child(row(("model", at), self.local.is_none() && self.model == at).child(*name).on_click(cx.listener(move |shell, _, _, cx| {
                         (shell.model, shell.local) = (at, None);
@@ -921,6 +984,9 @@ impl Shell {
             div().relative().child(key(id, "").children(glyph.map(|glyph| icon(glyph, 14, INK3))).child(SharedString::from(label)).child(icon("chevron-down", 12, INK3))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.menu = if open { None } else { Some(which) };
+                    if !open && which == Menu::Project {
+                        shell.discover(cx);
+                    }
                     cx.notify();
                 })))
                 .children(open.then(|| div().absolute().top_full().left_0().child(shell.menu(which, cx))))
