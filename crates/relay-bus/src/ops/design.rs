@@ -263,7 +263,7 @@ pub const MAX_MARKUP: usize = 512 * 1024;
 payload!(#[schemars(rename = "DesignDrawIn")] DrawIn {
     /// The design to draw on. Left out, a new design is made, named by `title`.
     pub design_id: Option<Id>,
-    /// The project a new design is made in.
+    /// The project a new design is made in. An agent may leave it out: its own project.
     pub project_id: Option<Id>,
     /// A new design's name.
     pub title: Option<String>,

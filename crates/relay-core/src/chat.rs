@@ -17,7 +17,7 @@
 //!   was killed says `restart` for it when it next opens the file ([`Store::settle`]).
 
 use crate::engine::Engine;
-use relay_bus::ops::chat::{ChatEvent, ChatView};
+use relay_bus::ops::chat::{About, ChatEvent, ChatView};
 use relay_bus::types::{Id, Provider, Session, SessionState};
 use relay_bus::BusError;
 use relay_chat::{Event, Parent, Reader, Who};
@@ -206,7 +206,7 @@ impl Store {
             .execute(params![id, seq, event.partial(), event.parent(), at, body])?;
         // The list shows the last words, and names the chat by its first.
         match event {
-            Event::User { text, from: Who::Person } => {
+            Event::User { text, from: Who::Person, .. } => {
                 self.conn.prepare_cached("UPDATE chat SET preview = ?2, title = CASE WHEN title = '' THEN ?3 ELSE title END WHERE session_id = ?1")?
                     .execute(params![id, first_line(text, 120), crate::threads::title_from(text)])?;
             }
@@ -527,14 +527,26 @@ fn write_line(agent: &Agent, line: &str) -> std::io::Result<()> {
 /// Write `text` into the session's running chat: stored now, and handed to the agent by the
 /// returned step, to run once nothing is locked. `None` when no agent runs for it.
 pub(crate) fn say(engine: &Engine, session_id: Id, text: &str, from: Who) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
-    say_with(engine, session_id, text, from, None)
+    say_with(engine, session_id, text, from, None, None)
+}
+
+/// What an agent reads of a message that is about something: the words, then what they are
+/// about, as Relay's own.
+pub(crate) fn about_told(text: &str, about: Option<&About>) -> String {
+    match about {
+        Some(about) => format!("{text}\n\n[Relay: {}]", about.told.trim()),
+        None => text.to_string(),
+    }
 }
 
 /// [`say`], with words of Relay's own after the person's (`also`: mail that waited for the
-/// agent to start). The chat keeps what the person wrote; the agent reads both.
-pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, also: Option<String>) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
+/// agent to start; `about`: what the words are about, a layer picked on a design). The chat
+/// keeps what the person wrote, with `about`'s few words over it; the agent reads all of it.
+pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, also: Option<String>, about: Option<&About>) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
     let agent = agent(engine, session_id)?;
-    let seq = record(engine, session_id, &agent.name, &Event::User { text: text.to_string(), from })?;
+    let seq = record(engine, session_id, &agent.name, &Event::User { text: text.to_string(), from, about: about.map(|about| about.label.trim().to_string()) })?;
+    let told = about_told(text, about);
+    let text = told.as_str();
     let (started, rules) = {
         let mut turn = lock(&agent.turn);
         // Rules that changed ride on the person's own words, not on Relay's.
@@ -1311,7 +1323,7 @@ mod tests {
     fn events_are_numbered_and_a_finished_block_takes_its_partial_ones_place() {
         let db = Store::open_in_memory().unwrap();
         let at = "2026-12-15T00:00:00.000000000Z";
-        assert_eq!(db.append(7, &Event::User { text: "Fix the build\nplease".into(), from: Who::Person }, at).unwrap(), 1);
+        assert_eq!(db.append(7, &Event::User { text: "Fix the build\nplease".into(), from: Who::Person, about: None }, at).unwrap(), 1);
         let open = db.append(7, &Event::Open { parent: None, index: 0, block: relay_chat::Block::Text }, at).unwrap();
         db.append(7, &Event::Delta { parent: None, index: 0, piece: relay_chat::Piece::Text, text: "Do".into() }, at).unwrap();
         // A helper's partial events are its own.
@@ -1336,7 +1348,7 @@ mod tests {
         let now = crate::time::now();
         {
             let db = Store::open(&path).unwrap();
-            db.append(3, &Event::User { text: "go".into(), from: Who::Person }, &now).unwrap();
+            db.append(3, &Event::User { text: "go".into(), from: Who::Person, about: None }, &now).unwrap();
             db.append(3, &Event::Delta { parent: None, index: 0, piece: relay_chat::Piece::Text, text: "Half an ans".into() }, &now).unwrap();
             db.ask(3, "r1", "agent").unwrap();
             db.ask(3, "guardrail-9", "guardrail").unwrap();
@@ -1365,7 +1377,7 @@ mod tests {
         std::fs::write(&path, &first).unwrap();
         let (events, read_to) = logged(&path, 0, None).unwrap();
         assert_eq!(events.iter().map(|(at, e)| (at.as_str(), e.clone())).collect::<Vec<_>>(), [
-            ("2026-12-01T10:00:00.100000000Z", Event::User { text: "Rename the flag".into(), from: Who::Person }),
+            ("2026-12-01T10:00:00.100000000Z", Event::User { text: "Rename the flag".into(), from: Who::Person, about: None }),
             ("2026-12-01T10:00:02.000000000Z", text("Renamed.")),
         ]);
         assert_eq!(read_to, first.len() as u64);

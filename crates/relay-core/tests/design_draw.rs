@@ -5,7 +5,8 @@
 
 mod common;
 
-use common::{call, committed_repo, engine_with_project, ok, refused};
+use common::{call, committed_repo, engine_with_project, ok, ok_as, refused};
+use relay_bus::Actor;
 use relay_core::engine::Engine;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -162,4 +163,15 @@ fn a_part_is_named_once_kept_by_the_design_and_placed_with_one_tag() {
     let pair = refused(call(&e, "design.draw", json!({"design_id": design, "markup": "<part name=ok><rect/></part>\n<part name=pair><rect/><rect/></part>"})));
     assert!(pair.message.starts_with("line 2: part \"pair\" holds 2 nodes"), "{}", pair.message);
     assert_eq!(ok(&e, "design.read", json!({"design_id": design})).get("parts"), None);
+}
+
+#[test]
+fn an_agent_that_names_no_design_draws_a_new_one_in_its_own_project() {
+    let (e, _root) = project();
+    let name = ok(&e, "session.create", json!({"project_id": 1, "provider": "claude", "role": "builder"}))["name"].as_str().unwrap().to_string();
+    let drawn = ok_as(&e, Actor::agent(&name), "design.draw", json!({"title": "Log in", "markup": LOGIN}));
+    let design = ok(&e, "design.get", json!({"design_id": drawn["design_id"]}))["design"].clone();
+    assert_eq!((design["project_id"].as_i64(), design["session"].as_str(), design["title"].as_str()), (Some(1), Some(name.as_str()), Some("Log in")));
+    // The person reaches every project, so theirs must say which.
+    assert_eq!(refused(call(&e, "design.draw", json!({"markup": LOGIN}))).code, "design.draw");
 }

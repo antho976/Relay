@@ -67,7 +67,7 @@ pub struct Work {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
-    User { seq: i64, text: String, from: Who },
+    User { seq: i64, text: String, from: Who, about: Option<String> },
     Text { seq: i64, text: String, partial: bool },
     Work(Work),
     /// Something waits for the person's yes, or got it: `answer` is `(allowed, reason)`.
@@ -384,7 +384,7 @@ pub fn rows(screen: &Screen, root: &str) -> Vec<Row> {
         }
         close(&mut rows, &mut steps, &mut held, Some(&item.at));
         match &item.kind {
-            ItemKind::User { text, from } => rows.push(Row::User { seq, text: text.clone(), from: *from }),
+            ItemKind::User { text, from, about } => rows.push(Row::User { seq, text: text.clone(), from: *from, about: about.clone() }),
             ItemKind::Text { text, partial } => rows.push(Row::Text { seq, text: text.clone(), partial: *partial }),
             ItemKind::Ask { id, source, tool, title, input, reason, answer, .. } => {
                 // An agent's ask names its tool; when it says nothing more than what the call acts
@@ -549,7 +549,7 @@ mod tests {
     #[test]
     fn a_local_models_turn_reads_as_a_load_lookups_a_proposal_and_what_it_took() {
         let mut events = vec![
-            Event::User { text: "Metro is in there twice, delete one".into(), from: Who::Person },
+            Event::User { text: "Metro is in there twice, delete one".into(), from: Who::Person, about: None },
             call("l0", "relay.load", json!({"model": "qwen35-4b"})),
         ];
         // The engine names the model in the call's summary.
@@ -582,7 +582,7 @@ mod tests {
 
     #[test]
     fn a_stretch_of_work_is_one_row_named_by_what_was_done() {
-        let mut events = vec![Event::User { text: "Make the push check skip the apps it never reads.".into(), from: Who::Person }];
+        let mut events = vec![Event::User { text: "Make the push check skip the apps it never reads.".into(), from: Who::Person, about: None }];
         for n in 0..6 {
             events.push(call(&format!("r{n}"), "Read", json!({"file_path": format!("/w/crates/relay-core/src/f{n}.rs")})));
             events.push(output(&format!("r{n}"), false, "…"));
@@ -622,7 +622,7 @@ mod tests {
     #[test]
     fn an_ask_and_an_end_are_rows_of_their_own() {
         let mut events = vec![
-            Event::User { text: "Add the line".into(), from: Who::Person },
+            Event::User { text: "Add the line".into(), from: Who::Person, about: None },
             call("w1", "Write", json!({"file_path": "/home/a/.config/fish/conf.d/relay.fish", "content": "x\n"})),
             Event::Ask { id: "q1".into(), source: "agent".into(), tool: Some("Write".into()), call: Some("w1".into()), title: "Write outside the worktree".into(),
                 input: json!({"file_path": "/home/a/.config/fish/conf.d/relay.fish"}), reason: Some("Your shell's settings.".into()) },
@@ -644,7 +644,7 @@ mod tests {
     fn a_turn_the_person_stopped_says_so_once_and_not_as_a_failure() {
         let done = |ok: bool| Event::Done { ok, stop: if ok { "success" } else { "error_during_execution" }.into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0 };
         let mut events = vec![
-            Event::User { text: "Tidy it".into(), from: Who::Person },
+            Event::User { text: "Tidy it".into(), from: Who::Person, about: None },
             call("c1", "Bash", json!({"command": "cargo test"})),
             Event::Note { kind: "stopped".into(), text: "You stopped it.".into() },
             done(false),
@@ -653,7 +653,7 @@ mod tests {
         let [Row::User { .. }, Row::Work(_), Row::Notice { text, failed: false, .. }] = &listed[..] else { panic!("{listed:#?}") };
         assert_eq!(text, "You stopped it.");
         // The next turn failing by itself is still a failure.
-        events.extend([Event::User { text: "Again".into(), from: Who::Person }, done(false)]);
+        events.extend([Event::User { text: "Again".into(), from: Who::Person, about: None }, done(false)]);
         assert!(matches!(rows(&screen(&events), "/w").last(), Some(Row::Notice { failed: true, text, .. }) if text == "Stopped before it finished."));
     }
 

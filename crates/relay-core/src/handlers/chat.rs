@@ -92,6 +92,12 @@ pub fn register(e: &mut Engine) {
         if text.is_empty() || text.chars().count() > chat::MAX_TEXT {
             return Err(BusError::invalid("chat.text", format!("text is the words to write: not empty, at most {} characters", chat::MAX_TEXT)));
         }
+        if let Some(about) = &p.about {
+            let within = |words: &str, most: usize| !words.trim().is_empty() && words.chars().count() <= most;
+            if !within(&about.label, 120) || !within(&about.told, 2000) {
+                return Err(BusError::invalid("chat.about", "about is a label of at most 120 characters to show, and at most 2000 to tell the agent: neither empty"));
+            }
+        }
         let session = ctx.read(|conn| chat_session(conn, &p.session))?;
         if chat::is_live(ctx.engine(), session.id) {
             return Ok(Staged::Live);
@@ -115,7 +121,7 @@ pub fn register(e: &mut Engine) {
                 let session = chat_session(ctx.tx(), &p.session)?;
                 // Its agent started meanwhile: it takes the words as any running one does.
                 if !chat::is_live(ctx.engine(), session.id) {
-                    let (seq, load) = chat::local::begin(ctx.engine(), &session, model, p.text.trim())?;
+                    let (seq, load) = chat::local::begin(ctx.engine(), &session, model, p.text.trim(), p.about.as_ref())?;
                     ctx.after_commit(load);
                     let kept = chat::with_db(ctx.engine(), |db| db.kept(session.id))?;
                     return Ok(WriteOut { chat: chat::view(ctx.engine(), &session, kept.as_ref()), seq });
@@ -131,7 +137,7 @@ pub fn register(e: &mut Engine) {
             }
             text
         });
-        let (seq, deliver) = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also).ok_or_else(|| {
+        let (seq, deliver) = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref()).ok_or_else(|| {
             BusError::conflict("chat.agent_gone", "The agent left as this was written").with_hint("write it again: the chat resumes")
         })?;
         ctx.after_commit(deliver);

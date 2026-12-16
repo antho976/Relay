@@ -253,7 +253,7 @@ fn typed(record: &Value, content: &Value) -> Option<Event> {
     if let Some(name) = between(text, "<command-name>", "</command-name>") {
         let args = between(text, "<command-args>", "</command-args>").unwrap_or_default().trim();
         let name = name.trim().trim_start_matches('/');
-        return Some(Event::User { text: if args.is_empty() { format!("/{name}") } else { format!("/{name} {args}") }, from: Who::Person });
+        return Some(Event::User { text: if args.is_empty() { format!("/{name}") } else { format!("/{name} {args}") }, from: Who::Person, about: None });
     }
     if text.starts_with("<task-notification>") {
         return Some(note("task", between(text, "<summary>", "</summary>").unwrap_or("A background task finished").trim()));
@@ -262,7 +262,7 @@ fn typed(record: &Value, content: &Value) -> Option<Event> {
     if text.starts_with('<') && text.split_once('>').is_some_and(|(tag, _)| tag.len() > 1 && tag[1..].chars().all(|c| c.is_ascii_lowercase() || c == '-')) {
         return None;
     }
-    (!text.is_empty()).then(|| Event::User { text: text.to_string(), from: Who::Person })
+    (!text.is_empty()).then(|| Event::User { text: text.to_string(), from: Who::Person, about: None })
 }
 
 fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
@@ -304,10 +304,10 @@ mod tests {
             record.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
             record
         };
-        assert_eq!(said(user(json!("fix the build"), json!({"origin": {"kind": "human"}}))), [Event::User { text: "fix the build".into(), from: Who::Person }]);
+        assert_eq!(said(user(json!("fix the build"), json!({"origin": {"kind": "human"}}))), [Event::User { text: "fix the build".into(), from: Who::Person, about: None }]);
         assert_eq!(said(user(json!([{"type": "text", "text": "<pasted_content id=\"a1\">cargo: error</pasted_content id=\"a1\"> why?"}]), json!({}))),
-            [Event::User { text: "cargo: error why?".into(), from: Who::Person }]);
-        assert_eq!(said(user(json!("<command-name>/model</command-name><command-args>opus</command-args>"), json!({}))), [Event::User { text: "/model opus".into(), from: Who::Person }]);
+            [Event::User { text: "cargo: error why?".into(), from: Who::Person, about: None }]);
+        assert_eq!(said(user(json!("<command-name>/model</command-name><command-args>opus</command-args>"), json!({}))), [Event::User { text: "/model opus".into(), from: Who::Person, about: None }]);
         assert_eq!(said(user(json!("<local-command-stdout>Set model</local-command-stdout>"), json!({}))), []);
         assert_eq!(said(user(json!("Base directory for this skill: /x"), json!({"isMeta": true}))), []);
         assert_eq!(said(user(json!("[Subagent hand-back] …"), json!({"origin": {"kind": "peer"}}))), []);

@@ -89,6 +89,10 @@ pub enum Event {
         text: String,
         #[serde(default, skip_serializing_if = "Who::is_person")]
         from: Who,
+        /// What the words are about when they were written somewhere other than the chat's
+        /// own field (a layer picked on a design): a few words to show over them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        about: Option<String>,
     },
     /// The agent's process started and said what it runs as.
     Started {

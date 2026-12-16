@@ -16,6 +16,7 @@ use super::{agent, answered, emit_changed, lock, record, session_of, user_line, 
 use crate::engine::Engine;
 use crate::local_models::{self, Model};
 use crate::threads::{self, proposals, LocalStyle, Watch};
+use relay_bus::ops::chat::About;
 use relay_bus::ops::thread::ProposalView;
 use relay_bus::types::{Id, Session};
 use relay_bus::BusError;
@@ -105,12 +106,14 @@ pub(crate) fn busy(engine: &Engine) -> bool {
 
 /// `chat.write` to a chat on a local model with no agent: the words are stored now, and the
 /// returned step, run once nothing is locked, loads the model and starts the agent on them.
-pub(crate) fn begin(engine: &Engine, session: &Session, model: &'static Model, text: &str) -> Result<(i64, impl FnOnce(Arc<Engine>) + Send + 'static), BusError> {
+pub(crate) fn begin(engine: &Engine, session: &Session, model: &'static Model, text: &str, about: Option<&About>) -> Result<(i64, impl FnOnce(Arc<Engine>) + Send + 'static), BusError> {
     let thread = threads::of_chat(engine, session.id, model.id)?;
     let now = crate::time::now();
     with_db(engine, |db| db.ensure(session.id, &now))?;
-    let seq = record(engine, session.id, &session.name, &Event::User { text: text.to_string(), from: Who::Person })
+    let seq = record(engine, session.id, &session.name, &Event::User { text: text.to_string(), from: Who::Person, about: about.map(|about| about.label.trim().to_string()) })
         .ok_or_else(|| BusError::internal("the chat could not store the message"))?;
+    let told = super::about_told(text, about);
+    let text = told.as_str();
     let first = {
         let mut loading = lock(&engine.chats.loading);
         match loading.get_mut(&session.id) {

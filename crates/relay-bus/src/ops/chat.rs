@@ -110,9 +110,26 @@ op!(Tally, "chat.tally", SessionIn => TallyOut,
     OpMeta::query(Scope::Global, 5, "What a chat took, counted from every event Relay holds of it: time in turns split between the model, calls and waiting for the person, tokens, calls, and the helpers of its last turn. A turn under way is counted up to now")
         .actors(Actors::UserOnly));
 
+/// What a message is about, when it is written somewhere other than the chat's own field: a
+/// layer picked on a design.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "ChatAbout")]
+pub struct About {
+    /// A few words the chat shows over the message, for the person: `Shapes · Start`.
+    #[schemars(length(min = 1, max = 120))]
+    pub label: String,
+    /// What the agent is told with the words, which the chat does not show: what was picked,
+    /// by the ids its tools take.
+    #[schemars(length(min = 1, max = 2000))]
+    pub told: String,
+}
+
 payload!(#[schemars(rename = "ChatWriteIn")] WriteIn {
     pub session: String,
     pub text: String,
+    /// What the words are about, when they were not written in the chat's own field.
+    pub about: Option<About>,
 });
 result!(#[schemars(rename = "ChatWriteOut")] WriteOut {
     pub chat: ChatView,

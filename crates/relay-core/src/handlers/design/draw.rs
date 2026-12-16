@@ -62,7 +62,8 @@ fn kept(conn: &rusqlite::Connection, design: i64) -> rusqlite::Result<BTreeMap<S
 pub(super) fn register(e: &mut Engine) {
     e.register::<Draw>(|ctx: &mut Ctx, p| {
         let made = p.design_id.is_none();
-        let design = match (p.design_id, p.project_id) {
+        // An agent that names neither draws a new design in the project it works in.
+        let design = match (p.design_id, p.project_id.or(crate::handlers::notes::actor_project(ctx)?)) {
             (Some(id), _) => live_design(ctx.tx(), id)?,
             (None, Some(project)) => create(ctx, project, p.title.as_deref(), None)?.0,
             (None, None) => return Err(BusError::invalid("design.draw", "give the design_id to draw on, or the project_id a new design is made in")),

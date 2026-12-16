@@ -186,7 +186,7 @@ mod tests {
     }
 
     fn user() -> Event {
-        Event::User { text: "Fix it".into(), from: Who::Person }
+        Event::User { text: "Fix it".into(), from: Who::Person, about: None }
     }
 
     fn call(id: &str, name: &str) -> Event {

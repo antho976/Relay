@@ -534,6 +534,26 @@ fn the_persons_rules_are_told_to_a_chat_and_only_the_person_changes_them() {
     assert_eq!(ok(&f.engine, "rule.list", json!({}))["rules"].as_array().unwrap().len(), 2);
 }
 
+/// Words written about something picked elsewhere (a layer of a design): the chat keeps the
+/// words with a few of its own over them, and only the agent reads which layer by its ids.
+#[test]
+fn what_a_message_is_about_is_told_to_the_agent_and_shown_as_a_few_words() {
+    let f = fixture();
+    let about = json!({"label": "Shapes \u{b7} Start", "told": "The person picked this on the design canvas: design \"Shapes\" (design_id 4), layer shapes-from."});
+    ok(&f.engine, "chat.write", json!({"session": f.name, "text": "make it green", "about": about}));
+    f.wait_state("idle");
+    let heard = f.kept("heard.log").iter().find_map(|line| line["message"]["content"].as_str().filter(|content| content.starts_with("make it green")).map(str::to_string)).unwrap();
+    assert_eq!(heard, "make it green\n\n[Relay: The person picked this on the design canvas: design \"Shapes\" (design_id 4), layer shapes-from.]");
+    let got = f.get();
+    let said = got["events"].as_array().unwrap().iter().find(|event| event["event"]["t"] == "user").unwrap()["event"].clone();
+    assert_eq!(said, json!({"t": "user", "text": "make it green", "about": "Shapes \u{b7} Start"}));
+    let rows = relay_chat::rows(&read(&got), "");
+    assert!(matches!(&rows[0], relay_chat::Row::User { text, about: Some(about), .. } if text == "make it green" && about == "Shapes \u{b7} Start"), "{rows:#?}");
+    for about in [json!({"label": " ", "told": "x"}), json!({"label": "x", "told": "y".repeat(2001)})] {
+        assert_eq!(code(call(&f.engine, "chat.write", json!({"session": f.name, "text": "again", "about": about}))), "chat.about");
+    }
+}
+
 /// A chat's agent points at a file or at a file's changes, and whoever shows the chat hears it.
 #[test]
 fn a_chats_agent_shows_a_file_or_its_changes_beside_the_chat() {

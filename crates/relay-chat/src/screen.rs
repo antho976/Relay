@@ -37,7 +37,7 @@ pub struct HelperView {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ItemKind {
-    User { text: String, from: Who },
+    User { text: String, from: Who, about: Option<String> },
     /// `partial`: still being written, or cut off there when its turn is over.
     Text { text: String, partial: bool },
     Thought { text: String, tokens: u64, ms: Option<u64>, partial: bool },
@@ -116,8 +116,8 @@ impl Screen {
         self.seq = seq;
         let item = |parent: &Parent, kind: ItemKind| Item { seq, at: at.to_string(), parent: parent.clone(), kind };
         match event {
-            Event::User { text, from } => {
-                self.items.push(item(&None, ItemKind::User { text: text.clone(), from: *from }));
+            Event::User { text, from, about } => {
+                self.items.push(item(&None, ItemKind::User { text: text.clone(), from: *from, about: about.clone() }));
                 self.working = true;
             }
             Event::Started { agent_ref, model, .. } => self.agent = Some((model.clone(), agent_ref.clone())),
