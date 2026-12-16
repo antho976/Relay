@@ -1,0 +1,32 @@
+# Relay v5's window (docs/V5.md): one page, every kind of work a chat. Drawn with GPUI. Its own
+# workspace, so nothing of GPUI enters the root lock file and plain `cargo test` at the root
+# never builds it. It talks to the engine over the socket and links no engine code: what a chat
+# is and how it reads comes from relay-chat.
+[workspace]
+
+[package]
+name = "relay-desktop"
+version = "5.0.0-dev"
+edition = "2024"
+license = "UNLICENSED"
+publish = false
+
+[[bin]]
+name = "relay-desktop"
+path = "src/main.rs"
+
+[dependencies]
+relay-chat = { path = "../../crates/relay-chat" }
+# The wire's shapes (a chat as `chat.list` gives it) and the icons the design canvas draws.
+relay-bus = { path = "../../crates/relay-bus" }
+relay-client = { path = "../../crates/relay-client" }
+gpui = "=0.3.0"
+gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11"] }
+gpui-component = "1.0.0"
+async-channel = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+
+[profile.release]
+debug = false

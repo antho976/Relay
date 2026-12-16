@@ -1,0 +1,75 @@
+//! The look, as design 55 names it: a near-black ground, off-white ink, one accent for what asks
+//! for you, state colours only where they mean state.
+use gpui::{App, Hsla, Rgba, px, rgb, rgba};
+use gpui_component::theme::{Theme, ThemeMode};
+
+pub const GROUND: u32 = 0x070707;
+pub const PAGE: u32 = 0x0F0F0F;
+pub const CARD: u32 = 0x171717;
+pub const CONTROL: u32 = 0x1C1C1C;
+pub const HOVER: u32 = 0x212121;
+pub const SELECTED: u32 = 0x242424;
+pub const INK: u32 = 0xEDEDED;
+pub const INK2: u32 = 0xA8A8A8;
+pub const INK3: u32 = 0x8E8E8E;
+pub const ACCENT: u32 = 0xD97757;
+pub const LIVE: u32 = 0x3FCF8E;
+pub const HELD: u32 = 0xF0666A;
+/// Hairlines: 7% and 14% of white.
+pub const EDGE: u32 = 0xFFFFFF12;
+pub const EDGE2: u32 = 0xFFFFFF24;
+pub const DELETED_GROUND: u32 = 0xE5484D1A;
+
+pub const SANS: &str = "Geist";
+pub const MONO: &str = "Geist Mono";
+
+pub fn edge() -> Rgba { rgba(EDGE) }
+pub fn edge2() -> Rgba { rgba(EDGE2) }
+
+/// The kit's own parts (the field, the scrollbar, a reply's markdown) in these colours.
+/// What the keyboard's focus looks like on a filled key: a 2 px ring of ink at 35%, drawn
+/// outside it so nothing moves. For `.tab_index(0).focus_visible(ring)`.
+pub fn ring(mut style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    style.box_shadow = Some(vec![gpui::BoxShadow { color: rgba(0xEDEDED59).into(), offset: gpui::point(gpui::px(0.), gpui::px(0.)), blur_radius: gpui::px(0.), spread_radius: gpui::px(2.), inset: false }]);
+    style
+}
+
+/// The same ring on a key or row with nothing behind it, where a shadow would show through:
+/// its own 2 px edge, clear until the keyboard is on it. For `.border_2().border_color(clear())
+/// .tab_index(0).focus_visible(ring_in)`.
+pub fn ring_in(style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    use gpui::Styled as _;
+    style.border_color(rgba(0xEDEDED59))
+}
+
+pub fn clear() -> gpui::Rgba {
+    rgba(0x00000000)
+}
+
+pub fn apply(cx: &mut App) {
+    Theme::change(ThemeMode::Dark, None, cx);
+    Theme::update(cx, |theme| {
+        let c = |hex: u32| -> Hsla { rgb(hex).into() };
+        // A caret that blinks for ever is a timer for ever: it stands still once nothing has
+        // been typed for a while, and the window at rest then wakes for nothing.
+        theme.cursor_blink = gpui_component::input::CursorBlink::blinking(std::time::Duration::from_millis(530)).with_idle_timeout(std::time::Duration::from_secs(8));
+        theme.colors.background = c(PAGE);
+        theme.colors.foreground = c(INK);
+        theme.colors.muted = c(CONTROL);
+        theme.colors.muted_foreground = c(INK3);
+        theme.colors.border = rgba(EDGE).into();
+        theme.colors.input = rgba(EDGE).into();
+        theme.colors.accent = c(HOVER);
+        theme.colors.accent_foreground = c(INK);
+        theme.colors.primary = c(INK);
+        theme.colors.primary_foreground = c(GROUND);
+        theme.colors.secondary = c(CONTROL);
+        theme.colors.ring = rgba(0xEDEDED59).into();
+        theme.font_family = SANS.into();
+        theme.font_size = px(14.);
+        theme.mono_font_family = MONO.into();
+        theme.mono_font_size = px(12.);
+        theme.radius = px(8.);
+        theme.radius_lg = px(12.);
+    });
+}

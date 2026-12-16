@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""The window on a stage: a throwaway engine with chats in it (relay-core's chat_stage example),
+a private virtual compositor, and the window filling it. Nothing opens on a desktop, nothing of
+the person's own Relay is touched, and no Claude usage is spent.
+
+    stage.py up [--turns N] [--live] [--size 1600x1000] [--frames] [--session-bus]
+                                                          start it all; runs until `down`. --frames: the
+                                                          window draws every frame and writes its frame
+                                                          times to target/desktop-stage/frames.jsonl
+    stage.py drag X Y DX DY [STEPS]                       press, move in STEPS frames, release (a scrollbar's thumb:
+                                                          KWin's fake wheel carries no click steps, which GPUI wants)
+    stage.py shot OUT.png                                 a picture of the window
+    stage.py click X Y | move X Y | scroll X Y DY         pointer, in window pixels
+    stage.py type "words" | key enter|escape|...          the keyboard
+    stage.py stat                                         the window's memory and processor time
+    stage.py down
+
+Needs: kwin_wayland, dbus-run-session, python-gobject and Pillow; `cargo build -p relay-cli -p
+relay-core --example chat_stage` at the root, and the window built in release
+(`CARGO_TARGET_DIR=target/relay-desktop cargo build --release` in apps/relay-desktop).
+"""
+import json, os, signal, subprocess, sys, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+OUT = ROOT / "target" / "desktop-stage"
+STATE = OUT / "state.json"
+WINDOW = ROOT / "target" / "relay-desktop" / "release" / "relay-desktop"
+STAGE = ROOT / "target" / "debug" / "examples" / "chat_stage"
+FAKE = ROOT / "scripts" / "wayland-fake-input.py"
+TCK = os.sysconf("SC_CLK_TCK")
+
+# evdev codes for what `type` and `key` can press.
+KEYS = {c: k for k, row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm")) for k, c in zip(range(k, k + len(row)), row)}
+KEYS.update({" ": 57, ".": 52, ",": 51, "-": 12, "/": 53, "1": 2, "2": 3, "3": 4, "4": 5, "5": 6, "6": 7, "7": 8, "8": 9, "9": 10, "0": 11})
+NAMED = {"enter": 28, "escape": 1, "tab": 15, "backspace": 14, "up": 103, "down": 108, "pageup": 104, "pagedown": 109, "home": 102, "end": 107}
+
+
+def clean_env():
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RELAY_") or k == "RELAY_BIN"}
+    env.pop("WAYLAND_DISPLAY", None)
+    env["DISPLAY"] = ""
+    return env
+
+
+def up(args):
+    size = args[args.index("--size") + 1] if "--size" in args else "1600x1000"
+    width, height = size.split("x")
+    OUT.mkdir(parents=True, exist_ok=True)
+    for needed in (WINDOW, STAGE):
+        assert needed.is_file(), f"build {needed} first (see this file's head)"
+    env = clean_env()
+    sock = f"relay-desktop-stage-{os.getpid()}"
+    children = []
+
+    def end(*_):
+        for child in reversed(children):
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        STATE.unlink(missing_ok=True)
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, end)
+    signal.signal(signal.SIGINT, end)
+    # A bus of its own, so the compositor's names are not the desktop's; with no services to
+    # start, so nothing of the desktop's (portals, the keyring) is started on it.
+    conf = OUT / "bus.conf"
+    conf.write_text('<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy context="default">'
+                    '<allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
+    bus = subprocess.Popen(["dbus-daemon", f"--config-file={conf}", "--print-address=1", "--nofork"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                           env=env, start_new_session=True)
+    children.append(bus)
+    address = bus.stdout.readline().strip()
+    env["DBUS_SESSION_BUS_ADDRESS"] = address
+    kwin = subprocess.Popen(["kwin_wayland", "--virtual", "--no-lockscreen", f"--socket={sock}", "--width", width, "--height", height],
+                            env=dict(env, KWIN_WAYLAND_NO_PERMISSION_CHECKS="1"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    children.append(kwin)
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    deadline = time.monotonic() + 15
+    while not (runtime / sock).exists():
+        assert kwin.poll() is None and time.monotonic() < deadline, "kwin_wayland --virtual did not start"
+        time.sleep(0.05)
+    stage_args = [a for a in args if a not in ("--size", size, "--frames", "--session-bus")]
+    stage = subprocess.Popen([str(STAGE), *stage_args], env=env, stdout=subprocess.PIPE, text=True, start_new_session=True)
+    children.append(stage)
+    stage_runtime, live = None, None
+    while True:
+        line = stage.stdout.readline()
+        assert line, "the stage's engine ended before it was ready"
+        if line.startswith("runtime "):
+            stage_runtime = line.split(" ", 1)[1].strip()
+        if line.startswith("ready "):
+            live = line.split("live=")[1].split()[0]
+            break
+    window_env = dict(env, WAYLAND_DISPLAY=sock, RELAY_SOCKET=f"{stage_runtime}/relay-v4/test.sock", RELAY_DESKTOP_WINDOW="maximized")
+    if "--session-bus" in args:
+        # For a memory reading as on the desktop: the window (and only it) on the bus this was
+        # started from, where the settings portal answers. Pictures still come from the private one.
+        window_env["DBUS_SESSION_BUS_ADDRESS"] = os.environ.get("DBUS_SESSION_BUS_ADDRESS", address)
+    if "--frames" in args:
+        window_env["RELAY_DESKTOP_FRAMES"] = str(OUT / "frames.jsonl")
+    window = subprocess.Popen([str(WINDOW)], env=window_env,
+                              stdout=open(OUT / "window.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
+    children.append(window)
+    STATE.write_text(json.dumps({"up": os.getpid(), "bus": address, "wayland": sock, "window": window.pid, "stage_runtime": stage_runtime, "live": live,
+                                 "width": int(width), "height": int(height)}))
+    print(f"up: window {window.pid}, live chat {live}", flush=True)
+    while True:
+        for child in children:
+            if child.poll() is not None:
+                print(f"{child.args[0]} ended ({child.returncode})", flush=True)
+                end()
+        time.sleep(0.5)
+
+
+def state():
+    assert STATE.is_file(), "nothing is up: stage.py up"
+    return json.loads(STATE.read_text())
+
+
+def shot(out):
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+    from PIL import Image
+    s = state()
+    bus = Gio.DBusConnection.new_for_address_sync(s["bus"], Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+    read, write = os.pipe()
+    fds = Gio.UnixFDList.new()
+    at = fds.append(write)
+    os.close(write)
+    answer, _ = bus.call_with_unix_fd_list_sync("org.kde.KWin", "/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2", "CaptureWorkspace",
+                                                GLib.Variant("(a{sv}h)", ({}, at)), None, Gio.DBusCallFlags.NONE, 10000, fds, None)
+    meta = answer.unpack()[0]
+    del fds
+    data = b""
+    with os.fdopen(read, "rb") as pipe:
+        data = pipe.read()
+    # QImage's formats: 4 to 6 are 0xAARRGGBB words (BGRA in memory), 16 to 18 are bytes in RGBA order.
+    order = "BGRA" if meta.get("format", 6) in (4, 5, 6) else "RGBA"
+    image = Image.frombuffer("RGBA", (meta["width"], meta["height"]), data, "raw", order, meta["stride"], 1).convert("RGB")
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    image.save(out)
+    print(f"{out} {image.width}x{image.height}")
+
+
+def fake(*args):
+    s = state()
+    subprocess.run(["python3", str(FAKE), *map(str, args)], env=dict(os.environ, WAYLAND_DISPLAY=s["wayland"]), check=True, timeout=20)
+
+
+def stat():
+    """What the window holds: its share of memory with what was swapped out counted (a busy
+    machine swaps an idle window out, and that memory is still the window's)."""
+    pid = state()["window"]
+    roll = {}
+    for line in open(f"/proc/{pid}/smaps_rollup"):
+        part = line.split()
+        if len(part) >= 3 and part[-1] == "kB":
+            roll[part[0].rstrip(":")] = int(part[1])
+    fields = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+    switches = sum(int(line.split()[1]) for task in os.listdir(f"/proc/{pid}/task") for line in open(f"/proc/{pid}/task/{task}/status") if line.startswith("voluntary_ctxt"))
+    print(json.dumps({"held_mib": round((roll["Pss"] + roll.get("SwapPss", 0)) / 1024, 1), "pss_mib": round(roll["Pss"] / 1024, 1), "swapped_mib": round(roll.get("SwapPss", 0) / 1024, 1),
+                      "rss_mib": round(roll["Rss"] / 1024, 1), "wakeups": switches, "cpu_s": round((int(fields[11]) + int(fields[12])) / TCK, 2),
+                      "threads": len(os.listdir(f"/proc/{pid}/task"))}))
+
+
+def main():
+    what, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
+    if what == "up":
+        up(args)
+    elif what == "shot":
+        shot(args[0])
+    elif what in ("click", "move", "drag"):
+        fake(what, *args)
+    elif what == "scroll":
+        fake("scroll", *args)
+    elif what == "type":
+        # One client for the whole text, after a tap of Shift: the first key of a new fake
+        # keyboard arrives with its keymap and is lost.
+        fake("keys", 0, 42, *[KEYS[char.lower()] for char in args[0] if char.lower() in KEYS])
+    elif what == "key":
+        fake("keys", 0, 42, NAMED[args[0]])
+    elif what == "stat":
+        stat()
+    elif what == "down":
+        os.kill(state()["up"], signal.SIGTERM)
+    else:
+        print(__doc__)
+        sys.exit(2)
+
+
+main()

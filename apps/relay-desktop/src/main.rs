@@ -1,0 +1,42 @@
+//! Relay v5's window (docs/V5.md): one page, every kind of work a chat.
+//!
+//! It links no engine code. The engine is the one Relay runs; this talks to its socket (`link`)
+//! and draws what `relay_chat` says a chat shows.
+mod chat;
+mod icons;
+mod link;
+mod shell;
+mod theme;
+
+use gpui::{App, Bounds, WindowBounds, WindowDecorations, WindowOptions, prelude::*, px, size};
+use std::borrow::Cow;
+
+fn main() {
+    gpui_platform::application().with_assets(icons::Assets).run(|cx: &mut App| {
+        // The faces the design is drawn in, carried so the window reads the same on any machine.
+        let _ = cx.text_system().add_fonts(vec![
+            Cow::Borrowed(include_bytes!("../assets/fonts/geist-latin-400-normal.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../assets/fonts/geist-latin-500-normal.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../assets/fonts/geist-latin-600-normal.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../assets/fonts/geist-mono-latin-400-normal.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../assets/fonts/geist-mono-latin-500-normal.ttf").as_slice()),
+        ]);
+        gpui_component::init(cx);
+        theme::apply(cx);
+        let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
+        // A test's compositor is the window's own: it fills it, so a picture of one is the other.
+        let maximized = std::env::var("RELAY_DESKTOP_WINDOW").is_ok_and(|how| how == "maximized");
+        let options = WindowOptions {
+            window_bounds: Some(if maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }),
+            window_min_size: Some(size(px(560.), px(420.))),
+            window_decorations: Some(WindowDecorations::Client),
+            app_id: Some("relay-desktop".into()),
+            ..Default::default()
+        };
+        cx.open_window(options, |window, cx| {
+            let shell = cx.new(|cx| shell::Shell::new(window, cx));
+            cx.new(|cx| gpui_component::Root::new(shell, window, cx))
+        }).detach_and_log_err(cx);
+        cx.on_window_closed(|cx, _| cx.quit()).detach();
+    });
+}
