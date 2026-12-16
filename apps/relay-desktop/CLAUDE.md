@@ -14,7 +14,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/panel.rs` | The panel beside a chat: its tab strip, and the tabs' shared pieces. A tab is made the first time it is shown; a closed panel holds nothing. |
 | `src/changes.rs` | Changes: what the chat did to its folder (`git.work`), one file's diff, the folder's history. |
 | `src/files.rs` | Files: the folder as a tree, files opened to read. Read only. |
-| `src/agents.rs` | Agents: the chat's agent and helpers (`chat.tally`), and who else works in the project (`session.peers`). |
+| `src/agents.rs` | Agents: the chat's agent and helpers (`chat.tally`), the plan it keeps (`chat.plan.get`, read only), and who else works in the project (`session.peers`). |
 | `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
 | `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
 | `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
@@ -90,8 +90,7 @@ Four things that cost a bar, or would, so they do not come back:
 
 Load `house-style` before changing what it draws. Colours and type come from `theme.rs`, never a
 literal in a view. One accent, for what waits on the person. Nothing that does nothing: a key or
-a row appears when the step that makes it work lands (the plan in Agents is step 4, Settings,
-Notes and Library are step 5).
+a row appears when the step that makes it work lands (Settings, Notes and Library are step 5).
 
 ## The terminal
 

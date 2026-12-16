@@ -231,7 +231,7 @@ fn host(root: &Path, args: &[String]) {
         (session["id"].as_i64().unwrap(), session["name"].as_str().unwrap().to_string(), session["worktree"].as_str().unwrap_or_default().to_string())
     };
 
-    let (long, _, long_root) = chat(1);
+    let (long, long_name, long_root) = chat(1);
     let mut when = 0;
     let mut events = Vec::new();
     for n in 0..turns {
@@ -243,6 +243,14 @@ fn host(root: &Path, args: &[String]) {
     keep(&engine, long, 0, &events);
 
     work(Path::new(&long_root));
+    // The long chat's agent keeps a plan, as a real one does.
+    engine.dispatch(Request::new(Actor::agent(&long_name), "chat.plan", json!({"steps": [
+        {"text": "Read how the push check decides what to run", "state": "done"},
+        {"text": "List the apps with their own build in .relay-check-skip", "files": [".relay-check-skip"], "state": "done"},
+        {"text": "Skip the check when a push changes only listed paths, and keep a path a root crate reads", "files": ["crates/relay-core/src/check.rs", ".relay-check-skip"], "state": "doing"},
+        {"text": "Test both ways", "files": ["crates/relay-core/src/check.rs"]},
+        {"text": "Say it in CLAUDE.md", "files": ["CLAUDE.md"]},
+    ]})), Door::InProcess).into_result().unwrap_or_else(|e| panic!("chat.plan: {} {}", e.code, e.message));
 
     let (done, _, done_root) = chat(1);
     let call = |id: &str, name: &str, input: Value| {

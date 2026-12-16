@@ -1,4 +1,5 @@
-//! The Agents tab: who works for this chat, and who else works in its project. It reads when
+//! The Agents tab: who works for this chat, the plan its agent keeps (`chat.plan`, read only:
+//! the plan is the agent's), and who else works in its project. It reads when
 //! it is shown, when the engine says a chat or a session changed, and every few seconds while
 //! this chat's turn runs.
 use crate::changes::ago;
@@ -9,7 +10,7 @@ use crate::panel::{heading, quiet, tokens};
 use crate::theme::*;
 use gpui::{Context, Div, FontWeight, SharedString, Task, Window, div, prelude::*, px, relative, rgb};
 use gpui_component::scroll::ScrollableElement as _;
-use relay_bus::ops::chat::ChatView;
+use relay_bus::ops::chat::{ChatView, Step, StepState};
 use relay_chat::{Tally, span};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -23,6 +24,8 @@ pub struct Agents {
     place: SharedString,
     chat: ChatView,
     tally: Tally,
+    /// The agent's plan, as it last wrote it.
+    plan: Vec<Step>,
     /// Every session of the project, this chat's among them.
     peers: Vec<Value>,
     error: Option<String>,
@@ -48,6 +51,25 @@ fn doing(text: impl Into<SharedString>) -> Div {
     div().w_full().pl(px(14.)).pb(px(3.)).text_size(px(13.)).text_color(rgb(INK2)).child(text.into())
 }
 
+/// One step of the plan: done, under way or to do, and how many files it touches. The step
+/// under way is lit only while the agent works.
+fn step(step: &Step, working: bool) -> Div {
+    let (mark, ink) = match step.state {
+        StepState::Done => (icon("check", 12, INK3).into_any_element(), INK3),
+        StepState::Doing => (div().size(px(6.)).rounded_full().bg(rgb(if working { LIVE } else { INK2 })).into_any_element(), INK),
+        StepState::Todo => (div().size(px(6.)).rounded_full().border_1().border_color(rgb(INK3)).into_any_element(), INK2),
+    };
+    let files = match (step.state, step.files.len()) {
+        (StepState::Done, _) | (_, 0) => String::new(),
+        (_, 1) => "1 file".to_string(),
+        (_, files) => format!("{files} files"),
+    };
+    div().w_full().py(px(3.)).flex().items_start().gap(px(8.))
+        .child(div().w(px(12.)).h(px(19.)).flex_none().flex().items_center().justify_center().child(mark))
+        .child(div().flex_1().min_w_0().line_clamp(2).text_size(px(13.)).text_color(rgb(ink)).child(SharedString::from(step.text.clone())))
+        .child(div().flex_none().h(px(19.)).flex().items_center().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(files))
+}
+
 /// The files an agent holds, by name.
 fn holds(peer: &Value) -> Option<Div> {
     let names: Vec<&str> = peer["claimed"].as_array()?.iter().filter_map(|path| path.as_str()).map(|path| path.rsplit('/').next().unwrap_or(path)).collect();
@@ -62,7 +84,7 @@ impl Agents {
     pub fn new(link: Arc<Link>, chat: &ChatView, project: &str, cx: &mut Context<Self>) -> Self {
         let mut agents = Agents {
             link, session: chat.session.clone(), project: chat.project_id, place: project.to_string().into(), chat: chat.clone(),
-            tally: Tally::default(), peers: Vec::new(), error: None, reading: false, stale: false, soon: None,
+            tally: Tally::default(), plan: Vec::new(), peers: Vec::new(), error: None, reading: false, stale: false, soon: None,
         };
         agents.read(cx);
         agents
@@ -79,8 +101,12 @@ impl Agents {
         self.stale = false;
         let (link, session, project) = (self.link.clone(), self.session.clone(), self.project);
         cx.spawn(async move |this, cx| {
-            let (tally, peers) = cx.background_executor().spawn(async move {
-                (link.call("chat.tally", json!({"session": session})), link.call("session.peers", json!({"project_id": project})))
+            let (tally, plan, peers) = cx.background_executor().spawn(async move {
+                (
+                    link.call("chat.tally", json!({"session": session})),
+                    link.call("chat.plan.get", json!({"session": session})),
+                    link.call("session.peers", json!({"project_id": project})),
+                )
             }).await;
             this.update(cx, |agents, cx| {
                 agents.reading = false;
@@ -90,6 +116,10 @@ impl Agents {
                     if let Ok(chat) = serde_json::from_value(out["chat"].take()) {
                         agents.chat = chat;
                     }
+                }
+                // An engine from before plans answers that it knows no such op: no plan, then.
+                if let Ok(mut out) = plan {
+                    agents.plan = serde_json::from_value(out["steps"].take()).unwrap_or_default();
                 }
                 if let Ok(mut out) = peers {
                     agents.peers = serde_json::from_value(out["peers"].take()).unwrap_or_default();
@@ -137,7 +167,8 @@ impl Render for Agents {
                 if chat.asks > 0 { Some(ACCENT) } else if chat.state == "working" { Some(LIVE) } else { None },
                 self.session.clone(), format!("lead · {}{state}", chat.model.as_deref().map(model_name).unwrap_or_else(|| "Claude".into())), right,
             ))
-            .children(own.and_then(|peer| peer["intent"].as_str()).map(|intent| doing(intent.to_string())))
+            // What it says it is doing is its plan's step under way, when it keeps a plan: said once, there.
+            .children(own.and_then(|peer| peer["intent"].as_str()).filter(|_| !self.plan.iter().any(|step| step.state == StepState::Doing)).map(|intent| doing(intent.to_string())))
             .children(own.and_then(holds));
         for helper in &tally.helpers {
             let running = matches!(helper.state.as_str(), "started" | "working");
@@ -155,6 +186,9 @@ impl Render for Agents {
                     (_, false) => format!("{}, {calls}", helper.state),
                 }));
         }
+        let done = self.plan.iter().filter(|step| step.state == StepState::Done).count();
+        list = list.child(heading("Plan", if self.plan.is_empty() { String::new() } else { format!("{done} of {}", self.plan.len()) }));
+        list = if self.plan.is_empty() { list.child(quiet("No plan written.")) } else { list.children(self.plan.iter().map(|at| step(at, chat.state == "working"))) };
         let live = |peer: &Value| matches!(peer["state"].as_str(), Some("running" | "idle" | "blocked" | "spawning"));
         let others: Vec<&Value> = self.peers.iter().filter(|peer| peer["session"].as_str() != Some(&self.session)).collect();
         let asleep = others.iter().filter(|peer| !live(peer)).count();
