@@ -3,7 +3,7 @@
 a private virtual compositor, and the window filling it. Nothing opens on a desktop, nothing of
 the person's own Relay is touched, and no Claude usage is spent.
 
-    stage.py up [--turns N] [--live] [--size 1600x1000] [--frames] [--session-bus]
+    stage.py up [--turns N] [--live] [--claude] [--size 1600x1000] [--frames] [--session-bus]
                                                           start it all; runs until `down`. --frames: the
                                                           window draws every frame and writes its frame
                                                           times to target/desktop-stage/frames.jsonl
@@ -204,7 +204,8 @@ def main():
         import socket
         with socket.socket(socket.AF_UNIX) as link:
             link.connect(str(Path(state()["stage_runtime"]) / "relay-v4" / "test.sock"))
-            link.sendall((json.dumps({"v": 1, "id": "00000000-0000-4000-8000-000000000001", "actor": "user", "op": args[0], "payload": json.loads(args[1]) if len(args) > 1 else {}}) + "\n").encode())
+            # An id of its own each time: the engine refuses one it has seen with other words.
+            link.sendall((json.dumps({"v": 1, "id": str(__import__("uuid").uuid4()), "actor": "user", "op": args[0], "payload": json.loads(args[1]) if len(args) > 1 else {}}) + "\n").encode())
             print(link.makefile().readline().strip())
     elif what == "stat":
         stat()

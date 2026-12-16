@@ -57,6 +57,10 @@ python3 apps/relay-desktop/scripts/stage.py ask session.list '{"project_id":1}' 
 python3 apps/relay-desktop/scripts/stage.py down
 ```
 
+`up --claude` gives the chats the Claude Code that is installed (its smallest model) in place of
+the stand-in, to try what a real agent does with what Relay tells it. Each message spends the
+owner's usage: one small turn, for a reason.
+
 Look at the picture before calling a change done. The fake wheel does nothing in a GPUI window
 (it carries no click steps): drag the scrollbar's thumb instead, and in the terminal press
 Shift PageUp. The stage's keyboard is a US one, whatever the desktop's is.

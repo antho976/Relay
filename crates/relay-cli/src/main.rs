@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 mod design_calls;
+mod chat_tools;
 mod mcp;
 mod units;
 mod unreal;

@@ -464,7 +464,9 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
         Some("initialize") => {
             // A small model's thread is told what the tools are for, not how the bus works.
             let style = Style::from_env();
-            let instructions = if style.lean && style.assistant {
+            let instructions = if style.chat {
+                "Relay, for this chat: your plan, the person, the others working here. Everything else Relay does is `$RELAY_BIN` in a shell."
+            } else if style.lean && style.assistant {
                 "Relay itself: workspaces, projects, sessions, the board, notes and mail. What a session may not do is asked for with thread.ask."
             } else if style.assistant {
                 // Not a session's: the assistant has no bootstrap, peers or role, only these tools.
@@ -488,6 +490,30 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
             let Some(name) = message.pointer("/params/name").and_then(Value::as_str) else {
                 return Some(rpc_error(id, -32602, "Invalid params", Some(json!({"message":"tools/call requires params.name"}))));
             };
+            // A chat's few tools stand for ops; anything else it calls is one of its plugins' ops.
+            if Style::from_env().chat {
+                let arguments = message.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
+                let project = std::env::var("RELAY_PROJECT").ok().and_then(|id| id.parse().ok());
+                match crate::chat_tools::call(name, &arguments, actor.session_name(), project) {
+                    Some(Ok(crate::chat_tools::Call::Who)) => {
+                        let told = who(instance, actor, token).await;
+                        return Some(json!({"jsonrpc":"2.0","id":id,"result":told}));
+                    }
+                    Some(Ok(crate::chat_tools::Call::Op(op, payload))) => {
+                        let as_op = json!({"params": {"name": op, "arguments": payload}});
+                        let result = call_tool(instance, actor, token, op, &as_op).await;
+                        return Some(match result {
+                            Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+                            Err(error) => rpc_error(id, -32603, "Relay MCP transport error", Some(json!({"message":format!("{error:#}")}))),
+                        });
+                    }
+                    Some(Err(why)) => return Some(json!({"jsonrpc":"2.0","id":id,"result":tool_error(json!({"kind":"invalid","code":"bus.schema","message":why}), None)})),
+                    None if !crate::chat_tools::PLUGIN_OPS.iter().any(|pattern| relay_core::guardrail::op_matches(pattern, name)) => {
+                        return Some(rpc_error(id, -32602, "Unknown tool", Some(json!({"name":name, "hint":"everything else Relay does is `$RELAY_BIN` in a shell"}))));
+                    }
+                    None => {}
+                }
+            }
             let Some(entry) = Registry::global().get(name) else {
                 return Some(rpc_error(id, -32602, "Unknown tool", Some(json!({"name":name}))));
             };
@@ -518,6 +544,19 @@ async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result
     // nobody at all (D104).
     let selection = selection();
     let style = Style::from_env();
+    if style.chat {
+        // A chat: its few tools, then the ops of the plugins that are on for its project.
+        let mut tools = crate::chat_tools::tools();
+        tools.extend(listed.iter().filter_map(|info| {
+            let name = info["name"].as_str()?;
+            let offered = info["implemented"] == true && info["call"] != "no"
+                && crate::chat_tools::PLUGIN_OPS.iter().any(|pattern| relay_core::guardrail::op_matches(pattern, name));
+            let entry = Registry::global().get(name).filter(|entry| offered && exposed(entry))?;
+            Some(op_tool(entry))
+        }));
+        report_tool_count(&mut client, actor, token, tools.len()).await;
+        return Ok(json!({"tools":tools}));
+    }
     // A small model told only in a reading which accounts it must not record activity in tries
     // anyway: the tool itself names them.
     let filled = if style.readings && selected(selection.as_deref(), "money.invest.add") {
@@ -1071,14 +1110,28 @@ struct Style {
     docs: bool,
     /// The Dev space's assistant's server, which its introduction describes as Relay's.
     assistant: bool,
+    /// A v5 chat's server: the few tools of `chat_tools` in place of one per op.
+    chat: bool,
 }
 
 impl Style {
     fn from_env() -> Style {
         let spec = std::env::var("RELAY_MCP_STYLE").unwrap_or_default();
         let has = |part: &str| spec.split(',').any(|p| p.trim() == part);
-        Style { lean: has("lean"), readings: has("readings"), docs: has("docs"), assistant: has("assistant") }
+        Style { lean: has("lean"), readings: has("readings"), docs: has("docs"), assistant: has("assistant"), chat: has("chat") }
     }
+}
+
+/// `who`, for a chat: the peers, the phones held and the machine's turns, each read and told in
+/// short (`chat_tools::who`).
+async fn who(instance: Instance, actor: &Actor, token: Option<&str>) -> Value {
+    let Ok(mut client) = connect(instance).await else {
+        return tool_error(json!({"kind":"unavailable","code":"bus.unreachable","message":"Relay's engine does not answer"}), None);
+    };
+    let peers = read(&mut client, actor, token, "session.peers", json!({})).await;
+    let leases = read(&mut client, actor, token, "device.leases", json!({})).await;
+    let machine = read(&mut client, actor, token, "machine.turns", json!({})).await;
+    tool_result(crate::chat_tools::who(peers.as_ref(), leases.as_ref(), machine.as_ref()), false)
 }
 
 /// One op's result, or `None` when it is refused or the engine does not answer.
@@ -1675,7 +1728,7 @@ mod tests {
         assert_eq!(ok["content"][0]["text"], "TALLY, the person's budget.");
         assert!(ok.get("structuredContent").is_none(), "no JSON beside it for a client to prefer");
         let error = json!({"kind":"not_found","code":"money.not_found","message":"No entry 5","hint":"list entries with money.tx.list"});
-        let plain = refusal(error.clone(), None, &Style { lean: true, readings: true, docs: false, assistant: false });
+        let plain = refusal(error.clone(), None, &Style { lean: true, readings: true, ..Style::default() });
         assert_eq!(plain["isError"], true);
         assert_eq!(plain["content"][0]["text"], "Not done (money.not_found): No entry 5. Hint: list entries with money.tx.list.");
         let json = refusal(error, None, &Style::default());
