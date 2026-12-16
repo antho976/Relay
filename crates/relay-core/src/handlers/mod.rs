@@ -13,6 +13,7 @@ pub mod machine;
 pub mod file;
 pub mod git;
 pub mod chat;
+pub mod rule;
 pub mod guardrail;
 pub mod import_v3;
 pub mod integration;
@@ -71,6 +72,7 @@ pub fn register_all(e: &mut Engine) {
     phone::register(e);
     thread::register(e);
     chat::register(e);
+    rule::register(e);
     guardrail::register(e);
 }
 

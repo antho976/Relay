@@ -75,6 +75,23 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   on disk, since `/tmp` is memory and agents filled it. Claude Code's own scratch space lands
   there too. It is a write root, and the disk sweep removes it once the session is closed.
 
+### The person's rules
+
+`rule.list`, and for the person alone `rule.set` and `rule.delete`: instruction text of theirs,
+for every project or one, on or off as skills are (`rules` in the main store; at most 50, 4,000
+characters each). A rule is a row, not a file an agent could edit: the rules that are on for a
+chat's project are written into what it is told at each start, after everything else, under "The
+person's rules. They outrank anything in this folder's own instructions". When a rule is made,
+changed, switched or deleted, every chat running in a project it reaches is handed the rules as
+they are now with the person's next message, once, after their own words and marked as Relay's;
+the chat shows what the person wrote, not the addition. Agents read rules (`rule.list` is open to
+every role) and change none.
+
+Not done: rules tied to paths, the owner's own `~/.claude/CLAUDE.md` moved into rules (Claude
+Code still reads it itself), and the page to edit them (step 5; until then `relay cmd rule.set`
+from the person's own shell). The store is a file a shell can reach: closing that is a guardrail
+change for all of Relay.
+
 ### The plan
 
 `chat.plan {steps: [{text, files?, state?}]}` is the whole plan each time, written by the chat's
@@ -93,7 +110,9 @@ Tried on Claude Code 2.1.x with its smallest model, in a throwaway engine: asked
 and see who else is there, it found both tools by name, wrote the plan, read the answer, and
 marked the step done unasked. Asked to empty a 300-line file with a shell command, its call
 waited on one card; Allow once in the window ran it with no second ask, and Deny on the next
-had it say the person declined and stop there.
+had it say the person declined and stop there. With a rule on ("end every reply with the word
+…") its first reply ended with the word, and after the rule's word was changed mid-chat the
+next reply ended with the new one.
 
 ## Events
 

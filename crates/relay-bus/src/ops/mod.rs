@@ -52,6 +52,7 @@ pub mod ui;
 pub mod money;
 pub mod thread;
 pub mod chat;
+pub mod rule;
 pub mod arbiter;
 pub mod gym;
 pub mod design;
@@ -86,6 +87,7 @@ pub fn all() -> Vec<crate::registry::OpEntry> {
     v.extend(money::entries());
     v.extend(thread::entries());
     v.extend(chat::entries());
+    v.extend(rule::entries());
     v.extend(arbiter::entries());
     v.extend(gym::entries());
     v.extend(design::entries());

@@ -354,6 +354,9 @@ struct Turn {
     stops: u64,
     /// The person stopped this turn: said once in the chat, however often they press.
     stopping: bool,
+    /// The person's rules changed since this agent was last told them: what they are now, to
+    /// hand over with the person's next message. Empty text is "none is on".
+    rules: Option<String>,
 }
 
 /// The engine's chats: the file, opened on first use, and the agents running now.
@@ -512,11 +515,17 @@ fn write_line(agent: &Agent, line: &str) -> std::io::Result<()> {
 pub(crate) fn say(engine: &Engine, session_id: Id, text: &str, from: Who) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
     let agent = agent(engine, session_id)?;
     let seq = record(engine, session_id, &agent.name, &Event::User { text: text.to_string(), from })?;
-    let started = {
+    let (started, rules) = {
         let mut turn = lock(&agent.turn);
-        !std::mem::replace(&mut turn.working, true)
+        // Rules that changed ride on the person's own words, not on Relay's.
+        let rules = if from == Who::Person { turn.rules.take() } else { None };
+        (!std::mem::replace(&mut turn.working, true), rules)
     };
-    let line = user_line(text);
+    let line = match rules {
+        Some(rules) if rules.is_empty() => user_line(&format!("{text}\n\n[Relay: the person switched their rules off since you were last told them. None is on now.]")),
+        Some(rules) => user_line(&format!("{text}\n\n[Relay: the person's rules changed since you were last told them. They are now:\n\n{}]", rules.trim_end())),
+        None => user_line(text),
+    };
     Some((seq, move |engine: Arc<Engine>| {
         if started {
             emit_changed(&engine, session_id);
@@ -526,6 +535,22 @@ pub(crate) fn say(engine: &Engine, session_id: Id, text: &str, from: Who) -> Opt
             record(&engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
         }
     }))
+}
+
+/// The projects that have a chat's agent running now.
+pub(crate) fn live_projects(engine: &Engine) -> Vec<Id> {
+    let mut projects: Vec<Id> = lock(&engine.chats.live).values().map(|agent| agent.project_id).collect();
+    projects.sort_unstable();
+    projects.dedup();
+    projects
+}
+
+/// The person's rules for `project` changed: each chat running there is handed `rules` (what
+/// they are now, empty when none is on) with the person's next message.
+pub(crate) fn rules_changed(engine: &Engine, project: Id, rules: String) {
+    for agent in lock(&engine.chats.live).values().filter(|agent| agent.project_id == project) {
+        lock(&agent.turn).rules = Some(rules.clone());
+    }
 }
 
 /// Start a turn in an idle chat with Relay's own words (mail, a wake), as [`Engine::wake`] types

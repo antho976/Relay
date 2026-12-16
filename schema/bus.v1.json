@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 475,
+  "op_count": 478,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -6325,6 +6325,64 @@
       },
       "result": {
         "$ref": "#/$defs/ChatPlanGetOut"
+      }
+    },
+    "rule.list": {
+      "summary": "The person's rules, on and off; with project_id, those a chat there is told",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/RuleListIn"
+      },
+      "result": {
+        "$ref": "#/$defs/RuleListOut"
+      }
+    },
+    "rule.set": {
+      "summary": "Make a rule, or change its name, text, project or whether it is on",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "rule.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/RuleSetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Rule"
+      }
+    },
+    "rule.delete": {
+      "summary": "Delete a rule",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "rule.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/RuleIdIn"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
       }
     },
     "arbiter.summary": {
@@ -26731,6 +26789,126 @@
         "steps"
       ]
     },
+    "RuleListIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Only the rules a chat in this project is told: those of every project and its own."
+        }
+      }
+    },
+    "RuleListOut": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rule"
+          }
+        }
+      },
+      "required": [
+        "rules"
+      ]
+    },
+    "Rule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The one project it is for; none is every project."
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "text",
+        "on",
+        "updated_at"
+      ]
+    },
+    "RuleSetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The rule to change; without it a rule is made, which needs `name` and `text`."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "At most 80 characters."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "At most 4,000 characters."
+        },
+        "project_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The one project it is for; `null` is every project.",
+          "default": null
+        },
+        "on": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "RuleIdIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
     "ArbiterSummary": {
       "type": "object",
       "properties": {
@@ -39920,7 +40098,7 @@
         "rules": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/Rule"
+            "$ref": "#/$defs/Rule2"
           },
           "description": "What wakes it in the data."
         },
@@ -40092,7 +40270,7 @@
       ],
       "description": "How often a schedule comes round."
     },
-    "Rule": {
+    "Rule2": {
       "oneOf": [
         {
           "type": "object",
@@ -40300,7 +40478,7 @@
         "rules": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/Rule"
+            "$ref": "#/$defs/Rule2"
           },
           "description": "What wakes it in the data."
         },

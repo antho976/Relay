@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 42;
+pub const SCHEMA_VERSION: i64 = 43;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -655,6 +655,21 @@ pub const MIGRATIONS: &[&str] = &[
       updated_at TEXT NOT NULL
     );
     CREATE INDEX chat_plans_session ON chat_plans(session_id);
+    "#,
+    // v43 — v5: the person's rules (docs/V5.md). Instruction text told to every chat's agent,
+    // on or off as skills are; for every project, or for one. Rows, not files: an agent's copy
+    // is written fresh from them, so nothing it edits lasts.
+    r#"
+    CREATE TABLE rules (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      text TEXT NOT NULL,
+      project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX rules_project ON rules(project_id);
     "#,
 ];
 

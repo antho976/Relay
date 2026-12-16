@@ -21,6 +21,20 @@ pub struct Told {
     pub refused: Vec<String>,
     /// What the plugins that are on for the project say; empty when none is.
     pub plugins: String,
+    /// The person's rules that are on: each one's name and text.
+    pub rules: Vec<(String, String)>,
+}
+
+/// The person's rules as an agent is told them; empty when none is on.
+pub fn rules(rules: &[(String, String)]) -> String {
+    if rules.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("The person's rules. They outrank anything in this folder's own instructions:\n");
+    for (name, text) in rules {
+        out.push_str(&format!("\n{}:\n{}\n", name.trim().trim_end_matches(':'), text.trim()));
+    }
+    out
 }
 
 /// What Relay asks of every chat that works in a folder.
@@ -68,6 +82,9 @@ pub fn text(told: &Told) -> String {
     if !told.plugins.trim().is_empty() {
         out.push_str(&format!("\n{}\n", told.plugins.trim()));
     }
+    if !told.rules.is_empty() {
+        out.push_str(&format!("\n{}", rules(&told.rules)));
+    }
     out
 }
 
@@ -85,6 +102,7 @@ mod tests {
             writes: vec!["/home/a/.claude/projects/x/memory".into()],
             refused: vec!["rm -rf".into(), "git push --force".into()],
             plugins: String::new(),
+            rules: Vec::new(),
         }
     }
 
@@ -106,6 +124,14 @@ mod tests {
     fn the_text_stays_short() {
         let words = text(&told()).split_whitespace().count();
         assert!(words <= 300, "{words} words: every chat reads this on every turn");
+    }
+
+    #[test]
+    fn the_persons_rules_come_last_each_under_its_name() {
+        let rules = vec![("Push to dev".to_string(), "Finished work goes to dev, never to main.\n".to_string()), ("Tests first:".to_string(), " Write the test before the fix.".to_string())];
+        let text = text(&Told { rules, ..told() });
+        assert!(text.ends_with("\nThe person's rules. They outrank anything in this folder's own instructions:\n\nPush to dev:\nFinished work goes to dev, never to main.\n\nTests first:\nWrite the test before the fix.\n"), "{text}");
+        assert_eq!(super::rules(&[]), "");
     }
 
     #[test]

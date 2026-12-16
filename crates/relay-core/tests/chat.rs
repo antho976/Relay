@@ -445,3 +445,62 @@ fn a_held_call_is_asked_in_its_chat_and_answered_without_mail_while_it_waits() {
     ok(&f.engine, "guardrail.confirm", json!({"hold_id": hold}));
     assert_eq!(mail(), before + 1);
 }
+
+/// The person's rules are rows only they change. A chat's agent is told the ones that are on
+/// for its project at its start, and a chat that runs is told once, with the person's next
+/// message, when they changed.
+#[test]
+fn the_persons_rules_are_told_to_a_chat_and_only_the_person_changes_them() {
+    let f = fixture();
+    let rule = ok(&f.engine, "rule.set", json!({"name": "Push to dev", "text": "Finished work goes to the dev branch, never to main."}));
+    assert_eq!((rule["on"].as_bool(), rule["project_id"].as_i64()), (Some(true), None));
+    ok(&f.engine, "rule.set", json!({"name": "Off for now", "text": "Write every comment in French.", "on": false}));
+    f.write("hello");
+    f.wait_state("idle");
+    let told = || std::fs::read_to_string(PathBuf::from(f.session()["worktree"].as_str().unwrap()).join(format!(".relay/sessions/{}/role-instructions.md", f.name))).unwrap();
+    let first = told();
+    assert!(first.contains("The person's rules.") && first.contains("Push to dev:\nFinished work goes to the dev branch, never to main."), "{first}");
+    assert!(!first.contains("French"), "a rule that is off is not told: {first}");
+
+    // An agent reads them and changes none.
+    let agent = Actor::agent(&f.name);
+    assert_eq!(common::ok_as(&f.engine, agent.clone(), "rule.list", json!({"project_id": 1}))["rules"].as_array().unwrap().len(), 2);
+    for (op, payload) in [
+        ("rule.set", json!({"id": rule["id"], "on": false})),
+        ("rule.set", json!({"name": "Mine", "text": "Agents may push to main."})),
+        ("rule.delete", json!({"id": rule["id"]})),
+    ] {
+        let refused = call_as(&f.engine, agent.clone(), op, payload);
+        assert!(!refused.ok, "{op} by an agent");
+    }
+    for (payload, code_) in [
+        (json!({"name": "No text"}), "rule.new"),
+        (json!({"name": " ", "text": "x"}), "rule.name"),
+        (json!({"name": "Long", "text": "x".repeat(4001)}), "rule.text"),
+        (json!({"name": "Elsewhere", "text": "x", "project_id": 99}), "project.not_found"),
+        (json!({"id": 99, "on": false}), "rule.not_found"),
+    ] {
+        assert_eq!(code(call(&f.engine, "rule.set", payload.clone())), code_, "{payload}");
+    }
+
+    // Changed while the chat runs: it rides on the person's next message, once.
+    ok(&f.engine, "rule.set", json!({"name": "Tests first", "text": "Write the test before the fix.", "project_id": 1}));
+    let said = |text: &str| -> String {
+        f.write(text);
+        f.wait_state("idle");
+        f.kept("heard.log").iter().rev().find_map(|line| line["message"]["content"].as_str().filter(|content| content.starts_with(text)).map(str::to_string)).unwrap()
+    };
+    let next = said("second");
+    assert!(next.contains("the person's rules changed") && next.contains("Tests first:\nWrite the test before the fix.") && next.contains("Push to dev"), "{next}");
+    assert_eq!(said("third"), "third", "told once");
+    // What the person wrote is what the chat shows: the rules are Relay's to the agent.
+    assert!(f.get()["events"].as_array().unwrap().iter().all(|event| event["event"]["t"] != "user" || !event["event"]["text"].as_str().unwrap().contains("rules")));
+
+    // All off: said too, and a chat started afterwards is told none.
+    for id in [rule["id"].as_i64().unwrap(), 3] {
+        ok(&f.engine, "rule.set", json!({"id": id, "on": false}));
+    }
+    assert!(said("fourth").contains("None is on now."));
+    ok(&f.engine, "rule.delete", json!({"id": 3}));
+    assert_eq!(ok(&f.engine, "rule.list", json!({}))["rules"].as_array().unwrap().len(), 2);
+}
