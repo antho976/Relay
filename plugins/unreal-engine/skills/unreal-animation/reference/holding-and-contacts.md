@@ -50,6 +50,8 @@ Item->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotInc
 ```
 `KeepRelative` and `KeepWorld` keep the offset the thing happened to have: the usual reason why it sits a little wrong after being picked up. The offset belongs into the socket. Move from holster to hand by the same call at a notify, when the hand is there.
 
+**Fingers:** `scripts/grasp.py` closes them on the real skin and gives the transform for the socket (`guns-first-person.md`, "Grips").
+
 **Two hands:** the main hand carries, the other follows by IK to `OffHand` each frame, after all blends. Without IK it fits only in the one clip it was made for.
 
 If you place a thing in the hand yourself instead of attaching it, do it **after** the pose of this frame is done, or it trails the hand by a frame. [tested]

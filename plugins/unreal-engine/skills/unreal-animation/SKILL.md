@@ -37,6 +37,8 @@ For Anim Blueprint graphs, Control Rig and cloth the engine has agent tools of i
 | create clips, blend spaces, sockets, retargets by Python | `reference/assets-and-python.md` |
 | make a blow from key poses, or animate a giant or another big two-legged creature | `reference/blows-and-giants.md` |
 | animate a creature on four legs, or anything with a tail | `reference/four-legs.md` |
+| animate a gun in first person: grip, draw, aim, shots, reloads | `reference/guns-first-person.md` |
+| close fingers on any thing, so that they lie on it and not in it | `scripts/grasp.py`, then `reference/guns-first-person.md`, "Grips" |
 | put a thing in a hand, let two people touch, find clipping; symptom table | `reference/holding-and-contacts.md` |
 | call `ue_anim_inspect`, `ue_anim_preview` | `reference/inspect-recipes.md` |
 | say whether a move is good | `reference/judging-motion.md`, `scripts/motion_check.py` |
@@ -48,9 +50,11 @@ For Anim Blueprint graphs, Control Rig and cloth the engine has agent tools of i
 | Walk, idle, turn, look around, sit, pick up, point, shout | Good, from a text-to-motion model, if you leave the take alone |
 | Two to ten seconds of wordless acting in a medium shot | Good with 10+ takes and a person who picks |
 | Listening and talking at a table | Believable in medium shots. Weak in close-ups: hands and gaze give it away |
-| Fingers, things handled by two hands, eating | Weak. Models give no fingers. Cut away, or hide the hands |
+| Fingers closed on a thing | Good, solved on the skin: `scripts/grasp.py` [tested] |
+| Fingers that gesture, things handed around, eating | Weak. Models give no fingers. Cut away, or hide the hands |
 | Two people touching, fighting, being dragged | Weak. Make it from short moves and camera cuts, or license clips |
-| Weapon handling, vaults | Use ready-made recorded clips. Models know nothing about the thing in the hand [tested] |
+| A gun in first person | Good, built from the gun's path, without clips or a model: `reference/guns-first-person.md` [tested] |
+| Weapon handling seen from outside, vaults | Use ready-made recorded clips. Models know nothing about the thing in the hand [tested] |
 
 Two facts decide everything else.
 
@@ -69,7 +73,7 @@ talking and for picking something up. The new blow lost to the old one, because 
 |---|---|---|
 | Acting, gestures, body moves, walks | **Text-to-motion model.** NVIDIA Kimodo: runs on Linux with under 3 GB on the card if the text encoder sits on the CPU, and its licence allows sale [docs] | The hands must work on a thing |
 | A blow, a wind-up, a big creature's attack, with nothing bought | **Key poses you write, movement between them by a pose-to-pose model** (NVIDIA MotionBricks, on the processor) | Calm acting: use a sentence |
-| Weapons, melee, vaults, deaths | Ready-made clips (Epic's for Unreal projects, Fab). Read each licence | One clip would be seen twice in a scene |
+| Weapons seen from outside, melee, vaults, deaths | Ready-made clips (Epic's for Unreal projects, Fab). Read each licence | One clip would be seen twice in a scene |
 | Breath, gaze, blinking, recoil, sway, leaning into a turn | **Procedural, added on top at run time**, never baked into a clip | As the only motion of a body |
 | Hand on a handle, foot on a step | The take, then IK in the last 5 to 15 cm | The hand is further away: pick another take |
 | Doors, levers, props, a camera | Keys typed in code | People. Arms moved by typed keys alone were rejected every time [tested] |
