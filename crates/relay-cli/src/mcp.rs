@@ -499,9 +499,18 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
                         let told = who(instance, actor, token).await;
                         return Some(json!({"jsonrpc":"2.0","id":id,"result":told}));
                     }
-                    Some(Ok(crate::chat_tools::Call::Op(op, payload))) => {
+                    Some(Ok(crate::chat_tools::Call::Menu)) => {
+                        return Some(json!({"jsonrpc":"2.0","id":id,"result":reading_success(crate::chat_tools::menu(), None)}));
+                    }
+                    Some(Ok(call @ (crate::chat_tools::Call::Op(..) | crate::chat_tools::Call::Read(..)))) => {
+                        // The person's data is answered in words where Relay has them.
+                        let (op, payload, worded) = match call {
+                            crate::chat_tools::Call::Read(op, payload) => (op, payload, true),
+                            crate::chat_tools::Call::Op(op, payload) => (op, payload, false),
+                            _ => unreachable!("matched above"),
+                        };
                         let as_op = json!({"params": {"name": op, "arguments": payload}});
-                        let result = call_tool(instance, actor, token, op, &as_op).await;
+                        let result = call_tool_as(instance, actor, token, op, &as_op, worded).await;
                         return Some(match result {
                             Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
                             Err(error) => rpc_error(id, -32603, "Relay MCP transport error", Some(json!({"message":format!("{error:#}")}))),
@@ -623,6 +632,11 @@ fn selected(selection: Option<&[String]>, name: &str) -> bool {
 }
 
 async fn call_tool(instance: Instance, actor: &Actor, token: Option<&str>, name: &str, message: &Value) -> Result<Value> {
+    call_tool_as(instance, actor, token, name, message, false).await
+}
+
+/// [`call_tool`]; `worded` answers a read as its reading whatever the server was started as.
+async fn call_tool_as(instance: Instance, actor: &Actor, token: Option<&str>, name: &str, message: &Value, worded: bool) -> Result<Value> {
     if !selected(selection().as_deref(), name) {
         return Ok(tool_error(
             json!({"kind":"refused","code":"bus.allowlist","message":format!("{name} is not one of the tools this server was started with")}),
@@ -651,7 +665,8 @@ async fn call_tool(instance: Instance, actor: &Actor, token: Option<&str>, name:
     };
     let (in_units, out_units) = (units::has_units(&schema["payload"]), units::has_units(&schema["result"]));
     let ledger = if in_units || out_units { ledger_digits(&mut client, actor, token).await } else { 2 };
-    let style = Style::from_env();
+    let mut style = Style::from_env();
+    style.readings |= worded && relay_core::readings::OPS.contains(&name);
     if style.docs || style.readings {
         // A field a small model is not shown is not its to set: a `limit` it guesses anyway cuts a
         // long range's entries, and every total its reading works out from them.

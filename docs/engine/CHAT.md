@@ -54,11 +54,11 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   around a refusal, where temporary files go, `relay turn`, `relay submit`), then where it is,
   who else works there and on which files, where it may write and what is refused, then what
   the project's plugins say. About 300 words with two peers. A test holds it under that.
-- **Its Relay tools are seven** (`relay mcp` with `RELAY_MCP_STYLE=chat`, `relay-cli`'s
-  `chat_tools.rs`): `plan`, `who`, `ask`, `guardrail`, `wait`, `show` and `message`, each
+- **Its Relay tools are eight** (`relay mcp` with `RELAY_MCP_STYLE=chat`, `relay-cli`'s
+  `chat_tools.rs`): `plan`, `who`, `ask`, `guardrail`, `wait`, `show`, `data` and `message`, each
   standing for the ops it names (`chat.plan`; `session.peers` with `device.leases` and
   `machine.turns`; `ask.question`, `ask.pick`, `ask.review`; `guardrail.explain`,
-  `guardrail.request`; `bus.wait`; `chat.show`; `mailbox.send`). The ops of the plugins on for the project come as they are
+  `guardrail.request`; `bus.wait`; `chat.show`; the reads of `chat_tools::DATA`; `mailbox.send`). The ops of the plugins on for the project come as they are
   (`design.*`, `video.*`). Everything else is `$RELAY_BIN` in a shell.
 - **Relay's tools are not asked about.** A chat asks the person before a call its settings do
   not allow; `mcp__relay` is allowed in the launch's settings, since the engine decides each of
@@ -288,9 +288,28 @@ before they are parsed.
   that a window open through the kill and one opened after show the same; then carries the job on,
   has a guardrail's ask answered from the chat, and carries a terminal session on as a chat.
 
+## The person's data in a Claude chat
+
+`data {of?, with?}` reads the person's money, training, clips, notes and videos, and changes
+nothing: every name in `chat_tools::DATA` stands for one query op, which a test holds. Nothing of
+it is told at a chat's start. Called with nothing it lists what there is, nineteen names with a
+line each (about 300 words); called with `of` it runs that read with `with` as the op's own
+arguments, a project's own things (notes, videos) for the chat's project.
+
+A read Relay has words for (`relay_core::readings::OPS`, money and gym) is answered as the short
+reading a model on this PC is given, worked out and in plain text, whatever style the server was
+started in: a month's entries matching a word come as their totals by category, week and day and
+then the entries, not as the ledger's JSON. The others answer as the op does. In the window a
+`data` call reads as a lookup with the same words a local model's does ("Looked up entries
+matching Metro, last month").
+
+Seen on the stage: the stand-in agent calls `data` through the chat's own `relay mcp` when a
+message to a Claude chat names money, first the list, then one reading
+(`chat_stage_agent.py`, `tool`). Not tried on the real Claude Code yet: whether it reaches for
+`data` unprompted, or for a shell, is not known.
+
 ## Left for later steps
 
-- `data`, the last of v5's always-there tools, comes with questions about data (step 6).
 - An idle agent is never closed for being idle: doing so would end commands it left running.
 - Local models (step 6) will write the same events; nothing here is Claude's except `Reader` and
   the arguments.

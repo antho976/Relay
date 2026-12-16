@@ -1,4 +1,4 @@
-//! The tools a chat's agent is given (docs/V5.md, "Relay's tools"): seven, named for what they are
+//! The tools a chat's agent is given (docs/V5.md, "Relay's tools"): eight, named for what they are
 //! for, in place of one tool per bus op. Of 215 ops named to every agent, 20 made nine calls in
 //! ten; the rest stay a shell command away (`$RELAY_BIN`).
 //!
@@ -6,7 +6,11 @@
 //! own. `relay mcp` offers these when it is started for a chat (`RELAY_MCP_STYLE=chat`, set by the
 //! engine), with the ops of the plugins that are on for the project ([`PLUGIN_OPS`]).
 //!
-//! `data` of the plan comes with the step that makes it work (questions about data).
+//! `data` is the person's own data (money, training, clips, notes, videos), read and never
+//! changed. Nothing of it is told at a chat's start: a call with no name lists what there is
+//! ([`DATA`]), and a reading comes worked out in words where Relay has the words
+//! (`relay_core::readings`, the ones a model on this PC is given), so a question about a month's
+//! spending costs a few hundred tokens and not the ledger.
 
 use serde_json::{Map, Value, json};
 
@@ -20,6 +24,41 @@ pub enum Call {
     Op(&'static str, Value),
     /// Who else works here: peers, devices and the machine, read and told in short.
     Who,
+    /// One read of the person's data, answered in words where Relay has them.
+    Read(&'static str, Value),
+    /// What `data` can read.
+    Menu,
+}
+
+/// What `data` reads: its name, the op that answers, and a line for the list (`with` names the
+/// arguments worth knowing; `$RELAY_BIN schema <op>` has them all).
+pub const DATA: &[(&str, &str, &str)] = &[
+    ("money", "money.summary", "This budget month worked out: spent, income, left, pace, every category, the biggest expenses, last month, accounts, bills, goals."),
+    ("money.entries", "money.tx.list", "The entries of a budget month or of days, added up by category, week and day. with: period_offset (0 this month, -1 last), or from and to (YYYY-MM-DD); query (a word of the note), category_id, account_id."),
+    ("money.lists", "money.lists", "Accounts and categories with their ids, and the currency."),
+    ("money.series", "money.series", "A figure month by month or week by week, for a trend or a chart. with: measure, by, periods, category, cumulative."),
+    ("money.investments", "money.invest.summary", "Holdings: what each is worth, cost and gain, by account."),
+    ("money.investments.activity", "money.invest.list", "Buys, sells, deposits and dividends, newest first. with: account_id, type, since, limit."),
+    ("gym", "gym.summary", "Training lately: workouts a week, records, which lifts go up and which stall."),
+    ("gym.workouts", "gym.sessions", "Workouts, newest first, each with its lifts, sets and volume. with: from, to, limit."),
+    ("gym.workout", "gym.session.get", "One workout, every set. with: id."),
+    ("gym.lifts", "gym.lifts", "Every lift: how often, its best set, the last four weeks beside the four before."),
+    ("gym.lift", "gym.lift.get", "One lift's history, session by session. with: name, limit."),
+    ("gym.cardio", "gym.cardio", "Cardio and rest days, newest first. with: limit."),
+    ("gym.series", "gym.series", "A training figure over time, for a trend or a chart. with: measure, by, periods, lift."),
+    ("clips", "clips.summary", "Clips: what waits for review, what is scheduled, what was posted."),
+    ("clips.list", "clips.clip.list", "Clips, best first in each VOD. with: vod_id, states."),
+    ("clips.vods", "clips.vod.list", "Every VOD and where its work stands."),
+    ("notes", "notes.list", "This project's notes."),
+    ("note", "notes.get", "One note, whole. with: id."),
+    ("videos", "video.list", "This project's videos."),
+];
+
+/// What `data` answers when asked for nothing: every name with what it holds.
+pub fn menu() -> String {
+    let mut lines = vec!["Call data again with `of`, and `with` for its arguments. Reading only: nothing here changes anything.".to_string()];
+    lines.extend(DATA.iter().map(|(name, _, about)| format!("- {name}: {about}")));
+    lines.join("\n")
 }
 
 fn tool(name: &str, about: &str, properties: Value, required: &[&str]) -> Value {
@@ -64,6 +103,10 @@ pub fn tools() -> Vec<Value> {
         tool("show", "Open a file, or a file's changes, in the panel beside this chat, for the person to look at.", json!({
             "file": {"type": "string", "description": "A file, from the folder's root."},
             "change": {"type": "string", "description": "A file whose changes to show, from the folder's root."},
+        }), &[]),
+        tool("data", "Look up the person's own data: money, training, clips, notes, videos. With nothing, it lists what there is.", json!({
+            "of": {"type": "string", "description": "What to read, as the list names it: `money`, `gym.lift`."},
+            "with": {"type": "object", "description": "That reading's own arguments."},
         }), &[]),
         tool("message", "Write to someone else working here, by name; `*` is everyone. It reaches them at once and starts their turn if they are idle: only when it changes what they do next. What others write to you arrives in this chat by itself.", json!({
             "to": {"type": "string"}, "text": {"type": "string"},
@@ -122,6 +165,17 @@ pub fn call(name: &str, args: &Value, session: Option<&str>, project: Option<i64
             Call::Op("bus.wait", Value::Object(payload))
         }
         "show" => Call::Op("chat.show", Value::Object(taken(args, &[("file", "file"), ("change", "change")]))),
+        "data" => {
+            let Some(of) = args.get("of").and_then(Value::as_str).map(str::trim).filter(|of| !of.is_empty()) else { return Some(Ok(Call::Menu)) };
+            let Some((_, op, _)) = DATA.iter().find(|(name, ..)| *name == of) else {
+                let names: Vec<&str> = DATA.iter().map(|(name, ..)| *name).collect();
+                return Some(Err(format!("there is no `{of}` to read; `of` is one of: {}", names.join(", "))));
+            };
+            let with = args.get("with").and_then(Value::as_object).cloned().unwrap_or_default();
+            // A project's own things are read for this chat's project.
+            let payload = if matches!(*op, "notes.list" | "video.list") && !with.contains_key("project_id") { with_project(with) } else { Value::Object(with) };
+            Call::Read(op, payload)
+        }
         "message" => Call::Op("mailbox.send", with_project(taken(args, &[("to", "to"), ("text", "text")]))),
         _ => return None,
     }))
@@ -166,8 +220,8 @@ mod tests {
 
     fn op(name: &str, args: Value) -> (&'static str, Value) {
         match call(name, &args, Some("calm-otter"), Some(3)).unwrap().unwrap() {
-            Call::Op(op, payload) => (op, payload),
-            Call::Who => panic!("{name} is not one op"),
+            Call::Op(op, payload) | Call::Read(op, payload) => (op, payload),
+            Call::Who | Call::Menu => panic!("{name} is not one op"),
         }
     }
 
@@ -187,6 +241,10 @@ mod tests {
         assert_eq!(op("message", json!({"to": "jade-urchin", "text": "wire.rs is yours"})), ("mailbox.send", json!({"to": "jade-urchin", "text": "wire.rs is yours", "project_id": 3})));
         assert_eq!(op("show", json!({"change": "src/wire.rs"})), ("chat.show", json!({"change": "src/wire.rs"})));
         assert_eq!(call("who", &json!({}), None, None), Some(Ok(Call::Who)));
+        assert_eq!(op("data", json!({"of": "money.entries", "with": {"period_offset": -1, "query": "coffee"}})), ("money.tx.list", json!({"period_offset": -1, "query": "coffee"})));
+        assert_eq!(op("data", json!({"of": "notes"})), ("notes.list", json!({"project_id": 3})));
+        assert_eq!(call("data", &json!({}), Some("calm-otter"), Some(3)), Some(Ok(Call::Menu)));
+        assert!(call("data", &json!({"of": "bank"}), None, None).unwrap().unwrap_err().contains("money.entries"));
         assert!(call("guardrail", &json!({}), Some("calm-otter"), Some(3)).unwrap().is_err());
         assert!(call("session.bootstrap", &json!({}), None, None).is_none());
     }
@@ -197,9 +255,21 @@ mod tests {
     fn the_tools_are_few_and_short() {
         let tools = tools();
         let names: Vec<&str> = tools.iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["plan", "who", "ask", "guardrail", "wait", "show", "message"]);
+        assert_eq!(names, ["plan", "who", "ask", "guardrail", "wait", "show", "data", "message"]);
         let words = serde_json::to_string(&tools).unwrap().split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).count();
-        assert!(words < 620, "{words} words in the tools' names, fields and descriptions");
+        assert!(words < 680, "{words} words in the tools' names, fields and descriptions");
+    }
+
+    /// Every reading `data` names is an op that exists and only reads, and what there is to read
+    /// is told in a few hundred words, when asked.
+    #[test]
+    fn data_reads_ops_that_exist_and_change_nothing() {
+        for (name, op, _) in DATA {
+            let entry = relay_bus::Registry::global().get(op).unwrap_or_else(|| panic!("{name}: no op {op}"));
+            assert_eq!(entry.meta.kind, relay_bus::OpKind::Query, "{name} reads {op}, which is no query");
+        }
+        let listed = menu();
+        assert!(listed.lines().count() == DATA.len() + 1 && listed.split_whitespace().count() < 420, "{} words", listed.split_whitespace().count());
     }
 
     #[test]

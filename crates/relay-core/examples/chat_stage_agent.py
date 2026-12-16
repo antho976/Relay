@@ -166,6 +166,52 @@ def relay(op, payload):
     return (done.stdout or done.stderr).strip(), done.returncode != 0
 
 
+def tool(name, given):
+    """Calls one of the chat's own Relay tools as Claude Code does: through the MCP server Relay
+    gives a chat (`relay mcp`, in this process's environment). Returns (text, failed)."""
+    import os, subprocess
+    asked = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "stage", "version": "0"}}},
+             {"jsonrpc": "2.0", "method": "notifications/initialized"},
+             {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": given}}]
+    # The server drops what it is doing when its input closes: the pipe stays open until it answers.
+    try:
+        server = subprocess.Popen([os.environ["RELAY_BIN"], "--instance", os.environ.get("RELAY_INSTANCE", "test"), "mcp"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except (OSError, KeyError) as why:
+        return f"the tool did not start: {why}", True
+    late = threading.Timer(30, server.kill)
+    late.daemon = True
+    late.start()
+    try:
+        server.stdin.write("".join(json.dumps(line) + "\n" for line in asked))
+        server.stdin.flush()
+        for raw in server.stdout:
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if line.get("id") == 2:
+                result = line.get("result") or {}
+                words = "\n".join(part.get("text", "") for part in result.get("content", []))
+                return words or json.dumps(line.get("error")), bool(result.get("isError") or line.get("error"))
+    except OSError:
+        pass
+    finally:
+        late.cancel()
+        server.kill()
+    return "the tool did not answer", True
+
+
+def data(words):
+    """A Claude chat asked about the person's money: what there is to read, then one reading."""
+    listed, failed = tool("data", {})
+    call("mcp__relay__data", {}, listed, 0.3, error=failed)
+    given = {"of": "money.entries", "with": {"query": "Metro"}} if "metro" in words.lower() else {"of": "money"}
+    read, failed = tool("data", given)
+    call("mcp__relay__data", given, read, 0.5, error=failed)
+    text("That is what your budget holds." if not failed else "I could not read it.")
+
+
 def local(words):
     """A model on this PC: it looks the person's money up and proposes what it may not change."""
     if "delete" in words or "twice" in words:
@@ -191,6 +237,8 @@ def turn(words, root):
         import os
         if os.environ.get("RELAY_MCP_OPS"):
             local(words)
+        elif "money" in words.lower() or "metro" in words.lower():
+            data(words)
         elif "short" in words:
             text("Two sentences, as asked. Nothing was changed.")
         else:

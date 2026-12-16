@@ -165,7 +165,7 @@ fn kind(name: &str) -> What {
         "relay.load" => What::Load,
         _ => match name.strip_prefix("mcp__relay__") {
             Some("money_tx_add" | "money_tx_update" | "money_tx_restore" | "money_invest_add") => What::Change,
-            Some(tool) if tool.starts_with("money_") || tool.starts_with("gym_") => What::Data,
+            Some(tool) if tool == "data" || tool.starts_with("money_") || tool.starts_with("gym_") => What::Data,
             Some("thread_propose") => What::Propose,
             _ => What::Tool,
         },

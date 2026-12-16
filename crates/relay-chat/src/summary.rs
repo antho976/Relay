@@ -71,6 +71,25 @@ fn data(tool: &str, input: &Value) -> Option<String> {
         (None, None) => what.to_string(),
     };
     Some(match tool {
+        // A Claude chat's one tool for the person's data (`relay-cli`'s `chat_tools::DATA`): its
+        // `of` is a reading named much as the tools a model on this PC is given.
+        "data" => match text("of") {
+            None => "what there is to read".to_string(),
+            Some(of) => {
+                let named = match of {
+                    "money" => "money_summary", "money.entries" => "money_tx_list", "money.investments" => "money_invest_summary",
+                    "money.investments.activity" => "money_invest_list", "gym" => "gym_summary", "gym.workouts" => "gym_sessions",
+                    "gym.workout" => "gym_session_get", "gym.lift" => "gym_lift_get",
+                    "clips" | "clips.list" => return Some("your clips".to_string()),
+                    "clips.vods" => return Some("your VODs".to_string()),
+                    "notes" => return Some("this project's notes".to_string()),
+                    "note" => return Some("one note".to_string()),
+                    "videos" => return Some("this project's videos".to_string()),
+                    other => return data(&other.replace('.', "_"), &input["with"]).or_else(|| Some(other.to_string())),
+                };
+                return data(named, &input["with"]);
+            }
+        },
         "money_summary" => "your budget and accounts".to_string(),
         "money_lists" => "your accounts and categories".to_string(),
         "money_tx_list" => format!("entries{}{}", text("query").map(|query| format!(" matching {query}")).unwrap_or_default(), days()),
@@ -149,5 +168,11 @@ mod tests {
         assert_eq!(tool("money_tx_add", json!({"type": "expense", "amount": "42.18", "date": "2026-12-14", "account": "Chequing"})), "an expense of 42.18, Dec 14");
         assert_eq!(tool("money_tx_update", json!({"id": 42, "note": "lunch"})), "entry 42");
         assert_eq!(tool("thread_propose", json!({"action": {}, "why": "You asked to delete both."})), "You asked to delete both.");
+        // A Claude chat's `data` reads the same.
+        assert_eq!(tool("data", json!({})), "what there is to read");
+        assert_eq!(tool("data", json!({"of": "money.entries", "with": {"period_offset": -1, "query": "coffee"}})), "entries matching coffee, last month");
+        assert_eq!(tool("data", json!({"of": "gym.lift", "with": {"name": "Bench Press"}})), "Bench Press");
+        assert_eq!(tool("data", json!({"of": "money.lists"})), "your accounts and categories");
+        assert_eq!(tool("data", json!({"of": "clips"})), "your clips");
     }
 }
