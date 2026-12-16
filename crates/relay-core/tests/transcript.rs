@@ -22,6 +22,20 @@ fn git(repo: &Path, args: &[&str]) {
 
 #[test]
 fn a_claude_agent_reads_as_a_conversation_from_its_cursor_on() {
+    reads_as_a_conversation(None);
+}
+
+/// A reading, not a check: what the first opening of a real session's log as a chat takes.
+/// `RELAY_LOG_READING=<a .jsonl of Claude Code's> cargo test -p relay-core --test transcript
+/// a_real_log -- --ignored --nocapture`; readings are in `docs/perf/V5-WINDOW-2026-12-15.md`.
+#[test]
+#[ignore = "a reading: needs RELAY_LOG_READING"]
+fn a_real_log_opens_as_a_chat() {
+    let log = std::env::var("RELAY_LOG_READING").expect("RELAY_LOG_READING names a log");
+    reads_as_a_conversation(Some(Path::new(&log)));
+}
+
+fn reads_as_a_conversation(real: Option<&Path>) {
     let tmp = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(tmp.path()).unwrap();
     let config = root.join("claude");
@@ -47,6 +61,19 @@ fn a_claude_agent_reads_as_a_conversation_from_its_cursor_on() {
     let dir = config.join("projects").join(slug);
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("c0ffee-1.jsonl");
+    if let Some(real) = real {
+        std::os::unix::fs::symlink(real, &log).unwrap();
+        let held = |what: &str| std::fs::read_to_string("/proc/self/status").unwrap().lines().find_map(|l| l.strip_prefix(what).map(|kb| kb.trim().trim_end_matches(" kB").parse::<u64>().unwrap() / 1024)).unwrap();
+        let (before, start) = (held("VmRSS:"), std::time::Instant::now());
+        let chat = ok(&e, Actor::User, "chat.get", json!({"session": name}));
+        let first = start.elapsed();
+        let again = std::time::Instant::now();
+        ok(&e, Actor::User, "chat.get", json!({"session": name}));
+        println!("log {} MiB: first open {:.2} s, {} events kept, {} in the page; again {:.0} ms; held {} MiB before, {} after, {} at most",
+            std::fs::metadata(real).unwrap().len() / (1024 * 1024), first.as_secs_f64(), chat["chat"]["last_seq"], chat["events"].as_array().unwrap().len(),
+            again.elapsed().as_secs_f64() * 1000., before, held("VmRSS:"), held("VmHWM:"));
+        return;
+    }
     let line = |v: Value| format!("{v}\n");
     std::fs::write(&log, [
         line(json!({"type": "user", "uuid": "u1", "timestamp": "2026-10-13T10:00:00Z", "message": {"role": "user", "content": "run the tests"}})),

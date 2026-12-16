@@ -512,7 +512,9 @@ pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView
     };
     let title = kept.map(|k| k.title.clone()).filter(|t| !t.is_empty())
         .or_else(|| session.intent.clone().filter(|i| !i.trim().is_empty()))
-        .unwrap_or_else(|| session.name.clone());
+        // Nothing was said in it yet: its session's name is Relay's, not a title. One that ran
+        // in a terminal is known by that name until its log is read.
+        .unwrap_or_else(|| if state == "new" { "New chat".to_string() } else { session.name.clone() });
     ChatView {
         session: session.name.clone(), session_id: session.id, project_id: session.project_id, title, state: state.into(),
         model: session.model.clone(), effort: session.effort.clone(), branch: session.branch.clone(), worktree: session.worktree.clone(),

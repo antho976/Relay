@@ -93,7 +93,8 @@ impl Row {
 }
 
 impl Work {
-    /// What was done in it, counted: "Read 6 files, searched 3 times".
+    /// What was done in it, counted: "Read 6 files, searched 3 times". One thing done alone is
+    /// said as itself: "Read rows.rs", not "Read 1 file".
     pub fn label(&self) -> String {
         let count = |what: What| self.steps.iter().filter(|s| s.what == what).map(|s| s.count).sum::<usize>();
         let plural = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
@@ -113,8 +114,11 @@ impl Work {
         // Nothing but a model loading or thinking: its own words say it ("Thought for 4 s").
         // Or a plan written, something shown: the last of them says it.
         let alone = self.steps.iter().rfind(|s| matches!(s.what, What::Load | What::Propose)).or(self.steps.iter().rfind(|s| s.what == What::Think)).or(self.steps.last());
-        let mut label = match alone {
-            Some(alone) if parts.is_empty() => alone.label.clone(),
+        let counted = |s: &&Step| matches!(s.what, What::Read | What::Search | What::Edit | What::Write | What::Run | What::Helper | What::Web | What::Data | What::Change | What::Draw | What::Tool);
+        let mut done = self.steps.iter().filter(counted);
+        let mut label = match (alone, done.next(), done.next()) {
+            (Some(alone), None, _) => alone.label.clone(),
+            (_, Some(only), None) if only.count == 1 => only.label.clone(),
             _ => parts.join(", "),
         };
         if let Some(first) = label.get_mut(0..1) {
@@ -608,7 +612,7 @@ mod tests {
         events.push(Event::Done { ok: true, stop: "success".into(), error: None, ms: 6000, turns: 1, cost: None, tokens_in: 0, tokens_out: 0 });
         let listed = rows(&screen(&events), "");
         let [Row::User { .. }, Row::Work(work), Row::Ask { source, title, answer: None, .. }, Row::Text { .. }, Row::Took { text, .. }] = &listed[..] else { panic!("{listed:#?}") };
-        assert_eq!(work.label(), "Looked up 1 thing");
+        assert_eq!(work.label(), "Looked up entries matching Metro");
         let steps: Vec<&str> = work.steps.iter().map(|step| step.label.as_str()).collect();
         assert_eq!(steps, ["Loaded Qwen3.5 4B on this PC", "Looked up entries matching Metro", "Proposed a change: Entered twice."]);
         assert_eq!((source.as_str(), title.as_str(), text.as_str()), ("proposal", "Delete 1 entry", "Answered in 6 s"));
@@ -647,6 +651,10 @@ mod tests {
         let beside = [alone, vec![call("r1", "Read", json!({"file_path": "/w/a.rs"})), output("r1", false, "…"), call("w1", "mcp__relay__who", json!({})), output("w1", false, "…")]].concat();
         let [Row::Work(work)] = &rows(&screen(&beside), "")[..] else { panic!("{:#?}", rows(&screen(&beside), "")) };
         assert_eq!(work.label(), "Read 1 file, looked up 1 thing");
+        // One thing done among what is not counted is said as itself.
+        let one = vec![call("p1", "mcp__relay__plan", json!({"steps": []})), output("p1", false, "{}"), call("r1", "Read", json!({"file_path": "/w/a.rs"})), output("r1", false, "…")];
+        let [Row::Work(work)] = &rows(&screen(&one), "/w")[..] else { panic!("{:#?}", rows(&screen(&one), "/w")) };
+        assert_eq!(work.label(), "Read a.rs");
     }
 
     #[test]

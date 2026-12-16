@@ -907,6 +907,7 @@ fn a_chat_is_named_by_the_person_and_closed_with_its_session() {
     assert_eq!(title_of(&f.name), Some(json!("Push check, the apps")));
     // One with nothing in it yet, and its first words do not rename it.
     let fresh = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    assert_eq!(title_of(&fresh), Some(json!("New chat")), "its session's name is no title");
     ok(&f.engine, "chat.rename", json!({"session": fresh, "title": "Later"}));
     assert_eq!(ok(&f.engine, "chat.list", json!({}))["chats"].as_array().unwrap().iter().find(|chat| chat["session"] == fresh.as_str()).map(|chat| (chat["title"].clone(), chat["state"].clone())), Some((json!("Later"), json!("new"))));
     // No name, and not an agent's to give.
