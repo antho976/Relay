@@ -10,14 +10,16 @@
 //!   differ by a pixel or a break from Pango's;
 //! - a picture that is SVG, unreadable or not there is a quiet grey box (counted in
 //!   `Drawn::placeholders`), and an icon whose path does not read is one too;
-//! - motion: the page is drawn at rest.
+//! - motion ([`Shot::poses`]): a mover's blur is not drawn, and a trimmed line is drawn solid
+//!   up to its trim, without its dashes or its arrowheads.
 
 use crate::fonts::Fonts;
-use relay_bus::design::{parse_color, GradientKind, ImageFit, Node, NodeKind, Shadow, StrokeCap, TextAlign};
+use relay_bus::design::{parse_color, GradientKind, ImageFit, Node, NodeKind, Pose, Shadow, StrokeCap, TextAlign};
 use relay_client::design::color::{fill_of, ground_of, text_color, CANVAS, STROKE};
 use relay_client::design::layout::{sticky_inner, Placed};
 use relay_client::design::shapes::{self, Seg};
 use relay_client::design::{icons, Rect, Scene};
+use std::collections::HashMap;
 use std::path::Path;
 use tiny_skia::{
     FillRule, FilterQuality, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, PathBuilder, Pattern, Pixmap, Point, RadialGradient, Shader, SpreadMode, Stroke,
@@ -36,6 +38,8 @@ pub struct Shot<'a> {
     pub scale: f64,
     /// Where an image's `src` is.
     pub assets: &'a Path,
+    /// Each mover as it is at the time pictured (`motion::Clocks::poses`); `None` at rest.
+    pub poses: Option<&'a HashMap<String, Pose>>,
 }
 
 pub struct Drawn {
@@ -121,6 +125,41 @@ fn rounded(r: &Rect, radii: [f64; 4]) -> Option<tiny_skia::Path> {
     pb.finish()
 }
 
+/// How long `path` is, its curves walked in sixteen steps each.
+fn length(path: &tiny_skia::Path) -> f32 {
+    use tiny_skia::PathSegment as S;
+    let (mut total, mut at, mut start) = (0., Point::zero(), Point::zero());
+    let mut walk = |from: Point, at_t: &dyn Fn(f32) -> Point| {
+        let mut last = from;
+        for step in 1..=16 {
+            let next = at_t(step as f32 / 16.);
+            total += last.distance(next);
+            last = next;
+        }
+        last
+    };
+    for segment in path.segments() {
+        at = match segment {
+            S::MoveTo(to) => {
+                start = to;
+                to
+            }
+            S::LineTo(to) => walk(at, &|u| Point::from_xy(at.x + (to.x - at.x) * u, at.y + (to.y - at.y) * u)),
+            S::QuadTo(by, to) => walk(at, &|u| {
+                let v = 1. - u;
+                Point::from_xy(v * v * at.x + 2. * v * u * by.x + u * u * to.x, v * v * at.y + 2. * v * u * by.y + u * u * to.y)
+            }),
+            S::CubicTo(a, b, to) => walk(at, &|u| {
+                let v = 1. - u;
+                let (p, q, r, s) = (v * v * v, 3. * v * v * u, 3. * v * u * u, u * u * u);
+                Point::from_xy(p * at.x + q * a.x + r * b.x + s * to.x, p * at.y + q * a.y + r * b.y + s * to.y)
+            }),
+            S::Close => walk(at, &|u| Point::from_xy(at.x + (start.x - at.x) * u, at.y + (start.y - at.y) * u)),
+        };
+    }
+    total
+}
+
 fn polygon(points: &[(f64, f64)]) -> Option<tiny_skia::Path> {
     if points.len() < 3 {
         return None;
@@ -190,6 +229,23 @@ impl Painter<'_> {
         let shot = self.shot;
         let Some(n) = shot.scene.node(id).filter(|n| !n.is_hidden()) else { return };
         let Some(r) = shot.placed.rect(id).filter(finite) else { return };
+        // A mover at the time pictured: its looks in place of its own, and it with all it
+        // holds moved, then turned and scaled about its origin.
+        let pose = shot.poses.and_then(|poses| poses.get(id));
+        let dressed = pose.and_then(|pose| pose.dress(n));
+        let n = dressed.as_ref().unwrap_or(n);
+        let parent = match pose.filter(|pose| pose.moves()) {
+            Some(pose) if pose.scale_x == 0. || pose.scale_y == 0. => return,
+            Some(pose) => {
+                let (ox, oy) = (r.x + pose.origin[0] * r.w, r.y + pose.origin[1] * r.h);
+                let moved = Transform::from_translate((ox + pose.dx) as f32, (oy + pose.dy) as f32)
+                    .pre_rotate(pose.rotate as f32)
+                    .pre_scale(pose.scale_x as f32, pose.scale_y as f32)
+                    .pre_translate(-ox as f32, -oy as f32);
+                parent.pre_concat(moved)
+            }
+            None => parent,
+        };
         let alpha = alpha * n.opacity.unwrap_or(1.).clamp(0., 1.) as f32;
         if alpha.is_nan() || alpha <= 0. {
             return;
@@ -522,6 +578,16 @@ impl Painter<'_> {
         }
         let Some(color) = color else { return };
         if n.stroke_width.is_some_and(|width| width <= 0.) {
+            return;
+        }
+        // A line being drawn on: the share of its length its pose gives.
+        let trim = shot.poses.and_then(|poses| poses.get(&n.id)).and_then(|pose| pose.trim).filter(|trim| *trim < 1.);
+        if let Some(trim) = trim {
+            let drawn = length(&path) * trim.max(0.) as f32;
+            if let Some(mut pen) = self.pen(n, shapes::line_width(n), LineCap::Round).filter(|_| drawn > 0.) {
+                pen.dash = StrokeDash::new(vec![drawn, length(&path) + 1.], 0.);
+                self.pix.stroke_path(&path, &solid(color), &pen, t, clip);
+            }
             return;
         }
         if let Some(pen) = self.pen(n, shapes::line_width(n), if n.dash.is_some() { LineCap::Butt } else { LineCap::Round }) {

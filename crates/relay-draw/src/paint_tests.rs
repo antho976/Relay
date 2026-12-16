@@ -22,7 +22,7 @@ fn page_of(scene: Scene) -> Page {
 }
 
 fn draw(p: &Page, area: Rect, scale: f64) -> Drawn {
-    let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area, scale, assets: Path::new("no-such-assets-dir") };
+    let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area, scale, assets: Path::new("no-such-assets-dir"), poses: None };
     let size = ((area.w * scale).round() as u32, (area.h * scale).round() as u32);
     picture(&shot, size).unwrap()
 }
@@ -117,6 +117,44 @@ fn a_text_cut_at_its_last_line_ends_in_an_ellipsis() {
     assert_eq!(dark_in(&d, Rect::new(10., 28., 130., 12.)), 0, "words that fit are not cut");
 }
 
+/// A mover is drawn where its pose puts it, with what it holds, in the looks the pose gives;
+/// a line is drawn as far as its trim.
+#[test]
+fn a_mover_is_drawn_as_posed_at_the_time_pictured() {
+    use relay_client::design::motion::Clocks;
+    let p = page(json!([
+        {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+        {"id": "card", "kind": "frame", "parent": "page-1", "x": 10, "y": 10, "w": 40, "h": 40, "fill": "#FFFFFF",
+            "motion": {"ease": "linear", "keys": [{"at_ms": 0, "dx": 0}, {"at_ms": 1000, "dx": 100}]}},
+        {"id": "dot", "kind": "rect", "parent": "card", "x": 10, "y": 10, "w": 20, "h": 20, "fill": "#000000"},
+        {"id": "ghost", "kind": "rect", "parent": "page-1", "x": 10, "y": 100, "w": 20, "h": 20, "fill": "#000000",
+            "motion": {"keys": [{"at_ms": 0, "opacity": 1, "scale": 1}, {"at_ms": 1000, "opacity": 0, "scale": 2}]}},
+        {"id": "rule", "kind": "line", "parent": "page-1", "x": 10, "y": 160, "points": [[0, 0], [100, 0]], "stroke": "#000000", "stroke_width": 4,
+            "motion": {"ease": "linear", "keys": [{"at_ms": 0, "trim": 0}, {"at_ms": 1000, "trim": 1}]}},
+    ]));
+    let clocks = Clocks::new(&p.scene, "page-1");
+    let area = Rect::new(0., 0., 200., 200.);
+    let at = |time: f64| {
+        let mut poses = std::collections::HashMap::new();
+        clocks.poses(&p.scene, time, &mut poses);
+        let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area, scale: 1., assets: Path::new("no-such-assets-dir"), poses: Some(&poses) };
+        picture(&shot, (200, 200)).unwrap()
+    };
+    let (rest, dot_at_rest, dot_moved) = (draw(&p, area, 1.), Rect::new(20., 20., 20., 20.), Rect::new(120., 20., 20., 20.));
+    assert_eq!((dark_in(&rest, dot_at_rest), dark_in(&rest, dot_moved)), (400, 0), "at rest nothing is posed");
+    let (start, half, end) = (at(0.), at(500.), at(1000.));
+    assert_eq!((dark_in(&start, dot_at_rest), dark_in(&end, dot_at_rest), dark_in(&end, dot_moved)), (400, 0, 400), "the card carries its dot");
+    assert_eq!(dark_in(&half, Rect::new(70., 20., 20., 20.)), 400, "halfway there at half its time");
+    // The ghost: whole at the start, gone at the end, and grown about its middle on the way.
+    let ghost = Rect::new(0., 90., 60., 60.);
+    assert_eq!((dark_in(&start, ghost), dark_in(&end, ghost)), (400, 0));
+    // The rule: nothing of it at the start, its left half at half its time, all of it at the end.
+    let (left, right) = (Rect::new(10., 156., 45., 8.), Rect::new(65., 156., 45., 8.));
+    assert_eq!((dark_in(&start, left), dark_in(&start, right)), (0, 0));
+    assert!(dark_in(&half, left) > 150 && dark_in(&half, right) == 0, "{} {}", dark_in(&half, left), dark_in(&half, right));
+    assert!(dark_in(&end, left) > 150 && dark_in(&end, right) > 150);
+}
+
 #[test]
 fn a_named_colour_is_drawn() {
     let mut styles = Styles::default();
@@ -204,7 +242,7 @@ fn a_login_screen_draws_as_it_should() {
         for round in ["first", "warm"] {
             let t = Instant::now();
             let placed = place(&p.scene, "page-1", &p.fonts);
-            let shot = Shot { scene: &p.scene, placed: &placed, fonts: &p.fonts, page: "page-1", area: Rect::new(0., 0., 390., 844.), scale: 2., assets: Path::new(".") };
+            let shot = Shot { scene: &p.scene, placed: &placed, fonts: &p.fonts, page: "page-1", area: Rect::new(0., 0., 390., 844.), scale: 2., assets: Path::new("."), poses: None };
             png = picture(&shot, (780, 1688)).unwrap().png().unwrap();
             println!("{name}: {} nodes, fonts {fonts_ms:.1} ms, {round} layout+paint+png {:.1} ms (dev profile)", p.scene.len(), t.elapsed().as_secs_f64() * 1000.);
         }

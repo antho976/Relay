@@ -236,7 +236,7 @@ MCP tools are generated from the same registry, with each node field documented 
   `design.changed`; an open board reads the design again, glows what changed in the live colour and
   says who changed it.
 - **Render** (`design.render`) is how an agent sees. Relay's desktop app draws when one is open;
-  when none is, the engine draws itself, at rest and short of a blur, a blend and an inset
+  when none is, the engine draws itself, short of a blur, a blend and an inset
   shadow (`crates/relay-draw`; BUS.md §6.2): the agent gets a PNG of a page, or of some of
   its nodes, at rest, at a moment of their motion (`at_ms`) or as a contact sheet of 2 to 24
   labelled frames (`frames`), shown to it as an image where its harness takes MCP images; and, with

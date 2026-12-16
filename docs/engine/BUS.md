@@ -455,9 +455,11 @@ rasterizes with `tiny-skia`, and answers through the checks every answer passes.
 a time, on a blocking thread, and nothing held between two. So `design.render` has a picture
 with no window open, on a headless engine and for the phone; an app that offers is newer and is
 asked first, and `design.fonts` answers those three families until one does. Short of an app's
-picture: it is at rest (`at_ms` and `frames` answer the still with a warning), a picture of
-some nodes shows the page's area they cover with whatever else stands there, and `blur`,
-`blend`, `backdrop_blur` and inset shadows are not drawn. An engine built without it (the
+picture: a picture of some nodes shows the page's area they cover with whatever else stands
+there, and `blur`, `blend`, `backdrop_blur` and inset shadows are not drawn. Motion is pictured
+as an app does it (`at_ms`, and `frames` as a contact sheet laid out by
+`relay_client::design::sheet`, each mover posed by the painter), short of a mover's blur and
+of a trimmed line's dashes and arrowheads. An engine built without it (the
 tests' own, and the v4 smoke run through `RELAY_NO_OWN_RENDERER`) answers
 `design.render.no_renderer` as before.
 

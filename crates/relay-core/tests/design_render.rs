@@ -377,9 +377,19 @@ async fn the_engine_draws_when_no_app_offers() {
     // "Hello" was measured with real fonts, not read as a text of no size.
     let title = out["boxes"]["rows"].as_array().unwrap().iter().find(|row| row[0] == "title").unwrap().clone();
     assert!(title[5].as_f64().unwrap() > 20.0 && title[6].as_f64().unwrap() > 10.0, "{title}");
-    // The other page, boxes alone, and a time of its motion drawn at rest with a word about it.
+    // The other page, boxes alone: a time of what does not move is said to be at rest.
     let still = own(json!({"page": "checkout", "png": false, "at_ms": 250})).await;
-    assert!(still["png"].is_null() && still["warnings"][0].as_str().unwrap().starts_with("drawn at rest"), "{still}");
+    assert!(still["png"].is_null() && still["warnings"][0].as_str().unwrap().starts_with("nothing in scope moves"), "{still}");
+    // Once it moves, a time of it is drawn where it is then, and frames are a contact sheet:
+    // four cells of the area that holds every one of them, two across, each with its time.
+    ok(&fx.engine, "design.apply", json!({"design_id": fx.design, "ops": [
+        {"op": "update", "id": "pay", "set": {"motion": {"keys": [{"at_ms": 0, "dx": 0}, {"at_ms": 900, "dx": 100}]}}},
+    ]}));
+    let end = own(json!({"page": "checkout", "at_ms": 900, "scale": 1})).await;
+    assert_eq!((end["area"]["w"].as_f64(), end["png"]["w"].as_u64(), end["warnings"].as_array().map(Vec::len)), (Some(364.0), Some(364), Some(0)), "{end}");
+    let sheet = own(json!({"page": "checkout", "frames": 4, "scale": 1})).await;
+    assert_eq!(sheet["times_ms"], json!([0.0, 300.0, 600.0, 900.0]));
+    assert_eq!((sheet["png"]["w"].as_u64(), sheet["png"]["h"].as_u64()), (Some(2 * 364 + 3 * 16), Some(2 * (144 + 22) + 3 * 16)), "{sheet}");
     assert_eq!(ok(&fx.engine, "design.fonts", json!({}))["families"], json!(["Geist", "Geist Mono", "Sora"]));
 
     // An app that offers is newer, so the request is its.

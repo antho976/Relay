@@ -21,6 +21,7 @@ pub mod names;
 pub mod number;
 pub mod scene;
 pub mod shapes;
+pub mod sheet;
 pub mod snap;
 pub mod styles;
 pub mod text;
