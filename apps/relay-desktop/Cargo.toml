@@ -22,7 +22,12 @@ relay-bus = { path = "../../crates/relay-bus" }
 relay-client = { path = "../../crates/relay-client" }
 gpui = "=0.3.0"
 gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11"] }
-gpui-component = "1.0.0"
+# The languages a diff or a file is coloured in: what Relay's own projects are written in.
+gpui-component = { version = "1.0.0", features = [
+    "tree-sitter-rust", "tree-sitter-python", "tree-sitter-toml", "tree-sitter-kotlin", "tree-sitter-typescript", "tree-sitter-tsx",
+    "tree-sitter-javascript", "tree-sitter-bash", "tree-sitter-markdown", "tree-sitter-markdown-inline", "tree-sitter-yaml",
+    "tree-sitter-css", "tree-sitter-html", "tree-sitter-c", "tree-sitter-cpp",
+] }
 async-channel = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

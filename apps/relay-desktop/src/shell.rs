@@ -3,6 +3,7 @@
 use crate::chat::{self, Pane, key};
 use crate::icons::icon;
 use crate::link::{Incoming, Link, Refused, Told};
+use crate::panel::{Panel, Tab};
 use crate::theme::*;
 use gpui::{
     AnyElement, Context, Div, Entity, FontWeight, MouseButton, SharedString, Stateful, Subscription, Task, Window, anchored, deferred, div, prelude::*,
@@ -20,7 +21,9 @@ const SIDEBAR: f32 = 264.;
 const BAR: f32 = 40.;
 
 /// What the engine is asked to tell this window about.
-const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "bus.lagged"];
+const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged"];
+/// The least a chat and the panel beside it are each drawn in.
+const NARROWEST: f32 = 380.;
 
 /// The models a new chat can ask for; `None` is whatever the person's own Claude settings say.
 /// Claude Code's own names for its newest models and its effort levels (`claude --help`).
@@ -56,6 +59,13 @@ pub struct Shell {
     back: Vec<Page>,
     forward: Vec<Page>,
     sidebar: bool,
+    /// The panel beside the chat: made when opened, for the chat in view, and dropped when
+    /// closed. `beside` remembers that it is open, its tab and its width across chats.
+    panel: Option<Entity<Panel>>,
+    beside: Option<Tab>,
+    /// As dragged; half the room until it is.
+    panel_width: Option<f32>,
+    resizing: bool,
     folded: HashSet<i64>,
     /// The new chat's field, folder and model.
     field: Entity<TextareaState>,
@@ -83,7 +93,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             link: None, down: None, projects: Vec::new(), chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, folded: HashSet::new(), field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, panel_width: None, resizing: false, folded: HashSet::new(), field, project: None, model: 0, effort: 0, menu: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -142,6 +152,11 @@ impl Shell {
                 self.down = Some("Relay's engine stopped".into());
                 continue;
             };
+            if matches!(ev.as_str(), "chat.changed" | "session.changed" | "file.changed" | "git.changed")
+                && let Some(panel) = &self.panel
+            {
+                panel.update(cx, |panel, cx| panel.told(&ev, &payload, cx));
+            }
             match ev.as_str() {
                 "chat.event" => {
                     let open = matches!(&self.page, Page::Chat(session) if payload["session"].as_str() == Some(session));
@@ -163,6 +178,7 @@ impl Shell {
                         }
                     }
                 }
+                "file.changed" | "git.changed" => {}
                 "bus.lagged" => {
                     lists = true;
                     if let Some(pane) = &self.pane {
@@ -243,7 +259,20 @@ impl Shell {
             self.page = Page::Home;
             self.field.update(cx, |field, cx| field.focus(window, cx));
         }
+        self.beside(cx);
         cx.notify();
+    }
+
+    /// Makes the panel for the chat in view when it is open, and drops it otherwise.
+    fn beside(&mut self, cx: &mut Context<Self>) {
+        self.panel = match (&self.page, &self.link, self.beside) {
+            (Page::Chat(session), Some(link), Some(tab)) => self.chats.iter().find(|chat| &chat.session == session).cloned().map(|chat| {
+                let link = link.clone();
+                let project = self.projects.iter().find(|project| project.id == chat.project_id).map(|project| project.name.clone()).unwrap_or_default();
+                cx.new(|cx| Panel::new(link, chat, project, tab, cx))
+            }),
+            _ => None,
+        };
     }
 
     fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -331,6 +360,15 @@ impl Shell {
             // The title starts where the page does.
             .child(div().w(px(if self.sidebar { SIDEBAR - 6. - 3. * 30. + 6. } else { 8. })).flex_none())
             .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(rgb(INK2)).child(SharedString::from(self.title())))
+            .children(matches!(self.page, Page::Chat(_)).then(|| tool("beside", "columns-2", true).when(self.beside.is_some(), |key| key.bg(rgb(SELECTED)))
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    shell.beside = match shell.beside.take() {
+                        Some(_) => None,
+                        None => Some(shell.panel.as_ref().map_or(Tab::Changes, |panel| panel.read(cx).tab())),
+                    };
+                    shell.beside(cx);
+                    cx.notify();
+                }))))
             .child(tool("min", "minus", true).on_click(|_, window, _| window.minimize_window()))
             .child(tool("max", if maximized { "minimize" } else { "maximize" }, true).on_click(|_, window, _| window.zoom_window()))
             .child(tool("close", "x", true).on_click(|_, window, _| window.remove_window()))
@@ -574,8 +612,28 @@ impl Render for Shell {
         if self.sidebar {
             body = body.child(self.side(cx));
         }
-        body = body.child(div().flex_1().min_w_0().h_full().pr(px(8.)).pb(px(8.)).when(!self.sidebar, |page| page.pl(px(8.)))
-            .child(div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(page)));
+        // The panel takes the width it was dragged to, never more than leaves the chat its
+        // least. In a window too narrow for both it takes the chat's place.
+        let room = f32::from(window.viewport_size().width) - if self.sidebar { SIDEBAR } else { 8. } - 8.;
+        let both = room >= 2. * NARROWEST + 8.;
+        let width = self.panel_width.unwrap_or(room * 0.5).clamp(NARROWEST, (room - NARROWEST - 8.).max(NARROWEST));
+        if self.panel.is_none() || both {
+            body = body.child(div().flex_1().min_w_0().h_full().pb(px(8.)).when(self.panel.is_none(), |page| page.pr(px(8.))).when(!self.sidebar, |page| page.pl(px(8.)))
+                .child(div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(page)));
+        }
+        if let Some(panel) = &self.panel {
+            let card = div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(panel.clone());
+            body = if both {
+                body.child(div().id("split").w(px(8.)).h_full().flex_none().cursor_col_resize()
+                        .on_mouse_down(MouseButton::Left, cx.listener(|shell, _, _, cx| {
+                            shell.resizing = true;
+                            cx.stop_propagation();
+                        })))
+                    .child(div().w(px(width)).h_full().flex_none().pr(px(8.)).pb(px(8.)).child(card))
+            } else {
+                body.child(div().flex_1().min_w_0().h_full().pr(px(8.)).pb(px(8.)).when(!self.sidebar, |page| page.pl(px(8.))).child(card))
+            };
+        }
         gpui_component::window_border().child(
             div().size_full().flex().flex_col().bg(rgb(GROUND)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
                 // Escape closes an open menu, wherever the keyboard is.
@@ -585,6 +643,18 @@ impl Render for Shell {
                         cx.notify();
                     }
                 }))
+                // The line between chat and panel follows the pointer while it is held.
+                .on_mouse_move(cx.listener(|shell, event: &gpui::MouseMoveEvent, window, cx| {
+                    // A release over something that keeps its own clicks never arrives here: the
+                    // first move without the button ends it, and moves nothing.
+                    if shell.resizing && event.pressed_button != Some(MouseButton::Left) {
+                        shell.resizing = false;
+                    } else if shell.resizing {
+                        shell.panel_width = Some(f32::from(window.viewport_size().width) - f32::from(event.position.x) - 4.);
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_up(MouseButton::Left, cx.listener(|shell, _, _, _| shell.resizing = false))
                 .child(bar).child(body),
         )
     }

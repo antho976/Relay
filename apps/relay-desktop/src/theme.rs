@@ -15,6 +15,7 @@ pub const INK3: u32 = 0x8E8E8E;
 pub const ACCENT: u32 = 0xD97757;
 pub const LIVE: u32 = 0x3FCF8E;
 pub const HELD: u32 = 0xF0666A;
+pub const WAIT: u32 = 0xE5B454;
 /// Hairlines: 7% and 14% of white.
 pub const EDGE: u32 = 0xFFFFFF12;
 pub const EDGE2: u32 = 0xFFFFFF24;
@@ -64,6 +65,9 @@ pub fn apply(cx: &mut App) {
         theme.colors.primary = c(INK);
         theme.colors.primary_foreground = c(GROUND);
         theme.colors.secondary = c(CONTROL);
+        theme.colors.success = c(LIVE);
+        theme.colors.danger = c(HELD);
+        theme.colors.warning = c(WAIT);
         theme.colors.ring = rgba(0xEDEDED59).into();
         theme.font_family = SANS.into();
         theme.font_size = px(14.);
@@ -71,5 +75,29 @@ pub fn apply(cx: &mut App) {
         theme.mono_font_size = px(12.);
         theme.radius = px(8.);
         theme.radius_lg = px(12.);
+        if let Ok(code) = serde_json::from_value(code()) {
+            theme.highlight_theme = std::sync::Arc::new(code);
+        }
     });
+}
+
+/// How code is coloured, in a diff and in a file: few colours, none of them the green and red
+/// that mean added and taken away.
+fn code() -> serde_json::Value {
+    let ink = |hex: &str| serde_json::json!({"color": hex});
+    serde_json::json!({"name": "Relay", "appearance": "dark", "style": {
+        "editor.foreground": "#DADADA", "editor.background": "#0F0F0F", "editor.active_line.background": "#171717",
+        "editor.line_number": "#6E6E6E", "editor.active_line_number": "#EDEDED",
+        "syntax": {
+            "comment": ink("#7C7C7C"), "comment.doc": ink("#8E8E8E"),
+            "keyword": ink("#B392F0"), "operator": ink("#A8A8A8"), "preproc": ink("#D48CCB"), "attribute": ink("#D48CCB"),
+            "string": ink("#D8A27A"), "string.escape": ink("#E5C453"), "string.regex": ink("#E5C453"), "string.special": ink("#D8A27A"),
+            "number": ink("#E5C453"), "boolean": ink("#E5C453"), "constant": ink("#E5C453"),
+            "type": ink("#6CB6FF"), "constructor": ink("#6CB6FF"), "enum": ink("#6CB6FF"), "variant": ink("#7FB6C9"), "tag": ink("#6CB6FF"),
+            "function": ink("#EDEDED"), "property": ink("#C9C9C9"), "variable": ink("#DADADA"), "variable.special": ink("#B392F0"),
+            "punctuation": ink("#A8A8A8"), "punctuation.bracket": ink("#A8A8A8"), "punctuation.delimiter": ink("#A8A8A8"),
+            "title": {"color": "#EDEDED", "font_weight": 600}, "link_uri": ink("#6CB6FF"), "link_text": ink("#6CB6FF"),
+            "text.literal": ink("#D8A27A"), "label": ink("#D48CCB"), "embedded": ink("#DADADA"),
+        },
+    }})
 }

@@ -1,0 +1,107 @@
+//! The panel beside a chat: what the chat's work looks like from outside it. A tab is made the
+//! first time it is shown and the panel is dropped when it is closed, so a closed panel holds
+//! nothing and asks the engine nothing.
+use crate::changes::Changes;
+use crate::files::Files;
+use crate::icons::icon;
+use crate::link::Link;
+use crate::theme::*;
+use gpui::{Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
+use relay_bus::ops::chat::ChatView;
+use serde_json::Value;
+use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tab {
+    Changes,
+    Files,
+}
+
+const TABS: &[(Tab, &str, &str)] = &[(Tab::Changes, "Changes", "git-branch"), (Tab::Files, "Files", "folder")];
+
+pub struct Panel {
+    link: Arc<Link>,
+    chat: ChatView,
+    /// The name of the chat's project.
+    project: String,
+    tab: Tab,
+    changes: Option<Entity<Changes>>,
+    files: Option<Entity<Files>>,
+}
+
+impl Panel {
+    pub fn new(link: Arc<Link>, chat: ChatView, project: String, tab: Tab, cx: &mut Context<Self>) -> Self {
+        let mut panel = Panel { link, chat, project, tab, changes: None, files: None };
+        panel.show(tab, cx);
+        panel
+    }
+
+    pub fn tab(&self) -> Tab {
+        self.tab
+    }
+
+    fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        match tab {
+            Tab::Changes => {
+                if self.changes.is_none() {
+                    let (link, chat) = (self.link.clone(), self.chat.clone());
+                    self.changes = Some(cx.new(|cx| Changes::new(link, &chat, cx)));
+                }
+            }
+            Tab::Files => {
+                if self.files.is_none() {
+                    let (link, chat, project) = (self.link.clone(), self.chat.clone(), self.project.clone());
+                    self.files = Some(cx.new(|cx| Files::new(link, &chat, &project, cx)));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The engine said something changed: the tabs it concerns read again, the one in view
+    /// now and the others when they are next shown.
+    pub fn told(&mut self, event: &str, payload: &Value, cx: &mut Context<Self>) {
+        // A chat or a session changing moves nothing a folder's tabs show.
+        if matches!(event, "chat.changed" | "session.changed") {
+            return;
+        }
+        let here = payload["project_id"].as_i64() == Some(self.chat.project_id)
+            && payload["worktree"].as_str().is_none_or(|root| self.chat.worktree.is_empty() || root == self.chat.worktree);
+        if !here {
+            return;
+        }
+        if let Some(changes) = &self.changes {
+            changes.update(cx, |changes, cx| changes.changed(cx));
+        }
+        if let Some(files) = &self.files {
+            files.update(cx, |files, cx| files.changed(cx));
+        }
+    }
+}
+
+/// A tab's key: its icon and name, on a ground when it is the one shown.
+fn tab_key(id: usize, label: &'static str, glyph: &'static str, on: bool) -> Stateful<Div> {
+    div().id(("tab", id)).h(px(28.)).px(px(9.)).flex().flex_none().items_center().gap(px(7.)).rounded(px(8.)).cursor_pointer()
+        .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+        .text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { INK } else { INK2 }))
+        .when(on, |key| key.bg(rgb(SELECTED)))
+        .when(!on, |key| key.hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK))))
+        .child(icon(glyph, 16, if on { INK } else { INK3 }))
+        .child(SharedString::from(label))
+}
+
+impl Render for Panel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut strip = div().w_full().h(px(44.)).flex_none().flex().items_center().gap(px(2.)).px(px(8.));
+        for (nth, (tab, label, glyph)) in TABS.iter().enumerate() {
+            let tab = *tab;
+            strip = strip.child(tab_key(nth, label, glyph, self.tab == tab).on_click(cx.listener(move |panel, _, _, cx| panel.show(tab, cx))));
+        }
+        let body = match self.tab {
+            Tab::Changes => self.changes.clone().map(|changes| changes.into_any_element()),
+            Tab::Files => self.files.clone().map(|files| files.into_any_element()),
+        };
+        div().size_full().flex().flex_col().child(strip).child(div().flex_1().min_h_0().w_full().children(body))
+    }
+}
