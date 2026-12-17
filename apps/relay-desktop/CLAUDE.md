@@ -15,7 +15,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/chart.rs` | A chart among what was said (`relay_chat::chart`): bars, lines or a ring painted on a canvas from a `chart` block's numbers, read from the engine when first drawn and, after the person's data changed, when next drawn. The label under the pointer is said in words under the plot. |
 | `src/cards.rs` | What a reply points at (`relay_chat::links`), as cards among its words: a design or 3D model with its picture and "Open in Design", a file, its changes, a video, a picture the agent made. A link alone on its line is a card; in a sentence it opens the same thing, as does a file linked the usual way. Pictures are made when first drawn, again when the design changed, twelve kept at most out of view and none when the chat leaves. |
 | `src/panel.rs` | The panel beside a chat: its tab strip, and the tabs' shared pieces. A tab is made the first time it is shown; a closed panel holds nothing. |
-| `src/changes.rs` | Changes: what the chat did to its folder (`git.work`), one file's diff, the folder's history. |
+| `src/changes.rs` | Changes: what the chat did to its folder (`git.work`), one file's diff, the folder's history. A hunk of a file changed in place is taken back from the key in its first changed line's margin (`file.write` with the hash of what was read, so a file changed since is left alone) and put back from the line that says so, which stands until a person picks another file. A read that brings the same text leaves the diff as it is (its place, its selection). |
 | `src/files.rs` | Files: the folder as a tree, files opened to read. Read only. |
 | `src/agents.rs` | Agents: the chat's agent and helpers (`chat.tally`), the plan it keeps (`chat.plan.get`, read only), and who else works in the project (`session.peers`). |
 | `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
@@ -80,6 +80,9 @@ message: "chart" with five charts, "money" or "metro" with a `data` call through
 "point" with the project's oldest design shown through the chat's own `show`; in a
 chat on the model of this PC, "delete" proposes a change. The Design plugin is on in the
 stage's first project.
+
+`up --changes N` gives the stage's first chat a folder with 302 changed files, the first of them changed
+in N places (1,500 is near the most `git.diff.file` answers), to time the Changes tab.
 
 `up --rows FILE.sql` runs SQL on the stage's main store before the chats are made, for what no op
 can make there (a rendered video for the Library); the engine holds that store alone, so nothing

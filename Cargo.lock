@@ -3483,6 +3483,7 @@ dependencies = [
  "relay-bus",
  "rustc-hash",
  "serde_json",
+ "similar",
  "unicode-normalization",
 ]
 

@@ -4850,6 +4850,7 @@ dependencies = [
  "relay-solid",
  "serde",
  "serde_json",
+ "sha2",
  "vt100",
 ]
 
