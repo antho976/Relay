@@ -11,7 +11,8 @@
 //! It makes two projects and four chats: a long one (`--turns N`, 1,000 by default: 2,000
 //! messages), a finished job with a failed step, one that never started, and one in the second
 //! project. `--claude` runs the installed Claude Code in place of the stand-in. `--live` writes
-//! to the third a second after it is ready, so a job is under way without a hand on the window. It serves until it is ended; its folders go when it starts next.
+//! to the third a second after it is ready, so a job is under way without a hand on the window. `--changes N` gives that chat's folder a file
+//! changed in N places and 300 small ones, to time the Changes tab. It serves until it is ended; its folders go when it starts next.
 use relay_bus::envelope::Request;
 use relay_bus::Actor;
 use relay_chat::Event;
@@ -69,6 +70,9 @@ fn drive(args: &[String]) {
         git(&repo, &["init", "-q", "-b", "main"]);
         for (path, text) in SEED {
             write(&repo, path, text);
+        }
+        if let Some(places) = changes(args) {
+            many(&repo, places, false);
         }
         git(&repo, &["add", "-A"]);
         git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
@@ -202,6 +206,23 @@ fn work(root: &Path) {
     git(root, &["commit", "-q", "-m", "Say what the check skips"]);
     write(root, "Cargo.toml", "[workspace]\nmembers = [\"crates/relay-core\", \"crates/relay-check\"]\nresolver = \"2\"\n");
     write(root, "notes.txt", "Ask whether Leaf belongs in the list.\n");
+}
+
+/// `--changes N`.
+fn changes(args: &[String]) -> Option<usize> {
+    args.iter().position(|a| a == "--changes").and_then(|at| args.get(at + 1)).and_then(|n| n.parse().ok())
+}
+
+/// The files `--changes` gives a folder, as first written or as `changed`: one with a change every
+/// tenth line, `places` of them, one with a single change, and 300 of one line.
+fn many(root: &Path, places: usize, changed: bool) {
+    let now = |on: bool| if changed && on { " // now" } else { "" };
+    let lines = |count: usize, every: usize| (0..count).map(|n| format!("    let value_{n} = {n};{}\n", now(n % every == 5))).collect::<String>();
+    write(root, "aaa_big.rs", &lines(places * 10, 10));
+    write(root, "aab_one.rs", &lines(60, 60));
+    for n in 0..300 {
+        write(root, &format!("many/f{n:03}.rs"), &format!("fn a() {{}}{}\n", now(true)));
+    }
 }
 
 fn write(root: &Path, path: &str, text: &str) {
@@ -347,6 +368,11 @@ fn host(root: &Path, args: &[String]) {
             (7, event(json!({"t": "done", "ok": true, "stop": "success", "ms": 6000, "tokens_out": 228}))),
         ]);
         keep(&engine, local["id"].as_i64().unwrap(), 0, &said);
+    }
+    if let Some(places) = changes(args) {
+        let sessions = ok(&engine, "session.list", json!({"project_id": 1}));
+        let folder = sessions["sessions"].as_array().unwrap().iter().find(|s| s["name"] == live.as_str()).and_then(|s| s["worktree"].as_str()).expect("the live chat's folder");
+        many(Path::new(folder), places, true);
     }
     println!("ready live={live} turns={turns}");
     if args.iter().any(|a| a == "--live") {

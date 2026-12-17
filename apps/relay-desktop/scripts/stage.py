@@ -3,7 +3,7 @@
 a private virtual compositor, and the window filling it. Nothing opens on a desktop, nothing of
 the person's own Relay is touched, and no Claude usage is spent.
 
-    stage.py up [--turns N] [--live] [--claude [--model M] [--effort E]] [--rows FILE.sql] [--size 1600x1000] [--frames] [--session-bus]
+    stage.py up [--turns N] [--live] [--claude [--model M] [--effort E]] [--rows FILE.sql] [--changes N] [--size 1600x1000] [--frames] [--session-bus]
                                                           start it all; runs until `down`. --frames: the
                                                           window draws every frame and writes its frame
                                                           times to target/desktop-stage/frames.jsonl
