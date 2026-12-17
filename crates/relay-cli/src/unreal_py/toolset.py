@@ -295,9 +295,13 @@ def advance():
                 value = json.loads(result.value) if result.value else {}
                 value = value.get("returnValue", value or None) if isinstance(value, dict) else value
                 value = keep_images(value, entry["tool"])
-                # A graph write warns about every entry it left alone, which is what it is for.
+                # A graph write warns about every entry it left alone, which is what it is for. It
+                # does not say that their comment boxes are gone (5.9): a person's notes.
                 if isinstance(value, dict) and isinstance(value.get("warnings"), list):
-                    value["warnings"] = [w for w in value["warnings"] if "it was kept (writes upsert)" not in str(w)]
+                    other = [w for w in value["warnings"] if "it was kept (writes upsert)" not in str(w)]
+                    if len(other) < len(value["warnings"]):
+                        entry["note"] = "comment boxes of the entries this write left out are gone, if there were any. With scope \"EventGraph/`the entry`\", or Edit, they stay, and the answer is short"
+                    value["warnings"] = other
                 # Some tools report a failure inside an answer that says it worked.
                 if isinstance(value, dict) and value.get("errorMessage") and (value.get("bSuccess") is False or value.get("result") == "Refused"):
                     entry["error"] = value["errorMessage"]

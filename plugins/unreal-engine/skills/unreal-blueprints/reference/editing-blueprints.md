@@ -44,11 +44,11 @@ A Blueprint that compiles is not a door that opens: the second call is the proof
 | `(if c a (else b))`, `(for x array ...)`, `(for i (range 5) ...)`, ``(cast `Pawn` obj (:`CastFailed` ...))`` | Flow |
 | `(+ a b)`, `(> a b)`, `(and a b)`, `(not a)`, `(1 2 3)`, `"text"`, `"/Game/T/BP_X.BP_X_C"` | Values. `(.z loc)` takes a part |
 | ``(`\|CreateWidget` :`Class` "/Game/T/WBP_Hud.WBP_Hud_C" :`OwningPlayer` pc)`` | Nodes that are no function start with `\|` |
-| `:!delete` as an entry's only content | Deletes it. What you leave out stays |
+| `:!delete` as an entry's only content | Deletes it. Entries you leave out stay, **but their comment boxes don't**: write one entry with ``"scope":"EventGraph/`self.ReceiveBeginPlay`"``, or use `Edit`. Then all stay, and the answer holds that entry instead of the whole graph [tested] |
 
 `Read(assetPath, scope)` before you change a graph, with `scope` `EventGraph/self.ReceiveBeginPlay` for one entry. `Edit` replaces exact text and wants the last `revision`. An error changes nothing in the asset and names the line and the pins. A level's Blueprint: `/Game/Maps/Arena.Arena:PersistentLevel.Arena`, map open.
 
-Anything else on a Blueprint is in `BlueprintToolset`: `SetParent`, `AddInterface`, `AddEventDispatcher`, `AddFunctionParam`, `SetVariableReplication`, `ListFunctions`. Types as the editor words them: `"Vector Structure"`, `"Actor Object Reference"`, `"Array of Integer"`.
+Anything else on a Blueprint is in `BlueprintToolset`: `SetParent`, `AddInterface`, `AddEventDispatcher`, `AddFunctionParam`, `SetVariableReplication`, `ListFunctions`. A Blueprint Interface is `Create` with `"assetType":"/Script/CoreUObject.Interface"`, then `AddFunctionGraph` on it [tested]. Types as the editor words them: `"Vector Structure"`, `"Actor Object Reference"`, `"Array of Integer"`.
 
 ## Python: create, set, compile, save
 

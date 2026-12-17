@@ -166,6 +166,14 @@ biped = inspect({"mesh": "/Game/Manny"})
 unreal.BONES[:] = real_bones
 check(biped["frame"]["left_right_pairs_found"] == 6 and biped["frame"]["right_axis_in_mesh_space"] == [-1.0, 0.0, 0.0], "Biped L/R pairs: %s" % biped["frame"])
 
+# A clip whose length rounds up: the last sample stays inside it. Past its end the engine's pose
+# has every bone at the origin.
+unreal.Anim.get_play_length = lambda s: 7.566666603088379
+unreal.AnimPoseExtensions.asked = []
+inspect({"mesh": "/Game/Manny", "animation": "/Game/Swing", "samples": 3})
+check(unreal.AnimPoseExtensions.asked[-1] == 7.566666603088379, "the last sample is the clip's end: %s" % unreal.AnimPoseExtensions.asked)
+unreal.Anim.get_play_length = lambda s: 1.0
+
 # Without any left/right names the mesh is assumed to face +Y, as a Blender export arrives, and
 # the report says the axes are assumed.
 unsided = [(n.replace("_l", "_a").replace("_r", "_b"), p and p.replace("_l", "_a").replace("_r", "_b"), loc) for n, p, loc in real_bones]

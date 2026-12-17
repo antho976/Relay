@@ -2,7 +2,7 @@
 
 Run with `ue_python`, or the engine's Python toolset. `unreal.MaterialEditingLibrary` is native: for it you
 need only PythonScriptPlugin. `EditorAssetLibrary` needs the plugin EditorScriptingUtilities, which is off
-by default. Names and signatures were read in 5.9 (MaterialEditingLibrary.h) and not run. When unsure:
+by default. All of it ran on 5.9.0 [tested]. When unsure:
 ```python
 import unreal
 [n for n in dir(unreal.MaterialEditingLibrary) if not n.startswith("_")]
@@ -31,7 +31,7 @@ Reading a graph works in 5.9: `get_material_expressions(mat)`, `get_inputs_for_m
 comment boxes and named reroutes.
 
 Pins that surprise: texture samples give `RGB`, `R`, `G`, `B`, `A`, `RGBA`. A static switch has `True` and `False`.
-Desaturation has an unnamed first input and `Fraction`.
+Desaturation has `Input` and `Fraction`.
 
 ## A master material
 
@@ -78,7 +78,7 @@ change them later, set `texture` again, or the compile fails with "Sampler type 
 
 Other settings: `mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)`, `"shading_model"`
 (`unreal.MaterialShadingModel.MSM_UNLIT`), `"two_sided"`, `"material_domain"`
-(`unreal.MaterialDomain.MD_DEFERRED_DECAL`), then recompile.
+(`unreal.MaterialDomain.MD_DEFERRED_DECAL`, which also needs `BLEND_TRANSLUCENT`), then recompile.
 
 Keep the script in git and make the material again from it. To change somebody else's graph, read it first with
 `get_material_expressions`.
@@ -86,9 +86,8 @@ Keep the script in git and make the material again from it. To change somebody e
 ## Instances
 
 ```python
-f = unreal.MaterialInstanceConstantFactoryNew()
-f.set_editor_property("initial_parent", parent)
-mi = at.create_asset("MI_Rock", "/Game/Materials/Instances", unreal.MaterialInstanceConstant, f)
+mi = at.create_asset("MI_Rock", "/Game/Materials/Instances", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+mel.set_material_instance_parent(mi, parent)     # the factory's own parent can't be set from Python
 mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(0.6, 0.55, 0.5, 1))
 mel.set_material_instance_scalar_parameter_value(mi, "RoughnessScale", 0.9)
 mel.set_material_instance_texture_parameter_value(mi, "BaseColorTex", unreal.load_asset("/Game/Textures/T_Rock_BC"))

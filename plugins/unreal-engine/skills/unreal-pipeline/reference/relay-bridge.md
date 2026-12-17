@@ -32,4 +32,5 @@ Each tool's own description says what it takes. This page is what they don't say
 - Does the level make sense: `ue_level_actors` with `check: true` finds floating, buried, doubled and empty actors, missing collision and a blocked PlayerStart [tested].
 - Does the game work: `ue_play` with `expect`. One call that presses, clicks, measures and judges, without pictures. Ask for a picture only where the look is the question.
 - `ue_log` without arguments gives each error and warning once, with its count.
+- The pictures of `ue_screenshot`, `ue_play` and `ue_anim images` stay where the answer's `file` says, the last 40 calls' worth. Copy the ones a person should see to a folder of their own.
 - `ue_screenshot` shows the light as the editor's viewport does (exposure and bounce light settled, shaders compiled) [tested]. Judge the mood of the game itself in `ue_play`, by the player's camera: what is set on that camera is not in a free one.

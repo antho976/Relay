@@ -3460,6 +3460,7 @@ dependencies = [
  "anyhow",
  "base64",
  "clap",
+ "image",
  "jiff",
  "regex",
  "relay-bus",

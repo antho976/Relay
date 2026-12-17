@@ -260,6 +260,9 @@ class Skeleton(object):
         cannot pose keeps its reference transform and is counted in `fallbacks`."""
         if anim is None:
             return dict(self.ref_local)
+        # A hair past the clip's end (a length rounded up), the engine gives a pose with every bone
+        # at the origin, and only its log says so.
+        time = max(0.0, min(float(time), anim_length(anim) or float(time)))
         bone_pose = None
         try:
             ext = unreal.AnimPoseExtensions

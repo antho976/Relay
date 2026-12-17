@@ -9,9 +9,20 @@ def spot(v, digits=0):
     return [round(c, digits) if digits else int(round(c)) for c in vec(v)]
 
 
-def box(actor, colliding=False):
-    origin, extent = actor.get_actor_bounds(colliding, False)
-    return vec(origin), vec(extent)
+def box(actor):
+    """Middle and half size of what it shows. An actor's own bounds also hold the boxes that only
+    feel for the player, and the icons of the editor."""
+    low, high = None, None
+    for c in actor.get_components_by_class(unreal.MeshComponent):
+        origin, extent, radius = SL.get_component_bounds(c)
+        if radius > 0:
+            o, e = vec(origin), vec(extent)
+            low = [min(a, b - d) for a, b, d in zip(low or o, o, e)]
+            high = [max(a, b + d) for a, b, d in zip(high or o, o, e)]
+    if low is None:
+        origin, extent = actor.get_actor_bounds(False, False)
+        return vec(origin), vec(extent)
+    return [(a + b) / 2 for a, b in zip(low, high)], [(b - a) / 2 for a, b in zip(low, high)]
 
 
 def rows(actors):

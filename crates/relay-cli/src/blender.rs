@@ -528,7 +528,7 @@ fn to_unreal(root: &Path, args: &Value) -> Result<Value> {
     Ok(json!({"fbx": fbx, "exported": exported, "imported": imported["imported"], "importer": imported["importer"],
         "attempts": imported["attempts"], "render_check": imported["render_check"], "sockets": imported["sockets"], "import_log": imported["import_log"],
         "problems": checks, "passed": checks.is_empty(),
-        "_images": imported["_images"], "_cleanup": imported["_cleanup"]}))
+        "_images": imported["_images"]}))
 }
 
 /// What should survive the trip: height (Z is up on both sides), a root bone scale of 1, and the

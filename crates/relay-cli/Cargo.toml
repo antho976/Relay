@@ -26,6 +26,7 @@ tracing-subscriber.workspace = true
 base64.workspace = true
 regex.workspace = true
 serde.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [dev-dependencies]
 tempfile = "3"
