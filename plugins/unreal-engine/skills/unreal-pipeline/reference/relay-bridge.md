@@ -2,7 +2,7 @@
 
 Each tool's own description says what it takes. This page is what they don't say.
 
-**No setup.** `ue_editor_launch` starts an editor without a window, on a port of this checkout's own, and switches on what the tools need for that run only; nothing in the project changes. 13 to 19 s for a small project [tested]. Two checkouts can each have an editor, if the memory allows it.
+**No setup.** `ue_editor_launch` starts an editor without a window, on a port of this checkout's own, and switches on what the tools need for that run only; nothing in the project changes. 13 to 19 s for a small project [tested]. Two checkouts can each have an editor, if the memory allows it [tested].
 
 `offscreen: false` opens a window on the person's desktop. Only when they ask for it.
 

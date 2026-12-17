@@ -2,7 +2,7 @@
 
 5.9 ships 118 toolsets with 2,348 tools: Blueprint, Animation Blueprint, MetaSound, PCG, Niagara and StateTree graphs, widgets, materials, levels, navmesh, Sequencer, profilers. `ue_toolset` reaches all of them in the editor that `ue_editor_launch` started; nothing to switch on and no second server. All are marked experimental. What has [tested] here was run on 5.9.0.
 
-5.8 has most of them too, but not `InputToolset`, so no key presses there [source].
+**On 5.8** `ue_toolset` works too, with other names: `MaterialTools.create_material(folder_path, asset_name)`. The recipes here are for 5.9, so start there with `query`. 5.8 has no toolset for keys or clicks, and `ue_play` then says so; its pictures have no UI [tested on 5.8.2].
 
 ## Calling them
 1. `query: "walkable path between two points"` gives the likeliest signatures. `names: ["NavMeshToolset"]` lists one toolset, `names: ["NavMeshToolset.FindPath"]` explains one tool.

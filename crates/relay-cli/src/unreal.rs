@@ -1232,7 +1232,8 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
             }
             if screenshots {
                 play_step("shot", json!({"width": args["width"], "height": args["height"], "dir": shots_dir}))?;
-                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                // A new project's first picture waits for its shaders: 11 s on 5.8.
+                let deadline = std::time::Instant::now() + Duration::from_secs(30);
                 loop {
                     let fresh = new_pngs(&shots_dir, &seen);
                     if let Some(file) = fresh.first() {
