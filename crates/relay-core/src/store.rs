@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 40;
+pub const SCHEMA_VERSION: i64 = 45;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -641,6 +641,53 @@ pub const MIGRATIONS: &[&str] = &[
       UNIQUE(project_id, name)
     );
     "#,
+    // v41 - the session a shell was opened beside: a chat's terminal starts in that chat's folder
+    // and is closed with it. The session's name; null for every agent and for a shell of its own.
+    r#"
+    ALTER TABLE sessions ADD COLUMN beside TEXT;
+    "#,
+    // v42 - a chat's plan (`chat.plan`): its steps as its agent last wrote them, one JSON list.
+    // The files of the steps not done are rows of `claims`, as a claim made by hand is.
+    r#"
+    CREATE TABLE chat_plans (
+      session_id INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+      steps TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX chat_plans_session ON chat_plans(session_id);
+    "#,
+    // v43 — v5: the person's rules (docs/V5.md). Instruction text told to every chat's agent,
+    // on or off as skills are; for every project, or for one. Rows, not files: an agent's copy
+    // is written fresh from them, so nothing it edits lasts.
+    r#"
+    CREATE TABLE rules (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      text TEXT NOT NULL,
+      project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX rules_project ON rules(project_id);
+    "#,
+    // v44 — v5: a note handed to a chat (`notes.hand`). The items as they were handed over, each
+    // as the plan step it became, so the note can say which of them the chat's plan has done.
+    r#"
+    CREATE TABLE note_hands (
+      note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      items TEXT NOT NULL,
+      handed_at TEXT NOT NULL
+    );
+    CREATE INDEX note_hands_note ON note_hands(note_id);
+    CREATE INDEX note_hands_session ON note_hands(session_id);
+    "#,
+    // v45 — v5: a design's parts (`relay_bus::design::parts`): markup it names once and places
+    // with one tag. A JSON object, each name with its `<part>` as written.
+    r#"
+    ALTER TABLE designs ADD COLUMN parts TEXT NOT NULL DEFAULT '{}';
+    "#,
 ];
 
 pub struct Store {
@@ -809,6 +856,15 @@ impl Store {
         match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             Some(dir) => dir.join("design-renders"),
             None => std::env::temp_dir().join(format!("relay-design-renders-{}", std::process::id())),
+        }
+    }
+
+    /// Relay's own workspace, beside the store: it holds the folder of the chats that have none
+    /// (`project.home`). The lists of workspaces and projects leave it out.
+    pub fn home_dir(&self) -> PathBuf {
+        match self.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            Some(dir) => dir.join("home"),
+            None => std::env::temp_dir().join(format!("relay-home-{}", std::process::id())),
         }
     }
 

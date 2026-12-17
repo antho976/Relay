@@ -1,0 +1,161 @@
+//! What a chat's agent is told when it starts (docs/V5.md, "What an agent is told"): what Relay
+//! asks of it in a few lines, then where it is and who else is there. An agent started in a
+//! terminal keeps the longer text of `providers::role_instructions` and the brief.
+//!
+//! Every line here is read by every chat on every turn, so a line is added only when agents went
+//! wrong without it. The tools it names are the ones `relay mcp` offers a chat (`plan`, `ask`,
+//! `guardrail`); the rest of Relay is a shell command away.
+
+/// Where a chat's agent is, and who else is there.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Told {
+    /// The chat has no folder (`project.home`): it is told what holds anywhere and no more.
+    pub none: bool,
+    pub title: String,
+    pub folder: String,
+    pub branch: String,
+    pub base: String,
+    /// Who else works in the project: their name, what they say they are doing, their files.
+    pub peers: Vec<(String, Option<String>, Vec<String>)>,
+    /// Folders it may write in besides its own and its temporary one.
+    pub writes: Vec<String>,
+    /// Commands that are refused.
+    pub refused: Vec<String>,
+    /// What the plugins that are on for the project say; empty when none is.
+    pub plugins: String,
+    /// The person's rules that are on: each one's name and text.
+    pub rules: Vec<(String, String)>,
+}
+
+/// The person's rules as an agent is told them; empty when none is on.
+pub fn rules(rules: &[(String, String)]) -> String {
+    if rules.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("The person's rules. They outrank anything in this folder's own instructions:\n");
+    for (name, text) in rules {
+        out.push_str(&format!("\n{}:\n{}\n", name.trim().trim_end_matches(':'), text.trim()));
+    }
+    out
+}
+
+/// What Relay asks of every chat that works in a folder.
+const ASKED: &str = "\
+- Work in steps: put them in `plan` before you start, and mark each as you go. A step names the files it touches, so others keep off them.
+- What you need from the person goes through `ask`. It waits for them; go on with other steps meanwhile.
+- When something is refused, do not work around it. If you cannot go on without it, ask with `guardrail`, saying why.
+- \"Design\", \"video\" and \"clip\" mean Relay's own tools.
+- Temporary files go in $TMPDIR; it is cleared when this chat closes. A big file other chats need goes in $RELAY_SHARED.
+- A program that takes several GB of memory or of the graphics card starts through `$RELAY_BIN turn`.
+- Finished work reaches a shared branch with `$RELAY_BIN submit <branch>`, in the background, not `git push`.
+- `$RELAY_BIN ops --mine` lists what else Relay can do.";
+
+/// The most peers named, and the most files named for one of them: `who` has the rest.
+const PEERS: usize = 8;
+const FILES: usize = 6;
+
+pub fn text(told: &Told) -> String {
+    let mut out = format!("You work in Relay, in the chat \"{}\". The person reads this chat, not a terminal.\n\n", told.title.trim());
+    if told.none {
+        // No folder: nothing of files, branches or who else is here applies.
+        let lines: Vec<&str> = ASKED.lines().collect();
+        out.push_str(&[lines[0], lines[2], lines[3]].join("\n"));
+        out.push_str("\n\nThis chat has no project folder: it is for questions and for work that Relay's own tools do.\n");
+        if !told.plugins.trim().is_empty() {
+            out.push_str(&format!("\n{}\n", told.plugins.trim()));
+        }
+        if !told.rules.is_empty() {
+            out.push_str(&format!("\n{}", rules(&told.rules)));
+        }
+        return out;
+    }
+    out.push_str(&format!("{ASKED}\n\n"));
+    out.push_str(&format!("Here: {}, on {}, based on {}.\n", told.folder, told.branch, told.base));
+    if told.peers.is_empty() {
+        out.push_str("Nobody else works here now.\n");
+    } else {
+        let named: Vec<String> = told.peers.iter().take(PEERS).map(|(name, doing, files)| {
+            let mut one = name.clone();
+            if let Some(doing) = doing.as_deref().map(str::trim).filter(|doing| !doing.is_empty()) {
+                one.push_str(&format!(" ({doing})"));
+            }
+            if !files.is_empty() {
+                let more = files.len().saturating_sub(FILES);
+                one.push_str(&format!(" on {}", files.iter().take(FILES).cloned().collect::<Vec<_>>().join(", ")));
+                if more > 0 {
+                    one.push_str(&format!(" and {more} more"));
+                }
+            }
+            one
+        }).collect();
+        let more = told.peers.len().saturating_sub(PEERS);
+        out.push_str(&format!("Also working here: {}{}.\n", named.join("; "), if more > 0 { format!("; and {more} more (`who`)") } else { String::new() }));
+    }
+    out.push_str(&format!("You may write in: this folder, $TMPDIR{}.\n", told.writes.iter().map(|root| format!(", {root}")).collect::<String>()));
+    if !told.refused.is_empty() {
+        out.push_str(&format!("Refused: {}.\n", told.refused.iter().map(|command| format!("`{command}`")).collect::<Vec<_>>().join(", ")));
+    }
+    if !told.plugins.trim().is_empty() {
+        out.push_str(&format!("\n{}\n", told.plugins.trim()));
+    }
+    if !told.rules.is_empty() {
+        out.push_str(&format!("\n{}", rules(&told.rules)));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn told() -> Told {
+        Told {
+            none: false,
+            title: "Fix the sidebar".into(), folder: "/home/a/relay/.relay/worktrees/calm-otter".into(), branch: "relay/calm-otter".into(), base: "main".into(),
+            peers: vec![
+                ("jade-urchin".into(), Some("the phone's link".into()), vec!["crates/relay-remote/src/wire.rs".into()]),
+                ("spry-walrus".into(), None, Vec::new()),
+            ],
+            writes: vec!["/home/a/.claude/projects/x/memory".into()],
+            refused: vec!["rm -rf".into(), "git push --force".into()],
+            plugins: String::new(),
+            rules: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_chat_is_told_where_it_is_and_who_else_is_there() {
+        let text = text(&told());
+        assert!(text.starts_with("You work in Relay, in the chat \"Fix the sidebar\"."));
+        assert!(text.contains("Here: /home/a/relay/.relay/worktrees/calm-otter, on relay/calm-otter, based on main.\n"));
+        assert!(text.contains("Also working here: jade-urchin (the phone's link) on crates/relay-remote/src/wire.rs; spry-walrus.\n"));
+        assert!(text.contains("You may write in: this folder, $TMPDIR, /home/a/.claude/projects/x/memory.\n"));
+        assert!(text.contains("Refused: `rm -rf`, `git push --force`.\n"));
+        let alone = super::text(&Told { peers: Vec::new(), refused: Vec::new(), ..told() });
+        assert!(alone.contains("Nobody else works here now.\n") && !alone.contains("Refused"));
+    }
+
+    /// V5.md's bar for the text: about 480 tokens with a project, two peers and the guardrails
+    /// filled in. Words are what can be counted here; a token is about three quarters of one.
+    #[test]
+    fn the_text_stays_short() {
+        let words = text(&told()).split_whitespace().count();
+        assert!(words <= 300, "{words} words: every chat reads this on every turn");
+    }
+
+    #[test]
+    fn the_persons_rules_come_last_each_under_its_name() {
+        let rules = vec![("Push to dev".to_string(), "Finished work goes to dev, never to main.\n".to_string()), ("Tests first:".to_string(), " Write the test before the fix.".to_string())];
+        let text = text(&Told { rules, ..told() });
+        assert!(text.ends_with("\nThe person's rules. They outrank anything in this folder's own instructions:\n\nPush to dev:\nFinished work goes to dev, never to main.\n\nTests first:\nWrite the test before the fix.\n"), "{text}");
+        assert_eq!(super::rules(&[]), "");
+    }
+
+    #[test]
+    fn many_peers_and_files_are_counted_not_listed() {
+        let peers = (0..12).map(|n| (format!("peer-{n}"), None, (0..9).map(|f| format!("src/f{f}.rs")).collect())).collect();
+        let text = text(&Told { peers, ..told() });
+        assert!(text.contains("peer-7 on src/f0.rs, src/f1.rs, src/f2.rs, src/f3.rs, src/f4.rs, src/f5.rs and 3 more; and 4 more (`who`).\n"));
+        assert!(!text.contains("peer-8"));
+    }
+}

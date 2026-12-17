@@ -12,6 +12,19 @@ Checked against the 5.9 source. Tags: [source] read in the engine source, [teste
 
 First: `unreal-fundamentals`, `unreal-cpp`. Near: `unreal-blueprints`, `unreal-animation` (how the character moves his body), `unreal-gameplay` (AI, design), `unreal-gas` (abilities), `unreal-multiplayer`, `unreal-ui`, `unreal-world`.
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_level_actors`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_project_info` | engine version, modules, plugins, maps, targets. First in every task |
+| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
+| `ue_log` | the editor's or game's log, filtered |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_run_tests` | run the automation tests, without a window |
+| `ue_level_actors` | what stands in the open level, and where |
+
 ## Who owns what
 
 | Class | Exists on | Lives | Put here |

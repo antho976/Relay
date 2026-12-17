@@ -1,0 +1,251 @@
+use super::*;
+use relay_bus::design::Styles;
+use relay_client::design::layout::{place, Measure};
+use serde_json::{json, Value};
+use std::time::Instant;
+
+struct Page {
+    scene: Scene,
+    placed: Placed,
+    fonts: Fonts,
+}
+
+fn page(nodes: Value) -> Page {
+    let scene = Scene::new(serde_json::from_value(nodes).unwrap());
+    page_of(scene)
+}
+
+fn page_of(scene: Scene) -> Page {
+    let fonts = Fonts::new(&scene);
+    let placed = place(&scene, "page-1", &fonts);
+    Page { scene, placed, fonts }
+}
+
+fn draw(p: &Page, area: Rect, scale: f64) -> Drawn {
+    let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area, scale, assets: Path::new("no-such-assets-dir"), poses: None };
+    let size = ((area.w * scale).round() as u32, (area.h * scale).round() as u32);
+    picture(&shot, size).unwrap()
+}
+
+/// A pixel as straight (not premultiplied) RGBA.
+fn px(d: &Drawn, x: u32, y: u32) -> [u8; 4] {
+    let c = d.pixmap.pixel(x, y).unwrap().demultiply();
+    [c.red(), c.green(), c.blue(), c.alpha()]
+}
+
+fn dark_in(d: &Drawn, r: Rect) -> usize {
+    let mut count = 0;
+    for y in r.y as u32..(r.bottom() as u32).min(d.pixmap.height()) {
+        for x in r.x as u32..(r.right() as u32).min(d.pixmap.width()) {
+            let [r, g, b, _] = px(d, x, y);
+            if u32::from(r) + u32::from(g) + u32::from(b) < 300 {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+#[test]
+fn a_filled_frame_is_its_colour_and_a_rounded_corner_shows_the_ground() {
+    let p = page(json!([
+        {"id": "page-1", "kind": "page", "fill": "#102030"},
+        {"id": "f", "kind": "frame", "parent": "page-1", "x": 0, "y": 0, "w": 100, "h": 100, "fill": "#FF0000", "radius": 30},
+    ]));
+    let d = draw(&p, Rect::new(0., 0., 100., 100.), 1.);
+    assert_eq!(px(&d, 50, 50), [255, 0, 0, 255]);
+    assert_eq!(px(&d, 1, 1), [0x10, 0x20, 0x30, 255], "outside the corner is the page's ground");
+    assert_eq!((d.pixmap.width(), d.pixmap.height()), (100, 100));
+}
+
+#[test]
+fn a_frame_clips_what_it_holds_to_its_rounded_corners() {
+    let p = page(json!([
+        {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+        {"id": "f", "kind": "frame", "parent": "page-1", "x": 0, "y": 0, "w": 100, "h": 100, "fill": "#FFFFFF", "radius": 40},
+        {"id": "r", "kind": "rect", "parent": "f", "x": 0, "y": 0, "w": 100, "h": 100, "fill": "#0000FF"},
+    ]));
+    let d = draw(&p, Rect::new(0., 0., 100., 100.), 2.);
+    assert_eq!(px(&d, 100, 100), [0, 0, 255, 255]);
+    assert_eq!(px(&d, 2, 2), [255, 255, 255, 255]);
+}
+
+#[test]
+fn words_are_dark_inside_their_box_and_measure_wider_and_taller_as_they_should() {
+    let p = page(json!([
+        {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+        {"id": "t", "kind": "text", "parent": "page-1", "x": 10, "y": 10, "text": "Sign in", "font_size": 24, "color": "#000000"},
+    ]));
+    let r = p.placed.rect("t").unwrap();
+    assert!(r.w > 40. && r.h > 20., "{r:?}");
+    let d = draw(&p, Rect::new(0., 0., 200., 60.), 1.);
+    assert!(dark_in(&d, r) > 50, "words drawn in their box");
+    assert_eq!(dark_in(&d, Rect::new(0., 45., 200., 15.)), 0, "nothing below it");
+    let node = |text: &str| -> relay_bus::design::Node { serde_json::from_value(json!({"id": "n", "kind": "text", "text": text})).unwrap() };
+    let (short, long) = (p.fonts.measure(&node("Hi"), None), p.fonts.measure(&node("Hello there, friend"), None));
+    assert!(long.0 > short.0 * 3., "{short:?} {long:?}");
+    assert_eq!(short.1, 16. * 1.3);
+    let wrapped = p.fonts.measure(&node("Hello there, friend"), Some(60.));
+    assert!(wrapped.1 > long.1 && wrapped.0 <= 61., "{wrapped:?}");
+    assert_eq!(p.fonts.measure(&node(""), None), (2., 16. * 1.3));
+    assert!(p.fonts.missing().is_empty());
+}
+
+/// Marks that stand high in their line leave its lower half clear, so the only thing dark
+/// there is the "…" a cut text ends in.
+#[test]
+fn a_text_cut_at_its_last_line_ends_in_an_ellipsis() {
+    let marks = "' ".repeat(40);
+    let low = |max_lines: Value| {
+        let p = page(json!([
+            {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+            {"id": "t", "kind": "text", "parent": "page-1", "x": 10, "y": 10, "w": 120, "text": marks, "font_size": 24, "color": "#000000", "max_lines": max_lines},
+        ]));
+        let r = p.placed.rect("t").unwrap();
+        let d = draw(&p, Rect::new(0., 0., 200., 200.), 1.);
+        (r.h, dark_in(&d, Rect::new(r.x, r.y + 18., r.w + 10., 12.)))
+    };
+    let (whole, cut) = (low(Value::Null), low(json!(1)));
+    assert!(whole.0 > cut.0 * 2., "it wraps when nothing cuts it: {whole:?} {cut:?}");
+    assert_eq!(whole.1, 0, "nothing stands low in a line of marks");
+    assert!(cut.1 > 3, "the dots stand low in the one line kept: {cut:?}");
+    let p = page(json!([
+        {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+        {"id": "t", "kind": "text", "parent": "page-1", "x": 10, "y": 10, "w": 120, "text": "' '", "font_size": 24, "color": "#000000", "max_lines": 1},
+    ]));
+    let d = draw(&p, Rect::new(0., 0., 200., 60.), 1.);
+    assert_eq!(dark_in(&d, Rect::new(10., 28., 130., 12.)), 0, "words that fit are not cut");
+}
+
+/// A mover is drawn where its pose puts it, with what it holds, in the looks the pose gives;
+/// a line is drawn as far as its trim.
+#[test]
+fn a_mover_is_drawn_as_posed_at_the_time_pictured() {
+    use relay_client::design::motion::Clocks;
+    let p = page(json!([
+        {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+        {"id": "card", "kind": "frame", "parent": "page-1", "x": 10, "y": 10, "w": 40, "h": 40, "fill": "#FFFFFF",
+            "motion": {"ease": "linear", "keys": [{"at_ms": 0, "dx": 0}, {"at_ms": 1000, "dx": 100}]}},
+        {"id": "dot", "kind": "rect", "parent": "card", "x": 10, "y": 10, "w": 20, "h": 20, "fill": "#000000"},
+        {"id": "ghost", "kind": "rect", "parent": "page-1", "x": 10, "y": 100, "w": 20, "h": 20, "fill": "#000000",
+            "motion": {"keys": [{"at_ms": 0, "opacity": 1, "scale": 1}, {"at_ms": 1000, "opacity": 0, "scale": 2}]}},
+        {"id": "rule", "kind": "line", "parent": "page-1", "x": 10, "y": 160, "points": [[0, 0], [100, 0]], "stroke": "#000000", "stroke_width": 4,
+            "motion": {"ease": "linear", "keys": [{"at_ms": 0, "trim": 0}, {"at_ms": 1000, "trim": 1}]}},
+    ]));
+    let clocks = Clocks::new(&p.scene, "page-1");
+    let area = Rect::new(0., 0., 200., 200.);
+    let at = |time: f64| {
+        let mut poses = std::collections::HashMap::new();
+        clocks.poses(&p.scene, time, &mut poses);
+        let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area, scale: 1., assets: Path::new("no-such-assets-dir"), poses: Some(&poses) };
+        picture(&shot, (200, 200)).unwrap()
+    };
+    let (rest, dot_at_rest, dot_moved) = (draw(&p, area, 1.), Rect::new(20., 20., 20., 20.), Rect::new(120., 20., 20., 20.));
+    assert_eq!((dark_in(&rest, dot_at_rest), dark_in(&rest, dot_moved)), (400, 0), "at rest nothing is posed");
+    let (start, half, end) = (at(0.), at(500.), at(1000.));
+    assert_eq!((dark_in(&start, dot_at_rest), dark_in(&end, dot_at_rest), dark_in(&end, dot_moved)), (400, 0, 400), "the card carries its dot");
+    assert_eq!(dark_in(&half, Rect::new(70., 20., 20., 20.)), 400, "halfway there at half its time");
+    // The ghost: whole at the start, gone at the end, and grown about its middle on the way.
+    let ghost = Rect::new(0., 90., 60., 60.);
+    assert_eq!((dark_in(&start, ghost), dark_in(&end, ghost)), (400, 0));
+    // The rule: nothing of it at the start, its left half at half its time, all of it at the end.
+    let (left, right) = (Rect::new(10., 156., 45., 8.), Rect::new(65., 156., 45., 8.));
+    assert_eq!((dark_in(&start, left), dark_in(&start, right)), (0, 0));
+    assert!(dark_in(&half, left) > 150 && dark_in(&half, right) == 0, "{} {}", dark_in(&half, left), dark_in(&half, right));
+    assert!(dark_in(&end, left) > 150 && dark_in(&end, right) > 150);
+}
+
+#[test]
+fn a_named_colour_is_drawn() {
+    let mut styles = Styles::default();
+    styles.colors.insert("brand".into(), "#00FF00".into());
+    let scene = Scene::new(serde_json::from_value(json!([
+        {"id": "page-1", "kind": "page", "fill": "#000000"},
+        {"id": "r", "kind": "rect", "parent": "page-1", "x": 0, "y": 0, "w": 50, "h": 50, "fill": "$brand"},
+    ])).unwrap()).with_styles(styles);
+    let d = draw(&page_of(scene), Rect::new(0., 0., 50., 50.), 1.);
+    assert_eq!(px(&d, 25, 25), [0, 255, 0, 255]);
+}
+
+#[test]
+fn an_icon_strokes_inside_its_box() {
+    let p = page(json!([
+        {"id": "page-1", "kind": "page", "fill": "#FFFFFF"},
+        {"id": "i", "kind": "icon", "parent": "page-1", "x": 10, "y": 10, "w": 24, "h": 24, "icon": "check", "stroke": "#000000"},
+    ]));
+    let d = draw(&p, Rect::new(0., 0., 44., 44.), 2.);
+    assert!(dark_in(&d, Rect::new(20., 20., 48., 48.)) > 20);
+    assert_eq!(dark_in(&d, Rect::new(0., 0., 88., 16.)), 0);
+}
+
+#[test]
+fn a_missing_picture_is_a_counted_placeholder_and_odd_input_does_not_panic() {
+    let p = page(json!([
+        {"id": "page-1", "kind": "page"},
+        {"id": "a", "kind": "image", "parent": "page-1", "x": 0, "y": 0, "w": 40, "h": 40, "src": "gone.png"},
+        {"id": "b", "kind": "image", "parent": "page-1", "x": 50, "y": 0, "w": 40, "h": 40, "src": "art.svg"},
+        {"id": "z", "kind": "rect", "parent": "page-1", "x": 0, "y": 50, "w": 0, "h": 0},
+        {"id": "e", "kind": "text", "parent": "page-1", "x": 0, "y": 60, "text": ""},
+        {"id": "f", "kind": "text", "parent": "page-1", "x": 0, "y": 80, "text": "odd", "font": "No Such Face"},
+    ]));
+    assert_eq!(p.fonts.missing(), vec!["No Such Face".to_string()]);
+    assert_eq!(draw(&p, Rect::new(0., 0., 100., 100.), 1.).placeholders, 2);
+    assert_eq!(draw(&p, Rect::new(0., 0., 0., 0.), f64::NAN).pixmap.width(), 1);
+}
+
+fn login(ground: &str, ink: &str, field: &str) -> Value {
+    json!([
+        {"id": "page-1", "kind": "page", "fill": ground},
+        {"id": "screen", "kind": "frame", "parent": "page-1", "x": 0, "y": 0, "w": 390, "h": 844, "fill": ground, "radius": 36,
+         "layout": "column", "padding": [64, 24, 24, 24], "gap": 14, "items": "stretch"},
+        {"id": "lock", "kind": "icon", "parent": "screen", "w": 32, "h": 32, "icon": "lock", "stroke": ink},
+        {"id": "title", "kind": "text", "parent": "screen", "text": "Welcome back", "font_size": 30, "font_weight": 700, "font": "Sora", "color": ink},
+        {"id": "sub", "kind": "text", "parent": "screen", "text": "Sign in to keep your plans in step across your phone and desk.", "font_size": 15, "color": "#8A8A8A", "w_sizing": "fill"},
+        {"id": "email", "kind": "frame", "parent": "screen", "h": 52, "radius": 12, "fill": field, "stroke": "#C8C8C8", "stroke_width": 1,
+         "layout": "row", "padding": [0, 16, 0, 16], "items": "center"},
+        {"id": "email-t", "kind": "text", "parent": "email", "text": "you@example.com", "color": "#9A9A9A"},
+        {"id": "pass", "kind": "frame", "parent": "screen", "h": 52, "radius": 12, "fill": field, "stroke": "#C8C8C8", "stroke_width": 1,
+         "layout": "row", "padding": [0, 16, 0, 16], "items": "center"},
+        {"id": "pass-t", "kind": "text", "parent": "pass", "text": "Password", "color": "#9A9A9A"},
+        {"id": "go", "kind": "frame", "parent": "screen", "h": 52, "radius": 12, "fill": ink, "layout": "row", "justify": "center", "items": "center"},
+        {"id": "go-t", "kind": "text", "parent": "go", "text": "Sign in", "font_weight": 600, "color": ground, "align": "center"},
+        {"id": "or", "kind": "frame", "parent": "screen", "h": 20, "fill": "#00000000", "layout": "row", "gap": 12, "items": "center"},
+        {"id": "or-a", "kind": "rect", "parent": "or", "h": 1, "w_sizing": "fill", "fill": "#D0D0D0"},
+        {"id": "or-t", "kind": "text", "parent": "or", "text": "or", "font_size": 13, "color": "#8A8A8A"},
+        {"id": "or-b", "kind": "rect", "parent": "or", "h": 1, "w_sizing": "fill", "fill": "#D0D0D0"},
+        {"id": "apple", "kind": "frame", "parent": "screen", "h": 48, "radius": 24, "fill": "#00000000", "stroke": ink, "stroke_width": 1.5, "layout": "row", "justify": "center", "items": "center"},
+        {"id": "apple-t", "kind": "text", "parent": "apple", "text": "Continue with Apple", "font_weight": 500, "color": ink},
+        {"id": "google", "kind": "frame", "parent": "screen", "h": 48, "radius": 24, "fill": "#00000000", "stroke": ink, "stroke_width": 1.5, "layout": "row", "justify": "center", "items": "center"},
+        {"id": "google-t", "kind": "text", "parent": "google", "text": "Continue with Google", "font_weight": 500, "color": ink},
+        {"id": "card", "kind": "frame", "parent": "screen", "h": 96, "radius": 16, "fill": field, "shadow": {"x": 0, "y": 6, "blur": 18, "color": "#00000040"},
+         "layout": "row", "padding": [16, 16, 16, 16], "gap": 16, "items": "center"},
+        {"id": "ring-bg", "kind": "ellipse", "parent": "card", "w": 56, "h": 56, "fill": "#E4E4E4", "arc": {"start": 0, "sweep": 360, "inner": 0.8}},
+        {"id": "ring", "kind": "ellipse", "parent": "card", "w": 56, "h": 56, "fill": "#3B82F6", "arc": {"start": 0, "sweep": 250, "inner": 0.8, "cap": "round"}},
+        {"id": "card-t", "kind": "text", "parent": "card", "text": "Profile 70% done", "font_size": 15, "font_weight": 600, "color": ink},
+        {"id": "grad", "kind": "rect", "parent": "page-1", "x": 24, "y": 760, "w": 160, "h": 40, "radius": 8,
+         "gradient": {"kind": "linear", "angle": 90, "stops": [{"at": 0, "color": "#FF5F6D"}, {"at": 0.5, "color": "#FFC371"}, {"at": 1, "color": "#47CF73"}]}},
+        {"id": "turned", "kind": "rect", "parent": "page-1", "x": 230, "y": 760, "w": 40, "h": 40, "fill": "#8B5CF6", "rotation": 30, "radius": 6},
+        {"id": "arrow", "kind": "line", "parent": "page-1", "x": 290, "y": 780, "w": 70, "h": 1, "points": [[0, 0], [70, 0]], "stroke": ink, "stroke_width": 2, "arrow_end": true},
+    ])
+}
+
+#[test]
+#[ignore]
+fn a_login_screen_draws_as_it_should() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/relay-draw-shots");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, ground, ink, field) in [("login.png", "#FFFFFF", "#141414", "#FFFFFF"), ("login-dark.png", "#121212", "#F2F2F2", "#1E1E1E")] {
+        let started = Instant::now();
+        let p = page(login(ground, ink, field));
+        let fonts_ms = started.elapsed().as_secs_f64() * 1000.;
+        let mut png = Vec::new();
+        for round in ["first", "warm"] {
+            let t = Instant::now();
+            let placed = place(&p.scene, "page-1", &p.fonts);
+            let shot = Shot { scene: &p.scene, placed: &placed, fonts: &p.fonts, page: "page-1", area: Rect::new(0., 0., 390., 844.), scale: 2., assets: Path::new("."), poses: None };
+            png = picture(&shot, (780, 1688)).unwrap().png().unwrap();
+            println!("{name}: {} nodes, fonts {fonts_ms:.1} ms, {round} layout+paint+png {:.1} ms (dev profile)", p.scene.len(), t.elapsed().as_secs_f64() * 1000.);
+        }
+        std::fs::write(dir.join(name), png).unwrap();
+    }
+}

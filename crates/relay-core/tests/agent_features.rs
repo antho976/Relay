@@ -93,6 +93,26 @@ fn claims_are_declarable_releasable_and_report_who_else_holds_the_file() {
     assert_eq!(refusal(&f.engine, f.me(), "session.claim", json!({"paths": []})).code, "session.claim");
 }
 
+/// A session nobody resumed keeps its claim, and does not keep the file from those at work.
+#[test]
+fn a_claim_of_a_session_that_is_not_running_is_told_but_stops_nobody() {
+    let f = Fixture::new();
+    ok(&f.engine, f.me(), "session.claim", json!({"paths": ["src/lib.rs"]}));
+    let state = |state: &str| { f.engine.store.lock().execute("UPDATE sessions SET state=?1 WHERE name=?2", [state, f.my_name()]).unwrap(); };
+    for held in ["running", "idle", "blocked"] {
+        state(held);
+        let refused = refusal(&f.engine, f.peer(), "session.claim", json!({"paths": ["src/lib.rs"], "exclusive": true}));
+        assert_eq!((refused.code.as_str(), &refused.details.unwrap()[0]["state"]), ("session.claim_held", &json!(held)));
+    }
+    for asleep in ["restorable", "parked", "exited"] {
+        state(asleep);
+        let claim = ok(&f.engine, f.peer(), "session.claim", json!({"paths": ["src/lib.rs"], "exclusive": true}));
+        assert_eq!(claim["claimed"], json!(["src/lib.rs"]));
+        assert_eq!((&claim["collisions"][0]["session"], &claim["collisions"][0]["state"]), (&json!(f.my_name()), &json!(asleep)));
+        ok(&f.engine, f.peer(), "session.release", json!({}));
+    }
+}
+
 /// Done, close and discard each free the session's claims for the next agent.
 #[test]
 fn finishing_or_closing_releases_claims_for_the_next_agent() {

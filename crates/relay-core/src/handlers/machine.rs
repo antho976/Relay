@@ -25,7 +25,10 @@ pub fn register(e: &mut Engine) {
                 None if ctx.actor.is_agent() => return Err(BusError::actor("a turn on the machine needs a bound agent session")),
                 None => None,
             };
-            let id = ctx.engine().turns.ask(session, ask(p)?, &room)?;
+            let id = match p.turn_id {
+                Some(id) => ctx.engine().turns.hand_over(id, session.map(|(id, _)| id), ask(p)?)?,
+                None => ctx.engine().turns.ask(session, ask(p)?, &room)?,
+            };
             // The grant itself is the worker's, a few milliseconds later and off this request.
             ctx.after_commit(move |engine| {
                 turns::announce(&engine);

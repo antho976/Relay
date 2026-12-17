@@ -12,6 +12,8 @@ The decisions belong to the person. Your work: make them visible, offer two or t
 5. **Feeling, then cause**: for each feeling you promise, name the situation that makes it and the rule that makes the situation. A feeling without a rule is a wish.
 6. **The three riskiest questions**, with the smallest test for each.
 
+**Alone or together? Decide it before the first line of code.** Playing together later means rebuilding nearly everything: who owns each value, every hit, every enemy, saving, time, pause. If the answer is "perhaps", build for two from the start: rules on the server, nothing looked up with `GetPlayerController(0)`, no slowing of the whole world, and test with two players from the first week (`unreal-multiplayer`). If it is "no", write the no down and use what becomes simple. Ask the person, don't guess.
+
 **A new wish comes in**: which pillar does it serve, which loop does it feed? None: say so before you build it, and offer what could be cut for it.
 
 ## 2. Small before big
@@ -33,6 +35,8 @@ The decisions belong to the person. Your work: make them visible, offer two or t
 | Horror | Not knowing, sound, supplies, quiet. A monster seen for long becomes an obstacle |
 | Melee | Tells, remembered presses, who may strike, when one may break off |
 | Shooter | Shots to kill for each distance, recoil, help for the pad, sure signs of a hit. Several players: decide early who is right about a hit (`unreal-multiplayer`) |
+| Boss fights, souls-like | Dodge and stamina before any enemy (`dodge-and-stamina.md`), then one boss in grey (`bosses.md`). Story in things and places (`unreal-narrative`) |
+| Shooter with builds | One gun that feels good, then the sentence each build says (`builds-and-loot.md`). Loot last |
 | Platformer | Jump height, falling, forgiving the edge, the camera. Measure the gaps from the jump, then build (`unreal-world`) |
 | Role playing | Saving from day one, values in tables, quests as data (`unreal-narrative`) |
 | Puzzle | One idea for each. Is there a second solution? Hints in steps. Never punish trying |

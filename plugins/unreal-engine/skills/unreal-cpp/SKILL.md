@@ -13,6 +13,19 @@ Load `unreal-fundamentals` first (modules, garbage collection, CDO, paths). Then
 
 Elsewhere: GameMode, pawn, input, spawning in `unreal-gameplay-framework`. Exposing C++ to Blueprint in `unreal-blueprints`. Replication in `unreal-multiplayer`. Builds, packaging, tests in `unreal-pipeline`.
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_crash,mcp__unreal__ue_run_tests,mcp__unreal__ue_play`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_project_info` | engine version, modules, plugins, maps, targets. First in every task |
+| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
+| `ue_log` | the editor's or game's log, filtered |
+| `ue_crash` | the last crash: message, call stack, log |
+| `ue_run_tests` | run the automation tests, without a window |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+
 ## A change, step by step
 
 1. Find the module (`ue_project_info`) and match its layout.

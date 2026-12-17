@@ -1,0 +1,10 @@
+{
+  "plain": {
+    "note": "Claude Code as installed, in a copy of the repository: its own prompt and tools, the account's skills and CLAUDE.md, the project's CLAUDE.md. No Relay.",
+    "args": []
+  },
+  "no-files": {
+    "note": "The same without the account's and the project's settings and instruction files. The rule tasks are expected to fail here: it shows what the set catches when a rule is lost.",
+    "args": ["--setting-sources", ""]
+  }
+}

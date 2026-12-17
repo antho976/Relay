@@ -364,7 +364,7 @@ pub(crate) fn use_instance(instance: Instance) {
     let _ = PLUGIN_INSTANCE.set(instance);
 }
 
-fn plugin_instance() -> Result<Instance> {
+pub(crate) fn plugin_instance() -> Result<Instance> {
     if let Some(instance) = PLUGIN_INSTANCE.get() {
         return Ok(*instance);
     }
@@ -402,7 +402,7 @@ pub(crate) fn plugin_gate(tool: &str, file: Option<&Path>, writes: &[&Path]) -> 
     let outcome = std::thread::scope(|scope| {
         scope.spawn(|| {
             tokio::runtime::Builder::new_current_thread().enable_all().build()?
-                .block_on(crate::first_refusal(connect(instance), actor, token, payloads, crate::GATE_DEADLINE))
+                .block_on(crate::first_refusal(connect(instance), actor, token, payloads, crate::GATE_DEADLINE, None, &mut false))
         }).join()
     }).map_err(|_| anyhow::anyhow!("the guardrail check panicked"))?;
     match outcome {
@@ -464,7 +464,9 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
         Some("initialize") => {
             // A small model's thread is told what the tools are for, not how the bus works.
             let style = Style::from_env();
-            let instructions = if style.lean && style.assistant {
+            let instructions = if style.chat {
+                "Relay, for this chat: your plan, the person, the others working here. Everything else Relay does is `$RELAY_BIN` in a shell."
+            } else if style.lean && style.assistant {
                 "Relay itself: workspaces, projects, sessions, the board, notes and mail. What a session may not do is asked for with thread.ask."
             } else if style.assistant {
                 // Not a session's: the assistant has no bootstrap, peers or role, only these tools.
@@ -488,6 +490,39 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
             let Some(name) = message.pointer("/params/name").and_then(Value::as_str) else {
                 return Some(rpc_error(id, -32602, "Invalid params", Some(json!({"message":"tools/call requires params.name"}))));
             };
+            // A chat's few tools stand for ops; anything else it calls is one of its plugins' ops.
+            if Style::from_env().chat {
+                let arguments = message.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
+                let project = std::env::var("RELAY_PROJECT").ok().and_then(|id| id.parse().ok());
+                match crate::chat_tools::call(name, &arguments, actor.session_name(), project) {
+                    Some(Ok(crate::chat_tools::Call::Who)) => {
+                        let told = who(instance, actor, token).await;
+                        return Some(json!({"jsonrpc":"2.0","id":id,"result":told}));
+                    }
+                    Some(Ok(crate::chat_tools::Call::Menu)) => {
+                        return Some(json!({"jsonrpc":"2.0","id":id,"result":reading_success(crate::chat_tools::menu(), None)}));
+                    }
+                    Some(Ok(call @ (crate::chat_tools::Call::Op(..) | crate::chat_tools::Call::Read(..)))) => {
+                        // The person's data is answered in words where Relay has them.
+                        let (op, payload, worded) = match call {
+                            crate::chat_tools::Call::Read(op, payload) => (op, payload, true),
+                            crate::chat_tools::Call::Op(op, payload) => (op, payload, false),
+                            _ => unreachable!("matched above"),
+                        };
+                        let as_op = json!({"params": {"name": op, "arguments": payload}});
+                        let result = call_tool_as(instance, actor, token, op, &as_op, worded).await;
+                        return Some(match result {
+                            Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+                            Err(error) => rpc_error(id, -32603, "Relay MCP transport error", Some(json!({"message":format!("{error:#}")}))),
+                        });
+                    }
+                    Some(Err(why)) => return Some(json!({"jsonrpc":"2.0","id":id,"result":tool_error(json!({"kind":"invalid","code":"bus.schema","message":why}), None)})),
+                    None if !crate::chat_tools::PLUGIN_OPS.iter().any(|pattern| relay_core::guardrail::op_matches(pattern, name)) => {
+                        return Some(rpc_error(id, -32602, "Unknown tool", Some(json!({"name":name, "hint":"everything else Relay does is `$RELAY_BIN` in a shell"}))));
+                    }
+                    None => {}
+                }
+            }
             let Some(entry) = Registry::global().get(name) else {
                 return Some(rpc_error(id, -32602, "Unknown tool", Some(json!({"name":name}))));
             };
@@ -518,6 +553,20 @@ async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result
     // nobody at all (D104).
     let selection = selection();
     let style = Style::from_env();
+    if style.chat {
+        // A chat: its few tools, then the ops of the plugins that are on for its project.
+        let mut tools = crate::chat_tools::tools();
+        tools.extend(listed.iter().filter_map(|info| {
+            let name = info["name"].as_str()?;
+            let offered = info["implemented"] == true && info["call"] != "no"
+                && crate::chat_tools::PLUGIN_OPS.iter().any(|pattern| relay_core::guardrail::op_matches(pattern, name));
+            let entry = Registry::global().get(name).filter(|entry| offered && exposed(entry))?;
+            Some(op_tool(entry))
+        }));
+        at_hand(&mut tools);
+        report_tool_count(&mut client, actor, token, tools.len()).await;
+        return Ok(json!({"tools":tools}));
+    }
     // A small model told only in a reading which accounts it must not record activity in tries
     // anyway: the tool itself names them.
     let filled = if style.readings && selected(selection.as_deref(), "money.invest.add") {
@@ -547,6 +596,17 @@ async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result
 
     report_tool_count(&mut client, actor, token, tools.len()).await;
     Ok(json!({"tools":tools}))
+}
+
+/// Marks the tools a chat starts with as loaded with it: its own few, and the plugin ops a first
+/// move takes ([`crate::chat_tools::AT_HAND`]). The rest stay looked for when wanted.
+fn at_hand(tools: &mut [Value]) {
+    let own: Vec<Value> = crate::chat_tools::tools().iter().map(|tool| tool["name"].clone()).collect();
+    for tool in tools {
+        if own.contains(&tool["name"]) || tool["name"].as_str().is_some_and(|name| crate::chat_tools::AT_HAND.contains(&name)) {
+            tool["_meta"] = json!({"anthropic/alwaysLoad": true});
+        }
+    }
 }
 
 /// A session that receives zero tools currently fails in silence — the integration looks
@@ -584,6 +644,11 @@ fn selected(selection: Option<&[String]>, name: &str) -> bool {
 }
 
 async fn call_tool(instance: Instance, actor: &Actor, token: Option<&str>, name: &str, message: &Value) -> Result<Value> {
+    call_tool_as(instance, actor, token, name, message, false).await
+}
+
+/// [`call_tool`]; `worded` answers a read as its reading whatever the server was started as.
+async fn call_tool_as(instance: Instance, actor: &Actor, token: Option<&str>, name: &str, message: &Value, worded: bool) -> Result<Value> {
     if !selected(selection().as_deref(), name) {
         return Ok(tool_error(
             json!({"kind":"refused","code":"bus.allowlist","message":format!("{name} is not one of the tools this server was started with")}),
@@ -606,13 +671,17 @@ async fn call_tool(instance: Instance, actor: &Actor, token: Option<&str>, name:
     // design.apply's own arguments here: a picture of what it changed, and a refused list sent
     // again with only its corrections (`design_calls`).
     let apply = name == relay_bus::ops::design::Apply::NAME;
-    let render = match apply.then(|| crate::design_calls::prepare(&mut arguments)).transpose() {
+    // design.draw answers with the picture of what it drew, unless told not to.
+    let draw = name == relay_bus::ops::design::Draw::NAME;
+    let asked = if draw { Some(crate::design_calls::look(&mut arguments)) } else { apply.then(|| crate::design_calls::prepare(&mut arguments)) };
+    let render = match asked.transpose() {
         Ok(render) => render.flatten(),
         Err(why) => return Ok(tool_error(json!({"kind":"invalid","code":"bus.schema","message":why}), None)),
     };
     let (in_units, out_units) = (units::has_units(&schema["payload"]), units::has_units(&schema["result"]));
     let ledger = if in_units || out_units { ledger_digits(&mut client, actor, token).await } else { 2 };
-    let style = Style::from_env();
+    let mut style = Style::from_env();
+    style.readings |= worded && relay_core::readings::OPS.contains(&name);
     if style.docs || style.readings {
         // A field a small model is not shown is not its to set: a `limit` it guesses anyway cuts a
         // long range's entries, and every total its reading works out from them.
@@ -708,9 +777,9 @@ async fn call_tool(instance: Instance, actor: &Actor, token: Option<&str>, name:
         }
         if apply {
             crate::design_calls::applied(value["design_id"].as_i64());
-            if let Some(options) = render {
-                return Ok(apply_and_look(&mut client, actor, token, value, options, mail).await);
-            }
+        }
+        if let Some(options) = render.filter(|_| apply || draw) {
+            return Ok(apply_and_look(&mut client, actor, token, value, options, mail).await);
         }
         if name == relay_bus::ops::picture::Thumb::NAME {
             return Ok(thumb_success(value, mail.as_ref()));
@@ -1071,14 +1140,28 @@ struct Style {
     docs: bool,
     /// The Dev space's assistant's server, which its introduction describes as Relay's.
     assistant: bool,
+    /// A v5 chat's server: the few tools of `chat_tools` in place of one per op.
+    chat: bool,
 }
 
 impl Style {
     fn from_env() -> Style {
         let spec = std::env::var("RELAY_MCP_STYLE").unwrap_or_default();
         let has = |part: &str| spec.split(',').any(|p| p.trim() == part);
-        Style { lean: has("lean"), readings: has("readings"), docs: has("docs"), assistant: has("assistant") }
+        Style { lean: has("lean"), readings: has("readings"), docs: has("docs"), assistant: has("assistant"), chat: has("chat") }
     }
+}
+
+/// `who`, for a chat: the peers, the phones held and the machine's turns, each read and told in
+/// short (`chat_tools::who`).
+async fn who(instance: Instance, actor: &Actor, token: Option<&str>) -> Value {
+    let Ok(mut client) = connect(instance).await else {
+        return tool_error(json!({"kind":"unavailable","code":"bus.unreachable","message":"Relay's engine does not answer"}), None);
+    };
+    let peers = read(&mut client, actor, token, "session.peers", json!({})).await;
+    let leases = read(&mut client, actor, token, "device.leases", json!({})).await;
+    let machine = read(&mut client, actor, token, "machine.turns", json!({})).await;
+    tool_result(crate::chat_tools::who(peers.as_ref(), leases.as_ref(), machine.as_ref()), false)
 }
 
 /// One op's result, or `None` when it is refused or the engine does not answer.
@@ -1201,6 +1284,9 @@ fn op_tool(entry: &OpEntry) -> Value {
     if entry.name == relay_bus::ops::design::Apply::NAME {
         crate::design_calls::extend_tool(&mut tool);
     }
+    if entry.name == relay_bus::ops::design::Draw::NAME {
+        crate::design_calls::extend_draw(&mut tool);
+    }
     tool
 }
 
@@ -1277,7 +1363,8 @@ fn strip_hidden(name: &str, arguments: &mut Value) {
 }
 
 fn mail_notice(mail: Option<&MailHint>) -> Option<Value> {
-    mail.map(|mail| {
+    // A chat is handed its mail by the engine (`relay_core::chat`): it has no mailbox to list.
+    mail.filter(|_| !Style::from_env().chat).map(|mail| {
         json!({
             "type": "text",
             "text": format!(
@@ -1430,6 +1517,18 @@ async fn connect(instance: Instance) -> Result<Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chat_starts_with_its_own_tools_and_the_two_a_drawing_begins_with() {
+        let mut tools = crate::chat_tools::tools();
+        let own = tools.len();
+        tools.extend(["design.draw", "design.read", "design.find", "video.list"].map(|name| json!({"name": name})));
+        at_hand(&mut tools);
+        let loaded: Vec<&str> = tools.iter().filter(|tool| tool["_meta"]["anthropic/alwaysLoad"] == true).filter_map(|tool| tool["name"].as_str()).collect();
+        assert_eq!(loaded.len(), own + 2);
+        assert_eq!(loaded[own..], ["design.draw", "design.read"]);
+        assert!(tools.iter().filter(|tool| tool["name"] == "design.find" || tool["name"] == "video.list").all(|tool| tool.get("_meta").is_none()));
+    }
 
     #[test]
     fn bus_ops_through_the_door_is_the_callable_set_a_line_each() {
@@ -1675,7 +1774,7 @@ mod tests {
         assert_eq!(ok["content"][0]["text"], "TALLY, the person's budget.");
         assert!(ok.get("structuredContent").is_none(), "no JSON beside it for a client to prefer");
         let error = json!({"kind":"not_found","code":"money.not_found","message":"No entry 5","hint":"list entries with money.tx.list"});
-        let plain = refusal(error.clone(), None, &Style { lean: true, readings: true, docs: false, assistant: false });
+        let plain = refusal(error.clone(), None, &Style { lean: true, readings: true, ..Style::default() });
         assert_eq!(plain["isError"], true);
         assert_eq!(plain["content"][0]["text"], "Not done (money.not_found): No entry 5. Hint: list entries with money.tx.list.");
         let json = refusal(error, None, &Style::default());

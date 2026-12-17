@@ -1,0 +1,148 @@
+# Relay's v5 window: `apps/relay-desktop`
+
+The window of Relay v5 (`docs/V5.md`, design 55), in Rust on GPUI. It is a second window on the
+engine Relay runs today: it connects to the engine's socket and links none of its code. Until v4
+is taken away (step 9 of the plan), `apps/relay-native` is the window the owner works in.
+
+## Its parts
+
+| File | What it holds |
+|---|---|
+| `src/link.rs` | The socket: requests on one thread's reader, events to the window. Never called on the window's thread. |
+| `src/shell.rs` | The window: title bar, side list of chats by project, the new-chat page, history. A chat with no folder (`project.home`) lists under "No folder", last; its panel has no Changes, Files or Terminal. The new chat's folder list also names the repositories of the person's workspaces that are no project yet (`workspace.discover`, asked when the list opens) and adds one on a press (`project.add`). A chat's row has a key (and a right press) to name it (`chat.rename`, the row becomes the field) and to close it (`session.close`, asked twice; a folder with changes not committed is kept and that is said at the list's foot). |
+| `src/chat.rs` | One chat: its rows, the line of what is happening, ask cards, the field. A chat on a model of this PC reads the same rows: the load, what was looked up, a proposal's card (Approve, Decline, then Undo), what the answer took. |
+| `src/attach.rs` | Pictures in a chat: those pasted or dropped on a field and held over it until sent (`chat.write`'s `pictures`; a paste is a file under `$XDG_RUNTIME_DIR/relay-v5` until the engine has its copy), and `small`, which makes a picture's file small off the window's thread. A message's pictures are made small when its row is first drawn and given back when the chat leaves the window (`Pane::leave`). |
+| `src/chart.rs` | A chart among what was said (`relay_chat::chart`): bars, lines or a ring painted on a canvas from a `chart` block's numbers, read from the engine when first drawn and, after the person's data changed, when next drawn. The label under the pointer is said in words under the plot. |
+| `src/panel.rs` | The panel beside a chat: its tab strip, and the tabs' shared pieces. A tab is made the first time it is shown; a closed panel holds nothing. |
+| `src/changes.rs` | Changes: what the chat did to its folder (`git.work`), one file's diff, the folder's history. |
+| `src/files.rs` | Files: the folder as a tree, files opened to read. Read only. |
+| `src/agents.rs` | Agents: the chat's agent and helpers (`chat.tally`), the plan it keeps (`chat.plan.get`, read only), and who else works in the project (`session.peers`). |
+| `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
+| `src/design.rs` | Design: the design the chat draws (`design.list`, `design.get` a page at a time), there when the Design plugin is on for the project. It opens on the first artboard and goes to what the chat's agent drew last (`design.changed`), to a design the agent points at (`chat.show`) or one opened from the Library; drag, wheel, `+` `-` `0`, a double click for an artboard. A picked layer is what the field under the canvas tells the agent to change (`chat.write` with `about`). While the chat's agent writes a `design.draw` call, what it has written is drawn on a copy of the page (`relay_bus::design::draft`), at every batch of events; `V5_TIMES=1` in the window's environment says on standard error what each such redraw took. |
+| `src/canvas.rs` | A design's page painted: boxes as quads, shapes, lines and icons as paths, words shaped by the window's fonts, which also measure them for the shared layout (`relay_client::design`). Its head lists what it paints short of v4's canvas. |
+| `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
+| `src/rules.rs` | Skills and rules: the person's rules (`rule.*`) switched, written and deleted; skills and plugins switched for a project. A page in the chat's place, made when shown. |
+| `src/notes.rs` | Notes: lists of things to fix with their pictures, stored as the Markdown v4 writes (`relay_chat::note`), handed to a chat as its plan (`notes.hand`: a new chat, or one of the project's) and ticked as the plan is (`notes.hands`); pinned (`notes.pin`), moved to another project (`notes.move`), its items reordered by drag or Alt with Up or Down. A page in the chat's place; what is typed is stored 0.7 s after the last key and when the page is left. |
+| `src/library.rs` | Library: every project's designs (`design.list`), videos (`video.list`) and the clips that have a file (`clips.clip.list`), filtered by kind and project. A video or clip opens its file with `xdg-open`, off the window's thread. A design's tile is its first artboard as the engine draws it (`design.render`, one at a time, again only for a design that changed) and opens the Design tab beside the chat that drew it, else its project's newest (a tile with no chat to open beside says why); the pictures' textures are given back when the page is left (`leave`). |
+| `src/settings.rs` | Settings: the accent and text size, what the person is told, what a new chat starts with, and what answers a chat (Claude Code as it is installed; the models of this PC from `thread.models`, with Unload and how long an unused one keeps the card). Stored under `v5` in the engine's settings; the window reads them back on `settings.changed`, and the models on `thread.local`. |
+| `src/tell.rs` | Being told: what is worth a notification (a chat needs the person, a chat is done), held while a game is open and said once after. Nothing is said while the window is in front. Pressing one brings the window forward on its chat; the wait for the press is a thread of its own for as long as the notification stands. |
+| `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
+| `src/theme.rs`, `src/icons.rs` | Design 55's colours and type (code's colours too), and Relay's outline icons served as SVG. |
+
+What a chat shows is not decided here. `relay_chat::rows` turns a chat's events into rows
+(stretches of work, what was said, asks, notices) and `relay_chat::status` into the line above the
+field; both are tested in `crates/relay-chat` without a window. A change to how a chat reads
+belongs there, and the phone will draw the same rows.
+
+## Build and check
+
+Its own Cargo workspace, with its own `Cargo.lock`, so plain `cargo test` at the root never builds
+GPUI. Keep the target folder on disk (`/tmp` is memory here):
+
+```fish
+cd apps/relay-desktop
+set -x CARGO_TARGET_DIR $PWD/../../target/relay-desktop
+cargo build --release
+cargo clippy --release --all-targets -- -D warnings
+```
+
+The release profile is built for size (`opt-level = "s"`): the window's own code is the largest
+thing it holds, and this is 4 MiB less at rest with the frame bars kept.
+
+CI lints and tests it (`.github/workflows/relay-desktop.yml`, in the dev profile, for changes
+here and in `relay-chat`, `relay-bus` and `relay-client`). It opens no window there: say in a
+summary which of the checks below you ran.
+
+## See it, without opening a window on the desktop
+
+`scripts/stage.py` starts a throwaway engine with seeded chats and a stand-in agent
+(`crates/relay-core/examples/chat_stage.rs`), a hidden compositor, and the window inside it:
+
+```fish
+cargo build -p relay-core --example chat_stage      # at the root, once
+python3 apps/relay-desktop/scripts/stage.py up --turns 1000 --live   # in the background
+python3 apps/relay-desktop/scripts/stage.py shot <a folder on disk>/home.png
+python3 apps/relay-desktop/scripts/stage.py click 120 125            # also: drag, type, key, stat
+python3 apps/relay-desktop/scripts/stage.py drag 1585 600 0 -500     # from a point, by a distance
+python3 apps/relay-desktop/scripts/stage.py key ctrl+shift+v         # keys held together
+python3 apps/relay-desktop/scripts/stage.py ask session.list '{"project_id":1}'   # the stage's engine (`-` reads the payload from stdin)
+python3 apps/relay-desktop/scripts/stage.py down
+```
+
+The stage's ledger has two months of spending, and its stand-in agent answers by a word of the
+message: "chart" with five charts, "money" or "metro" with a `data` call through the chat's own
+`relay mcp`, "short" with two sentences, "draw" with a design drawn through the chat's own `design.draw`
+(a second "draw" adds an artboard; "draw slow" writes the call at 30 characters a second),
+"point" with the project's oldest design shown through the chat's own `show`; in a
+chat on the model of this PC, "delete" proposes a change. The Design plugin is on in the
+stage's first project.
+
+`up --rows FILE.sql` runs SQL on the stage's main store before the chats are made, for what no op
+can make there (a rendered video for the Library); the engine holds that store alone, so nothing
+outside can write it. Clips have a store of their own (`store/clips.db` in the stage's folder),
+which `sqlite3` can fill while the stage runs. Do not click a Library tile on the stage, nor a
+picture in a message: each starts the machine's own player or viewer, on the desktop.
+
+A picture is pasted on the stage through its own clipboard: `WAYLAND_DISPLAY=<"wayland" in
+target/desktop-stage/state.json> wl-copy --type image/png < shot.png`, then `stage.py key ctrl+v`
+with the field in focus. Nothing can be dropped there.
+
+`up --claude` gives the chats the Claude Code that is installed (its smallest model, or
+`--model M`, at `--effort E` when given) in place of the stand-in, to try what a real agent
+does with what Relay tells it. Each message spends the owner's usage: one small turn, for a
+reason.
+
+Look at the picture before calling a change done. The fake wheel does nothing in a GPUI window
+(it carries no click steps): drag the scrollbar's thumb instead, and in the terminal press
+Shift PageUp. The stage's keyboard is a US one, whatever the desktop's is.
+
+The stage's bus is its own and has no notification service, so a notification reaches nobody's
+screen: `stage.py told 40 press` stands in for one for 40 seconds, printing each notification
+and pressing it. The window says nothing while it is in front: minimize it first (its key at
+1519,20), or open any small window on the stage's compositor (`"wayland"` in
+`target/desktop-stage/state.json`) to take the focus from it.
+
+## The bars it must keep
+
+`python3 apps/relay-desktop/scripts/bars.py` measures them (about four minutes) and exits 1 when
+one is missed: at rest under 150 MiB and under 1 ms of processor a second; every event drawn
+within 1 s; a 2,000-message chat scrolled without a late frame. Readings are in
+`docs/perf/V5-WINDOW-2026-12-15.md`; add to it in the same form when a step changes the window.
+Do not time anything while the owner plays (`machine.turns` says `playing`).
+
+Five things that cost a bar, or would, so they do not come back:
+
+- A timer that never ends. The caret stands still after 8 s without typing; the clock in the
+  status line runs only while a turn does. Nothing else may tick at rest.
+- The whole list told about one changed row. `Pane::changed` splices only the rows that differ,
+  at either end.
+- A request on the window's thread. Every `Link::call` runs on the background executor.
+- Memory the allocator keeps. glibc gives each thread an arena and keeps what is freed in it,
+  so a big answer parsed on a background thread stayed held on every thread that parsed one:
+  `main` sets one arena, and the Design tab gives freed pages back (`malloc_trim`) when a read
+  is replaced and when it goes.
+- A tab that works while nobody looks. A panel tab reads again from its own `render`, so one that
+  is not drawn asks nothing; the engine says when a folder changed (`file.changed`). Only Monitor
+  reads on a clock, every 5 s while it is the tab in view, and Agents while its chat's turn runs.
+  The terminal's cursor does not blink, and what its shell prints is parsed off the window's
+  thread, the window told once for all that arrived since it last drew.
+
+## Rules of the look
+
+Load `house-style` before changing what it draws. Colours and type come from `theme.rs`, never a
+literal in a view. One accent, for what waits on the person: `accent()`, which the person picks
+in Settings, as they pick the size of what is read at length (`body()`, `terminal()`). Nothing that does nothing: a key or
+a row appears when the step that makes it work lands (a section of Settings appears with what it sets).
+A list that drops from a key goes through `theme::dropped`, which is the one place its arrival
+(120 ms, then still) is set.
+
+## The terminal
+
+Off until its tab is opened, then one shell per chat: `session.create {provider: "shell", beside:
+<the chat's session>}`, which starts it in the chat's folder and closes it with the chat. Closing
+the panel or changing chats leaves the shell running; the tab finds it again (`session.list`) and
+the engine replays what it printed. A program that asks the terminal about itself (what it is,
+where the cursor is, its colours) is answered in `Asked`: unanswered, the owner's shell started
+late and printed its greeting out of order. Tab, Shift Tab and Ctrl C are bound in the "Terminal"
+context because the kit's Root takes them otherwise. Copy is Ctrl Shift C, paste Ctrl Shift V or
+Shift Insert.

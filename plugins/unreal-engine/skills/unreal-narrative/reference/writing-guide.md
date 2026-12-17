@@ -39,6 +39,8 @@ The test: play the scene without sound. If you still know what they want from ea
 Each action you write has to be animated. One that happens to a thing on the table is cheap; a hug is dear. Read `unreal-cinematics` before you write
 people touching each other.
 
+**Leave out what is hard to animate and doesn't matter.** Ask for each shot: can the story do without this hand? We animated hands at fine work for days, until the person said that the scene doesn't need it: show them before, jump in time, show that it is done. [tested] The time jump costs a cut. Ask this before anything is animated, when a line still costs nothing.
+
 ## 3. Voices
 
 - **One mood per take.** A take that has to start calm and end in panic gives neither. Cut the text where the mood turns, record two, join them. [tested]

@@ -19,6 +19,7 @@ Read in December 2026. "Abstract" or "second hand" means we did not read the who
 - Papers on measuring breath by radar (several, search results): 4 to 12 mm chest movement, 12 to 20 breaths a minute. Second hand.
 
 ## Animation and engine
+- NVIDIA MotionBricks (github.com/NVlabs/motionbricks) and its SOMA model card: poses in and out, lengths, licence. Run by us on the processor.
 - Holden, "Dead Blending" (theorangeduck.com/page/dead-blending): how it works, 0.2 s as a normal length, what goes wrong in long blends.
 - Bollo, "Inertialization", GDC 2018 and SIGGRAPH 2017: origin of the method, saves evaluating two clips. Abstract only.
 - Prazak, Hoyet, O'Sullivan 2011, "Perceptual evaluation of footskate cleanup": sliding under 21 mm is seen in most cases, sideways below 20; cleaning is better than leaving it; small changes of leg length are hardly noticed. Read in part.

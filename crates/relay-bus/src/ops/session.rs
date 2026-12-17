@@ -10,6 +10,9 @@ payload!(#[schemars(rename = "SessionCreateIn")] CreateIn {
     /// `"new"` (default: pooled worktree), `"primary"`, or an absolute path of an existing worktree.
     pub worktree: Option<String>,
     pub task_id: Option<Id>, pub module_id: Option<Id>, pub pair_with: Option<String>,
+    /// A shell only: the session to open it beside, in the same project. The shell starts in that
+    /// session's folder instead of the project's, and is closed when that session is.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub beside: Option<String>,
     pub bus_writes: Option<bool>, pub allow_ui: Option<bool>,
     /// Claude only: run on the API key the key proxy holds instead of the signed-in account.
     pub use_api_key: Option<bool>,
@@ -23,6 +26,10 @@ payload!(#[schemars(rename = "SessionSpawnIn")] SpawnIn {
     pub session: String,
     /// Omitted preserves the allocated assignment; an empty string explicitly clears it.
     pub prompt: Option<String>,
+    /// The terminal's size from its first byte, when the one who draws it knows it already:
+    /// what a program prints as it starts is laid out for these columns, not for 120 by 40.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub cols: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub rows: Option<u16>,
 });
 op!(Spawn, "session.spawn", SpawnIn => Session,
     OpMeta::mutation(Scope::Session, 3, "Start the provider CLI in the worktree with the brief").actors(Actors::UserOnly).emits(&["session.changed"]));
@@ -67,12 +74,15 @@ payload!(#[schemars(rename = "SessionClaimIn")] ClaimIn {
     /// Narrow the claim to one symbol within each path.
     pub symbol: Option<String>,
     pub note: Option<String>,
-    /// Refuse the whole claim if any path is already claimed by a peer, instead of recording
-    /// it alongside theirs and reporting the collision.
+    /// Refuse the whole claim if a peer that is running already holds one of the paths, instead
+    /// of recording it alongside theirs and reporting the collision.
     pub exclusive: Option<bool>,
 });
 result!(#[schemars(rename = "SessionClaimCollision")] Collision {
     pub path: String, pub symbol: String, pub session: String, pub since: Ts,
+    /// What the holder is doing now. One that is `restorable`, `parked` or `exited` is not
+    /// working: its claim stands for when it is resumed, and does not stop `exclusive`.
+    pub state: SessionState,
 });
 result!(#[schemars(rename = "SessionClaimOut")] ClaimOut {
     pub claimed: Vec<String>,

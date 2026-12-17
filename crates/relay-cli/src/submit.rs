@@ -37,25 +37,34 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: SubmitA
         "what": format!("submit to {name} {branch}"), "memory_gb": args.memory, "pid": std::process::id(),
         "kind": format!("submit {} {branch}", repo.display()), "at_once": 1,
     });
-    turn::wait(instance, actor_override, &turn, "relay submit").await?;
+    let turn = turn::wait(instance, actor_override, &turn, "relay submit").await?;
+    let landed = land(instance, actor_override, &here, branch).await;
+    // Said, or a push that landed is told to the session as a job that was lost.
+    turn::ended(instance, actor_override, turn, Some(landed.as_ref().map_or(1, |code| i32::from(*code))), None).await;
+    landed
+}
 
+/// Rebase, check and push, again when the branch moves meanwhile.
+async fn land(instance: Instance, actor_override: Option<&str>, here: &Path, branch: &str) -> Result<u8> {
     let mut tries = 0;
     let (from, to) = loop {
         tries += 1;
-        let base = fetch(&here, branch)?;
-        let before = git(&here, &["rev-parse", "HEAD"])?;
-        rebase(&here, &base)?;
-        let (from, to) = (git(&here, &["rev-parse", &base])?, git(&here, &["rev-parse", "HEAD"])?);
+        let base = fetch(here, branch)?;
+        let before = git(here, &["rev-parse", "HEAD"])?;
+        rebase(here, &base)?;
+        let (from, to) = (git(here, &["rev-parse", &base])?, git(here, &["rev-parse", "HEAD"])?);
         if from == to {
             println!("relay submit: nothing to submit: every commit here is on {base} already.");
             return Ok(0);
         }
-        let commits = git(&here, &["rev-list", "--count", &format!("{from}..{to}")])?;
+        let commits = git(here, &["rev-list", "--count", &format!("{from}..{to}")])?;
         eprintln!("relay submit: {commits} commit(s){} {base}; checking and pushing", if before == to { " ahead of" } else { " rebased onto" });
-        if !hooked(&here) {
-            if let Some(failed) = checked(instance, actor_override, &here).await? { return Ok(failed); }
+        if !hooked(here) {
+            // What the hook would be handed: the commit sent, and what the branch holds now.
+            let refs = format!("HEAD {to} refs/heads/{branch} {from}\n");
+            if let Some(failed) = checked(instance, actor_override, here, &refs).await? { return Ok(failed); }
         }
-        match push(&here, branch)? {
+        match push(here, branch)? {
             Pushed::Yes => break (from, to),
             Pushed::Behind if tries < TRIES => eprintln!("relay submit: {branch} moved while the check ran; once more from what it is now"),
             Pushed::Behind => bail!(Exit(1, format!("{branch} moved {TRIES} times while this was being checked. Nothing was pushed; run it again."))),
@@ -67,7 +76,7 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: SubmitA
     };
     println!("relay submit: pushed {} to {branch}.", &to[..to.len().min(9)]);
     // The push stands whatever becomes of the telling.
-    if let Err(error) = tell(instance, actor_override, &here, branch, &from, &to).await {
+    if let Err(error) = tell(instance, actor_override, here, branch, &from, &to).await {
         eprintln!("relay submit: the other sessions were not told: {error:#}");
     }
     Ok(0)
@@ -103,8 +112,10 @@ fn fetch(here: &Path, branch: &str) -> Result<String> {
     if git(here, &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{there}")]).is_ok() {
         return Ok(there);
     }
-    let default = git(here, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).ok()
-        .or_else(|| ["origin/main", "origin/master"].into_iter().find(|b| git(here, &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{b}")]).is_ok()).map(str::to_string))
+    // Git writes origin/HEAD down once, at the clone: the branch it names may be long gone.
+    let exists = |b: &String| git(here, &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{b}")]).is_ok();
+    let default = git(here, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).ok().filter(exists)
+        .or_else(|| ["origin/main", "origin/master"].map(String::from).into_iter().find(exists))
         .ok_or_else(|| anyhow::Error::new(Exit(1, format!("{there} does not exist, and origin has no default branch to start it from"))))?;
     eprintln!("relay submit: {there} does not exist; starting it from {default}");
     Ok(default)
@@ -139,7 +150,7 @@ fn relays_hook(here: &Path) -> bool {
 }
 
 /// Run the project's check here: the exit code when it fails.
-async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path) -> Result<Option<u8>> {
+async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path, refs: &str) -> Result<Option<u8>> {
     let command = match push_check(instance, actor_override, here).await {
         Ok(Some(command)) => command,
         Ok(None) => return Ok(None),
@@ -148,8 +159,21 @@ async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path) 
             return Ok(None);
         }
     };
-    let status = relay_core::check::check_command(&command, here).stdout(Stdio::inherit()).status().with_context(|| format!("running `{command}`"))?;
-    if status.success() { return Ok(None); }
+    let changed = relay_core::check::changed_files(refs, here);
+    let changed = changed.as_deref();
+    if let Some(why) = relay_core::check::unaffected(here, changed) {
+        eprintln!("relay submit: not checked: {why}");
+        return Ok(None);
+    }
+    if let Some(when) = relay_core::check::passed_before(here, refs, &command, changed) {
+        eprintln!("relay submit: `{command}` passed on these files {when}");
+        return Ok(None);
+    }
+    let status = relay_core::check::check_command_for(&command, here, changed).stdout(Stdio::inherit()).status().with_context(|| format!("running `{command}`"))?;
+    if status.success() {
+        relay_core::check::remember_pass(here, refs, &command, changed);
+        return Ok(None);
+    }
     eprintln!("relay submit: `{command}` failed; nothing was pushed.");
     Ok(Some(1))
 }
@@ -238,6 +262,13 @@ mod tests {
         rebase(&b, &base).unwrap();
         assert!(matches!(push(&b, "dev").unwrap(), Pushed::Yes));
         assert_eq!(git(&b, &["log", "--format=%s", "-3"]).unwrap(), "three.txt\ntwo.txt\none.txt");
+    }
+
+    #[test]
+    fn a_default_branch_that_is_gone_is_not_started_from() {
+        let (_dir, _origin, a) = fixture();
+        git(&a, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone"]).unwrap();
+        assert_eq!(fetch(&a, "dev").unwrap(), "origin/main");
     }
 
     #[test]

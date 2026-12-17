@@ -17,6 +17,8 @@ Related: `blender-modeling` (UVs, texel density, cleanup before baking), `blende
 (bpy, context, saving), `blender-to-unreal` (export/import); Unreal side
 `unreal-materials-vfx`, `unreal-performance`.
 
+Claude shows only the names of these tools until they are loaded. Load them in one go with ToolSearch: `select:mcp__blender__blender_info,mcp__blender__blender_python,mcp__blender__blender_render,mcp__blender__blender_to_unreal`.
+
 ## 1. Principled BSDF -> Unreal (4.0+ input names)
 
 | Principled input (4.x name) | Unreal material pin | Texture / channel | Color space |

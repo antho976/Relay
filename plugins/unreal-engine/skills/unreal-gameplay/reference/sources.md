@@ -28,6 +28,10 @@
 - Maddy Thorson, *Celeste & Forgiveness*: which kinds of help exist. No frame counts.
 
 ## Only search results or second hand
+- Remnant 2, weight and dodge (Fextralife's wiki, Twinfinite): brackets at 25, 50 and 75, the dearer dodge. The patch that added protected frames: exputer.com.
+- Elden Ring wiki (eldenring.wiki.gg), *Quickstep*: 15 protected frames at 30 a second. Players' work. We found no source for the rolls that we trust.
+- Rebecca Vessal, *Psychonauts 2* boss fights from modular manoeuvres, GDC 2023, as reported by gamedeveloper.com: tell, attack, recovery.
+- Destiny 2 on PC, recoil: Mark Noseworthy's statements in 2017, as reported by PCGamesN and others.
 - Reaction of 350 to 450 ms when there is a choice (scienceinsights.org).
 - Nijman, *The Art of Screenshake*: about 20 ms of stop for a hit.
 - Capcom's column for Street Fighter V players: 8, 12 and 16 frames as an example.

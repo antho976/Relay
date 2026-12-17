@@ -21,6 +21,8 @@ Related: `blender-rigging`, `blender-animation`, `blender-materials-baking`, `bl
 (skeletons, retargeting, root motion, sockets, grips,
 attachments, sides), `unreal-materials-vfx` (materials, texture settings).
 
+Claude shows only the names of these tools until they are loaded. Load them in one go with ToolSearch: `select:mcp__blender__blender_info,mcp__blender__blender_python,mcp__blender__blender_render,mcp__blender__blender_rig_check,mcp__blender__blender_mesh_check,mcp__blender__blender_anim_inspect,mcp__blender__blender_export,mcp__blender__blender_to_unreal`.
+
 ## The contract
 
 | Topic | Blender side | Unreal side |

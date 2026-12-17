@@ -60,6 +60,32 @@ fn a_session_asks_waits_its_turn_and_gives_it_back() {
     assert_eq!(ok(&e, Actor::agent(&a), "machine.release", json!({}))["released"], 0);
 }
 
+/// What has to be started after its turn came keeps the turn while it runs, whoever asked for it.
+#[test]
+fn a_running_turn_is_handed_to_the_program_it_was_for() {
+    let (_root, e, a, b) = fixture();
+    let ask = |more: Value| {
+        let mut ask = json!({"what": "the editor", "memory_gb": 0.01});
+        ask.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        ask
+    };
+    let turn = ok(&e, Actor::agent(&a), "machine.claim", ask(json!({"pid": std::process::id()})))["turn_id"].clone();
+    let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+    let hand = |who: &str, pid: u32| call(&e, Actor::agent(who), "machine.claim", ask(json!({"turn_id": turn, "pid": pid, "command": "sleep 60", "cwd": "/"})));
+    assert_eq!(refused(hand(&a, child.id())).code, "machine.claim", "it has not come yet");
+    relay_core::turns::look(&e);
+    assert_eq!(refused(hand(&b, child.id())).code, "machine.not_yours");
+    let handed = hand(&a, child.id()).into_result().unwrap();
+    assert_eq!((&handed["turn_id"], &handed["state"], &handed["command"]), (&turn, &json!("running"), &json!("sleep 60")));
+    relay_core::turns::look(&e);
+    assert_eq!(ok(&e, Actor::User, "machine.turns", json!({}))["turns"].as_array().unwrap().len(), 1);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    relay_core::turns::look(&e);
+    let after = ok(&e, Actor::User, "machine.turns", json!({}));
+    assert_eq!((&after["turns"], &after["ended"]), (&json!([]), &json!([])), "it ends with the program, which nobody calls lost");
+}
+
 #[test]
 fn a_claim_says_what_it_needs_and_ends_with_its_session() {
     let (_root, e, a, _) = fixture();

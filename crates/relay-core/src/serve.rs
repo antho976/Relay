@@ -74,6 +74,8 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
     // Renders this engine's last run left queued or running did not finish (video::jobs).
     crate::video::jobs::reconcile(&engine);
     crate::video::kit::warm(&engine);
+    // Plugin texts from the folder the person set, before anything writes them out.
+    crate::plugin_folder::spawn(&engine);
     // Every checkout picks up the app-wide skill folders once at start, so a workspace that
     // already existed when a skill was installed does not wait for its next launch (D147).
     // One shot on a worker, not a timer: nothing here repeats.
@@ -99,6 +101,11 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
     crate::clips::spawn(&engine);
     // Banks connected through Plaid are read every four hours, where Plaid is set up (plaid).
     crate::plaid::spawn_timer(&engine);
+    // A design is drawn here when no desktop app offers to (design_render::draw_here). The
+    // v4 app's smoke run measures the app's own renderer, so it asks for this one off.
+    if !(instance == Instance::Test && std::env::var_os("RELAY_NO_OWN_RENDERER").is_some()) {
+        crate::design_render::draw_here(&engine);
+    }
     let socket = lock.bind(engine.clone()).await?;
     Ok(Served { engine, socket })
 }

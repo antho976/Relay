@@ -15,6 +15,19 @@ component. Read it before you write replicated code. Related: `unreal-gas`, `unr
 One server owns the truth. Clients ask, the server decides, the state comes back. Decide before the first class whether the game will
 ever be online: adding it later means rewriting nearly all gameplay. [judgement]
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_build,mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_console,mcp__unreal__ue_log,mcp__unreal__ue_profile`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_run_tests` | run the automation tests, without a window |
+| `ue_console` | one console command or variable |
+| `ue_log` | the editor's or game's log, filtered |
+| `ue_profile` | frame, game, draw and GPU times while the game runs |
+
 ## What exists where
 
 | Class | Server | Owning client | Other clients |

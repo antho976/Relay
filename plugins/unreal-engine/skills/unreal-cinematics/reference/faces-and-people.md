@@ -62,6 +62,17 @@ How to choose [judgement]:
 
 Upper face matters most when the feeling is fear, sadness, disgust or surprise. Studies found faces without brow and lid movement eerier in exactly those. Anger and happiness suffered less. [practice: Tinwell 2010 and later, mostly one lab] For those lines look at the brows in a full-size still at the loudest word and at the last word. If both look the same, add a curve.
 
+### Take the held pose out
+
+The speech model gets the mouth right and then holds the rest. In one line it kept the brows up at 0.98 of 1 from the first word to the last, in the next at 0.8, and tilted the head 5 to 8 degrees until the line ended. That is what looks uncanny, not the mouth. [tested]
+
+1. Measure every curve: its average and its range over the line. `python3 -B scripts/face_check.py` does it on the `joints.json` of `ue_film`, or on curves you export. It names what is held and where a smile stops at the mouth.
+2. Take the line's **average** out of brows, lids and head tilt. Keep the movement around it.
+3. Lower the widest mouths by up to 30%.
+4. **A smile is half in the eyes.** Cheeks and lower lids follow the corners of the mouth, the inner brows must not stay up, and the lips cover more of the teeth. With that a grimace became a warm smile. [tested]
+
+**The parts of a person have to be equally good.** We made a body livelier, and the same face looked worse than before. Improve face, eyes and body together, and show them together. [tested]
+
 ## Eyes
 
 Make the engine's speech clip drop its own look and blink curves (`eyeLook*`, `eyeBlink*`) and drive both yourself. Otherwise two systems fight and eyes slide off the partner. [tested]

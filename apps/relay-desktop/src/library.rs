@@ -1,0 +1,463 @@
+//! Library (design 55, sheet 17): what was made, on one page: the designs and videos of every
+//! project and the clips that have a file. A video or clip opens its file in the machine's own
+//! player; one that has none says so and opens nothing. A design's tile shows its first artboard
+//! as the engine draws it (`design.render`), one design at a time and again only when the
+//! design changed, and opens the Design tab beside the chat that drew it, else its project's
+//! newest chat.
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use gpui::{AnyElement, Context, Div, EventEmitter, FontWeight, ObjectFit, RenderImage, SharedString, Window, div, img, prelude::*, px, rgb};
+use gpui_component::scroll::ScrollableElement as _;
+use serde_json::{Value, json};
+
+use crate::icons::icon;
+use crate::link::{Link, Refused};
+use crate::notes::day;
+use crate::theme::*;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    Video,
+    Clip,
+    Design,
+}
+
+/// A design's tile was pressed: the shell opens it beside this chat.
+pub struct Opened {
+    pub design: i64,
+    pub session: String,
+}
+
+impl EventEmitter<Opened> for Library {}
+
+/// The longest side a design's picture is asked at: twice a tile's plate, for a sharp screen.
+const PICTURE_SIDE: u32 = 576;
+/// A tile's plate: how wide it is for its height.
+const PLATE: f32 = 288. / 162.;
+
+/// One thing made.
+#[derive(Debug, PartialEq)]
+struct Made {
+    kind: Kind,
+    id: i64,
+    title: String,
+    /// The project it was made in: a clip's is its VOD's.
+    project: Option<i64>,
+    /// A frame of it.
+    poster: Option<PathBuf>,
+    seconds: f64,
+    /// When it last changed.
+    at: String,
+    /// The file a player opens.
+    file: Option<PathBuf>,
+    /// Where it stands, when that is worth a word: "Not rendered", "Not posted".
+    stands: Option<&'static str>,
+    /// A design's layers, the revision it stands at, and the chat that drew it.
+    layers: i64,
+    rev: i64,
+    session: Option<String>,
+}
+
+pub struct Library {
+    link: Arc<Link>,
+    projects: Vec<(i64, String)>,
+    made: Vec<Made>,
+    /// Every chat's project and session, newest first, and the projects where designs are
+    /// drawn (the Design plugin is on): what a design's tile opens beside.
+    chats: Vec<(i64, String)>,
+    draws: Vec<i64>,
+    /// Each design's picture and the revision it is of; none where the engine drew nothing.
+    drawn: HashMap<i64, (i64, Option<Arc<RenderImage>>)>,
+    picturing: bool,
+    /// Only this kind, and only this project.
+    kind: Option<Kind>,
+    project: Option<i64>,
+    menu: bool,
+    error: Option<String>,
+    read_once: bool,
+    reading: bool,
+    stale: bool,
+}
+
+/// "0:41".
+fn length(seconds: f64) -> String {
+    let whole = seconds.round().max(0.) as u64;
+    match whole / 3600 {
+        0 => format!("{}:{:02}", whole / 60, whole % 60),
+        hours => format!("{hours}:{:02}:{:02}", whole % 3600 / 60, whole % 60),
+    }
+}
+
+fn path(value: &Value) -> Option<PathBuf> {
+    value.as_str().filter(|path| !path.is_empty()).map(PathBuf::from)
+}
+
+/// A video as `video.list` gives it.
+fn video(video: &Value) -> Option<Made> {
+    let render = &video["last_render"];
+    let file = (render["state"] == "done").then(|| path(&render["path"])).flatten();
+    Some(Made {
+        kind: Kind::Video, id: video["id"].as_i64()?, title: video["title"].as_str()?.to_string(), project: video["project_id"].as_i64(), poster: path(&video["poster"]),
+        seconds: video["duration_frames"].as_f64().unwrap_or_default() / video["fps"].as_f64().filter(|fps| *fps > 0.).unwrap_or(30.),
+        at: video["updated_at"].as_str()?.to_string(), stands: file.is_none().then_some("Not rendered"), file, layers: 0, rev: 0, session: None,
+    })
+}
+
+/// A design as `design.list` gives it, once something is drawn in it.
+fn design(design: &Value) -> Option<Made> {
+    let layers = design["nodes"].as_i64()? - design["pages"].as_i64()?;
+    (layers > 0).then_some(Made {
+        kind: Kind::Design, id: design["id"].as_i64()?, title: design["title"].as_str()?.to_string(), project: design["project_id"].as_i64(), poster: None, seconds: 0.,
+        at: design["updated_at"].as_str()?.to_string(), file: None, stands: None, layers, rev: design["rev"].as_i64()?, session: design["session"].as_str().map(str::to_string),
+    })
+}
+
+/// A design's first artboard as the engine draws it, at a tile's size. Read at once: the
+/// engine keeps a picture's file for a while only. A screen taller than it is wide (a
+/// phone's) is cut to its top at the plate's shape, where it can be read; a wider one is whole.
+fn poster(link: &Link, id: i64) -> Option<Arc<RenderImage>> {
+    let first = link.call("design.find", json!({"design_id": id, "kind": ["frame"]})).ok().and_then(|found| found["ids"].as_array()?.first()?.as_str().map(str::to_string));
+    let mut ask = json!({"design_id": id, "scale": 2, "max_side": PICTURE_SIDE, "boxes_limit": 0});
+    if let Some(first) = first {
+        ask["nodes"] = json!([first]);
+    }
+    let drawn = link.call("design.render", ask).ok()?;
+    let mut pixels = image::load_from_memory(&std::fs::read(drawn["png"]["path"].as_str()?).ok()?).ok()?.into_rgba8();
+    let (w, h) = pixels.dimensions();
+    if w < h {
+        pixels = image::imageops::crop_imm(&pixels, 0, 0, w, ((w as f32 / PLATE) as u32).clamp(1, h)).to_image();
+    }
+    // The painter takes blue first.
+    pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+}
+
+/// A clip as `clips.clip.list` gives it, when it has a file: one still being found or drawn is
+/// not made yet. `vods` are each VOD's id and project.
+fn clip(clip: &Value, vods: &[(i64, i64)]) -> Option<Made> {
+    let file = path(&clip["file"])?;
+    let stands = match clip["state"].as_str()? {
+        "posted" => "Posted",
+        "scheduled" => "Scheduled",
+        "posting" => "Posting",
+        "rejected" => return None,
+        _ => "Not posted",
+    };
+    Some(Made {
+        kind: Kind::Clip, id: clip["id"].as_i64()?, title: clip["title"].as_str()?.to_string(), poster: path(&clip["poster"]),
+        project: clip["vod_id"].as_i64().and_then(|vod| vods.iter().find(|(id, _)| *id == vod)).map(|(_, project)| *project),
+        seconds: clip["length_s"].as_f64().unwrap_or_default(), at: clip["updated_at"].as_str()?.to_string(), file: Some(file), stands: Some(stands), layers: 0, rev: 0, session: None,
+    })
+}
+
+impl Library {
+    pub fn new(link: Arc<Link>, projects: Vec<(i64, String)>, chats: Vec<(i64, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut library = Library { link, projects, made: Vec::new(), chats, draws: Vec::new(), drawn: HashMap::new(), picturing: false, kind: None, project: None, menu: false, error: None, read_once: false, reading: false, stale: false };
+        library.read(window, cx);
+        library
+    }
+
+    /// The engine said a design, a video or a clip changed, or a plugin was switched.
+    pub fn told(&mut self, cx: &mut Context<Self>) {
+        self.stale = true;
+        cx.notify();
+    }
+
+    fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reading {
+            return;
+        }
+        (self.reading, self.stale) = (true, false);
+        let (link, projects) = (self.link.clone(), self.projects.iter().map(|project| project.0).collect::<Vec<_>>());
+        cx.spawn_in(window, async move |this, cx| {
+            let got: Result<(Vec<Made>, Vec<i64>), Refused> = cx.background_executor().spawn(async move {
+                let mut made = Vec::new();
+                for project in projects {
+                    made.extend(link.call("video.list", json!({"project_id": project}))?["videos"].as_array().into_iter().flatten().filter_map(video));
+                    made.extend(link.call("design.list", json!({"project_id": project}))?["designs"].as_array().into_iter().flatten().filter_map(design));
+                }
+                let draws = link.call("plugin.list", json!({})).ok().and_then(|listed| {
+                    let design = listed["plugins"].as_array()?.iter().find(|plugin| plugin["id"] == "design")?;
+                    Some(design["enabled_in"].as_array()?.iter().filter_map(Value::as_i64).collect())
+                }).unwrap_or_default();
+                // Clips are a plugin: where it is off the engine refuses, and there are none.
+                if let (Ok(clips), Ok(vods)) = (link.call("clips.clip.list", json!({})), link.call("clips.vod.list", json!({}))) {
+                    let vods: Vec<(i64, i64)> = vods["vods"].as_array().into_iter().flatten().filter_map(|vod| Some((vod["id"].as_i64()?, vod["project_id"].as_i64()?))).collect();
+                    made.extend(clips["clips"].as_array().into_iter().flatten().filter_map(|made| clip(made, &vods)));
+                }
+                made.sort_by(|a, b| b.at.cmp(&a.at));
+                Ok((made, draws))
+            }).await;
+            this.update_in(cx, |library, window, cx| {
+                (library.reading, library.read_once) = (false, true);
+                match got {
+                    Ok((made, draws)) => {
+                        (library.made, library.draws, library.error) = (made, draws, None);
+                        let made = &library.made;
+                        let gone: Vec<i64> = library.drawn.keys().copied().filter(|id| !made.iter().any(|made| made.kind == Kind::Design && made.id == *id)).collect();
+                        for id in gone {
+                            if let Some((_, Some(picture))) = library.drawn.remove(&id) {
+                                let _ = window.drop_image(picture);
+                            }
+                        }
+                        library.picture(window, cx);
+                    }
+                    Err(refused) => library.error = Some(refused.words()),
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// Asks the engine for the picture of each design that has none of its revision, one at a
+    /// time and off the window's thread. A design it draws nothing of is not asked again
+    /// until it changes.
+    fn picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted: Vec<(i64, i64)> = self.made.iter().filter(|made| made.kind == Kind::Design && self.drawn.get(&made.id).is_none_or(|(rev, _)| *rev != made.rev)).map(|made| (made.id, made.rev)).collect();
+        if self.picturing || wanted.is_empty() {
+            return;
+        }
+        self.picturing = true;
+        let link = self.link.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (began, count) = (std::time::Instant::now(), wanted.len());
+            for (id, rev) in wanted {
+                let link = link.clone();
+                let picture = cx.background_executor().spawn(async move { poster(&link, id) }).await;
+                let here = this.update_in(cx, |library, window, cx| {
+                    // The picture of a revision that is gone stays until the next one is drawn,
+                    // and its texture goes when it is replaced.
+                    match library.drawn.get_mut(&id) {
+                        Some(drawn) if picture.is_none() => drawn.0 = rev,
+                        _ => {
+                            if let Some((_, Some(old))) = library.drawn.insert(id, (rev, picture)) {
+                                let _ = window.drop_image(old);
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+                if here.is_err() {
+                    return;
+                }
+            }
+            // With `V5_TIMES` set: how long the tiles took to get their pictures.
+            if std::env::var_os("V5_TIMES").is_some() {
+                eprintln!("library {count} pictures {:.0} ms", began.elapsed().as_secs_f64() * 1000.);
+            }
+            this.update_in(cx, |library, window, cx| {
+                library.picturing = false;
+                // What changed while these were drawn.
+                library.picture(window, cx);
+            }).ok();
+        }).detach();
+    }
+
+    /// The page is left: the pictures' textures go with it, and their memory back to the system.
+    pub fn leave(&mut self, window: &mut Window) {
+        for (_, (_, picture)) in self.drawn.drain() {
+            if let Some(picture) = picture {
+                let _ = window.drop_image(picture);
+            }
+        }
+        crate::design::give_back();
+    }
+
+    /// The chat a design opens beside: the one that drew it, else its project's newest. None
+    /// where the project draws no designs or has no chat.
+    fn beside(&self, made: &Made) -> Option<String> {
+        let project = made.project.filter(|project| made.kind == Kind::Design && self.draws.contains(project))?;
+        let of = |session: &String| self.chats.iter().any(|chat| chat.0 == project && &chat.1 == session);
+        made.session.clone().filter(of).or_else(|| self.chats.iter().find(|chat| chat.0 == project).map(|chat| chat.1.clone()))
+    }
+
+    /// Opens a file in the machine's own player, off the window's thread.
+    fn open(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+        self.error = None;
+        cx.spawn(async move |this, cx| {
+            let opened = cx.background_executor().spawn(async move {
+                use std::process::{Command, Stdio};
+                Command::new("xdg-open").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success())
+            }).await;
+            if !opened {
+                this.update(cx, |library, cx| {
+                    library.error = Some("Nothing on this machine opened it.".into());
+                    cx.notify();
+                }).ok();
+            }
+        }).detach();
+        cx.notify();
+    }
+
+    fn shown(&self) -> impl Iterator<Item = &Made> {
+        self.made.iter().filter(|made| self.kind.is_none_or(|kind| kind == made.kind) && self.project.is_none_or(|project| made.project == Some(project)))
+    }
+
+    /// The filters: a kind, and a project.
+    fn filters(&self, cx: &mut Context<Self>) -> Div {
+        let mut kinds = div().p(px(3.)).rounded(px(10.)).bg(rgb(CARD)).flex().items_center().gap(px(2.));
+        for (at, (name, kind)) in [("All", None), ("Designs", Some(Kind::Design)), ("Videos", Some(Kind::Video)), ("Clips", Some(Kind::Clip))].into_iter().enumerate() {
+            let on = kind == self.kind;
+            kinds = kinds.child(div().id(("kind", at)).h(px(28.)).px(px(12.)).flex().items_center().rounded(px(7.)).text_size(px(13.)).cursor_pointer()
+                .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+                .text_color(rgb(if on { INK } else { INK2 })).when(on, |seg| seg.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).when(!on, |seg| seg.hover(|s| s.text_color(rgb(INK))))
+                .child(name)
+                .on_click(cx.listener(move |library, _, _, cx| {
+                    library.kind = kind;
+                    cx.notify();
+                })));
+        }
+        let chosen = self.project.and_then(|id| self.projects.iter().find(|project| project.0 == id)).map_or("All projects".to_string(), |project| project.1.clone());
+        let menu = self.menu.then(|| {
+            let mut card = div().occlude().mt(px(6.)).min_w(px(170.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+                .on_mouse_down_out(cx.listener(|library, _, _, cx| {
+                    library.menu = false;
+                    cx.notify();
+                }));
+            let choices = std::iter::once((None, "All projects".to_string())).chain(self.projects.iter().map(|project| (Some(project.0), project.1.clone())));
+            for (at, (id, name)) in choices.enumerate() {
+                let on = id == self.project;
+                card = card.child(div().id(("of", at)).h(px(30.)).px(px(10.)).flex().items_center().gap(px(8.)).rounded(px(8.)).text_size(px(13.)).cursor_pointer()
+                    .text_color(rgb(if on { INK } else { INK2 })).hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK)))
+                    .child(div().flex_1().child(SharedString::from(name))).children(on.then(|| icon("check", 13, INK2)))
+                    .on_click(cx.listener(move |library, _, _, cx| {
+                        (library.project, library.menu) = (id, false);
+                        cx.notify();
+                    })));
+            }
+            crate::theme::dropped("projects", card)
+        });
+        let projects = div().flex_none()
+            .child(div().id("projects").h(px(30.)).px(px(10.)).flex().items_center().gap(px(7.)).rounded(px(8.)).text_size(px(13.)).text_color(rgb(INK2)).cursor_pointer()
+                .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK)))
+                .child(icon("folder", 14, INK3)).child(SharedString::from(chosen)).child(icon("chevron-down", 13, INK3))
+                .on_click(cx.listener(|library, _, _, cx| {
+                    library.menu = !library.menu;
+                    cx.notify();
+                })))
+            .children(menu);
+        div().flex().items_center().gap(px(12.)).child(kinds).children((self.projects.len() > 1).then_some(projects))
+    }
+
+    fn tile(&self, at: usize, made: &Made, cx: &mut Context<Self>) -> AnyElement {
+        let plays = made.file.is_some();
+        let picture = self.drawn.get(&made.id).filter(|_| made.kind == Kind::Design).and_then(|drawn| drawn.1.clone());
+        let bare = made.poster.is_none() && picture.is_none() && !plays;
+        let plate = div().w_full().h(px(162.)).relative().flex().items_center().justify_center().overflow_hidden().rounded(px(10.)).bg(rgb(CARD)).border_1().border_color(edge())
+            .children(made.poster.clone().map(|poster| img(poster).size_full().object_fit(ObjectFit::Contain)))
+            .children(picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Contain).rounded(px(9.))))
+            // No frame of it was ever drawn: the plate says what it is.
+            .children(bare.then(|| icon(if made.kind == Kind::Design { "pen-tool" } else { "film" }, 20, 0x4A4A4A)))
+            .children(plays.then(|| div().absolute().inset_0().flex().items_center().justify_center()
+                .child(div().size(px(34.)).flex().items_center().justify_center().rounded_full().bg(gpui::rgba(0x070707CC)).child(icon("play", 14, INK)))));
+        let what = match made.kind {
+            Kind::Video => format!("Video, {}", length(made.seconds)),
+            Kind::Clip => format!("Clip, {}", length(made.seconds)),
+            Kind::Design => format!("Design, {} {}", made.layers, if made.layers == 1 { "layer" } else { "layers" }),
+        };
+        let place = made.project.and_then(|id| self.projects.iter().find(|project| project.0 == id)).map(|project| project.1.clone());
+        // A design opens beside a chat of its project: with none to open beside, the tile says why.
+        let shut = (made.kind == Kind::Design && self.read_once && self.beside(made).is_none()).then_some(made.project).flatten();
+        let after = match (made.stands, place, shut) {
+            (Some(stands), ..) => stands.to_string(),
+            (None, Some(place), Some(project)) if self.draws.contains(&project) => format!("No chat in {place} yet"),
+            (None, Some(place), Some(_)) => format!("Design is off in {place}"),
+            (None, Some(place), None) => format!("{place}, {}", day(&made.at)),
+            (None, None, _) => day(&made.at),
+        };
+        let tile = div().id(("made", at)).w(px(288.)).flex_none().flex().flex_col().gap(px(8.)).rounded(px(10.))
+            .child(plate)
+            .child(div().px(px(2.)).flex().flex_col().gap(px(4.))
+                .child(div().w_full().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).child(SharedString::from(made.title.clone())))
+                .child(div().w_full().flex().items_center().gap(px(8.)).text_size(px(12.))
+                    .child(div().flex_none().text_color(rgb(INK2)).child(SharedString::from(what)))
+                    .child(div().min_w_0().truncate().text_color(rgb(INK3)).child(SharedString::from(after)))));
+        let tile = tile.border_2().border_color(clear());
+        let pressed = |tile: gpui::Stateful<Div>| tile.cursor_pointer().tab_index(0).focus_visible(ring_in).hover(|s| s.opacity(0.85));
+        match (made.file.clone(), self.beside(made)) {
+            (Some(file), _) => pressed(tile).on_click(cx.listener(move |library, _, _, cx| library.open(file.clone(), cx))).into_any_element(),
+            (None, Some(session)) => {
+                let design = made.id;
+                pressed(tile).on_click(cx.listener(move |_, _, _, cx| cx.emit(Opened { design, session: session.clone() }))).into_any_element()
+            }
+            (None, None) => tile.into_any_element(),
+        }
+    }
+}
+
+impl Render for Library {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.stale {
+            self.read(window, cx);
+        }
+        let mut grid = div().w_full().flex().flex_wrap().gap(px(18.));
+        let mut any = false;
+        for (at, made) in self.shown().enumerate() {
+            any = true;
+            grid = grid.child(self.tile(at, made, cx));
+        }
+        // Nothing made is said in the words of what was asked for.
+        let none = (!any && self.read_once && self.error.is_none()).then(|| {
+            let what = match self.kind {
+                None => "designs, videos or clips",
+                Some(Kind::Design) => "designs",
+                Some(Kind::Video) => "videos",
+                Some(Kind::Clip) => "clips",
+            };
+            let place = self.project.and_then(|id| self.projects.iter().find(|project| project.0 == id)).map(|project| format!(" in {}", project.1)).unwrap_or_default();
+            div().text_size(px(13.)).text_color(rgb(INK3)).child(SharedString::from(format!("No {what}{place} yet.")))
+        });
+        div().id("library").size_full().overflow_y_scrollbar()
+            .child(div().w_full().px(px(36.)).py(px(24.)).flex().flex_col().gap(px(22.))
+                .child(div().w_full().flex().items_center()
+                    .child(div().flex_1().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Library"))
+                    .child(self.filters(cx)))
+                .children(self.error.clone().map(|error| div().text_size(px(12.5)).text_color(rgb(HELD)).child(SharedString::from(error))))
+                .children(none)
+                .child(grid))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_length_reads_as_a_clock() {
+        assert_eq!(length(41.2), "0:41");
+        assert_eq!(length(125.), "2:05");
+        assert_eq!(length(3725.), "1:02:05");
+    }
+
+    #[test]
+    fn a_video_opens_only_what_was_rendered() {
+        let made = video(&json!({"id": 3, "project_id": 1, "title": "Release reel", "fps": 30.0, "duration_frames": 1230, "poster": "/v/posters/3.png",
+            "updated_at": "2026-10-30T10:00:00Z", "last_render": {"id": 9, "state": "done", "path": "/v/out/reel.mp4"}})).unwrap();
+        assert_eq!((made.seconds, made.file.as_deref(), made.stands), (41., Some(std::path::Path::new("/v/out/reel.mp4")), None));
+        // A render that failed, or none: nothing to open, and the tile says so.
+        for render in [json!(null), json!({"id": 9, "state": "failed", "path": null})] {
+            let made = video(&json!({"id": 3, "project_id": 1, "title": "Reel", "fps": 30.0, "duration_frames": 300, "updated_at": "2026-10-30T10:00:00Z", "last_render": render})).unwrap();
+            assert_eq!((made.file, made.stands), (None, Some("Not rendered")));
+        }
+    }
+
+    #[test]
+    fn a_clip_is_in_the_library_once_it_has_a_file() {
+        let clip_of = |state: &str, file: Value| clip(&json!({"id": 5, "vod_id": 2, "title": "He had ONE health left", "state": state, "file": file, "length_s": 38.4, "updated_at": "2026-12-01T10:00:00Z"}), &[(2, 7)]);
+        assert!(clip_of("draft", json!(null)).is_none());
+        assert!(clip_of("rejected", json!("/c/5/clip.mp4")).is_none());
+        assert_eq!(clip_of("ready", json!("/c/5/clip.mp4")).unwrap().stands, Some("Not posted"));
+        let posted = clip_of("posted", json!("/c/5/clip.mp4")).unwrap();
+        assert_eq!((posted.stands, posted.project), (Some("Posted"), Some(7)));
+    }
+
+    #[test]
+    fn a_design_is_in_the_library_once_something_is_drawn_in_it() {
+        let design_of = |nodes: i64| design(&json!({"id": 4, "project_id": 1, "session": "calm-otter", "title": "Login", "rev": 6, "pages": 1, "nodes": nodes, "updated_at": "2026-12-16T10:00:00Z"}));
+        assert!(design_of(1).is_none());
+        let made = design_of(32).unwrap();
+        assert_eq!((made.layers, made.rev, made.session.as_deref(), made.file), (31, 6, Some("calm-otter"), None));
+    }
+}

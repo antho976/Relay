@@ -599,6 +599,10 @@ pub struct Session {
     pub task_id: Option<Id>,
     pub module_id: Option<Id>,
     pub pair_with: Option<String>,
+    /// A shell only: the session it was opened beside. It starts in that session's folder and is
+    /// closed with it (a chat's terminal).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
     pub bus_writes: bool,
     pub allow_ui: bool,
     /// Claude runs on an API key instead of the signed-in account, through the key proxy, which
@@ -795,6 +799,10 @@ pub struct Plugin {
     pub id: String,
     pub name: String,
     pub version: String,
+    /// The folder its texts are read from live (the `plugins.dir` setting); absent when they are
+    /// the ones built into Relay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     pub category: String,
     pub summary: String,
     pub description: String,

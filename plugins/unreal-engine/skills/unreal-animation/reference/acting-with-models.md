@@ -35,6 +35,9 @@ The model was taught short descriptions of one person doing one thing. Write lik
 | "Then he stops." | doesn't stand alone | "A person walking slowly comes to a stop." |
 | "A guard listens attentively." | no body in it | "A person stands with the weight on one leg, listening, and nods once." |
 | "A person talks." | gives the average of all talking | "An angry person explains something, jabbing one hand downward." |
+| "A person listens calmly." for 8 s | calm is read as still: 43% of the joints stood, one stop of 3.5 s [tested] | parts of 4 to 5 s with one small act each: "nods slowly and smiles a little", "leans back a little, tired" |
+
+Target for calm people, from the take a person liked: about 25% still, never for more than 1 s. [tested]
 
 ## Long performances
 
@@ -88,6 +91,13 @@ Takes are cheap machine time. A correction takes an hour and kills. So make more
 | Playing backwards to close a loop | gravity runs backwards: hands fall up |
 | Averaging takes | two lively takes make one dead one |
 | Smoothing the whole clip | smooth only the 10 frames around a snap |
+
+**The model doesn't know what he wears.** It acts with a slim, bare body. In a coat, our best talking take had hands and sleeves up to 14 cm inside the cloth, while the old stiff clip was clean. [tested] So:
+1. Measure it for every take before you choose: pose the real clothes and the real hands, and take the depth of each hand and forearm point behind the nearest cloth.
+2. Don't swap the take a person liked for a cleaner one. Ours was cleaner and was called bad.
+3. Find one other resting place for each arm (a turn at the shoulder and the elbow) that clears the cloth, and let it in only while the hand rests, only as far as that moment needs. The gesture itself stays. Hand speed against the raw take then correlated 0.99.
+4. The same turn held through the whole clip threw his hands above his shoulders at the gesture. Swinging the arm out frame by frame took 60 degrees and looked held.
+5. 1 to 2 cm of contact is cloth being pressed. Don't chase it to zero.
 
 Order: choose, move, cut, contacts, then fingers and layers. Measure after each step against the raw take. The step after which `still_%` jumps is the guilty one.
 

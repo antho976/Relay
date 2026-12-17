@@ -87,19 +87,22 @@ pub fn register(e: &mut Engine) {
         steps.insert("import".into(), if imports > 0 { "done" } else if projects > 0 { "skipped" } else { "todo" }.into());
         Ok(FirstRunOut { needed: workspaces == 0 || projects == 0, steps })
     });
-    e.register_unlocked::<ResourcesGet>(|ctx, _| {
+    e.register_unlocked::<ResourcesGet>(|ctx, p| {
         // Answer from the disk cache so the walk is nobody's wait (D144), then re-measure on a
         // worker. The fresh numbers arrive as the same `resource.sample` event the panel already
         // listens to. /proc and the scopes are read with the store released.
         let rows = ctx.read(resource_rows)?;
         let snapshot = resource_snapshot(rows, ctx.engine(), false)?;
-        ctx.after_commit(|engine| {
+        let disk = p.disk != Some(false);
+        ctx.after_commit(move |engine| {
             std::thread::Builder::new()
                 .name("resource-disk".into())
                 .spawn(move || {
                     crate::background_priority();
                     crate::machine::refresh_gpu();
-                    refresh_disk_cache(&engine)
+                    if disk {
+                        refresh_disk_cache(&engine)
+                    }
                 })
                 .ok();
         });

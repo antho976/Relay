@@ -7,6 +7,21 @@ description: Game UI in Unreal Engine 5.9 with UMG, CommonUI, Slate and MVVM. Us
 
 Load this before you choose how a screen is drawn, before you write widget code, and before you report UI work as done. Tags such as [source] are defined in `reference/sources.md`.
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_screenshot,mcp__unreal__ue_blueprint_info,mcp__unreal__ue_search_assets,mcp__unreal__ue_python,mcp__unreal__ue_console`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_screenshot` | a picture from any place in the level |
+| `ue_blueprint_info` | read a Blueprint's variables, functions and graphs; `compile: true` checks it |
+| `ue_search_assets` | find assets by name, class or folder |
+| `ue_python` | run Python in the editor: create, change and save assets |
+| `ue_console` | one console command or variable |
+
+For widget trees and view models the engine has agent tools of its own, in a running editor: `reference/toolsets.md`.
+
 ## Which page to read when
 
 | If you are about to... | Read |

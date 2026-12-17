@@ -1,0 +1,361 @@
+//! The Files tab: the chat's folder as a tree, and files opened from it to read. Read only: an
+//! agent changes files, a person reads them here. A folder is listed when it is first opened
+//! and a file is read when it is first shown; closing a file drops its text.
+use crate::changes::file_row;
+use crate::icons::icon;
+use crate::kinds;
+use crate::link::{Link, Refused};
+use crate::theme::*;
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Task, UniformListScrollHandle, Window, div, prelude::*, px, relative, rgb, uniform_list};
+use gpui_component::input::{Editor, EditorState};
+use relay_bus::ops::chat::ChatView;
+use relay_bus::types::{Entry, EntryKind};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Files kept open at once; the one opened longest ago makes room.
+const OPEN: usize = 8;
+/// The most of a file that is read.
+const MOST: u64 = 2 * 1024 * 1024;
+
+struct Row {
+    depth: usize,
+    path: String,
+    name: SharedString,
+    folder: bool,
+    badge: Option<String>,
+}
+
+struct Opened {
+    path: String,
+    text: Option<Entity<EditorState>>,
+    /// Why there is no text to show, or that only its start is shown.
+    note: Option<SharedString>,
+}
+
+pub struct Files {
+    link: Arc<Link>,
+    project: i64,
+    worktree: Option<String>,
+    title: SharedString,
+    branch: SharedString,
+    /// Each folder listed so far, by its path; the root is "".
+    listed: HashMap<String, Vec<Entry>>,
+    open: HashSet<String>,
+    rows: Vec<Row>,
+    scroll: UniformListScrollHandle,
+    files: Vec<Opened>,
+    at: usize,
+    error: Option<String>,
+    stale: bool,
+    soon: Option<Task<()>>,
+}
+
+/// The name the highlighter knows a file's language by.
+fn language(path: &str) -> &'static str {
+    match path.rsplit('/').next().unwrap_or(path).rsplit_once('.').map_or("", |(_, ending)| ending) {
+        "rs" => "rust",
+        "py" | "pyi" => "python",
+        "toml" | "lock" => "toml",
+        "json" | "jsonl" => "json",
+        "kt" | "kts" => "kotlin",
+        "ts" | "mts" | "cts" => "typescript",
+        "tsx" => "tsx",
+        "js" | "jsx" | "mjs" | "cjs" => "javascript",
+        "sh" | "bash" | "zsh" => "bash",
+        "md" | "mdx" => "markdown",
+        "yaml" | "yml" => "yaml",
+        "css" | "scss" => "css",
+        "html" | "htm" => "html",
+        "c" | "h" => "c",
+        "cc" | "cpp" | "cxx" | "hpp" => "cpp",
+        _ => "text",
+    }
+}
+
+fn size(bytes: u64) -> String {
+    match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{:.0} KB", bytes as f64 / 1024.),
+        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.),
+    }
+}
+
+impl Files {
+    pub fn new(link: Arc<Link>, chat: &ChatView, project: &str, cx: &mut Context<Self>) -> Self {
+        let mut files = Files {
+            link, project: chat.project_id, worktree: Some(chat.worktree.clone()).filter(|root| !root.is_empty()),
+            title: project.to_string().into(), branch: chat.branch.clone().into(),
+            listed: HashMap::new(), open: HashSet::new(), rows: Vec::new(), scroll: UniformListScrollHandle::new(), files: Vec::new(), at: 0,
+            error: None, stale: false, soon: None,
+        };
+        files.list(vec![String::new()], cx);
+        files
+    }
+
+    fn place(&self) -> Value {
+        match &self.worktree {
+            Some(root) => json!({"project_id": self.project, "worktree": root}),
+            None => json!({"project_id": self.project}),
+        }
+    }
+
+    /// Lists folders, each one level deep.
+    fn list(&mut self, folders: Vec<String>, cx: &mut Context<Self>) {
+        let (link, place) = (self.link.clone(), self.place());
+        cx.spawn(async move |this, cx| {
+            let got: Vec<(String, Result<Value, Refused>)> = cx.background_executor().spawn(async move {
+                folders.into_iter().map(|folder| {
+                    let mut ask = place.clone();
+                    ask["depth"] = json!(1);
+                    if !folder.is_empty() {
+                        ask["path"] = json!(folder);
+                    }
+                    let got = link.call("file.tree", ask);
+                    (folder, got)
+                }).collect()
+            }).await;
+            this.update(cx, |files, cx| {
+                for (folder, got) in got {
+                    match got.map(|mut out| serde_json::from_value::<Vec<Entry>>(out["entries"].take()).unwrap_or_default()) {
+                        Ok(mut entries) => {
+                            // Folders first, then names as a person sorts them.
+                            entries.sort_by_cached_key(|entry| (entry.kind != EntryKind::Dir, entry.name.to_lowercase()));
+                            files.listed.insert(folder, entries);
+                            files.error = None;
+                        }
+                        // A folder that is gone closes; anything else is said.
+                        Err(_) if !folder.is_empty() => {
+                            files.listed.remove(&folder);
+                            files.open.remove(&folder);
+                        }
+                        Err(refused) => files.error = Some(refused.words()),
+                    }
+                }
+                files.lay();
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// The tree as the rows in view: every listed folder that is open, in order.
+    fn lay(&mut self) {
+        fn walk(files: &Files, folder: &str, depth: usize, rows: &mut Vec<Row>) {
+            for entry in files.listed.get(folder).into_iter().flatten() {
+                let is_folder = entry.kind == EntryKind::Dir;
+                rows.push(Row { depth, path: entry.path.clone(), name: entry.name.clone().into(), folder: is_folder, badge: entry.badge.clone() });
+                if is_folder && files.open.contains(&entry.path) {
+                    walk(files, &entry.path, depth + 1, rows);
+                }
+            }
+        }
+        let mut rows = Vec::new();
+        walk(self, "", 0, &mut rows);
+        self.rows = rows;
+    }
+
+    /// Something changed in the folder: a moment after this is next drawn, the open folders
+    /// are listed again and the file in view is read again.
+    pub fn changed(&mut self, cx: &mut Context<Self>) {
+        self.stale = true;
+        cx.notify();
+    }
+
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.stale && self.soon.is_none() {
+            self.soon = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(400)).await;
+                this.update_in(cx, |files, window, cx| {
+                    files.soon = None;
+                    files.stale = false;
+                    let mut folders: Vec<String> = files.open.iter().filter(|folder| files.listed.contains_key(*folder)).cloned().collect();
+                    folders.push(String::new());
+                    files.list(folders, cx);
+                    if let Some(path) = files.files.get(files.at).map(|file| file.path.clone()) {
+                        files.read(path, window, cx);
+                    }
+                }).ok();
+            }));
+        }
+    }
+
+    fn fold(&mut self, folder: String, cx: &mut Context<Self>) {
+        if !self.open.remove(&folder) {
+            self.open.insert(folder.clone());
+            if !self.listed.contains_key(&folder) {
+                self.list(vec![folder], cx);
+            }
+        }
+        self.lay();
+        cx.notify();
+    }
+
+    /// Shows a file: the one already open, or a new one read from the folder.
+    pub fn show(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(at) = self.files.iter().position(|file| file.path == path) {
+            self.at = at;
+        } else {
+            if self.files.len() >= OPEN {
+                self.files.remove(0);
+            }
+            self.files.push(Opened { path: path.clone(), text: None, note: None });
+            self.at = self.files.len() - 1;
+            self.read(path, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn read(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let (link, mut ask) = (self.link.clone(), self.place());
+        ask["path"] = json!(path);
+        ask["max_bytes"] = json!(MOST);
+        cx.spawn_in(window, async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("file.read", ask) }).await;
+            this.update_in(cx, |files, window, cx| {
+                let Some(file) = files.files.iter_mut().find(|file| file.path == path) else { return };
+                match got {
+                    Ok(out) => {
+                        let (bytes, cut) = (out["size"].as_u64().unwrap_or(0), out["truncated"].as_bool().unwrap_or(false));
+                        match out["text"].as_str() {
+                            Some(text) => {
+                                file.note = cut.then(|| format!("Its first {} of {}.", size(MOST), size(bytes)).into());
+                                match &file.text {
+                                    // Read again after a change: the same view, new words.
+                                    Some(shown) if shown.read(cx).value() != text => shown.update(cx, |shown, cx| shown.set_value(text.to_string(), window, cx)),
+                                    Some(_) => {}
+                                    None => {
+                                        let text = text.to_string();
+                                        file.text = Some(cx.new(|cx| EditorState::new(window, cx).language(language(&path)).line_number(true).soft_wrap(false).default_value(text)));
+                                    }
+                                }
+                            }
+                            None => {
+                                file.text = None;
+                                file.note = Some(format!("Not text: {}, {}.", out["mime"].as_str().unwrap_or("a file"), size(bytes)).into());
+                            }
+                        }
+                    }
+                    Err(refused) => (file.text, file.note) = (None, Some(refused.message.into())),
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    fn close(&mut self, at: usize, cx: &mut Context<Self>) {
+        if at < self.files.len() {
+            self.files.remove(at);
+            self.at = self.at.min(self.files.len().saturating_sub(1));
+            if at < self.at {
+                self.at -= 1;
+            }
+        }
+        cx.notify();
+    }
+
+    fn rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let shown = self.files.get(self.at).map(|file| file.path.clone());
+        range.filter_map(|at| {
+            let row = self.rows.get(at)?;
+            let (path, indent) = (row.path.clone(), 8. + 14. * row.depth as f32);
+            Some(if row.folder {
+                let open = self.open.contains(&row.path);
+                div().id(("folder", at)).w_full().h(px(26.)).pl(px(indent)).pr(px(8.)).flex().items_center().gap(px(6.)).rounded(px(6.)).cursor_pointer()
+                    .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+                    .text_size(px(13.)).text_color(rgb(if row.badge.is_some() { 0xE0C28A } else { 0xCFCFCF })).hover(|s| s.bg(rgb(HOVER)))
+                    .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12, INK3))
+                    .child(div().flex_1().min_w_0().truncate().child(row.name.clone()))
+                    .children(row.badge.is_some().then(|| div().size(px(5.)).flex_none().rounded_full().bg(rgb(WAIT))))
+                    .on_click(cx.listener(move |files, _, _, cx| files.fold(path.clone(), cx)))
+                    .into_any_element()
+            } else {
+                let badge = row.badge.as_deref().map(|badge| match badge {
+                    "A" => ("A", LIVE),
+                    "?" => ("U", LIVE),
+                    "D" => ("D", HELD),
+                    other => (if other == "M" { "M" } else { "R" }, WAIT),
+                });
+                file_row(("file", at), &row.path, shown.as_ref() == Some(&row.path), indent + 18.)
+                    .children(badge.map(|(letter, color)| div().w(px(10.)).flex_none().font_family(MONO).text_size(px(11.)).text_color(rgb(color)).child(letter)))
+                    .on_click(cx.listener(move |files, _, window, cx| files.show(path.clone(), window, cx)))
+                    .into_any_element()
+            })
+        }).collect()
+    }
+
+    /// The files open, as keys to switch between and close.
+    fn opened(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut strip = div().id("opened").w_full().h(px(36.)).flex_none().flex().items_center().gap(px(2.)).px(px(6.)).border_b_1().border_color(edge()).overflow_x_hidden();
+        for (at, file) in self.files.iter().enumerate() {
+            let on = at == self.at;
+            let (glyph, color) = kinds::of(&file.path);
+            let name = file.path.rsplit('/').next().unwrap_or(&file.path).to_string();
+            strip = strip.child(div().id(("opened", at)).h(px(26.)).pl(px(8.)).pr(px(4.)).flex().flex_none().items_center().gap(px(6.)).rounded(px(6.)).cursor_pointer()
+                .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+                .text_size(px(12.5)).text_color(rgb(if on { INK } else { INK2 }))
+                .when(on, |key| key.bg(rgb(SELECTED)))
+                .when(!on, |key| key.hover(|s| s.text_color(rgb(INK))))
+                .child(icon(glyph, 14, color))
+                .child(SharedString::from(name))
+                .child(div().id(("close", at)).size(px(18.)).flex().flex_none().items_center().justify_center().rounded(px(5.)).hover(|s| s.bg(rgb(HOVER)))
+                    .child(icon("x", 11, INK3))
+                    .on_click(cx.listener(move |files, _, _, cx| {
+                        cx.stop_propagation();
+                        files.close(at, cx);
+                    })))
+                .on_click(cx.listener(move |files, _, _, cx| {
+                    files.at = at;
+                    cx.notify();
+                })));
+        }
+        strip
+    }
+
+    /// The file in view: where it is, and its lines.
+    fn file(&self, cx: &mut Context<Self>) -> Div {
+        let pane = div().flex_1().min_w_0().h_full().flex().flex_col().border_l_1().border_color(edge());
+        let Some(file) = self.files.get(self.at) else {
+            return pane.child(div().p(px(16.)).text_size(px(12.5)).text_color(rgb(INK3)).child("Pick a file to read it."));
+        };
+        let mut crumbs = div().w_full().h(px(28.)).flex_none().flex().items_center().gap(px(6.)).px(px(14.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).overflow_hidden();
+        let parts: Vec<&str> = file.path.split('/').collect();
+        for (nth, part) in parts.iter().enumerate() {
+            let last = nth + 1 == parts.len();
+            crumbs = crumbs.child(div().flex_none().when(last, |part| part.text_color(rgb(INK2))).child(SharedString::from(part.to_string())))
+                .children((!last).then(|| icon("chevron-right", 10, 0x5E5E5E)));
+        }
+        pane.child(self.opened(cx)).child(crumbs)
+            .children(file.note.clone().map(|note| div().px(px(14.)).py(px(4.)).text_size(px(12.)).text_color(rgb(INK3)).child(note)))
+            .child(div().flex_1().min_h_0().w_full().children(file.text.as_ref().map(|text| Editor::new(text).readonly(true).appearance(false).bordered(false).h(relative(1.)))))
+    }
+}
+
+impl Render for Files {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.refresh(window, cx);
+        let tree = uniform_list("tree", self.rows.len(), cx.processor(|files: &mut Files, range: Range<usize>, _, cx| files.rows(range, cx)))
+            .track_scroll(&self.scroll).flex_1().min_h_0().w_full().px(px(8.));
+        div().size_full().flex().border_t_1().border_color(edge())
+            .child(div().w(relative(0.36)).min_w(px(180.)).max_w(px(300.)).h_full().flex_none().flex().flex_col()
+                .child(div().w_full().h(px(36.)).flex_none().flex().items_center().gap(px(8.)).px(px(16.))
+                    .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(self.title.clone()))
+                    .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(self.branch.clone())))
+                .children(self.error.clone().map(|error| div().px(px(16.)).py(px(4.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error))))
+                .child(tree))
+            .child(self.file(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_coloured_by_its_ending_and_sized_as_a_person_reads_it() {
+        assert_eq!((language("src/main.rs"), language("a/b.test.tsx"), language("Makefile"), language("x.d/notes")), ("rust", "tsx", "text", "text"));
+        assert_eq!((size(512), size(2048), size(3 * 1024 * 1024 / 2)), ("512 B".to_string(), "2 KB".to_string(), "1.5 MB".to_string()));
+    }
+}

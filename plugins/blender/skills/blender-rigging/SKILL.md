@@ -17,6 +17,8 @@ armature, weight or constraint code. For Rigify characters that ship to Unreal, 
 Hard rule: **never report a rig or skin as done until `blender_rig_check` has no problems and you
 have looked at `blender_render` images of the mesh in rest pose and in extreme poses.**
 
+Claude shows only the names of these tools until they are loaded. Load them in one go with ToolSearch: `select:mcp__blender__blender_info,mcp__blender__blender_python,mcp__blender__blender_render,mcp__blender__blender_rig_check,mcp__blender__blender_anim_inspect,mcp__blender__blender_export,mcp__blender__blender_to_unreal`.
+
 ## 1. Decide first: which skeleton
 
 | Situation | Do this |

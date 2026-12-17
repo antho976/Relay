@@ -16,7 +16,7 @@ For layers made in code, for judging takes and for placing gestures on speech. M
   Head, chest and hips start almost **together** (within 50 ms). What separates them is speed: the head gets ahead by 9 degrees in a slow turn, 21 in a fast one. So don't type "the chest follows 300 ms later". Let all start, and let the head be faster. The feet are late: a turn with the feet moving at once looks like a turntable.
 - **Finish one after the other.** Hips settle first, then chest, upper arm, forearm, hand, fingers. Two to four frames between neighbours is the usual rule of animators [practice]; we found no study behind it. Heavy things trail longer.
 - **Settle.** A part that stops dead looks mechanical. It goes 2 to 5% past its goal and comes back within 4 to 8 frames. [judgement]
-- **Getting ready.** A fast move starts with a small one the other way, 3 to 8 frames. For a slow everyday move it is only the weight that shifts. Big wind-ups belong in cartoons. [judgement]
+- **Getting ready.** A fast everyday move starts with a small one the other way, 3 to 8 frames. For a slow one it is only the weight that shifts. An enemy's blow is different: the player has to read it, so the wind-up is long on purpose (`blows-and-giants.md`). [judgement]
 - **Arcs.** Hands go along curves. A straight line between two points is the sign of blended or typed poses.
 - **Standing still** is slow sway plus, now and then, a change of the standing leg. We could not confirm one number for how often. Let it come from a long take. Measured on clips: hips wander 0.3 cm (a calm recorded idle) to 3 cm (a restless one). [tested]
 
@@ -79,7 +79,8 @@ Text-to-motion models leave the fingers at rest. That is half of what a viewer l
 - Left and right hand: different poses.
 - Keep a library of about ten poses (rest, loose fist, fist, pointing, flat on a table, holding a spoon, holding a cup, pistol grip, gripping an edge, spread in fear). Blend to them in 4 to 8 frames, and let the fingers **start closing before** the hand arrives and finish after.
 - While the hand rests, let one finger move now and then by 3 to 8 degrees. One, not all. [judgement]
-- A hand on a table is flattened by it. Put the palm down with IK and open the fingers until the tips touch.
+- **A resting hand lies on its heel.** Lower a hand until the first finger touches and you get a spider on its tips. Put the heel down first, the wrist joint 3 to 3.5 cm above the wood. Then the fingers: close together, bent a little more from the index to the little finger. No two hands on the table alike, and a small change every 6 to 10 s. After that the same people looked relaxed. [tested]
+- **Every finger against every thing on the table, in every frame, by machine.** A person saw the hand go through a glass, we had not. `ue_film` does it in the running game (`through`). [tested]
 - If it must be seen up close and won't work: put a thing in the hand, put the hand on an edge, in a pocket, behind someone, or cut.
 
 ## By kind of shot

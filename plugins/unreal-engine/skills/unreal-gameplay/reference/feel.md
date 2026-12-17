@@ -110,6 +110,8 @@ Everything on the frame of the press, in this order of importance:
 
 Last round: make the mechanism louder over the last two. System Shock gives the last bullet more damage [practice]. Do that only together with a sound for it.
 
+For a game that lives on its guns: recoil as a pattern, weak spots and numbers over heads in `builds-and-loot.md` 6.
+
 Hit reactions: one clip each for head, chest, left, right, leg. A leg hit slows him to about half for 2 s. Blend the hit in over 0.05 s, out over 0.2 s. If clips are missing, push the spine bone with physics for 0.2 s: a cheap answer beats none.
 
 **Every reaction needs a time without the next** (1 to 1.5 s), or a fast weapon holds him forever.

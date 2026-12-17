@@ -376,14 +376,14 @@ fn overlay_live_output(ctx: &Ctx, sessions: &mut [Session]) {
 
 /// Claims name worktree-relative paths, like every other path on the bus, spelled as
 /// `overlap.flag` spells them so the two always meet (RA-387).
-fn claim_path(raw: &str) -> Result<String, BusError> {
+pub(super) fn claim_path(raw: &str) -> Result<String, BusError> {
     crate::handlers::overlap::normalize_relative(raw).ok_or_else(|| BusError::invalid(
         "session.claim_path",
         format!("{raw:?} must be worktree-relative and contain no .."),
     ))
 }
 
-fn emit_session(ctx: &mut Ctx, s: &Session) {
+pub(super) fn emit_session(ctx: &mut Ctx, s: &Session) {
     ctx.set_project(s.project_id);
     ctx.set_session(s.id);
     ctx.emit(
@@ -762,6 +762,17 @@ fn retire_session(ctx: &mut Ctx, s: &Session) -> Result<(), BusError> {
         params![ctx.now, s.name],
     ).bus()?;
     ctx.tx().execute("DELETE FROM session_scrollback WHERE session_id=?1", [s.id]).bus()?;
+    // A shell opened beside it (a chat's terminal) goes with it: its folder may be gone next.
+    let beside: Vec<Id> = {
+        let mut stmt = ctx.tx().prepare_cached("SELECT id FROM sessions WHERE beside = ?1 AND state != 'closed' AND id != ?2").bus()?;
+        let ids = stmt.query_map(params![s.name, s.id], |row| row.get(0)).bus()?.collect::<Result<_, _>>().bus()?;
+        ids
+    };
+    for id in beside {
+        if let Some(shell) = sessions::by_id(ctx.tx(), id)? {
+            retire_session(ctx, &shell.session)?;
+        }
+    }
     release_claims(ctx, s)?;
     let expired = ctx.tx().execute(
         "UPDATE holds SET state = 'expired', resolved_at = ?1, resolved_by = 'system'
@@ -806,10 +817,12 @@ struct LaunchPlan {
     brief_skills: String,
     write_roots: Vec<PathBuf>,
     initial_scrollback: Vec<u8>,
+    /// For an agent started as a chat: what it is told in place of the role's text and the brief.
+    told: Option<String>,
 }
 
 /// A launch whose external work is done: only the PTY and the row update remain.
-struct PreparedLaunch {
+pub(crate) struct PreparedLaunch {
     session_id: Id,
     name: String,
     /// The state and epoch the row had when it was read. A launch whose row moved on meanwhile
@@ -824,7 +837,7 @@ struct PreparedLaunch {
     spec: SpawnSpec,
 }
 
-fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, git: &str) -> Result<LaunchPlan, BusError> {
+fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, git: &str, chat: bool) -> Result<LaunchPlan, BusError> {
     let cmd = crate::providers::executable(conn, row.session.provider)?;
     let relay_bin = crate::hooks::relay_bin();
     let project = crate::handlers::workspace::get_project(conn, row.session.project_id)?;
@@ -844,11 +857,31 @@ fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, 
     // no assignment is exactly the one that most needs to know who its peers are (D101).
     let brief = crate::awareness::brief(conn, &row.session.name, Some(engine), git)?;
     let cfg = crate::guardrail::config(conn, Some(row.session.project_id))?;
-    let write_roots = crate::guardrail::write_roots(&cfg, &cwd).into_iter().filter(|root| root != &cwd).collect();
+    let write_roots: Vec<PathBuf> = crate::guardrail::write_roots(&cfg, &cwd).into_iter().filter(|root| root != &cwd).collect();
     let initial_scrollback = initial_scrollback(conn, engine, &row, kind)?;
+    let told = if chat {
+        let kept = crate::chat::with_db(engine, |db| db.kept(row.session.id)).ok().flatten();
+        let plugins = crate::plugins::brief_section(conn, row.session.project_id).bus()?;
+        let tmp = crate::paths::chat_tmp_root();
+        Some(crate::told::text(&crate::told::Told {
+            none: super::workspace::is_home(engine, conn, row.session.project_id),
+            title: kept.map(|kept| kept.title).filter(|title| !title.trim().is_empty()).unwrap_or_else(|| row.session.name.clone()),
+            folder: row.session.worktree.clone(), branch: row.session.branch.clone(), base: project.base_branch.clone(),
+            peers: crate::awareness::peers(conn, row.session.project_id, Some(&row.session.name), Some(engine))?
+                // A chat nobody has written in yet works on nothing.
+                .into_iter().filter(|peer| peer.state != SessionState::Created).map(|peer| (peer.session, peer.intent, peer.claimed)).collect(),
+            // The temporary folders are named by what they are for, not by where they are.
+            writes: write_roots.iter().filter(|root| **root != tmp && **root != std::env::temp_dir()).map(|root| root.display().to_string()).collect(),
+            refused: cfg.denied_commands.clone(),
+            plugins: if crate::plugins::enabled_ids(conn, row.session.project_id).bus()?.is_empty() { String::new() } else { plugins },
+            rules: super::rule::told(conn, row.session.project_id)?,
+        }))
+    } else {
+        None
+    };
     Ok(LaunchPlan {
         row, kind, cmd, project_path: PathBuf::from(&project.path), relay_bin, plugin_servers, skills,
-        brief_compact: brief.compact, brief_skills: brief.parts.skills, write_roots, initial_scrollback,
+        brief_compact: brief.compact, brief_skills: brief.parts.skills, write_roots, initial_scrollback, told,
     })
 }
 
@@ -889,8 +922,8 @@ fn shell_env_remove(inherited: impl Iterator<Item = std::ffi::OsString>) -> Vec<
     names
 }
 
-/// A shell's launch: the person's login shell in the project's folder, or their home when the
-/// folder is gone. No hooks, brief, token or Relay variables: there is no agent to tell anything.
+/// A shell's launch: the person's login shell in the project's folder (or that of the session it
+/// was opened beside), or their home when the folder is gone. No hooks, brief, token or Relay variables: there is no agent to tell anything.
 fn shell_launch(row: Row_, kind: LaunchKind, cmd: PathBuf, project_path: &str, initial_scrollback: Vec<u8>) -> PreparedLaunch {
     let cwd = Some(PathBuf::from(project_path)).filter(|path| path.is_dir())
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_dir()))
@@ -921,7 +954,7 @@ fn shell_launch(row: Row_, kind: LaunchKind, cmd: PathBuf, project_path: &str, i
 /// The external half of a launch: git hooks, provider adapters, skill folders, the brief and
 /// role files. All of it is idempotent, so a launch refused afterwards leaves nothing wrong.
 fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, BusError> {
-    let LaunchPlan { row, kind, cmd, project_path, relay_bin, plugin_servers, skills, brief_compact, brief_skills, write_roots, initial_scrollback } = plan;
+    let LaunchPlan { row, kind, cmd, project_path, relay_bin, plugin_servers, skills, brief_compact, brief_skills, write_roots, initial_scrollback, told } = plan;
     let instance = engine.instance;
     let cwd = PathBuf::from(&row.session.worktree);
     if !cwd.is_dir() {
@@ -950,7 +983,8 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
     let writes = crate::hooks::writes();
     crate::hooks::install_git(&project_path, &cwd, &row.session.name, instance, &relay_bin).bus()?;
     if row.session.provider == Provider::Claude {
-        crate::hooks::install_claude(&cwd, instance, &relay_bin).bus()?;
+        // A chat's hook keeps a held call waiting for the person; a terminal's blocks at once.
+        crate::hooks::install_claude_for(&cwd, instance, &relay_bin, if told.is_some() { crate::hooks::HOLD_WAIT_S } else { 0 }).bus()?;
         crate::hooks::add_claude_mcp_servers(&cwd, &plugin_servers).bus()?;
         // The key itself is the key proxy's (docs/KEY-PROXY.md); without its pass token, or with
         // the proxy down, Claude could only fail. A loopback connect answers at once either way,
@@ -1003,11 +1037,18 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
         &brief_skills,
         "session.brief_write_failed",
     )?;
-    let instructions = format!(
+    // A chat is told v5's few lines (`told.rs`); a terminal's agent the role's text and the brief.
+    let chat_tmp = told.is_some().then(|| engine.chat_tmp().join(&row.session.name));
+    let instructions = told.unwrap_or_else(|| format!(
         "{}\n\n{}",
         crate::providers::role_instructions(row.session.role, row.session.provider),
         brief_compact,
-    );
+    ));
+    if let Some(tmp) = &chat_tmp {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(tmp)
+            .map_err(|error| BusError::unavailable("session.tmp", format!("cannot prepare {}: {error}", tmp.display())))?;
+    }
     write_session_file(
         &cwd,
         &role_path,
@@ -1044,6 +1085,15 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
             &write_roots,
         ),
     };
+    // A chat asks the person before a call its settings do not allow. Relay's own tools are
+    // not theirs to wave through one by one: the engine decides each of them as it always did.
+    if let Some(settings) = chat_tmp.as_ref().and_then(|_| args.iter().position(|arg| arg == "--settings")).and_then(|at| args.get_mut(at + 1)) {
+        if let Ok(mut parsed) = serde_json::from_str::<Value>(settings) {
+            let allow = parsed["permissions"]["allow"].as_array().cloned().unwrap_or_default();
+            parsed["permissions"]["allow"] = allow.into_iter().chain([json!("mcp__relay")]).collect();
+            *settings = parsed.to_string();
+        }
+    }
     if row.session.provider == Provider::Codex {
         args.extend([
             "--config".into(),
@@ -1066,10 +1116,32 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
             args.extend(["--add-dir".into(), root.display().to_string()]);
         }
     }
+    // A chat on a model of this PC (`chat::local`): Claude Code with a small model's own prompt
+    // and tools, in a folder of Relay's own, speaking to the money and gym ops as a thread's
+    // agent does. Nothing of the session reaches it: it reads no file and runs no command.
+    let local = chat_tmp.as_ref().and_then(|_| crate::chat::local::model_of(&row.session).zip(crate::chat::local::launching(engine, row.session.id)));
+    if let (Some((model, port)), Some(tmp)) = (local, &chat_tmp) {
+        let folder = crate::threads::agent_dir(engine);
+        fs::create_dir_all(&folder).map_err(|error| BusError::unavailable("session.spawn_failed", format!("cannot prepare {}: {error}", folder.display())))?;
+        let spec = SpawnSpec {
+            cmd: cmd.display().to_string(),
+            args: crate::chat::local::args(engine, &row.session, model),
+            env: [("TMPDIR".to_string(), tmp.display().to_string())].into_iter().chain(crate::chat::local::env(port, model)).collect(),
+            env_remove: ["ANTHROPIC_API_KEY", "RELAY_SESSION", "RELAY_TOKEN", "RELAY_PROJECT", "RELAY_PROJECT_ID", "RELAY_WORKTREE", "RELAY_BRIEF"].map(String::from).to_vec(),
+            cwd: folder, cols: 120, rows: 40, epoch: row.epoch + 1, initial_scrollback,
+        };
+        return Ok(PreparedLaunch { session_id: row.session.id, name: row.session.name.clone(), expect: row.session.state, epoch: row.epoch, kind, launch_prompt: None, clear: false, spec });
+    }
+    // A chat's temporary files are its own folder's, on disk, and its Relay tools the few a chat
+    // works with (`relay mcp`, the chat style): both reach what the agent starts.
+    let chat_env = chat_tmp.iter().flat_map(|tmp| [
+        ("TMPDIR".to_string(), tmp.display().to_string()), ("RELAY_MCP_STYLE".to_string(), "chat".to_string()),
+        ("RELAY_HOLD_WAIT".to_string(), crate::hooks::HOLD_WAIT_S.to_string()),
+    ]);
     let spec = SpawnSpec {
         cmd: cmd.display().to_string(),
         args,
-        env: vec![
+        env: chat_env.chain([
             ("RELAY_SESSION".into(), row.session.name.clone()),
             ("RELAY_TOKEN".into(), row.token.clone()),
             ("RELAY_INSTANCE".into(), instance.as_str().to_string()),
@@ -1082,7 +1154,7 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
                 engine.store.path().display().to_string(),
             ),
             ("RELAY_SHARED".into(), shared.display().to_string()),
-        ],
+        ]).collect(),
         // Claude takes a key from these before anything else, and its tools inherit them: one
         // exported where Relay started would reach every agent's shell and override the
         // session's own choice between the subscription and the key proxy.
@@ -1130,6 +1202,18 @@ fn stage_launch(
     check: impl FnOnce(&Row_) -> Result<(), BusError>,
     adjust: impl FnOnce(&mut Row_),
 ) -> Result<PreparedLaunch, BusError> {
+    stage_launch_as(ctx, session, kind, check, adjust, false)
+}
+
+/// [`stage_launch`], for an agent that runs in a terminal or, with `chat`, as a chat.
+fn stage_launch_as(
+    ctx: &crate::engine::Unlocked,
+    session: &str,
+    kind: LaunchKind,
+    check: impl FnOnce(&Row_) -> Result<(), BusError>,
+    adjust: impl FnOnce(&mut Row_),
+    chat: bool,
+) -> Result<PreparedLaunch, BusError> {
     let engine = ctx.engine();
     if ctx.read(|conn| sessions::by_name(conn, session))?.session.provider == Provider::Shell {
         let (row, project_path, cmd, initial) = ctx.read(|conn| {
@@ -1139,7 +1223,13 @@ fn stage_launch(
             let project = crate::handlers::workspace::get_project(conn, row.session.project_id)?;
             let cmd = crate::providers::executable(conn, Provider::Shell)?;
             let initial = initial_scrollback(conn, engine, &row, kind)?;
-            Ok((row, project.path, cmd, initial))
+            // Opened beside a session, it starts where that session works.
+            let folder = match row.session.beside.as_deref() {
+                Some(beside) => sessions::by_name(conn, beside).ok().map(|beside| beside.session.worktree)
+                    .filter(|folder| Path::new(folder).is_dir()).unwrap_or(project.path),
+                None => project.path,
+            };
+            Ok((row, folder, cmd, initial))
         })?;
         return Ok(shell_launch(row, kind, cmd, &project_path, initial));
     }
@@ -1148,7 +1238,7 @@ fn stage_launch(
         let mut row = sessions::by_name(conn, session)?;
         check(&row)?;
         adjust(&mut row);
-        plan_launch(conn, engine, row, kind, &git)
+        plan_launch(conn, engine, row, kind, &git, chat)
     })?;
     prepare_launch(engine, plan)
 }
@@ -1157,16 +1247,7 @@ fn stage_launch(
 /// everything slow already happened in [`prepare_launch`].
 fn finish_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, BusError> {
     let PreparedLaunch { session_id: sid, name, expect, epoch: seen_epoch, kind, launch_prompt, clear, spec } = prepared;
-    let current = sessions::by_id(ctx.tx(), sid)?
-        .ok_or_else(|| BusError::not_found("session.not_found", format!("no session {name}")))?;
-    if current.session.state != expect || current.epoch != seen_epoch {
-        let state = sessions::state_str(current.session.state);
-        return Err(if sessions::is_live(current.session.state) {
-            BusError::conflict("session.already_spawned", format!("session {name} is {state}"))
-        } else {
-            BusError::conflict("session.state", format!("session {name} became {state} while it was launching"))
-        });
-    }
+    let current = launch_row(ctx, sid, &name, expect, seen_epoch)?;
     if let Some(launch_prompt) = launch_prompt {
         ctx.tx().execute(
             "UPDATE sessions SET launch_prompt=?1,updated_at=?2 WHERE id=?3",
@@ -1188,44 +1269,12 @@ fn finish_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, Bus
     let req_id = ctx.req_id;
     let pty = Pty::spawn(spec, move |code| {
         let Some(engine) = engine.and_then(|weak| weak.upgrade()) else { return };
-        let exited = engine.system_write(
-            "session.spawn.completed", Some(req_id), Some(project_id), Some(sid), json!({ "exit_code": code }),
-            |tx, now| {
-                let mut events = Vec::new();
-                let changed = tx.execute(
-                    "UPDATE sessions SET state='exited',exit_code=?1,pid=NULL,updated_at=?2
-                     WHERE id=?3 AND epoch=?4 AND state IN ('spawning','running','idle','blocked')",
-                    params![code, now, sid, epoch as i64],
-                ).map_err(crate::engine::internal)?;
-                if changed > 0 {
-                    if let Some(row) = sessions::by_id(tx, sid)? {
-                        if row.session.role == Role::Builder {
-                          if let Some(task_id) = row.session.task_id {
-                            let changed = exit_fails_task(tx, &row.session, task_id, now).map_err(crate::engine::internal)?;
-                            if changed > 0 {
-                                events.push(("task.changed".into(), json!({"task_id":task_id,"state":"failed"})));
-                            }
-                          }
-                        }
-                        events.push(("session.changed".into(), serde_json::to_value(&row.session).unwrap_or(Value::Null)));
-                    }
-                }
-                Ok((changed > 0, events))
-            },
-        );
-        if exited.unwrap_or(false) {
-            crate::handlers::device_lease::release_session(&engine, sid);
-            crate::handlers::machine::session_exited(&engine, sid);
-        }
+        child_exited(&engine, req_id, project_id, sid, epoch, code);
     }).map_err(|error| match error.downcast_ref::<crate::pty::CwdMissing>() {
         Some(gone) => BusError::conflict("session.worktree_missing", gone.to_string()),
         None => BusError::unavailable("session.spawn_failed", error.to_string()),
     })?;
-    ctx.tx().execute(
-        "UPDATE sessions SET state='running',pid=?1,epoch=?2,spawned_at=COALESCE(spawned_at,?3),
-         exit_code=NULL,restore_reason=NULL,done_pending_stop=NULL,updated_at=?3 WHERE id=?4",
-        params![pty.pid() as i64, epoch as i64, ctx.now, sid],
-    ).bus()?;
+    record_launch(ctx, sid, pty.pid(), epoch)?;
     // Into the agents' slice, where gaming mode can cap it and everything it starts. Not the
     // person's own shell: what they run in it is theirs, gaming or not.
     if !is_shell(&current.session) {
@@ -1263,6 +1312,99 @@ fn finish_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, Bus
             });
         }
     }
+    emit_session(ctx, &updated.session);
+    Ok(updated.session)
+}
+
+/// The row of a launch about to start its agent, refused when it moved on since the launch was
+/// prepared (closed, parked, launched by a concurrent request) rather than started twice.
+fn launch_row(ctx: &Ctx, sid: Id, name: &str, expect: SessionState, seen_epoch: u64) -> Result<Row_, BusError> {
+    let current = sessions::by_id(ctx.tx(), sid)?
+        .ok_or_else(|| BusError::not_found("session.not_found", format!("no session {name}")))?;
+    if current.session.state != expect || current.epoch != seen_epoch {
+        let state = sessions::state_str(current.session.state);
+        return Err(if sessions::is_live(current.session.state) {
+            BusError::conflict("session.already_spawned", format!("session {name} is {state}"))
+        } else {
+            BusError::conflict("session.state", format!("session {name} became {state} while it was launching"))
+        });
+    }
+    Ok(current)
+}
+
+/// A session's agent started as `pid`, in a terminal or as a chat's stream: its row says so.
+fn record_launch(ctx: &Ctx, sid: Id, pid: u32, epoch: u64) -> Result<(), BusError> {
+    ctx.tx().execute(
+        "UPDATE sessions SET state='running',pid=?1,epoch=?2,spawned_at=COALESCE(spawned_at,?3),
+         exit_code=NULL,restore_reason=NULL,done_pending_stop=NULL,updated_at=?3 WHERE id=?4",
+        params![pid as i64, epoch as i64, ctx.now, sid],
+    ).bus()?;
+    Ok(())
+}
+
+/// A session's agent left by itself, a terminal's or a chat's: its row reads `exited`, a
+/// builder's task fails unless it was done, and what it held on the machine is released. Nothing
+/// when the row already moved on (parked, closed, launched again).
+pub(crate) fn child_exited(engine: &Arc<Engine>, req_id: uuid::Uuid, project_id: Id, sid: Id, epoch: u64, code: Option<i32>) {
+    let exited = engine.system_write(
+        "session.spawn.completed", Some(req_id), Some(project_id), Some(sid), json!({ "exit_code": code }),
+        |tx, now| {
+            let mut events = Vec::new();
+            let changed = tx.execute(
+                "UPDATE sessions SET state='exited',exit_code=?1,pid=NULL,updated_at=?2
+                 WHERE id=?3 AND epoch=?4 AND state IN ('spawning','running','idle','blocked')",
+                params![code, now, sid, epoch as i64],
+            ).map_err(crate::engine::internal)?;
+            if changed > 0 {
+                if let Some(row) = sessions::by_id(tx, sid)? {
+                    if row.session.role == Role::Builder {
+                      if let Some(task_id) = row.session.task_id {
+                        let changed = exit_fails_task(tx, &row.session, task_id, now).map_err(crate::engine::internal)?;
+                        if changed > 0 {
+                            events.push(("task.changed".into(), json!({"task_id":task_id,"state":"failed"})));
+                        }
+                      }
+                    }
+                    events.push(("session.changed".into(), serde_json::to_value(&row.session).unwrap_or(Value::Null)));
+                }
+            }
+            Ok((changed > 0, events))
+        },
+    );
+    if exited.unwrap_or(false) {
+        crate::handlers::device_lease::release_session(engine, sid);
+        crate::handlers::machine::session_exited(engine, sid);
+    }
+}
+
+/// [`stage_launch`] for a session about to run as a chat (`chat.write`): fresh when it never
+/// ran, else resumed by the conversation it had, in a terminal or as a chat.
+pub(crate) fn stage_chat_launch(ctx: &crate::engine::Unlocked, session: &str) -> Result<PreparedLaunch, BusError> {
+    let fresh = {
+        let session = ctx.read(|conn| sessions::by_name(conn, session))?.session;
+        session.spawned_at.is_none() && session.provider_ref.is_none()
+    };
+    stage_launch_as(ctx, session, if fresh { LaunchKind::Fresh } else { LaunchKind::Resume }, |row| match row.session.state {
+        SessionState::Created | SessionState::Restorable | SessionState::Exited | SessionState::Parked => Ok(()),
+        state => Err(BusError::conflict(
+            "session.state",
+            format!("session {} is {} and Relay holds no agent for it", row.session.name, sessions::state_str(state)),
+        ).with_hint("park it (session.park) and write again")),
+    }, |_| {}, true)
+}
+
+/// The locked half of a chat's launch: [`finish_launch`] with the agent started as a stream
+/// (`crate::chat::spawn`) in place of a PTY. No opening line is typed: the person's first
+/// message is what it starts on.
+pub(crate) fn finish_chat_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Result<Session, BusError> {
+    let PreparedLaunch { session_id: sid, name, expect, epoch: seen_epoch, spec, .. } = prepared;
+    let current = launch_row(ctx, sid, &name, expect, seen_epoch)?;
+    let epoch = spec.epoch;
+    let engine = ctx.engine().arc().ok_or_else(|| BusError::unavailable("session.spawn_failed", "the engine is stopping"))?;
+    let pid = crate::chat::spawn(&engine, &current.session, spec, ctx.req_id)?;
+    record_launch(ctx, sid, pid, epoch)?;
+    crate::gaming::adopt(pid, &name);
+    let updated = sessions::by_id(ctx.tx(), sid)?.ok_or_else(|| BusError::internal("session vanished"))?;
     emit_session(ctx, &updated.session);
     Ok(updated.session)
 }
@@ -1371,6 +1513,15 @@ fn validate_create(conn: &Connection, p: &CreateIn) -> Result<relay_bus::types::
     if p.provider == Provider::Shell {
         validate_shell(p)?;
     }
+    if let Some(name) = p.beside.as_deref() {
+        if p.provider != Provider::Shell {
+            return Err(BusError::invalid("session.beside", "only a shell is opened beside a session"));
+        }
+        let beside = sessions::by_name(conn, name)?.session;
+        if is_shell(&beside) || beside.project_id != project.id {
+            return Err(BusError::invalid("session.beside", format!("a shell is opened beside an agent of its own project, and {name} is not one")));
+        }
+    }
     crate::providers::validate_options(p.provider, p.model.as_deref(), p.effort.as_deref())?;
     check_task_module(conn, project.id, p.task_id, p.module_id)?;
     Ok(project)
@@ -1426,13 +1577,13 @@ fn finish_create(ctx: &mut Ctx, p: &CreateIn, prepared: &mut PreparedCreate) -> 
     }
     ctx.tx().execute(
         "INSERT INTO sessions(name, project_id, provider, role, model, effort, branch, worktree, task_id, module_id, pair_with,
-                              bus_writes, allow_ui, state, token, epoch, created_at, updated_at, launch_prompt, use_api_key)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'created', ?14, 0, ?15, ?15, ?16, ?17)",
+                              bus_writes, allow_ui, state, token, epoch, created_at, updated_at, launch_prompt, use_api_key, beside)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'created', ?14, 0, ?15, ?15, ?16, ?17, ?18)",
         params![name, project.id, sessions::provider_str(p.provider), sessions::role_str(p.role.unwrap_or(relay_bus::types::Role::Builder)),
                 p.model, p.effort, branch, worktree_path, p.task_id, p.module_id, p.pair_with,
                 p.bus_writes.unwrap_or(false) as i64, p.allow_ui.unwrap_or(false) as i64, token, ctx.now,
                 p.prompt.as_deref().filter(|prompt| !prompt.trim().is_empty()),
-                (p.use_api_key.unwrap_or(false) && p.provider == relay_bus::types::Provider::Claude) as i64],
+                (p.use_api_key.unwrap_or(false) && p.provider == relay_bus::types::Provider::Claude) as i64, p.beside],
     ).bus()?;
     let id = ctx.tx().last_insert_rowid();
     if let Some(pair) = &pair {
@@ -1504,6 +1655,9 @@ pub fn register(e: &mut Engine) {
         // store mutex: existing sessions must remain responsive.
         let repo = PathBuf::from(&prepared.project.path);
         let requested = p.worktree.as_deref().or(pair_worktree.as_deref()).unwrap_or(prepared.default_checkout);
+        // Chats with no folder share Relay's own: a worktree of it would hold nothing.
+        let home = ctx.read(|conn| Ok(super::workspace::is_home(ctx.engine(), conn, prepared.project.id)))?;
+        let requested = if home { "primary" } else { requested };
         let (worktree_path, branch) = match requested {
             "primary" => {
                 let all = worktree::list_with_dirty(&repo, false).bus()?;
@@ -1610,6 +1764,9 @@ pub fn register(e: &mut Engine) {
         if let Some(prompt) = &p.prompt {
             prepared.launch_prompt = Some((!prompt.trim().is_empty()).then(|| prompt.clone()));
         }
+        if let (Some(cols), Some(rows)) = (p.cols, p.rows) {
+            (prepared.spec.cols, prepared.spec.rows) = (cols.clamp(2, 1000), rows.clamp(2, 500));
+        }
         Ok(prepared)
     }, |ctx: &mut Ctx, _p, prepared| finish_launch(ctx, prepared));
 
@@ -1669,19 +1826,24 @@ pub fn register(e: &mut Engine) {
         if !sessions::is_live(row.session.state) {
             return Err(BusError::conflict("session.state", format!("session {} is {}; only live sessions park", row.session.name, sessions::state_str(row.session.state))));
         }
-        let pty = ctx.engine().take_pty(row.session.id)
-            .ok_or_else(|| BusError::conflict("session.not_spawned", format!("session {} has no PTY", row.session.name)))?;
+        // An agent run as a chat is closed with it (`take_pty`), and has no screen to keep.
+        let chat = crate::chat::is_live(ctx.engine(), row.session.id);
+        let Some(pty) = ctx.engine().take_pty(row.session.id) else {
+            return if chat { Ok((row.session.id, None)) }
+                else { Err(BusError::conflict("session.not_spawned", format!("session {} has no PTY", row.session.name))) };
+        };
         pty.silence_exit();
         pty.kill(Duration::from_secs(3));
-        let (text, epoch, seq) = pty.scrollback(None);
-        Ok((row.session.id, text, epoch, seq))
-    }, |ctx: &mut Ctx, p, (id, text, epoch, seq): (Id, String, u64, u64)| {
+        Ok((row.session.id, Some(pty.scrollback(None))))
+    }, |ctx: &mut Ctx, p, (id, screen): (Id, Option<(String, u64, u64)>)| {
         let row = sessions::by_id(ctx.tx(), id)?
             .ok_or_else(|| BusError::not_found("session.not_found", format!("no session {}", p.session)))?;
         if !sessions::is_live(row.session.state) {
             return Err(BusError::conflict("session.state", format!("session {} became {} while it was parking", row.session.name, sessions::state_str(row.session.state))));
         }
-        sessions::save_scrollback(ctx.tx(), id, &text, epoch, seq, &ctx.now)?;
+        if let Some((text, epoch, seq)) = screen {
+            sessions::save_scrollback(ctx.tx(), id, &text, epoch, seq, &ctx.now)?;
+        }
         ctx.tx().execute(
             "UPDATE sessions SET state='parked',pid=NULL,restore_reason=NULL,updated_at=?1 WHERE id=?2",
             params![ctx.now, id],
@@ -1806,6 +1968,10 @@ pub fn register(e: &mut Engine) {
                 ))
             }
         };
+        // Chats with no folder share nothing but Relay's own folder: none works beside another.
+        if super::workspace::is_home(ctx.engine(), ctx.tx(), project_id) {
+            return Ok(PeersOut { peers: Vec::new() });
+        }
         Ok(PeersOut {
             peers: crate::awareness::peers(
                 ctx.tx(),
@@ -2019,9 +2185,9 @@ pub fn register(e: &mut Engine) {
         let mut collisions = Vec::new();
         for path in &paths {
             let mut stmt = ctx.tx().prepare_cached(
-                "SELECT session, symbol, created_at FROM claims
-                 WHERE project_id=?1 AND path=?2 AND session_id!=?3
-                   AND (symbol='' OR ?4='' OR symbol=?4) ORDER BY session",
+                "SELECT c.session, c.symbol, c.created_at, s.state FROM claims c JOIN sessions s ON s.id=c.session_id
+                 WHERE c.project_id=?1 AND c.path=?2 AND c.session_id!=?3
+                   AND (c.symbol='' OR ?4='' OR c.symbol=?4) ORDER BY c.session",
             ).bus()?;
             let held = stmt.query_map(params![own.project_id, path, session_id, symbol], |row| {
                 Ok(Collision {
@@ -2029,19 +2195,24 @@ pub fn register(e: &mut Engine) {
                     symbol: row.get("symbol")?,
                     session: row.get("session")?,
                     since: row.get("created_at")?,
+                    state: sessions::parse_state(&row.get::<_, String>("state")?),
                 })
             }).bus()?.collect::<rusqlite::Result<Vec<_>>>().bus()?;
             collisions.extend(held);
         }
-        if p.exclusive.unwrap_or(false) && !collisions.is_empty() {
+        // A session that is not running changes nothing until it is resumed, which may be never:
+        // its claim is kept and told, and whoever takes the file now is not made to wait for it.
+        let working: Vec<&Collision> = collisions.iter()
+            .filter(|c| matches!(c.state, SessionState::Created | SessionState::Spawning | SessionState::Running | SessionState::Idle | SessionState::Blocked)).collect();
+        if let (true, Some(first)) = (p.exclusive.unwrap_or(false), working.first()) {
             return Err(BusError::conflict(
                 "session.claim_held",
                 format!(
                     "{} already claimed by {}",
-                    collisions[0].path,
-                    collisions.iter().map(|c| c.session.as_str()).collect::<Vec<_>>().join(", "),
+                    first.path,
+                    working.iter().map(|c| c.session.as_str()).collect::<Vec<_>>().join(", "),
                 ),
-            ).with_details(serde_json::to_value(&collisions).bus()?)
+            ).with_details(serde_json::to_value(&working).bus()?)
              .with_hint("drop exclusive to work alongside them, or coordinate with mailbox.send"));
         }
         for path in &paths {
@@ -2405,13 +2576,14 @@ pub fn register(e: &mut Engine) {
         }
         // Stop writers before undoing their hooks and deleting their checkout, with a bounded
         // grace period.
-        let stopped = remove
-            .then(|| ctx.engine().take_pty(s.id))
-            .flatten()
-            .map(|pty| {
+        let stopped = remove.then(|| {
+            // An agent run as a chat has no PTY: it is ended the same way, and as surely.
+            let chat = crate::chat::close_now(ctx.engine(), s.id, Duration::from_millis(150));
+            ctx.engine().take_pty(s.id).map(|pty| {
                 pty.silence_exit();
                 pty.kill(Duration::from_millis(150));
-            });
+            }).or(chat.then_some(()))
+        }).flatten();
         // The check above ran while the agent could still write. What it wrote since is found
         // here, now that it has stopped: the checkout and its hooks are kept, and the session,
         // its agent gone, reads `exited` rather than `closed` — a later close or
@@ -2600,6 +2772,23 @@ pub fn register(e: &mut Engine) {
         }
         if p.text.trim().is_empty() || p.text.len() > 256 * 1024 {
             return Err(BusError::invalid("chat.text", "text is the words to send: not empty, at most 256 KiB"));
+        }
+        // An agent run as a chat has no terminal to type into: the words go down its stream,
+        // once, and are kept under the sender's id as a terminal's are.
+        let chat = ctx.read(|conn| sessions::by_name(conn, &p.session))?.session.id;
+        if crate::chat::is_live(ctx.engine(), chat) {
+            let sent_before = ctx.read(|conn| {
+                conn.prepare_cached("SELECT 1 FROM chat_sends WHERE session_id=?1 AND client_id=?2").bus()?
+                    .exists(params![chat, p.client_id]).bus()
+            })?;
+            if !sent_before {
+                let said = crate::chat::say(ctx.engine(), chat, &p.text, relay_chat::Who::Person);
+                let (Some((_, deliver)), Some(engine)) = (said, ctx.engine().arc()) else {
+                    return Err(BusError::conflict("session.not_spawned", format!("session {} has no agent running", p.session)));
+                };
+                deliver(engine);
+            }
+            return Ok((chat, None, !sent_before));
         }
         let (id, pty) = live_pty(ctx, &p.session)?;
         let row = ctx.read(|conn| sessions::by_id(conn, id)?.ok_or_else(|| BusError::not_found("session.not_found", format!("session {} not found", p.session))))?;

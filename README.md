@@ -47,6 +47,10 @@ through a rendezvous server you host ([docs/MOBILE.md](docs/MOBILE.md)). The pho
 a copy of the PC's data so it works with the PC away, and can start the engine through
 `relay remote serve --start-engine` when the desktop app is closed ([docs/ANDROID.md](docs/ANDROID.md)).
 
+Relay v5's window is `apps/relay-desktop`: one chat page on GPUI, a second window on the same
+engine until it replaces the GTK client. The plan and its build order are [docs/V5.md](docs/V5.md); the
+window has its own Cargo workspace and its own instructions.
+
 Tally, the budget and spending tracker, lives in `apps/tally`: Tally RS, in Rust and drawn with
 wgpu, for Android and the desktop (its own Cargo workspace and its own **Tally** workflow; it moved
 from antho976/Tally with its history). Its money rules and ledger are `crates/relay-money`, which

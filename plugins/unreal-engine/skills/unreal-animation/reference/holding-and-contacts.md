@@ -50,6 +50,8 @@ Item->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotInc
 ```
 `KeepRelative` and `KeepWorld` keep the offset the thing happened to have: the usual reason why it sits a little wrong after being picked up. The offset belongs into the socket. Move from holster to hand by the same call at a notify, when the hand is there.
 
+**Fingers:** `scripts/grasp.py` closes them on the real skin and gives the transform for the socket (`guns-first-person.md`, "Grips").
+
 **Two hands:** the main hand carries, the other follows by IK to `OffHand` each frame, after all blends. Without IK it fits only in the one clip it was made for.
 
 If you place a thing in the hand yourself instead of attaching it, do it **after** the pose of this frame is done, or it trails the hand by a frame. [tested]
@@ -61,6 +63,8 @@ If you place a thing in the hand yourself instead of attaching it, do it **after
 - Close the fingers before the hand arrives.
 - Feet that slide are a question of speed, not of IK (`locomotion.md`).
 - Aim and gaze have limits: about 60 degrees for the head, then the chest, then the feet.
+
+**Never place a thing by the feet of a person.** The capsule can stand 2 cm off the floor, and the bottle beside him floats with it. Trace down to the floor or the table top and put it there. Then look for a gap between the thing and its shadow. [tested]
 
 ## Two people
 
@@ -78,7 +82,9 @@ If you place a thing in the hand yourself instead of attaching it, do it **after
 | own body, by the arms, because the body is bulky | additive arm spread for this body, 5 to 10 degrees at the upper arm |
 | another person | distance, time offset, then IK |
 | a wall | the capsule doesn't cover arms. Trace ahead and pull the arm or weapon in |
-| clothes | not the clip's fault: cloth bodies, or the body under the cloth hidden |
+| clothes, by hands and sleeves | usually the clip: the model acted without the coat. Measure each take (`acting-with-models.md`, "Correcting") |
+| clothes, by the body under them | not the clip's fault: cloth bodies, or the body under the cloth hidden |
+| a stiff collar, by chin and neck | neither tying the collar to the neck bones nor pushing it out with balls inside the neck was enough [tested]. Cut the collar lower or wider, or simulate it |
 
 ## Symptoms
 

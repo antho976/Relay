@@ -1,0 +1,289 @@
+//! The panel beside a chat: what the chat's work looks like from outside it. A tab is made the
+//! first time it is shown and the panel is dropped when it is closed, so a closed panel holds
+//! nothing and asks the engine nothing.
+use crate::agents::Agents;
+use crate::changes::Changes;
+use crate::design::Design;
+use crate::files::Files;
+use crate::icons::icon;
+use crate::link::Link;
+use crate::monitor::Monitor;
+use crate::terminal::{Apart, Own, Terminal, corner};
+use crate::theme::*;
+use gpui::{Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
+use relay_bus::ops::chat::ChatView;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tab {
+    Design,
+    Changes,
+    Agents,
+    Monitor,
+    Files,
+    Terminal,
+}
+
+const TABS: &[(Tab, &str, &str)] =
+    &[(Tab::Design, "Design", "pen-tool"), (Tab::Changes, "Changes", "git-branch"), (Tab::Agents, "Agents", "users"), (Tab::Monitor, "Monitor", "activity"), (Tab::Files, "Files", "folder"), (Tab::Terminal, "Terminal", "terminal")];
+
+/// A section's name, with what it comes to at the right.
+pub fn heading(label: &'static str, right: impl Into<SharedString>) -> Div {
+    div().w_full().h(px(34.)).pt(px(8.)).flex().items_center().gap(px(8.)).text_size(px(12.)).text_color(rgb(INK3))
+        .child(div().flex_1().child(label))
+        .child(div().flex_none().font_family(MONO).text_size(px(11.5)).child(right.into()))
+}
+
+/// A line that says a section is empty.
+pub fn quiet(text: impl Into<SharedString>) -> Div {
+    div().w_full().py(px(3.)).text_size(px(12.5)).text_color(rgb(INK3)).child(text.into())
+}
+
+/// A count of tokens as a person reads it: "950", "38k", "1.2M".
+pub fn tokens(count: u64) -> String {
+    match count {
+        0..1000 => count.to_string(),
+        1000..1_000_000 => format!("{}k", (count + 500) / 1000),
+        _ => format!("{:.1}M", count as f64 / 1_000_000.),
+    }
+}
+
+pub struct Panel {
+    link: Arc<Link>,
+    chat: ChatView,
+    /// The name of the chat's project.
+    project: String,
+    /// The chat works in a folder of the person's: one with no folder has no changes, files or
+    /// terminal to show.
+    folder: bool,
+    tab: Tab,
+    /// The Design plugin is on for the chat's project: `None` until the engine has said.
+    draws: Option<bool>,
+    design: Option<Entity<Design>>,
+    changes: Option<Entity<Changes>>,
+    agents: Option<Entity<Agents>>,
+    monitor: Option<Entity<Monitor>>,
+    files: Option<Entity<Files>>,
+    terminal: Option<Entity<Terminal>>,
+    /// Hears a terminal leave for a window of its own, and come back.
+    _apart: gpui::Subscription,
+}
+
+impl Panel {
+    pub fn new(link: Arc<Link>, chat: ChatView, project: String, folder: bool, tab: Tab, cx: &mut Context<Self>) -> Self {
+        let apart = cx.observe_global::<Apart>(|panel, cx| panel.show(panel.tab, cx));
+        let tab = if folder || matches!(tab, Tab::Design | Tab::Agents | Tab::Monitor) { tab } else { Tab::Agents };
+        let mut panel = Panel { link, chat, project, folder, tab, draws: None, design: None, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
+        panel.show(tab, cx);
+        panel.plugins(cx);
+        panel
+    }
+
+    /// Asks whether the Design plugin is on for the chat's project: its tab is there when it is.
+    fn plugins(&mut self, cx: &mut Context<Self>) {
+        let (link, project) = (self.link.clone(), self.chat.project_id);
+        cx.spawn(async move |this, cx| {
+            let listed = cx.background_executor().spawn(async move { link.call("plugin.list", json!({})) }).await;
+            this.update(cx, |panel, cx| {
+                let Ok(listed) = listed else { return };
+                let on = listed["plugins"].as_array().into_iter().flatten()
+                    .any(|plugin| plugin["id"] == "design" && plugin["enabled_in"].as_array().is_some_and(|projects| projects.iter().any(|id| id.as_i64() == Some(project))));
+                panel.draws = Some(on);
+                if !on {
+                    panel.design = None;
+                    if panel.tab == Tab::Design {
+                        panel.show(Tab::Agents, cx);
+                    }
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// Whether `tab` is one this chat has.
+    fn has(&self, tab: Tab) -> bool {
+        match tab {
+            Tab::Design => self.draws == Some(true),
+            Tab::Agents | Tab::Monitor => true,
+            _ => self.folder,
+        }
+    }
+
+    pub fn tab(&self) -> Tab {
+        self.tab
+    }
+
+    /// Shows a design of the chat's project on the Design tab, at a layer of it when one is
+    /// named: the Library's tile, or what the chat's agent pointed at (`chat.show`).
+    pub fn design(&mut self, id: i64, layer: Option<String>, cx: &mut Context<Self>) {
+        match &self.design {
+            Some(design) => design.update(cx, |design, cx| design.go(id, layer, cx)),
+            None => {
+                let (link, chat) = (self.link.clone(), self.chat.clone());
+                self.design = Some(cx.new(|cx| Design::new(link, &chat, Some((id, layer)), cx)));
+            }
+        }
+        self.show(Tab::Design, cx);
+    }
+
+    /// Opens what the chat's agent pointed at (`chat.show`): a file in Files, or a file's
+    /// changes in Changes.
+    pub fn open(&mut self, change: bool, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.folder {
+            return;
+        }
+        self.show(if change { Tab::Changes } else { Tab::Files }, cx);
+        if change {
+            if let Some(changes) = &self.changes {
+                changes.update(cx, |changes, cx| changes.show(path, cx));
+            }
+        } else if let Some(files) = &self.files {
+            files.update(cx, |files, cx| files.show(path, window, cx));
+        }
+    }
+
+    fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        match tab {
+            Tab::Design => {
+                if self.design.is_none() {
+                    let (link, chat) = (self.link.clone(), self.chat.clone());
+                    self.design = Some(cx.new(|cx| Design::new(link, &chat, None, cx)));
+                }
+            }
+            Tab::Changes => {
+                if self.changes.is_none() {
+                    let (link, chat) = (self.link.clone(), self.chat.clone());
+                    self.changes = Some(cx.new(|cx| Changes::new(link, &chat, cx)));
+                }
+            }
+            Tab::Agents => {
+                if self.agents.is_none() {
+                    let (link, chat, project) = (self.link.clone(), self.chat.clone(), self.folder.then(|| self.project.clone()));
+                    self.agents = Some(cx.new(|cx| Agents::new(link, &chat, project.as_deref(), cx)));
+                }
+            }
+            Tab::Monitor => {
+                if self.monitor.is_none() {
+                    let (link, chat) = (self.link.clone(), self.chat.clone());
+                    self.monitor = Some(cx.new(|cx| Monitor::new(link, &chat, cx)));
+                }
+            }
+            Tab::Files => {
+                if self.files.is_none() {
+                    let (link, chat, project) = (self.link.clone(), self.chat.clone(), self.project.clone());
+                    self.files = Some(cx.new(|cx| Files::new(link, &chat, &project, cx)));
+                }
+            }
+            Tab::Terminal => {
+                if self.terminal.is_none() && Apart::window(&self.chat.session, cx).is_none() {
+                    let (link, chat) = (self.link.clone(), self.chat.clone());
+                    self.terminal = Some(cx.new(|cx| Terminal::new(link, &chat, cx)));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The chat's agent is writing a drawing, or stopped: the Design tab draws what is written.
+    pub fn drawing(&mut self, drawing: Option<crate::chat::Draw>, cx: &mut Context<Self>) {
+        if let Some(design) = &self.design {
+            design.update(cx, |design, cx| design.drafting(drawing, cx));
+        }
+    }
+
+    /// The engine said something changed: the tabs it concerns read again, the one in view
+    /// now and the others when they are next shown.
+    pub fn told(&mut self, event: &str, payload: &Value, cx: &mut Context<Self>) {
+        if event == "plugin.changed" {
+            return self.plugins(cx);
+        }
+        if matches!(event, "design.changed" | "design.deleted") {
+            if payload["project_id"].as_i64() == Some(self.chat.project_id) && let Some(design) = &self.design {
+                design.update(cx, |design, cx| design.changed(payload, cx));
+            }
+            return;
+        }
+        // A chat's turn began or ended, or a session said what it does or holds.
+        if matches!(event, "chat.changed" | "session.changed") {
+            if event == "session.changed" && let Some(terminal) = &self.terminal {
+                terminal.update(cx, |terminal, cx| terminal.told(payload, cx));
+            }
+            if let Some(agents) = &self.agents {
+                agents.update(cx, |agents, cx| agents.changed(cx));
+            }
+            if let Some(monitor) = &self.monitor {
+                monitor.update(cx, |monitor, _| monitor.changed());
+            }
+            return;
+        }
+        let here = payload["project_id"].as_i64() == Some(self.chat.project_id)
+            && payload["worktree"].as_str().is_none_or(|root| self.chat.worktree.is_empty() || root == self.chat.worktree);
+        if !here {
+            return;
+        }
+        if let Some(changes) = &self.changes {
+            changes.update(cx, |changes, cx| changes.changed(cx));
+        }
+        if let Some(files) = &self.files {
+            files.update(cx, |files, cx| files.changed(cx));
+        }
+    }
+}
+
+/// A tab's key: its icon and name, on a ground when it is the one shown.
+fn tab_key(id: usize, label: &'static str, glyph: &'static str, on: bool) -> Stateful<Div> {
+    div().id(("tab", id)).h(px(28.)).px(px(9.)).flex().flex_none().items_center().gap(px(7.)).rounded(px(8.)).cursor_pointer()
+        .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+        .text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { INK } else { INK2 }))
+        .when(on, |key| key.bg(rgb(SELECTED)))
+        .when(!on, |key| key.hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK))))
+        .child(icon(glyph, 16, if on { INK } else { INK3 }))
+        .child(SharedString::from(label))
+}
+
+impl Render for Panel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut strip = div().w_full().h(px(44.)).flex_none().flex().items_center().gap(px(2.)).px(px(8.));
+        for (nth, (tab, label, glyph)) in TABS.iter().enumerate().filter(|(_, (tab, ..))| self.has(*tab)) {
+            let tab = *tab;
+            strip = strip.child(tab_key(nth, label, glyph, self.tab == tab).on_click(cx.listener(move |panel, _, window, cx| {
+                panel.show(tab, cx);
+                // Asked for by hand, a terminal takes the keyboard.
+                if let (Tab::Terminal, Some(terminal)) = (tab, &panel.terminal) {
+                    terminal.read(cx).handle().focus(window, cx);
+                }
+            })));
+        }
+        // A terminal can have a window of its own: the key for it ends the strip.
+        if self.tab == Tab::Terminal && self.terminal.is_some() {
+            strip = strip.child(div().flex_1()).child(corner("apart", "external-link", "Open in its own window").on_click(cx.listener(|panel, _, _, cx| {
+                if let Some(terminal) = panel.terminal.take() {
+                    Own::open(terminal, &panel.chat, cx);
+                    cx.notify();
+                }
+            })));
+        }
+        let body = match self.tab {
+            Tab::Design => self.design.clone().map(|design| design.into_any_element()),
+            Tab::Changes => self.changes.clone().map(|changes| changes.into_any_element()),
+            Tab::Agents => self.agents.clone().map(|agents| agents.into_any_element()),
+            Tab::Monitor => self.monitor.clone().map(|monitor| monitor.into_any_element()),
+            Tab::Files => self.files.clone().map(|files| files.into_any_element()),
+            Tab::Terminal => Some(match (&self.terminal, Apart::window(&self.chat.session, cx)) {
+                // In a window of its own, the panel says so and shows the way to it.
+                (_, Some(window)) => div().size_full().p(px(14.)).flex().flex_col().items_start().gap(px(10.))
+                    .child(quiet("This chat's terminal is in a window of its own. Closing that window brings it back here."))
+                    .child(div().id("to-window").h(px(28.)).px(px(10.)).flex().items_center().rounded(px(8.)).cursor_pointer()
+                        .border_1().border_color(edge2()).text_size(px(12.5)).text_color(rgb(INK)).hover(|key| key.bg(rgb(HOVER)))
+                        .child("Show the window")
+                        .on_click(move |_, _, cx| drop(window.update(cx, |_, window, _| window.activate_window()))))
+                    .into_any_element(),
+                (Some(terminal), None) => terminal.clone().into_any_element(),
+                (None, None) => div().into_any_element(),
+            }),
+        };
+        div().size_full().flex().flex_col().child(strip).child(div().flex_1().min_h_0().w_full().children(body))
+    }
+}

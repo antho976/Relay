@@ -280,6 +280,7 @@ pub fn install_git(
         .as_deref()
         .map(shell_quote_path)
         .unwrap_or_else(|| "''".to_string());
+    // The gate's answer is JSON on stdout, noise on every commit it allows; a refusal is on stderr.
     let script = format!(
         "#!/bin/sh\n\
          set -u\n\
@@ -294,9 +295,9 @@ pub fn install_git(
              exit 2\n\
            fi\n\
            payload=$(printf '{{\"session\":\"%s\",\"kind\":\"commit\"}}' \"$RELAY_SESSION\")\n\
-           exec \"$relay_bin\" --instance {} cmd guardrail.gate \"$payload\"\n\
+           exec \"$relay_bin\" --instance {} cmd guardrail.gate \"$payload\" >/dev/null\n\
          fi\n\
-         exec \"$relay_bin\" --instance {} --actor user cmd guardrail.gate {}\n",
+         exec \"$relay_bin\" --instance {} --actor user cmd guardrail.gate {} >/dev/null\n",
         shell_quote_path(relay),
         shell_quote(instance.as_str()),
         shell_quote(instance.as_str()),
@@ -565,8 +566,19 @@ pub fn sweep_hook_dirs(repo: &Path, live: &[String], instance: Instance) -> usiz
     removed
 }
 
+/// How long a chat's hook keeps a held call waiting for the person's answer, in seconds. Past
+/// it the call is blocked as it always was, and the answer reaches the agent by mail.
+pub const HOLD_WAIT_S: u32 = 3600;
+
 /// Merge Relay's enforcement and lifecycle adapters into Claude's local, untracked settings.
 pub fn install_claude(worktree: &Path, instance: Instance, relay: &Path) -> Result<()> {
+    install_claude_for(worktree, instance, relay, 0)
+}
+
+/// [`install_claude`], for a launch whose hook keeps a held call waiting `hold_wait_s` for the
+/// person: Claude Code is told to leave the hook that long and a minute. A hook it kills is a
+/// call that runs unchecked, so the hook always answers first.
+pub fn install_claude_for(worktree: &Path, instance: Instance, relay: &Path, hold_wait_s: u32) -> Result<()> {
     let dir = real_dir(worktree, ".claude")?;
     let path = dir.join("settings.local.json");
     let mut root: Value = match read_regular(&path) {
@@ -599,7 +611,7 @@ pub fn install_claude(worktree: &Path, instance: Instance, relay: &Path) -> Resu
     );
     pre.push(json!({
         "matcher": CLAUDE_GATED_TOOLS,
-        "hooks": [{"type": "command", "command": command, "timeout": 30}]
+        "hooks": [{"type": "command", "command": command, "timeout": if hold_wait_s == 0 { 30 } else { hold_wait_s + 60 }}]
     }));
 
     // A tool that failed reports as one that finished (a non-zero `adb install` included, or its

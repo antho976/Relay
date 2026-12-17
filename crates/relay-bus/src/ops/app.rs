@@ -61,7 +61,12 @@ result!(#[schemars(rename = "MachineMemory")] MachineMemory {
 result!(#[schemars(rename = "RelayResource")] RelayResource { pub pid: i64, pub rss_mb: f64, pub cpu_pct: f64 });
 result!(#[schemars(rename = "WorktreeDisk")] WorktreeDisk { pub path: String, pub disk_mb: f64, pub build_mb: Option<f64> });
 result!(#[schemars(rename = "ResourcesOut")] ResourcesOut { pub relay: RelayResource, pub panes: Vec<PaneResource>, pub worktrees: Vec<WorktreeDisk>, pub store_mb: f64, pub total_rss_mb: f64, pub machine: Option<MachineMemory> });
-op!(ResourcesGet, "app.resources.get", Empty => ResourcesOut, OpMeta::query(Scope::Global, 9, "Memory, swap, files in /tmp, graphics memory and CPU per session, the machine's own, per-worktree disk, store size"));
+payload!(#[schemars(rename = "ResourcesGetIn")] ResourcesGetIn {
+    /// `false`: the worktrees' disk is not measured again after the answer (a walk of every
+    /// checkout, at most every 30 s). For a reader that shows none of it and asks often.
+    pub disk: Option<bool>,
+});
+op!(ResourcesGet, "app.resources.get", ResourcesGetIn => ResourcesOut, OpMeta::query(Scope::Global, 9, "Memory, swap, files in /tmp, graphics memory and CPU per session, the machine's own, per-worktree disk, store size"));
 
 payload!(#[schemars(rename = "ResourcesWatchIn")] ResourcesWatchIn { pub on: bool });
 op!(ResourcesWatch, "app.resources.watch", ResourcesWatchIn => Empty,

@@ -13,9 +13,11 @@ caught before it is merged rather than in use.
 **Do not run `cargo test --workspace` in a headless environment.** The workspace
 includes `relay-native`, and building it stops at `pango-sys` long before any
 test runs. Plain `cargo test` uses the default members, which are exactly the
-nine headless crates (`relay-bus`, `relay-core`, `relay-cli`, `relay-remote`,
+twelve headless crates (`relay-bus`, `relay-core`, `relay-cli`, `relay-remote`,
 `relay-money` for Tally's money rules, `relay-arbiter` for Arbiter's trading rules, `relay-gym`
-for Avex's training history, and the
+for Avex's training history, `relay-aide` for Aide's jobs and privacy rules, `relay-chat` for a
+v5 chat's events and what a screen shows of them, `relay-draw` for a design drawn to a picture
+with no window, and the
 native client's GTK-free logic:
 `relay-board` for the board, `relay-client` for the Git panel's diff/graph/status
 helpers and the device mirror's decoder gate and input payloads).
@@ -24,6 +26,16 @@ The full list in `README.md` is for a developer machine with GTK.
 `crates/relay-key-proxy`, the API-key proxy (`docs/KEY-PROXY.md`), is its own workspace with its
 own `Cargo.lock`, so root can build it alone: check it with
 `cargo test --locked --manifest-path crates/relay-key-proxy/Cargo.toml` (and the same for clippy).
+
+## The check before a push
+
+An agent's `git push` (and `relay submit`) first runs the project's check, which for this
+repository is the two commands above and the native client's clippy. Two things let a push go
+without it (`crates/relay-core/src/check.rs`): it changes only paths `.relay-check-skip` lists,
+the apps with their own build and CI (Avex, Leaf, Relay Code, Tally); or the check already passed
+on exactly the files being sent. A crate of the root workspace that starts reading a file under
+a listed path must bring that path back in the list with `!`; a test in `check.rs` fails until it
+does.
 
 ## The phone app: `apps/relay-android`
 
@@ -62,6 +74,16 @@ The phone app's Rust rewrite (wgpu, coding only, Relay design 44), installed bes
 `apps/relay-android` until it replaces it. Its own Cargo workspace (`apps/relay-code/native`) and
 its own instructions, `apps/relay-code/CLAUDE.md`: read them before changing anything there. It
 talks to the same door, so every op it sends must be in `PHONE_OPS` too.
+
+## The v5 window: `apps/relay-desktop`
+
+Relay v5's window (`docs/V5.md`), Rust on GPUI, beside `apps/relay-native` until it replaces it.
+Its own Cargo workspace and its own instructions, `apps/relay-desktop/CLAUDE.md`: read them before
+changing anything there. It links none of the engine and talks to its socket; what a chat shows is
+decided in `crates/relay-chat` (`rows`, `status`), which plain `cargo test` covers. The push check
+skips it; CI lints and tests it (`.github/workflows/relay-desktop.yml`) and opens no window, so a
+change there is still checked by hand: its clippy, a look at it on its hidden stage, and
+`scripts/bars.py` when the change could cost memory, processor time or frames.
 
 ## Tally: `apps/tally` and `crates/relay-money`
 

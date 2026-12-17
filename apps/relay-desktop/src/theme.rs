@@ -1,0 +1,145 @@
+//! The look, as design 55 names it: a near-black ground, off-white ink, one accent for what asks
+//! for you, state colours only where they mean state.
+use gpui::{Animation, AnimationExt as _, App, Deferred, ElementId, Hsla, IntoElement, Pixels, Rgba, anchored, deferred, div, ease_out_quint, prelude::*, px, rgb, rgba};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
+use gpui_component::theme::{Theme, ThemeMode};
+
+pub const GROUND: u32 = 0x070707;
+pub const PAGE: u32 = 0x0F0F0F;
+pub const CARD: u32 = 0x171717;
+pub const CONTROL: u32 = 0x1C1C1C;
+pub const HOVER: u32 = 0x212121;
+pub const SELECTED: u32 = 0x242424;
+pub const INK: u32 = 0xEDEDED;
+pub const INK2: u32 = 0xA8A8A8;
+pub const INK3: u32 = 0x8E8E8E;
+/// The accents a person picks from (sheet 14); Relay starts with the first.
+pub const ACCENTS: [u32; 6] = [0xD97757, 0xE5B454, 0x3FCF8E, 0x6CB6FF, 0xA178FF, 0xEDEDED];
+static ACCENT: AtomicU32 = AtomicU32::new(ACCENTS[0]);
+/// The size text is read at: 0 small, 1 normal, 2 large.
+static TEXT: AtomicUsize = AtomicUsize::new(1);
+pub const LIVE: u32 = 0x3FCF8E;
+pub const HELD: u32 = 0xF0666A;
+pub const WAIT: u32 = 0xE5B454;
+/// Hairlines: 7% and 14% of white.
+pub const EDGE: u32 = 0xFFFFFF12;
+pub const EDGE2: u32 = 0xFFFFFF24;
+pub const DELETED_GROUND: u32 = 0xE5484D1A;
+
+/// What the pointer selected in a terminal.
+pub const PICKED: u32 = 0x3A3A3A;
+/// The sixteen colours a program in a terminal names by number: black, red, green, yellow, blue,
+/// magenta, cyan, white, then the bright ones. The states' own colours where they mean the same.
+pub const ANSI: [u32; 16] = [
+    0x1C1C1C, HELD, LIVE, WAIT, 0x6CB6FF, 0xB392F0, 0x5CCFE6, INK2,
+    0x7C7C7C, 0xFF8A8D, 0x6FE3AC, 0xF2CC7E, 0x9CCEFF, 0xCDB6FA, 0x8FE3F2, INK,
+];
+
+pub const SANS: &str = "Geist";
+pub const MONO: &str = "Geist Mono";
+
+/// The one accent, for what waits on the person.
+pub fn accent() -> u32 { ACCENT.load(Relaxed) }
+/// What a chat says, and the kit's own fields.
+pub fn body() -> Pixels { px([13., 14., 16.][TEXT.load(Relaxed)]) }
+/// A terminal's letters and the line they stand in.
+pub fn terminal() -> (Pixels, Pixels) {
+    let (size, line) = [(11.5, 16.5), (12.5, 18.), (14., 20.)][TEXT.load(Relaxed)];
+    (px(size), px(line))
+}
+
+/// Takes the accent and text size the person set; says whether either changed.
+pub fn look(accent: u32, text: usize, cx: &mut App) -> bool {
+    let text = text.min(2);
+    let changed = (ACCENT.swap(accent, Relaxed) != accent) | (TEXT.swap(text, Relaxed) != text);
+    if changed {
+        apply(cx);
+    }
+    changed
+}
+
+pub fn edge() -> Rgba { rgba(EDGE) }
+pub fn edge2() -> Rgba { rgba(EDGE2) }
+
+/// The kit's own parts (the field, the scrollbar, a reply's markdown) in these colours.
+/// What the keyboard's focus looks like on a filled key: a 2 px ring of ink at 35%, drawn
+/// outside it so nothing moves. For `.tab_index(0).focus_visible(ring)`.
+pub fn ring(mut style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    style.box_shadow = Some(vec![gpui::BoxShadow { color: rgba(0xEDEDED59).into(), offset: gpui::point(gpui::px(0.), gpui::px(0.)), blur_radius: gpui::px(0.), spread_radius: gpui::px(2.), inset: false }]);
+    style
+}
+
+/// The same ring on a key or row with nothing behind it, where a shadow would show through:
+/// its own 2 px edge, clear until the keyboard is on it. For `.border_2().border_color(clear())
+/// .tab_index(0).focus_visible(ring_in)`.
+pub fn ring_in(style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    use gpui::Styled as _;
+    style.border_color(rgba(0xEDEDED59))
+}
+
+pub fn clear() -> gpui::Rgba {
+    rgba(0x00000000)
+}
+
+pub fn apply(cx: &mut App) {
+    Theme::change(ThemeMode::Dark, None, cx);
+    Theme::update(cx, |theme| {
+        let c = |hex: u32| -> Hsla { rgb(hex).into() };
+        // A caret that blinks for ever is a timer for ever: it stands still once nothing has
+        // been typed for a while, and the window at rest then wakes for nothing.
+        theme.cursor_blink = gpui_component::input::CursorBlink::blinking(std::time::Duration::from_millis(530)).with_idle_timeout(std::time::Duration::from_secs(8));
+        theme.colors.background = c(PAGE);
+        theme.colors.foreground = c(INK);
+        theme.colors.muted = c(CONTROL);
+        theme.colors.muted_foreground = c(INK3);
+        theme.colors.border = rgba(EDGE).into();
+        theme.colors.input = rgba(EDGE).into();
+        theme.colors.accent = c(HOVER);
+        theme.colors.accent_foreground = c(INK);
+        theme.colors.primary = c(INK);
+        theme.colors.primary_foreground = c(GROUND);
+        theme.colors.secondary = c(CONTROL);
+        theme.colors.success = c(LIVE);
+        theme.colors.danger = c(HELD);
+        theme.colors.warning = c(WAIT);
+        theme.colors.ring = rgba(0xEDEDED59).into();
+        theme.font_family = SANS.into();
+        theme.font_size = body();
+        theme.mono_font_family = MONO.into();
+        theme.mono_font_size = px([11., 12., 13.5][TEXT.load(Relaxed)]);
+        theme.radius = px(8.);
+        theme.radius_lg = px(12.);
+        if let Ok(code) = serde_json::from_value(code()) {
+            theme.highlight_theme = std::sync::Arc::new(code);
+        }
+    });
+}
+
+/// How code is coloured, in a diff and in a file: few colours, none of them the green and red
+/// that mean added and taken away.
+fn code() -> serde_json::Value {
+    let ink = |hex: &str| serde_json::json!({"color": hex});
+    serde_json::json!({"name": "Relay", "appearance": "dark", "style": {
+        "editor.foreground": "#DADADA", "editor.background": "#0F0F0F", "editor.active_line.background": "#171717",
+        "editor.line_number": "#6E6E6E", "editor.active_line_number": "#EDEDED",
+        "syntax": {
+            "comment": ink("#7C7C7C"), "comment.doc": ink("#8E8E8E"),
+            "keyword": ink("#B392F0"), "operator": ink("#A8A8A8"), "preproc": ink("#D48CCB"), "attribute": ink("#D48CCB"),
+            "string": ink("#D8A27A"), "string.escape": ink("#E5C453"), "string.regex": ink("#E5C453"), "string.special": ink("#D8A27A"),
+            "number": ink("#E5C453"), "boolean": ink("#E5C453"), "constant": ink("#E5C453"),
+            "type": ink("#6CB6FF"), "constructor": ink("#6CB6FF"), "enum": ink("#6CB6FF"), "variant": ink("#7FB6C9"), "tag": ink("#6CB6FF"),
+            "function": ink("#EDEDED"), "property": ink("#C9C9C9"), "variable": ink("#DADADA"), "variable.special": ink("#B392F0"),
+            "punctuation": ink("#A8A8A8"), "punctuation.bracket": ink("#A8A8A8"), "punctuation.delimiter": ink("#A8A8A8"),
+            "title": {"color": "#EDEDED", "font_weight": 600}, "link_uri": ink("#6CB6FF"), "link_text": ink("#6CB6FF"),
+            "text.literal": ink("#D8A27A"), "label": ink("#D48CCB"), "embedded": ink("#DADADA"),
+        },
+    }})
+}
+
+/// A list that drops from the key that opened it, over what is under it: it arrives in 120 ms,
+/// fading in as it settles 4 px down into its place, and then holds still. `id` is the list's
+/// own, so one opened in another's place arrives too.
+pub fn dropped(id: impl Into<ElementId>, card: impl IntoElement) -> Deferred {
+    let arriving = div().child(card).with_animation(id, Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()), |card, t| card.opacity(t).mt(px(-4. * (1. - t))));
+    deferred(anchored().snap_to_window().child(arriving)).with_priority(1)
+}

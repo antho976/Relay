@@ -94,6 +94,9 @@ struct Turn {
     marks: Option<Marks>,
     /// The graphics card was nearly full at the last look while it ran and used it.
     card_full: bool,
+    /// It belongs to a program that outlives whoever started it: nobody is there to say that it
+    /// finished, so its end alone is no news.
+    handed: bool,
 }
 
 /// What the kernel had counted when a turn started.
@@ -182,6 +185,9 @@ impl Turn {
         }
         if killed_here {
             return Some("it reached its session's memory limit".into());
+        }
+        if self.handed && !watched {
+            return None;
         }
         if self.card_full && (signal.is_some() || !watched) {
             return Some("the graphics card's memory was full".into());
@@ -330,8 +336,28 @@ impl Turns {
         let id = state.last;
         state.turns.push(Turn {
             id, session, ask, pid_started: started, asked: Instant::now(), asked_at: crate::time::now(),
-            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: "starting in a moment".into(), marks: None, card_full: false,
+            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: "starting in a moment".into(), marks: None, card_full: false, handed: false,
         });
+        Ok(id)
+    }
+
+    /// Let a turn that runs belong to the process it was asked for, started since.
+    pub fn hand_over(&self, id: Id, session: Option<Id>, ask: Ask) -> Result<Id, BusError> {
+        let invalid = |message: String| BusError::invalid("machine.claim", message);
+        let pid = ask.pid.ok_or_else(|| invalid("say which process the turn is for (`pid`)".into()))?;
+        let at = started(pid).ok_or_else(|| invalid(format!("no process {pid} is running")))?;
+        let mut state = self.lock();
+        let turn = state.turns.iter_mut().find(|turn| turn.id == id && turn.session.as_ref().map(|(id, _)| *id) == session)
+            .ok_or_else(|| BusError::conflict("machine.not_yours", format!("turn {id} is not yours, or has ended")))?;
+        if turn.granted.is_none() {
+            return Err(BusError::conflict("machine.claim", format!("turn {id} has not come yet")));
+        }
+        turn.ask = Ask { pid: Some(pid), command: ask.command, cwd: ask.cwd, ..turn.ask.clone() };
+        turn.pid_started = Some(at);
+        // Counted from its own process now, not from what the session used before.
+        turn.baseline = (0.0, 0.0);
+        turn.marks = Some(Marks::read(pid));
+        turn.handed = true;
         Ok(id)
     }
 
@@ -476,8 +502,8 @@ fn uses_now(engine: &Engine, gpu: Option<&Gpu>, ask: &Ask, session: Option<Id>) 
     if let Some(pid) = ask.pid {
         return machine::tree_usage(i64::from(pid), gpu);
     }
-    session.and_then(|id| engine.pty(id))
-        .and_then(|pty| machine::session_usage(i64::from(pty.pid()), gpu))
+    session.and_then(|id| engine.pty(id).map(|pty| pty.pid()).or_else(|| crate::chat::pid(engine, id)))
+        .and_then(|pid| machine::session_usage(i64::from(pid), gpu))
         .map_or((0.0, 0.0), |usage| (usage.memory, usage.gpu))
 }
 
@@ -693,7 +719,7 @@ mod tests {
     fn turn(id: Id, ask: Ask, waited: Duration) -> Turn {
         Turn {
             id, session: Some((id, format!("s{id}"))), ask, pid_started: None, asked: Instant::now() - waited, asked_at: String::new(),
-            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(), marks: None, card_full: false,
+            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(), marks: None, card_full: false, handed: false,
         }
     }
     fn running(id: Id, ask: Ask, uses: (f64, f64)) -> Turn {
@@ -715,6 +741,9 @@ mod tests {
         let full = Turn { card_full: true, ..job };
         assert_eq!(full.why_ended(Some(6), true).as_deref(), Some("the graphics card's memory was full"));
         assert_eq!(full.why_ended(None, true), None, "a full card is no news when nothing ended it");
+        assert!(full.why_ended(None, false).is_some(), "what watched it went too");
+        let editor = Turn { handed: true, ..full };
+        assert_eq!(editor.why_ended(None, false), None, "nobody watches an editor, and people close them");
         let line = again(&Ask { command: Some("UnrealEditor 'My Game.uproject' -game".into()), cwd: Some("/w/it's".into()), ..ask(11.0, 5.2) });
         assert_eq!(line, "To start it again (it waits for room): cd '/w/it'\\''s' && $RELAY_BIN turn --memory 11 --gpu 5.2 --for 'the editor' -- UnrealEditor 'My Game.uproject' -game");
     }

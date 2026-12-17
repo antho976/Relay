@@ -1,0 +1,200 @@
+//! Pictures in a chat: those held for a message not yet sent (pasted or dropped on the field,
+//! shown small over it, sent as `chat.write`'s `pictures`), and a message's own made small to
+//! draw. A pasted picture is a file of the window's until the engine has copied it into the
+//! chat's folder. Nothing here is decoded or written on the window's thread, and what was made
+//! small is given back when its page goes (`leave`).
+
+use crate::icons::icon;
+use crate::theme::*;
+use gpui::{ClipboardEntry, Context, ExternalPaths, ImageFormat, ObjectFit, RenderImage, Window, div, img, prelude::*, px, rgb};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+/// The most pictures one message carries (the engine's `MAX_PICTURES`).
+const MOST: usize = 8;
+
+/// The kinds a chat's agent reads as pictures.
+pub fn is_picture(path: &Path) -> bool {
+    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
+}
+
+/// A picture's file made small enough to draw among words: at most `side` pixels either way.
+/// It reads and decodes: off the window's thread.
+pub fn small(path: &Path, side: u32) -> Option<Arc<RenderImage>> {
+    let mut pixels = image::load_from_memory(&std::fs::read(path).ok()?).ok()?.thumbnail(side, side).into_rgba8();
+    // The painter takes blue first.
+    pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+}
+
+/// Where a paste is written until it is sent: memory that goes with the login, else the
+/// machine's temporary folder.
+fn pasted_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join("relay-v5")
+}
+
+/// One picture waiting to be sent.
+pub struct One {
+    pub path: PathBuf,
+    /// The window wrote the file (a paste): it removes it once sent or taken off.
+    ours: bool,
+    small: Option<Arc<RenderImage>>,
+}
+
+impl One {
+    /// The message went: the engine has its own copy.
+    pub fn done(&self) {
+        if self.ours {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// The pictures held over a field.
+#[derive(Default)]
+pub struct Held {
+    pictures: Vec<One>,
+}
+
+impl Held {
+    /// Takes what the clipboard holds that is a picture. `false` when it holds none: the
+    /// paste is words, and the field's.
+    pub fn paste(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(clip) = cx.read_from_clipboard() else { return false };
+        let (mut pasted, mut files) = (Vec::new(), Vec::new());
+        for entry in clip.entries() {
+            match entry {
+                ClipboardEntry::Image(picture) => {
+                    let kind = match picture.format {
+                        ImageFormat::Png => "png",
+                        ImageFormat::Jpeg => "jpg",
+                        ImageFormat::Gif => "gif",
+                        ImageFormat::Webp => "webp",
+                        _ => continue,
+                    };
+                    pasted.push((picture.bytes.clone(), kind));
+                }
+                ClipboardEntry::ExternalPaths(paths) => files.extend(paths.paths().iter().filter(|path| is_picture(path)).cloned()),
+                ClipboardEntry::String(_) => {}
+            }
+        }
+        if pasted.is_empty() && files.is_empty() {
+            return false;
+        }
+        self.take(pasted, files, cx);
+        true
+    }
+
+    /// Takes the pictures among files dropped on the field; the rest are answered, for the
+    /// field to name in its words.
+    pub fn dropped(&mut self, dropped: &ExternalPaths, cx: &mut Context<Self>) -> Vec<PathBuf> {
+        let (pictures, others): (Vec<PathBuf>, Vec<PathBuf>) = dropped.paths().iter().cloned().partition(|path| is_picture(path));
+        if !pictures.is_empty() {
+            self.take(Vec::new(), pictures, cx);
+        }
+        others
+    }
+
+    fn take(&mut self, pasted: Vec<(Vec<u8>, &'static str)>, files: Vec<PathBuf>, cx: &mut Context<Self>) {
+        static SERIAL: AtomicU32 = AtomicU32::new(0);
+        let room = MOST.saturating_sub(self.pictures.len());
+        cx.spawn(async move |this, cx| {
+            let taken: Vec<One> = cx.background_executor().spawn(async move {
+                let dir = pasted_dir();
+                let written = pasted.into_iter().filter_map(|(bytes, kind)| {
+                    use std::os::unix::fs::DirBuilderExt;
+                    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).ok()?;
+                    let path = dir.join(format!("paste-{}-{}.{kind}", std::process::id(), SERIAL.fetch_add(1, Relaxed)));
+                    std::fs::write(&path, bytes).ok()?;
+                    Some((path, true))
+                });
+                written.chain(files.into_iter().map(|path| (path, false))).take(room)
+                    .map(|(path, ours)| One { small: small(&path, 128), path, ours }).collect()
+            }).await;
+            this.update(cx, |held, cx| {
+                held.pictures.extend(taken);
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pictures.is_empty()
+    }
+
+    /// Hands over what is held, to send: the field shows none from here.
+    pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<One> {
+        for one in &mut self.pictures {
+            if let Some(small) = one.small.take() {
+                let _ = window.drop_image(small);
+            }
+        }
+        cx.notify();
+        std::mem::take(&mut self.pictures)
+    }
+
+    /// A message was refused: its pictures are held again.
+    pub fn back(&mut self, pictures: Vec<One>, cx: &mut Context<Self>) {
+        self.pictures.extend(pictures);
+        cx.notify();
+    }
+
+    fn remove(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if at < self.pictures.len() {
+            let mut one = self.pictures.remove(at);
+            if let Some(small) = one.small.take() {
+                let _ = window.drop_image(small);
+            }
+            one.done();
+            cx.notify();
+        }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.pictures.iter().for_each(One::done);
+    }
+}
+
+impl Render for Held {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut strip = div().w_full().flex().flex_wrap().gap(px(8.));
+        if !self.pictures.is_empty() {
+            strip = strip.px(px(8.)).pt(px(4.)).pb(px(6.));
+        }
+        for (at, one) in self.pictures.iter().enumerate() {
+            // Its picture, or the plate it will be on while it is made small.
+            let plate = div().size(px(56.)).rounded(px(8.)).bg(rgb(CONTROL)).border_1().border_color(edge()).overflow_hidden()
+                .children(one.small.clone().map(|small| img(small).size_full().object_fit(ObjectFit::Cover)));
+            strip = strip.child(div().relative().flex_none().child(plate)
+                .child(div().id(("off", at)).absolute().top(px(-6.)).right(px(-6.)).size(px(18.)).flex().items_center().justify_center().rounded_full().bg(rgb(SELECTED)).border_1().border_color(edge2())
+                    .cursor_pointer().hover(|s| s.bg(rgb(HOVER))).child(icon("x", 10, INK))
+                    .on_click(cx.listener(move |held, _, window, cx| held.remove(at, window, cx)))));
+        }
+        strip
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_is_known_by_its_kind_and_made_small_within_its_side() {
+        assert!(is_picture(Path::new("/shots/Screenshot 1.PNG")) && is_picture(Path::new("a.webp")));
+        assert!(!is_picture(Path::new("notes.txt")) && !is_picture(Path::new("drawing.svg")) && !is_picture(Path::new("png")));
+        let dir = std::env::temp_dir().join(format!("relay-v5-attach-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("wide.png");
+        image::RgbaImage::from_pixel(400, 100, image::Rgba([10, 20, 30, 255])).save(&file).unwrap();
+        let made = small(&file, 128).unwrap();
+        assert_eq!((made.size(0).width.0, made.size(0).height.0), (128, 32));
+        // Blue first, as the painter wants.
+        assert_eq!(made.as_bytes(0).unwrap()[..4], [30, 20, 10, 255]);
+        assert!(small(&dir.join("gone.png"), 128).is_none());
+        std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+}

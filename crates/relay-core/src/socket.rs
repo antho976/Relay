@@ -622,7 +622,10 @@ impl AgentScope {
         // `thread.delta`, the last one's start in `thread.changed`): an Aide chat's hold what the
         // person's own models read from data for them only (docs/AIDE.md), and a session's agent
         // is Claude. No session is a party to a thread, so none is handed one's events.
-        if ev.ev.starts_with("thread.") {
+        // Nor a chat's (`chat.event` is every word and call of another session's agent as it is
+        // written): a `bus.wait` would wake on each, and what a peer needs of a session is its
+        // intent, its claims and its mail.
+        if ev.ev.starts_with("thread.") || ev.ev.starts_with("chat.") {
             return false;
         }
         let project = ev.project_id.or_else(|| ev.payload.get("project_id").and_then(serde_json::Value::as_i64));

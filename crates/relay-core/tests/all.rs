@@ -26,6 +26,8 @@ mod audit_low_g;
 mod awareness;
 #[path = "board.rs"]
 mod board;
+#[path = "chat.rs"]
+mod chat;
 #[path = "clips.rs"]
 mod clips;
 #[path = "bounded_payloads.rs"]
@@ -52,6 +54,8 @@ mod design_components;
 mod design_contrast;
 #[path = "design_diff.rs"]
 mod design_diff;
+#[path = "design_draw.rs"]
+mod design_draw;
 #[path = "design_errors.rs"]
 mod design_errors;
 #[path = "design_expect.rs"]

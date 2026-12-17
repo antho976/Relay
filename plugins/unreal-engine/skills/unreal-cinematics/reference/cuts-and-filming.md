@@ -74,11 +74,13 @@ How to build, play, skip and check one is in `level-sequences.md`.
 
 | Way | Good for | Not for |
 |---|---|---|
-| `-game` off-screen, fixed step, frames dumped | **Default.** The real game with its real light, hair and sound | Better quality than the game has |
 | Movie Render Graph | Trailers: many samples, warm-up, EXR | Scenes that live in C++ |
+| **`ue_film`**, or by hand: `-game` off-screen, fixed step, frames dumped | **Default.** The real game with its real light, hair and sound. The tool also gives back every joint in every frame and lists freezes, jumps, and hands or feet inside things | Better quality than the game has |
 | `SceneCaptureToolset.RecordViewport` | A quick look in the editor | Judging. 15 fps and 1280 px by default, a red border, old recordings get deleted |
 
 ### The real game
+
+`ue_film` with `map`, `from_s` and `to_s` does all of this. It records the sound, cuts one still per shot and takes its turn on the machine. It needs no code in the game. Give it what starts your scene in `console` or `extra_args`. The lines below are for films it can't make.
 
 ```bash
 "$UE/Engine/Binaries/Linux/UnrealEditor" "$PWD/Game.uproject" /Game/Maps/Scene -game -RenderOffscreen -Unattended \
@@ -102,12 +104,13 @@ The plugin runs on Linux and is not beta, but it is off until you enable it. **T
 ## Review without watching
 
 1. **Cuts by machine.** `scripts/cutcheck.py film.mp4 strips/`. On our 266 s film it took 13 s, found 94 cuts and flagged 14. Most were gunfire, fades and titles. One was a real fault nobody had placed: the light went out two frames before a cut. [tested] It misses small things, such as hair in the old place.
-2. **Strips.** Eight frames from two before the cut. Is the first new frame the same picture as the third? Then read the last old one.
-3. **One full-size frame per shot**, at 40% of its length, plus the loudest word of each line.
-4. **Crops at full size:** `ffmpeg -ss 41.2 -i film.mp4 -frames:v 1 -vf "crop=900:700:600:120" face.png`. Faces, then hands, then neck and cuffs.
-5. **Movement.** Six frames 0.1 s apart show whether an arm moves in one block. They can't show weight or rhythm. Measure the body with the method in `unreal-animation`.
-6. **Subtitles against voice.** Compare the time each line starts in the log, in the loudness of the wav, and in the picture. Start on the first sound, or within 1 to 2 frames. If speech starts within half a second after a cut, start the subtitle on the cut. End 2 frames before a cut or at least half a second after it. [practice: Netflix timing guide, half a second is 15 frames at 30 fps]
-7. **Sound.** Loudness over time, silence where there should be none, peaks. Then write down for the person which words to listen for.
-8. **Ask.** One film, one or two questions: "Does it drag before the door?" beats "what do you think?"
+2. **What passes between camera and face.** In a shot over the shoulder the listener's own gesture can cover the lens. Look at every shot of that kind at its loudest word and where a hand is highest. [tested]
+3. **Strips.** Eight frames from two before the cut. Is the first new frame the same picture as the third? Then read the last old one.
+4. **One full-size frame per shot**, at 40% of its length, plus the loudest word of each line.
+5. **Crops at full size:** `ffmpeg -ss 41.2 -i film.mp4 -frames:v 1 -vf "crop=900:700:600:120" face.png`. Faces, then hands, then neck and cuffs.
+6. **Movement.** Six frames 0.1 s apart show whether an arm moves in one block. They can't show weight or rhythm. `ue_film` lists freezes and jumps for every person, and `scripts/film_look.py` draws the path of hands and head. Judge the body with the method in `unreal-animation`.
+7. **Subtitles against voice.** Compare the time each line starts in the log, in the loudness of the wav, and in the picture. Start on the first sound, or within 1 to 2 frames. If speech starts within half a second after a cut, start the subtitle on the cut. End 2 frames before a cut or at least half a second after it. [practice: Netflix timing guide, half a second is 15 frames at 30 fps]
+8. **Sound.** Loudness over time, silence where there should be none, peaks. Then write down for the person which words to listen for.
+9. **Ask.** One film, one or two questions: "Does it drag before the door?" beats "what do you think?"
 
 `MediaToolset.SkimVideo` can do a first look through the MCP server, and `SampleFrames` can look closer. [source] Both scale pictures down and drop doubles, so neither finds a one-frame fault.

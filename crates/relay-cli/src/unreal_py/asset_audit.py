@@ -1,10 +1,12 @@
 # ue_asset_audit: facts about textures, meshes, references and redirectors, with the problems
 # they show. Loads assets, so it is bounded by `limit` and shows progress in the editor, where
 # Cancel stops it and returns what was found so far.
+import hashlib
+import os
 
 registry = unreal.AssetRegistryHelpers.get_asset_registry()
 root = ARGS.get("path", "/Game")
-checks = set(ARGS.get("checks") or ["textures", "meshes", "references", "redirectors"])
+checks = set(ARGS.get("checks") or ["textures", "meshes", "references", "redirectors", "sources"])
 limit = int(ARGS.get("limit", 400))
 findings = []
 counts = {}
@@ -137,6 +139,49 @@ if "references" in checks and not cancelled:
                 finding("reference", str(package), "references missing asset %s" % dep, "restore the asset, or fix the reference in the editor and resave")
     counts["references_checked"] = checked
     counts["missing_references"] = missing
+
+
+def source_file(package, relative):
+    """Where an import's source is: beside the asset, or beside the engine's program, as the engine
+    looks for it."""
+    if package.startswith("/Game/"):
+        beside = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), os.path.dirname(package[len("/Game/"):]))
+        path = os.path.normpath(os.path.join(beside, relative))
+        if os.path.isfile(path):
+            return path
+    path = os.path.normpath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.launch_dir()), relative))
+    return path if os.path.isfile(path) else None
+
+
+if "sources" in checks and not cancelled:
+    # What the asset recorded of its source when it was imported is in the registry: nothing loads.
+    known = gone = stale = 0
+    for d in assets:
+        text = d.get_tag_value("AssetImportData")
+        try:
+            sources = json.loads(text) if text else []
+        except ValueError:
+            sources = []
+        for source in sources:
+            path = source_file(str(d.package_name), source.get("RelativeFilename", ""))
+            if path is None:
+                gone += 1
+                continue
+            known += 1
+            at, then = int(os.path.getmtime(path)), int(source.get("Timestamp") or 0)
+            if at == then:
+                continue
+            digest = (source.get("FileMD5") or "").lower()
+            # A checkout gives every file a new time, so the content decides where it is known.
+            if len(digest) == 32 and digest.strip("0"):
+                with open(path, "rb") as f:
+                    changed = hashlib.md5(f.read()).hexdigest() != digest
+            else:
+                changed = at > then
+            if changed:
+                stale += 1
+                finding("source", str(d.package_name), "%s changed after it was imported: the game still has the old one" % path, "import it again")
+    counts.update({"sources_compared": known, "sources_not_here": gone, "sources_changed": stale})
 
 emit({"path": root, "assets_by_class": summary, "counts": counts, "findings": findings,
       "passed": not findings and not cancelled, "cancelled": cancelled, "limit": limit})

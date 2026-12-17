@@ -55,6 +55,71 @@ fn check_orders(code: &str, ids: impl Iterator<Item = Id>) -> Result<(), BusErro
     Ok(())
 }
 
+/// Skills are app-wide (D147): a project added today starts with every installed skill enabled,
+/// and gets the folders as soon as the transaction commits.
+fn give_skills(ctx: &mut Ctx, project: Id, root: PathBuf) -> Result<(), BusError> {
+    ctx.tx().execute(
+        "INSERT OR IGNORE INTO skill_projects(skill_id,project_id) SELECT id,?1 FROM skills WHERE deleted_at IS NULL",
+        [project],
+    ).bus()?;
+    ctx.after_commit(move |engine| {
+        std::thread::Builder::new().name("skill-materialize".into()).spawn(move || {
+            let plan = { crate::skills::plan(&engine.store.lock(), &root, project) };
+            match plan {
+                Ok(plan) => if let Err(error) = crate::skills::apply(&plan, &engine.store) {
+                    tracing::warn!(error = %error, "materializing skills");
+                },
+                Err(error) => tracing::warn!(error = %error, "planning skills"),
+            }
+        }).ok();
+    });
+    Ok(())
+}
+
+/// Where the chats that have no folder work: a folder of Relay's own (`project.home`), as the
+/// store names it once it exists. A git repository with one commit, since every project is one.
+fn home_path(engine: &Engine) -> String {
+    let folder = engine.store.home_dir().join("chats");
+    fs::canonicalize(&folder).unwrap_or(folder).display().to_string()
+}
+
+/// The project of chats with no folder, when it was made.
+pub(crate) fn home_id(conn: &Connection, path: &str) -> Result<Option<Id>, BusError> {
+    conn.prepare_cached("SELECT id FROM projects WHERE path = ?1").bus()?.query_row([path], |r| r.get(0)).optional().bus()
+}
+
+/// Whether `project` is the one of chats with no folder.
+pub(crate) fn is_home(engine: &Engine, conn: &Connection, project: Id) -> bool {
+    home_id(conn, &home_path(engine)).ok().flatten() == Some(project)
+}
+
+fn home_folder(home: &Path) -> Result<PathBuf, BusError> {
+    let failed = |why: String| BusError::unavailable("project.home", format!("The folder for chats with no folder could not be made: {why}"));
+    let folder = home.join("chats");
+    fs::create_dir_all(&folder).map_err(|e| failed(format!("{}: {e}", folder.display())))?;
+    if !folder.join(".git").exists() {
+        let steps: [&[&str]; 2] = [
+            &["init", "-q", "-b", "main"],
+            &["-c", "user.name=Relay", "-c", "user.email=relay@localhost", "commit", "-q", "--allow-empty", "-m", "Chats with no folder"],
+        ];
+        for args in steps {
+            let mut git = Command::new("git");
+            git.args(args).current_dir(&folder);
+            // Whatever repository the engine was started from is not this one.
+            for name in crate::check::GIT_LOCAL_ENV {
+                git.env_remove(name);
+            }
+            match crate::proc::output_with_timeout(&mut git, std::time::Duration::from_secs(30)) {
+                Ok(Some(output)) if output.status.success() => {}
+                Ok(Some(output)) => return Err(failed(String::from_utf8_lossy(&output.stderr).trim().to_string())),
+                Ok(None) => return Err(failed("git did not answer in 30 s".into())),
+                Err(e) => return Err(failed(format!("git: {e}"))),
+            }
+        }
+    }
+    fs::canonicalize(&folder).map_err(|e| failed(format!("{}: {e}", folder.display())))
+}
+
 fn canon(path: &str, code: &str) -> Result<PathBuf, BusError> {
     let p = Path::new(path);
     if !p.is_absolute() {
@@ -154,8 +219,10 @@ pub fn register(e: &mut Engine) {
         Ok(WsDiscoverOut { path: path.display().to_string(), repositories: discover_repositories(&path)? })
     });
     e.register::<WsList>(|ctx, _| {
-        let mut stmt = ctx.tx().prepare_cached("SELECT * FROM workspaces ORDER BY ord, id").bus()?;
-        let rows = stmt.query_map([], ws_row).bus()?.collect::<rusqlite::Result<Vec<_>>>();
+        // Relay's own workspace is nobody's to open, rename or remove.
+        let own = ctx.engine().store.home_dir().display().to_string();
+        let mut stmt = ctx.tx().prepare_cached("SELECT * FROM workspaces WHERE path != ?1 ORDER BY ord, id").bus()?;
+        let rows = stmt.query_map([own], ws_row).bus()?.collect::<rusqlite::Result<Vec<_>>>();
         Ok(WsListOut { workspaces: rows.bus()? })
     });
     e.register::<WsUpdate>(|ctx: &mut Ctx, p| {
@@ -270,24 +337,7 @@ pub fn register(e: &mut Engine) {
             params![id, ws.id, path_s, name, base, build_cmd, ord, ctx.now],
         ).bus()?;
         let pr = get_project(ctx.tx(), id)?;
-        // Skills are app-wide (D147): a project added today starts with every installed skill
-        // enabled, and gets the folders as soon as the transaction commits.
-        ctx.tx().execute(
-            "INSERT OR IGNORE INTO skill_projects(skill_id,project_id) SELECT id,?1 FROM skills WHERE deleted_at IS NULL",
-            [pr.id],
-        ).bus()?;
-        let root = path.clone();
-        ctx.after_commit(move |engine| {
-            std::thread::Builder::new().name("skill-materialize".into()).spawn(move || {
-                let plan = { crate::skills::plan(&engine.store.lock(), &root, pr.id) };
-                match plan {
-                    Ok(plan) => if let Err(error) = crate::skills::apply(&plan, &engine.store) {
-                        tracing::warn!(error = %error, "materializing skills");
-                    },
-                    Err(error) => tracing::warn!(error = %error, "planning skills"),
-                }
-            }).ok();
-        });
+        give_skills(ctx, pr.id, path.clone())?;
         ctx.set_project(pr.id);
         ctx.emit("project.changed", serde_json::to_value(&pr).bus()?);
         Ok(pr)
@@ -352,7 +402,8 @@ pub fn register(e: &mut Engine) {
         },
     );
     e.register::<ProjectList>(|ctx, p| {
-        let projects = match p.workspace_id {
+        let home = home_id(ctx.tx(), &home_path(ctx.engine()))?;
+        let mut projects = match p.workspace_id {
             Some(w) => {
                 let mut stmt = ctx.tx().prepare_cached("SELECT * FROM projects WHERE workspace_id = ?1 ORDER BY pinned DESC, ord, id").bus()?;
                 let rows = stmt.query_map([w], project_row).bus()?.collect::<rusqlite::Result<Vec<_>>>();
@@ -364,8 +415,43 @@ pub fn register(e: &mut Engine) {
                 rows.bus()?
             }
         };
-        Ok(ProjectListOut { projects })
+        if !p.home.unwrap_or(false) {
+            projects.retain(|project| Some(project.id) != home);
+        }
+        Ok(ProjectListOut { projects, home })
     });
+    // The folder is made and given its first commit before the transaction: git is a
+    // subprocess. No event says it was made: the window that asked has the answer, and no
+    // other is to show it as a project.
+    e.register_staged::<ProjectHome, PathBuf>(
+        |ctx, _| home_folder(&ctx.engine().store.home_dir()),
+        |ctx: &mut Ctx, _, folder| {
+            let path = folder.display().to_string();
+            if let Some(id) = home_id(ctx.tx(), &path)? {
+                return get_project(ctx.tx(), id);
+            }
+            let own = folder.parent().unwrap_or(&folder).display().to_string();
+            let workspace: Option<Id> = ctx.tx().query_row("SELECT id FROM workspaces WHERE path = ?1", [&own], |r| r.get(0)).optional().bus()?;
+            let workspace = match workspace {
+                Some(id) => id,
+                None => {
+                    let id = next_id(ctx.tx(), NEXT_WORKSPACE_ID, "ids.workspaces")?;
+                    ctx.tx().execute(
+                        "INSERT INTO workspaces(id, path, name, ord, created_at, updated_at) VALUES (?1, ?2, 'Relay', (SELECT COALESCE(MAX(ord), -1) + 1 FROM workspaces), ?3, ?3)",
+                        params![id, own, ctx.now],
+                    ).bus()?;
+                    id
+                }
+            };
+            let id = next_id(ctx.tx(), NEXT_PROJECT_ID, "ids.projects")?;
+            ctx.tx().execute(
+                "INSERT INTO projects(id, workspace_id, path, name, base_branch, ord, created_at, updated_at) VALUES (?1, ?2, ?3, 'No folder', 'main', 0, ?4, ?4)",
+                params![id, workspace, path, ctx.now],
+            ).bus()?;
+            give_skills(ctx, id, folder)?;
+            get_project(ctx.tx(), id)
+        },
+    );
     e.register::<ProjectGet>(|ctx, p| get_project(ctx.tx(), p.project_id));
     e.register::<ProjectUpdate>(|ctx: &mut Ctx, p| {
         let b = get_project(ctx.tx(), p.project_id)?;
@@ -418,7 +504,7 @@ pub fn register(e: &mut Engine) {
         }
         ctx.set_undo("project.reorder", json!({ "orders": previous }), Some(json!({ "updated_at": now })));
         ctx.emit("project.changed", json!({ "projects": projects }));
-        Ok(ProjectListOut { projects })
+        Ok(ProjectListOut { projects, home: None })
     });
     // As `workspace.remove`: hook teardown and the store backup before the transaction opens.
     // A checkout `remove_worktrees` would delete with uncommitted work in it refuses the whole

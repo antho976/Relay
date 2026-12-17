@@ -436,6 +436,73 @@ pub fn register(e: &mut Engine) {
         })?;
         Ok(ListOut { notes })
     });
+    // A note changes projects. What it was handed to stays as it was: that chat did what it did.
+    e.register::<Move>(|ctx, p| {
+        let (before, standing, suggestions) = get_note(ctx.tx(), p.note_id, false)?;
+        crate::handlers::workspace::get_project(ctx.tx(), p.project_id)?;
+        if standing || suggestions {
+            return Err(BusError::invalid("notes.move", "a project's standing note and its agent suggestions stay with it"));
+        }
+        if before.project_id == p.project_id {
+            return Ok(before);
+        }
+        ctx.tx().execute("UPDATE notes SET project_id = ?1, updated_at = ?2 WHERE id = ?3", params![p.project_id, ctx.now, before.id]).bus()?;
+        // The project it leaves is told it is gone from there, the one it joins that it is new.
+        ctx.set_project(before.project_id);
+        ctx.emit("notes.deleted", json!({"id": before.id, "project_id": before.project_id}));
+        let note = get_note(ctx.tx(), before.id, false)?.0;
+        ctx.set_undo("notes.move", json!({"note_id": before.id, "project_id": before.project_id}), None);
+        emit_note(ctx, &note)?;
+        Ok(note)
+    });
+    // v5: a note handed to a chat. The chat's plan is written here with the note's items, one
+    // step each, before its agent reads a word: what it then marks done is what the note ticks.
+    e.register::<Hand>(|ctx, p| {
+        let note = get_note(ctx.tx(), p.note_id, false)?.0;
+        let session = crate::sessions::by_name(ctx.tx(), &p.session)?.session;
+        if session.project_id != note.project_id {
+            return Err(BusError::invalid("notes.hand", "the chat works in another project than the note's"));
+        }
+        let items = relay_chat::note::items(&note.body);
+        if items.is_empty() {
+            return Err(BusError::invalid("notes.hand", "the note has nothing in it to hand over"));
+        }
+        let steps: Vec<String> = items.iter().map(relay_chat::note::step).take(60).collect();
+        let plan: Vec<serde_json::Value> = steps.iter().map(|text| json!({"text": text})).collect();
+        ctx.tx().execute(
+            "INSERT INTO chat_plans(session_id, steps, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(session_id) DO UPDATE SET steps = excluded.steps, updated_at = excluded.updated_at",
+            params![session.id, serde_json::to_string(&plan).bus()?, ctx.now],
+        ).bus()?;
+        ctx.tx().execute(
+            "INSERT INTO note_hands(note_id, session_id, items, handed_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(note_id) DO UPDATE SET session_id = excluded.session_id, items = excluded.items, handed_at = excluded.handed_at",
+            params![note.id, session.id, serde_json::to_string(&steps).bus()?, ctx.now],
+        ).bus()?;
+        emit_note(ctx, &note)?;
+        ctx.emit("chat.plan.changed", json!({"project_id": note.project_id, "session": session.name}));
+        let title = note.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).unwrap_or("A list");
+        Ok(HandOut { text: relay_chat::note::handed(title, &items), items: items.len() as u32 })
+    });
+    e.register::<Hands>(|ctx, p| {
+        crate::handlers::workspace::get_project(ctx.tx(), p.project_id)?;
+        let mut stmt = ctx.tx().prepare_cached(
+            "SELECT h.note_id, s.name, h.handed_at, h.items, p.steps FROM note_hands h
+             JOIN notes n ON n.id = h.note_id JOIN sessions s ON s.id = h.session_id LEFT JOIN chat_plans p ON p.session_id = h.session_id
+             WHERE n.project_id = ?1 AND n.deleted_at IS NULL ORDER BY h.note_id",
+        ).bus()?;
+        let rows = stmt.query_map([p.project_id], |row| Ok((row.get::<_, Id>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, Option<String>>(4)?)))
+            .bus()?.collect::<rusqlite::Result<Vec<_>>>().bus()?;
+        let hands = rows.into_iter().map(|(note_id, session, handed_at, items, steps)| {
+            let items: Vec<String> = serde_json::from_str(&items).unwrap_or_default();
+            let plan: Vec<serde_json::Value> = steps.and_then(|steps| serde_json::from_str(&steps).ok()).unwrap_or_default();
+            let at = |state: &str, item: &String| plan.iter().any(|step| step["state"] == state && relay_chat::note::same(step["text"].as_str().unwrap_or_default(), item));
+            let done = items.iter().filter(|item| at("done", item)).cloned().collect();
+            let doing = items.iter().find(|item| at("doing", item)).cloned();
+            NoteHand { note_id, session, handed_at, items, done, doing }
+        }).collect();
+        Ok(HandsOut { hands })
+    });
     e.register::<Get>(|ctx, p| {
         let note = get_note(ctx.tx(), p.note_id, false)?.0;
         assert_actor_project(ctx, note.project_id)?;

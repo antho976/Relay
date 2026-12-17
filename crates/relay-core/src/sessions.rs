@@ -134,6 +134,7 @@ pub fn row(r: &Row) -> rusqlite::Result<Row_> {
             task_id: r.get("task_id")?,
             module_id: r.get("module_id")?,
             pair_with: r.get("pair_with")?,
+            beside: r.get("beside")?,
             bus_writes: r.get::<_, i64>("bus_writes")? != 0,
             allow_ui: r.get::<_, i64>("allow_ui")? != 0,
             use_api_key: r.get::<_, i64>("use_api_key")? != 0,

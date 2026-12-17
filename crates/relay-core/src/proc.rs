@@ -38,13 +38,20 @@ pub(crate) const TERM_GRACE: Duration = Duration::from_secs(1);
 /// waited on only until the deadline (plus [`DRAIN_GRACE`]): a pipe still held open by an escaped
 /// descendant yields what it has delivered so far.
 pub fn output_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Option<Output>> {
-    run(cmd, None, timeout)
+    run(cmd, None, timeout, false)
+}
+
+/// [`output_with_timeout`] for a program whose children leave its process group, as Unreal's build
+/// tool does: at the deadline everything it started ends with it. Left running, a stuck build keeps
+/// the lock every other build waits for. Not for a tool that may have started a server others use.
+pub fn output_of_tree(cmd: &mut Command, timeout: Duration) -> io::Result<Option<Output>> {
+    run(cmd, None, timeout, true)
 }
 
 /// [`output_with_timeout`] for a tool that reads an answer from stdin: `input` is written on
 /// its own thread and stdin is then closed, so a child that never reads cannot block the wait.
 pub fn output_with_input(cmd: &mut Command, input: &[u8], timeout: Duration) -> io::Result<Option<Output>> {
-    run(cmd, Some(input.to_vec()), timeout)
+    run(cmd, Some(input.to_vec()), timeout, false)
 }
 
 /// How often, and how long apart, a spawn refused with `ETXTBSY` is tried again.
@@ -69,7 +76,7 @@ fn spawn_past_busy_text(cmd: &mut Command) -> io::Result<std::process::Child> {
     cmd.spawn()
 }
 
-fn run(cmd: &mut Command, input: Option<Vec<u8>>, timeout: Duration) -> io::Result<Option<Output>> {
+fn run(cmd: &mut Command, input: Option<Vec<u8>>, timeout: Duration, tree: bool) -> io::Result<Option<Output>> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -99,7 +106,11 @@ fn run(cmd: &mut Command, input: Option<Vec<u8>>, timeout: Duration) -> io::Resu
                 interval = (interval * 2).min(POLL_MAX);
             }
             None => {
+                // Before its parents end: an orphan's line to this child is gone.
+                let below = if tree { descendants(pid) } else { Vec::new() };
+                below.iter().for_each(|one| signal_one(one, Signal::Term));
                 terminate_group(pid, TERM_GRACE, || !matches!(child.try_wait(), Ok(None)));
+                below.iter().for_each(|one| signal_one(one, Signal::Kill));
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
@@ -156,23 +167,57 @@ pub fn terminate_group_soon(pgid: u32, grace: Duration) {
     }
 }
 
+/// Every process below `pid` as `(pid, start time)`, which no later process shares.
+fn descendants(pid: u32) -> Vec<(u32, u64)> {
+    let all: Vec<(u32, crate::peer::Stat)> = std::fs::read_dir("/proc").into_iter().flatten().flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .filter_map(|pid| Some((pid, crate::peer::proc_stat(pid)?)))
+        .collect();
+    let mut found = Vec::new();
+    let mut parents = vec![pid];
+    while let Some(parent) = parents.pop() {
+        for (pid, stat) in all.iter().filter(|(_, stat)| stat.ppid == parent) {
+            found.push((*pid, stat.start));
+            parents.push(*pid);
+        }
+    }
+    found
+}
+
+fn signal_one(&(pid, start): &(u32, u64), signal: Signal) {
+    #[cfg(unix)]
+    if crate::peer::proc_stat(pid).is_some_and(|stat| stat.start == start) {
+        if let Ok(pid @ 2..) = i32::try_from(pid) {
+            unsafe { libc::kill(pid, signal.number()); }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (pid, start, signal);
+}
+
 #[derive(Clone, Copy)]
 enum Signal {
     Term,
     Kill,
 }
 
+#[cfg(unix)]
+impl Signal {
+    fn number(self) -> i32 {
+        match self {
+            Signal::Term => libc::SIGTERM,
+            Signal::Kill => libc::SIGKILL,
+        }
+    }
+}
+
 fn signal_group(pgid: u32, signal: Signal) {
     #[cfg(unix)]
     {
-        let signal = match signal {
-            Signal::Term => libc::SIGTERM,
-            Signal::Kill => libc::SIGKILL,
-        };
         // Never 0 or 1: kill(0, …) is this process's own group, kill(-1, …) every process this
         // user may signal.
         if let Ok(pgid @ 2..) = i32::try_from(pgid) {
-            unsafe { libc::kill(-pgid, signal); }
+            unsafe { libc::kill(-pgid, signal.number()); }
         }
     }
     #[cfg(not(unix))]
@@ -306,6 +351,22 @@ mod tests {
         let out = output_with_timeout(&mut cmd, Duration::from_millis(300)).unwrap().unwrap();
         assert!(started.elapsed() < Duration::from_secs(2), "the drains outlived the deadline: {:?}", started.elapsed());
         assert!(String::from_utf8_lossy(&out.stdout).contains("done"));
+    }
+
+    #[test]
+    fn a_tree_ends_with_its_root_whatever_group_it_is_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("pid");
+        let mut cmd = Command::new("sh");
+        // As Unreal's build tool: a child in a session of its own, with a child that ignores SIGTERM.
+        cmd.args(["-c", "setsid sh -c 'trap \"\" TERM; echo $$ > \"$0\"; while :; do sleep 0.1; done' \"$0\" & wait"]).arg(&note);
+        assert!(output_of_tree(&mut cmd, Duration::from_millis(700)).unwrap().is_none());
+        let pid: u32 = std::fs::read_to_string(&note).unwrap().trim().parse().unwrap();
+        let until = Instant::now() + Duration::from_secs(3);
+        while crate::peer::proc_stat(pid).is_some_and(|stat| stat.state != 'Z') {
+            assert!(Instant::now() < until, "{pid} outlived the call");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]

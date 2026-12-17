@@ -9,6 +9,22 @@ Tags: [tested] measured in our test project (a third-person horror game, UE 5.9,
 [docs] the maker's documentation or licence, [practice] published studies and practitioners, [judgement] our opinion.
 Cutscenes, Sequencer and faces are in `unreal-cinematics`, engine runs and editor tools in `unreal-pipeline`, ability montages in `unreal-gas`.
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_anim_inspect,mcp__unreal__ue_anim_preview,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_search_assets,mcp__unreal__ue_python,mcp__unreal__ue_blueprint_info`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_anim_inspect` | measure a pose or clip: where hands, feet and held things are, grips, clipping, hands that should touch |
+| `ue_anim_preview` | pictures of a clip at chosen times and from chosen sides, with the held thing on |
+| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_search_assets` | find assets by name, class or folder |
+| `ue_python` | run Python in the editor: create, change and save assets |
+| `ue_blueprint_info` | read a Blueprint's variables, functions and graphs; `compile: true` checks it |
+
+For Anim Blueprint graphs, Control Rig and cloth the engine has agent tools of its own, in a running editor: `reference/engine-5.9.md`.
+
 ## Read the page you need
 
 | You are about to | Read |
@@ -19,6 +35,10 @@ Cutscenes, Sequencer and faces are in `unreal-cinematics`, engine runs and edito
 | build or repair walking, starts, stops, turns | `reference/locomotion.md` |
 | write an anim instance, notify, montage call, weapon layers | `reference/animation-cpp.md` |
 | create clips, blend spaces, sockets, retargets by Python | `reference/assets-and-python.md` |
+| make a blow from key poses, or animate a giant or another big two-legged creature | `reference/blows-and-giants.md` |
+| animate a creature on four legs, or anything with a tail | `reference/four-legs.md` |
+| animate a gun in first person: grip, draw, aim, shots, reloads | `reference/guns-first-person.md` |
+| close fingers on any thing, so that they lie on it and not in it | `scripts/grasp.py`, then `reference/guns-first-person.md`, "Grips" |
 | put a thing in a hand, let two people touch, find clipping; symptom table | `reference/holding-and-contacts.md` |
 | call `ue_anim_inspect`, `ue_anim_preview` | `reference/inspect-recipes.md` |
 | say whether a move is good | `reference/judging-motion.md`, `scripts/motion_check.py` |
@@ -30,15 +50,20 @@ Cutscenes, Sequencer and faces are in `unreal-cinematics`, engine runs and edito
 | Walk, idle, turn, look around, sit, pick up, point, shout | Good, from a text-to-motion model, if you leave the take alone |
 | Two to ten seconds of wordless acting in a medium shot | Good with 10+ takes and a person who picks |
 | Listening and talking at a table | Believable in medium shots. Weak in close-ups: hands and gaze give it away |
-| Fingers, things handled by two hands, eating | Weak. Models give no fingers. Cut away, or hide the hands |
+| Fingers closed on a thing | Good, solved on the skin: `scripts/grasp.py` [tested] |
+| Fingers that gesture, things handed around, eating | Weak. Models give no fingers. Cut away, or hide the hands |
 | Two people touching, fighting, being dragged | Weak. Make it from short moves and camera cuts, or license clips |
-| Weapon handling, vaults | Use ready-made recorded clips. Models know nothing about the thing in the hand [tested] |
+| A gun in first person | Good, built from the gun's path, without clips or a model: `reference/guns-first-person.md` [tested] |
+| Weapon handling seen from outside, vaults | Use ready-made recorded clips. Models know nothing about the thing in the hand [tested] |
 
 Two facts decide everything else.
 
 **The stiffness mostly comes from you, not from the model.** In our test project the movement looked stiff to a person who watched it. We compared 26 finished
 clips with the raw takes they came from: 21 were stiller than the middle raw take. The worst one, a person listening, had 34% of its joints at rest in the raw takes and
 91% after our corrections, and the whole body stood frozen for 6.0 of 6 seconds instead of 0.1. [tested] We had slowed the clip, pinned hips and feet, and typed in the head.
+
+**Left alone works.** We showed a person three pairs of films without saying which was which. The take as it was acted beat the corrected, looped clip for
+talking and for picking something up. The new blow lost to the old one, because its fist never closed. [tested] One wrong hand outweighs a good body.
 
 **You can't watch it.** Claude sees pictures. A pose can be right in every still and dead in motion. Measure, make pictures that show time, and let a person see a film. Never call a move good from stills.
 
@@ -47,10 +72,11 @@ clips with the raw takes they came from: 21 were stiller than the middle raw tak
 | You need | Use | Not when |
 |---|---|---|
 | Acting, gestures, body moves, walks | **Text-to-motion model.** NVIDIA Kimodo: runs on Linux with under 3 GB on the card if the text encoder sits on the CPU, and its licence allows sale [docs] | The hands must work on a thing |
-| Weapons, melee, vaults, deaths | Ready-made clips (Epic's for Unreal projects, Fab). Read each licence | One clip would be seen twice in a scene |
+| A blow, a wind-up, a big creature's attack, with nothing bought | **Key poses you write, movement between them by a pose-to-pose model** (NVIDIA MotionBricks, on the processor) | Calm acting: use a sentence |
+| Weapons seen from outside, melee, vaults, deaths | Ready-made clips (Epic's for Unreal projects, Fab). Read each licence | One clip would be seen twice in a scene |
 | Breath, gaze, blinking, recoil, sway, leaning into a turn | **Procedural, added on top at run time**, never baked into a clip | As the only motion of a body |
 | Hand on a handle, foot on a step | The take, then IK in the last 5 to 15 cm | The hand is further away: pick another take |
-| Doors, levers, props, a camera | Keys typed in code | People. Arm poses typed in by an agent were rejected every time [tested] |
+| Doors, levers, props, a camera | Keys typed in code | People. Arms moved by typed keys alone were rejected every time [tested] |
 | Cloth ends, straps, hair, pouches | RigidBody node (`reference/engine-5.9.md`) | A hero coat in a close-up: Chaos Cloth |
 
 Models, licences and sentences: `reference/acting-with-models.md`.

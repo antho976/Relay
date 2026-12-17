@@ -75,6 +75,9 @@ payload!(#[schemars(rename = "MachineClaimIn")] ClaimIn {
     pub cwd: Option<String>,
     /// Without a `pid`, how long to hold it once it starts. Default 60, at most 480.
     pub minutes: Option<u32>,
+    /// A turn of yours that already runs: from now on it belongs to `pid`, with its `command` and
+    /// `cwd`. For a program that had to be started after its turn came.
+    pub turn_id: Option<Id>,
 });
 op!(Claim, "machine.claim", ClaimIn => Turn,
     OpMeta::mutation(Scope::Global, 10, "Ask for a turn on the machine before starting something large (a game engine, a local model, a render). Answers `running`, or `waiting` with why; wait with bus.wait on machine.turn.granted, or end your turn and be woken. From a shell, `relay turn -- command` does all of it")

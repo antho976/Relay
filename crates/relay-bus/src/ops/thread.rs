@@ -187,6 +187,8 @@ result!(#[schemars(rename = "ThreadLocalModel")] LocalModel {
     pub file: String,
     /// The file, or its MTP copy, is in the models folder, so the model can run.
     pub present: bool,
+    /// The size of the file that would run, when it is there.
+    pub bytes: Option<u64>,
 });
 result!(#[schemars(rename = "ThreadModelsOut")] ModelsOut {
     /// The models a thread may run on this PC, besides the provider's.
@@ -202,6 +204,8 @@ result!(#[schemars(rename = "ThreadModelsOut")] ModelsOut {
     /// `server_error`.
     pub server: Option<String>,
     pub server_error: Option<String>,
+    /// The models folder (`threads.local.dir`, `~/models` when unset): where a missing file goes.
+    pub dir: String,
 });
 op!(Models, "thread.models", Empty => ModelsOut, OpMeta::query(Scope::Global, 5, "The local models a thread may run on, and the one running now"));
 

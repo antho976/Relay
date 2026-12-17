@@ -604,6 +604,11 @@ pub struct Engine {
     pub(crate) banks: std::sync::Mutex<Option<crate::plaid::Store>>,
     /// Threads (`threads.db` beside the store, opened on first use) and their running agents.
     pub(crate) threads: crate::threads::Hub,
+    /// Chats (`chats.db` beside the store, opened on first use) and the agents that run as
+    /// streams (`chat`). Its own locks; never the store's.
+    pub(crate) chats: crate::chat::Hub,
+    /// What chats keep in their temporary folders, as last measured, and their limits.
+    pub chat_tmp_held: crate::chat_tmp::Held,
     /// The local model server Threads may run on (`local_models`), when one runs.
     pub(crate) local: crate::local_models::Local,
     /// Arbiter's desk: its book (`arbiter.db`, opened on first use), the exchange and the lock
@@ -670,6 +675,8 @@ impl Engine {
                 money: Default::default(),
                 banks: Default::default(),
                 threads: Default::default(),
+                chats: Default::default(),
+                chat_tmp_held: Default::default(),
                 local: Default::default(),
                 arbiter: Default::default(),
                 gym: Default::default(),
@@ -839,6 +846,15 @@ impl Engine {
         }
         self.quit.notified().await;
     }
+    /// Where chats keep their temporary files, a folder each by the session's name, which goes
+    /// when the chat closes (`disk_sweep`). A test engine's is beside its own store.
+    pub fn chat_tmp(&self) -> std::path::PathBuf {
+        match (self.instance, self.store.path().parent().filter(|dir| !dir.as_os_str().is_empty())) {
+            (Instance::Test, Some(dir)) => dir.join("chat-tmp"),
+            (Instance::Test, None) => std::env::temp_dir().join(format!("relay-chat-tmp-{}", std::process::id())),
+            (instance, _) => instance.chat_tmp(),
+        }
+    }
     pub fn is_quitting(&self) -> bool {
         self.quitting.load(Ordering::SeqCst)
     }
@@ -855,7 +871,8 @@ impl Engine {
     /// session in the middle of a turn is left alone: false, and whatever it must hear has to
     /// reach it another way (its mail). Never with the store held.
     pub(crate) fn wake(&self, session_id: Id, text: &str) -> bool {
-        let Some(pty) = self.pty(session_id) else { return false };
+        // A chat's agent has no terminal to type into: the words go down its stream.
+        let Some(pty) = self.pty(session_id) else { return crate::chat::wake(self, session_id, text) };
         if !pty.claim_idle_edge() {
             return false;
         }
@@ -889,10 +906,12 @@ impl Engine {
     /// Every running agent: its session and its process. A person's shell is not one.
     pub(crate) fn agent_pids(&self) -> Vec<(Id, u32)> {
         let shells = self.shell_ptys.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        self.ptys.lock().unwrap_or_else(PoisonError::into_inner).iter()
+        let mut agents: Vec<(Id, u32)> = self.ptys.lock().unwrap_or_else(PoisonError::into_inner).iter()
             .filter(|(id, _)| !shells.contains(id))
             .map(|(id, pty)| (*id, pty.pid()))
-            .collect()
+            .collect();
+        agents.extend(crate::chat::agent_pids(self));
+        agents
     }
     /// The live PTY for a session name, if it has one. `None` also means "not in the map" —
     /// callers that need to tell an unknown session from an unspawned one must ask the store.
@@ -935,6 +954,8 @@ impl Engine {
             .retain(|_, id| *id != session_id);
         self.shell_ptys.lock().unwrap_or_else(PoisonError::into_inner).remove(&session_id);
         self.screens.forget(session_id);
+        // Whatever runs the session goes: an agent run as a chat has no PTY to hand back.
+        crate::chat::close(self, session_id);
         self.ptys.lock().unwrap_or_else(PoisonError::into_inner).remove(&session_id)
     }
     pub fn live_pty_count(&self) -> usize {
@@ -951,10 +972,14 @@ impl Engine {
     pub fn session_pids(&self) -> HashMap<u32, String> {
         let names: Vec<(String, Id)> = self.pty_ids.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(name, id)| (name.clone(), *id)).collect();
         let ptys = self.ptys.lock().unwrap_or_else(PoisonError::into_inner);
-        names
+        let mut pids: HashMap<u32, String> = names
             .into_iter()
             .filter_map(|(name, id)| ptys.get(&id).filter(|pty| !pty.exited()).map(|pty| (pty.pid(), name)))
-            .collect()
+            .collect();
+        drop(ptys);
+        // An agent run as a chat is its session as much as one in a terminal.
+        pids.extend(crate::chat::pids(self));
+        pids
     }
     /// Kill every child (SPEC §14 persistence model: after a restart PTYs are dead and the
     /// resume flow takes over) and mark their sessions restorable. Idempotent.
@@ -962,6 +987,7 @@ impl Engine {
         crate::handlers::integration::shutdown(self);
         crate::local_models::stop(self);
         crate::video::shutdown(self);
+        crate::chat::shutdown(self);
         for (_, mirror) in self.mirrors.lock().unwrap_or_else(PoisonError::into_inner).drain() {
             mirror.stop();
         }

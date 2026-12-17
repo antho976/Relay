@@ -1353,7 +1353,7 @@ mod tests {
     }
 
     fn got(rev: i64, nodes: Vec<Node>) -> GetOut {
-        GetOut { design: row(rev), nodes, assets_dir: String::new(), removed: None, indexes: None, left: Vec::new(), colors: Default::default(), styles: Default::default(), credits: Default::default() }
+        GetOut { design: row(rev), nodes, assets_dir: String::new(), removed: None, indexes: None, left: Vec::new(), colors: Default::default(), styles: Default::default(), credits: Default::default(), parts: Default::default() }
     }
 
     fn describe(change: &Change) -> String {

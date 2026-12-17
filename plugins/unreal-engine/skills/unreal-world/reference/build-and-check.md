@@ -102,6 +102,8 @@ def reach(start, goals, slack=110):
                 bad.append((name, way))
     return bad
 ```
+**Never take the height of a thing from a person who stands there.** A capsule can stand 2 cm off the floor, and things placed by its feet float. Trace down to the surface. Then look for a gap between the thing and its shadow. [tested]
+
 Give the floor point next to an item, not the item on its shelf. `slack` is the length of an arm. One-way drops belong on a written list.
 
 The navmesh proves less than a body. After this, let the real character walk the route in the running game, both ways. We do this with a robot and list every point it misses by more than 110 cm. [tested] Also check doors: closed ones cut the path unless they are set up as links.

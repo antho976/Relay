@@ -255,6 +255,9 @@ pub fn assistant_may_call(op: &str) -> bool {
 
 /// Each running agent's pid and what it is, for the socket door to know them (`peer::identify`).
 pub fn agent_pids(engine: &Engine) -> HashMap<u32, crate::peer::Peer> {
+    // A chat on a model of this PC reads and proposes as a thread's agent does, through the
+    // thread that stands for it (`chat::local`).
+    let chats = crate::chat::local::pids(engine).into_iter().map(|(pid, thread)| (pid, crate::peer::Peer::Thread(thread)));
     lock(&engine.threads.live).agents.iter().map(|(id, agent)| {
         let peer = if agent.aide {
             crate::peer::Peer::Aide(*id)
@@ -264,7 +267,30 @@ pub fn agent_pids(engine: &Engine) -> HashMap<u32, crate::peer::Peer> {
             crate::peer::Peer::Thread(*id)
         };
         (agent.pid, peer)
-    }).collect()
+    }).chain(chats).collect()
+}
+
+/// A chat's kind of thread (`chat::local`): it holds no messages, only what a thread's agent
+/// may do for the chat that stands behind it, its proposals among them. No list shows it.
+pub const CHAT: &str = "chat";
+
+/// The thread that stands for the chat of session `session`, made the first time.
+pub(crate) fn of_chat(engine: &Engine, session: Id, model: &str) -> Result<Id, BusError> {
+    let title = format!("chat:{session}");
+    let now = crate::time::now();
+    with_db(engine, |db| {
+        let known: Option<Id> = db.conn.prepare_cached("SELECT id FROM thread WHERE kind = ?1 AND title = ?2")?.query_row(params![CHAT, title], |r| r.get(0)).optional()?;
+        match known {
+            Some(id) => Ok(id),
+            None => db.create(CHAT, &title, "claude", Some(model), None, &now),
+        }
+    })
+}
+
+/// The session whose chat thread `thread` stands for; `None` for any other thread.
+pub(crate) fn chat_of(engine: &Engine, thread: Id) -> Option<Id> {
+    let row = with_db(engine, |db| db.get(thread)).ok().flatten()?;
+    row.title.strip_prefix("chat:").filter(|_| row.kind == CHAT)?.parse().ok()
 }
 
 /// How long an agent may sit with nothing to do before it is closed.
@@ -430,7 +456,7 @@ top_weight). Use a line for a lift's progress and bars for volume or sessions by
 /// What a thread on a model on this PC is told in its lean profile, in place of Claude Code's own
 /// prompt and [`PROMPT`]: Tally and Avex only, in short plain rules a 4B model follows. Its
 /// tools are [`local_ops`]; the readings it is given work out the figures for it.
-const LOCAL_PROMPT: &str = "You are the assistant in Relay Threads. You talk with the person who owns this computer \
+pub(crate) const LOCAL_PROMPT: &str = "You are the assistant in Relay Threads. You talk with the person who owns this computer \
 about their own data, which you read with the relay tools:
 - Tally, their budget app (money.* tools): spending, budgets, bills, accounts, goals and investments.
 - Avex, their gym app (gym.* tools): workouts, lifts and cardio.
@@ -988,15 +1014,15 @@ struct Agent {
 
 /// A local agent's conversation as the figure check reads it (`figures.rs`).
 #[derive(Default)]
-struct Watch {
+pub(crate) struct Watch {
     /// The data it was handed and every tool result since it started, newest last.
-    read: Vec<Arc<str>>,
+    pub(crate) read: Vec<Arc<str>>,
     /// The person's message this turn.
-    asked: String,
+    pub(crate) asked: String,
     /// What it wrote since its last tool call this turn: its answer.
-    answer: String,
+    pub(crate) answer: String,
     /// The figures of this turn's answer were handed back already.
-    asked_again: bool,
+    pub(crate) asked_again: bool,
 }
 
 /// The most a [`Watch`] keeps of what its agent read; the oldest goes first.
@@ -1004,15 +1030,15 @@ const WATCH_READ: usize = 2_000_000;
 
 impl Watch {
     /// A conversation that begins with `content`, the agent's first message.
-    fn of(content: &str) -> Watch {
+    pub(crate) fn of(content: &str) -> Watch {
         Watch { read: vec![Arc::from(content)], asked: asked_in(content).to_string(), ..Watch::default() }
     }
 
-    fn turn(&mut self, content: &str) {
+    pub(crate) fn turn(&mut self, content: &str) {
         (self.asked, self.answer, self.asked_again) = (asked_in(content).to_string(), String::new(), false);
     }
 
-    fn read(&mut self, text: &str) {
+    pub(crate) fn read(&mut self, text: &str) {
         self.read.push(Arc::from(text));
         let mut kept: usize = self.read.iter().map(|t| t.len()).sum();
         while kept > WATCH_READ && self.read.len() > 1 {
@@ -1087,7 +1113,7 @@ pub fn with_db<T>(engine: &Engine, f: impl FnOnce(&ThreadStore) -> rusqlite::Res
 
 /// Where the agents run: Claude files its conversations by working directory, so a resume must
 /// start in the same one.
-fn agent_dir(engine: &Engine) -> PathBuf {
+pub(crate) fn agent_dir(engine: &Engine) -> PathBuf {
     let store = engine.store.path();
     if store == Path::new(":memory:") {
         std::env::temp_dir().join(format!("relay-threads-{}", std::process::id()))
@@ -1338,6 +1364,7 @@ pub fn turn_is_on(engine: &Engine, id: Id, token: u64) -> bool {
 /// Stop every agent talking to the local model server, which is stopping: their turns end
 /// with it, without an error of their own.
 pub fn stop_local(engine: &Engine) {
+    crate::chat::local::unloaded(engine);
     let stopped: Vec<(Id, Agent)> = {
         let mut live = lock(&engine.threads.live);
         let ids: Vec<Id> = live.agents.iter().filter(|(_, a)| a.local).map(|(t, _)| *t).collect();
@@ -1354,6 +1381,9 @@ pub fn stop_local(engine: &Engine) {
 
 /// Whether an agent on the local model server is writing a reply.
 pub fn local_busy(engine: &Engine) -> bool {
+    if crate::chat::local::busy(engine) {
+        return true;
+    }
     let live = lock(&engine.threads.live);
     live.agents.iter().any(|(t, a)| a.local && live.working.contains_key(t))
 }
@@ -1553,7 +1583,7 @@ fn message_line(text: &str, pictures: &[(String, String)]) -> String {
 /// (`readings.rs`), Tally's and Avex's both when none is named, none beside Arbiter. Read here, on
 /// the thread that starts the agent and outside any handler; the message stored in the thread is
 /// the person's own.
-fn prefetched(engine: &Engine, text: &str, app: Option<App>) -> String {
+pub(crate) fn prefetched(engine: &Engine, text: &str, app: Option<App>) -> String {
     let read = |op: &str, payload: Value| {
         engine.dispatch(relay_bus::Request::new(relay_bus::Actor::User, op, payload), crate::engine::Door::InProcess).into_result().ok()
     };
@@ -1703,7 +1733,7 @@ fn start(engine: &Arc<Engine>, id: Id, token: u64, line: &str, local: Option<&'s
 /// The MCP server the agent is given: Relay's, as the person. It lists only [`AGENT_OPS`] (the
 /// agent's environment carries `RELAY_MCP_OPS`, which the server inherits), and the socket door
 /// answers nothing else from the agent's tree (`peer::Peer::Thread`).
-fn mcp_config(engine: &Engine) -> String {
+pub(crate) fn mcp_config(engine: &Engine) -> String {
     json!({"mcpServers": {"relay": {
         "command": crate::hooks::relay_bin().display().to_string(),
         "args": ["--instance", engine.instance.as_str(), "--actor", "user", "mcp"],

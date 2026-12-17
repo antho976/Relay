@@ -100,6 +100,27 @@ fn without_descriptions(schema: &mut Value) {
     }
 }
 
+/// design.draw's tool: what it drew comes back as a picture unless `look` says not to.
+pub(crate) fn extend_draw(tool: &mut Value) {
+    if let Some(props) = tool.get_mut("inputSchema").and_then(|schema| schema["properties"].as_object_mut()) {
+        props.insert("look".into(), json!({
+            "description": "The picture of what was drawn, and its layout issues, come back with the answer. false for no picture; or design.render's options, such as {\"max_side\": 900}.",
+            "anyOf": [{"type": "boolean"}, {"type": "object"}],
+        }));
+    }
+}
+
+/// design.draw's `look` taken out of its arguments: design.render's options for the picture of
+/// what it drew, `None` when the caller wants none.
+pub(crate) fn look(arguments: &mut Value) -> Result<Option<Map<String, Value>>, String> {
+    match arguments.as_object_mut().and_then(|args| args.remove("look")) {
+        None | Some(Value::Null) | Some(Value::Bool(true)) => Ok(Some(Map::new())),
+        Some(Value::Bool(false)) => Ok(None),
+        Some(Value::Object(options)) => Ok(Some(options)),
+        Some(other) => Err(format!("look: give false or design.render's options, not {other}")),
+    }
+}
+
 /// design.apply's arguments made the op's own: `render` taken out and returned (`None` when not
 /// asked for), and with `fix` or `drop`, `ops` rebuilt from the list last refused. The text for
 /// the model when they do not fit together.
@@ -208,6 +229,18 @@ mod tests {
 
     fn edits(n: usize) -> Vec<Value> {
         (0..n).map(|i| json!({"op": "update", "id": format!("n{i}"), "set": {"text": i}})).collect()
+    }
+
+    #[test]
+    fn a_draw_is_looked_at_unless_it_says_not_to() {
+        let mut args = json!({"design_id": 3, "markup": "<frame/>"});
+        assert_eq!(look(&mut args), Ok(Some(Map::new())));
+        let mut args = json!({"design_id": 3, "markup": "<frame/>", "look": {"max_side": 900}});
+        assert_eq!(look(&mut args).unwrap().unwrap()["max_side"], 900);
+        assert!(args.get("look").is_none(), "the engine never sees it");
+        let mut args = json!({"design_id": 3, "markup": "<frame/>", "look": false});
+        assert_eq!(look(&mut args), Ok(None));
+        assert!(look(&mut json!({"look": "yes"})).is_err());
     }
 
     #[test]

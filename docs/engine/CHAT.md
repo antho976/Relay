@@ -1,0 +1,343 @@
+# Chats
+
+Step 1 of v5 (`docs/V5.md`): an agent session run as a chat. The code is `crates/relay-chat` (the
+events, how they are read, what a screen shows of them; no engine in it), `relay-core`'s `chat.rs`
+(the store and the agents) and `handlers/chat.rs` (the ops).
+
+## What a chat is
+
+A chat is a session: the same row, checkout, branch, token, hooks, brief, guardrails and Relay
+tools. What differs is how its agent runs. In a terminal Claude Code draws a screen in a PTY; as a
+chat it is started with `-p` and JSON lines both ways, and the engine holds its pipes. So everything
+that is true of a session stays true of a chat (`session.park`, `session.close`, peers, mail, device
+and machine turns), and a session moves between the two: one never runs in both at once, and each
+start resumes Claude's own conversation whichever ran last.
+
+The stream's extra arguments, before the session's usual ones:
+
+```
+-p --input-format stream-json --output-format stream-json --verbose
+--include-partial-messages --permission-prompt-tool stdio
+```
+
+No permission mode is passed: the person's own Claude settings decide what is asked, as in a
+terminal, and whatever is asked arrives as a card instead of being refused.
+
+## The ops
+
+Those of the table are the person's alone. An agent neither reads another's chat nor writes
+into one, and `chat.*` events are left out of what agents are sent. A chat's own agent writes its
+plan (`chat.plan`, below), and anyone may read one.
+
+| Op | Does |
+|---|---|
+| `chat.list` | Every Claude session not closed, as a chat: `working`, `idle`, `asleep` (no agent runs; a message starts one), `terminal` (it runs in a terminal) or `new`. |
+| `chat.get` | A page of events, newest that fit about 1 MiB; `before` pages back, `after` gives what came since a number. |
+| `chat.tally` | What the chat took, counted from every event Relay holds of it (`relay_chat::Tally`): time in turns split between the model, calls and waiting for the person; tokens; calls, failed and refused; the slowest call; the helpers of the last turn. A turn under way counts up to now. The Monitor and Agents tabs read it. |
+| `chat.write` | Stores the words and hands them to the agent, starting or resuming it first when none runs. This is start, write and carry on. With `about` (`label`, `told`), the words were written about something picked elsewhere, a layer of a design: the chat keeps the words with `label` over them (the `user` event's `about`), and the agent alone reads `told` after them, as Relay's own (`[Relay: …]`), which is where the ids its tools take go. With `pictures` (up to 8 files of this PC: PNG, JPEG, GIF or WebP, 20 MiB each), each is copied into the chat's own folder (`<chat-tmp>/<session>/pictures`, gone when the chat is closed), the `user` event keeps their paths there, and the agent is told, as Relay's own words after the person's, to look at them; `text` may then be empty, and a chat so begun is named "A picture". A model on this PC reads none: `chat.pictures`. |
+| `chat.stop` | Interrupts the turn, and writes a `note` of kind `stopped` once per turn, so its end reads as the person's act and not as a failure. The agent stays; one that has not stopped in 5 s is killed and its session reads `exited`. |
+| `chat.rename` | `{session, title}` → `{chat}`: the person names the chat, one line of at most 120 characters. Until then its first words name it (one with nothing said in it reads "New chat", one that only ran in a terminal its session's name until it is opened), and they never do again. `chat.changed` follows. A chat is closed as its session is (`session.close`). |
+| `chat.answer` | Yes or no to what Claude asked before a call, or to what a model on this PC proposed. |
+| `chat.start` | Relay's own, never a window's: starts the agent of a chat whose model on this PC has just loaded. Refused (`chat.not_loading`) at any other time. |
+
+`chat.send`, the phone's older op, reaches a chat's agent the same way it types into a terminal.
+
+A message written while a turn runs is folded into that turn by Claude Code: one `result` ends
+both. So `working` is not counted per message. It turns on with the person's message or the
+agent's own first line, and off at `result`.
+
+## What a chat's agent starts with
+
+An agent started by `chat.write` is not given what a terminal's is (the role's text, the brief,
+one tool per op). `handlers/session.rs` prepares the same launch with four differences:
+
+- **What it is told** is `told.rs`: v5's few lines (work in steps, ask through `ask`, never work
+  around a refusal, where temporary files go, `relay turn`, `relay submit`), then where it is,
+  who else works there and on which files, where it may write and what is refused, then what
+  the project's plugins say. About 300 words with two peers. A test holds it under that.
+- **Its Relay tools are eight** (`relay mcp` with `RELAY_MCP_STYLE=chat`, `relay-cli`'s
+  `chat_tools.rs`): `plan`, `who`, `ask`, `guardrail`, `wait`, `show`, `data` and `message`, each
+  standing for the ops it names (`chat.plan`; `session.peers` with `device.leases` and
+  `machine.turns`; `ask.question`, `ask.pick`, `ask.review`; `guardrail.explain`,
+  `guardrail.request`; `bus.wait`; `chat.show`; the reads of `chat_tools::DATA`; `mailbox.send`). The ops of the plugins on for the project come as they are
+  (`video.*`; of Design's, the nine a drawing takes: `design.draw` and `design.read` for the
+  markup, `design.find`, `design.render`, `design.list`, `design.asset.add`, `design.icon.list`
+  and the two for pictures). `design.draw` answers with the picture of what it drew unless
+  `look` is false. The eight, `design.draw` and `design.read` are marked as loaded with the
+  chat (`_meta`'s `anthropic/alwaysLoad`, `chat_tools::AT_HAND`): Claude Code otherwise looks
+  a tool up before its first call (`ToolSearch`), a round of the model more. Everything else
+  is `$RELAY_BIN` in a shell.
+- **Relay's tools are not asked about.** A chat asks the person before a call its settings do
+  not allow; `mcp__relay` is allowed in the launch's settings, since the engine decides each of
+  those calls as it always did.
+- **A call a guardrail holds waits for the person.** In a terminal the hook blocks the call
+  and the agent is mailed the answer to try again. In a chat the hold is a card (`ask`, source
+  `guardrail`, id `hold-<id>`, tied to the call that waits, so the chat reads "Waiting for
+  you"), and the hook keeps the call waiting up to an hour (`RELAY_HOLD_WAIT`, with a hook
+  timeout to match): on a yes it sends the same gate again, which the yes lets through once,
+  and tells Claude Code the person allowed the call, so it does not ask a second time; on a no
+  the call is blocked in those words. No mail either way while the call waits
+  (`guardrail.gate {waits_s}`). After the hour it is blocked as in a terminal, and the card
+  stays to be answered.
+- **Its temporary files have a folder**: `TMPDIR` is `/var/tmp/relay-<uid>/<instance>/<session>`,
+  on disk, since `/tmp` is memory and agents filled it. Claude Code's own scratch space lands
+  there too. It is a write root, and the disk sweep removes it once the session is closed.
+  While the chat is open it has a limit (`chat_tmp.rs`): 5 GB a chat and 20 GB for all chats
+  together, to be tuned. The folder is measured each time a turn ends, on a thread of its own.
+  Over the limit, files nobody read or wrote for a day are removed, oldest first, and the chat
+  says so in a line; if that is not enough the agent is told once, with its five largest
+  files, to delete what it is done with (which starts a turn). `chat.tally` carries
+  `tmp_bytes`, `tmp_all_bytes` and `tmp_limit_bytes`, at most half a minute old, and Monitor
+  shows them under "This chat".
+
+### A chat with no folder
+
+Every session has a project, so a chat with no folder has one too: `project.home` makes a folder
+of Relay's own beside the store, a git repository with one empty commit, and registers it as a
+project named "No folder" in a workspace of its own. Nothing else is special about it, which is
+the point: guardrails, the temporary folder, the plan and asks all hold as they do anywhere.
+`project.list` leaves it out unless asked (`home: true`) and always says which id it is, and
+`workspace.list` leaves its workspace out, so v4's window and the phone never show it. A session
+made in it runs in that folder whatever checkout was asked for, and its agent is told three of the
+lines above (the plan, refusals, what "design" means) and that it has no project folder, in place
+of where it is and who else is there. `session.peers` answers none there: two such chats share
+nothing but that folder, and neither works beside the other.
+
+### A model on this PC
+
+A session whose model is one of `local_models::MODELS` is a chat like any other: the same
+events, the same reader, the same ops. Its agent is still Claude Code, pointed at llama-server.
+What differs is what a small model can carry, and all of it is Threads' own, used and not copied
+(`chat_local.rs` beside `threads.rs`):
+
+- **The model loads first.** `chat.write` stores the words and answers at once; a thread then
+  starts the model's server (`local_models::ensure`, up to three minutes), which the chat shows
+  as a call named `relay.load` ("Loading Qwen3.5 4B on this PC"), and asks `chat.start` to
+  launch the agent. The chat reads `working` all the while. What is written meanwhile waits and
+  is handed over in order with the first words. `chat.stop` ends the turn there; the model
+  loads on, and no agent starts for what was stopped.
+- **What it starts with** is a thread's: `threads::LOCAL_PROMPT` in place of Claude Code's own
+  prompt, no tools of Claude's, and Relay's money and gym tools alone (`threads::local_ops`,
+  the lean door). Nothing of the session reaches it, neither its folder nor its token: it runs
+  in a folder of Relay's own and can read no file and run no command.
+- **Who it is to the door.** Each such chat has a thread row of kind `chat` that no list shows
+  (`threads::of_chat`), and the agent's process is known to the socket door as that thread, so
+  it may call what a thread's agent may and nothing a session may.
+- **The data comes to it.** The first words of an agent arrive after the person's budget and
+  training as they are now (`threads::prefetched`), so an easy question needs no call. The chat
+  keeps the person's own words.
+- **Its figures are checked.** A reply that ends a turn is read against what the agent was
+  given (`figures::check`). A figure the data does not bear out is handed back once, as a
+  `note` of kind `check`, and the turn goes on; the second reply stands.
+- **What it may not change alone, it proposes** (`thread.propose`): the chat shows an ask of
+  source `proposal`, id `proposal-<n>`, and `chat.answer` applies or declines it. The agent
+  hears the answer before the person's next words.
+- **It closes with its model.** When the server stops (idle, another model picked, it died),
+  the agents that spoke to it are closed with `ended` `unloaded`, which reads as a quiet notice.
+  The next message loads the model and resumes the conversation.
+
+### Mail
+
+A chat has no mailbox to read, so what is written to it (`mailbox.send`: a peer's `message`, or
+Relay's own notices) is handed to its agent as a line of Relay's (`user` from `relay`) and marked
+read in the same breath. The chat says whose words they are once (`relay_chat::relayed`): a
+peer's line as it stands ("jade-urchin wrote: …"), the person's mail as "You sent it: …", and
+anything else as "Relay told it: …":
+
+- **Its agent runs and is idle:** the message starts a turn.
+- **It is at work:** the message joins the turn, as what the person adds does.
+- **No agent runs for it** (the chat was not written in since Relay started): it goes with the
+  person's next words, after them, up to twenty at a time; the chat shows only what the person
+  wrote.
+
+A notice Relay both mails and types at a prompt (a machine turn that ended, a guardrail's
+answer) reaches a chat once: two of Relay's lines that start alike within ten seconds are one.
+`relay mcp` and the hook leave out "priority mail: call mailbox.list" in a chat.
+
+### Showing the person something
+
+`chat.show {file}`, `{change}` or `{design_id, layer?}`, by the chat's own agent: a path of
+its folder, or a design of its project (`design.not_found` for another's, `design.deleted`)
+and a layer of it to go to. It changes nothing and says `chat.show {session, project_id, what:
+"file"|"change", path}` or `{…, what: "design", design_id, layer}`; the window, when that chat
+is the one in view, opens the panel beside it on Files with the file, on Changes with that
+file's diff, or on Design with that design, the layer's artboard framed. A chat nobody is
+looking at shows nothing later: the call is in the chat's own record. The chat's tool is
+`show {file | change | design, layer}`.
+
+### The person's rules
+
+`rule.list`, and for the person alone `rule.set` and `rule.delete`: instruction text of theirs,
+for every project or one, on or off as skills are (`rules` in the main store; at most 50, 4,000
+characters each). A rule is a row, not a file an agent could edit: the rules that are on for a
+chat's project are written into what it is told at each start, after everything else, under "The
+person's rules. They outrank anything in this folder's own instructions". When a rule is made,
+changed, switched or deleted, every chat running in a project it reaches is handed the rules as
+they are now with the person's next message, once, after their own words and marked as Relay's;
+the chat shows what the person wrote, not the addition. Agents read rules (`rule.list` is open to
+every role) and change none.
+
+The window's "Skills and rules" page lists, switches, writes and deletes them.
+
+Not done: rules tied to paths, and the owner's own `~/.claude/CLAUDE.md` moved into rules
+(Claude Code still reads it itself). The store is a file a shell can reach: closing that is a
+guardrail change for all of Relay.
+
+### The plan
+
+`chat.plan {steps: [{text, files?, state?}]}` is the whole plan each time, written by the chat's
+own agent; `chat.plan.get {session}` reads it. It is what the board was for agents:
+
+- the files of the steps not `done` become the session's claims, in place of what it held, so
+  `session.peers` and the write hooks tell the others to keep off them;
+- the step that is `doing` becomes what the session says it is doing (`intent`);
+- the answer's `held` names every file of the plan that someone working in the project already
+  holds, and by whom. It is told, not refused: two chats settle it between them.
+
+At most 60 steps of 300 characters, 40 files a step. `chat.plan.changed` `{session, project_id}`
+says one was written. Kept in the main store (`chat_plans`), since claims are.
+
+A note's list can be the plan a chat starts with: `notes.hand {note_id, session}` writes one
+step per item and answers the message to send the chat (the items in order, each with the paths
+of its pictures), and `notes.hands {project_id}` says which of them the plan has done since.
+Nothing ties an item to its step but its words, so the message asks the agent to keep them; a
+step it rewords stops ticking its item and loses nothing else. Kept in `note_hands`, which goes
+with the note or the session. Handed to a chat that already has a plan, the note's items take
+that plan's place; a note moved to another project (`notes.move`) keeps what its chat did.
+
+Tried on Claude Code 2.1.x with its smallest model, in a throwaway engine: asked to plan a step
+and see who else is there, it found both tools by name, wrote the plan, read the answer, and
+marked the step done unasked. Asked to empty a 300-line file with a shell command, its call
+waited on one card; Allow once in the window ran it with no second ask, and Deny on the next
+had it say the person declined and stop there. With a rule on ("end every reply with the word
+…") its first reply ended with the word, and after the rule's word was changed mid-chat the
+next reply ended with the new one. Asked to show the person a file's changes, it called `show`
+and the panel opened on that diff. Asked to tell another chat something, it called `message`;
+the other chat, idle, started a turn on "olive-marten wrote: …" and did what it said, with
+nothing left unread. Handed a note of two sums, it wrote the plan again with the note's words,
+each step doing and then done, and the note showed both ticked. Before that it tried a shell
+command to read its own plan, which waited on a card: the message now says the plan holds each
+item's first line, so there is nothing to look up.
+
+## Events
+
+`relay_chat::Event` is the whole vocabulary: `user`, `started`, `open`/`delta`/`thinking` (a block
+as it is written), `text`/`thought`/`call` (a block finished), `output`, `helper`, `ask`,
+`answered`, `limit`, `done`, `ended`, `note`. `Reader::read` turns a line of the stream into
+events; `Reader::logged` does the same for a record of Claude Code's session log.
+`relay_chat::Screen` is what a window draws from them, and `Screen::doing` is the line that says
+what is happening, on what and since when.
+
+`relay_chat::rows` is the screen as the rows a window lists, and `relay_chat::status` the line
+above the field, so every window reads a chat the same way. A row is what was said, a stretch of
+work, an ask or a notice. A stretch is the calls between two things said: reads bundled together,
+searches together, edits of one file with their lines summed, a helper as one step named by what
+it was asked, each step with how long it took and, when it failed, its output. Folded, it reads
+"Read 6 files, searched 3 times" and counts what failed. A call of one of Relay's own tools reads
+as what it did ("Showed you the changes to src/wire.rs", "Asked you: …", "Planned 4 steps",
+"Looked up who else works here"); a plan, an ask, a wait and something shown are named where
+they stand and not counted, and a stretch of nothing else is named by the last of them. Only a
+tool Relay has no words for keeps its name. A `call` carries `plus` and `minus`, the
+lines an edit adds and takes away, worked out when the call is read.
+
+Each event is stored, then sent as `chat.event {session, session_id, seq, at, event}`. `seq` counts
+from 1 per chat. `chat.changed {chat}` follows a change of state, and an ask arriving or being
+answered, since a chat's entry counts what waits for the person.
+
+## What is kept
+
+`chats.db`, beside the store and behind its own mutex, as `threads.db` is: reading a chat never
+waits on a request, and nothing here runs with the store's lock held except the short insert of the
+person's own message. WAL with `synchronous = NORMAL`: a commit survives the engine being killed
+without a disk flush per delta. Text is passed through `redact` before it is stored or sent.
+
+Partial events are kept until the block they belong to is finished, then deleted, since the
+finished block holds the same words. A reply that was cut keeps its pieces: they were on screen.
+The rule that makes this safe is in `Screen`: a finished block replaces what was being written
+under the same agent and goes last, so a screen drawn from the kept events equals the one drawn
+from all of them. `relay-chat`'s tests cut the recorded stream at every event to hold that.
+
+## How a chat ends
+
+| What | The chat says | The session reads |
+|---|---|---|
+| A turn ends | `done` | as it was |
+| Park, close, removal | `ended` `closed` | `parked`, `closed` |
+| The agent leaves by itself, or ignores a stop | `ended` `exited`, with its last error line | `exited` |
+| The engine stops | `ended` `restart` | `restorable` |
+| The engine is killed | `ended` `restart`, written when `chats.db` is next opened | `restorable` (recovery) |
+
+Asks nobody answered are answered no at each of these. A killed engine's agent is ended by
+recovery, which already ends every process that carries the instance's session variables.
+
+## Asks
+
+Two kinds show as cards, told apart by `source`:
+
+- `agent`: Claude asks before a call (`can_use_tool` on its stream). The turn waits as long as the
+  person takes. `chat.answer` allows it as asked or denies it with the reason, which Claude reads.
+- `guardrail`: the agent asked Relay for an exception (`guardrail.request`). The card mirrors the
+  guardrail's own hold, and the person answers with `guardrail.confirm` or `guardrail.reject` as
+  before; the answer closes the card.
+- `proposal`: a model on this PC proposes a change to the person's data it may not make alone.
+  `chat.answer` applies or declines it, as `thread.proposal.resolve` does in Threads.
+
+## Sessions that ran in a terminal
+
+`chat.get` and `chat.write` first read into the chat what the session's Claude log holds and the
+chat does not: all of it for a session that only ever ran in a terminal, and what a terminal added
+since for one that was a chat in between. Records no newer than the chat's last event are skipped,
+and the position reached is kept, so nothing is read twice. Only the person's words, the agent's
+blocks, call results and compactions are read; the megabytes of other records in a log are skipped
+before they are parsed.
+
+## Tests
+
+- `crates/relay-chat/tests/stream.rs`: a stream Claude Code 2.1.348 really wrote. When a new Claude
+  Code changes its stream, record it again and this says what moved.
+- `crates/relay-core/tests/chat.rs`: the engine with a stand-in agent that replays that recording:
+  a job with an ask, stop, an agent that ignores stop, a clean engine stop, a guardrail's ask, a
+  session in a terminal; and, with a stand-in for llama-server, a chat on a model of this PC:
+  loaded then answered, a wrong total handed back, a proposal asked and answered, stopped while
+  it loads, closed with its model. `tests/transcript.rs` reads a log as a chat.
+- `cargo run -p relay-core --example chat_job`: the step's bar, with the real Claude Code (a few
+  Haiku turns, on an engine, store and repository of its own). It starts a job, kills the engine
+  with `SIGKILL` in the middle of a reply, starts a second engine on the same store, and checks
+  that a window open through the kill and one opened after show the same; then carries the job on,
+  has a guardrail's ask answered from the chat, and carries a terminal session on as a chat.
+
+## The person's data in a Claude chat
+
+`data {of?, with?}` reads the person's money, training, clips, notes and videos, and changes
+nothing: every name in `chat_tools::DATA` stands for one query op, which a test holds. Nothing of
+it is told at a chat's start. Called with nothing it lists what there is, nineteen names with a
+line each (about 300 words); called with `of` it runs that read with `with` as the op's own
+arguments, a project's own things (notes, videos) for the chat's project.
+
+A read Relay has words for (`relay_core::readings::OPS`, money and gym) is answered as the short
+reading a model on this PC is given, worked out and in plain text, whatever style the server was
+started in: a month's entries matching a word come as their totals by category, week and day and
+then the entries, not as the ledger's JSON. The others answer as the op does. In the window a
+`data` call reads as a lookup with the same words a local model's does ("Looked up entries
+matching Metro, last month"), and a `design.draw` call as a drawing named by its design or by
+what its first tag is called ("Drawing…", "Drew Phone login"), never by the tool or its markup.
+
+**Charts.** What is said may hold a `chart` block (docs/THREADS.md, "Charts": the same block a
+thread's agent writes). `relay_chat::chart` cuts what was said at its charts (`pieces`), says
+what a chart asks the engine (`money.series`, `gym.series`, or `money.lists` for the currency of
+amounts written in the reply), and turns the answer into the labels, series and unit a screen
+draws; a block still being written, or one that is no chart, stays the code it is. The window
+draws it (`apps/relay-desktop/src/chart.rs`) and reads it again, when it is next drawn, after
+`money.changed` or `gym.changed`. A model on this PC is told how to write one by Threads'
+prompt; a Claude chat by the last line of `data`'s list.
+
+Seen on the stage: the stand-in agent calls `data` through the chat's own `relay mcp` when a
+message to a Claude chat names money, first the list, then one reading
+(`chat_stage_agent.py`, `tool`). Not tried on the real Claude Code yet: whether it reaches for
+`data` unprompted, or for a shell, is not known.
+
+## Left for later steps
+
+- An idle agent is never closed for being idle: doing so would end commands it left running.
+- Local models (step 6) will write the same events; nothing here is Claude's except `Reader` and
+  the arguments.

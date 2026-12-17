@@ -12,6 +12,10 @@
 //! [`answer`] takes the wait, checks what was drawn, writes the PNG and hands the result to the
 //! door, which answers the agent.
 //!
+//! When no desktop app offers, the engine draws itself: [`draw_here`] holds the oldest offer, a
+//! queue in this process that `relay_draw` answers with no window (docs/V5.md, step 7). An app
+//! that offers is newer, so it is asked first, as before.
+//!
 //! Everything here sits behind one `std::sync::Mutex`, held for microseconds and never across an
 //! await. Only the door's checks read the store, in one short hold before anything is sent; the
 //! answer is an unlocked query (D149).
@@ -154,6 +158,13 @@ impl Renders {
         inner.renderers.push(Renderer { lease, tx, fonts });
     }
 
+    /// The engine's own offer ([`draw_here`]): the oldest, so any app that offers is asked first.
+    fn serve_own(&self, tx: mpsc::WeakSender<String>, fonts: Vec<String>) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.renderers.retain(|renderer| renderer.lease != OWN_LEASE);
+        inner.renderers.insert(0, Renderer { lease: OWN_LEASE, tx, fonts: Some(Arc::new(families(fonts))) });
+    }
+
     /// The connection holding `lease` ended: forget it, and end its waits. Their senders drop, so
     /// each door waiting on one answers `design.render.renderer_gone` at once.
     pub(crate) fn release(&self, lease: u64) {
@@ -271,6 +282,57 @@ fn request_line(id: Uuid, target: &Target, options: &Options, now_ms: i64) -> Re
 
 fn unix_ms(at: SystemTime) -> i64 {
     at.duration_since(UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+}
+
+// ---- the engine's own renderer (docs/V5.md, step 7) ----
+
+/// The lease of the engine's own offer; a connection's starts at 1 ([`Renders::new_lease`]).
+const OWN_LEASE: u64 = 0;
+
+/// From now on this engine draws a design itself when no desktop app offers to: a queue of its
+/// own takes the request line an app's connection would, and `relay_draw` answers it, one
+/// picture at a time on a blocking thread. It holds nothing between two renders. Called once,
+/// inside the runtime, by what starts a whole engine (`serve::start`); an engine built without
+/// it answers `design.render.no_renderer` as before.
+pub fn draw_here(engine: &Arc<Engine>) {
+    let (tx, mut rx) = mpsc::channel::<String>(MAX_WAITS);
+    engine.renders.serve_own(tx.downgrade(), relay_draw::fonts::FAMILIES.iter().map(|family| family.to_string()).collect());
+    let engine = Arc::downgrade(engine);
+    tokio::spawn(async move {
+        // The offer lives as long as this sender does.
+        let _offer = tx;
+        while let Some(line) = rx.recv().await {
+            let Some(engine) = engine.upgrade() else { break };
+            let _ = tokio::task::spawn_blocking(move || draw_own(&engine, &line)).await;
+        }
+    });
+}
+
+/// One request line drawn and answered, as an app would: the design read afresh, the picture
+/// and its boxes from `relay_draw`, the answer through the checks every answer passes.
+fn draw_own(engine: &Engine, line: &str) {
+    let Some(req) = serde_json::from_str::<Event>(line).ok().and_then(|event| serde_json::from_value::<RenderRequest>(event.payload).ok()) else { return };
+    // The door no longer waits: nothing to draw for.
+    if unix_ms(SystemTime::now()) >= req.deadline_unix_ms {
+        return;
+    }
+    let started = Instant::now();
+    let read = engine.dispatch(relay_bus::Request::new(Actor::User, "design.get", json!({"design_id": req.design_id, "page": req.page})), crate::engine::Door::InProcess).into_result();
+    let outcome = match read {
+        Err(e) if APP_CODES.contains(&e.code.as_str()) => Err(RenderFailure { code: e.code, message: e.message }),
+        Err(e) => Err(RenderFailure { code: "design.render.failed".into(), message: format!("the design could not be read: {}", e.message) }),
+        Ok(got) => match serde_json::from_value(got) {
+            Err(e) => Err(RenderFailure { code: "design.render.failed".into(), message: format!("the design could not be read: {e}") }),
+            // A painter that panics on some design must cost that picture, not the wait.
+            Ok(got) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| relay_draw::render(got, &req, started.elapsed().as_secs_f64() * 1000.0)))
+                .unwrap_or_else(|_| Err(RenderFailure { code: "design.render.failed".into(), message: "the engine's renderer stopped on this design".into() })),
+        },
+    };
+    let (drawn, error) = match outcome {
+        Ok(drawn) => (Some(drawn), None),
+        Err(error) => (None, Some(error)),
+    };
+    answer(engine, AnswerIn { render_id: req.render_id, drawn, error });
 }
 
 // ---- the socket door's half (render-SPEC-v2 §5.1-§5.3) ----

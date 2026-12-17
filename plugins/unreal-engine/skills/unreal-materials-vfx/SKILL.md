@@ -29,6 +29,23 @@ References:
 Related: `unreal-audio` (impacts need sound), `unreal-gas` (Gameplay Cues), `unreal-multiplayer`,
 `unreal-performance`, `unreal-world` (light and what looks real).
 
+## The tools for this
+
+Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_screenshot,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_search_assets,mcp__unreal__ue_python,mcp__unreal__ue_property,mcp__unreal__ue_profile,mcp__unreal__ue_asset_audit`.
+
+| Tool | What it gives you |
+|---|---|
+| `ue_screenshot` | a picture from any place in the level |
+| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
+| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+| `ue_search_assets` | find assets by name, class or folder |
+| `ue_python` | run Python in the editor: create, change and save assets |
+| `ue_property` | read or set one property of an object |
+| `ue_profile` | frame, game, draw and GPU times while the game runs |
+| `ue_asset_audit` | oversized textures, missing references, source files newer than their import |
+
+For Niagara and texture graphs the engine has agent tools of its own, in a running editor: `unreal-pipeline`, `reference/engine-tools.md`.
+
 ## Usage flags: the grey checkerboard
 
 A material works only on the kinds of mesh it was compiled for: skeletal mesh, morph targets,
@@ -77,6 +94,7 @@ Blend modes: `Opaque` is cheapest. `Masked` costs early depth rejection but work
 `Translucent` is drawn over everything behind it, is not Nanite, and needs a lighting mode:
 `Surface TranslucencyVolume` is cheap, `Surface ForwardShading` gives real highlights.
 `Translucent - Colored Transmittance` exists only with Substrate.
+**Glass that fades or smears when the camera moves** writes no velocity: turn on `output_translucent_velocity` (`bOutputTranslucentVelocity`). It cost us an hour. [tested] [source]
 
 **Close to a first-person camera use opaque or masked with emissive.** Translucent flashes, tracers
 and impact cards stack up in front of the lens and can white out the whole view. Check a burst of fire

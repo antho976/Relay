@@ -13,10 +13,13 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 mod design_calls;
+mod chat_tools;
 mod mcp;
 mod units;
 mod unreal;
 mod unreal_process;
+mod unreal_film;
+mod engine_turn;
 mod blender;
 mod blender_sandbox;
 mod remote;
@@ -561,7 +564,13 @@ const GATE_DEADLINE: Duration = Duration::from_secs(20);
 /// holds, or when the guardrail does not answer in time.
 async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>) -> Result<u8> {
     let (actor, token) = actor_from_env(actor_override)?;
-    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE).await
+    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait()).await
+}
+
+/// How long this hook keeps a held call waiting for the person's answer: a chat's launch says
+/// (`RELAY_HOLD_WAIT`, seconds, with a hook timeout to match); nothing anywhere else.
+fn hold_wait() -> Option<Duration> {
+    std::env::var("RELAY_HOLD_WAIT").ok()?.parse().ok().filter(|secs| *secs > 0).map(Duration::from_secs)
 }
 
 async fn run_gates(
@@ -571,8 +580,18 @@ async fn run_gates(
     tool: &str,
     payloads: Vec<Value>,
     deadline: Duration,
+    hold_wait: Option<Duration>,
 ) -> Result<u8> {
-    match first_refusal(client, actor, token, payloads, deadline).await? {
+    let mut said_yes = false;
+    match first_refusal(client, actor, token, payloads, deadline, hold_wait, &mut said_yes).await? {
+        // The person said yes to this very call while it waited: Claude Code is told so, or it
+        // would ask them again for the same call with its own prompt.
+        None if said_yes => {
+            println!("{}", json!({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": "The person allowed this call in Relay.",
+            }}));
+            Ok(0)
+        }
         None => Ok(0),
         Some(error) => {
             eprintln!("RELAY blocked {tool}: {}", refusal_text(error.as_ref()));
@@ -584,30 +603,81 @@ async fn run_gates(
 /// Send each gate in order and stop at the first that does not allow: `Some(error)` names it
 /// (`Some(None)` when the guardrail failed without saying why). An unreachable or silent engine
 /// is an `Err`, which every caller treats as a block.
+///
+/// With `hold_wait`, a gate that is held for the person's yes is not a refusal yet: the call
+/// waits that long for their answer (`guardrail.resolved`), and on a yes the same gate is sent
+/// again and passes; `said_yes` is set when that happened. The engine is given `deadline` for
+/// each answer of its own; only the person is waited on for longer.
 async fn first_refusal(
     client: impl std::future::Future<Output = Result<Client>>,
     actor: Actor,
     token: Option<String>,
     payloads: Vec<Value>,
     deadline: Duration,
+    hold_wait: Option<Duration>,
+    said_yes: &mut bool,
 ) -> Result<Option<Option<relay_bus::BusError>>> {
-    let checks = async {
-        let mut client = client.await?;
-        for payload in payloads {
-            let mut request = Request::new(actor.clone(), "guardrail.gate", payload);
-            if let Some(token) = &token {
-                request = request.with_token(token.clone());
-            }
-            let response = client.call(&request, |_| {}).await?;
-            if !response.ok {
-                return Ok(Some(response.error));
-            }
+    let silent = || anyhow!("the guardrail did not answer within {} s", deadline.as_secs_f32());
+    let request = |op: &str, payload: Value| {
+        let request = Request::new(actor.clone(), op, payload);
+        match &token {
+            Some(token) => request.with_token(token.clone()),
+            None => request,
         }
-        Ok(None)
     };
-    tokio::time::timeout(deadline, checks)
-        .await
-        .map_err(|_| anyhow!("the guardrail did not answer within {} s", deadline.as_secs_f32()))?
+    let mut client = tokio::time::timeout(deadline, client).await.map_err(|_| silent())??;
+    for mut payload in payloads {
+        if let Some(wait) = hold_wait {
+            payload["waits_s"] = json!(wait.as_secs());
+        }
+        let asked_at = relay_core::time::now();
+        let gate = request("guardrail.gate", payload.clone());
+        let response = tokio::time::timeout(deadline, client.call(&gate, |_| {})).await.map_err(|_| silent())??;
+        if response.ok {
+            continue;
+        }
+        let held = response.error.as_ref().and_then(|error| error.confirm.as_ref())
+            .filter(|confirm| confirm.op == "guardrail.confirm").and_then(|confirm| confirm.payload["hold_id"].as_i64());
+        let (Some(wait), Some(hold)) = (hold_wait, held) else { return Ok(Some(response.error)) };
+        // bus.wait gives up after an hour at most; asked again until the wait is over.
+        let until = tokio::time::Instant::now() + wait;
+        let answer = loop {
+            let left = until.saturating_duration_since(tokio::time::Instant::now());
+            if left.is_zero() {
+                break None;
+            }
+            let slice = left.min(Duration::from_secs(3600));
+            let waiting = request("bus.wait", json!({
+                "events": ["guardrail.resolved"], "matching": {"hold_id": hold}, "since": asked_at, "timeout_ms": slice.as_millis() as u64,
+            }));
+            let told = tokio::time::timeout(slice + deadline, client.call(&waiting, |_| {})).await.map_err(|_| silent())??;
+            match told.result.as_ref().map(|result| &result["event"]["payload"]) {
+                Some(payload) if payload["hold_id"] == hold => break Some((payload["state"] == "confirmed", payload["reason"].as_str().map(str::to_string))),
+                // Refused the wait itself: nothing to wait on, so the hold is the answer.
+                _ if !told.ok => break None,
+                _ => {}
+            }
+        };
+        match answer {
+            Some((true, _)) => {
+                // The person's yes left a pass for exactly this gate: sent again, it goes through,
+                // or meets whatever else guards the call.
+                let again = request("guardrail.gate", payload);
+                let response = tokio::time::timeout(deadline, client.call(&again, |_| {})).await.map_err(|_| silent())??;
+                if !response.ok {
+                    return Ok(Some(response.error));
+                }
+                *said_yes = true;
+            }
+            Some((false, why)) => {
+                let why = why.filter(|why| !why.trim().is_empty()).map_or(String::new(), |why| format!(": {why}"));
+                return Ok(Some(Some(relay_bus::BusError::refused("guardrail.rejected", format!("the person said no to this call{why}"))
+                    .with_hint("do not try it another way; go on without it, or say what you could not do"))));
+            }
+            None => return Ok(Some(response.error)),
+        }
+    }
+    Ok(None)
 }
 
 fn refusal_text(error: Option<&relay_bus::BusError>) -> String {
@@ -785,7 +855,9 @@ async fn lifecycle_report(instance: Instance, actor_override: Option<&str>, kind
     }));
     if let Some(token) = token { request = request.with_token(token); }
     let response = client.call(&request, |_| {}).await?;
-    if let Some(told) = response.mail.as_ref().and_then(|mail| mail_context(event.as_deref(), mail.priority)) {
+    // Not in a chat: the engine hands a chat its mail, and it has no mailbox to list.
+    let chat = std::env::var("RELAY_MCP_STYLE").is_ok_and(|style| style.split(',').any(|part| part.trim() == "chat"));
+    if let Some(told) = response.mail.as_ref().filter(|_| !chat).and_then(|mail| mail_context(event.as_deref(), mail.priority)) {
         println!("{told}");
     }
     response.into_result().map(|_| ()).map_err(|error| anyhow!("{}: {}", error.code, error.message))
@@ -851,7 +923,8 @@ const CHECK_TAIL_LINES: usize = 80;
 
 /// `guardrails.check_on_push` (check.rs): run the project's check in the pushing worktree and
 /// refuse the push when it fails. Its output is shown only on failure, so a passing push costs
-/// the agent one line. Anything that stops the check from being found — no engine, a checkout
+/// the agent one line. A push that changes nothing the check reads, or whose files already
+/// passed it, is not checked again (check.rs). Anything that stops the check from being found — no engine, a checkout
 /// that is not a Relay project, a project with nothing to run — lets the push through with a
 /// note: this is a check the agent is meant to pass, not a fence, and GitHub's required checks
 /// are the fence.
@@ -870,12 +943,25 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
             return Ok(0);
         }
     };
+    let changed = relay_core::check::changed_files(&refs, &worktree);
+    let changed = changed.as_deref();
+    if let Some(why) = relay_core::check::unaffected(&worktree, changed) {
+        eprintln!("relay: not checked: {why}; pushing.");
+        return Ok(0);
+    }
+    if let Some(when) = relay_core::check::passed_before(&worktree, &refs, &command, changed) {
+        eprintln!("relay: `{command}` passed on these files {when}; pushing.");
+        return Ok(0);
+    }
     let started = std::time::Instant::now();
-    let ran = relay_core::check::check_command(&command, &worktree)
+    // Said at once: a check can take minutes, and a silent push looks like one that hangs.
+    eprintln!("relay: running `{command}` before the push; its output is shown if it fails");
+    let ran = relay_core::check::check_command_for(&command, &worktree, changed)
         .output()
         .with_context(|| format!("running `{command}`"))?;
     let seconds = started.elapsed().as_secs();
     if ran.status.success() {
+        relay_core::check::remember_pass(&worktree, &refs, &command, changed);
         eprintln!("relay: `{command}` passed in {seconds}s; pushing.");
         return Ok(0);
     }
@@ -1048,12 +1134,90 @@ mod tests {
         });
         let started = std::time::Instant::now();
         let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "true"})];
-        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300))
+        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None)
             .await
             .unwrap_err();
         assert!(error.to_string().contains("did not answer"), "{error:#}");
         assert!(started.elapsed() < Duration::from_secs(5));
         stalled.abort();
+    }
+
+    /// An engine that answers each request with the next of `script`, and keeps what it was asked.
+    #[allow(clippy::result_large_err)]
+    async fn scripted(path: &Path, script: Vec<Result<Value, relay_bus::BusError>>) -> tokio::task::JoinHandle<Vec<(String, Value)>> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let listener = tokio::net::UnixListener::bind(path).unwrap();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read, mut write) = stream.into_split();
+            let mut lines = tokio::io::BufReader::new(read).lines();
+            let mut asked = Vec::new();
+            for answer in script {
+                let Some(line) = lines.next_line().await.unwrap() else { break };
+                let request: Value = serde_json::from_str(&line).unwrap();
+                let id = request["id"].as_str().unwrap().parse().unwrap();
+                asked.push((request["op"].as_str().unwrap().to_string(), request["payload"].clone()));
+                // A wait takes a moment, as a real one does.
+                if request["op"] == "bus.wait" {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                let response = match answer {
+                    Ok(result) => relay_bus::Response::ok(id, result),
+                    Err(error) => relay_bus::Response::err(id, error),
+                };
+                write.write_all(format!("{}\n", serde_json::to_string(&response).unwrap()).as_bytes()).await.unwrap();
+            }
+            asked
+        })
+    }
+
+    /// A chat's hook keeps a held call waiting for the person: on a yes the same gate goes
+    /// again and the call runs; on a no it is blocked in their words. Elsewhere a hold blocks
+    /// at once, as it always did.
+    #[tokio::test]
+    #[allow(clippy::result_large_err)]
+    async fn a_held_call_waits_for_the_persons_answer_in_a_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = || relay_bus::BusError::held("guardrail.destructive_write", "big.txt removes 300 lines").with_confirm("guardrail.confirm", json!({"hold_id": 7}));
+        let resolved = |state: &str| json!({"event": {"ev": "guardrail.resolved", "payload": {"hold_id": 7, "state": state, "reason": "keep it"}}, "timed_out": false});
+        let payloads = || vec![json!({"session": "calm-otter", "kind": "exec", "command": ": > big.txt"})];
+        let ask = |path: PathBuf, wait: Option<Duration>| async move {
+            let mut said_yes = false;
+            let refusal = first_refusal(Client::connect(&path), Actor::Agent("calm-otter".into()), None, payloads(), Duration::from_secs(5), wait, &mut said_yes).await.unwrap();
+            (refusal, said_yes)
+        };
+
+        let path = dir.path().join("yes.sock");
+        let engine = scripted(&path, vec![Err(held()), Ok(json!({"event": null, "timed_out": true})), Ok(resolved("confirmed")), Ok(json!({"verdict": "allow"}))]).await;
+        assert_eq!(ask(path, Some(Duration::from_secs(600))).await, (None, true));
+        let asked = engine.await.unwrap();
+        assert_eq!(asked.iter().map(|(op, _)| op.as_str()).collect::<Vec<_>>(), ["guardrail.gate", "bus.wait", "bus.wait", "guardrail.gate"]);
+        assert_eq!(asked[0].1["waits_s"], 600, "the engine is told the call waits");
+        assert_eq!(asked[1].1["matching"], json!({"hold_id": 7}));
+        assert!(asked[1].1["since"].is_string(), "an answer given before the wait began still wakes it");
+        assert_eq!(asked[3].1, asked[0].1, "the same gate again: the pass is for exactly it");
+
+        let path = dir.path().join("no.sock");
+        let engine = scripted(&path, vec![Err(held()), Ok(resolved("rejected"))]).await;
+        let (refusal, said_yes) = ask(path, Some(Duration::from_secs(600))).await;
+        let refusal = refusal.unwrap().unwrap();
+        assert_eq!((refusal.code.as_str(), said_yes), ("guardrail.rejected", false));
+        assert!(refusal.message.contains("keep it"), "{}", refusal.message);
+        assert_eq!(engine.await.unwrap().len(), 2);
+
+        // Nobody answered in the time: the hold itself is the refusal, as without a wait.
+        let path = dir.path().join("late.sock");
+        let engine = scripted(&path, std::iter::once(Err(held())).chain((0..20).map(|_| Ok(json!({"event": null, "timed_out": true})))).collect()).await;
+        let (refusal, _) = ask(path, Some(Duration::from_millis(50))).await;
+        assert_eq!(refusal.unwrap().unwrap().code, "guardrail.destructive_write");
+        engine.abort();
+
+        let path = dir.path().join("terminal.sock");
+        let engine = scripted(&path, vec![Err(held())]).await;
+        let (refusal, _) = ask(path, None).await;
+        assert_eq!(refusal.unwrap().unwrap().code, "guardrail.destructive_write");
+        let asked = engine.await.unwrap();
+        assert!(asked[0].1.get("waits_s").is_none());
     }
 
     #[test]
