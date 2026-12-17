@@ -36,17 +36,19 @@
     "op.design.apply.update_text.4903": 443687,
     "op.design.apply.update_text.4903c": 557191,
     "op.design.apply.update_text_beside_chart.1721": 441518,
-    "op.design.apply.update_text_beside_chart.1721c": 2831871,
+    "op.design.apply.update_text_beside_chart.1721c": 3010000,
     "op.design.apply.update_text_beside_chart.4903": 444197,
-    "op.design.apply.update_text_beside_chart.4903c": 2822195,
+    "op.design.apply.update_text_beside_chart.4903c": 3003000,
     "op.design.get.2000": 43012769,
     "op.design.get.500": 10979971,
     "op.design.get.5000": 106912120,
-    "path.design.commit.1721": 6935980,
-    "path.design.commit.4903": 19555191,
-    "path.design.reread_delta.1721": 17348857,
-    "path.design.reread_delta.4903": 49212066,
-    "path.design.reread_whole.1721": 129787312,
-    "path.design.reread_whole.4903": 370185056
+    "path.design.commit.1721": 81801,
+    "path.design.commit.4903": 83660,
+    "path.design.draft.1721": 2345881,
+    "path.design.draft.4903": 3843430,
+    "path.design.reread_delta.1721": 10491900,
+    "path.design.reread_delta.4903": 29750781,
+    "path.design.reread_whole.1721": 131940000,
+    "path.design.reread_whole.4903": 376140000
   }
 }

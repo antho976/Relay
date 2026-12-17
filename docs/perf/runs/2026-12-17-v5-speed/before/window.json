@@ -1,0 +1,61 @@
+{
+ "start": {
+  "held_mib": 123.1,
+  "pss_mib": 123.1,
+  "swapped_mib": 0.0,
+  "rss_mib": 174.8,
+  "wakeups": 831,
+  "cpu_s": 0.18,
+  "threads": 34
+ },
+ "open": {
+  "window": {
+   "Mi": 700.3,
+   "ms": 120.6
+  },
+  "engine": {
+   "Mi": 167.3,
+   "ms": 16.3
+  }
+ },
+ "rest": {
+  "window": {
+   "Mi": 32.3,
+   "ms": 7.8
+  },
+  "engine": {
+   "Mi": 0.0,
+   "ms": 0.3
+  }
+ },
+ "typing": {
+  "window": {
+   "Mi": 582.5,
+   "ms": 122.3
+  },
+  "engine": {
+   "Mi": 6.4,
+   "ms": 2.6
+  }
+ },
+ "long": "calm-puffin",
+ "job_in_long_open": {
+  "window": {
+   "Mi": 5433.8,
+   "ms": 945.0
+  },
+  "engine": {
+   "Mi": 182.1,
+   "ms": 66.2
+  }
+ },
+ "after": {
+  "held_mib": 140.6,
+  "pss_mib": 140.6,
+  "swapped_mib": 0.0,
+  "rss_mib": 193.1,
+  "wakeups": 9877,
+  "cpu_s": 1.44,
+  "threads": 34
+ }
+}
