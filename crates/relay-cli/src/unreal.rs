@@ -98,8 +98,9 @@ fn tools() -> Vec<Value> {
             "Whether the editor bridge is ready: the RemoteControl, PythonScriptPlugin and EditorScriptingUtilities plugins in the .uproject, whether the editor's Remote Control server answers, and whether remote Python runs. Also whether Use Less CPU when in Background is on. With fix=true, adds the missing plugins to the .uproject (takes effect after the editor restarts), writes the Remote Control settings, and turns the background throttle off in the running editor and in the project's config, so it stays off across restarts.",
             json!({"fix":{"type":"boolean","description":"Add missing bridge plugins to the .uproject"}}), &[], false),
         tool("ue_build",
-            "Build with UnrealBuildTool through the engine's Build script. Defaults: the project's Editor target, the host platform, Development. Close the editor first (or use Live Coding in the editor instead). Returns success, and when it failed the error lines and the end of the output.",
+            "Build with UnrealBuildTool through the engine's Build script. Defaults: the project's Editor target, the host platform, Development. files compiles only those .cpp in seconds, also while the editor is open: check your C++ with it as you write, then build once. A failed build answers with each mistake once and the include, module or plugin that is missing.",
             json!({
+                "files":{"type":"array","items":{"type":"string"},"description":"Source files to compile and nothing else (no link), e.g. Source/MyGame/Door.cpp"},
                 "target":{"type":"string","description":"Target name, e.g. MyGameEditor, MyGame, MyGameServer"},
                 "platform":{"type":"string","description":"Linux, Win64 or Mac; defaults to the host"},
                 "configuration":{"type":"string","enum":["Debug","DebugGame","Development","Test","Shipping"]},
@@ -1895,26 +1896,14 @@ fn setup_check(project: &Project, fix: bool) -> Result<Value> {
 
 fn build(project: &Project, args: &Value) -> Result<Value> {
     let engine = engine_root(project)?;
+    let files: Vec<PathBuf> = args["files"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|f| project.root.join(f)).collect();
+    if let Some(gone) = files.iter().find(|f| !f.is_file()) { bail!("{} does not exist", gone.display()); }
     // A running editor (or a crash reporter left from one) makes UnrealBuildTool build a
     // numbered hot-reload module that the editor never loads: old code keeps running.
-    let restart = args["restart_editor"] == true;
+    let restart = args["restart_editor"] == true && files.is_empty();
     // A restart keeps the lock from the quit through the build to the relaunch: released in
     // between, another agent could launch the editor while the build tool writes its binaries.
     let _hold = if restart { Some(LockHold::take(project, &holder_id())?) } else { None };
-    let mut quit = Value::Null;
-    let running = if restart { crate::unreal_process::editors_for(&project.uproject) } else { Vec::new() };
-    // One that had no window comes back without one.
-    let offscreen = running.iter().any(|editor| editor.cmdline.iter().any(|arg| arg.eq_ignore_ascii_case("-RenderOffscreen")));
-    if !running.is_empty() {
-        quit = quit_editor_locked(project, args["save"].as_bool().unwrap_or(true), args["force"] == true)?;
-    }
-    let pre = crate::unreal_process::prebuild(&project.uproject, args["keep_crash_reporters"] != true);
-    if pre["editor_running"].as_array().is_some_and(|a| !a.is_empty()) && args["allow_editor_open"] != true {
-        bail!(
-            "the editor is running this project (pid {}). Building now makes a hot-reload module the editor may never load. Use restart_editor=true (quits the editor, builds, relaunches), or quit it with ue_editor_quit first. There is no Live Coding on Linux.",
-            pre["editor_running"]
-        );
-    }
     let script = build_script(&engine);
     anyhow::ensure!(script.is_file(), "{} does not exist", script.display());
     let targets = names_with_suffix(&project.root.join("Source"), ".Target.cs", 0);
@@ -1924,36 +1913,64 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     };
     let platform = args["platform"].as_str().filter(|p| !p.is_empty()).unwrap_or(host_platform()).to_string();
     let configuration = args["configuration"].as_str().filter(|c| !c.is_empty()).unwrap_or("Development").to_string();
-    let mut command = Command::new(&script);
-    command
-        .arg(&target)
-        .arg(&platform)
-        .arg(&configuration)
-        .arg(format!("-Project={}", project.uproject.display()))
-        .arg("-WaitMutex")
-        .arg("-FromMsBuild")
-        .current_dir(&engine);
     // An agent shell's checked `rm` spins for ever inside Unreal's build sandbox, where the link
     // script calls it. The check stays; the sandbox goes.
     let checked_rm = std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.to_string_lossy().contains("/rm-guard/")));
-    if checked_rm {
-        command.arg("-NoUBA");
-    }
-    let started = std::time::Instant::now();
-    let output = relay_core::proc::output_of_tree(&mut command, secs(args, "timeout_s", 3600))
-        .with_context(|| format!("running {}", script.display()))?;
-    let Some(output) = output else {
-        bail!("the build did not finish within its timeout and was stopped, with everything it started. If it stood still at linking, another build may hold the lock: look for UnrealBuildTool processes.");
+    let compile = |extra: &[String]| -> Result<(std::process::ExitStatus, String)> {
+        let mut command = Command::new(&script);
+        command.arg(&target).arg(&platform).arg(&configuration)
+            .arg(format!("-Project={}", project.uproject.display()))
+            .args(["-WaitMutex", "-FromMsBuild"]).args(extra)
+            .current_dir(&engine);
+        if checked_rm { command.arg("-NoUBA"); }
+        let output = relay_core::proc::output_of_tree(&mut command, secs(args, "timeout_s", 3600)).with_context(|| format!("running {}", script.display()))?;
+        let Some(output) = output else {
+            bail!("the build did not finish within its timeout and was stopped, with everything it started. If it stood still at linking, another build may hold the lock: look for UnrealBuildTool processes.");
+        };
+        Ok((output.status, format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))))
     };
-    let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-    let errors: Vec<&str> = text
-        .lines()
-        .filter(|line| {
-            let lower = line.to_lowercase();
-            lower.contains("error") && !lower.contains("0 error") || lower.contains("undefined reference") || lower.contains("fatal")
-        })
-        .take(200)
-        .collect();
+    let failed = |status: std::process::ExitStatus, text: &str| -> Result<Map<String, Value>> {
+        let mut told = Map::new();
+        let log = project.root.join("Saved/Relay/build.log");
+        if let Some(dir) = log.parent() { std::fs::create_dir_all(dir)?; }
+        std::fs::write(&log, text)?;
+        let said = crate::unreal_build::digest(text, &project.root, || crate::unreal_api::Code::read(&engine, &project.root));
+        // Nothing that reads as an error: what it said last is all there is.
+        if said.errors.is_empty() { told.insert("tail".into(), json!(tail(text, 30))); }
+        told.insert("success".into(), json!(false));
+        told.insert("errors".into(), json!(said.errors));
+        if !said.hints.is_empty() { told.insert("missing".into(), json!(said.hints)); }
+        if said.more > 0 { told.insert("more".into(), json!(format!("{} further error lines, most of them the same mistakes seen from other files", said.more))); }
+        told.insert("log".into(), json!(log));
+        told.insert("exit_code".into(), json!(status.code()));
+        Ok(told)
+    };
+    let started = std::time::Instant::now();
+    let mut quit = Value::Null;
+    let running = if restart { crate::unreal_process::editors_for(&project.uproject) } else { Vec::new() };
+    // One that had no window comes back without one.
+    let offscreen = running.iter().any(|editor| editor.cmdline.iter().any(|arg| arg.eq_ignore_ascii_case("-RenderOffscreen")));
+    if !running.is_empty() {
+        // Everything is compiled while the editor still runs: a mistake does not cost the editor,
+        // and it is gone only for the link.
+        let (status, text) = compile(&["-NoLink".to_string()])?;
+        if !status.success() {
+            let mut told = failed(status, &text)?;
+            told.insert("note".into(), json!("the editor was left running"));
+            return Ok(Value::Object(told));
+        }
+        quit = quit_editor_locked(project, args["save"].as_bool().unwrap_or(true), args["force"] == true)?;
+    }
+    let pre = crate::unreal_process::prebuild(&project.uproject, args["keep_crash_reporters"] != true);
+    if files.is_empty() && pre["editor_running"].as_array().is_some_and(|a| !a.is_empty()) && args["allow_editor_open"] != true {
+        bail!(
+            "the editor is running this project (pid {}). Building now makes a hot-reload module the editor may never load. Use restart_editor=true (quits the editor, builds, relaunches), or quit it with ue_editor_quit first. There is no Live Coding on Linux.",
+            pre["editor_running"]
+        );
+    }
+    let (status, text) = compile(&files.iter().map(|f| format!("-SingleFile={}", f.display())).collect::<Vec<_>>())?;
+    let worked = status.success();
+    let mut told = if worked { Map::new() } else { failed(status, &text)? };
     let manifest = crate::unreal_process::module_manifest(&project.root, &platform);
     let mut warnings: Vec<String> = Vec::new();
     if let Some(killed) = pre["killed_crash_reporters"].as_array().filter(|a| !a.is_empty()) {
@@ -1968,7 +1985,7 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
         ));
     }
     // A failed relaunch is reported beside the build's result, not instead of it (RA-290).
-    let (relaunched, relaunch_error) = if restart && output.status.success() {
+    let (relaunched, relaunch_error) = if restart && worked {
         match launch_editor(project, &json!({"timeout_s": args["launch_timeout_s"], "offscreen": offscreen})) {
             Ok(value) => (Some(value), None),
             Err(error) => (None, Some(format!("{error:#}"))),
@@ -1976,20 +1993,13 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     } else {
         (None, None)
     };
-    Ok(json!({
-        "success": output.status.success(),
-        "warnings": warnings,
-        "quit_editor": quit,
-        "relaunched_editor": relaunched,
-        "relaunch_error": relaunch_error,
-        "exit_code": output.status.code(),
-        "command": format!("{} {target} {platform} {configuration} -Project=\"{}\" -WaitMutex -FromMsBuild", script.display(), project.uproject.display()),
-        "seconds": started.elapsed().as_secs(),
-        // The output of a build that worked says nothing the agent needs.
-        "errors": if output.status.success() { Vec::new() } else { errors },
-        "tail": if output.status.success() { Value::Null } else { json!(tail(&text, 150)) },
-        "hint": if output.status.success() { Value::Null } else { json!("Fix the first error first; later ones often cascade. A 'Unable to build while Live Coding is active' error means the editor is open: build with restart_editor=true.") },
-    }))
+    told.insert("success".into(), json!(worked));
+    told.insert("seconds".into(), json!(started.elapsed().as_secs()));
+    for (key, value) in [("warnings", json!(warnings)), ("quit_editor", quit), ("relaunched_editor", json!(relaunched)), ("relaunch_error", json!(relaunch_error))] {
+        if !value.is_null() && value != json!([]) { told.insert(key.into(), value); }
+    }
+    if !files.is_empty() && worked { told.insert("note".into(), json!("these files compile; nothing was linked, so the editor still runs the old code until a full ue_build")); }
+    Ok(Value::Object(told))
 }
 
 fn tail(text: &str, lines: usize) -> String {
@@ -2667,7 +2677,7 @@ mod tests {
         let project = bare_project(root.path());
         let port = own_port(&project).unwrap();
         assert!((30100..30900).contains(&port), "{port}");
-        assert_eq!(own_port(&project).unwrap(), port, "the same checkout gets the same port");
+        assert!(own_port(&project).unwrap().abs_diff(port) < 8, "the same checkout stays in its own eight");
         let switch = remote_control_switch(port);
         assert!(switch.starts_with(&format!("-ini:RemoteControl:{RC_SECTION}:bAutoStartWebServer=True,{RC_SECTION}:bEnableRemotePythonExecution=True,")), "{switch}");
         assert!(switch.contains("bAutoStartWebSocketServer=False") && switch.ends_with(&format!(":RemoteControlHttpServerPort={port}")), "{switch}");

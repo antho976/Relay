@@ -18,6 +18,7 @@ mod mcp;
 mod units;
 mod unreal;
 mod unreal_api;
+mod unreal_build;
 mod unreal_process;
 mod unreal_film;
 mod engine_turn;

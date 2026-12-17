@@ -44,6 +44,10 @@ struct Member {
     line: usize,
 }
 
+impl Place {
+    pub fn file(&self) -> &Path { &self.file }
+}
+
 impl Code {
     pub fn read(engine: &Path, project: &Path) -> Code {
         let mut tops = Vec::new();
@@ -96,6 +100,14 @@ impl Code {
             return found;
         }
         PREFIXES.iter().map(|prefix| declared(&format!("{prefix}{bare}"))).find(|places| !places.is_empty()).unwrap_or_default()
+    }
+
+    /// The header somebody means by `#include "name"`.
+    pub fn header(&self, name: &str) -> Option<PathBuf> {
+        let file = Path::new(name).file_name()?;
+        let mut hits: Vec<&PathBuf> = self.headers.iter().filter(|h| h.file_name() == Some(file)).collect();
+        hits.sort_by_key(|h| (!h.ends_with(name), is_private(h), h.components().count()));
+        hits.first().map(|h| h.to_path_buf())
     }
 
     /// `#include "..."`, the module and the plugin of a header.
