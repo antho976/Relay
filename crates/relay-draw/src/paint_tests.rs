@@ -22,7 +22,7 @@ fn page_of(scene: Scene) -> Page {
 }
 
 fn draw(p: &Page, area: Rect, scale: f64) -> Drawn {
-    let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area, scale, assets: Path::new("no-such-assets-dir"), poses: None };
+    let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area, scale, assets: Path::new("no-such-assets-dir"), poses: None, at_ms: None };
     let size = ((area.w * scale).round() as u32, (area.h * scale).round() as u32);
     picture(&shot, size).unwrap()
 }
@@ -137,7 +137,7 @@ fn a_mover_is_drawn_as_posed_at_the_time_pictured() {
     let at = |time: f64| {
         let mut poses = std::collections::HashMap::new();
         clocks.poses(&p.scene, time, &mut poses);
-        let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area, scale: 1., assets: Path::new("no-such-assets-dir"), poses: Some(&poses) };
+        let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area, scale: 1., assets: Path::new("no-such-assets-dir"), poses: Some(&poses), at_ms: None };
         picture(&shot, (200, 200)).unwrap()
     };
     let (rest, dot_at_rest, dot_moved) = (draw(&p, area, 1.), Rect::new(20., 20., 20., 20.), Rect::new(120., 20., 20., 20.));
@@ -242,7 +242,7 @@ fn a_login_screen_draws_as_it_should() {
         for round in ["first", "warm"] {
             let t = Instant::now();
             let placed = place(&p.scene, "page-1", &p.fonts);
-            let shot = Shot { scene: &p.scene, placed: &placed, fonts: &p.fonts, page: "page-1", area: Rect::new(0., 0., 390., 844.), scale: 2., assets: Path::new("."), poses: None };
+            let shot = Shot { scene: &p.scene, placed: &placed, fonts: &p.fonts, page: "page-1", area: Rect::new(0., 0., 390., 844.), scale: 2., assets: Path::new("."), poses: None, at_ms: None };
             png = picture(&shot, (780, 1688)).unwrap().png().unwrap();
             println!("{name}: {} nodes, fonts {fonts_ms:.1} ms, {round} layout+paint+png {:.1} ms (dev profile)", p.scene.len(), t.elapsed().as_secs_f64() * 1000.);
         }
@@ -275,4 +275,22 @@ fn a_frames_model_is_drawn_under_what_it_holds_and_flat_with_its_sizes() {
     let d = draw(&page(turned), area, 1.);
     assert!(px(&d, 110, 110)[1] < 40 && px(&d, 45, 45)[1] > 200);
     assert_eq!(draw(&page(nodes(json!({"src": "0123456789abcdef.glb"}))), area, 1.).placeholders, 1);
+}
+
+#[test]
+fn a_model_in_a_clip_is_seen_at_the_time_pictured() {
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../relay-solid/tests"));
+    let nodes = |clip: &str| json!([{"id": "page-1", "kind": "page", "fill": "#FFFFFF"}, {"id": "m", "parent": "page-1", "kind": "frame", "x": 0, "y": 0, "w": 200, "h": 200, "model": {"src": "lid.glb", "view": "3d", "turn": 0, "tilt": 0, "clip": clip}}]);
+    let red = |clip: &str, at_ms: Option<f64>| {
+        let p = page(nodes(clip));
+        let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area: Rect::new(0., 0., 200., 200.), scale: 1., assets: dir, poses: None, at_ms };
+        let d = picture(&shot, (200, 200)).unwrap();
+        let all: Vec<(u32, u32)> = (0..200).flat_map(|x| (0..200).map(move |y| (x, y))).filter(|(x, y)| px(&d, *x, *y)[1] < 100).collect();
+        let side = |pick: fn(&(u32, u32)) -> u32| all.iter().map(pick).max().unwrap() - all.iter().map(pick).min().unwrap();
+        (side(|p| p.0), side(|p| p.1))
+    };
+    let (lies, stands) = (red("Open", None), red("Open", Some(2000.)));
+    assert!(lies.0 > lies.1 && stands.1 > stands.0, "{lies:?} {stands:?}");
+    // Past its end it begins again; a clip the file does not have leaves it standing.
+    assert_eq!((red("Open", Some(2000.1)), red("None such", Some(2000.))), (lies, lies));
 }

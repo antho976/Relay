@@ -47,6 +47,13 @@ src=<that src> w=400 h=400/>` shows it. Parts written inside stand beside it, in
 figure 1.8 high gives a building its scale. A `.gltf` of several files is exported as one `.glb`
 first.
 
+**Movement** comes in a `.glb`: its clips (a walk, a lid that opens) are told by `design.asset.add`
+as `clips`, each with its length. The person plays them on the canvas, under the model.
+`<model id=crab src=… clip=A_Crab_Walk w=400 h=400/>` is the one it is first seen in, still at its
+beginning. To look at a moment of it, `design.render {at_ms: 400}`, or `frames: 8` for a contact
+sheet of the whole clip. Bones and whole parts move; a face that moves by blend shapes stays still.
+A model written as parts has no movement of its own.
+
 **Making it look right**
 
 - Build big to small: the mass, then what it stands on, then what a hand touches (knobs, handles,

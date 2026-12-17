@@ -74,7 +74,7 @@ pub fn render(got: GetOut, req: &RenderRequest, read_ms: f64) -> Result<RenderDr
     let mut times = Vec::new();
     if let Some(clocks) = &moving {
         let roots = if ids.is_empty() { vec![page.to_string()] } else { ids.clone() };
-        let span = clocks.span_of(&scene, &roots).0;
+        let span = clocks.span_of(&scene, &roots).0.max(clips(&scene, &roots, Path::new(&assets)));
         match (req.at_ms, req.frames) {
             (Some(at), _) => {
                 times.push(at);
@@ -128,7 +128,7 @@ pub fn render(got: GetOut, req: &RenderRequest, read_ms: f64) -> Result<RenderDr
                 if let (Some(clocks), Some(time)) = (&moving, time) {
                     clocks.poses(&scene, time, &mut poses);
                 }
-                let shot = paint::Shot { scene: &scene, placed: &placed, fonts: &fonts, page, area, scale, assets: Path::new(&assets), poses: time.map(|_| &poses) };
+                let shot = paint::Shot { scene: &scene, placed: &placed, fonts: &fonts, page, area, scale, assets: Path::new(&assets), poses: time.map(|_| &poses), at_ms: time };
                 paint::picture(&shot, boxes::picture_size(&area, scale)).map_err(failed)
             };
             let drawn = if sheet {
@@ -168,6 +168,19 @@ pub fn render(got: GetOut, req: &RenderRequest, read_ms: f64) -> Result<RenderDr
     Ok(shaped(boxes::render_rect(&area), scale, png_b64, warnings, timings))
 }
 
+/// How long, ms, the longest clip is that a model in `roots` is seen in; 0 when none is.
+fn clips(scene: &Scene, roots: &[String], assets: &Path) -> f64 {
+    let own = |model: &relay_bus::design::model::Model| {
+        let (clip, src) = (model.clip.as_ref()?, model.src.as_ref()?);
+        let file = relay_solid::read(&std::fs::read(assets.join(src)).ok()?, &|_| None).ok()?;
+        relay_solid::Mesh::new(&Default::default(), Some(file)).clips().iter().find(|has| has.name == *clip).map(|has| f64::from(has.length) * 1e3)
+    };
+    roots.iter().map(|id| {
+        let here = scene.node(id).and_then(|node| node.model.as_deref()).and_then(own).unwrap_or(0.);
+        here.max(clips(scene, scene.children(id), assets))
+    }).fold(0., f64::max)
+}
+
 /// A contact sheet before its cells are laid on it: the page's ground, a hairline round each
 /// cell's place and its time under it in Geist Mono, drawn as a small design of its own.
 fn sheet_ground(sheet: &Sheet, times: &[f64], ground: &str) -> Result<paint::Drawn, String> {
@@ -202,6 +215,6 @@ fn sheet_ground(sheet: &Sheet, times: &[f64], ground: &str) -> Result<paint::Dra
     let scene = Scene::new(nodes);
     let fonts = fonts::Fonts::new(&scene);
     let placed = layout::place(&scene, "sheet", &fonts);
-    let shot = paint::Shot { scene: &scene, placed: &placed, fonts: &fonts, page: "sheet", area: Rect::new(0.0, 0.0, f64::from(w), f64::from(h)), scale: 1.0, assets: Path::new(""), poses: None };
+    let shot = paint::Shot { scene: &scene, placed: &placed, fonts: &fonts, page: "sheet", area: Rect::new(0.0, 0.0, f64::from(w), f64::from(h)), scale: 1.0, assets: Path::new(""), poses: None, at_ms: None };
     paint::picture(&shot, (w, h))
 }

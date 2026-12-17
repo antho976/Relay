@@ -13,7 +13,7 @@
 //!
 //! A frame with a 3D model (`solids.rs`) is turned by dragging it, seen in depth or flat with the
 //! two keys over it (`3` and `2` from the keyboard, the arrows turn it), and a second click on it
-//! picks the part under the pointer.
+//! picks the part under the pointer. One with clips has a bar at its foot that plays them (Space).
 //!
 //! While the chat's agent writes a `design.draw` call, what it has written so far is drawn
 //! (`relay_bus::design::draft`): the edits its markup stands for, run on a copy of the page,
@@ -24,11 +24,11 @@ use crate::chat::model_name;
 use crate::icons::icon;
 use crate::link::Link;
 use crate::panel::{heading, quiet};
-use crate::solids::{Job, Solids};
+use crate::solids::{Job, Playing, Solids, said};
 use crate::theme::*;
 use gpui::{
     Bounds, Context, Div, Entity, FocusHandle, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderImage,
-    ScrollEvent, SharedString, Subscription, Window, canvas, div, font, outline, prelude::*, px, rgb,
+    ScrollEvent, SharedString, Subscription, Window, anchored, canvas, deferred, div, font, outline, prelude::*, px, relative, rgb,
 };
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
@@ -193,6 +193,12 @@ pub struct Design {
     turning: Option<String>,
     hovered: Option<String>,
     part: Option<String>,
+    /// The model whose clips are listed; the slider of the play bar a press holds, and whether
+    /// its model ran; where that slider is; and whether the next step of one that plays is waited for.
+    clips: Option<String>,
+    scrubs: Option<(String, bool)>,
+    slider: Rc<Cell<Option<Bounds<Pixels>>>>,
+    waits: bool,
     focus: FocusHandle,
     field: Option<(Entity<TextareaState>, Subscription)>,
 }
@@ -254,7 +260,7 @@ impl Design {
         let mut design = Design {
             link, chat: chat.clone(), list: Vec::new(), shown: None, picking: false, error: None, reading: false, stale: false, fonts: None,
             camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, draft: None, writes: false, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None,
-            solids: Rc::default(), turning: None, hovered: None, part: None,
+            solids: Rc::default(), turning: None, hovered: None, part: None, clips: None, scrubs: None, slider: Rc::default(), waits: false,
         };
         match open {
             Some((id, layer)) => design.go(id, layer, cx),
@@ -590,6 +596,46 @@ impl Design {
         }
     }
 
+    /// Plays a model's clip or holds it; `clip` begins another.
+    fn play(&mut self, id: &str, clip: Option<usize>, runs: bool, cx: &mut Context<Self>) {
+        if let Some(model) = self.model(id) {
+            self.solids.borrow_mut().play(id, model, clip, runs);
+            cx.notify();
+        }
+    }
+
+    fn runs(&self, id: &str) -> Option<bool> {
+        self.solids.borrow().playing(id, self.model(id)?).map(|now| now.runs)
+    }
+
+    /// Holds the model whose slider is pressed where the pointer is along it.
+    fn scrub(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if let (Some((id, _)), Some(along)) = (&self.scrubs, self.slider.get()) && let Some(model) = self.model(id) {
+            self.solids.borrow_mut().scrub(id, model, (at.x - along.origin.x) / along.size.width.max(px(1.)));
+            cx.notify();
+        }
+    }
+
+    /// The slider is let go: a model that ran runs on from there.
+    fn let_go(&mut self, cx: &mut Context<Self>) {
+        if let Some((id, true)) = self.scrubs.take() {
+            self.play(&id, None, true, cx);
+        }
+    }
+
+    /// The canvas was drawn: one that plays is drawn again when its next step is due.
+    fn wait(&mut self, cx: &mut Context<Self>) {
+        let Some(next) = self.solids.borrow().next().filter(|_| !self.waits) else { return };
+        self.waits = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(next).await;
+            this.update(cx, |design, cx| {
+                design.waits = false;
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
     /// Draws the models the canvas asked for, off the window's thread.
     fn picture(&mut self, jobs: Vec<Job>, cx: &mut Context<Self>) {
         for job in jobs {
@@ -648,6 +694,69 @@ impl Design {
                 .on_click(cx.listener(move |design, _, _, cx| design.read(Some((id, None)), cx))));
         }
         div().size_full().px(px(14.)).overflow_y_scrollbar().child(list)
+    }
+}
+
+impl Design {
+    /// The bar that plays a model's clips: the key, which clip, and where in it.
+    fn bar(&self, id: String, now: Playing, wide: Pixels, cx: &mut Context<Self>) -> Div {
+        let names = said(&now.clips);
+        let tip = |words: &'static str| move |window: &mut Window, cx: &mut gpui::App| gpui_component::tooltip::Tooltip::new(words).build(window, cx);
+        let open = self.clips.as_ref() == Some(&id);
+        let (played, listed, slid, stepped, runs) = (id.clone(), id.clone(), id.clone(), id.clone(), now.runs);
+        let clip = over("clip", names[now.clip].clone(), open).max_w(px(150.)).gap(px(4.));
+        let clip = if names.len() > 1 {
+            clip.child(icon("chevron-down", 12, INK3)).tooltip(tip("Choose what it does")).on_click(cx.listener(move |design, _, _, cx| {
+                design.clips = if open { None } else { Some(listed.clone()) };
+                cx.notify();
+            }))
+        } else {
+            clip.cursor_default()
+        };
+        let list = open.then(|| {
+            let mut list = div().id("clips").occlude().mb(px(6.)).min_w(px(150.)).max_w(px(260.)).max_h(px(264.)).overflow_y_scroll().p(px(4.)).rounded(px(10.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down_out(cx.listener(|design, _, _, cx| {
+                    design.clips = None;
+                    cx.notify();
+                }));
+            for (at, name) in names.iter().enumerate() {
+                let id = id.clone();
+                list = list.child(over(("clip", at), name.clone(), at == now.clip).h(px(28.)).on_click(cx.listener(move |design, _, _, cx| {
+                    design.clips = None;
+                    design.play(&id, Some(at), true, cx);
+                })));
+            }
+            deferred(anchored().anchor(gpui::Anchor::BottomLeft).snap_to_window().child(list)).with_priority(1)
+        });
+        let share = if now.length > 0. { (now.at / now.length).clamp(0., 1.) } else { 0. };
+        let along = self.slider.clone();
+        div().absolute().w(wide).flex().justify_center().child(div().when(wide >= px(280.), |bar| bar.w_full().max_w(px(420.))).h(px(30.)).px(px(2.)).flex().items_center().gap(px(2.)).rounded(px(9.)).bg(rgb(CARD)).border_1().border_color(edge2())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(over("play", "", false).px(px(5.)).child(icon(if runs { "pause" } else { "play" }, 12, INK)).tooltip(tip("Play or pause (Space)"))
+                .on_click(cx.listener(move |design, _, _, cx| design.play(&played, None, !runs, cx))))
+            .child(div().relative().flex_none().children(list.map(|list| div().absolute().top_0().left_0().child(list))).child(clip))
+            .when(wide >= px(280.), |bar| bar
+                .child(div().id("slider").flex_1().min_w_0().h(px(24.)).mx(px(6.)).flex().items_center().cursor_pointer().rounded(px(7.)).tab_index(0).focus_visible(ring)
+                    .child(div().relative().w_full().h(px(3.)).rounded_full().bg(rgb(SELECTED))
+                        .child(canvas(move |bounds, _, _| along.set(Some(bounds)), |_, _, _, _| {}).absolute().size_full())
+                        .child(div().absolute().left_0().top_0().h_full().rounded_full().bg(rgb(INK2)).w(relative(share)))
+                        .child(div().absolute().top(px(-3.5)).left(relative(share)).ml(px(-5.)).size(px(10.)).rounded_full().bg(rgb(INK))))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |design, event: &MouseDownEvent, _, cx| {
+                        design.scrubs = Some((slid.clone(), runs));
+                        design.scrub(event.position, cx);
+                        cx.stop_propagation();
+                    }))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(|design, _, _, cx| design.let_go(cx)))
+                    .on_key_down(cx.listener(move |design, event: &KeyDownEvent, _, cx| {
+                        let by = match event.keystroke.key.as_str() { "left" => -0.1, "right" => 0.1, _ => return };
+                        if let Some(model) = design.model(&stepped) {
+                            design.solids.borrow_mut().scrub(&stepped, model, (now.at + by) / now.length.max(0.1));
+                            cx.notify();
+                        }
+                        cx.stop_propagation();
+                    })))
+                .child(div().flex_none().mr(px(8.)).font_family(MONO).text_size(px(11.)).text_color(rgb(INK3)).child(format!("{:.1} / {:.1} s", now.at, now.length)))))
     }
 }
 
@@ -721,7 +830,12 @@ impl Render for Design {
                 return None;
             }
             let deep = matches!(self.solids.borrow().sight(&id, model), relay_solid::Sight::Solid(_));
-            Some((id, deep, px((wide - right).max(0.) as f32 + 8.), px(top.max(0.) as f32 + 8.)))
+            // The play bar along its foot, over the field that tells the agent about a picked layer.
+            let tall = f64::from(f32::from(spot.size.height));
+            let (from, until) = (left.max(0.), right.min(wide));
+            let foot = (tall - foot).max(if shown.selected.is_some() { 64. } else { 0. });
+            let bar = self.solids.borrow().playing(&id, model).filter(|_| deep && until - from >= 150.).map(|now| (now, px(from as f32 + 8.), px((until - from) as f32 - 16.), px(foot as f32 + 8.)));
+            Some((id, deep, px((wide - right).max(0.) as f32 + 8.), px(top.max(0.) as f32 + 8.), bar))
         });
         let turns = self.turning.is_some() || self.hovered.as_ref().is_some_and(|id| scene.node(id).and_then(|node| node.model.as_deref()).is_some_and(|model| matches!(self.solids.borrow().sight(id, model), relay_solid::Sight::Solid(_))));
         let (view, fit, spot) = (self.camera.clone(), self.fit.clone(), self.spot.clone());
@@ -762,8 +876,12 @@ impl Render for Design {
                     solids.borrow_mut().begin(window);
                     paint.page(&page, window, cx);
                     let jobs = solids.borrow_mut().end(&scene);
-                    if !jobs.is_empty() {
-                        this.update(cx, |design, cx| design.picture(jobs, cx)).ok();
+                    let runs = solids.borrow().next().is_some();
+                    if !jobs.is_empty() || runs {
+                        this.update(cx, |design, cx| {
+                            design.picture(jobs, cx);
+                            design.wait(cx);
+                        }).ok();
                     }
                     // Each artboard's name over its corner, where there is room to read it.
                     for id in scene.children(&page) {
@@ -811,6 +929,10 @@ impl Render for Design {
             (format!("Tell {agent} what to change in {part}{}", display_name(node)), !field.read(cx).value().is_empty())
         });
         let refused = self.error.clone();
+        let (keys, bar) = match keys {
+            Some((id, deep, right, top, bar)) => (Some((id.clone(), deep, right, top)), bar.map(|(now, left, wide, foot)| self.bar(id, now, wide, cx).left(left).bottom(foot))),
+            None => (None, None),
+        };
         div().size_full().flex().flex_col().child(top).child(div().id("design").w_full().flex_1().min_h_0().relative().track_focus(&self.focus)
             .on_mouse_down(MouseButton::Left, cx.listener(|design, event: &MouseDownEvent, window, cx| {
                 design.press = Some((event.position, false));
@@ -824,9 +946,12 @@ impl Render for Design {
                 cx.notify();
             }))
             .on_mouse_move(cx.listener(|design, event: &MouseMoveEvent, _, cx| {
+                if design.scrubs.is_some() {
+                    return if event.pressed_button == Some(MouseButton::Left) { design.scrub(event.position, cx) } else { design.let_go(cx) };
+                }
                 let Some((from, moved)) = design.press.as_mut().filter(|_| event.pressed_button == Some(MouseButton::Left)) else {
                     let over = design.model_at(event.position);
-                    if over != design.hovered {
+                    if over != design.hovered && design.clips.is_none() {
                         design.hovered = over;
                         cx.notify();
                     }
@@ -848,6 +973,7 @@ impl Render for Design {
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|design, event: &MouseUpEvent, _, cx| {
                 design.turning = None;
+                design.let_go(cx);
                 if let Some((_, false)) = design.press.take() {
                     design.pick(event.position, cx);
                 }
@@ -866,10 +992,16 @@ impl Render for Design {
                 design.moved();
                 cx.notify();
             }))
-            .on_key_down(cx.listener(|design, event: &KeyDownEvent, _, cx| match event.keystroke.key.as_str() {
+            .on_key_down(cx.listener(|design, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
                 "=" | "+" => design.zoom(1, cx),
                 "-" => design.zoom(-1, cx),
                 "0" => design.fit(cx),
+                // A key of the canvas that has the focus is pressed by it instead.
+                "space" if design.focus.is_focused(window) => {
+                    if let Some(id) = design.held() && let Some(runs) = design.runs(&id) {
+                        design.play(&id, None, !runs, cx);
+                    }
+                }
                 key @ ("2" | "3") => {
                     if let Some(id) = design.held() {
                         design.depth(&id, key == "3", cx);
@@ -900,6 +1032,7 @@ impl Render for Design {
                     .child(over("solid", "3D", deep).tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Drag to turn it").build(window, cx)).on_click(cx.listener(move |design, _, _, cx| design.depth(&three, true, cx))))
                     .child(over("flat", "2D", !deep).tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Front, side and top, with sizes").build(window, cx)).on_click(cx.listener(move |design, _, _, cx| design.depth(&two, false, cx))))
             }))
+            .children(bar)
             .children(refused.map(|refused| div().absolute().top(px(12.)).left(px(16.)).right(px(16.)).child(quiet(refused))))
             .children(said.map(|(hint, ready)| {
                 div().absolute().bottom(px(16.)).left(px(16.)).right(px(16.)).flex().justify_center()

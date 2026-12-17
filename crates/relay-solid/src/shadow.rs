@@ -146,7 +146,7 @@ fn lay<T: Send>(mesh: &Mesh, seen: &[V3], map: &mut [T], side: usize, each: impl
     share(map.chunks_mut(high * side).enumerate().collect(), || (), |_, (at, strip)| {
         let (first, count) = (at * high, strip.len() / side);
         let (low, foot) = (first as f32, (first + count) as f32);
-        for corners in &mesh.corners {
+        for corners in &mesh.made.corners {
             let corners = corners.map(|i| seen[i as usize]);
             let [a, b, c] = corners.map(|p| p[1]);
             if a.max(b).max(c) > low && a.min(b).min(c) < foot {

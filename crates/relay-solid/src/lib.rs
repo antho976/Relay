@@ -5,6 +5,10 @@
 //! from the front, the side, the top, or the three on one sheet ([`panes`] says where each is,
 //! for whoever writes its sizes beside it). [`pick`] says which part is under a point.
 //!
+//! A `.glb` that has clips is seen at any time of one ([`Mesh::posed`]). [`join`] puts clips
+//! that were exported apart into the file of what they move, and [`write()`] is a drawn model as
+//! a `.glb`, for a game.
+//!
 //! The toolkit of the v5 window gives an app no way to the graphics card's own 3D, so this is
 //! a rasterizer on the processor, made for that: a picture is drawn in bands of rows by several
 //! threads, each holding the depths of its own band and no more, and where the four samples of a
@@ -14,12 +18,16 @@
 mod draw;
 mod file;
 mod mesh;
+mod pack;
+mod rig;
 mod shapes;
 mod shadow;
 
 pub use draw::{draw, panes, pick, Camera, Pane, Picture, Shot, Sight};
 pub use file::{read, Decode, File};
 pub use mesh::{Mesh, PartOf};
+pub use pack::{join, write};
+pub use rig::Clip;
 
 type V3 = [f32; 3];
 

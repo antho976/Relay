@@ -81,7 +81,8 @@ second, small call.
   an `<image src= w= h=>` names; stock photos need the `design-pictures` skill.
 - **A real object is a 3D model** the person turns, flips flat with its sizes and changes part by
   part: `<model id=stool w=400 h=400><cylinder id=seat size="36 4" at="0 45 0" color=#8B5A2B/>…</model>`.
-  Read `reference/models.md` before the first one. A `.glb` or `.stl` file shows the same way.
+  Read `reference/models.md` before the first one. A `.glb` or `.stl` file shows the same way,
+  and a `.glb`'s clips play.
 - **The other edits are tags too:** `<del id="a b"/>`, `<move id=x into=card index=0/>`,
   `<copy id=card as=card-2 dx=360/>`.
 
