@@ -278,6 +278,7 @@ What it leaves out, said in a line under each page ("Not drawn on the phone: …
 - a layer's blur, frosted glass (`backdrop_blur`: what lies under the layer is drawn sharp through its
   fill), and the glow a text, line, path or icon casts as a shadow (other layers' shadows are drawn);
 - SVG pictures (the phone has no SVG decoder and does not read them), shown as a placeholder;
+- a frame's 3D object (`model`): the frame is drawn, the object is the PC's to show;
 - motion: a layer that moves is drawn at rest, and the line says the PC plays it;
 - layers of a kind, and the contents of a frame with an auto layout, from a newer Relay, and layers
   nested more than 64 deep. A node whose fields a newer Relay wrote that this phone cannot read is

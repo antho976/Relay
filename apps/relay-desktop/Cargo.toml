@@ -20,6 +20,8 @@ relay-chat = { path = "../../crates/relay-chat" }
 # The wire's shapes (a chat as `chat.list` gives it) and the icons the design canvas draws.
 relay-bus = { path = "../../crates/relay-bus" }
 relay-client = { path = "../../crates/relay-client" }
+# A design's 3D models, drawn on the processor: the toolkit gives an app no 3D of its own.
+relay-solid = { path = "../../crates/relay-solid" }
 gpui = "=0.3.0"
 gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11"] }
 # The languages a diff or a file is coloured in: what Relay's own projects are written in.
@@ -61,4 +63,9 @@ opt-level = 3
 [profile.release.package.slotmap]
 opt-level = 3
 [profile.release.package.rustc-hash]
+opt-level = 3
+# And what draws a 3D model, pixel by pixel, at each step of its being turned.
+[profile.release.package.relay-solid]
+opt-level = 3
+[profile.dev.package.relay-solid]
 opt-level = 3

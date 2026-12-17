@@ -20,6 +20,7 @@
 
 use super::fields::{casts_outer_only, fit_shadow};
 use super::hints::bad_value;
+use super::model::Model;
 use super::{
     field_hint, field_kinds, nearest, obj_opt, obj_vec_opt, parse_color, plain_label, takes, valid_id, Blend,
     Gradient, Node, NodeKind, NodeOp, Shadow, StrokeCap, StrokeJoin, TextAlign, TextCase, TextRun, MAX_COORD, MAX_ID,
@@ -548,6 +549,7 @@ struct Slots<'a> {
     shadows: &'a mut Option<Vec<Shadow>>,
     gradients: [(&'static str, &'a mut Option<Gradient>); 2],
     runs: Option<&'a mut Option<Vec<TextRun>>>,
+    model: Option<&'a mut Model>,
 }
 
 fn node_slots(n: &mut Node) -> Slots<'_> {
@@ -557,6 +559,7 @@ fn node_slots(n: &mut Node) -> Slots<'_> {
         shadows: &mut n.shadows,
         gradients: [("gradient", &mut n.gradient), ("stroke_gradient", &mut n.stroke_gradient)],
         runs: Some(&mut n.runs),
+        model: n.model.as_deref_mut(),
     }
 }
 
@@ -567,6 +570,7 @@ fn style_slots(s: &mut Style) -> Slots<'_> {
         shadows: &mut s.shadows,
         gradients: [("gradient", &mut s.gradient), ("stroke_gradient", &mut s.stroke_gradient)],
         runs: None,
+        model: None,
     }
 }
 
@@ -663,6 +667,21 @@ fn fix_colors(slots: Slots, fix: &mut dyn FnMut(&str) -> Fix) -> Vec<&'static st
                     *slot = None;
                 }
             }
+        }
+    }
+    if let Some(model) = slots.model {
+        let mut touched = false;
+        model.each_color(&mut |slot| {
+            let Some(name) = slot.as_deref().and_then(color_ref) else { return };
+            match fix(name) {
+                Fix::Keep => return,
+                Fix::Write(value) => *slot = Some(value),
+                Fix::Drop => *slot = None,
+            }
+            touched = true;
+        });
+        if touched {
+            changed.push("model");
         }
     }
     changed

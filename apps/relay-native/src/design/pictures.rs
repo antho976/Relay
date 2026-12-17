@@ -724,7 +724,7 @@ impl Picker {
             // Before the image lands, so the inspector it selects shows the credit.
             b.doc.credits.borrow_mut().insert(out.src.clone(), out.credit);
             let name = names::layer_name(&hit.title).unwrap_or_else(|| "Photo".into());
-            super::assets::add_images(&b, vec![(AssetAddOut { src: out.src, path: out.path, w: out.w, h: out.h }, Some(name))], None);
+            super::assets::add_images(&b, vec![(AssetAddOut { src: out.src, path: out.path, w: out.w, h: out.h, model: None }, Some(name))], None);
             if let Some(pop) = pop.upgrade() {
                 pop.popdown();
             }

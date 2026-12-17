@@ -82,12 +82,14 @@ fn lean_edits(schema: &mut Value) {
     }
 }
 
-/// `schema` without a `description` anywhere in it; a field that is itself named `description`
-/// (a key of `properties`) stays.
+/// `schema` without a `description` anywhere in it, nor a number's `format` (`double`, `uint32`:
+/// its type and limits say all an agent can use); a field that is itself named `description` or
+/// `format` (a key of `properties`) stays.
 fn without_descriptions(schema: &mut Value) {
     match schema {
         Value::Object(map) => {
             map.remove("description");
+            map.remove("format");
             for (key, value) in map.iter_mut() {
                 match (key.as_str(), value) {
                     ("properties" | "patternProperties", Value::Object(fields)) => fields.values_mut().for_each(without_descriptions),

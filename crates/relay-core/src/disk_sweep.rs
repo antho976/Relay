@@ -479,7 +479,7 @@ fn sweep_assets(engine: &Engine, now: SystemTime) -> AssetsSwept {
         let Ok(meta) = entry.metadata() else { continue };
         if !meta.is_file() { continue; }
         let name = entry.file_name().to_string_lossy().into_owned();
-        if relay_bus::design::valid_src(&name) {
+        if relay_bus::design::valid_asset(&name) {
             if grace > 0 && unseen_since.is_some_and(|since| old(&meta, since)) {
                 candidates.push((name, entry.path()));
             }
@@ -647,8 +647,8 @@ fn has_styles(conn: &Connection) -> rusqlite::Result<bool> {
     conn.prepare_cached("SELECT 1 FROM pragma_table_info('designs') WHERE name = 'styles'")?.exists([])
 }
 
-/// Each picture name in `text`: a run of hex digits and an extension that `valid_src` reads as
-/// a stored picture's name, wherever it stands (a `src`, a newer build's field, an undo's edit).
+/// Each picture name in `text`: a run of hex digits and an extension that `valid_asset` reads
+/// as a stored file's name, wherever it stands (a `src`, a newer build's field, an undo's edit).
 fn names_in(text: &str, mut each: impl FnMut(&str)) {
     let b = text.as_bytes();
     let mut at = 0;
@@ -663,7 +663,7 @@ fn names_in(text: &str, mut each: impl FnMut(&str)) {
         let mut end = at + 1;
         while end < b.len() && b[end].is_ascii_alphanumeric() { end += 1; }
         let name = &text[start..end];
-        if relay_bus::design::valid_src(name) {
+        if relay_bus::design::valid_asset(name) {
             each(name);
         }
         at = end;

@@ -249,3 +249,30 @@ fn a_login_screen_draws_as_it_should() {
         std::fs::write(dir.join(name), png).unwrap();
     }
 }
+
+#[test]
+fn a_frames_model_is_drawn_under_what_it_holds_and_flat_with_its_sizes() {
+    let nodes = |model: Value| json!([{"id": "page-1", "kind": "page", "fill": "#FFFFFF"}, {"id": "m", "parent": "page-1", "kind": "frame", "x": 10, "y": 10, "w": 200, "h": 200, "fill": "#FFFFFF", "model": model},
+        {"id": "tag", "parent": "m", "kind": "rect", "x": 0, "y": 0, "w": 20, "h": 20, "fill": "#00FF00"}]);
+    let cube = json!([{"shape": "box", "size": [10, 10, 10], "color": "#FF0000"}]);
+    let area = Rect::new(0., 0., 220., 220.);
+    let p = page(nodes(json!({"parts": cube, "view": "front"})));
+    for scale in [1., 2.] {
+        let d = draw(&p, area, scale);
+        let at = |x: f64, y: f64| px(&d, (x * scale) as u32, (y * scale) as u32);
+        let middle = at(110., 110.);
+        assert!(middle[0] > 200 && middle[1] < 40, "{middle:?}");
+        assert_eq!((at(15., 15.), at(15., 200.)), ([0, 255, 0, 255], [255, 255, 255, 255]));
+        // Its name and sizes are written under it.
+        let words = (60..160).flat_map(|x| (190..208).map(move |y| (x, y))).filter(|(x, y)| at(f64::from(*x), f64::from(*y))[0] < 200).count();
+        assert!(words > 20, "{words} pixels of words");
+    }
+    // A part of the page shows the same part of it, and a turned one is drawn turned.
+    let part = draw(&p, Rect::new(60., 60., 80., 80.), 1.);
+    assert!(px(&part, 50, 50)[0] > 200 && part.placeholders == 0);
+    let mut turned = nodes(json!({"parts": cube, "view": "front"}));
+    turned[1]["rotation"] = json!(45);
+    let d = draw(&page(turned), area, 1.);
+    assert!(px(&d, 110, 110)[1] < 40 && px(&d, 45, 45)[1] > 200);
+    assert_eq!(draw(&page(nodes(json!({"src": "0123456789abcdef.glb"}))), area, 1.).placeholders, 1);
+}

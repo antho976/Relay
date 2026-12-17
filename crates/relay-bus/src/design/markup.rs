@@ -16,7 +16,7 @@
 //! `design.apply`'s edits, so one set of rules holds for both ways of writing a design.
 
 use super::hints::{field_hint, value_hint, KIND_HINTS};
-use super::{field_kinds, takes, NodeKind};
+use super::{field_kinds, solids, takes, NodeKind};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -281,6 +281,9 @@ const BESIDE: f64 = 80.;
 /// The room a screen is given when nothing says how wide it is: it hugs what it holds.
 const UNSIZED: f64 = 400.;
 
+/// A model's frame that says no size is this wide and high.
+const MODEL_SIDE: i64 = 400;
+
 /// Gives a place to each add that names none: beside what the page holds, and the next beside
 /// it. `frames` are the page's own frames as stored, each one's `x`, `y` and `w` (0 for none).
 pub fn beside(edits: &mut Edits, frames: impl IntoIterator<Item = (f64, f64, f64)>) {
@@ -324,7 +327,7 @@ pub(super) fn kind_of(tag: &str) -> Option<(NodeKind, &'static [(&'static str, &
     };
     let named = NodeKind::ALL.into_iter().find(|kind| kind.name() == tag);
     let kind = named.or_else(|| match tag {
-        "row" | "col" | "column" | "stack" | "div" => Some(NodeKind::Frame),
+        "row" | "col" | "column" | "stack" | "div" | "model" => Some(NodeKind::Frame),
         "p" | "h1" | "h2" | "h3" | "h4" | "b" | "strong" | "i" | "em" | "span" => Some(NodeKind::Text),
         _ => {
             let hint = KIND_HINTS.iter().find(|(names, _)| names.contains(&tag))?.1;
@@ -339,7 +342,7 @@ pub(super) fn kind_of(tag: &str) -> Option<(NodeKind, &'static [(&'static str, &
 /// for a kind (`button`, `card`: `hints::KIND_HINTS`) are free for a part.
 pub(super) fn core(tag: &str) -> bool {
     NodeKind::ALL.into_iter().any(|kind| kind.name() == tag)
-        || matches!(tag, "row" | "col" | "column" | "stack" | "div" | "p" | "h1" | "h2" | "h3" | "h4" | "b" | "strong" | "i" | "em" | "span" | "triangle" | "diamond" | "hexagon" | "star" | "arrow")
+        || matches!(tag, "row" | "col" | "column" | "stack" | "div" | "model" | "p" | "h1" | "h2" | "h3" | "h4" | "b" | "strong" | "i" | "em" | "span" | "triangle" | "diamond" | "hexagon" | "star" | "arrow")
 }
 
 /// The field an attribute sets, whichever of its names it was written with.
@@ -348,7 +351,7 @@ pub(super) fn field(key: &str) -> String {
 }
 
 /// A name as a field's: `fontSize` and `font-size` are `font_size`.
-fn snake(name: &str) -> String {
+pub(super) fn snake(name: &str) -> String {
     let mut out = String::with_capacity(name.len() + 2);
     for c in name.chars() {
         if c == '-' {
@@ -412,17 +415,17 @@ fn field_of(key: &str) -> &str {
 }
 
 /// A number as written, `px` allowed after it.
-fn number(text: &str) -> Option<f64> {
+pub(super) fn number(text: &str) -> Option<f64> {
     let text = text.trim();
     text.strip_suffix("px").unwrap_or(text).parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
 /// Numbers apart by spaces or commas; `None` when one of them is no number.
-fn numbers(text: &str) -> Option<Vec<f64>> {
+pub(super) fn numbers(text: &str) -> Option<Vec<f64>> {
     text.split(|c: char| c == ',' || c.is_whitespace()).filter(|part| !part.is_empty()).map(number).collect()
 }
 
-fn num(n: f64) -> Value {
+pub(super) fn num(n: f64) -> Value {
     if n.fract() == 0. && n.abs() < 1e15 { json!(n as i64) } else { json!(n) }
 }
 
@@ -702,8 +705,13 @@ impl Writer<'_> {
         let written = preset.iter().filter(|_| stored.is_none()).map(|(key, raw)| (key.to_string(), raw.to_string())).chain(el.attrs.iter().cloned());
         // A text's `fill`, as SVG and most tools mean it, is the colour of its words.
         let mut inked = false;
+        let (model, mut own) = (el.tag == "model", Map::new());
         for (key, raw) in written {
             let key = snake(&key);
+            if model && solids::owns(&key) {
+                own.insert(key, if raw == "null" { Value::Null } else { number(&raw).map_or_else(|| json!(raw), num) });
+                continue;
+            }
             inked |= kind == NodeKind::Text && key == "fill";
             let sized = raw.ends_with('%') || number(&raw).is_none();
             let (field, value) = match key.as_str() {
@@ -752,7 +760,12 @@ impl Writer<'_> {
                 }
             }
         } else if kind.holds_children() {
-            inside = el.parts.iter().collect();
+            inside = el.parts.iter().filter(|part| !matches!(part, Part::El(el) if model && solids::solid(el))).collect();
+            if model {
+                let mut warnings = Vec::new();
+                fields.extend(solids::model(el, own, stored.is_some(), &mut warnings).map(|value| ("model".to_string(), value)));
+                self.out.warnings.extend(warnings);
+            }
         } else if el.parts.iter().any(|part| matches!(part, Part::El(_))) {
             self.warn(el, format!("a {} holds nothing; what is inside it was left out", kind.name()));
         }
@@ -764,6 +777,13 @@ impl Writer<'_> {
             if kind == NodeKind::Text && !fields.contains_key("style") {
                 for (field, value) in inherited {
                     fields.entry(field.clone()).or_insert_with(|| value.clone());
+                }
+            }
+            if model {
+                for size in ["w", "h"] {
+                    if !fields.contains_key(size) && !fields.contains_key(&format!("{size}_sizing")) {
+                        fields.insert(size.into(), json!(MODEL_SIDE));
+                    }
                 }
             }
             if kind == NodeKind::Frame {
@@ -944,7 +964,9 @@ fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, 
     let text = |field: &str| fields.get(field).and_then(Value::as_str);
     let (kind, id) = (text("kind").unwrap_or("frame"), text("id").unwrap_or_default());
     let laid = kind == "frame" && text("layout").is_some_and(|layout| layout != "none");
+    let model = fields.get("model").filter(|_| kind == "frame" && !laid);
     let name = match (kind, text("layout")) {
+        _ if model.is_some() => "model",
         ("frame", Some("row")) => "row",
         ("frame", Some("column")) => "col",
         _ => kind,
@@ -985,6 +1007,7 @@ fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, 
             // An icon's outline is the engine's copy of the icon named.
             || (field == "icon_path" && fields.contains_key("icon"))
             || (field == "layout" && name != kind)
+            || (field == "model" && model.is_some())
             || (matches!(field.as_str(), "text" | "runs") && words.is_some())
             || (field == "fill" && kind == "frame" && value == "#00000000" && holder.is_some_and(|holder| holder != "page"))
             || value.is_null();
@@ -995,14 +1018,19 @@ fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, 
             attr(if field == "fill" && kind == "text" { "bg" } else { short(field) }, value);
         }
     }
+    attrs.extend(model.map(solids::own).unwrap_or_default());
     let children = inside.get(id).map(Vec::as_slice).unwrap_or_default();
     out.push_str(&format!("{}<{name} {}", " ".repeat(depth), attrs.join(" ")));
-    match (&words, children.is_empty()) {
+    let solid = model.is_some_and(|model| model["parts"].as_array().is_some_and(|parts| !parts.is_empty()));
+    match (&words, children.is_empty() && !solid) {
         (Some(words), _) => out.push_str(&format!(">{words}</{name}>\n")),
         (None, true) => out.push_str("/>\n"),
         (None, false) => {
             out.push_str(">\n");
             let within = kind == "frame" && stretches(text("layout"), fields.contains_key("items"));
+            if let Some(model) = model {
+                solids::write(model, depth + 1, out);
+            }
             for child in children {
                 tag(child, Some(kind), within, inside, depth + 1, out);
             }

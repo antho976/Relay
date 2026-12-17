@@ -20,6 +20,7 @@ mod panel;
 mod rules;
 mod settings;
 mod shell;
+mod solids;
 mod tell;
 mod terminal;
 mod theme;

@@ -930,7 +930,7 @@ impl Run<'_> {
         if node.kind.holds_children() {
             self.parents.insert(node.id.clone(), node.parent.clone());
         }
-        for (field, written) in [("from", node.from.is_some()), ("to", node.to.is_some()), ("src", node.src.is_some())] {
+        for (field, written) in [("from", node.from.is_some()), ("to", node.to.is_some()), ("src", node.src.is_some()), ("model", node.model.as_ref().is_some_and(|model| model.src.is_some()))] {
             if written {
                 self.wrote(&node.id, field);
             }
@@ -972,6 +972,7 @@ impl Run<'_> {
                 set.insert("icon_path".into(), Value::Null);
             }
         }
+        node.whole_model(&mut set).map_err(|why| self.fail(ErrorKind::Invalid, "design.node_invalid", why))?;
         let mut detaching = false;
         if !self.lenient && !self.syncing && set.contains_key("generated") {
             return Err(self.fail_on("generated", ErrorKind::Invalid, "design.node_invalid", "generated: a chart's parts are drawn by its frame; it is not set by hand"));
@@ -1031,7 +1032,7 @@ impl Run<'_> {
         let before = node.before(&set);
         self.updated.entry(next.id.clone()).or_default().extend(before.keys().cloned());
         self.inverse.push(vec![NodeOp::Update { id: next.id.clone(), set: before }]);
-        for field in ["from", "to", "src"] {
+        for field in ["from", "to", "src", "model"] {
             if set.contains_key(field) {
                 self.wrote(&next.id, field);
             }
@@ -1357,7 +1358,7 @@ impl Run<'_> {
         }
         // The last edit that wrote each line's `from` and `to`.
         let mut written: HashMap<String, [Option<usize>; 2]> = HashMap::new();
-        for r in self.refs.iter().filter(|r| r.field != "src") {
+        for r in self.refs.iter().filter(|r| !matches!(r.field, "src" | "model")) {
             written.entry(r.id.clone()).or_default()[usize::from(r.field == "to")] = Some(r.at);
         }
         // The text test is loose (a text could hold the words); each body is read to be sure.
@@ -1448,9 +1449,10 @@ impl Run<'_> {
             // Gone by now: a later edit deleted it.
             let Some(node) = held.as_ref() else { continue };
             (self.at, self.label, self.target) = (r.at, r.label.clone(), Some(r.id.clone()));
-            if r.field == "src" {
-                let Some(src) = node.src.as_deref().filter(|src| !self.assets.join(src).is_file()) else { continue };
-                let why = format!("src: {src:?} is not a stored picture");
+            if matches!(r.field, "src" | "model") {
+                let src = if r.field == "src" { node.src.as_deref() } else { node.model.as_ref().and_then(|model| model.src.as_deref()) };
+                let Some(src) = src.filter(|src| !self.assets.join(src).is_file()) else { continue };
+                let why = if r.field == "src" { format!("src: {src:?} is not a stored picture") } else { format!("model.src: {src:?} is not a stored 3D file") };
                 if !self.lenient {
                     return Err(self.fail(ErrorKind::NotFound, "design.asset_not_found", why)
                         .with_hint("store it with design.asset.add and use the src it returns"));
@@ -1482,7 +1484,7 @@ impl Run<'_> {
     /// another page (whose connectors [`Run::release_ends`] rewrites) and no lenient end may let
     /// go ([`Run::check_refs`]). A pass that rewrites nodes after the edits joins this test.
     pub(super) fn settled(&self) -> bool {
-        self.removed.is_empty() && self.crossed.is_empty() && !self.styles_changed && !(self.lenient && self.refs.iter().any(|r| r.field != "src"))
+        self.removed.is_empty() && self.crossed.is_empty() && !self.styles_changed && !(self.lenient && self.refs.iter().any(|r| !matches!(r.field, "src" | "model")))
     }
 
     /// `design.too_large` for a design of `self.bytes` (B60): `at_least` while edits remain.

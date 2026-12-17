@@ -20,6 +20,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
 | `src/design.rs` | Design: the design the chat draws (`design.list`, `design.get` a page at a time), there when the Design plugin is on for the project. It opens on the first artboard and goes to what the chat's agent drew last (`design.changed`), to a design the agent points at (`chat.show`) or one opened from the Library; drag, wheel, `+` `-` `0`, a double click for an artboard. A picked layer is what the field under the canvas tells the agent to change (`chat.write` with `about`). While the chat's agent writes a `design.draw` call, what it has written is drawn on a copy of the page (`relay_bus::design::draft`), at every batch of events; `V5_TIMES=1` in the window's environment says on standard error what each such redraw took. |
 | `src/canvas.rs` | A design's page painted: boxes as quads, shapes, lines and icons as paths, words shaped by the window's fonts, which also measure them for the shared layout (`relay_client::design`). Its head lists what it paints short of v4's canvas. |
+| `src/solids.rs` | A design's 3D models (`relay_solid` draws them, on the processor): each one's mesh and its picture from where the person turned it, made off the window's thread, one at a time for each model and the newest turn last. A model out of view gives its picture back. A drag turns it, its `3D`/`2D` keys (or `3`, `2` and the arrows) change the view, and a second click picks a part, which the field then names. With `V5_TIMES=1` each picture's time is said. |
 | `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
 | `src/rules.rs` | Skills and rules: the person's rules (`rule.*`) switched, written and deleted; skills and plugins switched for a project. A page in the chat's place, made when shown. |
 | `src/notes.rs` | Notes: lists of things to fix with their pictures, stored as the Markdown v4 writes (`relay_chat::note`), handed to a chat as its plan (`notes.hand`: a new chat, or one of the project's) and ticked as the plan is (`notes.hands`); pinned (`notes.pin`), moved to another project (`notes.move`), its items reordered by drag or Alt with Up or Down. A page in the chat's place; what is typed is stored 0.7 s after the last key and when the page is left. |
@@ -48,7 +49,7 @@ cargo clippy --release --all-targets -- -D warnings
 
 The release profile is built for size (`opt-level = "s"`): the window's own code is the largest
 thing it holds, and this is 4 MiB less at rest with the frame bars kept. The four crates every
-frame is made of (`gpui`, `taffy`, `slotmap`, `rustc-hash`) are built for speed instead.
+frame is made of (`gpui`, `taffy`, `slotmap`, `rustc-hash`) and `relay-solid` are built for speed instead.
 
 CI lints and tests it (`.github/workflows/relay-desktop.yml`, in the dev profile, for changes
 here and in `relay-chat`, `relay-bus` and `relay-client`). It opens no window there: say in a
