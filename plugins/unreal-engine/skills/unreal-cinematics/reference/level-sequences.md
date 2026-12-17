@@ -12,7 +12,7 @@ When to use one instead of a C++ director is in SKILL.md. Tags as there. Everyth
 
 ## Build one with Python
 
-Run it with the engine's `execute_python_in_editor`, or with `ue_python`. The editor must have a scene open. [source: signatures from MovieSceneSectionExtensions.h, LevelSequenceEditorSubsystem.h and the engine's own tests]
+Run it with `ue_python`. The editor must have a scene open. [source: signatures from MovieSceneSectionExtensions.h, LevelSequenceEditorSubsystem.h and the engine's own tests]
 
 ```python
 import unreal

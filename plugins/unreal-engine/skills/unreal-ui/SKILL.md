@@ -9,18 +9,9 @@ Load this before you choose how a screen is drawn, before you write widget code,
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_screenshot,mcp__unreal__ue_blueprint_info,mcp__unreal__ue_search_assets,mcp__unreal__ue_python,mcp__unreal__ue_console`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_screenshot` | a picture from any place in the level |
-| `ue_blueprint_info` | read a Blueprint's variables, functions and graphs; `compile: true` checks it |
-| `ue_search_assets` | find assets by name, class or folder |
-| `ue_python` | run Python in the editor: create, change and save assets |
-| `ue_console` | one console command or variable |
-
-For widget trees and view models the engine has agent tools of its own, in a running editor: `reference/toolsets.md`.
+Load them with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_toolset,mcp__unreal__ue_screenshot,mcp__unreal__ue_python`.
+`ue_play`: play with keys, clicks and checks; `ue_toolset`: Epic's 2,348 editor tools; `ue_screenshot`: a picture from any place; `ue_python`: Python in the editor.
+Building and clicking a screen, as calls to copy: `reference/toolsets.md`.
 
 ## Which page to read when
 
@@ -75,14 +66,12 @@ Put a fact in the world when the player already looks at the thing. Put it on th
 
 1. Write one page per screen: what the player must know in half a second, what hides, which key and pad button do what, and which text is longest.
 2. Set up CommonUI before the first menu: plugin, viewport client, input data, controller data (`reference/commonui.md`). A missing viewport client fails without a message [source].
-3. Write the C++ base with `BindWidget` fields (`reference/cpp-widgets.md`). Then build the tree, compile and check it from Python (`reference/authoring.md`).
+3. Write the C++ base with `BindWidget` fields (`reference/cpp-widgets.md`). Then build the tree, compile and click it: a whole screen as one call in `reference/toolsets.md`, the same from Python in `reference/authoring.md`.
 4. Finish one complete screen first. Pause is a good choice, because it touches focus, Back, input routing and game pausing. Test it with a pad alone before you build the second.
 5. Lay out on a 1920 by 1080 page and let the engine's UI scale do the rest.
 6. Keep fonts, colours and button looks in style assets (`UCommonTextStyle`, `UCommonButtonStyle`, `UCommonBorderStyle`) or one data asset. Never style button by button.
 7. Capture each state at 1280x720, 1920x1080, 2560x1440 and one ultrawide size, and once with the longest language.
 8. List what each screen does with a wrong input: a second press of the close key, a pad button during a dialog, a device change in the middle of a prompt. Test every item.
-
-The `ue_*` tools of the unreal MCP server carry these steps: `ue_python`, `ue_console`, `ue_build`, `ue_play`, `ue_screenshot`, `ue_log`. The engine's own toolsets press buttons and read focus (`reference/toolsets.md`).
 
 ## The numbers that decide most screens
 

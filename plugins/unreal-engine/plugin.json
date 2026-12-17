@@ -1,7 +1,7 @@
 {
   "id": "unreal-engine",
   "name": "Unreal Engine",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "category": "Game engine",
   "summary": "Makes every agent in the project an Unreal Engine 5 developer: 16 skills checked against 5.9, with what worked and what failed in a real project, standing rules, an editor bridge and a build, film and test toolchain.",
   "description": "Turn it on for a project that holds a .uproject. Every agent launched there gets the Unreal skills as real skill folders: animation without motion capture, cinematics and faces, world design and light, gameplay and enemies, game UI, performance, narrative, audio, materials and VFX, engine fundamentals, C++, Blueprints, the gameplay framework, GAS, multiplayer, and the pipeline (off-screen editor, scripting, builds, tests, packaging, git). Each claim says how sure it is: tested, read in the source, from the documentation, studio practice or judgement. Agents also get the plugin's working rules in their brief and the `unreal` MCP server: project inspection, UnrealBuildTool builds and log reading offline; and against the running editor, Python, Epic's editor toolsets, playtests with real key presses, asset search, level queries, console commands, screenshots, and animation measurement and preview. New agents start in the project's main checkout, the one the editor has open.",

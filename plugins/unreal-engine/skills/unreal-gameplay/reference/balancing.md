@@ -45,7 +45,7 @@ Tags: `Config/DefaultGameplayTags.ini`, or `GameplayTagsToolset` (`AddTag`, `Lis
 ## 2. Changing one value
 - Whole tables: `ue_data_table` writes a table out as CSV or JSON and reads it back.
 - Single rows, with the engine's `EditorToolset.DataTableToolset`: `GetSchema`, `ListRows`, `GetRows`, `SetRows` with `{"Pistol": {"Damage": 50}}` (only what you name changes). `CurveTableToolset`: `ImportFile`, `SetKeys`, `GetKeys`. `DataAssetToolset.Create`, then `ObjectToolset.SetProperties`.
-- One property: `ue_property`. Or:
+- One property: `ObjectToolset.SetProperties` through `ue_toolset`. Or:
 ```python
 import unreal
 with unreal.ScopedEditorTransaction("pistol damage"):

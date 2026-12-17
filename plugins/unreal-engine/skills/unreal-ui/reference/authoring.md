@@ -1,6 +1,6 @@
 # Building Widget Blueprints from Python and toolsets
 
-An agent can do the whole job: create the asset, build the tree, set properties and slots, bind events, animate, compile and check. The route is `UWidgetBlueprintEditorSubsystem` in the `UMGEditor` module. It is open to Python and to the engine's toolsets [source, `WidgetBlueprintEditorSubsystem.h`]. Editor only. The Python examples need the Python plugin and Editor Scripting Utilities, both off by default [source].
+An agent can do the whole job: create the asset, build the tree, set properties and slots, bind events, animate, compile and check. The route is `UWidgetBlueprintEditorSubsystem` in the `UMGEditor` module. A whole screen as one `ue_toolset` call, tested, is in `toolsets.md`: shorter than the Python here. This page is for scripts you keep. [source, `WidgetBlueprintEditorSubsystem.h`]
 
 ## Find what exists
 
@@ -56,7 +56,7 @@ unreal.EditorAssetLibrary.save_loaded_asset(wbp)
 
 - `CreateAndAddWidget(WidgetBlueprint, WidgetClass, WidgetDisplayName, ParentWidget = nullptr, ChildIndex = -1)`. It returns an `FUMGWidgetInfo` with `Widget`, `Parent`, `Slot`, `NamedSlotHost`, `WidgetClassPath`, `WidgetName`, `bIsVariable`, `bInherited` and `UIComponents` [source].
 - Layout (padding, alignment, anchors) lives on the **slot**, not on the widget. The slot class depends on the parent panel.
-- Do not guess property names. Through the toolsets, list them with `ObjectTools.list_properties` first [source, `umg_basics.py`].
+- Do not guess property names. List them with `ObjectToolset.ListProperties` first.
 - A C++ `BindWidget` field is matched by name and class. **Is Variable** does not need to be on for it [source, `WidgetBlueprintCompiler.cpp`]. Turn it on for widgets that only the Blueprint graph uses.
 
 ## Everything the subsystem does
@@ -132,7 +132,7 @@ Keys can be checked by reading them back. Whether the motion feels right cannot:
 2. `CompileWidgetBlueprint` returns true, and `ue_log` shows no `Error` or `Warning` for the asset.
 3. `GetWidgets` shows the tree you meant.
 4. `ExportWidgetPreviewToPNG` shows the layout. Anchors, safe zone and timing still need a capture in play.
-5. Play, open the screen, capture it with `ue_screenshot`, and walk through it with a pad.
+5. `ue_play` opens it, clicks it by its text and checks what followed.
 
 Binary assets cannot be merged. Save in small steps, and check who else edits the asset first.
 

@@ -24,11 +24,13 @@ python3 scripts/fight_sim.py --set damage=50 grace=1.0 --sweep gap 0 0.5 1 1.5 -
 - It has no cover, no retreat, no dark, no second wave. Never write "the fight is balanced" from it.
 
 ## 2. Prove the keys
-Use `InputToolset`'s `ApplyInput` for single presses, in play-in-editor or the standalone game [source]:
+`ue_play` presses at set times inside the game, samples values every frame and judges them [tested]:
 ```json
-{"request": {"entries": [{"key": {"keyName": "SpaceBar"}, "value": {"x": 1, "y": 0, "z": 0}}], "durationSeconds": 0.2}}
+{"seconds":3,"from":[0,0,100,90],"input":[{"at":0.5,"key":"W","hold":1},{"at":1,"key":"SpaceBar"}],
+ "track":{"speed":"pawn.get_velocity().length2d()","z":"pawn.get_actor_location().z","hp":"actor('Guard').get_editor_property('Health')"},
+ "expect":[{"that":"speed > 300","by":1.2},{"that":"z > 150","by":2},{"that":"speed < 5","at":2}]}
 ```
-It returns how many ticks the key was held, how many ticks an action handled it, and what it maps to. Duration 0 is a tap of one tick. It is too slow for fighting: do series of presses in C++ with `PlayerController->InputKey`.
+It says for how many ticks each key was held, which action it maps to, and that nothing reacted when nothing did. `hold: 0` is a tap. For the answers of a robot in a fight do the presses in C++ with `PlayerController->InputKey`.
 
 Write this table for every action, and have a test fill it in:
 

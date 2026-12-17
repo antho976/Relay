@@ -24,17 +24,8 @@ Story, dialogue data and subtitle wording are in `unreal-narrative`. Body moveme
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_play,mcp__unreal__ue_anim_inspect,mcp__unreal__ue_anim_preview,mcp__unreal__ue_level_actors,mcp__unreal__ue_python`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
-| `ue_screenshot` | a picture from any place in the level |
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_anim_inspect` | measure a pose or clip: where hands, feet and held things are, grips, clipping, hands that should touch |
-| `ue_anim_preview` | pictures of a clip at chosen times and from chosen sides, with the held thing on |
-| `ue_level_actors` | what stands in the open level, and where |
-| `ue_python` | run Python in the editor: create, change and save assets |
+Load them with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_anim_inspect,mcp__unreal__ue_anim_preview,mcp__unreal__ue_play,mcp__unreal__ue_python`.
+`ue_film`: a film with sound, every joint, freezes and jumps; `ue_screenshot`: a picture from any place; `ue_anim_inspect`: measure a pose or clip; `ue_anim_preview`: pictures of a clip; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
 
 ## What good looks like
 
@@ -103,7 +94,7 @@ Faces from sound: the engine's speech-to-face model, offline, in the off-screen 
 
 ## The engine's own tools for agents
 
-5.9 ships experimental toolsets that an agent calls through the engine's MCP server. We read them and have not tried them, so all of this is [source].
+Epic's toolsets, through `ue_toolset`. We read them and have not tried these, so all of this is [source].
 
 - **Look:** `SceneCaptureToolset` has `CaptureEditorViewport`, `CaptureGameViewport` (1024 px by default), `Capture`, `RecordViewport`. Fine for framing. `Capture` has no frame history, so it says nothing about first frames. Recordings have no sound as far as we could see.
 - **Read a film:** `MediaToolset` has `GetVideoInfo`, `SkimVideo` (12 frames, 512 px) and `SampleFrames` (8 by default, up to 30, 1024 px). On Linux it calls ffmpeg. Good for finding the place, too small to judge hands.
@@ -111,7 +102,7 @@ Faces from sound: the engine's speech-to-face model, offline, in the off-screen 
 - **Render:** `MovieRenderPipelineToolset` holds two skills and no buttons. You drive it with Python.
 - **People:** `MetaHumanGenerator` creates a character and sets body shape, skin tone and eye colour. No face shaping, hair or clothes.
 
-Exact names, steps and traps are in `reference/level-sequences.md`. `ue_screenshot`, `ue_play`, `ue_log` and `ue_python` do the same jobs through the other bridge, see `unreal-pipeline`.
+Exact names, steps and traps are in `reference/level-sequences.md`. All of these run through `ue_toolset`.
 
 ## Mistakes and how to notice them
 

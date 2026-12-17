@@ -5,30 +5,19 @@ description: Blueprints in Unreal Engine 5 - the C++/Blueprint split and exposin
 
 # Blueprints
 
-Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion. The graph tools below are experimental and **we haven't tried them yet**: read their result back every time.
+Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion. The graph tools are marked experimental; the recipe in the reference was built and played here.
 
 Since 5.9 an agent can read and write Blueprint graphs as text, in the editor, with the engine's own toolsets. Nobody has to wire nodes by hand. Still put the logic into C++: you can diff it, test it and search it.
 
-- `reference/editing-blueprints.md`: graph text with an example, tool names, Python recipes for Blueprints, components, data assets and tables. Read it before you touch a `.uasset`.
+- `reference/editing-blueprints.md`: a whole door as one call, the graph language in a table, Python for Blueprints, data assets and tables. Read it before you touch a `.uasset`.
 
-First: `unreal-fundamentals` (paths, CDO), `unreal-cpp` (specifiers). Widgets: `unreal-ui`. Animation Blueprints: `unreal-animation`. Materials: `unreal-materials-vfx`. Turning the tools on: `unreal-pipeline` `reference/engine-tools.md`.
+First: `unreal-fundamentals` (paths, CDO), `unreal-cpp` (specifiers). Widgets: `unreal-ui`. Animation Blueprints: `unreal-animation`. Materials: `unreal-materials-vfx`. How to call toolsets: `unreal-pipeline` `reference/engine-tools.md`.
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_blueprint_info,mcp__unreal__ue_python,mcp__unreal__ue_call,mcp__unreal__ue_property,mcp__unreal__ue_asset_refs,mcp__unreal__ue_data_table,mcp__unreal__ue_play,mcp__unreal__ue_log`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_blueprint_info` | read a Blueprint's variables, functions and graphs; `compile: true` checks it |
-| `ue_python` | run Python in the editor: create, change and save assets |
-| `ue_call` | call one function of an object |
-| `ue_property` | read or set one property of an object |
-| `ue_asset_refs` | what uses an asset, and what it uses |
-| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_log` | the editor's or game's log, filtered |
-
-For writing graphs the engine has agent tools of its own (the Blueprint toolset), in a running editor: `unreal-pipeline`, `reference/engine-tools.md`.
+Load them with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play,mcp__unreal__ue_blueprint_info,mcp__unreal__ue_asset_refs,mcp__unreal__ue_data_table,mcp__unreal__ue_python`.
+`ue_toolset`: Epic's 2,348 editor tools; `ue_play`: play with keys, clicks and checks; `ue_blueprint_info`: read many Blueprints; `ue_asset_refs`: who uses it; `ue_data_table`: tables to CSV and back; `ue_python`: Python in the editor.
+`ue_toolset` writes graphs as text: `reference/editing-blueprints.md` first.
 
 ## C++ or Blueprint
 
@@ -89,7 +78,7 @@ Renamed or removed members break the graphs that use them, and nobody notices un
 | Actor, component or object class | `BlueprintToolset.Create`, Python `BlueprintFactory` | |
 | Function Library, Interface | `BlueprintToolset.Create` with `BlueprintFunctionLibrary` or `Interface` | Prefer C++ for both |
 | Macro Library | `BlueprintToolset.CreateMacroLibrary` | Prefer functions |
-| Widget Blueprint | Python `WidgetBlueprintFactory` | Parent is a C++ `UUserWidget` with `BindWidget`, see `unreal-ui` |
+| Widget Blueprint | `WidgetBlueprintEditorSubsystem.CreateWidgetBlueprint` | Parent is a C++ `UUserWidget` with `BindWidget`, see `unreal-ui` |
 | Animation Blueprint | Python `AnimBlueprintFactory` with `target_skeleton` | Graph with `AnimBlueprintDslToolset`, see `unreal-animation` |
 | Level Blueprint | Exists in every map | Text tools work while the map is open. One-off scripting only |
 

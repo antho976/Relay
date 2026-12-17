@@ -112,7 +112,7 @@ Global task:       Target info (from the senses): TargetActor, Distance, LastPla
 ```
 
 ## 6. Building it without a person
-Everything works from Python in 5.9, also what the `StateTreeToolset` leaves out: the asset with its schema, transitions and bindings. Put it through `ue_python`. [source, not run]
+Everything works from Python in 5.9, also what the `StateTreeToolset` leaves out: the asset with its schema, transitions and bindings. Put it through `ue_python`. Run here: the asset, states, engine tasks, transitions, compiling and saving [tested]. Bindings, events and your own tasks are read in the source [source].
 
 ```python
 import unreal

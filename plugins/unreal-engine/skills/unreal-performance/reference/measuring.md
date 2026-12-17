@@ -124,7 +124,7 @@ Marks in the EVENTS column tell you which moment a hitch belongs to. Add them fo
 
 ## The engine's toolsets for agents
 
-All experimental in 5.9, reached through the editor's MCP server (see `unreal-pipeline`). We have read them, not used them for real work. [source]
+All experimental in 5.9, called through `ue_toolset`. We have read them, not used them for real work. [source]
 
 **PerfToolset**
 

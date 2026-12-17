@@ -93,7 +93,7 @@ large; never commit it. Only `UFUNCTION(BlueprintCallable)`/`BlueprintPure` func
 
 ## Workflow for any editor change
 
-1. Is an editor of **this** checkout running? `ue_editor_status`, or ask the engine's MCP server for the project path. If not, start one off-screen (SKILL.md).
+1. No editor for this checkout yet? `ue_editor_launch`.
 2. Query first (read-only script or `ue_search_assets`/`ue_level_actors`); confirm the
    targets exist and print what will change. For destructive or bulk operations, show the
    human the list before running the mutating script.
@@ -143,15 +143,12 @@ print(f"changed {len(changed)} assets:"); [print(" ", a.get_path_name()) for a i
   `find_package_referencers_for_asset` output to the human.
 - Before editing a map or asset, make sure nobody else (human or agent) has it open or
   locked (`unreal-pipeline`). One agent per map.
-- The editor must be closed (or Live Coding used) when `ue_build` compiles editor modules;
-  do not run Python while a build is replacing DLLs.
 
 ## When Python cannot do it
 
-Some operations are not exposed (for example editing Blueprint graph nodes). In this order: the engine's toolsets, which write
+Some operations are not exposed (for example editing Blueprint graph nodes). In this order: Epic's toolsets with `ue_toolset`, which write
 Blueprint, Animation Blueprint, Niagara, PCG and MetaSound graphs (`engine-tools.md`); C++; a small C++ editor function library; and only then
 precise steps for the person ("Content Browser > right-click `/Game/Props` > Fix Up Redirectors").
-For HTTP details see `remote-control-api.md`.
 
 ## Relay tools for this work
 
@@ -166,21 +163,8 @@ sessions, screenshots written a frame late) that a one-off script gets wrong.
 These cost hours once. Check here before debugging them again.
 
 **Editor process and Remote Control**
-- *Remote Control needs project settings.* `ue_setup_check {"fix": true}` adds the bridge
-  plugins to the `.uproject` and writes `Config/DefaultRemoteControl.ini` (web server at start-up,
-  remote Python, remote function calls; keys are checked against the engine's own
-  `RemoteControlSettings.h`). Restart the editor afterwards. That file is shared project
-  config: committed, it makes every teammate's editor serve unauthenticated remote Python on
-  localhost, so commit it only with the team's agreement.
-- *Quitting takes a while.* `ue_editor_quit` saves, asks the editor to quit, sends a terminate
-  signal if it is still running 20 s later, and reports a `timing` breakdown (save and request,
-  signal, exit, port free) so a slow step can be named. When the editor does not answer Remote
-  Control, or a package cannot be saved, it refuses and leaves the editor running: ask the human.
-  `force: true` terminates without saving; pass it only when they have said so.
-- *The port stays held after the editor closes.* A quick relaunch then fails to bind with one log
-  line, and `WebControl.StartServer` alone does nothing: run `WebControl.StopServer` first. Use
-  `ue_editor_quit` and `ue_editor_launch`, which wait for the port and read the log for a failed
-  bind; `ue_editor_status` explains which of the three unreachable cases you are in.
+- *Editors the person opened by hand* need Remote Control settings, and can hold the port for a minute after
+  they close: `relay-bridge.md`. One from `ue_editor_launch` needs neither.
 - *The editor throttles itself in the background* (a few fps), and the setting comes back on
   every start. `ue_editor_launch` starts the editor with it overridden off; `ue_play` and
   `ue_profile` also turn it off (and save it where the engine allows) and report `average_fps`;

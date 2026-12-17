@@ -1,6 +1,6 @@
 # Building maps by script, and checking them by machine
 
-Tags as in `SKILL.md`. How to start the editor and its MCP server is in `unreal-pipeline`.
+Tags as in `SKILL.md`. How to start the editor is in `unreal-pipeline`.
 
 ## One plan, four users
 
@@ -48,19 +48,19 @@ PCG is on by default in 5.9 and neither beta nor experimental. Its Python and Ge
 
 ## Which engine toolset for which step
 
-All of these are experimental and come with `AllToolsets`. Names are read in the source. [source] We used Python, level, capture and navmesh questions; the rest nobody here has tried.
+All through `ue_toolset`, all marked experimental. Level, primitives, capture and navmesh are [tested], the rest [source].
 
 | Step | Toolset and tools | What it can't do |
 |---|---|---|
 | Grey boxes | `PrimitiveToolset` AddCube, AddCylinder, AddSphere, AddCone | Doors in walls |
-| Simple shapes as editable meshes | `GeometryToolset` append_box, append_cylinder, append_sphere, append_cone, append_torus, append_disc | **No booleans**, though its description promises them. Use Geometry Script through `execute_python`, or Blender |
+| Simple shapes as editable meshes | `GeometryToolset` append_box, append_cylinder, append_sphere, append_cone, append_torus, append_disc | **No booleans**, though its description promises them. Use Geometry Script through `ue_python`, or Blender |
 | Place and find | `LevelToolset` AddToSceneFromAsset, FindActors (by name, class, tag, box), RemoveFromScene, SaveCurrentLevel | Many at once: use Python |
 | Reuse a room, switch a state | `LevelToolset` CreateLevelInstance, CreateDataLayerAsset, AddActorsToDataLayer | Data layers without World Partition |
 | Compare two maps | `LevelToolset` Diff, `ActorToolset` Diff | |
 | Does a body fit here? | `LevelToolset` SweepWorld with start equal to end and a collision profile. A hit means it doesn't fit | Without a profile it sees only surfaces: a capsule inside a solid hits nothing |
 | What is under this point? | `LevelToolset` TraceWorld | |
 | Import and mesh settings | `StaticMeshToolset` ImportFile, GetTriangleCount, GetBounds, SetNaniteEnabled, GenerateConvexCollisions | Texel density |
-| Navmesh islands | `NavMeshToolset` GetReachableArea, FindPath, ProjectPointToNavMesh, FindDistanceToWall, ListNavLinks | Building it. It only reads |
+| Navmesh islands | `NavMeshToolset` GetReachableArea, FindPath, ProjectPointToNavMesh, FindDistanceToWall, ListNavLinks | Building it: `ue_console` `RebuildNavigation`, needed after a script placed or scaled a volume [tested] |
 | Why is there a hole in the navmesh? | `NavMeshToolset` QueryNavOctree | |
 | Scatter | `PCGToolset` CreateGraph, AddNode, ConnectNodePins, SpawnGraphInstance, WaitForGraphInstance, GetNodeDataView | Judge the result |
 | Pictures | `SceneCaptureToolset` Capture(World, Camera, Mode, Options) | Same look as the game: no history between frames, no settings from the camera's own post process |
@@ -74,13 +74,15 @@ One of Epic's own lighting notes for agents says automatic exposure is off when 
 
 ## Checks
 
-The scripts below use names from the 5.9 headers and were **not run** by us in this form. Try them on a copy. They run in the editor through `execute_python`, with the map open and play stopped. The last line is an expression, because the tool returns that.
+**First `ue_level_actors` with `check: true`**: floating, buried, doubled, empty and invisible things, missing collision, a blocked PlayerStart, in one call [tested].
+
+The scripts below answer what it doesn't. They ran in `ue_python` on 5.9.0, on a small map [tested]. Map open, play stopped.
 
 ```python
-import json, math, unreal
+import math, unreal
 W   = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
 ALL = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
-VIS = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
+VIS = unreal.TraceTypeQuery.ECC_VISIBILITY
 OFF = unreal.DrawDebugTrace.NONE
 V   = unreal.Vector
 
@@ -124,21 +126,6 @@ def widths(points, height=100, limit=110):
     return out
 ```
 
-### What floats?
-```python
-def floating(gap=3):
-    """Meshes whose slightly larger box touches nothing at all."""
-    out = []
-    for a in ALL:
-        if not isinstance(a, unreal.StaticMeshActor): continue
-        c, e = a.get_actor_bounds(False)
-        hit = unreal.SystemLibrary.box_trace_single(W, c, c + V(0, 0, .1), e + V(gap, gap, gap),
-              unreal.Rotator(), VIS, True, [a], OFF, True)
-        if not hit: out.append(a.get_actor_label())
-    return out
-```
-It misses a thing that floats beside a wall, and it accuses things that stand on objects without collision. So look at its list, and look at the pictures too.
-
 ### Lamps
 ```python
 def lamps(points, limit=4):
@@ -172,7 +159,7 @@ A wide gap between the first and the last number means stretching. Materials tha
 ### Run them
 ```python
 start = V(200, 100, 10)
-json.dumps(dict(reach=reach(start, {"exit": V(1200, -900, 10)}), floating=floating()))
+print(reach(start, {"exit": V(1200, -900, 10)}), lamps([start]))
 ```
 
 ### Also worth a check

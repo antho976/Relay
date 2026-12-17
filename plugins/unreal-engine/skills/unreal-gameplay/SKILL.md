@@ -10,17 +10,8 @@ Characters, Enhanced Input, saving: `unreal-gameplay-framework`. Bodies that mov
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_film,mcp__unreal__ue_data_table,mcp__unreal__ue_run_tests,mcp__unreal__ue_profile,mcp__unreal__ue_console,mcp__unreal__ue_property`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
-| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
-| `ue_run_tests` | run the automation tests, without a window |
-| `ue_profile` | frame, game, draw and GPU times while the game runs |
-| `ue_console` | one console command or variable |
-| `ue_property` | read or set one property of an object |
+Load them with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_data_table,mcp__unreal__ue_run_tests,mcp__unreal__ue_profile,mcp__unreal__ue_console`.
+`ue_play`: play with keys, clicks and checks; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_toolset`: Epic's 2,348 editor tools; `ue_data_table`: tables to CSV and back; `ue_run_tests`: automation tests; `ue_profile`: frame, game, draw and GPU times; `ue_console`: one command.
 
 ## Which page to read when
 | You are asked to | Read |
@@ -150,7 +141,7 @@ About -23 LUFS over 30 minutes or more, within 2, on speakers [practice]. A shot
 
 ## Tools for this area
 - `ue_project_info`, `ue_search_assets`, `ue_level_actors`: what is there, before you add a second way.
-- `ue_data_table`, `ue_property`, `ue_python`: numbers and assets. `ue_console`: `gdt.Toggle`, `show Navigation`, `VisLog record`.
+- `ue_data_table`, `ue_toolset`, `ue_python`: numbers and assets. `ue_console`: `gdt.Toggle`, `show Navigation`, `VisLog record`.
 - `ue_play`, `ue_log`, `ue_screenshot`: run it, read it, look at it. `ue_run_tests` for rules that need no map. `ue_profile` when many enemies cost time.
 - The engine's own toolsets for AI, navmesh, keys, cheats, tables and recordings: table in `enemies.md` 10, how to reach them in `unreal-pipeline`.
 

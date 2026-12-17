@@ -15,16 +15,9 @@ Elsewhere: GameMode, pawn, input, spawning in `unreal-gameplay-framework`. Expos
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_crash,mcp__unreal__ue_run_tests,mcp__unreal__ue_play`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_project_info` | engine version, modules, plugins, maps, targets. First in every task |
-| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
-| `ue_log` | the editor's or game's log, filtered |
-| `ue_crash` | the last crash: message, call stack, log |
-| `ue_run_tests` | run the automation tests, without a window |
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
+Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_run_tests,mcp__unreal__ue_crash`.
+`ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_log`: each error once; `ue_run_tests`: automation tests; `ue_crash`: the last crash.
+Ask `ue_api` before you grep the engine: it is shorter and quicker.
 
 ## A change, step by step
 
@@ -240,14 +233,14 @@ Async(EAsyncExecution::ThreadPool, [WeakThis, Input = MoveTemp(InputCopy)]()
 
 ## Build and Live Coding
 
-- **Linux and Mac have no Live Coding.** `bWithLiveCoding` is on only for Windows x64 [source: TargetRules.cs]. Every change there is: close the editor, `ue_build`, start again. Put numbers you want to tune into properties or console variables, so that you don't need a build for them.
+- **Linux and Mac have no Live Coding.** `bWithLiveCoding` is on only for Windows x64 [source: TargetRules.cs]. While you write, `ue_build` with `files` checks single files in seconds with the editor open; to run the change, `restart_editor: true` [tested]. Put numbers you want to tune into properties or console variables, so that you don't need a build for them.
 - On Windows Ctrl+Alt+F11, or `LiveCodingToolset.CompileLiveCoding`, patches function bodies in the running editor. Changed headers with `UPROPERTY`, `UFUNCTION`, `UCLASS` or another memory layout still need the full build.
 - "Unable to build while Live Coding is active" means the editor is open.
 
 ## Includes
 
 - `CoreMinimal.h`, then the headers you use. Forward declare in headers, include in the `.cpp`. Not `Engine.h`.
-- The path in the `#include` starts below `Public/` or `Classes/`. Find it with a grep for `class .*_API UFoo`.
+- The path in the `#include` starts below `Public/` or `Classes/`. `ue_api` tells it, with the module to add.
 - Unity builds hide missing includes. They come out when files are regrouped. To find them early set `bUseUnity = false;` in the `.Build.cs` for one build.
 
 ## Error messages [source: UHT]

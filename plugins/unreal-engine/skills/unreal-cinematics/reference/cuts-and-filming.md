@@ -113,4 +113,4 @@ The plugin runs on Linux and is not beta, but it is off until you enable it. **T
 8. **Sound.** Loudness over time, silence where there should be none, peaks. Then write down for the person which words to listen for.
 9. **Ask.** One film, one or two questions: "Does it drag before the door?" beats "what do you think?"
 
-`MediaToolset.SkimVideo` can do a first look through the MCP server, and `SampleFrames` can look closer. [source] Both scale pictures down and drop doubles, so neither finds a one-frame fault.
+`MediaToolset.SkimVideo` can do a first look through `ue_toolset`, and `SampleFrames` can look closer. [source] Both scale pictures down and drop doubles, so neither finds a one-frame fault.

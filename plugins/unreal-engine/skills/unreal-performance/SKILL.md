@@ -11,17 +11,8 @@ Our example is a realistic third-person game: 1440p at 30 fps on a 12 GB RTX 407
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_profile,mcp__unreal__ue_play,mcp__unreal__ue_console,mcp__unreal__ue_asset_audit,mcp__unreal__ue_asset_refs,mcp__unreal__ue_screenshot,mcp__unreal__ue_log`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_profile` | frame, game, draw and GPU times while the game runs |
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_console` | one console command or variable |
-| `ue_asset_audit` | oversized textures, missing references, source files newer than their import |
-| `ue_asset_refs` | what uses an asset, and what it uses |
-| `ue_screenshot` | a picture from any place in the level |
-| `ue_log` | the editor's or game's log, filtered |
+Load them with ToolSearch: `select:mcp__unreal__ue_profile,mcp__unreal__ue_console,mcp__unreal__ue_asset_audit,mcp__unreal__ue_play,mcp__unreal__ue_log`.
+`ue_profile`: frame, game, draw and GPU times; `ue_console`: one command; `ue_asset_audit`: bad textures, meshes and references; `ue_play`: play with keys, clicks and checks; `ue_log`: each error once.
 
 ## Which page to read
 

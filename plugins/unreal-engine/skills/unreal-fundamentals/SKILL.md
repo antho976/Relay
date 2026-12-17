@@ -14,19 +14,8 @@ Where to go next: `unreal-cpp` (C++), `unreal-blueprints` (Blueprint and data as
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_setup_check,mcp__unreal__ue_editor_status,mcp__unreal__ue_editor_launch,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_search_assets,mcp__unreal__ue_asset_refs`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_project_info` | engine version, modules, plugins, maps, targets. First in every task |
-| `ue_setup_check` | is the bridge to the editor ready; `fix: true` repairs it |
-| `ue_editor_status` | is an editor up, and is it this project |
-| `ue_editor_launch` | start the editor and wait until it answers; `offscreen: true` for no window |
-| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
-| `ue_log` | the editor's or game's log, filtered |
-| `ue_python` | run Python in the editor: create, change and save assets |
-| `ue_search_assets` | find assets by name, class or folder |
-| `ue_asset_refs` | what uses an asset, and what it uses |
+Load them with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_editor_launch,mcp__unreal__ue_build,mcp__unreal__ue_api,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_toolset`.
+`ue_project_info`: engine, modules, maps; `ue_editor_launch`: an editor without a window; `ue_build`: build; `files` compiles single files beside the editor; `ue_api`: what a C++ type or function takes, its include and module; `ue_log`: each error once; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools.
 
 ## First moves in an unfamiliar project
 
@@ -43,8 +32,8 @@ Claude shows only their names until they are loaded. Load these in one go with T
 | Generated | `Intermediate/`, `Binaries/`, `Saved/`, `DerivedDataCache/`, `*.generated.h`, `*.gen.cpp` | Never |
 
 Ways to change binary assets, best first:
-1. The engine's own toolsets over its MCP server (5.9, experimental) [source]. `AssetToolset` (find, duplicate, move, delete, save), `ObjectToolset` (`GetProperties`, `SetProperties`), `ActorToolset`, `LevelToolset`, `DataTableToolset`, `BlueprintDslToolset` (Blueprint graphs as text). Setup: `unreal-pipeline` `reference/engine-tools.md`.
-2. Python in the editor: `ue_python`, or `ue_call` and `ue_property` for single values.
+1. Epic's toolsets, through `ue_toolset` [tested]. `AssetToolset` (find, duplicate, move, delete, save), `ObjectToolset` (`GetProperties`, `SetProperties`), `ActorToolset`, `LevelToolset`, `DataTableToolset`, `BlueprintDslToolset` (Blueprint graphs as text). How: `unreal-pipeline` `reference/engine-tools.md`.
+2. Python in the editor: `ue_python`.
 3. Clicks by a person. Only when neither of the above can do it.
 
 Save what you changed: `unreal.EditorAssetLibrary.save_asset(path)` or `unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)`. Then list the changed assets in your report.
@@ -188,9 +177,9 @@ Project plugins live in `<Project>/Plugins/`, engine plugins in `Engine/Plugins/
 ## When unsure
 
 1. The project's own code and config.
-2. The engine headers. The installed version's header is the truth for names, signatures and what is deprecated (`UE_DEPRECATED(5.x, ...)` names the replacement).
+2. `ue_api` with the names. It reads the installed headers, which are the truth: signature, include, module, and what is deprecated and by what.
 3. `help(unreal.ClassName)` in the running editor. Python names are snake_case without the type prefix, and bools lose their `b`: `bIsEnabled` is `is_enabled` [source: PyGenUtil.cpp].
-4. `describe_toolsets` for what the engine's tools take.
+4. `ue_toolset` with `query` or `names` for what Epic's tools take.
 5. `ue_log` with `filter: "Error|Warning"`.
 
 Never invent a class, specifier or console variable. If you can't find it in the source, say so.
