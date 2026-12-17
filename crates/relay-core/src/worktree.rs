@@ -235,6 +235,9 @@ fn head_of(r: &gix::Repository) -> (String, String) {
     (branch, head)
 }
 
+/// How many checkouts are read side by side.
+const LIST_THREADS: usize = 8;
+
 /// All worktrees of a repo: the primary first, then linked ones. `session` is filled by the
 /// caller (the store knows who owns what); `disk_mb` only when asked (it walks the tree).
 pub fn list(repo: &Path) -> Result<Vec<Worktree>> {
@@ -245,22 +248,43 @@ pub fn list(repo: &Path) -> Result<Vec<Worktree>> {
 /// linked checkout and project the selected checkout's dirty state from their one `git.status`.
 pub fn list_with_dirty(repo: &Path, include_dirty: bool) -> Result<Vec<Worktree>> {
     let r = gix::open(repo).with_context(|| format!("opening {}", repo.display()))?;
-    let mut out = Vec::new();
-    let (branch, head) = head_of(&r);
-    let dirty = include_dirty && is_dirty(&r);
     let primary = r.workdir().map(Path::to_path_buf).unwrap_or_else(|| repo.to_path_buf());
-    out.push(Worktree { path: canon(&primary), branch, head, session: None, dirty, disk_mb: None });
-    for proxy in r.worktrees().context("listing worktrees")? {
-        let Ok(base) = proxy.base() else { continue };
-        if !base.exists() { continue; }
-        match proxy.into_repo() {
-            Ok(wr) => {
-                let (branch, head) = head_of(&wr);
-                let dirty = include_dirty && is_dirty(&wr);
-                out.push(Worktree { path: canon(&base), branch, head, session: None, dirty, disk_mb: None });
-            }
-            Err(_) => out.push(Worktree { path: canon(&base), branch: "?".into(), head: String::new(), session: None, dirty: false, disk_mb: None }),
+    let read = |r: &gix::Repository, at: &Path| {
+        let (branch, head) = head_of(r);
+        Worktree { path: canon(at), branch, head, session: None, dirty: include_dirty && is_dirty(r), disk_mb: None }
+    };
+    let linked: Vec<(PathBuf, gix::worktree::Proxy)> = r.worktrees().context("listing worktrees")?.into_iter()
+        .filter_map(|proxy| Some((proxy.base().ok()?, proxy))).filter(|(base, _)| base.exists()).collect();
+    // Each checkout is a repository to open and, when asked, a `git status` to wait for: a
+    // repository with sixty of them has several read side by side.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let bases: Vec<&Path> = linked.iter().map(|(base, _)| base.as_path()).collect();
+    let work = || {
+        let mut found = Vec::new();
+        while let Some(base) = bases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            found.push((*base, gix::open(*base).ok().map(|r| read(&r, base))));
         }
+        found
+    };
+    let helpers = match bases.len() {
+        n if include_dirty => n,
+        n => n / 8,
+    }.min(LIST_THREADS - 1).min(std::thread::available_parallelism().map_or(1, |n| n.get()));
+    let (first, mut found) = std::thread::scope(|scope| {
+        let helpers: Vec<_> = (0..helpers).map(|_| scope.spawn(&work)).collect();
+        let first = read(&r, &primary);
+        let mut found = work();
+        for helper in helpers {
+            found.extend(helper.join().unwrap_or_default());
+        }
+        (first, found.into_iter().filter_map(|(base, read)| Some((base.to_path_buf(), read?))).collect::<std::collections::HashMap<_, _>>())
+    });
+    let mut out = vec![first];
+    for (base, proxy) in linked {
+        out.push(found.remove(&base).unwrap_or_else(|| match proxy.into_repo() {
+            Ok(r) => read(&r, &base),
+            Err(_) => Worktree { path: canon(&base), branch: "?".into(), head: String::new(), session: None, dirty: false, disk_mb: None },
+        }));
     }
     Ok(out)
 }
@@ -364,9 +388,32 @@ pub fn create_at(repo: &Path, path: &Path, branch: &str, start: &Start) -> Resul
     if !output.status.success() {
         return Err(anyhow!("Worktree creation failed at {}: {}", path.display(), String::from_utf8_lossy(&output.stderr).trim()));
     }
+    settle_index(path);
     let all = list_with_dirty(repo, false)?;
     let want = canon(path);
     all.into_iter().find(|w| w.path == want).ok_or_else(|| anyhow!("worktree {} not listed after add", path.display()))
+}
+
+/// An index under this many bytes (some 600 files) is not worth [`settle_index`]'s thread.
+const INDEX_TO_SETTLE: u64 = 64 * 1024;
+
+/// Have git look at a new checkout's files once, behind whoever made it. Git takes a file written
+/// in the same second as its index for one that may have changed since, and reads it whole at every
+/// status until the index is written again in a later second. A checkout made in a tenth of a
+/// second is nothing but such files: 350 ms a status for this repository's 249 MB, and 5 after this.
+fn settle_index(path: &Path) {
+    let Some(index) = index_file(path) else { return };
+    let Ok(meta) = std::fs::metadata(&index) else { return };
+    if meta.len() < INDEX_TO_SETTLE { return; }
+    let path = path.to_path_buf();
+    let _ = std::thread::Builder::new().name("relay-settle".into()).spawn(move || {
+        crate::background_priority();
+        std::thread::sleep(std::time::Duration::from_millis(1_050));
+        let mut command = Command::new("git");
+        // The files are read before git takes the index's lock, which it then holds for an instant.
+        command.arg("-C").arg(&path).args(["status", "--porcelain=v1", "--untracked-files=no"]).env("GIT_OPTIONAL_LOCKS", "1");
+        let _ = crate::proc::output_with_timeout(&mut command, std::time::Duration::from_secs(60));
+    });
 }
 
 /// How many threads share a disk walk.
@@ -947,6 +994,33 @@ mod status_tests {
         empty();
         // The same name can be made again, on the branch that was kept.
         create(repo, &path, "relay/calm-otter", None).unwrap();
+    }
+
+    /// A checkout of many files has its index written again in a later second than the files, so
+    /// git does not read them all at every status; its changes are still seen.
+    #[test]
+    fn a_new_checkouts_index_settles() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = directory.path();
+        git(repo, &["init", "-q", "-b", "main"]).unwrap();
+        for i in 0..1_200 {
+            std::fs::write(repo.join(format!("a-file-with-a-longer-name-{i}.txt")), b"one").unwrap();
+        }
+        git(repo, &["add", "."]).unwrap();
+        git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"]).unwrap();
+        let path = pooled_path(repo, "calm-otter");
+        create(repo, &path, "relay/calm-otter", None).unwrap();
+        // Changed in the same second and to the same size: what git's own caution is for.
+        std::fs::write(path.join("a-file-with-a-longer-name-7.txt"), b"two").unwrap();
+        let index = index_file(&path).unwrap();
+        let written = || std::fs::metadata(&index).unwrap().modified().unwrap();
+        let (made, until) = (written(), std::time::Instant::now() + std::time::Duration::from_secs(30));
+        while written() == made {
+            assert!(std::time::Instant::now() < until, "the index was not written again");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(written().duration_since(made).unwrap() >= std::time::Duration::from_secs(1));
+        assert_eq!(status_files(&path).unwrap().len(), 1);
     }
 
     /// `.relay/trash` linked to somewhere else is not written to: the checkout is removed as git does.
