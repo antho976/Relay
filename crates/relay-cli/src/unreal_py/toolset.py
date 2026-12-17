@@ -180,7 +180,7 @@ def fit(value, schema, where):
         return [fit(value, schema.get("items"), where)]
     known, props = shape(schema), schema.get("properties") or {}
     if known == "ref" and isinstance(value, str):
-        return {"refPath": value}
+        return {"refPath": value if "/" in value else actor_path(value)}
     if known in SHAPES and isinstance(value, (list, tuple)):
         if len(value) > len(props) or len(value) < min(3, len(props)):
             raise ValueError("%s takes %s" % (where, list(props)))
@@ -202,6 +202,16 @@ def fit(value, schema, where):
             raise ValueError("%s needs %s" % (where, ", ".join(missing)))
         return out
     return value
+
+
+def actor_path(label):
+    """An actor by the label it has in the Outliner, in the running game if there is one."""
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
+    actors = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor) if world else actor_subsystem().get_all_level_actors()
+    hits = [a for a in actors if label in (a.get_actor_label(), a.get_name())]
+    if len(hits) != 1:
+        raise ValueError("%s actors are called %r; a ref takes one actor's label, or the path of an object, asset or class" % (len(hits) or "no", label))
+    return hits[0].get_path_name()
 
 
 def unwrap(args, schema):

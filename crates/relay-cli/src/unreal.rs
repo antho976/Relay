@@ -55,6 +55,7 @@ const PY_CAPTURE: &str = include_str!("unreal_py/capture.py");
 const PY_ANIM_INSPECT: &str = concat!(include_str!("anim_rules.py"), "\n", include_str!("unreal_py/anim_inspect.py"));
 const PY_ANIM_PREVIEW: &str = include_str!("unreal_py/anim_preview.py");
 const PY_TOOLSET: &str = include_str!("unreal_py/toolset.py");
+const PY_LEVEL: &str = include_str!("unreal_py/level.py");
 const PY_PLAY: &str = include_str!("unreal_py/play.py");
 const PY_BLUEPRINT_INFO: &str = include_str!("unreal_py/blueprint_info.py");
 const PY_ASSET_AUDIT: &str = include_str!("unreal_py/asset_audit.py");
@@ -157,12 +158,13 @@ fn tools() -> Vec<Value> {
                 "limit":{"type":"integer","minimum":1,"maximum":2000,"description":"Default 100"}
             }), &[], true),
         tool("ue_level_actors",
-            "List the actors in the level open in the editor: label, class, object path, location and folder.",
+            "The level open in the editor as rows: label, class, location, size in cm, yaw, folder. check=true measures it instead and lists what is wrong: things that float, sink or lie twice in one place, missing meshes and materials, a PlayerStart that is blocked or over nothing, no light. Run the check after building or changing a level.",
             json!({
+                "check":{"type":"boolean"},
                 "class_filter":{"type":"string","description":"Case-insensitive fragment of the class name"},
                 "name_filter":{"type":"string","description":"Case-insensitive fragment of the actor label"},
                 "selected_only":{"type":"boolean"},
-                "limit":{"type":"integer","minimum":1,"maximum":5000,"description":"Default 200"}
+                "limit":{"type":"integer","minimum":1,"maximum":5000,"description":"Default 200 rows, or 400 things checked"}
             }), &[], true),
         tool("ue_console",
             "Run a console command in the editor world, e.g. 'stat unit', 'r.ScreenPercentage 75', 'obj list class=StaticMesh'. Output goes to the log; read it with ue_log.",
@@ -358,7 +360,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         }
         "ue_toolset" => toolset(&Project::find()?, args),
         "ue_search_assets" => python_json(&search_assets_script(args), Duration::from_secs(120)),
-        "ue_level_actors" => python_json(&level_actors_script(args), Duration::from_secs(60)),
+        "ue_level_actors" => python_json(&script(PY_LEVEL, args), Duration::from_secs(120)),
         "ue_console" => {
             let command = required(args, "command")?;
             let code = format!(
@@ -2166,9 +2168,45 @@ fn python_run(code: &str, timeout: Duration, transaction: bool) -> Result<(Value
         "result": capped(response["CommandResult"].clone()),
     });
     if !ok {
-        bail!("Python failed:\n{}", serde_json::to_string_pretty(&result)?);
+        let said = response["CommandResult"].as_str().unwrap_or("").to_string();
+        let mut error = python_error(&said, &code);
+        if let Some(near) = near_names(&said) { error.push_str(&near); }
+        if !output.trim().is_empty() { error.push_str(&format!("\nprinted before that:\n{}", tail(&output, 60))); }
+        bail!("Python failed: {error}");
     }
     Ok((result, output))
+}
+
+/// The exception first, then each line of the sent code the traceback names, quoted: the engine
+/// numbers the lines and does not show them.
+fn python_error(traceback: &str, code: &str) -> String {
+    let what = traceback.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given").trim();
+    let frame = regex::Regex::new(r#"File "<string>", line (\d+)(?:, in (.+))?"#).unwrap();
+    let lines: Vec<&str> = code.lines().collect();
+    let mut out = what.to_string();
+    for c in frame.captures_iter(traceback) {
+        let quoted = c[1].parse::<usize>().ok().and_then(|n| lines.get(n.wrapping_sub(1))).map_or("", |l| l.trim());
+        let place = c.get(2).map_or("", |m| m.as_str().trim());
+        out.push_str(&format!("\n  line {}{}: {quoted}", &c[1], if place.is_empty() || place == "<module>" { String::new() } else { format!(" in {place}") }));
+    }
+    out
+}
+
+/// The names nearest to one `unreal` does not have: the spelling differs between engine versions
+/// and from the C++, and guessing again costs a round trip each time.
+fn near_names(traceback: &str) -> Option<String> {
+    let last = traceback.lines().rev().find(|l| !l.trim().is_empty())?;
+    let missing = regex::Regex::new(r"(?:module '(unreal)'|type object '(\w+)'|'(\w+)' object) has no attribute '(\w+)'|Failed to find property '(?P<p>\w+)'.* on '(?P<o>\w+)'").unwrap();
+    let c = missing.captures(last)?;
+    let owner = c.get(1).or(c.get(2)).or(c.get(3)).or(c.name("o"))?.as_str();
+    let name = c.get(4).or(c.name("p"))?.as_str();
+    let ask = format!(
+        "import unreal, difflib, json\no = unreal if {owner:?} == 'unreal' else getattr(unreal, {owner:?}, None)\nnames = [n for n in dir(o) if not n.startswith('_')] if o else []\nlow = {name:?}.lower()\nnear = difflib.get_close_matches({name:?}, names, 6, 0.6) + [n for n in names if low in n.lower() or (len(n) > 5 and n.lower() in low)][:6]\nprint('RELAY_JSON:' + json.dumps(list(dict.fromkeys(near))[:8]))\n");
+    let body = json!({"objectPath": PYTHON_LIBRARY, "functionName": "ExecutePythonCommandEx",
+        "parameters": {"PythonCommand": ask, "ExecutionMode": "ExecuteFile", "FileExecutionScope": "Private"}, "generateTransaction": false});
+    let response = remote("PUT", "/remote/object/call", Some(&body), Duration::from_secs(10)).ok()?;
+    let near: Vec<String> = serde_json::from_str(relay_json(&python_output(&response))?).ok()?;
+    Some(if near.is_empty() { format!("\n{owner} has nothing of a similar name") } else { format!("\nnear names on {owner}: {}", near.join(", ")) })
 }
 
 /// Everything an `ExecutePythonCommandEx` reply printed, in order and uncut.
@@ -2232,33 +2270,6 @@ for root in {paths}:
         break
 print("RELAY_JSON:" + json.dumps({{"count": len(found), "limit": {limit}, "assets": found}}))
 "#, query = py_str(query), classes = serde_json::to_string(&classes).unwrap(), paths = serde_json::to_string(&paths).unwrap())
-}
-
-fn level_actors_script(args: &Value) -> String {
-    let class_filter = args["class_filter"].as_str().unwrap_or("");
-    let name_filter = args["name_filter"].as_str().unwrap_or("");
-    let selected = if args["selected_only"].as_bool().unwrap_or(false) { "True" } else { "False" };
-    let limit = args["limit"].as_u64().unwrap_or(200).clamp(1, 5000);
-    format!(r#"import unreal, json
-actors_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-actors = actors_sub.get_selected_level_actors() if {selected} else actors_sub.get_all_level_actors()
-cf = {class_filter}.lower()
-nf = {name_filter}.lower()
-out = []
-for actor in actors:
-    cls = actor.get_class().get_name()
-    label = actor.get_actor_label()
-    if cf and cf not in cls.lower():
-        continue
-    if nf and nf not in label.lower():
-        continue
-    loc = actor.get_actor_location()
-    out.append({{"label": label, "class": cls, "path": actor.get_path_name(), "folder": str(actor.get_folder_path()), "location": [round(loc.x, 2), round(loc.y, 2), round(loc.z, 2)]}})
-    if len(out) >= {limit}:
-        break
-world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-print("RELAY_JSON:" + json.dumps({{"level": world.get_path_name() if world else None, "total_in_level": len(actors), "count": len(out), "actors": out}}))
-"#, class_filter = py_str(class_filter), name_filter = py_str(name_filter))
 }
 
 /// One HTTP/1.1 request to the Remote Control server. It is plain HTTP on localhost, so a
@@ -2697,6 +2708,13 @@ mod tests {
         acquire_lock(&project, "pid 1").unwrap();
     }
 
+    #[test]
+    fn a_failed_script_says_which_of_its_lines_failed() {
+        let said = "Traceback (most recent call last):\n\n  File \"<string>\", line 4, in <module>\n\n  File \"<string>\", line 2, in go\n\nTypeError: no\n";
+        assert_eq!(python_error(said, "def go():\n    boom()\n\ngo()"), "TypeError: no\n  line 4: go()\n  line 2 in go: boom()");
+        assert_eq!(near_names("TypeError: no"), None);
+    }
+
     fn python_holds(runner: &str) {
         let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests").join(runner);
         let Ok(output) = Command::new("python3").arg("-B").arg(&runner).output() else {
@@ -2789,9 +2807,6 @@ mod tests {
 
     #[test]
     fn python_scripts_embed_arguments_as_literals() {
-        let script = level_actors_script(&json!({"name_filter":"it's \"quoted\"\n","limit":5}));
-        assert!(script.contains(r#"nf = "it's \"quoted\"\n".lower()"#));
-        assert!(script.contains("if len(out) >= 5:"));
         let search = search_assets_script(&json!({"class_names":["StaticMesh"]}));
         assert!(search.contains(r#"for root in ["/Game"]:"#));
         assert!(search.contains(r#"set(c.lower() for c in ["StaticMesh"])"#));
