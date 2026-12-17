@@ -232,13 +232,15 @@ class Film(object):
         except Exception:
             pass
         where = dict(zip(person["bones"], at))
+        channels = unreal.TraceTypeQuery
+        visible = channels.ECC_VISIBILITY if hasattr(channels, "ECC_VISIBILITY") else channels.TRACE_TYPE_QUERY1  # renamed in 5.9
         for bone in person["bones"]:
             up = person["parent"].get(bone)
             if up is None or not LIMB_END.search(bone):
                 continue
             a, b = unreal.Vector(*where[up]), unreal.Vector(*where[bone])
             for start, end in ((a, b), (b, a)):
-                hit = unreal.SystemLibrary.sphere_trace_single(self.world, start, end, THIN, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True,
+                hit = unreal.SystemLibrary.sphere_trace_single(self.world, start, end, THIN, visible, True,
                                                                ignore, unreal.DrawDebugTrace.NONE, True)
                 if hit is None:
                     continue

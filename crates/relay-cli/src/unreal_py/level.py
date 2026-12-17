@@ -62,7 +62,7 @@ def check(actors):
             solid.append(a)
 
     traced = unreal.DrawDebugTrace.NONE
-    channel = unreal.TraceTypeQuery.ECC_VISIBILITY
+    channel = getattr(unreal.TraceTypeQuery, "ECC_VISIBILITY" if hasattr(unreal.TraceTypeQuery, "ECC_VISIBILITY") else "TRACE_TYPE_QUERY1")
     kinds = unreal.ObjectTypeQuery
     solids = [kinds.ECC_WORLD_STATIC, kinds.ECC_WORLD_DYNAMIC, kinds.ECC_PHYSICS_BODY]
     limit = int(ARGS.get("limit") or 400)

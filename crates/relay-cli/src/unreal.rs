@@ -81,7 +81,7 @@ fn lane(name: &str, args: &Value) -> crate::mcp::Lane {
 const SERVER: crate::mcp::PluginServer = crate::mcp::PluginServer {
     name: "unreal",
     title: "Unreal Engine (Relay plugin)",
-    instructions: "Unreal Engine bridge for the project in this checkout. Start with ue_project_info. ue_build and ue_log work without the editor; ue_python, ue_toolset, ue_search_assets, ue_level_actors and ue_console need the editor open with its Remote Control web server running (check with ue_editor_status, diagnose with ue_setup_check). Load the unreal-pipeline skill before editor scripting.",
+    instructions: "Unreal Engine for the project in this checkout. Start with ue_project_info. Without an editor: ue_api (the engine's C++), ue_build, ue_log, ue_film, ue_run_tests. For the rest ue_editor_launch starts one with no window. ue_toolset reaches Epic's own editor tools, and ue_play proves that the game works. The skill unreal-pipeline says how.",
     tools,
     call,
 };
@@ -93,11 +93,11 @@ fn handle(message: &Value) -> Option<Value> {
 fn tools() -> Vec<Value> {
     vec![
         tool("ue_project_info",
-            "The Unreal project in this checkout: .uproject fields (engine association, modules, plugins), build targets, C++ modules, project plugins, config files, maps, asset counts, the resolved engine directory and log path. Works without the editor.",
+            "The Unreal project in this checkout: engine version and folder, modules, plugins, build targets, config files, maps, asset counts, log path. No editor needed.",
             json!({}), &[], true),
         tool("ue_setup_check",
-            "Whether the editor bridge is ready: the RemoteControl, PythonScriptPlugin and EditorScriptingUtilities plugins in the .uproject, whether the editor's Remote Control server answers, and whether remote Python runs. Also whether Use Less CPU when in Background is on. With fix=true, adds the missing plugins to the .uproject (takes effect after the editor restarts), writes the Remote Control settings, and turns the background throttle off in the running editor and in the project's config, so it stays off across restarts.",
-            json!({"fix":{"type":"boolean","description":"Add missing bridge plugins to the .uproject"}}), &[], false),
+            "Only for an editor the person opened by hand (ue_editor_launch needs none of it): what keeps the tools from reaching it. fix=true writes the plugins and Remote Control settings into the project, for the next start, and turns the background throttle off.",
+            json!({"fix":{"type":"boolean","description":"Changes shared project files"}}), &[], false),
         tool("ue_build",
             "Build with UnrealBuildTool through the engine's Build script. Defaults: the project's Editor target, the host platform, Development. files compiles only those .cpp in seconds, also while the editor is open: check your C++ with it as you write, then build once. A failed build answers with each mistake once and the include, module or plugin that is missing.",
             json!({
@@ -106,12 +106,12 @@ fn tools() -> Vec<Value> {
                 "platform":{"type":"string","description":"Linux, Win64 or Mac; defaults to the host"},
                 "configuration":{"type":"string","enum":["Debug","DebugGame","Development","Test","Shipping"]},
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200,"description":"Default 3600"},
-                "restart_editor":{"type":"boolean","description":"Quit a running editor first (saving), build, then relaunch it and wait until it answers. The way to apply C++ changes on Linux, which has no Live Coding. Refuses when the editor cannot be asked to save (see ue_editor_quit)."},
+                "restart_editor":{"type":"boolean","description":"Build, with the editor saved, closed and started again around it: how C++ changes reach the editor on Linux, which has no Live Coding"},
                 "save":{"type":"boolean","description":"With restart_editor: save dirty packages before quitting (default true)"},
-                "force":{"type":"boolean","description":"With restart_editor: terminate an editor that does not answer Remote Control, losing its unsaved work. Only when the human has said so."},
-                "launch_timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"With restart_editor: how long to wait for the relaunched editor to answer, default 900 (a first start compiles shaders)"},
+                "force":{"type":"boolean","description":"With restart_editor: as in ue_editor_quit"},
+                "launch_timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"With restart_editor: wait for its answer, default 900"},
                 "allow_editor_open":{"type":"boolean","description":"Build even though the editor is running (hot-reload module; usually wrong)"},
-                "keep_crash_reporters":{"type":"boolean","description":"Do not stop this project's leftover CrashReportClient processes before building (other projects' are never stopped)"}
+                "keep_crash_reporters":{"type":"boolean","description":"Leave this project's leftover CrashReportClient processes running"}
             }), &[], false),
         tool("ue_api",
             "The exact C++ of this engine and this project, from the headers on disk, no editor needed: a type with its members and UPROPERTY/UFUNCTION specifiers, or one function or property (looked up through the base classes), with its #include, Build.cs module, plugin and deprecations. Use it before writing C++ against an API you are not sure of, instead of grepping engine headers.",
@@ -128,7 +128,7 @@ fn tools() -> Vec<Value> {
                 "file":{"type":"string","description":"Another file under Saved/Logs, e.g. a backup log"}
             }), &[], true),
         tool("ue_editor_status",
-            "Whether the Unreal editor answers on its Remote Control web server, with the server's route information.",
+            "Whether this checkout's editor runs and answers, whose project it has open, and who drives it.",
             json!({}), &[], true),
         tool("ue_python",
             "Run Python in the running editor (import unreal). Returns printed output, log lines and the result. Wrap asset or level changes in `with unreal.ScopedEditorTransaction(\"...\"):` and save what you change.",
@@ -183,7 +183,7 @@ fn tools() -> Vec<Value> {
                 "fov":{"type":"number","minimum":10,"maximum":120}
             }), &[], false),
         tool("ue_anim_inspect",
-            "Measure an animation instead of eyeballing it. Poses a skeletal mesh at sample times straight from the animation data and reports, in the character's own frame ([forward, right, up] cm, left/right detected from the skeleton's bone pairs): where tracked bones, sockets and attached items are and which side they are on; grip distances between item sockets and hands; clearance of attached items to the body and of hands, feet, head and items to a partner character; expected contacts (touch or stay apart); feet below ground. Works for any skeleton and any item (weapon, tool, shield, prop, bag, instrument). Returns problems[] and passed.",
+            "Measure an animation instead of eyeballing it, for any skeleton and any held item. Reports at sample times, in the character's own frame ([forward, right, up] cm): where tracked bones, sockets and items are and on which side; grip distances; clearance of items to the body and of both to a partner; contacts that must touch or stay apart; feet below ground. Returns problems[] and passed.",
             json!({
                 "mesh":{"type":"string","description":"Skeletal mesh asset path"},
                 "animation":{"type":"string","description":"Animation sequence path; omit for the reference pose"},
@@ -210,7 +210,7 @@ fn tools() -> Vec<Value> {
                 "touch_distance":{"type":"number","description":"Default 5 cm"}
             }), &["mesh"], true),
         tool("ue_anim_preview",
-            "See an animation: spawns a temporary copy of the character (with attached items and an optional partner, same arguments as ue_anim_inspect) in the open level, poses it at each sample time and returns images from the chosen views. The preview actors are transient (never saved, and on engines that support it they leave the level unmodified) and are removed afterwards.",
+            "See an animation: spawns a temporary copy of the character (with attached items and an optional partner, same arguments as ue_anim_inspect) in the open level, poses it at each sample time and returns images from the chosen views. They are never saved and are removed afterwards.",
             json!({
                 "mesh":{"type":"string"},"animation":{"type":"string"},
                 "times":{"type":"array","items":{"type":"number"}},
@@ -218,9 +218,9 @@ fn tools() -> Vec<Value> {
                 "attachments":{"type":"array","items":{"type":"object"}},
                 "partner":{"type":"object"},
                 "views":{"type":"array","items":{"type":"string"},"description":"Default front and right"},
-                "location":{"type":"array","items":{"type":"number"},"description":"Where to spawn (the camera follows the preview wherever it is)"},
-                "isolate":{"type":"boolean","description":"Hide level actors near the preview (default false: the preview spawns 500 m above the editor camera, clear of the level)"},
-                "altitude":{"type":"number","description":"Height above the editor camera to spawn at when no location is given, default 50000 cm"},
+                "location":{"type":"array","items":{"type":"number"},"description":"Where to spawn"},
+                "isolate":{"type":"boolean","description":"Hide level actors near the preview"},
+                "altitude":{"type":"number","description":"Without a location: cm above the editor camera, default 50000, clear of the level"},
                 "settle_ms":{"type":"integer","minimum":50,"maximum":5000,"description":"Wait for the editor to apply each pose, default 400"},
                 "width":{"type":"integer","minimum":64,"maximum":1280},"height":{"type":"integer","minimum":64,"maximum":1080}
             }), &["mesh"], false),
@@ -248,11 +248,11 @@ fn tools() -> Vec<Value> {
                 "log_filter":{"type":"string","description":"Regex over new log lines; default errors, warnings, ensures and Blueprint runtime errors"},
                 "stop":{"type":"boolean","description":"Stop at the end (default true)"},
                 "stop_existing":{"type":"boolean","description":"End a session that is already running first"},
-                "outside":{"type":"object","description":"Also render the game from outside the player's camera at each checkpoint: first-person arms and guns seen from the side or front. A capture placed in the level before play follows the target; 'only owner see' parts are shown for the capture.","properties":{
+                "outside":{"type":"object","description":"Also a picture from outside the player's camera at each checkpoint, e.g. first-person arms and guns from the side","properties":{
                     "target":{"type":"string","description":"'player' (default: the player's pawn), or an actor label, name or class fragment"},
                     "views":{"type":"array","items":{"type":"string","enum":["front","back","left","right","top","three_quarter","three_quarter_left"]},"description":"Default right and front"},
                     "offset":{"type":"array","items":{"type":"number"},"description":"Camera at [forward, right, up] cm from the look-at point, in the target's frame"},
-                    "look_at":{"type":"array","items":{"type":"number"},"description":"Point looked at, [forward, right, up] cm from the target's origin; default [30, 0, 50], where first-person hands and guns sit"},
+                    "look_at":{"type":"array","items":{"type":"number"},"description":"[forward, right, up] cm from the target; default [30, 0, 50], first-person hands"},
                     "distance":{"type":"number","description":"For named views, default 150 cm"},
                     "fov":{"type":"number"},"width":{"type":"integer"},"height":{"type":"integer"}}}
             }), &[], false),
@@ -298,7 +298,7 @@ fn tools() -> Vec<Value> {
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200}
             }), &["filter"], false),
         tool("ue_film",
-            "Film the game as it really runs, with no window: starts it beside the editor (-game, one fixed step per frame), films the seconds from_s to to_s and quits. Gives film.mp4 with its sound, one full-size picture per shot (cuts are found from the camera), and joints.json: where every person's joints are in the world and on the screen in every frame, and how the face stands. Reports per person and shot how much stands still and the longest freeze, joints that jump, and hands and feet that pass through things. Needs no game code; a scene is chosen as the game chooses it (map, extra_args, console). The project's editor target must be built. unreal-cinematics (film_look.py) finds the joint at a spot a person marked.",
+            "Film the game as it really runs, with no window and no editor: starts it (-game, one fixed step per frame), films the seconds from_s to to_s and quits. Gives film.mp4 with its sound, one full-size picture per shot, and joints.json: every person's joints in the world and on the screen in every frame, and the face. Reports per person and shot the longest freeze, joints that jump, and hands and feet that pass through things. Needs no game code; choose the scene as the game does (map, extra_args, console). Build the editor target first. unreal-cinematics (film_look.py) finds the joint at a spot a person marked.",
             json!({
                 "from_s":{"type":"number","minimum":0,"description":"Second of the game at which the film starts, default 0"},
                 "to_s":{"type":"number","description":"Second at which it ends; at most 180 s of film"},
@@ -322,10 +322,10 @@ fn tools() -> Vec<Value> {
             "Start this checkout's own Unreal editor, off-screen, and wait until it answers. It needs no setup in the project and takes a port of its own, so other checkouts' editors stay open. In a Relay session it first waits for its turn on the machine, which the editor keeps until it closes.",
             json!({"memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default 10)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"},"timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"Default 900; first starts compile shaders"},"offscreen":{"type":"boolean","description":"Default true: no window and no sound, and everything is still drawn. false opens a window on the person's screen: only when they ask to see it"},"extra_args":{"type":"array","items":{"type":"string"},"description":"More of the editor's command line"},"keep_background_throttle":{"type":"boolean","description":"Leave 'Use Less CPU when in Background' as configured (default: off for this session)"}}), &[], false),
         tool("ue_editor_quit",
-            "Quit the editor cleanly (saving dirty packages unless save=false), and wait for the process to exit. Refuses, leaving the editor running, when a package cannot be saved or when the editor does not answer Remote Control (nothing could be saved); force=true then terminates it without saving. Use before builds; ue_build restart_editor=true does quit, build and relaunch in one call.",
+            "Save everything (unless save=false), quit the editor and wait until it is gone. Refuses when something cannot be saved or the editor does not answer. For a build use ue_build with restart_editor instead.",
             json!({"save":{"type":"boolean"},"force":{"type":"boolean","description":"Terminate an editor that does not answer Remote Control, losing its unsaved work. Only when the human has said so."}}), &[], false),
         tool("ue_editor_lock",
-            "Who is driving the editor. Live tools that change the editor take this lock automatically, so two agents never script the one editor at once; it frees itself after 15 idle minutes. action=release gives it up when you are done.",
+            "Who is driving the editor. Tools that change it take this lock by themselves; it frees itself after 15 idle minutes. action=release gives it up when you are done.",
             json!({"action":{"type":"string","enum":["status","release"]}}), &[], false),
     ]
 }
