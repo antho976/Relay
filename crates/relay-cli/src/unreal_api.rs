@@ -14,7 +14,7 @@ use std::sync::Mutex;
 
 /// Folders that hold no header or source anyone includes.
 const SKIP: [&str; 13] = ["ThirdParty", "Intermediate", "Binaries", "Content", "Resources", "Saved", "Shaders", "Config", "DerivedDataCache", ".git", "Programs", "Extras", "Documentation"];
-const MINOR: [&str; 4] = ["#", "DECLARE_", "using", "extern"];
+const MINOR: [&str; 5] = ["#", "DECLARE_", "using", "extern", "typedef"];
 const PREFIXES: [&str; 7] = ["U", "A", "F", "E", "I", "S", "T"];
 
 pub struct Code {
@@ -81,7 +81,7 @@ impl Code {
         let bare = name.trim_start_matches("unreal.");
         let declared = |name: &str| -> Vec<Place> {
             let Ok(re) = Regex::new(&format!(
-                r"(?m)^[ \t]*(?:(?:template\s*<[^;{{]*>\s*)?(?:class|struct|union|enum\s+class|enum\s+struct|enum|namespace)\s+(?:[A-Z][A-Z0-9_]*(?:\([^)\n]*\))?\s+|alignas\([^)]*\)\s*|\[\[[^\]]*\]\]\s*)*{0}\b(?:\s*<[^;{{}}]*>)?\s*(?:final\s*)?(?::[^;{{]*)?\{{|DECLARE_\w*(?:DELEGATE(?:_[A-Za-z]+Params?)?\(|(?:_RetVal|EVENT)\w*\([^,;()]*,)\s*{0}\s*[,)]|extern\s[^;(]*\b{0}\s*;|using\s+{0}\s*=|#[ \t]*define\s+{0}\b)",
+                r"(?m)^[ \t]*(?:(?:template\s*<[^;{{]*>\s*)?(?:class|struct|union|enum\s+class|enum\s+struct|enum|namespace)\s+(?:[A-Z][A-Z0-9_]*(?:\([^)\n]*\))?\s+|alignas\([^)]*\)\s*|\[\[[^\]]*\]\]\s*)*{0}\b(?:\s*<[^;{{}}]*>)?\s*(?:final\s*)?(?::[^;{{]*)?\{{|DECLARE_\w*(?:DELEGATE(?:_[A-Za-z]+Params?)?\(|(?:_RetVal|EVENT)\w*\([^,;()]*,)\s*{0}\s*[,)]|extern\s[^;(]*\b{0}\s*;|using\s+{0}\s*=|typedef\s[^;{{]*\b{0}\s*(?:\)[^;{{]*)?;|#[ \t]*define\s+{0}\b)",
                 regex::escape(name)
             )) else { return Vec::new() };
             let mut out: Vec<Place> = self.holding(name).iter().filter_map(|(file, text)| {
@@ -639,7 +639,7 @@ enum class EGait : uint8 { Walk UMETA(DisplayName="Walk"), Run, /* not yet */ Cr
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         };
-        write("ue/Engine/Source/Runtime/Engine/Classes/GameFramework/Pawn.h", "UCLASS()\nclass APawn : public AActor\n{\npublic:\n\tUFUNCTION()\n\tENGINE_API float GetBaseAimRotation() const;\n};\n");
+        write("ue/Engine/Source/Runtime/Engine/Classes/GameFramework/Pawn.h", "typedef TMap<FString, int32> FNamedArguments;\ntypedef void (*FOnStep)(int32 Foot);\nUCLASS()\nclass APawn : public AActor\n{\npublic:\n\tUFUNCTION()\n\tENGINE_API float GetBaseAimRotation() const;\n};\n");
         write("ue/Engine/Source/Runtime/Engine/Engine.Build.cs", "");
         write("ue/Engine/Plugins/Runtime/Walks/Walks.uplugin", "{\"EnabledByDefault\": false}");
         write("ue/Engine/Plugins/Runtime/Walks/Source/Walks/Walks.Build.cs", "");
@@ -675,6 +675,8 @@ enum class EGait : uint8 { Walk UMETA(DisplayName="Walk"), Run, /* not yet */ Cr
         assert!(said.starts_with("AWalker::Go") && said.contains("--- Source/Game/Walker.cpp:1\nvoid AWalker::Go()\n{\n  if (true) { Walk({}); }\n}") && !said.contains("Other"), "{said}");
         let error = code.tell("AWalker::Speed", None, false).unwrap_err().to_string();
         assert!(error.contains("Near: MaxSpeed"), "{error}");
+        assert!(code.tell("FNamedArguments", None, false).unwrap().starts_with("typedef TMap<FString, int32> FNamedArguments\n  Engine/Source/Runtime/Engine/Classes/GameFramework/Pawn.h:1\n"));
+        assert!(code.tell("FOnStep", None, false).unwrap().starts_with("typedef void (*FOnStep)(int32 Foot)\n"));
         assert!(code.tell("ANobody", None, false).is_err());
     }
 }
