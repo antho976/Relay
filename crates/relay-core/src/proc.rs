@@ -9,16 +9,14 @@
 //! probes — `adb devices`, `<provider> --version` — that are logically synchronous.
 
 use std::io;
+use std::os::fd::AsRawFd;
 use std::process::{Command, ExitStatus, Output, Stdio};
-use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// The longest the wait loop sleeps between checks on a child that has not exited yet.
+/// The longest sleep between checks on a process that has not exited yet, where nothing says when
+/// it does: a group being ended, or a child on a system that gives no handle to wait on.
 const POLL_MAX: Duration = Duration::from_millis(5);
-/// The first sleep. Most of what goes through here — `git status`, `adb devices`,
-/// `<provider> --version` — finishes in single-digit milliseconds, and a flat 5 ms poll made
-/// every one of them cost a 5 ms sleep it had already outlived. The interval doubles from here,
-/// so a long-running child still settles onto the cheap `POLL_MAX` cadence.
+/// The first of those sleeps; they double from here to [`POLL_MAX`].
 const POLL_MIN: Duration = Duration::from_micros(150);
 /// The most of each stream a caller gets back. The rest is still read, so the child never
 /// blocks on a full pipe, but dropped: a runaway child cannot grow the handler's memory.
@@ -32,11 +30,11 @@ pub(crate) const TERM_GRACE: Duration = Duration::from_secs(1);
 
 /// Run `cmd` to completion, or kill it once `timeout` elapses.
 ///
-/// Returns `Ok(None)` when the child outlived the deadline. `stdin` is closed and both output
-/// pipes are drained on their own threads, so a child that writes more than a pipe buffer can
-/// never deadlock the wait. Each stream keeps at most [`MAX_OUTPUT`] bytes, and the drains are
-/// waited on only until the deadline (plus [`DRAIN_GRACE`]): a pipe still held open by an escaped
-/// descendant yields what it has delivered so far.
+/// Returns `Ok(None)` when the child outlived the deadline. `stdin` is closed, and one wait is
+/// woken by the child's end and by whatever either output pipe holds, so a child that writes more
+/// than a pipe buffer can never deadlock it and none is answered later than it ended. Each stream
+/// keeps at most [`MAX_OUTPUT`] bytes, and is read only until the deadline (plus [`DRAIN_GRACE`]):
+/// a pipe still held open by an escaped descendant yields what it has delivered so far.
 pub fn output_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Option<Output>> {
     run(cmd, None, timeout, false)
 }
@@ -93,36 +91,48 @@ fn run(cmd: &mut Command, input: Option<Vec<u8>>, timeout: Duration, tree: bool)
     }
 
     let pid = child.id();
-    let stdout = child.stdout.take().map(drain);
-    let stderr = child.stderr.take().map(drain);
+    let mut pipes = [Pipe::new(child.stdout.take()), Pipe::new(child.stderr.take())];
+    let ended = Ended::of(pid);
 
     let deadline = Instant::now() + timeout;
     let mut interval = POLL_MIN;
     let status: Option<ExitStatus> = loop {
-        match child.try_wait()? {
-            Some(status) => break Some(status),
-            None if Instant::now() < deadline => {
-                std::thread::sleep(interval);
-                interval = (interval * 2).min(POLL_MAX);
-            }
-            None => {
-                // Before its parents end: an orphan's line to this child is gone.
-                let below = if tree { descendants(pid) } else { Vec::new() };
-                below.iter().for_each(|one| signal_one(one, Signal::Term));
-                terminate_group(pid, TERM_GRACE, || !matches!(child.try_wait(), Ok(None)));
-                below.iter().for_each(|one| signal_one(one, Signal::Kill));
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
         }
+        let now = Instant::now();
+        if now < deadline {
+            // Without a handle on the child its end is looked for every so often.
+            let left = if ended.0.is_some() { deadline - now } else { interval.min(deadline - now) };
+            wait(&mut pipes, &ended, left);
+            interval = (interval * 2).min(POLL_MAX);
+            continue;
+        }
+        // Before its parents end: an orphan's line to this child is gone.
+        let below = if tree { descendants(pid) } else { Vec::new() };
+        below.iter().for_each(|one| signal_one(one, Signal::Term));
+        terminate_group(pid, TERM_GRACE, || {
+            pipes.iter_mut().for_each(Pipe::read);
+            !matches!(child.try_wait(), Ok(None))
+        });
+        below.iter().for_each(|one| signal_one(one, Signal::Kill));
+        let _ = child.kill();
+        let _ = child.wait();
+        break None;
     };
 
     // A short-lived probe must not leave descendants holding its pipes open.
     signal_group(pid, Signal::Kill);
     let until = deadline.max(Instant::now()) + DRAIN_GRACE;
-    let stdout = stdout.map(|drain| drain.collect(until)).unwrap_or_default();
-    let stderr = stderr.map(|drain| drain.collect(until)).unwrap_or_default();
+    loop {
+        pipes.iter_mut().for_each(Pipe::read);
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || pipes.iter().all(|pipe| pipe.file.is_none()) {
+            break;
+        }
+        wait(&mut pipes, &Ended(None), left);
+    }
+    let [stdout, stderr] = pipes.map(|pipe| pipe.held);
     Ok(status.map(|status| Output {
         status,
         stdout,
@@ -235,43 +245,74 @@ pub fn quiet_network_git(cmd: &mut Command) {
         .args(["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60"]);
 }
 
-/// A pipe being read on its own thread into a buffer the caller can take at any time.
-struct Drain {
-    buf: Arc<Mutex<Vec<u8>>>,
-    /// Disconnects when the thread ends, which is the pipe reaching EOF (or failing).
-    done: mpsc::Receiver<()>,
+/// One of a child's output pipes, and what was read of it.
+struct Pipe {
+    /// Gone once the pipe reached its end, or failed.
+    file: Option<std::fs::File>,
+    held: Vec<u8>,
 }
 
-impl Drain {
-    /// Wait for EOF until `until`, then take whatever has been read. A thread still blocked on
-    /// the pipe is left behind; it ends on its own when the last writer goes.
-    fn collect(self, until: Instant) -> Vec<u8> {
-        let _ = self.done.recv_timeout(until.saturating_duration_since(Instant::now()));
-        std::mem::take(&mut *self.buf.lock().unwrap_or_else(|poison| poison.into_inner()))
+impl Pipe {
+    fn new(from: Option<impl Into<std::os::fd::OwnedFd>>) -> Pipe {
+        let file = from.map(|pipe| std::fs::File::from(pipe.into()));
+        if let Some(file) = &file {
+            // This end alone: the child's end is an open file of its own.
+            unsafe {
+                let flags = libc::fcntl(file.as_raw_fd(), libc::F_GETFL);
+                libc::fcntl(file.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
+            }
+        }
+        Pipe { file, held: Vec::new() }
+    }
+
+    /// Take what the pipe holds now, which is never waited for. As many reads as empty a full
+    /// pipe, so that one child writing without end still lets its deadline be looked at.
+    fn read(&mut self) {
+        let mut chunk = [0u8; 64 * 1024];
+        for _ in 0..16 {
+            let Some(file) = &mut self.file else { return };
+            match io::Read::read(file, &mut chunk) {
+                Ok(count) if count > 0 => {
+                    let room = MAX_OUTPUT.saturating_sub(self.held.len());
+                    self.held.extend_from_slice(&chunk[..count.min(room)]);
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
+                _ => self.file = None,
+            }
+        }
     }
 }
 
-fn drain<R: io::Read + Send + 'static>(mut reader: R) -> Drain {
-    let buf = Arc::new(Mutex::new(Vec::new()));
-    let (done_tx, done) = mpsc::channel::<()>();
-    let shared = buf.clone();
-    std::thread::spawn(move || {
-        let _done = done_tx;
-        let mut chunk = vec![0u8; 64 * 1024];
-        loop {
-            match io::Read::read(&mut reader, &mut chunk) {
-                Ok(0) => break,
-                Ok(count) => {
-                    let mut buf = shared.lock().unwrap_or_else(|poison| poison.into_inner());
-                    let room = MAX_OUTPUT.saturating_sub(buf.len());
-                    buf.extend_from_slice(&chunk[..count.min(room)]);
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => break,
-            }
+/// A handle on a process that reads as ready once it has ended (Linux's pidfd). It ends no one
+/// and reaps no one; none where the system has none to give.
+struct Ended(Option<std::os::fd::OwnedFd>);
+
+impl Ended {
+    fn of(pid: u32) -> Ended {
+        #[cfg(target_os = "linux")]
+        {
+            let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) };
+            Ended(i32::try_from(fd).ok().filter(|fd| *fd >= 0).map(|fd| unsafe { std::os::fd::FromRawFd::from_raw_fd(fd) }))
         }
-    });
-    Drain { buf, done }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = pid;
+            Ended(None)
+        }
+    }
+}
+
+/// Sleep until a pipe has something (which is read), the child has ended, or `most` has passed.
+fn wait(pipes: &mut [Pipe; 2], ended: &Ended, most: Duration) {
+    let of = |fd: Option<i32>| libc::pollfd { fd: fd.unwrap_or(-1), events: libc::POLLIN, revents: 0 };
+    let [out, err] = &*pipes;
+    let mut fds = [of(out.file.as_ref().map(AsRawFd::as_raw_fd)), of(err.file.as_ref().map(AsRawFd::as_raw_fd)), of(ended.0.as_ref().map(AsRawFd::as_raw_fd))];
+    // Up to the next millisecond, so that the last part of a wait is not spent asking.
+    let ms = i32::try_from(most.as_micros().div_ceil(1000)).unwrap_or(i32::MAX);
+    if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) } > 0 {
+        pipes.iter_mut().zip(&fds).filter(|(_, fd)| fd.revents != 0).for_each(|(pipe, _)| pipe.read());
+    }
 }
 
 #[cfg(test)]

@@ -814,8 +814,8 @@ pub fn paste_bytes(data: &str, bracketed: bool) -> Vec<u8> {
 /// more than a desktop logout or a service stop allows (RA-311).
 pub fn kill_all(ptys: &[&Pty], grace: Duration) {
     // Each look scans all of /proc once per group still running. A shell that takes SIGTERM is
-    // gone within a few ms, so the looks back off from 1 ms to every 50 ms: a fixed 50 ms first
-    // wait made every park and close cost at least 50 ms.
+    // gone within a few ms, so the looks back off from 1 ms to every 10 ms: the longer the last
+    // of them, the longer a close waits for a program already gone.
     let wait = |ptys: &[&&Pty], deadline: Instant| {
         let mut pause = Duration::from_millis(1);
         while !ptys.iter().all(|pty| pty.settled()) {
@@ -824,7 +824,7 @@ pub fn kill_all(ptys: &[&Pty], grace: Duration) {
                 break;
             }
             std::thread::sleep(pause.min(deadline - now));
-            pause = (pause * 2).min(Duration::from_millis(50));
+            pause = (pause * 2).min(Duration::from_millis(10));
         }
     };
     let pending: Vec<&&Pty> = ptys.iter().filter(|pty| !pty.settled()).collect();
