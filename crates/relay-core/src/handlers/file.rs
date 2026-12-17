@@ -10,7 +10,6 @@ use relay_bus::types::{Entry, EntryKind, GateKind, Id};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use similar::{ChangeTag, TextDiff};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -87,7 +86,7 @@ pub fn register(e: &mut Engine) {
         let old = read_current(&path).ok();
         let old_sha = p.expected_sha256.as_ref().and(old.as_deref()).map(sha256_hex);
         expect_sha(p.expected_sha256.as_deref(), old_sha.as_deref())?;
-        let counts = line_counts(old.as_deref().unwrap_or(""), &p.text);
+        let counts = crate::lines::counts(old.as_deref().unwrap_or(""), &p.text, LINE_COUNT_DEADLINE);
         drop(old);
         let gated = target_rel.as_ref().map(|t| t.to_string_lossy().to_string());
         let probes = guardrail::warm_enforce(
@@ -127,7 +126,7 @@ pub fn register(e: &mut Engine) {
             None,
             &probes,
         )?;
-        let (removed, added) = if fresh { counts } else { line_counts(old.as_deref().unwrap_or(""), &p.text) };
+        let (removed, added) = if fresh { counts } else { crate::lines::counts(old.as_deref().unwrap_or(""), &p.text, LINE_COUNT_DEADLINE) };
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| io_err("file.write_failed", &rel, e))?;
         }
@@ -1236,23 +1235,6 @@ const OLD_TEXT_MAX: u64 = 64 * 1024 * 1024;
 /// stay a true (if not minimal) account of the change.
 const LINE_COUNT_DEADLINE: std::time::Duration = std::time::Duration::from_millis(50);
 
-fn line_counts(old: &str, new: &str) -> (i64, i64) {
-    let mut removed = 0;
-    let mut added = 0;
-    let diff = TextDiff::configure()
-        .algorithm(similar::Algorithm::Myers)
-        .timeout(LINE_COUNT_DEADLINE)
-        .diff_lines(old, new);
-    for change in diff.iter_all_changes() {
-        match change.tag() {
-            ChangeTag::Delete => removed += 1,
-            ChangeTag::Insert => added += 1,
-            ChangeTag::Equal => {}
-        }
-    }
-    (removed, added)
-}
-
 fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     let md = fs::symlink_metadata(from)?;
     if md.file_type().is_symlink() {
@@ -1418,9 +1400,9 @@ mod tests {
         let old: String = (0..20_000).map(|i| format!("old {i}\n")).collect();
         let new: String = (0..20_000).map(|i| format!("new {i}\n")).collect();
         let started = std::time::Instant::now();
-        assert_eq!(line_counts(&old, &new), (20_000, 20_000));
+        assert_eq!(crate::lines::counts(&old, &new, LINE_COUNT_DEADLINE), (20_000, 20_000));
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
-        assert_eq!(line_counts("a\nb\nc\n", "a\nc\nd\n"), (1, 1));
+        assert_eq!(crate::lines::counts("a\nb\nc\n", "a\nc\nd\n", LINE_COUNT_DEADLINE), (1, 1));
     }
 
     /// RA-212: a long line is cut to a window that starts before the match and still holds it,

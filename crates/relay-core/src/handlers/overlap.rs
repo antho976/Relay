@@ -104,7 +104,17 @@ fn relative_path(raw: &str) -> Result<String, BusError> {
 }
 
 fn changed_files(worktree: &Path) -> Result<BTreeSet<String>, BusError> {
-    let repo = gix::open(worktree).map_err(crate::engine::internal)?;
+    let mut repo = gix::open(worktree).map_err(crate::engine::internal)?;
+    // A file as young as the index is read and hashed at every scan, in case it changed after the
+    // index noted it. By whole seconds, which is how gix compares unless told, that is every file
+    // of a checkout made in a second, for as long as no git command writes its index again.
+    // Where the index was written without the fractions, comparing them would hash every file.
+    let fine = repo.index_or_empty().is_ok_and(|index| index.entries().iter().take(64).any(|entry| entry.stat.mtime.nsecs != 0));
+    if fine {
+        let mut config = repo.config_snapshot_mut();
+        config.set_value(&gix::config::tree::gitoxide::Core::USE_NSEC, "true").map_err(crate::engine::internal)?;
+        config.commit().map_err(crate::engine::internal)?;
+    }
     let platform = repo
         .status(gix::progress::Discard)
         .map_err(crate::engine::internal)?
@@ -713,6 +723,29 @@ mod tests {
         assert_eq!(differ, ["impl B", "impl B::new"], "an edit to one `new` is that `new` alone");
         assert!(claimed("impl B::new", "new") && claimed("impl B::new", "impl B::new") && claimed("impl B::new#2", "new"));
         assert!(!claimed("impl B::new", "B"));
+    }
+
+    /// An edit that keeps a file's size, made in the same second as the checkout, or put back to
+    /// the second the index holds: its time's fraction is all that tells.
+    #[test]
+    fn an_edit_in_the_second_of_the_checkout_is_seen() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        git(repo, &["init", "-q"]);
+        for n in 0..20 {
+            std::fs::write(repo.join(format!("f{n}.rs")), format!("fn a{n:02}() {{}}\n")).unwrap();
+        }
+        git(repo, &["add", "."]);
+        git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one"]);
+        assert!(changed_files(repo).unwrap().is_empty());
+        let file = repo.join("f7.rs");
+        let noted = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::fs::write(&file, "fn b07() {}\n").unwrap();
+        assert_eq!(changed_files(repo).unwrap().into_iter().collect::<Vec<_>>(), ["f7.rs"]);
+        let whole = noted.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let other = std::time::UNIX_EPOCH + std::time::Duration::new(whole, 1);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(other).unwrap();
+        assert_eq!(changed_files(repo).unwrap().into_iter().collect::<Vec<_>>(), ["f7.rs"]);
     }
 
     fn git(repo: &Path, args: &[&str]) {
