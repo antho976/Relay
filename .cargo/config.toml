@@ -6,6 +6,13 @@
 [build]
 jobs = 8
 
+# How the SQLite inside Relay is compiled. libsqlite3-sys turns on SQLITE_ENABLE_MEMORY_MANAGEMENT,
+# which gives every connection of the process one page cache behind one lock, taken for each page
+# a query looks at, and memory statistics lock every allocation. Nothing here asks for either.
+# What they cost is in docs/perf/V5-SPEED-2026-12-17.md ("The rest of Relay").
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_MEMORY_MANAGEMENT -DSQLITE_DEFAULT_MEMSTATUS=0"
+
 # Every test and `cargo run` binary starts without git's repository variables
 # (`git rev-parse --local-env-vars`; relay_core::check::GIT_LOCAL_ENV). Run from a git hook, a
 # test inherits them, and its `git -C <tempdir>` fixtures then write the real repository: on
