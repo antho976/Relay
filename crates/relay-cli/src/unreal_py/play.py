@@ -1,5 +1,5 @@
 # ue_play and ue_profile: drive a play session. Actions: start, status, stop, shot, console,
-# prepare_outside, cleanup_outside, outside_capture.
+# prepare_outside, cleanup_outside, outside_capture, drive, drive_report.
 
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 TAG = "RelayPlayCapture"
@@ -28,8 +28,147 @@ def frame_count():
         return None
 
 
+def brief(value):
+    return float("%.5g" % value) if isinstance(value, float) and math.isfinite(value) else value
+
+
+class Drive:
+    """A playtest inside the game: presses keys at their times, samples named values every few
+    frames, and judges the expectations. It runs on the editor's tick, so nothing waits for a
+    round trip and a press lands on the frame it was asked for."""
+
+    def __init__(self, args):
+        self.world = game_world()
+        self.inputs = sorted((dict(i) for i in args.get("input") or []), key=lambda i: float(i.get("at", 0)))
+        self.track = dict(args.get("track") or {})
+        if not self.track:
+            self.track = {"x": "pawn.get_actor_location().x", "y": "pawn.get_actor_location().y", "z": "pawn.get_actor_location().z", "speed": "pawn.get_velocity().length()"}
+        self.code = {k: compile(v, k, "eval") for k, v in self.track.items()}
+        self.expect = [dict(e) for e in args.get("expect") or []]
+        for e in self.expect:
+            e["code"] = compile(e["that"], "expect", "eval")
+        self.every = float(args["every"])
+        self.next, self.rows, self.pending, self.sent, self.errors, self.last = 0.0, [], [], [], {}, {}
+        if self.inputs:
+            registry = getattr(unreal, "ToolsetRegistry", None)
+            if registry is None or not registry.is_toolset_registered("InputToolset.InputToolset"):
+                raise RuntimeError("pressing keys needs the engine's InputToolset (UE 5.9+, on by default there)")
+        self.handle = unreal.register_slate_post_tick_callback(self.tick)
+
+    def now(self):
+        return float(unreal.GameplayStatics.get_real_time_seconds(self.world))
+
+    def press(self, item):
+        value = item.get("value", 1.0)
+        value = [float(v) for v in value] if isinstance(value, (list, tuple)) else [float(value)]
+        value = dict(zip("xyz", value + [0.0, 0.0]))
+        keys = item.get("key") or []
+        entries = [{"key": {"keyName": k}, "value": value} for k in ([keys] if isinstance(keys, str) else keys)]
+        if item.get("action"):
+            entries.append({"action": {"refPath": item["action"]}, "value": value})
+        request = {"request": {"entries": entries, "durationSeconds": float(item.get("hold", 0.0))}}
+        return unreal.ToolsetRegistry.execute_tool("InputToolset.InputToolset", "ApplyInput", json.dumps(request))
+
+    def values(self):
+        scope = {"unreal": unreal, "world": self.world, "math": math, "pc": unreal.GameplayStatics.get_player_controller(self.world, 0), "pawn": unreal.GameplayStatics.get_player_pawn(self.world, 0)}
+        for name, code in self.code.items():
+            try:
+                got = eval(code, scope)
+                scope[name] = got if isinstance(got, (int, float, bool, str, type(None))) else str(got)
+            except Exception as e:
+                scope[name] = None
+                self.errors.setdefault(name, str(e)[:300])
+        return scope
+
+    def judge(self, t, scope):
+        for e in self.expect:
+            if "ok" in e and e.get("when") != "always":
+                continue
+            at, by = e.get("at"), e.get("by")
+            if at is not None and t < float(at):
+                continue
+            try:
+                held = bool(eval(e["code"], scope))
+            except Exception as error:
+                held, e["error"] = False, str(error)[:300]
+            seen = {k: brief(scope[k]) for k in self.code}
+            if e.get("when") == "always":
+                if not held and "ok" not in e:
+                    e.update(ok=False, t=round(t, 2), values=seen)
+            elif held or at is not None or (by is not None and t > float(by)):
+                e.update(ok=held, t=round(t, 2), values=seen)
+
+    def tick(self, _delta=0.0):
+        try:
+            if not les.is_in_play_in_editor():
+                return self.stop()
+            t = self.now()
+            while self.inputs and float(self.inputs[0].get("at", 0)) <= t:
+                item = self.inputs.pop(0)
+                self.pending.append((item, round(t, 2), self.press(item)))
+            for entry in [p for p in self.pending if p[2].is_complete]:
+                self.pending.remove(entry)
+                self.sent.append(self.told(*entry))
+            scope = self.values()
+            self.judge(t, scope)
+            self.last = {k: brief(scope[k]) for k in self.code}
+            if t >= self.next:
+                self.next = t + self.every
+                self.rows.append([round(t, 2)] + list(self.last.values()))
+        except Exception as e:
+            self.errors["drive"] = str(e)[:600]
+            self.stop()
+
+    def told(self, item, t, result):
+        """One press as the game saw it: what it was mapped to, and whether anything handled it."""
+        out = {"t": t, "pressed": item.get("key") or item.get("action")}
+        if result.error:
+            return dict(out, error=str(result.error)[:600])
+        entries = (json.loads(result.value or "{}").get("returnValue") or {}).get("entries") or []
+        out["held_ticks"] = max([e.get("heldTicks", 0) for e in entries] or [0])
+        mapped = sorted({m for e in entries for m in e.get("mappedTo", [])})
+        if mapped:
+            out["mapped_to"] = mapped
+        if not any(e.get("handledTicks") for e in entries):
+            out["unhandled"] = "nothing in the game reacted" + ("" if any(e.get("bHasHandler") for e in entries) else ": no handler is bound to it")
+        return out
+
+    def stop(self):
+        if self.handle is not None:
+            unreal.unregister_slate_post_tick_callback(self.handle)
+            self.handle = None
+
+    def report(self):
+        self.stop()
+        for e in self.expect:
+            e.pop("code", None)
+            if "ok" not in e:
+                e.update(ok=e.get("when") == "always")
+                if not e["ok"]:
+                    e["values"] = self.last
+        for item in self.inputs:
+            self.sent.append({"pressed": item.get("key") or item.get("action"), "error": "the session ended before its time (%ss)" % item.get("at", 0)})
+        for item, t, _ in self.pending:
+            self.sent.append({"t": t, "pressed": item.get("key") or item.get("action"), "note": "still held when the session ended"})
+        step = max(1, len(self.rows) // 60 + 1)
+        out = {"samples": {"columns": ["t"] + list(self.code), "rows": self.rows[::step]}}
+        if self.sent:
+            out["input"] = self.sent
+        if self.expect:
+            out["expect"] = self.expect
+            out["passed"] = all(e["ok"] for e in self.expect)
+        if self.errors:
+            out["track_errors"] = self.errors
+        return out
+
+
 action = ARGS["action"]
-if action == "start":
+if action == "drive":
+    relay_state().drive = Drive(ARGS)
+    emit({"driving": True})
+elif action == "drive_report":
+    emit(relay_state().drive.report())
+elif action == "start":
     if in_play():
         raise RuntimeError("a play session is already running; stop it first (ue_play with stop_existing=true)")
     # An unfocused editor throttles itself to a few frames per second, which silently ruins

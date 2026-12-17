@@ -4,7 +4,7 @@
   "version": "2.1.0",
   "category": "Game engine",
   "summary": "Makes every agent in the project an Unreal Engine 5 developer: 16 skills checked against 5.9, with what worked and what failed in a real project, standing rules, an editor bridge and a build, film and test toolchain.",
-  "description": "Turn it on for a project that holds a .uproject. Every agent launched there gets the Unreal skills as real skill folders: animation without motion capture, cinematics and faces, world design and light, gameplay and enemies, game UI, performance, narrative, audio, materials and VFX, engine fundamentals, C++, Blueprints, the gameplay framework, GAS, multiplayer, and the pipeline (off-screen editor, scripting, builds, tests, packaging, git). Each claim says how sure it is: tested, read in the source, from the documentation, studio practice or judgement. Agents also get the plugin's working rules in their brief and the `unreal` MCP server: project inspection, UnrealBuildTool builds and log reading offline; and against the running editor, Python, Remote Control calls, asset search, level queries, console commands, screenshots, and animation measurement and preview. New agents start in the project's main checkout, the one the editor has open.",
+  "description": "Turn it on for a project that holds a .uproject. Every agent launched there gets the Unreal skills as real skill folders: animation without motion capture, cinematics and faces, world design and light, gameplay and enemies, game UI, performance, narrative, audio, materials and VFX, engine fundamentals, C++, Blueprints, the gameplay framework, GAS, multiplayer, and the pipeline (off-screen editor, scripting, builds, tests, packaging, git). Each claim says how sure it is: tested, read in the source, from the documentation, studio practice or judgement. Agents also get the plugin's working rules in their brief and the `unreal` MCP server: project inspection, UnrealBuildTool builds and log reading offline; and against the running editor, Python, Epic's editor toolsets, playtests with real key presses, asset search, level queries, console commands, screenshots, and animation measurement and preview. New agents start in the project's main checkout, the one the editor has open.",
   "instructions": "instructions.md",
   "docs": [
     "README.md",
@@ -19,7 +19,7 @@
   "mcp_servers": [
     {
       "name": "unreal",
-      "description": "Unreal Engine bridge. Offline: project facts, builds, the editor log, headless automation tests, crash reports. Live (editor open with the Remote Control web server): Python editor scripting, UFUNCTION calls, properties, asset search, level actors, console commands, screenshots, animation measurement and preview, play-in-editor sessions with screenshots and probes, Blueprint reading, asset audits and references, Data Tables as CSV/JSON, and CSV profiling. Live tools refuse to act on an editor that has a different copy of the project open, and one agent drives the editor at a time.",
+      "description": "Unreal Engine bridge. Offline: project facts, builds, the editor log, headless automation tests, crash reports. Live (an editor it starts itself, off-screen, one per checkout): Python editor scripting, Epic's 118 editor toolsets in one tool, asset search, level actors, console commands, screenshots, animation measurement and preview, playtests that press keys and check what happened, Blueprint reading, asset audits and references, Data Tables as CSV/JSON, and CSV profiling. Live tools refuse to act on an editor that has a different copy of the project open, and one agent drives the editor at a time.",
       "command": "relay",
       "args": [
         "unreal-mcp"
@@ -31,8 +31,7 @@
         "ue_log",
         "ue_editor_status",
         "ue_python",
-        "ue_call",
-        "ue_property",
+        "ue_toolset",
         "ue_search_assets",
         "ue_level_actors",
         "ue_console",

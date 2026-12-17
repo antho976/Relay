@@ -34,11 +34,11 @@ const MAX_REPLY: u64 = 64 * 1024 * 1024;
 /// project open: an agent in a worktree would otherwise edit assets in a different copy.
 /// `ue_editor_lock` is not one: the lock is a file, and releasing it must work when the editor
 /// has crashed or been closed.
-const LIVE: [&str; 15] = ["ue_python", "ue_call", "ue_property", "ue_search_assets", "ue_level_actors", "ue_console",
+const LIVE: [&str; 14] = ["ue_python", "ue_toolset", "ue_search_assets", "ue_level_actors", "ue_console",
     "ue_screenshot", "ue_anim_inspect", "ue_anim_preview", "ue_play", "ue_blueprint_info",
     "ue_asset_audit", "ue_asset_refs", "ue_data_table", "ue_profile"];
 /// Live tools that change editor state, and so need the editor lock.
-const MUTATING: [&str; 10] = ["ue_python", "ue_call", "ue_console", "ue_screenshot", "ue_anim_preview", "ue_property",
+const MUTATING: [&str; 9] = ["ue_python", "ue_toolset", "ue_console", "ue_screenshot", "ue_anim_preview",
     "ue_play", "ue_profile", "ue_data_table", "ue_blueprint_info"];
 /// A lock nobody has used for this long is free to take.
 const LOCK_IDLE: Duration = Duration::from_secs(15 * 60);
@@ -54,6 +54,7 @@ const PY_CAPTURE: &str = include_str!("unreal_py/capture.py");
 // The checks are shared with blender_anim_inspect (`anim_rules.py`); the script only poses the skeleton.
 const PY_ANIM_INSPECT: &str = concat!(include_str!("anim_rules.py"), "\n", include_str!("unreal_py/anim_inspect.py"));
 const PY_ANIM_PREVIEW: &str = include_str!("unreal_py/anim_preview.py");
+const PY_TOOLSET: &str = include_str!("unreal_py/toolset.py");
 const PY_PLAY: &str = include_str!("unreal_py/play.py");
 const PY_BLUEPRINT_INFO: &str = include_str!("unreal_py/blueprint_info.py");
 const PY_ASSET_AUDIT: &str = include_str!("unreal_py/asset_audit.py");
@@ -79,7 +80,7 @@ fn lane(name: &str, args: &Value) -> crate::mcp::Lane {
 const SERVER: crate::mcp::PluginServer = crate::mcp::PluginServer {
     name: "unreal",
     title: "Unreal Engine (Relay plugin)",
-    instructions: "Unreal Engine bridge for the project in this checkout. Start with ue_project_info. ue_build and ue_log work without the editor; ue_python, ue_call, ue_property, ue_search_assets, ue_level_actors and ue_console need the editor open with its Remote Control web server running (check with ue_editor_status, diagnose with ue_setup_check). Load the unreal-pipeline skill before editor scripting.",
+    instructions: "Unreal Engine bridge for the project in this checkout. Start with ue_project_info. ue_build and ue_log work without the editor; ue_python, ue_toolset, ue_search_assets, ue_level_actors and ue_console need the editor open with its Remote Control web server running (check with ue_editor_status, diagnose with ue_setup_check). Load the unreal-pipeline skill before editor scripting.",
     tools,
     call,
 };
@@ -126,21 +127,19 @@ fn tools() -> Vec<Value> {
                 "code":{"type":"string","description":"Python source; multiple lines are fine"},
                 "timeout_s":{"type":"integer","minimum":5,"maximum":1800,"description":"Default 120"}
             }), &["code"], false),
-        tool("ue_call",
-            "Call a UFUNCTION on an object through Remote Control (PUT /remote/object/call). Object paths look like /Game/Maps/Main.Main:PersistentLevel.Door_2 or, for static functions, /Script/Module.Default__Class.",
+        tool("ue_toolset",
+            "Epic's own editor tools (UE 5.8+: about 2300 in 118 toolsets) for Blueprint graphs as text, UMG, materials, Niagara, StateTree, behavior trees, PCG, Control Rig, MetaSound, Sequencer, GAS, levels and more. query finds tools and answers with their signatures; names describes tools, or every tool of a toolset; calls runs several in order in one round trip and stops at the first error. Prefer it to hand-written Python when a tool fits. The skill unreal-pipeline has recipes.",
             json!({
-                "object_path":{"type":"string"},
-                "function":{"type":"string"},
-                "parameters":{"type":"object","description":"Function parameters by name"},
-                "transaction":{"type":"boolean","description":"Record an undoable transaction (default true)"}
-            }), &["object_path","function"], false),
-        tool("ue_property",
-            "Read a property of an object through Remote Control, or write it when value is given (as an undoable transaction).",
-            json!({
-                "object_path":{"type":"string"},
-                "property":{"type":"string"},
-                "value":{"description":"New value; omit to read"}
-            }), &["object_path","property"], false),
+                "query":{"type":"string","description":"What you want to do, e.g. 'add state tree task'. Empty lists the toolsets"},
+                "names":{"type":"array","items":{"type":"string"},"description":"Tools (BlueprintDslToolset.Write) or whole toolsets (PCGToolset) to describe"},
+                "calls":{"type":"array","items":{"type":"object","properties":{
+                    "tool":{"type":"string"},"args":{"type":"object","description":"By name. A ref takes an object or asset path, a vec [x,y,z], a rot [pitch,yaw,roll]; \"$name.field\" takes an earlier call's result"},
+                    "as":{"type":"string","description":"Name for this result"}},"required":["tool"]}},
+                "stop_on_error":{"type":"boolean","description":"Default true"},
+                "limit":{"type":"integer","minimum":500,"maximum":60000,"description":"Characters kept of each result, default 20000"},
+                "wait":{"type":"boolean","description":"Wait again for calls that outlasted timeout_s"},
+                "timeout_s":{"type":"integer","minimum":5,"maximum":1800,"description":"Default 100"}
+            }), &[], false),
         tool("ue_search_assets",
             "Search the Asset Registry in the running editor by name fragment, class and folder.",
             json!({
@@ -216,12 +215,21 @@ fn tools() -> Vec<Value> {
                 "width":{"type":"integer","minimum":64,"maximum":1280},"height":{"type":"integer","minimum":64,"maximum":1080}
             }), &["mesh"], false),
         tool("ue_play",
-            "Play the game in the editor and watch it: starts Play In Editor (or Simulate), waits for it to run, takes in-game screenshots and runs your Python probe (with `world` = the game world) at checkpoints, then stops and returns the screenshots, probe output and the log lines (errors, warnings, ensures, 'Accessed None') produced while playing. Use it to check gameplay, runtime IK and anything that only happens at runtime.",
+            "Play the game and judge it: starts Play In Editor, presses keys at their times (input), samples values of the game (track), checks what should happen (expect), takes in-game screenshots and runs your Python probe at checkpoints, then stops and returns all of it with the errors logged while playing. The way to prove gameplay, UI and anything that only happens in a running game works.",
             json!({
+                "input":{"type":"array","items":{"type":"object","properties":{
+                    "at":{"type":"number","description":"Seconds after start"},"key":{"description":"W, SpaceBar, LeftMouseButton, MouseX, Gamepad_LeftX…; a list presses them together"},
+                    "action":{"type":"string","description":"An Input Action's path, instead of key"},"hold":{"type":"number","description":"Seconds; 0 = a tap"},
+                    "value":{"description":"For an axis: a number or [x,y,z]; default 1"}}}},
+                "track":{"type":"object","additionalProperties":{"type":"string"},"description":"Name -> Python expression over world, pawn, pc, unreal, e.g. {\"health\": \"pawn.get_editor_property('Health')\"}; default the pawn's x, y, z and speed"},
+                "expect":{"type":"array","items":{"type":"object","properties":{
+                    "that":{"type":"string","description":"Python over the tracked names, e.g. 'speed > 300'"},
+                    "at":{"type":"number","description":"True at this second"},"by":{"type":"number","description":"True at some moment up to this second"},"when":{"type":"string","enum":["always"],"description":"True in every frame"}},"required":["that"]}},
+                "every":{"type":"number","description":"Seconds between samples kept, default a twentieth of the session"},
                 "mode":{"type":"string","enum":["pie","simulate"],"description":"Default pie"},
                 "seconds":{"type":"number","minimum":1,"maximum":300,"description":"How long to play, default 5"},
                 "checkpoints":{"type":"array","items":{"type":"number"},"description":"Seconds after start to screenshot and probe; default the end"},
-                "screenshots":{"type":"boolean","description":"Default true"},
+                "screenshots":{"type":"boolean","description":"Default true, or false with expect and no checkpoints. Each one stalls the game for half a second"},
                 "width":{"type":"integer"},"height":{"type":"integer"},
                 "console":{"type":"array","items":{"type":"string"},"description":"Console commands to run right after play starts, e.g. cheats or 'slomo 0.5'"},
                 "probe":{"type":"string","description":"Python run at each checkpoint with `unreal` and `world` (the game world); print what you want to see"},
@@ -299,10 +307,10 @@ fn tools() -> Vec<Value> {
             "The most recent crash: error message, call stack and the last log lines, from Saved/Crashes.",
             json!({"index":{"type":"integer","minimum":0,"description":"0 = most recent"}}), &[], true),
         tool("ue_editor_launch",
-            "Start the Unreal editor on this checkout's project with the Remote Control server enabled: waits until the port is free (a closed editor holds it for a while), launches, and waits until Remote Control answers, reporting a failed bind from the new log. Returns when the editor is ready. In a Relay session it first waits for its turn on the machine, which the editor keeps until it closes.",
-            json!({"memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default 10)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"},"timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"Default 900; first starts compile shaders"},"offscreen":{"type":"boolean","description":"No window and no sound: for an agent working alone. Everything is still drawn, so ue_screenshot, ue_play and ue_anim_preview work"},"extra_args":{"type":"array","items":{"type":"string"},"description":"e.g. -ModelContextProtocolStartServer and -ModelContextProtocolPort=8123, to have the engine's own agent toolsets in the same editor"},"keep_background_throttle":{"type":"boolean","description":"Leave 'Use Less CPU when in Background' as configured (default: off for this session)"}}), &[], false),
+            "Start this checkout's own Unreal editor, off-screen, and wait until it answers. It needs no setup in the project and takes a port of its own, so other checkouts' editors stay open. In a Relay session it first waits for its turn on the machine, which the editor keeps until it closes.",
+            json!({"memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default 10)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"},"timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"Default 900; first starts compile shaders"},"offscreen":{"type":"boolean","description":"Default true: no window and no sound, and everything is still drawn. false opens a window on the person's screen: only when they ask to see it"},"extra_args":{"type":"array","items":{"type":"string"},"description":"More of the editor's command line"},"keep_background_throttle":{"type":"boolean","description":"Leave 'Use Less CPU when in Background' as configured (default: off for this session)"}}), &[], false),
         tool("ue_editor_quit",
-            "Quit the editor cleanly (saving dirty packages unless save=false), wait for the process to exit and for the Remote Control port to be released. Refuses, leaving the editor running, when a package cannot be saved or when the editor does not answer Remote Control (nothing could be saved); force=true then terminates it without saving. Use before builds; ue_build restart_editor=true does quit, build and relaunch in one call.",
+            "Quit the editor cleanly (saving dirty packages unless save=false), and wait for the process to exit. Refuses, leaving the editor running, when a package cannot be saved or when the editor does not answer Remote Control (nothing could be saved); force=true then terminates it without saving. Use before builds; ue_build restart_editor=true does quit, build and relaunch in one call.",
             json!({"save":{"type":"boolean"},"force":{"type":"boolean","description":"Terminate an editor that does not answer Remote Control, losing its unsaved work. Only when the human has said so."}}), &[], false),
         tool("ue_editor_lock",
             "Who is driving the editor. Live tools that change the editor take this lock automatically, so two agents never script the one editor at once; it frees itself after 15 idle minutes. action=release gives it up when you are done.",
@@ -313,7 +321,7 @@ fn tools() -> Vec<Value> {
 fn call(name: &str, args: &Value) -> Result<Value> {
     // Tools that run agent-supplied code or commands meet the guardrail first (RA-077; see
     // mcp::plugin_gate for what that can and cannot cover).
-    if matches!(name, "ue_python" | "ue_console" | "ue_call" | "ue_play" | "ue_profile" | "ue_film") {
+    if matches!(name, "ue_python" | "ue_console" | "ue_play" | "ue_profile" | "ue_film") || name == "ue_toolset" && args["calls"].is_array() {
         crate::mcp::plugin_gate(name, None, &[])?;
     }
     // Held, and kept fresh, until the call returns.
@@ -322,7 +330,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         let project = Project::find()?;
         guard_project(&project)?;
         let writes = MUTATING.contains(&name)
-            && (name != "ue_property" || args.get("value").is_some())
+            && (name != "ue_toolset" || args["calls"].is_array())
             && (name != "ue_data_table" || args["action"] == "import")
             && (name != "ue_blueprint_info" || args["compile"] == true);
         if writes {
@@ -339,29 +347,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             let code = args["code"].as_str().ok_or_else(|| anyhow!("code is required"))?;
             python(code, secs(args, "timeout_s", 120))
         }
-        "ue_call" => {
-            let mut body = json!({
-                "objectPath": required(args, "object_path")?,
-                "functionName": required(args, "function")?,
-                "generateTransaction": args["transaction"].as_bool().unwrap_or(true),
-            });
-            if let Some(parameters) = args.get("parameters").filter(|p| p.is_object()) {
-                body["parameters"] = parameters.clone();
-            }
-            remote("PUT", "/remote/object/call", Some(&body), Duration::from_secs(120)).map(capped)
-        }
-        "ue_property" => {
-            let property = required(args, "property")?;
-            let mut body = json!({"objectPath": required(args, "object_path")?, "propertyName": property});
-            match args.get("value") {
-                Some(value) => {
-                    body["access"] = json!("WRITE_TRANSACTION_ACCESS");
-                    body["propertyValue"] = json!({ property: value });
-                }
-                None => body["access"] = json!("READ_ACCESS"),
-            }
-            remote("PUT", "/remote/object/property", Some(&body), Duration::from_secs(30)).map(capped)
-        }
+        "ue_toolset" => toolset(&Project::find()?, args),
         "ue_search_assets" => python_json(&search_assets_script(args), Duration::from_secs(120)),
         "ue_level_actors" => python_json(&level_actors_script(args), Duration::from_secs(60)),
         "ue_console" => {
@@ -415,6 +401,49 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         }
         other => bail!("unknown tool {other}"),
     }
+}
+
+/// Epic's toolsets, run by `toolset.py` in the editor. A call that has to wait for the editor (play
+/// starting, a compile) goes on there between frames, so this asks again until all are done.
+fn toolset(project: &Project, args: &Value) -> Result<Value> {
+    let run = |action: &str, extra: Value| {
+        let mut ask = extra;
+        ask["action"] = json!(action);
+        ask["limit"] = args["limit"].clone();
+        python_json_tx(&script(PY_TOOLSET, &ask), Duration::from_secs(120), false)
+    };
+    let started = std::time::Instant::now();
+    let mut dir = None;
+    let mut answer = match args["calls"].as_array() {
+        Some(calls) if !calls.is_empty() => {
+            let out = capture_dir(project)?;
+            let id = now_secs() % 100_000;
+            let asked = run("call", json!({"calls": calls, "out_dir": out, "id": id, "stop_on_error": args["stop_on_error"] != false}));
+            if asked.is_err() {
+                let _ = std::fs::remove_dir_all(&out);
+            }
+            dir = Some(out);
+            asked?
+        }
+        _ if args["wait"] == true => run("poll", json!({}))?,
+        _ if args["names"].as_array().is_some_and(|n| !n.is_empty()) => return run("describe", json!({"names": args["names"]})),
+        _ => return run("find", json!({"query": args["query"]})),
+    };
+    let timeout = secs(args, "timeout_s", 100);
+    while answer["done"] == false {
+        if started.elapsed() > timeout {
+            answer["next"] = json!("still running in the editor: ue_toolset with wait=true goes on waiting");
+            return Ok(answer);
+        }
+        std::thread::sleep(Duration::from_millis(150));
+        answer = run("poll", json!({}))?;
+    }
+    // A run picked up with `wait` wrote its pictures in the folder of the call that started it.
+    let dir = dir.or_else(|| answer["_images"][0]["path"].as_str().and_then(|p| Path::new(p).parent()).map(Path::to_path_buf));
+    if let Some(dir) = dir {
+        answer["_cleanup"] = json!(dir);
+    }
+    Ok(answer)
 }
 
 /// What `import_fbx` will need, asked before the Blender export that precedes it, which can take
@@ -513,7 +542,7 @@ fn guard_project(project: &Project) -> Result<()> {
         return Ok(());
     }
     bail!(
-        "the editor has {} open, but this agent works in {}. Changes made through the editor would land in a different copy of the project than your files. Ask the human to start this agent in the project's main checkout (the Unreal plugin does that by default for new agents), or to open this checkout's .uproject in the editor. UE_ALLOW_PROJECT_MISMATCH=1 overrides this check.",
+        "the editor has {} open, but this agent works in {}. Changes made through the editor would land in a different copy of the project than your files. Run ue_editor_launch: it starts this checkout's own editor, off-screen and on its own port, beside that one. UE_ALLOW_PROJECT_MISMATCH=1 overrides this check.",
         open.display(), project.uproject.display()
     )
 }
@@ -580,7 +609,9 @@ fn read_lock_at(path: &Path) -> Value {
     if let Some(last) = lock["last_used"].as_u64() {
         let idle = now_secs().saturating_sub(last);
         lock["idle_s"] = json!(idle);
-        lock["expired"] = json!(idle >= LOCK_IDLE.as_secs());
+        // Outside Relay the holder is the program the server ran under: gone, it holds nothing.
+        let gone = cfg!(target_os = "linux") && lock["holder"].as_str().and_then(|h| h.strip_prefix("pid ")).is_some_and(|pid| !Path::new("/proc").join(pid).exists());
+        lock["expired"] = json!(gone || idle >= LOCK_IDLE.as_secs());
     }
     lock
 }
@@ -695,6 +726,7 @@ fn quit_editor(project: &Project, save: bool, force: bool) -> Result<Value> {
 fn quit_editor_locked(project: &Project, save: bool, force: bool) -> Result<Value> {
     let started = std::time::Instant::now();
     let round = |d: Duration| (d.as_secs_f64() * 10.0).round() / 10.0;
+    let launched = launched_port(project).is_some();
     let port = crate::unreal_process::port_of(&remote_base());
     let before: Vec<u32> = crate::unreal_process::editors_for(&project.uproject).iter().map(|p| p.pid).collect();
     if before.is_empty() {
@@ -792,7 +824,10 @@ fn quit_editor_locked(project: &Project, save: bool, force: bool) -> Result<Valu
         std::thread::sleep(Duration::from_millis(250));
     }
     let exited = started.elapsed();
-    let port_free = crate::unreal_process::wait_port_free(port, Duration::from_secs(90));
+    // The system holds a closed editor's port for about a minute. The next one this starts takes
+    // another, so only a port somebody chose is worth that wait.
+    let port_free = if launched && remote_override().is_none() { crate::unreal_process::port_free(port) } else { crate::unreal_process::wait_port_free(port, Duration::from_secs(90)) };
+    let _ = std::fs::remove_file(editor_record(project));
     Ok(json!({
         "stopped": before, "saved": saved, "port_free": port_free, "notes": notes,
         "seconds": round(started.elapsed()),
@@ -810,7 +845,10 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
     }
     let _hold = LockHold::take(project, &holder_id())?;
     let engine = engine_root(project)?;
-    let port = crate::unreal_process::port_of(&remote_base());
+    let port = match remote_override() {
+        Some(url) => crate::unreal_process::port_of(&url),
+        None => own_port(project)?,
+    };
     let extra: Vec<String> = args["extra_args"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
     let mut extra = extra;
     // "Use Less CPU when in Background" comes back on every start, and a throttled editor runs
@@ -826,20 +864,25 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
     }
     // What the bridge needs, whatever the .uproject says, and without writing to it.
     if !extra.iter().any(|arg| arg.starts_with("-EnablePlugins=")) {
-        extra.push(format!("-EnablePlugins={}", BRIDGE_PLUGINS.join(",")));
+        // Epic's toolsets are off by default in 5.8 and on from 5.9.
+        let toolsets = engine.join("Engine/Plugins/Experimental/Toolsets/AllToolsets").is_dir();
+        extra.push(format!("-EnablePlugins={}{}", BRIDGE_PLUGINS.join(","), if toolsets { ",ToolsetRegistry,AllToolsets" } else { "" }));
     }
+    extra.push(remote_control_switch(port));
     // The log as it stood before the launch: until the new editor starts its own file, what is
     // on disk is the previous session's, and its bind failures are not this one's.
     let mark = log_mark(project);
     let timeout = Duration::from_secs(args["timeout_s"].as_u64().unwrap_or(900).clamp(30, 3600));
     let turn = crate::engine_turn::take("the Unreal editor", crate::engine_turn::Size::from(args, 10.0, 5.5), timeout)?;
     let started = std::time::Instant::now();
-    let pid = crate::unreal_process::launch(&engine, &project.uproject, port, &extra, args["offscreen"] == true)?;
+    let pid = crate::unreal_process::launch(&engine, &project.uproject, port, &extra, args["offscreen"] != false)?;
+    if let Some(dir) = editor_record(project).parent() { std::fs::create_dir_all(dir)?; }
+    std::fs::write(editor_record(project), json!({"pid": pid, "port": port}).to_string())?;
     // The editor outlives this server, so the turn is the editor's.
     let turn_note = turn.hand_to(pid);
     loop {
         if remote("GET", "/remote/info", None, Duration::from_secs(3)).is_ok() {
-            return Ok(json!({"pid": pid, "reachable": true, "seconds": started.elapsed().as_secs(), "engine": engine, "args": extra, "note": turn_note}));
+            return Ok(json!({"pid": pid, "reachable": true, "port": port, "seconds": started.elapsed().as_secs(), "engine": engine, "note": turn_note}));
         }
         // Every line since the launch that could be one, not a tail: the failure is logged
         // once, early, and later start-up logging would push it out of any window.
@@ -870,6 +913,13 @@ const RC_KEYS: [(&str, &str); 3] = [
     ("bEnableRemotePythonExecution", "True"),
     ("bAllowAnyRemoteFunctionCall", "True"),
 ];
+
+/// The same settings for one editor, on its command line: the project's files stay as they are, and
+/// the WebSocket server, which nothing here uses and which listens to the whole network, stays off.
+fn remote_control_switch(port: u16) -> String {
+    let keys = RC_KEYS.iter().map(|(k, v)| format!("{k}={v}")).chain(["bAutoStartWebSocketServer=False".to_string(), format!("RemoteControlHttpServerPort={port}")]);
+    format!("-ini:RemoteControl:{}", keys.map(|key| format!("{RC_SECTION}:{key}")).collect::<Vec<_>>().join(","))
+}
 
 fn rc_header(engine: &Path) -> Option<String> {
     let direct = engine.join("Engine/Plugins/VirtualProduction/RemoteControl/Source/RemoteControlCommon/Public/RemoteControlSettings.h");
@@ -1103,7 +1153,8 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         .unwrap_or_else(|| vec![seconds]);
     checkpoints.sort_by(|a, b| a.partial_cmp(b).unwrap());
     checkpoints.truncate(12);
-    let screenshots = args["screenshots"].as_bool().unwrap_or(true);
+    // A picture costs a hitch in the game and many tokens, so a judged session takes none unasked.
+    let screenshots = args["screenshots"].as_bool().unwrap_or(args["checkpoints"].is_array() || !args["expect"].is_array());
     let shots_dir = project.root.join("Saved/Screenshots");
     let mut seen: std::collections::HashSet<PathBuf> = pngs_under(&shots_dir).into_iter().collect();
     let outside = args.get("outside").filter(|o| o.is_object()).cloned();
@@ -1119,6 +1170,7 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
     let mut first = None;
     let mut shots: Vec<Value> = Vec::new();
     let mut probes: Vec<Value> = Vec::new();
+    let mut driving = false;
     let outcome = (|| -> Result<()> {
         if args["stop_existing"] == true {
             play_step("stop", json!({}))?;
@@ -1138,6 +1190,10 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         first = play_step("status", json!({})).ok();
         if let Some(commands) = args["console"].as_array() {
             play_step("console", json!({"commands": commands}))?;
+        }
+        if ["input", "track", "expect"].iter().any(|key| !args[*key].is_null()) {
+            play_step("drive", json!({"input": args["input"], "track": args["track"], "expect": args["expect"], "every": args["every"].as_f64().unwrap_or(seconds / 20.0)}))?;
+            driving = true;
         }
         for at in &checkpoints {
             std::thread::sleep(Duration::from_secs_f64(*at).saturating_sub(t0.elapsed()));
@@ -1190,6 +1246,7 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
     let last = if requested { play_step("status", json!({})).ok() } else { None };
     // The session's length ends here: stopping and cleaning up are not frames played (RA-288).
     let played = t0.elapsed();
+    let playtest = if driving { play_step("drive_report", json!({})).unwrap_or_else(|e| json!({"error": format!("{e:#}")})) } else { Value::Null };
     let stopped = if requested && args["stop"].as_bool().unwrap_or(true) {
         play_step("stop", json!({"restore_throttle": started["was_throttled"]})).and_then(|_| wait_for_play(false)).err().map(|e| format!("{e:#}"))
     } else {
@@ -1209,7 +1266,7 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         }
         let kept: Vec<&Value> = shots.iter().filter(|s| !outside_dir.as_ref().is_some_and(|d| s["file"].as_str().is_some_and(|f| Path::new(f).starts_with(d)))).collect();
         bail!("{error:#}\n\nThe session so far: {}", serde_json::to_string_pretty(&json!({
-            "probes": probes, "screenshots": kept, "log": log, "error_lines": errors, "stop_error": stopped, "cleanup_error": cleanup_error,
+            "playtest": playtest, "probes": probes, "screenshots": kept, "log": log, "error_lines": errors, "stop_error": stopped, "cleanup_error": cleanup_error,
         }))?);
     }
     // Frames per wall-clock second over the session: a throttled or overloaded editor shows
@@ -1224,7 +1281,7 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         "played_s": played.as_secs_f64().min(seconds + 5.0),
         "average_fps": fps,
         "fps_warning": if fps.is_some_and(|f| f < 20.0) { json!("Under 20 fps: timings, physics and animation in this session are not representative. If the editor window was in the background, check Editor Preferences > Performance > Use Less CPU when in Background.") } else { Value::Null },
-        "checkpoints": checkpoints,
+        "playtest": playtest,
         "probes": probes,
         "screenshots": shots,
         "log": log,
@@ -1800,7 +1857,7 @@ fn setup_check(project: &Project, fix: bool) -> Result<Value> {
         advice.push("Use Less CPU when in Background is on: the editor barely ticks while another window has focus. Run ue_setup_check with fix=true to turn it off for good (it writes Config/DefaultEditorPerProjectUserSettings.ini).".to_string());
     }
     if editor.is_err() {
-        advice.push("Open the project in the editor and start the Remote Control web server: run `WebControl.StartServer` in the editor console, or turn on auto-start under Project Settings > Plugins > Remote Control. Set UE_REMOTE_CONTROL_URL if it is not on 127.0.0.1:30010.".to_string());
+        advice.push("No editor answers. ue_editor_launch starts one that needs none of this setup; the plugins and settings here are only for an editor a person opens by hand (then: `WebControl.StartServer` in its console, or fix=true and a restart).".to_string());
     } else if let Err(error) = &python_ok {
         advice.push(format!("Remote Python failed ({error}). Run ue_setup_check with fix=true (writes Config/DefaultRemoteControl.ini) and restart the editor; make sure the Python Editor Script Plugin is enabled."));
     }
@@ -1958,14 +2015,42 @@ fn log(project: &Project, args: &Value) -> Result<Value> {
 
 // ---------------------------------------------------------------- the running editor
 
+/// Where this checkout's editor answers: `UE_REMOTE_CONTROL_URL`, the port `launch_editor` gave the
+/// editor that is running, or Unreal's own port for an editor somebody opened by hand.
 fn remote_base() -> String {
-    std::env::var("UE_REMOTE_CONTROL_URL").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| DEFAULT_REMOTE.to_string())
+    if let Some(url) = remote_override() {
+        return url;
+    }
+    Project::find().ok().and_then(|project| launched_port(&project)).map(|port| format!("http://127.0.0.1:{port}")).unwrap_or_else(|| DEFAULT_REMOTE.to_string())
+}
+
+fn remote_override() -> Option<String> {
+    std::env::var("UE_REMOTE_CONTROL_URL").ok().filter(|v| !v.trim().is_empty())
+}
+
+fn editor_record(project: &Project) -> PathBuf {
+    project.root.join("Saved/Relay/editor.json")
+}
+
+fn launched_port(project: &Project) -> Option<u16> {
+    let record: Value = serde_json::from_str(&std::fs::read_to_string(editor_record(project)).ok()?).ok()?;
+    let pid = record["pid"].as_u64()? as u32;
+    crate::unreal_process::is_editor_pid(pid).then(|| record["port"].as_u64()).flatten().map(|port| port as u16)
+}
+
+/// A port of this checkout's own, so every checkout can have its editor open at once: told from the
+/// project's path, so two launches at the same moment do not pick the same one, then the first free.
+fn own_port(project: &Project) -> Result<u16> {
+    let path = project.uproject.canonicalize().unwrap_or_else(|_| project.uproject.clone());
+    let spread = path.to_string_lossy().bytes().fold(0x811c_9dc5_u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    let first = 30100 + (spread % 100) as u16 * 8;
+    (first..first + 8).find(|port| crate::unreal_process::port_free(*port))
+        .ok_or_else(|| anyhow!("no free port in {first}..{} for the editor's Remote Control server", first + 8))
 }
 
 fn editor_status() -> Result<Value> {
     match remote("GET", "/remote/info", None, Duration::from_secs(3)) {
-        Ok(info) => {
-            let routes = info["HttpRoutes"].as_array().map(|r| r.len());
+        Ok(_) => {
             // Which project is open matters as much as whether the editor answers.
             let open = editor_project().ok();
             let ours = Project::find().ok().map(|p| p.uproject);
@@ -1975,7 +2060,7 @@ fn editor_status() -> Result<Value> {
             };
             let lock = Project::find().map(|p| read_lock(&p)).unwrap_or(Value::Null);
             Ok(json!({"reachable": true, "url": remote_base(), "editor_project": open, "this_checkout": ours,
-                "same_project": matches, "editor_lock": lock, "routes": routes, "info": info}))
+                "same_project": matches, "editor_lock": lock}))
         }
         Err(error) => {
             // Unreachable has three different causes with three different fixes.
@@ -1993,7 +2078,7 @@ fn editor_status() -> Result<Value> {
             let advice = if !bind.is_empty() {
                 format!("The editor is running but its web server could not bind port {port} (a previous editor still held it). In the editor console run `WebControl.StopServer` and then `WebControl.StartServer` (StartServer alone does nothing), or ask the human to save and restart the editor. ue_editor_quit cannot save through a server it cannot reach, so it refuses rather than terminate the editor.")
             } else if !editors.is_empty() && port_free {
-                "An editor is running, but without the web server these tools talk to. With the Remote Control plugin on, `WebControl.StartServer` in its console starts it; without a window, the engine's own agent server runs that through its Python tool (`unreal.SystemLibrary.execute_console_command(None, 'WebControl.StartServer')`). Next time start it with ue_editor_launch (offscreen=true for no window, extra_args for the engine's own server: both work in one editor), or give your own start script `-EnablePlugins=RemoteControl,PythonScriptPlugin,EditorScriptingUtilities -RCWebControlEnable`.".to_string()
+                "An editor is running, but without the web server these tools talk to. Start editors with ue_editor_launch, which turns it on. In one a person opened, `WebControl.StartServer` in its console starts it; ue_setup_check with fix=true keeps it on.".to_string()
             } else if editors.is_empty() && !port_free {
                 format!("No editor is running for this project but port {port} is still held (a closed editor releases it after a while, or another program uses it). ue_editor_launch waits for it to free up.")
             } else if editors.is_empty() {
@@ -2170,7 +2255,7 @@ fn remote_at(base: &str, method: &str, path: &str, body: Option<&Value>, timeout
         }
     }
     let mut stream = connected
-        .with_context(|| format!("the Unreal editor is not answering at {base} (Remote Control web server not running?)"))?;
+        .with_context(|| format!("no Unreal editor answers at {base}; ue_editor_launch starts one, ue_editor_status says what is wrong with one that runs"))?;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     let payload = body.map(serde_json::to_vec).transpose()?.unwrap_or_default();
@@ -2281,7 +2366,7 @@ mod tests {
         let init = handle(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})).unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "unreal");
         let listed = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 26);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 25);
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let unknown = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nope"}})).unwrap();
         assert_eq!(unknown["error"]["code"], -32602);
@@ -2551,6 +2636,38 @@ mod tests {
     #[test]
     fn film_and_source_checks_hold_without_an_engine() {
         python_holds("run_film_and_sources.py");
+    }
+
+    /// Calling the engine's toolsets, and the playtest that presses keys and judges the game.
+    #[test]
+    fn toolset_calls_and_playtests_hold_without_an_engine() {
+        python_holds("run_toolset_and_play.py");
+    }
+
+    #[test]
+    fn each_checkout_has_an_editor_and_a_port_of_its_own() {
+        let root = tempfile::tempdir().unwrap();
+        let project = bare_project(root.path());
+        let port = own_port(&project).unwrap();
+        assert!((30100..30900).contains(&port), "{port}");
+        assert_eq!(own_port(&project).unwrap(), port, "the same checkout gets the same port");
+        let switch = remote_control_switch(port);
+        assert!(switch.starts_with(&format!("-ini:RemoteControl:{RC_SECTION}:bAutoStartWebServer=True,{RC_SECTION}:bEnableRemotePythonExecution=True,")), "{switch}");
+        assert!(switch.contains("bAutoStartWebSocketServer=False") && switch.ends_with(&format!(":RemoteControlHttpServerPort={port}")), "{switch}");
+        std::fs::create_dir_all(editor_record(&project).parent().unwrap()).unwrap();
+        std::fs::write(editor_record(&project), json!({"pid": std::process::id(), "port": port}).to_string()).unwrap();
+        assert_eq!(launched_port(&project), None, "a process that is no editor any more has no port");
+    }
+
+    #[test]
+    fn a_holder_that_is_gone_holds_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let project = bare_project(root.path());
+        acquire_lock(&project, &format!("pid {}", std::process::id())).unwrap();
+        assert_eq!(read_lock(&project)["expired"], false);
+        assert!(acquire_lock(&project, "pid 1").is_err());
+        write_lock_at(&lock_path(&project), &json!({"holder": "pid 4999999", "since": now_secs(), "last_used": now_secs()})).unwrap();
+        acquire_lock(&project, "pid 1").unwrap();
     }
 
     fn python_holds(runner: &str) {
