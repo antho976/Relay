@@ -11,21 +11,24 @@
 //! them through the rules the engine runs them by (`relay_bus::design::Styles`).
 
 use relay_bus::design::{fit_written, valid_id, Layout, Node, NodeKind, NodeOp, Styles, MAX_DEPTH, MAX_NODES, MAX_OPS};
+use super::shards::Shards;
 use serde_json::{Map, Value};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::Arc;
 
 /// The key pages are listed under in `children`.
 const ROOT: &str = "";
 
 #[derive(Debug, Clone, Default)]
 pub struct Scene {
-    /// Every node as drawn.
-    nodes: FxHashMap<String, Node>,
+    /// Every node as drawn. Shared with the scenes this one was copied from or to, as the two
+    /// maps below are: a copy costs nothing that grows with the design.
+    nodes: Shards<Arc<Node>>,
     /// As stored, the nodes that name a colour or a style; any other is stored as it draws.
-    stored: FxHashMap<String, Node>,
+    stored: Shards<Arc<Node>>,
     /// The design's named colours and styles.
     styles: Styles,
-    children: FxHashMap<String, Vec<String>>,
+    children: Shards<Arc<Vec<String>>>,
     /// The ids a lenient edit left out as too deep, and those a later one put inside them: a
     /// lenient edit naming one the scene does not hold, as its node or its parent, is skipped
     /// too, as the engine's list skips an edit whose node or parent is gone (W14).
@@ -106,13 +109,23 @@ impl Scene {
     /// if what it names were missing (the kind's default shows).
     pub fn new(nodes: Vec<Node>) -> Scene {
         let mut scene = Scene { seed: seed(), ..Scene::default() };
-        scene.nodes.reserve(nodes.len());
         for node in nodes {
-            let key = node.parent.clone().unwrap_or_default();
-            scene.children.entry(key).or_default().push(node.id.clone());
+            scene.siblings(node.parent.as_deref()).push(node.id.clone());
             scene.put(node);
         }
         scene
+    }
+
+    /// The list `parent`'s children stand in (the pages', for none), to change.
+    fn siblings(&mut self, parent: Option<&str>) -> &mut Vec<String> {
+        Arc::make_mut(self.children.entry(parent.unwrap_or(ROOT)))
+    }
+
+    /// The nodes that are not in this scene as they are in `before`, or that only one of them
+    /// has, and those whose children changed or their order: what an edit of a copy touched,
+    /// found without reading the rest. A node written again as it was may be among them.
+    pub fn changed<'a>(&'a self, before: &'a Scene) -> FxHashSet<&'a str> {
+        self.nodes.differ(&before.nodes).chain(self.children.differ(&before.children)).collect()
     }
 
     /// With the design's colours and styles (`design.get`'s `colors` and `styles`).
@@ -145,13 +158,13 @@ impl Scene {
 
     /// A node as it draws: its style laid under it and each `$name` the colour it names.
     pub fn node(&self, id: &str) -> Option<&Node> {
-        self.nodes.get(id)
+        self.nodes.get(id).map(|node| &**node)
     }
 
     /// A node as it is stored, colour and style names and all: what an edit copies, compares
     /// with or sends back.
     pub fn stored(&self, id: &str) -> Option<&Node> {
-        self.stored.get(id).or_else(|| self.nodes.get(id))
+        self.stored.get(id).or_else(|| self.nodes.get(id)).map(|node| &**node)
     }
 
     /// A node to change in place, for a gesture's preview: what the pointer is dragging shows
@@ -159,14 +172,13 @@ impl Scene {
     /// node as drawn: the edit that follows patches the stored node, and the drawn one is made
     /// again from it.
     pub fn node_mut(&mut self, id: &str) -> Option<&mut Node> {
-        self.nodes.get_mut(id)
+        self.nodes.get_mut(id).map(Arc::make_mut)
     }
 
     /// Add `node` without the checks of an edit, for a text being typed before it is sent;
     /// `remove` takes it out again.
     pub fn insert_preview(&mut self, node: Node) {
-        let key = node.parent.clone().unwrap_or_default();
-        self.children.entry(key).or_default().push(node.id.clone());
+        self.siblings(node.parent.as_deref()).push(node.id.clone());
         self.put(node);
     }
 
@@ -174,7 +186,7 @@ impl Scene {
         if let Some(node) = self.nodes.remove(id) {
             self.stored.remove(id);
             if let Some(list) = self.children.get_mut(node.parent.as_deref().unwrap_or(ROOT)) {
-                list.retain(|c| c != id);
+                Arc::make_mut(list).retain(|c| c != id);
             }
         }
     }
@@ -182,22 +194,24 @@ impl Scene {
     /// Hold `node` (as stored) and draw it. Its place among its siblings is the caller's.
     fn put(&mut self, node: Node) {
         if Styles::uses(&node) {
-            self.nodes.insert(node.id.clone(), self.styles.resolve(&node));
-            self.stored.insert(node.id.clone(), node);
+            self.nodes.insert(&node.id, Arc::new(self.styles.resolve(&node)));
+            let node = Arc::new(node);
+            self.stored.insert(&node.id, node.clone());
         } else {
             if !self.stored.is_empty() {
                 self.stored.remove(&node.id);
             }
-            self.nodes.insert(node.id.clone(), node);
+            let node = Arc::new(node);
+            self.nodes.insert(&node.id, node.clone());
         }
     }
 
     /// Draw again each node that names `name` (every node that names anything, for `None`).
     fn restyle(&mut self, name: Option<&str>) {
-        for (id, node) in &self.stored {
+        for (id, node) in self.stored.iter() {
             if name.is_none_or(|name| names(&self.styles, node, name)) {
                 if let Some(drawn) = self.nodes.get_mut(id) {
-                    *drawn = self.styles.resolve(node);
+                    *drawn = Arc::new(self.styles.resolve(node));
                 }
             }
         }
@@ -207,7 +221,7 @@ impl Scene {
     /// `design.get`'s order: the pages first, then what is on each page.
     pub fn users(&self, name: &str) -> Vec<String> {
         let hits: FxHashSet<&str> =
-            self.stored.iter().filter(|(_, n)| names(&self.styles, n, name)).map(|(id, _)| id.as_str()).collect();
+            self.stored.iter().filter(|(_, n)| names(&self.styles, n, name)).map(|(id, _)| id).collect();
         if hits.is_empty() {
             return Vec::new();
         }
@@ -225,7 +239,7 @@ impl Scene {
     }
 
     pub fn pages(&self) -> &[String] {
-        self.children.get(ROOT).map(Vec::as_slice).unwrap_or(&[])
+        self.children.get(ROOT).map(|list| list.as_slice()).unwrap_or(&[])
     }
 
     /// The page a design opens on and shows as its picture: the first not hidden from the
@@ -237,7 +251,7 @@ impl Scene {
 
     /// `id`'s children, bottom to top.
     pub fn children(&self, id: &str) -> &[String] {
-        self.children.get(id).map(Vec::as_slice).unwrap_or(&[])
+        self.children.get(id).map(|list| list.as_slice()).unwrap_or(&[])
     }
 
     pub fn parent(&self, id: &str) -> Option<&str> {
@@ -342,6 +356,11 @@ impl Scene {
         out
     }
 
+    /// Every node as drawn, in no order.
+    pub fn iter(&self) -> impl Iterator<Item = &Node> {
+        self.nodes.iter().map(|(_, node)| &**node)
+    }
+
     /// Every node as stored, in `design.get`'s order.
     pub fn to_nodes(&self) -> Vec<Node> {
         let mut out: Vec<Node> = Vec::with_capacity(self.nodes.len());
@@ -437,8 +456,7 @@ impl Scene {
                         self.styles.forget_missing(&mut node);
                     }
                 }
-                let key = node.parent.clone().unwrap_or_default();
-                insert_at(self.children.entry(key).or_default(), node.id.clone(), *index);
+                insert_at(self.siblings(node.parent.as_deref()), node.id.clone(), *index);
                 self.put(node);
             }
             NodeOp::Update { id, set } => {
@@ -496,12 +514,12 @@ impl Scene {
                     Some(to)
                 };
                 if let Some(list) = self.children.get_mut(old.as_deref().unwrap_or(ROOT)) {
-                    list.retain(|c| c != id);
+                    Arc::make_mut(list).retain(|c| c != id);
                 }
-                insert_at(self.children.entry(new.clone().unwrap_or_default()).or_default(), id.clone(), *index);
+                insert_at(self.siblings(new.as_deref()), id.clone(), *index);
                 for held in [&mut self.nodes, &mut self.stored] {
                     if let Some(node) = held.get_mut(id) {
-                        node.parent = new.clone();
+                        Arc::make_mut(node).parent = new.clone();
                     }
                 }
             }
@@ -528,7 +546,7 @@ impl Scene {
                 }
                 let key = node.parent.clone().unwrap_or_default();
                 if let Some(list) = self.children.get_mut(&key) {
-                    list.retain(|c| c != id);
+                    Arc::make_mut(list).retain(|c| c != id);
                 }
                 for gone in self.subtree(id) {
                     self.children.remove(&gone);
@@ -551,7 +569,7 @@ impl Scene {
             Err(e) => return Err(format!("delete_style {name}: {e}")),
         };
         let mut kept = Vec::new();
-        for (id, node) in &self.stored {
+        for (id, node) in self.stored.iter() {
             if let Some(set) = Styles::detach(node, name, &removed) {
                 kept.push(node.patched(&set).map_err(|e| format!("delete_style {name}: {id}: {e}"))?);
             }
@@ -746,7 +764,7 @@ impl Scene {
     /// parent neither holds, a node inside itself, two nodes in one place, a place past the
     /// end) is refused, the scene as it was: read the design whole.
     pub fn patch(&mut self, upserts: Vec<(Node, u32)>, removed: &[String]) -> Result<(), String> {
-        let gone: FxHashSet<&str> = removed.iter().map(String::as_str).filter(|id| self.nodes.contains_key(*id)).collect();
+        let gone: FxHashSet<&str> = removed.iter().map(String::as_str).filter(|id| self.nodes.contains_key(id)).collect();
         let mut changed: FxHashMap<&str, &Node> = FxHashMap::default();
         for (node, _) in &upserts {
             if gone.contains(node.id.as_str()) {
@@ -819,7 +837,7 @@ impl Scene {
             }
         }
         for key in lists {
-            let old = self.children.remove(&key).unwrap_or_default();
+            let old = self.children.remove(&key).map(Arc::unwrap_or_clone).unwrap_or_default();
             if gone.contains(key.as_str()) {
                 continue;
             }
@@ -837,13 +855,13 @@ impl Scene {
                 }
             }
             if !list.is_empty() {
-                self.children.insert(key, list);
+                self.children.insert(key, Arc::new(list));
             }
         }
         for id in &gone {
-            self.nodes.remove(*id);
-            self.stored.remove(*id);
-            self.children.remove(*id);
+            self.nodes.remove(id);
+            self.stored.remove(id);
+            self.children.remove(id);
         }
         for (node, _) in upserts {
             self.put(node);

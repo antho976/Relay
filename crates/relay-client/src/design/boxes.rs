@@ -1024,7 +1024,7 @@ mod tests {
         let row = frame("row", "p1", [0.0, 0.0, 300.0, 50.0], Layout::Row);
         let (s, mut p) = page(vec![row, node("a", Some("row"), K::Rect, [0.0, 0.0, 100.0, 50.0]), node("b", Some("row"), K::Rect, [0.0, 0.0, 100.0, 50.0])]);
         assert!(all_issues(&s, &p).0.is_empty(), "laid out side by side");
-        p.rects.insert("b".into(), Rect::new(90.0, 0.0, 100.0, 50.0));
+        p.rects.insert("b", Rect::new(90.0, 0.0, 100.0, 50.0));
         let found = all_issues(&s, &p);
         assert_eq!(codes(&found), [("overlap", vec!["a", "b"])]);
         assert_eq!(found.0[0].message, "a and b overlap 10 × 50 px in row's row layout");
