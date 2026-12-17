@@ -294,6 +294,9 @@ def advance():
                 value = json.loads(result.value) if result.value else {}
                 value = value.get("returnValue", value or None) if isinstance(value, dict) else value
                 value = keep_images(value, entry["tool"])
+                # A graph write warns about every entry it left alone, which is what it is for.
+                if isinstance(value, dict) and isinstance(value.get("warnings"), list):
+                    value["warnings"] = [w for w in value["warnings"] if "it was kept (writes upsert)" not in str(w)]
                 # Some tools report a failure inside an answer that says it worked.
                 if isinstance(value, dict) and value.get("errorMessage") and (value.get("bSuccess") is False or value.get("result") == "Refused"):
                     entry["error"] = value["errorMessage"]

@@ -1,6 +1,8 @@
 # ue_play and ue_profile: drive a play session. Actions: start, status, stop, shot, console,
 # prepare_outside, cleanup_outside, outside_capture, drive, drive_report.
 
+import base64, os, time
+
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 TAG = "RelayPlayCapture"
 ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
@@ -83,6 +85,35 @@ def brief(value):
 def game_actor(world, want):
     actors = list(unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor))
     return next((a for a in actors if want in (a.get_actor_label(), a.get_name())), None) or next((a for a in actors if want.lower() in a.get_class().get_name().lower()), None)
+
+
+def shoot(args):
+    """Ask for a picture, which lands in args["dir"] some frames later. HighResShot draws no
+    widgets, so the player's view comes from the engine's viewport capture where there is one."""
+    world = game_world()
+    if args.get("width") is None:
+        try:
+            result = toolset("SceneCaptureToolset.SceneCaptureToolset", "CaptureGameViewport", world={"refPath": world.get_path_name()}, maxResolution=1280)
+        except RuntimeError:
+            result = None
+        if result is not None:
+            def save(_delta=0.0):
+                if not result.is_complete:
+                    return
+                unreal.unregister_slate_post_tick_callback(handle[0])
+                try:
+                    image = returned(result).get("image") or {}
+                    os.makedirs(args["dir"], exist_ok=True)
+                    file = "%s/Play%d.png" % (args["dir"], int(time.time() * 1000))
+                    with open(file + ".part", "wb") as f:
+                        f.write(base64.b64decode(image["data"]))
+                    os.replace(file + ".part", file)
+                except Exception as e:
+                    unreal.log_error("ue_play: no picture: %s" % e)
+            handle = [unreal.register_slate_post_tick_callback(save)]
+            return "the player's view, with UI"
+    unreal.SystemLibrary.execute_console_command(world, "HighResShot %dx%d" % (int(args.get("width") or 1280), int(args.get("height") or 720)))
+    return "the scene, without UI"
 
 
 def named(item):
@@ -293,9 +324,7 @@ elif action == "stop":
             pass
     emit({"stopped": True})
 elif action == "shot":
-    world = game_world()
-    unreal.SystemLibrary.execute_console_command(world, "HighResShot %dx%d" % (int(ARGS.get("width", 1280)), int(ARGS.get("height", 720))))
-    emit({"requested": True})
+    emit({"requested": shoot(ARGS)})
 elif action == "console":
     world = game_world() if in_play() else editor_world()
     for command in ARGS.get("commands", []):

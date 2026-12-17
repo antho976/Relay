@@ -241,8 +241,8 @@ fn tools() -> Vec<Value> {
                 "mode":{"type":"string","enum":["pie","simulate"],"description":"Default pie"},
                 "seconds":{"type":"number","minimum":1,"maximum":300,"description":"How long to play, default 5"},
                 "checkpoints":{"type":"array","items":{"type":"number"},"description":"Seconds after start to screenshot and probe; default the end"},
-                "screenshots":{"type":"boolean","description":"Default true, or false with expect and no checkpoints. Each one stalls the game for half a second"},
-                "width":{"type":"integer"},"height":{"type":"integer"},
+                "screenshots":{"type":"boolean","description":"Default true, or false with expect and no checkpoints. What the player sees, UI included"},
+                "width":{"type":"integer","description":"With height: a picture of this size, without any UI"},"height":{"type":"integer"},
                 "console":{"type":"array","items":{"type":"string"},"description":"Console commands to run right after play starts, e.g. cheats or 'slomo 0.5'"},
                 "probe":{"type":"string","description":"Python run at each checkpoint with `unreal` and `world` (the game world); print what you want to see"},
                 "log_filter":{"type":"string","description":"Regex over new log lines; default errors, warnings, ensures and Blueprint runtime errors"},
@@ -1231,7 +1231,7 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
                 });
             }
             if screenshots {
-                play_step("shot", json!({"width": args["width"].as_u64().unwrap_or(1280), "height": args["height"].as_u64().unwrap_or(720)}))?;
+                play_step("shot", json!({"width": args["width"], "height": args["height"], "dir": shots_dir}))?;
                 let deadline = std::time::Instant::now() + Duration::from_secs(5);
                 loop {
                     let fresh = new_pngs(&shots_dir, &seen);
