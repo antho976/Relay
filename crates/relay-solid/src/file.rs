@@ -1,8 +1,9 @@
-//! `.glb` and `.stl` files as triangles. What a `.glb` moves (bones, shapes between two) is read
-//! as it stands at rest; its materials are their colour and its picture. Meshes packed with
+//! `.glb` and `.stl` files as triangles, as a `.glb` stands at rest, and the clips it moves by
+//! (`rig`); its materials are their colour and its picture. Meshes packed with
 //! Draco or meshopt are refused with what to do about it.
 
 use crate::mesh::{pack, Place};
+use crate::rig::{self, Between, Bone, Clip, Hangs, Moves, Rig, Skin, Track};
 use crate::{add, cross, dot, sub, unit, V3};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -28,6 +29,7 @@ pub struct File {
     pub(crate) corners: Vec<[u32; 3]>,
     pub(crate) pieces: Vec<FilePiece>,
     pub(crate) textures: Vec<Texture>,
+    pub(crate) rig: Option<Rig>,
 }
 
 pub(crate) struct FilePiece {
@@ -167,16 +169,22 @@ fn smoothed(at: &[V3]) -> Vec<[i16; 3]> {
 
 // --- .glb -----------------------------------------------------------------------------------
 
-struct Glb<'a> {
-    json: Value,
+pub(crate) struct Glb<'a> {
+    pub json: Value,
     bin: &'a [u8],
     decode: Decode<'a>,
     out: File,
     /// The texture of each picture of the file already read.
     textures: HashMap<usize, Option<u16>>,
+    /// Kept while a file that has clips is read; each node's bone, and the skin of the mesh that
+    /// is being read.
+    rig: Option<Rig>,
+    bones: HashMap<usize, u16>,
+    hangs: (u16, Option<usize>),
 }
 
-fn glb(bytes: &[u8], decode: Decode) -> Result<File, String> {
+/// A `.glb`'s JSON and numbers, with nothing read of them yet.
+pub(crate) fn open<'a>(bytes: &'a [u8], decode: Decode<'a>) -> Result<Glb<'a>, String> {
     let word = |at: usize| bytes.get(at..at + 4).map(|n| u32::from_le_bytes([n[0], n[1], n[2], n[3]]) as usize);
     if word(4) != Some(2) {
         return Err("the .glb is not of version 2".into());
@@ -197,7 +205,12 @@ fn glb(bytes: &[u8], decode: Decode) -> Result<File, String> {
             return Err(format!("the .glb's meshes are packed ({packed}); export it without mesh compression"));
         }
     }
-    let mut file = Glb { json, bin, decode, out: File::default(), textures: HashMap::new() };
+    let moves = json["animations"].as_array().is_some_and(|clips| !clips.is_empty());
+    Ok(Glb { json, bin, decode, out: File::default(), textures: HashMap::new(), rig: moves.then(Rig::default), bones: HashMap::new(), hangs: (0, None) })
+}
+
+fn glb(bytes: &[u8], decode: Decode) -> Result<File, String> {
+    let mut file = open(bytes, decode)?;
     let scene = file.json["scene"].as_u64().unwrap_or(0) as usize;
     let roots = list(&file.json["scenes"][scene]["nodes"]);
     if roots.is_empty() {
@@ -207,15 +220,16 @@ fn glb(bytes: &[u8], decode: Decode) -> Result<File, String> {
         }
     }
     for node in roots {
-        file.node(node, &Place::HERE, 0)?;
+        file.node(node, &Place::HERE, None, 0)?;
     }
+    file.clips()?;
     if !file.out.uv.is_empty() {
         file.out.uv.resize(file.out.at.len(), [0.; 2]);
     }
     Ok(file.out)
 }
 
-fn list(value: &Value) -> Vec<usize> {
+pub(crate) fn list(value: &Value) -> Vec<usize> {
     value.as_array().into_iter().flatten().filter_map(Value::as_u64).map(|n| n as usize).collect()
 }
 
@@ -232,14 +246,7 @@ fn local(node: &Value) -> Place {
     if let Some(m) = floats::<16>(&node["matrix"]) {
         return Place { x: [m[0], m[1], m[2]], y: [m[4], m[5], m[6]], z: [m[8], m[9], m[10]], by: [m[12], m[13], m[14]] };
     }
-    let [x, y, z, w] = floats(&node["rotation"]).unwrap_or([0., 0., 0., 1.]);
-    let [sx, sy, sz] = floats(&node["scale"]).unwrap_or([1.; 3]);
-    Place {
-        x: [(1. - 2. * (y * y + z * z)) * sx, 2. * (x * y + z * w) * sx, 2. * (x * z - y * w) * sx],
-        y: [2. * (x * y - z * w) * sy, (1. - 2. * (x * x + z * z)) * sy, 2. * (y * z + x * w) * sy],
-        z: [2. * (x * z + y * w) * sz, 2. * (y * z - x * w) * sz, (1. - 2. * (x * x + y * y)) * sz],
-        by: floats(&node["translation"]).unwrap_or([0.; 3]),
-    }
+    rig::place(floats(&node["translation"]).unwrap_or([0.; 3]), floats(&node["rotation"]).unwrap_or([0., 0., 0., 1.]), floats(&node["scale"]).unwrap_or([1.; 3]))
 }
 
 fn to_srgb(n: f32) -> u8 {
@@ -248,18 +255,137 @@ fn to_srgb(n: f32) -> u8 {
 }
 
 impl Glb<'_> {
-    fn node(&mut self, at: usize, within: &Place, depth: usize) -> Result<(), String> {
+    fn node(&mut self, at: usize, within: &Place, parent: Option<u16>, depth: usize) -> Result<(), String> {
         let node = &self.json["nodes"][at];
-        if node.is_null() || depth > MAX_NESTED {
+        if node.is_null() || depth > if self.rig.is_some() { MAX_NESTED * 4 } else { MAX_NESTED } {
             return Ok(());
         }
         let place = within.after(&local(node));
-        let (mesh, children) = (node["mesh"].as_u64(), list(&node["children"]));
+        let (mesh, children, skin) = (node["mesh"].as_u64(), list(&node["children"]), node["skin"].as_u64());
+        let mut here = None;
+        if let Some(rig) = &mut self.rig {
+            if rig.bones.len() >= usize::from(u16::MAX) || self.bones.contains_key(&at) {
+                return Err("the .glb has more bones than it can, or one that hangs on itself".into());
+            }
+            let bone = rig.bones.len() as u16;
+            let said = |name: &str| node[name].is_array();
+            rig.bones.push(Bone {
+                parent, by: floats(&node["translation"]).unwrap_or([0.; 3]), turn: floats(&node["rotation"]).unwrap_or([0., 0., 0., 1.]), size: floats(&node["scale"]).unwrap_or([1.; 3]),
+                fixed: said("matrix").then(|| local(node)),
+            });
+            self.bones.insert(at, bone);
+            self.hangs = (bone, skin.map(|skin| skin as usize));
+            here = Some(bone);
+        }
         if let Some(mesh) = mesh {
             self.mesh(mesh as usize, &place)?;
         }
         for child in children {
-            self.node(child, &place, depth + 1)?;
+            self.node(child, &place, here, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    /// What the mesh just read hangs on: the joints of its skin, or the node it is in.
+    fn hang(&mut self, with: &Value, points: &[f32], facing: &[[i16; 3]]) -> Result<(), String> {
+        if self.rig.is_none() {
+            return Ok(());
+        }
+        let count = points.len() / 3;
+        let (bone, skin) = self.hangs;
+        let mut pulls: Vec<[(u16, f32); 8]> = Vec::new();
+        if skin.is_some() {
+            for set in 0..2 {
+                let (joints, weights) = (self.numbers(&with[format!("JOINTS_{set}")], 4)?, self.numbers(&with[format!("WEIGHTS_{set}")], 4)?);
+                let (Some(joints), Some(weights)) = (joints, weights) else { break };
+                if joints.len() != count * 4 || weights.len() != count * 4 {
+                    return Err("the .glb's skin does not say what moves each corner".into());
+                }
+                pulls.resize(count, [(0, 0.); 8]);
+                for (i, pull) in pulls.iter_mut().enumerate() {
+                    for k in 0..4 {
+                        pull[set * 4 + k] = (joints[i * 4 + k] as u16, weights[i * 4 + k].max(0.));
+                    }
+                }
+            }
+        }
+        let Some(rig) = &mut self.rig else { return Ok(()) };
+        rig.at.extend(points.as_chunks::<3>().0);
+        rig.facing.extend(facing);
+        let hangs = match skin.filter(|_| !pulls.is_empty()) {
+            None => Hangs::Bone(bone),
+            Some(skin) => {
+                let first = rig.joints.len();
+                for mut pull in pulls {
+                    // The four that pull it most; what little the others do is theirs.
+                    pull.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+                    let all = pull[..4].iter().map(|(_, weight)| weight).sum::<f32>();
+                    rig.joints.push(std::array::from_fn(|k| pull[k].0));
+                    rig.weights.push(if all > 0. { std::array::from_fn(|k| pull[k].1 / all) } else { [1., 0., 0., 0.] });
+                }
+                Hangs::Skin(skin as u16, first)
+            }
+        };
+        rig.runs.push((hangs, rig.at.len()));
+        Ok(())
+    }
+
+    /// The skins and the clips, once every bone is known. A file whose clips move nothing that
+    /// is seen has none.
+    fn clips(&mut self) -> Result<(), String> {
+        let Some(mut rig) = self.rig.take() else { return Ok(()) };
+        for (at, skin) in self.json["skins"].as_array().into_iter().flatten().enumerate() {
+            let joints: Vec<u16> = list(&skin["joints"]).iter().map(|joint| self.bones.get(joint).copied()).collect::<Option<_>>().ok_or("the .glb's skin hangs on a bone its scene does not have")?;
+            let inverse = match self.numbers(&skin["inverseBindMatrices"], 16)? {
+                Some(all) if all.len() == joints.len() * 16 => all.as_chunks::<16>().0.iter().map(|m| Place { x: [m[0], m[1], m[2]], y: [m[4], m[5], m[6]], z: [m[8], m[9], m[10]], by: [m[12], m[13], m[14]] }).collect(),
+                None => vec![Place::HERE; joints.len()],
+                Some(_) => return Err("the .glb's skin does not say where each of its bones was".into()),
+            };
+            let mut start = 0;
+            for (hangs, end) in &rig.runs {
+                if let Hangs::Skin(of, first) = hangs {
+                    if usize::from(*of) == at && rig.joints[*first..first + end - start].iter().flatten().any(|joint| usize::from(*joint) >= joints.len()) {
+                        return Err("the .glb's skin hangs on a bone it does not have".into());
+                    }
+                }
+                start = *end;
+            }
+            rig.skins.push(Skin { joints, inverse });
+        }
+        if rig.runs.iter().any(|(hangs, _)| matches!(hangs, Hangs::Skin(skin, _) if usize::from(*skin) >= rig.skins.len())) {
+            return Err("the .glb's mesh hangs on a skin it does not have".into());
+        }
+        let mut keys = 0;
+        for (at, said) in self.json["animations"].as_array().into_iter().flatten().enumerate().take(rig::MAX_CLIPS) {
+            let mut clip = Clip { name: said["name"].as_str().map_or_else(|| format!("clip {}", at + 1), String::from), length: 0., tracks: Vec::new() };
+            for channel in said["channels"].as_array().into_iter().flatten() {
+                let moves = match channel["target"]["path"].as_str() { Some("translation") => Moves::By, Some("rotation") => Moves::Turn, Some("scale") => Moves::Size, _ => continue };
+                let Some(bone) = channel["target"]["node"].as_u64().and_then(|node| self.bones.get(&(node as usize)).copied()) else { continue };
+                let how = &said["samplers"][channel["sampler"].as_u64().unwrap_or(0) as usize];
+                let between = match how["interpolation"].as_str() { Some("STEP") => Between::Step, Some("CUBICSPLINE") => Between::Curve, _ => Between::Line };
+                let wide = if moves == Moves::Turn { 4 } else { 3 };
+                let (Some(times), Some(values)) = (self.numbers(&how["input"], 1)?, self.numbers(&how["output"], wide)?) else { continue };
+                let each = wide * if between == Between::Curve { 3 } else { 1 };
+                if times.is_empty() || values.len() != times.len() * each || times.iter().chain(&values).any(|n| !n.is_finite()) || times.windows(2).any(|two| two[1] < two[0]) {
+                    return Err(format!("the .glb's clip {:?} does not say where its bones are at each time", clip.name));
+                }
+                keys += values.len();
+                if keys > rig::MAX_KEYS {
+                    return Err("the .glb's clips are longer than is read; export fewer, or fewer frames a second".into());
+                }
+                clip.length = clip.length.max(times[times.len() - 1]);
+                clip.tracks.push(Track { bone, moves, between, times, values });
+            }
+            if !clip.tracks.is_empty() {
+                rig.clips.push(clip);
+            }
+        }
+        if !rig.clips.is_empty() && rig.at.len() == self.out.at.len() {
+            // A skin is where its bones are, whatever node it is in.
+            if !rig.skins.is_empty() {
+                (self.out.at, self.out.facing) = rig.corners(None, 0.);
+            }
+            self.out.rig = Some(rig);
         }
         Ok(())
     }
@@ -299,7 +425,7 @@ impl Glb<'_> {
             faces.iter_mut().for_each(|f| f.swap(1, 2));
         }
         let given = self.numbers(&with["NORMAL"], 3)?.filter(|n| n.len() == points.len());
-        let facing: Vec<[i16; 3]> = match given {
+        let facing: Vec<[i16; 3]> = match &given {
             Some(n) => n.as_chunks::<3>().0.iter().map(|n| pack(turn.point(*n))).collect(),
             None => {
                 let mut sum = vec![[0f32; 3]; count];
@@ -311,6 +437,14 @@ impl Glb<'_> {
                 sum.into_iter().map(pack).collect()
             }
         };
+        if self.rig.is_some() {
+            // As the file has them; with none said, turned back from what they are in place.
+            let own: Vec<[i16; 3]> = match &given {
+                Some(n) => n.as_chunks::<3>().0.iter().map(|n| pack(*n)).collect(),
+                None => facing.iter().map(|n| { let n = n.map(f32::from); pack([dot(place.x, n), dot(place.y, n), dot(place.z, n)]) }).collect(),
+            };
+            self.hang(with, &points, &own)?;
+        }
         let material = part["material"].as_u64().map(|i| self.json["materials"][i as usize].clone()).unwrap_or_default();
         // Older exports say a surface's colour and picture under this name.
         let gloss = &material["extensions"]["KHR_materials_pbrSpecularGlossiness"];
@@ -370,7 +504,7 @@ impl Glb<'_> {
     }
 
     /// A view's bytes and how far apart what it holds stands.
-    fn view(&self, at: Option<u64>) -> Option<(&[u8], usize)> {
+    pub(crate) fn view(&self, at: Option<u64>) -> Option<(&[u8], usize)> {
         let view = &self.json["bufferViews"][at? as usize];
         let (from, long) = (view["byteOffset"].as_u64().unwrap_or(0) as usize, view["byteLength"].as_u64()? as usize);
         Some((self.bin.get(from..from.checked_add(long)?)?, view["byteStride"].as_u64().unwrap_or(0) as usize))
@@ -378,10 +512,10 @@ impl Glb<'_> {
 
     /// An accessor's numbers in a row, `None` when nothing names one. `each`: how many one of
     /// its things is, 0 for as many as it says.
-    fn numbers(&self, at: &Value, each: usize) -> Result<Option<Vec<f32>>, String> {
+    pub(crate) fn numbers(&self, at: &Value, each: usize) -> Result<Option<Vec<f32>>, String> {
         let Some(at) = at.as_u64() else { return Ok(None) };
         let said = &self.json["accessors"][at as usize];
-        let has = match said["type"].as_str() { Some("SCALAR") => 1, Some("VEC2") => 2, Some("VEC3") => 3, Some("VEC4") => 4, _ => 0 };
+        let has = match said["type"].as_str() { Some("SCALAR") => 1, Some("VEC2") => 2, Some("VEC3") => 3, Some("VEC4") => 4, Some("MAT4") => 16, _ => 0 };
         let count = said["count"].as_u64().unwrap_or(0) as usize;
         if has == 0 || (each != 0 && each != has) {
             return Err("the .glb says its corners in a way it should not".into());

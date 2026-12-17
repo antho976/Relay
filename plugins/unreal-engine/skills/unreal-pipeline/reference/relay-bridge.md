@@ -31,5 +31,8 @@ Each tool's own description says what it takes. This page is what they don't say
 - A failed build keeps the old editor and the old game running. Don't film or test it.
 - Does the level make sense: `ue_level_actors` with `check: true` finds floating, buried, doubled and empty actors, missing collision and a blocked PlayerStart [tested].
 - Does the game work: `ue_play` with `expect`. One call that presses, clicks, measures and judges, without pictures. Ask for a picture only where the look is the question.
+- A mesh or clip is done: `ue_model {asset}` shows it on Relay's Design tab with its materials and clips, 1 s for a crab of 56,134 triangles and six clips, and up to 13 s the first time many materials are baked [tested]. Do it after the materials and the clips are right: it shows the asset as it is now. `blender_to_unreal` does it by itself.
+- A simple prop (furniture, crates, signs): draw it as a `<model>` in Design, where the person can turn it and change it, then `ue_model {design: "relay:design/12/stool", into: "/Game/Props"}`. Later only `{design}`. It says under `kept` what it left as somebody changed it. When it refuses because the mesh was edited, ask the person first; don't pass `replace` on your own [tested].
 - `ue_log` without arguments gives each error and warning once, with its count.
+- The pictures of `ue_screenshot`, `ue_play` and `ue_anim images` stay where the answer's `file` says, the last 40 calls' worth. Copy the ones a person should see to a folder of their own.
 - `ue_screenshot` shows the light as the editor's viewport does (exposure and bounce light settled, shaders compiled) [tested]. Judge the mood of the game itself in `ue_play`, by the player's camera: what is set on that camera is not in a free one.

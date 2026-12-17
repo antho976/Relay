@@ -177,7 +177,14 @@ pub struct Model {
     pub turn: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tilt: Option<f64>,
+    /// Which of the file's movements it is seen in until the person plays another: one of the
+    /// `clips` design.asset.add told. Still, it is that one's beginning; left out, it stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
 }
+
+/// The longest name of a clip.
+const MAX_CLIP: usize = 200;
 
 /// A stored 3D file's name, as `design.asset.add` gives it.
 pub fn valid_model_src(src: &str) -> bool {
@@ -291,6 +298,9 @@ impl Model {
                 return Err(format!("model.{field}: degrees"));
             }
         }
+        if self.clip.as_deref().is_some_and(|clip| clip.is_empty() || clip.len() > MAX_CLIP) {
+            return Err(format!("model.clip: the name of one of the file's clips, at most {MAX_CLIP} bytes"));
+        }
         let (mut written, mut drawn, mut ids) = (0, 0usize, std::collections::HashSet::new());
         walk(&self.parts, "model.", 1, 1, &mut |part, path, depth, times| {
             written += 1;
@@ -364,7 +374,7 @@ impl Model {
 /// id and leaves the rest: each entry is a part's fields (only what it says is set, `null` takes a
 /// field away), one with `"delete": true` takes the part out, and one whose id the model does not
 /// have is added, last or in the group of the id `into`. Beside `change` the model's own fields
-/// (`view`, `turn`, `tilt`, `src`) are set the same way. Any other value is the model whole.
+/// (`view`, `turn`, `tilt`, `src`, `clip`) are set the same way. Any other value is the model whole.
 pub(super) fn changed(had: Option<&Value>, set: &Value) -> Result<Value, String> {
     let Some(asked) = set.as_object().filter(|set| set.contains_key("change")) else { return Ok(set.clone()) };
     let mut model = had.and_then(Value::as_object).cloned().unwrap_or_default();

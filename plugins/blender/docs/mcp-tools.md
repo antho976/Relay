@@ -61,7 +61,10 @@ anyway, and objects in excluded collections are listed in `excluded` instead (na
 `fbx_options` overrides any exporter option. Returns the objects exported, sockets, collision and
 the size in cm.
 
-### `blender_to_unreal` — `{ file, objects?, kind, action?, animations?, destination, name?, skeleton?, fbx_path?, materials?, socket_rotation?, importer?, normals?, allow_problems? }`
+### `blender_to_unreal` — `{ file, objects?, kind, action?, animations?, destination, name?, skeleton?, fbx_path?, materials?, socket_rotation?, importer?, normals?, allow_problems?, show? }`
+What arrived is also put on Relay's Design tab, as it looks in the game, and `in_relay` has its
+`link` for the reply (`show: false` leaves that out).
+
 Sockets from `SOCKET_` empties arrive with a -90° roll from the axis conversion and at 100× scale
 from the unit conversion; with `socket_rotation: "match"` (default) a socket whose empty had no
 rotation of its own is set back to zero, every socket's scale is divided back to its Blender

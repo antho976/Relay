@@ -10,7 +10,7 @@ use crate::picture;
 use base64::Engine as _;
 use relay_bus::design::{valid_asset, MAX_ASSET_B64, MAX_ASSET_FILE, MAX_COORD};
 use relay_bus::error::BusError;
-use relay_bus::ops::design::{AssetAdd, AssetAddOut, AssetGet, AssetGetOut, StoredModel, ASSET_PIECE};
+use relay_bus::ops::design::{AssetAdd, AssetAddOut, AssetGet, AssetGetOut, StoredClip, StoredModel, ASSET_PIECE};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -47,6 +47,7 @@ fn read_model(bytes: &[u8]) -> Option<Result<(&'static str, StoredModel), BusErr
         triangles: mesh.faces() as u64,
         size: mesh.size().map(|n| (f64::from(n) * 1e3).round() / 1e3),
         parts: mesh.parts().iter().take(MODEL_NAMES).map(|part| part.name.clone()).collect(),
+        clips: mesh.clips().iter().map(|clip| StoredClip { name: clip.name.clone(), seconds: (f64::from(clip.length) * 1e3).round() / 1e3 }).collect(),
     })))
 }
 

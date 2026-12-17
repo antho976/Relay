@@ -16,7 +16,7 @@ use super::model::Shape;
 use serde_json::{json, Map, Value};
 
 /// What a `<model>` tag says of the model itself, the rest being its frame's.
-pub(super) const OWN: &[&str] = &["view", "turn", "tilt", "src"];
+pub(super) const OWN: &[&str] = &["view", "turn", "tilt", "src", "clip"];
 
 /// A tag that is a solid inside a `<model>`; any other is a node of its frame.
 pub(super) fn solid(el: &El) -> bool {

@@ -34,12 +34,12 @@ const MAX_REPLY: u64 = 64 * 1024 * 1024;
 /// project open: an agent in a worktree would otherwise edit assets in a different copy.
 /// `ue_editor` is not one: the lock is a file, and releasing it must work when the editor
 /// has crashed or been closed.
-const LIVE: [&str; 14] = ["ue_python", "ue_toolset", "assets.find", "ue_level_actors", "python.console",
+const LIVE: [&str; 15] = ["ue_python", "ue_toolset", "assets.find", "ue_level_actors", "python.console",
     "ue_screenshot", "anim.measure", "anim.images", "ue_play", "assets.blueprint",
-    "assets.audit", "assets.refs", "assets.table", "ue_profile"];
+    "assets.audit", "assets.refs", "assets.table", "ue_profile", "ue_model"];
 /// Live tools that change editor state, and so need the editor lock.
-const MUTATING: [&str; 9] = ["ue_python", "ue_toolset", "python.console", "ue_screenshot", "anim.images",
-    "ue_play", "ue_profile", "assets.table", "assets.blueprint"];
+const MUTATING: [&str; 10] = ["ue_python", "ue_toolset", "python.console", "ue_screenshot", "anim.images",
+    "ue_play", "ue_profile", "assets.table", "assets.blueprint", "ue_model"];
 /// A lock nobody has used for this long is free to take.
 const LOCK_IDLE: Duration = Duration::from_secs(15 * 60);
 /// How often a call in flight refreshes the lock's idle clock, well inside `LOCK_IDLE`.
@@ -64,6 +64,10 @@ const PY_ASSET_REFS: &str = include_str!("unreal_py/asset_refs.py");
 const PY_DATA_TABLE: &str = include_str!("unreal_py/data_table.py");
 const PY_IMPORT_FBX: &str = include_str!("unreal_py/import_fbx.py");
 const PY_PREVIEW_ASSET: &str = include_str!("unreal_py/preview_asset.py");
+
+#[path = "unreal_model.rs"]
+mod model;
+pub(crate) use model::show_imported;
 
 pub fn serve() -> Result<u8> {
     crate::mcp::serve_sync(handle, lane)
@@ -280,7 +284,7 @@ fn tools() -> Vec<Value> {
                 "log_filter":{"type":"string","description":"Regex over new log lines; default errors, warnings, ensures and Blueprint runtime errors"},
                 "stop":{"type":"boolean","description":"Stop at the end (default true)"},
                 "stop_existing":{"type":"boolean","description":"End a session that is already running first"},
-                "outside":{"type":"object","description":"Also a picture from outside the player's camera at each checkpoint, e.g. arms and guns from the side: {target: 'player' or an actor, views: [...], offset or look_at: [forward, right, up] cm, distance, fov}"}
+                "outside":{"type":"object","description":"Also a picture from outside the player's camera at each checkpoint, e.g. arms and guns from the side: {target: 'player' or an actor, views: [...], offset or look_at: [forward, right, up] cm, distance, fov}. An actor is shown whole unless you say from where"}
             }), &[], false),
         tool("ue_profile",
             "Measure performance in play with Unreal's CSV profiler: average, 95th percentile and worst of frame, game thread, render thread and GPU times, what costs most, and the slowest frames.",
@@ -289,6 +293,18 @@ fn tools() -> Vec<Value> {
                 "warmup":{"type":"number","minimum":0,"maximum":60,"description":"Seconds before recording, default 3"},
                 "play":{"type":"boolean","description":"Default true; false measures the editor's world"},
                 "console":{"type":"array","items":{"type":"string"}}
+            }), &[], false),
+        tool("ue_model",
+            "One model in both places, the game and Relay's Design tab, where the person turns it and plays its clips. asset shows a mesh of the game there, with its materials and clips; design makes one drawn there (<model>, design.draw) as a static mesh of the game. Again after a change: the same card and the same asset get it. Answers the link for your reply.",
+            json!({
+                "asset":{"type":"string","description":"Static mesh, skeletal mesh or animation, /Game/Enemies/SKM_Crab"},
+                "clips":{"type":"array","items":{"type":"string"},"description":"Animations to take along; default its skeleton's, the 12 nearest. [] for none"},
+                "clip":{"type":"string","description":"The one it is first seen in; default its idle"},
+                "design":{"type":"string","description":"Instead of asset: the model's link, relay:design/12/stool"},
+                "into":{"type":"string","description":"design: the folder, /Game/Props. Needed the first time"},
+                "name":{"type":"string","description":"design: the asset's name, default SM_ and the model's"},
+                "unit":{"type":"string","enum":["cm","m"],"description":"design: what one unit of the drawing is, default cm"},
+                "replace":{"type":"boolean","description":"design: take the place of a mesh that was edited in Unreal or is not from here. Only when the person said so"}
             }), &[], false),
         tool("ue_run_tests",
             "Run automation tests: pass or fail of each, with its messages. In a second engine without a window, or in_editor in the open one.",
@@ -337,7 +353,8 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         let writes = MUTATING.contains(&does)
             && (does != "ue_toolset" || args["calls"].is_array())
             && (does != "assets.table" || args["action"] == "import")
-            && (does != "assets.blueprint" || args["compile"] == true);
+            && (does != "assets.blueprint" || args["compile"] == true)
+            && (does != "ue_model" || args["design"].is_string());
         if writes {
             _hold = Some(LockHold::take(&project, &holder_id())?);
         }
@@ -351,7 +368,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         "editor.status" => editor_status(),
         "ue_python" => {
             let code = args["code"].as_str().ok_or_else(|| anyhow!("code is required"))?;
-            python(code, secs(args, "timeout_s", 120)).map_err(|error| {
+            python_answer(code, secs(args, "timeout_s", 120)).map_err(|error| {
                 let said = format!("{error:#}");
                 // A second run of a script that got half way makes everything before that twice.
                 let half = said.starts_with("Python failed") && !said.contains("nothing of it ran") && changes(code);
@@ -399,6 +416,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         }
         "assets.table" => data_table(&Project::find()?, args),
         "ue_profile" => profile(&Project::find()?, args),
+        "ue_model" => model::model(&Project::find()?, args),
         "ue_run_tests" => run_tests(&Project::find()?, args),
         "ue_film" => {
             let project = Project::find()?;
@@ -500,10 +518,9 @@ fn toolset(project: &Project, args: &Value) -> Result<Value> {
         std::thread::sleep(Duration::from_millis(150));
         answer = run("poll", json!({}))?;
     }
-    // A run picked up with `wait` wrote its pictures in the folder of the call that started it.
-    let dir = dir.or_else(|| answer["_images"][0]["path"].as_str().and_then(|p| Path::new(p).parent()).map(Path::to_path_buf));
+    // Most calls make no picture.
     if let Some(dir) = dir {
-        answer["_cleanup"] = json!(dir);
+        let _ = std::fs::remove_dir(dir);
     }
     Ok(answer)
 }
@@ -565,7 +582,6 @@ pub(crate) fn import_fbx(fbx: &Path, mut args: Value) -> Result<Value> {
     }
     value["_images"] = json!(renders.iter().flat_map(|r| r["files"].as_array().cloned().unwrap_or_default())
         .map(|f| json!({"label": format!("imported: {}", f["view"].as_str().unwrap_or("")), "path": f["file"]})).collect::<Vec<_>>());
-    value["_cleanup"] = json!(dir);
     value["render_check"] = json!(renders);
     value["import_log"] = json!(import_log(&project));
     Ok(value)
@@ -1339,12 +1355,8 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         if !requested && !prepared { return Err(error); }
         // What the session produced is often what explains the failure (a Blueprint error
         // that ended play, say), so it goes back with the error.
-        if let Some(dir) = &outside_dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-        let kept: Vec<&Value> = shots.iter().filter(|s| !outside_dir.as_ref().is_some_and(|d| s["file"].as_str().is_some_and(|f| Path::new(f).starts_with(d)))).collect();
         bail!("{error:#}\n\nThe session so far: {}", told(json!({
-            "playtest": playtest, "probes": probes, "screenshots": kept, "log": log, "error_lines": errors, "stop_error": stopped, "cleanup_error": cleanup_error,
+            "playtest": playtest, "probes": probes, "screenshots": shots, "log": log, "error_lines": errors, "stop_error": stopped, "cleanup_error": cleanup_error,
         })));
     }
     // Frames per wall-clock second over the session: a throttled or overloaded editor shows
@@ -1368,10 +1380,7 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         "error_lines": errors,
         "stop_error": stopped,
         "cleanup_error": cleanup_error,
-        // Screenshots live in the project's own folder; show them but leave them in place.
-        // Outside captures live in a scratch folder that goes once they are read.
         "_images": images,
-        "_cleanup": outside_dir,
     })))
 }
 
@@ -1728,14 +1737,27 @@ fn read_crash(project: &Project, folder: &Path) -> Value {
 
 // ---------------------------------------------------------------- seeing
 
+/// The calls whose pictures are kept: an answer names its files, and a person asks for them.
+const KEPT_CAPTURES: usize = 40;
+
+/// A folder for one call's pictures. The oldest of them go, past [`KEPT_CAPTURES`].
 fn capture_dir(project: &Project) -> Result<PathBuf> {
-    let dir = project.root.join("Saved/Relay/Captures").join(uuid::Uuid::new_v4().to_string());
+    let all = project.root.join("Saved/Relay/Captures");
+    let dir = all.join(uuid::Uuid::new_v4().to_string());
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let mut old: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&all).into_iter().flatten().flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| uuid::Uuid::parse_str(n).is_ok()) && e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| e.path() != dir)
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+    old.sort();
+    for (_, old) in old.iter().take((old.len() + 1).saturating_sub(KEPT_CAPTURES)) {
+        let _ = std::fs::remove_dir_all(old);
+    }
     Ok(dir)
 }
 
 /// Attach the PNGs a capture script wrote as `_images`, which the MCP layer turns into image
-/// content, then delete the folder.
+/// content. They stay where the answer says they are.
 fn with_images(result: Result<Value>, dir: &Path) -> Result<Value> {
     let mut value = match result {
         Ok(value) => value,
@@ -1755,7 +1777,6 @@ fn with_images(result: Result<Value>, dir: &Path) -> Result<Value> {
         }
     }
     value["_images"] = json!(images);
-    value["_cleanup"] = json!(dir);
     Ok(value)
 }
 
@@ -2392,6 +2413,57 @@ fn python_tx(code: &str, timeout: Duration, transaction: bool) -> Result<Value> 
     python_run(code, timeout, transaction).map(|(result, _)| result)
 }
 
+/// Marks the value of a script's last expression in what it printed.
+const PY_ANSWER: &str = "RELAY_ANSWER:";
+
+/// Runs an agent's code and returns the value of its last line too, when that is an expression:
+/// run as a file, as code of several lines has to be, the engine answers "None" whatever it is.
+fn python_answer(code: &str, timeout: Duration) -> Result<Value> {
+    let asked = last_expression(code).and_then(|(from, to)| with_answer(code, from, to));
+    let Some(asked) = asked else {
+        let mut result = python(code, timeout)?;
+        result.as_object_mut().map(|o| o.remove("result"));
+        return Ok(result);
+    };
+    let (mut result, output) = python_run(&asked, timeout, true).map_err(|error| {
+        let said = format!("{error:#}").replace(&format!("print({PY_ANSWER:?} + repr(("), "").replace(")))", "");
+        anyhow!(said)
+    })?;
+    if let Some(at) = output.rfind(PY_ANSWER) {
+        result["output"] = json!(tail(output[..at].trim_end(), 2000));
+        result["result"] = capped(json!(output[at + PY_ANSWER.len()..].trim_end()));
+    }
+    Ok(result)
+}
+
+/// `code` with its last expression, at these bytes, printed after [`PY_ANSWER`]. No line moves.
+fn with_answer(code: &str, from: usize, to: usize) -> Option<String> {
+    Some(format!("{}print({PY_ANSWER:?} + repr(({}))){}", code.get(..from)?, code.get(from..to)?, code.get(to..)?))
+}
+
+/// Where the last statement of `code` stands, in bytes, when it is an expression worth telling:
+/// not a `print`, which tells itself. Asked of the editor's Python, the one that will run it.
+fn last_expression(code: &str) -> Option<(usize, usize)> {
+    let ask = ask_last_expression(code);
+    let body = json!({"objectPath": PYTHON_LIBRARY, "functionName": "ExecutePythonCommandEx",
+        "parameters": {"PythonCommand": as_code(&ask), "ExecutionMode": "ExecuteFile", "FileExecutionScope": "Private"}, "generateTransaction": false});
+    let response = remote("PUT", "/remote/object/call", Some(&body), Duration::from_secs(10)).ok()?;
+    expression_bytes(code, &python_output(&response))
+}
+
+fn ask_last_expression(code: &str) -> String {
+    format!("import ast, json\ns = json.loads({})\nb = ast.parse(s).body\nv = b[-1].value if b and isinstance(b[-1], ast.Expr) else None\n\
+        if v is not None and not (isinstance(v, ast.Call) and getattr(v.func, 'id', '') == 'print'):\n    \
+        print('RELAY_JSON:' + json.dumps([v.lineno, v.col_offset, v.end_lineno, v.end_col_offset]))\n", json!(json!(code).to_string()))
+}
+
+/// Python's answer, lines and columns, as bytes of `code`.
+fn expression_bytes(code: &str, output: &str) -> Option<(usize, usize)> {
+    let at: [usize; 4] = serde_json::from_str(relay_json(output)?).ok()?;
+    let line = |n: usize| Some(code.split_inclusive('\n').take(n.checked_sub(1)?).map(str::len).sum::<usize>());
+    Some((line(at[0])? + at[1], line(at[2])? + at[3]))
+}
+
 /// The engine runs a text as a file when the first `.py` in it ends a word, wherever that is: in a
 /// comment, or in a path the code writes to (PythonScriptPlugin.cpp, ExecPythonCommandEx). A first
 /// one that goes on keeps it code, at the cost of one line in a traceback's count.
@@ -2719,7 +2791,7 @@ mod tests {
         let init = handle(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})).unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "unreal");
         let listed = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 15);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 16);
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let unknown = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nope"}})).unwrap();
         assert_eq!(unknown["error"]["code"], -32602);
@@ -2940,11 +3012,10 @@ mod tests {
     }
 
     #[test]
-    fn captured_images_become_image_content_and_the_folder_is_removed() {
+    fn captured_images_become_image_content_and_stay_where_the_answer_says() {
         let root = tempfile::tempdir().unwrap();
-        // Where capture_dir puts it: mcp::tool_result deletes no other folder.
-        let dir = root.path().join("Saved/Relay/Captures").join(uuid::Uuid::new_v4().to_string());
-        std::fs::create_dir_all(&dir).unwrap();
+        let project = Project { uproject: root.path().join("T.uproject"), root: root.path().into(), name: "T".into(), descriptor: Value::Null };
+        let dir = capture_dir(&project).unwrap();
         std::fs::write(dir.join("shot_front.png"), b"\x89PNG fake").unwrap();
         let value = with_images(Ok(json!({"files":[
             {"view":"front","file":dir.join("shot_front.png")},
@@ -2957,7 +3028,15 @@ mod tests {
         assert_eq!(images[0]["mimeType"], "image/png");
         assert_eq!(result["structuredContent"]["images"]["shown"], json!(["front"]));
         assert!(result["structuredContent"].get("_images").is_none());
-        assert!(!dir.exists(), "capture folder left behind");
+        assert!(Path::new(result["structuredContent"]["files"][0]["file"].as_str().unwrap()).is_file());
+
+        // The newest are kept, and nothing that is not a capture is touched.
+        let other = dir.parent().unwrap().join("mine");
+        std::fs::create_dir(&other).unwrap();
+        let long_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+        std::fs::File::open(&dir).unwrap().set_modified(long_ago).unwrap();
+        let made: Vec<PathBuf> = (0..KEPT_CAPTURES).map(|_| capture_dir(&project).unwrap()).collect();
+        assert!(!dir.exists() && other.exists() && made.iter().all(|d| d.exists()));
     }
 
     #[test]
@@ -2991,7 +3070,32 @@ mod tests {
         python_holds("run_film_and_sources.py");
     }
 
+    /// What somebody changed of a drawn model in Unreal survives its next version.
+    #[test]
+    fn a_drawn_models_next_version_keeps_what_was_changed_in_unreal() {
+        python_holds("run_model.py");
+    }
+
     /// Calling the engine's toolsets, and the playtest that presses keys and judges the game.
+    #[test]
+    fn the_value_of_a_last_expression_is_printed_and_no_line_moves() {
+        let run = |code: &str| Command::new("python3").args(["-I", "-c", code]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        if run("").is_none() { return eprintln!("python3 not found; skipping"); }
+        let answer = |code: &str| {
+            let (from, to) = expression_bytes(code, &run(&ask_last_expression(code)).unwrap())?;
+            let asked = with_answer(code, from, to).unwrap();
+            assert_eq!(asked.lines().count(), code.lines().count());
+            run(&asked).unwrap().split_once(PY_ANSWER).map(|(_, value)| value.trim_end().to_string())
+        };
+        assert_eq!(answer("1 + 1").as_deref(), Some("2"));
+        assert_eq!(answer("x = ['é', '☃ \\n']  # é\nprint(x); x        # the answer").as_deref(), Some("['é', '☃ \\n']"));
+        assert_eq!(answer("a = 1\na, {\n  'b':\n   2}\n").as_deref(), Some("(1, {'b': 2})"));
+        assert_eq!(answer("(\n  3\n)").as_deref(), Some("3"));
+        for tells_nothing in ["x = 1", "print(1)", "", "for i in range(2):\n    i", "x ="] {
+            assert_eq!(answer(tells_nothing), None, "{tells_nothing}");
+        }
+    }
+
     #[test]
     fn toolset_calls_and_playtests_hold_without_an_engine() {
         python_holds("run_toolset_and_play.py");

@@ -187,11 +187,13 @@ impl Eye {
             _ => ([1., 0., 0.], [0., 1., 0.], [0., 0., 1.]),
         };
         let [x, y, w, h] = pane.area;
-        let mut eye = Eye { right, up, back, middle: mesh.middle, near: 0., reach: mesh.reach, scale: 1., x: 0., y: 0. };
+        // A flat view is to its sizes, which are those it has standing still.
+        let middle = if let Sight::Solid(_) = pane.sight { mesh.middle } else { let (low, high) = mesh.bounds(); mul(add(low, high), 0.5) };
+        let mut eye = Eye { right, up, back, middle, near: 0., reach: mesh.reach, scale: 1., x: 0., y: 0. };
         if let Sight::Solid(_) = pane.sight {
             eye.near = 1. / (mesh.reach * AWAY);
             // It is fitted by the round it makes when turned, so turning it changes no size.
-            let (low, high) = mesh.bounds();
+            let (low, high) = mesh.room;
             let (mut wide, mut top, mut foot) = (1e-9f32, f32::MAX, f32::MIN);
             for i in 0..24 {
                 let (sin, cos) = (i as f32 / 24. * std::f32::consts::TAU).sin_cos();
@@ -249,7 +251,7 @@ fn screen() -> &'static [u8; 4097] {
 pub fn draw(mesh: &Mesh, shot: &Shot) -> Picture {
     let [left, top, width, height] = shot.part;
     let mut out = Picture { width, height, pixels: vec![0; width as usize * height as usize * 4] };
-    if mesh.corners.is_empty() || out.pixels.is_empty() {
+    if mesh.made.corners.is_empty() || out.pixels.is_empty() {
         return out;
     }
     for pane in panes(mesh, shot.size, shot.sight) {
@@ -290,16 +292,16 @@ fn paint(mesh: &Mesh, eye: &Eye, shot: &Shot, [x0, y0, x1, y1]: [usize; 4], out:
     // Which triangles each band has, found by several threads and kept in the order of the mesh.
     // A flat view's bands reach one sample past their edges, for the lines between two.
     let (each, over) = (BAND * BY, usize::from(flat) as f32);
-    let chunk = mesh.corners.len().div_ceil(threads()).max(4096);
+    let chunk = mesh.made.corners.len().div_ceil(threads()).max(4096);
     let mut found: Vec<Vec<Vec<u32>>> = Vec::new();
-    found.resize_with(mesh.corners.len().div_ceil(chunk), || vec![Vec::new(); bands]);
-    share(found.iter_mut().zip(mesh.corners.chunks(chunk)).enumerate().collect(), || (), |_, (at, (found, corners))| {
+    found.resize_with(mesh.made.corners.len().div_ceil(chunk), || vec![Vec::new(); bands]);
+    share(found.iter_mut().zip(mesh.made.corners.chunks(chunk)).enumerate().collect(), || (), |_, (at, (found, corners))| {
         for (i, corners) in corners.iter().enumerate() {
             let i = at * chunk + i;
             let [a, b, c] = corners.map(|i| seen[i as usize]);
             let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
             // Down the picture is up in numbers, so what faces the person goes round backwards.
-            if area == 0. || (area > 0. && !mesh.pieces[usize::from(mesh.piece[i])].open) {
+            if area == 0. || (area > 0. && !mesh.made.pieces[usize::from(mesh.made.piece[i])].open) {
                 continue;
             }
             let (left, right) = (a[0].min(b[0]).min(c[0]), a[0].max(b[0]).max(c[0]));
@@ -331,7 +333,7 @@ fn paint(mesh: &Mesh, eye: &Eye, shot: &Shot, [x0, y0, x1, y1]: [usize; 4], out:
         }
         let first = (at * each) as i32 - i32::from(flat);
         for i in found.iter().flat_map(|found| &found[at]) {
-            let corners = mesh.corners[*i as usize].map(|i| seen[i as usize]);
+            let corners = mesh.made.corners[*i as usize].map(|i| seen[i as usize]);
             cover(corners, *i, band, wide, first, count);
         }
         for (row, pixels) in rows.chunks_mut(width * 4).enumerate() {
@@ -436,11 +438,11 @@ impl<'a> Look<'a> {
             return;
         }
         let mesh = self.mesh;
-        let corners = mesh.corners[of as usize].map(|i| i as usize);
+        let corners = mesh.made.corners[of as usize].map(|i| i as usize);
         let [a, b, c] = corners.map(|i| self.seen[i]);
         let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        let piece = &mesh.pieces[usize::from(mesh.piece[of as usize])];
-        let colors = corners.map(|i| mesh.color[i]);
+        let piece = &mesh.made.pieces[usize::from(mesh.made.piece[of as usize])];
+        let colors = corners.map(|i| mesh.made.color[i]);
         held.of = Some(of);
         held.corners = [a, b, c];
         held.at = corners.map(|i| mesh.at[i]);
@@ -450,8 +452,8 @@ impl<'a> Look<'a> {
         if let Some((_, tint)) = self.lit.filter(|(part, _)| *part == piece.part) {
             held.color = held.color.map(|c| std::array::from_fn(|k| c[k] * 0.2 + tint[k] * 0.8));
         }
-        held.uv = piece.texture.and_then(|texture| mesh.textures.get(usize::from(texture))).map(|texture| {
-            let uv = corners.map(|i| mesh.uv[i]);
+        held.uv = piece.texture.and_then(|texture| mesh.made.textures.get(usize::from(texture))).map(|texture| {
+            let uv = corners.map(|i| mesh.made.uv[i]);
             let (u, v) = ([uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]]);
             (uv, texture.level(((u[0] * v[1] - u[1] * v[0]) / area).abs() * (BY * BY) as f32), texture)
         });
@@ -498,11 +500,11 @@ impl<'a> Look<'a> {
         if a == b {
             return false;
         }
-        if b == NONE || self.mesh.piece[a as usize] != self.mesh.piece[b as usize] || (band.near[here] - band.near[there]).abs() > 0.015 {
+        if b == NONE || self.mesh.made.piece[a as usize] != self.mesh.made.piece[b as usize] || (band.near[here] - band.near[there]).abs() > 0.015 {
             return true;
         }
         let mesh = self.mesh;
-        let [a, b] = [a, b].map(|of| mesh.corners[of as usize].map(|i| i as usize));
+        let [a, b] = [a, b].map(|of| mesh.made.corners[of as usize].map(|i| i as usize));
         let way = |[a, b, c]: [usize; 3]| unit(cross(sub(mesh.at[b], mesh.at[a]), sub(mesh.at[c], mesh.at[a])));
         // Two that meet at a corner lit as one are a curve cut coarsely, not an edge.
         dot(way(a), way(b)).abs() < 0.8 && !a.iter().any(|i| b.iter().any(|j| i == j || (mesh.facing[*i] == mesh.facing[*j] && mesh.at[*i] == mesh.at[*j])))
@@ -590,10 +592,10 @@ pub fn pick(mesh: &Mesh, size: [f32; 2], sight: Sight, x: f32, y: f32) -> Option
     let eye = Eye::new(mesh, &pane);
     let seen: Vec<V3> = mesh.at.iter().map(|p| eye.see(*p)).collect();
     let mut nearest = (0., None);
-    for (i, corners) in mesh.corners.iter().enumerate() {
+    for (i, corners) in mesh.made.corners.iter().enumerate() {
         let [a, b, c] = corners.map(|i| seen[i as usize]);
         let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        let piece = &mesh.pieces[usize::from(mesh.piece[i])];
+        let piece = &mesh.made.pieces[usize::from(mesh.made.piece[i])];
         if area == 0. || (area > 0. && !piece.open) {
             continue;
         }

@@ -65,8 +65,10 @@ class AnimPoseEvaluationOptions:
 class _Pose:
     def __init__(s,anim,t): s.anim,s.t=anim,t
 class AnimPoseExtensions:
+    asked=[]
     @staticmethod
     def get_anim_pose_at_time(anim,t,options):
+        AnimPoseExtensions.asked.append(t)
         AnimPoseExtensions.on=(options.should_retarget,options.optional_skeletal_mesh.get_path_name())
         return _Pose(anim,t)
     @staticmethod

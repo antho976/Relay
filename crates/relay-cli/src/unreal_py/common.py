@@ -260,6 +260,9 @@ class Skeleton(object):
         cannot pose keeps its reference transform and is counted in `fallbacks`."""
         if anim is None:
             return dict(self.ref_local)
+        # A hair past the clip's end (a length rounded up), the engine gives a pose with every bone
+        # at the origin, and only its log says so.
+        time = max(0.0, min(float(time), anim_length(anim) or float(time)))
         bone_pose = None
         try:
             ext = unreal.AnimPoseExtensions
@@ -314,6 +317,22 @@ class Skeleton(object):
         if s is None or s[0] not in pose:
             raise RuntimeError("%r is neither a bone nor a socket of %s" % (name, self.mesh.get_name()))
         return compose(pose[s[0]], s[1])
+
+
+def shown_box(actor):
+    """Middle and half size of what it shows. An actor's own bounds also hold the boxes that only
+    feel for the player, and the icons of the editor."""
+    low, high = None, None
+    for c in actor.get_components_by_class(unreal.MeshComponent):
+        origin, extent, radius = unreal.SystemLibrary.get_component_bounds(c)
+        if radius > 0:
+            o, e = vec(origin), vec(extent)
+            low = [min(a, b - d) for a, b, d in zip(low or o, o, e)]
+            high = [max(a, b + d) for a, b, d in zip(high or o, o, e)]
+    if low is None:
+        origin, extent = actor.get_actor_bounds(False, False)
+        return vec(origin), vec(extent)
+    return [(a + b) / 2 for a, b in zip(low, high)], [(b - a) / 2 for a, b in zip(low, high)]
 
 
 def anim_length(anim):

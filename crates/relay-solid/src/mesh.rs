@@ -1,12 +1,13 @@
 //! A model as triangles, where each of its parts stands.
 
 use crate::file::{File, Texture};
+use crate::rig::{Clip, Rig};
 use crate::shadow::Shadows;
 use crate::{add, cross, dot, mul, shapes, sub, unit, V3};
 use relay_bus::design::model::{Mirror, Model, Shape, Solid};
 use relay_bus::design::parse_color;
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// What a part is drawn in when neither it nor its group says.
 const PLAIN: [u8; 4] = [0xC9, 0xCD, 0xD3, 255];
@@ -28,27 +29,40 @@ pub(crate) struct Piece {
     pub texture: Option<u16>,
 }
 
+/// What no clip changes of a mesh: every pose of it holds the one.
+#[derive(Default)]
+pub(crate) struct Made {
+    pub color: Vec<[u8; 4]>,
+    /// Where a point is in its texture; empty when no piece has one.
+    pub uv: Vec<[f32; 2]>,
+    pub corners: Vec<[u32; 3]>,
+    /// The piece of each triangle.
+    pub piece: Vec<u16>,
+    pub pieces: Vec<Piece>,
+    pub textures: Vec<Texture>,
+    parts: Vec<PartOf>,
+    rig: Option<Rig>,
+}
+
 pub struct Mesh {
     pub(crate) at: Vec<V3>,
     pub(crate) facing: Vec<[i16; 3]>,
-    pub(crate) color: Vec<[u8; 4]>,
-    /// Where a point is in its texture; empty when no piece has one.
-    pub(crate) uv: Vec<[f32; 2]>,
-    pub(crate) corners: Vec<[u32; 3]>,
-    /// The piece of each triangle.
-    pub(crate) piece: Vec<u16>,
-    pub(crate) pieces: Vec<Piece>,
-    pub(crate) textures: Vec<Texture>,
-    parts: Vec<PartOf>,
+    pub(crate) made: Arc<Made>,
     low: V3,
     high: V3,
-    /// The middle of it, and how far it reaches from there: what a view turns round.
+    /// The room a view in depth gives it, the same whatever it does: its own, and what its clips
+    /// reach.
+    pub(crate) room: (V3, V3),
+    /// The middle of that, and how far it reaches from there: what a view turns round.
     pub(crate) middle: V3,
     pub(crate) reach: f32,
     /// How far it reaches from its upright axis.
     pub(crate) round: f32,
     shadows: OnceLock<Shadows>,
 }
+
+/// A clip that takes a model further than this many times its own reach is not fitted whole.
+const FAR: f32 = 2.5;
 
 /// Turned, scaled and moved: three columns and an offset.
 #[derive(Clone, Copy)]
@@ -169,18 +183,60 @@ fn middle(part: &Solid) -> V3 {
     }
 }
 
+/// A mesh while its parts are put into it.
+#[derive(Default)]
+struct Build {
+    at: Vec<V3>,
+    facing: Vec<[i16; 3]>,
+    made: Made,
+}
+
+impl Build {
+    fn place(&mut self, geometry: &shapes::Geometry, place: &Place, color: [u8; 4], part: u16) {
+        if self.made.pieces.len() > usize::from(u16::MAX) {
+            return;
+        }
+        let from = self.at.len() as u32;
+        let (faces, turned) = place.faces();
+        self.at.extend(geometry.at.iter().map(|p| place.point(*p)));
+        self.facing.extend(geometry.facing.iter().map(|n| pack(faces.point(*n))));
+        self.made.color.resize(self.at.len(), color);
+        self.made.corners.extend(geometry.corners.iter().map(|[a, b, c]| if turned { [from + a, from + c, from + b] } else { [from + a, from + b, from + c] }));
+        self.made.piece.resize(self.made.corners.len(), self.made.pieces.len() as u16);
+        self.made.pieces.push(Piece { part, open: geometry.open, texture: None });
+    }
+
+    /// A read file's triangles, as they are.
+    fn take(&mut self, file: File) {
+        self.at = file.at;
+        self.facing = file.facing;
+        self.made.color = file.color;
+        self.made.uv = file.uv;
+        self.made.corners = file.corners;
+        self.made.textures = file.textures;
+        self.made.rig = file.rig;
+        self.made.piece = Vec::with_capacity(self.made.corners.len());
+        for of in file.pieces {
+            // Pieces of one name are one part.
+            let part = self.made.parts.iter().position(|part| part.name == of.name).unwrap_or_else(|| {
+                self.made.parts.push(PartOf { id: None, name: of.name.clone() });
+                self.made.parts.len() - 1
+            });
+            self.made.piece.resize(of.until, self.made.pieces.len() as u16);
+            self.made.pieces.push(Piece { part: part as u16, open: of.open, texture: of.texture });
+        }
+    }
+}
+
 impl Mesh {
     /// `model`'s parts, and what is in the file it names once that is read.
     pub fn new(model: &Model, file: Option<File>) -> Mesh {
-        let mut mesh = Mesh {
-            at: Vec::new(), facing: Vec::new(), color: Vec::new(), uv: Vec::new(), corners: Vec::new(), piece: Vec::new(), pieces: Vec::new(),
-            textures: Vec::new(), parts: Vec::new(), low: [0.; 3], high: [0.; 3], middle: [0.; 3], reach: 1., round: 1., shadows: OnceLock::new(),
-        };
+        let mut mesh = Build::default();
         if let Some(file) = file {
             mesh.take(file);
         }
         let mut stood = Vec::new();
-        stand(&model.parts, &[Place::HERE], PLAIN, None, &mut stood, &mut mesh.parts);
+        stand(&model.parts, &[Place::HERE], PLAIN, None, &mut stood, &mut mesh.made.parts);
         // How finely a part is cut goes by its size beside the largest, and by how many there are.
         let largest = stood.iter().map(|s| shapes::reach(s.solid)).fold(0f32, f32::max).max(1e-9);
         let drawn: usize = stood.iter().map(|s| s.places.len()).sum();
@@ -194,61 +250,56 @@ impl Mesh {
             }
             made.clear();
         }
-        if !mesh.uv.is_empty() {
-            mesh.uv.resize(mesh.at.len(), [0.; 2]);
+        if !mesh.made.uv.is_empty() {
+            mesh.made.uv.resize(mesh.at.len(), [0.; 2]);
         }
+        let nowhere = ([0.; 3], [0.; 3]);
+        let mut mesh = Mesh { at: mesh.at, facing: mesh.facing, made: Arc::new(mesh.made), low: [0.; 3], high: [0.; 3], room: nowhere, middle: [0.; 3], reach: 1., round: 1., shadows: OnceLock::new() };
         mesh.measure();
         mesh
     }
-
-    fn place(&mut self, geometry: &shapes::Geometry, place: &Place, color: [u8; 4], part: u16) {
-        if self.pieces.len() > usize::from(u16::MAX) {
-            return;
-        }
-        let from = self.at.len() as u32;
-        let (faces, turned) = place.faces();
-        self.at.extend(geometry.at.iter().map(|p| place.point(*p)));
-        self.facing.extend(geometry.facing.iter().map(|n| pack(faces.point(*n))));
-        self.color.resize(self.at.len(), color);
-        self.corners.extend(geometry.corners.iter().map(|[a, b, c]| if turned { [from + a, from + c, from + b] } else { [from + a, from + b, from + c] }));
-        self.piece.resize(self.corners.len(), self.pieces.len() as u16);
-        self.pieces.push(Piece { part, open: geometry.open, texture: None });
-    }
-
-    /// A read file's triangles, as they are.
-    fn take(&mut self, file: File) {
-        self.at = file.at;
-        self.facing = file.facing;
-        self.color = file.color;
-        self.uv = file.uv;
-        self.corners = file.corners;
-        self.textures = file.textures;
-        self.piece = Vec::with_capacity(self.corners.len());
-        for of in file.pieces {
-            // Pieces of one name are one part.
-            let part = self.parts.iter().position(|part| part.name == of.name).unwrap_or_else(|| {
-                self.parts.push(PartOf { id: None, name: of.name.clone() });
-                self.parts.len() - 1
-            });
-            self.piece.resize(of.until, self.pieces.len() as u16);
-            self.pieces.push(Piece { part: part as u16, open: of.open, texture: of.texture });
-        }
-    }
-
     fn measure(&mut self) {
-        let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for p in &self.at {
-            for k in 0..3 {
-                (low[k], high[k]) = (low[k].min(p[k]), high[k].max(p[k]));
-            }
+        let grown = |from: (V3, V3), at: &[V3]| at.iter().fold(from, |(low, high), p| (std::array::from_fn(|k| low[k].min(p[k])), std::array::from_fn(|k| high[k].max(p[k]))));
+        let none = ([f32::MAX; 3], [f32::MIN; 3]);
+        (self.low, self.high) = if self.at.is_empty() { ([0.; 3], [0.; 3]) } else { grown(none, &self.at) };
+        let far = |at: &[V3], middle: V3| at.iter().map(|p| { let by = sub(*p, middle); dot(by, by) }).fold(0f32, f32::max).sqrt();
+        let round = |at: &[V3], middle: V3| at.iter().map(|p| (p[0] - middle[0]).hypot(p[2] - middle[2])).fold(0f32, f32::max);
+        self.room = (self.low, self.high);
+        let middle = mul(add(self.low, self.high), 0.5);
+        let reach = far(&self.at, middle);
+        let clips: Vec<Vec<V3>> = self.made.rig.iter().flat_map(|rig| (0..rig.clips.len()).map(|clip| rig.sampled(clip))).filter(|at| far(at, middle) <= reach * FAR).collect();
+        for at in &clips {
+            self.room = grown(self.room, at);
         }
-        if self.at.is_empty() {
-            (low, high) = ([0.; 3], [0.; 3]);
+        self.middle = mul(add(self.room.0, self.room.1), 0.5);
+        let most = |of: &dyn Fn(&[V3], V3) -> f32| clips.iter().map(|at| of(at, self.middle)).fold(of(&self.at, self.middle), f32::max);
+        self.reach = most(&far).max(1e-6);
+        self.round = most(&round).max(self.reach * 1e-3);
+    }
+
+    /// The movements its file has.
+    pub fn clips(&self) -> &[Clip] {
+        self.made.rig.as_ref().map_or(&[], |rig| &rig.clips)
+    }
+
+    /// It as `model` has it seen: at a time, in seconds, of the clip that names, which begins
+    /// again at its end. As it is when the file has no such clip.
+    pub fn seen(self, model: &Model, at: f32) -> Mesh {
+        let Some(clip) = model.clip.as_ref().and_then(|name| self.clips().iter().position(|clip| clip.name == *name)) else { return self };
+        let long = self.clips()[clip].length;
+        self.posed(clip, if at > long && long > 0. { at % long } else { at })
+    }
+
+    /// It as it is at a time, in seconds, of one of its clips. Cheap beside reading it: all but
+    /// its corners' places is shared with this one.
+    pub fn posed(&self, clip: usize, at: f32) -> Mesh {
+        let (mut places, mut facing) = (self.at.clone(), self.facing.clone());
+        if let Some(rig) = self.made.rig.as_ref().filter(|rig| clip < rig.clips.len()) {
+            let (at, faces) = rig.corners(Some(clip), at);
+            places[..at.len()].copy_from_slice(&at);
+            facing[..faces.len()].copy_from_slice(&faces);
         }
-        (self.low, self.high) = (low, high);
-        self.middle = mul(add(low, high), 0.5);
-        self.reach = self.at.iter().map(|p| { let by = sub(*p, self.middle); dot(by, by) }).fold(0f32, f32::max).sqrt().max(1e-6);
-        self.round = self.at.iter().map(|p| (p[0] - self.middle[0]).hypot(p[2] - self.middle[2])).fold(0f32, f32::max).max(self.reach * 1e-3);
+        Mesh { at: places, facing, made: self.made.clone(), low: self.low, high: self.high, room: self.room, middle: self.middle, reach: self.reach, round: self.round, shadows: OnceLock::new() }
     }
 
     /// Its lowest and highest corner, in the model's own units.
@@ -262,20 +313,20 @@ impl Mesh {
     }
 
     pub fn faces(&self) -> usize {
-        self.corners.len()
+        self.made.corners.len()
     }
 
     pub fn part(&self, part: u16) -> Option<&PartOf> {
-        self.parts.get(usize::from(part))
+        self.made.parts.get(usize::from(part))
     }
 
     pub fn parts(&self) -> &[PartOf] {
-        &self.parts
+        &self.made.parts
     }
 
     /// What it holds in memory, its shadows with it once it was drawn.
     pub fn bytes(&self) -> usize {
-        self.at.len() * 22 + self.uv.len() * 8 + self.corners.len() * 14 + self.textures.iter().map(Texture::bytes).sum::<usize>() + self.shadows.get().map_or(0, Shadows::bytes)
+        self.at.len() * 22 + self.made.uv.len() * 8 + self.made.corners.len() * 14 + self.made.textures.iter().map(Texture::bytes).sum::<usize>() + self.made.rig.as_ref().map_or(0, Rig::bytes) + self.shadows.get().map_or(0, Shadows::bytes)
     }
 
     pub(crate) fn shadows(&self) -> &Shadows {
@@ -300,24 +351,24 @@ mod tests {
     fn parts_stand_turn_and_repeat_where_they_say() {
         let chair = mesh(json!([{"shape": "box", "id": "seat", "size": [40, 4, 40], "at": [0, 45, 0]}, {"shape": "box", "size": [4, 45, 4], "at": [16, 0, 16], "mirror": "xz"}]));
         assert_eq!(chair.bounds(), ([-20., 0., -20.], [20., 49., 20.]));
-        assert_eq!((chair.pieces.len(), chair.parts().len()), (5, 2));
+        assert_eq!((chair.made.pieces.len(), chair.parts().len()), (5, 2));
         // Turned a quarter about its own middle, a tall box lies down round the same middle.
         close(mesh(json!([{"shape": "box", "size": [2, 10, 2], "turn": [0, 0, 90]}])).bounds().0, [-5., 4., -1.]);
         // A group turns about its own place: what it holds swings round.
         let swung = mesh(json!([{"shape": "group", "turn": [0, 90, 0], "parts": [{"shape": "box", "size": [2, 2, 2], "at": [10, 0, 0]}]}]));
         close(swung.bounds().0, [-1., 0., -11.]);
         let six = mesh(json!([{"shape": "sphere", "size": [2, 2, 2], "at": [10, 0, 0], "around": 6}]));
-        assert_eq!(six.pieces.len(), 6);
+        assert_eq!(six.made.pieces.len(), 6);
         // A lathe with no points on the axis is open; a name in a group is the group's.
         let cup = mesh(json!([{"shape": "group", "id": "cup", "parts": [{"shape": "lathe", "points": [[3, 0], [4, 9]]}]}]));
-        assert!(cup.pieces[0].open);
+        assert!(cup.made.pieces[0].open);
         assert_eq!(cup.part(0).unwrap().id.as_deref(), Some("cup"));
     }
 
     #[test]
     fn a_mirrored_part_is_not_inside_out() {
         let two = mesh(json!([{"shape": "extrude", "depth": 2, "points": [[1, 0], [5, 0], [1, 3]], "mirror": "x"}]));
-        let room = |piece: u16| two.corners.iter().zip(&two.piece).filter(|(_, p)| **p == piece).map(|(c, _)| { let [a, b, c] = c.map(|i| two.at[i as usize]); dot(a, cross(b, c)) / 6. }).sum::<f32>();
+        let room = |piece: u16| two.made.corners.iter().zip(&two.made.piece).filter(|(_, p)| **p == piece).map(|(c, _)| { let [a, b, c] = c.map(|i| two.at[i as usize]); dot(a, cross(b, c)) / 6. }).sum::<f32>();
         assert!((room(0) - 12.).abs() < 1e-3 && (room(1) - 12.).abs() < 1e-3);
     }
 }

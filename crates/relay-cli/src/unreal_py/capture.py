@@ -64,6 +64,14 @@ def differing(reference, shot, tolerance=24):
     return round(hits / float(len(shot)), 4)
 
 
+def hide(comp, actors):
+    """What the capture leaves out, by its own functions: UE 5.9 refuses `hidden_actors` from a
+    script ("cannot be edited on templates"), on a capture that stands in the level too."""
+    comp.clear_hidden_components()
+    for actor in actors:
+        comp.hide_actor_components(actor, True)
+
+
 def capture(shots, hidden, subjects):
     cam = spawn_helper(unreal.SceneCapture2D, unreal.Vector(0, 0, 0), unreal.Rotator())
     files = []
@@ -73,7 +81,7 @@ def capture(shots, hidden, subjects):
         # Isolation hides the actors around the subject. The show-only primitive list was the
         # first approach and crashed the editor in real use; hidden actors are plain data.
         if hidden:
-            comp.set_editor_property("hidden_actors", hidden)
+            hide(comp, hidden)
         for name, eye, rot in shots:
             cam.set_actor_location_and_rotation(unreal.Vector(*eye), rot, False, True)
             comp.capture_scene()  # a material asks for its shaders when it is first drawn
@@ -85,12 +93,12 @@ def capture(shots, hidden, subjects):
                     problem = "coverage needs actors to compare against a capture without them"
                 else:
                     try:
-                        comp.set_editor_property("hidden_actors", list(hidden) + list(subjects))
+                        hide(comp, list(hidden) + list(subjects))
                         settled_capture(comp)
                         reference = samples(rt)
                     except Exception as e:
                         problem = "background capture failed: %s" % e
-                    comp.set_editor_property("hidden_actors", list(hidden))
+                    hide(comp, hidden)
             settled_capture(comp)
             file_name = "%s_%s.png" % (ARGS.get("prefix", "shot"), name)
             unreal.RenderingLibrary.export_render_target(world, rt, out_dir, file_name)

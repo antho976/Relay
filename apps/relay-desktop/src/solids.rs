@@ -6,6 +6,10 @@
 //! one stretched in its place until the next is there. One out of view holds no picture. Nothing
 //! here is kept by the design: the person turns a model to look at it, and it is as it was when
 //! the page is opened again.
+//!
+//! One whose file has movements (clips) stands as the design says, at the start of a clip or as
+//! it was made, until the person plays it: then it is drawn at each step of a thirtieth of a
+//! second, over and over, for as long as it is in view. A step it has no time for is left out.
 
 use gpui::{Bounds, Pixels, RenderImage, Window, point, px, size};
 use relay_bus::design::model::Model;
@@ -14,6 +18,7 @@ use relay_solid::{Camera, Mesh, Pane, PartOf, Shot, Sight, panes};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Up to this many pixels a model is drawn whole, so moving the page draws nothing again; over
 /// it, what is in view and this share of its sides more.
@@ -21,6 +26,30 @@ const WHOLE: f32 = 1_500_000.;
 const ROUND: f32 = 0.25;
 /// How far a drag over this many pixels turns a model: half round.
 const HALF_TURN: f32 = 320.;
+/// How many times a second one that plays is drawn at most.
+const STEPS: f32 = 30.;
+
+/// A clip by its name, and the step it is seen at.
+type Pose = Option<(String, u32)>;
+
+/// What the person plays of a model: the clip, where in it, and since when it runs from there.
+#[derive(Clone)]
+struct Play {
+    clip: String,
+    at: f32,
+    since: Option<Instant>,
+}
+
+/// What a model's play bar says.
+pub struct Playing {
+    /// Its clips, as the file names them.
+    pub clips: Vec<String>,
+    pub clip: usize,
+    /// Seconds.
+    pub at: f32,
+    pub length: f32,
+    pub runs: bool,
+}
 
 #[derive(Default)]
 struct Held {
@@ -31,11 +60,29 @@ struct Held {
     missing: bool,
     /// The side the person turned it to; as the design has it until then.
     own: Option<Sight>,
-    drawn: Option<(Shot, Arc<RenderImage>)>,
-    wants: Option<Shot>,
+    play: Option<Play>,
+    /// The mesh as the last picture posed it.
+    posed: Option<(Pose, Arc<Mesh>)>,
+    drawn: Option<(Shot, Pose, Arc<RenderImage>)>,
+    wants: Option<(Shot, Pose)>,
     busy: bool,
     /// The last frame painted it in.
     frame: u64,
+}
+
+impl Held {
+    /// The clip it is in and the second of it: what the person plays, else what the design says.
+    fn now(&self, model: &Model) -> Option<(String, f32)> {
+        let Some(play) = &self.play else { return model.clip.clone().map(|clip| (clip, 0.)) };
+        let length = self.mesh.as_ref().and_then(|mesh| mesh.clips().iter().find(|clip| clip.name == play.clip)).map_or(0., |clip| clip.length);
+        let at = play.at + play.since.map_or(0., |since| since.elapsed().as_secs_f32());
+        Some((play.clip.clone(), if at > length { if length > 0. { at % length } else { 0. } } else { at }))
+    }
+
+    /// The flat views show it standing, with its sizes.
+    fn pose(&self, model: &Model, sight: Sight) -> Pose {
+        self.now(model).filter(|_| matches!(sight, Sight::Solid(_))).map(|(clip, at)| (clip, (at * STEPS) as u32))
+    }
 }
 
 /// A picture to make: what it needs is copied, so it is made on any thread.
@@ -44,11 +91,15 @@ pub struct Job {
     of: Model,
     mesh: Option<Arc<Mesh>>,
     shot: Shot,
+    pose: Pose,
+    /// It in that pose, when the last picture had the same.
+    posed: Option<Arc<Mesh>>,
 }
 
 /// A picture made.
 pub struct Made {
     mesh: Arc<Mesh>,
+    posed: Arc<Mesh>,
     missing: bool,
     image: Arc<RenderImage>,
 }
@@ -62,9 +113,13 @@ impl Job {
             missing = self.of.src.is_some() && file.is_none();
             Arc::new(Mesh::new(&self.of, file))
         });
-        let drawn = relay_solid::draw(&mesh, &self.shot);
+        let posed = self.posed.clone().unwrap_or_else(|| {
+            let clip = self.pose.as_ref().and_then(|(name, step)| Some((mesh.clips().iter().position(|clip| clip.name == *name)?, *step)));
+            clip.map_or_else(|| mesh.clone(), |(clip, step)| Arc::new(mesh.posed(clip, step as f32 / STEPS)))
+        });
+        let drawn = relay_solid::draw(&posed, &self.shot);
         let pixels = image::RgbaImage::from_raw(drawn.width, drawn.height, drawn.pixels).unwrap_or_default();
-        Made { mesh, missing, image: Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])) }
+        Made { mesh, posed, missing, image: Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])) }
     }
 }
 
@@ -80,6 +135,22 @@ pub struct Solids {
 /// What a part is called: its id, else what it is.
 fn name(part: &PartOf) -> &str {
     part.id.as_deref().unwrap_or(&part.name)
+}
+
+/// Clips as a person reads them: `A_Crab_Walk` beside `A_Crab_Idle` is "Walk", and `Rig|Run_Fast`
+/// is "Run Fast".
+pub fn said(clips: &[String]) -> Vec<String> {
+    let mut words: Vec<Vec<&str>> = clips.iter().map(|clip| clip.split(['_', '|', ' ', ':']).filter(|word| !word.is_empty()).collect()).collect();
+    // What they all begin with says nothing of one of them; a lone clip loses only its kind.
+    let kinds = ["A", "AS", "AM", "Anim"];
+    while words.iter().all(|of| of.len() > 1 && of[0] == words[0][0]) && (words.len() > 1 || kinds.contains(&words[0][0])) {
+        words.iter_mut().for_each(|of| { of.remove(0); });
+    }
+    words.iter().zip(clips).map(|(of, clip)| {
+        let said = of.join(" ");
+        let mut letters = said.chars();
+        letters.next().map_or_else(|| clip.clone(), |first| first.to_uppercase().chain(letters).collect())
+    }).collect()
 }
 
 /// Where a model is seen from at first.
@@ -109,7 +180,7 @@ impl Solids {
         let held = self.held.entry(id.to_string()).or_default();
         held.frame = self.frame;
         if held.of.parts != model.parts || held.of.src != model.src {
-            (held.of, held.mesh, held.missing) = (stuff(model), None, false);
+            (held.of, held.mesh, held.posed, held.missing) = (stuff(model), None, None, false);
             held.wants = None;
         }
         let sight = held.own.unwrap_or_else(|| first(model));
@@ -122,12 +193,13 @@ impl Solids {
             return Ok(Vec::new());
         }
         let lit = picked.and_then(|part| held.mesh.as_ref()?.parts().iter().position(|of| name(of) == part)).map(|part| (part as u16, accent));
+        let pose = held.pose(model, sight);
         let alike = |shot: &Shot| shot.size == whole && shot.sight == sight && shot.lit == lit;
         let holds = |shot: &Shot| {
             let [x, y, w, h] = shot.part.map(|n| n as f32);
             (0..2).all(|k| from[k].max(0.) + 1. >= [x, y][k] && until[k].min(whole[k]) - 1. <= [x + w, y + h][k])
         };
-        if !held.wants.as_ref().is_some_and(|shot| alike(shot) && holds(shot)) {
+        if !held.wants.as_ref().is_some_and(|(shot, of)| alike(shot) && holds(shot) && *of == pose) {
             let part = if whole[0] * whole[1] <= WHOLE {
                 [0, 0, whole[0] as u32, whole[1] as u32]
             } else {
@@ -139,9 +211,9 @@ impl Solids {
                 let ((x, w), (y, h)) = (edge(0), edge(1));
                 [x, y, w, h]
             };
-            held.wants = Some(Shot { size: whole, part, sight, lit, bgra: true });
+            held.wants = Some((Shot { size: whole, part, sight, lit, bgra: true }, pose));
         }
-        if let Some((shot, image)) = &held.drawn {
+        if let Some((shot, _, image)) = &held.drawn {
             // Where the picture held goes now: in its place when it is of this size, stretched
             // to it while the next is made.
             let by = [f32::from(bounds.size.width) / shot.size[0], f32::from(bounds.size.height) / shot.size[1]];
@@ -173,18 +245,64 @@ impl Solids {
         self.held.retain(|id, held| {
             if held.frame != frame {
                 held.wants = None;
-                gone.extend(held.drawn.take().map(|(_, image)| image));
+                gone.extend(held.drawn.take().map(|(.., image)| image));
             }
             held.frame == frame || scene.node(id).is_some_and(|node| node.model.is_some())
         });
         self.gone.extend(gone);
         let mut jobs = Vec::new();
         for (id, held) in &mut self.held {
-            let Some(shot) = held.wants.filter(|shot| !held.busy && held.drawn.as_ref().is_none_or(|(had, _)| had != shot || held.mesh.is_none())) else { continue };
+            let Some((shot, pose)) = held.wants.clone().filter(|(shot, pose)| !held.busy && held.drawn.as_ref().is_none_or(|(had, of, _)| had != shot || of != pose || held.mesh.is_none())) else { continue };
             held.busy = true;
-            jobs.push(Job { id: id.clone(), of: held.of.clone(), mesh: held.mesh.clone(), shot });
+            let posed = held.posed.as_ref().filter(|(of, _)| *of == pose).map(|(_, mesh)| mesh.clone());
+            jobs.push(Job { id: id.clone(), of: held.of.clone(), mesh: held.mesh.clone(), shot, pose, posed });
         }
         jobs
+    }
+
+    /// How long until one that plays is to be drawn again: one being drawn says so when it is.
+    pub fn next(&self) -> Option<Duration> {
+        let runs = self.held.values().filter(|held| held.frame == self.frame && !held.busy && matches!(&held.wants, Some((_, Some(_)))));
+        runs.filter_map(|held| held.play.as_ref().filter(|play| play.since.is_some())).map(|play| {
+            let steps = (play.at + play.since.map_or(0., |since| since.elapsed().as_secs_f32())) * STEPS;
+            Duration::from_secs_f32((1.02 - steps.fract()) / STEPS)
+        }).min()
+    }
+
+    /// What the play bar of a model says; `None` when its file has no clips, or was not read yet.
+    pub fn playing(&self, id: &str, model: &Model) -> Option<Playing> {
+        let held = self.held.get(id)?;
+        let clips = held.mesh.as_ref().map(|mesh| mesh.clips()).filter(|clips| !clips.is_empty())?;
+        let (name, at) = held.now(model).unwrap_or_default();
+        let found = clips.iter().position(|clip| clip.name == name);
+        let clip = found.unwrap_or(0);
+        Some(Playing {
+            clips: clips.iter().map(|clip| clip.name.clone()).collect(),
+            clip,
+            at: found.map_or(0., |_| at),
+            length: clips[clip].length,
+            runs: found.is_some() && held.play.as_ref().is_some_and(|play| play.since.is_some()),
+        })
+    }
+
+    /// Plays a model's clip from where it is, or holds it there; `clip` begins another.
+    pub fn play(&mut self, id: &str, model: &Model, clip: Option<usize>, runs: bool) {
+        let Some(now) = self.playing(id, model) else { return };
+        let (at, clip) = clip.map_or((now.at, now.clip), |clip| (0., clip));
+        // One held at its end begins again.
+        let at = if runs && at >= now.length { 0. } else { at };
+        if let (Some(held), Some(name)) = (self.held.get_mut(id), now.clips.get(clip)) {
+            held.play = Some(Play { clip: name.clone(), at, since: runs.then(Instant::now) });
+        }
+    }
+
+    /// Holds a model at a share, from 0 to 1, of its clip.
+    pub fn scrub(&mut self, id: &str, model: &Model, share: f32) {
+        self.play(id, model, None, false);
+        let Some(now) = self.playing(id, model) else { return };
+        if let Some(play) = self.held.get_mut(id).and_then(|held| held.play.as_mut()) {
+            play.at = now.length * share.clamp(0., 1.);
+        }
     }
 
     /// A picture is made. One of a model that changed since is shown until the next is there.
@@ -192,18 +310,18 @@ impl Solids {
         let Some(held) = self.held.get_mut(&job.id) else { return self.gone.push(made.image) };
         held.busy = false;
         if held.of == job.of {
-            (held.mesh, held.missing) = (Some(made.mesh), made.missing);
+            (held.mesh, held.posed, held.missing) = (Some(made.mesh), Some((job.pose.clone(), made.posed)), made.missing);
         }
         // It went out of view meanwhile.
         if held.wants.is_none() && held.frame != self.frame {
             return self.gone.push(made.image);
         }
-        self.gone.extend(held.drawn.replace((job.shot, made.image)).map(|(_, old)| old));
+        self.gone.extend(held.drawn.replace((job.shot, job.pose, made.image)).map(|(.., old)| old));
     }
 
     /// Another page is shown: what was held of this one is let go.
     pub fn clear(&mut self) {
-        self.gone.extend(self.held.drain().filter_map(|(_, held)| held.drawn.map(|(_, image)| image)));
+        self.gone.extend(self.held.drain().filter_map(|(_, held)| held.drawn.map(|(.., image)| image)));
     }
 
     /// Whether the page has a model that was drawn.
@@ -243,9 +361,13 @@ impl Solids {
     /// now says, not as the person left it.
     pub fn renewed(&mut self, was: &Scene, now: &Scene) {
         let seen = |scene: &Scene, id: &str| scene.node(id).and_then(|node| node.model.as_deref()).map(|model| (model.view, model.turn, model.tilt));
+        let clip = |scene: &Scene, id: &str| scene.node(id).and_then(|node| node.model.as_deref()).and_then(|model| model.clip.clone());
         for (id, held) in &mut self.held {
             if seen(was, id) != seen(now, id) {
                 held.own = None;
+            }
+            if clip(was, id) != clip(now, id) {
+                held.play = None;
             }
         }
     }
@@ -253,7 +375,9 @@ impl Solids {
     /// The part at a point of a model's frame, each from 0 to 1 across it.
     pub fn part(&self, id: &str, model: &Model, size: [f32; 2], at: [f32; 2]) -> Option<String> {
         // A model of one part is that part.
-        let mesh = self.held.get(id)?.mesh.as_ref().filter(|mesh| mesh.parts().len() > 1)?;
+        let held = self.held.get(id)?;
+        // As it was last drawn: a leg is picked where it is seen.
+        let mesh = held.posed.as_ref().map(|(_, mesh)| mesh).or(held.mesh.as_ref()).filter(|mesh| mesh.parts().len() > 1)?;
         let part = relay_solid::pick(mesh, size, self.sight(id, model), at[0] * size[0], at[1] * size[1])?;
         mesh.part(part).map(|of| name(of).to_string())
     }
@@ -302,7 +426,7 @@ mod tests {
         let paint = |solids: &mut Solids| {
             solids.frame += 1;
             let held = solids.held.entry("m".into()).or_default();
-            (held.frame, held.of, held.wants, held.own) = (solids.frame, stuff(model(&page)), Some(shot), Some(Sight::Front));
+            (held.frame, held.of, held.wants, held.own) = (solids.frame, stuff(model(&page)), Some((shot, None)), Some(Sight::Front));
             solids.end(&page)
         };
         let job = paint(&mut solids).pop().unwrap();
@@ -320,7 +444,64 @@ mod tests {
         assert_eq!(paint(&mut solids).len(), 1);
         assert!(solids.held["m"].mesh.is_some());
         // A file that is not there says so.
-        let lost = Job { id: "m".into(), of: Model { src: Some("0123456789abcdef.glb".into()), ..Model::default() }, mesh: None, shot };
+        let lost = Job { id: "m".into(), of: Model { src: Some("0123456789abcdef.glb".into()), ..Model::default() }, mesh: None, shot, pose: None, posed: None };
         assert!(lost.make(Path::new("none")).missing);
+    }
+
+    #[test]
+    fn a_model_with_clips_is_played_held_and_stopped() {
+        let dir = std::env::temp_dir().join(format!("relay-solids-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("0123456789abcdef.glb"), include_bytes!("../../../crates/relay-solid/tests/lid.glb")).unwrap();
+        let page = scene(json!({"src": "0123456789abcdef.glb"}));
+        let of = model(&page);
+        let mut solids = Solids { assets: dir.clone(), ..Solids::default() };
+        let paint = |solids: &mut Solids| {
+            solids.frame += 1;
+            let held = solids.held.entry("m".into()).or_default();
+            let shot = Shot { size: [60., 60.], part: [0, 0, 60, 60], sight: first(of), lit: None, bgra: true };
+            (held.frame, held.of, held.wants) = (solids.frame, stuff(of), Some((shot, held.pose(of, shot.sight))));
+            let jobs = solids.end(&page);
+            let drew = jobs.iter().map(|job| job.pose.clone()).next();
+            for job in jobs {
+                assert_eq!(solids.next(), None, "it says so itself when it is drawn");
+                let made = job.make(&dir);
+                solids.made(job, made);
+            }
+            drew
+        };
+        assert!(solids.playing("m", of).is_none(), "not read yet");
+        assert_eq!(paint(&mut solids), Some(None), "as it was made");
+        let bar = solids.playing("m", of).unwrap();
+        assert_eq!((bar.clips.join(" "), bar.at, bar.length, bar.runs), ("Open Shut".into(), 0., 2., false));
+        assert_eq!((paint(&mut solids), solids.next()), (None, None), "still: nothing is drawn and nothing waits");
+        solids.play("m", of, Some(1), true);
+        let now = paint(&mut solids).unwrap().unwrap();
+        assert_eq!(now.0, "Shut");
+        assert!(solids.next().is_some_and(|wait| wait < Duration::from_millis(40)));
+        // Two and a half times round a clip of a second.
+        solids.held.get_mut("m").unwrap().play.as_mut().unwrap().at = 2.5;
+        let at = solids.playing("m", of).unwrap().at;
+        assert!((0.5..0.9).contains(&at), "{at}");
+        solids.scrub("m", of, 0.5);
+        assert_eq!(paint(&mut solids), Some(Some(("Shut".into(), 15))));
+        assert_eq!((solids.next(), solids.playing("m", of).unwrap().at), (None, 0.5));
+        // Turned while it is held, the pose is kept; flat, it stands.
+        assert!(solids.held["m"].posed.as_ref().is_some_and(|(pose, _)| *pose == Some(("Shut".into(), 15))));
+        assert_eq!(solids.held["m"].pose(of, Sight::Flat), None);
+        // The design names a clip: that one, at its start.
+        let named = scene(json!({"src": "0123456789abcdef.glb", "clip": "Open"}));
+        solids.renewed(&page, &named);
+        let bar = solids.playing("m", model(&named)).unwrap();
+        assert_eq!((bar.clip, bar.at, bar.runs), (0, 0., false));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn clips_are_named_without_what_they_share() {
+        let said = |names: &[&str]| said(&names.iter().map(|name| name.to_string()).collect::<Vec<_>>()).join(", ");
+        assert_eq!(said(&["A_Crab_Idle", "A_Crab_Walk_Fast", "A_Crab_walk"]), "Idle, Walk Fast, Walk");
+        assert_eq!(said(&["Rig|Run", "Rig|Run_Back"]), "Run, Run Back");
+        assert_eq!((said(&["A_Crab_Idle"]), said(&["open"]), said(&["_"])), ("Crab Idle".into(), "Open".into(), "_".into()));
     }
 }

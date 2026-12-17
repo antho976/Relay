@@ -11,7 +11,7 @@ plugin key on the project's row in the sidebar. Relay suggests it for any projec
 | --- | --- | --- |
 | 16 Unreal skills | `.claude/skills/unreal-*/` and `.agents/skills/unreal-*/` in the project root and in every agent worktree (git-excluded), plus the provider homes for Codex | The moment you switch the plugin on, including for agents already running |
 | Working rules (`instructions.md`) | The agent's session brief, injected into its system prompt | Every start, wake and resume |
-| `unreal` MCP server (15 tools) | `.relay/relay.mcp.json` for Claude Code, `--config mcp_servers.unreal.*` for Codex | Every start, wake and resume |
+| `unreal` MCP server (16 tools) | `.relay/relay.mcp.json` for Claude Code, `--config mcp_servers.unreal.*` for Codex | Every start, wake and resume |
 
 **Where agents work.** A new agent starts in the project's main checkout, because binary assets can't be merged. With
 `"worktree": "new"` in `session.create` it gets a checkout of its own, and an off-screen editor for it. One agent drives an

@@ -452,7 +452,11 @@ result!(#[schemars(rename = "DesignStoredModel")] StoredModel {
     pub size: [f64; 3],
     /// Its meshes' names, the first 40.
     pub parts: Vec<String>,
+    /// The movements it has, which the person plays: a walk, a lid that opens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<StoredClip>,
 });
+result!(#[schemars(rename = "DesignStoredClip")] StoredClip { pub name: String, pub seconds: f64 });
 result!(#[schemars(rename = "DesignAssetAddOut")] AssetAddOut {
     /// What an image node's `src`, or a frame's `model.src` for a 3D file, names.
     pub src: String,

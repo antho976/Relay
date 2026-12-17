@@ -40,6 +40,8 @@ pub struct Shot<'a> {
     pub assets: &'a Path,
     /// Each mover as it is at the time pictured (`motion::Clocks::poses`); `None` at rest.
     pub poses: Option<&'a HashMap<String, Pose>>,
+    /// That time, which a model in one of its clips is seen at.
+    pub at_ms: Option<f64>,
 }
 
 pub struct Drawn {
@@ -658,7 +660,7 @@ impl Painter<'_> {
                 self.fill(&frame, &solid(grey), t, clip);
             }
         }
-        let mesh = relay_solid::Mesh::new(model, file.flatten());
+        let mesh = relay_solid::Mesh::new(model, file.flatten()).seen(model, (self.shot.at_ms.unwrap_or(0.) / 1e3) as f32);
         // Straight, only what the picture shows of it is drawn; turned, all of it, up to a side.
         let straight = t.kx == 0. && t.ky == 0. && t.sx > 0. && t.sy > 0.;
         let scale = if straight { t.sx } else { self.scale().min(2048. / (r.w.max(r.h) as f32).max(1.)) };

@@ -33593,6 +33593,13 @@
             "null"
           ],
           "format": "double"
+        },
+        "clip": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Which of the file's movements it is seen in until the person plays another: one of the\n`clips` design.asset.add told. Still, it is that one's beginning; left out, it stands."
         }
       },
       "description": "A 3D object a frame shows: `{\"parts\": [{\"shape\": \"box\", \"size\": [40, 4, 40]}]}`."
@@ -36173,12 +36180,35 @@
             "type": "string"
           },
           "description": "Its meshes' names, the first 40."
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DesignStoredClip"
+          },
+          "description": "The movements it has, which the person plays: a walk, a lid that opens."
         }
       },
       "required": [
         "triangles",
         "size",
         "parts"
+      ]
+    },
+    "DesignStoredClip": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "name",
+        "seconds"
       ]
     },
     "DesignAssetGetIn": {

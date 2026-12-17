@@ -20,6 +20,9 @@ const FALLBACK_PROTOCOL: &str = "2025-06-18";
 const SUPPORTED_PROTOCOLS: &[&str] = &["2026-07-28", "2025-11-25", FALLBACK_PROTOCOL];
 /// Images one plugin call may return; each is a full PNG in the agent's context.
 const MAX_IMAGES: usize = 16;
+/// And how many bytes of them: as base64 a third more, inside the 16 MB of one answer past which
+/// Claude Code closes the server and the session loses the answer.
+const MAX_IMAGES_BYTES: usize = 9 << 20;
 
 /// The protocol revision to answer an `initialize` with: the client's, when this side speaks it.
 fn protocol(message: &Value) -> &'static str {
@@ -307,25 +310,46 @@ fn short(value: &Value) -> String {
 }
 
 /// A plugin call's result as MCP content. `_images` (label and picture path) become image
-/// content of the type their bytes are, up to [`MAX_IMAGES`]; `_cleanup` names a folder of them
+/// content of the type their bytes are, up to [`MAX_IMAGES`] and [`MAX_IMAGES_BYTES`]; `_cleanup` names a folder of them
 /// to delete once they are read.
 pub(crate) fn tool_result(mut value: Value, is_error: bool) -> Value {
     let images = value.as_object_mut().and_then(|o| o.remove("_images")).and_then(|v| v.as_array().cloned()).unwrap_or_default();
     let cleanup = value.as_object_mut().and_then(|o| o.remove("_cleanup"));
     let mut content = Vec::new();
     let mut shown = Vec::new();
-    for image in images.iter().take(MAX_IMAGES) {
-        let Some(path) = image["path"].as_str() else { continue };
-        let Ok(bytes) = std::fs::read(path) else { continue };
-        let Some(media_type) = preview_type(&bytes, Path::new(path)) else { continue };
+    let mut left_out = Vec::new();
+    let mut pictures: Vec<(&Value, Vec<u8>, &'static str)> = images.iter().take(MAX_IMAGES).filter_map(|image| {
+        let path = image["path"].as_str()?;
+        let bytes = std::fs::read(path).ok()?;
+        let media_type = preview_type(&bytes, Path::new(path))?;
+        Some((image, bytes, media_type))
+    }).collect();
+    if pictures.iter().map(|(_, bytes, _)| bytes.len()).sum::<usize>() > MAX_IMAGES_BYTES {
+        for (_, bytes, media_type) in &mut pictures {
+            if let Some(smaller) = (*media_type == "image/png" && bytes.len() > 256 * 1024).then(|| as_jpeg(bytes)).flatten() {
+                (*bytes, *media_type) = (smaller, "image/jpeg");
+            }
+        }
+    }
+    let mut total = 0;
+    for (image, bytes, media_type) in pictures {
+        if total + bytes.len() > MAX_IMAGES_BYTES {
+            left_out.push(json!({"label": image["label"], "file": image["path"]}));
+            continue;
+        }
+        total += bytes.len();
         content.push(json!({"type":"text","text":format!("Image: {}", image["label"].as_str().unwrap_or(""))}));
         content.push(image_content(&bytes, media_type));
         shown.push(image["label"].clone());
     }
     if !images.is_empty() {
         value["images"] = json!({"shown": shown, "requested": images.len(), "limit": MAX_IMAGES});
+        if !left_out.is_empty() {
+            value["images"]["too_big_to_show"] = json!(left_out);
+        }
     }
-    if let Some(dir) = cleanup.as_ref().and_then(Value::as_str).filter(|dir| relay_scratch(Path::new(dir))) {
+    // A picture left out is there to be opened, so its folder stays.
+    if let Some(dir) = cleanup.as_ref().and_then(Value::as_str).filter(|dir| left_out.is_empty() && relay_scratch(Path::new(dir))) {
         let _ = std::fs::remove_dir_all(dir);
     }
     // `_text` is a whole answer that reads better as it is than inside JSON.
@@ -340,6 +364,14 @@ pub(crate) fn tool_result(mut value: Value, is_error: bool) -> Value {
         result["structuredContent"] = value;
     }
     result
+}
+
+/// A PNG as a JPEG, when that is smaller: a frame of a game is, by five to ten times.
+fn as_jpeg(png: &[u8]) -> Option<Vec<u8>> {
+    let picture = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.into_rgb8();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90).encode_image(&picture).ok()?;
+    (jpeg.len() < png.len()).then_some(jpeg)
 }
 
 /// A plugin preview's media type, from its bytes (a capture may be a JPEG, whatever its name);
@@ -359,19 +391,16 @@ fn preview_type(bytes: &[u8], path: &Path) -> Option<&'static str> {
 }
 
 /// Whether `dir` is a folder a plugin made for one call's images, so `_cleanup` may delete it: a
-/// Blender render folder directly in the temp dir, or an Unreal capture folder
-/// (`Saved/Relay/Captures/<uuid>`), named as Relay names them and not a symlink. Anything else
-/// is left alone, whatever a result says: a folder named there by mistake, or by a script, is
-/// not deleted outside every sandbox.
+/// Blender render folder directly in the temp dir, named as Relay names them and not a symlink.
+/// Anything else is left alone, whatever a result says: a folder named there by mistake, or by a
+/// script, is not deleted outside every sandbox.
 fn relay_scratch(dir: &Path) -> bool {
     use std::path::Component;
     let plain = dir.is_absolute() && dir.components().all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
     let real_dir = std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir());
     let (Some(name), Some(parent)) = (dir.file_name().and_then(|n| n.to_str()), dir.parent()) else { return false };
-    let named = |prefix: &str| name.strip_prefix(prefix).is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
-    let render = named(crate::blender::RENDER_PREFIX) && parent == std::env::temp_dir();
-    let capture = named("") && parent.ends_with("Saved/Relay/Captures");
-    plain && real_dir && (render || capture)
+    let named = name.strip_prefix(crate::blender::RENDER_PREFIX).is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
+    plain && real_dir && named && parent == std::env::temp_dir()
 }
 
 fn stdin_lines() -> mpsc::UnboundedReceiver<std::io::Result<String>> {
@@ -486,25 +515,30 @@ pub(crate) fn plugin_gate(tool: &str, file: Option<&Path>, writes: &[&Path]) -> 
     }
 }
 
-/// The folders this session may write to, as the guardrail reckons them (`bus.whoami`'s
-/// `write_roots`: the worktree first, then scratch and memory roots and configured extras).
-/// The Blender sandbox lets a child write there and nowhere else.
-pub(crate) fn session_write_roots() -> Result<Vec<std::path::PathBuf>> {
+/// One op of Relay's own, asked as this session from a plugin's synchronous server.
+pub(crate) fn session_call(op: &'static str, payload: Value) -> Result<Value> {
     let instance = plugin_instance()?;
     let (actor, token) = crate::actor_from_env(None)?;
     let query = async {
         let mut client = connect(instance).await?;
-        let mut request = Request::new(actor, "bus.whoami", json!({}));
+        let mut request = Request::new(actor, op, payload);
         if let Some(token) = token { request = request.with_token(token); }
         let response = client.call(&request, |_| {}).await?;
-        response.into_result().map_err(|error| anyhow::anyhow!("{}: {}", error.code, error.message))
+        response.into_result().map_err(|error| anyhow::anyhow!("{}: {}{}", error.code, error.message, error.hint.map(|hint| format!(" ({hint})")).unwrap_or_default()))
     };
-    let result = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         scope.spawn(|| {
             tokio::runtime::Builder::new_current_thread().enable_all().build()?
-                .block_on(async { tokio::time::timeout(crate::GATE_DEADLINE, query).await.map_err(|_| anyhow::anyhow!("bus.whoami did not answer"))? })
+                .block_on(async { tokio::time::timeout(crate::GATE_DEADLINE, query).await.map_err(|_| anyhow::anyhow!("{op} did not answer"))? })
         }).join()
-    }).map_err(|_| anyhow::anyhow!("bus.whoami panicked"))??;
+    }).map_err(|_| anyhow::anyhow!("{op} panicked"))?
+}
+
+/// The folders this session may write to, as the guardrail reckons them (`bus.whoami`'s
+/// `write_roots`: the worktree first, then scratch and memory roots and configured extras).
+/// The Blender sandbox lets a child write there and nowhere else.
+pub(crate) fn session_write_roots() -> Result<Vec<std::path::PathBuf>> {
+    let result = session_call("bus.whoami", json!({}))?;
     Ok(result["write_roots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(std::path::PathBuf::from).collect())
 }
 
@@ -2008,6 +2042,41 @@ mod tests {
         assert_eq!(types, ["image/jpeg", "image/png", "image/png"]);
         assert_eq!(decoded(&content[2]), JPEG);
         assert_eq!(result["structuredContent"]["images"], json!({"shown": ["front", "side", "top"], "requested": 6, "limit": MAX_IMAGES}));
+    }
+
+    /// A playtest's fourteen pictures were 24 MB, Claude Code closed the server at 16, and the
+    /// session lost the whole answer.
+    #[test]
+    fn an_answer_full_of_big_pictures_stays_under_what_a_client_takes() {
+        let captures = std::env::temp_dir().join(format!("{}{}", crate::blender::RENDER_PREFIX, uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&captures).unwrap();
+        // Grain over a slope, as a rendered frame has: a PNG of it is big.
+        let mut seed = 7u32;
+        let frame = image::RgbImage::from_fn(1600, 900, |x, y| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let grain = (seed >> 28) as u8;
+            image::Rgb([(x / 8) as u8 + grain, (y / 5) as u8 + grain, 90 + grain])
+        });
+        let png = captures.join("0.png");
+        frame.save(&png).unwrap();
+        assert!(std::fs::metadata(&png).unwrap().len() > 1_000_000);
+        let ask = |count: usize, file: &Path| json!({"_cleanup": captures, "_images": (0..count).map(|n| json!({"label": format!("at {n}"), "path": file})).collect::<Vec<_>>()});
+        let kinds = |result: &Value| result["content"].as_array().unwrap().iter().filter_map(|c| c["mimeType"].as_str().map(str::to_string)).collect::<Vec<_>>();
+
+        // Pictures no client can be sent: left out by name, and still there to open.
+        let huge = captures.join("huge.jpg");
+        std::fs::write(&huge, [JPEG, &vec![0; MAX_IMAGES_BYTES / 2]].concat()).unwrap();
+        let result = tool_result(ask(3, &huge), false);
+        assert_eq!(kinds(&result).len(), 1);
+        assert_eq!(result["structuredContent"]["images"]["too_big_to_show"], json!([{"label": "at 1", "file": huge}, {"label": "at 2", "file": huge}]));
+        assert!(huge.is_file());
+
+        let few = tool_result(json!({"_images": [{"label": "one", "path": png}]}), false);
+        assert_eq!(kinds(&few), ["image/png"], "a picture that fits is sent as it is");
+        let many = tool_result(ask(MAX_IMAGES, &png), false);
+        assert_eq!(kinds(&many), vec!["image/jpeg"; MAX_IMAGES]);
+        assert!(many.to_string().len() < 16_000_000, "{}", many.to_string().len());
+        assert!(!captures.exists());
     }
 
     fn decoded(block: &Value) -> Vec<u8> {

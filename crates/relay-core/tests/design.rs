@@ -616,6 +616,13 @@ fn a_3d_file_is_stored_and_a_frame_shows_it() {
     let node = |id: i64| ok(&e, "design.get", json!({"design_id": id, "nodes": ["part"]}))["nodes"][0].clone();
     assert_eq!((node(id)["kind"].as_str(), &node(id)["model"]), (Some("frame"), &json!({"src": src})));
     assert_eq!(code(call(&e, "design.draw", json!({"design_id": id, "markup": "<model src=0123456789abcdef0123456789abcdef.glb/>"}))), "design.asset_not_found");
+    // One that moves says its clips; the frame that shows it is given the file and one of them,
+    // and what else it holds stays.
+    let lid = ok(&e, "design.asset.add", json!({"design_id": id, "bytes_b64": encode(include_bytes!("../../relay-solid/tests/lid.glb"))}));
+    assert_eq!(lid["model"]["clips"], json!([{"name": "Open", "seconds": 2.0}, {"name": "Shut", "seconds": 1.0}]));
+    ok(&e, "design.draw", json!({"design_id": id, "markup": format!("<model id=part turn=10 src={} clip=Open/>", lid["src"].as_str().unwrap())}));
+    assert_eq!(node(id)["model"], json!({"src": lid["src"], "turn": 10.0, "clip": "Open"}));
+    assert!(ok(&e, "design.read", json!({"design_id": id}))["markup"].as_str().unwrap().contains("clip=Open"));
 }
 
 /// A model is drawn, then changed part by part as its tags name them, and an undo gives it back.

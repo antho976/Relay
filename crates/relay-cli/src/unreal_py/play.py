@@ -461,11 +461,17 @@ elif action == "outside_capture":
     def along(o):
         return add(add(mul(fwd, o[0]), mul(right, o[1])), mul(up, o[2]))
 
-    # Offsets and views are measured from the point looked at (default: ahead of the chest,
-    # where first-person hands and guns sit), in the target's [forward, right, up] frame.
-    look_at = [float(c) for c in (ARGS.get("look_at") or [30.0, 0.0, 50.0])]
-    look = add(base, along(look_at))
-    d = float(ARGS.get("distance", 150.0))
+    # Offsets and views are measured from the point looked at, in the target's [forward, right, up]
+    # frame. The player's is ahead of the chest, where first-person hands and guns sit; anything
+    # else is looked at in its middle, from where all of it fits.
+    distance = 150.0
+    if ARGS.get("look_at") or want == "player":
+        look = add(base, along([float(c) for c in (ARGS.get("look_at") or [30.0, 0.0, 50.0])]))
+    else:
+        look, half = shown_box(target)
+        wide, side = math.tan(math.radians(fov) / 2), math.hypot(half[0], half[1])
+        distance = max(30.0, side + max(side / wide, half[2] * width / (wide * height)))
+    d = float(ARGS.get("distance") or distance)
     presets = {"front": [d, 0.0, 15.0], "back": [-d, 0.0, 30.0], "right": [0.0, d, 10.0], "left": [0.0, -d, 10.0],
                "three_quarter": [d * 0.7, d * 0.7, 25.0], "three_quarter_left": [d * 0.7, -d * 0.7, 25.0], "top": [1.0, 0.0, d * 1.5]}
     shots = []

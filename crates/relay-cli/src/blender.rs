@@ -151,6 +151,7 @@ fn tools() -> Vec<Value> {
                 "name":{"type":"string","description":"Asset name in Unreal"},
                 "skeleton":{"type":"string","description":"Existing Skeleton asset, for animations and shared rigs"},
                 "fbx_path":{"type":"string","description":"Where to keep the FBX, relative to the checkout; default Saved/Relay/Exports/<name>.fbx"},
+                "show":{"type":"boolean","description":"Also put it on Relay's Design tab, default true"},
                 "materials":{"type":"boolean"},
                 "allow_problems":{"type":"boolean","description":"Export even when the mesh check finds problems"},
                 "socket_rotation":{"type":"string","enum":["match","zero","keep"],"description":"Sockets from SOCKET_ empties arrive with a -90 degree roll from the axis conversion, and at 100x scale (divided back unless keep). match (default): a socket whose empty had no rotation of its own gets none; zero: every socket; keep: as imported"},
@@ -525,10 +526,12 @@ fn to_unreal(root: &Path, args: &Value) -> Result<Value> {
     }
     let imported = crate::unreal::import_fbx(&fbx, import_args)?;
     let checks = compare(&exported, &imported);
-    Ok(json!({"fbx": fbx, "exported": exported, "imported": imported["imported"], "importer": imported["importer"],
+    // In Relay too, as it is in the game, with the link for the reply.
+    let shown = (checks.is_empty() && args["show"] != false).then(|| crate::unreal::show_imported(&imported["imported"])).flatten();
+    Ok(json!({"fbx": fbx, "in_relay": shown, "exported": exported, "imported": imported["imported"], "importer": imported["importer"],
         "attempts": imported["attempts"], "render_check": imported["render_check"], "sockets": imported["sockets"], "import_log": imported["import_log"],
         "problems": checks, "passed": checks.is_empty(),
-        "_images": imported["_images"], "_cleanup": imported["_cleanup"]}))
+        "_images": imported["_images"]}))
 }
 
 /// What should survive the trip: height (Z is up on both sides), a root bone scale of 1, and the

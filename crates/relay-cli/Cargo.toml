@@ -15,6 +15,8 @@ relay-bus.workspace = true
 relay-core.workspace = true
 relay-remote.workspace = true
 relay-money.workspace = true
+# A model of the game put on the design canvas, and one drawn there put in the game (`ue_model`).
+relay-solid.workspace = true
 jiff.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
@@ -26,6 +28,7 @@ tracing-subscriber.workspace = true
 base64.workspace = true
 regex.workspace = true
 serde.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [dev-dependencies]
 tempfile = "3"

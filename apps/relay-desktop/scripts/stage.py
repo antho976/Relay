@@ -222,7 +222,12 @@ def stat():
         if len(part) >= 3 and part[-1] == "kB":
             roll[part[0].rstrip(":")] = int(part[1])
     fields = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
-    switches = sum(int(line.split()[1]) for task in os.listdir(f"/proc/{pid}/task") for line in open(f"/proc/{pid}/task/{task}/status") if line.startswith("voluntary_ctxt"))
+    switches = 0
+    for task in os.listdir(f"/proc/{pid}/task"):
+        try:
+            switches += sum(int(line.split()[1]) for line in open(f"/proc/{pid}/task/{task}/status") if line.startswith("voluntary_ctxt"))
+        except OSError:
+            pass  # It ended meanwhile: a model is drawn by threads of its own.
     print(json.dumps({"held_mib": round((roll["Pss"] + roll.get("SwapPss", 0)) / 1024, 1), "pss_mib": round(roll["Pss"] / 1024, 1), "swapped_mib": round(roll.get("SwapPss", 0) / 1024, 1),
                       "rss_mib": round(roll["Rss"] / 1024, 1), "wakeups": switches, "cpu_s": round((int(fields[11]) + int(fields[12])) / TCK, 2),
                       "threads": len(os.listdir(f"/proc/{pid}/task"))}))

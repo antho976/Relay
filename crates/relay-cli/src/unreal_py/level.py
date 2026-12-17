@@ -9,15 +9,10 @@ def spot(v, digits=0):
     return [round(c, digits) if digits else int(round(c)) for c in vec(v)]
 
 
-def box(actor, colliding=False):
-    origin, extent = actor.get_actor_bounds(colliding, False)
-    return vec(origin), vec(extent)
-
-
 def rows(actors):
     out = []
     for a in actors:
-        origin, extent = box(a)
+        origin, extent = shown_box(a)
         out.append([a.get_actor_label(), a.get_class().get_name(), spot(a.get_actor_location()), [int(round(e * 2)) for e in extent],
                     int(round(a.get_actor_rotation().yaw)), str(a.get_folder_path()).replace("None", "")])
     return out
@@ -69,7 +64,7 @@ def check(actors):
     for a in solid[:limit]:
         if a in twice:
             continue
-        (x, y, z), (ex, ey, ez) = box(a)
+        (x, y, z), (ex, ey, ez) = shown_box(a)
         if max(ex, ey, ez) < 1 or max(ex, ey) > 20000:
             continue
         bottom = z - ez
