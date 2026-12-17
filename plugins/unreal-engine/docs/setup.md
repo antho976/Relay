@@ -4,6 +4,11 @@ Nothing in the project needs to change. Agents build, read logs and look up the 
 everything else they start an editor of their own with `ue_editor launch`: no window on your screen, one per checkout, with
 the plugins and the server it needs switched on for that run only.
 
+## No project yet
+
+Ask an agent in an empty folder for a new game, and say which kind (third person, first person, top down, driving). It makes
+one from the engine's own templates, without opening a window.
+
 ## The engine
 
 It is found from the `.uproject`'s `EngineAssociation`: a running editor, the project's log, a source tree around the
