@@ -80,13 +80,15 @@ vt100 = "0.16"
 # loses variables. Full debug info was 90% of every test executable (383 of 427 MB), and
 # `cargo test` links some sixty of them, sixteen at a time at up to 1.6 GB of RAM each
 # (docs/perf/FIXES-2026-10-18.md). `CARGO_PROFILE_DEV_DEBUG=true` brings it back for a session
-# at the debugger.
+# at the debugger. Dependencies carry none (2026-12-17): a backtrace still names their functions,
+# the test executables went from 5.0 to 3.2 GB and a rebuild of them from 7.3 to 6.4 s.
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 # Cross-crate inlining matters here: the bus, the engine and the client are separate crates on
 # one request path, and the generic serde/rusqlite/gix code they call cannot be inlined across

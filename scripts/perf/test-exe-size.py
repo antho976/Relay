@@ -34,8 +34,10 @@ import sys
 # in relay-gym (#224 to #227: its store, coach and `gym.sync`, 40,000 lines under crates/ and
 # three test executables of 39 MB each) took `all` to 287 MB on CI, 28 executables, 4.2 GB, and
 # main had been red on this check since. Code again; no dependency of weight came with it.
-MAX_MB = 295
-TOTAL_GB = 4.4
+# 2026-12-17: v5's crates had it at 350 MB, 31 executables, 5.2 GB. Dependencies without debug info
+# (`[profile.dev.package."*"]`) took `all` to 248 MB and the whole to 3.2 GB, so the budgets fell.
+MAX_MB = 265
+TOTAL_GB = 3.5
 
 
 def executables(extra):
