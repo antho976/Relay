@@ -180,11 +180,16 @@ def fit(value, schema, where):
         return [fit(value, schema.get("items"), where)]
     known, props = shape(schema), schema.get("properties") or {}
     if known == "ref" and isinstance(value, str):
-        return {"refPath": value if "/" in value else actor_path(value)}
+        leaf = value.rsplit("/", 1)[-1]
+        # /Game/T/Door names the package; the object in it is /Game/T/Door.Door.
+        return {"refPath": actor_path(value) if "/" not in value else value if "." in leaf or not value.startswith("/") else value + "." + leaf}
     if known in SHAPES and isinstance(value, (list, tuple)):
         if len(value) > len(props) or len(value) < min(3, len(props)):
             raise ValueError("%s takes %s" % (where, list(props)))
         return dict(zip(SHAPES[known], value))
+    # A struct of one field, such as DirectoryPath {path}, given as its field alone.
+    if len(props) == 1 and isinstance(value, (str, int, float)):
+        return {next(iter(props)): value}
     # A whole tool result where only its reference is wanted: {refPath, ...}.
     if props and isinstance(value, dict):
         low = {k.lower(): k for k in props}
@@ -192,7 +197,8 @@ def fit(value, schema, where):
         for key, v in value.items():
             name = key if key in props else low.get(key.lower())
             if name is None:
-                if schema.get("additionalProperties") is True:
+                # An instanced struct names only its type; its fields are the named type's.
+                if schema.get("additionalProperties") is True or "_structType" in props:
                     out[key] = v
                     continue
                 raise ValueError("%s has no %r; it takes %s" % (where, key, ", ".join(props)))
@@ -288,6 +294,9 @@ def advance():
                 value = json.loads(result.value) if result.value else {}
                 value = value.get("returnValue", value or None) if isinstance(value, dict) else value
                 value = keep_images(value, entry["tool"])
+                # Some tools report a failure inside an answer that says it worked.
+                if isinstance(value, dict) and value.get("errorMessage") and (value.get("bSuccess") is False or value.get("result") == "Refused"):
+                    entry["error"] = value["errorMessage"]
                 for name in (call.get("as"), str(run["next"] - 1)):
                     if name:
                         run["named"][name] = value

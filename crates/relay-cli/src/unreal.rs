@@ -230,8 +230,10 @@ fn tools() -> Vec<Value> {
                 "input":{"type":"array","items":{"type":"object","properties":{
                     "at":{"type":"number","description":"Seconds after start"},"key":{"description":"W, SpaceBar, LeftMouseButton, MouseX, Gamepad_LeftX…; a list presses them together"},
                     "action":{"type":"string","description":"An Input Action's path, instead of key"},"hold":{"type":"number","description":"Seconds; 0 = a tap"},
+                    "click":{"type":"string","description":"Instead of a key: the text or name of the widget to click"},
                     "value":{"description":"For an axis: a number or [x,y,z]; default 1"}}}},
-                "track":{"type":"object","additionalProperties":{"type":"string"},"description":"Name -> Python expression over world, pawn, pc, unreal, e.g. {\"health\": \"pawn.get_editor_property('Health')\"}; default the pawn's x, y, z and speed"},
+                "track":{"type":"object","additionalProperties":{"type":"string"},"description":"Name -> Python expression over world, pawn, pc, unreal, actor('label, name or class'), screen() (the texts on screen), e.g. {\"health\": \"pawn.get_editor_property('Health')\"}; default the pawn's x, y, z and speed"},
+                "from":{"type":"array","items":{"type":"number"},"description":"Start the player at [x, y, z, yaw] instead of the PlayerStart"},
                 "expect":{"type":"array","items":{"type":"object","properties":{
                     "that":{"type":"string","description":"Python over the tracked names, e.g. 'speed > 300'"},
                     "at":{"type":"number","description":"True at this second"},"by":{"type":"number","description":"True at some moment up to this second"},"when":{"type":"string","enum":["always"],"description":"True in every frame"}},"required":["that"]}},
@@ -1120,8 +1122,8 @@ fn play_step(action: &str, extra: Value) -> Result<Value> {
 /// because of this call, so cleanup can stop it on every path: true once the request may have
 /// reached the editor (a reply lost to a timeout included), false when play.py refused before
 /// asking, which it does when a session that is not this call's is already running.
-fn request_play(mode: &str, requested: &mut bool) -> Result<Value> {
-    let result = play_step("start", json!({"mode": mode}));
+fn request_play(options: Value, requested: &mut bool) -> Result<Value> {
+    let result = play_step("start", options);
     *requested = match &result {
         Ok(_) => true,
         Err(error) => !format!("{error:#}").starts_with("Python failed"),
@@ -1204,7 +1206,8 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
             outside_dir = Some(capture_dir(project)?);
         }
         log_start = log_len(project);
-        started = request_play(args["mode"].as_str().unwrap_or("pie"), &mut requested)?;
+        let clicks = args["input"].as_array().is_some_and(|i| i.iter().any(|i| i["click"].is_string()));
+        started = request_play(json!({"mode": args["mode"].as_str().unwrap_or("pie"), "from": args["from"], "window": clicks}), &mut requested)?;
         wait_for_play(true)?;
         t0 = std::time::Instant::now();
         first = play_step("status", json!({})).ok();
@@ -1392,7 +1395,7 @@ fn profile(project: &Project, args: &Value) -> Result<Value> {
     let mut recording = false;
     let run = (|| -> Result<()> {
         if play {
-            throttle = request_play("pie", &mut requested)?["was_throttled"].clone();
+            throttle = request_play(json!({"mode": "pie"}), &mut requested)?["was_throttled"].clone();
             wait_for_play(true)?;
         }
         if let Some(commands) = args["console"].as_array() {
