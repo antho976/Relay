@@ -1,6 +1,6 @@
 //! `session.transcript`: an agent's conversation read from its provider's log, as the phone
-//! draws a terminal agent. One test in its own binary: it points `CLAUDE_CONFIG_DIR` at a
-//! temporary directory, which no other test in this process may see.
+//! draws a terminal agent. It points `CLAUDE_CONFIG_DIR` at a
+//! temporary directory, so it is one of `alone.rs`.
 
 use relay_bus::{Actor, Request};
 use relay_core::engine::{Door, Engine};
@@ -26,7 +26,7 @@ fn a_claude_agent_reads_as_a_conversation_from_its_cursor_on() {
 }
 
 /// A reading, not a check: what the first opening of a real session's log as a chat takes.
-/// `RELAY_LOG_READING=<a .jsonl of Claude Code's> cargo test -p relay-core --test transcript
+/// `RELAY_LOG_READING=<a .jsonl of Claude Code's> cargo test -p relay-core --test alone
 /// a_real_log -- --ignored --nocapture`; readings are in `docs/perf/V5-WINDOW-2026-12-15.md`.
 #[test]
 #[ignore = "a reading: needs RELAY_LOG_READING"]
@@ -36,6 +36,7 @@ fn a_real_log_opens_as_a_chat() {
 }
 
 fn reads_as_a_conversation(real: Option<&Path>) {
+    let _env = crate::alone();
     let tmp = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(tmp.path()).unwrap();
     let config = root.join("claude");
