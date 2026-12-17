@@ -1,6 +1,6 @@
 ---
 name: unreal-cpp
-description: Writing Unreal Engine 5 C++ - UCLASS/UPROPERTY/UFUNCTION specifiers, Epic's coding standard, containers and strings, delegates, timers, logging, check/ensure, subsystems, interfaces, async tasks, smart pointers, Live Coding (Windows only), and compile, link and UHT errors. Use whenever creating or editing .h/.cpp files in an Unreal project.
+description: Writing Unreal C++ - UCLASS, UPROPERTY and UFUNCTION specifiers, coding standard, containers, delegates, timers, subsystems, async, smart pointers, and compile, link and UHT errors. Load whenever you create or edit .h or .cpp files.
 ---
 
 # Unreal C++
@@ -15,8 +15,8 @@ Elsewhere: GameMode, pawn, input, spawning in `unreal-gameplay-framework`. Expos
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_run_tests,mcp__unreal__ue_crash`.
-`ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_log`: each error once; `ue_run_tests`: automation tests; `ue_crash`: the last crash.
+Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_run_tests`.
+`ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_log`: each error once; `ue_run_tests`: automation tests; `ue_log crash`: the last crash.
 Ask `ue_api` before you grep the engine: it is shorter and quicker.
 
 ## A change, step by step

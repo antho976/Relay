@@ -134,6 +134,6 @@ Look at the list first. It often contains something you never meant to touch.
 | `ue_level_actors` | A quick list by class or name. `check: true` measures it: floating, buried, doubled, no mesh, blocked PlayerStart |
 | `ue_screenshot` | Actors from named views: `{"actors": [...], "views": ["front", "top"], "isolate": true}` |
 | `ue_play` | What it looks like from the player's height, in play |
-| `ue_asset_audit {path}` | Before you hunt a light or streaming fault: textures that can't stream, wrong compression, meshes without collision, dense meshes without Nanite, dead references |
-| `ue_console` | `show Navigation`, `show Collision`, `stat gpu`, `r.Nanite 0` for a comparison. Set it back afterwards |
+| `ue_assets audit {path}` | Before you hunt a light or streaming fault: textures that can't stream, wrong compression, meshes without collision, dense meshes without Nanite, dead references |
+| `ue_python console` | `show Navigation`, `show Collision`, `stat gpu`, `r.Nanite 0` for a comparison. Set it back afterwards |
 | `ue_log` with `Error\|Warning` | After each build of the map |

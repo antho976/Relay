@@ -2,19 +2,19 @@
 
 Each tool's own description says what it takes. This page is what they don't say.
 
-**No setup.** `ue_editor_launch` starts an editor without a window, on a port of this checkout's own, and switches on what the tools need for that run only; nothing in the project changes. 13 to 19 s for a small project [tested]. Two checkouts can each have an editor, if the memory allows it [tested].
+**No setup.** `ue_editor launch` starts an editor without a window, on a port of this checkout's own, and switches on what the tools need for that run only; nothing in the project changes. 13 to 19 s for a small project [tested]. Two checkouts can each have an editor, if the memory allows it [tested].
 
 `offscreen: false` opens a window on the person's desktop. Only when they ask for it.
 
-**An editor the person opened by hand** needs Remote Control: `ue_setup_check` says what is missing, and with `fix: true` writes it into the project (shared config: ask before you commit that). It listens on port 30010; `UE_REMOTE_CONTROL_URL` names another address.
+**An editor the person opened by hand** needs Remote Control: `ue_editor check` says what is missing, and with `fix: true` writes it into the project (shared config: ask before you commit that). It listens on port 30010; `UE_REMOTE_CONTROL_URL` names another address.
 
 | It says | Do |
 |---|---|
-| No editor answers | `ue_editor_launch` |
+| No editor answers | `ue_editor launch` |
 | The editor has another copy of the project open | Launch your own here. Don't work around it: you would save into somebody else's files |
-| Being driven by another session | Do offline work (C++, config, `ue_api`), then try again. The lock frees itself after 15 idle minutes, or at once when its owner is gone. Give up yours with `ue_editor_lock` `release` |
+| Being driven by another session | Do offline work (C++, config, `ue_api`), then try again. The lock frees itself after 15 idle minutes, or at once when its owner is gone. Give up yours with `ue_editor release` `release` |
 | Waiting for a turn on the machine | Another engine is running and both don't fit. It starts by itself |
-| Remote Python is disabled | Only in an editor opened by hand: `ue_setup_check` |
+| Remote Python is disabled | Only in an editor opened by hand: `ue_editor check` |
 | Quit refused, a package can't be saved | Save it by name, or ask. `force: true` loses the work |
 
 ## Which tool

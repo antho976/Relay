@@ -1,6 +1,6 @@
 ---
 name: unreal-narrative
-description: Story and text in an Unreal Engine 5.9 game - writing lines that sound like people, scenes told by actions, environmental storytelling, branching dialogue, barks, quests, story flags and saving them, data-driven dialogue, voice lines, subtitles, localization. Use when writing or structuring story, or building dialogue, quest, story-flag, subtitle or localization systems. Cutscenes are in unreal-cinematics.
+description: Story and text in an Unreal 5.9 game - lines that sound like people, environmental storytelling, branching dialogue, barks, quests, story flags, subtitles, localization. Load to write story or to build any of these systems. Cutscenes are in unreal-cinematics.
 ---
 
 # Story, dialogue and quests
@@ -22,8 +22,8 @@ Related: `unreal-audio`, `unreal-ui` (dialogue and subtitle widgets), `unreal-wo
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_data_table,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_python`.
-`ue_data_table`: tables to CSV and back; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
+Load them with ToolSearch: `select:mcp__unreal__ue_assets,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_python`.
+`ue_assets export/import`: tables to CSV and back; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
 
 ## What to expect
 

@@ -85,7 +85,7 @@ Disable a block temporarily with `xIt` / `xDescribe`. Latent variants (`LatentIt
 
 - **Editor UI**: Tools > **Test Automation** (older layouts: Tools > Session Frontend >
   Automation tab). Pick tests by name, Start Tests, read results and logs per test.
-- **Through the MCP bridge** (editor open): `ue_console {"command": "Automation RunTests MyGame.Inventory"}`
+- **Through the MCP bridge** (editor open): `ue_python console {"command": "Automation RunTests MyGame.Inventory"}`
   then read `ue_log {"filter": "LogAutomation|Test Completed|Error"}`. `Automation List`
   logs available tests.
 - **Headless / CI** (editor closed; build the editor target first):
@@ -163,7 +163,7 @@ Verbosity: `Fatal`, `Error`, `Warning`, `Display`, `Log`, `Verbose`, `VeryVerbos
 The default verbosity (second argument) filters at runtime; the compile-time maximum is the third.
 
 Change verbosity:
-- Console / `ue_console`: `Log LogMyGame Verbose`, `Log LogMyGame Off`.
+- Console / `ue_python console`: `Log LogMyGame Verbose`, `Log LogMyGame Off`.
 - Command line: `-LogCmds="LogMyGame Verbose, LogNet Warning"`.
 - Persistent (commit only intentionally), `Config/DefaultEngine.ini`:
 ```ini
@@ -279,7 +279,7 @@ client; forward to the server with a Server RPC (`unreal-multiplayer`).
 - `ue_play` plays the game in the editor for N seconds, takes screenshots, runs a Python probe
   against the game world at checkpoints, and returns the log lines produced while playing
   (errors, warnings, ensures, "Accessed None"). Use it to reproduce runtime bugs and to prove fixes.
-- `ue_crash` reads the latest crash report (error, call stack, log tail).
+- `ue_log crash` reads the latest crash report (error, call stack, log tail).
 - `ue_log` with a filter for everything else.
 
 **Know when to stop.** If a problem reproduces in an empty level or a fresh template project, only

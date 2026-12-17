@@ -1,6 +1,6 @@
 ---
 name: unreal-fundamentals
-description: Load first for any Unreal Engine 5 project - project layout, modules and targets, UObject reflection and UHT, garbage collection and object pointers, CDOs, Actors and Components, worlds, levels and asset paths, hard versus soft references, config .ini, plugins, naming and prefixes. Use at the start of any Unreal task or when unsure where something lives.
+description: Load first in any Unreal project - layout, modules and targets, UObjects and garbage collection, Actors and Components, levels and asset paths, hard and soft references, config, plugins, naming.
 ---
 
 # Unreal Engine fundamentals
@@ -14,14 +14,14 @@ Where to go next: `unreal-cpp` (C++), `unreal-blueprints` (Blueprint and data as
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_editor_launch,mcp__unreal__ue_build,mcp__unreal__ue_api,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_toolset`.
-`ue_project_info`: engine, modules, maps; `ue_editor_launch`: an editor without a window; `ue_build`: build; `files` compiles single files beside the editor; `ue_api`: what a C++ type or function takes, its include and module; `ue_log`: each error once; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools.
+Load them with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_editor,mcp__unreal__ue_build,mcp__unreal__ue_api,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_toolset`.
+`ue_project_info`: engine, modules, maps; `ue_editor launch`: an editor without a window; `ue_build`: build; `files` compiles single files beside the editor; `ue_api`: what a C++ type or function takes, its include and module; `ue_log`: each error once; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools.
 
 ## First moves in an unfamiliar project
 
-1. `ue_project_info`: name, engine version, modules, plugins, targets. `ue_setup_check` if you need the live editor.
+1. `ue_project_info`: name, engine version, modules, plugins, targets. `ue_editor check` if you need the live editor.
 2. Read `Source/<Module>/<Module>.Build.cs`, the `*.Target.cs` files, `Config/DefaultEngine.ini`, `Config/DefaultGame.ini`.
-3. Look at existing classes and assets (`ue_search_assets`) and copy their layout and names. Don't guess paths.
+3. Look at existing classes and assets (`ue_assets find`) and copy their layout and names. Don't guess paths.
 
 ## What you may edit as text
 
@@ -145,7 +145,7 @@ TSharedPtr<FStreamableHandle> LoadHandle =
         MeshAsset.ToSoftObjectPath(),
         FStreamableDelegate::CreateWeakLambda(this, [this]() { LoadedMesh = MeshAsset.Get(); }));
 ```
-Keep the handle in a member, or put the result into a `UPROPERTY` as above. With neither, the asset can be collected right after it was loaded. `AssetToolset.GetReferencers` and `GetDependencies`, or `ue_asset_refs`, show who holds what.
+Keep the handle in a member, or put the result into a `UPROPERTY` as above. With neither, the asset can be collected right after it was loaded. `AssetToolset.GetReferencers` and `GetDependencies`, or `ue_assets refs`, show who holds what.
 
 ## Config (.ini)
 

@@ -1,6 +1,6 @@
 ---
 name: unreal-gas
-description: The Gameplay Ability System in Unreal Engine 5.9 C++ - where the AbilitySystemComponent lives, init order, AttributeSets, GameplayEffects and their components, abilities and AbilityTasks, Gameplay Tags and Cues, input, prediction, the console commands and toolsets to test it. Use when adding or debugging abilities, attributes, damage, buffs, cooldowns or anything on UAbilitySystemComponent, or an ability that will not activate.
+description: Unreal's Gameplay Ability System in C++ - AbilitySystemComponent, AttributeSets, GameplayEffects, abilities, tags, cues, prediction, testing it. Load for abilities, attributes, damage, buffs or cooldowns built on it, or an ability that will not activate.
 ---
 
 # Gameplay Ability System
@@ -18,8 +18,8 @@ numbers should be).
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_data_table,mcp__unreal__ue_console`.
-`ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests; `ue_data_table`: tables to CSV and back; `ue_console`: one command.
+Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_assets,mcp__unreal__ue_python`.
+`ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests; `ue_assets export/import`: tables to CSV and back; `ue_python console`: one command.
 
 ## Use it or not
 
@@ -142,7 +142,7 @@ Full code in the setup reference.
 
 ## Look inside a running game
 
-Console, `ue_console` [source]:
+Console, `ue_python console` [source]:
 - `AbilitySystem.Ability.ListGranted`, `.Grant <Class>`, `.Activate <Tag or Class>`, `.Cancel <Name>`
 - `AbilitySystem.Effect.ListActive`, `.Apply <Class> [Level]`, `.Remove <Name>`. With `-Server` first it runs on the server. Compare the two.
 - `AbilitySystem.IgnoreCooldowns 1`, `AbilitySystem.IgnoreCosts 1`, `AbilitySystem.DebugAttribute Health`

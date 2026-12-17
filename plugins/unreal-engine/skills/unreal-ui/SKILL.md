@@ -1,11 +1,11 @@
 ---
 name: unreal-ui
-description: Game UI in Unreal Engine 5.9 with UMG, CommonUI, Slate and MVVM. Use it for any HUD, menu, pause, settings, inventory, subtitles or button prompts, for gamepad and focus, name tags, text size, translation and UI cost. Load it when a widget does not show, update or react, focus is lost, the cursor is wrong, Back does nothing, text has the wrong scale, or a Widget Blueprint must be built or checked from C++ or Python.
+description: Game UI in Unreal 5.9 - UMG, CommonUI, Slate, MVVM. Load for any HUD, menu, settings, inventory, subtitles or button prompts, gamepad focus and text size, or a widget that does not show, update or react.
 ---
 
 # Game UI in Unreal Engine 5.9
 
-Load this before you choose how a screen is drawn, before you write widget code, and before you report UI work as done. Tags such as [source] are defined in `reference/sources.md`.
+Load this before you choose how a screen is drawn, before you write widget code, and before you report UI work as done. Tags: [tested] measured in a run (none here), [source] read in the 5.9 source, not run, [docs] Epic's documentation or a standard, [practice] a studio, talk or guide, not verified here, [judgement] reasoning, to check before you rely on it.
 
 ## The tools for this
 
@@ -29,14 +29,13 @@ Building and clicking a screen, as calls to copy: `reference/toolsets.md`.
 | Look up a size, a contrast figure or a timing limit | `reference/numbers.md` |
 | Build one feature: device prompts, colour vision, safe area, captures, diegetic screens | `reference/recipes.md` |
 | Pick an engine toolset or an MCP tool for a step | `reference/toolsets.md` |
-| Check where a claim came from | `reference/sources.md` |
 
 Related skills: `unreal-cpp` for C++ conventions, `unreal-blueprints` for Blueprint assets, `unreal-gameplay-framework` for who owns a HUD, `unreal-gas` for attribute values, `unreal-multiplayer` for UI on a client, `unreal-performance` for profiling, `unreal-audio` and `unreal-narrative` for subtitles, `unreal-materials-vfx` for render-target screens, `unreal-pipeline` for builds.
 
 ## First checks in a project
 
 1. `ue_project_info`: are `CommonUI` or `ModelViewViewModel` enabled? Is there already a root layout or a HUD class? Match what exists. Do not bring CommonUI into a project that uses plain UMG on purpose without asking.
-2. `ue_search_assets` for the class `WidgetBlueprint`, to find the existing widgets and their folder.
+2. `ue_assets find` for the class `WidgetBlueprint`, to find the existing widgets and their folder.
 3. Read the module's `.Build.cs` for `UMG`, `Slate`, `SlateCore`, `CommonUI` and `CommonInput`.
 
 ## What good looks like

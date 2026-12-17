@@ -1,6 +1,6 @@
 ---
 name: unreal-audio
-description: Unreal Engine 5.9 audio - Sound Waves, Cues and MetaSounds (also built by script), playing sounds from C++, Blueprint and notifies, attenuation and occlusion, concurrency, classes and submixes, Audio Modulation, music with Quartz, voice lines and subtitles, recording the game's mix to a wav, budgets. Use for any SFX, music, footsteps, UI sound, volume setting, ducking, a crash while a sound plays, or silence where a sound should be.
+description: Unreal 5.9 audio - Cues and MetaSounds (also by script), attenuation, concurrency, submixes, ducking, music with Quartz, voice lines, recording the mix. Load for any sound effect, music, footsteps or volume setting, a crash while a sound plays, or silence where a sound should be.
 ---
 
 # Unreal audio

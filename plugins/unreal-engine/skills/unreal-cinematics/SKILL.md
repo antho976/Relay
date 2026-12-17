@@ -1,6 +1,6 @@
 ---
 name: unreal-cinematics
-description: Cutscenes, Sequencer and acted scenes in Unreal 5.9. Load before planning or changing a scene with a directed camera, a Level Sequence, people who talk, MetaHuman faces, hair or clothes, light on a face, or a hand-over between scene and player. Also load before filming a game off-screen, when the first frame after a cut is black, smeared or flickers, when skin looks like wax, and before telling the person that a scene is done.
+description: Cutscenes and acted scenes in Unreal 5.9 - Sequencer, directed cameras, MetaHuman faces, hair, light on a face, filming the game off-screen. Load before planning, changing or filming a scene, when a cut's first frame is black, smeared or flickers or skin looks like wax, and before saying a scene is done.
 ---
 
 # Scenes, cameras and faces
@@ -24,8 +24,8 @@ Story, dialogue data and subtitle wording are in `unreal-narrative`. Body moveme
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_anim_inspect,mcp__unreal__ue_anim_preview,mcp__unreal__ue_play,mcp__unreal__ue_python`.
-`ue_film`: a film with sound, every joint, freezes and jumps; `ue_screenshot`: a picture from any place; `ue_anim_inspect`: measure a pose or clip; `ue_anim_preview`: pictures of a clip; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
+Load them with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_anim,mcp__unreal__ue_play,mcp__unreal__ue_python`.
+`ue_film`: a film with sound, every joint, freezes and jumps; `ue_screenshot`: a picture from any place; `ue_anim`: measure a pose or clip; `ue_anim images`: pictures of a clip; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
 
 ## What good looks like
 

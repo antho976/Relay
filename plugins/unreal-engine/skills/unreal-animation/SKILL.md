@@ -1,6 +1,6 @@
 ---
 name: unreal-animation
-description: Character animation in Unreal 5.9 - acting without motion capture, locomotion, Anim Blueprints and C++ anim instances, blending, montages, notifies, IK, retargeting, things held in hands, two people touching, secondary motion, and how to judge movement from numbers and stills. Load for any body movement, weapon hold or animation asset, and whenever a character looks stiff, slides, pops, clips or T-poses.
+description: Character animation in Unreal 5.9 without motion capture - locomotion, Anim Blueprints, montages, IK, retargeting, things held in hands, secondary motion, judging movement from numbers and stills. Load for any body movement, weapon hold or animation asset, or a character that looks stiff, slides, pops, clips or T-poses.
 ---
 
 # Movement that looks alive
@@ -11,8 +11,8 @@ Cutscenes, Sequencer and faces are in `unreal-cinematics`, engine runs and edito
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_anim_inspect,mcp__unreal__ue_anim_preview,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_python,mcp__unreal__ue_toolset`.
-`ue_anim_inspect`: measure a pose or clip; `ue_anim_preview`: pictures of a clip; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools.
+Load them with ToolSearch: `select:mcp__unreal__ue_anim,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_python,mcp__unreal__ue_toolset`.
+`ue_anim`: measure a pose or clip; `ue_anim images`: pictures of a clip; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools.
 For Anim Blueprint graphs, Control Rig and cloth: `reference/engine-5.9.md`.
 
 ## Read the page you need
@@ -30,7 +30,7 @@ For Anim Blueprint graphs, Control Rig and cloth: `reference/engine-5.9.md`.
 | animate a gun in first person: grip, draw, aim, shots, reloads | `reference/guns-first-person.md` |
 | close fingers on any thing, so that they lie on it and not in it | `scripts/grasp.py`, then `reference/guns-first-person.md`, "Grips" |
 | put a thing in a hand, let two people touch, find clipping; symptom table | `reference/holding-and-contacts.md` |
-| call `ue_anim_inspect`, `ue_anim_preview` | `reference/inspect-recipes.md` |
+| call `ue_anim`, `ue_anim images` | `reference/inspect-recipes.md` |
 | say whether a move is good | `reference/judging-motion.md`, `scripts/motion_check.py` |
 
 ## What to expect
@@ -135,7 +135,7 @@ By a machine. The script needs Python 3 with numpy (Pillow for the picture), no 
 - [ ] `creep_cm` under 2
 - [ ] a pinned frame is at most 1.5 times as fast as the rest (`pins()`)
 - [ ] no clip plays twice in a scene; no part plays backwards; tempo within a fifth
-- [ ] `ue_anim_inspect` passes with the real things in the hands, the partner and the touches (grip under 3 to 5 cm, no clipping)
+- [ ] `ue_anim` passes with the real things in the hands, the partner and the touches (grip under 3 to 5 cm, no clipping)
 - [ ] in the running game: planted foot under 2 cm of slide, no pop when a key is let go in any phase
 - [ ] C++ builds, Anim Blueprint compiles without thread warnings, the packaged game plays it
 

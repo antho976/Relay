@@ -26,7 +26,7 @@ Blackboard, tree, controller, character, navmesh. For a first look at a place or
  {"tool":"LevelToolset.AddToSceneFromAsset","args":{"assetPath":"/Game/T/BP_Guard","name":"Guard","xform":{"translation":[600,600,220]}}},
  {"tool":"LevelToolset.AddToSceneFromClass","args":{"actorType":"/Script/NavigationSystem.NavMeshBoundsVolume","name":"Nav","xform":{"translation":[0,0,300],"scale3D":[30,30,10]}}}]}
 ```
-Then `ue_console` `RebuildNavigation` (a volume placed by a script keeps the size of a small cube until then, and nobody finds a path), and proof:
+Then `ue_python console` `RebuildNavigation` (a volume placed by a script keeps the size of a small cube until then, and nobody finds a path), and proof:
 ```json
 {"seconds":6,"track":{"y":"actor('Guard').get_actor_location().y"},"expect":[{"that":"abs(y + 600) < 80","by":6}]}
 ```
@@ -34,7 +34,7 @@ Before you play, ask whether there is a way at all: `NavMeshToolset.FindPath`.
 
 ## 1. First look
 1. `ue_project_info`: which modules and plugins are on. C++ needs `"AIModule"`, `"GameplayTasks"`, `"NavigationSystem"`.
-2. `ue_search_assets` for `BehaviorTree`, `BlackboardData`, `StateTree`, `EnvQuery`. Extend what is there, don't start a second way.
+2. `ue_assets find` for `BehaviorTree`, `BlackboardData`, `StateTree`, `EnvQuery`. Extend what is there, don't start a second way.
 3. `ue_level_actors` with `class_filter` `NavMeshBoundsVolume`, then `RecastNavMesh`. No volume, no paths.
 
 **The shortest way to a working enemy** [judgement]: a character class with `AIControllerClass` set, a controller with states in plain C++, sight and noise of your own, `MoveToActor`. Everything below is for when that is not enough.
@@ -132,8 +132,8 @@ Where the volumes go and how the map is built is in `unreal-world` and `unreal-p
 
 | Wish | Do |
 |---|---|
-| See it | `show Navigation` by `ue_console` in the game, `P` in the editor. Or ask: `NavMeshToolset` (`enemies.md` 9) |
-| Rebuild it | `RebuildNavigation` by `ue_console` in the editor |
+| See it | `show Navigation` by `ue_python console` in the game, `P` in the editor. Or ask: `NavMeshToolset` (`enemies.md` 9) |
+| Rebuild it | `RebuildNavigation` by `ue_python console` in the editor |
 | Doors, barricades that close a way | `UNavModifierComponent` or a shape with `bDynamicObstacle`, and runtime generation `DynamicModifiersOnly`. The default is `Static` [source] |
 | Walls that fall | `Dynamic`. Costs time in the game: measure it |
 | Water, light, places to avoid | Own `UNavArea` with a `DefaultCost`, or a `UNavigationQueryFilter` for each kind of enemy, given to `MoveTo` |

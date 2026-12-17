@@ -1,6 +1,6 @@
 # Epic's editor toolsets, through `ue_toolset`
 
-5.9 ships 118 toolsets with 2,348 tools: Blueprint, Animation Blueprint, MetaSound, PCG, Niagara and StateTree graphs, widgets, materials, levels, navmesh, Sequencer, profilers. `ue_toolset` reaches all of them in the editor that `ue_editor_launch` started; nothing to switch on and no second server. All are marked experimental. What has [tested] here was run on 5.9.0.
+5.9 ships 118 toolsets with 2,348 tools: Blueprint, Animation Blueprint, MetaSound, PCG, Niagara and StateTree graphs, widgets, materials, levels, navmesh, Sequencer, profilers. `ue_toolset` reaches all of them in the editor that `ue_editor launch` started; nothing to switch on and no second server. All are marked experimental. What has [tested] here was run on 5.9.0.
 
 **On 5.8** `ue_toolset` works too, with other names: `MaterialTools.create_material(folder_path, asset_name)`. The recipes here are for 5.9, so start there with `query`. 5.8 has no toolset for keys or clicks, and `ue_play` then says so; its pictures have no UI [tested on 5.8.2].
 
@@ -54,7 +54,7 @@ Read them when you need them; they are longer than ours and right about their ow
 | You see | Do |
 |---|---|
 | A tool wants a component's owner and refuses the Blueprint | Pass its default object: `BlueprintToolset.GetDefaultObject` |
-| A new navmesh volume and no path | `ue_console` `RebuildNavigation` after placing and scaling it |
+| A new navmesh volume and no path | `ue_python console` `RebuildNavigation` after placing and scaling it |
 | A node's data won't set (Behavior Tree) | Set it on `GetNodeInstance`, not on the graph node |
 | StateTree "has no editor data" | `DataAssetToolset` makes an empty one. Make it in `ue_python` with `unreal.StateTreeFactory` |
 | The editor crashes when a map is rebuilt | A material of that map was open. Load an empty map first |

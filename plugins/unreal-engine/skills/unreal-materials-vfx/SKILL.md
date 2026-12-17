@@ -1,6 +1,6 @@
 ---
 name: unreal-materials-vfx
-description: Unreal Engine 5.9 materials, textures and Niagara - domains, blend and shading models, instances and parameters, Substrate, usage flags, texture settings, dynamic materials from code, decals, post process, building material graphs and Niagara systems with Python and the engine's toolsets, spawning, scalability, shader cost. Use when creating or editing materials, shaders, textures, particles, VFX or decals, for a grey checkerboard in a package, or to cut GPU cost.
+description: Unreal 5.9 materials, textures and Niagara - blend and shading models, instances, Substrate, decals, post process, graphs and particle systems built by script, shader cost. Load for any material, shader, texture, particle or decal, a grey checkerboard in a package, or to cut GPU cost.
 ---
 
 # Materials and VFX
@@ -31,8 +31,8 @@ Related: `unreal-audio` (impacts need sound), `unreal-gas` (Gameplay Cues), `unr
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_python,mcp__unreal__ue_screenshot,mcp__unreal__ue_play,mcp__unreal__ue_profile,mcp__unreal__ue_asset_audit`.
-`ue_toolset`: Epic's 2,348 editor tools; `ue_python`: Python in the editor; `ue_screenshot`: a picture from any place; `ue_play`: play with keys, clicks and checks; `ue_profile`: frame, game, draw and GPU times; `ue_asset_audit`: bad textures, meshes and references.
+Load them with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_python,mcp__unreal__ue_screenshot,mcp__unreal__ue_play,mcp__unreal__ue_profile,mcp__unreal__ue_assets`.
+`ue_toolset`: Epic's 2,348 editor tools; `ue_python`: Python in the editor; `ue_screenshot`: a picture from any place; `ue_play`: play with keys, clicks and checks; `ue_profile`: frame, game, draw and GPU times; `ue_assets audit`: bad textures, meshes and references.
 
 ## Usage flags: the grey checkerboard
 
@@ -161,7 +161,7 @@ Cap their number: big overlapping decals are dear.
 
 ## The steps
 
-1. `ue_search_assets` for an existing master material. An instance is nearly always enough.
+1. `ue_assets find` for an existing master material. An instance is nearly always enough.
 2. Otherwise build one by script, with usage flags. `recompile_material` **returns the list of errors**: an
    empty list is the test.
 3. Look at it: `EditorAppToolset.CaptureAssetImage` for the asset, `ue_screenshot` in its real light.

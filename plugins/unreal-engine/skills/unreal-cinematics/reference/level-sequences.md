@@ -83,7 +83,7 @@ Load the engine's own skill first: `sequencer_core`, `sequencer_camera`, `sequen
 | Look | `SetLockCameraCutToViewportAsync(true)`, `SetPlayheadFrameAsync`, `WaitForEvaluationAsync`, `SceneCaptureToolset.CaptureEditorViewport` | Await each one, or you photograph the pose before |
 | Check | `SequenceValidator` plugin: gaps, double keys, empty bindings | Experimental |
 
-`ue_screenshot` with a camera is a second way to look at a frame, and `ue_anim_preview` shows a single clip.
+`ue_screenshot` with a camera is a second way to look at a frame, and `ue_anim images` shows a single clip.
 
 By hand, if a tool refuses: double-click the sequence, **+ Track > Actor to Sequencer**, the camera button adds a camera with a cut, right-click a section > **Properties** for `When Finished` and the slot.
 

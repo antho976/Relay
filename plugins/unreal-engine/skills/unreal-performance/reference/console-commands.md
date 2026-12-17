@@ -1,7 +1,7 @@
 # Commands and variables
 
 Checked against the 5.9 source unless the note says otherwise. Before you use one that isn't here: `rg -F '"r.Name"' Engine/Source Engine/Plugins`.
-Run them with `-ExecCmds="a,b"`, `-dpcvars=x=1,y=2`, `ue_console`, or from an ini. `DefaultEngine.ini`, `[SystemSettings]`, sets them for the project, `DefaultScalability.ini` per quality level.
+Run them with `-ExecCmds="a,b"`, `-dpcvars=x=1,y=2`, `ue_python console`, or from an ini. `DefaultEngine.ini`, `[SystemSettings]`, sets them for the project, `DefaultScalability.ini` per quality level.
 
 **Who wins**, weakest first: constructor, quality level, game setting, project setting, `[SystemSettings]`, device profile (`-dpcvars` too), ConsoleVariables.ini, command line, code, console. A weaker writer is ignored. [source] `IConsoleManager.h`
 Type a name without a value to see the current value and who set it. `ECVF_ReadOnly` variables only take values from ini or command line.

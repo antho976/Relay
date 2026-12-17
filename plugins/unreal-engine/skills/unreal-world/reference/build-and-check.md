@@ -60,7 +60,7 @@ All through `ue_toolset`, all marked experimental. Level, primitives, capture an
 | Does a body fit here? | `LevelToolset` SweepWorld with start equal to end and a collision profile. A hit means it doesn't fit | Without a profile it sees only surfaces: a capsule inside a solid hits nothing |
 | What is under this point? | `LevelToolset` TraceWorld | |
 | Import and mesh settings | `StaticMeshToolset` ImportFile, GetTriangleCount, GetBounds, SetNaniteEnabled, GenerateConvexCollisions | Texel density |
-| Navmesh islands | `NavMeshToolset` GetReachableArea, FindPath, ProjectPointToNavMesh, FindDistanceToWall, ListNavLinks | Building it: `ue_console` `RebuildNavigation`, needed after a script placed or scaled a volume [tested] |
+| Navmesh islands | `NavMeshToolset` GetReachableArea, FindPath, ProjectPointToNavMesh, FindDistanceToWall, ListNavLinks | Building it: `ue_python console` `RebuildNavigation`, needed after a script placed or scaled a volume [tested] |
 | Why is there a hole in the navmesh? | `NavMeshToolset` QueryNavOctree | |
 | Scatter | `PCGToolset` CreateGraph, AddNode, ConnectNodePins, SpawnGraphInstance, WaitForGraphInstance, GetNodeDataView | Judge the result |
 | Pictures | `SceneCaptureToolset` Capture(World, Camera, Mode, Options) | Same look as the game: no history between frames, no settings from the camera's own post process |

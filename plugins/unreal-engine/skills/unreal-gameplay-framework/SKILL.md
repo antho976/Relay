@@ -1,6 +1,6 @@
 ---
 name: unreal-gameplay-framework
-description: The Unreal Engine 5 Gameplay Framework - GameMode and GameState, PlayerController and PlayerState, Pawn, Character and movement, Enhanced Input, cameras, damage, spawning and actor lifecycle, trigger volumes, SaveGame, level travel and streaming, World Partition. Use when building player characters, controls, cameras, game rules, spawning, saving and loading, or switching levels.
+description: Unreal's Gameplay Framework - GameMode, GameState, PlayerController, Pawn, Character and movement, Enhanced Input, cameras, damage, spawning, SaveGame, level travel, World Partition. Load when building player characters, controls, game rules, saving or level switches.
 ---
 
 # Gameplay Framework

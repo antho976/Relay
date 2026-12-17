@@ -220,7 +220,7 @@ implement *Event On Test Start*, do the work, then call *Finish Test*.
 | Where | How |
 |---|---|
 | Editor UI | Tools > Test Automation (or Session Frontend > Automation); filter by name; Start Tests |
-| Live editor via MCP | `ue_console {"command": "Automation RunTests MyGame.Combat"}` then `ue_log {"filter": "LogAutomation"}` |
+| Live editor via MCP | `ue_python console {"command": "Automation RunTests MyGame.Combat"}` then `ue_log {"filter": "LogAutomation"}` |
 | Headless | see the command below |
 
 ```

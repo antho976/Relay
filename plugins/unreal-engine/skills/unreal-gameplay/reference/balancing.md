@@ -43,7 +43,7 @@ The Asset Manager has to know the type, or a packaged game lacks it:
 Tags: `Config/DefaultGameplayTags.ini`, or `GameplayTagsToolset` (`AddTag`, `ListTags`, `FindReferencersByTag`, `RenameTag`), or in C++ with `UE_DECLARE_GAMEPLAY_TAG_EXTERN` and `UE_DEFINE_GAMEPLAY_TAG_COMMENT` (`NativeGameplayTags.h`), where a typing mistake becomes a compile error.
 
 ## 2. Changing one value
-- Whole tables: `ue_data_table` writes a table out as CSV or JSON and reads it back.
+- Whole tables: `ue_assets export/import` writes a table out as CSV or JSON and reads it back.
 - Single rows, with the engine's `EditorToolset.DataTableToolset`: `GetSchema`, `ListRows`, `GetRows`, `SetRows` with `{"Pistol": {"Damage": 50}}` (only what you name changes). `CurveTableToolset`: `ImportFile`, `SetKeys`, `GetKeys`. `DataAssetToolset.Create`, then `ObjectToolset.SetProperties`.
 - One property: `ObjectToolset.SetProperties` through `ue_toolset`. Or:
 ```python

@@ -1,7 +1,7 @@
 # Setting up Unreal for the Relay plugin
 
 Nothing in the project needs to change. Agents build, read logs and look up the engine's C++ from the checkout, and for
-everything else they start an editor of their own with `ue_editor_launch`: no window on your screen, one per checkout, with
+everything else they start an editor of their own with `ue_editor launch`: no window on your screen, one per checkout, with
 the plugins and the server it needs switched on for that run only.
 
 ## The engine
@@ -16,7 +16,7 @@ An engine takes 8 to 12 GB of memory and 5 to 7 GB on the graphics card, so agen
 
 ## When agents should work in the editor you have open
 
-1. Ask an agent for `ue_setup_check` with `fix: true`, or do it by hand: enable *Remote Control API*, *Python Editor Script
+1. Ask an agent for `ue_editor check` with `fix: true`, or do it by hand: enable *Remote Control API*, *Python Editor Script
    Plugin* and *Editor Scripting Utilities*, and under *Project Settings → Plugins → Remote Control* turn on the web server's
    auto-start and remote Python. `fix` writes the same into the `.uproject` and `Config/DefaultRemoteControl.ini`. That file is
    shared: once committed, every teammate's editor takes unauthenticated Python on localhost. Agree on it first, or set a passphrase.

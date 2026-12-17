@@ -1,6 +1,6 @@
 ---
 name: unreal-world
-description: Places in Unreal 5.9, built by agents and scripts. Load before planning a level, sizing doors, corridors or cover, making a grey version, modelling or dressing an environment, landscape, foliage or PCG, World Partition, lighting indoors, outdoors or at night, collision, navmesh, or checking a map by machine. Also when a place looks fake, too dark or leaks light.
+description: Places in Unreal 5.9, built by agents and scripts. Load before planning a level, sizing rooms or cover, making a grey version, dressing an environment, landscape, foliage, PCG, lighting, collision or navmesh, or when a place looks fake, too dark or leaks light.
 ---
 
 # Places that play well and look real
@@ -9,8 +9,8 @@ Tags: [tested] measured or seen in our test project, [source] read in the 5.9 en
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_level_actors,mcp__unreal__ue_screenshot,mcp__unreal__ue_toolset,mcp__unreal__ue_python,mcp__unreal__ue_search_assets,mcp__unreal__ue_asset_audit,mcp__unreal__ue_profile`.
-`ue_level_actors`: what stands where; `check: true` finds faults; `ue_screenshot`: a picture from any place; `ue_toolset`: Epic's 2,348 editor tools; `ue_python`: Python in the editor; `ue_search_assets`: find assets; `ue_asset_audit`: bad textures, meshes and references; `ue_profile`: frame, game, draw and GPU times.
+Load them with ToolSearch: `select:mcp__unreal__ue_level_actors,mcp__unreal__ue_screenshot,mcp__unreal__ue_toolset,mcp__unreal__ue_python,mcp__unreal__ue_assets,mcp__unreal__ue_profile`.
+`ue_level_actors`: what stands where; `check: true` finds faults; `ue_screenshot`: a picture from any place; `ue_toolset`: Epic's 2,348 editor tools; `ue_python`: Python in the editor; `ue_assets find`: find assets; `ue_assets audit`: bad textures, meshes and references; `ue_profile`: frame, game, draw and GPU times.
 
 ## Which page to read
 

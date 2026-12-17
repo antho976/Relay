@@ -170,4 +170,4 @@ str(result)
 | The waiting is cut off | `Any`: the other task ended first |
 | He sees the player and walks on | No transition on the event |
 | Compile error after a new schema | Bindings to the old context. Walk through all |
-| Nothing in the log | `ue_console`: `log LogStateTree Verbose`. Path of states: `statetree.startdebuggertraces` |
+| Nothing in the log | `ue_python console`: `log LogStateTree Verbose`. Path of states: `statetree.startdebuggertraces` |

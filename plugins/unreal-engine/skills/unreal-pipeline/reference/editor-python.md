@@ -93,8 +93,8 @@ large; never commit it. Only `UFUNCTION(BlueprintCallable)`/`BlueprintPure` func
 
 ## Workflow for any editor change
 
-1. No editor for this checkout yet? `ue_editor_launch`.
-2. Query first (read-only script or `ue_search_assets`/`ue_level_actors`); confirm the
+1. No editor for this checkout yet? `ue_editor launch`.
+2. Query first (read-only script or `ue_assets find`/`ue_level_actors`); confirm the
    targets exist and print what will change. For destructive or bulk operations, show the
    human the list before running the mutating script.
 3. Mutate inside `ScopedEditorTransaction`, with `ScopedSlowTask` for loops over more than
@@ -152,10 +152,10 @@ precise steps for the person ("Content Browser > right-click `/Game/Props` > Fix
 
 ## Relay tools for this work
 
-Beyond `ue_python`, prefer the purpose-built tools: `ue_play` (runtime checks), `ue_blueprint_info`
-(reading Blueprints), `ue_asset_audit` (texture/mesh/reference problems), `ue_asset_refs` (before a
-rename, move or delete), `ue_data_table` (tables as CSV/JSON files), `ue_profile` (performance
-numbers), `ue_run_tests` and `ue_crash`. They return structured results and handle timing (play
+Beyond `ue_python`, prefer the purpose-built tools: `ue_play` (runtime checks), `ue_assets blueprint`
+(reading Blueprints), `ue_assets audit` (texture/mesh/reference problems), `ue_assets refs` (before a
+rename, move or delete), `ue_assets export/import` (tables as CSV/JSON files), `ue_profile` (performance
+numbers), `ue_run_tests` and `ue_log crash`. They return structured results and handle timing (play
 sessions, screenshots written a frame late) that a one-off script gets wrong.
 
 ## Known gaps and workarounds (from real sessions, UE 5.8 on Linux)
@@ -164,13 +164,13 @@ These cost hours once. Check here before debugging them again.
 
 **Editor process and Remote Control**
 - *Editors the person opened by hand* need Remote Control settings, and can hold the port for a minute after
-  they close: `relay-bridge.md`. One from `ue_editor_launch` needs neither.
+  they close: `relay-bridge.md`. One from `ue_editor launch` needs neither.
 - *The editor throttles itself in the background* (a few fps), and the setting comes back on
-  every start. `ue_editor_launch` starts the editor with it overridden off; `ue_play` and
+  every start. `ue_editor launch` starts the editor with it overridden off; `ue_play` and
   `ue_profile` also turn it off (and save it where the engine allows) and report `average_fps`;
-  below 20 fps a timed test means nothing. `ue_editor_launch` also writes the setting off into
+  below 20 fps a timed test means nothing. `ue_editor launch` also writes the setting off into
   the project's saved per-project user settings before starting the editor, so it survives
-  restarts. For an editor started by hand, `ue_setup_check {"fix": true}` writes it to
+  restarts. For an editor started by hand, `ue_editor check {"fix": true}` writes it to
   `Config/DefaultEditorPerProjectUserSettings.ini` (and the saved per-user file) and turns it off
   in the running editor.
 - *Seeing the game from outside the player's camera.* Python cannot spawn into a running game;
@@ -205,7 +205,7 @@ These cost hours once. Check here before debugging them again.
 - *Re-importing over an existing mesh* kept the old import settings and data; consolidating
   half-worked, and a deleted file stayed on disk until a restart. `blender_to_unreal` imports with
   `replace_existing_settings`. When a re-import still looks stale, import under a new name and
-  point the references at it (`ue_asset_refs`) rather than fighting the old asset.
+  point the references at it (`ue_assets refs`) rather than fighting the old asset.
 
 **Import (Blender to Unreal, UE 5.8)**
 - *The Interchange FBX importer* produced empty static meshes ("Bad MeshDescription", even for a

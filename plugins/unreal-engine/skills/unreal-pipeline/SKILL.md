@@ -1,6 +1,6 @@
 ---
 name: unreal-pipeline
-description: Working on an Unreal Engine 5 project as an agent - starting the editor off-screen, scripting assets and maps, building, testing, filming, packaging, crashes and logs, git with binary assets, several sessions on one machine. Load before the first engine start or build, before any change to a .uasset or .umap, when something crashes or will not compile, before a commit with assets, and before reporting work as done.
+description: Working on an Unreal project as an agent - the editor off-screen, scripting assets and maps, builds, tests, packaging, crashes and logs, git with binary assets. Load before the first editor start or build, before changing a .uasset or .umap, when something crashes or will not compile, before a commit with assets, and before reporting work as done.
 ---
 
 # Working on an Unreal game without a screen
@@ -9,10 +9,10 @@ Tags: [tested] seen in our project, [source] read in the 5.9 source, [judgement]
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_editor_launch,mcp__unreal__ue_build,mcp__unreal__ue_api,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
-`ue_project_info`: engine, modules, maps; `ue_editor_launch`: an editor without a window; `ue_build`: build; `files` compiles single files beside the editor; `ue_api`: what a C++ type or function takes, its include and module; `ue_log`: each error once; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools; `ue_play`: play with keys, clicks and checks.
+Load them with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_editor,mcp__unreal__ue_build,mcp__unreal__ue_api,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
+`ue_project_info`: engine, modules, maps; `ue_editor launch`: an editor without a window; `ue_build`: build; `files` compiles single files beside the editor; `ue_api`: what a C++ type or function takes, its include and module; `ue_log`: each error once; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools; `ue_play`: play with keys, clicks and checks.
 
-The others, loaded the same way when you need them: `ue_level_actors` (what stands where; `check: true` finds faults); `ue_search_assets` (find assets); `ue_asset_refs` (who uses it); `ue_screenshot` (a picture from any place); `ue_film` (a film with sound, every joint, freezes and jumps); `ue_anim_inspect` (measure a pose or clip); `ue_anim_preview` (pictures of a clip); `ue_console` (one command); `ue_profile` (frame, game, draw and GPU times); `ue_run_tests` (automation tests); `ue_crash` (the last crash); `ue_data_table` (tables to CSV and back); `ue_blueprint_info` (read many Blueprints); `ue_asset_audit` (bad textures, meshes and references); `ue_setup_check` (repair an editor opened by hand); `ue_editor_status` (who has the editor); `ue_editor_quit` (save and close it); `ue_editor_lock` (give it up).
+The others, loaded the same way when you need them: `ue_level_actors` (what stands where; `check: true` finds faults); `ue_assets find` (find assets); `ue_assets refs` (who uses it); `ue_screenshot` (a picture from any place); `ue_film` (a film with sound, every joint, freezes and jumps); `ue_anim` (measure a pose or clip); `ue_anim images` (pictures of a clip); `ue_python console` (one command); `ue_profile` (frame, game, draw and GPU times); `ue_run_tests` (automation tests); `ue_log crash` (the last crash); `ue_assets export/import` (tables to CSV and back); `ue_assets blueprint` (read many Blueprints); `ue_assets audit` (bad textures, meshes and references); `ue_editor check` (repair an editor opened by hand); `ue_editor status` (who has the editor); `ue_editor quit` (save and close it); `ue_editor release` (give it up).
 
 ## Which page to read
 
@@ -36,12 +36,12 @@ and every question about feel, movement, voices and fear goes to the person, wit
 | You want to | Run | Why |
 |---|---|---|
 | Compile | `ue_build`: `files` while you write, then `restart_editor: true` once | No Live Coding on Linux. Only a full build's `Result: Succeeded` counts |
-| Change assets or maps | `ue_editor_launch`, then `ue_toolset` or `ue_python` | Off-screen, and you can look at the result |
+| Change assets or maps | `ue_editor launch`, then `ue_toolset` or `ue_python` | Off-screen, and you can look at the result |
 | Import many files | `UnrealEditor-Cmd ... -run=pythonscript -script=... -nullrhi` | No graphics memory. Not for anything that renders, captures or compiles shaders you need to see |
 | Play or film | `ue_film`, or `UnrealEditor ... -game -RenderOffscreen` | Closer to the real game than play-in-editor, 5 to 7 GB on the card |
 | Judge speed, missing assets, materials | The packaged game | Only the cook shows what was forgotten |
 
-`ue_editor_launch` needs no settings in the project, waits its turn on the machine, opens no window and gives every checkout an editor of its own. Your own launch scripts: take away `DISPLAY` and `WAYLAND_DISPLAY` (`env -u`, with `SDL_VIDEODRIVER=dummy` and `-RenderOffscreen`), so that a mistake can't open a window on the person's desktop. [tested]
+`ue_editor launch` needs no settings in the project, waits its turn on the machine, opens no window and gives every checkout an editor of its own. Your own launch scripts: take away `DISPLAY` and `WAYLAND_DISPLAY` (`env -u`, with `SDL_VIDEODRIVER=dummy` and `-RenderOffscreen`), so that a mistake can't open a window on the person's desktop. [tested]
 
 5.9 has 2,348 editor tools of Epic's for agents. `ue_toolset` finds, explains and calls them in that same editor. Look there before you send a person click-by-click steps for a graph.
 
@@ -78,7 +78,7 @@ Join steps with `&&`. With `;` a failed build gets filmed or pushed. Both happen
 |---|---|
 | Your fix changed nothing in the film | The build failed and the old game ran |
 | A build stands still at linking, one core busy, other builds wait behind it | It was started in an agent's shell. Unreal's link script calls `rm`, gets Claude Code's checked `rm` from the PATH, and that one spins for ever inside Unreal's build sandbox (UBA). Use `ue_build`, or `-NoUBA` on the `Build.sh` line. Give every build a time limit: ours take 1 to 3 minutes [tested] |
-| You imported half a file | Another agent was still writing it. Write into a draft folder and rename when it is complete: a rename is one step, a copy isn't. `ue_asset_audit` with `checks: ["sources"]` lists assets whose source file changed after the import [tested] |
+| You imported half a file | Another agent was still writing it. Write into a draft folder and rename when it is complete: a rename is one step, a copy isn't. `ue_assets audit` with `checks: ["sources"]` lists assets whose source file changed after the import [tested] |
 | Grey checkerboard, or plain grey metal in `-game` or the package | The material was never saved with that usage (Nanite, skeletal mesh, morph targets). The editor sets it in memory and doesn't tell |
 | Things missing only in the package | Loaded by name from code: add the folder to `DirectoriesToAlwaysCook` and the map to `MapsToCook` |
 | Meshes import without an error but are empty | Faces with many corners: triangulate in the export, and count triangles after the import |
