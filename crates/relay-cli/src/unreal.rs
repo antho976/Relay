@@ -121,10 +121,10 @@ fn tools() -> Vec<Value> {
                 "body":{"type":"boolean","description":"Also the function's definition from its .cpp"}
             }), &["names"], true),
         tool("ue_log",
-            "Tail the project's editor/game log (Saved/Logs/<Project>.log), optionally keeping only lines that match a regex such as 'Error|Warning' or 'LogBlueprint'.",
+            "The project's editor and game log (Saved/Logs/<Project>.log): every different error and warning once with how often it came, then the last lines. With filter, the lines that match.",
             json!({
-                "lines":{"type":"integer","minimum":1,"maximum":5000,"description":"Lines to return, default 200"},
-                "filter":{"type":"string","description":"Regex applied before taking the tail"},
+                "filter":{"type":"string","description":"Regex, e.g. LogBlueprint or LogMyGame"},
+                "lines":{"type":"integer","minimum":1,"maximum":5000,"description":"Different lines to return, default 120; given without filter, the plain end of the log"},
                 "file":{"type":"string","description":"Another file under Saved/Logs, e.g. a backup log"}
             }), &[], true),
         tool("ue_editor_status",
@@ -1508,13 +1508,23 @@ fn run_tests_headless(project: &Project, args: &Value, cmd: &Path, filter: &str,
                     .take(20).collect();
                 json!({"test": t["fullTestPath"], "state": t["state"], "messages": errors})
             }).collect();
-            json!({"succeeded": index["succeeded"], "failed": index["failed"], "tests": tests})
+            only_failures(json!({"succeeded": index["succeeded"], "failed": index["failed"], "tests": tests}))
         }
         None => test_lines(&stdout.lines().filter(|l| l.contains("LogAutomation")).map(str::to_string).collect::<Vec<_>>()),
     };
     value["exit_code"] = json!(output.status.code());
     value["seconds"] = json!(started.elapsed().as_secs());
     Ok(value)
+}
+
+/// A run's failures in full, and of the tests that passed without a word only the names.
+fn only_failures(mut run: Value) -> Value {
+    let (quiet, told): (Vec<Value>, Vec<Value>) = run["tests"].as_array().cloned().unwrap_or_default().into_iter()
+        .partition(|t| t["state"] == "Success" && t["messages"].as_array().is_none_or(|m| m.is_empty()));
+    run["tests"] = json!(told);
+    let names: Vec<&Value> = quiet.iter().map(|t| &t["test"]).collect();
+    run["passed"] = if names.len() > 40 { json!(format!("{} tests, all without messages", names.len())) } else { json!(names) };
+    run
 }
 
 /// Results from `LogAutomationController` lines: `Test Completed. Result={Success} Name={..} Path={..}`.
@@ -2027,19 +2037,37 @@ fn log(project: &Project, args: &Value) -> Result<Value> {
     };
     let bytes = std::fs::read(&path).with_context(|| format!("reading {} — has the editor or game run yet?", path.display()))?;
     let text = String::from_utf8_lossy(&bytes);
-    let lines = args["lines"].as_u64().unwrap_or(200).clamp(1, 5000) as usize;
-    let filter = match args["filter"].as_str().filter(|f| !f.is_empty()) {
-        Some(pattern) => Some(regex::Regex::new(pattern).with_context(|| format!("bad filter regex {pattern:?}"))?),
-        None => None,
-    };
-    let kept: Vec<&str> = text.lines().filter(|line| filter.as_ref().is_none_or(|re| re.is_match(line))).collect();
-    let total = kept.len();
-    Ok(json!({
-        "file": path,
-        "matching_lines": total,
-        // Only the tail is joined, not every match (RA-287).
-        "lines": tail(&kept[total.saturating_sub(lines)..].join("\n"), lines),
-    }))
+    let asked = args["filter"].as_str().filter(|f| !f.is_empty());
+    // Unasked, what matters: what went wrong, then where the log stands now.
+    let filter = regex::Regex::new(asked.unwrap_or(if args["lines"].is_null() { r": (?:Error|Fatal|Warning):|Assertion failed|Ensure condition failed|Accessed None" } else { "" })).with_context(|| format!("bad filter regex {asked:?}"))?;
+    let text: Vec<&str> = text.lines().filter(|line| !line.contains("LogPython: RELAY_JSON:")).collect();
+    let matching: Vec<&str> = text.iter().copied().filter(|line| filter.is_match(line)).collect();
+    let folded = fold_lines(&matching);
+    let lines = args["lines"].as_u64().unwrap_or(120).clamp(1, 5000) as usize;
+    let mut answer = json!({"file": path, "matching_lines": matching.len()});
+    if folded.len() > lines { answer["left_out"] = json!(format!("the first {} of {} different lines; raise lines or narrow filter", folded.len() - lines, folded.len())); }
+    answer["lines"] = json!(tail(&folded[folded.len().saturating_sub(lines)..].join("\n"), lines));
+    if asked.is_none() && args["lines"].is_null() {
+        answer["last_lines"] = json!(fold_lines(&text[text.len().saturating_sub(15)..]).join("\n"));
+    }
+    Ok(answer)
+}
+
+/// Log lines without their time stamps, each different one once with how often it came. Lines that
+/// differ only in their numbers are the same one.
+fn fold_lines(lines: &[&str]) -> Vec<String> {
+    let stamp = regex::Regex::new(r"^\[[\d.:-]+\]\[\s*\d+\]").unwrap();
+    let number = regex::Regex::new(r"\d+").unwrap();
+    let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut out: Vec<(String, usize)> = Vec::new();
+    for line in lines {
+        let said = stamp.replace(line, "").trim_end().to_string();
+        match at.entry(number.replace_all(&said, "0").into_owned()) {
+            std::collections::hash_map::Entry::Occupied(seen) => out[*seen.get()].1 += 1,
+            std::collections::hash_map::Entry::Vacant(new) => { new.insert(out.len()); out.push((said, 1)); }
+        }
+    }
+    out.into_iter().map(|(line, n)| if n > 1 { format!("{line}  (×{n})") } else { line }).collect()
 }
 
 // ---------------------------------------------------------------- the running editor
@@ -2706,6 +2734,14 @@ mod tests {
         assert!(acquire_lock(&project, "pid 1").is_err());
         write_lock_at(&lock_path(&project), &json!({"holder": "pid 4999999", "since": now_secs(), "last_used": now_secs()})).unwrap();
         acquire_lock(&project, "pid 1").unwrap();
+    }
+
+    #[test]
+    fn a_log_says_each_thing_once() {
+        let said = fold_lines(&["[2026.12.17-05.46.19:554][  0]LogA: Warning: took 3 ms", "[2026.12.17-05.46.19:555][ 12]LogA: Warning: took 41 ms", "LogB: Error: no"]);
+        assert_eq!(said, ["LogA: Warning: took 3 ms  (×2)", "LogB: Error: no"]);
+        let run = only_failures(json!({"tests": [{"test": "A", "state": "Success", "messages": []}, {"test": "B", "state": "Fail", "messages": ["Error: x"]}]}));
+        assert_eq!(run, json!({"tests": [{"test": "B", "state": "Fail", "messages": ["Error: x"]}], "passed": ["A"]}));
     }
 
     #[test]
