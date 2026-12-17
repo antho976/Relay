@@ -1,17 +1,18 @@
 //! The window: the bar across the top, the chats by project down the side, and the page, which
 //! is a chat or the place a new one starts.
-use crate::chat::{self, Pane, key};
+use crate::chat::{Pane, key};
 use crate::icons::icon;
 use crate::link::{Incoming, Link, Refused, Told};
 use crate::panel::{Panel, Tab};
 use crate::theme::*;
 use gpui::{
-    AnyElement, Context, Div, Entity, ExternalPaths, FontWeight, MouseButton, SharedString, Stateful, Subscription, Task, Window, div, prelude::*,
+    AnyElement, Context, Div, Entity, ExternalPaths, FontWeight, MouseButton, SharedString, Stateful, StyleRefinement, Subscription, Task, WeakEntity, Window, div, prelude::*,
     px, relative, rgb,
 };
 use gpui_component::input::{Input, InputEvent, InputState, Paste, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::ops::chat::ChatView;
+use relay_chat::wire::Heard;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -82,7 +83,39 @@ struct Project {
 /// In place of a project's id on the new-chat page: the chat is to have no folder.
 const NOWHERE: i64 = 0;
 
+/// A piece of the window that is drawn by itself: what it painted stands from frame to frame
+/// until the window's own state changes or something in it does. A reply being written is drawn
+/// some twenty times a second, and the side list, the title bar and the panel with it were laid
+/// out and painted again each time.
+struct Part {
+    shell: WeakEntity<Shell>,
+    draw: fn(&mut Shell, &mut Window, &mut Context<Shell>) -> Div,
+    _heard: Subscription,
+}
+
+impl Part {
+    fn of(cx: &mut Context<Shell>, draw: fn(&mut Shell, &mut Window, &mut Context<Shell>) -> Div) -> Entity<Part> {
+        let shell = cx.entity();
+        cx.new(|cx| Part { shell: shell.downgrade(), draw, _heard: cx.observe(&shell, |_, _, cx| cx.notify()) })
+    }
+}
+
+impl Render for Part {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let draw = self.draw;
+        self.shell.update(cx, |shell, cx| draw(shell, window, cx)).unwrap_or_else(|_| div())
+    }
+}
+
+/// What a page or the panel is laid out as, whatever it holds: all the room it is given.
+fn whole() -> StyleRefinement {
+    StyleRefinement::default().size_full()
+}
+
 pub struct Shell {
+    /// The title bar and the side list, each drawn by itself.
+    top: Entity<Part>,
+    left: Entity<Part>,
     link: Option<Arc<Link>>,
     /// Why there is no engine to talk to.
     down: Option<String>,
@@ -168,6 +201,7 @@ impl Shell {
         }), cx.observe_window_activation(window, |shell, window, _| shell.tell.front(window.is_window_active()))];
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
+            top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
             sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, unlisted: Vec::new(), held: cx.new(|_| crate::attach::Held::default()), project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
@@ -183,12 +217,12 @@ impl Shell {
                 match reached {
                     Ok((link, told)) => {
                         if this.update(cx, |shell, cx| {
-                            shell.link = Some(link);
+                            shell.link = Some(link.clone());
                             shell.down = None;
                             shell.refresh(cx);
                             shell.read_settings(cx);
                             if let Some(pane) = &shell.pane {
-                                pane.update(cx, |pane, cx| pane.reload(cx));
+                                pane.update(cx, |pane, cx| pane.reload(link, cx));
                             }
                             cx.notify();
                         }).is_err() {
@@ -221,14 +255,28 @@ impl Shell {
     }
 
     fn heard(&mut self, batch: Vec<Incoming>, cx: &mut Context<Self>) {
-        let mut events: Vec<chat::Heard> = Vec::new();
+        let mut events: Vec<Heard> = Vec::new();
         let mut lists = false;
+        // The window itself is drawn again only for what it shows: a reply being written is its
+        // chat's to draw.
+        let mut mine = false;
         for incoming in batch {
-            let Incoming::Told(Told { ev, mut payload }) = incoming else {
-                self.link = None;
-                self.down = Some("Relay's engine stopped".into());
-                continue;
+            let Told { ev, mut payload } = match incoming {
+                Incoming::Told(told) => told,
+                Incoming::Heard(chat, heard) => {
+                    if matches!(&self.page, Page::Chat(session) if **session == *chat) {
+                        events.push(heard);
+                    }
+                    continue;
+                }
+                Incoming::Gone => {
+                    self.link = None;
+                    self.down = Some("Relay's engine stopped".into());
+                    mine = true;
+                    continue;
+                }
             };
+            mine = true;
             if matches!(ev.as_str(), "chat.changed" | "session.changed" | "file.changed" | "git.changed" | "design.changed" | "design.deleted" | "plugin.changed")
                 && let Some(panel) = &self.panel
             {
@@ -247,12 +295,6 @@ impl Shell {
                 notes.update(cx, |notes, cx| notes.chat(&payload["chat"], cx));
             }
             match ev.as_str() {
-                "chat.event" => {
-                    let open = matches!(&self.page, Page::Chat(session) if payload["session"].as_str() == Some(session));
-                    if let Some(event) = open.then_some(&payload).and_then(chat::heard) {
-                        events.push(event);
-                    }
-                }
                 "chat.changed" => {
                     if let Ok(view) = serde_json::from_value::<ChatView>(payload["chat"].take()) {
                         let worth = self.chats.iter().find(|chat| chat.session_id == view.session_id).and_then(|before| crate::tell::worth(before, &view));
@@ -320,8 +362,8 @@ impl Shell {
                 }
                 "bus.lagged" => {
                     lists = true;
-                    if let Some(pane) = &self.pane {
-                        pane.update(cx, |pane, cx| pane.reload(cx));
+                    if let (Some(pane), Some(link)) = (&self.pane, &self.link) {
+                        pane.update(cx, |pane, cx| pane.reload(link.clone(), cx));
                     }
                 }
                 // A session of another kind changing is none of this list's business.
@@ -355,7 +397,9 @@ impl Shell {
         if lists {
             self.refresh(cx);
         }
-        cx.notify();
+        if mine {
+            cx.notify();
+        }
     }
 
     /// Reads what the person set for this window, and whether a game is open.
@@ -1101,7 +1145,7 @@ impl Meter {
         Some(Meter { out, last: now, since: now, frames: 0, longest: Duration::ZERO, late: 0, waiting: None, events: 0, slowest_event: 0 })
     }
 
-    fn heard(&mut self, events: &[chat::Heard]) {
+    fn heard(&mut self, events: &[Heard]) {
         self.events += events.len() as u32;
         let oldest = events.iter().filter_map(|(_, at, _)| relay_chat::millis(at)).min();
         self.waiting = [self.waiting, oldest].into_iter().flatten().min();
@@ -1159,18 +1203,20 @@ impl Render for Shell {
             meter.frame();
             window.request_animation_frame();
         }
+        // A cached view that is drawn again draws all it holds again, cached or not: the chat is
+        // none here, so that its rows can be (`chat.rs`, `Said`).
         let page: AnyElement = match (&self.page, &self.pane, &self.rules, &self.settings) {
             (Page::Chat(_), Some(pane), ..) => pane.clone().into_any_element(),
-            (Page::Rules, _, Some(rules), _) => rules.clone().into_any_element(),
-            (Page::Settings, .., Some(settings)) => settings.clone().into_any_element(),
-            (Page::Library, ..) if self.library.is_some() => self.library.as_ref().map(|library| library.0.clone().into_any_element()).expect("the library's page"),
-            (Page::Notes, ..) if self.notes.is_some() => self.notes.as_ref().map(|(notes, _)| notes.clone().into_any_element()).expect("the page of notes"),
+            (Page::Rules, _, Some(rules), _) => rules.clone().cached(whole()).into_any_element(),
+            (Page::Settings, .., Some(settings)) => settings.clone().cached(whole()).into_any_element(),
+            (Page::Library, ..) if self.library.is_some() => self.library.as_ref().map(|library| library.0.clone().cached(whole()).into_any_element()).expect("the library's page"),
+            (Page::Notes, ..) if self.notes.is_some() => self.notes.as_ref().map(|(notes, _)| notes.clone().cached(whole()).into_any_element()).expect("the page of notes"),
             _ => self.home(cx).into_any_element(),
         };
-        let bar = self.bar(window, cx);
+        let bar = self.top.clone().cached(StyleRefinement::default().w_full().h(px(BAR)).flex_none());
         let mut body = div().flex_1().min_h_0().w_full().flex();
         if self.sidebar {
-            body = body.child(self.side(cx));
+            body = body.child(self.left.clone().cached(StyleRefinement::default().w(px(SIDEBAR)).h_full().flex_none()));
         }
         // The panel takes the width it was dragged to, never more than leaves the chat its
         // least. In a window too narrow for both it takes the chat's place.
@@ -1182,7 +1228,7 @@ impl Render for Shell {
                 .child(div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(page)));
         }
         if let Some(panel) = &self.panel {
-            let card = div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(panel.clone());
+            let card = div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(panel.clone().cached(whole()));
             body = if both {
                 body.child(div().id("split").w(px(8.)).h_full().flex_none().cursor_col_resize()
                         .on_mouse_down(MouseButton::Left, cx.listener(|shell, _, _, cx| {

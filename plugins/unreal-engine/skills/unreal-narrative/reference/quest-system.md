@@ -1,6 +1,6 @@
 # Quest system: design and C++
 
-Uses `story-state.md`. Signatures read in 5.9, not compiled there.
+Uses `story-state.md`. The C++ compiles in 5.9; it was not run.
 
 ## 1. Design model
 
@@ -83,6 +83,7 @@ public:
 // QuestSubsystem.h
 #pragma once
 #include "CoreMinimal.h"
+#include "Engine/GameInstance.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "QuestAsset.h"
 #include "QuestSubsystem.generated.h"

@@ -442,7 +442,7 @@ def run_sampled(out_dir, names, jobs, counter_rows, native_rows):
         # -D -1: start with recording off; perf.rs switches it on for each measured loop only.
         # -k CLOCK_MONOTONIC: sample times on the clock perf.rs writes its region marks with.
         cmd = ["perf", "record", "-q", "--debuginfod", "-D", "-1", "--control", f"fifo:{ctl},{ack}", "-o", str(sd / f"perf-{i}.data"),
-               "-e", "instructions:u", "-c", str(SAMPLE_PERIOD), "--call-graph", "fp", "-k", "CLOCK_MONOTONIC",
+               "-e", "instructions:u", "-c", str(SAMPLE_PERIOD), "--call-graph", "fp", "--user-callchains", "-k", "CLOCK_MONOTONIC",
                str(PERF_FP), "run", *group, "--iters-file", str(sd / "iters.txt"), "--warmup", "1",
                "--marks", str(marks), "--perf-ctl", f"{ctl},{ack}", "--out", str(sd / f"rows-{i}.jsonl")]
         with open(sd / f"record-{i}.log", "w") as logf:

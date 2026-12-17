@@ -90,6 +90,12 @@ pub fn still_editor_for(pid: u32, uproject: &Path) -> bool {
     editors_for(uproject).iter().any(|p| p.pid == pid)
 }
 
+/// Whether `pid` is an editor at all, asked before its recorded port is used.
+pub fn is_editor_pid(pid: u32) -> bool {
+    std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| exe.file_name().is_some_and(|n| n.to_string_lossy().starts_with("UnrealEditor")))
+        || !cfg!(target_os = "linux")
+}
+
 pub fn crash_reporters() -> Vec<Proc> {
     processes().into_iter().filter(is_crash_reporter).collect()
 }

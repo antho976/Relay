@@ -1,13 +1,13 @@
 # What Unreal 5.9 adds to a clip
 
-Read in the 5.9.0 source unless tagged otherwise. The recipes were checked against the headers, but not compiled. Try them on a copy.
+Read in the 5.9.0 source unless tagged otherwise. The C++ compiles in 5.9. The state machine at the end was run.
 
 ## Who builds the graph
 
 | Way | Good | Bad |
 |---|---|---|
 | **Hand-written C++ proxy** (`FAnimInstanceProxy`, `GetCustomRootNode()`) | text, diffs, no binary asset | some nodes crash in a packaged game, no live debugging, everything by hand |
-| **Animation Blueprint written as text** through the engine's AnimBlueprint toolset | every node, state machines, property access, Rewind Debugger | binary asset, experimental tool, needs a running editor |
+| **Animation Blueprint written as text** through `ue_toolset` | every node, state machines, property access, Rewind Debugger | binary asset, experimental tool, needs a running editor |
 
 **Best way:** a new character gets an Animation Blueprint whose parent is your C++ AnimInstance: C++ works out speed, gaze and grip, the Blueprint only blends. Keep an existing proxy that works, add dead blending to it, and move over when you want Motion Matching, offset root, or more than about three states. [judgement]
 
@@ -102,11 +102,11 @@ RigidBody in a proxy: set `OverridePhysicsAsset` to a small asset with only the 
 
 ## The engine's tools for agents
 
-All in `Plugins/Experimental/Toolsets`, reached through the engine's MCP server in a running editor. [source], not tried by us. Ask `describe` first, names may change.
+All through `ue_toolset`. [source] unless it says [tested]. The graph language is in a table in `unreal-blueprints` `reference/editing-blueprints.md`.
 
 | Step | Tool | Can't |
 |---|---|---|
-| Write or read an Anim Blueprint | `AnimBlueprintToolset`: `Docs`, `Schema`, `Read`, `Write`, `Edit` | create an AnimGraph or layer parameters, spell custom blend graphs. **Nodes you leave out of the text are deleted**: `Read` first, `Edit` small parts. Event graph and functions go through the Blueprint toolset |
+| Write or read an Anim Blueprint [tested] | `AnimBlueprintDslToolset`: `Docs`, `Schema`, `Read`, `Write`, `Edit` | create an AnimGraph or layer parameters, spell custom blend graphs. **Nodes you leave out of the text are deleted**: `Read` first, `Edit` small parts. Event graph and functions go through the Blueprint toolset |
 | Bones, controls and graph of a Control Rig | `AnimationAssistantToolset`, `ControlRigTools`: `create`, `import_bones_from_asset`, `add_control`, `create_node`, `connect_pins` | know what looks right |
 | Keys, additive layers, baking, trails in Sequencer | its skills around `ControlRigSequencerEditorLibrary` and `SequencerAnimToolsEditorLibrary` (`PinSocketMotionTrail`, `SetTimePosingActive`) | trails need a few editor ticks before a picture shows them |
 | Blend clips in a cutscene | `SequencerAnimMixerToolset`: `add_control_rig_to_layer`; the mixer has layers, masks, crossings where clips overlap | the mixer itself is experimental. Keep a plain animation track as a way back |
@@ -115,7 +115,10 @@ All in `Plugins/Experimental/Toolsets`, reached through the engine's MCP server 
 | Cloth | `DataflowAgentToolset`: `ListDataflowTemplatesForAssetClass`, `CreateDataflowCompatibleAssetFromTemplate`, `AddNode`, `UpdateNode`; then `ChaosClothAssetToolset`: `CreateClothingAsset`, `AssignClothingToSection`, `GetLiveClothSimulationStats` | say how many milliseconds it costs (it counts particles). Measure with a trace |
 | A film | `SceneCaptureToolset`: `RecordViewport` | `MediaToolset` reads films only on Windows |
 
-A state machine as text:
+### A state machine, from nothing to a walking body [tested]
+1. `ue_python`: `f = unreal.AnimBlueprintFactory()`, `f.set_editor_property("target_skeleton", unreal.load_asset(".../SK_Mannequin"))`, then `unreal.AssetToolsHelpers.get_asset_tools().create_asset("ABP_Walk", "/Game/T", unreal.AnimBlueprint, f)`.
+2. `ue_toolset`, one list: `BlueprintToolset.AddVariable` (`blueprint`, `variableName` `Speed`, `typeName` `Float`), `CompileBlueprint`, `AnimBlueprintDslToolset.Write` with the first text as `dsl`, `BlueprintDslToolset.Write` with the second, `CompileBlueprint`, `AssetToolset.SaveAsset`.
+3. Set it as `anim_class` on the mesh of the character's default object, and walk with `ue_play`. Track the distance between the feet: it must change while he walks and settle when he stops. Ours read 32 cm standing, 90 walking, 32 again.
 
 ```
 (animgraph `AnimGraph`
@@ -127,8 +130,10 @@ A state machine as text:
   (transition `Idle` `Walk` :`CrossfadeDuration` 0.2 (rule (> (`self.Speed`) 12.0)))
   (transition `Walk` `Idle` :`CrossfadeDuration` 0.2 (rule (< (`self.Speed`) 12.0))))
 ```
-
-The syntax follows the toolset's own documentation text. Call `Docs()` and correct this from there. A node class of your own needs a `UAnimGraphNode_` class in an editor module before it can appear.
+```
+(event `self.BlueprintUpdateAnimation` (params (DeltaTimeX)) (set `self.Speed` (`KismetMathLibrary.VSizeXY` (`Actor.GetVelocity` :`self` (`self.GetOwningActor`)))))
+```
+With a C++ parent that has a `Speed`, the variable and the second text fall away. A node class of your own needs a `UAnimGraphNode_` class in an editor module before it can appear [source].
 
 ## Also in 5.9, not now
 

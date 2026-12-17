@@ -80,6 +80,7 @@ Latent commands run across frames after `RunTest` returns; `Update()` returns `t
 ```cpp
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "Engine/Engine.h"                      // GEngine
 #include "Kismet/GameplayStatics.h"
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FWaitForActorsOfClass, TSubclassOf<AActor>, ActorClass);
@@ -220,7 +221,7 @@ implement *Event On Test Start*, do the work, then call *Finish Test*.
 | Where | How |
 |---|---|
 | Editor UI | Tools > Test Automation (or Session Frontend > Automation); filter by name; Start Tests |
-| Live editor via MCP | `ue_console {"command": "Automation RunTests MyGame.Combat"}` then `ue_log {"filter": "LogAutomation"}` |
+| Live editor via MCP | `ue_python console {"command": "Automation RunTests MyGame.Combat"}` then `ue_log {"filter": "LogAutomation"}` |
 | Headless | see the command below |
 
 ```

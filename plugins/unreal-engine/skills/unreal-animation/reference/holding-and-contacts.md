@@ -4,8 +4,8 @@ Most faults here are spatial: the wrong hand, a thing turned by 90 degrees, a gr
 
 ## The loop
 
-1. **Measure the state before you touch it.** `ue_anim_inspect` with the mesh, the clip, the things held, the partner and the touches you expect.
-2. **Look.** `ue_anim_preview` with the same arguments, front and right, at 4 to 8 times.
+1. **Measure the state before you touch it.** `ue_anim` with the mesh, the clip, the things held, the partner and the touches you expect.
+2. **Look.** `ue_anim images` with the same arguments, front and right, at 4 to 8 times.
 3. Fix **one** cause. Data first: socket, attach rule, IK target, choice of clip, timing. A new clip last.
 4. Same call again, compare numbers. Stop when `passed` is true and the pictures show what was asked for.
 5. Report the numbers and what you did not check.
@@ -35,7 +35,7 @@ These tools read the **clip**. The game adds blends, IK and attachments on top. 
 
 ## Check a new body once
 
-Run `ue_anim_inspect` on the mesh without a clip: hands on their own sides, feet at height 0, head at body height. Crossed or twisted there means a bad export, and no clip will be right.
+Run `ue_anim` on the mesh without a clip: hands on their own sides, feet at height 0, head at body height. Crossed or twisted there means a bad export, and no clip will be right.
 
 ## Attaching
 

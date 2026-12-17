@@ -11,8 +11,9 @@
 use super::geom::Rect;
 use super::number::fmt;
 use super::scene::Scene;
+use super::shards::Shards;
 use relay_bus::design::{follow_axis, Items, Justify, Layout, Node, NodeKind, Pin, Sizing, MAX_COORD};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::BuildHasher;
@@ -81,7 +82,7 @@ pub fn h_sizing(n: &Node) -> Sizing {
 /// Every placed node's box in page coordinates.
 #[derive(Debug, Default, Clone)]
 pub struct Placed {
-    pub rects: FxHashMap<String, Rect>,
+    pub rects: Shards<Rect>,
     /// Where a group's children count their `x`/`y` from: its parent's origin plus its own
     /// `x`/`y` (or where a layout put it). Its box in `rects` is its children's bounds instead.
     pub origins: FxHashMap<String, (f64, f64)>,
@@ -92,7 +93,7 @@ pub struct Placed {
     pub scrolls: FxHashMap<String, Scrolled>,
     /// The width a hugging text was wrapped at because a column stretched it: [`wrap_width`]
     /// alone would draw it on one line (TM-7). Read through [`Placed::wrap_width`].
-    pub wraps: FxHashMap<String, f64>,
+    pub wraps: Shards<f64>,
 }
 
 /// A scrolling frame as placed: how far its content is scrolled, and the box its content spans
@@ -104,6 +105,15 @@ pub struct Scrolled {
 }
 
 impl Placed {
+    /// Take out what is held of `id`.
+    fn forget(&mut self, id: &str) {
+        self.rects.remove(id);
+        self.origins.remove(id);
+        self.content_origin.remove(id);
+        self.scrolls.remove(id);
+        self.wraps.remove(id);
+    }
+
     pub fn rect(&self, id: &str) -> Option<Rect> {
         self.rects.get(id).copied()
     }
@@ -340,9 +350,46 @@ pub fn place_scrolled<S: BuildHasher>(scene: &Scene, page: &str, measure: &dyn M
 
 fn run(scene: &Scene, page: &str, measure: &dyn Measure, offsets: &dyn Fn(&str) -> Option<(f64, f64)>) -> Placed {
     let mut pass = Pass::new(scene, measure, offsets);
-    pass.placed.rects.insert(page.to_string(), Rect::default());
+    pass.placed.rects.insert(page, Rect::default());
     for child in scene.children(page) {
         pass.free_child(child, (0.0, 0.0), None);
+    }
+    pass.placed
+}
+
+/// [`place`] for a scene made by edits of `before`, which `placed` places: only the nodes
+/// straight on the page that hold something the edits touched are laid out again, since nothing
+/// on a page moves what stands beside it. The same boxes as a pass over the whole page.
+pub fn place_again(scene: &Scene, page: &str, measure: &dyn Measure, before: &Scene, placed: &Placed) -> Placed {
+    // The node straight on the page that holds `id`, in `of`.
+    fn top<'s>(of: &'s Scene, page: &str, id: &str) -> Option<&'s str> {
+        let mut at = of.node(id)?;
+        loop {
+            let parent = at.parent.as_deref()?;
+            if parent == page {
+                return Some(&at.id);
+            }
+            at = of.node(parent)?;
+        }
+    }
+    let mut again: FxHashSet<&str> = FxHashSet::default();
+    for id in scene.changed(before) {
+        if id != page {
+            again.extend(top(before, page, id).into_iter().chain(top(scene, page, id)));
+        }
+    }
+    let no = |_: &str| None;
+    let mut pass = Pass::new(scene, measure, &no);
+    pass.placed = placed.clone();
+    for id in &again {
+        for held in if before.parent(id) == Some(page) { before.subtree(id) } else { Vec::new() } {
+            pass.placed.forget(&held);
+        }
+    }
+    for child in scene.children(page) {
+        if again.contains(child.as_str()) {
+            pass.free_child(child, (0.0, 0.0), None);
+        }
     }
     pass.placed
 }
@@ -696,10 +743,10 @@ impl<'a> Pass<'a> {
                     self.free_child(child, (ox, oy), None);
                 }
                 let bounds = Rect::bounds(children.iter().filter_map(|c| self.placed.rects.get(c)));
-                self.placed.rects.insert(id.to_string(), bounds.unwrap_or(Rect::new(ox, oy, 0.0, 0.0)));
+                self.placed.rects.insert(id, bounds.unwrap_or(Rect::new(ox, oy, 0.0, 0.0)));
             }
             (_, Layout::None) => {
-                self.placed.rects.insert(id.to_string(), rect);
+                self.placed.rects.insert(id, rect);
                 let fit = (n.kind == NodeKind::Frame).then_some(Fit { stored: (n.w, n.h), placed: (rect.w, rect.h) });
                 for child in children {
                     self.free_child(child, (rect.x, rect.y), fit);
@@ -707,7 +754,7 @@ impl<'a> Pass<'a> {
                 self.scroll(n, rect);
             }
             _ => {
-                self.placed.rects.insert(id.to_string(), rect);
+                self.placed.rects.insert(id, rect);
                 self.lay_out(n, rect);
                 // Absolute children after the flow, from the frame's corner (not its padding),
                 // in no one's way.
@@ -818,7 +865,7 @@ impl<'a> Pass<'a> {
             };
             if !row && s.stretch && self.scene.node(c).is_some_and(|k| k.kind == NodeKind::Text && w_sizing(k) == Sizing::Hug) {
                 // A hugging text the column stretched was measured wrapped at its width.
-                self.placed.wraps.insert(c.to_string(), s.cross);
+                self.placed.wraps.insert(c, s.cross);
             }
             self.arrange(c, r);
             at += s.main + gap;
@@ -884,6 +931,7 @@ fn shares(room: f64, bounds: &[(Option<f64>, Option<f64>)]) -> Vec<f64> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use serde_json::json;
     use crate::design::scene::tests::node;
     use relay_bus::design::{NodeKind as K, NodeOp, PinX, PinY, Scroll};
 
@@ -1830,5 +1878,71 @@ pub(crate) mod tests {
         assert!(counted.0.get() <= 2, "{} measures", counted.0.get());
         assert_eq!(p.rect("leaf"), Some(Rect::new(0.0, 0.0, 16.0, 20.0)));
         assert_eq!(p.rect("r19"), place(&s, "p1", &Mono).rect("r19"));
+    }
+
+    /// Any run of edits placed from the pass before it is where a whole pass puts it, node for
+    /// node: adds, updates, moves between artboards and up to the page, deletes, a style changed.
+    #[test]
+    fn placing_again_what_changed_is_placing_it_all() {
+        let mut dice = 0x9e37_79b9_7f4a_7c15u64;
+        let mut roll = move |below: usize| {
+            dice ^= dice << 13;
+            dice ^= dice >> 7;
+            dice ^= dice << 17;
+            (dice % below as u64) as usize
+        };
+        let sides = ["fixed", "hug", "fill"];
+        let mut scene = Scene::new(vec![Node::read(json!({"id": "p1", "kind": "page"})).unwrap(), Node::read(json!({"id": "p2", "kind": "page"})).unwrap()]);
+        scene.apply(&NodeOp::Style { name: "words".into(), set: json!({"font_size": 12}).as_object().unwrap().clone() }).unwrap();
+        let mut placed = place(&scene, "p1", &Mono);
+        let (mut made, mut ran, mut kept) = (0, 0, 0);
+        for round in 0..1500 {
+            let before = scene.clone();
+            for _ in 0..1 + roll(3) {
+                let ids = scene.to_nodes();
+                let holders: Vec<&Node> = ids.iter().filter(|n| n.kind.holds_children()).collect();
+                let to = holders[roll(holders.len())].id.clone();
+                let any = ids[roll(ids.len())].id.clone();
+                made += 1;
+                let op = match roll(if ids.len() > 120 { 12 } else { 9 }) {
+                    0..=4 => {
+                        let mut node = json!({"id": format!("n{made}"), "parent": to, "kind": (["frame", "frame", "rect", "text", "group", "sticky"][roll(6)]), "x": roll(400), "y": roll(400), "w": 20 + roll(300), "h": 20 + roll(300)});
+                        match node["kind"].as_str().unwrap() {
+                            "frame" => {
+                                node["layout"] = json!((["none", "row", "column"])[roll(3)]);
+                                (node["gap"], node["padding"]) = (json!(roll(20)), json!([roll(20)]));
+                                (node["w_sizing"], node["h_sizing"]) = (json!(sides[roll(3)]), json!(sides[roll(3)]));
+                            }
+                            "text" => {
+                                node["text"] = json!("words that may wrap in their column");
+                                node["w_sizing"] = json!(sides[roll(3)]);
+                                if roll(2) == 0 {
+                                    node["style"] = json!("words");
+                                }
+                            }
+                            "sticky" => node["text"] = json!("a note"),
+                            _ => {}
+                        }
+                        let node = Node::read(node).unwrap();
+                        NodeOp::Add { node, index: Some(roll(4) as u32) }
+                    }
+                    5 => NodeOp::Update { id: any, set: json!({"x": roll(400), "w": 20 + roll(300), "hidden": roll(5) == 0}).as_object().unwrap().clone() },
+                    6 | 7 => NodeOp::Move { id: any, parent: Some(to), index: Some(roll(4) as u32), keep_position: None },
+                    8 => NodeOp::Style { name: "words".into(), set: json!({"font_size": 8 + roll(30)}).as_object().unwrap().clone() },
+                    // Small ones: a page or a whole artboard gone leaves nothing to compare.
+                    _ if scene.subtree(&any).len() < 12 => NodeOp::Delete { id: any },
+                    _ => continue,
+                };
+                ran += usize::from(scene.apply(&op).is_ok());
+            }
+            let whole = place(&scene, "p1", &Mono);
+            let again = place_again(&scene, "p1", &Mono, &before, &placed);
+            kept += usize::from(whole.rects.len() > 1);
+            assert_eq!(again.rects, whole.rects, "round {round}");
+            assert_eq!(again.wraps, whole.wraps, "round {round}");
+            assert_eq!((&again.origins, &again.content_origin, &again.scrolls), (&whole.origins, &whole.content_origin, &whole.scrolls), "round {round}");
+            placed = again;
+        }
+        assert!(ran > 1000 && kept > 500, "the edits ran: {ran}, {kept}");
     }
 }

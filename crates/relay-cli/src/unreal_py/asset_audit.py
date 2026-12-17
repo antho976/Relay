@@ -18,15 +18,10 @@ def finding(kind, asset, problem, fix):
         findings.append({"kind": kind, "asset": asset, "problem": problem, "fix": fix})
 
 
-def class_of(d):
-    cls = getattr(d, "asset_class_path", None)
-    return str(cls.asset_name) if cls is not None else str(d.asset_class)
-
-
-assets = registry.get_assets_by_path(root, recursive=True)
+assets = assets_under(root)
 by_class = {}
 for d in assets:
-    by_class.setdefault(class_of(d), []).append(d)
+    by_class.setdefault(class_name(d), []).append(d)
 summary = dict((k, len(v)) for k, v in sorted(by_class.items()))
 
 
@@ -137,6 +132,11 @@ if "references" in checks and not cancelled:
             if not asset_exists(dep):
                 missing += 1
                 finding("reference", str(package), "references missing asset %s" % dep, "restore the asset, or fix the reference in the editor and resave")
+    for d in by_class.get("Blueprint", []) + by_class.get("WidgetBlueprint", []) + by_class.get("AnimBlueprint", []):
+        lost = lost_parent(d)
+        if lost:
+            old = "/Script/<Module>.<OldClass>" if lost == "?" else lost
+            finding("blueprint", str(d.package_name), "its parent class %s does not exist: nothing of it works" % (lost if lost != "?" else "(ue_log with filter 'as Parent' names it)"), "build the C++ that has it; if the class was renamed, add to [CoreRedirects] in DefaultEngine.ini: +ClassRedirects=(OldName=\"%s\",NewName=\"/Script/<Module>.<Class>\")" % old)
     counts["references_checked"] = checked
     counts["missing_references"] = missing
 

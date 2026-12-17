@@ -11,14 +11,11 @@ plugin key on the project's row in the sidebar. Relay suggests it for any projec
 | --- | --- | --- |
 | 16 Unreal skills | `.claude/skills/unreal-*/` and `.agents/skills/unreal-*/` in the project root and in every agent worktree (git-excluded), plus the provider homes for Codex | The moment you switch the plugin on, including for agents already running |
 | Working rules (`instructions.md`) | The agent's session brief, injected into its system prompt | Every start, wake and resume |
-| `unreal` MCP server (26 tools) | `.relay/relay.mcp.json` for Claude Code, `--config mcp_servers.unreal.*` for Codex | Every start, wake and resume |
+| `unreal` MCP server (15 tools) | `.relay/relay.mcp.json` for Claude Code, `--config mcp_servers.unreal.*` for Codex | Every start, wake and resume |
 
-**Where agents work.** An Unreal editor has one project open, so with the plugin on, a new
-agent starts in the project's main checkout (the one your editor opens) instead of its own git
-worktree. Live editor tools also refuse to act when the editor has a different copy of the project
-open, and one agent drives the editor at a time (the others get a clear "busy" answer and do
-offline work). To give an agent its own worktree anyway, create the session with `"worktree": "new"` in
-`session.create` (bus, CLI or MCP) and keep it to C++ and config work.
+**Where agents work.** A new agent starts in the project's main checkout, because binary assets can't be merged. With
+`"worktree": "new"` in `session.create` it gets a checkout of its own, and an off-screen editor for it. One agent drives an
+editor at a time, and the tools refuse an editor that has another copy of the project open.
 
 Switching the plugin off removes its skill folders from every checkout and leaves it out of the next
 launch. Folders you wrote yourself, or skills your repository checks in, are never touched.
@@ -36,7 +33,7 @@ Every line that could be wrong carries a tag: **[tested]** measured in a real pr
 | `unreal-gameplay` | Design and fights: game feel, weapons, enemies and their AI, fear, checkpoints, balance, playtests |
 | `unreal-ui` | Game UI: what to show, readability, UMG, CommonUI, MVVM, focus and gamepad, accessibility, cost |
 | `unreal-performance` | Frame and memory budgets with measured costs, profiling, Lumen, Nanite, shadows, hair, streaming |
-| `unreal-pipeline` | Working without a screen: off-screen editor, Python, the engine's agent toolsets, building, packaging, tests, filming, git and LFS |
+| `unreal-pipeline` | Working without a screen: off-screen editor, Python, Epic's 2,348 editor tools, building, packaging, tests, filming, git and LFS |
 | `unreal-narrative` | Story structure, plain dialogue, quests, barks, story state, localization |
 | `unreal-audio` | MetaSounds, attenuation, concurrency, mixes, music, voices |
 | `unreal-materials-vfx` | Materials, instances, textures, Niagara, material scripting |
@@ -55,6 +52,6 @@ Every line that could be wrong carries a tag: **[tested]** measured in a real pr
 
 ## Documentation
 
-- [Setup](docs/setup.md) — what to enable in Unreal so the live tools work.
-- [MCP tools](docs/mcp-tools.md) — every `unreal` tool, its arguments and what it returns.
-- [Agent workflow](docs/agent-workflow.md) — how an agent should approach a game task end to end.
+- [Setup](docs/setup.md): finding the engine, and working in the editor you have open.
+- [MCP tools](docs/mcp-tools.md): how the `unreal` tools behave.
+- [Agent workflow](docs/agent-workflow.md): how an agent should approach a game task end to end.

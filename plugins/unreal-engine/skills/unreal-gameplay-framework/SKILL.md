@@ -1,11 +1,11 @@
 ---
 name: unreal-gameplay-framework
-description: The Unreal Engine 5 Gameplay Framework - GameMode and GameState, PlayerController and PlayerState, Pawn, Character and movement, Enhanced Input, cameras, damage, spawning and actor lifecycle, trigger volumes, SaveGame, level travel and streaming, World Partition. Use when building player characters, controls, cameras, game rules, spawning, saving and loading, or switching levels.
+description: Unreal's Gameplay Framework - GameMode, GameState, PlayerController, Pawn, Character and movement, Enhanced Input, cameras, damage, spawning, SaveGame, level travel, World Partition. Load when building player characters, controls, game rules, saving or level switches.
 ---
 
 # Gameplay Framework
 
-Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion. The samples were checked against the headers, not compiled.
+Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion.
 
 - `reference/actor-lifecycle.md`: what runs when, for spawned, placed and streamed actors, ticking, deferred spawning. Read it before you write setup or teardown code.
 - `reference/enhanced-input.md`: actions, contexts, triggers, C++, making the assets with Python, testing with key presses. Read it before you touch controls.
@@ -14,16 +14,8 @@ First: `unreal-fundamentals`, `unreal-cpp`. Near: `unreal-blueprints`, `unreal-a
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_level_actors`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_project_info` | engine version, modules, plugins, maps, targets. First in every task |
-| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
-| `ue_log` | the editor's or game's log, filtered |
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_run_tests` | run the automation tests, without a window |
-| `ue_level_actors` | what stands in the open level, and where |
+Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_log`.
+`ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests; `ue_log`: each error once.
 
 ## Who owns what
 
@@ -42,14 +34,6 @@ Claude shows only their names until they are loaded. Load these in one go with T
 
 ## GameMode
 
-```cpp
-AMyGameMode::AMyGameMode()
-{
-    DefaultPawnClass      = AMyCharacter::StaticClass();
-    PlayerControllerClass = AMyPlayerController::StaticClass();
-    GameStateClass        = AMyGameState::StaticClass();
-}
-```
 To use Blueprint pawns make a data-only `BP_MyGameMode` and set the classes there. Don't write Blueprint paths into C++ (`ConstructorHelpers::FClassFinder`), they break on a rename.
 
 ```ini
@@ -125,64 +109,16 @@ The profile `Trigger` ignores Visibility, but your own trace channels still keep
 
 ## Damage
 
-```cpp
-UGameplayStatics::ApplyPointDamage(Target, 20.f, ShotDir, Hit, GetInstigatorController(), this, UDamageType::StaticClass());
-UGameplayStatics::ApplyRadialDamage(this, 50.f, Origin, 300.f, UDamageType::StaticClass(), IgnoredActors, this, GetInstigatorController(), false);
-
-float AMyCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
-{
-    const float Applied = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
-    Health->ApplyHealthDelta(-Applied);
-    return Applied;
-}
-```
-On the server only. `SetCanBeDamaged(false)` makes someone immune, the bool itself is private. Walls stop radial damage on the Visibility channel.
+`UGameplayStatics::ApplyPointDamage`, `ApplyRadialDamage`, received in `TakeDamage` (take what `Super::TakeDamage` returns). On the server only. `SetCanBeDamaged(false)` makes someone immune, the bool itself is private. Walls stop radial damage on the Visibility channel.
 
 ## Spawning
 
-```cpp
-FActorSpawnParameters Params;
-Params.Owner = this;
-Params.Instigator = GetInstigator();
-Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-AProjectile* Shot = GetWorld()->SpawnActor<AProjectile>(ProjectileClass, SpawnTransform, Params);   // may be null
-
-AProjectile* Prepared = GetWorld()->SpawnActorDeferred<AProjectile>(ProjectileClass, SpawnTransform, this, GetInstigator(),
-    ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-if (Prepared)
-{
-    Prepared->LaunchSpeed = 3000.f;                 // before the construction script and BeginPlay
-    Prepared->FinishSpawning(SpawnTransform);
-}
-```
-Short lives: `InitialLifeSpan` or `SetLifeSpan()`.
+`SpawnActor` may give null: set `SpawnCollisionHandlingOverride` to `AdjustIfPossibleButAlwaysSpawn`. Values the construction script or `BeginPlay` needs: `SpawnActorDeferred`, set them, `FinishSpawning`. Short lives: `InitialLifeSpan` or `SetLifeSpan()`.
 
 ## SaveGame
 
-```cpp
-UCLASS()
-class MYGAME_API UMySaveGame : public USaveGame
-{
-    GENERATED_BODY()
-public:
-    UPROPERTY() int32 SaveVersion = 1;
-    UPROPERTY() FTransform PlayerTransform;
-    UPROPERTY() TMap<FName, int32> Inventory;
-    UPROPERTY() TSoftClassPtr<AActor> EquippedWeaponClass;      // paths and ids, never live pointers
-};
-
-UMySaveGame* Save = Cast<UMySaveGame>(UGameplayStatics::CreateSaveGameObject(UMySaveGame::StaticClass()));
-UGameplayStatics::SaveGameToSlot(Save, TEXT("Slot0"), 0);       // UserIndex 0
-
-UMySaveGame* Loaded = UGameplayStatics::DoesSaveGameExist(TEXT("Slot0"), 0)
-    ? Cast<UMySaveGame>(UGameplayStatics::LoadGameFromSlot(TEXT("Slot0"), 0)) : nullptr;
-
-FAsyncSaveGameToSlotDelegate OnSaved;                           // without a hitch
-OnSaved.BindUObject(this, &UMySaveSubsystem::HandleSaved);      // void (const FString& Slot, const int32 UserIndex, bool bSuccess)
-UGameplayStatics::AsyncSaveGameToSlot(Save, TEXT("Slot0"), 0, OnSaved);
-// AsyncLoadGameFromSlot: void (const FString& Slot, const int32 UserIndex, USaveGame* Data)
-```
-- Only `UPROPERTY` members are saved. Write a version, handle old ones and an empty slot.
+- Only `UPROPERTY` members are saved. Store paths and ids (`TSoftClassPtr`, `FName`), never live pointers. Write a version, handle old ones and an empty slot (`DoesSaveGameExist`).
+- Without a hitch: `AsyncSaveGameToSlot` with `FAsyncSaveGameToSlotDelegate`, `void (const FString& Slot, const int32 UserIndex, bool bSuccess)`; `AsyncLoadGameFromSlot` gives `void (const FString& Slot, const int32 UserIndex, USaveGame* Data)`.
 - Any actor's state: mark fields `UPROPERTY(SaveGame)`, serialize with `FObjectAndNameAsStringProxyArchive` and `ArIsSaveGame = true` into a `TArray<uint8>`.
 
 ## Travel and streaming
@@ -208,8 +144,6 @@ UGameplayStatics::AsyncSaveGameToSlot(Save, TEXT("Slot0"), 0, OnSaved);
 | "Moves fine" was reported, and stopping was broken | Only the press was tested. Test **letting go**: hold the key, release it, log speed and position until he stands [tested] |
 | Shots at someone in plain view do nothing | An invisible volume stops the trace, see above [tested] |
 | A scene's actor ignores its first command | Its level was just streamed in, and the script came before `BeginPlay`. Check `HasActorBegunPlay()`, remember the command, run it in `BeginPlay` [tested] |
-| A sound or montage dies in the middle | Loaded by name and held by nobody. `UPROPERTY` [tested] |
-| Character is a grey checkerboard in the package | Material without "Used with Skeletal Mesh". Set the flag, save the material [tested] |
 | Camera doesn't turn, or turns twice | `bUsePawnControlRotation` on both arm and camera, or on neither |
 | Pawn stands there without input | Nobody possesses it: no `PlayerStart`, or a placed pawn without `AutoPossessPlayer` |
 | `GetAuthGameMode()` is null | You are on a client |

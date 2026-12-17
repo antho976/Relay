@@ -8,6 +8,7 @@
 
 use crate::{Block, Event, Parent, Piece, Who};
 use serde_json::Value;
+use std::sync::Arc;
 
 /// Where a call stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,9 +38,10 @@ pub struct HelperView {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ItemKind {
-    User { text: String, from: Who, about: Option<String>, pictures: Vec<String> },
-    /// `partial`: still being written, or cut off there when its turn is over.
-    Text { text: String, partial: bool },
+    User { text: Arc<str>, from: Who, about: Option<String>, pictures: Vec<String> },
+    /// `partial`: still being written, or cut off there when its turn is over. The words are
+    /// shared with the row that shows them.
+    Text { text: Arc<str>, partial: bool },
     Thought { text: String, tokens: u64, ms: Option<u64>, partial: bool },
     Call {
         id: String,
@@ -100,6 +102,34 @@ pub struct Screen {
     pub seq: i64,
     /// The blocks being written: `(parent, index)` and their item's number.
     open: Vec<(Parent, u32, i64)>,
+    track: Track,
+}
+
+/// What moved since a window last drew the screen, so it brings its rows up to date without
+/// reading the whole chat again. No part of what a screen shows: two that show the same are equal.
+#[derive(Debug, Clone, Default)]
+struct Track {
+    /// The first item that may differ in what a row says of it; `None` when none does.
+    from: Option<usize>,
+    /// Items before that one whose words alone grew.
+    grown: Vec<usize>,
+    /// No call before this item is under way: its turn is over.
+    settled: usize,
+    /// Only what rows show is held ([`Screen::lean`]).
+    lean: bool,
+}
+
+impl PartialEq for Track {
+    fn eq(&self, _: &Track) -> bool {
+        true
+    }
+}
+
+/// [`Screen::changes`].
+#[derive(Debug, Default)]
+pub(crate) struct Changes {
+    pub from: Option<usize>,
+    pub grown: Vec<usize>,
 }
 
 impl Screen {
@@ -112,81 +142,97 @@ impl Screen {
         screen
     }
 
+    /// An empty screen that holds only what its rows show: a window's. What a call was given, what
+    /// it answered when it went well and the words of a thought are in the engine's copy, and were
+    /// most of what a long chat held in a window's memory.
+    pub fn lean() -> Screen {
+        Screen { track: Track { lean: true, ..Track::default() }, ..Screen::default() }
+    }
+
     pub fn apply(&mut self, seq: i64, at: &str, event: &Event) {
+        self.take(seq, at.to_string(), event.clone());
+    }
+
+    /// [`Screen::apply`] for an event nobody else needs: its words move in, uncopied.
+    pub fn take(&mut self, seq: i64, at: String, event: Event) {
         self.seq = seq;
-        let item = |parent: &Parent, kind: ItemKind| Item { seq, at: at.to_string(), parent: parent.clone(), kind };
+        let lean = self.track.lean;
+        let item = |at: String, parent: Parent, kind: ItemKind| Item { seq, at, parent, kind };
         match event {
             Event::User { text, from, about, pictures } => {
-                self.items.push(item(&None, ItemKind::User { text: text.clone(), from: *from, about: about.clone(), pictures: pictures.clone() }));
+                self.push(item(at, None, ItemKind::User { text: text.into(), from, about, pictures }));
                 self.working = true;
             }
-            Event::Started { agent_ref, model, .. } => self.agent = Some((model.clone(), agent_ref.clone())),
+            Event::Started { agent_ref, model, .. } => self.agent = Some((model, agent_ref)),
             Event::Open { parent, index, block } => {
-                self.own(parent);
-                self.open.push((parent.clone(), *index, seq));
-                self.items.push(item(parent, match block {
-                    Block::Text => ItemKind::Text { text: String::new(), partial: true },
+                self.own(&parent);
+                self.open.push((parent.clone(), index, seq));
+                self.push(item(at, parent, match block {
+                    Block::Text => ItemKind::Text { text: "".into(), partial: true },
                     Block::Thinking => ItemKind::Thought { text: String::new(), tokens: 0, ms: None, partial: true },
-                    Block::Call { id, name } => ItemKind::Call {
-                        id: id.clone(), name: name.clone(), summary: String::new(), input: Value::Null, writing: String::new(),
-                        state: CallState::Writing, output: None, helper: None, plus: 0, minus: 0, done_at: None,
-                    },
+                    Block::Call { id, name } => writing(id, name),
                 }));
             }
             Event::Delta { parent, index, piece, text } => {
-                self.own(parent);
-                let found = self.open.iter().find(|(p, i, _)| p == parent && i == index).map(|(_, _, seq)| *seq);
+                self.own(&parent);
+                let found = self.open.iter().find(|(p, i, _)| *p == parent && *i == index).map(|(_, _, seq)| *seq);
                 // A page that begins in the middle of a block has its pieces without its start.
                 let at_seq = found.unwrap_or_else(|| {
-                    self.open.push((parent.clone(), *index, seq));
-                    self.items.push(item(parent, match piece {
-                        Piece::Text => ItemKind::Text { text: String::new(), partial: true },
+                    self.open.push((parent.clone(), index, seq));
+                    self.push(item(at, parent, match piece {
+                        Piece::Text => ItemKind::Text { text: "".into(), partial: true },
                         Piece::Thinking => ItemKind::Thought { text: String::new(), tokens: 0, ms: None, partial: true },
-                        Piece::Input => ItemKind::Call {
-                            id: String::new(), name: String::new(), summary: String::new(), input: Value::Null, writing: String::new(),
-                            state: CallState::Writing, output: None, helper: None, plus: 0, minus: 0, done_at: None,
-                        },
+                        Piece::Input => writing(String::new(), String::new()),
                     }));
                     seq
                 });
-                if let Some(found) = self.items.iter_mut().rev().find(|i| i.seq == at_seq) {
-                    match &mut found.kind {
-                        ItemKind::Text { text: so_far, .. } | ItemKind::Thought { text: so_far, .. } | ItemKind::Call { writing: so_far, .. } => so_far.push_str(text),
-                        _ => {}
+                let Some(found) = self.items.iter().rposition(|i| i.seq == at_seq) else { return };
+                match &mut self.items[found].kind {
+                    ItemKind::Text { text: so_far, .. } => {
+                        *so_far = [&**so_far, text.as_str()].concat().into();
+                        self.grew(found);
                     }
+                    // No row says how much of a thought or of a call's input is written.
+                    ItemKind::Thought { text: so_far, .. } if !lean => so_far.push_str(&text),
+                    ItemKind::Call { writing: so_far, .. } => so_far.push_str(&text),
+                    _ => {}
                 }
             }
             Event::Thinking { parent, tokens } => {
-                self.own(parent);
+                self.own(&parent);
                 let open = &self.open;
-                let thought = self.items.iter_mut().rev().find(|i| i.parent == *parent && open.iter().any(|(_, _, seq)| *seq == i.seq) && matches!(i.kind, ItemKind::Thought { .. }));
+                let thought = self.items.iter_mut().rev().find(|i| i.parent == parent && open.iter().any(|(_, _, seq)| *seq == i.seq) && matches!(i.kind, ItemKind::Thought { .. }));
                 if let Some(Item { kind: ItemKind::Thought { tokens: so_far, .. }, .. }) = thought {
-                    *so_far = *tokens;
+                    *so_far = tokens;
                 }
             }
-            Event::Text { parent, text } => self.finish(item(parent, ItemKind::Text { text: text.clone(), partial: false })),
-            Event::Thought { parent, text, tokens, ms } => self.finish(item(parent, ItemKind::Thought { text: text.clone(), tokens: *tokens, ms: *ms, partial: false })),
-            Event::Call { parent, id, name, summary, input, plus, minus } => self.finish(item(parent, ItemKind::Call {
-                id: id.clone(), name: name.clone(), summary: summary.clone(), input: input.clone(), writing: String::new(),
-                state: CallState::Running, output: None, helper: None, plus: *plus, minus: *minus, done_at: None,
+            Event::Text { parent, text } => self.finish(item(at, parent, ItemKind::Text { text: text.into(), partial: false })),
+            Event::Thought { parent, text, tokens, ms } => self.finish(item(at, parent, ItemKind::Thought { text: if lean { String::new() } else { text }, tokens, ms, partial: false })),
+            Event::Call { parent, id, name, summary, input, plus, minus } => self.finish(item(at, parent, ItemKind::Call {
+                id, name, summary, input: if lean { Value::Null } else { input }, writing: String::new(),
+                state: CallState::Running, output: None, helper: None, plus, minus, done_at: None,
             })),
             Event::Output { id, error, text, .. } => {
-                if let Some(ItemKind::Call { state, output, done_at, .. }) = self.call(id) {
-                    *state = if *error { CallState::Failed } else { CallState::Done };
-                    *output = Some(text.clone());
-                    *done_at = Some(at.to_string());
+                if let Some(ItemKind::Call { state, output, done_at, .. }) = self.call(&id) {
+                    *state = if error { CallState::Failed } else { CallState::Done };
+                    *output = match (lean, error) {
+                        (false, _) => Some(text),
+                        (true, true) => crate::rows::tail(&text),
+                        (true, false) => None,
+                    };
+                    *done_at = Some(at);
                 }
             }
             Event::Helper { id, state, kind, description, tool, tokens, tools, ms } => {
-                if let Some(ItemKind::Call { helper, .. }) = self.call(id) {
+                if let Some(ItemKind::Call { helper, .. }) = self.call(&id) {
                     let before = helper.take();
                     // Later lines repeat less than the first: what one leaves out stays.
-                    let kept = |new: &String, old: fn(&HelperView) -> &String| if new.is_empty() { before.as_ref().map(old).cloned().unwrap_or_default() } else { new.clone() };
+                    let kept = |new: String, old: fn(&HelperView) -> &String| if new.is_empty() { before.as_ref().map(old).cloned().unwrap_or_default() } else { new };
                     *helper = Some(HelperView {
-                        state: state.clone(), kind: kept(kind, |h| &h.kind), description: kept(description, |h| &h.description),
-                        tool: tool.clone().or_else(|| before.as_ref().and_then(|h| h.tool.clone())),
-                        tokens: (*tokens).max(before.as_ref().map_or(0, |h| h.tokens)), tools: (*tools).max(before.as_ref().map_or(0, |h| h.tools)),
-                        ms: (*ms).max(before.as_ref().map_or(0, |h| h.ms)),
+                        state, kind: kept(kind, |h| &h.kind), description: kept(description, |h| &h.description),
+                        tool: tool.or_else(|| before.as_ref().and_then(|h| h.tool.clone())),
+                        tokens: tokens.max(before.as_ref().map_or(0, |h| h.tokens)), tools: tools.max(before.as_ref().map_or(0, |h| h.tools)),
+                        ms: ms.max(before.as_ref().map_or(0, |h| h.ms)),
                     });
                 }
             }
@@ -194,41 +240,74 @@ impl Screen {
                 if let Some(ItemKind::Call { state, .. }) = call.as_deref().and_then(|call| self.call(call)) {
                     *state = CallState::Asking;
                 }
-                self.items.push(item(&None, ItemKind::Ask {
-                    id: id.clone(), source: source.clone(), tool: tool.clone(), call: call.clone(), title: title.clone(), input: input.clone(),
-                    reason: reason.clone(), answer: None,
-                }));
+                self.push(item(at, None, ItemKind::Ask { id, source, tool, call, title, input, reason, answer: None }));
             }
             Event::Answered { id, allow, reason } => {
-                let asked = self.items.iter_mut().rev().find_map(|i| match &mut i.kind {
-                    ItemKind::Ask { id: ask, answer, call, .. } if ask == id => {
-                        *answer = Some((*allow, reason.clone()));
-                        Some(call.clone())
+                let asked = self.items.iter_mut().enumerate().rev().find_map(|(at, i)| match &mut i.kind {
+                    ItemKind::Ask { id: ask, answer, call, .. } if *ask == id => {
+                        *answer = Some((allow, reason.clone()));
+                        Some((at, call.clone()))
                     }
                     _ => None,
                 });
-                if let Some(ItemKind::Call { state, .. }) = asked.flatten().and_then(|call| self.call(&call)) {
-                    if *state == CallState::Asking && *allow {
+                let Some((ask, call)) = asked else { return };
+                self.touch(ask);
+                if let Some(ItemKind::Call { state, .. }) = call.and_then(|call| self.call(&call)) {
+                    if *state == CallState::Asking && allow {
                         *state = CallState::Running;
                     }
                 }
             }
-            Event::Limit { status, kind, resets_at } => self.items.push(item(&None, ItemKind::Limit { status: status.clone(), kind: kind.clone(), resets_at: *resets_at })),
-            Event::Note { kind, text } => self.items.push(item(&None, ItemKind::Note { kind: kind.clone(), text: text.clone() })),
+            Event::Limit { status, kind, resets_at } => self.push(item(at, None, ItemKind::Limit { status, kind, resets_at })),
+            Event::Note { kind, text } => self.push(item(at, None, ItemKind::Note { kind, text })),
             Event::Done { ok, stop, error, ms, tokens_in, tokens_out, .. } => {
                 self.settle();
-                self.items.push(item(&None, ItemKind::Done { ok: *ok, stop: stop.clone(), error: error.clone(), ms: *ms, tokens_in: *tokens_in, tokens_out: *tokens_out }));
+                self.push(item(at, None, ItemKind::Done { ok, stop, error, ms, tokens_in, tokens_out }));
             }
             Event::Ended { why, detail } => {
                 self.settle();
-                self.items.push(item(&None, ItemKind::Ended { why: why.clone(), detail: detail.clone() }));
+                self.push(item(at, None, ItemKind::Ended { why, detail }));
             }
         }
     }
 
-    /// The call `id`, newest first: a call is answered soon after it is made.
+    /// Puts an older page before what is shown. A call that runs across the two pages reads as
+    /// cut in the older one: its answer is in the newer.
+    pub fn precede(&mut self, older: Screen) {
+        self.track.settled += older.items.len();
+        self.items.splice(0..0, older.items);
+        self.touch(0);
+    }
+
+    /// What moved since this was last asked: for [`crate::Rows`], which holds the rows of it.
+    pub(crate) fn changes(&mut self) -> Changes {
+        Changes { from: self.track.from.take(), grown: std::mem::take(&mut self.track.grown) }
+    }
+
+    fn touch(&mut self, at: usize) {
+        self.track.from = Some(self.track.from.map_or(at, |from| from.min(at)));
+    }
+
+    fn grew(&mut self, at: usize) {
+        // A helper's own words are no row.
+        if self.items[at].parent.is_none() && self.track.from.is_none_or(|from| at < from) && !self.track.grown.contains(&at) {
+            self.track.grown.push(at);
+        }
+    }
+
+    fn push(&mut self, item: Item) {
+        if item.parent.is_none() {
+            self.touch(self.items.len());
+        }
+        self.items.push(item);
+    }
+
+    /// The call `id` to change, newest first: a call is answered soon after it is made.
     fn call(&mut self, id: &str) -> Option<&mut ItemKind> {
-        self.items.iter_mut().rev().map(|i| &mut i.kind).find(|kind| matches!(kind, ItemKind::Call { id: call, .. } if call == id))
+        let at = self.items.iter().rposition(|i| matches!(&i.kind, ItemKind::Call { id: call, .. } if call == id))?;
+        self.touch(at);
+        self.track.settled = self.track.settled.min(at);
+        Some(&mut self.items[at].kind)
     }
 
     /// The chat's own agent writing is a turn under way, whoever started it (a background task
@@ -241,12 +320,24 @@ impl Screen {
     /// A finished block: what was being written under its parent gives way to it.
     fn finish(&mut self, item: Item) {
         self.own(&item.parent);
-        let written: Vec<i64> = self.open.iter().filter(|(parent, _, _)| *parent == item.parent).map(|(_, _, seq)| *seq).collect();
-        if !written.is_empty() {
-            self.open.retain(|(parent, _, _)| *parent != item.parent);
-            self.items.retain(|i| !written.contains(&i.seq));
+        let mut at = 0;
+        while at < self.open.len() {
+            if self.open[at].0 != item.parent {
+                at += 1;
+                continue;
+            }
+            let (_, _, written) = self.open.remove(at);
+            // Found from the end, where it was written: the chat before it is not walked.
+            if let Some(gone) = self.items.iter().rposition(|i| i.seq == written) {
+                self.items.remove(gone);
+                self.touch(gone);
+                self.track.grown.retain(|grown| *grown < gone);
+                if gone < self.track.settled {
+                    self.track.settled -= 1;
+                }
+            }
         }
-        self.items.push(item);
+        self.push(item);
     }
 
     /// A turn is over: what was being written stays as far as it got, and a call that never
@@ -254,13 +345,15 @@ impl Screen {
     fn settle(&mut self) {
         self.working = false;
         self.open.clear();
-        for item in &mut self.items {
-            if let ItemKind::Call { state, .. } = &mut item.kind {
+        for at in self.track.settled..self.items.len() {
+            if let ItemKind::Call { state, .. } = &mut self.items[at].kind {
                 if matches!(state, CallState::Writing | CallState::Asking | CallState::Running) {
                     *state = CallState::Cut;
+                    self.touch(at);
                 }
             }
         }
+        self.track.settled = self.items.len();
     }
 
     /// Asks still waiting for the person.
@@ -275,7 +368,8 @@ impl Screen {
         }
         // The chat's own agent first: a helper's calls are its call's business.
         let live = |i: &&Item| matches!(i.kind, ItemKind::Call { state: CallState::Writing | CallState::Asking | CallState::Running, .. });
-        let call = self.items.iter().rev().filter(|i| i.parent.is_none()).find(live).or_else(|| self.items.iter().rev().find(live));
+        let turn = &self.items[self.track.settled.min(self.items.len())..];
+        let call = turn.iter().rev().filter(|i| i.parent.is_none()).find(live).or_else(|| turn.iter().rev().find(live));
         if let Some(Item { at, kind: ItemKind::Call { name, summary, state, helper, .. }, .. }) = call {
             let on = match helper {
                 Some(helper) if summary.is_empty() => helper.description.clone(),
@@ -290,5 +384,13 @@ impl Screen {
             _ => "working",
         };
         Some(Doing { what: what.to_string(), on: String::new(), since: last.at.clone(), asking: false })
+    }
+}
+
+/// A call whose input is being written.
+fn writing(id: String, name: String) -> ItemKind {
+    ItemKind::Call {
+        id, name, summary: String::new(), input: Value::Null, writing: String::new(),
+        state: CallState::Writing, output: None, helper: None, plus: 0, minus: 0, done_at: None,
     }
 }

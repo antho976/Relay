@@ -1,6 +1,6 @@
 # Naming conventions
 
-The project's own convention wins. Look at a few classes and assets (`ue_search_assets` with `package_paths`) and copy them. C++ prefixes are enforced by UHT for reflected types. Asset prefixes are a habit, the engine doesn't check them [practice].
+The project's own convention wins. Look at a few classes and assets (`ue_assets find` with `path`) and copy them. C++ prefixes are enforced by UHT for reflected types. Asset prefixes are a habit, the engine doesn't check them [practice].
 
 ## C++
 

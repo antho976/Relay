@@ -522,7 +522,7 @@ fn a_watcher_that_fell_behind_looks_at_every_clip_drawing() {
     // A channel of one: three events, and the watcher's first look is `Lagged`.
     let (tx, rx) = tokio::sync::broadcast::channel(1);
     for _ in 0..3 {
-        let _ = tx.send(relay_bus::envelope::Event::new("session.output", "t".into(), relay_bus::Actor::System, json!({})));
+        let _ = tx.send(Arc::new(relay_bus::envelope::Event::new("session.output", "t".into(), relay_bus::Actor::System, json!({})).into()));
     }
     drop(tx);
     let weak = Arc::downgrade(&engine);

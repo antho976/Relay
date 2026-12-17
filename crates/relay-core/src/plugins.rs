@@ -454,8 +454,11 @@ mod tests {
                     assert!(server.tools.iter().any(|known| known == tool), "{} loads {tool}, which is not served", skill.dir);
                     assert!(skill.body.matches(*tool).count() > 1, "{} does not say what {tool} is for", skill.dir);
                 }
+                // Loading them all costs some 29 KB of schemas, so it may only name the rest.
                 if skill.dir == whole {
-                    assert_eq!(named.len(), server.tools.len(), "{whole} lists every tool");
+                    for tool in &server.tools {
+                        assert!(skill.body.contains(tool.as_str()), "{whole} does not name {tool}");
+                    }
                 }
             }
         }

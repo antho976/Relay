@@ -76,5 +76,5 @@ unreal.SystemLibrary.execute_console_command(world, "stat unit")
 EDITOR = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 EDITOR.set_level_viewport_camera_info(unreal.Vector(0, -800, 400), unreal.Rotator(pitch=-20, yaw=90, roll=0))
 ```
-Screenshot of the viewport: `ue_console {"command": "HighResShot 1920x1080"}` (written under
+Screenshot of the viewport: `ue_python console {"command": "HighResShot 1920x1080"}` (written under
 `Saved/Screenshots/`).

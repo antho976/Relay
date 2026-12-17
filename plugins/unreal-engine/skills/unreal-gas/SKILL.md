@@ -1,11 +1,11 @@
 ---
 name: unreal-gas
-description: The Gameplay Ability System in Unreal Engine 5.9 C++ - where the AbilitySystemComponent lives, init order, AttributeSets, GameplayEffects and their components, abilities and AbilityTasks, Gameplay Tags and Cues, input, prediction, the console commands and toolsets to test it. Use when adding or debugging abilities, attributes, damage, buffs, cooldowns or anything on UAbilitySystemComponent, or an ability that will not activate.
+description: Unreal's Gameplay Ability System in C++ - AbilitySystemComponent, AttributeSets, GameplayEffects, abilities, tags, cues, prediction, testing it. Load for abilities, attributes, damage, buffs or cooldowns built on it, or an ability that will not activate.
 ---
 
 # Gameplay Ability System
 
-Names and signatures were read in the 5.9 source; the code here was not compiled in 5.9. [source] = read in the engine,
+The C++ here and in the references compiles in 5.9. [source] = read in the engine,
 [judgement] = our opinion. Epic's own short manual is in the plugin: `Engine/Plugins/Runtime/GameplayAbilities/README.md`.
 
 - `reference/gas-setup-cpp.md`: whole setup (tags, AttributeSet, PlayerState with the ASC, character, input). Read it when you
@@ -18,16 +18,8 @@ numbers should be).
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_build,mcp__unreal__ue_play,mcp__unreal__ue_console,mcp__unreal__ue_data_table,mcp__unreal__ue_run_tests,mcp__unreal__ue_log`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_console` | one console command or variable |
-| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
-| `ue_run_tests` | run the automation tests, without a window |
-| `ue_log` | the editor's or game's log, filtered |
+Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp__unreal__ue_play,mcp__unreal__ue_run_tests,mcp__unreal__ue_assets,mcp__unreal__ue_python`.
+`ue_api`: what a C++ type or function takes, its include and module; `ue_build`: build; `files` compiles single files beside the editor; `ue_play`: play with keys, clicks and checks; `ue_run_tests`: automation tests; `ue_assets export/import`: tables to CSV and back; `ue_python console`: one command.
 
 ## Use it or not
 
@@ -150,7 +142,7 @@ Full code in the setup reference.
 
 ## Look inside a running game
 
-Console, `ue_console` [source]:
+Console, `ue_python console` [source]:
 - `AbilitySystem.Ability.ListGranted`, `.Grant <Class>`, `.Activate <Tag or Class>`, `.Cancel <Name>`
 - `AbilitySystem.Effect.ListActive`, `.Apply <Class> [Level]`, `.Remove <Name>`. With `-Server` first it runs on the server. Compare the two.
 - `AbilitySystem.IgnoreCooldowns 1`, `AbilitySystem.IgnoreCosts 1`, `AbilitySystem.DebugAttribute Health`

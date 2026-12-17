@@ -1,6 +1,6 @@
 ---
 name: unreal-world
-description: Places in Unreal 5.9, built by agents and scripts. Load before planning a level, sizing doors, corridors or cover, making a grey version, modelling or dressing an environment, landscape, foliage or PCG, World Partition, lighting indoors, outdoors or at night, collision, navmesh, or checking a map by machine. Also when a place looks fake, too dark or leaks light.
+description: Places in Unreal 5.9, built by agents and scripts. Load before planning a level, sizing rooms or cover, making a grey version, dressing an environment, landscape, foliage, PCG, lighting, collision or navmesh, or when a place looks fake, too dark or leaks light.
 ---
 
 # Places that play well and look real
@@ -9,17 +9,8 @@ Tags: [tested] measured or seen in our test project, [source] read in the 5.9 en
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_screenshot,mcp__unreal__ue_level_actors,mcp__unreal__ue_search_assets,mcp__unreal__ue_property,mcp__unreal__ue_python,mcp__unreal__ue_asset_audit,mcp__unreal__ue_profile`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_screenshot` | a picture from any place in the level |
-| `ue_level_actors` | what stands in the open level, and where |
-| `ue_search_assets` | find assets by name, class or folder |
-| `ue_property` | read or set one property of an object |
-| `ue_python` | run Python in the editor: create, change and save assets |
-| `ue_asset_audit` | oversized textures, missing references, source files newer than their import |
-| `ue_profile` | frame, game, draw and GPU times while the game runs |
+Load them with ToolSearch: `select:mcp__unreal__ue_level_actors,mcp__unreal__ue_screenshot,mcp__unreal__ue_toolset,mcp__unreal__ue_python,mcp__unreal__ue_assets,mcp__unreal__ue_profile`.
+`ue_level_actors`: what stands where; `check: true` finds faults; `ue_screenshot`: a picture from any place; `ue_toolset`: Epic's 2,348 editor tools; `ue_python`: Python in the editor; `ue_assets find`: find assets; `ue_assets audit`: bad textures, meshes and references; `ue_profile`: frame, game, draw and GPU times.
 
 ## Which page to read
 

@@ -1,17 +1,21 @@
 # Niagara cookbook
 
-Build.cs: `"Niagara"`. Headers: `NiagaraFunctionLibrary.h`, `NiagaraComponent.h`, `NiagaraSystem.h`. Signatures read in
-5.9, code not compiled here.
+Build.cs: `"Niagara"`. Headers: `NiagaraFunctionLibrary.h`, `NiagaraComponent.h`, `NiagaraSystem.h`. The C++ compiles in 5.9; it was not run.
 
 ## Building a system without the editor window
 
-`NiagaraToolsets.NiagaraToolset_System` writes systems. It is experimental and we have not tried it. [source]
+`NiagaraToolset_System` writes systems, through `ue_toolset`. Made from a template, read, changed and compiled here [tested]; modules, renderers and user variables not yet [source].
 
 1. Look for a start: `NiagaraToolset_Assets` finds scripts and systems. Emitter templates are under
    `/Niagara/DefaultAssets/Templates/Emitters`: `SimpleSpriteBurst`, `DirectionalBurst`, `OmnidirectionalBurst`,
    `Fountain`, `StaticBeam`, `DynamicBeam`, `UpwardMeshBurst`.
-2. `CreateNiagaraSystem(name, path, template)`, then `AddEmitter`, `AddModule`, `AddRenderer`, `SetStackInputData`,
+2. `CreateNiagaraSystem` with `assetName`, `assetPath` `/Game/FX` and `templateSystem`
+   `/Niagara/DefaultAssets/Templates/Systems/DirectionalBurst`, then `AddEmitter`, `AddModule`, `AddRenderer`, `SetStackInputData`,
    `SetRendererData`, `SetEmitterData`, `AddUserVariables`. Ask the `Get...Schema` calls for the names first.
+   A value, for example 80 sparks: `SetStackInputData` with `stackInputRef` `{"system":"$s","emitterName":"DirectionalBurst",
+   "scriptName":"EmitterUpdateScript","moduleName":"SpawnBurst_Instantaneous","inputNameStack":["Spawn Count"]}` and
+   `inputData` `{"struct":"/Script/Niagara.NiagaraInt32","value":{"value":80}}`. `GetSystemSummary` names the emitters,
+   `GetModuleInputValues` the inputs. `GetEmitterTopology` names everything and is very long.
 3. `GetSystemCompileState` and `GetStackIssues`, then `ApplyStackIssueFix`. Don't go on with open issues.
 4. `NiagaraToolset_Component.SetVariable` on a placed component to try values. Take pictures.
 

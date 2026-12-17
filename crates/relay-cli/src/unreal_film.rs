@@ -43,6 +43,9 @@ pub fn film(game: &Game, args: &Value) -> Result<Value> {
     let ask = Ask::read(args)?;
     let binary = crate::unreal_process::editor_binary(game.engine);
     ensure!(binary.is_file(), "{} does not exist (build the editor first)", binary.display());
+    if let Some(map) = args["map"].as_str().and_then(|m| m.split(['?', '.']).next()).and_then(|m| m.strip_prefix("/Game/")) {
+        ensure!(game.root.join("Content").join(format!("{map}.umap")).is_file(), "there is no map /Game/{map}: ue_project_info lists the maps of this project");
+    }
     let out = folder(&game.root.join("Saved/Relay/Film"), args["name"].as_str().unwrap_or("film"))?;
     let sound_name = format!("relay-{}", uuid::Uuid::new_v4().simple());
     let given = json!({
@@ -120,7 +123,7 @@ fn finish(out: &Path, wav: &Path, ask: &Ask, timed_out: bool) -> Result<Value> {
     let done: Option<Value> = std::fs::read_to_string(out.join("done.json")).ok().and_then(|raw| serde_json::from_str(&raw).ok());
     let Some(mut done) = done else {
         let why = if timed_out { "the game did not finish within timeout_s and was stopped" } else { "the game ended without filming" };
-        bail!("{why}. The end of {}:\n{}", log.display(), errors_and_end(&log));
+        bail!("{why}. From {}:\n{}", log.display(), errors_and_end(&log));
     };
     if let Some(error) = done["error"].as_str() {
         bail!("the recorder failed: {error}\nThe log is {}", log.display());
@@ -185,11 +188,23 @@ fn encode(frames: &[PathBuf], sound: Option<&Path>, fps: f64, film: &Path) -> Re
     Ok(())
 }
 
+/// What went wrong by the log: its errors, or its last lines when it has none. Not the ones every
+/// film has beside an open editor (the ports that one holds), nor the engine's tests of its own errors.
 fn errors_and_end(log: &Path) -> String {
     let text = std::fs::read(log).map(|raw| String::from_utf8_lossy(&raw).into_owned()).unwrap_or_default();
-    let lines: Vec<&str> = text.lines().collect();
-    let errors = lines.iter().filter(|l| l.contains("Error:") || l.contains("Fatal")).take(15);
-    errors.chain(lines.iter().skip(lines.len().saturating_sub(15))).map(|l| l.to_string()).collect::<Vec<_>>().join("\n")
+    let stamp = regex::Regex::new(r"^\[[\d.:-]+\]\[\s*\d+\]").unwrap();
+    let lines: Vec<_> = text.lines().map(|l| stamp.replace(l, "")).filter(|l| !l.trim().is_empty() && !l.contains(": Display:")).collect();
+    let mut errors: Vec<String> = Vec::new();
+    for line in &lines {
+        let beside = ["LogHttpListener", "LogModelContextProtocol"].iter().any(|c| line.starts_with(c));
+        if (line.contains("Error:") || line.contains("Fatal")) && !beside && !errors.iter().any(|e| e == line) && errors.len() < 15 {
+            errors.push(line.to_string());
+        }
+    }
+    if errors.is_empty() {
+        errors = lines.iter().skip(lines.len().saturating_sub(15)).map(|l| l.to_string()).collect();
+    }
+    errors.join("\n")
 }
 
 #[cfg(test)]
@@ -229,10 +244,10 @@ mod tests {
     #[test]
     fn a_game_that_filmed_nothing_says_what_its_log_says() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("film.log"), "LogInit: ok\nLogLoad: Error: no such map\nLogExit: Exiting.\n").unwrap();
+        std::fs::write(dir.path().join("film.log"), "[2026.12.17-13.07.02:358][  0]LogInit: ok\n[2026.12.17-13.07.02:358][  0]LogHttpListener: Error: HttpListener unable to bind to 127.0.0.1:8000\n[2026.12.17-13.07.02:358][  0]LogLoad: Error: no such map\nLogExit: Exiting.\n").unwrap();
         let ask = Ask::read(&json!({"to_s": 1})).unwrap();
         let error = finish(dir.path(), &dir.path().join("none.wav"), &ask, false).unwrap_err().to_string();
-        assert!(error.contains("ended without filming") && error.contains("no such map"), "{error}");
+        assert!(error.contains("ended without filming") && error.ends_with(":\nLogLoad: Error: no such map"), "{error}");
         std::fs::write(dir.path().join("done.json"), r#"{"error":"Traceback: x","frames":0}"#).unwrap();
         assert!(finish(dir.path(), &dir.path().join("none.wav"), &ask, false).unwrap_err().to_string().contains("Traceback: x"));
     }

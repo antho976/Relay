@@ -1,66 +1,35 @@
-# Relay's own `unreal` tools
+# The `ue_*` tools: how they behave, and what to do when one refuses
 
-The `unreal` MCP server comes with this plugin. It needs the Remote Control web server in the editor; the engine's own tools (`engine-tools.md`) do not. Use both: builds, logs, tests, play sessions and profiling here, graphs and toolsets there.
+Each tool's own description says what it takes. This page is what they don't say.
 
-## Setup (do this once per project)
+**No setup.** `ue_editor launch` starts an editor without a window, on a port of this checkout's own, and switches on what the tools need for that run only; nothing in the project changes. 13 to 19 s for a small project [tested]. Two checkouts can each have an editor, if the memory allows it [tested].
 
-1. Run `ue_setup_check`. It reports whether `RemoteControl`, `PythonScriptPlugin` and
-   `EditorScriptingUtilities` are enabled in the `.uproject` and whether the editor answers.
-2. If plugins are missing, run `ue_setup_check {"fix": true}`. This edits the `.uproject`
-   (a text file - show the diff to the human). The editor must be restarted to load them.
-3. The Remote Control web server must be running on port 30010:
-   - One-off: in the editor console (backtick key, or Window > Output Log > Cmd box) run
-     `WebControl.StartServer`. `WebControl.StopServer` stops it.
-   - Permanent: Edit > Project Settings > Plugins > Remote Control > enable
-     **Auto Start Web Server** (the HTTP port setting there defaults to 30010).
-   - A packaged or `-game` instance only starts it with the `-RCWebControlEnable` command-line flag.
-4. Recent versions (5.3+ in practice) refuse remote Python unless it is allowed: Project
-   Settings > Plugins > Remote Control > enable the remote Python execution option (labelled
-   along the lines of "Enable Remote Python Execution"; type "Python" in the settings search
-   box). Some versions have a similar switch for remote console commands. If the setting is
-   saved to a `Config/*.ini`, commit that ini.
-5. Run `ue_editor_status`. When it answers and reports `same_project: true`, you are live. Live
-   tools refuse to act on an editor that has a different copy of the project open (typically: you
-   are in a git worktree and the editor is on the main checkout) and take a shared lock so only one
-   agent drives the editor at a time; a "being driven by" refusal means do offline work and retry later.
+`offscreen: false` opens a window on the person's desktop. Only when they ask for it.
 
-If a call is refused (HTTP 4xx, "not allowed", "remote python execution is disabled", or
-connection refused), do not retry in a loop. Tell the human exactly which of steps 2-4 is
-missing and what to click, then continue with offline work (C++, config) meanwhile.
+**An editor the person opened by hand** needs Remote Control: `ue_editor check` says what is missing, and with `fix: true` writes it into the project (shared config: ask before you commit that). It listens on port 30010; `UE_REMOTE_CONTROL_URL` names another address.
 
-## The MCP tools
+| It says | Do |
+|---|---|
+| No editor answers | `ue_editor launch` |
+| The editor has another copy of the project open | Launch your own here. Don't work around it: you would save into somebody else's files |
+| Being driven by another session | Do offline work (C++, config, `ue_api`), then try again. The lock frees itself after 15 idle minutes, or at once when its owner is gone. Give up yours with `ue_editor release` |
+| Waiting for a turn on the machine | Another engine is running and both don't fit. It starts by itself |
+| Remote Python is disabled | Only in an editor opened by hand: `ue_editor check` |
+| No project here | `project-from-nothing.md` |
+| The C++ is not built in this checkout | `ue_build` once. Unreal doesn't start on modules it has no file for |
+| `code`: it ran without the newest C++ | What you just saw or tested was the old code. `ue_build`, then again |
+| The editor crashed, with `in your code` | That line is yours: fix it before you start again, or the same call crashes the next one. `ue_log` with `crash: 0` has the stack |
+| The editor has not answered within N s | It is still at it. Don't send it again: `ue_editor status` until it answers, then look at what was done |
+| The run was cut short in a test | That test crashed. Those before it count, those after it never ran |
+| `pawn`: none | The game runs with no body for the player: no PlayerStart, or something in its place. Nothing you press will do anything |
+| Quit refused, a package can't be saved | Save it by name, or ask. `force: true` loses the work |
 
-Offline (editor not needed):
-
-| Tool | Use it for | Example |
-|---|---|---|
-| `ue_project_info` | First call in any project: name, engine version, modules, plugins, targets | `{}` |
-| `ue_setup_check` | Is the bridge usable; `fix` adds missing plugins | `{"fix": true}` |
-| `ue_build` | Compile C++ (editor closed, or use Live Coding instead) | `{"target": "MyGameEditor", "configuration": "Development"}` |
-| `ue_film` | Film the running game with sound, and measure everybody in it; no editor, no window | `{"map": "/Game/Maps/Scene", "from_s": 2, "to_s": 12}` |
-| `ue_log` | Read `Saved/Logs/<Project>.log` after any script or build | `{"lines": 200, "filter": "Error\|Warning\|LogPython"}` |
-
-`ue_editor_launch` with `{"offscreen": true}` starts an editor without a window that the live tools below can use.
-
-Live (editor open, web server running):
-
-| Tool | Use it for | Example |
-|---|---|---|
-| `ue_editor_status` | Reachability, which project the editor has open, who holds the editor lock | `{}` |
-| `ue_python` | The workhorse: any asset/level/Blueprint/material edit or complex query | `{"code": "import unreal\nprint(unreal.SystemLibrary.get_engine_version())"}` |
-| `ue_search_assets` | Find assets fast without writing Python | `{"query": "Chair", "class_names": ["StaticMesh"], "package_paths": ["/Game/Props"], "limit": 50}` |
-| `ue_level_actors` | List actors in the open level (label, class, path, location) | `{"class_filter": "PointLight", "limit": 100}` |
-| `ue_property` | Read or write one property on one object by path | `{"object_path": "/Game/Maps/Main.Main:PersistentLevel.PointLight_0.LightComponent0", "property": "Intensity", "value": 5000}` |
-| `ue_call` | Call one UFUNCTION by path (static library functions via their CDO) | `{"object_path": "/Script/EditorScriptingUtilities.Default__EditorAssetLibrary", "function": "DoesAssetExist", "parameters": {"AssetPath": "/Game/Maps/Main"}}` |
-| `ue_console` | Console commands: `stat unit`, `r.` cvars, `t.MaxFPS 60`, `WebControl.StartServer` | `{"command": "stat unit"}` |
-| `ue_screenshot` | See the level: images of actors from named views, a camera, or the viewport | `{"actors": ["BP_Door_2"], "views": ["front", "top"], "isolate": true}` |
-| `ue_anim_inspect` / `ue_anim_preview` | Measure and see animations, attachments and interactions (load `unreal-animation`) | see that skill |
-| `ue_editor_lock` | Who drives the editor; release it when your editor work is done | `{"action": "release"}` |
-
-Decision rules:
-- Reading one property or calling one function: `ue_property` / `ue_call`. Anything with a
-  loop, a condition, asset creation or saving: `ue_python`.
-- Get object paths from `ue_level_actors` or `ue_search_assets`; never guess actor names -
-  the actor *name* (`StaticMeshActor_12`) differs from the *label* shown in the Outliner.
-- After every `ue_python` that mutates, check its returned log lines (or `ue_log` with
-  `filter: "LogPython|Error"`) and print a summary from the script itself.
+## Which tool
+- Several steps on assets that Epic has tools for: one `ue_toolset` list. Loops, conditions, anything odd: one `ue_python` script that prints a summary.
+- Before you write C++ against the engine: `ue_api` with the names. It reads the headers on disk and gives signature, include and module, with no editor. Faster and shorter than grep [tested].
+- While you write C++: `ue_build` with `files: ["Source/.../Door.cpp"]` compiles only those beside the open editor, in 7 to 8 s here. It doesn't link, so it proves nothing about the running game. Then `restart_editor: true` once [tested].
+- A failed build keeps the old editor and the old game running. Don't film or test it.
+- Does the level make sense: `ue_level_actors` with `check: true` finds floating, buried, doubled and empty actors, missing collision and a blocked PlayerStart [tested].
+- Does the game work: `ue_play` with `expect`. One call that presses, clicks, measures and judges, without pictures. Ask for a picture only where the look is the question.
+- `ue_log` without arguments gives each error and warning once, with its count.
+- `ue_screenshot` shows the light as the editor's viewport does (exposure and bounce light settled, shaders compiled) [tested]. Judge the mood of the game itself in `ue_play`, by the player's camera: what is set on that camera is not in a free one.

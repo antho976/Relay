@@ -2,11 +2,39 @@
 
 Read this before you add an enemy, a companion or any character that walks by itself. What the enemy should do is in `enemies.md`. If something stands still or sees nothing, start with `ai-debugging.md`.
 
-Names and signatures were checked in the 5.9 source. The C++ has not been compiled.
+The C++ compiles in 5.9; it was not run.
+
+## 0. A guard who walks, without C++ [tested]
+Blackboard, tree, controller, character, navmesh. For a first look at a place or a fight; the code below for anything that has to think.
+```json
+{"calls":[
+ {"tool":"BehaviorTreeToolset.CreateBlackboardData","args":{"folderPath":"/Game/T","assetName":"BB_Guard"},"as":"bb"},
+ {"tool":"BehaviorTreeToolset.AddBlackboardKey","args":{"blackboard":"$bb","keyName":"Goal","keyType":"/Script/AIModule.BlackboardKeyType_Vector"}},
+ {"tool":"BehaviorTreeToolset.CreateBehaviorTree","args":{"folderPath":"/Game/T","assetName":"BT_Guard"},"as":"bt"},
+ {"tool":"BehaviorTreeToolset.SetBlackboard","args":{"behaviorTree":"$bt","blackboard":"$bb"}},
+ {"tool":"BehaviorTreeToolset.AddRootComposite","args":{"behaviorTree":"$bt","compositeClass":"/Script/AIModule.BTComposite_Sequence"},"as":"seq"},
+ {"tool":"BehaviorTreeToolset.AddTask","args":{"parent":"$seq","taskClass":"/Script/AIModule.BTTask_MoveTo"},"as":"move"},
+ {"tool":"BehaviorTreeToolset.GetNodeInstance","args":{"node":"$move"},"as":"node"},
+ {"tool":"BehaviorTreeToolset.SetNodeBlackboardKey","args":{"node":"$node","selectorPropertyName":"BlackboardKey","keyName":"Goal"}},
+ {"tool":"BlueprintToolset.Create","args":{"folderPath":"/Game/T","assetName":"BP_GuardAI","assetType":"/Script/AIModule.AIController"},"as":"ai"},
+ {"tool":"BlueprintDslToolset.Write","args":{"assetPath":"/Game/T/BP_GuardAI","dsl":"(event `self.ReceivePossess` (params (PossessedPawn)) (`self.RunBehaviorTree` \"/Game/T/BT_Guard.BT_Guard\") (`BlackboardComponent.SetValueAsVector` :`self` (`AIBlueprintHelperLibrary.GetBlackboard` PossessedPawn) :`KeyName` \"Goal\" :`VectorValue` (600 -600 100)))"}},
+ {"tool":"BlueprintToolset.CompileBlueprint","args":{"blueprint":"$ai"}},
+ {"tool":"BlueprintToolset.Create","args":{"folderPath":"/Game/T","assetName":"BP_Guard","assetType":"/Script/Engine.Character"},"as":"guard"},
+ {"tool":"BlueprintToolset.GetDefaultObject","args":{"blueprint":"$guard"},"as":"cdo"},
+ {"tool":"ObjectToolset.SetProperties","args":{"instance":"$cdo","values":"{\"AIControllerClass\":\"/Game/T/BP_GuardAI.BP_GuardAI_C\",\"AutoPossessAI\":\"PlacedInWorldOrSpawned\"}"}},
+ {"tool":"BlueprintToolset.CompileBlueprint","args":{"blueprint":"$guard"}},
+ {"tool":"LevelToolset.AddToSceneFromAsset","args":{"assetPath":"/Game/T/BP_Guard","name":"Guard","xform":{"translation":[600,600,220]}}},
+ {"tool":"LevelToolset.AddToSceneFromClass","args":{"actorType":"/Script/NavigationSystem.NavMeshBoundsVolume","name":"Nav","xform":{"translation":[0,0,300],"scale3D":[30,30,10]}}}]}
+```
+Then `ue_python console` `RebuildNavigation` (a volume placed by a script keeps the size of a small cube until then, and nobody finds a path), and proof:
+```json
+{"seconds":6,"track":{"y":"actor('Guard').get_actor_location().y"},"expect":[{"that":"abs(y + 600) < 80","by":6}]}
+```
+Before you play, ask whether there is a way at all: `NavMeshToolset.FindPath`.
 
 ## 1. First look
 1. `ue_project_info`: which modules and plugins are on. C++ needs `"AIModule"`, `"GameplayTasks"`, `"NavigationSystem"`.
-2. `ue_search_assets` for `BehaviorTree`, `BlackboardData`, `StateTree`, `EnvQuery`. Extend what is there, don't start a second way.
+2. `ue_assets find` for `BehaviorTree`, `BlackboardData`, `StateTree`, `EnvQuery`. Extend what is there, don't start a second way.
 3. `ue_level_actors` with `class_filter` `NavMeshBoundsVolume`, then `RecastNavMesh`. No volume, no paths.
 
 **The shortest way to a working enemy** [judgement]: a character class with `AIControllerClass` set, a controller with states in plain C++, sight and noise of your own, `MoveToActor`. Everything below is for when that is not enough.
@@ -104,8 +132,8 @@ Where the volumes go and how the map is built is in `unreal-world` and `unreal-p
 
 | Wish | Do |
 |---|---|
-| See it | `show Navigation` by `ue_console` in the game, `P` in the editor. Or ask: `NavMeshToolset` (`enemies.md` 9) |
-| Rebuild it | `RebuildNavigation` by `ue_console` in the editor |
+| See it | `show Navigation` by `ue_python console` in the game, `P` in the editor. Or ask: `NavMeshToolset` (`enemies.md` 9) |
+| Rebuild it | `RebuildNavigation` by `ue_python console` in the editor |
 | Doors, barricades that close a way | `UNavModifierComponent` or a shape with `bDynamicObstacle`, and runtime generation `DynamicModifiersOnly`. The default is `Static` [source] |
 | Walls that fall | `Dynamic`. Costs time in the game: measure it |
 | Water, light, places to avoid | Own `UNavArea` with a `DefaultCost`, or a `UNavigationQueryFilter` for each kind of enemy, given to `MoveTo` |
@@ -119,7 +147,7 @@ Where the volumes go and how the map is built is in `unreal-world` and `unreal-p
 [/Script/NavigationSystem.RecastNavMesh]
 RuntimeGeneration=DynamicModifiersOnly
 ```
-A mesh already saved in the map keeps its own value: change that actor too (`ue_property`).
+A mesh already saved in the map keeps its own value: change that actor too (`ObjectToolset.SetProperties`).
 
 - A closed door that cuts the mesh makes the room behind it unreachable. Better: doors don't affect navigation, and he opens them when he stands before one. [tested]
 - Agent radius at least the capsule's. Smaller, and he gets stuck in gaps his path goes through.
@@ -127,7 +155,7 @@ A mesh already saved in the map keeps its own value: change that actor too (`ue_
 
 ## 7. Choosing a spot: EQS
 A query makes points, then filters and scores them. For "stand behind him", "nearest cover", "a place he can't see".
-- Make it with `AIModuleToolset`: `CreateEnvironmentQuery`, `AddOption` with a generator, `AddTest`, then settings on what `GetGenerator` and `GetTestInstance` return, through `ObjectToolset.SetProperties`. By hand: Add > Artificial Intelligence > Environment Query.
+- Make it with `EnvironmentQueryToolset`: `CreateEnvironmentQuery`, `AddOption` with a generator, `AddTest`, then settings on what `GetGenerator` and `GetTestInstance` return, through `ObjectToolset.SetProperties`. By hand: Add > Artificial Intelligence > Environment Query.
 - Generators: `SimpleGrid`, `PathingGrid`, `Donut`, `OnCircle`, `Cone`, `ActorsOfClass`, `CurrentLocation`, `PerceivedActors`. Tests: `Distance`, `Dot`, `Trace`, `Pathfinding`, `Overlap`, `GameplayTags`, `Project`, `Random`.
 - Cost is points times tests. Cheap tests first (distance, angle), traces and paths last. Ask once in a while, never every frame. All queries share 10 ms a frame (`MaxAllowedTestingTime`) [source].
 ```cpp

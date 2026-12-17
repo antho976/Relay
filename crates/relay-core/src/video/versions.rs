@@ -374,8 +374,10 @@ pub fn diff(blobs: &Path, before: &[Entry], after: &[Entry], only: Option<&[Stri
         let (diff, note) = match (text(a), text(b)) {
             (Err(why), _) | (_, Err(why)) => (None, Some(why)),
             (Ok(a), Ok(b)) => {
-                let unified = similar::TextDiff::configure().timeout(DIFF_WITHIN).diff_lines(&a, &b)
-                    .unified_diff().context_radius(3).header(&format!("a/{path}"), &format!("b/{path}")).to_string();
+                let mut unified = crate::lines::unified(&a, &b, DIFF_WITHIN);
+                if !unified.is_empty() {
+                    unified.insert_str(0, &format!("--- a/{path}\n+++ b/{path}\n"));
+                }
                 let lines = unified.lines().count();
                 if lines > budget {
                     budget = 0;

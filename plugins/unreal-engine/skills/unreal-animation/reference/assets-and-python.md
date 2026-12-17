@@ -1,6 +1,6 @@
 # Clips, skeletons, retargeting: by script
 
-Binary assets, but nearly all of it can be done from the editor's Python (`ue_python`, or the engine's `execute_python`). Function names checked in 5.9 [source]; only the first recipe has run in our test project [tested]. Run `help(unreal.<Class>)` when a name is refused, and try one asset before a hundred.
+Binary assets, but nearly all of it can be done from the editor's Python (`ue_python`). Function names checked in 5.9 [source]; only the first recipe has run in our test project [tested]. Run `help(unreal.<Class>)` when a name is refused, and try one asset before a hundred.
 
 ## What belongs to what
 

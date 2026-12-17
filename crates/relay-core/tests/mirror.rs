@@ -933,7 +933,7 @@ esac
         let mut seen = Vec::new();
         while let Ok(event) = events.try_recv() {
             if event.ev == "mirror.changed" {
-                seen.push(event.payload);
+                seen.push(event.payload.clone());
             }
         }
         (e, id, runtime.status(), seen)

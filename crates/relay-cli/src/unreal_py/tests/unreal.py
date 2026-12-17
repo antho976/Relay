@@ -60,12 +60,15 @@ class AnimationLibrary:
 # The whole pose at one time, as the editor evaluates it; built on the per-bone call above so a
 # test that replaces that call changes both.
 class AnimPoseSpaces: LOCAL="local"; WORLD="world"
-class AnimPoseEvaluationOptions: pass
+class AnimPoseEvaluationOptions:
+    def set_editor_property(s,name,value): setattr(s,name,value)
 class _Pose:
     def __init__(s,anim,t): s.anim,s.t=anim,t
 class AnimPoseExtensions:
     @staticmethod
-    def get_anim_pose_at_time(anim,t,options): return _Pose(anim,t)
+    def get_anim_pose_at_time(anim,t,options):
+        AnimPoseExtensions.on=(options.should_retarget,options.optional_skeletal_mesh.get_path_name())
+        return _Pose(anim,t)
     @staticmethod
     def get_bone_names(pose): return [b[0] for b in BONES]
     @staticmethod

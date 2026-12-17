@@ -1,0 +1,60 @@
+{
+ "layers": 2194,
+ "open": {
+  "trim": {
+   "n": 1,
+   "p50": 0.01,
+   "max": 0.01
+  },
+  "place": {
+   "n": 1,
+   "p50": 1.2,
+   "max": 1.2
+  }
+ },
+ "change20_Mi": 355.7,
+ "change": {
+  "read what changed": {
+   "n": 20,
+   "p50": 1.19,
+   "max": 1.68
+  },
+  "trim": {
+   "n": 20,
+   "p50": 0.02,
+   "max": 0.04
+  },
+  "place": {
+   "n": 20,
+   "p50": 0.12,
+   "max": 0.19
+  }
+ },
+ "draw_Mi": 718.8,
+ "draw": {
+  "draft read": {
+   "n": 50,
+   "p50": 0.18,
+   "max": 0.36
+  },
+  "draft apply": {
+   "n": 50,
+   "p50": 0.03,
+   "max": 0.06
+  },
+  "draft place": {
+   "n": 50,
+   "p50": 0.04,
+   "max": 5.48
+  }
+ },
+ "stat": {
+  "held_mib": 139.7,
+  "pss_mib": 139.7,
+  "swapped_mib": 0.0,
+  "rss_mib": 191.1,
+  "wakeups": 6086,
+  "cpu_s": 0.59,
+  "threads": 34
+ }
+}

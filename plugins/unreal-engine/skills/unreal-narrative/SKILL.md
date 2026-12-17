@@ -1,6 +1,6 @@
 ---
 name: unreal-narrative
-description: Story and text in an Unreal Engine 5.9 game - writing lines that sound like people, scenes told by actions, environmental storytelling, branching dialogue, barks, quests, story flags and saving them, data-driven dialogue, voice lines, subtitles, localization. Use when writing or structuring story, or building dialogue, quest, story-flag, subtitle or localization systems. Cutscenes are in unreal-cinematics.
+description: Story and text in an Unreal 5.9 game - lines that sound like people, environmental storytelling, branching dialogue, barks, quests, story flags, subtitles, localization. Load to write story or to build any of these systems. Cutscenes are in unreal-cinematics.
 ---
 
 # Story, dialogue and quests
@@ -22,15 +22,8 @@ Related: `unreal-audio`, `unreal-ui` (dialogue and subtitle widgets), `unreal-wo
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_data_table,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_search_assets,mcp__unreal__ue_python`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
-| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_search_assets` | find assets by name, class or folder |
-| `ue_python` | run Python in the editor: create, change and save assets |
+Load them with ToolSearch: `select:mcp__unreal__ue_assets,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_python`.
+`ue_assets export/import`: tables to CSV and back; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor.
 
 ## What to expect
 
@@ -70,7 +63,7 @@ Tags: `Story.Chapter.2`, `Story.Choice.SparedWarden`, `Dialogue.Mira.Met`, `Ques
 `GameplayTagsToolset.AddTag` or in `Config/Tags/Story.ini`. Levels and triggers only **send events**. Quests and dialogue listen. No story logic in level
 Blueprints.
 
-The toolsets are experimental, not tried by us, and set up as in `unreal-pipeline`, `reference/engine-tools.md`.
+The toolsets run through `ue_toolset`; these are not tried by us [source].
 
 ## Conversations
 

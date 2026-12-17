@@ -170,7 +170,7 @@ on edit. Whether it is configured is the human's choice; the git CLI rules above
 
 ## Relay tools for this work
 
-- `ue_asset_refs {path}` before moving, renaming or deleting anything: it lists what depends on the
+- `ue_assets refs {path}` before moving, renaming or deleting anything: it lists what depends on the
   asset, so the commit can include every referencer that has to be resaved.
-- `ue_asset_audit` with `checks: ["redirectors", "references"]` finds redirectors to fix up and
+- `ue_assets audit` with `checks: ["redirectors", "references"]` finds redirectors to fix up and
   references to missing assets before a commit.

@@ -43,8 +43,8 @@ fn count(e: &Engine, sql: &str) -> i64 {
     e.store.lock().query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
-fn drain(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Event> {
-    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+fn drain(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> Vec<Event> {
+    std::iter::from_fn(|| rx.try_recv().ok()).map(|ev| Event::clone(&ev)).collect()
 }
 
 /// A page holding a laid-out card (a title, a photo, a group with a dot in it) and a side

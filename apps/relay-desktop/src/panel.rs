@@ -214,7 +214,7 @@ impl Panel {
                 agents.update(cx, |agents, cx| agents.changed(cx));
             }
             if let Some(monitor) = &self.monitor {
-                monitor.update(cx, |monitor, _| monitor.changed());
+                monitor.update(cx, |monitor, cx| monitor.changed(cx));
             }
             return;
         }

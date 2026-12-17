@@ -1,11 +1,11 @@
 ---
 name: unreal-fundamentals
-description: Load first for any Unreal Engine 5 project - project layout, modules and targets, UObject reflection and UHT, garbage collection and object pointers, CDOs, Actors and Components, worlds, levels and asset paths, hard versus soft references, config .ini, plugins, naming and prefixes. Use at the start of any Unreal task or when unsure where something lives.
+description: Load first in any Unreal project - layout, modules and targets, UObjects and garbage collection, Actors and Components, levels and asset paths, hard and soft references, config, plugins, naming.
 ---
 
 # Unreal Engine fundamentals
 
-Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion. Nothing here was compiled for this page unless it says [tested].
+Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion.
 
 - `reference/project-layout.md`: folders, `.uproject`, `.uplugin`, `.Target.cs`, `.Build.cs`, module types, loading phases. Read it before you add a module, plugin or target.
 - `reference/naming-conventions.md`: C++ and asset prefixes. Read it before you create a class or an asset.
@@ -14,25 +14,14 @@ Where to go next: `unreal-cpp` (C++), `unreal-blueprints` (Blueprint and data as
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_setup_check,mcp__unreal__ue_editor_status,mcp__unreal__ue_editor_launch,mcp__unreal__ue_build,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_search_assets,mcp__unreal__ue_asset_refs`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_project_info` | engine version, modules, plugins, maps, targets. First in every task |
-| `ue_setup_check` | is the bridge to the editor ready; `fix: true` repairs it |
-| `ue_editor_status` | is an editor up, and is it this project |
-| `ue_editor_launch` | start the editor and wait until it answers; `offscreen: true` for no window |
-| `ue_build` | build the C++; `restart_editor: true` quits, builds and starts the editor again |
-| `ue_log` | the editor's or game's log, filtered |
-| `ue_python` | run Python in the editor: create, change and save assets |
-| `ue_search_assets` | find assets by name, class or folder |
-| `ue_asset_refs` | what uses an asset, and what it uses |
+Load them with ToolSearch: `select:mcp__unreal__ue_project_info,mcp__unreal__ue_editor,mcp__unreal__ue_build,mcp__unreal__ue_api,mcp__unreal__ue_log,mcp__unreal__ue_python,mcp__unreal__ue_toolset`.
+`ue_project_info`: engine, modules, maps; `ue_editor launch`: an editor without a window; `ue_build`: build; `files` compiles single files beside the editor; `ue_api`: what a C++ type or function takes, its include and module; `ue_log`: each error once; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools.
 
 ## First moves in an unfamiliar project
 
-1. `ue_project_info`: name, engine version, modules, plugins, targets. `ue_setup_check` if you need the live editor.
+1. `ue_project_info`: name, engine version, modules, plugins, targets. `ue_editor check` if you need the live editor.
 2. Read `Source/<Module>/<Module>.Build.cs`, the `*.Target.cs` files, `Config/DefaultEngine.ini`, `Config/DefaultGame.ini`.
-3. Look at existing classes and assets (`ue_search_assets`) and copy their layout and names. Don't guess paths.
+3. Look at existing classes and assets (`ue_assets find`) and copy their layout and names. Don't guess paths.
 
 ## What you may edit as text
 
@@ -43,8 +32,8 @@ Claude shows only their names until they are loaded. Load these in one go with T
 | Generated | `Intermediate/`, `Binaries/`, `Saved/`, `DerivedDataCache/`, `*.generated.h`, `*.gen.cpp` | Never |
 
 Ways to change binary assets, best first:
-1. The engine's own toolsets over its MCP server (5.9, experimental) [source]. `AssetToolset` (find, duplicate, move, delete, save), `ObjectToolset` (`GetProperties`, `SetProperties`), `ActorToolset`, `LevelToolset`, `DataTableToolset`, `BlueprintDslToolset` (Blueprint graphs as text). Setup: `unreal-pipeline` `reference/engine-tools.md`.
-2. Python in the editor: `ue_python`, or `ue_call` and `ue_property` for single values.
+1. Epic's toolsets, through `ue_toolset` [tested]. `AssetToolset` (find, duplicate, move, delete, save), `ObjectToolset` (`GetProperties`, `SetProperties`), `ActorToolset`, `LevelToolset`, `DataTableToolset`, `BlueprintDslToolset` (Blueprint graphs as text). How: `unreal-pipeline` `reference/engine-tools.md`.
+2. Python in the editor: `ue_python`.
 3. Clicks by a person. Only when neither of the above can do it.
 
 Save what you changed: `unreal.EditorAssetLibrary.save_asset(path)` or `unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)`. Then list the changed assets in your report.
@@ -58,41 +47,7 @@ Save what you changed: `unreal.EditorAssetLibrary.save_asset(path)` or `unreal.E
 
 ## The UObject system
 
-The Unreal Header Tool (UHT) reads the macros before the compiler and writes `<File>.generated.h`.
-
-```cpp
-#pragma once
-
-#include "CoreMinimal.h"
-#include "UObject/Object.h"
-#include "MyItem.generated.h"          // the LAST include
-
-UENUM(BlueprintType)
-enum class EItemRarity : uint8 { Common, Rare, Epic };
-
-USTRUCT(BlueprintType)
-struct FItemStats
-{
-    GENERATED_BODY()
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
-    float Weight = 1.f;
-};
-
-UCLASS(BlueprintType, Blueprintable)
-class MYGAME_API UMyItem : public UObject
-{
-    GENERATED_BODY()
-
-public:
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
-    FItemStats Stats;
-
-    UFUNCTION(BlueprintCallable, Category = "Item")
-    float GetItemValue() const;
-};
-```
-
+The Unreal Header Tool (UHT) reads the macros and writes `<File>.generated.h`, which has to be the last include.
 - `MYGAME_API` is the module name in capitals plus `_API`. Without it other modules can't link to the class.
 - Only `UPROPERTY` and `UFUNCTION` members are seen by Blueprint, saving, replication, the Details panel, Python and the toolsets.
 - Never `new` a UObject. Use `NewObject<T>(Outer)`, `CreateDefaultSubobject<T>(Name)` (constructor only) or `World->SpawnActor<T>()`.
@@ -116,7 +71,6 @@ The collector sees `UPROPERTY` members (also in `TArray`, `TMap`, `TSet` and in 
 | `TSoftObjectPtr<T>`, `TSoftClassPtr<T>` | Assets that may not be loaded | No |
 | `TSubclassOf<T>` | A class, loaded with its owner | Yes in a `UPROPERTY` |
 | `TStrongObjectPtr<T>` | Holding a UObject from plain C++ | Yes |
-| `TSharedPtr`, `TUniquePtr` | Never for UObjects | n/a |
 
 Test with `IsValid(Ptr)`, not with `!= nullptr`: a destroyed actor is not null yet. `MarkPendingKill` is gone, the function is `MarkAsGarbage` [source].
 
@@ -140,23 +94,7 @@ Move and rename assets only through the editor: `AssetToolset.Move`, or `unreal.
 
 A hard reference (`TObjectPtr`, `TSubclassOf`, a cast node to a Blueprint class) loads its target with the owner, and everything behind it. Use it for things that are always needed together. A soft reference stores a path and you load it yourself. Use it for large or optional things.
 
-```cpp
-UPROPERTY(EditDefaultsOnly, Category = "Visual")
-TSoftObjectPtr<UStaticMesh> MeshAsset;
-
-UPROPERTY(Transient)
-TObjectPtr<UStaticMesh> LoadedMesh;          // keeps it in memory
-
-// blocks, can hitch
-UStaticMesh* Mesh = MeshAsset.LoadSynchronous();
-
-// in the background: "Engine/AssetManager.h", "Engine/StreamableManager.h"
-TSharedPtr<FStreamableHandle> LoadHandle =
-    UAssetManager::GetStreamableManager().RequestAsyncLoad(
-        MeshAsset.ToSoftObjectPath(),
-        FStreamableDelegate::CreateWeakLambda(this, [this]() { LoadedMesh = MeshAsset.Get(); }));
-```
-Keep the handle in a member, or put the result into a `UPROPERTY` as above. With neither, the asset can be collected right after it was loaded. `AssetToolset.GetReferencers` and `GetDependencies`, or `ue_asset_refs`, show who holds what.
+`LoadSynchronous()` blocks and can hitch. In the background: `UAssetManager::GetStreamableManager().RequestAsyncLoad(Path, Delegate)`. Keep its handle in a member, or put the result into a `UPROPERTY`: with neither, the asset can be collected right after it was loaded. `AssetToolset.GetReferencers` and `GetDependencies`, or `ue_assets refs`, show who holds what.
 
 ## Config (.ini)
 
@@ -188,9 +126,9 @@ Project plugins live in `<Project>/Plugins/`, engine plugins in `Engine/Plugins/
 ## When unsure
 
 1. The project's own code and config.
-2. The engine headers. The installed version's header is the truth for names, signatures and what is deprecated (`UE_DEPRECATED(5.x, ...)` names the replacement).
+2. `ue_api` with the names. It reads the installed headers, which are the truth: signature, include, module, and what is deprecated and by what.
 3. `help(unreal.ClassName)` in the running editor. Python names are snake_case without the type prefix, and bools lose their `b`: `bIsEnabled` is `is_enabled` [source: PyGenUtil.cpp].
-4. `describe_toolsets` for what the engine's tools take.
+4. `ue_toolset` with `query` or `names` for what Epic's tools take.
 5. `ue_log` with `filter: "Error|Warning"`.
 
 Never invent a class, specifier or console variable. If you can't find it in the source, say so.

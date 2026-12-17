@@ -41,9 +41,9 @@ UE_LOG(LogFoe, Display, TEXT("FOE %s state=%s see=%.2f target=%s dist=%.0f move=
 
 | Tool | How | Shows |
 |---|---|---|
-| Log | `ue_console`: `log LogPathFollowing Verbose`, then `ue_log`. Also `LogNavigation`, `LogAINavigation`, `LogBehaviorTree`, `LogBlackboard`, `LogStateTree`, `LogEQS`, `LogAIPerception`, `LogNavLink`, `LogSmartObject` | Why a path failed, which branch was taken |
-| Gameplay Debugger | `ue_console`: `gdt.Toggle`, `gdt.SelectNextRow`, `gdt.EnableCategoryName Perception 1`, then `ue_screenshot` | Categories `AI`, `BehaviorTree`, `EQS`, `Navmesh`, `Perception`, `PerceptionSystem`, `SmartObject`. No keyboard needed. A person presses the apostrophe key, `'` |
-| Visual Logger | `ue_console`: `VisLog record`, play, `VisLog stop`. In the game without editor it writes a file. Write into it with `UE_VLOG(this, LogFoe, Log, TEXT("..."))`, `UE_VLOG_LOCATION`, `UE_VLOG_SEGMENT` | Every thought over time, with lines in the room. `RewindDebuggerToolset.ListVisualLogEntries` reads a recorded trace |
+| Log | `ue_python console`: `log LogPathFollowing Verbose`, then `ue_log`. Also `LogNavigation`, `LogAINavigation`, `LogBehaviorTree`, `LogBlackboard`, `LogStateTree`, `LogEQS`, `LogAIPerception`, `LogNavLink`, `LogSmartObject` | Why a path failed, which branch was taken |
+| Gameplay Debugger | `ue_python console`: `gdt.Toggle`, `gdt.SelectNextRow`, `gdt.EnableCategoryName Perception 1`, then `ue_screenshot` | Categories `AI`, `BehaviorTree`, `EQS`, `Navmesh`, `Perception`, `PerceptionSystem`, `SmartObject`. No keyboard needed. A person presses the apostrophe key, `'` |
+| Visual Logger | `ue_python console`: `VisLog record`, play, `VisLog stop`. In the game without editor it writes a file. Write into it with `UE_VLOG(this, LogFoe, Log, TEXT("..."))`, `UE_VLOG_LOCATION`, `UE_VLOG_SEGMENT` | Every thought over time, with lines in the room. `RewindDebuggerToolset.ListVisualLogEntries` reads a recorded trace |
 | StateTree trace | `statetree.startdebuggertraces`, `statetree.stopdebuggertraces` | Which states he went through, in the StateTree editor and the Rewind Debugger |
 | Navmesh | `NavMeshToolset`: `FindPath`, `RaycastNavMesh`, `GetReachableArea` | Whether the way exists at all |
 | Crowd | `ai.crowd.DebugSelectedActors 1`; paths, neighbours and edges are then drawn for the selected one | Who pushes whom |
