@@ -1,18 +1,23 @@
 //! The Changes tab: what this chat's work changed, whether it is committed and pushed, and each
 //! file's diff. "This chat" is `git.work`: the commits made in the chat's checkout that its
 //! history still holds, and its uncommitted edits, so a push or a rebase does not empty it.
+//! A hunk of a file changed in place is taken back from the key beside it: the file is written
+//! (`file.write`, through the guardrails) with that hunk's old lines, only if it is still what was
+//! read, and it can be put back until another file is picked.
 use crate::icons::icon;
 use crate::kinds;
 use crate::link::{Link, Refused};
 use crate::theme::*;
 use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Stateful, Task, Window, div, prelude::*, px, relative, rgb};
-use gpui_component::diff::{Diff, DiffFile, DiffHunkSeparator, DiffState};
+use gpui_component::diff::{Diff, DiffFile, DiffGutterMarker, DiffHunkSeparator, DiffLinePosition, DiffSide, DiffState};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::ops::chat::ChatView;
 use relay_bus::ops::git::WorkOut;
 use relay_bus::types::{Commit, DiffFile as Changed};
+use relay_client::git_view::{HunkStart, hunk_starts, undo_hunk};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -45,6 +50,34 @@ pub struct Changes {
     soon: Option<Task<()>>,
     /// A file asked for before the list was read.
     wanted: Option<String>,
+    /// The picked file's two sides as its diff was read, when a hunk of it can be taken back.
+    sides: Option<Sides>,
+    /// The last hunk taken back, until it is put back or another file is picked.
+    taken: Option<Taken>,
+    /// Why a hunk was not taken back, or not put back.
+    said: Option<SharedString>,
+    writing: bool,
+}
+
+/// A file changed in place, as its diff read it: the base's text and the folder's.
+struct Sides {
+    path: String,
+    /// The path the diff view names the file by.
+    shown: SharedString,
+    old: String,
+    new: String,
+    starts: Vec<HunkStart>,
+}
+
+struct Taken {
+    path: String,
+    before: String,
+    written: String,
+}
+
+fn sha256(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// How long ago `at` was, as short as a column allows.
@@ -105,7 +138,7 @@ impl Changes {
         let mut changes = Changes {
             link, project: chat.project_id, worktree: Some(chat.worktree.clone()).filter(|root| !root.is_empty()), since: chat.started_at.clone(),
             work: None, error: None, which: Which::Chat, folded: HashSet::new(), picked: None, diff, note: None, asked: 0, history: None,
-            reading: false, stale: false, soon: None, wanted: None,
+            reading: false, stale: false, soon: None, wanted: None, sides: None, taken: None, said: None, writing: false,
         };
         changes.read(cx);
         changes
@@ -210,11 +243,18 @@ impl Changes {
         self.asked += 1;
         let asked = self.asked;
         let file = self.picked.as_ref().and_then(|path| self.work.as_ref()?.files.iter().find(|file| &file.path == path)).cloned();
+        if self.picked.as_ref() != self.taken.as_ref().map(|taken| &taken.path) {
+            (self.taken, self.said) = (None, None);
+        }
+        self.sides = None;
         let Some(file) = file else {
             self.note = None;
             self.diff.update(cx, |diff, cx| diff.set_files(Vec::new(), cx));
             return;
         };
+        // An added or deleted file has no lines of its own to keep: it is taken back whole, in
+        // a terminal or by the chat.
+        let undoable = matches!(file.status.as_str(), "M" | "R") && !file.binary;
         let (link, mut ask) = (self.link.clone(), self.place());
         ask["path"] = json!(file.path);
         if let Some(old) = &file.old_path {
@@ -225,9 +265,14 @@ impl Changes {
         }
         cx.spawn(async move |this, cx| {
             let got = cx.background_executor().spawn(async move {
-                link.call("git.diff.file", ask).map(|out| {
+                link.call("git.diff.file", ask).map(|mut out| {
                     let hunks: String = out["hunks"].as_array().into_iter().flatten().filter_map(|hunk| hunk["text"].as_str()).collect();
-                    (!hunks.is_empty()).then(|| DiffFile::parse(&patch(&file, &hunks)).ok()).flatten()
+                    let files = (!hunks.is_empty()).then(|| DiffFile::parse(&patch(&file, &hunks)).ok()).flatten();
+                    let side = |out: &mut Value, key: &str| out[key].take().as_str().map(str::to_owned);
+                    let sides = files.as_ref().and_then(|files| files.first()).filter(|_| undoable).and_then(|shown| Some(Sides {
+                        path: file.path.clone(), shown: shown.path().clone(), old: side(&mut out, "old")?, new: side(&mut out, "new")?, starts: hunk_starts(&hunks),
+                    }));
+                    (files, sides)
                 })
             }).await;
             this.update(cx, |changes, cx| {
@@ -235,12 +280,61 @@ impl Changes {
                     return;
                 }
                 let (files, note) = match got {
-                    Ok(Some(files)) => (files, None),
-                    Ok(None) => (Vec::new(), Some("No lines differ.".into())),
+                    Ok((Some(files), sides)) => {
+                        changes.sides = sides;
+                        (files, None)
+                    }
+                    Ok((None, _)) => (Vec::new(), Some("No lines differ.".into())),
                     Err(refused) => (Vec::new(), Some(refused.message.into())),
                 };
                 changes.note = note;
                 changes.diff.update(cx, |diff, cx| diff.set_files(files, cx));
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// Takes one hunk of the picked file back to the base's lines.
+    fn take_back(&mut self, header: String, cx: &mut Context<Self>) {
+        let Some(sides) = &self.sides else { return };
+        let Some(text) = undo_hunk(&sides.old, &sides.new, &header) else { return };
+        let (path, before) = (sides.path.clone(), sides.new.clone());
+        self.write(path, before, text, false, cx);
+    }
+
+    /// Writes the hunk taken back as it was.
+    fn put_back(&mut self, cx: &mut Context<Self>) {
+        let Some(taken) = &self.taken else { return };
+        let (path, before, text) = (taken.path.clone(), taken.written.clone(), taken.before.clone());
+        self.write(path, before, text, true, cx);
+    }
+
+    /// `text` over the file, only if it is still `before`: a chat that wrote it since keeps
+    /// what it wrote. The folder's change is what reads the file again.
+    fn write(&mut self, path: String, before: String, text: String, back: bool, cx: &mut Context<Self>) {
+        if self.writing {
+            return;
+        }
+        self.writing = true;
+        let (link, mut ask) = (self.link.clone(), self.place());
+        ask["path"] = json!(path);
+        ask["text"] = json!(text);
+        ask["expected_sha256"] = json!(sha256(&before));
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("file.write", ask) }).await;
+            this.update(cx, |changes, cx| {
+                changes.writing = false;
+                match got {
+                    Ok(_) => {
+                        changes.said = None;
+                        changes.taken = (!back).then_some(Taken { path, before, written: text });
+                    }
+                    Err(refused) if refused.code == "file.edit_conflict" => {
+                        changes.said = Some("The file changed since it was read, so nothing was written. It is shown as it is now.".into());
+                        changes.changed(cx);
+                    }
+                    Err(refused) => changes.said = Some(refused.words().into()),
+                }
                 cx.notify();
             }).ok();
         }).detach();
@@ -365,21 +459,58 @@ impl Changes {
     }
 
     /// The picked file: its name, and its lines.
-    fn file(&self, work: &WorkOut) -> Div {
+    fn file(&self, work: &WorkOut, cx: &mut Context<Self>) -> Div {
         let Some(file) = self.picked.as_ref().and_then(|path| work.files.iter().find(|file| &file.path == path)) else { return div().flex_1() };
         let (folder, name) = split(&file.path);
         let (glyph, color) = kinds::of(&file.path);
         let lines: AnyElement = match &self.note {
             Some(note) => div().p(px(16.)).text_size(px(12.5)).text_color(rgb(INK3)).child(note.clone()).into_any_element(),
-            None => Diff::new(&self.diff).header_visible(false).hunk_separator(DiffHunkSeparator::Simple).size_full().into_any_element(),
+            None => self.lines(cx),
         };
+        let taken = self.taken.as_ref().filter(|taken| taken.path == file.path).is_some();
+        let line = |words: SharedString, color: u32| div().w_full().min_h(px(30.)).flex().flex_none().items_center().gap(px(10.)).px(px(14.)).py(px(4.)).border_b_1().border_color(edge())
+            .text_size(px(12.)).text_color(rgb(color)).child(div().flex_1().min_w_0().child(words));
         div().flex_1().min_w_0().h_full().flex().flex_col().border_l_1().border_color(edge())
             .child(div().w_full().h(px(36.)).flex_none().flex().items_center().gap(px(8.)).px(px(14.)).border_b_1().border_color(edge())
                 .child(icon(glyph, 15, color))
                 .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string())))
                 .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(folder.to_string())))
                 .child(counts(file.added, file.removed)))
+            .children(self.said.clone().map(|said| line(said, HELD)))
+            .children(taken.then(|| line("Change taken back.".into(), INK2)
+                .child(div().id("put-back").h(px(22.)).px(px(8.)).flex().flex_none().items_center().rounded(px(6.)).cursor_pointer()
+                    .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+                    .text_color(rgb(INK)).bg(rgb(CONTROL)).hover(|s| s.bg(rgb(HOVER)))
+                    .child("Put it back")
+                    .on_click(cx.listener(|changes, _, _, cx| changes.put_back(cx))))))
             .child(div().flex_1().min_h_0().w_full().child(lines))
+    }
+
+    /// The picked file's diff, with a key at the first changed line of each hunk that takes it
+    /// back, when it can be.
+    fn lines(&self, cx: &mut Context<Self>) -> AnyElement {
+        let diff = Diff::new(&self.diff).header_visible(false).hunk_separator(DiffHunkSeparator::Simple).size_full();
+        let Some(sides) = &self.sides else { return diff.into_any_element() };
+        let starts: Rc<Vec<(DiffLinePosition, String)>> = Rc::new(sides.starts.iter().map(|start| {
+            let side = if start.added { DiffSide::Modified } else { DiffSide::Original };
+            (DiffLinePosition::new(sides.shown.clone(), side, start.line), start.header.clone())
+        }).collect());
+        let markers: Vec<DiffGutterMarker> = starts.iter().enumerate()
+            .map(|(nth, (at, _))| DiffGutterMarker::new(("take-back", nth), at.clone()).with_label("Take this change back")).collect();
+        let this = cx.entity().downgrade();
+        diff.gutter_markers(markers).render_gutter_marker(move |marker, _, _| {
+            let header = starts.iter().find(|(at, _)| at == marker.position()).map(|(_, header)| header.clone());
+            let this = this.clone();
+            div().id(marker.id().clone()).size_full().flex().items_center().justify_center().rounded(px(4.)).cursor_pointer()
+                .hover(|s| s.bg(rgb(HOVER)))
+                .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Take this change back").build(window, cx))
+                .child(icon("rotate-ccw", 12, INK3))
+                .on_click(move |_, _, cx| {
+                    if let Some(header) = header.clone() {
+                        this.update(cx, |changes, cx| changes.take_back(header, cx)).ok();
+                    }
+                })
+        }).into_any_element()
     }
 
     /// The branch's history, newest first.
@@ -423,7 +554,7 @@ impl Render for Changes {
         } else {
             div().flex_1().min_h_0().w_full().flex()
                 .child(div().w(relative(0.38)).min_w(px(180.)).max_w(px(300.)).h_full().flex_none().flex().flex_col().pt(px(6.)).child(self.tree(work, cx)))
-                .child(self.file(work))
+                .child(self.file(work, cx))
                 .into_any_element()
         };
         div().size_full().flex().flex_col()
