@@ -8,7 +8,7 @@ use super::*;
 use gtk::cairo;
 use gtk::gdk;
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use task_pages::{COLUMNS, COLUMN_TITLES, OPEN_COLUMNS, PRIORITIES, SIZES, TYPES};
 // The board's pure logic lives in relay-board, which builds without GTK so CI tests it.
@@ -750,6 +750,8 @@ struct Board {
     /// Every card (or list row) drawn, by task id, with [`card_key`] of what it shows: a render
     /// builds only the cards whose key changed and moves the rest into place.
     cards: RefCell<HashMap<i64, (String, gtk::Box)>>,
+    /// The next stretch of [`Self::fill`], while a lane has cards left to build.
+    filling: RefCell<Option<glib::SourceId>>,
     /// What the banner, stats, strip and View key last drew, by part: an unchanged part stays.
     drawn: RefCell<BTreeMap<&'static str, String>>,
     /// The search's pending filter while the typing has not paused.
@@ -781,7 +783,19 @@ struct Lane {
     empty: RefCell<Option<(bool, gtk::Widget)>>,
     /// Group headings by group.
     headings: RefCell<HashMap<String, gtk::Widget>>,
+    /// What a first drawing left for [`Board::fill`], in order: the cards past the window's edge.
+    rest: RefCell<VecDeque<Later>>,
+    /// Every card has been in the lane once: from then on a drawing puts in all of them.
+    full: Cell<bool>,
 }
+/// A lane's next heading, or its next card by task with its [`card_key`].
+enum Later {
+    Heading(gtk::Widget),
+    Card(i64, String),
+}
+
+/// How long [`Board::fill`] builds cards before it lets the window draw.
+const FILL_SLICE: std::time::Duration = std::time::Duration::from_millis(5);
 
 /// Everything a card (or list row) shows of `task`, as text: the card is rebuilt only when this
 /// changes. Its board position and edit time are left out — a reorder moves the card and keeps it —
@@ -1160,6 +1174,7 @@ impl Board {
             bodies: RefCell::new(HashMap::new()),
             bodies_loading: Cell::new(false),
             bodies_missed: RefCell::new(BTreeSet::new()),
+            filling: RefCell::new(None),
             peek_loading: Cell::new(None),
         });
 
@@ -1631,6 +1646,8 @@ impl Board {
         ) {
             return glib::Propagation::Proceed;
         }
+        // Keys count in cards (J, End, a card's neighbour): all of them are there first.
+        self.fill(None);
         let lanes: Vec<(String, usize)> = self
             .layout
             .borrow()
@@ -2103,6 +2120,8 @@ impl Board {
                 head_key: RefCell::new(String::new()),
                 empty: RefCell::new(None),
                 headings: RefCell::new(HashMap::new()),
+                rest: RefCell::default(),
+                full: Cell::new(false),
             });
         }
         *self.frame.borrow_mut() = Some(Frame { key, lanes });
@@ -2972,7 +2991,8 @@ impl Board {
     /// The columns view, or the list view when `self.list` is set: into each lane (or list
     /// section) of the frame, its head, empty note, group headings and cards (or rows), in
     /// order. A card whose [`card_key`] is unchanged is the same widget, moved if it must be; a
-    /// filtered-out card leaves its lane but is kept for when it shows again.
+    /// filtered-out card leaves its lane but is kept for when it shows again. New lanes get the
+    /// cards a window this tall can show, and [`Self::fill`] the rest of them between frames.
     fn render_lanes(self: &Rc<Self>, tasks: &[Value], everything: &[Value], visible: &[&Value]) {
         let list = self.list.get();
         let grouping = self.group.borrow().clone();
@@ -2983,8 +3003,16 @@ impl Board {
         let Some(frame) = frame.as_ref() else { return };
         let mut cards = self.cards.borrow_mut();
         let mut layout = Vec::new();
+        // A card is 70 px at its smallest, a list row 30; the list's sections share one scroll.
+        let height = self.page.root().map_or(0, |root| root.height()).max(900);
+        let room = if list { height / 30 } else { height / 70 } + 2;
+        let mut built = 0;
         for lane in &frame.lanes {
             let column = lane.column;
+            let mut rest = VecDeque::new();
+            if !list {
+                built = 0;
+            }
             let total = tasks.iter().filter(|t| text(t, "column") == column).count();
             let shown = self.sorted(visible, column);
             let points = relay_board::estimate(shown.iter().copied());
@@ -3013,7 +3041,10 @@ impl Board {
             let heading = if list { "list-group-heading" } else { "board-group-heading" };
             let mut placed = Vec::new();
             let mut previous: Option<String> = None;
-            for task in shown {
+            // The card that has the focus is never left for later.
+            let focused = self.focused.get().and_then(|id| shown.iter().position(|t| t["id"].as_i64() == Some(id)));
+            for (at, task) in shown.into_iter().enumerate() {
+                let later = !rest.is_empty() || (!lane.full.get() && built >= room && focused.is_none_or(|focused| at > focused));
                 if !grouping.is_empty() {
                     let group = group_of(task, &grouping);
                     if previous.as_ref() != Some(&group) {
@@ -3029,50 +3060,29 @@ impl Board {
                             .entry(format!("{grouping} {group}"))
                             .or_insert_with(|| label(&words, heading).upcast())
                             .clone();
-                        wanted.push(title);
+                        if later {
+                            rest.push_back(Later::Heading(title));
+                        } else {
+                            wanted.push(title);
+                        }
                         previous = Some(group);
                     }
                 }
                 let id = task["id"].as_i64().unwrap_or(0);
                 let key = card_key(task, &all, &project, list, scoped);
-                let kind = if list { "list-row" } else { "task-card" };
-                // A card that turns done (or a sub-task) is a new one, as it always was: its
-                // colours change at once rather than through the card's hover transition.
-                let looks = |item: &gtk::Box| {
-                    item.has_css_class(kind)
-                        && item.has_css_class("done") == (text(task, "column") == "done")
-                        && (list || item.has_css_class("task-child") == !task["parent_id"].is_null())
-                };
-                let item = match cards.get_mut(&id) {
-                    Some((drawn, item)) if *drawn == key => item.clone(),
-                    // Redrawn inside the same card: it keeps its place among the others.
-                    Some((drawn, item)) if looks(item) => {
-                        if list {
-                            self.fill_row(item, task, &all);
-                        } else {
-                            self.fill_card(item, task, &all, &project);
-                        }
-                        *drawn = key;
-                        item.clone()
-                    }
-                    _ => {
-                        let item = if list { self.row(id) } else { self.card(id) };
-                        if list {
-                            self.fill_row(&item, task, &all);
-                        } else {
-                            self.fill_card(&item, task, &all, &project);
-                        }
-                        if let Some((_, old)) = cards.insert(id, (key, item.clone())) {
-                            detach(&old);
-                        }
-                        item
-                    }
-                };
+                if later {
+                    rest.push_back(Later::Card(id, key));
+                    continue;
+                }
+                built += i32::from(!cards.contains_key(&id));
+                let item = self.drawn_card(&mut cards, key, task, &all, &project);
                 wanted.push(item.clone().upcast());
                 placed.push((id, item.upcast()));
             }
             place(&lane.items, &wanted);
             layout.push((column.to_string(), placed));
+            lane.full.set(rest.is_empty());
+            *lane.rest.borrow_mut() = rest;
         }
         // A task gone from the board takes its card with it.
         cards.retain(|id, (_, card)| {
@@ -3083,6 +3093,108 @@ impl Board {
             kept
         });
         *self.layout.borrow_mut() = layout;
+        if frame.lanes.iter().any(|lane| !lane.full.get()) {
+            self.fill_soon();
+        }
+    }
+
+    /// The card (or list row) of `task`, showing what `key` says: the one there is, drawn again
+    /// when it showed something else, or a new one.
+    fn drawn_card(self: &Rc<Self>, cards: &mut HashMap<i64, (String, gtk::Box)>, key: String, task: &Value, all: &BTreeMap<i64, &Value>, project: &str) -> gtk::Box {
+        let id = task["id"].as_i64().unwrap_or(0);
+        let list = self.list.get();
+        let kind = if list { "list-row" } else { "task-card" };
+        let fill = |item: &gtk::Box| {
+            if list {
+                self.fill_row(item, task, all);
+            } else {
+                self.fill_card(item, task, all, project);
+            }
+        };
+        // A card that turns done (or a sub-task) is a new one, as it always was: its
+        // colours change at once rather than through the card's hover transition.
+        let looks = |item: &gtk::Box| {
+            item.has_css_class(kind)
+                && item.has_css_class("done") == (text(task, "column") == "done")
+                && (list || item.has_css_class("task-child") == !task["parent_id"].is_null())
+        };
+        match cards.get_mut(&id) {
+            Some((drawn, item)) if *drawn == key => item.clone(),
+            // Redrawn inside the same card: it keeps its place among the others.
+            Some((drawn, item)) if looks(item) => {
+                fill(item);
+                *drawn = key;
+                item.clone()
+            }
+            _ => {
+                let item = if list { self.row(id) } else { self.card(id) };
+                fill(&item);
+                if let Some((_, old)) = cards.insert(id, (key, item.clone())) {
+                    detach(&old);
+                }
+                item
+            }
+        }
+    }
+
+    fn fill_soon(self: &Rc<Self>) {
+        let mut filling = self.filling.borrow_mut();
+        if filling.is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        *filling = Some(glib::idle_add_local_once(move || {
+            let Some(board) = weak.upgrade() else { return };
+            board.filling.borrow_mut().take();
+            if !board.fill(Some(FILL_SLICE)) {
+                board.fill_soon();
+            }
+        }));
+    }
+
+    /// Builds the cards [`Self::render_lanes`] left, for `slice` or until there are no more:
+    /// the lanes' in turn, the list's from the top down. Whether none is left.
+    fn fill(self: &Rc<Self>, slice: Option<std::time::Duration>) -> bool {
+        let frame = self.frame.borrow();
+        // Lanes of a view that was left wait for the drawing that replaces them.
+        let filling = |frame: &&Frame| frame.key == self.frame_key(false) && frame.lanes.iter().any(|lane| !lane.full.get());
+        let Some(frame) = frame.as_ref().filter(filling) else { return true };
+        let started = std::time::Instant::now();
+        let tasks = self.tasks.borrow();
+        let all = by_id(&tasks);
+        let project = self.project_name();
+        let mut cards = self.cards.borrow_mut();
+        let mut layout = self.layout.borrow_mut();
+        for at in (0..frame.lanes.len()).cycle() {
+            let (lane, placed) = (&frame.lanes[at], &mut layout[at].1);
+            let mut rest = lane.rest.borrow_mut();
+            while let Some(next) = rest.pop_front() {
+                let (widget, card) = match next {
+                    Later::Heading(words) => (words, None),
+                    Later::Card(id, key) => {
+                        let Some(task) = all.get(&id) else { continue };
+                        (self.drawn_card(&mut cards, key, task, &all, &project).upcast(), Some(id))
+                    }
+                };
+                detach(&widget);
+                lane.items.append(&widget);
+                if let Some(id) = card {
+                    placed.push((id, widget));
+                    if !self.list.get() || slice.is_some_and(|slice| started.elapsed() >= slice) {
+                        break;
+                    }
+                }
+            }
+            lane.full.set(rest.is_empty());
+            drop(rest);
+            if frame.lanes.iter().all(|lane| lane.full.get()) {
+                return true;
+            }
+            if slice.is_some_and(|slice| started.elapsed() >= slice) {
+                return false;
+            }
+        }
+        true
     }
 
     fn empty_lane(&self, column: &str, filtered: bool) -> gtk::Box {
