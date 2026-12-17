@@ -51,3 +51,14 @@ debug = false
 # one unit (`lto = "fat"`, one codegen unit) it holds 6 MiB less and takes 5 min 38 s to build
 # each time, against a minute and a half: not worth the wait.
 opt-level = "s"
+
+# What runs at every frame is built for speed all the same: layout, the scene and its maps. It
+# costs 0.3 MiB of the file and takes a sixth off what a frame takes.
+[profile.release.package.gpui]
+opt-level = 3
+[profile.release.package.taffy]
+opt-level = 3
+[profile.release.package.slotmap]
+opt-level = 3
+[profile.release.package.rustc-hash]
+opt-level = 3

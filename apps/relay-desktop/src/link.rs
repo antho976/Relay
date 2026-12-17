@@ -4,6 +4,7 @@
 //! so it is only ever called off the window's thread. What a terminal prints comes up the same
 //! connection as frames of its own (`session.attach`), handed to whoever asked for that session's.
 use base64::Engine as _;
+use relay_chat::wire::{Heard, Line};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -22,6 +23,8 @@ pub struct Told {
 /// What comes up the connection besides answers.
 pub enum Incoming {
     Told(Told),
+    /// An event of the chat watched when it came ([`Link::watch`]), and which that was.
+    Heard(Arc<str>, Heard),
     /// The connection is over.
     Gone,
 }
@@ -49,7 +52,9 @@ impl Refused {
     }
 }
 
-type Waiting = Mutex<Option<HashMap<String, mpsc::Sender<Result<Value, Refused>>>>>;
+/// Who waits for which answer: its result comes as the engine wrote it, for them to read. A
+/// page of a chat read on the link's own thread held up every event behind it.
+type Waiting = Mutex<Option<HashMap<String, mpsc::Sender<Result<String, Refused>>>>>;
 /// Who reads what each session's terminal prints.
 type Streams = Mutex<HashMap<String, async_channel::Sender<Vec<u8>>>>;
 
@@ -57,6 +62,8 @@ pub struct Link {
     out: Mutex<UnixStream>,
     waiting: Arc<Waiting>,
     streams: Arc<Streams>,
+    /// The chat whose events the window wants.
+    watched: Arc<Mutex<Arc<str>>>,
     serial: Mutex<u64>,
 }
 
@@ -87,38 +94,51 @@ impl Link {
         let waiting: Arc<Waiting> = Arc::new(Mutex::new(Some(HashMap::new())));
         let (tell, told) = async_channel::unbounded();
         let streams: Arc<Streams> = Arc::default();
-        let link = Arc::new(Link { out: Mutex::new(stream), waiting: waiting.clone(), streams: streams.clone(), serial: Mutex::new(0) });
+        let watched: Arc<Mutex<Arc<str>>> = Arc::new(Mutex::new("".into()));
+        let link = Arc::new(Link { out: Mutex::new(stream), waiting: waiting.clone(), streams: streams.clone(), watched: watched.clone(), serial: Mutex::new(0) });
         std::thread::Builder::new().name("link".into()).spawn(move || {
-            for line in BufReader::new(read).lines() {
-                let Ok(line) = line else { break };
-                let Ok(mut value) = serde_json::from_str::<Value>(&line) else { continue };
-                if value["stream"] == "pty" {
-                    let to = value["session"].as_str().and_then(|session| streams.lock().unwrap().get(session).cloned());
-                    let bytes = value["data"].as_str().and_then(|data| base64::engine::general_purpose::STANDARD.decode(data).ok());
+            let mut read = BufReader::with_capacity(64 * 1024, read);
+            let mut text = String::new();
+            while matches!({ text.clear(); read.read_line(&mut text) }, Ok(read) if read > 0) {
+                let Some(line) = Line::read(&text) else { continue };
+                if &*line.stream == "pty" {
+                    let to = streams.lock().unwrap().get(&*line.session).cloned();
+                    let bytes = base64::engine::general_purpose::STANDARD.decode(&*line.data).ok();
                     // A reader that fell behind holds this thread until it has room: the engine
                     // drops frames for a connection that reads too slowly, and says so.
                     if let (Some(to), Some(bytes)) = (to, bytes) {
                         let _ = to.send_blocking(bytes);
                     }
-                } else if let Some(ev) = value["ev"].as_str() {
-                    let told = Told { ev: ev.to_string(), payload: value["payload"].take() };
-                    if tell.send_blocking(Incoming::Told(told)).is_err() {
+                } else if !line.ev.is_empty() {
+                    let payload = line.payload.map_or("null", |payload| payload.get());
+                    let told = if &*line.ev == "chat.event" {
+                        // Agents write in chats nobody looks at: their words end here, and the
+                        // window is not woken for them.
+                        let chat = watched.lock().unwrap().clone();
+                        let Some(heard) = relay_chat::wire::heard(payload, &chat) else { continue };
+                        Incoming::Heard(chat, heard)
+                    } else {
+                        Incoming::Told(Told { ev: line.ev.to_string(), payload: serde_json::from_str(payload).unwrap_or_default() })
+                    };
+                    if tell.send_blocking(told).is_err() {
                         break;
                     }
-                } else if let Some(id) = value["id"].as_str().map(str::to_string) {
-                    let answer = if value["ok"] == true {
-                        Ok(value["result"].take())
+                } else if !line.id.is_empty() {
+                    let Some(to) = waiting.lock().unwrap().as_mut().and_then(|w| w.remove(&*line.id)) else { continue };
+                    let _ = to.send(if line.ok {
+                        Ok(line.result.to_string())
                     } else {
-                        let error = &value["error"];
+                        let error: Value = line.error.and_then(|error| serde_json::from_str(error.get()).ok()).unwrap_or_default();
                         Err(Refused {
                             code: error["code"].as_str().unwrap_or_default().to_string(),
                             message: error["message"].as_str().unwrap_or("The engine refused it").to_string(),
                             hint: error["hint"].as_str().map(str::to_string),
                         })
-                    };
-                    if let Some(to) = waiting.lock().unwrap().as_mut().and_then(|w| w.remove(&id)) {
-                        let _ = to.send(answer);
-                    }
+                    });
+                }
+                // A page of a chat is a megabyte: its room is not kept for the next line.
+                if text.capacity() > 256 * 1024 {
+                    text = String::new();
                 }
             }
             // Whoever waits hears that no answer comes, and nobody waits again.
@@ -165,8 +185,24 @@ impl Link {
         let _ = self.write(op, payload, |_| true);
     }
 
+    /// The chat whose events come as [`Incoming::Heard`] from now on; no other's come at all.
+    /// Set before the chat is read, so none falls between the page and the first event.
+    pub fn watch(&self, session: &str) {
+        *self.watched.lock().unwrap() = session.into();
+    }
+
     /// Sends `op` and waits for its answer. Blocks: never on the window's thread.
     pub fn call(&self, op: &str, payload: Value) -> Result<Value, Refused> {
+        self.read(op, payload)
+    }
+
+    /// [`Link::call`] for an answer of a known shape, read straight into it.
+    pub fn read<T: serde::de::DeserializeOwned>(&self, op: &str, payload: Value) -> Result<T, Refused> {
+        serde_json::from_str(&self.text(op, payload)?).map_err(|_| Refused::local("Relay's engine answered something that is no answer"))
+    }
+
+    /// [`Link::call`] for an answer its caller reads by itself, as the JSON the engine wrote.
+    pub fn text(&self, op: &str, payload: Value) -> Result<String, Refused> {
         let (to, answer) = mpsc::channel();
         let mut id = String::new();
         let sent = self.write(op, payload, |new| {

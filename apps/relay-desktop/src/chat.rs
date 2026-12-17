@@ -6,14 +6,15 @@ use crate::icons::icon;
 use crate::link::{Link, Refused};
 use crate::theme::*;
 use gpui::{
-    AnyElement, Context, Div, Entity, ExternalPaths, FontWeight, MouseButton, ObjectFit, RenderImage, SharedString, Stateful, Subscription, Task, Window, div, img, prelude::*, px,
-    relative, rgb,
+    AnyElement, Context, Div, Entity, ExternalPaths, FollowMode, FontWeight, ListAlignment, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, RenderImage, SharedString, Stateful, StyleRefinement, Subscription, Task, WeakEntity,
+    Window, canvas, div, img, list, prelude::*, px, relative, rgb,
 };
 use gpui_component::input::{InputEvent, Paste, Textarea, TextareaState};
-use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
-use gpui_component::text::TextView;
+use gpui_component::scroll::Scrollbar;
+use gpui_component::text::{TextView, TextViewState};
 use relay_bus::ops::chat::ChatView;
-use relay_chat::{CallState, Event, ItemKind, Row, Screen, Step, What, Work};
+use relay_chat::wire::Heard;
+use relay_chat::{CallState, ItemKind, Row, Rows, Screen, Splice, Step, What, Work};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,11 +23,30 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// The chat column's width, as the design has it.
 const COLUMN: f32 = 720.;
 
-/// An event as the engine sends it.
-pub type Heard = (i64, String, Event);
+/// About how many bytes of a chat are read before it is first drawn: many times what a window
+/// shows of one, and a small part of what a long one holds. The page before it is read next.
+const FIRST: u32 = 64 * 1024;
 
-pub fn heard(value: &Value) -> Option<Heard> {
-    Some((value["seq"].as_i64()?, value["at"].as_str()?.to_string(), serde_json::from_value(value["event"].clone()).ok()?))
+/// A page of a chat, read off the window's thread into what is shown of it.
+struct Page {
+    /// None for an older page.
+    view: Option<ChatView>,
+    screen: Screen,
+    rows: Rows,
+    earlier: bool,
+}
+
+impl Page {
+    fn read(result: &str, root: &str) -> Option<Page> {
+        let page = relay_chat::wire::Page::lean(result)?;
+        let view: Option<ChatView> = serde_json::from_str(page.chat.get()).ok();
+        let (mut screen, mut rows) = (Screen::lean(), Rows::default());
+        for (seq, at, event) in page.events {
+            screen.take(seq, at, event);
+        }
+        rows.follow(&mut screen, view.as_ref().map_or(root, |view| &view.worktree));
+        Some(Page { view, screen, rows, earlier: page.earlier })
+    }
 }
 
 /// A `design.draw` call of the chat's agent that has not answered yet.
@@ -37,12 +57,93 @@ pub enum Draw {
     Runs,
 }
 
+/// The rows of a chat, drawn by themselves: what they painted stands while only the field below
+/// them changes, so a letter typed is not the whole conversation laid out again.
+struct Said {
+    pane: WeakEntity<Pane>,
+    _heard: Subscription,
+}
+
+impl Render for Said {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().id("rows").role(gpui::Role::Log).size_full().overflow_hidden().children(
+            self.pane.update(cx, |pane, cx| list(pane.list.clone(), cx.processor(|pane: &mut Pane, ix: usize, window, cx| pane.row(ix, window, cx))).size_full()).ok(),
+        )
+    }
+}
+
+/// Over the rows: the bar that scrolls them, and the way back to the last one. A view beside
+/// [`Said`] and not a part of it, so a bar that fades does not lay the conversation out again at
+/// every frame of it. While the chat follows its end the bar stands only under the pointer: each
+/// word that came moved the end, and the bar came and went with it.
+struct Edge {
+    list: ListState,
+    said: Entity<Said>,
+    /// The pointer is where the bar is.
+    over: bool,
+}
+
+impl Render for Edge {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let follows = self.list.is_following_tail();
+        let up = !follows && self.list.max_offset_for_scrollbar().y > px(0.) && !self.list.is_scrolled_to_end().unwrap_or(false);
+        let bar = !follows || self.over || self.list.is_scrollbar_dragging();
+        let (list, said) = (self.list.clone(), self.said.entity_id());
+        div().absolute().inset_0()
+            // The bar moves the list, and the list is another view: it is told. Whether the list
+            // is at its end is known only once it is laid out, which is after this is drawn.
+            .child(canvas(|_, _, _| {}, move |_, _, window, cx| {
+                if list.is_following_tail() != follows {
+                    window.request_animation_frame();
+                }
+                if bar {
+                    window.on_mouse_event({
+                        let list = list.clone();
+                        move |_: &MouseMoveEvent, phase, _, cx| if phase.bubble() && list.is_scrollbar_dragging() { cx.notify(said) }
+                    });
+                    window.on_mouse_event(move |_: &MouseDownEvent, _, window, cx| {
+                        let at = list.logical_scroll_top();
+                        let list = list.clone();
+                        window.defer(cx, move |_, cx| {
+                            let now = list.logical_scroll_top();
+                            if (now.item_ix, now.offset_in_item) != (at.item_ix, at.offset_in_item) { cx.notify(said) }
+                        });
+                    });
+                }
+                let _ = cx;
+            }).absolute().size_0())
+            .child(div().id("bar").absolute().top_0().bottom_0().right_0().w(px(16.)).on_hover(cx.listener(|edge, over: &bool, _, cx| {
+                edge.over = *over;
+                cx.notify();
+            })))
+            .children(bar.then(|| Scrollbar::vertical(&self.list)))
+            .children(up.then(|| div().absolute().left_0().right_0().bottom(px(16.)).flex().justify_center().child(
+                div().id("latest").size(px(32.)).flex().items_center().justify_center().rounded_full().bg(rgb(CARD)).border_1().border_color(edge2()).cursor_pointer()
+                    .hover(|s| s.bg(rgb(CONTROL))).tab_index(0).focus_visible(ring).tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Latest").build(window, cx))
+                    .child(icon("arrow-down", 16, INK))
+                    .on_click(cx.listener(|edge, _, _, cx| {
+                        edge.list.set_follow_mode(FollowMode::Tail);
+                        edge.list.scroll_to_end();
+                        edge.said.update(cx, |_, cx| cx.notify());
+                        cx.notify();
+                    })),
+            )))
+    }
+}
+
 pub struct Pane {
+    said: Entity<Said>,
+    edge: Entity<Edge>,
     link: Arc<Link>,
     pub view: ChatView,
     screen: Screen,
-    rows: Vec<Row>,
-    list: Entity<MessageScrollerState>,
+    rows: Rows,
+    list: ListState,
+    /// The reply being written, by its event: its text is handed to the kit as it comes, and
+    /// the window draws once it is read, not before and after.
+    writing: Option<(i64, Entity<TextViewState>)>,
+    /// The line of what is happening, as last drawn.
+    told: Option<relay_chat::Status>,
     /// Stretches of work the person opened or shut; the others are open while they run.
     opened: HashMap<i64, bool>,
     /// The charts among what was said, by the text's event and their place in it: made when
@@ -62,7 +163,9 @@ pub struct Pane {
     loading: bool,
     /// Relay holds more of this chat than is shown.
     earlier: bool,
-    /// Events that came while the page was being read.
+    /// The page before what is shown is being read. Events are shown meanwhile.
+    before: bool,
+    /// Events that came while the chat was being read.
     early: Vec<Heard>,
     error: Option<String>,
     /// Repaints the times once a second, only while a turn runs.
@@ -113,9 +216,14 @@ impl Pane {
                 pane.send(window, cx);
             }
         })];
-        let list = cx.new(|cx| MessageScrollerState::new(1, cx));
+        let list = ListState::new(1, ListAlignment::Top, px(400.));
+        list.set_follow_mode(FollowMode::Tail);
+        link.watch(&view.session);
+        let this = cx.entity();
+        let said = cx.new(|cx| Said { pane: this.downgrade(), _heard: cx.observe(&this, |_, _, cx| cx.notify()) });
+        let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
-            link, view, screen: Screen::of(std::iter::empty()), rows: Vec::new(), list, opened: HashMap::new(), charts: HashMap::new(), input, held: cx.new(|_| crate::attach::Held::default()), small: HashMap::new(), hint: "", local, loading: true, earlier: false,
+            said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), input, held: cx.new(|_| crate::attach::Held::default()), small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false,
             early: Vec::new(), error: None, ticker: None, _subs: subs,
         };
         pane.load(None, cx);
@@ -126,49 +234,67 @@ impl Pane {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
-    /// Reads the chat's last page, or with `before` the page that ends before that event.
+    /// Reads the chat's last rows, or with `before` the page that ends before that event.
     fn load(&mut self, before: Option<i64>, cx: &mut Context<Self>) {
-        let (link, session) = (self.link.clone(), self.view.session.clone());
+        let (link, session, root) = (self.link.clone(), self.view.session.clone(), self.view.worktree.clone());
+        // One already shown is read again as far back as a page goes, so it keeps its place.
+        let bytes = self.rows.is_empty().then_some(FIRST);
+        self.before = before.is_some();
         cx.spawn(async move |this, cx| {
             let got = cx.background_executor().spawn(async move {
-                link.call("chat.get", match before {
+                let text = link.text("chat.get", match before {
                     Some(before) => json!({"session": session, "before": before}),
-                    None => json!({"session": session}),
-                })
+                    None => json!({"session": session, "bytes": bytes}),
+                })?;
+                Page::read(&text, &root).ok_or_else(|| Refused { code: String::new(), message: "Relay's engine answered something that is no chat".into(), hint: None })
             }).await;
-            this.update(cx, |pane, cx| pane.loaded(got, before.is_some(), cx)).ok();
+            this.update(cx, |pane, cx| pane.loaded(got, before, cx)).ok();
         }).detach();
     }
 
-    fn loaded(&mut self, got: Result<Value, Refused>, earlier_page: bool, cx: &mut Context<Self>) {
-        self.loading = false;
-        match got {
-            Ok(mut result) => {
-                let events: Vec<Heard> = result["events"].as_array().into_iter().flatten().filter_map(heard).collect();
-                let page = Screen::of(events.iter().map(|(seq, at, event)| (*seq, at.as_str(), event)));
-                self.earlier = result["earlier"] == true;
-                self.error = None;
-                if earlier_page {
-                    // An older page goes before what is shown. A call that runs across the two
-                    // pages reads as cut in the older one: its answer is in the newer.
-                    let shown = std::mem::take(&mut self.screen.items);
-                    self.screen.items = page.items;
-                    self.screen.items.extend(shown);
-                } else {
-                    if let Ok(view) = serde_json::from_value::<ChatView>(result["chat"].take()) {
-                        self.view = view;
-                    }
-                    self.screen = page;
-                    for (seq, at, event) in std::mem::take(&mut self.early) {
-                        if seq > self.screen.seq {
-                            self.screen.apply(seq, &at, &event);
-                        }
-                    }
-                }
+    fn loaded(&mut self, got: Result<Page, Refused>, before: Option<i64>, cx: &mut Context<Self>) {
+        let page = match got {
+            Ok(page) => page,
+            Err(refused) => {
+                (self.error, self.loading, self.before) = (Some(refused.words()), false, false);
+                return cx.notify();
             }
-            Err(refused) => self.error = Some(refused.words()),
+        };
+        if before.is_some() {
+            self.before = false;
+            // Read again meanwhile: the page goes before another first event than it was read for.
+            if before != self.first() {
+                return cx.notify();
+            }
+            (self.earlier, self.error) = (page.earlier, None);
+            self.screen.precede(page.screen);
+            return self.changed(cx);
+        }
+        (self.earlier, self.error, self.loading) = (page.earlier, None, false);
+        if let Some(view) = page.view {
+            self.view = view;
+        }
+        let old = std::mem::replace(&mut self.rows, page.rows);
+        self.screen = page.screen;
+        let head = old.iter().zip(self.rows.iter()).take_while(|(a, b)| a == b).count();
+        let tail = old[head..].iter().rev().zip(self.rows[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+        self.respliced(Splice { at: head, removed: old.len() - head - tail, added: self.rows.len() - head - tail });
+        for (seq, at, event) in std::mem::take(&mut self.early) {
+            if seq > self.screen.seq {
+                self.screen.take(seq, at, event);
+            }
         }
         self.changed(cx);
+        // What is in view is drawn: the rest of the last megabyte is read behind it, so it is
+        // there before anybody has scrolled to it.
+        if let Some(first) = self.first().filter(|_| self.earlier && !self.before) {
+            self.load(Some(first), cx);
+        }
+    }
+
+    /// The number of the first event shown.
+    fn first(&self) -> Option<i64> {
+        self.screen.items.first().map(|item| item.seq)
     }
 
     /// Events of this chat, as they happen.
@@ -177,9 +303,9 @@ impl Pane {
             self.early.extend(events);
             return;
         }
-        for (seq, at, event) in &events {
-            if *seq > self.screen.seq {
-                self.screen.apply(*seq, at, event);
+        for (seq, at, event) in events {
+            if seq > self.screen.seq {
+                self.screen.take(seq, at, event);
             }
         }
         self.changed(cx);
@@ -201,26 +327,42 @@ impl Pane {
         }).flatten()
     }
 
-    /// The engine dropped events: what is shown may have holes.
-    pub fn reload(&mut self, cx: &mut Context<Self>) {
+    /// The engine dropped events, or is another one than before: what is shown may have holes.
+    pub fn reload(&mut self, link: Arc<Link>, cx: &mut Context<Self>) {
+        link.watch(&self.view.session);
+        self.link = link;
         self.loading = true;
         self.load(None, cx);
     }
 
-    /// The rows follow the screen; the list is told only about the rows that differ: the last
-    /// ones as a reply is written, the first ones when an older page is put before them. What
-    /// is in view stays where it is either way.
+    /// The list is told only about the rows that differ: what is in view stays where it is.
+    fn respliced(&mut self, Splice { at, removed, added }: Splice) {
+        // Row 0 of the list is the head above the first message. The last row has room under it
+        // that no other has, so the one before what is new may be less high than it was.
+        self.list.splice(at + 1..at + removed + 1, added);
+        self.list.remeasure_items(at..at + 1);
+    }
+
+    /// Words came for the reply being written and nothing else changed: its text takes them and
+    /// draws itself when it has read them. False when more than that is to be drawn.
+    fn only_written(&mut self, splice: Splice, cx: &mut Context<Self>) -> bool {
+        let (1, 1, Some(Row::Text { seq, text, .. }), Some((written, state))) = (splice.removed, splice.added, self.rows.get(splice.at), &self.writing) else { return false };
+        // Out of view, its new height is the list's to know; a chart is more than words.
+        if seq != written || !self.list.is_following_tail() || text.contains("```chart") || relay_chat::status(&self.screen, &self.view.worktree) != self.told {
+            return false;
+        }
+        state.update(cx, |state, cx| state.set_text(text, cx));
+        true
+    }
+
+    /// The rows follow the screen: the last ones as a reply is written, the first ones when an
+    /// older page is put before them.
     fn changed(&mut self, cx: &mut Context<Self>) {
-        let rows = relay_chat::rows(&self.screen, &self.view.worktree);
-        let (old, new) = (self.rows.len(), rows.len());
-        let head = self.rows.iter().zip(&rows).take_while(|(a, b)| a == b).count();
-        let tail = self.rows[head..].iter().rev().zip(rows[head..].iter().rev()).take_while(|(a, b)| a == b).count();
-        self.rows = rows;
-        if head + tail < old || head + tail < new {
-            // Row 0 of the list is the head above the first message.
-            self.list.update(cx, |list, cx| {
-                list.splice(head + 1..old - tail + 1, new - head - tail, cx);
-            });
+        if let Some(splice) = self.rows.follow(&mut self.screen, &self.view.worktree) {
+            if self.only_written(splice, cx) {
+                return;
+            }
+            self.respliced(splice);
         }
         if self.screen.working && self.ticker.is_none() {
             self.ticker = Some(cx.spawn(async move |this, cx| {
@@ -395,6 +537,15 @@ impl Pane {
                 relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(relay_chat::relayed(text))).into_any_element(),
             },
             Some(Row::Text { seq, text, .. }) if text.contains("```chart") => self.said_with_charts(*seq, text, cx).into_any_element(),
+            Some(Row::Text { seq, text, .. }) if self.screen.working && ix == self.rows.len() || self.writing.as_ref().is_some_and(|(written, _)| written == seq) => {
+                if self.writing.as_ref().is_none_or(|(written, _)| written != seq) {
+                    self.writing = Some((*seq, cx.new(|cx| TextViewState::markdown(text, cx))));
+                }
+                div().w_full().text_color(rgb(INK)).children(self.writing.as_ref().map(|(_, state)| {
+                    state.update(cx, |state, cx| state.set_text(text, cx));
+                    TextView::new(state).selectable(true)
+                })).into_any_element()
+            }
             Some(Row::Text { seq, text, .. }) => div().w_full().text_color(rgb(INK))
                 .child(TextView::markdown(("said", *seq as u64), SharedString::from(text.clone())).selectable(true)).into_any_element(),
             Some(Row::Work(work)) => self.work(work, cx).into_any_element(),
@@ -432,7 +583,7 @@ impl Pane {
                 .child(div().pt(px(3.)).child(icon(if *failed { "alert" } else { "info" }, 14, if *failed { HELD } else { INK3 })))
                 .child(div().flex_1().min_w_0().child(SharedString::from(text.clone()))).into_any_element(),
         };
-        div().w_full().flex().justify_center().px(px(24.)).pb(px(18.)).child(div().w_full().max_w(px(COLUMN)).child(body)).into_any_element()
+        div().w_full().flex().justify_center().px(px(24.)).pt(px(if ix == 0 { 8. } else { 0. })).pb(px(if ix == self.rows.len() { 26. } else { 18. })).child(div().w_full().max_w(px(COLUMN)).child(body)).into_any_element()
     }
 
     /// Above the first message: room, and the way to what came before.
@@ -443,8 +594,7 @@ impl Pane {
         }
         // The top of what is held is in view and Relay holds more: the page before it is read.
         if self.earlier {
-            if let Some(first) = self.screen.items.first().map(|item| item.seq) {
-                self.loading = true;
+            if let Some(first) = self.first().filter(|_| !self.before) {
                 self.load(Some(first), cx);
             }
             return head.text_size(px(13.)).text_color(rgb(INK3)).child("Reading earlier messages");
@@ -480,9 +630,7 @@ impl Pane {
                 pane.opened.insert(seq, !open);
                 // Its height changed: the list measures it again.
                 if let Some(at) = pane.rows.iter().position(|row| row.seq() == seq) {
-                    pane.list.update(cx, |list, cx| {
-                        list.remeasure_items(at + 1..at + 2, cx);
-                    });
+                    pane.list.remeasure_items(at + 1..at + 2);
                 }
                 cx.notify();
             }));
@@ -490,7 +638,7 @@ impl Pane {
         if !open {
             return column;
         }
-        column.child(div().w_full().pt(px(6.)).flex().flex_col().gap(px(2.)).children(work.steps.iter().map(step)))
+        column.child(div().w_full().pt(px(6.)).flex().flex_col().gap(px(2.)).children(work.steps.iter().map(|one| step(one))))
     }
 
     fn ask(&mut self, seq: i64, id: &str, title: &str, detail: &str, reason: Option<&str>, cx: &mut Context<Self>) -> Div {
@@ -516,7 +664,8 @@ impl Pane {
 
     /// The line above the field: what is happening, on what, for how long, and the way to stop it.
     fn status(&mut self, cx: &mut Context<Self>) -> Option<Div> {
-        let status = relay_chat::status(&self.screen, &self.view.worktree)?;
+        self.told = relay_chat::status(&self.screen, &self.view.worktree);
+        let status = self.told.clone()?;
         // In a narrow window the words give way; how long and how much stay.
         let mut facts: Vec<String> = took(&status.since, None).map(relay_chat::span).into_iter().collect();
         if status.calls > 0 {
@@ -641,10 +790,7 @@ fn step(step: &Step) -> Div {
 
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let list = MessageScroller::new("rows", self.list.clone(), cx.processor(|pane: &mut Pane, ix: usize, window, cx| pane.row(ix, window, cx)))
-            .jump_button(true).with_jump_button_label("Latest")
-            // The rows carry their own room.
-            .with_row_style(gpui::StyleRefinement::default().px(px(0.)).pb(px(0.)));
+        let list = self.said.clone().cached(StyleRefinement::default().size_full());
         let mut foot = div().w_full().max_w(px(COLUMN)).flex().flex_col().gap(px(4.));
         if let Some(error) = &self.error {
             foot = foot.child(div().w_full().pb(px(4.)).text_size(px(13.)).text_color(rgb(HELD)).child(SharedString::from(error.clone())));
@@ -654,7 +800,7 @@ impl Render for Pane {
         }
         foot = foot.child(if self.view.state == "terminal" { self.in_terminal(cx) } else { self.composer(window, cx) });
         div().size_full().flex().flex_col().text_size(body()).line_height(relative(1.55))
-            .child(div().flex_1().min_h_0().child(list))
+            .child(div().flex_1().min_h_0().relative().child(list).child(self.edge.clone()))
             .child(div().w_full().flex().justify_center().px(px(24.)).pb(px(16.)).pt(px(4.)).child(foot))
             .on_mouse_down(MouseButton::Left, |_, _, _| {})
     }

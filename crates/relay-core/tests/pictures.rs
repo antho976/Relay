@@ -278,7 +278,7 @@ fn the_key_never_leaves() {
     let audit = ok(&engine, "audit.list", json!({"limit": 200}));
     said.push(audit.to_string());
     while let Ok(event) = events.try_recv() {
-        said.push(serde_json::to_string(&event).unwrap());
+        said.push(event.line().to_string());
     }
     for text in &said {
         assert!(!text.contains(KEY), "{text}");

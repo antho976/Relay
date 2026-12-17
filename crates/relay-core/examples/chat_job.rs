@@ -196,7 +196,7 @@ impl Host {
     }
     /// Listen to a chat until `until` says so, answering yes to what Claude asks on the way;
     /// the events sent meanwhile, and whether it got there in time.
-    fn listen_from(&self, events: &mut tokio::sync::broadcast::Receiver<relay_bus::Event>, session: &str, within: Duration, mut log: Option<&mut std::fs::File>, until: &mut dyn FnMut(&Event) -> bool) -> (Shown, bool) {
+    fn listen_from(&self, events: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>, session: &str, within: Duration, mut log: Option<&mut std::fs::File>, until: &mut dyn FnMut(&Event) -> bool) -> (Shown, bool) {
         let (mut seen, deadline) = (Shown::new(), Instant::now() + within);
         while Instant::now() < deadline {
             let event = match events.try_recv() {

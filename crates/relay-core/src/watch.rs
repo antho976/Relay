@@ -430,7 +430,7 @@ mod tests {
         // Subscribed when called, so each one sees only what happens after it.
         let next = || {
             let mut events = engine.subscribe();
-            async move { tokio::time::timeout(Duration::from_secs(2), events.recv()).await.map(|ev| ev.unwrap().ev) }
+            async move { tokio::time::timeout(Duration::from_secs(2), events.recv()).await.map(|ev| ev.unwrap().ev.clone()) }
         };
         let first = next();
         super::ensure(&engine, &root, 1);
@@ -472,7 +472,7 @@ mod tests {
         let engine = crate::Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
         let next = || {
             let mut events = engine.subscribe();
-            async move { tokio::time::timeout(Duration::from_secs(2), events.recv()).await.map(|ev| ev.unwrap().ev) }
+            async move { tokio::time::timeout(Duration::from_secs(2), events.recv()).await.map(|ev| ev.unwrap().ev.clone()) }
         };
         let first = next();
         super::ensure(&engine, &linked, 1);

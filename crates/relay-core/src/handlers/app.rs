@@ -419,7 +419,7 @@ mod tests {
         let mut sample = || {
             let event = events.try_recv().expect("tick published no sample");
             assert_eq!(event.ev, "resource.sample");
-            event.payload
+            event.payload.clone()
         };
         for tick in 1..DISK_EVERY {
             assert!(watch_tick(&engine, tick).is_none(), "tick {tick} started a disk walk");

@@ -26856,6 +26856,15 @@
           ],
           "format": "int64",
           "description": "Only the events before this number: the page before one already shown."
+        },
+        "bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "About how many bytes of events to answer with; 1 MiB, which is also the most, when left\nout. A window draws a chat from its last few and reads the rest after."
         }
       },
       "required": [
@@ -26873,7 +26882,7 @@
           "items": {
             "$ref": "#/$defs/ChatEvent"
           },
-          "description": "Oldest first, about 1 MiB of them at most: the newest, or with `after` the oldest after it."
+          "description": "Oldest first, about `bytes` of them at most: the newest, or with `after` the oldest after it."
         },
         "earlier": {
           "type": "boolean",

@@ -381,7 +381,7 @@ esac
     wait_until("the rates", || {
         while let Ok(event) = events.try_recv() {
             if event.ev == "money.changed" && event.payload.get("fx").is_some() {
-                fetched = event.payload;
+                fetched = event.payload.clone();
             }
         }
         !fetched.is_null()

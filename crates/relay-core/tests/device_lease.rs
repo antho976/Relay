@@ -41,10 +41,10 @@ fn gate(engine: &Engine, session: &str, command: &str) -> Response {
     call(engine, Actor::agent(session), "guardrail.gate", json!({"session": session, "kind": "exec", "command": command}))
 }
 
-fn released(events: &mut tokio::sync::broadcast::Receiver<relay_bus::envelope::Event>) -> Vec<Value> {
+fn released(events: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> Vec<Value> {
     let mut out = Vec::new();
     while let Ok(event) = events.try_recv() {
-        if event.ev == "device.lease.released" { out.push(event.payload); }
+        if event.ev == "device.lease.released" { out.push(event.payload.clone()); }
     }
     out
 }

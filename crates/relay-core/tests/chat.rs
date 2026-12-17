@@ -5,7 +5,7 @@
 mod common;
 
 use common::{call, call_as, code, committed_repo, engine_with_project, ok, wait_until, wait_until_within};
-use relay_bus::{Actor, Event as BusEvent};
+use relay_bus::Actor;
 use relay_chat::{CallState, Event, ItemKind, Screen};
 use relay_core::engine::Engine;
 use relay_core::{Instance, Store};
@@ -101,7 +101,7 @@ struct Fixture {
     /// The chat's session.
     name: String,
     id: i64,
-    events: Receiver<BusEvent>,
+    events: Receiver<std::sync::Arc<relay_core::engine::Sent>>,
     /// Every `chat.event` of the session so far, as a window that listens would have them.
     seen: Vec<(i64, String, Event)>,
 }
@@ -548,7 +548,7 @@ fn what_a_message_is_about_is_told_to_the_agent_and_shown_as_a_few_words() {
     let said = got["events"].as_array().unwrap().iter().find(|event| event["event"]["t"] == "user").unwrap()["event"].clone();
     assert_eq!(said, json!({"t": "user", "text": "make it green", "about": "Shapes \u{b7} Start"}));
     let rows = relay_chat::rows(&read(&got), "");
-    assert!(matches!(&rows[0], relay_chat::Row::User { text, about: Some(about), .. } if text == "make it green" && about == "Shapes \u{b7} Start"), "{rows:#?}");
+    assert!(matches!(&rows[0], relay_chat::Row::User { text, about: Some(about), .. } if &**text == "make it green" && about == "Shapes \u{b7} Start"), "{rows:#?}");
     for about in [json!({"label": " ", "told": "x"}), json!({"label": "x", "told": "y".repeat(2001)})] {
         assert_eq!(code(call(&f.engine, "chat.write", json!({"session": f.name, "text": "again", "about": about}))), "chat.about");
     }
@@ -612,7 +612,7 @@ fn a_chats_agent_shows_a_file_or_its_changes_beside_the_chat() {
     let mut shown = Vec::new();
     while let Ok(event) = f.events.try_recv() {
         if event.ev == "chat.show" {
-            shown.push(event.payload);
+            shown.push(event.payload.clone());
         }
     }
     assert_eq!(shown, [
@@ -622,7 +622,7 @@ fn a_chats_agent_shows_a_file_or_its_changes_beside_the_chat() {
     // A design of the chat's project, and a layer of it to go to.
     let design = common::ok(&f.engine, "design.create", json!({"project_id": 1, "title": "Login"}))["design"]["id"].as_i64().unwrap();
     common::ok_as(&f.engine, agent.clone(), "chat.show", json!({"design_id": design, "layer": "hero"}));
-    let said = std::iter::from_fn(|| f.events.try_recv().ok()).find(|event| event.ev == "chat.show").unwrap().payload;
+    let said = std::iter::from_fn(|| f.events.try_recv().ok()).find(|event| event.ev == "chat.show").unwrap().payload.clone();
     assert_eq!(said, json!({"project_id": 1, "session": f.name, "what": "design", "design_id": design, "layer": "hero"}));
     for payload in [json!({}), json!({"file": "a", "change": "b"}), json!({"file": "../outside"}), json!({"file": "/etc/passwd"}),
         json!({"design_id": design, "file": "a"}), json!({"file": "a", "layer": "hero"}), json!({"design_id": design + 40})]
@@ -980,7 +980,7 @@ fn a_note_moves_to_another_project_and_back() {
     while f.events.try_recv().is_ok() {}
     let moved = ok(&f.engine, "notes.move", json!({"note_id": id, "project_id": to}));
     assert_eq!((moved["project_id"].as_i64(), moved["pinned"].as_bool(), moved["body"].as_str()), (Some(to), Some(true), Some("1. Trim the popup\n")));
-    let told: Vec<(String, Option<i64>)> = std::iter::from_fn(|| f.events.try_recv().ok()).filter(|event| event.ev.starts_with("notes.")).map(|event| (event.ev, event.project_id)).collect();
+    let told: Vec<(String, Option<i64>)> = std::iter::from_fn(|| f.events.try_recv().ok()).filter(|event| event.ev.starts_with("notes.")).map(|event| (event.ev.clone(), event.project_id)).collect();
     assert_eq!(told, [("notes.deleted".to_string(), Some(1)), ("notes.changed".to_string(), Some(to))]);
     let titles = |project: i64| ok(&f.engine, "notes.list", json!({"project_id": project}))["notes"].as_array().unwrap().iter().map(|note| note["id"].as_i64().unwrap()).collect::<Vec<_>>();
     assert_eq!((titles(1), titles(to)), (vec![], vec![id]));
