@@ -8,9 +8,9 @@ use crate::engine::{Ctx, Engine, IntoBus};
 use crate::handlers::notes::{assert_actor_project, check_project};
 use crate::picture;
 use base64::Engine as _;
-use relay_bus::design::{valid_src, MAX_ASSET_B64, MAX_ASSET_FILE, MAX_COORD};
+use relay_bus::design::{valid_asset, MAX_ASSET_B64, MAX_ASSET_FILE, MAX_COORD};
 use relay_bus::error::BusError;
-use relay_bus::ops::design::{AssetAdd, AssetAddOut, AssetGet, AssetGetOut, ASSET_PIECE};
+use relay_bus::ops::design::{AssetAdd, AssetAddOut, AssetGet, AssetGetOut, StoredModel, ASSET_PIECE};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -21,6 +21,33 @@ struct StagedAsset {
     path: String,
     w: u32,
     h: u32,
+    model: Option<StoredModel>,
+}
+
+/// The frame a stored 3D file is first shown in, px.
+const MODEL_SIDE: u32 = 400;
+/// The most of its meshes' names told.
+const MODEL_NAMES: usize = 40;
+
+/// What `bytes` are when they are a 3D file: its extension and what is in it, read whole so that
+/// one no canvas could draw is refused here and not found out later. `None`: no 3D file.
+fn read_model(bytes: &[u8]) -> Option<Result<(&'static str, StoredModel), BusError>> {
+    let glb = bytes.starts_with(b"glTF");
+    let count = bytes.get(80..84).map(|n| u64::from(u32::from_le_bytes([n[0], n[1], n[2], n[3]])));
+    let facets = bytes.trim_ascii_start().starts_with(b"solid") || count.is_some_and(|n| n > 0 && bytes.len() as u64 == 84 + n * 50);
+    if !glb && !facets {
+        return None;
+    }
+    let file = match relay_solid::read(bytes, &|_| None) {
+        Ok(file) => file,
+        Err(why) => return Some(Err(BusError::invalid("design.asset", why))),
+    };
+    let mesh = relay_solid::Mesh::new(&Default::default(), Some(file));
+    Some(Ok((if glb { "glb" } else { "stl" }, StoredModel {
+        triangles: mesh.faces() as u64,
+        size: mesh.size().map(|n| (f64::from(n) * 1e3).round() / 1e3),
+        parts: mesh.parts().iter().take(MODEL_NAMES).map(|part| part.name.clone()).collect(),
+    })))
 }
 
 /// Why the file `raw` names could not be read, as the caller can act on it (TM-15): a missing
@@ -105,13 +132,15 @@ pub(crate) fn store_asset(dir: &Path, src: &str, bytes: &[u8]) -> Result<(), Bus
     Ok(())
 }
 
-/// A stored picture's media type, from its name's extension (`valid_src` names one of five).
+/// A stored picture's media type, from its name's extension (`valid_asset` names one of seven).
 fn media_type(src: &str) -> &'static str {
     match src.rsplit_once('.').map_or("", |(_, ext)| ext) {
         "png" => "image/png",
         "jpg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "glb" => "model/gltf-binary",
+        "stl" => "model/stl",
         _ => "image/svg+xml",
     }
 }
@@ -190,35 +219,44 @@ pub(super) fn register(e: &mut Engine) {
             (None, Some(encoded)) => decode_asset(encoded)?,
             _ => return Err(BusError::invalid("design.asset", "give the picture as path or as bytes_b64: one of the two")),
         };
-        let picture = picture::sniff(&bytes).ok_or_else(|| {
-            BusError::invalid("design.asset", "not a PNG, JPEG, GIF, WebP or SVG picture whose size can be read")
-        })?;
+        let (ext, w, h, model) = match read_model(&bytes) {
+            Some(read) => {
+                let (ext, model) = read?;
+                (ext, MODEL_SIDE, MODEL_SIDE, Some(model))
+            }
+            None => {
+                let picture = picture::sniff(&bytes).ok_or_else(|| {
+                    BusError::invalid("design.asset", "not a PNG, JPEG, GIF, WebP or SVG picture whose size can be read, nor a .glb or .stl 3D file")
+                })?;
+                (picture.ext, picture.w, picture.h, None)
+            }
+        };
         // B65: a raster's header may claim any size; a side no image node could take is refused
         // here, before anything is written, rather than when the node is added.
-        if f64::from(picture.w.max(picture.h)) > MAX_COORD {
+        if f64::from(w.max(h)) > MAX_COORD {
             return Err(BusError::invalid("design.asset", format!(
-                "the picture says it is {}×{} px; a side may be at most {}", picture.w, picture.h, MAX_COORD as u64,
+                "the picture says it is {w}×{h} px; a side may be at most {}", MAX_COORD as u64,
             )).with_hint("scale it down first"));
         }
         let digest = {
             use sha2::Digest;
             crate::hex(&sha2::Sha256::digest(&bytes))
         };
-        let src = format!("{}.{}", &digest[..32], picture.ext);
-        debug_assert!(valid_src(&src));
+        let src = format!("{}.{}", &digest[..32], ext);
+        debug_assert!(valid_asset(&src));
         let dir = ctx.engine().store.design_assets_dir();
         store_asset(&dir, &src, &bytes)?;
-        Ok(StagedAsset { path: dir.join(&src).display().to_string(), src, w: picture.w, h: picture.h })
+        Ok(StagedAsset { path: dir.join(&src).display().to_string(), src, w, h, model })
     }, |ctx: &mut Ctx, p, staged| {
         let design = live_design(ctx.tx(), p.design_id)?;
         assert_actor_project(ctx, design.project_id)?;
         ctx.set_project(design.project_id);
-        Ok(AssetAddOut { src: staged.src, path: staged.path, w: staged.w, h: staged.h })
+        Ok(AssetAddOut { src: staged.src, path: staged.path, w: staged.w, h: staged.h, model: staged.model })
     });
     // Unlocked (D149): one short read to check the design, then the file, which may be 20 MiB,
     // read with nothing held. A deleted design's pictures still read, as design.get reads it.
     e.register_unlocked::<AssetGet>(|ctx, p| {
-        if !valid_src(&p.src) {
+        if !valid_asset(&p.src) {
             return Err(BusError::invalid("design.asset", format!("src {:?} is not a design picture's name (design.asset.add gives one)", p.src)));
         }
         let (session_id, agent) = (ctx.actor_session_id(), ctx.actor.is_agent());

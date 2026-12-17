@@ -852,6 +852,7 @@ async fn call_tool_as(instance: Instance, actor: &Actor, token: Option<&str>, na
         if apply {
             crate::design_calls::applied(value["design_id"].as_i64());
         }
+        let value = if draw && Style::from_env().chat { crate::design_calls::with_link(value) } else { value };
         if let Some(options) = render.filter(|_| apply || draw) {
             return Ok(apply_and_look(&mut client, actor, token, value, options, mail).await);
         }

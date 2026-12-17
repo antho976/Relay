@@ -12,6 +12,7 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState, Paste, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::ops::chat::ChatView;
+use relay_chat::links::Place;
 use relay_chat::wire::Heard;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -287,6 +288,11 @@ impl Shell {
             {
                 library.update(cx, |library, cx| library.told(cx));
             }
+            if matches!(ev.as_str(), "design.changed" | "design.deleted" | "video.changed" | "video.render.changed")
+                && let Some(pane) = &self.pane
+            {
+                pane.update(cx, |pane, cx| pane.pictured(&ev, payload["id"].as_i64(), cx));
+            }
             if ev == "session.changed" {
                 crate::terminal::Apart::told(&payload, cx);
             }
@@ -482,7 +488,7 @@ impl Shell {
         (self.menu, self.closing, self.said) = (None, false, None);
         self.error = None;
         if let Some(pane) = self.pane.take() {
-            pane.update(cx, |pane, _| pane.leave(window));
+            pane.update(cx, |pane, cx| pane.leave(window, cx));
         }
         self.pane = match (&self.page, &self.link) {
             (Page::Chat(session), Some(link)) => self.chats.iter().find(|chat| &chat.session == session).cloned().map(|view| {
@@ -490,6 +496,16 @@ impl Shell {
                 let local = self.locals.iter().find(|(id, ..)| view.model.as_deref() == Some(id)).map(|(_, name, _)| name.clone());
                 let pane = cx.new(|cx| Pane::new(link, view, local, window, cx));
                 pane.update(cx, |pane, cx| pane.focus(window, cx));
+                // What the agent pointed at, pressed: it opens as its own `chat.show` would.
+                cx.subscribe(&pane, |shell: &mut Shell, _, pressed: &crate::cards::Pressed, cx| {
+                    match pressed.0.clone() {
+                        Place::Design { id, layer } => shell.showing_design = Some((id, layer)),
+                        Place::Change(path) => shell.showing = Some((true, path.unwrap_or_default())),
+                        Place::File(path) => shell.showing = Some((false, path)),
+                        _ => return,
+                    }
+                    cx.notify();
+                }).detach();
                 pane
             }),
             _ => None,

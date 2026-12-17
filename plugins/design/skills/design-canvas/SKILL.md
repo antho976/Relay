@@ -79,12 +79,17 @@ second, small call.
   `chart='{"kind":"bar","labels":["Jan","Feb"],"series":[{"name":"Spent","values":[420,380]}]}'`
   (`reference/reuse.md`). **Pictures:** `design.asset.add {design_id, path}` answers the `src`
   an `<image src= w= h=>` names; stock photos need the `design-pictures` skill.
+- **A real object is a 3D model** the person turns, flips flat with its sizes and changes part by
+  part: `<model id=stool w=400 h=400><cylinder id=seat size="36 4" at="0 45 0" color=#8B5A2B/>…</model>`.
+  Read `reference/models.md` before the first one. A `.glb` or `.stl` file shows the same way.
 - **The other edits are tags too:** `<del id="a b"/>`, `<move id=x into=card index=0/>`,
   `<copy id=card as=card-2 dx=360/>`.
 
 The answer gives the `design_id`, the ids of what is outermost, `warnings` (a name that is no
 field was left out: read them) and a picture of what it drew with its `issues`, unless
-`look: false`. A refusal names the line: fix that tag and send the markup again.
+`look: false`. When the answer has a `link`, end your reply with it on a line of its own,
+`[Writing desk](relay:design/12/desk)`: the chat shows the drawing there, with the key that opens
+it. A refusal names the line: fix that tag and send the markup again.
 
 ## The tools
 
@@ -146,6 +151,7 @@ guess sizes.
 | Every kind and field: gradients, arcs and rings, shadows and glow, runs, blend, connectors, your own shapes, saving an icon | `reference/nodes.md` |
 | Pins, floating (`absolute`) children, scrolling frames, size bounds, wrap | `reference/layout.md` |
 | Components and instances, copies, named colours and styles, charts | `reference/reuse.md` |
+| 3D models: solids, sizes, files, what makes one look real | `reference/models.md` |
 | Anything that moves: keys, eases, timelines, checking a motion | `reference/motion.md` |
 | `design.render`'s options, boxes and every issue code | `reference/render.md` |
 | `design.apply` edit lists, every other tool, revs and collisions, the board's `[Relay design]` requests, errors and limits | `reference/edits.md` |

@@ -17,8 +17,9 @@ use gpui::{
     Pixels, Point, RenderImage, Rgba, SharedString, StrikethroughStyle, StrokeOptions, TextAlign as Align, TextRun, UnderlineStyle, Window, WindowTextSystem,
     WrappedLine, font, linear_color_stop, linear_gradient, point, px, quad, size,
 };
+use crate::solids::Solids;
 use relay_bus::design::{GradientKind, ImageFit, Node, NodeKind, StrokeCap, TextAlign, parse_color, path_data};
-use relay_client::design::color::{fill_of, ground_of, text_color};
+use relay_client::design::color::{fill_of, ground_of, text_color, text_on};
 use relay_client::design::layout::{Measure, Placed, sticky_inner};
 use relay_client::design::shapes::{self, Seg};
 use relay_client::design::{Camera, Rect, Scene, icons, text};
@@ -156,6 +157,9 @@ pub struct Paint<'a> {
     /// The part of the page in view.
     pub view: Rect,
     pub pictures: &'a HashMap<String, Picture>,
+    /// The 3D models, and the part picked of one: its node and its name.
+    pub solids: &'a RefCell<Solids>,
+    pub part: Option<(&'a str, &'a str)>,
 }
 
 impl Paint<'_> {
@@ -255,8 +259,12 @@ impl Paint<'_> {
                 }
                 window.paint_inset_shadows(bounds, corners, &self.shadows(n, alpha, true));
                 if clips {
-                    window.with_content_mask(Some(ContentMask { bounds }), |window| self.children(id, alpha, window, cx));
+                    window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                        self.model(n, &r, bounds, alpha, window, cx);
+                        self.children(id, alpha, window, cx);
+                    });
                 } else {
+                    self.model(n, &r, bounds, alpha, window, cx);
                     self.children(id, alpha, window, cx);
                 }
                 // Its border lies over what it holds.
@@ -302,6 +310,27 @@ impl Paint<'_> {
             }
             NodeKind::Line | NodeKind::Path => self.line(n, &r, alpha, window),
             NodeKind::Image => self.picture(n, &r, alpha, window),
+        }
+    }
+
+    /// A frame's 3D object, under what the frame holds, with its sizes written by a flat view.
+    fn model(&self, n: &Node, r: &Rect, bounds: Bounds<Pixels>, alpha: f32, window: &mut Window, cx: &mut App) {
+        let Some(model) = n.model.as_deref() else { return };
+        let [_, red, green, blue] = crate::theme::accent().to_be_bytes();
+        let part = self.part.filter(|(of, _)| *of == n.id).map(|(_, part)| part);
+        let panes = match self.solids.borrow_mut().paint(&n.id, model, part, [red, green, blue], bounds, window) {
+            Ok(panes) => panes,
+            // Its file is not there.
+            Err(()) => return window.paint_quad(quad(bounds, self.corners(n, r), absent(alpha), px(0.), Hsla::default(), BorderStyle::Solid)),
+        };
+        let by = 1. / f64::from(self.zoom());
+        for pane in panes {
+            let [x, y, w, h] = pane.drawn.map(f64::from);
+            let (text, room) = (f64::from(pane.text), f64::from(pane.area[2]).max(w) * by);
+            let mut label = Node::new(NodeKind::Text);
+            (label.text, label.font_size, label.align) = (Some(pane.says()), Some(text * by), Some(TextAlign::Center));
+            label.color = Some(text_on(self.scene, &n.id).into());
+            self.words(&label, &Rect::new(r.x + (x + w / 2.) * by - room / 2., r.y + (y + h + text * 0.5) * by, room, text * by * 1.4), Some(room), alpha * 0.7, window, cx);
         }
     }
 

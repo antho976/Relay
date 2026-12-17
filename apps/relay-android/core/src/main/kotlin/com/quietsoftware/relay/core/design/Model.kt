@@ -150,6 +150,8 @@ data class DesignNode(
     val overrides: List<String>? = null,
     /** A frame's chart, as data: the PC draws it as the frame's `generated` children, which the phone draws as any. */
     val chart: JsonObject? = null,
+    /** A frame's 3D object, as data: the PC draws it, the phone says that it does not ([Omissions.models]). */
+    val model: JsonObject? = null,
     /** Drawn by its frame's chart; nothing drawn changes. */
     val generated: Boolean? = null,
     val text: String? = null,

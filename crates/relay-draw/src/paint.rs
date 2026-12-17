@@ -9,13 +9,13 @@
 //! - a run's `rise` is not drawn; words wrap and space as cosmic-text shapes them, which can
 //!   differ by a pixel or a break from Pango's;
 //! - a picture that is SVG, unreadable or not there is a quiet grey box (counted in
-//!   `Drawn::placeholders`), and an icon whose path does not read is one too;
+//!   `Drawn::placeholders`), as is a 3D model whose file does not read, and an icon whose path does not read is one too;
 //! - motion ([`Shot::poses`]): a mover's blur is not drawn, and a trimmed line is drawn solid
 //!   up to its trim, without its dashes or its arrowheads.
 
 use crate::fonts::Fonts;
 use relay_bus::design::{parse_color, GradientKind, ImageFit, Node, NodeKind, Pose, Shadow, StrokeCap, TextAlign};
-use relay_client::design::color::{fill_of, ground_of, text_color, CANVAS, STROKE};
+use relay_client::design::color::{fill_of, ground_of, text_color, text_on, CANVAS, STROKE};
 use relay_client::design::layout::{sticky_inner, Placed};
 use relay_client::design::shapes::{self, Seg};
 use relay_client::design::{icons, Rect, Scene};
@@ -280,8 +280,10 @@ impl Painter<'_> {
                             }
                         };
                         mask.intersect_path(&path, FillRule::Winding, true, t);
+                        self.model(n, &r, alpha, t, Some(&mask));
                         self.children(id, alpha, t, Some(&mask));
                     } else {
+                        self.model(n, &r, alpha, t, clip);
                         self.children(id, alpha, t, clip);
                     }
                 } else if n.clip == Some(false) {
@@ -645,6 +647,54 @@ impl Painter<'_> {
     /// A picture in its box, as its `fit` says, cut to the box's corners; a quiet box when it
     /// is not there or not read.
     #[allow(clippy::too_many_arguments)]
+    /// A frame's 3D object, as its `view` says it is first seen.
+    fn model(&mut self, n: &Node, r: &Rect, alpha: f32, t: Transform, clip: Option<&Mask>) {
+        let Some(model) = n.model.as_deref() else { return };
+        let decode = |bytes: &[u8]| image::load_from_memory(bytes).ok().map(|i| { let i = i.to_rgba8(); (i.width(), i.height(), i.into_raw()) });
+        let file = model.src.as_ref().map(|src| std::fs::read(self.shot.assets.join(src)).ok().and_then(|bytes| relay_solid::read(&bytes, &decode).ok()));
+        if let Some(None) = file {
+            self.placeholders += 1;
+            if let (Some(frame), Some(grey)) = (rounded(r, [0.; 4]), absent(alpha)) {
+                self.fill(&frame, &solid(grey), t, clip);
+            }
+        }
+        let mesh = relay_solid::Mesh::new(model, file.flatten());
+        // Straight, only what the picture shows of it is drawn; turned, all of it, up to a side.
+        let straight = t.kx == 0. && t.ky == 0. && t.sx > 0. && t.sy > 0.;
+        let scale = if straight { t.sx } else { self.scale().min(2048. / (r.w.max(r.h) as f32).max(1.)) };
+        let size = [r.w as f32 * scale, r.h as f32 * scale];
+        let (left, top) = if straight { ((r.x as f32 * t.sx + t.tx).round(), (r.y as f32 * t.sy + t.ty).round()) } else { (0., 0.) };
+        let most = if straight { [self.pix.width() as f32, self.pix.height() as f32] } else { [f32::MAX; 2] };
+        let within = |at: f32, side: f32, most: f32| ((-at).max(0.), (most - at).min(side).max(0.));
+        let ((x0, x1), (y0, y1)) = (within(left, size[0], most[0]), within(top, size[1], most[1]));
+        if x1 - x0 < 1. || y1 - y0 < 1. {
+            return;
+        }
+        let sight = relay_solid::Sight::of(model);
+        let part = [x0 as u32, y0 as u32, (x1 - x0).ceil() as u32, (y1 - y0).ceil() as u32];
+        let mut drawn = relay_solid::draw(&mesh, &relay_solid::Shot { size, part, sight, lit: None, bgra: false });
+        for px in drawn.pixels.as_chunks_mut::<4>().0 {
+            let a = u16::from(px[3]);
+            for c in &mut px[..3] {
+                *c = ((u16::from(*c) * a + 127) / 255) as u8;
+            }
+        }
+        let Some(pic) = tiny_skia::IntSize::from_wh(drawn.width, drawn.height).and_then(|size| Pixmap::from_vec(drawn.pixels, size)) else { return };
+        let paint = tiny_skia::PixmapPaint { opacity: alpha, quality: if straight { FilterQuality::Nearest } else { FilterQuality::Bilinear }, ..Default::default() };
+        let place = if straight { Transform::from_translate(left + part[0] as f32, top + part[1] as f32) } else { t.pre_translate(r.x as f32, r.y as f32).pre_scale(1. / scale, 1. / scale) };
+        self.pix.draw_pixmap(0, 0, pic.as_ref(), &paint, place, clip);
+        // Under each flat view, what it is and how large.
+        let by = 1. / f64::from(scale);
+        for pane in relay_solid::panes(&mesh, size, sight).iter().filter(|pane| !pane.name().is_empty()) {
+            let [x, y, w, h] = pane.drawn.map(f64::from);
+            let mut label = Node::new(NodeKind::Text);
+            (label.text, label.font_size, label.color, label.align) = (Some(pane.says()), Some(f64::from(pane.text) * by), Some(text_on(self.shot.scene, &n.id).into()), Some(TextAlign::Center));
+            let room = f64::from(pane.area[2]).max(w) * by;
+            let under = Rect::new(r.x + (x + w / 2.) * by - room / 2., r.y + (y + h + f64::from(pane.text) * 0.5) * by, room, f64::from(pane.text) * by * 1.4);
+            self.words(&label, &under, Some(room), alpha * 0.7, t, clip);
+        }
+    }
+
     fn image(&mut self, n: &Node, r: &Rect, radii: [f64; 4], alpha: f32, t: Transform, clip: Option<&Mask>) {
         let Some(frame) = rounded(r, radii) else { return };
         self.shadows(n, r, Some(radii), Some(&frame), alpha, t, clip);

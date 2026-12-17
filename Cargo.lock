@@ -3512,6 +3512,7 @@ dependencies = [
  "relay-draw",
  "relay-gym",
  "relay-money",
+ "relay-solid",
  "ring",
  "rusqlite",
  "rust_decimal",
@@ -3544,6 +3545,7 @@ dependencies = [
  "kurbo",
  "relay-bus",
  "relay-client",
+ "relay-solid",
  "serde_json",
  "tiny-skia",
 ]
@@ -3630,6 +3632,15 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "ureq",
+]
+
+[[package]]
+name = "relay-solid"
+version = "4.0.0-dev"
+dependencies = [
+ "image",
+ "relay-bus",
+ "serde_json",
 ]
 
 [[package]]

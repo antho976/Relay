@@ -324,6 +324,7 @@ internal fun omissionsText(o: Omissions): String? {
         if (o.blur > 0) add("blur on ${plural(o.blur, "layer")}")
         if (o.glow > 0) add("the glow of ${plural(o.glow, "layer")}")
         if (o.svg > 0) add(plural(o.svg, "SVG picture"))
+        if (o.models > 0) add(plural(o.models, "3D model"))
         if (o.unknown > 0) add("${plural(o.unknown, "layer")} from a newer Relay")
         if (o.deep > 0) add("${plural(o.deep, "layer")} nested too deep")
     }

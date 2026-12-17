@@ -10,6 +10,8 @@ rust-version.workspace = true
 [dependencies]
 relay-bus.workspace = true
 relay-client.workspace = true
+# A frame's 3D model, drawn as the v5 window draws it.
+relay-solid.workspace = true
 base64.workspace = true
 # The rasterizer and its PNG writer.
 tiny-skia = "0.12"

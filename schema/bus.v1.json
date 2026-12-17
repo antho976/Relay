@@ -7496,7 +7496,7 @@
       }
     },
     "design.asset.add": {
-      "summary": "Store a picture for a design's image nodes; returns the src to give them",
+      "summary": "Store a picture, or a .glb or .stl 3D file, for a design; returns the src to give its node",
       "kind": "mutation",
       "audit": "always",
       "undo": "none",
@@ -32620,6 +32620,17 @@
           ],
           "description": "Set on a chart's parts, which are edited through the chart."
         },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A 3D object this frame shows behind what it holds, turned by the person or seen flat."
+        },
         "motion": {
           "anyOf": [
             {
@@ -33540,6 +33551,287 @@
       ],
       "description": "One series of a chart: a value per label."
     },
+    "DesignModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DesignSolid"
+          },
+          "maxItems": 500
+        },
+        "src": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A `.glb` or `.stl` file `design.asset.add` stored, shown with the parts."
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignModelView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "turn": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "Degrees the 3D view is turned round it (default 30; 0 is its front) and looks down on it\n(default 20)."
+        },
+        "tilt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "description": "A 3D object a frame shows: `{\"parts\": [{\"shape\": \"box\", \"size\": [40, 4, 40]}]}`."
+    },
+    "DesignSolid": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shape": {
+          "$ref": "#/$defs/DesignSolidShape"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What an edit and the person's pick name it by."
+        },
+        "size": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Width, height and depth of a box, cylinder, cone, sphere or ring."
+        },
+        "at": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Where the middle of its underside stands (default 0, 0, 0)."
+        },
+        "turn": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Degrees about x, then y, then z, round its own middle (a group's: round its 0, 0, 0)."
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Default: its group's, else a light grey."
+        },
+        "round": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "A box's or cylinder's rounded edges: their radius."
+        },
+        "top": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "How wide a cylinder's top is, as a share of its foot (default 1)."
+        },
+        "tube": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "A pipe's thickness, across."
+        },
+        "depth": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "An extrude's thickness."
+        },
+        "points": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "description": "A lathe's `[radius, y]`, an extrude's `[x, y]` or a pipe's `[x, y, z]`.",
+          "minItems": 2,
+          "maxItems": 512
+        },
+        "smooth": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Its points joined by a curve."
+        },
+        "mirror": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignSolidMirror"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Drawn again across an axis: a chair's four legs are one with `xz`."
+        },
+        "around": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 2,
+          "description": "Drawn this many times round the upright axis, 2 to 64.",
+          "maximum": 64
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DesignSolid"
+          },
+          "description": "What a group holds."
+        }
+      },
+      "required": [
+        "shape"
+      ],
+      "description": "One solid of a model: `{\"shape\": \"box\", \"id\": \"seat\", \"size\": [40, 4, 40], \"at\": [0, 45, 0], \"color\": \"#8B5A2B\"}`."
+    },
+    "DesignSolidShape": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "box",
+            "cone",
+            "sphere"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "cylinder",
+          "description": "A round column; `top` narrows it."
+        },
+        {
+          "type": "string",
+          "const": "ring",
+          "description": "A ring lying flat, as thick as it is high."
+        },
+        {
+          "type": "string",
+          "const": "lathe",
+          "description": "`points` (radius and height pairs) turned round the upright axis: a vase, a lamp, a cup."
+        },
+        {
+          "type": "string",
+          "const": "extrude",
+          "description": "`points` (x and y pairs, seen from the front) cut out of a sheet `depth` thick."
+        },
+        {
+          "type": "string",
+          "const": "pipe",
+          "description": "A round bar, `tube` thick, along `points` (x, y, z)."
+        },
+        {
+          "type": "string",
+          "const": "group",
+          "description": "`parts` moved, turned and repeated as one."
+        }
+      ],
+      "description": "What a part is."
+    },
+    "DesignSolidMirror": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "x",
+          "description": "Left and right."
+        },
+        {
+          "type": "string",
+          "const": "z",
+          "description": "Front and back."
+        },
+        {
+          "type": "string",
+          "const": "xz",
+          "description": "All four corners."
+        }
+      ],
+      "description": "The axes a part is repeated across."
+    },
+    "DesignModelView": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "front",
+            "side",
+            "top"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "3d",
+          "description": "In depth, from `turn` and `tilt`."
+        },
+        {
+          "type": "string",
+          "const": "2d",
+          "description": "Flat: front, side and top together, each with its sizes."
+        }
+      ],
+      "description": "How a model is first shown."
+    },
     "DesignMotion": {
       "type": "object",
       "additionalProperties": false,
@@ -34432,6 +34724,7 @@
                   "overrides",
                   "chart",
                   "generated",
+                  "model",
                   "motion",
                   "timeline",
                   "width",
@@ -35293,7 +35586,7 @@
         },
         "markup": {
           "type": "string",
-          "description": "Nested tags, one per node: `<col id=login w=390 h=844 fill=#fff gap=16 pad=\"72 24\">` holding\n`<text size=30 weight=700>Welcome back</text>`. The tag is the kind (frame, also row and\ncol for a frame laid out; group, rect, ellipse, line, text, sticky, path, image, polygon,\nicon, page), an attribute a field, and what a tag holds is inside it. A tag with an `id`\nthe design has changes that node; `<del id>`, `<move id into>`, `<copy id as>`,\n`<color name=#hex>` and `<style name …>` are the other edits. What is drawn more than\nonce is named once, `<part name=nav-row icon=file label=\"\">` holding one node that says\n`{icon}` and `{label}` where they go, and placed with `<nav-row icon=home label=Home/>`;\nthe design keeps its parts for later calls.",
+          "description": "Nested tags, one per node: `<col id=login w=390 h=844 fill=#fff gap=16 pad=\"72 24\">` holding\n`<text size=30 weight=700>Welcome back</text>`. The tag is the kind (frame, also row and\ncol for a frame laid out; group, rect, ellipse, line, text, sticky, path, image, polygon,\nicon, page), an attribute a field, and what a tag holds is inside it. A tag with an `id`\nthe design has changes that node; `<del id>`, `<move id into>`, `<copy id as>`,\n`<color name=#hex>` and `<style name …>` are the other edits. What is drawn more than\nonce is named once, `<part name=nav-row icon=file label=\"\">` holding one node that says\n`{icon}` and `{label}` where they go, and placed with `<nav-row icon=home label=Home/>`;\nthe design keeps its parts for later calls.\n`<model id=stool w=400 h=400>` is a 3D object the person turns: solids with their sizes,\n`<cylinder id=seat size=\"36 4 36\" at=\"0 45 0\" color=#8B5A2B/>`, or a stored .glb's `src`.",
           "minLength": 1,
           "maxLength": 524288
         },
@@ -35801,7 +36094,7 @@
             "string",
             "null"
           ],
-          "description": "An absolute path to a PNG, JPEG, GIF, WebP or SVG file on this machine, at most 20 MiB,\ncopied in."
+          "description": "An absolute path to a PNG, JPEG, GIF, WebP or SVG picture, or a .glb or .stl 3D file, on\nthis machine, at most 20 MiB, copied in."
         },
         "bytes_b64": {
           "type": [
@@ -35820,7 +36113,7 @@
       "properties": {
         "src": {
           "type": "string",
-          "description": "What an image node's `src` names."
+          "description": "What an image node's `src`, or a frame's `model.src` for a 3D file, names."
         },
         "path": {
           "type": "string",
@@ -35830,12 +36123,23 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0,
-          "description": "Its natural size in px: an SVG's width and height, the missing one taken from its\nviewBox's aspect, else the viewBox's size, else 300 by 150."
+          "description": "Its natural size in px: an SVG's width and height, the missing one taken from its\nviewBox's aspect, else the viewBox's size, else 300 by 150. A 3D file's is the frame to\nshow it in."
         },
         "h": {
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignStoredModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a 3D file holds."
         }
       },
       "required": [
@@ -35843,6 +36147,38 @@
         "path",
         "w",
         "h"
+      ]
+    },
+    "DesignStoredModel": {
+      "type": "object",
+      "properties": {
+        "triangles": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Width, height and depth in the file's own units."
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Its meshes' names, the first 40."
+        }
+      },
+      "required": [
+        "triangles",
+        "size",
+        "parts"
       ]
     },
     "DesignAssetGetIn": {
@@ -35855,7 +36191,7 @@
         },
         "src": {
           "type": "string",
-          "description": "An image node's `src`, as `design.asset.add` gave it."
+          "description": "An image node's or a model's `src`, as `design.asset.add` gave it."
         },
         "offset": {
           "type": [
@@ -35877,7 +36213,7 @@
       "properties": {
         "media_type": {
           "type": "string",
-          "description": "`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/svg+xml`, from its name."
+          "description": "`image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/svg+xml`, `model/gltf-binary`\nor `model/stl`, from its name."
         },
         "size": {
           "type": "integer",

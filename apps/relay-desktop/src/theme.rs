@@ -10,6 +10,8 @@ pub const CARD: u32 = 0x171717;
 pub const CONTROL: u32 = 0x1C1C1C;
 pub const HOVER: u32 = 0x212121;
 pub const SELECTED: u32 = 0x242424;
+/// A card's key while the pointer is on the card.
+pub const PRESSABLE: u32 = 0x323232;
 pub const INK: u32 = 0xEDEDED;
 pub const INK2: u32 = 0xA8A8A8;
 pub const INK3: u32 = 0x8E8E8E;

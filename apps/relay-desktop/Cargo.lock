@@ -4847,6 +4847,7 @@ dependencies = [
  "relay-bus",
  "relay-chat",
  "relay-client",
+ "relay-solid",
  "serde",
  "serde_json",
  "sha2",
@@ -4874,6 +4875,14 @@ dependencies = [
  "serde_json",
  "sha2",
  "unicode-normalization",
+]
+
+[[package]]
+name = "relay-solid"
+version = "4.0.0-dev"
+dependencies = [
+ "relay-bus",
+ "serde_json",
 ]
 
 [[package]]

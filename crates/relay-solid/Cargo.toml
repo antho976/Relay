@@ -1,0 +1,15 @@
+[package]
+name = "relay-solid"
+description = "A design's 3D models drawn with no window and no graphics card: solids made into triangles, .glb and .stl files read, seen in depth or flat. The v5 window and design.render both draw with it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+relay-bus.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
