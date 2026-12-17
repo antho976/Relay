@@ -527,7 +527,14 @@ type HandlerFn = Arc<dyn Fn(&mut Ctx, &Value) -> Result<Value, BusError> + Send 
 
 struct Handler {
     call: HandlerFn,
+    /// The same handler for a caller that takes text ([`Answer::Text`]); queries have one.
+    read: Option<ReadFn>,
 }
+
+/// A query's handler with its result left as it is: written out as text once the store is free
+/// again, so a long list is not turned into JSON values under the lock, nor at all.
+type ReadFn = Arc<dyn Fn(&mut Ctx, &Value) -> Result<Unwritten, BusError> + Send + Sync>;
+type Unwritten = Box<dyn FnOnce() -> serde_json::Result<String>>;
 
 type UnlockedFn = Arc<dyn Fn(&mut Unlocked, &Value) -> Result<Answer, BusError> + Send + Sync>;
 
@@ -761,14 +768,23 @@ impl Engine {
             "{} is not in the registry",
             O::NAME
         );
-        let call: HandlerFn = Arc::new(move |ctx: &mut Ctx, v: &Value| {
+        let run = Arc::new(move |ctx: &mut Ctx, v: &Value| {
             let p: O::Payload =
                 serde::Deserialize::deserialize(v).map_err(|e| BusError::schema(O::NAME, e))?;
-            let r = f(ctx, p)?;
-            serde_json::to_value(r)
+            f(ctx, p)
+        });
+        let read = matches!(O::META.kind, OpKind::Query).then(|| {
+            let run = run.clone();
+            Arc::new(move |ctx: &mut Ctx, v: &Value| {
+                let r = run(ctx, v)?;
+                Ok(Box::new(move || serde_json::to_string(&r)) as Unwritten)
+            }) as ReadFn
+        });
+        let call: HandlerFn = Arc::new(move |ctx: &mut Ctx, v: &Value| {
+            serde_json::to_value(run(ctx, v)?)
                 .map_err(|e| BusError::internal(format!("serializing {} result: {e}", O::NAME)))
         });
-        self.handlers.insert(O::NAME, Handler { call });
+        self.handlers.insert(O::NAME, Handler { call, read });
     }
 
     /// Register `O` as an op that runs with no transaction open. Restricted to queries: an
@@ -873,7 +889,7 @@ impl Engine {
             serde_json::to_value(r)
                 .map_err(|e| BusError::internal(format!("serializing {} result: {e}", O::NAME)))
         });
-        self.handlers.insert(O::NAME, Handler { call });
+        self.handlers.insert(O::NAME, Handler { call, read: None });
     }
 
     /// Whether `op` was registered with [`Engine::register_staged`].
@@ -1472,7 +1488,16 @@ impl Engine {
             staged,
             thread,
         };
-        let outcome = (h.call)(&mut ctx, &req.payload);
+        // An unaudited query for a socket is written as text after the commit; everything else
+        // answers with values, which the audit row and a reply's last step read.
+        let mut unwritten = None;
+        let outcome = match h.read.as_ref().filter(|_| !audited && text.is_some()) {
+            Some(read) => read(&mut ctx, &req.payload).map(|write| {
+                unwritten = Some(write);
+                Value::Null
+            }),
+            None => (h.call)(&mut ctx, &req.payload),
+        };
         let Ctx {
             events,
             undo,
@@ -1515,6 +1540,16 @@ impl Engine {
                 tx.commit().map_err(internal)?;
                 self.publish(conn, span, events, after_commit);
                 let mut result = outcome?;
+                if let (Some(write), Some(text)) = (unwritten, text) {
+                    let written = write().map_err(|e| BusError::internal(format!("serializing {} result: {e}", entry.name)))?;
+                    let Some(finish) = finish_reply else {
+                        *text = Some(written);
+                        return Ok(Response { result: None, ..Response::ok(req.id, Value::Null) });
+                    };
+                    result = serde_json::from_str(&written).map_err(internal)?;
+                    finish(self, &mut result);
+                    return Ok(Response::ok(req.id, result));
+                }
                 if let Some(finish) = finish_reply {
                     finish(self, &mut result);
                 }
