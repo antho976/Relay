@@ -72,7 +72,7 @@ pub fn serve() -> Result<u8> {
 /// apart); reading the project, the log and crash reports runs beside a long build (RA-061).
 /// A film waits too: one turn on the machine at a time is this server's (`engine_turn`).
 fn lane(name: &str, args: &Value) -> crate::mcp::Lane {
-    let reads = matches!(name, "ue_project_info" | "ue_log" | "ue_editor_status" | "ue_crash")
+    let reads = matches!(name, "ue_project_info" | "ue_api" | "ue_log" | "ue_editor_status" | "ue_crash")
         || name == "ue_setup_check" && args["fix"] != true;
     if reads { crate::mcp::Lane::Parallel } else { crate::mcp::Lane::Serial }
 }
@@ -111,6 +111,13 @@ fn tools() -> Vec<Value> {
                 "allow_editor_open":{"type":"boolean","description":"Build even though the editor is running (hot-reload module; usually wrong)"},
                 "keep_crash_reporters":{"type":"boolean","description":"Do not stop this project's leftover CrashReportClient processes before building (other projects' are never stopped)"}
             }), &[], false),
+        tool("ue_api",
+            "The exact C++ of this engine and this project, from the headers on disk, no editor needed: a type with its members and UPROPERTY/UFUNCTION specifiers, or one function or property (looked up through the base classes), with its #include, Build.cs module, plugin and deprecations. Use it before writing C++ against an API you are not sure of, instead of grepping engine headers.",
+            json!({
+                "names":{"type":"array","items":{"type":"string"},"description":"UCharacterMovementComponent, ACharacter::Jump, EMovementMode, or SetLeaderPoseComponent when you do not know the class"},
+                "members":{"type":"string","description":"Regex: only a type's members that match, e.g. (?i)crouch"},
+                "body":{"type":"boolean","description":"Also the function's definition from its .cpp"}
+            }), &["names"], true),
         tool("ue_log",
             "Tail the project's editor/game log (Saved/Logs/<Project>.log), optionally keeping only lines that match a regex such as 'Error|Warning' or 'LogBlueprint'.",
             json!({
@@ -341,6 +348,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         "ue_project_info" => project_info(&Project::find()?),
         "ue_setup_check" => setup_check(&Project::find()?, args["fix"].as_bool().unwrap_or(false)),
         "ue_build" => build(&Project::find()?, args),
+        "ue_api" => api(&Project::find()?, args),
         "ue_log" => log(&Project::find()?, args),
         "ue_editor_status" => editor_status(),
         "ue_python" => {
@@ -401,6 +409,15 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         }
         other => bail!("unknown tool {other}"),
     }
+}
+
+fn api(project: &Project, args: &Value) -> Result<Value> {
+    let names: Vec<&str> = args["names"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    anyhow::ensure!(!names.is_empty(), "names is required: types, Type::Member, or a function's name");
+    let members = args["members"].as_str().map(regex::Regex::new).transpose().context("members is not a regex")?;
+    let code = crate::unreal_api::Code::read(&engine_root(project)?, &project.root);
+    let told: Vec<String> = names.iter().take(12).map(|name| code.tell(name, members.as_ref(), args["body"] == true).unwrap_or_else(|e| format!("{name}: {e}"))).collect();
+    Ok(json!({"_text": told.join("\n\n")}))
 }
 
 /// Epic's toolsets, run by `toolset.py` in the editor. A call that has to wait for the editor (play
@@ -2366,7 +2383,7 @@ mod tests {
         let init = handle(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})).unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "unreal");
         let listed = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 25);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 26);
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let unknown = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nope"}})).unwrap();
         assert_eq!(unknown["error"]["code"], -32602);

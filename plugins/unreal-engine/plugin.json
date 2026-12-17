@@ -28,6 +28,7 @@
         "ue_project_info",
         "ue_setup_check",
         "ue_build",
+        "ue_api",
         "ue_log",
         "ue_editor_status",
         "ue_python",
