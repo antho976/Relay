@@ -773,7 +773,7 @@ fn a_chat_stopped_while_its_model_loads_starts_no_agent_for_what_was_stopped() {
 
     ok(&f.engine, "chat.write", json!({"session": name, "text": "second"}));
     wait_until_within("the answer to what was written after", Duration::from_secs(20), || state() == "idle");
-    assert_eq!(f.kept("args.log").len(), 1, "one agent, for the second message");
+    assert_eq!(f.kept("args.log").len(), 1, "one agent, for the second message: {}", ok(&f.engine, "chat.get", json!({"session": name})));
     let heard = f.kept("heard.log");
     let told: Vec<&str> = heard.iter().filter(|line| line["type"] == "user").map(|line| line["message"]["content"].as_str().unwrap()).collect();
     assert!(told.len() == 1 && told[0].ends_with("My message:]\nsecond"), "{told:?}");

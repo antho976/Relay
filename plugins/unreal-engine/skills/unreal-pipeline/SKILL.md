@@ -18,6 +18,7 @@ The others, loaded the same way when you need them: `ue_level_actors` (what stan
 
 | You are about to | Read |
 |---|---|
+| Start a game from nothing, or give a Blueprint project C++ | `reference/project-from-nothing.md` (`scripts/new_project.py`) |
 | Change assets or a map with a script | `reference/editor-python.md`, then copy from `python-recipes.md` or `python-level-recipes.md` |
 | Make or change Blueprints, widgets, materials, effects, trees, levels with Epic's tools | `reference/engine-tools.md` |
 | Choose between the `ue_*` tools, or one refuses | `reference/relay-bridge.md` |

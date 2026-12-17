@@ -19,6 +19,12 @@ def game_world():
     return world
 
 
+def player_pawn():
+    """What the player is: a DefaultPawn says the level's game mode did not give its own."""
+    pawn = unreal.GameplayStatics.get_player_pawn(ues.get_game_world(), 0) if ues.get_game_world() else None
+    return pawn.get_class().get_name() if pawn else None
+
+
 def perf_settings():
     return unreal.get_default_object(unreal.EditorPerformanceSettings)
 
@@ -65,16 +71,22 @@ def screen(world):
     return " | ".join(str(t.get_text()) for t in blocks)
 
 
+FINDER = "WidgetFinder.WidgetFinderSubsystem"
+
+
+class Absent(RuntimeError):
+    """What to click is not on the screen, which it may be a moment later."""
+
+
 def click(what):
     """Click what shows this text or has this name (or a WidgetFinder query) in the game's window."""
-    finder = "WidgetFinder.WidgetFinderSubsystem"
-    returned(toolset(finder, "StartService"))
+    returned(toolset(FINDER, "StartService"))
     query = what if "(" in what else "or(text(%s),name(%s))" % (what, what)
-    found = returned(toolset(finder, "Query", request={"query": "and(%s,visible(true),under(type(SPIEViewport)))" % query, "limit": 5}))
+    found = returned(toolset(FINDER, "Query", request={"query": "and(%s,visible(true),under(type(SPIEViewport)))" % query, "limit": 5}))
     if found.get("errorMessage"):
         raise RuntimeError(found["errorMessage"])
     if not found.get("results"):
-        raise RuntimeError("nothing on screen has the text or name %r; the texts are: %s" % (what, screen(game_world())[:400] or "none"))
+        raise Absent("nothing on screen has the text or name %r; the texts are: %s" % (what, screen(game_world())[:400] or "none"))
     return toolset("WidgetExecutor.WidgetExecutorSubsystem", "Click", request={"ref": found["results"][0]["ref"]})
 
 
@@ -116,6 +128,28 @@ def shoot(args):
     return "the scene, without UI"
 
 
+def expression(text, where):
+    try:
+        return compile(str(text).strip(), where, "eval")
+    except SyntaxError as e:
+        raise RuntimeError("%s is not one Python expression: %s in %r (for more than that use probe)" % (where, e.msg, text)) from None
+
+
+def check_input(items):
+    """Refuse a key the engine does not have before anything is played: a press of it did nothing."""
+    for item in items or []:
+        keys = item.get("key") or []
+        for name in [keys] if isinstance(keys, str) else keys:
+            key = unreal.Key()
+            key.set_editor_property("key_name", str(name))
+            if not unreal.InputLibrary.key_is_valid(key):
+                raise RuntimeError("input: there is no key %r. Keys are named as in EKeys: W, One, SpaceBar, LeftShift, Enter, Escape, Up, LeftMouseButton, MouseX, Gamepad_FaceButton_Bottom, Gamepad_LeftX" % name)
+        if item.get("action"):
+            load(item["action"], "Input Action")
+        if not keys and not item.get("action") and not item.get("click"):
+            raise RuntimeError("input: an entry needs key, action or click: %s" % json.dumps(item))
+
+
 def named(item):
     return item.get("key") or item.get("action") or "click " + str(item.get("click"))
 
@@ -131,16 +165,23 @@ class Drive:
         self.track = dict(args.get("track") or {})
         if not self.track:
             self.track = {"x": "pawn.get_actor_location().x", "y": "pawn.get_actor_location().y", "z": "pawn.get_actor_location().z", "speed": "pawn.get_velocity().length()"}
-        self.code = {k: compile(v, k, "eval") for k, v in self.track.items()}
+        self.code = {k: expression(v, "track." + k) for k, v in self.track.items()}
         self.expect = [dict(e) for e in args.get("expect") or []]
         for e in self.expect:
-            e["code"] = compile(e["that"], "expect", "eval")
+            e["code"] = expression(e["that"], "expect")
         self.every = float(args["every"])
+        self.before, self.at, self.travels, self.stalls = 0.0, 0.0, [], []
         self.next, self.rows, self.pending, self.sent, self.errors, self.last, self.found = 0.0, [], [], [], {}, {}, {}
         self.handle = unreal.register_slate_post_tick_callback(self.tick)
 
     def now(self):
-        return float(unreal.GameplayStatics.get_real_time_seconds(self.world))
+        """Seconds of play. A level the game opens is a new world, whose own clock starts again."""
+        world = ues.get_game_world()
+        if world is not None and world != self.world:
+            self.before, self.world, self.found = self.at, world, {}
+            self.travels.append([round(self.at, 2), world.get_name()])
+        self.at = self.before + float(unreal.GameplayStatics.get_real_time_seconds(self.world))
+        return self.at
 
     def press(self, item):
         if item.get("click"):
@@ -151,7 +192,7 @@ class Drive:
         keys = item.get("key") or []
         entries = [{"key": {"keyName": k}, "value": value} for k in ([keys] if isinstance(keys, str) else keys)]
         if item.get("action"):
-            entries.append({"action": {"refPath": item["action"]}, "value": value})
+            entries.append({"action": {"refPath": load(item["action"], "Input Action").get_path_name()}, "value": value})
         return toolset("InputToolset.InputToolset", "ApplyInput", request={"entries": entries, "durationSeconds": float(item.get("hold", 0.0))})
 
     def actor(self, name):
@@ -197,11 +238,20 @@ class Drive:
         try:
             if not les.is_in_play_in_editor():
                 return self.stop()
-            t = self.now()
+            before, t = self.at, self.now()
+            if before > 0.0 and t - before > 1.0:
+                self.stalls.append("%.1f s at %.2f" % (t - before, before))
             while self.inputs and float(self.inputs[0].get("at", 0)) <= t:
                 item = self.inputs.pop(0)
                 try:
                     self.pending.append((item, round(t, 2), self.press(item)))
+                except Absent as e:
+                    # A person waits for the button too. Its time stays the one asked for.
+                    if t - float(item.setdefault("asked", item.get("at", 0))) < 1.0:
+                        self.inputs.append(dict(item, at=t + 0.1))
+                        self.inputs.sort(key=lambda i: float(i.get("at", 0)))
+                    else:
+                        self.sent.append({"t": round(t, 2), "pressed": named(item), "error": str(e)[:600]})
                 except Exception as e:
                     self.sent.append({"t": round(t, 2), "pressed": named(item), "error": str(e)[:600]})
             for entry in [p for p in self.pending if p[2].is_complete]:
@@ -255,6 +305,12 @@ class Drive:
             self.sent.append({"t": t, "pressed": named(item), "note": "still held when the session ended"})
         step = max(1, len(self.rows) // 60 + 1)
         out = {"samples": {"columns": ["t"] + list(self.code), "rows": self.rows[::step]}}
+        if self.travels:
+            out["levels_opened"] = self.travels
+        if self.stalls:
+            out["stood_still"] = "%s: one frame took that long (a first play compiles shaders, or something loaded). Keys and checks due then came late: play again before you trust them" % ", ".join(self.stalls)
+        if not self.rows or self.at < 0.2:
+            out["error"] = "the game did not run: its clock stood at %.2f s. What was expected of it was not tested" % self.at
         if self.sent:
             out["input"] = self.sent
         if self.expect:
@@ -276,6 +332,19 @@ elif action == "start":
         raise RuntimeError("a play session is already running; stop it first (ue_play with stop_existing=true)")
     # An unfocused editor throttles itself to a few frames per second, which silently ruins
     # timed play sessions and profiles. Turn that off for the session; `stop` restores it.
+    if ARGS.get("mark"):
+        unreal.log(ARGS["mark"])  # the session's log starts here
+    check_input(ARGS.get("input"))
+    for name, text in (ARGS.get("track") or {}).items():
+        expression(text, "track." + name)
+    for wanted in ARGS.get("expect") or []:
+        expression(wanted["that"], "expect")
+    if any(i.get("click") for i in ARGS.get("input") or []):
+        try:
+            returned(toolset(FINDER, "StartService"))  # it takes a moment to know the widgets
+        except RuntimeError:
+            pass
+    finish_compiling()
     throttled = None
     try:
         settings = perf_settings()
@@ -288,6 +357,10 @@ elif action == "start":
             throttled = False
     except Exception:
         pass
+    # While it thinks a person is dragging in its windows (a game that takes the mouse is enough), the
+    # editor does not tick the game: with nobody there, for the whole session.
+    relay_state().throttling = unreal.SystemLibrary.get_console_variable_int_value("Slate.bAllowThrottling")
+    unreal.SystemLibrary.execute_console_command(editor_world(), "Slate.bAllowThrottling 0")
     mode = ARGS.get("mode", "pie")
     place = ARGS.get("from")
     if ARGS.get("window") or place:
@@ -313,7 +386,8 @@ elif action == "start":
             used = "pie"
     emit({"requested": used, "was_throttled": throttled})
 elif action == "status":
-    emit({"in_play": in_play(), "frame": frame_count(), "seconds": unreal.SystemLibrary.get_game_time_in_seconds(ues.get_game_world()) if in_play() else None})
+    emit({"in_play": in_play(), "frame": frame_count(), "seconds": unreal.SystemLibrary.get_game_time_in_seconds(ues.get_game_world()) if in_play() else None,
+          "pawn": player_pawn() if in_play() else None})
 elif action == "stop":
     if in_play():
         les.editor_request_end_play()
@@ -322,6 +396,9 @@ elif action == "stop":
             perf_settings().set_editor_property("throttle_cpu_when_not_foreground", bool(ARGS["restore_throttle"]))
         except Exception:
             pass
+    if getattr(relay_state(), "throttling", None):
+        unreal.SystemLibrary.execute_console_command(ues.get_game_world() or editor_world(), "Slate.bAllowThrottling 1")
+        relay_state().throttling = None
     emit({"stopped": True})
 elif action == "shot":
     emit({"requested": shoot(ARGS)})
@@ -365,10 +442,7 @@ elif action == "outside_capture":
     comp = cam.get_editor_property("capture_component2d")
     width, height = int(ARGS.get("width", 960)), int(ARGS.get("height", 540))
     fov = float(ARGS.get("fov", 60.0))
-    rt = unreal.RenderingLibrary.create_render_target2d(world, width, height, unreal.TextureRenderTargetFormat.RTF_RGBA8)
-    comp.set_editor_property("texture_target", rt)
-    comp.set_editor_property("capture_source", unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR)
-    comp.set_editor_property("fov_angle", fov)
+    rt = picture_target(world, comp, width, height, fov)
     # The target: the player's pawn, or an actor named by label, name or class fragment.
     want = ARGS.get("target") or "player"
     if want == "player":
@@ -421,7 +495,7 @@ elif action == "outside_capture":
             d = sub(look, eye)
             rot = unreal.Rotator(roll=0.0, pitch=math.degrees(math.atan2(d[2], math.sqrt(d[0] * d[0] + d[1] * d[1]))), yaw=math.degrees(math.atan2(d[1], d[0])))
             cam.set_actor_location_and_rotation(unreal.Vector(*eye), rot, False, True)
-            comp.capture_scene()
+            settled_capture(comp)
             file_name = "%s_%s.png" % (ARGS.get("prefix", "outside"), name)
             unreal.RenderingLibrary.export_render_target(world, rt, ARGS["out_dir"], file_name)
             files.append({"view": "outside " + name, "file": ARGS["out_dir"] + "/" + file_name, "eye": rnd(eye)})

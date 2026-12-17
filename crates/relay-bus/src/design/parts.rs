@@ -173,9 +173,12 @@ impl Placer<'_> {
             }
             return self.el(used(el, &def), depth + 1);
         }
+        // A model's solids are its own: a part the design calls `box` is not one of them.
+        let model = el.tag == "model";
         let mut parts = Vec::with_capacity(el.parts.len());
         for part in std::mem::take(&mut el.parts) {
             parts.push(match part {
+                Part::El(inside) if model && super::solids::solid(&inside) => Part::El(inside),
                 Part::El(inside) => Part::El(self.el(inside, depth)?),
                 words => words,
             });

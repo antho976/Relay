@@ -2,7 +2,7 @@
 
 use crate::engine::{Ctx, Engine, IntoBus};
 use crate::handlers::notes::{actor_project, assert_actor_project};
-use crate::handlers::task::{get_task, parse_column, parse_priority, priority_str};
+use crate::handlers::task::{hydrate, parse_column, parse_priority, priority_str, task_columns_at, TaskCols};
 use relay_bus::error::BusError;
 use relay_bus::ops::module::*;
 use relay_bus::types::{Column, Id, Module, ModuleHeader, ModuleSummary, Priority, Task};
@@ -107,13 +107,12 @@ fn header(tx: &Transaction, project_id: Id) -> Result<ModuleHeader, BusError> {
 }
 
 fn tasks_for(tx: &Transaction, module_id: Id) -> Result<Vec<Task>, BusError> {
-    let mut stmt=tx.prepare_cached("SELECT id FROM tasks WHERE module_id=?1 AND deleted_at IS NULL ORDER BY CASE col WHEN 'backlog' THEN 0 WHEN 'in_review' THEN 1 WHEN 'ready' THEN 2 WHEN 'active' THEN 3 ELSE 4 END,position,id").bus()?;
-    let ids = stmt
-        .query_map([module_id], |r| r.get(0))
-        .bus()?
-        .collect::<rusqlite::Result<Vec<Id>>>()
-        .bus()?;
-    ids.into_iter().map(|id| get_task(tx, id, false)).collect()
+    let mut stmt=tx.prepare_cached("SELECT * FROM tasks WHERE module_id=?1 AND deleted_at IS NULL ORDER BY CASE col WHEN 'backlog' THEN 0 WHEN 'in_review' THEN 1 WHEN 'ready' THEN 2 WHEN 'active' THEN 3 ELSE 4 END,position,id").bus()?;
+    let cols = TaskCols::of(&stmt).bus()?;
+    let mut tasks = stmt.query_map([module_id], |row| task_columns_at(row, &cols)).bus()?.collect::<rusqlite::Result<Vec<Task>>>().bus()?;
+    // One statement each for what lives beside all of them, as `task.list` reads it.
+    hydrate(tx, &mut tasks).bus()?;
+    Ok(tasks)
 }
 
 /// The task ids a module delete or restore relinks, so its `task.changed` hint names them.

@@ -1972,26 +1972,6 @@ thread_local! {
     static PLAN_ALL: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Awaits every future together and returns their outputs in order.
-async fn join_all<F: std::future::Future>(futures: Vec<F>) -> Vec<F::Output> {
-    let mut futures: Vec<_> = futures.into_iter().map(Box::pin).collect();
-    let mut outputs: Vec<Option<F::Output>> = futures.iter().map(|_| None).collect();
-    std::future::poll_fn(|cx| {
-        let mut waiting = false;
-        for (future, output) in futures.iter_mut().zip(outputs.iter_mut()) {
-            if output.is_none() {
-                match future.as_mut().poll(cx) {
-                    std::task::Poll::Ready(value) => *output = Some(value),
-                    std::task::Poll::Pending => waiting = true,
-                }
-            }
-        }
-        if waiting { std::task::Poll::Pending } else { std::task::Poll::Ready(()) }
-    })
-    .await;
-    outputs.into_iter().map(|output| output.expect("every future finished")).collect()
-}
-
 /// Plan's [`Past`]: the cached one while it stands, else one `money.series` read per expense
 /// category, all at once. A category whose read fails shows no history.
 async fn past(ui: &Rc<Ui>, s: &Value, lists: &Value) -> Rc<Past> {
@@ -2005,7 +1985,7 @@ async fn past(ui: &Rc<Ui>, s: &Value, lists: &Value) -> Rc<Past> {
         .map(|c| (n(c, "id"), text(c, "name").to_string()))
         .collect();
     // This period and the three before it, oldest first.
-    let reads = join_all(categories.iter().map(|(_, name)| ui.call("money.series", json!({"measure":"spending","by":"period","periods":4,"category":name}))).collect()).await;
+    let reads = crate::client::join_all(categories.iter().map(|(_, name)| ui.call("money.series", json!({"measure":"spending","by":"period","periods":4,"category":name}))).collect()).await;
     let mut by = std::collections::HashMap::new();
     let mut now = std::collections::HashMap::new();
     for ((id, _), read) in categories.iter().zip(reads) {

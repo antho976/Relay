@@ -1,7 +1,6 @@
 # Niagara cookbook
 
-Build.cs: `"Niagara"`. Headers: `NiagaraFunctionLibrary.h`, `NiagaraComponent.h`, `NiagaraSystem.h`. Signatures read in
-5.9, code not compiled here.
+Build.cs: `"Niagara"`. Headers: `NiagaraFunctionLibrary.h`, `NiagaraComponent.h`, `NiagaraSystem.h`. The C++ compiles in 5.9; it was not run.
 
 ## Building a system without the editor window
 

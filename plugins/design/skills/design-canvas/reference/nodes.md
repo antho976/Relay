@@ -19,6 +19,7 @@ by default (`#1E1D1B`, the canvas colour): put light screens in a frame (white b
 | `sticky` | a note card | `text`, `fill` (paper), `w h` |
 | `path` | a freehand stroke | `points`, `stroke`, `stroke_width` |
 | `image` | a picture | `src` from `design.asset.add`, `w h` (both needed), `fit: cover|contain|stretch`, `radius` |
+| `frame` with `model` | a 3D object, `<model>` in markup | `models.md` |
 | `polygon` | triangles, diamonds, hexagons, stars, flowchart decisions | `sides` (3 triangle, 4 diamond, 6 hexagon…, 3 to 24), `star` (inner ratio 0.05 to 0.95, e.g. 0.4; **a star with no `sides` has 5 points**), `fill`, `stroke`, `text` |
 | `icon` | interface icons in mockups | `icon` (a name below, or one saved to Relay's set), `stroke` (its colour), `w h` (24 is the native size, which an icon added without one gets) |
 

@@ -30,8 +30,6 @@ Building and clicking a screen, as calls to copy: `reference/toolsets.md`.
 | Build one feature: device prompts, colour vision, safe area, captures, diegetic screens | `reference/recipes.md` |
 | Pick an engine toolset or an MCP tool for a step | `reference/toolsets.md` |
 
-Related skills: `unreal-cpp` for C++ conventions, `unreal-blueprints` for Blueprint assets, `unreal-gameplay-framework` for who owns a HUD, `unreal-gas` for attribute values, `unreal-multiplayer` for UI on a client, `unreal-performance` for profiling, `unreal-audio` and `unreal-narrative` for subtitles, `unreal-materials-vfx` for render-target screens, `unreal-pipeline` for builds.
-
 ## First checks in a project
 
 1. `ue_project_info`: are `CommonUI` or `ModelViewViewModel` enabled? Is there already a root layout or a HUD class? Match what exists. Do not bring CommonUI into a project that uses plain UMG on purpose without asking.

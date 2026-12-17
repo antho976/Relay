@@ -61,7 +61,7 @@ with unreal.ScopedEditorTransaction("Mobility and clutter"):
             if not a.actor_has_tag("Moves"): c.set_mobility(unreal.ComponentMobility.STATIC)
             if f.startswith("Environment/Clutter"):
                 c.set_collision_profile_name("NoCollision")      # the profile survives saving [tested]
-                c.set_can_ever_affect_navigation(False)
+                c.set_editor_property("can_ever_affect_navigation", False)   # no setter in Python [tested]
 ```
 Static is cheaper and keeps its shadow pages, even without baked light.
 

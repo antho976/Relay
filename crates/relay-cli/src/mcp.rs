@@ -2,7 +2,7 @@
 //! call is still a normal request through the socket door and the engine pipeline.
 
 use crate::units;
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use relay_bus::registry::{Op as _, OpEntry, OpKind, Registry};
 use relay_bus::{Actor, MailHint, Request};
 use relay_core::socket::Client;
@@ -213,10 +213,10 @@ pub(crate) fn plugin_reply(server: &PluginServer, message: &Value) -> Option<Val
                 return Some(rpc_error(id, -32602, "Invalid params", Some(json!({"message":"tools/call requires params.name"}))));
             };
             let arguments = message.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
-            if !(server.tools)().iter().any(|tool| tool["name"] == name) {
+            let Some(tool) = (server.tools)().into_iter().find(|tool| tool["name"] == name) else {
                 return Some(rpc_error(id, -32602, "Unknown tool", Some(json!({"name":name}))));
-            }
-            match (server.call)(name, &arguments) {
+            };
+            match fitted(&tool["inputSchema"], arguments, "").and_then(|arguments| (server.call)(name, &arguments)) {
                 Ok(value) => tool_result(value, false),
                 Err(error) => tool_result(json!({"error": format!("{error:#}")}), true),
             }
@@ -235,6 +235,75 @@ pub(crate) fn tool(name: &str, description: &str, properties: Value, required: &
         "inputSchema": {"type":"object","properties":properties,"required":required,"additionalProperties":false},
         "annotations": {"readOnlyHint": read_only, "destructiveHint": !read_only, "openWorldHint": false}
     })
+}
+
+/// A plugin call's arguments as its schema has them. What was plainly meant is taken as meant (`"5"`
+/// for a number, one string for a list of one, JSON sent as text); anything else that does not
+/// fit is refused with what would: the tools read an argument by name and kind and give the
+/// default for one they do not find, so a misspelt `name_filter` listed the whole level as if
+/// nothing had been asked.
+fn fitted(schema: &Value, value: Value, at: &str) -> Result<Value> {
+    let place = if at.is_empty() { "the arguments" } else { at };
+    let kind = schema["type"].as_str().unwrap_or("");
+    let value = match (kind, value) {
+        ("number" | "integer" | "boolean" | "array" | "object", Value::String(text)) => match serde_json::from_str::<Value>(text.trim()) {
+            Ok(read) if !read.is_string() && !read.is_null() && is_kind(kind, &read) => read,
+            _ if kind == "array" && schema["items"]["type"] == "string" => json!([text]),
+            _ => Value::String(text),
+        },
+        ("string", Value::Number(number)) => json!(number.to_string()),
+        ("array", one) if !one.is_array() && !one.is_null() && is_kind(schema["items"]["type"].as_str().unwrap_or("none"), &one) => json!([one]),
+        (_, value) => value,
+    };
+    anyhow::ensure!(is_kind(kind, &value), "{place} must be {}, not {}", if kind == "integer" { "a whole number" } else { kind }, short(&value));
+    if let Some(allowed) = schema["enum"].as_array().filter(|allowed| !allowed.contains(&value)) {
+        bail!("{place} is one of {}, not {}", allowed.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "), short(&value));
+    }
+    if let Some(number) = value.as_f64() {
+        anyhow::ensure!(schema["minimum"].as_f64().is_none_or(|least| number >= least), "{place} is at least {}", schema["minimum"]);
+        anyhow::ensure!(schema["maximum"].as_f64().is_none_or(|most| number <= most), "{place} is at most {}", schema["maximum"]);
+    }
+    Ok(match value {
+        // A whole number may come as 5.0, which the tools would not read as one.
+        Value::Number(number) if kind == "integer" => number.as_f64().filter(|n| !number.is_i64() && !number.is_u64() && n.abs() < 1e15).map_or(Value::Number(number), |n| json!(n as i64)),
+        Value::Array(items) => Value::Array(items.into_iter().enumerate().map(|(n, item)| fitted(&schema["items"], item, &format!("{at}[{n}]"))).collect::<Result<_>>()?),
+        Value::Object(fields) if schema["properties"].is_object() => {
+            let known = schema["properties"].as_object().expect("just seen");
+            let mut out = serde_json::Map::new();
+            // null is an argument left out.
+            for (name, field) in fields.into_iter().filter(|(_, field)| !field.is_null()) {
+                let path = if at.is_empty() { name.clone() } else { format!("{at}.{name}") };
+                let Some(wanted) = known.get(&name) else {
+                    let names = known.keys().map(String::as_str).collect::<Vec<_>>().join(", ");
+                    bail!("there is no argument {path}; {} {}", if at.is_empty() { "this takes".to_string() } else { format!("{at} takes") }, if names.is_empty() { "none" } else { &names });
+                };
+                out.insert(name, fitted(wanted, field, &path)?);
+            }
+            for name in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                anyhow::ensure!(out.contains_key(name), "{} is required", if at.is_empty() { name.to_string() } else { format!("{at}.{name}") });
+            }
+            Value::Object(out)
+        }
+        value => value,
+    })
+}
+
+fn is_kind(kind: &str, value: &Value) -> bool {
+    match kind {
+        "number" => value.is_number(),
+        "integer" => value.as_f64().is_some_and(|n| n.fract() == 0.0),
+        "boolean" => value.is_boolean(),
+        "string" => value.is_string(),
+        "array" => value.is_array(),
+        "object" => value.is_object(),
+        _ => true,
+    }
+}
+
+/// A value as it is quoted back in a refusal.
+fn short(value: &Value) -> String {
+    let text = value.to_string();
+    if text.chars().count() > 80 { format!("{}…", text.chars().take(80).collect::<String>()) } else { text }
 }
 
 /// A plugin call's result as MCP content. `_images` (label and picture path) become image
@@ -783,6 +852,7 @@ async fn call_tool_as(instance: Instance, actor: &Actor, token: Option<&str>, na
         if apply {
             crate::design_calls::applied(value["design_id"].as_i64());
         }
+        let value = if draw && Style::from_env().chat { crate::design_calls::with_link(value) } else { value };
         if let Some(options) = render.filter(|_| apply || draw) {
             return Ok(apply_and_look(&mut client, actor, token, value, options, mail).await);
         }
@@ -1522,6 +1592,20 @@ async fn connect(instance: Instance) -> Result<Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plugins_arguments_are_fitted_or_refused() {
+        let schema = json!({"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "seconds": {"type": "integer", "minimum": 1}, "keys": {"type": "array", "items": {"type": "string"}},
+            "mode": {"type": "string", "enum": ["pie", "simulate"]}, "outside": {"type": "object", "properties": {"fov": {"type": "number"}}}}});
+        let fit = |args: Value| fitted(&schema, args, "").map_err(|e| e.to_string());
+        assert_eq!(fit(json!({"name": 5, "seconds": "3", "keys": "W", "outside": "{\"fov\": 60}", "mode": null})), Ok(json!({"name": "5", "seconds": 3, "keys": ["W"], "outside": {"fov": 60}})));
+        assert_eq!(fit(json!({"name": "a", "seconds": 5.0})), Ok(json!({"name": "a", "seconds": 5})));
+        for (args, why) in [(json!({}), "name is required"), (json!({"name": "a", "second": 3}), "no argument second; this takes"), (json!({"name": "a", "outside": {"fo": 1}}), "no argument outside.fo; outside takes fov"),
+            (json!({"name": "a", "mode": "play"}), "mode is one of pie, simulate"), (json!({"name": "a", "seconds": 0}), "seconds is at least 1"), (json!({"name": "a", "seconds": 2.5}), "a whole number")] {
+            let said = fit(args).unwrap_err();
+            assert!(said.contains(why), "{said}");
+        }
+    }
 
     #[test]
     fn a_chat_starts_with_its_own_tools_and_the_two_a_drawing_begins_with() {

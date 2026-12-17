@@ -1,7 +1,7 @@
 # Dialogue system in data (C++ sketch)
 
 A conversation is a `UDialogueAsset` (nodes and choices). A world subsystem runs it, conditions and effects go through
-`UStoryStateSubsystem` (`story-state.md`), widgets listen. Build.cs: `GameplayTags`. Signatures read in 5.9, not compiled there.
+`UStoryStateSubsystem` (`story-state.md`), widgets listen. Build.cs: `GameplayTags`. The C++ compiles in 5.9; it was not run.
 
 The engine has its own conversation graph, the plugin CommonConversation: still experimental in 5.9, off by default, and the engine's
 `ConversationToolset` can only read it. A Data Asset can be filled by a script. Use this one. [source]

@@ -117,7 +117,7 @@ pub fn tools() -> Vec<Value> {
             "matching": {"type": "object", "description": "Only an event whose payload has these keys with these values."},
             "seconds": {"type": "number", "description": "How long at most. 60 when left out."},
         }), &[]),
-        tool("show", "Open a file, a file's changes or a design in the panel beside this chat, for the person to look at.", json!({
+        tool("show", "Open a file, a file's changes or a design in the panel beside this chat, for the person to look at. In your reply, what you made is a card they press when it is a link on a line of its own: `[Desk](relay:design/12/desk-layer)`, `[The check](relay:change/src/check.rs)`, `relay:changes`, `relay:file/`, `relay:video/3`, or `![The page](shot.png)` for a picture.", json!({
             "file": {"type": "string", "description": "A file, from the folder's root."},
             "change": {"type": "string", "description": "A file whose changes to show, from the folder's root."},
             "design": {"type": "integer", "description": "A design's id."},

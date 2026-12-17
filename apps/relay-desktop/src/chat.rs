@@ -2,17 +2,19 @@
 //! what is happening now, and the field.
 //!
 //! What a row says is `relay_chat`'s (`rows`, `status`); here it is only drawn.
+use crate::cards::{Card, Pressed};
 use crate::icons::icon;
 use crate::link::{Link, Refused};
 use crate::theme::*;
 use gpui::{
-    AnyElement, Context, Div, Entity, ExternalPaths, FollowMode, FontWeight, ListAlignment, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, RenderImage, SharedString, Stateful, StyleRefinement, Subscription, Task, WeakEntity,
+    AnyElement, Context, Div, Entity, EventEmitter, ExternalPaths, FollowMode, FontWeight, ListAlignment, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, RenderImage, SharedString, Stateful, StyleRefinement, Subscription, Task, WeakEntity,
     Window, canvas, div, img, list, prelude::*, px, relative, rgb,
 };
 use gpui_component::input::{InputEvent, Paste, Textarea, TextareaState};
 use gpui_component::scroll::Scrollbar;
 use gpui_component::text::{TextView, TextViewState};
 use relay_bus::ops::chat::ChatView;
+use relay_chat::links::Place;
 use relay_chat::wire::Heard;
 use relay_chat::{CallState, ItemKind, Row, Rows, Screen, Splice, Step, What, Work};
 use serde_json::{Value, json};
@@ -67,7 +69,10 @@ struct Said {
 impl Render for Said {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div().id("rows").role(gpui::Role::Log).size_full().overflow_hidden().children(
-            self.pane.update(cx, |pane, cx| list(pane.list.clone(), cx.processor(|pane: &mut Pane, ix: usize, window, cx| pane.row(ix, window, cx))).size_full()).ok(),
+            self.pane.update(cx, |pane, cx| {
+                pane.drawn = crate::cards::drawn();
+                list(pane.list.clone(), cx.processor(|pane: &mut Pane, ix: usize, window, cx| pane.row(ix, window, cx))).size_full()
+            }).ok(),
         )
     }
 }
@@ -149,6 +154,11 @@ pub struct Pane {
     /// The charts among what was said, by the text's event and their place in it: made when
     /// first drawn, kept so they are not read again at every frame.
     charts: HashMap<(i64, usize), Entity<crate::chart::Card>>,
+    /// The cards of what was said (a design, a file, a video), by the text's event, the piece of
+    /// it they are in and their place there: made and kept as charts are.
+    cards: HashMap<(i64, usize, usize), Entity<crate::cards::Card>>,
+    /// How many times a card had been drawn when the rows last were: one drawn since is in view.
+    drawn: u64,
     input: Entity<TextareaState>,
     /// Pictures pasted or dropped on the field, to go with its words.
     held: Entity<crate::attach::Held>,
@@ -208,6 +218,9 @@ pub fn primary(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -
         .bg(rgb(INK)).text_color(rgb(GROUND)).cursor_pointer().tab_index(0).focus_visible(ring).hover(|s| s.bg(rgb(0xFFFFFF))).child(label.into())
 }
 
+/// What the agent pointed at was pressed: the shell opens it beside the chat.
+impl EventEmitter<Pressed> for Pane {}
+
 impl Pane {
     pub fn new(link: Arc<Link>, view: ChatView, local: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 10).submit_on_enter(true));
@@ -223,7 +236,7 @@ impl Pane {
         let said = cx.new(|cx| Said { pane: this.downgrade(), _heard: cx.observe(&this, |_, _, cx| cx.notify()) });
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
-            said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), input, held: cx.new(|_| crate::attach::Held::default()), small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false,
+            said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held: cx.new(|_| crate::attach::Held::default()), small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false,
             early: Vec::new(), error: None, ticker: None, _subs: subs,
         };
         pane.load(None, cx);
@@ -347,8 +360,8 @@ impl Pane {
     /// draws itself when it has read them. False when more than that is to be drawn.
     fn only_written(&mut self, splice: Splice, cx: &mut Context<Self>) -> bool {
         let (1, 1, Some(Row::Text { seq, text, .. }), Some((written, state))) = (splice.removed, splice.added, self.rows.get(splice.at), &self.writing) else { return false };
-        // Out of view, its new height is the list's to know; a chart is more than words.
-        if seq != written || !self.list.is_following_tail() || text.contains("```chart") || relay_chat::status(&self.screen, &self.view.worktree) != self.told {
+        // Out of view, its new height is the list's to know; a chart or a card is more than words.
+        if seq != written || !self.list.is_following_tail() || relay_chat::chart::drawn(text) || relay_chat::status(&self.screen, &self.view.worktree) != self.told {
             return false;
         }
         state.update(cx, |state, cx| state.set_text(text, cx));
@@ -421,11 +434,14 @@ impl Pane {
     }
 
     /// The chat leaves the window: the pictures made small for it are given back.
-    pub fn leave(&mut self, window: &mut Window) {
+    pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (_, small) in self.small.drain() {
             if let Some(small) = small {
                 let _ = window.drop_image(small);
             }
+        }
+        for card in self.cards.values() {
+            card.update(cx, |card, _| card.forget(window));
         }
     }
 
@@ -496,12 +512,120 @@ impl Pane {
         }
     }
 
-    /// What was said with charts in it: its words, and each chart where its block stood.
-    fn said_with_charts(&mut self, seq: i64, text: &str, cx: &mut Context<Self>) -> Div {
+    /// A design or a video changed: the cards of it are read again when next drawn.
+    pub fn pictured(&mut self, event: &str, id: Option<i64>, cx: &mut Context<Self>) {
+        for card in self.cards.values() {
+            card.update(cx, |card, cx| card.told(event, id, cx));
+        }
+    }
+
+    /// Words of the chat's agent, with its links opening here what they name here.
+    fn linked(&self, view: TextView, cx: &Context<Self>) -> TextView {
+        let pane = cx.weak_entity();
+        view.selectable(true).on_link_click(move |to, _, _, cx| {
+            let to = to.clone();
+            pane.update(cx, |pane, cx| pane.follow(&to, cx)).ok();
+        })
+    }
+
+    /// A link in a sentence was pressed.
+    fn follow(&mut self, to: &str, cx: &mut Context<Self>) {
+        match Place::read(to, &self.view.worktree) {
+            Some(Place::Web(to)) => cx.open_url(&to),
+            Some(Place::Picture(path)) => crate::cards::open(std::path::Path::new(&self.view.worktree).join(path), cx),
+            Some(Place::Video(id)) => {
+                let link = self.link.clone();
+                cx.spawn(async move |this, cx| {
+                    let got = cx.background_executor().spawn(async move { crate::cards::video(&link, id) }).await;
+                    this.update(cx, |pane, cx| {
+                        match got {
+                            Ok((Some(file), ..)) => crate::cards::open(file, cx),
+                            Ok(_) => pane.error = Some("That video has not been rendered yet.".into()),
+                            Err(why) => pane.error = Some(why),
+                        }
+                        cx.notify();
+                    }).ok();
+                }).detach();
+            }
+            Some(place) => cx.emit(Pressed(place)),
+            None => {
+                self.error = Some("That link is to something outside this chat's folder.".into());
+                cx.notify();
+            }
+        }
+    }
+
+    /// Links that stood on lines of their own, as cards: those with a picture two in a row.
+    fn cards(&mut self, seq: i64, piece: usize, cards: Vec<relay_chat::links::Card>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let root = self.view.worktree.clone();
+        let cards: Vec<(String, Place)> = cards.into_iter().filter_map(|card| Place::read(&card.to, &root).map(|to| (card.words, to))).collect();
+        let pictured = cards.iter().filter(|(_, to)| Card::pictured(to)).count();
+        let mut strip = div().w_full().py(px(4.)).flex().flex_wrap().items_start().gap(px(12.));
+        for (at, (words, to)) in cards.into_iter().enumerate() {
+            let wide = if pictured > 1 && Card::pictured(&to) { crate::cards::PAIRED } else { crate::cards::WIDE };
+            let key = (seq, piece, at);
+            // A reply that is finished has another number than while it was written: its cards
+            // are the ones already drawn.
+            let same = |card: &Entity<Card>| card.read(cx).is(&to, &words);
+            if !self.cards.contains_key(&key)
+                && let Some(before) = self.cards.iter().find(|((old, in_piece, place), card)| *old != seq && (*in_piece, *place) == (piece, at) && same(card) && !self.rows.iter().any(|row| row.seq() == *old)).map(|(key, _)| *key)
+                && let Some(card) = self.cards.remove(&before)
+            {
+                self.cards.insert(key, card);
+            }
+            let card = match self.cards.get(&key).filter(|card| card.read(cx).is(&to, &words)) {
+                Some(card) => {
+                    card.update(cx, |card, _| card.wide = wide);
+                    card.clone()
+                }
+                None => {
+                    let figures = if let Place::Change(path) = &to { self.figures(path.as_deref()) } else { (0, 0) };
+                    let card = cx.new(|_| Card::new(self.link.clone(), to, &words, &root, wide, figures));
+                    cx.subscribe(&card, |_, _, pressed: &Pressed, cx| cx.emit(pressed.clone())).detach();
+                    cx.subscribe_in(&card, window, |pane, _, _: &crate::cards::Pictured, window, cx| pane.few(window, cx)).detach();
+                    if let Some(old) = self.cards.insert(key, card.clone()) {
+                        old.update(cx, |old, _| old.forget(window));
+                    }
+                    card
+                }
+            };
+            strip = strip.child(card);
+        }
+        strip
+    }
+
+    /// Lines the chat's own edits added and took away, in one file of its folder or in all.
+    fn figures(&self, path: Option<&str>) -> (u32, u32) {
+        self.screen.items.iter().filter_map(|item| match &item.kind {
+            ItemKind::Call { summary, plus, minus, state: CallState::Done, .. } if plus + minus > 0 => {
+                // An edit's summary is the file it was made to.
+                path.is_none_or(|path| matches!(Place::read(summary, &self.view.worktree), Some(Place::File(file)) if file == path)).then_some((*plus, *minus))
+            }
+            _ => None,
+        }).fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1))
+    }
+
+    /// A card has a new picture: of those out of view, the ones drawn longest ago give theirs back.
+    fn few(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.cards.values().filter(|card| card.read(cx).holds()).count();
+        let over = count.saturating_sub(crate::cards::HELD_PICTURES);
+        if over == 0 {
+            return;
+        }
+        let mut held: Vec<(u64, &Entity<Card>)> = self.cards.values().map(|card| (card.read(cx).seen, card)).filter(|(seen, card)| *seen < self.drawn && card.read(cx).holds()).collect();
+        held.sort_unstable_by_key(|(seen, _)| *seen);
+        for (_, card) in held.into_iter().take(over) {
+            card.update(cx, |card, _| card.forget(window));
+        }
+    }
+
+    /// What was said with more than words in it: its words, and each chart or card where it stood.
+    fn said_with_more(&mut self, seq: i64, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut said = div().w_full().flex().flex_col().gap(px(8.)).text_color(rgb(INK));
         for (at, piece) in relay_chat::chart::pieces(text).into_iter().enumerate() {
             said = match piece {
-                relay_chat::chart::Piece::Text(words) => said.child(TextView::markdown(gpui::ElementId::Name(format!("said-{seq}-{at}").into()), SharedString::from(words)).selectable(true)),
+                relay_chat::chart::Piece::Text(words) => said.child(self.linked(TextView::markdown(gpui::ElementId::Name(format!("said-{seq}-{at}").into()), SharedString::from(words)), cx)),
+                relay_chat::chart::Piece::Cards(cards) => said.child(self.cards(seq, at, cards, window, cx)),
                 relay_chat::chart::Piece::Chart(spec) => {
                     // The same block keeps its card; one rewritten while it streams gets a new one.
                     let link = self.link.clone();
@@ -520,7 +644,7 @@ impl Pane {
         said
     }
 
-    fn row(&mut self, ix: usize, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let row = ix.checked_sub(1).and_then(|at| self.rows.get(at)).cloned();
         let body: AnyElement = match &row {
             None => self.head(cx).into_any_element(),
@@ -536,18 +660,18 @@ impl Pane {
                 // Relay's own words to the agent: mail it handed over, a wake.
                 relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(relay_chat::relayed(text))).into_any_element(),
             },
-            Some(Row::Text { seq, text, .. }) if text.contains("```chart") => self.said_with_charts(*seq, text, cx).into_any_element(),
+            Some(Row::Text { seq, text, .. }) if relay_chat::chart::drawn(text) => self.said_with_more(*seq, text, window, cx).into_any_element(),
             Some(Row::Text { seq, text, .. }) if self.screen.working && ix == self.rows.len() || self.writing.as_ref().is_some_and(|(written, _)| written == seq) => {
                 if self.writing.as_ref().is_none_or(|(written, _)| written != seq) {
                     self.writing = Some((*seq, cx.new(|cx| TextViewState::markdown(text, cx))));
                 }
                 div().w_full().text_color(rgb(INK)).children(self.writing.as_ref().map(|(_, state)| {
                     state.update(cx, |state, cx| state.set_text(text, cx));
-                    TextView::new(state).selectable(true)
+                    self.linked(TextView::new(state), cx)
                 })).into_any_element()
             }
             Some(Row::Text { seq, text, .. }) => div().w_full().text_color(rgb(INK))
-                .child(TextView::markdown(("said", *seq as u64), SharedString::from(text.clone())).selectable(true)).into_any_element(),
+                .child(self.linked(TextView::markdown(("said", *seq as u64), SharedString::from(text.clone())), cx)).into_any_element(),
             Some(Row::Work(work)) => self.work(work, cx).into_any_element(),
             Some(Row::Ask { seq, id, source, title, detail, reason, answer }) => match answer {
                 None => self.ask(*seq, id, title, detail, reason.as_deref(), cx).into_any_element(),

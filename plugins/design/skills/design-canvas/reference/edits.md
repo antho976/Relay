@@ -14,7 +14,7 @@
 | `design.apply {design_id, ops, base_rev?, lenient?, reply?, render?, fix?, drop?}` | Add, update, move, copy, delete nodes (`update_many` and `delete_many` for many in one edit); name colours and styles. `render: true` also answers with the picture of what it changed. Answers `{rev, prev_rev, ids, removed_count, audit_id}`, with `rebased`, `copied`, `contrast`, `skipped` and `warnings` when there are any. `contrast` lists the contrast flags your change made (words it made too faint, or whose ground it changed), on every page a colour or style edit reaches: read it before you move on, and fix what it names. It is worked out without the desktop app, so `design.render` has the last word. |
 | `design.render {design_id, page?, nodes? or since_rev?, at_ms? or frames?, …}` | A picture of a page, some nodes, or what changed after a rev, and every node's laid-out box. See "Check what you drew". |
 | `design.update {design_id, title?}` | Rename the design. |
-| `design.asset.add {design_id, path}` | Store a PNG/JPEG/GIF/WebP/SVG (a file up to 20 MiB, or `bytes_b64` up to 1 MiB); answers `{src, w, h}` for an image node. |
+| `design.asset.add {design_id, path}` | Store a PNG/JPEG/GIF/WebP/SVG (a file up to 20 MiB, or `bytes_b64` up to 1 MiB); answers `{src, w, h}` for an image node. A `.glb` or `.stl` is stored for a `<model>` (`models.md`). |
 | `design.duplicate`, `design.delete`, `design.restore` | Copy a design, or move it to the deleted ones and back. Delete only when the person asked. |
 
 ## Few calls: each one is a turn

@@ -80,6 +80,7 @@ Latent commands run across frames after `RunTest` returns; `Update()` returns `t
 ```cpp
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "Engine/Engine.h"                      // GEngine
 #include "Kismet/GameplayStatics.h"
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FWaitForActorsOfClass, TSubclassOf<AActor>, ActorClass);

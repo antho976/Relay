@@ -20,6 +20,8 @@ relay-aide = { workspace = true, features = ["store"] }
 relay-chat.workspace = true
 # A design drawn with no window: what design.render answers when no desktop app offers to draw.
 relay-draw.workspace = true
+# A .glb or .stl file is read before a design keeps it (design.asset.add).
+relay-solid.workspace = true
 rust_decimal = { version = "1.43", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -67,6 +69,11 @@ ctor = "1"
 name = "all"
 path = "tests/all.rs"
 
+# The ones that only point at a provider's files, run one at a time.
+[[test]]
+name = "alone"
+path = "tests/alone.rs"
+
 [[test]]
 name = "integration_registry"
 path = "tests/integration_registry.rs"
@@ -83,10 +90,3 @@ path = "tests/phase12.rs"
 name = "store"
 path = "tests/store.rs"
 
-[[test]]
-name = "transcript"
-path = "tests/transcript.rs"
-
-[[test]]
-name = "usage_source"
-path = "tests/usage_source.rs"

@@ -4,7 +4,8 @@
 It writes the lines Claude Code 2.1.348 writes with `--output-format stream-json`, at the pace of
 a real job: thinking, words a few at a time, calls that take a while, one that fails, a helper,
 and a write it asks about first. A message with "short" in it gets two sentences, one with
-"draw" a design drawn through the chat's own tool, written at the pace a model writes. An
+"draw" a design drawn through the chat's own tool, written at the pace a model writes, one with
+"link" two designs, then a reply of links to them, to a file, to a change and to a picture ("many links": 28 cards more). An
 interrupt ends the turn. Nothing here runs a command or touches a file.
 """
 import json, queue, sys, threading, time, uuid
@@ -299,6 +300,62 @@ def draw(words):
     text("It is on the canvas beside this chat.")
 
 
+DESK = """<col id=desk name="Desk" w=720 h=560 fill=#F3F1EC radius=20 pad=28 gap=16>
+ <text size=26 weight=600 color=#1A1A1A>Writing desk</text>
+ <model id=deskmodel name="Desk" w=fill h=430>
+  <box id=top size="120 4 60" at="0 70 0" round=1.2 color=#B0794A/>
+  <cylinder id=leg size="5 70 5" top=1.5 at="52 0 23" mirror=xz color=#5C3A1E/>
+  <box id=drawer size="36 16 50" at="34 54 0" round=1 color=#8B5A2B/>
+  <sphere id=knob size=3 at="34 60.5 26" color=#E2C16B/>
+  <group id=lamp at="-38 74 -10">
+   <cylinder id=base size="16 2.5" round=0.8 color=#22262E/>
+   <pipe id=arm tube=1.6 smooth points="0 2 0, -4 18 0, 2 32 2, 12 38 6" color=#22262E/>
+   <lathe id=shade points="2,12 4,11 10,0" at="14 28 7" turn="0 0 18" color=#D8452E/>
+  </group>
+  <lathe id=vase smooth points="0,0 5,0 7,8 3,16 4,20" at="8 74 -14" color=#3D7EA6/>
+ </model>
+</col>"""
+
+
+def picture():
+    """A small PNG on this machine, as a screenshot an agent took is."""
+    import os, struct, tempfile, zlib
+    wide, tall = 480, 270
+    rows = b"".join(b"\0" + bytes(v for x in range(wide) for v in (20 + x * 90 // wide, 24 + y * 120 // tall, 40 + x * 60 // wide)) for y in range(tall))
+    part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    path = os.path.join(tempfile.gettempdir(), "relay-stage-picture.png")
+    with open(path, "wb") as out:
+        out.write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", wide, tall, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b""))
+    return path
+
+
+def links(root, sheets=1):
+    """Ends on what it made: cards of two designs, a change, a file and a picture, then links in a
+    sentence."""
+    made = []
+    for title, markup in [("Desk", DESK), ("Shapes", SHAPES)]:
+        given = {"markup": markup, "title": title, "look": False}
+        answer = [None]
+
+        def drawn():
+            answer[0] = tool("design.draw", given)
+            return answer[0]
+
+        call("mcp__relay__design_draw", given, drawn, 0.2, pace=4000)
+        said = answer[0][0].splitlines()
+        made.append(json.loads(said[0]).get("link", "no link in the answer") if not answer[0][1] else said[0])
+    for _ in range(sheets - 1):
+        text("\n".join(f"- [Sheet {n}]({made[n % 2]})" for n in range(1, 5)), 0.01)
+        call("Grep", {"pattern": "fn skip", "path": f"{root}/crates"}, "3 matches", 0.05)
+    call("Edit", {"file_path": f"{root}/crates/relay-core/src/check.rs", "old_string": "fn run() {}", "new_string": "\n".join(["fn run() {"] + ["    // …"] * 12 + ["}"])}, "ok", 0.3)
+    text("The desk is drawn, and the sheet of shapes beside it.\n\n"
+         f"[Writing desk]({made[0]})\n[What the canvas draws]({made[1]})\n\n"
+         "The check runs again with it:\n\n"
+         "[The push check](relay:change/crates/relay-core/src/check.rs)\n[What it skips](relay:file/crates/relay-core/src/skip.rs)\n\n"
+         f"![The page at 480 pixels]({picture()})\n\n"
+         f"The rule is in [check.rs](crates/relay-core/src/check.rs#L3), and the lamp is [its own group]({made[0].rsplit('/', 1)[0]}/deskmodel) of the desk.", 0.02)
+
+
 def local(words):
     """A model on this PC: it looks the person's money up and proposes what it may not change."""
     if "delete" in words or "twice" in words:
@@ -339,6 +396,8 @@ def turn(words, root):
             text(CHARTS, 0.01)
         elif "money" in words.lower() or "metro" in words.lower():
             data(words)
+        elif "link" in words.lower():
+            links(root, 8 if "many" in words.lower() else 1)
         elif "draw" in words.lower():
             draw(words)
         elif "point" in words.lower():

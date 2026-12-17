@@ -13,6 +13,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/chat.rs` | One chat: its rows, the line of what is happening, ask cards, the field. Four views, so that one is drawn without the others ("What is drawn again"): `Pane` (the state and the field), `Part` (head and status), `Said` (the rows, GPUI's own `list`), `Edge` (the scrollbar and "Latest"). A chat on a model of this PC reads the same rows: the load, what was looked up, a proposal's card (Approve, Decline, then Undo), what the answer took. |
 | `src/attach.rs` | Pictures in a chat: those pasted or dropped on a field and held over it until sent (`chat.write`'s `pictures`; a paste is a file under `$XDG_RUNTIME_DIR/relay-v5` until the engine has its copy), and `small`, which makes a picture's file small off the window's thread. A message's pictures are made small when its row is first drawn and given back when the chat leaves the window (`Pane::leave`). |
 | `src/chart.rs` | A chart among what was said (`relay_chat::chart`): bars, lines or a ring painted on a canvas from a `chart` block's numbers, read from the engine when first drawn and, after the person's data changed, when next drawn. The label under the pointer is said in words under the plot. |
+| `src/cards.rs` | What a reply points at (`relay_chat::links`), as cards among its words: a design or 3D model with its picture and "Open in Design", a file, its changes, a video, a picture the agent made. A link alone on its line is a card; in a sentence it opens the same thing, as does a file linked the usual way. Pictures are made when first drawn, again when the design changed, twelve kept at most out of view and none when the chat leaves. |
 | `src/panel.rs` | The panel beside a chat: its tab strip, and the tabs' shared pieces. A tab is made the first time it is shown; a closed panel holds nothing. |
 | `src/changes.rs` | Changes: what the chat did to its folder (`git.work`), one file's diff, the folder's history. |
 | `src/files.rs` | Files: the folder as a tree, files opened to read. Read only. |
@@ -20,6 +21,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
 | `src/design.rs` | Design: the design the chat draws (`design.list`, `design.get` a page at a time), there when the Design plugin is on for the project. It opens on the first artboard and goes to what the chat's agent drew last (`design.changed`), to a design the agent points at (`chat.show`) or one opened from the Library; drag, wheel, `+` `-` `0`, a double click for an artboard. A picked layer is what the field under the canvas tells the agent to change (`chat.write` with `about`). While the chat's agent writes a `design.draw` call, what it has written is drawn on a copy of the page (`relay_bus::design::draft`), at every batch of events; `V5_TIMES=1` in the window's environment says on standard error what each such redraw took. |
 | `src/canvas.rs` | A design's page painted: boxes as quads, shapes, lines and icons as paths, words shaped by the window's fonts, which also measure them for the shared layout (`relay_client::design`). Its head lists what it paints short of v4's canvas. |
+| `src/solids.rs` | A design's 3D models (`relay_solid` draws them, on the processor): each one's mesh and its picture from where the person turned it, made off the window's thread, one at a time for each model and the newest turn last. A model out of view gives its picture back. A drag turns it, its `3D`/`2D` keys (or `3`, `2` and the arrows) change the view, and a second click picks a part, which the field then names. With `V5_TIMES=1` each picture's time is said. |
 | `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
 | `src/rules.rs` | Skills and rules: the person's rules (`rule.*`) switched, written and deleted; skills and plugins switched for a project. A page in the chat's place, made when shown. |
 | `src/notes.rs` | Notes: lists of things to fix with their pictures, stored as the Markdown v4 writes (`relay_chat::note`), handed to a chat as its plan (`notes.hand`: a new chat, or one of the project's) and ticked as the plan is (`notes.hands`); pinned (`notes.pin`), moved to another project (`notes.move`), its items reordered by drag or Alt with Up or Down. A page in the chat's place; what is typed is stored 0.7 s after the last key and when the page is left. |
@@ -48,7 +50,7 @@ cargo clippy --release --all-targets -- -D warnings
 
 The release profile is built for size (`opt-level = "s"`): the window's own code is the largest
 thing it holds, and this is 4 MiB less at rest with the frame bars kept. The four crates every
-frame is made of (`gpui`, `taffy`, `slotmap`, `rustc-hash`) are built for speed instead.
+frame is made of (`gpui`, `taffy`, `slotmap`, `rustc-hash`) and `relay-solid` are built for speed instead.
 
 CI lints and tests it (`.github/workflows/relay-desktop.yml`, in the dev profile, for changes
 here and in `relay-chat`, `relay-bus` and `relay-client`). It opens no window there: say in a
@@ -74,6 +76,7 @@ The stage's ledger has two months of spending, and its stand-in agent answers by
 message: "chart" with five charts, "money" or "metro" with a `data` call through the chat's own
 `relay mcp`, "short" with two sentences, "draw" with a design drawn through the chat's own `design.draw`
 (a second "draw" adds an artboard; "draw slow" writes the call at 30 characters a second),
+"link" with cards of two designs, a change, a file and a picture ("many links" with 28 more),
 "point" with the project's oldest design shown through the chat's own `show`; in a
 chat on the model of this PC, "delete" proposes a change. The Design plugin is on in the
 stage's first project.
@@ -82,7 +85,7 @@ stage's first project.
 can make there (a rendered video for the Library); the engine holds that store alone, so nothing
 outside can write it. Clips have a store of their own (`store/clips.db` in the stage's folder),
 which `sqlite3` can fill while the stage runs. Do not click a Library tile on the stage, nor a
-picture in a message: each starts the machine's own player or viewer, on the desktop.
+picture in a message or a reply: each starts the machine's own player or viewer, on the desktop.
 
 A picture is pasted on the stage through its own clipboard: `WAYLAND_DISPLAY=<"wayland" in
 target/desktop-stage/state.json> wl-copy --type image/png < shot.png`, then `stage.py key ctrl+v`

@@ -6,7 +6,7 @@
 //!
 //! A file that changes process-wide state — `std::env::set_var`, `set_current_dir` — would
 //! change it under every other test in this executable, so it stays its own `[[test]]` in
-//! `Cargo.toml` instead. `every_test_file_is_built` fails for a file in `tests/` that is in
+//! `Cargo.toml` instead, or joins `alone.rs`, whose tests take turns. `every_test_file_is_built` fails for a file in `tests/` that is in
 //! neither place, since `autotests = false` would otherwise skip it without a word.
 
 // Each file's `mod common;` is its own copy of `tests/common/`, as when it was a crate of its own.
@@ -172,7 +172,7 @@ mod worktree_dirty;
 #[test]
 fn every_test_file_is_built() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let here = include_str!("all.rs");
+    let here = [include_str!("all.rs"), include_str!("alone.rs")].concat();
     let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
     let mut missing = Vec::new();
     for entry in std::fs::read_dir(dir.join("tests")).unwrap() {

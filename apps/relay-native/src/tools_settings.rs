@@ -458,7 +458,7 @@ async fn load(ui: &Ui) -> Result<Value, crate::client::Error> {
         "appearance.wallpaper_rotation",
         "terminal.font_size",
     ];
-    let settings = join_all(PATHS.map(|path| ui.call("settings.get", json!({"path":path}))).into());
+    let settings = crate::client::join_all(PATHS.map(|path| ui.call("settings.get", json!({"path":path}))).into());
     let (settings, notifications, detected) = tokio::join!(
         settings,
         ui.call("notify.settings.get", json!({})),
@@ -471,26 +471,6 @@ async fn load(ui: &Ui) -> Result<Value, crate::client::Error> {
     data["notifications"] = notifications?;
     data["detected"] = detected?;
     Ok(data)
-}
-
-/// Awaits every future together and returns their outputs in order.
-async fn join_all<F: std::future::Future>(futures: Vec<F>) -> Vec<F::Output> {
-    let mut futures: Vec<_> = futures.into_iter().map(Box::pin).collect();
-    let mut outputs: Vec<Option<F::Output>> = futures.iter().map(|_| None).collect();
-    std::future::poll_fn(|cx| {
-        let mut waiting = false;
-        for (future, output) in futures.iter_mut().zip(outputs.iter_mut()) {
-            if output.is_none() {
-                match future.as_mut().poll(cx) {
-                    std::task::Poll::Ready(value) => *output = Some(value),
-                    std::task::Poll::Pending => waiting = true,
-                }
-            }
-        }
-        if waiting { std::task::Poll::Pending } else { std::task::Poll::Ready(()) }
-    })
-    .await;
-    outputs.into_iter().map(|output| output.expect("every future finished")).collect()
 }
 
 /// The search field, in the title bar's slot for it (app.rs shows the slot on Settings only).

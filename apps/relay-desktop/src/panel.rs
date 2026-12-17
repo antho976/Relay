@@ -135,7 +135,8 @@ impl Panel {
         }
         self.show(if change { Tab::Changes } else { Tab::Files }, cx);
         if change {
-            if let Some(changes) = &self.changes {
+            // No file named: all of them.
+            if let Some(changes) = self.changes.as_ref().filter(|_| !path.is_empty()) {
                 changes.update(cx, |changes, cx| changes.show(path, cx));
             }
         } else if let Some(files) = &self.files {

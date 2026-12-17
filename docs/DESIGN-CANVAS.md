@@ -235,6 +235,12 @@ MCP tools are generated from the same registry, with each node field documented 
   agent's last change, one more on each press (see Undo above). The agent's edits arrive as
   `design.changed`; an open board reads the design again, glows what changed in the live colour and
   says who changed it.
+- **3D models** (`<model>`, a frame's `model`): solids with sizes (box, cylinder, cone, sphere, ring,
+  lathe, extrude, pipe, groups, mirrored and repeated), or a stored `.glb` or `.stl`. The data and its
+  rules are `relay_bus::design::model`, the picture `crates/relay-solid`: a rasterizer on the
+  processor with shadows, the same in the v5 window and in `design.render`. The v5 window turns it,
+  flips it to a flat sheet with its sizes, and picks one part to change. This window (v4) and the
+  phone show the frame without the object.
 - **Render** (`design.render`) is how an agent sees. Relay's desktop app draws when one is open;
   when none is, the engine draws itself, short of a blur, a blend and an inset
   shadow (`crates/relay-draw`; BUS.md §6.2): the agent gets a PNG of a page, or of some of

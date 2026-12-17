@@ -5,7 +5,7 @@ description: Load first in any Unreal project - layout, modules and targets, UOb
 
 # Unreal Engine fundamentals
 
-Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion. Nothing here was compiled for this page unless it says [tested].
+Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion.
 
 - `reference/project-layout.md`: folders, `.uproject`, `.uplugin`, `.Target.cs`, `.Build.cs`, module types, loading phases. Read it before you add a module, plugin or target.
 - `reference/naming-conventions.md`: C++ and asset prefixes. Read it before you create a class or an asset.
@@ -47,41 +47,7 @@ Save what you changed: `unreal.EditorAssetLibrary.save_asset(path)` or `unreal.E
 
 ## The UObject system
 
-The Unreal Header Tool (UHT) reads the macros before the compiler and writes `<File>.generated.h`.
-
-```cpp
-#pragma once
-
-#include "CoreMinimal.h"
-#include "UObject/Object.h"
-#include "MyItem.generated.h"          // the LAST include
-
-UENUM(BlueprintType)
-enum class EItemRarity : uint8 { Common, Rare, Epic };
-
-USTRUCT(BlueprintType)
-struct FItemStats
-{
-    GENERATED_BODY()
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
-    float Weight = 1.f;
-};
-
-UCLASS(BlueprintType, Blueprintable)
-class MYGAME_API UMyItem : public UObject
-{
-    GENERATED_BODY()
-
-public:
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
-    FItemStats Stats;
-
-    UFUNCTION(BlueprintCallable, Category = "Item")
-    float GetItemValue() const;
-};
-```
-
+The Unreal Header Tool (UHT) reads the macros and writes `<File>.generated.h`, which has to be the last include.
 - `MYGAME_API` is the module name in capitals plus `_API`. Without it other modules can't link to the class.
 - Only `UPROPERTY` and `UFUNCTION` members are seen by Blueprint, saving, replication, the Details panel, Python and the toolsets.
 - Never `new` a UObject. Use `NewObject<T>(Outer)`, `CreateDefaultSubobject<T>(Name)` (constructor only) or `World->SpawnActor<T>()`.
@@ -105,7 +71,6 @@ The collector sees `UPROPERTY` members (also in `TArray`, `TMap`, `TSet` and in 
 | `TSoftObjectPtr<T>`, `TSoftClassPtr<T>` | Assets that may not be loaded | No |
 | `TSubclassOf<T>` | A class, loaded with its owner | Yes in a `UPROPERTY` |
 | `TStrongObjectPtr<T>` | Holding a UObject from plain C++ | Yes |
-| `TSharedPtr`, `TUniquePtr` | Never for UObjects | n/a |
 
 Test with `IsValid(Ptr)`, not with `!= nullptr`: a destroyed actor is not null yet. `MarkPendingKill` is gone, the function is `MarkAsGarbage` [source].
 
@@ -129,23 +94,7 @@ Move and rename assets only through the editor: `AssetToolset.Move`, or `unreal.
 
 A hard reference (`TObjectPtr`, `TSubclassOf`, a cast node to a Blueprint class) loads its target with the owner, and everything behind it. Use it for things that are always needed together. A soft reference stores a path and you load it yourself. Use it for large or optional things.
 
-```cpp
-UPROPERTY(EditDefaultsOnly, Category = "Visual")
-TSoftObjectPtr<UStaticMesh> MeshAsset;
-
-UPROPERTY(Transient)
-TObjectPtr<UStaticMesh> LoadedMesh;          // keeps it in memory
-
-// blocks, can hitch
-UStaticMesh* Mesh = MeshAsset.LoadSynchronous();
-
-// in the background: "Engine/AssetManager.h", "Engine/StreamableManager.h"
-TSharedPtr<FStreamableHandle> LoadHandle =
-    UAssetManager::GetStreamableManager().RequestAsyncLoad(
-        MeshAsset.ToSoftObjectPath(),
-        FStreamableDelegate::CreateWeakLambda(this, [this]() { LoadedMesh = MeshAsset.Get(); }));
-```
-Keep the handle in a member, or put the result into a `UPROPERTY` as above. With neither, the asset can be collected right after it was loaded. `AssetToolset.GetReferencers` and `GetDependencies`, or `ue_assets refs`, show who holds what.
+`LoadSynchronous()` blocks and can hitch. In the background: `UAssetManager::GetStreamableManager().RequestAsyncLoad(Path, Delegate)`. Keep its handle in a member, or put the result into a `UPROPERTY`: with neither, the asset can be collected right after it was loaded. `AssetToolset.GetReferencers` and `GetDependencies`, or `ue_assets refs`, show who holds what.
 
 ## Config (.ini)
 

@@ -13,11 +13,11 @@ caught before it is merged rather than in use.
 **Do not run `cargo test --workspace` in a headless environment.** The workspace
 includes `relay-native`, and building it stops at `pango-sys` long before any
 test runs. Plain `cargo test` uses the default members, which are exactly the
-twelve headless crates (`relay-bus`, `relay-core`, `relay-cli`, `relay-remote`,
+thirteen headless crates (`relay-bus`, `relay-core`, `relay-cli`, `relay-remote`,
 `relay-money` for Tally's money rules, `relay-arbiter` for Arbiter's trading rules, `relay-gym`
 for Avex's training history, `relay-aide` for Aide's jobs and privacy rules, `relay-chat` for a
 v5 chat's events and what a screen shows of them, `relay-draw` for a design drawn to a picture
-with no window, and the
+with no window, `relay-solid` for a design's 3D models made into pictures, and the
 native client's GTK-free logic:
 `relay-board` for the board, `relay-client` for the Git panel's diff/graph/status
 helpers and the device mirror's decoder gate and input payloads).

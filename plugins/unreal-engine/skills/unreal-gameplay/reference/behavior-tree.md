@@ -1,6 +1,6 @@
 # Behaviour Trees: nodes in C++, the tree by tool
 
-Read this before you write a task, service or decorator, or build a tree. Whether you need one at all: table "Choose a way" in `SKILL.md`. Signatures were checked in the 5.9 source, the C++ has not been compiled.
+Read this before you write a task, service or decorator, or build a tree. Whether you need one at all: table "Choose a way" in `SKILL.md`. The C++ compiles in 5.9; it was not run.
 
 `Build.cs`: `"AIModule"`, `"GameplayTasks"`, `"NavigationSystem"`.
 

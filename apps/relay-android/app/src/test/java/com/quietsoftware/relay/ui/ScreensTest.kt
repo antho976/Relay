@@ -275,7 +275,7 @@ class ScreensTest {
     @Test fun launch() = shoot("launch", "launch?project=1")
     /** A shell instead of an agent: the project alone, and no agent's settings. */
     @Test fun launchShell() {
-        shoot("launch-shell", "launch?project=1&provider=shell")
+        shootWhenShown("launch-shell", "launch?project=1&provider=shell", "Open shell")
         for (shown in listOf("New shell", "Open shell", "Shell")) assertTrue(shown, compose.onAllNodesWithText(shown).fetchSemanticsNodes().isNotEmpty())
         for (hidden in listOf("Model", "How hard it thinks", "What should it work on?")) {
             assertTrue(hidden, compose.onAllNodesWithText(hidden, ignoreCase = true).fetchSemanticsNodes().isEmpty())

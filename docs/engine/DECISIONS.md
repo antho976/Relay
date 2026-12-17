@@ -1227,3 +1227,10 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   asks anything went from 27,640 to 22,479 bytes of schemas and from 6,523 to 4,317 bytes of skill
   descriptions; the lists of sources left the skill folders for `docs/sources.md`. Whether agents reach for
   the tools more often has not been measured.
+- **D181 A removed checkout is moved away, then deleted behind.** Closing a session waited for every file of
+  its checkout to be deleted, and with a build in it there are tens of thousands. A checkout in one of Relay's own
+  areas is now renamed into `<repo>/.relay/trash/` on the same disk, which is one step, its size counted for the
+  reply, and its files deleted on a thread of the lowest priority. The checks before a removal (changes not
+  committed, ignored files worth keeping, a detached HEAD to rescue, a lock) are the same and come first. An
+  engine that ends too soon leaves files there; the next start deletes them. `.relay/trash` that is a link is not
+  followed, and a checkout that cannot be renamed, or is not in Relay's areas, is removed by `git worktree remove` as before.

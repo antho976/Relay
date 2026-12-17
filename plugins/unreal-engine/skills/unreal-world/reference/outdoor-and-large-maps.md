@@ -74,7 +74,7 @@ Ground for an area of ten minutes is better modelled, with Nanite. Use a landsca
 One vertex a metre at scale 100, and about ±256 m of height at Z scale 100.
 
 **By script.** No agent toolset for landscapes exists. [source] What does:
-- With a landscape in the map: `landscape_import_heightmap_from_render_target(target, in_import_height_from_rg_channel, edit_layer)`, the same with `weightmap` for a paint layer, and `editor_apply_spline` to press a road into it. [source, `LandscapeProxy.h`] Draw the height into a render target with a material. Not tried by us.
+- With a landscape in the map: `landscape_import_heightmap_from_render_target(target, import_height_from_rg_channel, edit_layer_index)`, the same with `weightmap` for a paint layer, and `editor_apply_spline` to press a road into it. [source, `LandscapeProxy.h`] Draw the height into a render target with a material. Not tried by us.
 - A new one from nothing: `ALandscape::Import` in editor C++. [source] Or a person once: mode *Landscape > Manage > New*, then scripts do the rest.
 - Heightmaps are 16-bit grey PNG or RAW. Eight bits give terraces.
 

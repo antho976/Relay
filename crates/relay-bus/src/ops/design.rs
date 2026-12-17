@@ -284,6 +284,8 @@ payload!(#[schemars(rename = "DesignDrawIn")] DrawIn {
     /// once is named once, `<part name=nav-row icon=file label="">` holding one node that says
     /// `{icon}` and `{label}` where they go, and placed with `<nav-row icon=home label=Home/>`;
     /// the design keeps its parts for later calls.
+    /// `<model id=stool w=400 h=400>` is a 3D object the person turns: solids with their sizes,
+    /// `<cylinder id=seat size="36 4 36" at="0 45 0" color=#8B5A2B/>`, or a stored .glb's `src`.
     #[schemars(length(min = 1, max = MAX_MARKUP))]
     pub markup: String,
     /// Refuse (`design.stale`) when a node the markup changes was changed after this rev.
@@ -438,34 +440,46 @@ op!(Fonts, "design.fonts", FontsIn => FontsOut,
 
 payload!(#[schemars(rename = "DesignAssetAddIn")] AssetAddIn {
     pub design_id: Id,
-    /// An absolute path to a PNG, JPEG, GIF, WebP or SVG file on this machine, at most 20 MiB,
-    /// copied in.
+    /// An absolute path to a PNG, JPEG, GIF, WebP or SVG picture, or a .glb or .stl 3D file, on
+    /// this machine, at most 20 MiB, copied in.
     pub path: Option<String>,
     /// The picture itself, base64, instead of `path` (at most 1 MiB decoded).
     pub bytes_b64: Option<String>,
 });
+result!(#[schemars(rename = "DesignStoredModel")] StoredModel {
+    pub triangles: u64,
+    /// Width, height and depth in the file's own units.
+    pub size: [f64; 3],
+    /// Its meshes' names, the first 40.
+    pub parts: Vec<String>,
+});
 result!(#[schemars(rename = "DesignAssetAddOut")] AssetAddOut {
-    /// What an image node's `src` names.
+    /// What an image node's `src`, or a frame's `model.src` for a 3D file, names.
     pub src: String,
     /// Where the copy is.
     pub path: String,
     /// Its natural size in px: an SVG's width and height, the missing one taken from its
-    /// viewBox's aspect, else the viewBox's size, else 300 by 150.
+    /// viewBox's aspect, else the viewBox's size, else 300 by 150. A 3D file's is the frame to
+    /// show it in.
     pub w: u32,
     pub h: u32,
+    /// What a 3D file holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<StoredModel>,
 });
 op!(AssetAdd, "design.asset.add", AssetAddIn => AssetAddOut,
-    OpMeta::mutation(Scope::Project, 12, "Store a picture for a design's image nodes; returns the src to give them"));
+    OpMeta::mutation(Scope::Project, 12, "Store a picture, or a .glb or .stl 3D file, for a design; returns the src to give its node"));
 
 payload!(#[schemars(rename = "DesignAssetGetIn")] AssetGetIn {
     pub design_id: Id,
-    /// An image node's `src`, as `design.asset.add` gave it.
+    /// An image node's or a model's `src`, as `design.asset.add` gave it.
     pub src: String,
     /// Where this piece starts, in bytes (default 0): the `next` of the piece before.
     pub offset: Option<u64>,
 });
 result!(#[schemars(rename = "DesignAssetGetOut")] AssetGetOut {
-    /// `image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/svg+xml`, from its name.
+    /// `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/svg+xml`, `model/gltf-binary`
+    /// or `model/stl`, from its name.
     pub media_type: String,
     /// The whole picture's length in bytes.
     pub size: u64,

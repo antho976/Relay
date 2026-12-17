@@ -114,26 +114,6 @@ fn design(design: &Value) -> Option<Made> {
     })
 }
 
-/// A design's first artboard as the engine draws it, at a tile's size. Read at once: the
-/// engine keeps a picture's file for a while only. A screen taller than it is wide (a
-/// phone's) is cut to its top at the plate's shape, where it can be read; a wider one is whole.
-fn poster(link: &Link, id: i64) -> Option<Arc<RenderImage>> {
-    let first = link.call("design.find", json!({"design_id": id, "kind": ["frame"]})).ok().and_then(|found| found["ids"].as_array()?.first()?.as_str().map(str::to_string));
-    let mut ask = json!({"design_id": id, "scale": 2, "max_side": PICTURE_SIDE, "boxes_limit": 0});
-    if let Some(first) = first {
-        ask["nodes"] = json!([first]);
-    }
-    let drawn = link.call("design.render", ask).ok()?;
-    let mut pixels = image::load_from_memory(&std::fs::read(drawn["png"]["path"].as_str()?).ok()?).ok()?.into_rgba8();
-    let (w, h) = pixels.dimensions();
-    if w < h {
-        pixels = image::imageops::crop_imm(&pixels, 0, 0, w, ((w as f32 / PLATE) as u32).clamp(1, h)).to_image();
-    }
-    // The painter takes blue first.
-    pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
-}
-
 /// A clip as `clips.clip.list` gives it, when it has a file: one still being found or drawn is
 /// not made yet. `vods` are each VOD's id and project.
 fn clip(clip: &Value, vods: &[(i64, i64)]) -> Option<Made> {
@@ -225,7 +205,7 @@ impl Library {
             let (began, count) = (std::time::Instant::now(), wanted.len());
             for (id, rev) in wanted {
                 let link = link.clone();
-                let picture = cx.background_executor().spawn(async move { poster(&link, id) }).await;
+                let picture = cx.background_executor().spawn(async move { crate::cards::still(&link, id, None, PLATE, PICTURE_SIDE).ok() }).await;
                 let here = this.update_in(cx, |library, window, cx| {
                     // The picture of a revision that is gone stays until the next one is drawn,
                     // and its texture goes when it is replaced.

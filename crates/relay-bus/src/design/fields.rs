@@ -145,6 +145,7 @@ pub const FIELDS: &[(&str, Kinds, Option<&str>)] = &[
     ("instance_of", Kinds(ALL & !P), Some("instance_of: a page is not an instance")),
     ("overrides", Kinds(ALL & !P), Some("overrides: a page is not an instance")),
     ("chart", Kinds(F), Some("chart: a chart is drawn in a frame; put it in one")),
+    ("model", Kinds(F), Some("model: a 3D model is shown in a frame; put it in one")),
     ("generated", Kinds(ALL & !P), Some("generated: a page is not drawn by a chart")),
 ];
 
@@ -711,7 +712,8 @@ mod tests {
             "min_w": 1, "max_w": 1, "min_h": 1, "max_h": 1, "row_gap": 1, "scroll": "x", "stroke_cap": "round",
             "stroke_join": "round", "stroke_gradient": {"stops": []}, "shadows": [], "runs": [], "max_lines": 1, "style": "card",
             "motion": {"keys": []}, "timeline": {}, "component": true, "instance_of": "a", "overrides": [], "generated": true,
-            "chart": {"kind": "bar", "labels": ["a"], "series": [{"values": [1]}]}
+            "chart": {"kind": "bar", "labels": ["a"], "series": [{"values": [1]}]},
+            "model": {"parts": [{"shape": "box", "size": [1, 1, 1]}]}
         }"##).unwrap();
         let keys = present(&full);
         assert_eq!(keys.len(), FIELDS.len(), "{keys:?}");
