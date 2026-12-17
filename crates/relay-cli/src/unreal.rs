@@ -124,17 +124,17 @@ fn handle(message: &Value) -> Option<Value> {
 fn tools() -> Vec<Value> {
     vec![
         tool("ue_project_info",
-            "The Unreal project in this checkout: engine version and folder, modules, plugins, build targets, config files, maps, asset counts, log path. No editor needed.",
+            "The Unreal project in this checkout: engine, modules, plugins, build targets, config files, maps, asset counts, log path.",
             json!({}), &[], true),
         tool("ue_build",
-            "Build with UnrealBuildTool through the engine's Build script. Defaults: the project's Editor target, the host platform, Development. files compiles only those .cpp in seconds, also while the editor is open: check your C++ with it as you write, then build once. A failed build answers with each mistake once and the include, module or plugin that is missing.",
+            "Build the project's C++ (default: the Editor target, this platform, Development). files compiles only those .cpp in seconds, beside an open editor: use it as you write, then build once. A failure lists each mistake once and the include, module or plugin that is missing.",
             json!({
-                "files":{"type":"array","items":{"type":"string"},"description":"Source files to compile and nothing else (no link), e.g. Source/MyGame/Door.cpp"},
+                "files":{"type":"array","items":{"type":"string"},"description":"Compile these and don't link, e.g. Source/MyGame/Door.cpp"},
                 "target":{"type":"string","description":"Target name, e.g. MyGameEditor, MyGame, MyGameServer"},
                 "platform":{"type":"string","description":"Linux, Win64 or Mac; defaults to the host"},
                 "configuration":{"type":"string","enum":["Debug","DebugGame","Development","Test","Shipping"]},
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200,"description":"Default 3600"},
-                "restart_editor":{"type":"boolean","description":"Build, with the editor saved, closed and started again around it: how C++ changes reach the editor on Linux, which has no Live Coding"},
+                "restart_editor":{"type":"boolean","description":"Also save, close and restart the editor, which is how new C++ gets into it (Linux has no Live Coding)"},
                 "save":{"type":"boolean","description":"With restart_editor: save dirty packages before quitting (default true)"},
                 "force":{"type":"boolean","description":"With restart_editor: as in ue_editor quit"},
                 "launch_timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"With restart_editor: wait for its answer, default 900"},
@@ -142,14 +142,14 @@ fn tools() -> Vec<Value> {
                 "keep_crash_reporters":{"type":"boolean","description":"Leave this project's leftover CrashReportClient processes running"}
             }), &[], false),
         tool("ue_api",
-            "The exact C++ of this engine and this project, from the headers on disk, no editor needed: a type with its members and UPROPERTY/UFUNCTION specifiers, or one function or property (looked up through the base classes), with its #include, Build.cs module, plugin and deprecations. Use it before writing C++ against an API you are not sure of, instead of grepping engine headers.",
+            "The exact C++ of this engine and project, from the headers on disk: a type with its members and specifiers, or one function or property (base classes included), with its #include, Build.cs module, plugin and deprecations. Use it instead of grepping the engine, before writing against an API you are not sure of.",
             json!({
                 "names":{"type":"array","items":{"type":"string"},"description":"UCharacterMovementComponent, ACharacter::Jump, EMovementMode, or SetLeaderPoseComponent when you do not know the class"},
                 "members":{"type":"string","description":"Regex: only a type's members that match, e.g. (?i)crouch"},
                 "body":{"type":"boolean","description":"Also the function's definition from its .cpp"}
             }), &["names"], true),
         tool("ue_log",
-            "The project's editor and game log (Saved/Logs/<Project>.log): every different error and warning once with how often it came, then the last lines. With filter, the lines that match. With crash, a crash report instead: its message and call stack.",
+            "The project's log: every different error and warning once with its count, then the last lines. filter: the lines that match. crash: a crash report's message and call stack instead.",
             json!({
                 "filter":{"type":"string","description":"Regex, e.g. LogBlueprint or LogMyGame"},
                 "lines":{"type":"integer","minimum":1,"maximum":5000,"description":"Different lines to return, default 120; given without filter, the plain end of the log"},
@@ -157,11 +157,11 @@ fn tools() -> Vec<Value> {
                 "crash":{"type":"integer","minimum":0,"description":"0 = the most recent crash"}
             }), &[], true),
         tool("ue_editor",
-            "This checkout's own Unreal editor. launch starts it off-screen and waits until it answers: it needs no setup in the project, and other checkouts' editors stay open. status says whether it runs, whose project it has open and who drives it. quit saves everything, closes it, and refuses when something cannot be saved (for a build use ue_build with restart_editor). release gives up the lock that tools take when they change something; it frees itself after 15 idle minutes. check is only for an editor the person opened by hand: what keeps the tools from reaching it.",
+            "This checkout's own Unreal editor. launch starts it off-screen, without setup, and waits until it answers. status: whether it runs, with which project, and who drives it. quit saves and closes it, and refuses when something cannot be saved. release gives up the lock tools take when they change something (it frees itself after 15 idle minutes). check: what keeps the tools from an editor the person opened by hand.",
             json!({
                 "action":{"type":"string","enum":["status","launch","quit","release","check"],"description":"Default status"},
                 "timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"launch: default 900; first starts compile shaders"},
-                "offscreen":{"type":"boolean","description":"launch: default true, no window and no sound, everything still drawn. false opens a window on the person's screen: only when they ask to see it"},
+                "offscreen":{"type":"boolean","description":"launch: default true. false opens a window on the person's screen: only when they ask"},
                 "extra_args":{"type":"array","items":{"type":"string"},"description":"launch: more of the editor's command line"},
                 "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"launch: the most it takes, for its turn on the machine (default 10)"},
                 "gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Likewise (default 5.5)"},
@@ -170,14 +170,14 @@ fn tools() -> Vec<Value> {
                 "fix":{"type":"boolean","description":"check: write the plugins and settings into the project's shared files"}
             }), &[], false),
         tool("ue_python",
-            "Run Python in the running editor (import unreal). Returns printed output, log lines and the result. console runs a console command in the editor world instead and returns what it printed. Wrap asset or level changes in `with unreal.ScopedEditorTransaction(\"...\"):` and save what you change.",
+            "Run Python in the editor (import unreal): returns what it printed, its log lines and the last expression. console runs a console command instead. Wrap asset or level changes in `with unreal.ScopedEditorTransaction(\"...\"):` and save what you change.",
             json!({
-                "code":{"type":"string","description":"Python source; multiple lines are fine"},
+                "code":{"type":"string"},
                 "console":{"type":"string","description":"e.g. 'r.ScreenPercentage 75' or 'obj list class=StaticMesh'"},
                 "timeout_s":{"type":"integer","minimum":5,"maximum":1800,"description":"Default 120"}
             }), &[], false),
         tool("ue_toolset",
-            "Epic's own editor tools (UE 5.8+: about 2300 in 118 toolsets) for Blueprint graphs as text, UMG, materials, Niagara, StateTree, behavior trees, PCG, Control Rig, MetaSound, Sequencer, GAS, levels and more. query finds tools and answers with their signatures; names describes tools, or every tool of a toolset; calls runs several in order in one round trip and stops at the first error. Prefer it to hand-written Python when a tool fits. The skill unreal-pipeline has recipes.",
+            "Epic's own editor tools (UE 5.8+: about 2300 in 118 toolsets) for Blueprint graphs as text, UMG, materials, Niagara, StateTree, behavior trees, PCG, Control Rig, MetaSound, Sequencer, GAS, levels and more. query finds tools with their signatures; names describes them; calls runs a list in order and stops at the first error. Prefer it to your own Python when a tool fits.",
             json!({
                 "query":{"type":"string","description":"What you want to do, e.g. 'add state tree task'. Empty lists the toolsets"},
                 "names":{"type":"array","items":{"type":"string"},"description":"Tools (BlueprintDslToolset.Write) or whole toolsets (PCGToolset) to describe"},
@@ -190,7 +190,7 @@ fn tools() -> Vec<Value> {
                 "timeout_s":{"type":"integer","minimum":5,"maximum":1800,"description":"Default 100"}
             }), &[], false),
         tool("ue_assets",
-            "The project's assets. find: by name fragment, class and folder. refs: what one depends on and what depends on it; run it before renaming, moving or deleting. audit: problems with facts and their fixes (textures, meshes without collision or LODs, missing references, redirectors, changed sources). blueprint: Blueprints as text (variables, functions, components, graph nodes), and compile. export and import: a Data Table to and from a CSV or JSON file in the checkout.",
+            "The project's assets. find: by name, class and folder. refs: what one uses and what uses it; run it before renaming, moving or deleting. audit: bad textures, meshes without collision or LODs, missing references, redirectors, changed sources, with fixes. blueprint: Blueprints as text, and compile. export, import: a Data Table to and from CSV or JSON.",
             json!({
                 "action":{"type":"string","enum":["find","refs","audit","blueprint","export","import"]},
                 "query":{"type":"string","description":"find: fragment of the asset's name"},
@@ -204,7 +204,7 @@ fn tools() -> Vec<Value> {
                 "limit":{"type":"integer","minimum":1,"maximum":5000}
             }), &["action"], false),
         tool("ue_level_actors",
-            "The level open in the editor as rows: label, class, location, size in cm, yaw, folder. check=true measures it instead and lists what is wrong: things that float, sink or lie twice in one place, missing meshes and materials, a PlayerStart that is blocked or over nothing, no light. Run the check after building or changing a level.",
+            "The open level as rows: label, class, location, size in cm, yaw, folder. check lists what is wrong instead: things that float, sink or stand twice in one place, missing meshes and materials, a blocked PlayerStart, no light. Run it after changing a level.",
             json!({
                 "check":{"type":"boolean"},
                 "class_filter":{"type":"string","description":"Case-insensitive fragment of the class name"},
@@ -213,7 +213,7 @@ fn tools() -> Vec<Value> {
                 "limit":{"type":"integer","minimum":1,"maximum":5000,"description":"Default 200 rows, or 400 things checked"}
             }), &[], true),
         tool("ue_screenshot",
-            "Look at the level: render PNG images you can see. Frame one or more actors from named views (front/back/left/right/top/three_quarter, relative to the first actor's facing), or use an explicit camera, or the current editor viewport when neither is given. isolate=true hides the level actors around them. coverage=true also reports how much of each image the subject covers (0 = it did not render).",
+            "Pictures of the level: of actors, from views relative to the first one's facing; from a camera; or, with neither, from the editor's viewport. isolate hides what stands around them. coverage says how much of the picture they fill (0: not drawn).",
             json!({
                 "actors":{"type":"array","items":{"type":"string"},"description":"Actor labels or paths to frame"},
                 "views":{"type":"array","items":{"type":"string","enum":["front","back","left","right","top","three_quarter","three_quarter_left"]},"description":"Default front, right, three_quarter"},
@@ -226,7 +226,7 @@ fn tools() -> Vec<Value> {
                 "fov":{"type":"number","minimum":10,"maximum":120}
             }), &[], false),
         tool("ue_anim",
-            "Measure an animation instead of eyeballing it, for any skeleton and any held item; with images, see it instead: pictures of a temporary posed copy from the chosen views. Reports at sample times, in the character's own frame ([forward, right, up] cm): where tracked bones, sockets and items are and on which side; grip distances; clearance of items to the body and of both to a partner; contacts that must touch or stay apart; feet below ground. Returns problems[] and passed.",
+            "Measure an animation, for any skeleton and held item, or see it: images gives pictures of a posed copy. Per sample time, in the character's own frame ([forward, right, up] cm): where tracked bones, sockets and items are; grip distances; clearance of items to the body and to a partner; contacts that must touch or stay apart; feet below ground. Returns problems and passed.",
             json!({
                 "mesh":{"type":"string","description":"Skeletal mesh asset path"},
                 "animation":{"type":"string","description":"Animation sequence path; omit for the reference pose"},
@@ -257,7 +257,7 @@ fn tools() -> Vec<Value> {
                 "touch_distance":{"type":"number","description":"Default 5 cm"}
             }), &["mesh"], false),
         tool("ue_play",
-            "Play the game and judge it: starts Play In Editor, presses keys at their times (input), samples values of the game (track), checks what should happen (expect), takes in-game screenshots and runs your Python probe at checkpoints, then stops and returns all of it with the errors logged while playing. The way to prove gameplay, UI and anything that only happens in a running game works.",
+            "Play the game in the editor and judge it: presses keys and clicks at their times (input), samples values (track), checks what should happen (expect), takes pictures and runs your Python (probe) at checkpoints, and returns all of it with the errors logged. The proof for gameplay and UI.",
             json!({
                 "input":{"type":"array","items":{"type":"object","properties":{
                     "at":{"type":"number","description":"Seconds after start"},"key":{"description":"W, SpaceBar, LeftMouseButton, MouseX, Gamepad_LeftX…; a list presses them together"},
@@ -283,22 +283,22 @@ fn tools() -> Vec<Value> {
                 "outside":{"type":"object","description":"Also a picture from outside the player's camera at each checkpoint, e.g. arms and guns from the side: {target: 'player' or an actor, views: [...], offset or look_at: [forward, right, up] cm, distance, fov}"}
             }), &[], false),
         tool("ue_profile",
-            "Measure performance: plays (or uses the running editor world with play=false), records Unreal's CSV profiler for the given seconds, and returns average, 95th percentile and worst frame, game thread, render thread and GPU times, plus the slowest frames.",
+            "Measure performance in play with Unreal's CSV profiler: average, 95th percentile and worst of frame, game thread, render thread and GPU times, what costs most, and the slowest frames.",
             json!({
                 "seconds":{"type":"number","minimum":2,"maximum":120,"description":"Default 10"},
                 "warmup":{"type":"number","minimum":0,"maximum":60,"description":"Seconds before recording, default 3"},
-                "play":{"type":"boolean","description":"Start Play In Editor first, default true"},
+                "play":{"type":"boolean","description":"Default true; false measures the editor's world"},
                 "console":{"type":"array","items":{"type":"string"}}
             }), &[], false),
         tool("ue_run_tests",
-            "Run automation tests and return pass/fail per test with error messages. Headless by default (a separate editor process with no window; works while your editor is open); in_editor=true runs them in the open editor instead.",
+            "Run automation tests: pass or fail of each, with its messages. In a second engine without a window, or in_editor in the open one.",
             json!({
                 "filter":{"type":"string","description":"Test path prefix, e.g. Project. or MyGame.Inventory"},
                 "in_editor":{"type":"boolean"},
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200}
             }), &["filter"], false),
         tool("ue_film",
-            "Film the game as it really runs, with no window and no editor: starts it (-game, one fixed step per frame), films the seconds from_s to to_s and quits. Gives film.mp4 with its sound, one full-size picture per shot, and joints.json: every person's joints in the world and on the screen in every frame, and the face. Reports per person and shot the longest freeze, joints that jump, and hands and feet that pass through things. Needs no game code; choose the scene as the game does (map, extra_args, console). Build the editor target first. unreal-cinematics (film_look.py) finds the joint at a spot a person marked.",
+            "Film the game itself, without a window or the editor, from from_s to to_s at a fixed step. Gives film.mp4 with sound, a full-size picture per shot, and joints.json (every person's joints and face in every frame). Reports per person and shot the longest freeze, joints that jump, and hands and feet that pass through things. Choose the scene with map, extra_args or console. Build first.",
             json!({
                 "from_s":{"type":"number","minimum":0,"description":"Second of the game at which the film starts, default 0"},
                 "to_s":{"type":"number","description":"Second at which it ends; at most 180 s of film"},
