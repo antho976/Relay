@@ -8,6 +8,7 @@
 
 use anyhow::{bail, Result};
 use regex::Regex;
+use std::sync::LazyLock;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -112,6 +113,7 @@ impl Code {
 
     /// `#include "..."`, the module and the plugin of a header.
     pub fn needs(&self, file: &Path) -> Needs {
+        static ON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""EnabledByDefault"\s*:\s*true"#).unwrap());
         let mut needs = Needs::default();
         let text = file.to_string_lossy();
         needs.include = ["/Public/", "/Classes/", "/Internal/"].iter().filter_map(|mark| text.find(mark).map(|at| text[at + mark.len()..].to_string())).min_by_key(|s| std::cmp::Reverse(s.len()));
@@ -128,7 +130,7 @@ impl Code {
                 }
                 if name.ends_with(".uplugin") {
                     needs.plugin = name.strip_suffix(".uplugin").map(str::to_string);
-                    needs.plugin_on = std::fs::read_to_string(entry.path()).is_ok_and(|t| Regex::new(r#""EnabledByDefault"\s*:\s*true"#).unwrap().is_match(&t));
+                    needs.plugin_on = std::fs::read_to_string(entry.path()).is_ok_and(|t| ON.is_match(&t));
                 }
             }
             if needs.plugin.is_some() { break; }
@@ -182,7 +184,8 @@ impl Code {
         if !others.is_empty() { out.push_str(&format!("\n  also declared in {}", others.join(", "))); }
         let Some((from, inside)) = inside else { return out };
         if head.trim_start().starts_with("enum") {
-            let values: Vec<String> = strip_comments(inside).split(',').map(|v| Regex::new(r"UMETA\s*\(.*\)").unwrap().replace(&one_line(v), "").trim().to_string()).filter(|v| !v.is_empty()).collect();
+            let meta = Regex::new(r"UMETA\s*\(.*\)").unwrap();
+            let values: Vec<String> = strip_comments(inside).split(',').map(|v| meta.replace(&one_line(v), "").trim().to_string()).filter(|v| !v.is_empty()).collect();
             return format!("{out}\n  {}", clip(&values.join(", "), 3000));
         }
         let all = read_members(inside, line_of(&text, from), default_access(head));
@@ -315,17 +318,20 @@ impl Member {
     }
 
     fn show(&self, full: bool) -> String {
+        // Compiled once: a class has hundreds of members to show.
+        static NOISE: LazyLock<Vec<Regex>> = LazyLock::new(|| [r#",?\s*\bCategory\s*=\s*(?:"[^"]*"|[\w|]+)"#, r#",?\s*meta\s*=\s*\((?:[^()"]|"[^"]*"|\([^()]*\))*\)"#, r#",?\s*DisplayName\s*=\s*"[^"]*""#].iter().map(|r| Regex::new(r).unwrap()).collect());
+        static API: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:UE|[A-Z][A-Z0-9]*)_API ").unwrap());
         let mut marks = self.marks.join(" ");
         if !full {
-            for noise in [r#",?\s*\bCategory\s*=\s*(?:"[^"]*"|[\w|]+)"#, r#",?\s*meta\s*=\s*\((?:[^()"]|"[^"]*"|\([^()]*\))*\)"#, r#",?\s*DisplayName\s*=\s*"[^"]*""#] {
-                marks = Regex::new(noise).unwrap().replace_all(&marks, "").into_owned();
+            for noise in NOISE.iter() {
+                marks = noise.replace_all(&marks, "").into_owned();
             }
             marks = marks.replace("(, ", "(").replace("UPROPERTY()", "UPROPERTY").replace("UFUNCTION()", "UFUNCTION");
         }
         let mut out = String::new();
         if self.access != "public" { out.push_str(self.access); out.push(' '); }
         if !marks.is_empty() { out.push_str(&marks); out.push(' '); }
-        out.push_str(&Regex::new(r"\b(?:UE|[A-Z][A-Z0-9]*)_API ").unwrap().replace_all(&self.text, ""));
+        out.push_str(&API.replace_all(&self.text, ""));
         if !self.doc.is_empty() { out.push_str(&format!("  // {}", clip(&self.doc, if full { 500 } else { 70 }))); }
         out
     }
@@ -499,7 +505,6 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 fn strip_comments(text: &str) -> String {
-    use std::sync::LazyLock;
     static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").unwrap());
     COMMENT.replace_all(text, " ").into_owned()
 }
