@@ -263,7 +263,11 @@ class Skeleton(object):
         bone_pose = None
         try:
             ext = unreal.AnimPoseExtensions
-            evaluated = ext.get_anim_pose_at_time(anim, time, unreal.AnimPoseEvaluationOptions())
+            options = unreal.AnimPoseEvaluationOptions()
+            # On this body, as the game plays it: a clip made on another one has that one's bone lengths.
+            options.set_editor_property("should_retarget", True)
+            options.set_editor_property("optional_skeletal_mesh", self.mesh)
+            evaluated = ext.get_anim_pose_at_time(anim, time, options)
             posed = set(str(n) for n in ext.get_bone_names(evaluated))
             local = unreal.AnimPoseSpaces.LOCAL
             if posed:
@@ -353,6 +357,14 @@ def body_frame(skel):
     -X), as a Blender export arrives."""
     comp = skel.component_pose(skel.ref_local)
     return character_frame(skel.names, skel.parent, dict((n, comp[n][0]) for n in skel.names), default_right=(-1.0, 0.0, 0.0))
+
+
+def finish_compiling():
+    """Wait for the shaders and assets still being compiled. Unfinished, a material is a grey
+    checker, and the first frame that needs it stands still."""
+    library = getattr(unreal, "AutomationUtilsBlueprintLibrary", None)
+    if hasattr(library, "finish_all_asset_compilation"):
+        library.finish_all_asset_compilation()
 
 
 def picture_target(world, comp, width, height, fov):

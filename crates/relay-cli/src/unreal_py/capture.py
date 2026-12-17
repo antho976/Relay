@@ -74,13 +74,10 @@ def capture(shots, hidden, subjects):
         # first approach and crashed the editor in real use; hidden actors are plain data.
         if hidden:
             comp.set_editor_property("hidden_actors", hidden)
-        finish = getattr(getattr(unreal, "AutomationUtilsBlueprintLibrary", None), "finish_all_asset_compilation", None)
         for name, eye, rot in shots:
             cam.set_actor_location_and_rotation(unreal.Vector(*eye), rot, False, True)
-            if finish is not None:
-                # A material asks for its shaders when it is first drawn, and is a grey checker until then.
-                comp.capture_scene()
-                finish()
+            comp.capture_scene()  # a material asks for its shaders when it is first drawn
+            finish_compiling()
             reference, problem = None, None
             if ARGS.get("coverage"):
                 # The same view without the subject: what the background looks like here.

@@ -170,7 +170,7 @@ class Drive:
         for e in self.expect:
             e["code"] = expression(e["that"], "expect")
         self.every = float(args["every"])
-        self.before, self.at, self.travels = 0.0, 0.0, []
+        self.before, self.at, self.travels, self.stalls = 0.0, 0.0, [], []
         self.next, self.rows, self.pending, self.sent, self.errors, self.last, self.found = 0.0, [], [], [], {}, {}, {}
         self.handle = unreal.register_slate_post_tick_callback(self.tick)
 
@@ -238,7 +238,9 @@ class Drive:
         try:
             if not les.is_in_play_in_editor():
                 return self.stop()
-            t = self.now()
+            before, t = self.at, self.now()
+            if before > 0.0 and t - before > 1.0:
+                self.stalls.append("%.1f s at %.2f" % (t - before, before))
             while self.inputs and float(self.inputs[0].get("at", 0)) <= t:
                 item = self.inputs.pop(0)
                 try:
@@ -305,6 +307,8 @@ class Drive:
         out = {"samples": {"columns": ["t"] + list(self.code), "rows": self.rows[::step]}}
         if self.travels:
             out["levels_opened"] = self.travels
+        if self.stalls:
+            out["stood_still"] = "%s: one frame took that long (a first play compiles shaders, or something loaded). Keys and checks due then came late: play again before you trust them" % ", ".join(self.stalls)
         if not self.rows or self.at < 0.2:
             out["error"] = "the game did not run: its clock stood at %.2f s. What was expected of it was not tested" % self.at
         if self.sent:
@@ -340,6 +344,7 @@ elif action == "start":
             returned(toolset(FINDER, "StartService"))  # it takes a moment to know the widgets
         except RuntimeError:
             pass
+    finish_compiling()
     throttled = None
     try:
         settings = perf_settings()

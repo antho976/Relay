@@ -64,6 +64,7 @@ swing_args = {"mesh": "/Game/Manny", "animation": "/Game/Swing", "samples": 5,
 swing = inspect(swing_args)
 sides = [r["points"]["hand_r"]["side"] for r in swing["samples"]]
 check(sides[0] == "right" and sides[-1] == "left", "the swing crosses the body: %s" % sides)
+check(unreal.AnimPoseExtensions.on == (True, "/Game/Manny"), "the clip is posed on the body that is measured")
 check(swing["passed"], "a fully posed animation has no sampling problem: %s" % swing["problems"])
 
 # The same numbers on an engine without AnimPoseExtensions (one call per bone).

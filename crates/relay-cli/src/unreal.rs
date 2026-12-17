@@ -1161,7 +1161,8 @@ fn cap_lines(mut lines: Vec<String>, max: usize) -> Vec<String> {
 fn play_step(action: &str, extra: Value) -> Result<Value> {
     let mut args = extra;
     args["action"] = json!(action);
-    python_json_tx(&script(PY_PLAY, &args), Duration::from_secs(60), false)
+    // Shaders that are compiled on the way hold the editor for as long as they take.
+    python_json_tx(&script(PY_PLAY, &args), Duration::from_secs(900), false)
 }
 
 /// Ask the editor to start playing. Afterwards `requested` says whether a session may be running
@@ -1359,7 +1360,7 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         "code": stale_code(project, true),
         "played_s": played.as_secs_f64().min(seconds + 5.0),
         "average_fps": fps,
-        "fps_warning": if fps.is_some_and(|f| f < 20.0) { json!(if args["width"].is_null() { "Under 20 fps: timings, physics and animation in this session are not representative. If the editor window was in the background, check Editor Preferences > Performance > Use Less CPU when in Background." } else { "Under 20 fps: a picture of a given width and height stops the game while it is drawn. Without them it does not." }) } else { Value::Null },
+        "fps_warning": if fps.is_some_and(|f| f < 20.0) { json!(if args["width"].is_null() { "Under 20 fps: timings, physics and animation in this session are not representative. Once, it may be shaders: play again. Always, ue_profile says what takes the time; in an editor the person opened, its window may be in the background (Editor Preferences > Performance > Use Less CPU when in Background)." } else { "Under 20 fps: a picture of a given width and height stops the game while it is drawn. Without them it does not." }) } else { Value::Null },
         "playtest": playtest,
         "probes": probes,
         "screenshots": shots,
@@ -1809,7 +1810,7 @@ fn anim_preview(project: &Project, args: &Value) -> Result<Value> {
         Ok(json!({
             "files": files,
             "poses": poses,
-            "warning": if stale { json!("Some poses had not been applied when captured: the editor may be throttled in the background (Editor Preferences > General > Performance > Use Less CPU when in Background). Raise settle_ms or keep the editor focused, and trust ue_anim's numbers over these images.") } else { Value::Null },
+            "warning": if stale { json!("Some pictures show another pose than the clip has at that time (off_by_cm): the editor had not drawn the new one yet. Raise settle_ms, and trust ue_anim's numbers over these images.") } else { Value::Null },
         }))
     })();
     let cleanup = run("cleanup", json!({}));
@@ -2466,7 +2467,10 @@ fn crash_since(project: &Project, started: std::time::SystemTime) -> Option<Stri
     let (_, folder) = crash_folders(project).into_iter().next().filter(|(at, _)| *at >= started)?;
     let crash = read_crash(project, &folder);
     let yours = crash["in_your_code"].as_array().map(|f| format!("\nin your code: {}", f.iter().take(4).filter_map(Value::as_str).collect::<Vec<_>>().join("\n  "))).unwrap_or_default();
-    Some(format!("{}{yours}", crash["error"].as_str().unwrap_or("no reason in its report")))
+    let error = crash["error"].as_str().unwrap_or("no reason in its report");
+    // Both of the engine's ways to say it, for the card and for the machine.
+    let full = error.contains("Out Of Memory") || error.contains("OUT_OF_DEVICE_MEMORY") || error.contains("Ran out of memory");
+    Some(format!("{error}{yours}{}", if full { "\nThe memory of the graphics card or the machine was full: not the project's fault. See what else runs (machine.turns), quit an editor nobody needs, then try again" } else { "" }))
 }
 
 /// The exception first, then each line of the sent code the traceback names, quoted: the engine
