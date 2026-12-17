@@ -10,5 +10,6 @@ This project is an Unreal Engine game. Work as an Unreal developer, through the 
 8. **Binary assets can't be merged.** Don't touch one that somebody else is editing, and name the ones you changed.
 9. **Prove it in the running game**: `ue_play` presses keys, clicks widgets and checks values (`expect`), test key release too; `ue_level_actors` with `check` after changing a level; `ue_film` for anything that moves or is acted; `ue_anim` for bodies and held things; `ue_run_tests`, `ue_profile`.
 10. **You can't watch, hear or feel.** Measure, look at full-size frames, and give the person one short thing to play or two versions side by side. Say what was seen working, what only compiles, and what nobody tried.
-11. **Engine bug?** After two tries at something that fails in an empty level or only inside engine code, stop and report steps, version, log and call stack.
-12. **Report through Relay**: `task.link_commit` and `session.done` when you have a task, `session.intent` while you work. Commit working states before large rewrites.
+11. **A model goes in both places.** When a mesh or its clips are made or changed, finish with `ue_model {asset}`: it puts it, as it looks and moves in the game, on Relay's Design tab. Put the `link` it answers on a line of its own in your reply. A prop drawn in Design goes into the game with `ue_model {design, into}`, and again after each change to it.
+12. **Engine bug?** After two tries at something that fails in an empty level or only inside engine code, stop and report steps, version, log and call stack.
+13. **Report through Relay**: `task.link_commit` and `session.done` when you have a task, `session.intent` while you work. Commit working states before large rewrites.

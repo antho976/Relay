@@ -12,6 +12,7 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
 | The editor itself | `ue_editor launch`, `ue_editor quit`, `ue_editor status`, `ue_editor release`, `ue_editor check` |
 | Change things | `ue_toolset` (Epic's editor tools, 5.8 and later), `ue_python`, `ue_python console`, `ue_assets export/import` |
 | Find and read | `ue_assets find`, `ue_level_actors`, `ue_assets blueprint`, `ue_assets refs` |
+| Show, and take from Design | `ue_model` |
 | Prove | `ue_play`, `ue_level_actors` with `check`, `ue_assets audit`, `ue_screenshot`, `ue_anim`, `ue_anim images`, `ue_profile` |
 
 ## Who may touch what
@@ -22,7 +23,7 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
   frees itself after 15 idle minutes, or at once when its owner is gone.
 - **A turn on the machine.** `ue_film`, `ue_editor launch` and a headless `ue_run_tests` wait until their memory and graphics
   memory fit (`machine.turns` shows the line). An editor gives its turn back when it quits.
-- **Guardrail.** `ue_python`, `ue_python console`, `ue_play`, `ue_profile`, `ue_film` and the `calls` of `ue_toolset` pass Relay's
+- **Guardrail.** `ue_python`, `ue_python console`, `ue_play`, `ue_profile`, `ue_film`, `ue_model` with `design` and the `calls` of `ue_toolset` pass Relay's
   guardrail first and are audited. The code itself is not sandboxed: it has all of the editor's access. Cancelling a call
   drops its answer, and the Python runs on.
 - **The editor is yours.** It doesn't carry the agent's `RELAY_*` environment. Only an editor with this exact `.uproject` is
@@ -42,6 +43,13 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
   leaves the level marked as changed.
 - **`ue_film`** runs the game itself with a recorder in Python, needs no code in it, and writes `film.mp4`, one picture a shot,
   `joints.json` and `film.log` to `Saved/Relay/Film/<name>/`.
+- **`ue_model`** with `asset` exports the mesh with the engine's own glTF exporter (materials baked to 1024 px, up to 12
+  clips of its skeleton), and keeps it as one card on the project's design "Game models": the next version takes the card's
+  place. Faces that move by morph targets stand still there. With `design` it makes a model drawn in Design into a static
+  mesh: one material instance (`MI_…`) for each colour, all of `/Game/Relay/M_DrawnModel`, one convex collision, its front
+  at +X. The next version replaces the mesh in place. A colour, a material or a collision changed in Unreal stays; a mesh
+  whose shape was edited there, or that is not from a design, is refused until `replace: true`. What was changed in Unreal
+  never goes back into the drawing.
 - **`ue_run_tests`** runs a second engine without graphics unless `in_editor: true`. Join prefixes with `+`.
 - **`ue_play`, `ue_run_tests` and `ue_film`** say so when the C++ is newer than what ran. A test run that crashes is an error that
   names the test, not the passes before it; a click waits up to a second for its button.

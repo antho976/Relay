@@ -39,7 +39,7 @@ fn main() {
         (clip, at.parse::<f32>().expect("seconds"))
     });
     if let Ok(path) = std::env::var("LOOK_WRITE") {
-        std::fs::write(path, write(&mesh, "Model", 0.01)).expect("a file written");
+        std::fs::write(path, write(&mesh, "Model", 0.01).0).expect("a file written");
     }
     let still = mesh;
     mesh = posed.map_or_else(|| still.posed(usize::MAX, 0.), |(clip, at)| still.posed(clip, at));

@@ -177,6 +177,8 @@ follow the existing assets when they differ from this table.
   correctly; mirroring shows up in the facing instead, and `problems` reports it by comparing the
   imported facing with the facing recorded at export (`exported.forward_world`).
 - `left_right_pairs`: 0 means Unreal found no pairs, so facing and sides are guesses.
+- `in_relay[].link`: the same asset on Relay's Design tab, where the person turns it and plays its
+  clips. Put it on a line of its own in the reply.
 - `problems` summarise the above; `import_log` holds Unreal's warnings (smoothing groups,
   tangents, bone mismatches). Read both; `passed: true` does not cover materials, collision
   shape or LODs - look at those in Unreal (`unreal-pipeline` capture) or ask.

@@ -54,6 +54,10 @@ beginning. To look at a moment of it, `design.render {at_ms: 400}`, or `frames: 
 sheet of the whole clip. Bones and whole parts move; a face that moves by blend shapes stays still.
 A model written as parts has no movement of its own.
 
+**In an Unreal project** a drawn model becomes an asset of the game with `ue_model {design: "relay:design/12/stool",
+into: "/Game/Props"}` (the Unreal plugin), in centimetres, and the game's own meshes are shown here with
+`ue_model {asset}`, on the design "Game models".
+
 **Making it look right**
 
 - Build big to small: the mass, then what it stands on, then what a hand touches (knobs, handles,

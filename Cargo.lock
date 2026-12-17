@@ -3467,6 +3467,7 @@ dependencies = [
  "relay-core",
  "relay-money",
  "relay-remote",
+ "relay-solid",
  "serde",
  "serde_json",
  "tempfile",

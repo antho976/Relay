@@ -193,8 +193,9 @@ pub fn join(mesh: &[u8], clips: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String>
 
 /// A drawn model as a `.glb` called `name`, one mesh with a material for each of its colours.
 /// `unit`: how many metres one of its units is, as a `.glb` is in metres. Its front, which is +z
-/// here, is put to +x, where a game engine has an object's front.
-pub fn write(mesh: &Mesh, name: &str, unit: f32) -> Vec<u8> {
+/// here, is put to +x, where a game engine has an object's front. With it each material's name
+/// and its colour, linear.
+pub fn write(mesh: &Mesh, name: &str, unit: f32) -> (Vec<u8>, Vec<(String, [f32; 3])>) {
     let mut out = Out::default();
     // The triangles of each colour, and the first part that has it, which is what it is called by.
     let mut by: BTreeMap<[u8; 4], (u16, Vec<[u32; 3]>)> = BTreeMap::new();
@@ -212,6 +213,7 @@ pub fn write(mesh: &Mesh, name: &str, unit: f32) -> Vec<u8> {
     let linear = |n: u8| { let n = f32::from(n) / 255.; if n <= 0.04045 { n / 12.92 } else { ((n + 0.055) / 1.055).powf(2.4) } };
     let front = |[x, y, z]: V3| [z, y, -x];
     let (mut parts, mut materials) = (Vec::new(), Vec::new());
+    let mut told: Vec<(String, [f32; 3])> = Vec::new();
     for (color, (part, faces)) in colors {
         let (mut at, mut facing, mut order, mut had) = (Vec::new(), Vec::new(), Vec::new(), HashMap::new());
         for (side, face) in faces.iter().enumerate() {
@@ -232,9 +234,14 @@ pub fn write(mesh: &Mesh, name: &str, unit: f32) -> Vec<u8> {
         parts.push(json!({"attributes": {"POSITION": out.floats("VEC3", 3, &at), "NORMAL": out.floats("VEC3", 3, &facing)}, "indices": indices, "material": materials.len()}));
         let called = mesh.part(part).map_or("part", |part| part.id.as_deref().unwrap_or(&part.name));
         let tint = [linear(color[0]), linear(color[1]), linear(color[2]), 1.];
-        materials.push(json!({"name": format!("M_{name}_{called}"), "pbrMetallicRoughness": {"baseColorFactor": tint, "metallicFactor": 0, "roughnessFactor": 0.7}}));
+        let called: String = format!("M_{name}_{called}").chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+        // Two colours of one group are two materials.
+        let called = (1..).map(|n| if n == 1 { called.clone() } else { format!("{called}_{n}") }).find(|called| !told.iter().any(|(had, _)| had == called)).unwrap_or_default();
+        told.push((called.clone(), [tint[0], tint[1], tint[2]]));
+        materials.push(json!({"name": called, "pbrMetallicRoughness": {"baseColorFactor": tint, "metallicFactor": 0, "roughnessFactor": 0.7}}));
     }
-    out.file(json!({"scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": name, "mesh": 0}], "meshes": [{"name": name, "primitives": parts}], "materials": materials}))
+    let file = out.file(json!({"scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": name, "mesh": 0}], "meshes": [{"name": name, "primitives": parts}], "materials": materials}));
+    (file, told)
 }
 
 #[cfg(test)]
@@ -285,11 +292,12 @@ mod tests {
     #[test]
     fn a_drawn_model_is_written_to_its_size_with_a_material_for_each_colour() {
         let model: Model = serde_json::from_value(json!({"parts": [{"shape": "box", "id": "seat", "size": [40, 4, 50], "at": [0, 45, 10], "color": "#8B5A2B"},
-            {"shape": "cylinder", "id": "leg", "size": [4, 45, 4], "at": [16, 0, 16], "mirror": "xz", "color": "#222"}, {"shape": "lathe", "points": [[3, 49], [4, 60]], "color": "#222"}]})).unwrap();
+            {"shape": "cylinder", "id": "leg", "size": [4, 45, 4], "at": [16, 0, 16], "mirror": "xz", "color": "#222"}, {"shape": "lathe", "points": [[3, 49], [4, 60]], "color": "#222"}, {"shape": "group", "id": "a.b", "parts": [{"shape": "sphere", "size": [1, 1, 1], "at": [0, 49, 0], "color": "#111"}, {"shape": "sphere", "size": [1, 1, 1], "at": [0, 49, 0], "color": "#333"}]}]})).unwrap();
         let drawn = Mesh::new(&model, None);
-        let bytes = write(&drawn, "Stool", 0.01);
+        let (bytes, colors) = write(&drawn, "Stool", 0.01);
+        assert!(colors.len() == 4 && colors[0].0 == "M_Stool_seat" && (colors[0].1[0] - 0.258).abs() < 1e-3);
         let said = open(&bytes, &two).unwrap().json;
-        assert_eq!(said["materials"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect::<Vec<_>>(), ["M_Stool_seat", "M_Stool_leg"]);
+        assert_eq!(said["materials"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect::<Vec<_>>(), ["M_Stool_seat", "M_Stool_leg", "M_Stool_a_b", "M_Stool_a_b_2"]);
         let back = mesh(&bytes);
         // Its front, at 35 of its units along z, is at +x.
         let (low, high) = back.bounds();

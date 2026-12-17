@@ -515,25 +515,30 @@ pub(crate) fn plugin_gate(tool: &str, file: Option<&Path>, writes: &[&Path]) -> 
     }
 }
 
-/// The folders this session may write to, as the guardrail reckons them (`bus.whoami`'s
-/// `write_roots`: the worktree first, then scratch and memory roots and configured extras).
-/// The Blender sandbox lets a child write there and nowhere else.
-pub(crate) fn session_write_roots() -> Result<Vec<std::path::PathBuf>> {
+/// One op of Relay's own, asked as this session from a plugin's synchronous server.
+pub(crate) fn session_call(op: &'static str, payload: Value) -> Result<Value> {
     let instance = plugin_instance()?;
     let (actor, token) = crate::actor_from_env(None)?;
     let query = async {
         let mut client = connect(instance).await?;
-        let mut request = Request::new(actor, "bus.whoami", json!({}));
+        let mut request = Request::new(actor, op, payload);
         if let Some(token) = token { request = request.with_token(token); }
         let response = client.call(&request, |_| {}).await?;
-        response.into_result().map_err(|error| anyhow::anyhow!("{}: {}", error.code, error.message))
+        response.into_result().map_err(|error| anyhow::anyhow!("{}: {}{}", error.code, error.message, error.hint.map(|hint| format!(" ({hint})")).unwrap_or_default()))
     };
-    let result = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         scope.spawn(|| {
             tokio::runtime::Builder::new_current_thread().enable_all().build()?
-                .block_on(async { tokio::time::timeout(crate::GATE_DEADLINE, query).await.map_err(|_| anyhow::anyhow!("bus.whoami did not answer"))? })
+                .block_on(async { tokio::time::timeout(crate::GATE_DEADLINE, query).await.map_err(|_| anyhow::anyhow!("{op} did not answer"))? })
         }).join()
-    }).map_err(|_| anyhow::anyhow!("bus.whoami panicked"))??;
+    }).map_err(|_| anyhow::anyhow!("{op} panicked"))?
+}
+
+/// The folders this session may write to, as the guardrail reckons them (`bus.whoami`'s
+/// `write_roots`: the worktree first, then scratch and memory roots and configured extras).
+/// The Blender sandbox lets a child write there and nowhere else.
+pub(crate) fn session_write_roots() -> Result<Vec<std::path::PathBuf>> {
+    let result = session_call("bus.whoami", json!({}))?;
     Ok(result["write_roots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(std::path::PathBuf::from).collect())
 }
 

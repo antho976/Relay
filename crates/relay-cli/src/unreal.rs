@@ -34,12 +34,12 @@ const MAX_REPLY: u64 = 64 * 1024 * 1024;
 /// project open: an agent in a worktree would otherwise edit assets in a different copy.
 /// `ue_editor` is not one: the lock is a file, and releasing it must work when the editor
 /// has crashed or been closed.
-const LIVE: [&str; 14] = ["ue_python", "ue_toolset", "assets.find", "ue_level_actors", "python.console",
+const LIVE: [&str; 15] = ["ue_python", "ue_toolset", "assets.find", "ue_level_actors", "python.console",
     "ue_screenshot", "anim.measure", "anim.images", "ue_play", "assets.blueprint",
-    "assets.audit", "assets.refs", "assets.table", "ue_profile"];
+    "assets.audit", "assets.refs", "assets.table", "ue_profile", "ue_model"];
 /// Live tools that change editor state, and so need the editor lock.
-const MUTATING: [&str; 9] = ["ue_python", "ue_toolset", "python.console", "ue_screenshot", "anim.images",
-    "ue_play", "ue_profile", "assets.table", "assets.blueprint"];
+const MUTATING: [&str; 10] = ["ue_python", "ue_toolset", "python.console", "ue_screenshot", "anim.images",
+    "ue_play", "ue_profile", "assets.table", "assets.blueprint", "ue_model"];
 /// A lock nobody has used for this long is free to take.
 const LOCK_IDLE: Duration = Duration::from_secs(15 * 60);
 /// How often a call in flight refreshes the lock's idle clock, well inside `LOCK_IDLE`.
@@ -64,6 +64,10 @@ const PY_ASSET_REFS: &str = include_str!("unreal_py/asset_refs.py");
 const PY_DATA_TABLE: &str = include_str!("unreal_py/data_table.py");
 const PY_IMPORT_FBX: &str = include_str!("unreal_py/import_fbx.py");
 const PY_PREVIEW_ASSET: &str = include_str!("unreal_py/preview_asset.py");
+
+#[path = "unreal_model.rs"]
+mod model;
+pub(crate) use model::show_imported;
 
 pub fn serve() -> Result<u8> {
     crate::mcp::serve_sync(handle, lane)
@@ -290,6 +294,18 @@ fn tools() -> Vec<Value> {
                 "play":{"type":"boolean","description":"Default true; false measures the editor's world"},
                 "console":{"type":"array","items":{"type":"string"}}
             }), &[], false),
+        tool("ue_model",
+            "One model in both places, the game and Relay's Design tab, where the person turns it and plays its clips. asset shows a mesh of the game there, with its materials and clips; design makes one drawn there (<model>, design.draw) as a static mesh of the game. Again after a change: the same card and the same asset get it. Answers the link for your reply.",
+            json!({
+                "asset":{"type":"string","description":"Static mesh, skeletal mesh or animation, /Game/Enemies/SKM_Crab"},
+                "clips":{"type":"array","items":{"type":"string"},"description":"Animations to take along; default its skeleton's, the 12 nearest. [] for none"},
+                "clip":{"type":"string","description":"The one it is first seen in; default its idle"},
+                "design":{"type":"string","description":"Instead of asset: the model's link, relay:design/12/stool"},
+                "into":{"type":"string","description":"design: the folder, /Game/Props. Needed the first time"},
+                "name":{"type":"string","description":"design: the asset's name, default SM_ and the model's"},
+                "unit":{"type":"string","enum":["cm","m"],"description":"design: what one unit of the drawing is, default cm"},
+                "replace":{"type":"boolean","description":"design: take the place of a mesh that was edited in Unreal or is not from here. Only when the person said so"}
+            }), &[], false),
         tool("ue_run_tests",
             "Run automation tests: pass or fail of each, with its messages. In a second engine without a window, or in_editor in the open one.",
             json!({
@@ -337,7 +353,8 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         let writes = MUTATING.contains(&does)
             && (does != "ue_toolset" || args["calls"].is_array())
             && (does != "assets.table" || args["action"] == "import")
-            && (does != "assets.blueprint" || args["compile"] == true);
+            && (does != "assets.blueprint" || args["compile"] == true)
+            && (does != "ue_model" || args["design"].is_string());
         if writes {
             _hold = Some(LockHold::take(&project, &holder_id())?);
         }
@@ -399,6 +416,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         }
         "assets.table" => data_table(&Project::find()?, args),
         "ue_profile" => profile(&Project::find()?, args),
+        "ue_model" => model::model(&Project::find()?, args),
         "ue_run_tests" => run_tests(&Project::find()?, args),
         "ue_film" => {
             let project = Project::find()?;
@@ -2773,7 +2791,7 @@ mod tests {
         let init = handle(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})).unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "unreal");
         let listed = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 15);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 16);
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let unknown = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nope"}})).unwrap();
         assert_eq!(unknown["error"]["code"], -32602);
@@ -3050,6 +3068,12 @@ mod tests {
     #[test]
     fn film_and_source_checks_hold_without_an_engine() {
         python_holds("run_film_and_sources.py");
+    }
+
+    /// What somebody changed of a drawn model in Unreal survives its next version.
+    #[test]
+    fn a_drawn_models_next_version_keeps_what_was_changed_in_unreal() {
+        python_holds("run_model.py");
     }
 
     /// Calling the engine's toolsets, and the playtest that presses keys and judges the game.
