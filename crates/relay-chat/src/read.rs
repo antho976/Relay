@@ -10,8 +10,41 @@
 //! before it is that block's own.
 
 use crate::{cut, cut_strings, Block, Event, Parent, Piece, Server, Who, MAX_INPUT, MAX_OUTPUT};
+use serde::Deserialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::HashMap;
+
+/// A line that adds a piece to a block, typed: most lines of a stream are one.
+#[derive(Deserialize)]
+struct PieceLine<'a> {
+    #[serde(default)]
+    parent_tool_use_id: Parent,
+    #[serde(borrow)]
+    event: PieceEvent<'a>,
+}
+
+#[derive(Deserialize)]
+struct PieceEvent<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Cow<'a, str>,
+    #[serde(default)]
+    index: u32,
+    #[serde(borrow)]
+    delta: Delta<'a>,
+}
+
+#[derive(Deserialize)]
+struct Delta<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Cow<'a, str>,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    thinking: String,
+    #[serde(default)]
+    partial_json: String,
+}
 
 /// Reads one agent's lines in order. It remembers only how far each agent has thought, which
 /// the stream counts as it goes and the finished block does not repeat.
@@ -21,6 +54,22 @@ pub struct Reader {
 }
 
 impl Reader {
+    /// The piece a line of a running agent's stream adds, read without making the line's JSON a
+    /// tree; `None` for any other line, which [`Reader::read`] reads. It leaves the reader as it is.
+    pub fn piece(line: &str) -> Option<Event> {
+        if !line.starts_with(r#"{"type":"stream_event""#) {
+            return None;
+        }
+        let PieceLine { parent_tool_use_id: parent, event } = serde_json::from_str(line).ok()?;
+        let (piece, text) = match &*event.delta.kind {
+            "text_delta" => (Piece::Text, event.delta.text),
+            "thinking_delta" => (Piece::Thinking, event.delta.thinking),
+            "input_json_delta" => (Piece::Input, event.delta.partial_json),
+            _ => return None,
+        };
+        (event.kind == "content_block_delta" && !text.is_empty()).then_some(Event::Delta { parent, index: event.index, piece, text })
+    }
+
     /// One line of a running agent's stream.
     pub fn read(&mut self, line: &Value) -> Vec<Event> {
         let parent: Parent = line["parent_tool_use_id"].as_str().map(str::to_string);

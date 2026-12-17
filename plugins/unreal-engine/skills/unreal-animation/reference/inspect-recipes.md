@@ -1,6 +1,6 @@
-# ue_anim_inspect and ue_anim_preview
+# ue_anim and ue_anim images
 
-Both are tools of Relay's `unreal` server (set-up: `unreal-pipeline`). They take the same `mesh`, `animation`, `attachments` and `partner`: first numbers, then pictures. Find paths with `ue_search_assets`. Names below are examples.
+Both are tools of Relay's `unreal` server (set-up: `unreal-pipeline`). They take the same `mesh`, `animation`, `attachments` and `partner`: first numbers, then pictures. Find paths with `ue_assets find`. Names below are examples.
 
 ## Pointing at a place
 

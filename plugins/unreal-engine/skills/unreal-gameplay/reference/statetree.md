@@ -112,7 +112,7 @@ Global task:       Target info (from the senses): TargetActor, Distance, LastPla
 ```
 
 ## 6. Building it without a person
-Everything works from Python in 5.9, also what the `StateTreeToolset` leaves out: the asset with its schema, transitions and bindings. Put it through `ue_python`. [source, not run]
+Everything works from Python in 5.9, also what the `StateTreeToolset` leaves out: the asset with its schema, transitions and bindings. Put it through `ue_python`. Run here: the asset, states, engine tasks, transitions, compiling and saving [tested]. Bindings, events and your own tasks are read in the source [source].
 
 ```python
 import unreal
@@ -170,4 +170,4 @@ str(result)
 | The waiting is cut off | `Any`: the other task ended first |
 | He sees the player and walks on | No transition on the event |
 | Compile error after a new schema | Bindings to the old context. Walk through all |
-| Nothing in the log | `ue_console`: `log LogStateTree Verbose`. Path of states: `statetree.startdebuggertraces` |
+| Nothing in the log | `ue_python console`: `log LogStateTree Verbose`. Path of states: `statetree.startdebuggertraces` |

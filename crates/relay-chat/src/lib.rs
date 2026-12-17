@@ -18,9 +18,10 @@ mod rows;
 mod screen;
 mod summary;
 mod tally;
+pub mod wire;
 
 pub use read::Reader;
-pub use rows::{millis, relayed, rows, span, status, Row, Status, Step, What, Work};
+pub use rows::{millis, relayed, rows, span, status, Row, Rows, Splice, Status, Step, What, Work};
 pub use screen::{CallState, Doing, HelperView, Item, ItemKind, Screen};
 pub use summary::{lines, summary};
 pub use tally::{Helper, Slowest, Tally};

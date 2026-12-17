@@ -7,6 +7,7 @@
 //! the same thing.
 
 use crate::{CallState, HelperView, Item, ItemKind, Screen, Who};
+use std::sync::Arc;
 
 /// What a step is, for its icon and for counting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,7 @@ pub enum What {
 }
 
 /// One line of a stretch of work: a call, or several alike that are done.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     /// Its first item's number: the step's key.
     pub seq: i64,
@@ -63,7 +64,8 @@ pub struct Step {
 pub struct Work {
     /// Its first item's number: the row's key.
     pub seq: i64,
-    pub steps: Vec<Step>,
+    /// Shared with the rows drawn before: a stretch that grows by one step copies one.
+    pub steps: Vec<Arc<Step>>,
     /// The turn is at this stretch now.
     pub live: bool,
     pub since: String,
@@ -72,8 +74,8 @@ pub struct Work {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
-    User { seq: i64, text: String, from: Who, about: Option<String>, pictures: Vec<String> },
-    Text { seq: i64, text: String, partial: bool },
+    User { seq: i64, text: Arc<str>, from: Who, about: Option<String>, pictures: Vec<String> },
+    Text { seq: i64, text: Arc<str>, partial: bool },
     Work(Work),
     /// Something waits for the person's yes, or got it: `answer` is `(allowed, reason)`.
     Ask { seq: i64, id: String, source: String, title: String, detail: String, reason: Option<String>, answer: Option<(bool, Option<String>)> },
@@ -114,7 +116,7 @@ impl Work {
         // Nothing but a model loading or thinking: its own words say it ("Thought for 4 s").
         // Or a plan written, something shown: the last of them says it.
         let alone = self.steps.iter().rfind(|s| matches!(s.what, What::Load | What::Propose)).or(self.steps.iter().rfind(|s| s.what == What::Think)).or(self.steps.last());
-        let counted = |s: &&Step| matches!(s.what, What::Read | What::Search | What::Edit | What::Write | What::Run | What::Helper | What::Web | What::Data | What::Change | What::Draw | What::Tool);
+        let counted = |s: &&Arc<Step>| matches!(s.what, What::Read | What::Search | What::Edit | What::Write | What::Run | What::Helper | What::Web | What::Data | What::Change | What::Draw | What::Tool);
         let mut done = self.steps.iter().filter(counted);
         let mut label = match (alone, done.next(), done.next()) {
             (Some(alone), None, _) => alone.label.clone(),
@@ -294,22 +296,26 @@ fn figure(plus: u32, minus: u32) -> String {
 }
 
 /// The last lines of what a failed call said.
-fn tail(output: &str) -> Option<String> {
+pub(crate) fn tail(output: &str) -> Option<String> {
     let kept: Vec<&str> = output.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
     let from = kept.len().saturating_sub(6);
     (!kept.is_empty()).then(|| kept[from..].join("\n"))
 }
 
-/// The folder every one of `paths` is in, when they share one worth naming.
-fn shared_folder(paths: &[String]) -> Option<String> {
-    let mut shared: Vec<&str> = paths.first()?.rsplit_once('/')?.0.split('/').collect();
-    for path in &paths[1..] {
-        let folder: Vec<&str> = path.rsplit_once('/').map(|(folder, _)| folder.split('/').collect()).unwrap_or_default();
-        let same = shared.iter().zip(&folder).take_while(|(a, b)| a == b).count();
-        shared.truncate(same);
-    }
-    let folder = shared.join("/");
-    (!folder.is_empty() && folder != "/").then_some(folder)
+/// The folder `path` is in, `None` for one that names none.
+fn folder(path: &str) -> Option<String> {
+    path.rsplit_once('/').map(|(folder, _)| folder.to_string())
+}
+
+/// The folder both `shared` and `path` are in: as much of `shared` as `path` begins with, by
+/// whole names.
+fn shared_folder(shared: &mut String, path: &str) {
+    let other = path.rsplit_once('/').map(|(folder, _)| folder);
+    let same = match other {
+        Some(other) => shared.split('/').zip(other.split('/')).take_while(|(a, b)| a == b).map(|(a, _)| a.len() + 1).sum::<usize>(),
+        None => 0,
+    };
+    shared.truncate(same.saturating_sub(1));
 }
 
 /// A step for the call item `item`, and what it acts on (its path or pattern) for bundling.
@@ -349,23 +355,39 @@ fn step(item: &Item, root: &str) -> Option<(Step, String)> {
     }
 }
 
-/// Add `next` to `steps`, into the step before it when the two are alike and done: reads with
-/// reads, searches with searches, edits of one file with each other.
-fn bundle(steps: &mut Vec<(Step, Vec<String>)>, next: Step, on: String) {
-    if let Some((last, ons)) = steps.last_mut() {
+/// A step of the stretch under way, and what the next like it is bundled by.
+#[derive(Debug, Clone)]
+struct Open {
+    step: Arc<Step>,
+    /// What its first call acts on.
+    on: String,
+    /// The folder all its files are in, while they share one.
+    folder: Option<String>,
+    /// The last item in it.
+    last: usize,
+}
+
+/// Add `next`, the item `at`, to `steps`, into the step before it when the two are alike and
+/// done: reads with reads, searches with searches, edits of one file with each other.
+fn bundle(steps: &mut Vec<Open>, next: Step, on: String, at: usize) {
+    if let Some(open) = steps.last_mut() {
         let done = |s: &Step| s.state == CallState::Done;
-        let alike = done(last) && done(&next) && last.what == next.what && match next.what {
+        let alike = done(&open.step) && done(&next) && open.step.what == next.what && match next.what {
             What::Read | What::Search => true,
-            What::Edit | What::Write => ons.first() == Some(&on),
+            What::Edit | What::Write => open.on == on,
             _ => false,
         };
         if alike {
+            let last = Arc::make_mut(&mut open.step);
             last.count += 1;
             last.until = next.until.or(last.until.take());
-            ons.push(on);
+            open.last = at;
             match next.what {
                 What::Read => {
-                    last.label = match shared_folder(ons) {
+                    if let Some(shared) = &mut open.folder {
+                        shared_folder(shared, &on);
+                    }
+                    last.label = match open.folder.as_deref().filter(|folder| !matches!(*folder, "" | "/")) {
                         Some(folder) => format!("Read {} files in {folder}", last.count),
                         None => format!("Read {} files", last.count),
                     };
@@ -384,141 +406,297 @@ fn bundle(steps: &mut Vec<(Step, Vec<String>)>, next: Step, on: String) {
             return;
         }
     }
-    steps.push((next, vec![on]));
+    let folder = if next.what == What::Read { folder(&on) } else { None };
+    steps.push(Open { step: Arc::new(next), on, folder, last: at });
 }
 
 /// The rows of `screen`, top to bottom. `root` is the chat's checkout, left off the paths shown.
 pub fn rows(screen: &Screen, root: &str) -> Vec<Row> {
-    let mut rows: Vec<Row> = Vec::new();
-    let mut steps: Vec<(Step, Vec<String>)> = Vec::new();
-    // A proposal is asked while the call that makes it still runs: its card waits for the
-    // stretch of work to end, so the stretch reads whole and the card stands under it.
-    let mut held: Vec<Row> = Vec::new();
-    fn close(rows: &mut Vec<Row>, steps: &mut Vec<(Step, Vec<String>)>, held: &mut Vec<Row>, until: Option<&str>) {
-        if !steps.is_empty() {
-            let steps: Vec<Step> = steps.drain(..).map(|(step, _)| step).collect();
-            let last = steps.iter().filter_map(|s| s.until.clone()).max();
-            rows.push(Row::Work(Work { seq: steps[0].seq, since: steps[0].since.clone(), until: until.map(str::to_string).or(last), steps, live: false }));
-        }
-        rows.append(held);
+    let mut rows = Rows::default();
+    rows.read(screen, root);
+    rows.show(screen.working);
+    rows.shown
+}
+
+/// Which rows of a list changed: `removed` of them from `at` gave way to `added`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Splice {
+    pub at: usize,
+    pub removed: usize,
+    pub added: usize,
+}
+
+/// The rows of a screen, kept in step with it ([`Rows::follow`]): what a window holds of the
+/// chat it shows. A word added to a chat of any length costs what it costs a short one, because
+/// only the rows from the first changed item on are made again.
+#[derive(Debug, Default)]
+pub struct Rows {
+    shown: Vec<Row>,
+    /// How many of `shown` are closed: the rest are the stretch under way and what it holds back.
+    closed: usize,
+    /// The stretch under way, not closed by anything said after it.
+    steps: Vec<Open>,
+    /// A proposal is asked while the call that makes it still runs: its card waits for the
+    /// stretch of work to end, so the stretch reads whole and the card stands under it.
+    held: Vec<(usize, Row)>,
+    /// The person stopped the turn under way: its end has been said.
+    stopped: bool,
+    /// The first item not read yet.
+    next: usize,
+    /// Where no stretch was open: places to read again from.
+    marks: Vec<Mark>,
+    /// The stretch shown as live, and when it ended as it reads without that.
+    live: Option<(usize, Option<String>)>,
+    working: bool,
+    root: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Mark {
+    next: usize,
+    closed: usize,
+    stopped: bool,
+}
+
+impl std::ops::Deref for Rows {
+    type Target = [Row];
+    fn deref(&self) -> &[Row] {
+        &self.shown
     }
-    // A helper's own lines are its call's business: its call says what it is on.
-    // The person stopped the turn under way: its end has been said.
-    let mut stopped = false;
-    for item in screen.items.iter().filter(|item| item.parent.is_none()) {
-        if let Some((next, on)) = step(item, root) {
-            bundle(&mut steps, next, on);
-            continue;
+}
+
+impl Rows {
+    /// Brings the rows up to date with `screen`, which is asked what moved since the last time:
+    /// one `Rows` follows one screen. What changed, or `None` when every row reads as it did.
+    pub fn follow(&mut self, screen: &mut Screen, root: &str) -> Option<Splice> {
+        let mut changes = screen.changes();
+        if self.root != root {
+            self.root = root.to_string();
+            changes.from = Some(0);
         }
-        if matches!(item.kind, ItemKind::Thought { .. }) {
-            continue;
+        // Words added to a reply being written: its row takes them, and nothing else moved.
+        if changes.from.is_none() && self.working == screen.working {
+            let mut span: Option<(usize, usize)> = None;
+            for grown in changes.grown {
+                let Some(Item { seq, kind: ItemKind::Text { text, .. }, .. }) = screen.items.get(grown) else { continue };
+                let Some(at) = self.shown.iter().rposition(|row| row.seq() == *seq) else { continue };
+                if let Row::Text { text: shown, .. } = &mut self.shown[at] {
+                    *shown = text.clone();
+                    span = Some(span.map_or((at, at), |(a, b)| (a.min(at), b.max(at))));
+                }
+            }
+            return span.map(|(a, b)| Splice { at: a, removed: b - a + 1, added: b - a + 1 });
         }
-        let seq = item.seq;
-        if let ItemKind::Ask { id, source, title, reason, answer, .. } = &item.kind {
-            if source == "proposal" && !steps.is_empty() {
-                held.push(Row::Ask { seq, id: id.clone(), source: source.clone(), title: title.clone(), detail: String::new(), reason: reason.clone(), answer: answer.clone() });
+        let from = changes.grown.into_iter().chain(changes.from).min().unwrap_or(self.next).min(screen.items.len());
+        self.back_to(from);
+        // What stood after the rows that stay, as it was shown.
+        let old = self.shown.split_off(self.closed);
+        let before = self.live.take().filter(|(at, _)| *at < self.closed);
+        if let Some((at, until)) = &before {
+            self.still(*at, until.clone());
+        }
+        let kept = self.closed;
+        self.read(screen, root);
+        self.show(screen.working);
+        let new = &self.shown[kept..];
+        let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+        let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+        let mut splice = Splice { at: kept + head, removed: old.len() - head - tail, added: new.len() - head - tail };
+        // A stretch above them that is live now, or was: only its own row differs.
+        let (was, is) = (before.map(|(at, _)| at), self.live.as_ref().map(|(at, _)| *at).filter(|at| *at < kept));
+        if was != is {
+            let first = was.into_iter().chain(is).min().unwrap_or(splice.at);
+            splice = Splice { at: first, removed: splice.at - first + splice.removed, added: splice.at - first + splice.added };
+        }
+        (splice.removed > 0 || splice.added > 0).then_some(splice)
+    }
+
+    /// Forgets what was read from the item `from` on.
+    fn back_to(&mut self, from: usize) {
+        if from >= self.next {
+            return;
+        }
+        let open = self.marks.last().map_or(0, |mark| mark.next);
+        if from >= open {
+            // Within the stretch under way: the steps before it stand.
+            while self.steps.last().is_some_and(|open| open.last >= from) {
+                self.steps.pop();
+            }
+            self.next = self.steps.last().map_or(open, |step| step.last + 1);
+            self.held.retain(|(at, _)| *at < self.next);
+            return;
+        }
+        self.steps.clear();
+        self.held.clear();
+        self.marks.truncate(self.marks.partition_point(|mark| mark.next <= from));
+        let mark = self.marks.last().copied().unwrap_or(Mark { next: 0, closed: 0, stopped: false });
+        (self.next, self.closed, self.stopped) = (mark.next, mark.closed, mark.stopped);
+    }
+
+    /// The stretch at `at` is not the one under way.
+    fn still(&mut self, at: usize, ended: Option<String>) {
+        if let Some(Row::Work(work)) = self.shown.get_mut(at) {
+            (work.live, work.until) = (false, ended);
+        }
+    }
+
+    /// The stretch under way as a row, and the cards it held back, after the closed ones.
+    fn stretch(&mut self, until: Option<&str>) {
+        if let Some(first) = self.steps.first() {
+            let (seq, since) = (first.step.seq, first.step.since.clone());
+            let last = || self.steps.iter().filter_map(|open| open.step.until.as_ref()).max().cloned();
+            let until = until.map(str::to_string).or_else(last);
+            let steps = self.steps.iter().map(|open| open.step.clone()).collect();
+            self.shown.push(Row::Work(Work { seq, since, until, steps, live: false }));
+        }
+        self.shown.extend(self.held.iter().map(|(_, row)| row.clone()));
+    }
+
+    /// Shows what is open after what is closed, and which stretch the turn is at.
+    fn show(&mut self, working: bool) {
+        self.stretch(None);
+        self.working = working;
+        self.live = None;
+        // The turn is at its last stretch when nothing was said after it but what waits on the person.
+        if working {
+            let after = self.shown.iter().rposition(|row| !matches!(row, Row::Ask { answer: None, .. }));
+            if let Some((at, Row::Work(work))) = after.map(|at| (at, &mut self.shown[at])) {
+                work.live = true;
+                self.live = Some((at, work.until.take()));
+            }
+        }
+    }
+
+    /// Reads the items not read yet into closed rows and the stretch under way. `shown` holds
+    /// the closed rows alone.
+    fn read(&mut self, screen: &Screen, root: &str) {
+        for (at, item) in screen.items.iter().enumerate().skip(self.next) {
+            // A helper's own lines are its call's business: its call says what it is on.
+            if item.parent.is_some() {
                 continue;
             }
+            if let Some((next, on)) = step(item, root) {
+                bundle(&mut self.steps, next, on, at);
+                continue;
+            }
+            if matches!(item.kind, ItemKind::Thought { .. }) {
+                continue;
+            }
+            let seq = item.seq;
+            if let ItemKind::Ask { id, source, title, reason, answer, .. } = &item.kind {
+                if source == "proposal" && !self.steps.is_empty() {
+                    self.held.push((at, Row::Ask { seq, id: id.clone(), source: source.clone(), title: title.clone(), detail: String::new(), reason: reason.clone(), answer: answer.clone() }));
+                    continue;
+                }
+            }
+            self.stretch(Some(&item.at));
+            self.steps.clear();
+            self.held.clear();
+            if let Some(row) = said(item, root, &mut self.stopped) {
+                self.shown.push(row);
+            }
+            self.closed = self.shown.len();
+            self.marks.push(Mark { next: at + 1, closed: self.closed, stopped: self.stopped });
         }
-        close(&mut rows, &mut steps, &mut held, Some(&item.at));
-        match &item.kind {
-            ItemKind::User { text, from, about, pictures } => rows.push(Row::User { seq, text: text.clone(), from: *from, about: about.clone(), pictures: pictures.clone() }),
-            ItemKind::Text { text, partial } => rows.push(Row::Text { seq, text: text.clone(), partial: *partial }),
-            ItemKind::Ask { id, source, tool, title, input, reason, answer, .. } => {
-                // An agent's ask names its tool; when it says nothing more than what the call acts
-                // on, the title is the act and the detail the thing.
-                let on = tool.as_deref().map(|tool| crate::summary(tool, input)).unwrap_or_default();
-                let (title, detail) = match tool.as_deref().map(|tool| (tool, kind(tool))) {
-                    Some((tool, what)) => {
-                        let act = match what {
-                            What::Read => "Read a file".to_string(),
-                            What::Edit => "Edit a file".to_string(),
-                            What::Write => "Write a file".to_string(),
-                            What::Run => "Run a command".to_string(),
-                            What::Web => "Open a page".to_string(),
-                            What::Helper => "Start a helper".to_string(),
-                            _ => format!("Use {}", tool_name(tool)),
-                        };
-                        let detail = if matches!(what, What::Read | What::Edit | What::Write) { short(&on, root) } else { on.clone() };
-                        // Claude's own description of a write is the file's name: nothing more than `on`.
-                        (if title.is_empty() || on.ends_with(title.as_str()) { act } else { title.clone() }, detail)
-                    }
-                    None => (title.clone(), String::new()),
-                };
-                rows.push(Row::Ask { seq, id: id.clone(), source: source.clone(), title, detail, reason: reason.clone(), answer: answer.clone() });
-            }
-            ItemKind::Limit { status, kind, resets_at } => {
-                let which = match kind.as_str() {
-                    "five_hour" => "5-hour ",
-                    "seven_day" | "seven_day_opus" | "seven_day_sonnet" => "weekly ",
-                    _ => "",
-                };
-                let text = match (status.as_str(), resets_at) {
-                    ("rejected", _) => format!("The {which}limit is reached."),
-                    _ => format!("Close to the {which}limit."),
-                };
-                rows.push(Row::Notice { seq, text, failed: status == "rejected" });
-            }
-            ItemKind::Note { text, kind } if kind == "local" => rows.push(Row::Took { seq, text: text.clone() }),
-            ItemKind::Note { text, kind } => {
-                stopped |= kind == "stopped";
-                rows.push(Row::Notice { seq, text: text.clone(), failed: kind == "error" || kind == "no_tools" });
-            }
-            ItemKind::Done { ok, stop, error, .. } => {
-                if !ok && !std::mem::take(&mut stopped) {
-                    let text = match (stop.as_str(), error) {
-                        (_, Some(error)) if !error.trim().is_empty() => error.trim().to_string(),
-                        ("error_max_turns", _) => "Stopped: it reached its limit of turns.".to_string(),
-                        _ => "Stopped before it finished.".to_string(),
+        self.next = screen.items.len();
+    }
+}
+
+/// The row of an item that is no step; `None` for one that says nothing.
+fn said(item: &Item, root: &str, stopped: &mut bool) -> Option<Row> {
+    let seq = item.seq;
+    Some(match &item.kind {
+        ItemKind::User { text, from, about, pictures } => Row::User { seq, text: text.clone(), from: *from, about: about.clone(), pictures: pictures.clone() },
+        ItemKind::Text { text, partial } => Row::Text { seq, text: text.clone(), partial: *partial },
+        ItemKind::Ask { id, source, tool, title, input, reason, answer, .. } => {
+            // An agent's ask names its tool; when it says nothing more than what the call acts
+            // on, the title is the act and the detail the thing.
+            let on = tool.as_deref().map(|tool| crate::summary(tool, input)).unwrap_or_default();
+            let (title, detail) = match tool.as_deref().map(|tool| (tool, kind(tool))) {
+                Some((tool, what)) => {
+                    let act = match what {
+                        What::Read => "Read a file".to_string(),
+                        What::Edit => "Edit a file".to_string(),
+                        What::Write => "Write a file".to_string(),
+                        What::Run => "Run a command".to_string(),
+                        What::Web => "Open a page".to_string(),
+                        What::Helper => "Start a helper".to_string(),
+                        _ => format!("Use {}", tool_name(tool)),
                     };
-                    rows.push(Row::Notice { seq, text, failed: true });
+                    let detail = if matches!(what, What::Read | What::Edit | What::Write) { short(&on, root) } else { on.clone() };
+                    // Claude's own description of a write is the file's name: nothing more than `on`.
+                    (if title.is_empty() || on.ends_with(title.as_str()) { act } else { title.clone() }, detail)
                 }
-            }
-            ItemKind::Ended { why, detail } => {
-                let text = match (why.as_str(), detail) {
-                    ("restart", _) => "Relay restarted while this chat was working. Write to carry on from here.".to_string(),
-                    // A parked chat's close says nothing: its place in the list does.
-                    ("closed", _) => String::new(),
-                    ("unloaded", _) => "Its model was unloaded. Write to load it again.".to_string(),
-                    (_, Some(detail)) => format!("The agent stopped by itself: {detail}"),
-                    _ => "The agent stopped by itself. Write to carry on from here.".to_string(),
-                };
-                if !text.is_empty() {
-                    rows.push(Row::Notice { seq, text, failed: !matches!(why.as_str(), "closed" | "unloaded") });
-                }
-            }
-            ItemKind::Thought { .. } | ItemKind::Call { .. } => {}
+                None => (title.clone(), String::new()),
+            };
+            Row::Ask { seq, id: id.clone(), source: source.clone(), title, detail, reason: reason.clone(), answer: answer.clone() }
         }
-    }
-    close(&mut rows, &mut steps, &mut held, None);
-    // The turn is at its last stretch when nothing was said after it but what waits on the person.
-    if screen.working {
-        let after = rows.iter().rposition(|row| !matches!(row, Row::Ask { answer: None, .. })).map(|at| &mut rows[at]);
-        if let Some(Row::Work(work)) = after {
-            work.live = true;
-            work.until = None;
+        ItemKind::Limit { status, kind, .. } => {
+            let which = match kind.as_str() {
+                "five_hour" => "5-hour ",
+                "seven_day" | "seven_day_opus" | "seven_day_sonnet" => "weekly ",
+                _ => "",
+            };
+            let text = match status.as_str() {
+                "rejected" => format!("The {which}limit is reached."),
+                _ => format!("Close to the {which}limit."),
+            };
+            Row::Notice { seq, text, failed: status == "rejected" }
         }
-    }
-    rows
+        ItemKind::Note { text, kind } if kind == "local" => Row::Took { seq, text: text.clone() },
+        ItemKind::Note { text, kind } => {
+            *stopped |= kind == "stopped";
+            Row::Notice { seq, text: text.clone(), failed: kind == "error" || kind == "no_tools" }
+        }
+        ItemKind::Done { ok, stop, error, .. } => {
+            if *ok || std::mem::take(stopped) {
+                return None;
+            }
+            let text = match (stop.as_str(), error) {
+                (_, Some(error)) if !error.trim().is_empty() => error.trim().to_string(),
+                ("error_max_turns", _) => "Stopped: it reached its limit of turns.".to_string(),
+                _ => "Stopped before it finished.".to_string(),
+            };
+            Row::Notice { seq, text, failed: true }
+        }
+        ItemKind::Ended { why, detail } => {
+            let text = match (why.as_str(), detail) {
+                ("restart", _) => "Relay restarted while this chat was working. Write to carry on from here.".to_string(),
+                // A parked chat's close says nothing: its place in the list does.
+                ("closed", _) => return None,
+                ("unloaded", _) => "Its model was unloaded. Write to load it again.".to_string(),
+                (_, Some(detail)) => format!("The agent stopped by itself: {detail}"),
+                _ => "The agent stopped by itself. Write to carry on from here.".to_string(),
+            };
+            Row::Notice { seq, text, failed: why != "unloaded" }
+        }
+        ItemKind::Thought { .. } | ItemKind::Call { .. } => return None,
+    })
 }
 
 /// What is happening now, for the line above the composer; `None` when no turn is under way.
 pub fn status(screen: &Screen, root: &str) -> Option<Status> {
     let doing = screen.doing()?;
-    // The turn began with the last thing said to the agent, or after the last turn's end.
-    let own: Vec<&Item> = screen.items.iter().filter(|item| item.parent.is_none()).collect();
-    let from = match own.iter().rposition(|item| matches!(item.kind, ItemKind::User { .. } | ItemKind::Done { .. } | ItemKind::Ended { .. })) {
-        Some(at) if matches!(own[at].kind, ItemKind::User { .. }) => at,
-        Some(at) => at + 1,
-        None => 0,
-    };
-    let turn = &own[from..];
-    let live = turn.iter().rev().find_map(|item| match &item.kind {
-        ItemKind::Call { name, summary, state: state @ (CallState::Writing | CallState::Running | CallState::Asking), helper, .. } => {
-            Some(call_label(name, summary, *state, helper.as_ref(), root))
+    // The turn began with the last thing said to the agent, or after the last turn's end. Walked
+    // from the end: this is asked at every frame a turn draws.
+    let (mut since, mut live, mut calls) = (None, None, 0);
+    for item in screen.items.iter().rev().filter(|item| item.parent.is_none()) {
+        match &item.kind {
+            ItemKind::Done { .. } | ItemKind::Ended { .. } => break,
+            ItemKind::Call { name, summary, state, helper, .. } => {
+                if live.is_none() && matches!(state, CallState::Writing | CallState::Running | CallState::Asking) {
+                    live = Some(call_label(name, summary, *state, helper.as_ref(), root));
+                }
+                // A model loading is no call of the agent's.
+                calls += usize::from(name != "relay.load");
+            }
+            _ => {}
         }
-        _ => None,
-    });
+        since = Some(&item.at);
+        if matches!(item.kind, ItemKind::User { .. }) {
+            break;
+        }
+    }
     let text = match (doing.asking, live, doing.what.as_str()) {
         (true, _, _) => "Waiting for you".to_string(),
         (_, Some(label), _) => label,
@@ -528,9 +706,8 @@ pub fn status(screen: &Screen, root: &str) -> Option<Status> {
     };
     Some(Status {
         text, asking: doing.asking,
-        since: turn.first().map_or(doing.since, |item| item.at.clone()),
-        // A model loading is no call of the agent's.
-        calls: turn.iter().filter(|item| matches!(&item.kind, ItemKind::Call { name, .. } if name != "relay.load")).count(),
+        since: since.cloned().unwrap_or(doing.since),
+        calls,
     })
 }
 

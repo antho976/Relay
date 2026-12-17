@@ -159,6 +159,8 @@ pub struct Unlocked<'a> {
     thread: Option<Id>,
     events: Vec<Event>,
     deferred: Vec<Box<dyn FnOnce(Arc<Engine>) + Send + 'static>>,
+    /// The caller sends the answer as text: see [`Answer`].
+    as_text: bool,
 }
 
 /// A staged op's read/external phase, already run, waiting for its transaction: what
@@ -205,6 +207,7 @@ impl Unlocked<'_> {
             thread: self.thread,
             events: Vec::new(),
             deferred: Vec::new(),
+            as_text: false,
         };
         let staged = prepare(&mut stage, payload)?;
         Ok(Some(Prepared { op: entry.name, staged, events: stage.events, deferred: stage.deferred }))
@@ -465,6 +468,7 @@ impl<'a> Ctx<'a> {
                     thread: self.thread,
                     events: Vec::new(),
                     deferred: Vec::new(),
+                    as_text: false,
                 };
                 let out = prepare(&mut stage, &payload)?;
                 let Unlocked {
@@ -525,7 +529,63 @@ struct Handler {
     call: HandlerFn,
 }
 
-type UnlockedFn = Arc<dyn Fn(&mut Unlocked, &Value) -> Result<Value, BusError> + Send + Sync>;
+type UnlockedFn = Arc<dyn Fn(&mut Unlocked, &Value) -> Result<Answer, BusError> + Send + Sync>;
+
+/// What a query answered: JSON values for a caller in this process, or the text a socket sends,
+/// written straight from the typed result. A page of a chat is a megabyte; as values it was
+/// some hundred thousand allocations, made to be written out again and dropped.
+enum Answer {
+    Tree(Value),
+    Text(String),
+}
+
+impl Answer {
+    fn of<T: serde::Serialize>(ctx: &Unlocked, op: &str, result: T) -> Result<Answer, BusError> {
+        let made = if ctx.as_text { serde_json::to_string(&result).map(Answer::Text) } else { serde_json::to_value(result).map(Answer::Tree) };
+        made.map_err(|e| BusError::internal(format!("serializing {op} result: {e}")))
+    }
+}
+
+/// An event as whoever listens gets it: one copy for all of them, and one line for every socket
+/// that sends it, written when the first one does. Some ten watchers listen for as long as the
+/// engine runs, and each took a copy of its own of every piece of every reply.
+///
+/// It reads as the [`Event`] it is. Its name is here by itself, since that is all most
+/// watchers look at: one that began as a line ([`Engine::emit_line`]) is not read for it.
+pub struct Sent {
+    pub ev: String,
+    event: std::sync::OnceLock<Event>,
+    line: std::sync::OnceLock<String>,
+}
+
+impl Sent {
+    /// The event as a line of the socket.
+    pub fn line(&self) -> &str {
+        self.line.get_or_init(|| serde_json::to_string(&**self).unwrap_or_default())
+    }
+}
+
+impl From<Event> for Sent {
+    fn from(event: Event) -> Self {
+        Sent { ev: event.ev.clone(), event: event.into(), line: Default::default() }
+    }
+}
+
+impl std::fmt::Debug for Sent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&**self, f)
+    }
+}
+
+impl std::ops::Deref for Sent {
+    type Target = Event;
+    fn deref(&self) -> &Event {
+        self.event.get_or_init(|| {
+            let line = self.line.get().map_or("", String::as_str);
+            serde_json::from_str(line).unwrap_or_else(|_| Event::new(self.ev.clone(), String::new(), Actor::System, Value::Null))
+        })
+    }
+}
 
 type PrepareFn =
     Arc<dyn Fn(&mut Unlocked, &Value) -> Result<Box<dyn Any + Send>, BusError> + Send + Sync>;
@@ -540,7 +600,7 @@ pub struct Engine {
     unlocked: HashMap<&'static str, UnlockedFn>,
     /// The read/external phase of a staged mutation, run before the transaction opens (D149).
     prepares: HashMap<&'static str, PrepareFn>,
-    events_tx: broadcast::Sender<Event>,
+    events_tx: broadcast::Sender<Arc<Sent>>,
     started: Instant,
     quit: Notify,
     quitting: AtomicBool,
@@ -731,8 +791,7 @@ impl Engine {
             let p: O::Payload =
                 serde::Deserialize::deserialize(v).map_err(|e| BusError::schema(O::NAME, e))?;
             let r = f(ctx, p)?;
-            serde_json::to_value(r)
-                .map_err(|e| BusError::internal(format!("serializing {} result: {e}", O::NAME)))
+            Answer::of(ctx, O::NAME, r)
         });
         self.unlocked.insert(O::NAME, call);
     }
@@ -759,7 +818,26 @@ impl Engine {
         let call: UnlockedFn = Arc::new(move |ctx: &mut Unlocked, v: &Value| {
             let p: O::Payload =
                 serde::Deserialize::deserialize(v).map_err(|e| BusError::schema(O::NAME, e))?;
-            f(ctx, p)
+            f(ctx, p).map(Answer::Tree)
+        });
+        self.unlocked.insert(O::NAME, call);
+    }
+
+    /// [`Engine::register_unlocked`] for a query whose result is mostly JSON text already, as it
+    /// is stored: `f` writes the whole result as text, which goes out as it is. `f` must write
+    /// exactly what an `O::Result` would be; the handler keeps a test that says so.
+    pub fn register_unlocked_text<O: Op>(
+        &mut self,
+        f: impl Fn(&mut Unlocked, O::Payload) -> Result<String, BusError> + Send + Sync + 'static,
+    ) {
+        debug_assert!(matches!(O::META.kind, OpKind::Query), "{} mutates; it cannot run outside the transaction", O::NAME);
+        let call: UnlockedFn = Arc::new(move |ctx: &mut Unlocked, v: &Value| {
+            let p: O::Payload = serde::Deserialize::deserialize(v).map_err(|e| BusError::schema(O::NAME, e))?;
+            let text = f(ctx, p)?;
+            if ctx.as_text {
+                return Ok(Answer::Text(text));
+            }
+            serde_json::from_str(&text).map(Answer::Tree).map_err(|e| BusError::internal(format!("reading {} result: {e}", O::NAME)))
         });
         self.unlocked.insert(O::NAME, call);
     }
@@ -827,13 +905,19 @@ impl Engine {
     pub fn uptime_s(&self) -> u64 {
         self.started.elapsed().as_secs()
     }
-    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Sent>> {
         self.events_tx.subscribe()
     }
     /// Emit a system-originated event (reconcile, watchers). Never fails.
     pub fn emit_system(&self, ev: &str, payload: Value) {
         let e = Event::new(ev, crate::time::now(), Actor::System, payload);
-        let _ = self.events_tx.send(e);
+        let _ = self.events_tx.send(Arc::new(e.into()));
+    }
+    /// [`Engine::emit_system`] for a payload that is JSON text already, as `at` is the moment it
+    /// is of: it goes out on every socket as it is, with no tree of values made of it.
+    pub(crate) fn emit_line(&self, ev: &str, at: &str, payload: &str) {
+        let line = format!(r#"{{"v":{ENVELOPE_V},"ev":"{ev}","ts":"{at}","actor":"system","payload":{payload}}}"#);
+        let _ = self.events_tx.send(Arc::new(Sent { ev: ev.to_string(), event: Default::default(), line: line.into() }));
     }
     pub fn request_quit(&self) {
         self.quitting.store(true, Ordering::SeqCst);
@@ -1089,7 +1173,7 @@ impl Engine {
         for (ev, payload) in events {
             let mut e = Event::new(ev, now.clone(), Actor::System, payload);
             e.project_id = project_id;
-            let _ = self.events_tx.send(e);
+            let _ = self.events_tx.send(Arc::new(e.into()));
         }
         drop(conn);
         Ok(out)
@@ -1128,30 +1212,45 @@ impl Engine {
 
     /// The pipeline. Synchronous; holds the store lock for the handler's duration.
     pub fn dispatch(&self, req: Request, door: Door) -> Response {
-        self.dispatch_with_watch_state(req, door, None, None)
+        self.dispatch_with_watch_state(req, door, None, None, None)
     }
 
     /// [`Engine::dispatch`] for a request from thread `thread`'s agent: the socket door knows it
     /// by the process that connected (`peer::Peer::Thread`), and the handler finds it in
     /// [`Ctx::thread`]. Nothing a request carries can claim a thread.
     pub fn dispatch_from_thread(&self, req: Request, door: Door, thread: Id) -> Response {
-        self.dispatch_with_watch_state(req, door, None, Some(thread))
+        self.dispatch_with_watch_state(req, door, None, Some(thread), None)
     }
 
     /// [`Engine::dispatch`] or [`Engine::dispatch_from_thread`], by who sent it: the socket door
     /// passes every request from a connection through this, so no path it takes drops the
     /// thread a handler's checks depend on.
     pub fn dispatch_as(&self, req: Request, door: Door, thread: Option<Id>) -> Response {
-        self.dispatch_with_watch_state(req, door, None, thread)
+        self.dispatch_with_watch_state(req, door, None, thread, None)
+    }
+
+    /// [`Engine::dispatch_as`] for the socket door, with the line to send. A query's result is
+    /// in the line alone, not in the response: it never was a tree of values.
+    pub fn dispatch_line(&self, req: Request, thread: Option<Id>) -> (Response, String) {
+        let mut text = None;
+        let response = self.dispatch_with_watch_state(req, Door::Socket, None, thread, Some(&mut text));
+        let mut line = serde_json::to_string(&response).unwrap_or_default();
+        if let Some(text) = text {
+            // Where the result stands in an answer: after `ok`, before the sideband.
+            const OK: &str = "\"ok\":true";
+            let at = line.find(OK).map_or(line.len() - 1, |at| at + OK.len());
+            line.insert_str(at, &[",\"result\":", text.as_str()].concat());
+        }
+        (response, line)
     }
 
     pub(crate) fn dispatch_socket_watch(&self, req: Request, already_watching: bool, thread: Option<Id>) -> Response {
-        self.dispatch_with_watch_state(req, Door::Socket, Some(already_watching), thread)
+        self.dispatch_with_watch_state(req, Door::Socket, Some(already_watching), thread, None)
     }
 
-    fn dispatch_with_watch_state(&self, req: Request, door: Door, watching: Option<bool>, thread: Option<Id>) -> Response {
+    fn dispatch_with_watch_state(&self, req: Request, door: Door, watching: Option<bool>, thread: Option<Id>, text: Option<&mut Option<String>>) -> Response {
         let id = req.id;
-        let mut response = match self.dispatch_inner(&req, door, watching, thread) {
+        let mut response = match self.dispatch_inner(&req, door, watching, thread, text) {
             Ok(resp) => resp,
             Err(e) => Response::err(id, e),
         };
@@ -1194,7 +1293,7 @@ impl Engine {
         })
     }
 
-    fn dispatch_inner(&self, req: &Request, door: Door, watching: Option<bool>, thread: Option<Id>) -> Result<Response, BusError> {
+    fn dispatch_inner(&self, req: &Request, door: Door, watching: Option<bool>, thread: Option<Id>, text: Option<&mut Option<String>>) -> Result<Response, BusError> {
         // envelope
         if req.v != ENVELOPE_V {
             return Err(BusError::envelope(format!(
@@ -1296,7 +1395,7 @@ impl Engine {
         // Slow reads run with nothing locked (D149). Queries are never audited, so there is no
         // row to append and no transaction to keep open across an `adb`, `gh` or `gix` call.
         if let Some(h) = self.unlocked.get(entry.name).cloned() {
-            return self.dispatch_unlocked(req, entry, session_id, thread, h);
+            return self.dispatch_unlocked(req, entry, session_id, thread, h, text);
         }
         // Implementation availability is deliberately checked after authorization: an
         // unfinished surface must not become a side door around role/scope policy.
@@ -1323,6 +1422,7 @@ impl Engine {
                     thread,
                     events: Vec::new(),
                     deferred: Vec::new(),
+                    as_text: false,
                 };
                 let out = prepare(&mut stage, &req.payload);
                 let Unlocked {
@@ -1471,7 +1571,7 @@ impl Engine {
         after_commit: Vec<Box<dyn FnOnce(Arc<Engine>) + Send + 'static>>,
     ) {
         for ev in events {
-            let _ = self.events_tx.send(ev);
+            let _ = self.events_tx.send(Arc::new(ev.into()));
         }
         drop(conn);
         span.finish();
@@ -1554,6 +1654,7 @@ impl Engine {
         session_id: Option<Id>,
         thread: Option<Id>,
         h: UnlockedFn,
+        text: Option<&mut Option<String>>,
     ) -> Result<Response, BusError> {
         let mut ctx = Unlocked {
             engine: self,
@@ -1567,6 +1668,7 @@ impl Engine {
             thread,
             events: Vec::new(),
             deferred: Vec::new(),
+            as_text: text.is_some(),
         };
         let outcome = h(&mut ctx, &req.payload);
         let Unlocked {
@@ -1575,10 +1677,17 @@ impl Engine {
         // A failed query publishes nothing, the same way a rolled-back handler does.
         let result = outcome?;
         for ev in events {
-            let _ = self.events_tx.send(ev);
+            let _ = self.events_tx.send(Arc::new(ev.into()));
         }
         self.run_deferred(deferred);
-        Ok(Response::ok(req.id, result))
+        Ok(match (result, text) {
+            (Answer::Tree(value), _) => Response::ok(req.id, value),
+            (Answer::Text(result), Some(text)) => {
+                *text = Some(result);
+                Response { result: None, ..Response::ok(req.id, Value::Null) }
+            }
+            (Answer::Text(_), None) => return Err(BusError::internal(format!("{} was answered as text to a caller that takes values", req.op))),
+        })
     }
 
     /// Whether this request is certain to be answered from memory alone, so a door can run it

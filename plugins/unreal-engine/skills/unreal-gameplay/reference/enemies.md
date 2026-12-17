@@ -167,15 +167,15 @@ Take two: the saved blow (once per checkpoint, 1.5 s) and the turns. Every trick
 - Anything he can't reach must not be a safe place to shoot from: he leaves the line of sight and waits. Ubisoft made this a group behaviour with its own lines. [practice]
 
 ## 10. What the engine's agent tools can do here
-All experimental; nobody here has tried those below. [source]
+All through `ue_toolset`, all marked experimental. A whole walking guard as one call: `ai-setup.md` 0.
 
 | Step | Tool | Limit |
 |---|---|---|
-| Make a Behavior Tree | `AIModuleToolset`: `CreateBehaviorTree`, `CreateBlackboardData`, `AddBlackboardKey`, `AddRootComposite`, `AddComposite`, `AddTask`, `AddDecorator`, `AddService`, `SetNodeBlackboardKey` | Your own tasks are still C++ |
-| Make an EQS query | same plugin: `CreateEnvironmentQuery`, `AddOption`, `AddTest`, `SetTestEnabled` | |
-| Change a StateTree | `StateTreeToolset`: `add_sub_tree`, `add_child_state`, `add_task`, `add_enter_condition`, `set_node_instance_data`, `compile` | Asset, transitions and bindings are missing here, but plain Python has them: `statetree.md` 6 |
-| Press a key | `InputToolset`: `ApplyInput`, `IsInputApplied` | One call at a time per key. For proof, not for fighting |
-| Set up a fight | `CheatsToolset`: `ListCheats`, `CallCheat` | Only what your `UCheatManager` offers. Write `SpawnFoe`, `SetHealth`, `SetRounds`, `God` |
-| Look back at a fight | `RewindDebuggerToolset`: `OpenTraceFile`, `ListObjects`, `GetObjectProperties`, `SetScrubTime`; `ListVisualLogEntries` | Needs a recorded trace. No tool to start one was found |
+| Make a Behavior Tree [tested] | `BehaviorTreeToolset`: `CreateBehaviorTree`, `CreateBlackboardData`, `AddBlackboardKey`, `AddRootComposite`, `AddComposite`, `AddTask`, `AddDecorator`, `AddService`, `SetNodeBlackboardKey` | Your own tasks are still C++ |
+| Make an EQS query [source] | `EnvironmentQueryToolset`: `CreateEnvironmentQuery`, `AddOption`, `AddTest`, `SetTestEnabled` | |
+| Change a StateTree [tested] | `StateTreeToolset`: `add_sub_tree`, `add_child_state`, `add_task`, `add_enter_condition`, `set_node_instance_data`, `compile` | Asset, transitions and bindings are missing here, but plain Python has them: `statetree.md` 6 |
+| Press a key [tested] | `ue_play` with `input` and `expect` | For proof, not for fighting |
+| Set up a fight [source] | `CheatsToolset`: `ListCheats`, `CallCheat` | Only what your `UCheatManager` offers. Write `SpawnFoe`, `SetHealth`, `SetRounds`, `God` |
+| Look back at a fight [source] | `RewindDebuggerToolset`: `OpenTraceFile`, `ListObjects`, `GetObjectProperties`, `SetScrubTime`; `ListVisualLogEntries` | Needs a recorded trace. No tool to start one was found |
 
 How to build each of them step by step: `behavior-tree.md` 7, `statetree.md` 6. Epic's templates (`Variant_Combat`, `Variant_Shooter`) have working C++ conditions and tasks to copy: there an enemy in danger reacts after 0.35 to 0.75 s.

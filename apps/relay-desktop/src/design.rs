@@ -29,8 +29,9 @@ use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::design::{Node, NodeKind, Styles, draft};
 use relay_bus::ops::chat::ChatView;
+use relay_bus::ops::design::GetOut;
 use relay_client::design::geom::step_zoom;
-use relay_client::design::layout::{Placed, place};
+use relay_client::design::layout::{Placed, place, place_again};
 use relay_client::design::names::{display_name, node_caption};
 use relay_client::design::{Camera, Rect, Scene, color, hit, shapes};
 use serde_json::{Value, json};
@@ -54,11 +55,45 @@ fn board<'a>(scene: &'a Scene, page: &str, layer: &'a str) -> &'a str {
     scene.ancestors(layer).into_iter().rev().find(|id| *id != page).unwrap_or(layer)
 }
 
-/// The colours and styles a read answers. Either is left out when the design has none, and one
-/// missing must not cost the other: every `$name` would then draw as its kind's default.
-fn styles_of(got: &Value) -> Styles {
-    let named: serde_json::Map<String, Value> = ["colors", "styles"].into_iter().filter(|key| got[*key].is_object()).map(|key| (key.to_string(), got[key].clone())).collect();
-    serde_json::from_value(Value::Object(named)).unwrap_or_default()
+/// A page of a design as the engine answers it, read off the window's thread.
+struct Opened {
+    got: GetOut,
+    /// The design's pages and the parts it keeps; `None` when only what changed on the page was
+    /// read, which leaves both as they were.
+    whole: Option<Vec<(String, String)>>,
+    page: String,
+    scene: Scene,
+    pictures: HashMap<String, Option<Read>>,
+}
+
+impl Opened {
+    /// `had` are the pictures held already; the others `nodes` show are read here.
+    fn new(mut got: GetOut, whole: Option<Vec<(String, String)>>, page: String, scene: Scene, shows: Vec<String>, had: &HashSet<String>) -> Opened {
+        let assets = PathBuf::from(std::mem::take(&mut got.assets_dir));
+        let pictures = shows.into_iter().filter(|src| !had.contains(src)).map(|src| { let read = picture(&assets.join(&src)); (src, read) }).collect();
+        Opened { got, whole, page, scene, pictures }
+    }
+}
+
+/// Reads what changed on the page held since `rev`, as `scene` holds it. `None` when that does
+/// not say it all (a page changed, something moved to another, the last change is too long ago,
+/// the layer just drawn is elsewhere): the page is then read whole.
+fn since(link: &Link, id: i64, page: &str, rev: i64, mut scene: Scene, drew: Option<&str>, had: &HashSet<String>) -> Option<Opened> {
+    let mut got: GetOut = link.read("design.get", json!({"design_id": id, "page": page, "since_rev": rev, "parts": true})).ok()?;
+    if !got.left.is_empty() || got.nodes.iter().any(|node| node.kind == NodeKind::Page) {
+        return None;
+    }
+    let (nodes, places) = (std::mem::take(&mut got.nodes), got.indexes.take()?);
+    if nodes.len() != places.len() {
+        return None;
+    }
+    let shows = nodes.iter().filter_map(|node| node.src.clone()).collect();
+    scene.patch(nodes.into_iter().zip(places).collect(), got.removed.as_deref().unwrap_or_default()).ok()?;
+    scene.set_styles(Styles { colors: std::mem::take(&mut got.colors), styles: std::mem::take(&mut got.styles) });
+    if drew.is_some_and(|layer| scene.node(layer).is_none()) {
+        return None;
+    }
+    Some(Opened::new(got, None, page.to_string(), scene, shows, had))
 }
 
 /// Where an artboard's name is written, on the page: over its top left corner, unless it is
@@ -101,9 +136,14 @@ struct Shown {
     /// Its pages: each one's id and name.
     pages: Vec<(String, String)>,
     page: String,
+    /// The design's rev the page was read at.
+    rev: i64,
     scene: Rc<Scene>,
     /// Where each node stands, worked out when the page is first drawn.
     placed: Option<Rc<Placed>>,
+    /// The page it was before the last change read, and where its nodes stood: what a change
+    /// did not touch stands there still.
+    was: Option<(Rc<Scene>, Rc<Placed>)>,
     selected: Option<String>,
     pictures: Rc<HashMap<String, Picture>>,
     /// The parts the design keeps, each name with its markup: a drawing may place them.
@@ -244,7 +284,10 @@ impl Design {
         let wanted = open.or(self.goes.take().map(|id| (id, None))).or_else(|| self.shown.as_ref().filter(|shown| shown.id != UNMADE).map(|shown| (shown.id, Some(shown.page.clone()))));
         let drew = self.drew.take();
         let drawn = drew.clone();
-        let had: Vec<String> = self.shown.as_ref().map(|shown| shown.pictures.keys().cloned().collect()).unwrap_or_default();
+        let had: HashSet<String> = self.shown.as_ref().map(|shown| shown.pictures.keys().cloned().collect()).unwrap_or_default();
+        // The page on the canvas, when it is the one to read again: only what changed on it is.
+        let held = self.shown.as_ref().filter(|shown| shown.id != UNMADE && wanted.as_ref().is_some_and(|(id, page)| *id == shown.id && page.as_ref().is_none_or(|page| *page == shown.page)))
+            .map(|shown| (shown.page.clone(), shown.rev, (*shown.scene).clone()));
         cx.spawn(async move |this, cx| {
             let read = cx.background_executor().spawn(async move {
                 let list = link.call("design.list", json!({"project_id": project}))?;
@@ -253,8 +296,10 @@ impl Design {
                 let Some((id, page)) = wanted.filter(|(id, _)| rows.iter().any(|row| row["id"].as_i64() == Some(*id))) else {
                     return Ok((rows, None));
                 };
-                let mut listed = link.call("design.get", json!({"design_id": id, "pages_only": true, "parts": true}))?;
-                let parts: BTreeMap<String, String> = serde_json::from_value(listed["parts"].take()).unwrap_or_default();
+                if let Some((page, rev, scene)) = held && let Some(opened) = timed("read what changed", || since(&link, id, &page, rev, scene, drawn.as_deref(), &had)) {
+                    return Ok((rows, Some(opened)));
+                }
+                let listed = link.call("design.get", json!({"design_id": id, "pages_only": true}))?;
                 let pages: Vec<(String, String)> = listed["nodes"].as_array().into_iter().flatten().enumerate()
                     .filter_map(|(at, page)| Some((page["id"].as_str()?.to_string(), page["name"].as_str().map_or_else(|| format!("Page {}", at + 1), str::to_string)))).collect();
                 // What the agent just drew says which page, unless a page was asked for.
@@ -266,14 +311,12 @@ impl Design {
                 let Some(page) = drawn_on.or(page).filter(|page| pages.iter().any(|(id, _)| id == page)).or_else(|| pages.first().map(|(id, _)| id.clone())) else {
                     return Ok((rows, None));
                 };
-                let mut got = link.call("design.get", json!({"design_id": id, "page": page}))?;
-                let nodes: Vec<Node> = serde_json::from_value(got["nodes"].take()).unwrap_or_default();
-                let styles = styles_of(&got);
-                let assets = PathBuf::from(got["assets_dir"].as_str().unwrap_or_default());
+                let mut got: GetOut = link.read("design.get", json!({"design_id": id, "page": page, "parts": true}))?;
+                let nodes = std::mem::take(&mut got.nodes);
                 // The pictures it shows, read here, off the window's thread.
-                let pictures: HashMap<String, Option<Read>> = nodes.iter().filter_map(|node| node.src.clone())
-                    .filter(|src| !had.contains(src)).map(|src| { let read = picture(&assets.join(&src)); (src, read) }).collect();
-                Ok((rows, Some((got, pages, page, Scene::new(nodes).with_styles(styles), pictures, parts))))
+                let shows = nodes.iter().filter_map(|node| node.src.clone()).collect();
+                let styles = Styles { colors: std::mem::take(&mut got.colors), styles: std::mem::take(&mut got.styles) };
+                Ok((rows, Some(Opened::new(got, Some(pages), page, Scene::new(nodes).with_styles(styles), shows, &had))))
             }).await;
             this.update(cx, |design, cx| {
                 design.reading = false;
@@ -288,8 +331,8 @@ impl Design {
                         design.error = None;
                         design.list = rows;
                         match opened {
-                            Some((got, pages, page, scene, read, parts)) => {
-                                let id = got["design"]["id"].as_i64().unwrap_or(0);
+                            Some(Opened { got, whole, page, scene, pictures: read }) => {
+                                let id = got.design.id;
                                 let before = design.shown.take().filter(|shown| shown.id == id && shown.page == page);
                                 // A page shown for the first time opens on its first artboard.
                                 let asked = design.fit.take();
@@ -309,12 +352,16 @@ impl Design {
                                     }
                                 }
                                 pictures.extend(read.into_iter().map(|(src, read)| (src, read.map_or(Picture::Missing, |(image, size)| Picture::Ready(image, size)))));
-                                let used: HashSet<String> = scene.to_nodes().into_iter().filter_map(|node| node.src).collect();
-                                pictures.retain(|src, _| used.contains(src));
+                                if !pictures.is_empty() {
+                                    let used: HashSet<&str> = scene.iter().filter_map(|node| node.src.as_deref()).collect();
+                                    pictures.retain(|src, _| used.contains(src.as_str()));
+                                }
+                                let was = before.as_ref().filter(|_| whole.is_none()).and_then(|shown| Some((shown.scene.clone(), shown.placed.clone()?)));
+                                let kept = before.as_ref().map(|shown| shown.pages.clone()).unwrap_or_default();
                                 let selected = before.and_then(|shown| shown.selected).filter(|id| scene.node(id).is_some());
                                 design.shown = Some(Shown {
-                                    id, title: got["design"]["title"].as_str().unwrap_or_default().to_string(), pages, page, scene: Rc::new(scene), placed: None, selected,
-                                    pictures: Rc::new(pictures), parts,
+                                    id, title: got.design.title, pages: whole.unwrap_or(kept), page, rev: got.design.rev, scene: Rc::new(scene), placed: None, was, selected,
+                                    pictures: Rc::new(pictures), parts: got.parts,
                                 });
                                 design.picking = false;
                             }
@@ -376,7 +423,7 @@ impl Design {
                 let page: Vec<Node> = serde_json::from_value(json!([{"id": "page-1", "kind": "page"}])).unwrap_or_default();
                 self.shown = Some(Shown {
                     id: UNMADE, title: "New design".to_string(), pages: vec![("page-1".to_string(), "Page 1".to_string())], page: "page-1".to_string(),
-                    scene: Rc::new(Scene::new(page)), placed: None, selected: None, pictures: Rc::new(HashMap::new()), parts: BTreeMap::new(),
+                    rev: 0, scene: Rc::new(Scene::new(page)), placed: None, was: None, selected: None, pictures: Rc::new(HashMap::new()), parts: BTreeMap::new(),
                 });
                 self.picking = false;
                 self.draft = None;
@@ -557,9 +604,18 @@ impl Render for Design {
         }).0.clone();
         let Some(shown) = self.shown.as_mut() else { return div().into_any_element() };
         // What the agent is drawing stands in the page's place while it does.
+        // Only the artboards a change or the drawing touches are laid out again.
+        if shown.placed.is_none() {
+            let placed = timed("place", || match shown.was.take() {
+                Some((scene, placed)) => place_again(&shown.scene, &shown.page, &*fonts, &scene, &placed),
+                None => place(&shown.scene, &shown.page, &*fonts),
+            });
+            shown.placed = Some(Rc::new(placed));
+        }
+        let page_placed = shown.placed.clone().expect("placed above");
         let (scene, placed) = match &mut self.draft {
-            Some(drawn) => (drawn.scene.clone(), drawn.placed.get_or_insert_with(|| Rc::new(timed("draft place", || place(&drawn.scene, &shown.page, &*fonts)))).clone()),
-            None => (shown.scene.clone(), shown.placed.get_or_insert_with(|| Rc::new(place(&shown.scene, &shown.page, &*fonts))).clone()),
+            Some(drawn) => (drawn.scene.clone(), drawn.placed.get_or_insert_with(|| Rc::new(timed("draft place", || place_again(&drawn.scene, &shown.page, &*fonts, &shown.scene, &page_placed)))).clone()),
+            None => (shown.scene.clone(), page_placed),
         };
         let camera = self.camera.get();
         let boards = scene.children(&shown.page).iter().filter(|id| scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame)).count();
@@ -745,11 +801,16 @@ mod tests {
 
     #[test]
     fn a_designs_colours_are_read_when_it_names_no_styles() {
-        let styles = styles_of(&json!({"colors": {"ink": "#141414"}}));
-        assert_eq!(styles.colors.get("ink").map(String::as_str), Some("#141414"));
-        let styles = styles_of(&json!({"styles": {"card": {"fill": "#FFFFFF"}}}));
-        assert!(styles.styles.contains_key("card") && styles.colors.is_empty());
-        assert_eq!(styles_of(&json!({})), Styles::default());
+        let got = |more: Value| -> GetOut {
+            let mut answer = json!({"design": {"id": 1, "project_id": 1, "session": null, "title": "One", "rev": 2, "pages": 1, "nodes": 1, "created_by": "user", "updated_by": "user",
+                "created_at": "", "updated_at": "", "deleted_at": null}, "nodes": [], "assets_dir": ""});
+            answer.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            serde_json::from_value(answer).unwrap()
+        };
+        assert_eq!(got(json!({"colors": {"ink": "#141414"}})).colors.get("ink").map(String::as_str), Some("#141414"));
+        let styled = got(json!({"styles": {"card": {"fill": "#FFFFFF"}}}));
+        assert!(styled.styles.contains_key("card") && styled.colors.is_empty());
+        assert!(got(json!({})).styles.is_empty());
     }
 
     #[test]

@@ -82,8 +82,9 @@ impl Monitor {
     }
 
     /// The chat's turn began or ended: what it took is read again with the next reading.
-    pub fn changed(&mut self) {
+    pub fn changed(&mut self, cx: &mut Context<Self>) {
         self.stale = true;
+        cx.notify();
     }
 
     /// What the machine holds, each time; the plan's usage and what the chat took only when

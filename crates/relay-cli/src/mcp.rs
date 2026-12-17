@@ -259,9 +259,14 @@ pub(crate) fn tool_result(mut value: Value, is_error: bool) -> Value {
     if let Some(dir) = cleanup.as_ref().and_then(Value::as_str).filter(|dir| relay_scratch(Path::new(dir))) {
         let _ = std::fs::remove_dir_all(dir);
     }
-    let text = serde_json::to_string(&value).unwrap_or_default();
+    // `_text` is a whole answer that reads better as it is than inside JSON.
+    let plain = value["_text"].as_str().map(str::to_string);
+    let text = plain.clone().unwrap_or_else(|| serde_json::to_string(&value).unwrap_or_default());
     content.insert(0, json!({"type":"text","text":text}));
     let mut result = json!({"content":content,"isError":is_error});
+    if plain.is_some() {
+        return result;
+    }
     if !is_error {
         result["structuredContent"] = value;
     }

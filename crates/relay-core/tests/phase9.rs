@@ -150,7 +150,7 @@ async fn resource_watch_samples_while_on_and_stops_when_off() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let sample = loop {
         match timeout_at(deadline, events.recv()).await.expect("no resource.sample while watching") {
-            Ok(event) if event.ev == "resource.sample" => break event.payload,
+            Ok(event) if event.ev == "resource.sample" => break event.payload.clone(),
             Ok(_) | Err(RecvError::Lagged(_)) => {}
             Err(RecvError::Closed) => panic!("event bus closed"),
         }

@@ -1,34 +1,23 @@
 ---
 name: unreal-blueprints
-description: Blueprints in Unreal Engine 5 - the C++/Blueprint split and exposing C++, Blueprint types, Data Assets, Data Tables and Curve Tables, creating and editing Blueprint assets, reading and writing their graphs as text with the engine's own agent tools (5.9) or Python, Blueprint performance. Use for any Blueprint .uasset, data asset or data table, or deciding what goes in C++ versus Blueprint.
+description: Unreal Blueprints - what goes in C++ and what in Blueprint, Data Assets, Data and Curve Tables, creating Blueprints and reading and writing their graphs as text. Load for any Blueprint .uasset, data asset or data table.
 ---
 
 # Blueprints
 
-Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion. The graph tools below are experimental and **we haven't tried them yet**: read their result back every time.
+Checked against the 5.9 source. Tags: [source] read in the engine source, [tested] seen in our test project, [practice] common practice, [judgement] our opinion. The graph tools are marked experimental; the recipe in the reference was built and played here.
 
 Since 5.9 an agent can read and write Blueprint graphs as text, in the editor, with the engine's own toolsets. Nobody has to wire nodes by hand. Still put the logic into C++: you can diff it, test it and search it.
 
-- `reference/editing-blueprints.md`: graph text with an example, tool names, Python recipes for Blueprints, components, data assets and tables. Read it before you touch a `.uasset`.
+- `reference/editing-blueprints.md`: a whole door as one call, the graph language in a table, Python for Blueprints, data assets and tables. Read it before you touch a `.uasset`.
 
-First: `unreal-fundamentals` (paths, CDO), `unreal-cpp` (specifiers). Widgets: `unreal-ui`. Animation Blueprints: `unreal-animation`. Materials: `unreal-materials-vfx`. Turning the tools on: `unreal-pipeline` `reference/engine-tools.md`.
+First: `unreal-fundamentals` (paths, CDO), `unreal-cpp` (specifiers). Widgets: `unreal-ui`. Animation Blueprints: `unreal-animation`. Materials: `unreal-materials-vfx`. How to call toolsets: `unreal-pipeline` `reference/engine-tools.md`.
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_blueprint_info,mcp__unreal__ue_python,mcp__unreal__ue_call,mcp__unreal__ue_property,mcp__unreal__ue_asset_refs,mcp__unreal__ue_data_table,mcp__unreal__ue_play,mcp__unreal__ue_log`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_blueprint_info` | read a Blueprint's variables, functions and graphs; `compile: true` checks it |
-| `ue_python` | run Python in the editor: create, change and save assets |
-| `ue_call` | call one function of an object |
-| `ue_property` | read or set one property of an object |
-| `ue_asset_refs` | what uses an asset, and what it uses |
-| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_log` | the editor's or game's log, filtered |
-
-For writing graphs the engine has agent tools of its own (the Blueprint toolset), in a running editor: `unreal-pipeline`, `reference/engine-tools.md`.
+Load them with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_play,mcp__unreal__ue_assets,mcp__unreal__ue_python`.
+`ue_toolset`: Epic's 2,348 editor tools; `ue_play`: play with keys, clicks and checks; `ue_assets blueprint`: read many Blueprints; `ue_assets refs`: who uses it; `ue_assets export/import`: tables to CSV and back; `ue_python`: Python in the editor.
+`ue_toolset` writes graphs as text: `reference/editing-blueprints.md` first.
 
 ## C++ or Blueprint
 
@@ -89,7 +78,7 @@ Renamed or removed members break the graphs that use them, and nobody notices un
 | Actor, component or object class | `BlueprintToolset.Create`, Python `BlueprintFactory` | |
 | Function Library, Interface | `BlueprintToolset.Create` with `BlueprintFunctionLibrary` or `Interface` | Prefer C++ for both |
 | Macro Library | `BlueprintToolset.CreateMacroLibrary` | Prefer functions |
-| Widget Blueprint | Python `WidgetBlueprintFactory` | Parent is a C++ `UUserWidget` with `BindWidget`, see `unreal-ui` |
+| Widget Blueprint | `WidgetBlueprintEditorSubsystem.CreateWidgetBlueprint` | Parent is a C++ `UUserWidget` with `BindWidget`, see `unreal-ui` |
 | Animation Blueprint | Python `AnimBlueprintFactory` with `target_skeleton` | Graph with `AnimBlueprintDslToolset`, see `unreal-animation` |
 | Level Blueprint | Exists in every map | Text tools work while the map is open. One-off scripting only |
 
@@ -97,13 +86,13 @@ Renamed or removed members break the graphs that use them, and nobody notices un
 
 | Job | Tool |
 |---|---|
-| Understand a Blueprint | `ue_blueprint_info`, or `BlueprintDslToolset.Read` for the graph |
+| Understand a Blueprint | `ue_assets blueprint`, or `BlueprintDslToolset.Read` for the graph |
 | Write or change a graph | `BlueprintDslToolset.Write`, `Edit` |
 | Functions, variables, dispatchers, interfaces, timelines, parent class | `BlueprintToolset` |
 | Defaults of the class | Python on the CDO, or `ObjectToolset.SetProperties` |
 | Components | C++ constructor if it's always needed, else `ActorToolset.AddComponent` |
-| Compile | `BlueprintToolset.CompileBlueprint`, it fails with the compiler's messages. Or `ue_blueprint_info` with `compile: true` |
-| Who uses it, before renaming or deleting | `ue_asset_refs`, `AssetToolset.GetReferencers` |
+| Compile | `BlueprintToolset.CompileBlueprint`, it fails with the compiler's messages. Or `ue_assets blueprint` with `compile: true` |
+| Who uses it, before renaming or deleting | `ue_assets refs`, `AssetToolset.GetReferencers` |
 | No 5.9 tools in this project | `unreal.BlueprintEditorLibrary` in Python can make nodes and events too. Only when that fails, hand over a click list |
 
 A click list for a person names the asset, the graph, the search text in the palette, every connection by pin name, literal values, and what should happen when it works. Afterwards compile and read it back yourself.

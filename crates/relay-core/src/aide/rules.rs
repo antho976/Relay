@@ -28,7 +28,7 @@ pub struct Finding {
     pub summary: String,
 }
 
-pub fn watch(weak: Weak<Engine>, mut events: Receiver<Event>) {
+pub fn watch(weak: Weak<Engine>, mut events: Receiver<std::sync::Arc<crate::engine::Sent>>) {
     crate::background_priority();
     loop {
         let first = match events.blocking_recv() {

@@ -10,7 +10,6 @@ use relay_bus::types::{Branch, Commit, DiffFile, FileStatus, GateKind, Hunk, Wor
 use rusqlite::{Connection, Transaction};
 use serde::Deserialize;
 use serde_json::json;
-use similar::{ChangeTag, TextDiff};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -320,12 +319,7 @@ pub fn register(e: &mut Engine) {
                 old_lines: old.lines().count() as i64,
                 new_start: 1,
                 new_lines: new.lines().count() as i64,
-                text: TextDiff::configure()
-                    .deadline(std::time::Instant::now() + DIFF_DEADLINE)
-                    .diff_lines(&old, &new)
-                    .unified_diff()
-                    .context_radius(3)
-                    .to_string(),
+                text: crate::lines::unified(&old, &new, DIFF_DEADLINE),
             }]
         };
         Ok(DiffFileOut { old, new, hunks })
@@ -1700,18 +1694,8 @@ fn counts(old: &Side, new: &Side) -> Option<(i64, i64)> {
     let (Side::Text(old), Side::Text(new)) = (old, new) else {
         return None;
     };
-    let (mut a, mut r) = (0, 0);
-    let diff = TextDiff::configure()
-        .deadline(std::time::Instant::now() + DIFF_DEADLINE)
-        .diff_lines(old, new);
-    for c in diff.iter_all_changes() {
-        match c.tag() {
-            ChangeTag::Insert => a += 1,
-            ChangeTag::Delete => r += 1,
-            _ => {}
-        }
-    }
-    Some((a, r))
+    let (removed, added) = crate::lines::counts(old, new, DIFF_DEADLINE);
+    Some((added, removed))
 }
 
 /// A changed file's row: binary (or too large to count, as git's big-file rule) has no counts.

@@ -1,26 +1,17 @@
 ---
 name: unreal-gameplay
-description: Gameplay and design in Unreal 5.9 - controls, camera, shooting, melee, dodge and stamina, bosses, perks and loot, enemies and their AI (Behavior Tree, StateTree, EQS, perception, navmesh), ammo, checkpoints, difficulty, playtests, design documents. Load for "add an enemy", "the AI does not move", "balance this", "make a boss", "make the gun feel better" or "write a design document", before tuning a number, writing a robot player or asking a person to play.
+description: Gameplay and design in Unreal 5.9 - controls and feel, shooting, melee, dodge, bosses, loot, enemies and their AI (Behavior Tree, StateTree, EQS, perception, navmesh), difficulty, playtests, design documents. Load to add an enemy or boss, when AI does not move, to balance or tune a number, or before asking a person to play.
 ---
 
 # Gameplay: fights, enemies, balance, when you can't play it yourself
 
-Tags: [tested] measured in our test project, [source] read in the 5.9 source, [docs] Epic's documentation, [practice] studios, named in `reference/sources.md`, [judgement] our opinion.
+Tags: [tested] measured in our test project, [source] read in the 5.9 source, [docs] Epic's documentation, [practice] studios, [judgement] our opinion.
 Characters, Enhanced Input, saving: `unreal-gameplay-framework`. Bodies that move: `unreal-animation`. Places: `unreal-world`. Sounds: `unreal-audio`. Starting and filming the game: `unreal-pipeline`.
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_film,mcp__unreal__ue_data_table,mcp__unreal__ue_run_tests,mcp__unreal__ue_profile,mcp__unreal__ue_console,mcp__unreal__ue_property`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
-| `ue_data_table` | a Data Table out to CSV or JSON, and back in |
-| `ue_run_tests` | run the automation tests, without a window |
-| `ue_profile` | frame, game, draw and GPU times while the game runs |
-| `ue_console` | one console command or variable |
-| `ue_property` | read or set one property of an object |
+Load them with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_assets,mcp__unreal__ue_run_tests,mcp__unreal__ue_profile,mcp__unreal__ue_python`.
+`ue_play`: play with keys, clicks and checks; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_toolset`: Epic's 2,348 editor tools; `ue_assets export/import`: tables to CSV and back; `ue_run_tests`: automation tests; `ue_profile`: frame, game, draw and GPU times; `ue_python console`: one command.
 
 ## Which page to read when
 | You are asked to | Read |
@@ -39,7 +30,6 @@ Claude shows only their names until they are loaded. Load these in one go with T
 | Ammunition, healing, checkpoints, difficulty, the first enemy | `reference/pacing-and-supplies.md` |
 | "Write a design document", a spec, plan or cut a feature, settings for everybody | `reference/design-documents.md` |
 | Prove that a fight works; a robot player; ask a person | `reference/testing-without-hands.md` |
-| Where a number comes from | `reference/sources.md` |
 
 `python3 -B scripts/fight_sim.py --sweep windup 0.35 0.65 1.0` plays thousands of fights outside the engine in seconds. Plain Python, `--help` lists the rest.
 `python3 -B scripts/dodge_check.py boss.json` reads a table of attacks and says which can be dodged, by whom, how long the press works, what it costs in stamina, and whether a blow fits into the opening. `--example` prints such a table.
@@ -149,8 +139,8 @@ About -23 LUFS over 30 minutes or more, within 2, on speakers [practice]. A shot
 | Testers say "unfair" | Print the last three seconds before each death: was the striker on the screen, how long was the tell? |
 
 ## Tools for this area
-- `ue_project_info`, `ue_search_assets`, `ue_level_actors`: what is there, before you add a second way.
-- `ue_data_table`, `ue_property`, `ue_python`: numbers and assets. `ue_console`: `gdt.Toggle`, `show Navigation`, `VisLog record`.
+- `ue_project_info`, `ue_assets find`, `ue_level_actors`: what is there, before you add a second way.
+- `ue_assets export/import`, `ue_toolset`, `ue_python`: numbers and assets. `ue_python console`: `gdt.Toggle`, `show Navigation`, `VisLog record`.
 - `ue_play`, `ue_log`, `ue_screenshot`: run it, read it, look at it. `ue_run_tests` for rules that need no map. `ue_profile` when many enemies cost time.
 - The engine's own toolsets for AI, navmesh, keys, cheats, tables and recordings: table in `enemies.md` 10, how to reach them in `unreal-pipeline`.
 

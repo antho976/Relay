@@ -1,49 +1,56 @@
 # Editing Blueprint assets
 
-Names checked against the 5.9 source [source]. The graph tools and the 5.9 Python functions are not tried in our test project yet.
+Graphs are text: `BlueprintDslToolset` through `ue_toolset`. Everything around them (assets, defaults, tables) goes through toolsets or Python. The [tested] parts ran on 5.9.0.
 
-Two ways in:
-- **Engine toolsets** over the MCP server: `call_tool` with toolset `BlueprintToolsets.BlueprintDslToolset`, `BlueprintToolsets.BlueprintToolset`, `EditorToolset.ActorToolset` and so on. `describe_toolsets` gives the exact parameter names. Setup: `unreal-pipeline` `reference/engine-tools.md`.
-- **Python** in the editor (`ue_python`). Many toolset functions are there as well, for example `unreal.BlueprintToolset.compile_blueprint(bp)`. The graph text functions are not, they need `call_tool`.
+## A door, from nothing to proven [tested]
+Panel, trigger, timeline, graph, default value, placed in the level. One call, under 2 s:
 
-## Graphs as text
+```json
+{"calls":[
+ {"tool":"BlueprintToolset.Create","args":{"folderPath":"/Game/T","assetName":"BP_Door","assetType":"/Script/Engine.Actor"},"as":"bp"},
+ {"tool":"BlueprintToolset.AddVariable","args":{"blueprint":"$bp","variableName":"OpenYaw","typeName":"Float"}},
+ {"tool":"BlueprintToolset.GetDefaultObject","args":{"blueprint":"$bp"},"as":"cdo"},
+ {"tool":"PrimitiveToolset.AddCube","args":{"actor":"$cdo","name":"Panel","dimensions":[10,100,200],"localTransform":{"translation":[0,50,100]}}},
+ {"tool":"ActorToolset.AddComponent","args":{"owner":"$bp","componentType":"/Script/Engine.BoxComponent","name":"Trigger"},"as":"box"},
+ {"tool":"ObjectToolset.SetProperties","args":{"instance":"$box","values":"{\"BoxExtent\":{\"x\":150,\"y\":100,\"z\":100}}"}},
+ {"tool":"BlueprintToolset.AddTimeline","args":{"blueprint":"$bp","graph":"/Game/T/BP_Door.BP_Door:EventGraph","name":"Swing"}},
+ {"tool":"BlueprintToolset.CompileBlueprint","args":{"blueprint":"$bp"}},
+ {"tool":"BlueprintDslToolset.Write","args":{"assetPath":"/Game/T/BP_Door","dsl":"(event `self.Trigger.OnComponentBeginOverlap` (params (OverlappedComponent) (OtherActor) (OtherComp) (OtherBodyIndex) (bFromSweep) (SweepResult)) (if (== OtherActor (`GameplayStatics.GetPlayerPawn` 0)) (bind (_dir _alpha) (`Timeline|Swing` :!via `PlayFromStart` (tracks :length 0.5 (float `Alpha` (0.0 0.0) (0.5 1.0))) (:`Update` (`SceneComponent.K2_SetRelativeRotation` :`self` (`self.Panel`) :`NewRotation` (`KismetMathLibrary.MakeRotator` 0.0 0.0 (* _alpha (`self.OpenYaw`)))))))))"}},
+ {"tool":"BlueprintToolset.CompileBlueprint","args":{"blueprint":"$bp"}},
+ {"tool":"ObjectToolset.SetProperties","args":{"instance":"$cdo","values":"{\"OpenYaw\":90}"}},
+ {"tool":"AssetToolset.SaveAsset","args":{"assetPath":"/Game/T/BP_Door"}},
+ {"tool":"LevelToolset.AddToSceneFromAsset","args":{"assetPath":"/Game/T/BP_Door","name":"Door","xform":{"translation":[-300,0,210]}}}]}
+```
+Then walk into it with `ue_play` and read the panel:
+```json
+{"seconds":3,"input":[{"at":0.5,"key":"S","hold":1.5}],
+ "track":{"yaw":"actor('Door').get_component_by_class(unreal.StaticMeshComponent).get_editor_property('relative_rotation').yaw"},
+ "expect":[{"that":"yaw == 0","at":0.4},{"that":"abs(yaw - 90) < 1","by":3}]}
+```
+A Blueprint that compiles is not a door that opens: the second call is the proof.
 
-| `BlueprintDslToolset` | Does |
+## The graph language, what you need most
+`BlueprintDslToolset.Docs` has all of it, 32 KB (give `limit: 40000`). These rules cover most graphs:
+
+| Write | Means |
 |---|---|
-| `Docs()` | The whole grammar. **Call it before the first write** |
-| `Read(AssetPath, Scope, bIncludePositions)` | Graph as text, plus a revision |
-| `Write(AssetPath, Dsl, Scope)` | Puts in whole entries. What you leave out stays |
-| `Edit(AssetPath, Edits, Revision, Scope)` | Exact replacements (`OldString`, `NewString`, `bReplaceAll`), needs the last revision |
-| `FindNodeReferences(AssetPath, Query)` | The right name of a node |
-| `Schema(AssetPath, NodeType)` | Its pins |
-| `Diff(OldAssetPath, NewAssetPath)` | Two Blueprints compared: graphs and defaults |
+| ``(event `self.ReceiveBeginPlay` ...)`` | An entry. Also ``(fn `Name` (params (X :type Float)) (returns ...) ...)``, whose function must exist (`AddFunctionGraph`); `self.Comp.OnComponentHit`; `EnhancedInput\|/Game/Input/IA_Move`; `Key\|F5` |
+| ``(`Actor.K2_SetActorLocation` ...)`` | A call, by its C++ class and name. Look names up with `FindNodeReferences`, pins with `Schema`. Never guess |
+| ``(`self.Health`)`` | Reads a variable or component. **The round brackets are needed** |
+| ``(set `self.Health` 100.0)``, ``(set `PlayerController.bShowMouseCursor` pc true)`` | Writes one, here or on another object |
+| `(bind hud (...))` then `hud` | Keeps a result. Only names you bound stand bare, and each is bound once per entry |
+| ``:`NewRotation` value`` | One input by its pin name |
+| ``:`self` target`` | The object the call acts on. Without it, the target may only come first if you give **every** input |
+| `(if c a (else b))`, `(for x array ...)`, `(for i (range 5) ...)`, ``(cast `Pawn` obj (:`CastFailed` ...))`` | Flow |
+| `(+ a b)`, `(> a b)`, `(and a b)`, `(not a)`, `(1 2 3)`, `"text"`, `"/Game/T/BP_X.BP_X_C"` | Values. `(.z loc)` takes a part |
+| ``(`\|CreateWidget` :`Class` "/Game/T/WBP_Hud.WBP_Hud_C" :`OwningPlayer` pc)`` | Nodes that are no function start with `\|` |
+| `:!delete` as an entry's only content | Deletes it. What you leave out stays |
 
-An error changes nothing in the asset.
+`Read(assetPath, scope)` before you change a graph, with `scope` `EventGraph/self.ReceiveBeginPlay` for one entry. `Edit` replaces exact text and wants the last `revision`. An error changes nothing in the asset and names the line and the pins. A level's Blueprint: `/Game/Maps/Arena.Arena:PersistentLevel.Arena`, map open.
 
-```
-(event `self.OnInteracted`
-  (params (InteractingActor))
-  ; Door sound
-  (`GameplayStatics.PlaySoundAtLocation`
-    :`Sound` (`self.InteractSound`)
-    :`Location` (`Actor.K2_GetActorLocation` self)))
-```
-- Entries: `(event ...)`, `(fn ...)`. Begin play is `self.ReceiveBeginPlay`, the construction script ``(fn `UserConstructionScript` ...)``, a component's event `self.MeshComp.OnComponentHit`, an input action `EnhancedInput|/Game/Input/IA_Move`.
-- Names are the C++ names: `K2_SetActorLocation`, not "Set Actor Location". Look them up, don't guess.
-- Names of the graph stand in backticks, texts in quotes, words of the language bare. A bare word as a value is a local name.
-- `Scope` is empty (everything), a graph, or `Graph/Entry`.
-- Delete an entry with ``(event `Foo` :!delete)``. Leaving it out keeps it.
-- `(fn ...)` needs a function that exists: `BlueprintToolset.AddFunctionGraph` first. Timelines: `AddTimeline` first.
-- An own-line `; text` becomes a comment box.
-- Level Blueprint: the map has to be open, the path is `/Game/Maps/Arena.Arena:PersistentLevel.Arena`.
-
-Order that works best, after Epic's own notes for agents in the `EditorToolset` plugin: read one entry, look up the nodes, write only the entry you change, compile once at the end, read it back.
-
-`BlueprintToolset` around it: `Create`, `CreateFromActor`, `CreateMacroLibrary`, `SetParent`, `AddInterface`, `AddVariable(Blueprint, VariableName, TypeName, Options)` with types as the editor words them (`"Float"`, `"Vector Structure"`, `"Actor Object Reference"`, `"Array of Integer"`), `AddEventDispatcher`, `AddFunctionGraph`, `AddFunctionParam`, `AddEvent`, `AddComponentBoundEvent`, `AddTimeline`, `ListGraphs`, `ListFunctions`, `ListEvents`, `CompileBlueprint`.
+Anything else on a Blueprint is in `BlueprintToolset`: `SetParent`, `AddInterface`, `AddEventDispatcher`, `AddFunctionParam`, `SetVariableReplication`, `ListFunctions`. Types as the editor words them: `"Vector Structure"`, `"Actor Object Reference"`, `"Array of Integer"`.
 
 ## Python: create, set, compile, save
-
-Needs the plugins `PythonScriptPlugin` and `EditorScriptingUtilities`, both off by default.
 
 ```python
 import unreal
@@ -75,24 +82,6 @@ EAL.save_asset(full, only_if_is_dirty=False)
 - Variables made in the Blueprint can be set the same way once it was compiled.
 
 More in `unreal.BlueprintEditorLibrary` [source]: `create_blueprint_asset_with_parent`, `reparent_blueprint`, `implement_interface`, `add_function_graph`, `add_event_override`, `add_member_variable`, `get_basic_type_by_name`, `add_event_dispatcher`, `add_timeline`, `create_node_from_reference`, `find_event_graph`, `find_graph`, `list_graphs`, `list_functions`, `list_events`, `remove_unused_variables`, `remove_unused_nodes`, `replace_variable_references`, `generated_class`. Pins: `unreal.BlueprintGraphPinLibrary` (`set_pin_value`, `try_create_connection`). Confirm with `dir()`.
-
-## Components
-
-```python
-light = unreal.ActorToolset.add_component(bp, unreal.PointLightComponent, "DoorLight")
-light.set_editor_property("intensity", 2000.0)
-```
-Without the toolset:
-```python
-sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
-handles = sds.k2_gather_subobject_data_for_blueprint(bp)     # [0] is the actor itself, not the root component
-params = unreal.AddNewSubobjectParams(parent_handle=handles[0], new_class=unreal.PointLightComponent, blueprint_context=bp)
-new_handle, fail_reason = sds.add_new_subobject(params)
-if not str(fail_reason):
-    sds.rename_subobject(new_handle, unreal.Text("DoorLight"))
-    lib = unreal.SubobjectDataBlueprintFunctionLibrary
-    light = lib.get_object(lib.get_data(new_handle))
-```
 
 ## Data assets and tables
 

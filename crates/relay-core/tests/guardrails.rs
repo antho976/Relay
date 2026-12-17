@@ -554,10 +554,10 @@ fn codex_hooks_add_guardrails_and_lifecycle_without_clobbering_project_hooks() {
     }
 }
 
-fn events(rx: &mut tokio::sync::broadcast::Receiver<relay_bus::Event>) -> Vec<relay_bus::Event> {
+fn events(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> Vec<relay_bus::Event> {
     let mut out = Vec::new();
     while let Ok(event) = rx.try_recv() {
-        out.push(event);
+        out.push(relay_bus::Event::clone(&event));
     }
     out
 }

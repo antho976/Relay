@@ -1,6 +1,6 @@
 # Scripts for work on a map
 
-Basics (spawning, finding, saving, loading, screenshots) are in `unreal-pipeline`, `python-level-recipes.md` and `editor-python.md`. This page has what a place needs on top. Run the snippets with Relay's `ue_python` (shows what you print) or the engine's `execute_python` (gives back the last expression). Names checked in the 5.9 headers, the snippets not run in this form unless tagged.
+Basics (spawning, finding, saving, loading, screenshots) are in `unreal-pipeline`, `python-level-recipes.md` and `editor-python.md`. This page has what a place needs on top. Run the snippets with `ue_python`. Names checked in the 5.9 headers, the snippets not run in this form unless tagged.
 
 ```python
 import unreal
@@ -29,7 +29,7 @@ print(cap.get_unscaled_capsule_radius(), cap.get_unscaled_capsule_half_height(),
 ```python
 def ground(x, y, ignore=(), top=2000.0):
     hit = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(x, y, top), unreal.Vector(x, y, -2000),
-        unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, list(ignore), unreal.DrawDebugTrace.NONE, True)
+        unreal.TraceTypeQuery.ECC_VISIBILITY, False, list(ignore), unreal.DrawDebugTrace.NONE, True)
     return hit.to_tuple()[5] if hit else None     # 5 is the impact point, 7 its normal
 
 def drop(a):
@@ -131,9 +131,9 @@ Look at the list first. It often contains something you never meant to touch.
 
 | Tool | For |
 |---|---|
-| `ue_level_actors` | A quick list by class or name. Object paths for `ue_property` |
+| `ue_level_actors` | A quick list by class or name. `check: true` measures it: floating, buried, doubled, no mesh, blocked PlayerStart |
 | `ue_screenshot` | Actors from named views: `{"actors": [...], "views": ["front", "top"], "isolate": true}` |
 | `ue_play` | What it looks like from the player's height, in play |
-| `ue_asset_audit {path}` | Before you hunt a light or streaming fault: textures that can't stream, wrong compression, meshes without collision, dense meshes without Nanite, dead references |
-| `ue_console` | `show Navigation`, `show Collision`, `stat gpu`, `r.Nanite 0` for a comparison. Set it back afterwards |
+| `ue_assets audit {path}` | Before you hunt a light or streaming fault: textures that can't stream, wrong compression, meshes without collision, dense meshes without Nanite, dead references |
+| `ue_python console` | `show Navigation`, `show Collision`, `stat gpu`, `r.Nanite 0` for a comparison. Set it back afterwards |
 | `ue_log` with `Error\|Warning` | After each build of the map |

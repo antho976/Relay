@@ -1,6 +1,6 @@
 ---
 name: unreal-materials-vfx
-description: Unreal Engine 5.9 materials, textures and Niagara - domains, blend and shading models, instances and parameters, Substrate, usage flags, texture settings, dynamic materials from code, decals, post process, building material graphs and Niagara systems with Python and the engine's toolsets, spawning, scalability, shader cost. Use when creating or editing materials, shaders, textures, particles, VFX or decals, for a grey checkerboard in a package, or to cut GPU cost.
+description: Unreal 5.9 materials, textures and Niagara - blend and shading models, instances, Substrate, decals, post process, graphs and particle systems built by script, shader cost. Load for any material, shader, texture, particle or decal, a grey checkerboard in a package, or to cut GPU cost.
 ---
 
 # Materials and VFX
@@ -19,7 +19,7 @@ Materials and Niagara systems are binary, but you can build and read both. Ways,
 | Niagara system | `NiagaraToolsets.NiagaraToolset_System` | change the user parameters of an existing system | Niagara editor |
 | Parameters and spawning in the game | C++ | Blueprint | |
 
-The toolsets are experimental and need setup: see `unreal-pipeline`, `reference/engine-tools.md`.
+The toolsets run through `ue_toolset`. `unreal-pipeline`, `reference/engine-tools.md` has a material, its instance and a picture of it as one tested call.
 Nobody has tried the material and Niagara ones for us. [source]
 
 References:
@@ -31,20 +31,8 @@ Related: `unreal-audio` (impacts need sound), `unreal-gas` (Gameplay Cues), `unr
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_screenshot,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_search_assets,mcp__unreal__ue_python,mcp__unreal__ue_property,mcp__unreal__ue_profile,mcp__unreal__ue_asset_audit`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_screenshot` | a picture from any place in the level |
-| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_search_assets` | find assets by name, class or folder |
-| `ue_python` | run Python in the editor: create, change and save assets |
-| `ue_property` | read or set one property of an object |
-| `ue_profile` | frame, game, draw and GPU times while the game runs |
-| `ue_asset_audit` | oversized textures, missing references, source files newer than their import |
-
-For Niagara and texture graphs the engine has agent tools of its own, in a running editor: `unreal-pipeline`, `reference/engine-tools.md`.
+Load them with ToolSearch: `select:mcp__unreal__ue_toolset,mcp__unreal__ue_python,mcp__unreal__ue_screenshot,mcp__unreal__ue_play,mcp__unreal__ue_profile,mcp__unreal__ue_assets`.
+`ue_toolset`: Epic's 2,348 editor tools; `ue_python`: Python in the editor; `ue_screenshot`: a picture from any place; `ue_play`: play with keys, clicks and checks; `ue_profile`: frame, game, draw and GPU times; `ue_assets audit`: bad textures, meshes and references.
 
 ## Usage flags: the grey checkerboard
 
@@ -173,7 +161,7 @@ Cap their number: big overlapping decals are dear.
 
 ## The steps
 
-1. `ue_search_assets` for an existing master material. An instance is nearly always enough.
+1. `ue_assets find` for an existing master material. An instance is nearly always enough.
 2. Otherwise build one by script, with usage flags. `recompile_material` **returns the list of errors**: an
    empty list is the test.
 3. Look at it: `EditorAppToolset.CaptureAssetImage` for the asset, `ue_screenshot` in its real light.

@@ -86,12 +86,12 @@ the game target will fail to build/package. Put editor code in a separate `Edito
 ## Building
 
 Prefer the `ue_build` MCP tool: `{"target": "MyGameEditor", "configuration": "Development"}`
-(defaults: `<Project>Editor`, host platform, Development). It returns the output tail with errors.
-The editor must be closed while compiling editor modules, or the human uses **Live Coding**
-(Ctrl+Alt+F11 in the editor). With Live Coding active, a UBT build fails with "Unable to build
-while Live Coding is active"; ask the human to close the editor or compile with Live Coding.
-Live Coding handles function bodies well; header/layout changes (new `UPROPERTY`, new
-`UCLASS`, changed constructors) need an editor restart and a full build.
+(defaults: `<Project>Editor`, host platform, Development). A failed build gives each mistake once,
+with the missing include or module where the headers name it; the whole output is in `Saved/Relay/build.log`.
+`files` compiles only those, beside the open editor. A full build needs the editor closed:
+`restart_editor: true` does it all, and leaves the editor running when the code does not compile.
+On Windows an open editor answers "Unable to build while Live Coding is active": close it, or let the
+person press Ctrl+Alt+F11. That patches function bodies only, no new `UPROPERTY` or `UCLASS`.
 
 Engine script locations (`<Engine>` = the engine root containing `Engine/`):
 
@@ -286,10 +286,9 @@ Plugins/MyTools/
 
 ## The C++ loop on Linux
 
-There is no Live Coding on Linux: every C++ change means close, build, relaunch (one to five
-minutes). Do it in one call: `ue_build {"restart_editor": true}` saves and quits the editor,
-waits for it to exit and for the Remote Control port to be released, builds, relaunches, and
-waits until the editor answers. Batch C++ changes to pay that cost less often.
+There is no Live Coding on Linux. `ue_build {"files": ["Source/MyGame/Door.cpp"]}` while you write (7 to
+8 s here), then `ue_build {"restart_editor": true}` once: it compiles with the editor still open, then
+saves, quits, links and relaunches. 28 s in all for a small project [tested].
 
 Two traps `ue_build` now guards against:
 - A leftover **CrashReportClient** makes UnrealBuildTool think an editor is running, so it builds

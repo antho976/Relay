@@ -66,14 +66,15 @@ pub fn register(e: &mut Engine) {
         chats.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(b.session_id.cmp(&a.session_id)));
         Ok(ListOut { chats })
     });
-    e.register_unlocked::<Get>(|ctx, p| {
+    e.register_unlocked_text::<Get>(|ctx, p| {
         let session = ctx.read(|conn| chat_session(conn, &p.session))?;
         let engine = ctx.engine();
+        let budget = p.bytes.map_or(chat::GET_BUDGET, |bytes| (bytes as usize).min(chat::GET_BUDGET));
         // What a terminal wrote that the chat does not hold yet: megabytes of log on a first
         // read, with nothing locked but the chats' own file for the insert.
         chat::sync(engine, &session);
-        let (kept, page) = chat::with_db(engine, |db| Ok((db.kept(session.id)?, db.page(session.id, p.after, p.before, chat::GET_BUDGET)?)))?;
-        Ok(GetOut { chat: chat::view(engine, &session, kept.as_ref()), events: page.events, earlier: page.earlier, later: page.later })
+        let (kept, page) = chat::with_db(engine, |db| Ok((db.kept(session.id)?, db.page(session.id, p.after, p.before, budget)?)))?;
+        page.answer(&chat::view(engine, &session, kept.as_ref())).map_err(crate::engine::internal)
     });
     e.register_unlocked::<Tally>(|ctx, p| {
         let session = ctx.read(|conn| chat_session(conn, &p.session))?;

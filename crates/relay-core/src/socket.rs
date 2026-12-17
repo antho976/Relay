@@ -2,7 +2,7 @@
 //! responses correlated by id, `bus.subscribe` turns the connection into a subscriber.
 //! One engine per instance, enforced with a lock file ([`InstanceLock`]).
 
-use crate::engine::{Door, Engine};
+use crate::engine::{Door, Engine, Sent};
 use crate::paths::Instance;
 use anyhow::{Context, Result};
 use relay_bus::envelope::{Event, Frame, Response, ENVELOPE_V};
@@ -289,9 +289,9 @@ struct Recent {
 }
 
 struct RecentInner {
-    rx: tokio::sync::broadcast::Receiver<Event>,
+    rx: tokio::sync::broadcast::Receiver<Arc<Sent>>,
     seq: u64,
-    events: std::collections::VecDeque<(u64, std::time::Instant, Event)>,
+    events: std::collections::VecDeque<(u64, std::time::Instant, Arc<Sent>)>,
     /// Agent name → (the stream position when its latest refused request arrived, when).
     refused: std::collections::HashMap<String, (u64, std::time::Instant)>,
 }
@@ -359,7 +359,7 @@ impl Recent {
         inner.drain();
         inner.events.iter()
             .find(|(seq, _, event)| *seq > floor && filter.matches(&event.ev) && payload_matches(&event.payload, matching) && sees(event))
-            .map(|(_, _, event)| event.clone())
+            .map(|(_, _, event)| Event::clone(event))
     }
 
     /// For a wait given `since`: the earliest matching event the waiter may see that fired at or
@@ -373,7 +373,7 @@ impl Recent {
                 event.ts.parse::<jiff::Timestamp>().is_ok_and(|at| at >= since)
                     && filter.matches(&event.ev) && payload_matches(&event.payload, matching) && sees(event)
             })
-            .map(|(_, _, event)| event.clone())
+            .map(|(_, _, event)| Event::clone(event))
     }
 }
 
@@ -898,13 +898,16 @@ async fn serve_conn(engine: Arc<Engine>, recent: Arc<Recent>, stream: UnixStream
             let (e, tx, recent) = (engine.clone(), out_tx.clone(), recent.clone());
             let (id, op) = (req.id, req.op.clone());
             inflight.spawn(async move {
-                let resp = tokio::task::spawn_blocking(move || e.dispatch_as(req, Door::Socket, thread)).await;
+                // Its line is written on that thread too: a megabyte of it would hold a runtime's.
+                let answer = tokio::task::spawn_blocking(move || e.dispatch_line(req, thread)).await;
                 drop(permit);
-                let resp = answered(id, &op, resp);
+                let (resp, line) = answer.unwrap_or_else(|error| {
+                    let resp = failed(id, &op, &error);
+                    let line = serde_json::to_string(&resp).unwrap_or_default();
+                    (resp, line)
+                });
                 recent.refused(arrival, &resp);
-                if let Ok(line) = serde_json::to_string(&resp) {
-                    let _ = tx.send(line).await;
-                }
+                let _ = tx.send(line).await;
             });
             continue;
         }
@@ -949,7 +952,7 @@ async fn serve_conn(engine: Arc<Engine>, recent: Arc<Recent>, stream: UnixStream
                         streams.forwarder = Some(tokio::spawn(async move {
                             loop {
                                 let line = match rx.recv().await {
-                                    Ok(ev) if f.matches(&ev.ev) && visible(scope.as_ref(), &ev) => serde_json::to_string(&ev),
+                                    Ok(ev) if f.matches(&ev.ev) && (scope.is_none() || visible(scope.as_ref(), &ev)) => Ok(ev.line().to_string()),
                                     Ok(_) => continue,
                                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
                                         tracing::warn!(lagged = n, "subscriber lagged; events dropped");
@@ -1012,7 +1015,7 @@ async fn serve_conn(engine: Arc<Engine>, recent: Arc<Recent>, stream: UnixStream
                             }
                             loop {
                                 match rx.recv().await {
-                                    Ok(ev) if filter.matches(&ev.ev) && payload_matches(&ev.payload, p.matching.as_ref()) && visible(scope.as_ref(), &ev) => return Ok(Some(ev)),
+                                    Ok(ev) if filter.matches(&ev.ev) && payload_matches(&ev.payload, p.matching.as_ref()) && visible(scope.as_ref(), &ev) => return Ok(Some(Event::clone(&ev))),
                                     Ok(_) => continue,
                                     // The answer may be among what was dropped. A stored one is
                                     // still there to read, rather than sleeping to the timeout (RA-338).

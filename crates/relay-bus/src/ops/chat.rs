@@ -72,6 +72,9 @@ payload!(#[schemars(rename = "ChatGetIn")] GetIn {
     pub after: Option<i64>,
     /// Only the events before this number: the page before one already shown.
     pub before: Option<i64>,
+    /// About how many bytes of events to answer with; 1 MiB, which is also the most, when left
+    /// out. A window draws a chat from its last few and reads the rest after.
+    pub bytes: Option<u32>,
 });
 result!(#[schemars(rename = "ChatEvent")] ChatEvent {
     /// Rising within a chat, with gaps where partial events were dropped.
@@ -83,7 +86,7 @@ result!(#[schemars(rename = "ChatEvent")] ChatEvent {
 });
 result!(#[schemars(rename = "ChatGetOut")] GetOut {
     pub chat: ChatView,
-    /// Oldest first, about 1 MiB of them at most: the newest, or with `after` the oldest after it.
+    /// Oldest first, about `bytes` of them at most: the newest, or with `after` the oldest after it.
     pub events: Vec<ChatEvent>,
     /// Older events were left out: `before` the first number reads them.
     pub earlier: bool,

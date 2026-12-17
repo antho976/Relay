@@ -1,6 +1,6 @@
 ---
 name: unreal-audio
-description: Unreal Engine 5.9 audio - Sound Waves, Cues and MetaSounds (also built by script), playing sounds from C++, Blueprint and notifies, attenuation and occlusion, concurrency, classes and submixes, Audio Modulation, music with Quartz, voice lines and subtitles, recording the game's mix to a wav, budgets. Use for any SFX, music, footsteps, UI sound, volume setting, ducking, a crash while a sound plays, or silence where a sound should be.
+description: Unreal 5.9 audio - Cues and MetaSounds (also by script), attenuation, concurrency, submixes, ducking, music with Quartz, voice lines, recording the mix. Load for any sound effect, music, footsteps or volume setting, a crash while a sound plays, or silence where a sound should be.
 ---
 
 # Unreal audio
@@ -18,15 +18,8 @@ Related: `unreal-animation` (notifies), `unreal-gas` (Gameplay Cues), `unreal-mu
 
 ## The tools for this
 
-Claude shows only their names until they are loaded. Load these in one go with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_search_assets,mcp__unreal__ue_python,mcp__unreal__ue_play,mcp__unreal__ue_console`.
-
-| Tool | What it gives you |
-|---|---|
-| `ue_film` | film the running game without a window: the film with sound, a still per shot, every joint in every frame, and a list of freezes, jumps and hands or feet inside things |
-| `ue_search_assets` | find assets by name, class or folder |
-| `ue_python` | run Python in the editor: create, change and save assets |
-| `ue_play` | play the game: press keys, take pictures, read values while it runs |
-| `ue_console` | one console command or variable |
+Load them with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_python,mcp__unreal__ue_toolset,mcp__unreal__ue_play`.
+`ue_film`: a film with sound, every joint, freezes and jumps; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools; `ue_play`: play with keys, clicks and checks.
 
 ## Crash: sounds loaded by name
 
@@ -45,7 +38,7 @@ removes the hitch at the first play. [tested]
 | Sound Cue graph | Don't. Use a MetaSound or pick the wave in code | Sound Cue editor |
 | Cutting, joining, loudness of files | ffmpeg before the import | |
 
-The toolsets are experimental. Setup is in `unreal-pipeline`, `reference/engine-tools.md`. We have not tried the MetaSound one. [source]
+They run through `ue_toolset`. We have not tried the MetaSound one [source]: read Epic's `MetaSoundFundamentalsSkill` first (`AgentSkillToolset.GetSkills`, see `unreal-pipeline` `reference/engine-tools.md`).
 
 ## Choose the asset
 

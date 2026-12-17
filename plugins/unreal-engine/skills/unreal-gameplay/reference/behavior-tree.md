@@ -139,33 +139,10 @@ void UBTService_Reach::TickNode(UBehaviorTreeComponent& Owner, uint8* Memory, fl
 Use the ready one on a key that a service or a sense writes. Own ones override `CalculateRawConditionValue(UBehaviorTreeComponent&, uint8*) const`. That is asked when the branch is entered and **not again** by itself. To react, tick the decorator and call `ConditionalFlowAbort(Owner, EBTDecoratorAbortRequest::ConditionResultChanged)`.
 
 ## 7. Building the tree without a person
-The engine's `AIModuleToolset` (experimental, through the editor's own MCP server, see `unreal-pipeline`) makes the whole asset. Not tried here. [source]
+`BehaviorTreeToolset` through `ue_toolset` makes the whole asset. `ai-setup.md` section 0 is a list that runs as it stands: blackboard, tree, controller, pawn [tested]. For more than it has there [source]:
 
-1. `CreateBlackboardData` in a folder, then `AddBlackboardKey` for each key with its type class, for example `/Script/AIModule.BlackboardKeyType_Vector`. For an object key also `BlackboardEditingSubsystem.SetObjectKeyBaseClass`.
-2. `CreateBehaviorTree`, `SetBlackboard`.
-3. `AddRootComposite` (`/Script/AIModule.BTComposite_Selector`), then `AddComposite` and `AddTask` with the **graph node** they should hang under, and an index from left to right.
-4. `AddDecorator`, `AddService` on a graph node.
-5. Settings live on what `GetNodeInstance` returns. Keys: `SetNodeBlackboardKey(Node, "BlackboardKey", "TargetActor")`, never the fields of the selector: the number behind the name would stay old. Rest: `ObjectToolset.SetProperties` with `FlowAbortMode`, `Interval`, `WaitTime`.
-6. On the blackboard decorator set the **key first**, then `BasicOperation` (`Set` or `NotSet`), because the test that really runs is worked out when the operation changes and needs the key's type.
-7. Read it back with `GetChildGraphNodes` and `GetDecoratorGraphNodes`, save, and look at the log of one enemy.
-
-Blackboards also work from plain Python through `ue_python`:
-```python
-import unreal
-tools = unreal.AssetToolsHelpers.get_asset_tools()
-with unreal.ScopedEditorTransaction("Foe blackboard"):
-    bb = tools.create_asset("BB_Foe", "/Game/AI", unreal.BlackboardData, unreal.BlackboardDataFactory())
-    bt = tools.create_asset("BT_Foe", "/Game/AI", unreal.BehaviorTree, unreal.BehaviorTreeFactory())
-    keys = unreal.BlackboardEditingSubsystem
-    keys.add_key(bb, "TargetActor", unreal.BlackboardKeyType_Object)
-    keys.set_object_key_base_class(bb, "TargetActor", unreal.Actor.static_class())   # the key type's own field is not open to scripts
-    keys.add_key(bb, "LastKnownLocation", unreal.BlackboardKeyType_Vector)
-    keys.add_key(bb, "PatrolPoint", unreal.BlackboardKeyType_Vector)
-    keys.add_key(bb, "InReach", unreal.BlackboardKeyType_Bool)
-unreal.EditorAssetLibrary.save_loaded_asset(bb)
-unreal.EditorAssetLibrary.save_loaded_asset(bt)
-[str(k.get_editor_property("name")) for k in keys.get_keys(bb)]
-```
-The nodes of the tree have no Python functions of their own: use the toolset.
-
-**By hand**, if the toolset fails: open the blackboard, New Key for each; open the tree, Details, Blackboard Asset; drag from the root, add the nodes of the plan above, right click for decorators and services.
+- An object key also needs its class: `unreal.BlackboardEditingSubsystem.set_object_key_base_class(bb, "TargetActor", unreal.Actor.static_class())` in `ue_python`.
+- `AddComposite`, `AddTask`, `AddDecorator` and `AddService` take the **graph node** they hang under, and an index from left to right.
+- Settings live on what `GetNodeInstance` returns. Keys: `SetNodeBlackboardKey`, never the fields of the selector: the number behind the name would stay old. The rest: `ObjectToolset.SetProperties` with `FlowAbortMode`, `Interval`, `WaitTime`.
+- On the blackboard decorator set the **key first**, then `BasicOperation` (`Set` or `NotSet`): the test that really runs is worked out when the operation changes, and needs the key's type.
+- Read it back with `GetChildGraphNodes` and `GetDecoratorGraphNodes`, save, and prove it with `ue_play`.

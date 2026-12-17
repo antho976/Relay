@@ -1,0 +1,45 @@
+{
+ "layers": 2194,
+ "open": {
+  "trim": {
+   "n": 1,
+   "p50": 0.11,
+   "max": 0.11
+  }
+ },
+ "change20_Mi": 2180.0,
+ "change": {
+  "trim": {
+   "n": 20,
+   "p50": 0.1,
+   "max": 0.15
+  }
+ },
+ "draw_Mi": 3047.5,
+ "draw": {
+  "draft read": {
+   "n": 50,
+   "p50": 0.13,
+   "max": 0.21
+  },
+  "draft apply": {
+   "n": 50,
+   "p50": 0.76,
+   "max": 1.06
+  },
+  "draft place": {
+   "n": 50,
+   "p50": 0.81,
+   "max": 6.03
+  }
+ },
+ "stat": {
+  "held_mib": 158.3,
+  "pss_mib": 158.3,
+  "swapped_mib": 0.0,
+  "rss_mib": 210.4,
+  "wakeups": 6862,
+  "cpu_s": 1.18,
+  "threads": 34
+ }
+}

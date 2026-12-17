@@ -975,10 +975,10 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   `unreal-mcp` live tools independently ask the editor for its open `.uproject` and refuse on a
   mismatch, and serialize editor-changing tools through a lease file in the project's `Saved/`
   (session name as holder, 15 idle minutes to expire), since agents sharing one checkout also
-  share one editor. Animation checks are measurement first: `ue_anim_inspect` poses skeletons
+  share one editor. Animation checks are measurement first: `ue_anim` poses skeletons
   from animation data in editor Python and reports sides, grips, clearances and contacts in a
   frame derived from the skeleton's own left/right bone pairs, so it holds for any skeleton,
-  item or mesh orientation; `ue_anim_preview` adds images, confirming each pose was applied
+  item or mesh orientation; its `images` add pictures, confirming each pose was applied
   before capture because the editor applies poses on its tick.
 - **D161 The Blender plugin runs Blender headless, one process per call.** Game art tools usually
   bridge to a running Blender through an add-on and a socket; that needs a window, an installed
@@ -1203,7 +1203,7 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   they like, and unchanged files are shared between readings.
 - **D177 An engine started by a tool takes a turn on the machine, and the turn follows the program.** The
   Unreal tools started editors and games beside the turns (D170), so two of them filled the graphics card
-  while `relay turn` users waited politely. `ue_film`, `ue_editor_launch` and headless `ue_run_tests` now
+  while `relay turn` users waited politely. `ue_film`, `ue_editor launch` and headless `ue_run_tests` now
   ask for one themselves. The turn is taken by the tool's server before anything starts and handed to the
   program once it runs (`machine.claim` with `turn_id` and `pid`), because an editor outlives the call and
   even the session. A session that already holds an `unreal` turn uses it. Without an engine that knows
@@ -1217,3 +1217,13 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   sound and every joint are of the same frames of the same run. Epic's `RecordViewport` has no sound and
   knows no joints; a Sequencer render does not show a scene that lives in code. Judging happens in the same
   place, because only the running game has the blends, the IK and the things on the table.
+- **D180 The Unreal bridge is fifteen tools, and an old name still answers.** It had grown to 26, and
+  agents in the owner's game had called it 18 times in all (`docs/perf/V5-BASELINE-2026-12-15.md`): a list
+  that long is read by every session and hides the few that matter. Tools that are steps of one job became one
+  tool with an `action` (`ue_editor`, `ue_assets`) or one more argument (`ue_log` `crash`, `ue_python`
+  `console`, `ue_anim` `images`). Inside, each step keeps a name of its own, so the editor's lock, the guardrail
+  and "works without an editor" are decided for a step and not for the whole tool. The old names are not
+  listed and still work, for sessions that run and for notes that name them. What a session pays before it
+  asks anything went from 27,640 to 22,479 bytes of schemas and from 6,523 to 4,317 bytes of skill
+  descriptions; the lists of sources left the skill folders for `docs/sources.md`. Whether agents reach for
+  the tools more often has not been measured.

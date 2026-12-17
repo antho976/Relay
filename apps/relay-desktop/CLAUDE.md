@@ -10,7 +10,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 |---|---|
 | `src/link.rs` | The socket: requests on one thread's reader, events to the window. Never called on the window's thread. |
 | `src/shell.rs` | The window: title bar, side list of chats by project, the new-chat page, history. A chat with no folder (`project.home`) lists under "No folder", last; its panel has no Changes, Files or Terminal. The new chat's folder list also names the repositories of the person's workspaces that are no project yet (`workspace.discover`, asked when the list opens) and adds one on a press (`project.add`). A chat's row has a key (and a right press) to name it (`chat.rename`, the row becomes the field) and to close it (`session.close`, asked twice; a folder with changes not committed is kept and that is said at the list's foot). |
-| `src/chat.rs` | One chat: its rows, the line of what is happening, ask cards, the field. A chat on a model of this PC reads the same rows: the load, what was looked up, a proposal's card (Approve, Decline, then Undo), what the answer took. |
+| `src/chat.rs` | One chat: its rows, the line of what is happening, ask cards, the field. Four views, so that one is drawn without the others ("What is drawn again"): `Pane` (the state and the field), `Part` (head and status), `Said` (the rows, GPUI's own `list`), `Edge` (the scrollbar and "Latest"). A chat on a model of this PC reads the same rows: the load, what was looked up, a proposal's card (Approve, Decline, then Undo), what the answer took. |
 | `src/attach.rs` | Pictures in a chat: those pasted or dropped on a field and held over it until sent (`chat.write`'s `pictures`; a paste is a file under `$XDG_RUNTIME_DIR/relay-v5` until the engine has its copy), and `small`, which makes a picture's file small off the window's thread. A message's pictures are made small when its row is first drawn and given back when the chat leaves the window (`Pane::leave`). |
 | `src/chart.rs` | A chart among what was said (`relay_chat::chart`): bars, lines or a ring painted on a canvas from a `chart` block's numbers, read from the engine when first drawn and, after the person's data changed, when next drawn. The label under the pointer is said in words under the plot. |
 | `src/panel.rs` | The panel beside a chat: its tab strip, and the tabs' shared pieces. A tab is made the first time it is shown; a closed panel holds nothing. |
@@ -47,7 +47,8 @@ cargo clippy --release --all-targets -- -D warnings
 ```
 
 The release profile is built for size (`opt-level = "s"`): the window's own code is the largest
-thing it holds, and this is 4 MiB less at rest with the frame bars kept.
+thing it holds, and this is 4 MiB less at rest with the frame bars kept. The four crates every
+frame is made of (`gpui`, `taffy`, `slotmap`, `rustc-hash`) are built for speed instead.
 
 CI lints and tests it (`.github/workflows/relay-desktop.yml`, in the dev profile, for changes
 here and in `relay-chat`, `relay-bus` and `relay-client`). It opens no window there: say in a
@@ -126,6 +127,25 @@ Five things that cost a bar, or would, so they do not come back:
   reads on a clock, every 5 s while it is the tab in view, and Agents while its chat's turn runs.
   The terminal's cursor does not blink, and what its shell prints is parsed off the window's
   thread, the window told once for all that arrived since it last drew.
+
+## What is drawn again
+
+A frame costs what is drawn in it, and GPUI redraws the whole window unless told otherwise.
+`docs/perf/V5-SPEED-2026-12-17.md` has what each of these was worth.
+
+- **A part that changes at its own pace is a view of its own**, placed with `.cached(style)`: GPUI
+  reuses its last frame until it is notified. Never put a cached view inside another: a cached view
+  that is redrawn redraws all it holds. Notify the one that changed, not `Pane`.
+- **Nothing that animates lives in the view with the rows.** A scrollbar fades by asking for
+  frames, and each was the whole chat drawn again: 205 of 467 frames of one answer. It is in
+  `Edge`, beside the rows.
+- **Text being written goes straight to its row.** When an event only made the last answer longer
+  (`Pane::only_written`), the text is handed to that row's `TextViewState` and nothing is
+  notified: one frame a batch where there were two.
+- **A change costs what changed.** The chat hands over the rows that differ; the Design tab asks for
+  what came after the revision it holds (`design.get` `since_rev`), and the layout places again only
+  the artboards that were touched (`relay_client::design::layout::place_again`). A copy of a
+  page shares what it does not change (`shards.rs`).
 
 ## Rules of the look
 

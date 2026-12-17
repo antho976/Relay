@@ -17,7 +17,7 @@
 //!   was killed says `restart` for it when it next opens the file ([`Store::settle`]).
 
 use crate::engine::Engine;
-use relay_bus::ops::chat::{About, ChatEvent, ChatView};
+use relay_bus::ops::chat::{About, ChatView};
 use relay_bus::types::{Id, Provider, Session, SessionState};
 use relay_bus::BusError;
 use relay_chat::{Event, Parent, Reader, Who};
@@ -71,7 +71,6 @@ CREATE TABLE event (
     body TEXT NOT NULL,
     PRIMARY KEY (session_id, seq)
 ) WITHOUT ROWID;
-CREATE INDEX event_partial ON event(session_id, seq) WHERE partial = 1;
 CREATE TABLE ask (
     session_id INTEGER NOT NULL REFERENCES chat(session_id) ON DELETE CASCADE,
     id TEXT NOT NULL,
@@ -98,15 +97,33 @@ pub struct Kept {
     log_bytes: u64,
 }
 
-/// A page of events, and whether the chat has more on either side of it.
+/// A page of events as they are kept, and whether the chat has more on either side of it.
 #[derive(Default)]
 pub struct Page {
-    pub events: Vec<ChatEvent>,
+    /// Each event's number, and where its moment and its JSON end in `text`. One text for all
+    /// of them: a page is thousands.
+    events: Vec<(i64, usize, usize)>,
+    text: String,
+    newest_first: bool,
     pub earlier: bool,
     pub later: bool,
 }
 
-const KEPT_COLUMNS: &str = "c.session_id, c.title, c.updated_at, c.last_seq, c.preview, c.log_ref, c.log_bytes,
+/// An event as it is kept.
+pub struct Stored<'a> {
+    pub seq: i64,
+    pub at: &'a str,
+    /// Its JSON.
+    pub body: &'a str,
+}
+
+impl Stored<'_> {
+    pub fn event(&self) -> Value {
+        serde_json::from_str(self.body).unwrap_or(Value::Null)
+    }
+}
+
+const KEPT_COLUMNS: &str = "c.session_id, c.title, c.updated_at, MAX(c.last_seq, COALESCE((SELECT MAX(e.seq) FROM event e WHERE e.session_id = c.session_id), 0)), c.preview, c.log_ref, c.log_bytes,
     (SELECT COUNT(*) FROM ask a WHERE a.session_id = c.session_id)";
 
 fn kept(row: &rusqlite::Row) -> rusqlite::Result<(Id, Kept)> {
@@ -114,6 +131,15 @@ fn kept(row: &rusqlite::Row) -> rusqlite::Result<(Id, Kept)> {
         title: row.get(1)?, updated_at: row.get(2)?, last_seq: row.get(3)?, preview: row.get(4)?,
         log_ref: row.get(5)?, log_bytes: row.get::<_, i64>(6)?.max(0) as u64, asks: row.get(7)?,
     }))
+}
+
+/// `event` as it is kept: as JSON, a key in it blanked.
+fn body_of(event: &Event) -> rusqlite::Result<String> {
+    let body = serde_json::to_string(event).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    Ok(match crate::redact::text(&body) {
+        std::borrow::Cow::Owned(blanked) => blanked,
+        std::borrow::Cow::Borrowed(_) => body,
+    })
 }
 
 /// The first line of `text`, cut for a list.
@@ -146,7 +172,13 @@ impl Store {
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version == 0 {
             conn.execute_batch(SCHEMA)?;
-            conn.pragma_update(None, "user_version", 1)?;
+        } else if version < 2 {
+            // The partial events had an index of their own, one more page written for each; they
+            // are found by their numbers ([`Store::prune`]).
+            conn.execute_batch("DROP INDEX IF EXISTS event_partial")?;
+        }
+        if version < 2 {
+            conn.pragma_update(None, "user_version", 2)?;
         }
         let store = Store { conn };
         store.settle(&crate::time::now())?;
@@ -189,18 +221,54 @@ impl Store {
 
     /// Store `event` as the chat's next; its number.
     pub fn append(&self, id: Id, event: &Event, at: &str) -> rusqlite::Result<i64> {
-        let body = serde_json::to_string(event).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let body = body_of(event)?;
         let tx = self.conn.unchecked_transaction()?;
-        let seq = self.append_body(id, event, &crate::redact::text(&body), at)?;
+        let seq = self.append_body(id, event, &body, at)?;
         tx.commit()?;
         Ok(seq)
     }
 
+    /// Store `events` as the chat's next, in one write: each one's number and its text as kept.
+    /// `prune`: the last of them is a finished block, and takes the place of its parent's
+    /// partial events from that number on.
+    fn append_all(&self, id: Id, events: &[Event], at: &str, prune: Option<i64>) -> rusqlite::Result<Vec<(i64, String)>> {
+        // A piece by itself is one row written, which needs no transaction around it.
+        if let ([event], None) = (events, prune) {
+            if event.partial() {
+                let body = body_of(event)?;
+                return Ok(vec![(self.append_body(id, event, &body, at)?, body)]);
+            }
+        }
+        let bodies = events.iter().map(body_of).collect::<rusqlite::Result<Vec<_>>>()?;
+        let tx = self.conn.unchecked_transaction()?;
+        let mut stored = Vec::with_capacity(events.len());
+        for (event, body) in events.iter().zip(bodies) {
+            stored.push((self.append_body(id, event, &body, at)?, body));
+        }
+        if let (Some(from), Some(event), Some((seq, _))) = (prune, events.last(), stored.last()) {
+            self.prune(id, event.parent(), from, *seq)?;
+        }
+        tx.commit()?;
+        Ok(stored)
+    }
+
     fn append_body(&self, id: Id, event: &Event, body: &str, at: &str) -> rusqlite::Result<i64> {
-        self.ensure(id, at)?;
-        let seq: i64 = self.conn
-            .prepare_cached("UPDATE chat SET last_seq = last_seq + 1, updated_at = ?2 WHERE session_id = ?1 RETURNING last_seq")?
-            .query_row(params![id, at], |r| r.get(0))?;
+        // A partial event writes its own row and no other: one page where the chat's row and it
+        // were three. The number after the last is the greater of the two's.
+        let last = || -> rusqlite::Result<Option<i64>> {
+            self.conn.prepare_cached("SELECT MAX(c.last_seq, COALESCE((SELECT MAX(e.seq) FROM event e WHERE e.session_id = c.session_id), 0)) FROM chat c WHERE c.session_id = ?1")?
+                .query_row([id], |r| r.get(0)).optional()
+        };
+        let seq = 1 + match last()? {
+            Some(last) => last,
+            None => {
+                self.ensure(id, at)?;
+                last()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?
+            }
+        };
+        if !event.partial() {
+            self.conn.prepare_cached("UPDATE chat SET last_seq = ?2, updated_at = ?3 WHERE session_id = ?1")?.execute(params![id, seq, at])?;
+        }
         self.conn
             .prepare_cached("INSERT INTO event (session_id, seq, partial, parent, at, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
             .execute(params![id, seq, event.partial(), event.parent(), at, body])?;
@@ -237,8 +305,7 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         self.ensure(id, now)?;
         for (at, event) in events {
-            let body = serde_json::to_string(event).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-            self.append_body(id, event, &crate::redact::text(&body), at)?;
+            self.append_body(id, event, &body_of(event)?, at)?;
         }
         self.set_log(id, log_ref, log_bytes)?;
         tx.commit()
@@ -293,40 +360,68 @@ impl Store {
     /// `after` the oldest after it.
     pub fn page(&self, id: Id, after: Option<i64>, before: Option<i64>, budget: usize) -> rusqlite::Result<Page> {
         let (lo, hi) = (after.unwrap_or(0), before.unwrap_or(i64::MAX));
-        let event = |row: &rusqlite::Row| -> rusqlite::Result<(ChatEvent, usize)> {
-            let body: String = row.get(2)?;
-            Ok((ChatEvent { seq: row.get(0)?, at: row.get(1)?, event: serde_json::from_str(&body).unwrap_or(Value::Null) }, body.len() + 64))
-        };
         let mut out = Page::default();
+        let newest_first = after.is_none();
+        // From the cursor on, so a reader that keeps the last number never skips one; without
+        // one, back from the newest.
+        let mut stmt = self.conn.prepare_cached(if newest_first {
+            "SELECT seq, at, body FROM event WHERE session_id = ?1 AND seq > ?2 AND seq < ?3 ORDER BY seq DESC"
+        } else {
+            "SELECT seq, at, body FROM event WHERE session_id = ?1 AND seq > ?2 AND seq < ?3 ORDER BY seq"
+        })?;
+        let mut rows = stmt.query(params![id, lo, hi])?;
         let mut used = 0;
-        if after.is_some() {
-            // From the cursor on, so a reader that keeps the last number never skips one.
-            let mut stmt = self.conn.prepare_cached("SELECT seq, at, body FROM event WHERE session_id = ?1 AND seq > ?2 AND seq < ?3 ORDER BY seq")?;
-            for row in stmt.query_map(params![id, lo, hi], event)? {
-                let (event, size) = row?;
-                used += size;
-                if used > budget && !out.events.is_empty() {
-                    out.later = true;
-                    break;
-                }
-                out.events.push(event);
-            }
-            return Ok(out);
-        }
-        let mut stmt = self.conn.prepare_cached("SELECT seq, at, body FROM event WHERE session_id = ?1 AND seq < ?2 ORDER BY seq DESC")?;
-        for row in stmt.query_map(params![id, hi], event)? {
-            let (event, size) = row?;
-            used += size;
+        while let Some(row) = rows.next()? {
+            let (at, body) = (row.get_ref(1)?.as_str()?, row.get_ref(2)?.as_str()?);
+            used += body.len() + 64;
             if used > budget && !out.events.is_empty() {
-                out.earlier = true;
+                (out.earlier, out.later) = (newest_first, !newest_first);
                 break;
             }
-            out.events.push(event);
+            out.text.push_str(at);
+            let at = out.text.len();
+            out.text.push_str(body);
+            out.events.push((row.get(0)?, at, out.text.len()));
         }
-        out.events.reverse();
+        out.newest_first = newest_first;
         Ok(out)
     }
 
+}
+
+impl Page {
+    /// Its events, oldest first.
+    pub fn events(&self) -> impl Iterator<Item = Stored<'_>> {
+        let last = self.events.len();
+        (0..last).map(move |n| if self.newest_first { last - 1 - n } else { n }).map(|n| {
+            let (seq, at, body) = self.events[n];
+            let from = n.checked_sub(1).map_or(0, |before| self.events[before].2);
+            Stored { seq, at: &self.text[from..at], body: &self.text[at..body] }
+        })
+    }
+
+    /// `chat.get`'s result: what `relay_bus::ops::chat::GetOut` would be, each event put in as
+    /// the text it is kept as.
+    pub fn answer(&self, chat: &ChatView) -> serde_json::Result<String> {
+        let mut out = Vec::with_capacity(self.text.len() + self.events.len() * 48 + 2048);
+        out.extend_from_slice(br#"{"chat":"#);
+        serde_json::to_writer(&mut out, chat)?;
+        out.extend_from_slice(br#","events":["#);
+        for (at, event) in self.events().enumerate() {
+            let _ = write!(out, r#"{}{{"seq":{},"at":"#, if at > 0 { "," } else { "" }, event.seq);
+            serde_json::to_writer(&mut out, event.at)?;
+            out.extend_from_slice(br#","event":"#);
+            // Written by [`body_of`], so an object; anything else is no event.
+            let whole = event.body.starts_with('{') && event.body.ends_with('}');
+            out.extend_from_slice(if whole { event.body.as_bytes() } else { b"null" });
+            out.push(b'}');
+        }
+        let _ = write!(out, r#"],"earlier":{},"later":{}}}"#, self.earlier, self.later);
+        String::from_utf8(out).map_err(serde::de::Error::custom)
+    }
+}
+
+impl Store {
     /// Forget a chat and its events.
     pub fn delete(&self, id: Id) -> rusqlite::Result<()> {
         self.conn.prepare_cached("DELETE FROM chat WHERE session_id = ?1")?.execute([id])?;
@@ -355,6 +450,14 @@ pub(crate) struct Agent {
     gone: AtomicBool,
     /// It runs on a model of this PC.
     local: Option<local::Local>,
+}
+
+impl Agent {
+    /// Whether `piece` says nothing but its own words: the turn it is of is under way, or it is a
+    /// helper's.
+    fn goes_on(&self, piece: &Event) -> bool {
+        piece.parent().is_some() || lock(&self.turn).working
+    }
 }
 
 #[derive(Default)]
@@ -467,23 +570,34 @@ pub(crate) fn agent_pids(engine: &Engine) -> Vec<(Id, u32)> {
 /// Store `event` and tell whoever listens; its number. Stored first: nobody is shown what the
 /// file does not hold.
 fn record(engine: &Engine, session_id: Id, name: &str, event: &Event) -> Option<i64> {
+    record_all(engine, session_id, name, std::slice::from_ref(event), None).pop()
+}
+
+/// [`record`] for events that came together, in one write: their numbers, none when they could
+/// not be stored. `prune` as in [`Store::append_all`].
+fn record_all(engine: &Engine, session_id: Id, name: &str, events: &[Event], prune: Option<i64>) -> Vec<i64> {
+    if events.is_empty() {
+        return Vec::new();
+    }
     let at = crate::time::now();
-    match with_db(engine, |db| db.append(session_id, event, &at)) {
-        Ok(seq) => {
-            told(engine, session_id, name, seq, &at, event);
-            Some(seq)
+    match with_db(engine, |db| db.append_all(session_id, events, &at, prune)) {
+        Ok(stored) => {
+            for (seq, body) in &stored {
+                told(engine, session_id, name, *seq, &at, body);
+            }
+            stored.into_iter().map(|(seq, _)| seq).collect()
         }
         Err(e) => {
             tracing::warn!(session = name, "storing a chat event failed: {}", e.message);
-            None
+            Vec::new()
         }
     }
 }
 
-fn told(engine: &Engine, session_id: Id, name: &str, seq: i64, at: &str, event: &Event) {
-    // As stored: a key in it is blanked in what is sent too.
-    let shown = serde_json::to_string(event).ok().and_then(|body| serde_json::from_str::<Value>(&crate::redact::text(&body)).ok()).unwrap_or(Value::Null);
-    engine.emit_system("chat.event", json!({"session": name, "session_id": session_id, "seq": seq, "at": at, "event": shown}));
+/// `body` is the event as stored: a key in it is blanked in what is sent too.
+fn told(engine: &Engine, session_id: Id, name: &str, seq: i64, at: &str, body: &str) {
+    let name = Value::from(name);
+    engine.emit_line("chat.event", at, &format!(r#"{{"session":{name},"session_id":{session_id},"seq":{seq},"at":"{at}","event":{body}}}"#));
 }
 
 /// The session `id` as the store has it now.
@@ -861,12 +975,23 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
     })).and_then(|_| {
         let (weak, agent) = (Arc::downgrade(engine), started.clone());
         watch(format!("chat-{}", session.id), Box::new(move || {
-            let mut reader = Reader::default();
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                let Ok(line) = serde_json::from_str::<Value>(&line) else { continue };
+            let (mut reader, mut pieces) = (Reader::default(), Vec::new());
+            let mut out = BufReader::with_capacity(64 * 1024, stdout);
+            let mut line = String::new();
+            while matches!({ line.clear(); out.read_line(&mut line) }, Ok(read) if read > 0) {
                 let Some(engine) = weak.upgrade() else { break };
-                heard(&engine, &agent, &mut reader, &line);
+                if let Some(piece) = Reader::piece(&line).filter(|piece| agent.goes_on(piece)) {
+                    gather(&mut pieces, piece);
+                } else if let Ok(line) = serde_json::from_str::<Value>(&line) {
+                    heard(&engine, &agent, &mut reader, &mut pieces, &line);
+                }
+                // Pieces of a reply wait for each other only while more is here to be read.
+                if !pieces.is_empty() && !out.buffer().contains(&b'\n') {
+                    stored(&engine, &agent, &mut pieces, None);
+                }
+            }
+            if let Some(engine) = weak.upgrade().filter(|_| !pieces.is_empty()) {
+                stored(&engine, &agent, &mut pieces, None);
             }
             let code = child.wait().ok().and_then(|status| status.code());
             agent.gone.store(true, Ordering::SeqCst);
@@ -884,8 +1009,56 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
     Ok(pid)
 }
 
-/// One line the agent wrote.
-fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, line: &Value) {
+/// Takes a piece of a reply into those waiting to be stored: into the last when it goes on from
+/// it, since a window draws the two as one.
+fn gather(pieces: &mut Vec<Event>, event: Event) {
+    match (pieces.last_mut(), &event) {
+        (Some(Event::Delta { parent, index, piece, text }), Event::Delta { parent: p, index: i, piece: k, text: more }) if (&*parent, *index, *piece) == (p, *i, *k) => text.push_str(more),
+        (Some(Event::Thinking { parent, tokens }), Event::Thinking { parent: p, tokens: now }) if parent == p => *tokens = *now,
+        _ => pieces.push(event),
+    }
+}
+
+/// Stores the pieces waiting and then `last`, in one write, and tells whoever listens; whether
+/// they were stored. A finished block takes the place of its pieces: those not stored yet never are.
+fn stored(engine: &Arc<Engine>, agent: &Arc<Agent>, pieces: &mut Vec<Event>, last: Option<Event>) -> bool {
+    let mut events = std::mem::take(pieces);
+    let mut prune = None;
+    if let Some(last) = last {
+        if last.finishes() {
+            events.retain(|piece| piece.parent() != last.parent());
+            prune = lock(&agent.turn).partial_from.remove(&last.parent().map(str::to_string));
+        }
+        events.push(last);
+    }
+    // Held while it is stored, so the stop's own line ([`shutdown`]) is the chat's last:
+    // nothing else is locked under it.
+    let numbers = {
+        let closing = lock(&agent.closing);
+        if *closing == Some(RESTART) {
+            return false;
+        }
+        record_all(engine, agent.session_id, &agent.name, &events, prune)
+    };
+    let mut turn = lock(&agent.turn);
+    // Not stored: the pieces the block would have replaced are still there for the next.
+    if let (true, Some(from), Some(last)) = (numbers.is_empty(), prune, events.last()) {
+        turn.partial_from.entry(last.parent().map(str::to_string)).or_insert(from);
+    }
+    for (seq, event) in numbers.iter().zip(&events) {
+        if event.partial() {
+            turn.partial_from.entry(event.parent().map(str::to_string)).or_insert(*seq);
+        } else if event.ends_turn() {
+            // What was being written when the turn was cut stays: it was on screen.
+            turn.partial_from.clear();
+        }
+    }
+    true
+}
+
+/// One line the agent wrote. The pieces of a reply gather in `pieces`, stored before anything
+/// else is, or when nothing more waits to be read ([`stored`]).
+fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: &mut Vec<Event>, line: &Value) {
     if line["type"] == "control_request" {
         let Some(id) = line["request_id"].as_str() else { return };
         if line["request"]["subtype"] == "can_use_tool" {
@@ -912,6 +1085,10 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, line: &V
             if local.finished(engine, agent, *tokens_out) {
                 continue;
             }
+        }
+        // What follows may write to the chat itself: after what came before it.
+        if !event.partial() && !event.finishes() && !pieces.is_empty() && !stored(engine, agent, pieces, None) {
+            return;
         }
         match &event {
             Event::Started { agent_ref, servers, .. } => {
@@ -945,32 +1122,17 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, line: &V
                 own && !std::mem::replace(&mut turn.working, true)
             }
         };
-        // Held while it is stored, so the stop's own line ([`shutdown`]) is the chat's last:
-        // nothing else is locked under it.
-        let stored = {
-            let closing = lock(&agent.closing);
-            if *closing == Some(RESTART) {
-                return;
-            }
-            record(engine, agent.session_id, &agent.name, &event)
-        };
-        if let Some(seq) = stored {
-            let parent: Parent = event.parent().map(str::to_string);
-            let mut turn = lock(&agent.turn);
-            if event.partial() {
-                turn.partial_from.entry(parent).or_insert(seq);
-            } else if event.finishes() {
-                if let Some(from) = turn.partial_from.remove(&parent) {
-                    drop(turn);
-                    let _ = with_db(engine, |db| db.prune(agent.session_id, parent.as_deref(), from, seq));
-                }
-            } else if event.ends_turn() {
-                // What was being written when the turn was cut stays: it was on screen.
-                turn.partial_from.clear();
-            }
+        let asks = matches!(event, Event::Ask { .. });
+        // The turn that begins with a piece is said at once, so that piece is too.
+        if event.partial() && !changed {
+            gather(pieces, event);
+            continue;
+        }
+        if !stored(engine, agent, pieces, Some(event)) {
+            return;
         }
         // An ask is a change too: the chat's list entry counts what waits for the person.
-        if changed || matches!(event, Event::Ask { .. }) {
+        if changed || asks {
             emit_changed(engine, agent.session_id);
         }
     }
@@ -1014,7 +1176,9 @@ fn answered(engine: &Engine, session_id: Id, name: &str, ask: &str, allow: bool,
     let at = crate::time::now();
     match with_db(engine, |db| db.answer(session_id, ask, allow, reason, &at)) {
         Ok(Some(seq)) => {
-            told(engine, session_id, name, seq, &at, &Event::Answered { id: ask.to_string(), allow, reason: reason.map(str::to_string) });
+            if let Ok(body) = body_of(&Event::Answered { id: ask.to_string(), allow, reason: reason.map(str::to_string) }) {
+                told(engine, session_id, name, seq, &at, &body);
+            }
             true
         }
         _ => false,
@@ -1305,10 +1469,11 @@ fn watch_guardrails(engine: &Arc<Engine>) {
 /// that writes, or else a command, since a command's writes are held too.
 fn held_call(engine: &Engine, session_id: Id, gate: &Value) -> Option<(String, String, Value)> {
     let page = with_db(engine, |db| db.page(session_id, None, None, 256 * 1024)).ok()?;
-    let done: std::collections::HashSet<&str> = page.events.iter().filter(|e| e.event["t"] == "output").filter_map(|e| e.event["id"].as_str()).collect();
-    let waiting = |fits: &dyn Fn(&str, &Value) -> bool| page.events.iter().rev().find_map(|e| {
-        let (id, name) = (e.event["id"].as_str()?, e.event["name"].as_str()?);
-        (e.event["t"] == "call" && !done.contains(id) && fits(name, &e.event["input"])).then(|| (id.to_string(), name.to_string(), e.event["input"].clone()))
+    let events: Vec<Value> = page.events().map(|e| e.event()).collect();
+    let done: std::collections::HashSet<&str> = events.iter().filter(|e| e["t"] == "output").filter_map(|e| e["id"].as_str()).collect();
+    let waiting = |fits: &dyn Fn(&str, &Value) -> bool| events.iter().rev().find_map(|e| {
+        let (id, name) = (e["id"].as_str()?, e["name"].as_str()?);
+        (e["t"] == "call" && !done.contains(id) && fits(name, &e["input"])).then(|| (id.to_string(), name.to_string(), e["input"].clone()))
     });
     let command = |name: &str, _: &Value| name == "Bash";
     match gate["path"].as_str() {
@@ -1415,14 +1580,25 @@ mod tests {
         let done = db.append(7, &text("Done."), at).unwrap();
         assert_eq!(db.prune(7, None, open, done).unwrap(), 2);
         let page = db.page(7, None, None, GET_BUDGET).unwrap();
-        assert_eq!(page.events.iter().map(|e| (e.seq, e.event["t"].as_str().unwrap())).collect::<Vec<_>>(), [(1, "user"), (4, "delta"), (5, "text")]);
+        assert_eq!(page.events().map(|e| (e.seq, e.event()["t"].as_str().unwrap().to_string())).collect::<Vec<_>>(), [(1, "user".to_string()), (4, "delta".into()), (5, "text".into())]);
         let kept = db.kept(7).unwrap().unwrap();
         assert_eq!((kept.title.as_str(), kept.preview.as_deref(), kept.last_seq), ("Fix the build", Some("Done."), 5));
         // A reader that keeps the last number gets what came after, and pages back before.
         assert_eq!(db.page(7, Some(4), None, GET_BUDGET).unwrap().events.len(), 1);
         let small = db.page(7, None, None, 1).unwrap();
-        assert!(small.earlier && small.events.len() == 1 && small.events[0].seq == 5);
+        assert!(small.earlier && small.events.len() == 1 && small.events[0].0 == 5);
         assert_eq!(db.page(7, None, Some(5), GET_BUDGET).unwrap().events.len(), 2);
+        // The text it is answered with is what the typed result would be.
+        let chat: ChatView = serde_json::from_value(json!({"session": "a", "session_id": 7, "project_id": 1, "title": "\"é\"", "state": "idle", "model": null, "effort": null, "branch": "b", "worktree": "/w",
+            "last_seq": 5, "preview": null, "asks": 0, "updated_at": at, "started_at": at})).unwrap();
+        let typed = relay_bus::ops::chat::GetOut {
+            chat: chat.clone(), earlier: page.earlier, later: page.later,
+            events: page.events().map(|e| relay_bus::ops::chat::ChatEvent { seq: e.seq, at: e.at.to_string(), event: e.event() }).collect(),
+        };
+        assert_eq!(page.answer(&chat).unwrap(), serde_json::to_string(&typed).unwrap());
+        // A piece's number follows on though the chat's own row is not written for it.
+        assert_eq!(db.append(7, &Event::Delta { parent: None, index: 0, piece: relay_chat::Piece::Text, text: "a".into() }, at).unwrap(), 6);
+        assert_eq!((db.kept(7).unwrap().unwrap().last_seq, db.append(7, &text("b"), at).unwrap(), db.kept(7).unwrap().unwrap().last_seq), (6, 7, 7));
     }
 
     #[test]
@@ -1441,7 +1617,7 @@ mod tests {
         }
         for _ in 0..2 {
             let db = Store::open(&path).unwrap();
-            let kinds: Vec<String> = db.page(3, None, None, GET_BUDGET).unwrap().events.iter().map(|e| e.event["t"].as_str().unwrap().to_string()).collect();
+            let kinds: Vec<String> = db.page(3, None, None, GET_BUDGET).unwrap().events().map(|e| e.event()["t"].as_str().unwrap().to_string()).collect();
             assert_eq!(kinds, ["user", "delta", "answered", "ended"], "what was being written stays, and the restart is said once");
             // The guardrail's ask is the person's to answer still.
             assert_eq!(db.kept(3).unwrap().unwrap().asks, 1);

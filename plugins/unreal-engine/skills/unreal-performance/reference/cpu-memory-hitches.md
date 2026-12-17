@@ -49,7 +49,7 @@ void AScene::Prepare()                               // seconds before it is nee
 ```
 - In our test project animations and sounds were read on first use in the middle of a scene, and each cost a visible stall. Loading them when the level starts and keeping references fixed it. [tested]
 - Search your code for `LoadObject`, `LoadSynchronous`, `TryLoad` and `StaticLoadObject` outside constructors and loading code.
-- A hard reference loads everything behind it. `ue_asset_refs` or the Size Map shows how much.
+- A hard reference loads everything behind it. `ue_assets refs` or the Size Map shows how much.
 - The streaming limits: `s.AsyncLoadingTimeLimit` 5 ms, `s.PriorityAsyncLoadingExtraTime` 15 ms, `s.LevelStreamingActorsUpdateTimeLimit` 5 ms. [source]
 
 ### Garbage collection

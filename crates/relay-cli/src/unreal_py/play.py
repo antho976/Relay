@@ -1,5 +1,7 @@
 # ue_play and ue_profile: drive a play session. Actions: start, status, stop, shot, console,
-# prepare_outside, cleanup_outside, outside_capture.
+# prepare_outside, cleanup_outside, outside_capture, drive, drive_report.
+
+import base64, os, time
 
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 TAG = "RelayPlayCapture"
@@ -28,8 +30,248 @@ def frame_count():
         return None
 
 
+def toolset(owner, tool, **args):
+    """One of Epic's tools (UE 5.9): its result object, complete at once or some frames later."""
+    registry = getattr(unreal, "ToolsetRegistry", None)
+    if registry is None or not registry.is_toolset_registered(owner):
+        raise RuntimeError("this needs the engine's %s (UE 5.9+, on by default there)" % owner.split(".")[-1])
+    return registry.execute_tool(owner, tool, json.dumps(args))
+
+
+def returned(result):
+    if result.error:
+        raise RuntimeError(str(result.error)[:600])
+    return json.loads(result.value or "{}").get("returnValue") or {}
+
+
+def shown(widget):
+    """Whether a UMG widget is on the player's screen: it and everything that holds it."""
+    while widget is not None:
+        if not widget.is_visible():
+            return False
+        parent = widget.get_parent()
+        if parent is None:
+            holder = widget.get_outer().get_outer() if isinstance(widget.get_outer(), unreal.WidgetTree) else None
+            if isinstance(widget, unreal.UserWidget) and widget.is_in_viewport():
+                return True
+            parent = holder if isinstance(holder, unreal.UserWidget) else None
+        widget = parent
+    return False
+
+
+def screen(world):
+    """The texts the player can read now, as one string."""
+    blocks = [t for t in unreal.ObjectIterator(unreal.TextBlock) if t.get_world() == world and shown(t)]
+    return " | ".join(str(t.get_text()) for t in blocks)
+
+
+def click(what):
+    """Click what shows this text or has this name (or a WidgetFinder query) in the game's window."""
+    finder = "WidgetFinder.WidgetFinderSubsystem"
+    returned(toolset(finder, "StartService"))
+    query = what if "(" in what else "or(text(%s),name(%s))" % (what, what)
+    found = returned(toolset(finder, "Query", request={"query": "and(%s,visible(true),under(type(SPIEViewport)))" % query, "limit": 5}))
+    if found.get("errorMessage"):
+        raise RuntimeError(found["errorMessage"])
+    if not found.get("results"):
+        raise RuntimeError("nothing on screen has the text or name %r; the texts are: %s" % (what, screen(game_world())[:400] or "none"))
+    return toolset("WidgetExecutor.WidgetExecutorSubsystem", "Click", request={"ref": found["results"][0]["ref"]})
+
+
+def brief(value):
+    return float("%.5g" % value) if isinstance(value, float) and math.isfinite(value) else value
+
+
+def game_actor(world, want):
+    actors = list(unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor))
+    return next((a for a in actors if want in (a.get_actor_label(), a.get_name())), None) or next((a for a in actors if want.lower() in a.get_class().get_name().lower()), None)
+
+
+def shoot(args):
+    """Ask for a picture, which lands in args["dir"] some frames later. HighResShot draws no
+    widgets, so the player's view comes from the engine's viewport capture where there is one."""
+    world = game_world()
+    if args.get("width") is None:
+        try:
+            result = toolset("SceneCaptureToolset.SceneCaptureToolset", "CaptureGameViewport", world={"refPath": world.get_path_name()}, maxResolution=1280)
+        except RuntimeError:
+            result = None
+        if result is not None:
+            def save(_delta=0.0):
+                if not result.is_complete:
+                    return
+                unreal.unregister_slate_post_tick_callback(handle[0])
+                try:
+                    image = returned(result).get("image") or {}
+                    os.makedirs(args["dir"], exist_ok=True)
+                    file = "%s/Play%d.png" % (args["dir"], int(time.time() * 1000))
+                    with open(file + ".part", "wb") as f:
+                        f.write(base64.b64decode(image["data"]))
+                    os.replace(file + ".part", file)
+                except Exception as e:
+                    unreal.log_error("ue_play: no picture: %s" % e)
+            handle = [unreal.register_slate_post_tick_callback(save)]
+            return "the player's view, with UI"
+    unreal.SystemLibrary.execute_console_command(world, "HighResShot %dx%d" % (int(args.get("width") or 1280), int(args.get("height") or 720)))
+    return "the scene, without UI"
+
+
+def named(item):
+    return item.get("key") or item.get("action") or "click " + str(item.get("click"))
+
+
+class Drive:
+    """A playtest inside the game: presses keys at their times, samples named values every few
+    frames, and judges the expectations. It runs on the editor's tick, so nothing waits for a
+    round trip and a press lands on the frame it was asked for."""
+
+    def __init__(self, args):
+        self.world = game_world()
+        self.inputs = sorted((dict(i) for i in args.get("input") or []), key=lambda i: float(i.get("at", 0)))
+        self.track = dict(args.get("track") or {})
+        if not self.track:
+            self.track = {"x": "pawn.get_actor_location().x", "y": "pawn.get_actor_location().y", "z": "pawn.get_actor_location().z", "speed": "pawn.get_velocity().length()"}
+        self.code = {k: compile(v, k, "eval") for k, v in self.track.items()}
+        self.expect = [dict(e) for e in args.get("expect") or []]
+        for e in self.expect:
+            e["code"] = compile(e["that"], "expect", "eval")
+        self.every = float(args["every"])
+        self.next, self.rows, self.pending, self.sent, self.errors, self.last, self.found = 0.0, [], [], [], {}, {}, {}
+        self.handle = unreal.register_slate_post_tick_callback(self.tick)
+
+    def now(self):
+        return float(unreal.GameplayStatics.get_real_time_seconds(self.world))
+
+    def press(self, item):
+        if item.get("click"):
+            return click(item["click"])
+        value = item.get("value", 1.0)
+        value = [float(v) for v in value] if isinstance(value, (list, tuple)) else [float(value)]
+        value = dict(zip("xyz", value + [0.0, 0.0]))
+        keys = item.get("key") or []
+        entries = [{"key": {"keyName": k}, "value": value} for k in ([keys] if isinstance(keys, str) else keys)]
+        if item.get("action"):
+            entries.append({"action": {"refPath": item["action"]}, "value": value})
+        return toolset("InputToolset.InputToolset", "ApplyInput", request={"entries": entries, "durationSeconds": float(item.get("hold", 0.0))})
+
+    def actor(self, name):
+        """An actor of the running game by its label, its name or part of its class; kept once found."""
+        hit = self.found.get(name)
+        if hit is None or not unreal.SystemLibrary.is_valid(hit):
+            hit = game_actor(self.world, name)
+            if hit is None:
+                raise RuntimeError("no actor %r in the running game" % name)
+            self.found[name] = hit
+        return hit
+
+    def values(self):
+        scope = {"unreal": unreal, "world": self.world, "math": math, "screen": lambda: screen(self.world), "actor": self.actor, "pc": unreal.GameplayStatics.get_player_controller(self.world, 0), "pawn": unreal.GameplayStatics.get_player_pawn(self.world, 0)}
+        for name, code in self.code.items():
+            try:
+                got = eval(code, scope)
+                scope[name] = got if isinstance(got, (int, float, bool, str, type(None))) else str(got)
+            except Exception as e:
+                scope[name] = None
+                self.errors.setdefault(name, str(e)[:300])
+        return scope
+
+    def judge(self, t, scope):
+        for e in self.expect:
+            if "ok" in e and e.get("when") != "always":
+                continue
+            at, by = e.get("at"), e.get("by")
+            if at is not None and t < float(at):
+                continue
+            try:
+                held = bool(eval(e["code"], scope))
+            except Exception as error:
+                held, e["error"] = False, str(error)[:300]
+            seen = {k: brief(scope[k]) for k in self.code}
+            if e.get("when") == "always":
+                if not held and "ok" not in e:
+                    e.update(ok=False, t=round(t, 2), values=seen)
+            elif held or at is not None or (by is not None and t > float(by)):
+                e.update(ok=held, t=round(t, 2), values=seen)
+
+    def tick(self, _delta=0.0):
+        try:
+            if not les.is_in_play_in_editor():
+                return self.stop()
+            t = self.now()
+            while self.inputs and float(self.inputs[0].get("at", 0)) <= t:
+                item = self.inputs.pop(0)
+                try:
+                    self.pending.append((item, round(t, 2), self.press(item)))
+                except Exception as e:
+                    self.sent.append({"t": round(t, 2), "pressed": named(item), "error": str(e)[:600]})
+            for entry in [p for p in self.pending if p[2].is_complete]:
+                self.pending.remove(entry)
+                self.sent.append(self.told(*entry))
+            scope = self.values()
+            self.judge(t, scope)
+            self.last = {k: brief(scope[k]) for k in self.code}
+            if t >= self.next:
+                self.next = t + self.every
+                self.rows.append([round(t, 2)] + list(self.last.values()))
+        except Exception as e:
+            self.errors["drive"] = str(e)[:600]
+            self.stop()
+
+    def told(self, item, t, result):
+        """One press as the game saw it: what it was mapped to, and whether anything handled it."""
+        out = {"t": t, "pressed": named(item)}
+        if result.error:
+            return dict(out, error=str(result.error)[:600])
+        got = returned(result)
+        if item.get("click"):
+            if got.get("result") == "Handled":
+                return dict(out, handled_by=(got.get("handler") or {}).get("description"))
+            return dict(out, error="%s: %s" % (got.get("result"), got.get("errorMessage") or "no widget took the click"))
+        entries = got.get("entries") or []
+        out["held_ticks"] = max([e.get("heldTicks", 0) for e in entries] or [0])
+        mapped = sorted({m for e in entries for m in e.get("mappedTo", [])})
+        if mapped:
+            out["mapped_to"] = mapped
+        if not any(e.get("handledTicks") for e in entries):
+            out["unhandled"] = "nothing in the game reacted" + ("" if any(e.get("bHasHandler") for e in entries) else ": no handler is bound to it")
+        return out
+
+    def stop(self):
+        if self.handle is not None:
+            unreal.unregister_slate_post_tick_callback(self.handle)
+            self.handle = None
+
+    def report(self):
+        self.stop()
+        for e in self.expect:
+            e.pop("code", None)
+            if "ok" not in e:
+                e.update(ok=e.get("when") == "always")
+                if not e["ok"]:
+                    e["values"] = self.last
+        for item in self.inputs:
+            self.sent.append({"pressed": named(item), "error": "the session ended before its time (%ss)" % item.get("at", 0)})
+        for item, t, _ in self.pending:
+            self.sent.append({"t": t, "pressed": named(item), "note": "still held when the session ended"})
+        step = max(1, len(self.rows) // 60 + 1)
+        out = {"samples": {"columns": ["t"] + list(self.code), "rows": self.rows[::step]}}
+        if self.sent:
+            out["input"] = self.sent
+        if self.expect:
+            out["expect"] = self.expect
+            out["passed"] = all(e["ok"] for e in self.expect) and not any("error" in s for s in self.sent)
+        if self.errors:
+            out["track_errors"] = self.errors
+        return out
+
+
 action = ARGS["action"]
-if action == "start":
+if action == "drive":
+    relay_state().drive = Drive(ARGS)
+    emit({"driving": True})
+elif action == "drive_report":
+    emit(relay_state().drive.report())
+elif action == "start":
     if in_play():
         raise RuntimeError("a play session is already running; stop it first (ue_play with stop_existing=true)")
     # An unfocused editor throttles itself to a few frames per second, which silently ruins
@@ -47,7 +289,18 @@ if action == "start":
     except Exception:
         pass
     mode = ARGS.get("mode", "pie")
-    if mode == "simulate":
+    place = ARGS.get("from")
+    if ARGS.get("window") or place:
+        # The engine's own request takes a place to start from, and a window of the game's own:
+        # in the level viewport another editor window may lie over the widget to click.
+        options = {"playMode": "PlayMode_InEditorFloating" if ARGS.get("window") else "PlayMode_InViewPort", "bSimulate": mode == "simulate"}
+        if place:
+            options["startTransform"] = {"translation": dict(zip("xyz", [float(c) for c in place])), "rotation": {"pitch": 0, "yaw": float(place[3]) if len(place) > 3 else 0, "roll": 0}, "scale3D": {"x": 1, "y": 1, "z": 1}}
+        relay_state().starting = toolset("EditorToolset.EditorAppToolset", "StartPIE", options=options)
+        if relay_state().starting.error:
+            raise RuntimeError(str(relay_state().starting.error))
+        used = mode
+    elif mode == "simulate":
         les.editor_play_simulate()
         used = "simulate"
     else:
@@ -71,9 +324,7 @@ elif action == "stop":
             pass
     emit({"stopped": True})
 elif action == "shot":
-    world = game_world()
-    unreal.SystemLibrary.execute_console_command(world, "HighResShot %dx%d" % (int(ARGS.get("width", 1280)), int(ARGS.get("height", 720))))
-    emit({"requested": True})
+    emit({"requested": shoot(ARGS)})
 elif action == "console":
     world = game_world() if in_play() else editor_world()
     for command in ARGS.get("commands", []):
@@ -123,11 +374,7 @@ elif action == "outside_capture":
     if want == "player":
         target = unreal.GameplayStatics.get_player_pawn(world, 0)
     else:
-        target = None
-        for a in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor):
-            if want in (a.get_actor_label(), a.get_name()) or want.lower() in a.get_class().get_name().lower():
-                target = a
-                break
+        target = game_actor(world, want)
     if target is None:
         raise RuntimeError("no target %r in the game world" % want)
     # Where to look from, in the target's own frame: [forward, right, up] cm from its origin.

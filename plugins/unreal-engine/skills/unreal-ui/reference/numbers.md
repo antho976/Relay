@@ -1,6 +1,6 @@
 # Numbers for game UI
 
-Tags are defined in `sources.md`. Nothing here was measured in a run.
+Tags are defined in `SKILL.md`. Nothing here was measured in a run.
 
 ## Text size
 

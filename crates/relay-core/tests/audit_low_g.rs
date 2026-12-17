@@ -49,10 +49,10 @@ fn session(engine: &Engine, project_id: i64, provider: &str) -> Value {
     ok(engine, Actor::User, "session.create", json!({"project_id": project_id, "provider": provider, "role": "builder"}))
 }
 
-fn drain(rx: &mut tokio::sync::broadcast::Receiver<relay_bus::Event>) -> Vec<relay_bus::Event> {
+fn drain(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<relay_core::engine::Sent>>) -> Vec<relay_bus::Event> {
     let mut out = Vec::new();
     while let Ok(event) = rx.try_recv() {
-        out.push(event);
+        out.push(relay_bus::Event::clone(&event));
     }
     out
 }
