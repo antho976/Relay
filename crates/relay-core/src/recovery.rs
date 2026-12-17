@@ -165,6 +165,7 @@ pub fn run_with(engine: &Engine, dirty_scan: DirtyScan) -> Result<RecoveryReport
         for (repo, live) in repos {
             let live: Vec<String> = live.lines().map(str::to_string).collect();
             swept += crate::hooks::sweep_hook_dirs(Path::new(&repo), &live, engine.instance);
+            crate::worktree::empty_trash(Path::new(&repo));
         }
         if swept > 0 {
             report.fsck_fixes.push(format!("removed {swept} stale hook director(ies)"));
