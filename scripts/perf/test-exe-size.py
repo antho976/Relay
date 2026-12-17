@@ -36,6 +36,8 @@ import sys
 # main had been red on this check since. Code again; no dependency of weight came with it.
 # 2026-12-17: v5's crates had it at 350 MB, 31 executables, 5.2 GB. Dependencies without debug info
 # (`[profile.dev.package."*"]`) took `all` to 248 MB and the whole to 3.2 GB, so the budgets fell.
+# Later that day: relay-solid (a design's 3D models) took CI to 3.6 GB; two tests that were each a
+# link of the engine became one (`tests/alone.rs`), and the budgets stayed.
 MAX_MB = 265
 TOTAL_GB = 3.5
 
