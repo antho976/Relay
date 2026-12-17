@@ -112,6 +112,17 @@ pub(crate) fn extend_draw(tool: &mut Value) {
     }
 }
 
+/// design.draw's answer in a chat, with what a link in the reply to what it drew is
+/// (`relay_chat::links`): alone on a line it is a card there, with a picture and the key to the
+/// Design tab.
+pub(crate) fn with_link(mut drawn: Value) -> Value {
+    let layer = drawn["ids"][0].as_str().map(|id| format!("/{id}")).unwrap_or_default();
+    if let Some(design) = drawn["design_id"].as_i64() {
+        drawn["link"] = json!(format!("relay:design/{design}{layer}"));
+    }
+    drawn
+}
+
 /// design.draw's `look` taken out of its arguments: design.render's options for the picture of
 /// what it drew, `None` when the caller wants none.
 pub(crate) fn look(arguments: &mut Value) -> Result<Option<Map<String, Value>>, String> {
@@ -263,6 +274,13 @@ mod tests {
         assert_eq!(render_payload(Map::new(), &applied), json!({"design_id": 3, "since_rev": 8, "boxes_limit": 0}));
         let named = json!({"nodes": ["card"], "boxes_limit": 50}).as_object().unwrap().clone();
         assert_eq!(render_payload(named, &applied), json!({"design_id": 3, "nodes": ["card"], "boxes_limit": 50}));
+    }
+
+    #[test]
+    fn what_was_drawn_comes_with_its_link() {
+        assert_eq!(with_link(json!({"design_id": 3, "ids": ["desk", "lamp"]}))["link"], "relay:design/3/desk");
+        assert_eq!(with_link(json!({"design_id": 3, "ids": []}))["link"], "relay:design/3");
+        assert!(with_link(json!({"dry_run": true})).get("link").is_none());
     }
 
     #[test]

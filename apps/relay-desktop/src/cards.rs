@@ -1,0 +1,317 @@
+//! What a reply points at, as cards among its words (`relay_chat::links`): a design or a 3D model
+//! with its picture and the key that opens it in the Design tab, a file, what changed in one, a
+//! video, a picture. A picture is asked for when its card is first drawn, made off the window's
+//! thread at the size it is shown, and again when what it shows changed and the card is drawn.
+//! [`HELD_PICTURES`] pictures are kept at most, and none when the chat leaves the window.
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+use gpui::{Context, Div, EventEmitter, FontWeight, ObjectFit, RenderImage, SharedString, Stateful, Window, div, img, prelude::*, px, rgb};
+use relay_chat::links::Place;
+use serde_json::json;
+
+use crate::icons::icon;
+use crate::link::Link;
+use crate::theme::*;
+
+/// How wide a card is, alone and beside another, and its plate's width for its height.
+pub const WIDE: f32 = 440.;
+pub const PAIRED: f32 = 354.;
+const PLATE: f32 = 16. / 9.;
+/// The most cards that keep their pictures; of the rest, those
+/// out of view and drawn longest ago give theirs back.
+pub const HELD_PICTURES: usize = 12;
+/// The tallest a picture of the agent's own is shown.
+const TALLEST: f32 = 320.;
+
+/// A card was pressed: the window opens what it points at.
+#[derive(Clone)]
+pub struct Pressed(pub Place);
+/// A card has a new picture: the chat looks at how many are held.
+pub struct Pictured;
+
+/// What a card shows over its line.
+enum Look {
+    /// Not read yet.
+    Nothing,
+    Still(Arc<RenderImage>),
+    /// There is no picture of it, for this reason when one is worth saying.
+    None(Option<SharedString>),
+}
+
+pub struct Card {
+    link: Arc<Link>,
+    to: Place,
+    /// What the agent called it.
+    words: String,
+    /// Where a picture's path starts from.
+    root: String,
+    title: SharedString,
+    /// What follows the title: a file's folder, a video's length.
+    about: SharedString,
+    /// Lines added and taken away in a file the chat changed.
+    figures: (u32, u32),
+    /// How wide it is drawn: another card beside it makes it narrower, and its picture is kept.
+    pub wide: f32,
+    look: Look,
+    /// What a press opens in the machine's own player or viewer.
+    file: Option<PathBuf>,
+    /// What it pointed at was deleted: there is nothing to open.
+    gone: bool,
+    reading: bool,
+    stale: bool,
+    /// When it was last drawn, counted over every card.
+    pub seen: u64,
+}
+
+impl EventEmitter<Pressed> for Card {}
+impl EventEmitter<Pictured> for Card {}
+
+static DRAWN: AtomicU64 = AtomicU64::new(0);
+
+/// How many times a card has been drawn, over every chat.
+pub fn drawn() -> u64 {
+    DRAWN.load(Relaxed)
+}
+
+/// A picture off the engine's file or the agent's, in the painter's order (blue first), cut to its
+/// top when it is taller than `plate` (width over height) lets it be read.
+fn painted(path: &Path, plate: Option<f32>, side: u32) -> Option<Arc<RenderImage>> {
+    let mut pixels = image::load_from_memory(&std::fs::read(path).ok()?).ok()?;
+    if pixels.width().max(pixels.height()) > side {
+        pixels = pixels.thumbnail(side, side);
+    }
+    let mut pixels = pixels.into_rgba8();
+    let (w, h) = pixels.dimensions();
+    if let Some(plate) = plate.filter(|_| w < h) {
+        pixels = image::imageops::crop_imm(&pixels, 0, 0, w, ((w as f32 / plate) as u32).clamp(1, h)).to_image();
+    }
+    pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+}
+
+/// A design as the engine draws it, at most `side` pixels either way: one layer of it, or its first
+/// artboard. Read at once: the engine keeps a picture's file for a while only. A screen taller than
+/// it is wide (a phone's) is cut to its top at the plate's shape, where it can be read; a wider one
+/// is whole. `Err` says why there is none.
+pub fn still(link: &Link, design: i64, layer: Option<&str>, plate: f32, side: u32) -> Result<Arc<RenderImage>, String> {
+    let first = match layer {
+        Some(layer) => Some(layer.to_string()),
+        None => link.call("design.find", json!({"design_id": design, "kind": ["frame"]})).map_err(|refused| refused.words())?["ids"][0].as_str().map(str::to_string),
+    };
+    let mut ask = json!({"design_id": design, "scale": 2, "max_side": side.clamp(64, 2560), "boxes_limit": 0});
+    if let Some(first) = first {
+        ask["nodes"] = json!([first]);
+    }
+    let drawn = link.call("design.render", ask).map_err(|refused| refused.words())?;
+    drawn["png"]["path"].as_str().and_then(|path| painted(Path::new(path), Some(plate), side)).ok_or_else(|| "Nothing is drawn in it yet.".to_string())
+}
+
+/// What a design is called, read before it is drawn: the engine draws a deleted one too, until it
+/// is emptied. `None` when it is gone.
+fn called(link: &Link, design: i64) -> Option<String> {
+    let got = link.call("design.get", json!({"design_id": design, "pages_only": true})).ok()?;
+    got["design"]["deleted_at"].is_null().then(|| got["design"]["title"].as_str().unwrap_or("Design").to_string())
+}
+
+/// Opens a file in the machine's own player or viewer, off the window's thread.
+pub fn open(file: PathBuf, cx: &gpui::App) {
+    cx.background_executor().spawn(async move {
+        use std::process::{Command, Stdio};
+        let _ = Command::new("xdg-open").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }).detach();
+}
+
+/// A video's rendered file and its frame, title and length.
+pub fn video(link: &Link, id: i64) -> Result<(Option<PathBuf>, Option<PathBuf>, String, String), String> {
+    let got = link.call("video.get", json!({"id": id})).map_err(|refused| refused.words())?;
+    let (video, render) = (&got["video"], &got["video"]["last_render"]);
+    let file = render["path"].as_str().filter(|_| render["state"] == "done").map(PathBuf::from).filter(|path| path.exists());
+    let seconds = (video["duration_frames"].as_f64().unwrap_or_default() / video["fps"].as_f64().filter(|fps| *fps > 0.).unwrap_or(30.)).round() as u64;
+    let about = if file.is_none() { "Not rendered".to_string() } else { format!("{}:{:02}", seconds / 60, seconds % 60) };
+    Ok((file, video["poster"].as_str().map(PathBuf::from), video["title"].as_str().unwrap_or("Video").to_string(), about))
+}
+
+impl Card {
+    pub fn new(link: Arc<Link>, to: Place, words: &str, root: &str, wide: f32, figures: (u32, u32)) -> Self {
+        let named = |path: &str| path.rsplit_once('/').map_or((path.to_string(), String::new()), |(folder, name)| (name.to_string(), folder.to_string()));
+        let (title, about) = match &to {
+            Place::Design { .. } => ("Design".to_string(), String::new()),
+            Place::File(path) | Place::Change(Some(path)) => named(path),
+            Place::Change(None) => ("Changes in this chat".to_string(), String::new()),
+            Place::Picture(_) => (String::new(), String::new()),
+            Place::Video(_) => ("Video".to_string(), String::new()),
+            Place::Web(to) => (to.clone(), String::new()),
+        };
+        let title = if words.is_empty() { title } else { words.to_string() };
+        Card { link, to, words: words.to_string(), root: root.to_string(), title: title.into(), about: about.into(), figures, wide, look: Look::Nothing, file: None, gone: false, reading: false, stale: true, seen: 0 }
+    }
+
+    /// Whether it shows a picture over its line: such cards stand two in a row.
+    pub fn pictured(to: &Place) -> bool {
+        matches!(to, Place::Design { .. } | Place::Video(_))
+    }
+
+    /// Whether it is the card of this link still: one rewritten while it streams gets a new one.
+    pub fn is(&self, to: &Place, words: &str) -> bool {
+        self.to == *to && self.words == words
+    }
+
+    pub fn holds(&self) -> bool {
+        matches!(self.look, Look::Still(_))
+    }
+
+    /// Gives its picture back; it is read again if the card is drawn again.
+    pub fn forget(&mut self, window: &mut Window) {
+        if let Look::Still(old) = std::mem::replace(&mut self.look, Look::Nothing) {
+            let _ = window.drop_image(old);
+        }
+        self.stale = true;
+    }
+
+    /// A design or a video changed: a card of it is read again when next drawn.
+    pub fn told(&mut self, event: &str, id: Option<i64>, cx: &mut Context<Self>) {
+        let mine = match self.to {
+            Place::Design { id: mine, .. } => event.starts_with("design.") && id == Some(mine),
+            Place::Video(_) => event.starts_with("video."),
+            _ => false,
+        };
+        if mine {
+            self.stale = true;
+            cx.notify();
+        }
+    }
+
+    fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reading {
+            return;
+        }
+        self.stale = false;
+        let side = |points: f32| (points * window.scale_factor()).ceil() as u32;
+        let (link, to, wide, root) = (self.link.clone(), self.to.clone(), side(self.wide), PathBuf::from(&self.root));
+        let tallest = side(TALLEST);
+        if matches!(to, Place::File(_) | Place::Change(_) | Place::Web(_)) {
+            return;
+        }
+        self.reading = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let began = std::time::Instant::now();
+            let got = cx.background_executor().spawn(async move {
+                match to {
+                    Place::Design { id, layer } => {
+                        let title = called(&link, id).ok_or((true, "This design was deleted.".to_string()))?;
+                        let still = still(&link, id, layer.as_deref(), PLATE, wide).map_err(|why| (false, why))?;
+                        Ok((Some(still), None, Some((title, String::new()))))
+                    }
+                    Place::Video(id) => video(&link, id).map_err(|why| (true, why)).map(|(file, poster, title, about)| (poster.and_then(|path| painted(&path, Some(PLATE), wide)), file, Some((title, about)))),
+                    // A path the folder does not hold is read from where it says.
+                    Place::Picture(path) => {
+                        let file = root.join(path);
+                        painted(&file, None, wide.max(tallest)).map(|still| (Some(still), Some(file), None)).ok_or_else(|| (true, "The picture is gone.".to_string()))
+                    }
+                    _ => Ok((None, None, None)),
+                }
+            }).await;
+            this.update_in(cx, |card, window, cx| {
+                card.reading = false;
+                // With `V5_TIMES` set: how long a card took to get its picture.
+                if std::env::var_os("V5_TIMES").is_some() {
+                    eprintln!("card {:.1} ms", began.elapsed().as_secs_f64() * 1000.);
+                }
+                card.gone = matches!(got, Err((true, _)));
+                let look = match got {
+                    Ok((still, file, named)) => {
+                        card.file = file;
+                        if let Some((title, about)) = named {
+                            card.about = about.into();
+                            if card.words.is_empty() {
+                                card.title = title.into();
+                            }
+                        }
+                        still.map_or(Look::None(None), Look::Still)
+                    }
+                    Err((_, why)) => Look::None(Some(why.into())),
+                };
+                if let Look::Still(old) = std::mem::replace(&mut card.look, look) {
+                    let _ = window.drop_image(old);
+                }
+                cx.emit(Pictured);
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    fn press(&mut self, cx: &mut Context<Self>) {
+        match (&self.to, &self.file) {
+            _ if self.gone => {}
+            (Place::Video(_) | Place::Picture(_), Some(file)) => open(file.clone(), cx),
+            (Place::Video(_) | Place::Picture(_), None) => {}
+            (to, _) => cx.emit(Pressed(to.clone())),
+        }
+    }
+}
+
+/// A file's icon by its kind.
+fn kind(path: &str) -> gpui::AnyElement {
+    let (glyph, color) = crate::kinds::of(path);
+    icon(glyph, 14, color).into_any_element()
+}
+
+/// The key a card ends with. The whole card is pressed, so it is drawn and not pressed itself.
+fn opens(words: &'static str) -> Div {
+    div().flex_none().h(px(28.)).px(px(10.)).rounded(px(8.)).flex().items_center().bg(rgb(SELECTED)).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK))
+        .group_hover("card", |s| s.bg(rgb(PRESSABLE))).child(words)
+}
+
+impl Render for Card {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.seen = DRAWN.fetch_add(1, Relaxed);
+        if self.stale {
+            self.read(window, cx);
+        }
+        let gone = self.gone;
+        let pressed = |card: Stateful<Div>, cx: &mut Context<Self>| if gone { card } else { card.cursor_pointer().tab_index(0).focus_visible(ring).on_click(cx.listener(|card, _, _, cx| card.press(cx))) };
+        // The agent's own picture: itself, at its own shape, and what it is called under it.
+        if matches!(self.to, Place::Picture(_)) {
+            let shown = match &self.look {
+                Look::Still(still) => {
+                    let (w, h) = (still.size(0).width.0 as f32, (still.size(0).height.0 as f32).max(1.));
+                    let by = (self.wide / w).min(TALLEST / h).min(1. / window.scale_factor());
+                    pressed(div().id("picture").w(px(w * by)).h(px(h * by)), cx).rounded(px(10.)).border_1().border_color(edge()).child(img(still.clone()).size_full().rounded(px(9.)).object_fit(ObjectFit::Cover)).into_any_element()
+                }
+                Look::Nothing => div().w(px(self.wide)).h(px(self.wide / PLATE)).rounded(px(10.)).bg(rgb(CONTROL)).into_any_element(),
+                Look::None(why) => div().text_size(px(12.5)).text_color(rgb(INK3)).children(why.clone()).into_any_element(),
+            };
+            return div().flex().flex_col().gap(px(6.)).child(shown)
+                .children((!self.title.is_empty()).then(|| div().max_w(px(self.wide)).text_size(px(12.)).text_color(rgb(INK3)).child(self.title.clone()))).into_any_element();
+        }
+        let (mark, key) = match &self.to {
+            Place::Design { .. } => (icon("pen-tool", 14, INK2).into_any_element(), Some("Open in Design")),
+            Place::File(path) => (kind(path), Some("Open")),
+            Place::Change(Some(path)) => (kind(path), Some("See changes")),
+            Place::Change(None) => (icon("git-branch", 14, INK2).into_any_element(), Some("See changes")),
+            Place::Video(_) => (icon("file-video", 14, INK2).into_any_element(), self.file.is_some().then_some("Play")),
+            _ => (icon("external-link", 14, INK2).into_any_element(), Some("Open")),
+        };
+        let (plus, minus) = self.figures;
+        let figures = (plus + minus > 0).then(|| div().flex_none().flex().gap(px(6.)).font_family(MONO).text_size(px(11.5))
+            .children((plus > 0).then(|| div().text_color(rgb(LIVE)).child(SharedString::from(format!("+{plus}")))))
+            .children((minus > 0).then(|| div().text_color(rgb(HELD)).child(SharedString::from(format!("\u{2212}{minus}"))))));
+        let line = div().w_full().h(px(44.)).pl(px(12.)).pr(px(8.)).flex().items_center().gap(px(8.))
+            .child(div().flex_none().child(mark))
+            .child(div().flex_1().min_w_0().flex().items_baseline().gap(px(8.))
+                .child(div().flex_shrink_0().max_w(px(self.wide * 0.6)).truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK)).child(self.title.clone()))
+                .child(div().min_w_0().truncate().text_size(px(12.)).text_color(rgb(INK3)).child(self.about.clone())))
+            .children(figures)
+            .children(key.filter(|_| !self.gone).map(opens));
+        let plate = Self::pictured(&self.to).then(|| div().w_full().h(px(self.wide / PLATE)).flex().items_center().justify_center().bg(rgb(CONTROL)).map(|plate| match &self.look {
+            Look::Still(still) => plate.p(px(10.)).child(img(still.clone()).size_full().object_fit(ObjectFit::Contain)),
+            Look::None(why) => plate.px(px(24.)).text_center().text_size(px(12.5)).text_color(rgb(INK3)).children(why.clone()),
+            Look::Nothing => plate,
+        }));
+        // Two in a row share what width the chat has.
+        pressed(div().id("card").group("card"), cx).map(|card| if self.wide < WIDE { card.flex_1().min_w(px(240.)).max_w(px(self.wide)) } else { card.w(px(self.wide)).max_w_full() }).flex().flex_col().rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge()).overflow_hidden()
+            .children(plate).child(line).into_any_element()
+    }
+}

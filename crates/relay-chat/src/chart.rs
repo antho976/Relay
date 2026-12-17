@@ -1,8 +1,9 @@
 //! A chart in a chat (docs/THREADS.md, "Charts"). An agent writes a fenced block with the language
-//! `chart` and one JSON object; what is said is cut into its text and its charts ([`pieces`]), a
+//! `chart` and one JSON object; what is said is cut into its text, its charts and its cards ([`pieces`]), a
 //! chart says what it asks the engine ([`Spec::asks`]: `money.series`, `gym.series`, or nothing
 //! for numbers written in the reply), and the answer becomes what a screen draws ([`Chart::of`]).
 //! Nothing here draws: the window and the phone each do, from the same numbers.
+use crate::links::{self, Card};
 use serde_json::{json, Value};
 
 /// How a chart is drawn.
@@ -73,38 +74,58 @@ impl Spec {
     }
 }
 
-/// A stretch of what was said: words, or a chart among them.
+/// A stretch of what was said: words, or what is drawn among them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Piece {
     Text(String),
     Chart(Spec),
+    /// Links that stood on lines of their own, one after another.
+    Cards(Vec<Card>),
 }
 
-/// What was said, cut at its chart blocks. A block still being written, or one Relay cannot
-/// draw, stays in the text as the code it is.
+/// Whether what was said is more than words: the quick look before [`pieces`].
+pub fn drawn(text: &str) -> bool {
+    text.contains("```chart") || links::may_hold(text)
+}
+
+/// What was said, cut at its chart blocks and its cards. A block still being written, or one
+/// Relay cannot draw, stays in the text as the code it is.
 pub fn pieces(text: &str) -> Vec<Piece> {
-    let lines: Vec<&str> = text.split('\n').collect();
-    let (mut out, mut kept, mut at) = (Vec::new(), Vec::<&str>::new(), 0);
+    fn flush(kept: &mut Vec<&str>, out: &mut Vec<Piece>) {
+        if kept.iter().any(|line| !line.trim().is_empty()) {
+            out.push(Piece::Text(kept.join("\n")));
+        }
+        kept.clear();
+    }
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    let (mut out, mut kept, mut at, mut code) = (Vec::new(), Vec::<&str>::new(), 0, false);
+    if lines.last().is_some_and(|line| links::unfinished(line)) && lines.iter().filter(|line| line.trim_start().starts_with("```")).count().is_multiple_of(2) {
+        lines.pop();
+    }
     while at < lines.len() {
-        let chart = (lines[at].trim() == "```chart").then(|| lines[at + 1..].iter().position(|line| line.trim() == "```")).flatten()
+        let line = lines[at].trim();
+        let chart = (!code && line == "```chart").then(|| lines[at + 1..].iter().position(|line| line.trim() == "```")).flatten()
             .and_then(|len| Spec::read(&lines[at + 1..at + 1 + len].join("\n")).map(|spec| (spec, len)));
-        match chart {
-            Some((spec, len)) => {
-                if kept.iter().any(|line| !line.trim().is_empty()) {
-                    out.push(Piece::Text(kept.join("\n")));
-                }
-                kept.clear();
-                out.push(Piece::Chart(spec));
-                at += len + 2;
+        if let Some((spec, len)) = chart {
+            flush(&mut kept, &mut out);
+            out.push(Piece::Chart(spec));
+            at += len + 2;
+        } else if let Some(card) = (!code).then(|| Card::read(line)).flatten() {
+            flush(&mut kept, &mut out);
+            match out.last_mut() {
+                Some(Piece::Cards(cards)) => cards.push(card),
+                _ => out.push(Piece::Cards(vec![card])),
             }
-            None => {
-                kept.push(lines[at]);
-                at += 1;
-            }
+            at += 1;
+        } else {
+            code ^= line.starts_with("```");
+            kept.push(lines[at]);
+            at += 1;
         }
     }
-    if kept.iter().any(|line| !line.trim().is_empty()) || out.is_empty() {
-        out.push(Piece::Text(kept.join("\n")));
+    let end = kept.join("\n");
+    if !end.trim().is_empty() || out.is_empty() {
+        out.push(Piece::Text(end));
     }
     out
 }

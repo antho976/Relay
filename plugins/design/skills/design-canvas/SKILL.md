@@ -87,7 +87,9 @@ second, small call.
 
 The answer gives the `design_id`, the ids of what is outermost, `warnings` (a name that is no
 field was left out: read them) and a picture of what it drew with its `issues`, unless
-`look: false`. A refusal names the line: fix that tag and send the markup again.
+`look: false`. When the answer has a `link`, end your reply with it on a line of its own,
+`[Writing desk](relay:design/12/desk)`: the chat shows the drawing there, with the key that opens
+it. A refusal names the line: fix that tag and send the markup again.
 
 ## The tools
 
