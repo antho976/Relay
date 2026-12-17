@@ -271,7 +271,7 @@ pub fn list_with_dirty(repo: &Path, include_dirty: bool) -> Result<Vec<Worktree>
         n => n / 8,
     }.min(LIST_THREADS - 1).min(std::thread::available_parallelism().map_or(1, |n| n.get()));
     let (first, mut found) = std::thread::scope(|scope| {
-        let helpers: Vec<_> = (0..helpers).map(|_| scope.spawn(&work)).collect();
+        let helpers: Vec<_> = (0..helpers).map(|_| scope.spawn(work)).collect();
         let first = read(&r, &primary);
         let mut found = work();
         for helper in helpers {
