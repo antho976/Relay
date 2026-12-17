@@ -622,10 +622,14 @@ pub(crate) fn emit_changed(engine: &Engine, session_id: Id) {
 
 /// A session as a chat: what `chats.db` holds of it, and whether an agent runs.
 pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView {
+    // Looked at before the agent: one just started for words that wait has none of them yet, and it
+    // reads as working before they stop waiting (`local::deliver`). The other way round, the chat
+    // read as done for the moment between.
+    let loading = local::loading(engine, session.id);
     let state = match agent(engine, session.id) {
+        _ if loading => "working",
         Some(agent) if lock(&agent.turn).working => "working",
         Some(_) => "idle",
-        None if local::loading(engine, session.id) => "working",
         None if engine.pty(session.id).is_some_and(|pty| !pty.exited()) => "terminal",
         None if session.spawned_at.is_none() && kept.is_none_or(|k| k.last_seq == 0) => "new",
         None => "asleep",
