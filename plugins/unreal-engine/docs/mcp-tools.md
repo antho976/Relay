@@ -4,7 +4,7 @@
 they behave. What an agent reads instead is `skills/unreal-pipeline/reference/relay-bridge.md` and `engine-tools.md`.
 
 The project is the `.uproject` in the agent's checkout, up to three folders deep. A failure is a tool error that says what
-to do. Long answers are cut and say so (60,000 bytes; 20,000 characters for each `ue_toolset` result).
+to do. Arguments are checked before anything runs: an unknown name or a wrong value is refused with what is taken. Long answers are cut and say so (60,000 bytes; 20,000 characters for each `ue_toolset` result).
 
 | Job | Tools |
 |---|---|
@@ -43,6 +43,9 @@ to do. Long answers are cut and say so (60,000 bytes; 20,000 characters for each
 - **`ue_film`** runs the game itself with a recorder in Python, needs no code in it, and writes `film.mp4`, one picture a shot,
   `joints.json` and `film.log` to `Saved/Relay/Film/<name>/`.
 - **`ue_run_tests`** runs a second engine without graphics unless `in_editor: true`. Join prefixes with `+`.
+- **`ue_play`, `ue_run_tests` and `ue_film`** say so when the C++ is newer than what ran. A test run that crashes is an error that
+  names the test, not the passes before it; a click waits up to a second for its button.
+- **`ue_assets import`** refuses a file with a column the table doesn't have: the engine would drop it and empty the column.
 - **`ue_profile`** measures play in the editor, which is slower than the packaged game.
 - **`ue_anim`** reads the clip, not the Animation Blueprint, so IK at run time is not in it. **`ue_anim images`**
   puts temporary actors 500 m above the camera and removes them.

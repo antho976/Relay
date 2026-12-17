@@ -12,9 +12,16 @@ Each tool's own description says what it takes. This page is what they don't say
 |---|---|
 | No editor answers | `ue_editor launch` |
 | The editor has another copy of the project open | Launch your own here. Don't work around it: you would save into somebody else's files |
-| Being driven by another session | Do offline work (C++, config, `ue_api`), then try again. The lock frees itself after 15 idle minutes, or at once when its owner is gone. Give up yours with `ue_editor release` `release` |
+| Being driven by another session | Do offline work (C++, config, `ue_api`), then try again. The lock frees itself after 15 idle minutes, or at once when its owner is gone. Give up yours with `ue_editor release` |
 | Waiting for a turn on the machine | Another engine is running and both don't fit. It starts by itself |
 | Remote Python is disabled | Only in an editor opened by hand: `ue_editor check` |
+| No project here | `project-from-nothing.md` |
+| The C++ is not built in this checkout | `ue_build` once. Unreal doesn't start on modules it has no file for |
+| `code`: it ran without the newest C++ | What you just saw or tested was the old code. `ue_build`, then again |
+| The editor crashed, with `in your code` | That line is yours: fix it before you start again, or the same call crashes the next one. `ue_log` with `crash: 0` has the stack |
+| The editor has not answered within N s | It is still at it. Don't send it again: `ue_editor status` until it answers, then look at what was done |
+| The run was cut short in a test | That test crashed. Those before it count, those after it never ran |
+| `pawn`: none | The game runs with no body for the player: no PlayerStart, or something in its place. Nothing you press will do anything |
 | Quit refused, a package can't be saved | Save it by name, or ask. `force: true` loses the work |
 
 ## Which tool
@@ -25,3 +32,4 @@ Each tool's own description says what it takes. This page is what they don't say
 - Does the level make sense: `ue_level_actors` with `check: true` finds floating, buried, doubled and empty actors, missing collision and a blocked PlayerStart [tested].
 - Does the game work: `ue_play` with `expect`. One call that presses, clicks, measures and judges, without pictures. Ask for a picture only where the look is the question.
 - `ue_log` without arguments gives each error and warning once, with its count.
+- `ue_screenshot` shows the light as the editor's viewport does (exposure and bounce light settled, shaders compiled) [tested]. Judge the mood of the game itself in `ue_play`, by the player's camera: what is set on that camera is not in a free one.

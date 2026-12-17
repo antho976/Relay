@@ -137,7 +137,8 @@ def resolve(name):
         raise RuntimeError("%s is in several toolsets: %s" % (name, ", ".join(short(h) for h in hits[:12])))
     tail = low.split(".")[-1]
     near = sorted(tools, key=lambda n: (-closeness(tail, n.split(".")[-1].lower()), n))[:5]
-    raise RuntimeError("no tool %s. Closest: %s" % (name, ", ".join(short(n) for n in near)))
+    sets = sorted(relay_state().toolset_about, key=lambda s: (-closeness(low, s.split(".")[-1].lower()), s))[:3] if "." not in name else []
+    raise RuntimeError("no tool %s. Closest: %s%s" % (name, ", ".join(short(n) for n in near), "; toolsets: %s" % ", ".join(s.split(".")[-1] for s in sets) if sets else ""))
 
 
 def closeness(a, b):
@@ -306,8 +307,8 @@ def advance():
                 text = value if isinstance(value, str) else json.dumps(value)
                 if len(text) > LIMIT:
                     value = text[:LIMIT] + "… [%d more characters; narrow the call or raise limit]" % (len(text) - LIMIT)
-                if value is not None:
-                    entry["result"] = value
+                if value is not None or "error" not in entry:
+                    entry["result"] = "done" if value is None else value
         if "error" in entry and run["stop"]:
             left = len(run["calls"]) - run["next"]
             if left:

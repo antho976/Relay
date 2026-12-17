@@ -33,6 +33,9 @@ def describe(path):
             pass
     out["tags"] = tags
     notes = []
+    lost = lost_parent(data)
+    if lost:
+        out["broken"] = "its parent class %s does not exist, so it has no variables, functions or components of it and cannot run: build the C++ that has it, or redirect a renamed class ([CoreRedirects] in DefaultEngine.ini)" % (lost if lost != "?" else "(ue_log with filter 'as Parent' names it)")
 
     # Variables and functions: what the generated class adds over its native parent.
     try:
@@ -92,6 +95,9 @@ def describe(path):
     except Exception as error:
         notes.append("graphs unreadable (is the Blueprint Editor Library available?): %s" % error)
     out["graphs"] = graphs
+    if getattr(unreal, "ToolsetRegistry", None) is not None and not lost:
+        notes = [n for n in notes if not n.startswith("graph nodes are not readable")]
+        out["graph_as_text"] = "ue_toolset calls %s.Read with assetPath" % ("AnimBlueprintDslToolset" if out["class"] == "AnimBlueprint" else "BlueprintDslToolset")
 
     if ARGS.get("compile"):
         try:
@@ -104,13 +110,12 @@ def describe(path):
     return out
 
 
-paths = ARGS.get("paths") or []
+paths = list(ARGS.get("paths") or [])
 if ARGS.get("folder"):
-    for d in registry.get_assets_by_path(ARGS["folder"], recursive=True):
-        cls = getattr(d, "asset_class_path", None)
-        name = str(cls.asset_name) if cls is not None else str(d.asset_class)
-        if name in ("Blueprint", "WidgetBlueprint", "AnimBlueprint"):
-            paths.append(str(d.package_name))
+    under = assets_under(ARGS["folder"])
+    paths += [str(d.package_name) for d in under if class_name(d) in ("Blueprint", "WidgetBlueprint", "AnimBlueprint")]
+    if not paths:
+        raise RuntimeError("no Blueprint is at %r: %s" % (ARGS["folder"], "it is a " + class_name(under[0]) if len(under) == 1 else "%d other assets" % len(under)))
 limit = int(ARGS.get("limit", 50))
 results = []
 cancelled = False

@@ -81,6 +81,9 @@ with tempfile.TemporaryDirectory() as root:
         def get_assets_by_path(self, _root, recursive=True):
             return assets
 
+        def is_loading_assets(self):
+            return False
+
     unreal.AssetRegistryHelpers = type("H", (), {"get_asset_registry": staticmethod(Registry)})
     unreal.Paths = type("P", (), {"convert_relative_path_to_full": staticmethod(lambda p: p), "project_content_dir": staticmethod(lambda: os.path.join(root, "Content")),
                                   "launch_dir": staticmethod(lambda: root)})

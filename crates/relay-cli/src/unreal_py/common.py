@@ -20,7 +20,7 @@ def actor_subsystem():
 def load(path, what="asset"):
     asset = unreal.load_asset(path) if path else None
     if asset is None:
-        raise RuntimeError("cannot load %s %r - check the path with ue_search_assets" % (what, path))
+        raise RuntimeError("cannot load %s %r - find it with ue_assets find" % (what, path))
     return asset
 
 
@@ -34,6 +34,42 @@ def asset_exists(package):
         return len(registry.get_assets_by_package_name(package)) > 0
     except Exception:
         return bool(unreal.EditorAssetLibrary.does_asset_exist(package))
+
+
+def class_name(data):
+    """The short class name of an Asset Registry entry."""
+    path = getattr(data, "asset_class_path", None)
+    return str(path.asset_name) if path is not None else str(data.asset_class)
+
+
+def lost_parent(data):
+    """The parent class a Blueprint names and the project does not have, or None. From the registry's
+    entry as it was saved, without loading: one that is loaded already has forgotten the name."""
+    try:
+        named = str(data.get_tag_value("ParentClass") or "")
+    except Exception:
+        return None
+    named = named.split("'")[1] if "'" in named else named
+    if named == "None":
+        return "?"  # loaded, and found to have none
+    if "." not in named:
+        return None
+    if named.startswith("/Script/"):
+        return None if unreal.find_object(None, named) or unreal.load_class(None, named) else named
+    return None if asset_exists(named) else named
+
+
+def assets_under(path):
+    """The registry's entries for a folder, or for the one asset a path names. A path that holds
+    nothing is an error: an empty list read as "there are none"."""
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    if registry.is_loading_assets():
+        registry.wait_for_completion()  # a young editor still reads the folders, and knows half of them
+    path = str(path).rstrip("/")
+    found = list(registry.get_assets_by_path(path, recursive=True) or []) or list(registry.get_assets_by_package_name(path.split(".")[0]) or [])
+    if not found and path != "/Game":
+        raise RuntimeError("no folder with assets and no asset is at %r - paths start with /Game, the Content folder, or /<PluginName>; ue_assets find lists them" % path)
+    return found
 
 
 def save_asset(asset):
@@ -317,3 +353,25 @@ def body_frame(skel):
     -X), as a Blender export arrives."""
     comp = skel.component_pose(skel.ref_local)
     return character_frame(skel.names, skel.parent, dict((n, comp[n][0]) for n in skel.names), default_right=(-1.0, 0.0, 0.0))
+
+
+def picture_target(world, comp, width, height, fov):
+    """Make a scene capture draw what the editor's viewport would, and give its render target. Two
+    defaults are wrong for that: the target stores light without the screen's gamma (an even grey
+    comes out near black), and a capture that keeps nothing from its last picture has neither
+    bounce light nor exposure."""
+    rt = unreal.RenderingLibrary.create_render_target2d(world, width, height, unreal.TextureRenderTargetFormat.RTF_RGBA8)
+    rt.set_editor_property("target_gamma", 2.2)
+    comp.set_editor_property("texture_target", rt)
+    comp.set_editor_property("capture_source", unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR)
+    comp.set_editor_property("capture_every_frame", False)
+    comp.set_editor_property("capture_on_movement", False)
+    comp.set_editor_property("always_persist_rendering_state", True)
+    comp.set_editor_property("fov_angle", fov)
+    return rt
+
+
+def settled_capture(comp, pictures=8):
+    """Bounce light and exposure are built from the pictures before: the first ones are for them."""
+    for _ in range(pictures):
+        comp.capture_scene()

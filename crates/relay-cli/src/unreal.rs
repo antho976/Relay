@@ -55,6 +55,7 @@ const PY_CAPTURE: &str = include_str!("unreal_py/capture.py");
 const PY_ANIM_INSPECT: &str = concat!(include_str!("anim_rules.py"), "\n", include_str!("unreal_py/anim_inspect.py"));
 const PY_ANIM_PREVIEW: &str = include_str!("unreal_py/anim_preview.py");
 const PY_TOOLSET: &str = include_str!("unreal_py/toolset.py");
+const PY_FIND: &str = include_str!("unreal_py/find_assets.py");
 const PY_LEVEL: &str = include_str!("unreal_py/level.py");
 const PY_PLAY: &str = include_str!("unreal_py/play.py");
 const PY_BLUEPRINT_INFO: &str = include_str!("unreal_py/blueprint_info.py");
@@ -169,7 +170,7 @@ fn tools() -> Vec<Value> {
                 "fix":{"type":"boolean","description":"check: write the plugins and settings into the project's shared files"}
             }), &[], false),
         tool("ue_python",
-            "Run Python in the running editor (import unreal). Returns printed output, log lines and the result. console runs a console command in the editor world instead, its output in ue_log. Wrap asset or level changes in `with unreal.ScopedEditorTransaction(\"...\"):` and save what you change.",
+            "Run Python in the running editor (import unreal). Returns printed output, log lines and the result. console runs a console command in the editor world instead and returns what it printed. Wrap asset or level changes in `with unreal.ScopedEditorTransaction(\"...\"):` and save what you change.",
             json!({
                 "code":{"type":"string","description":"Python source; multiple lines are fine"},
                 "console":{"type":"string","description":"e.g. 'r.ScreenPercentage 75' or 'obj list class=StaticMesh'"},
@@ -232,7 +233,9 @@ fn tools() -> Vec<Value> {
                 "times":{"type":"array","items":{"type":"number"}},
                 "samples":{"type":"integer","minimum":1,"maximum":60,"description":"Evenly spaced samples when times is omitted, default 9; 4 with images, at most 8"},
                 "images":{"type":"boolean","description":"Pictures instead of numbers"},
-                "views":{"type":"array","items":{"type":"string"},"description":"images: front, back, left, right, top, three_quarter; default front and right. Also takes width, height, location to stand at and isolate"},
+                "views":{"type":"array","items":{"type":"string"},"description":"images: front, back, left, right, top, three_quarter; default front and right"},
+                "width":{"type":"integer"},"height":{"type":"integer"},"isolate":{"type":"boolean"},"settle_ms":{"type":"integer","description":"images: wait for a pose, default 400"},
+                "location":{"type":"array","items":{"type":"number"},"description":"images: where to stand it"},
                 "track":{"type":"array","items":{"type":"string"},"description":"Points to report: bone or socket, partner:<bone>, item:<name>:<socket|end_a|end_b|origin|center>"},
                 "attachments":{"type":"array","items":{"type":"object","properties":{
                     "name":{"type":"string"},"mesh":{"type":"string","description":"Static or skeletal mesh of the item"},
@@ -348,18 +351,19 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         "editor.status" => editor_status(),
         "ue_python" => {
             let code = args["code"].as_str().ok_or_else(|| anyhow!("code is required"))?;
-            python(code, secs(args, "timeout_s", 120))
+            python(code, secs(args, "timeout_s", 120)).map_err(|error| {
+                let said = format!("{error:#}");
+                // A second run of a script that got half way makes everything before that twice.
+                let half = said.starts_with("Python failed") && !said.contains("nothing of it ran") && changes(code);
+                if half { anyhow!("{said}\nwhat it made or changed before that line is still there: look before running it again") } else { error }
+            })
         }
         "ue_toolset" => toolset(&Project::find()?, args),
-        "assets.find" => python_json(&search_assets_script(args), Duration::from_secs(120)),
+        "assets.find" => python_json(&script(PY_FIND, args), Duration::from_secs(120)),
         "ue_level_actors" => python_json(&script(PY_LEVEL, args), Duration::from_secs(120)),
         "python.console" => {
             let command = args["console"].as_str().or(args["command"].as_str()).ok_or_else(|| anyhow!("console is required"))?.to_string();
-            let code = format!(
-                "import unreal\nworld = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()\nunreal.SystemLibrary.execute_console_command(world, {})\nprint('ran', {})\n",
-                py_str(&command), py_str(&command)
-            );
-            python(&code, Duration::from_secs(60))
+            console(&Project::find()?, &command)
         }
         "ue_screenshot" => {
             let project = Project::find()?;
@@ -367,7 +371,7 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             let mut script_args = args.clone();
             script_args["out_dir"] = json!(dir);
             script_args["prefix"] = json!("shot");
-            let result = python_json(&script(PY_CAPTURE, &script_args), Duration::from_secs(120));
+            let result = python_json(&script(PY_CAPTURE, &script_args), Duration::from_secs(600));
             with_images(result, &dir)
         }
         "anim.measure" => python_json(&script(PY_ANIM_INSPECT, args), Duration::from_secs(300)),
@@ -399,7 +403,15 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         "ue_film" => {
             let project = Project::find()?;
             let engine = engine_root(&project)?;
-            crate::unreal_film::film(&crate::unreal_film::Game { engine: &engine, uproject: &project.uproject, root: &project.root }, args)
+            built(&project, &engine)?;
+            let started = std::time::SystemTime::now();
+            let film = crate::unreal_film::film(&crate::unreal_film::Game { engine: &engine, uproject: &project.uproject, root: &project.root }, args);
+            let mut film = film.map_err(|error| match crash_since(&project, started) {
+                Some(crash) => anyhow!("the game crashed: {crash}\nue_log with crash=0 has the call stack. {error:#}"),
+                None => error,
+            })?;
+            if let Some(note) = stale_code(&project, false) { film["code"] = json!(note); }
+            Ok(film)
         }
         "log.crash" => crash(&Project::find()?, args["crash"].as_u64().or(args["index"].as_u64()).unwrap_or(0) as usize),
         "editor.lock" => {
@@ -413,6 +425,32 @@ fn call(name: &str, args: &Value) -> Result<Value> {
     }
 }
 
+/// A console command and what the engine printed for it, read from the log between two marks: the
+/// call itself returns nothing, and "ran" was the answer to a misspelt command too.
+fn console(project: &Project, command: &str) -> Result<Value> {
+    let mark = format!("relay-console-{}", uuid::Uuid::new_v4().simple());
+    let start = log_len(project);
+    let code = format!(
+        "import unreal\nworld = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)\nworld = world.get_game_world() or world.get_editor_world()\nunreal.log('{mark} begin')\nunreal.SystemLibrary.execute_console_command(world, {})\nunreal.log('{mark} end')\n",
+        py_str(command));
+    python(&code, Duration::from_secs(60))?;
+    let stamp = regex::Regex::new(r"^\[[\d.:-]+\]\[\s*\d+\]").unwrap();
+    for _ in 0..20 {
+        let lines = log_since(project, start, None);
+        let (begin, end) = (lines.iter().position(|l| l.ends_with(&format!("{mark} begin"))), lines.iter().position(|l| l.ends_with(&format!("{mark} end"))));
+        if let (Some(begin), Some(end)) = (begin, end) {
+            let said: Vec<String> = lines[begin + 1..end].iter().map(|l| stamp.replace(l, "").trim_end().to_string())
+                .filter(|l| !l.is_empty() && *l != format!("Cmd: {command}")).collect();
+            if said.is_empty() {
+                return Ok(json!({"ran": command, "printed": null, "note": "the engine printed nothing, which is also all it does for a command or variable it does not know"}));
+            }
+            return Ok(json!({"ran": command, "printed": tail(&cap_lines(said, MAX_LOG_LINES).join("\n"), MAX_LOG_LINES + 1)}));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(json!({"ran": command, "note": "what it printed is in ue_log"}))
+}
+
 fn api(project: &Project, args: &Value) -> Result<Value> {
     let names: Vec<&str> = args["names"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     anyhow::ensure!(!names.is_empty(), "names is required: types, Type::Member, or a function's name");
@@ -420,6 +458,11 @@ fn api(project: &Project, args: &Value) -> Result<Value> {
     let code = crate::unreal_api::Code::read(&engine_root(project)?, &project.root);
     let told: Vec<String> = names.iter().take(12).map(|name| code.tell(name, members.as_ref(), args["body"] == true).unwrap_or_else(|e| format!("{name}: {e}"))).collect();
     Ok(json!({"_text": told.join("\n\n")}))
+}
+
+/// Whether a script may have changed the level or the assets, from the calls it makes.
+fn changes(code: &str) -> bool {
+    ["spawn", "create_", "duplicate", "rename", "delete", "destroy", "import_", "save", "set_", "add_"].iter().any(|word| code.contains(word))
 }
 
 /// Epic's toolsets, run by `toolset.py` in the editor. A call that has to wait for the editor (play
@@ -788,7 +831,7 @@ fn quit_editor_locked(project: &Project, save: bool, force: bool) -> Result<Valu
             Ok(result) => {
                 let output = result["output"].as_str().unwrap_or("");
                 if let Some(dirty) = output.lines().find_map(|l| l.trim().strip_prefix("RELAY_UNSAVED:")) {
-                    bail!("the editor could not save {dirty}, so it was not asked to quit and is still running. Ask the human to save or discard those in the editor, or quit with save=false to lose them.");
+                    bail!("the editor could not save {dirty}, so it was not asked to quit and is still running. A map that was never saved (/Temp/Untitled) needs a name first: unreal.EditorLoadingAndSavingUtils.save_map(world, '/Game/Maps/Name'). A read-only file needs checking out. save=false loses what is not saved: only when that is yours.");
                 }
                 if let Some(maps) = output.lines().find_map(|l| l.trim().strip_prefix("RELAY_HELPER_MAPS:")) {
                     notes.push(format!("saved {maps}, which had no unsaved changes before ue_play placed its outside-capture camera there. If nobody edited them since, the save only rewrote them: check git status and restore them if the diff is unintended."));
@@ -864,6 +907,7 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
     }
     let _hold = LockHold::take(project, &holder_id())?;
     let engine = engine_root(project)?;
+    built(project, &engine)?;
     let port = match remote_override() {
         Some(url) => crate::unreal_process::port_of(&url),
         None => own_port(project)?,
@@ -888,6 +932,10 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
         extra.push(format!("-EnablePlugins={}{}", BRIDGE_PLUGINS.join(","), if toolsets { ",ToolsetRegistry,AllToolsets" } else { "" }));
     }
     extra.push(remote_control_switch(port));
+    // With nobody at its windows nothing needs the editor to stop the game for them (play.py).
+    if args["offscreen"] != false {
+        extra.push("-ini:Engine:[ConsoleVariables]:Slate.bAllowThrottling=0".to_string());
+    }
     // The log as it stood before the launch: until the new editor starts its own file, what is
     // on disk is the previous session's, and its bind failures are not this one's.
     let mark = log_mark(project);
@@ -901,7 +949,7 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
     let turn_note = turn.hand_to(pid);
     loop {
         if remote("GET", "/remote/info", None, Duration::from_secs(3)).is_ok() {
-            return Ok(json!({"pid": pid, "reachable": true, "port": port, "seconds": started.elapsed().as_secs(), "engine": engine, "note": turn_note}));
+            return Ok(told(json!({"pid": pid, "reachable": true, "port": port, "seconds": started.elapsed().as_secs(), "engine": engine, "note": turn_note, "code": stale_code(project, false)})));
         }
         // Every line since the launch that could be one, not a tail: the failure is logged
         // once, early, and later start-up logging would push it out of any window.
@@ -911,7 +959,8 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
             bail!("the editor started (pid {pid}) but its web server could not bind port {port}: {bind:?}. In the editor console run `WebControl.StopServer` then `WebControl.StartServer`.");
         }
         if crate::unreal_process::editors_for(&project.uproject).is_empty() && started.elapsed() > Duration::from_secs(20) {
-            bail!("the editor exited during start-up; read ue_log, and ue_log with crash=0");
+            let wrong = cap_lines(log_since(project, new_session_start(project, mark), Some(r": (?:Error|Fatal):|Assertion failed|could not be loaded|Incompatible or missing")), 12);
+            bail!("{}", editor_lost(project).filter(|_| wrong.is_empty()).unwrap_or_else(|| format!("the editor ended while it started:\n{}", wrong.join("\n"))));
         }
         if started.elapsed() > timeout {
             bail!("the editor (pid {pid}) did not answer on Remote Control within {} s (first starts compile shaders and can take long; raise timeout_s). Check ue_editor check.", timeout.as_secs());
@@ -1123,7 +1172,7 @@ fn request_play(options: Value, requested: &mut bool) -> Result<Value> {
     let result = play_step("start", options);
     *requested = match &result {
         Ok(_) => true,
-        Err(error) => !format!("{error:#}").starts_with("Python failed"),
+        Err(error) => !error.is::<Refused>() && !format!("{error:#}").starts_with("Python failed"),
     };
     result
 }
@@ -1185,6 +1234,7 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
     let mut outside_dir: Option<PathBuf> = None;
     let mut started = Value::Null;
     let mut log_start = log_len(project);
+    let mark = format!("relay-play-{}", uuid::Uuid::new_v4().simple());
     let mut t0 = std::time::Instant::now();
     let mut first = None;
     let mut shots: Vec<Value> = Vec::new();
@@ -1204,7 +1254,8 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         }
         log_start = log_len(project);
         let clicks = args["input"].as_array().is_some_and(|i| i.iter().any(|i| i["click"].is_string()));
-        started = request_play(json!({"mode": args["mode"].as_str().unwrap_or("pie"), "from": args["from"], "window": clicks}), &mut requested)?;
+        started = request_play(json!({"mode": args["mode"].as_str().unwrap_or("pie"), "from": args["from"], "window": clicks,
+            "input": args["input"], "track": args["track"], "expect": args["expect"], "mark": mark}), &mut requested)?;
         wait_for_play(true)?;
         t0 = std::time::Instant::now();
         first = play_step("status", json!({})).ok();
@@ -1221,10 +1272,11 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
             // written a frame or more after the request, and pairing by order let images fall
             // one checkpoint behind the probes.
             if let Some(code) = args["probe"].as_str() {
-                let out = python_tx(&format!("ARGS_JSON = {}\n{PY_COMMON}\nworld = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()\n{code}", py_str("{}")), Duration::from_secs(60), false);
+                let before = format!("ARGS_JSON = {}\n{PY_COMMON}\nworld = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()\n", py_str("{}"));
+                let out = python_tx(&format!("{before}{code}"), Duration::from_secs(60), false);
                 probes.push(match out {
                     Ok(v) => json!({"at": at, "output": v["output"]}),
-                    Err(e) => json!({"at": at, "error": format!("{e:#}")}),
+                    Err(e) => json!({"at": at, "error": own_lines(&format!("{e:#}"), before.lines().count())}),
                 });
             }
             if screenshots {
@@ -1276,19 +1328,23 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
     let cleanup_error = if prepared { play_step("cleanup_outside", json!({})).err().map(|e| format!("{e:#}")) } else { None };
     let filter = args["log_filter"].as_str().unwrap_or(DEFAULT_PLAY_LOG);
     // Harmless: Remote Control wraps calls in a transaction that play start cancels.
-    let log: Vec<String> = log_since(project, log_start, Some(filter)).into_iter().filter(|l| !l.contains("Remote Call Transaction Wrap")).collect();
+    // From the session's own mark: the log is written late, and lines of the call before came too.
+    let mut log = log_since(project, log_start, Some(&format!("{mark}|{filter}")));
+    if let Some(at) = log.iter().position(|l| l.ends_with(&mark)) { log.drain(..=at); }
+    log.retain(|l| !l.contains("Remote Call Transaction Wrap") && !(args["probe"].is_string() && l.contains("LogPython: Error:")));
     let errors = log.iter().filter(|l| l.contains("Error") || l.contains("Accessed None") || l.to_lowercase().contains("ensure")).count();
     let log = cap_lines(log, MAX_LOG_LINES);
     if let Err(error) = outcome {
+        if !requested && !prepared { return Err(error); }
         // What the session produced is often what explains the failure (a Blueprint error
         // that ended play, say), so it goes back with the error.
         if let Some(dir) = &outside_dir {
             let _ = std::fs::remove_dir_all(dir);
         }
         let kept: Vec<&Value> = shots.iter().filter(|s| !outside_dir.as_ref().is_some_and(|d| s["file"].as_str().is_some_and(|f| Path::new(f).starts_with(d)))).collect();
-        bail!("{error:#}\n\nThe session so far: {}", serde_json::to_string_pretty(&json!({
+        bail!("{error:#}\n\nThe session so far: {}", told(json!({
             "playtest": playtest, "probes": probes, "screenshots": kept, "log": log, "error_lines": errors, "stop_error": stopped, "cleanup_error": cleanup_error,
-        }))?);
+        })));
     }
     // Frames per wall-clock second over the session: a throttled or overloaded editor shows
     // here before it shows as a flaky test.
@@ -1297,11 +1353,13 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         _ => None,
     };
     let images: Vec<Value> = shots.iter().filter(|s| s["file"].is_string()).map(|s| json!({"label": s["view"], "path": s["file"]})).collect();
-    Ok(json!({
+    Ok(told(json!({
         "mode": started["requested"],
+        "pawn": first.as_ref().map(|f| if f["pawn"].is_null() { json!("none: the player has no body. The log says why (no PlayerStart, or something in the way where it starts)") } else { f["pawn"].clone() }),
+        "code": stale_code(project, true),
         "played_s": played.as_secs_f64().min(seconds + 5.0),
         "average_fps": fps,
-        "fps_warning": if fps.is_some_and(|f| f < 20.0) { json!("Under 20 fps: timings, physics and animation in this session are not representative. If the editor window was in the background, check Editor Preferences > Performance > Use Less CPU when in Background.") } else { Value::Null },
+        "fps_warning": if fps.is_some_and(|f| f < 20.0) { json!(if args["width"].is_null() { "Under 20 fps: timings, physics and animation in this session are not representative. If the editor window was in the background, check Editor Preferences > Performance > Use Less CPU when in Background." } else { "Under 20 fps: a picture of a given width and height stops the game while it is drawn. Without them it does not." }) } else { Value::Null },
         "playtest": playtest,
         "probes": probes,
         "screenshots": shots,
@@ -1313,7 +1371,21 @@ fn play(project: &Project, args: &Value) -> Result<Value> {
         // Outside captures live in a scratch folder that goes once they are read.
         "_images": images,
         "_cleanup": outside_dir,
-    }))
+    })))
+}
+
+/// A traceback's line numbers as the probe's writer counts them, without the `before` lines put in
+/// front of it.
+fn own_lines(error: &str, before: usize) -> String {
+    regex::Regex::new(r"(?m)^  line (\d+)").unwrap().replace_all(error, |c: &regex::Captures| format!("  line {}", c[1].parse::<usize>().unwrap_or(0).saturating_sub(before))).into_owned()
+}
+
+/// An answer without the fields that have nothing to say.
+fn told(mut answer: Value) -> Value {
+    if let Some(fields) = answer.as_object_mut() {
+        fields.retain(|_, v| !v.is_null() && !v.as_array().is_some_and(Vec::is_empty));
+    }
+    answer
 }
 
 fn data_table(project: &Project, args: &Value) -> Result<Value> {
@@ -1341,7 +1413,10 @@ fn data_table(project: &Project, args: &Value) -> Result<Value> {
             let result = python_json(&script(PY_DATA_TABLE, &json!({"action":"import","path":args["path"],"format":format,"text":text})), Duration::from_secs(120));
             match result {
                 Ok(v) => Ok(v),
-                Err(e) => bail!("{e:#}\n{}", cap_lines(log_since(project, start, Some("LogDataTable|Error|Warning")), MAX_LOG_LINES).join("\n")),
+                Err(e) => {
+                    let said = cap_lines(log_since(project, start, Some("LogDataTable")), MAX_LOG_LINES).join("\n");
+                    bail!("{e:#}{}{said}", if said.is_empty() { "" } else { "\n" })
+                }
             }
         }
         _ => bail!("action must be export or import"),
@@ -1350,25 +1425,39 @@ fn data_table(project: &Project, args: &Value) -> Result<Value> {
 
 /// Averages, 95th percentiles and maxima of the timing columns of an Unreal CSV profile.
 fn summarize_csv(text: &str) -> Value {
-    let mut lines = text.lines();
-    let Some(header) = lines.next() else { return json!({"error":"empty profile"}) };
+    let mut lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    // A statistic first seen during the recording adds a column, so the rows grow, and the header
+    // that knows them all is written at the end, before the line that says so.
+    let at_end = lines.last().is_some_and(|l| l.starts_with("[HasHeaderRowAtEnd],1"));
+    if lines.last().is_some_and(|l| l.starts_with('[')) { lines.pop(); }
+    let header = if at_end { lines.pop() } else { None }.or_else(|| lines.first().copied());
+    let Some(header) = header else { return json!({"error":"empty profile"}) };
     let columns: Vec<&str> = header.split(',').map(str::trim).collect();
     let wanted: Vec<usize> = columns.iter().enumerate()
         .filter(|(_, c)| ["FrameTime", "GameThreadTime", "RenderThreadTime", "GPUTime", "RHIThreadTime"].contains(c) || c.starts_with("GPU/") && c.len() < 40)
         .map(|(i, _)| i).collect();
     let mut rows: Vec<Vec<f64>> = Vec::new();
-    for line in lines {
+    // What each thread spent its time on, and how much was drawn.
+    let mut parts: Vec<(usize, f64)> = columns.iter().enumerate().filter(|(_, c)| (c.starts_with("Exclusive/GameThread/") || c.starts_with("Exclusive/RenderThread/")) && !c.ends_with("/EventWait") || matches!(**c, "RHI/DrawCalls" | "RHI/PrimitivesDrawn")).map(|(i, _)| (i, 0.0)).collect();
+    let mut frames = 0.0;
+    for line in lines.into_iter().skip(1) {
         let cells: Vec<&str> = line.split(',').collect();
-        if cells.len() != columns.len() {
+        if cells.len() > columns.len() {
             continue;
         }
-        let values: Option<Vec<f64>> = wanted.iter().map(|i| cells[*i].trim().parse().ok()).collect();
+        let read = |i: &usize| cells.get(*i).map_or(Some(0.0), |cell| cell.trim().parse::<f64>().ok());
+        for (i, sum) in &mut parts { *sum += read(i).unwrap_or(0.0); }
+        frames += 1.0;
+        let values: Option<Vec<f64>> = wanted.iter().map(read).collect();
         if let Some(values) = values { rows.push(values); }
     }
+    // The frame that turns the profiler on pays for it.
+    if rows.len() > 10 { rows.remove(0); }
     let mut stats = Map::new();
     for (k, i) in wanted.iter().enumerate() {
         let mut v: Vec<f64> = rows.iter().map(|r| r[k]).collect();
-        if v.is_empty() { continue; }
+        // A thread the engine did not time (the render thread in the editor, on 5.9) is not at 0 ms.
+        if v.iter().sum::<f64>() < 0.05 * v.len() as f64 { continue; }
         let avg = v.iter().sum::<f64>() / v.len() as f64;
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let p95 = v[((v.len() as f64 * 0.95) as usize).min(v.len() - 1)];
@@ -1378,7 +1467,15 @@ fn summarize_csv(text: &str) -> Value {
     let mut worst: Vec<(usize, f64)> = frame.map(|k| rows.iter().enumerate().map(|(n, r)| (n, r[k])).collect()).unwrap_or_default();
     worst.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
     let fps = stats.get("FrameTime").and_then(|f| f["avg_ms"].as_f64()).filter(|ms| *ms > 0.0).map(|ms| (1000.0 / ms * 10.0).round() / 10.0);
-    json!({"frames": rows.len(), "avg_fps": fps, "stats": stats,
+    let (drawn, mut costs): (Vec<_>, Vec<_>) = parts.into_iter().map(|(i, sum)| (columns[i], sum / f64::max(frames, 1.0))).partition(|(name, _)| name.starts_with("RHI/"));
+    if !stats.contains_key("RenderThreadTime") {
+        let busy: f64 = costs.iter().filter(|(name, _)| name.starts_with("Exclusive/RenderThread/")).map(|(_, ms)| ms).sum();
+        if busy > 0.05 { stats.insert("RenderThreadTime".into(), json!({"avg_ms": (busy * 100.0).round() / 100.0})); }
+    }
+    costs.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let costs: Vec<Value> = costs.iter().take(10).filter(|(_, ms)| *ms >= 0.05).map(|(name, ms)| json!([name.trim_start_matches("Exclusive/"), (ms * 100.0).round() / 100.0])).collect();
+    let drawn: Map<String, Value> = drawn.iter().map(|(name, n)| (name.trim_start_matches("RHI/").to_string(), json!(n.round()))).collect();
+    json!({"frames": rows.len(), "avg_fps": fps, "stats": stats, "costs_avg_ms": costs, "per_frame": drawn,
         "worst_frames": worst.iter().take(5).map(|(n, ms)| json!({"frame": n, "ms": ms})).collect::<Vec<_>>()})
 }
 
@@ -1435,8 +1532,8 @@ fn profile(project: &Project, args: &Value) -> Result<Value> {
     summary["file"] = json!(file);
     summary["recorded_s"] = json!(seconds);
     summary["stop_error"] = json!(stop_error);
-    summary["budget_hint"] = json!("60 fps is 16.7 ms per frame, 30 fps is 33.3 ms. The largest of game thread, render thread and GPU is what limits the frame.");
-    Ok(summary)
+    summary["budget_hint"] = json!("60 fps is 16.7 ms per frame, 30 fps is 33.3 ms. The largest of game thread, render thread and GPU is what limits the frame. A FrameTime of 8.3 ms is the editor's own limit of 120 fps: judge by the other times.");
+    Ok(told(summary))
 }
 
 fn editor_cmd(engine: &Path) -> PathBuf {
@@ -1466,7 +1563,10 @@ fn run_tests(project: &Project, args: &Value) -> Result<Value> {
             // Every result line, however many tests ran.
             let lines = log_since(project, start, Some("LogAutomation"));
             if lines.iter().any(|l| l.contains("Automation Test Queue Empty") || l.contains("No automation tests matched")) {
-                return Ok(test_lines(&lines));
+                return tested(only_failures(test_lines(&lines)), &filter, project, true, "");
+            }
+            if remote("GET", "/remote/info", None, Duration::from_secs(2)).is_err() {
+                if let Some(lost) = editor_lost(project) { bail!("{}{lost}", cut_short(&lines)); }
             }
             if std::time::Instant::now() > deadline {
                 bail!("tests did not finish before the timeout; partial results:\n{}", cap_lines(lines, MAX_LOG_LINES).join("\n"));
@@ -1475,6 +1575,7 @@ fn run_tests(project: &Project, args: &Value) -> Result<Value> {
         }
     }
     let engine = engine_root(project)?;
+    built(project, &engine)?;
     let cmd = editor_cmd(&engine);
     anyhow::ensure!(cmd.is_file(), "{} does not exist (build the editor, or use in_editor=true)", cmd.display());
     let report = project.root.join("Saved/Relay/TestReport").join(uuid::Uuid::new_v4().to_string());
@@ -1496,12 +1597,19 @@ fn run_tests_headless(project: &Project, args: &Value, cmd: &Path, filter: &str,
         .args(["-unattended", "-nopause", "-nosplash", "-nullrhi", "-NoSound", "-stdout", "-FullStdOutLogOutput"]);
     // Without graphics, and still the whole editor in memory.
     let _turn = crate::engine_turn::take("Unreal's automation tests", crate::engine_turn::Size { memory: 8.0, gpu: 0.0 }, Duration::from_secs(900))?;
-    let started = std::time::Instant::now();
+    let (started, since) = (std::time::Instant::now(), std::time::SystemTime::now());
     let output = relay_core::proc::output_of_tree(&mut command, secs(args, "timeout_s", 1800))?
         .ok_or_else(|| anyhow!("the test run did not finish within its timeout and was stopped"))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let index = std::fs::read_to_string(report.join("index.json")).ok()
         .and_then(|raw| serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')).ok());
+    let ran = || stdout.lines().filter(|l| l.contains("LogAutomation")).map(str::to_string).collect::<Vec<_>>();
+    if index.is_none() {
+        // Without its report the run never got to its end: what passed before that is not a pass.
+        if let Some(crash) = crash_since(project, since) {
+            bail!("{}the test run crashed: {crash}\nue_log with crash=0 has the call stack.", cut_short(&ran()));
+        }
+    }
     let mut value = match index {
         Some(index) => {
             let tests: Vec<Value> = index["tests"].as_array().cloned().unwrap_or_default().iter().map(|t| {
@@ -1511,13 +1619,37 @@ fn run_tests_headless(project: &Project, args: &Value, cmd: &Path, filter: &str,
                     .take(20).collect();
                 json!({"test": t["fullTestPath"], "state": t["state"], "messages": errors})
             }).collect();
-            only_failures(json!({"succeeded": index["succeeded"], "failed": index["failed"], "tests": tests}))
+            // Counted here: the report counts a pass with a warning as neither.
+            let failed = tests.iter().filter(|t| t["state"] != "Success").count();
+            only_failures(json!({"succeeded": tests.len() - failed, "failed": failed, "tests": tests}))
         }
-        None => test_lines(&stdout.lines().filter(|l| l.contains("LogAutomation")).map(str::to_string).collect::<Vec<_>>()),
+        None => test_lines(&ran()),
     };
     value["exit_code"] = json!(output.status.code());
     value["seconds"] = json!(started.elapsed().as_secs());
-    Ok(value)
+    tested(value, filter, project, false, &stdout)
+}
+
+/// How far a run got that never ended.
+fn cut_short(lines: &[String]) -> String {
+    let started = regex::Regex::new(r"Test Started\. Name=\{([^}]*)\} Path=\{([^}]*)\}").unwrap();
+    let Some(last) = lines.iter().rev().find_map(|l| started.captures(l)) else { return String::new() };
+    let done = test_lines(lines);
+    format!("the run was cut short in {} ({} tests passed before it, {} failed; those after it never ran): ", &last[2], done["succeeded"], done["failed"])
+}
+
+/// A run's answer, or why there is none: no test ran is not "0 failed".
+fn tested(mut run: Value, filter: &str, project: &Project, live: bool, log: &str) -> Result<Value> {
+    let count = |key: &str| run[key].as_u64().unwrap_or(0);
+    if count("succeeded") + count("failed") == 0 {
+        let wrong: Vec<&str> = log.lines().filter(|l| l.contains("Error:") && !l.contains("No automation tests matched")).take(8).collect();
+        if log.contains("No automation tests matched") || live {
+            bail!("no test's path starts with {filter:?}. Paths are the name given to IMPLEMENT_SIMPLE_AUTOMATION_TEST or BEGIN_DEFINE_SPEC; a test only just written needs ue_build first{}.", if live { ", and the editor started again" } else { "" });
+        }
+        bail!("the test run ended without running a test (exit code {}):\n{}", run["exit_code"], if wrong.is_empty() { tail(log, 20) } else { wrong.join("\n") });
+    }
+    if let Some(note) = stale_code(project, live) { run["code"] = json!(note); }
+    Ok(told(run))
 }
 
 /// A run's failures in full, and of the tests that passed without a word only the names.
@@ -1539,34 +1671,58 @@ fn test_lines(lines: &[String]) -> Value {
         "errors": lines.iter().filter(|l| l.contains("Error")).take(50).collect::<Vec<_>>()})
 }
 
-fn crash(project: &Project, index: usize) -> Result<Value> {
-    let dir = project.root.join("Saved/Crashes");
-    let mut crashes: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&dir)
-        .with_context(|| format!("no crash reports in {}", dir.display()))?
-        .flatten()
+/// The project's crash reports, newest first.
+fn crash_folders(project: &Project) -> Vec<(std::time::SystemTime, PathBuf)> {
+    let mut crashes: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(project.root.join("Saved/Crashes")).into_iter().flatten().flatten()
         .filter(|e| e.path().is_dir())
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     crashes.sort_by_key(|c| std::cmp::Reverse(c.0));
-    let (_, folder) = crashes.get(index).cloned().ok_or_else(|| anyhow!("there are {} crash reports", crashes.len()))?;
+    crashes
+}
+
+fn crash(project: &Project, index: usize) -> Result<Value> {
+    let crashes = crash_folders(project);
+    anyhow::ensure!(!crashes.is_empty(), "there are no crash reports in {}: the editor and the game have not crashed here", project.root.join("Saved/Crashes").display());
+    let (_, folder) = crashes.get(index).ok_or_else(|| anyhow!("there are {} crash reports; the newest is 0", crashes.len()))?;
+    let mut crash = read_crash(project, folder);
+    crash["of"] = json!(crashes.len());
+    Ok(told(crash))
+}
+
+/// One crash report without its repeats: the same stack stands in it three times, with the paths of
+/// the machine the engine was built on.
+fn read_crash(project: &Project, folder: &Path) -> Value {
     let context = std::fs::read_to_string(folder.join("CrashContext.runtime-xml")).unwrap_or_default();
     let field = |name: &str| -> Option<String> {
         let re = regex::Regex::new(&format!(r"(?s)<{name}>(.*?)</{name}>")).ok()?;
-        re.captures(&context).map(|c| c[1].trim().replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&quot;", "\"").replace("&apos;", "'"))
+        re.captures(&context).map(|c| c[1].trim().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")).filter(|v| !v.is_empty())
     };
-    let log = std::fs::read_dir(&folder).ok().and_then(|e| e.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "log")));
-    let log_tail = log.and_then(|p| std::fs::read_to_string(p).ok()).map(|t| tail(&t, 80));
-    Ok(json!({
+    let address = regex::Regex::new(r"^0x[0-9a-fA-F]+\s+").unwrap();
+    let built_at = regex::Regex::new(r"\[[^\]]*?/(Engine/[^\]]*)\]").unwrap();
+    let frame = |line: &str| built_at.replace(&address.replace(line.trim(), ""), "[$1]").replace("/./", "/").replace("libUnrealEditor-", "").replace("UnrealEditor-", "").replace(".so!", "!").replace(".dll!", "!");
+    let said = field("ErrorMessage").unwrap_or_default();
+    let error = said.lines().take_while(|l| !address.is_match(l)).map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+    let stack: Vec<String> = field("CallStack").unwrap_or_default().lines().filter(|l| !l.trim().is_empty()).map(frame).collect();
+    let modules = names_with_suffix(&project.root.join("Source"), ".Build.cs", 2).into_iter().chain(names_with_suffix(&project.root.join("Plugins"), ".Build.cs", 5)).collect::<Vec<_>>();
+    let own = |line: &&String| modules.iter().any(|m| line.starts_with(&format!("{m}!")) || line.starts_with(&format!("{m} ")));
+    let yours: Vec<&String> = stack.iter().filter(own).collect();
+    let log = std::fs::read_dir(folder).ok().and_then(|e| e.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "log")));
+    // The last lines before the crash writes its own stack into the log.
+    let before = log.and_then(|p| std::fs::read(p).ok()).map(|bytes| {
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let lines: Vec<&str> = text.lines().collect();
+        let end = lines.iter().position(|l| l.contains("=== Critical error: ===") || l.contains("appError called") || l.contains("Assertion failed:")).unwrap_or(lines.len());
+        tail(&lines[..end].join("\n"), 12)
+    });
+    json!({
         "folder": folder,
-        "of": crashes.len(),
-        "error": field("ErrorMessage"),
+        "error": if error.is_empty() { None } else { Some(error) },
         "crash_type": field("CrashType"),
-        "callstack": field("CallStack").map(|c| tail(&c, 60)),
-        "engine_version": field("EngineVersion"),
-        "build_configuration": field("BuildConfiguration"),
-        "log_tail": log_tail,
-        "hint": "Read the first frames of the call stack that are in your project's modules; engine frames below them are usually the consequence.",
-    }))
+        "in_your_code": if yours.is_empty() { None } else { Some(yours) },
+        "callstack": stack.iter().take(25).collect::<Vec<_>>(),
+        "log_before": before,
+    })
 }
 
 // ---------------------------------------------------------------- seeing
@@ -1695,7 +1851,7 @@ impl Project {
                     .filter(|p| p.is_dir())
                     .unwrap_or(std::env::current_dir()?);
                 find_uproject(&start).ok_or_else(|| anyhow!(
-                    "no .uproject within three folders of {} — set UE_PROJECT to the project file", start.display()
+                    "no .uproject within three folders of {}. To make a new project: skill unreal-pipeline, reference/project-from-nothing.md. One that is elsewhere: set UE_PROJECT to its file", start.display()
                 ))?
             }
         };
@@ -1741,6 +1897,60 @@ fn find_uproject(start: &Path) -> Option<PathBuf> {
 fn engine_root(project: &Project) -> Result<PathBuf> {
     let association = project.descriptor["EngineAssociation"].as_str().unwrap_or("").trim().to_string();
     crate::unreal_process::engine_root(&project.uproject, &project.root, &association, &project.log_path())
+}
+
+/// Refuse to start Unreal on C++ that was never compiled here, as in a checkout or a worktree just
+/// made: without a window it ends with no word of it, and the tests with "0 failed".
+fn built(project: &Project, engine: &Path) -> Result<()> {
+    let modules: Vec<&str> = project.descriptor["Modules"].as_array().into_iter().flatten()
+        .filter(|m| matches!(m["Type"].as_str(), Some("Runtime" | "Editor" | "Developer" | "UncookedOnly")) && m.as_object().is_some_and(|m| !m.keys().any(|k| k.ends_with("List"))))
+        .filter_map(|m| m["Name"].as_str()).collect();
+    if modules.is_empty() {
+        return Ok(());
+    }
+    let here = crate::unreal_process::module_manifest(&project.root, host_platform());
+    let missing: Vec<&&str> = modules.iter().filter(|m| here["modules"][**m].as_str().is_none_or(|file| !project.root.join("Binaries").join(host_platform()).join(file).is_file())).collect();
+    anyhow::ensure!(missing.is_empty(), "this project's C++ is not built in this checkout ({missing:?}), so Unreal cannot start on it: run ue_build first");
+    let of_engine = crate::unreal_process::module_manifest(&engine.join("Engine"), host_platform());
+    anyhow::ensure!(of_engine["build_id"].is_null() || here["build_id"] == of_engine["build_id"],
+        "this project's C++ was built for another build of the engine ({} here, {} in {}): run ue_build first", here["build_id"], of_engine["build_id"], engine.display());
+    Ok(())
+}
+
+/// When `ue_build` last found everything up to date: a file saved with the same text in it is newer
+/// than the module it is in, and nothing is built again for it.
+fn build_stamp(project: &Project) -> PathBuf {
+    project.root.join("Saved/Relay/built")
+}
+
+/// C++ changed since the code that runs was built, or None: the old code was what got played or
+/// tested. `live` asks about the running editor, which loaded its modules when it started.
+fn stale_code(project: &Project, live: bool) -> Option<String> {
+    let time = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let manifest = crate::unreal_process::module_manifest(&project.root, host_platform());
+    let module = manifest["modules"].as_object()?.values().filter_map(|f| time(&project.root.join("Binaries").join(host_platform()).join(f.as_str()?))).max()?;
+    let mut code = time(&build_stamp(project)).map_or(module, |stamp| stamp.max(module));
+    let started = if live { time(&editor_record(project)).filter(|_| launched_port(project).is_some()) } else { None };
+    if let Some(started) = started.filter(|started| module > *started) { code = started; }
+    let mut newer: Vec<String> = Vec::new();
+    let mut folders = vec![(project.root.join("Source"), 0)];
+    folders.extend(std::fs::read_dir(project.root.join("Plugins")).into_iter().flatten().flatten().map(|e| (e.path().join("Source"), 0)));
+    while let Some((dir, depth)) = folders.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if depth < 8 { folders.push((path, depth + 1)); }
+            } else if path.extension().is_some_and(|e| e == "h" || e == "cpp" || e == "inl" || e == "cs") && time(&path).is_some_and(|t| t > code) {
+                newer.push(path.strip_prefix(&project.root).unwrap_or(&path).display().to_string());
+            }
+        }
+    }
+    if newer.is_empty() {
+        return None;
+    }
+    newer.sort();
+    let (n, files) = (newer.len(), newer[..newer.len().min(3)].join(", "));
+    Some(format!("this ran without the newest C++: {files}{} changed after it was built. ue_build{} brings it in", if n > 3 { format!(" and {} more", n - 3) } else { String::new() }, if live { " with restart_editor" } else { "" }))
 }
 
 fn host_platform() -> &'static str {
@@ -1922,6 +2132,9 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     let script = build_script(&engine);
     anyhow::ensure!(script.is_file(), "{} does not exist", script.display());
     let targets = names_with_suffix(&project.root.join("Source"), ".Target.cs", 0);
+    if targets.is_empty() && args["target"].is_null() && names_with_suffix(&project.root.join("Plugins"), ".Build.cs", 5).is_empty() {
+        bail!("{} has no C++ (no Source/*.Target.cs), so there is nothing to build: it runs as it is. To give it C++, see project-from-nothing.md of the skill unreal-pipeline.", project.name);
+    }
     let target = match args["target"].as_str().filter(|t| !t.is_empty()) {
         Some(target) => target.to_string(),
         None => targets.iter().find(|t| t.ends_with("Editor")).cloned().unwrap_or_else(|| format!("{}Editor", project.name)),
@@ -1951,6 +2164,7 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
         std::fs::write(&log, text)?;
         let said = crate::unreal_build::digest(text, &project.root, || crate::unreal_api::Code::read(&engine, &project.root));
         // Nothing that reads as an error: what it said last is all there is.
+        if text.contains("Couldn't find target rules file") { told.insert("note".into(), json!(format!("there is no target {target}; this project has {}", targets.join(", ")))); }
         if said.errors.is_empty() { told.insert("tail".into(), json!(tail(text, 30))); }
         told.insert("success".into(), json!(false));
         told.insert("errors".into(), json!(said.errors));
@@ -2008,6 +2222,9 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     } else {
         (None, None)
     };
+    if worked && files.is_empty() {
+        std::fs::create_dir_all(project.root.join("Saved/Relay")).and_then(|_| std::fs::write(build_stamp(project), "")).ok();
+    }
     told.insert("success".into(), json!(worked));
     told.insert("seconds".into(), json!(started.elapsed().as_secs()));
     for (key, value) in [("warnings", json!(warnings)), ("quit_editor", quit), ("relaunched_editor", json!(relaunched)), ("relaunch_error", json!(relaunch_error))] {
@@ -2135,7 +2352,10 @@ fn editor_status() -> Result<Value> {
                 _ => Vec::new(),
             };
             let bind = crate::unreal_process::bind_failures(&candidates);
-            let advice = if !bind.is_empty() {
+            let lost = project.as_ref().filter(|_| editors.is_empty()).and_then(editor_lost);
+            let advice = if let Some(lost) = lost {
+                lost
+            } else if !bind.is_empty() {
                 format!("The editor is running but its web server could not bind port {port} (a previous editor still held it). In the editor console run `WebControl.StopServer` and then `WebControl.StartServer` (StartServer alone does nothing), or ask the human to save and restart the editor. ue_editor quit cannot save through a server it cannot reach, so it refuses rather than terminate the editor.")
             } else if !editors.is_empty() && port_free {
                 "An editor is running, but without the web server these tools talk to. Start editors with ue_editor launch, which turns it on. In one a person opened, `WebControl.StartServer` in its console starts it; ue_editor check with fix=true keeps it on.".to_string()
@@ -2190,7 +2410,8 @@ fn python_run(code: &str, timeout: Duration, transaction: bool) -> Result<(Value
         "parameters": {"PythonCommand": code, "ExecutionMode": "ExecuteFile", "FileExecutionScope": "Private"},
         "generateTransaction": transaction,
     });
-    let response = remote("PUT", "/remote/object/call", Some(&body), timeout)?;
+    let sent = std::time::Instant::now();
+    let response = remote("PUT", "/remote/object/call", Some(&body), timeout).map_err(|error| why_silent(error, sent.elapsed(), timeout))?;
     let output = python_output(&response);
     let ok = response["ReturnValue"].as_bool().unwrap_or(false);
     let result = json!({
@@ -2208,9 +2429,58 @@ fn python_run(code: &str, timeout: Duration, transaction: bool) -> Result<(Value
     Ok((result, output))
 }
 
+/// Why a call the editor took got no answer: it is still at it, or it crashed under it. Anything
+/// else stays what it was.
+fn why_silent(error: anyhow::Error, waited: Duration, timeout: Duration) -> anyhow::Error {
+    let late = error.chain().filter_map(|e| e.downcast_ref::<std::io::Error>()).any(|e| matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut));
+    if late && waited + Duration::from_secs(1) >= timeout {
+        return anyhow!("the editor has not answered within {} s. It goes on with what it was given, and everything after waits for it, so do not send it again: ask ue_editor status until it answers, then look at what was done. For work this long give a larger timeout_s.", timeout.as_secs());
+    }
+    let Ok(project) = Project::find() else { return error };
+    match editor_lost(&project) {
+        Some(how) => anyhow!("{how}"),
+        None => error,
+    }
+}
+
+/// How the editor `launch_editor` started ended, when it is gone without having been asked to quit.
+fn editor_lost(project: &Project) -> Option<String> {
+    let record = editor_record(project);
+    let (started, pid) = (std::fs::metadata(&record).ok()?.modified().ok()?, serde_json::from_str::<Value>(&std::fs::read_to_string(&record).ok()?).ok()?["pid"].as_u64()? as u32);
+    // It writes its report, then goes: a moment after the connection did.
+    for _ in 0..40 {
+        if !crate::unreal_process::still_editor_for(pid, &project.uproject) { break; }
+        if remote("GET", "/remote/info", None, Duration::from_secs(1)).is_ok() { return None; }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    if crate::unreal_process::still_editor_for(pid, &project.uproject) { return None; }
+    let again = "What was not saved is lost. ue_editor launch starts it again; if this call caused it, change the call first.";
+    Some(match crash_since(project, started) {
+        Some(crash) => format!("the editor crashed: {crash}\n{again} ue_log with crash=0 has the call stack."),
+        None => format!("the editor has ended, without a crash report (killed, or out of memory). {again} ue_log has its last lines."),
+    })
+}
+
+/// What the newest crash report since then says, and where it is in the project's own code.
+fn crash_since(project: &Project, started: std::time::SystemTime) -> Option<String> {
+    let (_, folder) = crash_folders(project).into_iter().next().filter(|(at, _)| *at >= started)?;
+    let crash = read_crash(project, &folder);
+    let yours = crash["in_your_code"].as_array().map(|f| format!("\nin your code: {}", f.iter().take(4).filter_map(Value::as_str).collect::<Vec<_>>().join("\n  "))).unwrap_or_default();
+    Some(format!("{}{yours}", crash["error"].as_str().unwrap_or("no reason in its report")))
+}
+
 /// The exception first, then each line of the sent code the traceback names, quoted: the engine
 /// numbers the lines and does not show them.
 fn python_error(traceback: &str, code: &str) -> String {
+    // A syntax error comes first, with its line of code and a caret below it.
+    let syntax = regex::Regex::new(r"^\s*(\w*(?:Syntax|Indentation|Tab)Error: .*?)(?: \(<string>, line (\d+)\))?\s*$").unwrap();
+    if let Some(c) = traceback.lines().find(|l| !l.trim().is_empty()).and_then(|l| syntax.captures(l)) {
+        let line = c.get(2).and_then(|n| n.as_str().parse::<usize>().ok());
+        return match line.and_then(|n| Some((n, code.lines().nth(n.checked_sub(1)?)?))) {
+            Some((n, text)) => format!("{}\n  line {n}: {}\nnothing of it ran", &c[1], text.trim()),
+            None => format!("{}\nnothing of it ran", &c[1]),
+        };
+    }
     let what = traceback.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given").trim();
     let frame = regex::Regex::new(r#"File "<string>", line (\d+)(?:, in (.+))?"#).unwrap();
     let lines: Vec<&str> = code.lines().collect();
@@ -2264,43 +2534,31 @@ fn python_json(code: &str, timeout: Duration) -> Result<Value> {
     python_json_tx(code, timeout, true)
 }
 
+/// What a script of this bridge says it cannot do, in its own words.
+#[derive(Debug)]
+struct Refused(String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 fn python_json_tx(code: &str, timeout: Duration, transaction: bool) -> Result<Value> {
     // Found in the whole output: cutting it first lost every result over the tail's size.
-    let (result, output) = python_run(code, timeout, transaction)?;
+    // What a script of ours raises says all there is; its own lines mean nothing to the reader.
+    let (result, output) = python_run(code, timeout, transaction).map_err(|error| {
+        let said = error.to_string();
+        match said.strip_prefix("Python failed: RuntimeError: ") {
+            Some(why) => anyhow!(Refused(why.split("\n  line ").next().unwrap_or(why).to_string())),
+            None => error,
+        }
+    })?;
     let line = relay_json(&output)
         .ok_or_else(|| anyhow!("the editor script printed no result:\n{}", result["output"].as_str().unwrap_or("")))?;
     Ok(serde_json::from_str(line)?)
-}
-
-fn search_assets_script(args: &Value) -> String {
-    let query = args["query"].as_str().unwrap_or("");
-    let classes: Vec<String> = args["class_names"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
-    let mut paths: Vec<String> = args["package_paths"].as_array().or(args["paths"].as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
-    if paths.is_empty() {
-        paths.push(args["path"].as_str().unwrap_or("/Game").into());
-    }
-    let limit = args["limit"].as_u64().unwrap_or(100).clamp(1, 2000);
-    format!(r#"import unreal, json
-query = {query}.lower()
-classes = set(c.lower() for c in {classes})
-registry = unreal.AssetRegistryHelpers.get_asset_registry()
-found = []
-for root in {paths}:
-    for data in registry.get_assets_by_path(root, recursive=True):
-        cls_path = getattr(data, "asset_class_path", None)
-        cls = str(cls_path.asset_name) if cls_path is not None else str(data.asset_class)
-        name = str(data.asset_name)
-        if query and query not in name.lower():
-            continue
-        if classes and cls.lower() not in classes:
-            continue
-        found.append({{"name": name, "class": cls, "package": str(data.package_name), "object_path": str(data.package_name) + "." + name}})
-        if len(found) >= {limit}:
-            break
-    if len(found) >= {limit}:
-        break
-print("RELAY_JSON:" + json.dumps({{"count": len(found), "limit": {limit}, "assets": found}}))
-"#, query = py_str(query), classes = serde_json::to_string(&classes).unwrap(), paths = serde_json::to_string(&paths).unwrap())
 }
 
 /// One HTTP/1.1 request to the Remote Control server. It is plain HTTP on localhost, so a
@@ -2776,6 +3034,70 @@ mod tests {
         assert_eq!(near_names("TypeError: no"), None);
     }
 
+    #[test]
+    fn a_script_with_a_syntax_error_says_that_nothing_ran() {
+        assert_eq!(python_error("SyntaxError: '(' was never closed (<string>, line 2)\n", "a = 1\nprint(a"), "SyntaxError: '(' was never closed\n  line 2: print(a\nnothing of it ran");
+        assert_eq!(own_lines("ValueError: x\n  line 12: raise\n  line 9 in f: y", 8), "ValueError: x\n  line 4: raise\n  line 1 in f: y");
+    }
+
+    #[test]
+    fn a_run_that_crashed_does_not_pass() {
+        let log = ["LogAutomationController: Display: Test Started. Name={A} Path={G.A}", "LogAutomationController: Display: Test Completed. Result={Success} Name={A} Path={G.A}",
+            "LogAutomationController: Display: Test Started. Name={B} Path={G.B}"].map(str::to_string);
+        assert!(cut_short(&log).contains("cut short in G.B (1 tests passed before it, 0 failed"), "{}", cut_short(&log));
+        assert_eq!(cut_short(&log[..0]), "");
+
+        let root = tempfile::tempdir().unwrap();
+        let project = bare_project(root.path());
+        let before = std::time::SystemTime::now() - Duration::from_secs(5);
+        assert_eq!(crash_since(&project, before), None);
+        let crash = root.path().join("Saved/Crashes/a");
+        std::fs::create_dir_all(&crash).unwrap();
+        std::fs::create_dir_all(root.path().join("Source/Game")).unwrap();
+        std::fs::write(root.path().join("Source/Game/Game.Build.cs"), "").unwrap();
+        std::fs::write(crash.join("CrashContext.runtime-xml"), "<R><ErrorMessage>signal 11</ErrorMessage><CallStack>0x01 libUnrealEditor-Game.so!AHero::Hit() [/p/Hero.cpp:9]\nUnrealEditor-Engine!UWorld::Tick()</CallStack></R>").unwrap();
+        assert_eq!(crash_since(&project, before).unwrap(), "signal 11\nin your code: Game!AHero::Hit() [/p/Hero.cpp:9]");
+        assert_eq!(crash_since(&project, std::time::SystemTime::now() + Duration::from_secs(60)), None, "an older crash is not this run's");
+    }
+
+    #[test]
+    fn old_code_is_not_played_unsaid() {
+        let root = tempfile::tempdir().unwrap();
+        let mut project = bare_project(root.path());
+        let engine = root.path().join("UE");
+        built(&project, &engine).expect("a Blueprint project needs no build");
+        project.descriptor = json!({"Modules": [{"Name": "Game", "Type": "Runtime"}]});
+        assert!(built(&project, &engine).unwrap_err().to_string().contains("run ue_build first"));
+
+        let bin = root.path().join("Binaries").join(host_platform());
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(root.path().join("Source/Game")).unwrap();
+        std::fs::write(root.path().join("Source/Game/Hero.cpp"), "").unwrap();
+        std::fs::write(bin.join("Game.so"), "").unwrap();
+        std::fs::write(bin.join("UnrealEditor.modules"), json!({"BuildId": "7", "Modules": {"Game": "Game.so"}}).to_string()).unwrap();
+        built(&project, &engine).unwrap();
+        assert_eq!(stale_code(&project, false), None);
+        let later = |path: &Path, s: u64| std::fs::File::options().write(true).open(path).unwrap().set_modified(std::time::SystemTime::now() + Duration::from_secs(s)).unwrap();
+        later(&root.path().join("Source/Game/Hero.cpp"), 60);
+        assert!(stale_code(&project, false).unwrap().contains("Source/Game/Hero.cpp changed after it was built"));
+        std::fs::create_dir_all(root.path().join("Saved/Relay")).unwrap();
+        std::fs::write(build_stamp(&project), "").unwrap();
+        later(&build_stamp(&project), 120);
+        assert_eq!(stale_code(&project, false), None, "a build that had nothing to do has seen it");
+    }
+
+    #[test]
+    fn a_profile_whose_columns_grew_is_read_whole() {
+        let s = summarize_csv(&format!("FrameTime,GameThreadTime\n90,80\n10,4\n{}FrameTime,GameThreadTime,GPUTime\n[HasHeaderRowAtEnd],1,[platform],Linux\n", "10,4,5\n".repeat(15)));
+        assert_eq!(s["frames"], 16, "the first frame pays for the recording's start: {s}");
+        assert_eq!((&s["stats"]["FrameTime"]["max_ms"], &s["stats"]["GPUTime"]["max_ms"]), (&json!(10.0), &json!(5.0)));
+    }
+
+    #[test]
+    fn a_new_project_is_the_template_under_its_own_name() {
+        python_holds("run_new_project.py");
+    }
+
     fn python_holds(runner: &str) {
         let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests").join(runner);
         let Ok(output) = Command::new("python3").arg("-B").arg(&runner).output() else {
@@ -2861,16 +3183,15 @@ mod tests {
         std::fs::write(new.join("Game.log"), "line 1\nFatal error\n").unwrap();
         let c = crash(&project, 0).unwrap();
         assert_eq!(c["error"], "Assertion failed: Health > 0");
-        assert!(c["callstack"].as_str().unwrap().starts_with("MyGame!AHero::Tick()"));
-        assert!(c["log_tail"].as_str().unwrap().contains("Fatal error"));
+        assert_eq!(c["callstack"], json!(["MyGame!AHero::Tick()", "Engine!AActor::Tick()"]));
         assert_eq!(c["of"], 2);
     }
 
     #[test]
     fn python_scripts_embed_arguments_as_literals() {
-        let search = search_assets_script(&json!({"class_names":["StaticMesh"]}));
-        assert!(search.contains(r#"for root in ["/Game"]:"#));
-        assert!(search.contains(r#"set(c.lower() for c in ["StaticMesh"])"#));
+        let find = script(PY_FIND, &json!({"query":"it's \"x\"\n"}));
+        let line = find.lines().find(|l| l.starts_with("ARGS_JSON")).unwrap();
+        assert!(!line.contains("it's \"x\"") && line.contains("query"), "{line}");
     }
 
     #[test]
