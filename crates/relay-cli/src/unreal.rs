@@ -280,7 +280,7 @@ fn tools() -> Vec<Value> {
                 "log_filter":{"type":"string","description":"Regex over new log lines; default errors, warnings, ensures and Blueprint runtime errors"},
                 "stop":{"type":"boolean","description":"Stop at the end (default true)"},
                 "stop_existing":{"type":"boolean","description":"End a session that is already running first"},
-                "outside":{"type":"object","description":"Also a picture from outside the player's camera at each checkpoint, e.g. arms and guns from the side: {target: 'player' or an actor, views: [...], offset or look_at: [forward, right, up] cm, distance, fov}"}
+                "outside":{"type":"object","description":"Also a picture from outside the player's camera at each checkpoint, e.g. arms and guns from the side: {target: 'player' or an actor, views: [...], offset or look_at: [forward, right, up] cm, distance, fov}. An actor is shown whole unless you say from where"}
             }), &[], false),
         tool("ue_profile",
             "Measure performance in play with Unreal's CSV profiler: average, 95th percentile and worst of frame, game thread, render thread and GPU times, what costs most, and the slowest frames.",

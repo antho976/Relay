@@ -9,26 +9,10 @@ def spot(v, digits=0):
     return [round(c, digits) if digits else int(round(c)) for c in vec(v)]
 
 
-def box(actor):
-    """Middle and half size of what it shows. An actor's own bounds also hold the boxes that only
-    feel for the player, and the icons of the editor."""
-    low, high = None, None
-    for c in actor.get_components_by_class(unreal.MeshComponent):
-        origin, extent, radius = SL.get_component_bounds(c)
-        if radius > 0:
-            o, e = vec(origin), vec(extent)
-            low = [min(a, b - d) for a, b, d in zip(low or o, o, e)]
-            high = [max(a, b + d) for a, b, d in zip(high or o, o, e)]
-    if low is None:
-        origin, extent = actor.get_actor_bounds(False, False)
-        return vec(origin), vec(extent)
-    return [(a + b) / 2 for a, b in zip(low, high)], [(b - a) / 2 for a, b in zip(low, high)]
-
-
 def rows(actors):
     out = []
     for a in actors:
-        origin, extent = box(a)
+        origin, extent = shown_box(a)
         out.append([a.get_actor_label(), a.get_class().get_name(), spot(a.get_actor_location()), [int(round(e * 2)) for e in extent],
                     int(round(a.get_actor_rotation().yaw)), str(a.get_folder_path()).replace("None", "")])
     return out
@@ -80,7 +64,7 @@ def check(actors):
     for a in solid[:limit]:
         if a in twice:
             continue
-        (x, y, z), (ex, ey, ez) = box(a)
+        (x, y, z), (ex, ey, ez) = shown_box(a)
         if max(ex, ey, ez) < 1 or max(ex, ey) > 20000:
             continue
         bottom = z - ez

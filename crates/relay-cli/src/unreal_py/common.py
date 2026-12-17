@@ -319,6 +319,22 @@ class Skeleton(object):
         return compose(pose[s[0]], s[1])
 
 
+def shown_box(actor):
+    """Middle and half size of what it shows. An actor's own bounds also hold the boxes that only
+    feel for the player, and the icons of the editor."""
+    low, high = None, None
+    for c in actor.get_components_by_class(unreal.MeshComponent):
+        origin, extent, radius = unreal.SystemLibrary.get_component_bounds(c)
+        if radius > 0:
+            o, e = vec(origin), vec(extent)
+            low = [min(a, b - d) for a, b, d in zip(low or o, o, e)]
+            high = [max(a, b + d) for a, b, d in zip(high or o, o, e)]
+    if low is None:
+        origin, extent = actor.get_actor_bounds(False, False)
+        return vec(origin), vec(extent)
+    return [(a + b) / 2 for a, b in zip(low, high)], [(b - a) / 2 for a, b in zip(low, high)]
+
+
 def anim_length(anim):
     for getter in (lambda: anim.get_play_length(), lambda: unreal.AnimationLibrary.get_sequence_length(anim)):
         try:
