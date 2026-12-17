@@ -94,18 +94,23 @@ fn painted(path: &Path, plate: Option<f32>, side: u32) -> Option<Arc<RenderImage
 /// A design as the engine draws it, at most `side` pixels either way: one layer of it, or its first
 /// artboard. Read at once: the engine keeps a picture's file for a while only. A screen taller than
 /// it is wide (a phone's) is cut to its top at the plate's shape, where it can be read; a wider one
-/// is whole. `Err` says why there is none.
+/// is whole, and so is a 3D model, which half shown is no picture of it. `Err` says why there is none.
 pub fn still(link: &Link, design: i64, layer: Option<&str>, plate: f32, side: u32) -> Result<Arc<RenderImage>, String> {
     let first = match layer {
         Some(layer) => Some(layer.to_string()),
         None => link.call("design.find", json!({"design_id": design, "kind": ["frame"]})).map_err(|refused| refused.words())?["ids"][0].as_str().map(str::to_string),
     };
     let mut ask = json!({"design_id": design, "scale": 2, "max_side": side.clamp(64, 2560), "boxes_limit": 0});
-    if let Some(first) = first {
+    if let Some(first) = &first {
         ask["nodes"] = json!([first]);
     }
     let drawn = link.call("design.render", ask).map_err(|refused| refused.words())?;
-    drawn["png"]["path"].as_str().and_then(|path| painted(Path::new(path), Some(plate), side)).ok_or_else(|| "Nothing is drawn in it yet.".to_string())
+    let file = drawn["png"]["path"].as_str();
+    // Asked of the few that would be cut: a frame's answer holds all that is in it.
+    let whole = first.filter(|_| drawn["png"]["h"].as_u64() > drawn["png"]["w"].as_u64())
+        .and_then(|first| link.call("design.get", json!({"design_id": design, "nodes": [first]})).ok())
+        .is_some_and(|got| got["nodes"][0]["model"].is_object());
+    file.and_then(|path| painted(Path::new(path), (!whole).then_some(plate), side)).ok_or_else(|| "Nothing is drawn in it yet.".to_string())
 }
 
 /// What a design is called, read before it is drawn: the engine draws a deleted one too, until it
