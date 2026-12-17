@@ -742,7 +742,7 @@ impl Render for Own {
             .child(icon("terminal", 15, INK3))
             .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(rgb(INK2)).child(self.title.clone()))
             .child(corner("close", "x", "Back to the panel").on_click(|_, window, _| window.remove_window()));
-        gpui_component::window_border().child(
+        frame().child(
             div().size_full().flex().flex_col().bg(rgb(GROUND)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
                 .child(bar)
                 .child(div().flex_1().min_h_0().w_full().px(px(8.)).pb(px(8.)).child(div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(self.terminal.clone()))),

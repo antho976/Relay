@@ -77,6 +77,14 @@ pub fn ring_in(style: gpui::StyleRefinement) -> gpui::StyleRefinement {
     style.border_color(rgba(0xEDEDED59))
 }
 
+/// A window's frame: the kit's edge and resize band, with no shadow around it. The kit leaves
+/// 20 px of see-through room for a shadow on Linux, which is black wherever the window cannot be
+/// see-through (X11, or a graphics driver with no alpha for the desktop), so the frame read as a
+/// thick black border inside the window's real one. With none, the window's edge is its edge.
+pub fn frame() -> gpui_component::WindowBorder {
+    gpui_component::window_border().shadow_size(px(0.))
+}
+
 pub fn clear() -> gpui::Rgba {
     rgba(0x00000000)
 }
