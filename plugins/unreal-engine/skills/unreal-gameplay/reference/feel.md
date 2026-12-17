@@ -1,6 +1,6 @@
 # Feel: input, camera, shooting, melee, sound
 
-The C++ here was written against the 5.9 headers. It has not been compiled. Names like `ATuned...` are placeholders.
+The C++ compiles in 5.9; it was not run. Names like `ATuned...` are placeholders.
 
 ## 1. Latency: what you have at 30 fps
 One frame is 33 ms. With Unreal's defaults the render thread runs one frame behind the game (`r.OneFrameThreadLag 1`) and `r.GTSyncType 0` lets the graphics side lag one more (`FrameEndSync.cpp`) [source]. So a press shows after three to four frames, plus the screen.

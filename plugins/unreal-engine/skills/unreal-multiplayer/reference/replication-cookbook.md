@@ -1,6 +1,6 @@
 # Replication cookbook
 
-Signatures read in 5.9, not compiled there. Each replicated class needs `#include "Net/UnrealNetwork.h"` in its .cpp. Test
+The C++ compiles in 5.9; it was not run. Each replicated class needs `#include "Net/UnrealNetwork.h"` in its .cpp. Test
 each pattern as in SKILL.md: two clients, bad line.
 
 ## 1. Replicated health with OnRep (and listen-server host reaction)
@@ -149,6 +149,7 @@ With Iris this form works when the module calls `SetupIrisSupport(Target)`; a `N
 ```cpp
 // Build.cs: PublicDependencyModuleNames.Add("NetCore");
 #include "Net/Core/PushModel/PushModel.h"
+#include "Net/UnrealNetwork.h"
 
 void AMyActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {

@@ -1,6 +1,6 @@
 # Recipes: shake, rumble, flash, view, jumping
 
-The numbers and the reasons are in `feel.md`. Here are the parts of the engine. Checked in the 5.9 source, not compiled.
+The numbers and the reasons are in `feel.md`. Here are the parts of the engine. The C++ compiles in 5.9; it was not run.
 
 Put every value in a data asset, for example `UFeelTuning : UPrimaryDataAsset`, so that one can change it without a build. Multiply shake, flash and rumble by the player's own setting; 0 switches them off.
 

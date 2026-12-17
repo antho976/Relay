@@ -2,7 +2,7 @@
 
 Read this before you add an enemy, a companion or any character that walks by itself. What the enemy should do is in `enemies.md`. If something stands still or sees nothing, start with `ai-debugging.md`.
 
-Names and signatures were checked in the 5.9 source. The C++ has not been compiled.
+The C++ compiles in 5.9; it was not run.
 
 ## 0. A guard who walks, without C++ [tested]
 Blackboard, tree, controller, character, navmesh. For a first look at a place or a fight; the code below for anything that has to think.

@@ -22,18 +22,9 @@ Load them with ToolSearch: `select:mcp__unreal__ue_api,mcp__unreal__ue_build,mcp
 
 ## What exists where
 
-| Class | Server | Owning client | Other clients |
-|---|---|---|---|
-| GameMode | yes | no | no |
-| GameState, PlayerState | yes | yes | yes |
-| PlayerController | yes | own | no |
-| Pawn | yes | yes | if relevant |
-| Widgets, HUD | only a listen host | own | no |
-
-So `GetGameMode()` is null on a client. Shared state goes in GameState, public state of a player in PlayerState, private state in the
+GameMode is on the server only, so `GetGameMode()` is null on a client. A PlayerController is on the server and its own client. Widgets are on the machine that made them. Shared state goes in GameState, public state of a player in PlayerState, private state in the
 controller or with `COND_OwnerOnly`.
 
-Roles: `ROLE_Authority` (server), `ROLE_AutonomousProxy` (your pawn on your machine), `ROLE_SimulatedProxy` (everybody else).
 `HasAuthority()` is also true on a client for actors it spawned alone. "Is this my player?" is `IsLocallyControlled()`.
 
 ## Properties

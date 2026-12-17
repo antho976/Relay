@@ -151,7 +151,7 @@ Each one in exactly one function, the constants in data.
 6. A thing that everybody uses or nobody uses is wrong, whatever its numbers say.
 
 ## 7. Play written down as data
-One line of JSON for each event, a file for each session. `Build.cs`: `"Json"`.
+One line of JSON for each event, a file for each session. `Build.cs`: `"Json"`. Includes: `Serialization/JsonSerializer.h`, `Policies/CondensedJsonPrintPolicy.h`.
 ```cpp
 void UPlayRecord::Initialize(FSubsystemCollectionBase& C)                 // a UGameInstanceSubsystem
 {

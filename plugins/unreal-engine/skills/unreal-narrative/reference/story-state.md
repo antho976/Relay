@@ -1,7 +1,7 @@
 # Story state: flags, counters, events (C++)
 
 What the game remembers about the story. One `UGameInstanceSubsystem` owns it: it outlives level loads and is saved. The dialogue and
-quest code in this folder uses it. Signatures read in 5.9, not compiled there.
+quest code in this folder uses it. The C++ compiles in 5.9; it was not run.
 
 ```cpp
 // StoryStateSubsystem.h   Build.cs: "Core","CoreUObject","Engine","GameplayTags"

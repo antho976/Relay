@@ -150,8 +150,6 @@ Tell the Asset Manager where they are, or they can't be found and aren't package
 | A Blueprint is broken but was saved | Saving doesn't compile. Compile first, read the messages |
 | Variables or components gone after a new parent class | The new parent doesn't have them. List them before you reparent |
 | A script calls an event on a Blueprint in a streamed level and nothing happens | The actor hadn't had its `BeginPlay` yet. Remember the call and run it in `BeginPlay` [tested] |
-| A sound or montage picked by name stops or crashes halfway | Nothing held the loaded object. Put it into a variable of the actor [tested] |
-| Blueprint looks right in the editor, grey checkerboard in the package | The material lacks its usage flag. Set it and save the material, not only the Blueprint [tested] |
 | Two Blueprints that cast to each other load slowly or fail to compile | Break the circle with a C++ base or an interface |
 
 ## Check before you report

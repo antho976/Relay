@@ -1,8 +1,7 @@
 # Minimal GAS setup in C++ (ASC on PlayerState, Enhanced Input)
 
 Native tags, an AttributeSet, a PlayerState that owns the ASC, and a Character that initializes it and binds input.
-The ability, the effects and the calculations are in `gas-abilities-effects-cpp.md`. Signatures read in 5.9, not
-compiled there. Replace `MYGAME_API` with the macro of the module (`ue_project_info`).
+The ability, the effects and the calculations are in `gas-abilities-effects-cpp.md`. The C++ compiles in 5.9; it was not run. Replace `MYGAME_API` with the macro of the module (`ue_project_info`).
 
 ## 1. Build.cs and .uproject
 

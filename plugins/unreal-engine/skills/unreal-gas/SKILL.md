@@ -5,7 +5,7 @@ description: Unreal's Gameplay Ability System in C++ - AbilitySystemComponent, A
 
 # Gameplay Ability System
 
-Names and signatures were read in the 5.9 source; the code here was not compiled in 5.9. [source] = read in the engine,
+The C++ here and in the references compiles in 5.9. [source] = read in the engine,
 [judgement] = our opinion. Epic's own short manual is in the plugin: `Engine/Plugins/Runtime/GameplayAbilities/README.md`.
 
 - `reference/gas-setup-cpp.md`: whole setup (tags, AttributeSet, PlayerState with the ASC, character, input). Read it when you

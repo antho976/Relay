@@ -1,6 +1,6 @@
 # What Unreal 5.9 adds to a clip
 
-Read in the 5.9.0 source unless tagged otherwise. The C++ was checked against the headers, but not compiled. The state machine at the end was run.
+Read in the 5.9.0 source unless tagged otherwise. The C++ compiles in 5.9. The state machine at the end was run.
 
 ## Who builds the graph
 

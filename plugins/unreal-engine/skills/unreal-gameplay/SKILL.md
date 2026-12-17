@@ -139,10 +139,7 @@ About -23 LUFS over 30 minutes or more, within 2, on speakers [practice]. A shot
 | Testers say "unfair" | Print the last three seconds before each death: was the striker on the screen, how long was the tell? |
 
 ## Tools for this area
-- `ue_project_info`, `ue_assets find`, `ue_level_actors`: what is there, before you add a second way.
-- `ue_assets export/import`, `ue_toolset`, `ue_python`: numbers and assets. `ue_python console`: `gdt.Toggle`, `show Navigation`, `VisLog record`.
-- `ue_play`, `ue_log`, `ue_screenshot`: run it, read it, look at it. `ue_run_tests` for rules that need no map. `ue_profile` when many enemies cost time.
-- The engine's own toolsets for AI, navmesh, keys, cheats, tables and recordings: table in `enemies.md` 10, how to reach them in `unreal-pipeline`.
+Console, with `ue_python console`: `gdt.Toggle`, `show Navigation`, `VisLog record`. The engine's own toolsets for AI, navmesh, keys, cheats, tables and recordings: table in `enemies.md` 10, how to reach them in `unreal-pipeline`.
 
 ## Before you say "done"
 - [ ] Every press in the test log has an action or a reason why not. Keys were also released.

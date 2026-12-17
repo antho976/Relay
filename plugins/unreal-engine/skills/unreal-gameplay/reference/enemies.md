@@ -2,7 +2,7 @@
 
 What an enemy should do and why. How to set him up in the engine: `ai-setup.md`. When he doesn't do it: `ai-debugging.md`.
 
-The C++ here was written against the 5.9 headers. It has not been compiled.
+The C++ compiles in 5.9; it was not run.
 
 ## 1. The rule above all others
 The player has to understand what the enemy knows and wants. Bungie threw out hidden states, randomness and a fuzzy emotion system, and kept only what a player could read from posture, gaze and voice. Naughty Dog dropped features of the infected because they could not be shown. [practice]

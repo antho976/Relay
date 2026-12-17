@@ -1,6 +1,6 @@
 # C++ widgets: bases, bindings, lists, HUDs and world-space UI
 
-Names were checked against the Unreal Engine 5.9 source. The samples were not compiled. Replace `MYGAME_API` with your module's macro.
+The C++ compiles in 5.9; it was not run. Replace `MYGAME_API` with your module's macro.
 
 ```csharp
 PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "UMG" });

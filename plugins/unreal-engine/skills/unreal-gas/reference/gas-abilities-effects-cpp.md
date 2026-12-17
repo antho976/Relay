@@ -1,6 +1,6 @@
 # GAS abilities and effects in C++ (melee ability, damage execution, cost MMC)
 
-Continues `gas-setup-cpp.md` and uses its attributes and tags. Signatures read in 5.9, not compiled there.
+Continues `gas-setup-cpp.md` and uses its attributes and tags. The C++ compiles in 5.9; it was not run.
 
 ## 1. Melee ability with a montage and a hit event
 
