@@ -155,8 +155,18 @@ pub fn call(name: &str, args: &Value, session: Option<&str>, project: Option<i64
                 let mut payload = taken(args, &[("question", "question")]);
                 payload.insert("path".into(), path.clone());
                 Call::Op("ask.review", Value::Object(payload))
-            } else if args.get("versions").is_some_and(|versions| !versions.is_null()) {
-                Call::Op("ask.pick", Value::Object(taken(args, &[("question", "question"), ("detail", "detail"), ("versions", "versions")])))
+            } else if let Some(versions) = args.get("versions").filter(|versions| !versions.is_null()) {
+                // `ask.pick` takes each version as `{path, label}`; the tool's are paths.
+                let versions = match versions {
+                    Value::Array(all) => Value::Array(all.iter().map(|version| match version {
+                        Value::String(path) => json!({"path": path}),
+                        other => other.clone(),
+                    }).collect()),
+                    other => other.clone(),
+                };
+                let mut payload = taken(args, &[("question", "question"), ("detail", "detail")]);
+                payload.insert("versions".into(), versions);
+                Call::Op("ask.pick", Value::Object(payload))
             } else {
                 Call::Op("ask.question", Value::Object(taken(args, &[("question", "question"), ("detail", "detail"), ("options", "options")])))
             }
@@ -264,7 +274,9 @@ mod tests {
         assert_eq!(op("plan", json!({"steps": [{"text": "Read"}]})), ("chat.plan", json!({"steps": [{"text": "Read"}]})));
         assert_eq!(op("ask", json!({"question": "Ship it?"})), ("ask.question", json!({"question": "Ship it?"})));
         assert_eq!(op("ask", json!({"question": "Which?", "options": ["a", "b"], "detail": null})), ("ask.question", json!({"question": "Which?", "options": ["a", "b"]})));
-        assert_eq!(op("ask", json!({"question": "Which cut?", "versions": ["a.mp4", "b.mp4"]})), ("ask.pick", json!({"question": "Which cut?", "versions": ["a.mp4", "b.mp4"]})));
+        assert_eq!(op("ask", json!({"question": "Which cut?", "versions": ["a.mp4", "b.mp4"]})), ("ask.pick", json!({"question": "Which cut?", "versions": [{"path": "a.mp4"}, {"path": "b.mp4"}]})));
+        let (_, pick) = op("ask", json!({"question": "Which cut?", "versions": ["a.mp4", "b.mp4"]}));
+        serde_json::from_value::<relay_bus::ops::ask::PickIn>(pick).expect("ask.pick takes what the tool sends");
         assert_eq!(op("ask", json!({"question": "Is the pace right?", "look_at": "out/a.mp4"})), ("ask.review", json!({"question": "Is the pace right?", "path": "out/a.mp4"})));
         assert_eq!(op("guardrail", json!({"commands": ["git push --force"]})), ("guardrail.explain", json!({"commands": ["git push --force"], "project_id": 3})));
         assert_eq!(
