@@ -171,6 +171,10 @@ Off until its tab is opened, then one shell per chat: `session.create {provider:
 the panel or changing chats leaves the shell running; the tab finds it again (`session.list`) and
 the engine replays what it printed. A program that asks the terminal about itself (what it is,
 where the cursor is, its colours) is answered in `Asked`: unanswered, the owner's shell started
-late and printed its greeting out of order. Tab, Shift Tab and Ctrl C are bound in the "Terminal"
+late and printed its greeting out of order. Its size is the room it is drawn in, the panel's or its own
+window's: the screen follows at once, and 150 ms after the room last changed the shell is told
+(`session.resize`) and what it printed is read again into a screen of the new size (`Heard`, the
+last 2 MiB, some 25 ms off the window's thread), because `vt100` cuts what no longer fits and never
+wraps a line again. Tab, Shift Tab and Ctrl C are bound in the "Terminal"
 context because the kit's Root takes them otherwise. Copy is Ctrl Shift C, paste Ctrl Shift V or
 Shift Insert.
