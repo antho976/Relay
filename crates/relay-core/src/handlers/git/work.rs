@@ -44,10 +44,11 @@ pub(super) fn work(root: &Path, since: Option<&str>) -> Result<WorkOut, BusError
     let mut repo = gix::open(root).map_err(gix_err("git.open_failed"))?;
     repo.object_cache_size_if_unset(16 * 1024 * 1024);
     let branch = repo.head_name().ok().flatten().map(|name| name.shorten().to_string()).unwrap_or_else(|| "HEAD".into());
-    let dirty: Vec<String> = status_files(root)?.into_iter().map(|file| file.path).collect();
+    let statuses = status_files(root)?;
+    let dirty: Vec<String> = statuses.iter().map(|file| file.path.clone()).collect();
     let Ok(head) = repo.head_id().map(|id| id.detach()) else {
         // Before the first commit: everything is an uncommitted edit.
-        return Ok(WorkOut { branch, base: None, commits: Vec::new(), files: diff_files(root, None, false)?, dirty, remote: None, unpushed: 0 });
+        return Ok(WorkOut { branch, base: None, commits: Vec::new(), files: diff_files_of(root, None, false, statuses)?, dirty, remote: None, unpushed: 0 });
     };
 
     // History from HEAD, children before parents, with each commit's place in it.
@@ -119,7 +120,7 @@ pub(super) fn work(root: &Path, since: Option<&str>) -> Result<WorkOut, BusError
         Some((_, oldest)) => repo.find_commit(*oldest).map_err(gix_err("git.object"))?.parent_ids().next().map_or(*oldest, |parent| parent.detach()),
         None => head,
     };
-    let mut files = diff_files(root, Some(&base.to_string()), false)?;
+    let mut files = diff_files_of(root, Some(&base.to_string()), false, statuses)?;
     if own.iter().enumerate().any(|(nth, (at, _))| nth != *at) {
         let mut touched: HashSet<String> = dirty.iter().cloned().collect();
         for (_, id) in &own {
@@ -131,7 +132,8 @@ pub(super) fn work(root: &Path, since: Option<&str>) -> Result<WorkOut, BusError
     // An edit that puts a file back as it was at the base is no change.
     files.retain(|file| file.binary || file.added + file.removed > 0 || file.status != "M");
     let commits = own.iter().map(|(_, id)| commit_from_gix(repo.find_commit(*id).map_err(gix_err("git.object"))?)).collect::<Result<Vec<_>, _>>()?;
-    let dirty = dirty.into_iter().filter(|path| files.iter().any(|file| &file.path == path)).collect();
+    let listed: HashSet<&String> = files.iter().map(|file| &file.path).collect();
+    let dirty = dirty.into_iter().filter(|path| listed.contains(path)).collect();
     Ok(WorkOut { branch, base: Some(base.to_string()), commits, files, dirty, remote: nearest.map(|best| best.2), unpushed })
 }
 

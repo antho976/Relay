@@ -25,7 +25,7 @@ const BAR: f32 = 40.;
 /// What the engine is asked to tell this window about.
 const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged",
     "rule.changed", "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed", "notes.changed", "notes.deleted",
-    "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed", "design.changed", "design.deleted"];
+    "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed", "design.changed", "design.deleted", "provider.changed"];
 /// The least a chat and the panel beside it are each drawn in.
 const NARROWEST: f32 = 380.;
 
@@ -50,7 +50,8 @@ fn say(said: crate::tell::Said, cx: &mut Context<Shell>) {
 }
 
 /// The models a new chat can ask for; `None` is whatever the person's own Claude settings say.
-/// Claude Code's own names for its newest models and its effort levels (`claude --help`).
+/// Claude Code's own names for its newest models and its effort levels (`claude --help`): the
+/// models until it has listed its own (`chat::choices`), the efforts always.
 pub const MODELS: &[(&str, Option<&str>)] = &[("Your default", None), ("Fable", Some("fable")), ("Opus", Some("opus")), ("Sonnet", Some("sonnet")), ("Haiku", Some("haiku"))];
 pub const EFFORTS: &[(&str, Option<&str>)] = &[("Your default", None), ("Low", Some("low")), ("Medium", Some("medium")), ("High", Some("high")), ("Extra high", Some("xhigh")), ("Max", Some("max"))];
 
@@ -64,6 +65,8 @@ enum Page {
     Notes,
     Library,
     Settings,
+    /// A project's settings, by its id.
+    Project(i64),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -72,6 +75,8 @@ enum Menu {
     Model,
     /// What can be done to a chat of the side list, by its session's id.
     Chat(i64),
+    /// What can be done to a project of the side list, by its id.
+    Of(i64),
 }
 
 struct Project {
@@ -159,6 +164,8 @@ pub struct Shell {
     library: Option<(Entity<crate::library::Library>, gpui::Subscription)>,
     /// Settings, while it is the page in view.
     settings: Option<Entity<crate::settings::Settings>>,
+    /// A project's settings, while they are the page in view.
+    project_page: Option<Entity<crate::project::ProjectPage>>,
     /// Where a new chat works, as Settings has it: `new` (a worktree of its own) or `primary`.
     place: &'static str,
     /// The page of skills and rules, while it is the page in view.
@@ -170,7 +177,9 @@ pub struct Shell {
     /// Pictures pasted or dropped on the new chat's field, to go with its first words.
     held: Entity<crate::attach::Held>,
     project: Option<i64>,
-    model: usize,
+    /// What a new chat asks for (`fable`), as stored or picked; `None`, or one Claude Code no
+    /// longer offers, is the person's default (`chat::chosen`).
+    model: Option<String>,
     /// The models on this PC (`thread.models`): id, name, and whether its file is here.
     locals: Vec<(String, String, bool)>,
     /// The one of them a new chat was given, in place of `model`.
@@ -179,8 +188,9 @@ pub struct Shell {
     menu: Option<Menu>,
     /// A chat's list was asked to close it: the next press does.
     closing: bool,
-    /// A chat being named: its session and the field its row became.
-    naming: Option<(String, Entity<InputState>, Subscription)>,
+    /// A chat being named: its session, the field its row (or, from the title bar, its title)
+    /// became, and whether it is the title's.
+    naming: Option<(String, Entity<InputState>, Subscription, bool)>,
     /// What the side list says of the last thing done to a chat, and whether it was refused.
     said: Option<(String, bool)>,
     starting: bool,
@@ -199,12 +209,21 @@ impl Shell {
             if let InputEvent::PressEnter { shift: false, .. } = event {
                 shell.start(window, cx);
             }
-        }), cx.observe_window_activation(window, |shell, window, _| shell.tell.front(window.is_window_active()))];
+        }), cx.observe_window_activation(window, |shell, window, _| shell.tell.front(window.is_window_active())),
+        // Notes in a window of its own: a chat it hands a note to opens here.
+        cx.observe_global_in::<crate::notes::Apart>(window, |_, window, cx| {
+            if let Some(notes) = crate::notes::Apart::unheard(cx) {
+                cx.subscribe_in(&notes, window, |shell: &mut Shell, _, opened, window, cx| {
+                    shell.noted(opened, window, cx);
+                    window.activate_window();
+                }).detach();
+            }
+        })];
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, place: "new", rules: None, field, unlisted: Vec::new(), held: cx.new(|_| crate::attach::Held::default()), project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, project_page: None, place: "new", rules: None, field, unlisted: Vec::new(), held: cx.new(|_| crate::attach::Held::default()), project: None, model: None, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -296,6 +315,11 @@ impl Shell {
             if ev == "session.changed" {
                 crate::terminal::Apart::told(&payload, cx);
             }
+            crate::notes::Apart::heard(&ev, &payload, cx);
+            crate::design::Apart::told(&ev, &payload, cx);
+            if ev == "project.changed" && let Some(page) = &self.project_page {
+                page.update(cx, |page, cx| page.told(cx));
+            }
             // A note says where its chat is with it.
             if ev == "chat.changed" && let Some((notes, _)) = &self.notes {
                 notes.update(cx, |notes, cx| notes.chat(&payload["chat"], cx));
@@ -337,6 +361,7 @@ impl Shell {
                         pane.update(cx, |pane, cx| pane.told(&ev, cx));
                     }
                 }
+                "provider.changed" => self.read_offered(cx),
                 // A model of this PC loaded or gave the card back: Settings says which.
                 "thread.local" => {
                     if let Some(settings) = &self.settings {
@@ -412,18 +437,25 @@ impl Shell {
     fn read_settings(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else { return };
         cx.spawn(async move |this, cx| {
-            let got = cx.background_executor().spawn(async move { (link.call("settings.get", json!({"path": "v5"})), link.call("app.status", json!({})), link.call("thread.models", json!({}))) }).await;
+            let got = cx.background_executor().spawn(async move {
+                crate::chat::read_default_model();
+                (link.call("settings.get", json!({"path": "v5"})), link.call("app.status", json!({})), link.call("thread.models", json!({})))
+            }).await;
             this.update(cx, |shell, cx| {
+                if let Ok(status) = &got.1 {
+                    shell.offered(crate::chat::offered_in(status), cx);
+                }
                 if let Ok(models) = &got.2 {
                     shell.locals = models["models"].as_array().into_iter().flatten()
                         .filter_map(|model| Some((model["id"].as_str()?.to_string(), model["name"].as_str()?.to_string(), model["present"] == true))).collect();
+                    crate::chat::know_locals(shell.locals.iter().map(|(id, name, _)| (id.clone(), name.clone())).collect());
                 }
                 if let Ok(set) = &got.0 {
                     let v5 = &set["value"];
                     let on = |key: &str| v5["tell"][key].as_bool().unwrap_or(true);
                     (shell.tell.needs, shell.tell.done, shell.tell.while_playing) = (on("needs"), on("done"), !on("hold"));
                     // What a new chat starts with, until the person picks otherwise for one.
-                    (shell.model, shell.effort) = (crate::settings::picked(MODELS, &v5["new"]["model"]), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
+                    (shell.model, shell.effort) = (v5["new"]["model"].as_str().map(str::to_string), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
                     shell.place = crate::settings::place_of(v5);
                     if crate::theme::look(crate::settings::accent_of(v5), crate::settings::text_of(v5), cx) {
                         cx.refresh_windows();
@@ -433,6 +465,32 @@ impl Shell {
                     say(said, cx);
                 }
             }).ok();
+        }).detach();
+    }
+
+    /// Claude Code's models, as the engine last read them: what names a model and what is picked
+    /// from is drawn again when they changed. An engine that has none yet keeps those known.
+    fn offered(&mut self, list: Vec<crate::chat::Offered>, cx: &mut Context<Self>) {
+        if list.is_empty() || !crate::chat::know_offered(list) {
+            return;
+        }
+        if let Some(pane) = &self.pane {
+            pane.update(cx, |_, cx| cx.notify());
+        }
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |_, cx| cx.notify());
+        }
+        cx.notify();
+    }
+
+    /// Claude Code listed other models (`provider.changed`): a model it added is offered at once.
+    fn read_offered(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else { return };
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("provider.list", json!({})) }).await;
+            if let Ok(providers) = got {
+                this.update(cx, |shell, cx| shell.offered(crate::chat::offered_in(&providers), cx)).ok();
+            }
         }).detach();
     }
 
@@ -481,6 +539,16 @@ impl Shell {
         self.back.push(std::mem::replace(&mut self.page, page));
         self.forward.clear();
         self.shown(window, cx);
+    }
+
+    /// Notes asked for a chat: one it just made is listed, and it is shown.
+    fn noted(&mut self, opened: &crate::notes::Opened, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = opened.chat.clone().and_then(|chat| serde_json::from_value::<ChatView>(chat).ok())
+            && !self.chats.iter().any(|chat| chat.session_id == view.session_id)
+        {
+            self.chats.push(view);
+        }
+        self.show(Page::Chat(opened.session.clone()), window, cx);
     }
 
     /// The page changed: its chat is opened, or the new chat's field takes the keys.
@@ -537,14 +605,7 @@ impl Shell {
             (Page::Notes, Some(link), None) => {
                 let (link, projects) = (link.clone(), self.projects.iter().map(|project| (project.id, project.name.clone(), project.path.clone())).collect());
                 let notes = cx.new(|cx| crate::notes::Notes::new(link, projects, window, cx));
-                let asked = cx.subscribe_in(&notes, window, |shell: &mut Shell, _, opened: &crate::notes::Opened, window, cx| {
-                    if let Some(view) = opened.chat.clone().and_then(|chat| serde_json::from_value::<ChatView>(chat).ok())
-                        && !shell.chats.iter().any(|chat| chat.session_id == view.session_id)
-                    {
-                        shell.chats.push(view);
-                    }
-                    shell.show(Page::Chat(opened.session.clone()), window, cx);
-                });
+                let asked = cx.subscribe_in(&notes, window, |shell: &mut Shell, _, opened, window, cx| shell.noted(opened, window, cx));
                 Some((notes, asked))
             }
             _ => None,
@@ -581,7 +642,15 @@ impl Shell {
             }
             _ => None,
         };
-        if self.pane.is_none() && !(rules && self.rules.is_some()) && self.settings.is_none() && self.notes.is_none() && self.library.is_none() {
+        self.project_page = match (&self.page, &self.link, self.project_page.take()) {
+            (Page::Project(id), _, Some(kept)) if kept.read(cx).id == *id => Some(kept),
+            (Page::Project(id), Some(link), _) => {
+                let (link, id) = (link.clone(), *id);
+                Some(cx.new(|cx| crate::project::ProjectPage::new(link, id, window, cx)))
+            }
+            _ => None,
+        };
+        if self.pane.is_none() && !(rules && self.rules.is_some()) && self.settings.is_none() && self.notes.is_none() && self.library.is_none() && self.project_page.is_none() {
             self.page = Page::Home;
             self.field.update(cx, |field, cx| field.focus(window, cx));
         }
@@ -592,7 +661,7 @@ impl Shell {
     /// Makes the panel for the chat in view when it is open, and drops it otherwise.
     fn beside(&mut self, cx: &mut Context<Self>) {
         if let Some(panel) = &self.panel {
-            self.tab = panel.read(cx).tab();
+            self.tab = panel.read(cx).chosen();
             self.beside = self.beside.map(|_| self.tab);
         }
         self.panel = match (&self.page, &self.link, self.beside) {
@@ -672,6 +741,8 @@ impl Shell {
     }
 
     /// Starts a chat with the field's words: a session in the folder picked, then its first message.
+    /// Neither waits for its checkout (`later`): the engine makes it after, and the agent starts
+    /// on the words once it is there.
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.field.read(cx).value().trim().to_string();
         let (Some(link), project) = (self.link.clone(), self.picked()) else { return };
@@ -685,7 +756,7 @@ impl Shell {
         let local = self.local.and_then(|at| self.locals.get(at)).map(|(id, ..)| id.clone());
         let (model, effort, place) = match local {
             Some(id) => (Some(id), None, self.place),
-            None => (MODELS[self.model].1.map(str::to_string), EFFORTS[self.effort].1, self.place),
+            None => (crate::chat::chosen(self.model.as_deref()), EFFORTS[self.effort].1, self.place),
         };
         cx.spawn_in(window, async move |this, cx| {
             let words = text.clone();
@@ -694,14 +765,21 @@ impl Shell {
                 let got = (|| {
                 // A chat with no folder works in Relay's own, made the first time one is started.
                 let project = if project == NOWHERE { link.call("project.home", json!({}))?["id"].as_i64().unwrap_or_default() } else { project };
-                let mut ask = json!({"project_id": project, "provider": "claude", "worktree": place});
+                let mut ask = json!({"project_id": project, "provider": "claude", "worktree": place, "later": true});
                 if let Some(model) = model {
                     ask["model"] = json!(model);
                 }
                 if let Some(effort) = effort {
                     ask["effort"] = json!(effort);
                 }
-                let session = link.call("session.create", ask)?;
+                // An engine from before `later` knows no such field, and makes the checkout first.
+                let session = match link.call("session.create", ask.clone()) {
+                    Err(refused) if refused.code == "bus.schema" && refused.message.contains("later") => {
+                        ask.as_object_mut().map(|ask| ask.remove("later"));
+                        link.call("session.create", ask)?
+                    }
+                    made => made?,
+                };
                 link.call("chat.write", json!({"session": session["name"], "text": words, "pictures": sent}))
                 })();
                 // The engine has its own copy of each: a paste's file of the window's goes.
@@ -745,6 +823,7 @@ impl Shell {
             Page::Notes => "Notes".into(),
             Page::Library => "Library".into(),
             Page::Settings => "Settings".into(),
+            Page::Project(id) => self.projects.iter().find(|project| project.id == *id).map_or_else(|| "Project".into(), |project| project.name.clone()),
             Page::Chat(session) => self.chats.iter().find(|chat| &chat.session == session).map_or(session.clone(), |chat| chat.title.clone()),
         }
     }
@@ -774,7 +853,7 @@ impl Shell {
             .child(tool("forward", "chevron-right", !self.forward.is_empty()).on_click(cx.listener(|shell, _, window, cx| shell.step(true, window, cx))))
             // The title starts where the page does.
             .child(div().w(px(if self.sidebar { SIDEBAR - 6. - 3. * 30. + 6. } else { 8. })).flex_none())
-            .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(rgb(INK2)).child(SharedString::from(self.title())))
+            .child(self.heading(cx))
             .children(matches!(self.page, Page::Chat(_)).then(|| tool("beside", "columns-2", true).when(self.beside.is_some(), |key| key.bg(rgb(SELECTED)))
                 .on_click(cx.listener(|shell, _, _, cx| {
                     shell.beside = match shell.beside.take() {
@@ -789,6 +868,34 @@ impl Shell {
             .child(tool("close", "x", true).on_click(|_, window, _| window.remove_window()))
     }
 
+    /// The page's name over it. A chat's is a key that names it, with its session's name beside.
+    fn heading(&mut self, cx: &mut Context<Self>) -> Div {
+        let plain = |words: String| div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(rgb(INK2)).child(SharedString::from(words));
+        let Page::Chat(session) = &self.page else { return plain(self.title()) };
+        let Some(chat) = self.chats.iter().find(|chat| &chat.session == session) else { return plain(self.title()) };
+        if let Some((_, field, ..)) = self.naming.as_ref().filter(|naming| &naming.0 == session && naming.3) {
+            return div().flex_1().min_w_0().h(px(28.)).ml(px(-10.)).mr(px(8.)).max_w(px(560.)).flex().items_center().rounded(px(7.)).bg(rgb(SELECTED)).text_size(px(13.))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        shell.named(None, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(Input::new(field).appearance(false));
+        }
+        let session = chat.session.clone();
+        let known = (chat.title != chat.session).then(|| div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(chat.session.clone())));
+        div().flex_1().min_w_0().flex().items_center().child(div().id("heading").group("heading").min_w_0().h(px(28.)).ml(px(-10.)).px(px(8.)).flex().items_center().gap(px(8.)).rounded(px(7.)).cursor_pointer()
+            .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)))
+            .child(div().min_w_0().truncate().text_size(px(13.)).text_color(rgb(INK2)).child(SharedString::from(chat.title.clone())))
+            .children(known)
+            .child(div().flex_none().invisible().group_hover("heading", |s| s.visible()).child(icon("edit", 13, INK3)))
+            .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Rename").build(window, cx))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |shell, _, window, cx| shell.name(&session, true, window, cx))))
+    }
+
     fn side(&mut self, cx: &mut Context<Self>) -> Div {
         let home = self.page == Page::Home;
         let mut list = div().id("chats").flex_1().min_h_0().overflow_y_scrollbar().flex().flex_col().gap(px(1.));
@@ -799,22 +906,43 @@ impl Shell {
             }
             chats.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
             let (id, folded) = (project.id, self.folded.contains(&project.id));
-            list = list.child(div().id(("project", id as u64)).mt(px(10.)).h(px(26.)).px(px(8.)).flex().flex_none().items_center().gap(px(6.)).cursor_pointer().rounded(px(6.)).border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
-                .text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).hover(|s| s.text_color(rgb(INK2)))
-                .child(SharedString::from(project.name.clone()))
+            // "No folder" is Relay's own: there is nothing of it to set.
+            let own = self.nowhere.as_ref().is_some_and(|nowhere| nowhere.id == id);
+            let open = self.menu == Some(Menu::Of(id));
+            let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                shell.menu = (shell.menu != Some(Menu::Of(id))).then_some(Menu::Of(id));
+                cx.notify();
+            };
+            let more = (!own).then(|| {
+                let more = div().id(("project-more", id as u64)).size(px(24.)).mr(px(-4.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).cursor_pointer()
+                    .border_2().border_color(clear()).hover(|s| s.bg(rgb(CONTROL))).child(icon("more-horizontal", 14, INK2))
+                    .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("New chat or settings").build(window, cx))
+                    .on_click(cx.listener(move |shell, _, _, cx| {
+                        cx.stop_propagation();
+                        pick(shell, cx);
+                    }));
+                if open || self.page == Page::Project(id) { more.tab_index(0).focus_visible(ring_in) } else { more.invisible().group_hover("project", |s| s.visible()) }
+            });
+            let menu = open.then(|| self.project_menu(id, cx));
+            list = list.child(div().w_full().flex_none().mt(px(10.)).child(div().id(("project", id as u64)).group("project").h(px(26.)).px(px(8.)).flex().flex_none().items_center().gap(px(6.)).cursor_pointer().rounded(px(6.)).border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+                .text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(if self.page == Page::Project(id) { INK2 } else { INK3 })).hover(|s| s.text_color(rgb(INK2)))
+                .child(div().min_w_0().truncate().child(SharedString::from(project.name.clone())))
                 .child(icon(if folded { "chevron-right" } else { "chevron-down" }, 12, INK3))
+                .child(div().flex_1())
+                .children(more)
+                .when(!own, |head| head.on_mouse_down(MouseButton::Right, cx.listener(move |shell, _, _, cx| pick(shell, cx))))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     if !shell.folded.remove(&id) {
                         shell.folded.insert(id);
                     }
                     cx.notify();
-                })));
+                }))).children(menu));
             if folded {
                 continue;
             }
             for chat in chats {
                 // Being named, its row is the field.
-                if let Some((_, field, _)) = self.naming.as_ref().filter(|naming| naming.0 == chat.session) {
+                if let Some((_, field, ..)) = self.naming.as_ref().filter(|naming| naming.0 == chat.session && !naming.3) {
                     list = list.child(div().w_full().h(px(32.)).flex().flex_none().items_center().rounded(px(8.)).bg(rgb(SELECTED)).text_size(px(13.))
                         .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {
                             if event.keystroke.key == "escape" {
@@ -830,25 +958,36 @@ impl Shell {
                 let open = self.menu == Some(Menu::Chat(id));
                 // What asks for you is the accent's; what runs is green; the rest says nothing.
                 let dot = if chat.asks > 0 { Some(accent()) } else if chat.state == "working" { Some(LIVE) } else { None };
+                // As the list stood when the row was drawn: a press closes an open one first.
                 let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
-                    (shell.menu, shell.closing) = ((shell.menu != Some(Menu::Chat(id))).then_some(Menu::Chat(id)), false);
+                    (shell.menu, shell.closing) = ((!open).then_some(Menu::Chat(id)), false);
                     cx.notify();
                 };
-                // What can be done to it: there for the chat in view, and under the pointer.
-                let more = div().id(("more", id as u64)).size(px(28.)).mr(px(-6.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).cursor_pointer()
+                // What can be done to it: there for the chat in view, and under the pointer, in the
+                // place of its session's name.
+                let shown = on || open;
+                let more = crate::theme::drops(div().id(("more", id as u64)).absolute().top_0().right(px(-6.)).size(px(28.)).flex().items_center().justify_center().rounded(px(6.)).cursor_pointer()
                     .border_2().border_color(clear()).hover(|s| s.bg(rgb(CONTROL))).child(icon("more-horizontal", 14, INK2))
-                    .on_click(cx.listener(move |shell, _, _, cx| {
-                        cx.stop_propagation();
-                        pick(shell, cx);
-                    }));
-                let more = if on || open { more.tab_index(0).focus_visible(ring_in) } else { more.invisible().group_hover("chat", |s| s.visible()) };
+                    .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Rename or close").build(window, cx)),
+                    open, cx.listener(move |shell, _: &bool, _, cx| pick(shell, cx)));
+                let more = if shown { more.tab_index(0).focus_visible(ring_in) } else { more.invisible().group_hover("chat", |s| s.visible()) };
+                // The name agents, branches and `who` know it by, when its title is not that.
+                let known = (chat.title != chat.session).then(|| div().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(chat.session.clone()))
+                    .when(shown, |name| name.invisible()).when(!shown, |name| name.group_hover("chat", |s| s.invisible())));
                 list = list.child(div().w_full().flex_none()
                     .child(row(("chat", id as u64), on).group("chat")
                         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(chat.title.clone())))
                         .children(dot.map(|color| div().size(px(6.)).flex_none().rounded_full().bg(rgb(color))))
-                        .child(more)
+                        .child(div().relative().h_full().min_w(px(22.)).flex().flex_none().items_center().children(known).child(more))
                         .on_mouse_down(MouseButton::Right, cx.listener(move |shell, _, _, cx| pick(shell, cx)))
-                        .on_click(cx.listener(move |shell, _, window, cx| shell.show(Page::Chat(session.clone()), window, cx))))
+                        // A second press names it.
+                        .on_click(cx.listener(move |shell, event: &gpui::ClickEvent, window, cx| {
+                            if event.click_count() == 2 {
+                                shell.name(&session, false, window, cx);
+                            } else {
+                                shell.show(Page::Chat(session.clone()), window, cx);
+                            }
+                        })))
                     .children(open.then(|| self.chat_menu(chat, cx))));
             }
         }
@@ -887,8 +1026,8 @@ impl Shell {
                 (shell.menu, shell.closing) = (None, false);
                 cx.notify();
             }))
-            .child(row(("rename", id), false).child("Rename").on_click(cx.listener(move |shell, _, window, cx| shell.name(&rename, window, cx))))
-            .child(row(("close", id), false).when(closing, |row| row.text_color(rgb(INK)).font_weight(FontWeight::MEDIUM)).child(if closing { "Close it for good" } else { "Close" })
+            .child(row(("rename", id), false).child(icon("edit", 14, INK3)).child("Rename").on_click(cx.listener(move |shell, _, window, cx| shell.name(&rename, false, window, cx))))
+            .child(row(("close", id), false).when(closing, |row| row.text_color(rgb(INK)).font_weight(FontWeight::MEDIUM)).child(icon("x", 14, INK3)).child(if closing { "Close it for good" } else { "Close" })
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     if shell.closing {
                         shell.close(close.clone(), cx);
@@ -900,9 +1039,26 @@ impl Shell {
         crate::theme::dropped(("chat-menu", id), card).into_any_element()
     }
 
-    /// A chat's row becomes a field with its name in it: Enter keeps what is typed, Escape
-    /// or a press elsewhere leaves the name as it was.
-    fn name(&mut self, session: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// What can be done to a project, under its head: a chat started in it, and its settings.
+    fn project_menu(&self, id: i64, cx: &mut Context<Self>) -> AnyElement {
+        let card = div().occlude().mt(px(2.)).ml(px(8.)).min_w(px(168.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+            .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
+                shell.menu = None;
+                cx.notify();
+            }))
+            .child(row(("here", id as u64), false).child(icon("plus", 14, INK3)).child("New chat here").on_click(cx.listener(move |shell, _, window, cx| {
+                shell.project = Some(id);
+                shell.show(Page::Home, window, cx);
+                (shell.menu, shell.project) = (None, Some(id));
+                cx.notify();
+            })))
+            .child(row(("set", id as u64), false).child(icon("settings", 14, INK3)).child("Settings").on_click(cx.listener(move |shell, _, window, cx| shell.show(Page::Project(id), window, cx))));
+        crate::theme::dropped(("project-menu", id as u64), card).into_any_element()
+    }
+
+    /// A chat's row, or its title over the page (`bar`), becomes a field with its name in it:
+    /// Enter keeps what is typed, Escape or a press elsewhere leaves the name as it was.
+    fn name(&mut self, session: &str, bar: bool, window: &mut Window, cx: &mut Context<Self>) {
         (self.menu, self.closing) = (None, false);
         let Some(title) = self.chats.iter().find(|chat| chat.session == session).map(|chat| chat.title.clone()) else { return };
         // One line, with the whole name picked: typing replaces it.
@@ -920,7 +1076,7 @@ impl Shell {
             InputEvent::Blur => shell.named(None, cx),
             _ => {}
         });
-        self.naming = Some((session.to_string(), field, heard));
+        self.naming = Some((session.to_string(), field, heard, bar));
         cx.notify();
     }
 
@@ -975,7 +1131,7 @@ impl Shell {
     /// A list that drops from the key that opened it.
     fn menu(&mut self, which: Menu, cx: &mut Context<Self>) -> AnyElement {
         let caption = |words: &'static str| div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child(words);
-        let mut card = div().occlude().mt(px(6.)).min_w(px(200.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+        let mut card = div().occlude().when(which != Menu::Model, |card| card.mt(px(6.))).min_w(px(200.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
             .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
                 shell.menu = None;
                 cx.notify();
@@ -1001,12 +1157,18 @@ impl Shell {
                         .on_click(cx.listener(move |shell, _, _, cx| shell.add(workspace, path.clone(), cx))));
                 }
             }
-            // A chat's own list hangs under its row (`chat_menu`).
-            Menu::Chat(_) => {}
+            // A chat's and a project's own lists hang under their rows (`chat_menu`, `project_menu`).
+            Menu::Chat(_) | Menu::Of(_) => {}
             Menu::Model => {
-                for (at, (name, _)) in MODELS.iter().enumerate() {
-                    card = card.child(row(("model", at), self.local.is_none() && self.model == at).child(*name).on_click(cx.listener(move |shell, _, _, cx| {
-                        (shell.model, shell.local) = (at, None);
+                let picked = crate::chat::chosen(self.model.as_deref());
+                for (at, (name, sent)) in crate::chat::choices().into_iter().enumerate() {
+                    // "Your default (Fable 5.2)" when the person's settings name it.
+                    let name = match (&sent, crate::chat::default_model()) {
+                        (None, Some(mine)) => format!("{name} ({mine})"),
+                        _ => name,
+                    };
+                    card = card.child(row(("model", at), self.local.is_none() && picked == sent).child(name).on_click(cx.listener(move |shell, _, _, cx| {
+                        (shell.model, shell.local) = (sent.clone(), None);
                         shell.menu = None;
                         cx.notify();
                     })));
@@ -1024,10 +1186,12 @@ impl Shell {
                     })));
                 }
                 if self.local.is_some() {
-                    return crate::theme::dropped("models", card).into_any_element();
+                    return crate::theme::rises("models", card).into_any_element();
                 }
                 card = card.child(caption("Effort"));
-                for (at, (name, _)) in EFFORTS.iter().enumerate() {
+                // Those the model takes, as Claude Code lists them.
+                let takes = crate::chat::efforts_for(picked.as_deref());
+                for (at, (name, _)) in EFFORTS.iter().enumerate().filter(|(_, one)| takes.contains(one)) {
                     card = card.child(row(("effort", at), self.effort == at).child(*name).on_click(cx.listener(move |shell, _, _, cx| {
                         shell.effort = at;
                         shell.menu = None;
@@ -1036,7 +1200,7 @@ impl Shell {
                 }
             }
         }
-        crate::theme::dropped("picks", card).into_any_element()
+        if which == Menu::Model { crate::theme::rises("picks", card).into_any_element() } else { crate::theme::dropped("picks", card).into_any_element() }
     }
 
     /// Where a chat starts: the field, the folder it works in, and the chats that wait for a yes.
@@ -1044,24 +1208,32 @@ impl Shell {
         let project = self.projects.iter().find(|p| p.id == self.picked()).map(|p| p.name.clone());
         let picker = |id: &'static str, glyph: Option<&'static str>, label: String, which: Menu, shell: &mut Shell, cx: &mut Context<Shell>| {
             let open = shell.menu == Some(which);
-            div().relative().child(key(id, "").children(glyph.map(|glyph| icon(glyph, 14, INK3))).child(SharedString::from(label)).child(icon("chevron-down", 12, INK3))
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.menu = if open { None } else { Some(which) };
-                    if !open && which == Menu::Project {
+            div().relative().child(crate::theme::drops(key(id, "").children(glyph.map(|glyph| icon(glyph, 14, INK3))).child(SharedString::from(label)).child(icon("chevron-down", 12, INK3)),
+                open, cx.listener(move |shell, open: &bool, _, cx| {
+                    shell.menu = if *open { None } else { Some(which) };
+                    if !*open && which == Menu::Project {
                         shell.discover(cx);
                     }
                     cx.notify();
                 })))
-                .children(open.then(|| div().absolute().top_full().left_0().child(shell.menu(which, cx))))
+                // The models' list is tall and its key sits mid-page: it rises over the field, as a
+                // chat's does, rather than drop past the window's foot and over its own key.
+                .children(open.then(|| match which {
+                    Menu::Model => div().absolute().top(px(-6.)).right_0().child(shell.menu(which, cx)),
+                    _ => div().absolute().top_full().left_0().child(shell.menu(which, cx)),
+                }))
         };
         let folder = picker("folder", Some("folder"), project.unwrap_or_else(|| "No folder".into()), Menu::Project, self, cx);
-        // "Fable · High", "Opus", "High effort", or the person's own default for both.
-        let chosen = match (self.local.and_then(|at| self.locals.get(at)), MODELS[self.model], EFFORTS[self.effort]) {
+        // "Fable 5.2 · High", "Opus 5.5", "High effort", or the person's own default for both,
+        // by the name of their model when their settings give it.
+        let mine = crate::chat::default_model();
+        let named = crate::chat::chosen(self.model.as_deref()).map(|model| crate::chat::model_name(&model));
+        let chosen = match (self.local.and_then(|at| self.locals.get(at)), named, EFFORTS[self.effort]) {
             (Some((_, name, _)), ..) => format!("{name} \u{b7} on this PC"),
-            (None, (_, None), (_, None)) => MODELS[0].0.to_string(),
-            (None, (model, Some(_)), (_, None)) => model.to_string(),
-            (None, (_, None), (effort, _)) => format!("{effort} effort"),
-            (None, (model, _), (effort, _)) => format!("{model} \u{b7} {effort}"),
+            (None, None, (_, None)) => mine.unwrap_or_else(|| MODELS[0].0.to_string()),
+            (None, Some(model), (_, None)) => model,
+            (None, None, (effort, _)) => mine.map_or_else(|| format!("{effort} effort"), |model| format!("{model} \u{b7} {effort}")),
+            (None, Some(model), (effort, _)) => format!("{model} \u{b7} {effort}"),
         };
         let model = picker("model", None, chosen, Menu::Model, self, cx);
         let column = div().w_full().flex().flex_none().flex_col().items_center().gap(px(28.))
@@ -1090,7 +1262,7 @@ impl Shell {
             (Some(down), ..) => Some((format!("{down}. Start Relay, and this page connects by itself."), HELD)),
             _ if self.old => Some(("The Relay that is running was started before v5 was built. Update it and start it again.".to_string(), HELD)),
             (None, Some(error), _) => Some((error.clone(), HELD)),
-            (None, None, true) => Some(("Making its checkout and starting the agent".to_string(), INK3)),
+            (None, None, true) => Some(("Starting the chat".to_string(), INK3)),
             _ => None,
         };
         // What comes under the field takes the room under it: the field stays where it is.
@@ -1129,7 +1301,7 @@ fn known_state(chat: &ChatView) -> &'static str {
 }
 
 /// A row of a list: the side's chats, a menu's choices.
-fn row(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
+pub fn row(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
     div().id(id).w_full().h(px(32.)).px(px(8.)).flex().flex_none().items_center().gap(px(10.)).rounded(px(8.)).text_size(px(13.)).text_color(rgb(0xCFCFCF)).cursor_pointer()
         .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
         .when(on, |row| row.bg(rgb(SELECTED)).text_color(rgb(INK)))
@@ -1225,6 +1397,7 @@ impl Render for Shell {
             (Page::Chat(_), Some(pane), ..) => pane.clone().into_any_element(),
             (Page::Rules, _, Some(rules), _) => rules.clone().cached(whole()).into_any_element(),
             (Page::Settings, .., Some(settings)) => settings.clone().cached(whole()).into_any_element(),
+            (Page::Project(_), ..) if self.project_page.is_some() => self.project_page.as_ref().map(|page| page.clone().cached(whole()).into_any_element()).expect("the project's page"),
             (Page::Library, ..) if self.library.is_some() => self.library.as_ref().map(|library| library.0.clone().cached(whole()).into_any_element()).expect("the library's page"),
             (Page::Notes, ..) if self.notes.is_some() => self.notes.as_ref().map(|(notes, _)| notes.clone().cached(whole()).into_any_element()).expect("the page of notes"),
             _ => self.home(cx).into_any_element(),
@@ -1256,7 +1429,10 @@ impl Render for Shell {
                 body.child(div().flex_1().min_w_0().h_full().pr(px(8.)).pb(px(8.)).when(!self.sidebar, |page| page.pl(px(8.))).child(card))
             };
         }
-        frame().child(
+        // Text is selected by the window's selection layer, which the kit's root holds outside the
+        // frame; the frame keeps every pointer move to itself, so a drag over text selected nothing.
+        // A second layer inside it is the same selection, and it hears the moves.
+        frame().child(gpui_base::TextSelectionLayer).child(
             div().size_full().flex().flex_col().bg(rgb(GROUND)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
                 // Escape closes an open menu, wherever the keyboard is.
                 .on_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {

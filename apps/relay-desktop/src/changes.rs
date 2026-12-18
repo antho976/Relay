@@ -64,6 +64,9 @@ pub struct Changes {
     /// Why a hunk was not taken back, or not put back.
     said: Option<SharedString>,
     writing: bool,
+    /// When the tab was made, until its list is first drawn: with `V5_TIMES` set, how long that
+    /// took is said on standard error.
+    made: Option<std::time::Instant>,
 }
 
 /// One row of the list beside the diff.
@@ -226,6 +229,7 @@ impl Changes {
             link, project: chat.project_id, worktree: Some(chat.worktree.clone()).filter(|root| !root.is_empty()), since: chat.started_at.clone(),
             work: None, error: None, which: Which::Chat, folded: HashSet::new(), rows: Vec::new(), scroll: UniformListScrollHandle::new(), picked: None, diff, note: None, asked: 0, history: None,
             reading: false, stale: false, soon: None, wanted: None, shown: None, sides: None, taken: None, said: None, writing: false,
+            made: std::env::var_os("V5_TIMES").map(|_| std::time::Instant::now()),
         };
         changes.read(cx);
         changes
@@ -664,6 +668,9 @@ impl Render for Changes {
         let Some(work) = &self.work else {
             return div().size_full().p(px(16.)).text_size(px(12.5)).text_color(rgb(HELD)).children(self.error.clone().map(SharedString::from));
         };
+        if let Some(made) = self.made.take() {
+            eprintln!("changes: {} files drawn {:.1} ms after the tab was made", work.files.len(), made.elapsed().as_secs_f64() * 1000.);
+        }
         let body = if self.which == Which::History {
             self.history().into_any_element()
         } else if self.listed().is_empty() {

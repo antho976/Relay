@@ -205,7 +205,7 @@ impl Library {
             let (began, count) = (std::time::Instant::now(), wanted.len());
             for (id, rev) in wanted {
                 let link = link.clone();
-                let picture = cx.background_executor().spawn(async move { crate::cards::still(&link, id, None, PLATE, PICTURE_SIDE).ok() }).await;
+                let picture = cx.background_executor().spawn(async move { crate::cards::still(&link, id, None, (PICTURE_SIDE, (PICTURE_SIDE as f32 / PLATE) as u32)).ok() }).await;
                 let here = this.update_in(cx, |library, window, cx| {
                     // The picture of a revision that is gone stays until the next one is drawn,
                     // and its texture goes when it is replaced.
@@ -290,6 +290,7 @@ impl Library {
                 })));
         }
         let chosen = self.project.and_then(|id| self.projects.iter().find(|project| project.0 == id)).map_or("All projects".to_string(), |project| project.1.clone());
+        let open = self.menu;
         let menu = self.menu.then(|| {
             let mut card = div().occlude().mt(px(6.)).min_w(px(170.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
                 .on_mouse_down_out(cx.listener(|library, _, _, cx| {
@@ -310,11 +311,11 @@ impl Library {
             crate::theme::dropped("projects", card)
         });
         let projects = div().flex_none()
-            .child(div().id("projects").h(px(30.)).px(px(10.)).flex().items_center().gap(px(7.)).rounded(px(8.)).text_size(px(13.)).text_color(rgb(INK2)).cursor_pointer()
+            .child(crate::theme::drops(div().id("projects").h(px(30.)).px(px(10.)).flex().items_center().gap(px(7.)).rounded(px(8.)).text_size(px(13.)).text_color(rgb(INK2)).cursor_pointer()
                 .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK)))
-                .child(icon("folder", 14, INK3)).child(SharedString::from(chosen)).child(icon("chevron-down", 13, INK3))
-                .on_click(cx.listener(|library, _, _, cx| {
-                    library.menu = !library.menu;
+                .child(icon("folder", 14, INK3)).child(SharedString::from(chosen)).child(icon("chevron-down", 13, INK3)),
+                open, cx.listener(|library, open: &bool, _, cx| {
+                    library.menu = !*open;
                     cx.notify();
                 })))
             .children(menu);

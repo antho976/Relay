@@ -297,6 +297,47 @@ fn a_turn_is_stopped_and_an_agent_that_will_not_stop_is_ended() {
 }
 
 #[test]
+fn a_chat_that_started_goes_on_with_another_model_from_its_next_message() {
+    let mut f = fixture();
+    // Changed during a turn: the turn ends on the model it began with, and its agent then leaves.
+    f.write("stall here");
+    f.wait_for("the reply under way", |event| event.partial());
+    let pid = f.session()["pid"].clone();
+    let changed = ok(&f.engine, "chat.model", json!({"session": f.name, "model": "sonnet"}));
+    assert_eq!((changed["after_turn"].as_bool(), changed["chat"]["model"].as_str(), changed["chat"]["state"].as_str()), (Some(true), Some("sonnet"), Some("working")), "{changed}");
+    assert_eq!((f.state().as_str(), &f.session()["pid"]), ("working", &pid), "the turn goes on");
+    ok(&f.engine, "chat.stop", json!({"session": f.name}));
+    wait_until("the agent to leave after its turn", || f.session()["state"] == "exited");
+    assert_eq!(f.state(), "asleep");
+    // Asleep, it changes at once; nothing in the chat says the agent went.
+    let changed = ok(&f.engine, "chat.model", json!({"session": f.name, "model": "opus", "effort": "high"}));
+    assert_eq!((changed["after_turn"].as_bool(), changed["chat"]["effort"].as_str()), (Some(false), Some("high")));
+    assert!(!f.shown().items.iter().any(|item| matches!(item.kind, ItemKind::Ended { .. })), "{:?}", f.shown().items);
+    // The next message resumes the conversation on them.
+    f.write("still there?");
+    f.wait_for("an answer from the new agent", |event| matches!(event, Event::Text { text, .. } if text == "Two words."));
+    f.wait_state("idle");
+    let args = f.kept("args.log");
+    let resumed: Vec<&str> = args[1].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+    assert!(resumed.windows(2).any(|pair| pair == ["--resume", "00000000-0000-4000-8000-000000000001"]), "{resumed:?}");
+    assert!(resumed.windows(2).any(|pair| pair == ["--model", "opus"]) && resumed.windows(2).any(|pair| pair == ["--effort", "high"]), "{resumed:?}");
+    // Idle, its agent leaves at once; the same model again changes nothing.
+    let pid = f.session()["pid"].clone();
+    ok(&f.engine, "chat.model", json!({"session": f.name, "model": "opus", "effort": "high"}));
+    assert_eq!((f.state().as_str(), &f.session()["pid"]), ("idle", &pid));
+    ok(&f.engine, "chat.model", json!({"session": f.name, "model": null, "effort": "low"}));
+    wait_until("the idle agent to leave", || f.session()["state"] == "exited");
+    f.write("and now?");
+    f.wait_state("idle");
+    let third: Vec<String> = f.kept("args.log")[2].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+    assert!(!third.contains(&"--model".to_string()) && third.windows(2).any(|pair| pair == ["--effort", "low"]), "the person's own default model: {third:?}");
+    // What Claude Code has no such level of, and a model of this PC, are refused; the person's alone.
+    assert_eq!(code(call(&f.engine, "chat.model", json!({"session": f.name, "effort": "huge"}))), "session.effort");
+    assert_eq!(code(call(&f.engine, "chat.model", json!({"session": f.name, "model": "qwen35-4b"}))), "chat.model_local");
+    assert!(code(call_as(&f.engine, Actor::agent(&f.name), "chat.model", json!({"session": f.name, "model": "haiku"}))).starts_with("actor."));
+}
+
+#[test]
 fn what_was_shown_is_there_when_the_engine_comes_back() {
     let mut f = fixture();
     f.write("stall here");
@@ -669,6 +710,55 @@ fn mail_for_a_chat_is_handed_to_its_agent() {
     f.wait_state("idle");
 }
 
+/// What waited for a chat is handed once, and only what is news to it. A session's news (it
+/// finished, it is blocked) goes to the peers at work, not to itself nor to one asleep; mail
+/// from days ago, or more than twenty messages, is counted rather than handed; and none of it
+/// comes again with the next words. A game project's chat was handed its own reports from a
+/// week before, twenty at a time, on every message it was sent.
+#[test]
+fn waiting_mail_is_handed_once_without_old_news_or_its_own() {
+    let f = fixture();
+    let new = || ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    let (peer, busy) = (new(), new());
+    f.engine.store.lock().execute("UPDATE sessions SET state='running' WHERE name=?1", [&busy]).unwrap();
+    let unread = |name: &str| ok(&f.engine, "mailbox.list", json!({"project_id": 1, "session": name, "unread_only": true}))["messages"].as_array().unwrap().len();
+    common::ok_as(&f.engine, Actor::agent(&peer), "session.done", json!({"status": "completed", "summary": "the sidebar is done"}));
+    assert_eq!((unread(&busy), unread(&peer), unread(&f.name)), (1, 0, 0), "news is for the peers at work, not for itself nor one asleep");
+
+    // What an older engine left unread for the chat: its own news, a peer's news from before it
+    // last ran, and a peer's word from five days ago.
+    {
+        let db = f.engine.store.lock();
+        let old = |from: &str, to: &str, text: String, at: &str| {
+            db.execute("INSERT INTO messages(project_id, from_session, to_spec, text, priority, sent_at) VALUES (1, ?1, ?2, ?3, 0, ?4)", [from, to, &text, at]).unwrap();
+            db.execute("INSERT INTO message_recipients(message_id, session_id, session) VALUES (?1, ?2, ?3)", rusqlite::params![db.last_insert_rowid(), f.id, f.name]).unwrap();
+        };
+        let days_ago = |days: i64| (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * days)).to_string();
+        old("system", "*", format!("{} finished: the old report", f.name), &days_ago(1));
+        old("system", "*", format!("{peer} finished: installed the engine"), "2020-01-01T00:00:00Z");
+        old(&peer, &f.name, "the first map is yours".into(), &days_ago(5));
+    }
+    let send = |text: String| common::ok_as(&f.engine, Actor::agent(&peer), "mailbox.send", json!({"project_id": 1, "to": f.name, "text": text}));
+    for n in 0..22 {
+        send(format!("note {n}"));
+    }
+    let heard = || f.kept("heard.log").iter().filter_map(|line| line["message"]["content"].as_str().map(str::to_string)).collect::<Vec<_>>();
+    f.write("hello");
+    f.wait_state("idle");
+    let first = heard().into_iter().find(|text| text.starts_with("hello")).unwrap();
+    assert!(first.contains("20 messages came while you were away:\n"), "{first}");
+    assert!(first.contains(&format!("- {peer} wrote: note 2\n")) && first.contains(&format!("- {peer} wrote: note 21\n")), "the newest twenty: {first}");
+    assert!(!first.contains("note 1\n") && !first.contains("the first map"), "{first}");
+    assert!(first.contains("- 3 older messages were marked read unshown: `$RELAY_BIN q mailbox.list"), "{first}");
+    assert!(!first.contains("finished:"), "neither its own news nor old news: {first}");
+    assert_eq!(unread(&f.name), 0);
+
+    f.write("again");
+    f.wait_state("idle");
+    let again = heard().into_iter().find(|text| text.starts_with("again")).unwrap();
+    assert_eq!(again, "again", "nothing comes twice");
+}
+
 /// What a chat keeps in its temporary folder is measured when its turn ends. Over its limit,
 /// its agent is told, once, with its largest files.
 #[test]
@@ -965,6 +1055,57 @@ fn a_chat_is_named_by_the_person_and_closed_with_its_session() {
     // Closed, it is no chat any more.
     ok(&f.engine, "session.close", json!({"session": fresh}));
     assert_eq!(title_of(&fresh), None);
+}
+
+/// A chat whose checkout is made after its `session.create` answers: what is written meanwhile is
+/// shown at once and handed to the one agent that starts once the checkout is there.
+#[test]
+fn a_chat_takes_its_first_words_before_its_checkout_is_made() {
+    let f = fixture();
+    // The thread making the checkout waits here, at its hooks, as long as this is held.
+    let held = relay_core::hooks::writes();
+    let session = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "worktree": "new", "later": true}));
+    let (name, worktree) = (session["name"].as_str().unwrap().to_string(), session["worktree"].as_str().unwrap().to_string());
+    assert!(worktree.ends_with(&format!(".relay/worktrees/{name}")), "{session}");
+    let state = || state_of(&f.engine, &name);
+    assert_eq!(state(), "new");
+    let written = ok(&f.engine, "chat.write", json!({"session": name, "text": "first"}));
+    assert_eq!((written["seq"].as_i64(), written["chat"]["state"].as_str(), written["chat"]["title"].as_str()), (Some(1), Some("working"), Some("first")));
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "second"}));
+    let page = ok(&f.engine, "chat.get", json!({"session": name}));
+    assert_eq!(kinds(&page), ["user", "call", "user"], "{page}");
+    assert!(matches!(&relay_chat::rows(&read(&page), "")[1], relay_chat::Row::Work(work) if work.label() == "Making its checkout"), "{:?}", relay_chat::rows(&read(&page), ""));
+    // Closed now, a checkout would be made that nobody removes.
+    assert_eq!(code(call(&f.engine, "session.close", json!({"session": name}))), "session.checkout_making");
+    drop(held);
+
+    wait_until_within("the answer", Duration::from_secs(20), || state() == "idle");
+    assert!(Path::new(&worktree).join("README.md").is_file());
+    let page = ok(&f.engine, "chat.get", json!({"session": name}));
+    assert_eq!(kinds(&page)[..4], ["user", "call", "user", "output"], "{page}");
+    assert!(kinds(&page).contains(&"text"), "{page}");
+    let heard = f.kept("heard.log");
+    let told: Vec<&str> = heard.iter().filter(|line| line["type"] == "user").map(|line| line["message"]["content"].as_str().unwrap()).collect();
+    assert_eq!(told, ["first\n\nsecond"], "both, to the one agent");
+    assert_eq!(f.kept("args.log").len(), 1);
+    ok(&f.engine, "session.close", json!({"session": name, "discard_changes": true}));
+    assert!(!Path::new(&worktree).exists());
+
+    // A checkout that is not there when the first words come (the engine stopped before it was
+    // made) is made then.
+    let session = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "worktree": "new", "later": true}));
+    let (name, worktree) = (session["name"].as_str().unwrap().to_string(), session["worktree"].as_str().unwrap().to_string());
+    wait_until("its checkout", || Path::new(&worktree).join("README.md").is_file());
+    std::thread::sleep(Duration::from_millis(200));
+    let removed = std::process::Command::new("git").args(["-C", &f.root.join("ws/app").display().to_string(), "worktree", "remove", "--force", &worktree]).status().unwrap();
+    assert!(removed.success() && !Path::new(&worktree).exists());
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "third"}));
+    wait_until_within("the answer", Duration::from_secs(20), || state_of(&f.engine, &name) == "idle");
+    assert!(Path::new(&worktree).join("README.md").is_file());
+}
+
+fn state_of(engine: &Engine, name: &str) -> String {
+    ok(engine, "chat.list", json!({}))["chats"].as_array().unwrap().iter().find(|c| c["session"] == name).unwrap()["state"].as_str().unwrap().to_string()
 }
 
 /// A note moves to another project: the one it leaves is told it is gone, the one it joins that

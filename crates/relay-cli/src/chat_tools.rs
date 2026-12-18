@@ -216,9 +216,24 @@ pub fn who(peers: Option<&Value>, leases: Option<&Value>, machine: Option<&Value
         from.and_then(|value| value[key].as_array()).map(|rows| rows.iter().map(|row| short(row, keep)).collect()).unwrap_or_default()
     };
     let mut out = Map::new();
-    // A chat nobody has written in yet works on nothing.
-    let working: Vec<Value> = list(peers, "peers", &["session", "state", "intent", "claimed", "branch"]).into_iter().filter(|peer| peer["state"] != "created").collect();
-    out.insert("working_here".into(), json!(working));
+    // A chat nobody has written in yet works on nothing. One between turns is not at work, but
+    // its files are still its own; one asleep, or idle for half a day, holds nothing it claimed.
+    let rows: Vec<&Value> = peers.and_then(|value| value["peers"].as_array()).map(|rows| rows.iter().filter(|peer| peer["state"] != "created").collect()).unwrap_or_default();
+    let (stale, here): (Vec<&Value>, Vec<&Value>) = rows.into_iter().partition(|peer| peer["claims_stale"] == true);
+    let (idle, working): (Vec<&Value>, Vec<&Value>) = here.into_iter().partition(|peer| peer["state"] == "idle");
+    out.insert("working_here".into(), json!(working.iter().map(|peer| short(peer, &["session", "state", "intent", "claimed", "branch"])).collect::<Vec<_>>()));
+    if !idle.is_empty() {
+        out.insert("idle_here".into(), json!({
+            "note": "Between turns, not working now; the files they claimed are still theirs.",
+            "sessions": idle.iter().map(|peer| short(peer, &["session", "intent", "claimed", "last_output_at"])).collect::<Vec<_>>(),
+        }));
+    }
+    if !stale.is_empty() {
+        out.insert("not_working".into(), json!({
+            "note": "Asleep, or idle for half a day: the files they claimed are not held. If you change one, tell them with `message`.",
+            "sessions": stale.iter().map(|peer| short(peer, &["session", "state", "last_output_at"])).collect::<Vec<_>>(),
+        }));
+    }
     let held = list(leases, "leases", &["device", "session", "action", "since"]);
     if !held.is_empty() {
         out.insert("phones_held".into(), json!(held));
@@ -295,16 +310,24 @@ mod tests {
     #[test]
     fn who_tells_only_what_someone_holds_or_does() {
         let peers = json!({"peers": [
-            {"session": "jade-urchin", "state": "running", "intent": "the phone's link", "claimed": ["src/wire.rs"], "task_title": null, "branch": "relay/jade-urchin"},
-            {"session": "spry-walrus", "state": "idle", "intent": null, "claimed": [], "branch": ""},
-            {"session": "new-chat", "state": "created", "intent": null, "claimed": [], "branch": "relay/new-chat"},
+            {"session": "jade-urchin", "state": "running", "intent": "the phone's link", "claimed": ["src/wire.rs"], "task_title": null, "branch": "relay/jade-urchin", "claims_stale": false},
+            {"session": "spry-walrus", "state": "idle", "intent": null, "claimed": ["src/a.rs"], "branch": "", "last_output_at": "2026-12-17T10:00:00Z", "claims_stale": false},
+            {"session": "new-chat", "state": "created", "intent": null, "claimed": [], "branch": "relay/new-chat", "claims_stale": false},
+            {"session": "tidy-llama", "state": "restorable", "intent": "the first map", "claimed": ["Maps/A.umap"], "branch": "relay/tidy-llama", "last_output_at": "2026-12-12T10:00:00Z", "claims_stale": true},
+            {"session": "calm-otter", "state": "idle", "intent": null, "claimed": ["src/b.rs"], "branch": "relay/calm-otter", "claims_stale": true},
         ]});
         let machine = json!({"turns": [{"session": "jade-urchin", "what": "Unreal editor", "state": "running", "memory_mb": 9000.0, "gpu_mb": 4000.0, "why": null}], "playing": true});
         let told = who(Some(&peers), Some(&json!({"leases": []})), Some(&machine));
         assert_eq!(told["working_here"], json!([
             {"session": "jade-urchin", "state": "running", "intent": "the phone's link", "claimed": ["src/wire.rs"], "branch": "relay/jade-urchin"},
-            {"session": "spry-walrus", "state": "idle"},
         ]));
+        assert_eq!(told["idle_here"]["sessions"], json!([{"session": "spry-walrus", "claimed": ["src/a.rs"], "last_output_at": "2026-12-17T10:00:00Z"}]));
+        // Asleep or idle for long: named, with none of the files they left as if held.
+        assert_eq!(told["not_working"]["sessions"], json!([
+            {"session": "tidy-llama", "state": "restorable", "last_output_at": "2026-12-12T10:00:00Z"},
+            {"session": "calm-otter", "state": "idle"},
+        ]));
+        assert!(!told.to_string().contains("Maps/A.umap") && !told.to_string().contains("src/b.rs"));
         assert!(told.get("phones_held").is_none());
         assert_eq!(told["machine"][0]["what"], "Unreal editor");
         assert!(told["playing"].as_str().unwrap().contains("playing"));

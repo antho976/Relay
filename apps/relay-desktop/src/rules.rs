@@ -38,6 +38,8 @@ struct Kit {
     id: Value,
     name: String,
     about: String,
+    /// A plugin's skills, tools and docs as a line; empty for a skill.
+    counts: String,
     on_in: Vec<i64>,
 }
 
@@ -80,13 +82,34 @@ fn words(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
-fn kits(list: &Value, about: &str) -> Vec<Kit> {
+fn kits(list: &Value, about: &str, counts: impl Fn(&Value) -> String) -> Vec<Kit> {
     list.as_array().into_iter().flatten().map(|kit| Kit {
         id: kit["id"].clone(),
         name: kit["name"].as_str().unwrap_or_default().to_string(),
         about: kit[about].as_str().unwrap_or_default().lines().next().unwrap_or_default().to_string(),
+        counts: counts(kit),
         on_in: kit["enabled_in"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect(),
     }).collect()
+}
+
+/// What a plugin holds, as `plugin.list` gives it: its skills, the tools of its MCP servers, its docs.
+fn plugin_counts(plugin: &Value) -> String {
+    let count = |list: &Value| list.as_array().map_or(0, Vec::len);
+    let tools: usize = plugin["mcp_servers"].as_array().into_iter().flatten().map(|server| count(&server["tools"])).sum();
+    let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    format!("{}, {}, {}", plural(count(&plugin["skills"]), "skill", "skills"), plural(tools, "tool", "tools"), plural(count(&plugin["docs"]), "doc", "docs"))
+}
+
+/// One tab of a switch that shows one page at a time (Skills and rules, Settings).
+pub fn switch_bar() -> Div {
+    div().flex_none().p(px(3.)).rounded(px(10.)).bg(rgb(CARD)).flex().items_center().gap(px(2.))
+}
+
+/// One tab of `switch_bar`: its label, with the figure a caller adds beside it.
+pub fn switch_tab(id: (&'static str, usize), label: &'static str, on: bool) -> Stateful<Div> {
+    div().id(id).h(px(28.)).px(px(12.)).flex().items_center().gap(px(8.)).rounded(px(7.)).text_size(px(13.)).cursor_pointer()
+        .text_color(rgb(if on { INK } else { INK2 })).when(on, |tab| tab.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).when(!on, |tab| tab.hover(|s| s.text_color(rgb(INK))))
+        .child(label)
 }
 
 /// A key with an edge, for an act beside the filled one.
@@ -153,10 +176,10 @@ impl Rules {
                     }
                 }
                 if let Ok(out) = &got.1 {
-                    rules.skills = kits(&out["skills"], "description");
+                    rules.skills = kits(&out["skills"], "description", |_| String::new());
                 }
                 if let Ok(out) = &got.2 {
-                    rules.plugins = kits(&out["plugins"], "summary");
+                    rules.plugins = kits(&out["plugins"], "summary", plugin_counts);
                 }
                 cx.notify();
             }).ok();
@@ -262,10 +285,11 @@ impl Rules {
     /// A key that names a project and opens the list of them.
     fn project_key(&self, which: Menu, cx: &mut Context<Self>) -> Div {
         let label = self.project_name(if which == Menu::Scope { self.scope } else { self.project });
-        div().flex_none().child(key(if which == Menu::Scope { "scope" } else { "project" }, label).child(icon("chevron-down", 12, INK3)).on_click(cx.listener(move |rules, _, _, cx| {
-            rules.menu = if rules.menu == Some(which) { None } else { Some(which) };
+        let open = self.menu == Some(which);
+        div().flex_none().child(crate::theme::drops(key(if which == Menu::Scope { "scope" } else { "project" }, label).child(icon("chevron-down", 12, INK3)), open, cx.listener(move |rules, open: &bool, _, cx| {
+            rules.menu = if *open { None } else { Some(which) };
             cx.notify();
-        }))).children((self.menu == Some(which)).then(|| self.projects_menu(which, cx)))
+        }))).children(open.then(|| self.projects_menu(which, cx)))
     }
 
     fn rules_tab(&self, cx: &mut Context<Self>) -> Div {
@@ -352,7 +376,8 @@ impl Rules {
                     rules.send(op, payload, |_, _, _, _| {}, window, cx);
                 })))
                 .child(div().flex_none().w(px(160.)).truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { INK } else { INK2 })).child(SharedString::from(kit.name.clone())))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(kit.about.clone()))));
+                .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(kit.about.clone())))
+                .children((!kit.counts.is_empty()).then(|| div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(kit.counts.clone())))));
         }
         if kits.is_empty() {
             list = list.child(crate::panel::quiet(if plugins { "No plugins." } else { "No skills yet." }));
@@ -367,12 +392,11 @@ impl Render for Rules {
             self.read(window, cx);
         }
         let tabs = [(Which::Skills, "Skills", self.skills.len()), (Which::Plugins, "Plugins", self.plugins.len()), (Which::Rules, "Rules", self.rules.len())];
-        let mut seg = div().flex_none().p(px(3.)).rounded(px(10.)).bg(rgb(CARD)).flex().items_center().gap(px(2.));
+        // The key of the tab (a project's, or New rule) sits before the switch, so the switch keeps its place on every tab.
+        let mut seg = switch_bar();
         for (at, (which, label, count)) in tabs.into_iter().enumerate() {
-            let on = self.which == which;
-            seg = seg.child(div().id(("tab", at)).h(px(28.)).px(px(12.)).flex().items_center().gap(px(8.)).rounded(px(7.)).text_size(px(13.)).cursor_pointer()
-                .text_color(rgb(if on { INK } else { INK2 })).when(on, |tab| tab.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).when(!on, |tab| tab.hover(|s| s.text_color(rgb(INK))))
-                .child(label).child(div().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(count.to_string())))
+            seg = seg.child(switch_tab(("tab", at), label, self.which == which)
+                .child(div().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(count.to_string())))
                 .on_click(cx.listener(move |rules, _, _, cx| {
                     (rules.which, rules.menu) = (which, None);
                     cx.notify();
@@ -381,8 +405,8 @@ impl Render for Rules {
         let head = div().w_full().flex().items_center().gap(px(12.))
             .child(div().flex_1().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Skills and rules"))
             .children((self.which != Which::Rules).then(|| self.project_key(Menu::Project, cx)))
-            .child(seg)
-            .children((self.which == Which::Rules).then(|| edged("new", "New rule").child(icon("plus", 14, INK2)).flex_row_reverse().on_click(cx.listener(|rules, _, window, cx| rules.begin(window, cx)))));
+            .children((self.which == Which::Rules).then(|| edged("new", "New rule").child(icon("plus", 14, INK2)).flex_row_reverse().on_click(cx.listener(|rules, _, window, cx| rules.begin(window, cx)))))
+            .child(seg);
         let body = match self.which {
             Which::Rules => self.rules_tab(cx),
             Which::Skills => self.kits_tab(false, cx),
@@ -392,5 +416,17 @@ impl Render for Rules {
             .child(head)
             .children(self.error.clone().map(|error| div().w_full().text_size(px(12.5)).text_color(rgb(HELD)).child(SharedString::from(error))))
             .child(body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plugin_says_what_it_holds() {
+        let plugin = json!({"skills": [{"name": "a"}, {"name": "b"}], "mcp_servers": [{"name": "x", "tools": ["t1", "t2"]}, {"name": "y", "tools": ["t3"]}], "docs": ["docs/setup.md"]});
+        assert_eq!(plugin_counts(&plugin), "2 skills, 3 tools, 1 doc");
+        assert_eq!(plugin_counts(&json!({"skills": [], "mcp_servers": [], "docs": []})), "0 skills, 0 tools, 0 docs");
     }
 }

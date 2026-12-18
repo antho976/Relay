@@ -529,7 +529,7 @@ pub fn list(conn: &Connection) -> Result<Vec<ProviderInfo>, BusError> {
         let (path, version, signed_in_as, last_seen_version) = cached.unwrap_or_default();
         let path = resolved.as_ref().map(|p| p.display().to_string()).or(path);
         // Derived, not the cached copy: what this build runs, not what the last refresh's did.
-        Ok(ProviderInfo { provider, installed: resolved.is_some(), path, version, signed_in_as, last_seen_version, spawn_profile: spawn_profile_of(provider), guarded: drv.guarded() })
+        Ok(ProviderInfo { provider, installed: resolved.is_some(), path, version, signed_in_as, last_seen_version, spawn_profile: spawn_profile_of(provider), guarded: drv.guarded(), models: Vec::new() })
     }).collect()
 }
 
@@ -598,7 +598,7 @@ pub fn record(tx: &Transaction, now: &str, probes: Vec<Probe>) -> Result<Vec<Dis
             params![drv.binary(), path.as_ref().map(|p| p.display().to_string()), version, signed_in_as, last_seen_version, serde_json::to_string(&profile).bus()?, now],
         ).bus()?;
         out.push(Discovery {
-            info: ProviderInfo { provider, installed: path.is_some(), path: path.map(|p| p.display().to_string()), version, signed_in_as, last_seen_version, spawn_profile: profile, guarded: drv.guarded() },
+            info: ProviderInfo { provider, installed: path.is_some(), path: path.map(|p| p.display().to_string()), version, signed_in_as, last_seen_version, spawn_profile: profile, guarded: drv.guarded(), models: Vec::new() },
             previous_version,
             version_changed,
         });

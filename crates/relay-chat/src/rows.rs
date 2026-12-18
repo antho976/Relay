@@ -7,6 +7,7 @@
 //! the same thing.
 
 use crate::{CallState, HelperView, Item, ItemKind, Screen, Who};
+use serde_json::Value;
 use std::sync::Arc;
 
 /// What a step is, for its icon and for counting.
@@ -24,6 +25,8 @@ pub enum What {
     Tool,
     /// A model on this PC being loaded.
     Load,
+    /// The chat's own checkout being made, before its agent starts.
+    Checkout,
     /// The person's own data looked up (Relay's money and gym tools).
     Data,
     /// The person's data changed.
@@ -53,8 +56,10 @@ pub struct Step {
     /// When it started, and when it answered.
     pub since: String,
     pub until: Option<String>,
-    /// What a failed one said, its last lines.
+    /// What it said: the last lines a command printed, or a failed call's last lines.
     pub output: Option<String>,
+    /// The command it ran, whole, as the agent wrote it.
+    pub command: Option<String>,
     /// How many calls it stands for.
     pub count: usize,
 }
@@ -115,7 +120,7 @@ impl Work {
         ].into_iter().filter(|(n, ..)| *n > 0).map(|(n, verb, one, many)| format!("{verb} {}", plural(n, one, many))).collect();
         // Nothing but a model loading or thinking: its own words say it ("Thought for 4 s").
         // Or a plan written, something shown: the last of them says it.
-        let alone = self.steps.iter().rfind(|s| matches!(s.what, What::Load | What::Propose)).or(self.steps.iter().rfind(|s| s.what == What::Think)).or(self.steps.last());
+        let alone = self.steps.iter().rfind(|s| matches!(s.what, What::Load | What::Checkout | What::Propose)).or(self.steps.iter().rfind(|s| s.what == What::Think)).or(self.steps.last());
         let counted = |s: &&Arc<Step>| matches!(s.what, What::Read | What::Search | What::Edit | What::Write | What::Run | What::Helper | What::Web | What::Data | What::Change | What::Draw | What::Tool);
         let mut done = self.steps.iter().filter(counted);
         let mut label = match (alone, done.next(), done.next()) {
@@ -131,7 +136,7 @@ impl Work {
 
     /// It is thinking and nothing else: there is nothing in it to open.
     pub fn only_thought(&self) -> bool {
-        self.steps.iter().all(|s| s.what == What::Think) || (self.steps.len() == 1 && self.steps[0].what == What::Load && self.steps[0].state != CallState::Failed)
+        self.steps.iter().all(|s| s.what == What::Think) || (self.steps.len() == 1 && matches!(self.steps[0].what, What::Load | What::Checkout) && self.steps[0].state != CallState::Failed)
     }
 
     /// One of its steps did not go well.
@@ -166,7 +171,7 @@ fn short(path: &str, root: &str) -> String {
     }
 }
 
-fn kind(name: &str) -> What {
+pub(crate) fn kind(name: &str) -> What {
     match name {
         "Read" | "NotebookRead" => What::Read,
         "Grep" | "Glob" | "ToolSearch" => What::Search,
@@ -177,6 +182,7 @@ fn kind(name: &str) -> What {
         "WebFetch" | "WebSearch" => What::Web,
         "TodoWrite" => What::Plan,
         "relay.load" => What::Load,
+        "relay.checkout" => What::Checkout,
         "design.draw" | "mcp__relay__design_draw" => What::Draw,
         _ => match name.strip_prefix("mcp__relay__") {
             Some("money_tx_add" | "money_tx_update" | "money_tx_restore" | "money_invest_add") => What::Change,
@@ -243,6 +249,14 @@ fn call_label(name: &str, summary: &str, state: CallState, helper: Option<&Helpe
                 _ => format!("Loading {summary} on this PC"),
             };
         }
+        What::Checkout => {
+            return match state {
+                CallState::Done => "Made its checkout".to_string(),
+                CallState::Failed => "Its checkout was not made".to_string(),
+                CallState::Cut => "Stopped: making its checkout".to_string(),
+                _ => "Making its checkout".to_string(),
+            };
+        }
         What::Change => match name.rsplit("__").next() {
             Some("money_tx_add") => ("Adding", "Added"),
             Some("money_tx_restore") => ("Bringing back", "Brought back"),
@@ -295,6 +309,45 @@ fn figure(plus: u32, minus: u32) -> String {
     }
 }
 
+/// The most lines, and bytes, of what a command printed that a row keeps.
+const PRINTED_LINES: usize = 40;
+const PRINTED_BYTES: usize = 4096;
+/// The longest command a row keeps, in characters.
+const COMMAND: usize = 4000;
+
+/// The command a call to the shell ran, cut to what a row keeps.
+pub(crate) fn command(name: &str, input: &Value) -> Option<String> {
+    let command = input["command"].as_str().map(str::trim).filter(|c| !c.is_empty() && kind(name) == What::Run)?;
+    let (mut cut, longer) = crate::cut(command, COMMAND);
+    if longer {
+        cut.push('…');
+    }
+    Some(cut)
+}
+
+/// The last lines of what a command printed, at most [`PRINTED_LINES`] and [`PRINTED_BYTES`]:
+/// whole lines, but for one longer than all of it, which keeps its end. Cut twice, the same.
+pub(crate) fn printed(output: &str) -> Option<String> {
+    let mut kept: Vec<&str> = Vec::new();
+    let mut bytes = 0;
+    for line in output.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).rev().take(PRINTED_LINES) {
+        if bytes + line.len() + 1 > PRINTED_BYTES {
+            if kept.is_empty() {
+                let mut at = line.len() - PRINTED_BYTES;
+                while !line.is_char_boundary(at) {
+                    at += 1;
+                }
+                kept.push(&line[at..]);
+            }
+            break;
+        }
+        bytes += line.len() + 1;
+        kept.push(line);
+    }
+    kept.reverse();
+    (!kept.is_empty()).then(|| kept.join("\n"))
+}
+
 /// The last lines of what a failed call said.
 pub(crate) fn tail(output: &str) -> Option<String> {
     let kept: Vec<&str> = output.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
@@ -321,7 +374,7 @@ fn shared_folder(shared: &mut String, path: &str) {
 /// A step for the call item `item`, and what it acts on (its path or pattern) for bundling.
 fn step(item: &Item, root: &str) -> Option<(Step, String)> {
     match &item.kind {
-        ItemKind::Call { name, summary, state, output, helper, plus, minus, done_at, .. } => {
+        ItemKind::Call { name, summary, input, state, output, helper, plus, minus, done_at, .. } => {
             let what = kind(name);
             let fig = match (what, helper) {
                 (What::Helper, Some(helper)) if helper.tools > 0 => format!("{} {}", helper.tools, if helper.tools == 1 { "call" } else { "calls" }),
@@ -339,7 +392,12 @@ fn step(item: &Item, root: &str) -> Option<(Step, String)> {
             Some((Step {
                 seq: item.seq, what, who, label: call_label(name, summary, *state, helper.as_ref(), root), figure: fig, state: *state,
                 since: item.at.clone(), until: done_at.clone(),
-                output: output.as_deref().filter(|_| *state == CallState::Failed).and_then(tail), count: 1,
+                output: match (what, state) {
+                    (What::Run, CallState::Done | CallState::Failed) => output.as_deref().and_then(printed),
+                    (_, CallState::Failed) => output.as_deref().and_then(tail),
+                    _ => None,
+                },
+                command: command(name, input), count: 1,
             }, on))
         }
         ItemKind::Thought { partial, ms, .. } => {
@@ -349,7 +407,7 @@ fn step(item: &Item, root: &str) -> Option<(Step, String)> {
                 (false, Some(ms)) if *ms >= 1000 => (format!("Thought for {}", span(*ms)), CallState::Done),
                 _ => return None,
             };
-            Some((Step { seq: item.seq, what: What::Think, who: String::new(), label, figure: String::new(), state, since: item.at.clone(), until: None, output: None, count: 1 }, String::new()))
+            Some((Step { seq: item.seq, what: What::Think, who: String::new(), label, figure: String::new(), state, since: item.at.clone(), until: None, output: None, command: None, count: 1 }, String::new()))
         }
         _ => None,
     }
@@ -687,8 +745,8 @@ pub fn status(screen: &Screen, root: &str) -> Option<Status> {
                 if live.is_none() && matches!(state, CallState::Writing | CallState::Running | CallState::Asking) {
                     live = Some(call_label(name, summary, *state, helper.as_ref(), root));
                 }
-                // A model loading is no call of the agent's.
-                calls += usize::from(name != "relay.load");
+                // A model loading, or its checkout being made, is no call of the agent's.
+                calls += usize::from(name != "relay.load" && name != "relay.checkout");
             }
             _ => {}
         }
@@ -871,6 +929,40 @@ mod tests {
         assert_eq!(fix.steps[1].output.as_deref(), Some("running 8 tests\ntest skip ... FAILED\ngym.rs reads apps/avex/docs/RS_SYNC.md"));
         let status = status(&shown, "/w").unwrap();
         assert_eq!((status.text.as_str(), status.calls, status.since.as_str()), ("Running cargo test -p relay-core check::", 13, at(0).as_str()));
+    }
+
+    /// A command is shown whole with the last of what it printed, from a lean screen as from a
+    /// whole one; a read keeps neither.
+    #[test]
+    fn a_command_shows_its_line_and_what_it_printed() {
+        let long: String = (1..=60).map(|n| format!("line {n}\n")).collect();
+        let events = vec![
+            Event::User { text: "Run it".into(), from: Who::Person, about: None, pictures: Vec::new() },
+            call("b1", "Bash", json!({"command": "cd crates/relay-chat &&\n  cargo test", "description": "Run the tests"})),
+            output("b1", false, &long),
+            call("b2", "Bash", json!({"command": "true"})),
+            output("b2", false, "\n\n"),
+            call("r1", "Read", json!({"file_path": "/w/a.rs"})),
+            output("r1", false, "fn main() {}"),
+        ];
+        let mut lean = Screen::lean();
+        for (n, event) in events.iter().enumerate() {
+            lean.apply(n as i64 + 1, &at(n as u32), event);
+        }
+        let whole = rows(&screen(&events), "/w");
+        assert!(whole == rows(&lean, "/w"), "lean and whole read alike");
+        let [Row::User { .. }, Row::Work(work)] = &whole[..] else { panic!("{whole:#?}") };
+        let (ran, quiet, read) = (&work.steps[0], &work.steps[1], &work.steps[2]);
+        assert_eq!((ran.label.as_str(), ran.command.as_deref()), ("Ran cd crates/relay-chat &&", Some("cd crates/relay-chat &&\n  cargo test")));
+        let printed = ran.output.as_deref().unwrap();
+        assert_eq!((printed.lines().count(), printed.lines().next(), printed.lines().last()), (PRINTED_LINES, Some("line 21"), Some("line 60")));
+        assert_eq!((quiet.command.as_deref(), quiet.output.as_deref()), (Some("true"), None), "nothing printed is nothing to show");
+        assert_eq!((read.command.as_deref(), read.output.as_deref()), (None, None));
+        // What a row keeps is kept again as it is; one endless line keeps its end.
+        assert_eq!(super::printed(printed).as_deref(), Some(printed));
+        let endless = format!("{}é", "x".repeat(9000));
+        let kept = super::printed(&endless).unwrap();
+        assert!(kept.len() <= PRINTED_BYTES && kept.ends_with("xé") && super::printed(&kept).as_deref() == Some(kept.as_str()));
     }
 
     #[test]

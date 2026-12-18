@@ -14,6 +14,9 @@ pub struct Helper {
     pub state: String,
     pub kind: String,
     pub description: String,
+    /// The model the call asked for (`haiku`, `opus`, a full name), when it named one.
+    #[serde(default)]
+    pub model: String,
     /// The tool it used last.
     pub tool: Option<String>,
     pub tokens: u64,
@@ -60,6 +63,9 @@ pub struct Tally {
     /// Calls that have not answered: when each began, and what it is.
     #[serde(skip)]
     open: HashMap<String, (Option<i64>, String, String)>,
+    /// The model each helper's call named, by the call's id: a helper's event says none.
+    #[serde(skip)]
+    models: HashMap<String, String>,
     #[serde(skip)]
     asks: HashSet<String>,
 }
@@ -116,9 +122,12 @@ impl Tally {
             _ => self.pass(now, true),
         }
         match event {
-            Event::Call { parent: None, id, name, summary, .. } => {
+            Event::Call { parent: None, id, name, summary, input, .. } => {
                 self.calls += 1;
                 self.open.insert(id.clone(), (now, name.clone(), summary.clone()));
+                if let (true, Some(model)) = (matches!(name.as_str(), "Agent" | "Task"), input["model"].as_str()) {
+                    self.models.insert(id.clone(), model.to_string());
+                }
             }
             Event::Output { id, error, .. } => {
                 if let Some((began, name, summary)) = self.open.remove(id) {
@@ -136,6 +145,9 @@ impl Tally {
                 });
                 let helper = &mut self.helpers[at];
                 helper.state = state.clone();
+                if let Some(model) = self.models.get(id) {
+                    helper.model = model.clone();
+                }
                 // Later lines repeat less than the first: what one leaves out stays.
                 if !kind.is_empty() {
                     helper.kind = kind.clone();
@@ -248,8 +260,19 @@ mod tests {
             (at(20), user()), (at(21), helper("h1", "started", "Find the callers", 0)), (at(25), helper("h1", "working", "", 900)), (at(30), helper("h1", "completed", "", 400)),
         ];
         let tally = Tally::of(events.iter().map(|(at, event)| (at.as_str(), event)));
-        assert_eq!(tally.helpers, [Helper { id: "h1".into(), state: "completed".into(), kind: "Explore".into(), description: "Find the callers".into(), tool: None, tokens: 900, tools: 9, ms: 900 }]);
+        assert_eq!(tally.helpers, [Helper { id: "h1".into(), state: "completed".into(), kind: "Explore".into(), description: "Find the callers".into(), model: String::new(), tool: None, tokens: 900, tools: 9, ms: 900 }]);
         let wire = serde_json::to_value(&tally).unwrap();
-        assert!(wire.get("open").is_none() && wire["helpers"][0]["tokens"] == 900);
+        assert!(wire.get("open").is_none() && wire.get("models").is_none() && wire["helpers"][0]["tokens"] == 900);
+    }
+
+    #[test]
+    fn a_helper_takes_the_model_its_call_named() {
+        let agent = Event::Call { parent: None, id: "h2".into(), name: "Agent".into(), summary: "Explore".into(), input: serde_json::json!({"model": "haiku"}), plus: 0, minus: 0 };
+        let events = [
+            (at(0), user()), (at(1), agent), (at(2), Event::Helper { id: "h2".into(), state: "started".into(), kind: "Explore".into(), description: "Read the docs".into(), tool: None, tokens: 0, tools: 0, ms: 0 }),
+        ];
+        let tally = Tally::of(events.iter().map(|(at, event)| (at.as_str(), event)));
+        assert_eq!(tally.helpers[0].model, "haiku");
+        assert_eq!(tally.calls, 1);
     }
 }

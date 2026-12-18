@@ -237,8 +237,22 @@ pub(crate) fn send_system(
     now: &str,
 ) -> Result<Option<Message>, BusError> {
     send(
-        tx, project_id, "system", to, text, re_task, false, now, true,
+        tx, project_id, "system", to, text, re_task, false, now, true, None,
     )
+}
+
+/// News about session `about` (it finished, it is blocked), for the peers at work now. Not for
+/// `about` itself, which knows, and not for a session that is not running: kept for it, it was
+/// handed days of other sessions' turns as news when it came back.
+pub(crate) fn send_system_news(
+    tx: &Transaction,
+    project_id: Id,
+    about: &str,
+    text: &str,
+    re_task: Option<Id>,
+    now: &str,
+) -> Result<Option<Message>, BusError> {
+    send(tx, project_id, "system", "*", text, re_task, false, now, true, Some(about))
 }
 
 /// Guardrail decisions need prompt attention, but still wait for the agent's next chosen call.
@@ -250,7 +264,7 @@ pub(crate) fn send_system_priority(
     re_task: Option<Id>,
     now: &str,
 ) -> Result<Option<Message>, BusError> {
-    send(tx, project_id, "system", to, text, re_task, true, now, true)
+    send(tx, project_id, "system", to, text, re_task, true, now, true, None)
 }
 
 #[allow(clippy::too_many_arguments)] // one transaction-local message envelope; no durable DTO exists
@@ -264,6 +278,7 @@ fn send(
     priority: bool,
     now: &str,
     allow_empty: bool,
+    news_about: Option<&str>,
 ) -> Result<Option<Message>, BusError> {
     let text = text.trim();
     if text.is_empty() {
@@ -317,11 +332,12 @@ fn send(
         let mut stmt = tx
             .prepare_cached(
                 "SELECT id, name FROM sessions
-             WHERE project_id = ?1 AND state != 'closed' AND name != ?2 AND provider != 'shell' ORDER BY id",
+             WHERE project_id = ?1 AND state != 'closed' AND name != ?2 AND provider != 'shell'
+               AND (?3 IS NULL OR (name != ?3 AND state IN ('spawning','running','idle','blocked'))) ORDER BY id",
             )
             .bus()?;
         recipients = stmt
-            .query_map(params![project_id, from], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_map(params![project_id, from, news_about], |r| Ok((r.get(0)?, r.get(1)?)))
             .bus()?
             .collect::<rusqlite::Result<Vec<_>>>()
             .bus()?;
@@ -792,6 +808,7 @@ pub fn register(e: &mut Engine) {
             priority,
             &ctx.now,
             false,
+            None,
         )?
         .ok_or_else(|| BusError::internal("mailbox send produced no message"))?;
         // "Stored" is not "will be read". Naming the addressees and their states is the

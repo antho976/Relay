@@ -40,6 +40,8 @@ enum Staged {
     Launch(Box<super::session::PreparedLaunch>),
     /// None does, and the chat runs on this model of this PC: it loads first.
     Local(&'static crate::local_models::Model),
+    /// None does yet: its checkout is being made (`chat::checkout`), and the words wait for it.
+    Making,
 }
 
 /// The session `name`, if it can be a chat.
@@ -119,12 +121,27 @@ pub fn register(e: &mut Engine) {
         if let Some(model) = local {
             return Ok((Staged::Local(model), pictures));
         }
+        if chat::checkout::making(ctx.engine(), session.id) {
+            return Ok((Staged::Making, pictures));
+        }
+        super::session::checkout_missing(ctx, &p.session)?;
         chat::sync(ctx.engine(), &session);
         Ok((Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)), pictures))
     }, |ctx: &mut Ctx, p, (staged, pictures)| {
         let session = match staged {
             Staged::Launch(prepared) => super::session::finish_chat_launch(ctx, *prepared)?,
             Staged::Live => chat_session(ctx.tx(), &p.session)?,
+            Staged::Making => {
+                let session = chat_session(ctx.tx(), &p.session)?;
+                // Made meanwhile, its agent takes the words as any running one does.
+                if let Some(seq) = chat::checkout::keep(ctx.engine(), &session, p.text.trim(), p.about.as_ref(), pictures.clone())? {
+                    let id = session.id;
+                    ctx.after_commit(move |engine| chat::emit_changed(&engine, id));
+                    let kept = chat::with_db(ctx.engine(), |db| db.kept(session.id))?;
+                    return Ok(WriteOut { chat: chat::view(ctx.engine(), &session, kept.as_ref()), seq });
+                }
+                session
+            }
             Staged::Local(model) => {
                 let session = chat_session(ctx.tx(), &p.session)?;
                 // Its agent started meanwhile: it takes the words as any running one does.
@@ -138,13 +155,10 @@ pub fn register(e: &mut Engine) {
             }
         };
         // Mail that came while no agent ran for the chat goes with the person's words.
-        let waited = chat::waiting_mail(ctx.tx(), session.id, &ctx.now)?;
-        let also = waited.map(|(text, ids)| {
-            for id in ids {
-                ctx.emit("mailbox.changed", json!({"project_id": session.project_id, "message_id": id, "session": session.name, "acked_at": ctx.now}));
-            }
-            text
-        });
+        let (also, ids) = chat::waiting_mail(ctx.tx(), session.id, &ctx.now)?;
+        for id in ids {
+            ctx.emit("mailbox.changed", json!({"project_id": session.project_id, "message_id": id, "session": session.name, "acked_at": ctx.now}));
+        }
         let (seq, deliver) = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref(), pictures).ok_or_else(|| {
             BusError::conflict("chat.agent_gone", "The agent left as this was written").with_hint("write it again: the chat resumes")
         })?;
@@ -173,12 +187,12 @@ pub fn register(e: &mut Engine) {
         wanted.dedup();
         let mut held = Vec::new();
         for file in &wanted {
-            let mut stmt = ctx.tx().prepare_cached(
+            let mut stmt = ctx.tx().prepare_cached(&format!(
                 "SELECT DISTINCT c.session FROM claims c JOIN sessions s ON s.id = c.session_id
-                 WHERE c.project_id = ?1 AND c.path = ?2 AND c.session_id != ?3
-                   AND s.state IN ('created','spawning','running','idle','blocked') ORDER BY c.session",
-            ).map_err(crate::engine::internal)?;
-            let by = stmt.query_map(params![own.project_id, file, sid], |row| row.get::<_, String>(0)).map_err(crate::engine::internal)?
+                 WHERE c.project_id = ?1 AND c.path = ?2 AND c.session_id != ?3 AND NOT {} ORDER BY c.session",
+                crate::awareness::claims_stale_sql(4),
+            )).map_err(crate::engine::internal)?;
+            let by = stmt.query_map(params![own.project_id, file, sid, ctx.now], |row| row.get::<_, String>(0)).map_err(crate::engine::internal)?
                 .collect::<rusqlite::Result<Vec<_>>>().map_err(crate::engine::internal)?;
             held.extend(by.into_iter().map(|by| Held { file: file.to_string(), by }));
         }
@@ -241,17 +255,23 @@ pub fn register(e: &mut Engine) {
         }
         Ok(StopOut { stopped })
     });
-    // The agent of a chat on a local model, once the model has loaded (`chat::local`).
+    // The agent of a chat on a local model, once the model has loaded (`chat::local`), or of one
+    // whose checkout has just been made (`chat::checkout`).
     e.register_staged::<Start, _>(|ctx, p| {
         let session = ctx.read(|conn| chat_session(conn, &p.session))?;
-        if chat::local::launching(ctx.engine(), session.id).is_none() {
-            return Err(BusError::conflict("chat.not_loading", format!("No model has just loaded for the chat of {}", session.name))
-                .with_hint("write to the chat (chat.write): it loads the model and starts the agent"));
+        let made = chat::checkout::ready(ctx.engine(), session.id);
+        if !made && chat::local::launching(ctx.engine(), session.id).is_none() {
+            return Err(BusError::conflict("chat.not_loading", format!("No model has just loaded for the chat of {}, nor its checkout been made", session.name))
+                .with_hint("write to the chat (chat.write): it starts the agent"));
         }
-        super::session::stage_chat_launch(ctx, &p.session)
-    }, |ctx: &mut Ctx, _, prepared| {
+        Ok((super::session::stage_chat_launch(ctx, &p.session)?, made))
+    }, |ctx: &mut Ctx, _, (prepared, made)| {
         let session = super::session::finish_chat_launch(ctx, prepared)?;
-        ctx.after_commit(move |engine| chat::local::deliver(&engine, session.id));
+        if made {
+            ctx.after_commit(move |engine| chat::checkout::deliver(&engine, session.id));
+        } else {
+            ctx.after_commit(move |engine| chat::local::deliver(&engine, session.id));
+        }
         Ok(Empty {})
     });
     e.register::<Rename>(|ctx, p| {
@@ -265,6 +285,36 @@ pub fn register(e: &mut Engine) {
         let id = session.id;
         ctx.after_commit(move |engine| chat::emit_changed(&engine, id));
         Ok(RenameOut { chat })
+    });
+    // Another model or effort, for a chat that may have started: the session keeps them, and
+    // its agent leaves once nothing is under way, so the next message resumes it on them.
+    e.register::<Model>(|ctx, p| {
+        let session = chat_session(ctx.tx(), &p.session)?;
+        let (model, effort) = (p.model.as_deref(), p.effort.as_deref());
+        if chat::local::model_of(&session).is_some() || model.and_then(crate::local_models::find).is_some() {
+            return Err(BusError::invalid("chat.model_local", "A chat on a model of this PC stays on it, and one Claude answers stays with Claude")
+                .with_hint("start a new chat on the other"));
+        }
+        if !chat::is_live(ctx.engine(), session.id) && ctx.engine().pty(session.id).is_some_and(|pty| !pty.exited()) {
+            return Err(BusError::conflict("chat.in_terminal", format!("session {} runs in a terminal", session.name))
+                .with_hint("park it there first (session.park): the chat then runs on the model chosen"));
+        }
+        crate::providers::validate_options(session.provider, model, effort)?;
+        let id = session.id;
+        let same = session.model.as_deref() == model && session.effort.as_deref() == effort;
+        let session = if same { session } else {
+            ctx.tx().execute("UPDATE sessions SET model=?1,effort=?2,updated_at=?3 WHERE id=?4", params![model, effort, ctx.now, id]).map_err(crate::engine::internal)?;
+            let session = sessions::by_id(ctx.tx(), id)?.ok_or_else(|| BusError::internal("session vanished"))?.session;
+            super::session::emit_session(ctx, &session);
+            ctx.after_commit(move |engine| {
+                chat::switched(&engine, id);
+                chat::emit_changed(&engine, id);
+            });
+            session
+        };
+        let after_turn = !same && chat::working(ctx.engine(), id);
+        let kept = chat::with_db(ctx.engine(), |db| db.kept(id))?;
+        Ok(ModelOut { chat: chat::view(ctx.engine(), &session, kept.as_ref()), after_turn })
     });
     e.register::<Answer>(|ctx, p| {
         let session = chat_session(ctx.tx(), &p.session)?;

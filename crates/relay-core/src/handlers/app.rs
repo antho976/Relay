@@ -39,7 +39,11 @@ pub fn register(e: &mut Engine) {
             store_path: eng.store.path().display().to_string(),
             socket_path: eng.socket_path.lock().unwrap().clone().unwrap_or_default(),
             sessions_live: eng.live_pty_count() as i64,
-            providers: crate::providers::list(ctx.tx())?,
+            providers: {
+                let mut providers = crate::providers::list(ctx.tx())?;
+                crate::provider_models::fill(eng, &mut providers);
+                providers
+            },
             gaming: {
                 let g = crate::gaming::status();
                 relay_bus::ops::app::GamingStatus { supported: g.supported, on: g.on, until: g.until, auto: g.auto, threads: g.threads, active: g.active, game: g.game }

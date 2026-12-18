@@ -113,6 +113,31 @@ fn a_claim_of_a_session_that_is_not_running_is_told_but_stops_nobody() {
     }
 }
 
+/// An agent idle for half a day, asleep or gone is not working on the files it claimed: the
+/// peer table says so, its claims stop nobody, and the brief does not list them as held. A
+/// game project's `who` listed every session of the week holding files claimed days before.
+#[test]
+fn claims_of_a_session_idle_for_long_or_asleep_are_stale() {
+    let f = Fixture::new();
+    ok(&f.engine, f.me(), "session.claim", json!({"paths": ["src/lib.rs"]}));
+    let set = |state: &str, hours_ago: i64| {
+        let at = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(hours_ago)).to_string();
+        f.engine.store.lock().execute("UPDATE sessions SET state=?1, last_output_at=?2, updated_at=?2 WHERE name=?3", [state, &at, f.my_name()]).unwrap();
+    };
+    let me = || ok(&f.engine, f.peer(), "session.peers", json!({}))["peers"].as_array().unwrap().iter().find(|p| p["session"] == f.my_name()).unwrap().clone();
+    for (state, hours, stale) in [("running", 30, false), ("blocked", 30, false), ("idle", 2, false), ("idle", 13, true), ("restorable", 0, true), ("parked", 0, true)] {
+        set(state, hours);
+        let peer = me();
+        assert_eq!((peer["claims_stale"].as_bool(), &peer["claimed"]), (Some(stale), &json!(["src/lib.rs"])), "{state} for {hours} h");
+        let brief = ok(&f.engine, f.peer(), "session.brief", json!({"session": f.peer_name()}));
+        let text = brief.to_string();
+        assert_eq!(text.contains(&format!("Not working now, their claims not held: {} ({state})", f.my_name())), stale, "{state} for {hours} h: {text}");
+        let exclusive = call(&f.engine, f.peer(), "session.claim", json!({"paths": ["src/lib.rs"], "exclusive": true}));
+        assert_eq!(exclusive.ok, stale, "{state} for {hours} h");
+        ok(&f.engine, f.peer(), "session.release", json!({}));
+    }
+}
+
 /// Done, close and discard each free the session's claims for the next agent.
 #[test]
 fn finishing_or_closing_releases_claims_for_the_next_agent() {

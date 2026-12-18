@@ -358,6 +358,8 @@ fn overlap_scan_detects_shared_file_and_rust_symbol_then_acknowledges() {
 fn lifecycle_report_and_done_update_session_task_notifications_and_mailbox() {
     let f = Fixture::new();
     let e = &f.engine;
+    // News of a session goes to the peers at work.
+    e.store.lock().execute("UPDATE sessions SET state='running' WHERE name=?1", [f.b_name()]).unwrap();
     ok(
         e,
         Actor::agent(f.a_name()),
@@ -570,6 +572,7 @@ fn lifecycle_stop_notifies_once_when_agent_omits_done() {
 #[test]
 fn repeated_reports_coalesce_unread_cards_and_do_not_replay_alerts() {
     let f = Fixture::new();
+    f.engine.store.lock().execute("UPDATE sessions SET state='running' WHERE name=?1", [f.a_name()]).unwrap();
     let mut events = f.engine.subscribe();
     for pass in 0..6 {
         ok(&f.engine, Actor::agent(f.b_name()), "session.report", json!({"session":f.b_name(),"kind":"tool_use"}));

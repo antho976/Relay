@@ -166,6 +166,23 @@ result!(#[schemars(rename = "ChatRenameOut")] RenameOut { pub chat: ChatView });
 op!(Rename, "chat.rename", RenameIn => RenameOut,
     OpMeta::mutation(Scope::Global, 5, "Name a chat: its first words name it until then").actors(Actors::UserOnly).emits(&["chat.changed"]));
 
+payload!(#[schemars(rename = "ChatModelIn")] ModelIn {
+    pub session: String,
+    /// Claude Code's name for the model (`opus`, or a full id); none is the person's own default.
+    pub model: Option<String>,
+    /// `low` to `max`; none is the person's own default.
+    pub effort: Option<String>,
+});
+result!(#[schemars(rename = "ChatModelOut")] ModelOut {
+    pub chat: ChatView,
+    /// A turn was under way: it ends on the model it began with, and the next message runs on
+    /// this one.
+    pub after_turn: bool,
+});
+op!(Model, "chat.model", ModelIn => ModelOut,
+    OpMeta::mutation(Scope::Global, 5, "Change the model and effort a chat runs on: its agent leaves once its turn is over, and the next message resumes the conversation on them")
+        .actors(Actors::UserOnly).emits(&["chat.changed", "session.changed"]));
+
 payload!(#[schemars(rename = "ChatAnswerIn")] AnswerIn {
     pub session: String,
     /// The `ask` event's `id`. Only an ask whose `source` is `agent`: a `guardrail` one is
@@ -247,4 +264,4 @@ op!(Show, "chat.show", ShowIn => Empty,
 
 op!(Start, "chat.start", SessionIn => Empty,
     OpMeta::mutation(Scope::Global, 8, "Relay's own: start the agent of a chat whose model on this PC has just loaded, and hand it the words that waited (chat.write does the waiting)").actors(Actors::UserOnly).emits(&["chat.changed", "session.changed"]));
-entries!(List, Get, Tally, Write, Start, Stop, Rename, Answer, Plan, PlanGet, Show);
+entries!(List, Get, Tally, Write, Start, Stop, Rename, Model, Answer, Plan, PlanGet, Show);

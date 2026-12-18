@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 use crate::chat::key;
 use crate::icons::icon;
 use crate::link::{Link, Refused};
-use crate::shell::{EFFORTS, MODELS};
+use crate::rules::{switch_bar, switch_tab};
+use crate::shell::EFFORTS;
 use crate::theme::*;
 
 /// The sizes text is read at, as stored.
@@ -28,6 +29,15 @@ enum Menu {
     Place,
     Threads,
     Idle,
+}
+
+/// The pages of Settings, one at a time behind a switch.
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Look,
+    Told,
+    New,
+    Answers,
 }
 
 /// Minutes an unused model keeps the graphics card, as offered; 0 never gives it back.
@@ -44,6 +54,7 @@ pub struct Settings {
     /// Claude Code as `provider.list` knows it.
     claude: Value,
     menu: Option<Menu>,
+    section: Section,
     error: Option<String>,
     reading: bool,
     stale: bool,
@@ -85,7 +96,7 @@ fn row(title: impl Into<SharedString>, note: Option<String>, control: impl IntoE
 
 impl Settings {
     pub fn new(link: Arc<Link>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, models: Value::Null, claude: Value::Null, menu: None, error: None, reading: false, stale: false };
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, reading: false, stale: false };
         settings.read(window, cx);
         settings
     }
@@ -177,8 +188,8 @@ impl Settings {
                 .children(choices);
             crate::theme::dropped("choices", card)
         });
-        div().child(key(id, chosen).child(icon("chevron-down", 12, INK3)).on_click(cx.listener(move |settings, _, _, cx| {
-            settings.menu = if open { None } else { Some(which) };
+        div().child(crate::theme::drops(key(id, chosen).child(icon("chevron-down", 12, INK3)), open, cx.listener(move |settings, open: &bool, _, cx| {
+            settings.menu = if *open { None } else { Some(which) };
             cx.notify();
         }))).children(card)
     }
@@ -211,30 +222,39 @@ impl Settings {
                 .on_click(cx.listener(move |settings, _, window, cx| settings.set("v5.look.text", json!(SIZES[at]), window, cx))));
         }
         div().w_full().flex().flex_col()
-            .child(label("Look"))
             .child(row("Accent", Some("Marks what needs you, and nothing else.".into()), swatches))
             .child(row("Text size", Some("Chats, files and the terminal.".into()), sizes))
     }
 
     fn tell(&self, cx: &mut Context<Self>) -> Div {
         div().w_full().flex().flex_col()
-            .child(label("Tell me when"))
             .child(row("A chat needs me", Some("A permission, a question or a choice.".into()), self.switch("needs", "v5.tell.needs", self.on("needs"), cx)))
             .child(row("A chat is done", Some("Its turn is over. Nothing is said while this window is in front.".into()), self.switch("done", "v5.tell.done", self.on("done"), cx)))
             .child(row("While I play", Some("Hold everything until the game closes, then say it once.".into()), self.switch("hold", "v5.tell.hold", self.on("hold"), cx)))
     }
 
     fn new_chats(&self, cx: &mut Context<Self>) -> Div {
-        let (model, effort) = (picked(MODELS, &self.v5["new"]["model"]), picked(EFFORTS, &self.v5["new"]["effort"]));
-        let chosen = match (MODELS[model], EFFORTS[effort]) {
-            ((name, None), (_, None)) => name.to_string(),
-            ((name, Some(_)), (_, None)) => name.to_string(),
-            ((_, None), (effort, _)) => format!("{effort} effort"),
-            ((name, _), (effort, _)) => format!("{name} \u{b7} {effort}"),
+        // A stored model Claude Code no longer offers is the person's default.
+        let (model, effort) = (crate::chat::chosen(self.v5["new"]["model"].as_str()), picked(EFFORTS, &self.v5["new"]["effort"]));
+        let mine = crate::chat::default_model();
+        let named = |name: String, sent: &Option<String>| match (sent, &mine) {
+            (None, Some(mine)) => format!("{name} ({mine})"),
+            _ => name,
         };
-        let mut models: Vec<AnyElement> = MODELS.iter().enumerate().map(|(at, (name, sent))| self.choice(("model", at), *name, at == model, "v5.new.model", json!(sent), cx)).collect();
+        let choices = crate::chat::choices();
+        let name = choices.iter().find(|(_, sent)| *sent == model).map_or_else(|| choices[0].0.clone(), |(name, sent)| named(name.clone(), sent));
+        let chosen = match EFFORTS[effort] {
+            (_, None) => name,
+            (effort, _) if model.is_none() && mine.is_none() => format!("{effort} effort"),
+            (effort, _) => format!("{} \u{b7} {effort}", model.as_deref().map_or_else(|| mine.clone().unwrap_or_default(), crate::chat::model_name)),
+        };
+        let takes = crate::chat::efforts_for(model.as_deref());
+        let mut models: Vec<AnyElement> = choices.into_iter().enumerate().map(|(at, (name, sent))| {
+            let on = sent == model;
+            self.choice(("model", at), named(name, &sent), on, "v5.new.model", json!(sent), cx)
+        }).collect();
         models.push(div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child("Effort").into_any_element());
-        models.extend(EFFORTS.iter().enumerate().map(|(at, (name, sent))| self.choice(("effort", at), *name, at == effort, "v5.new.effort", json!(sent), cx)));
+        models.extend(EFFORTS.iter().enumerate().filter(|(_, one)| takes.contains(one)).map(|(at, (name, sent))| self.choice(("effort", at), *name, at == effort, "v5.new.effort", json!(sent), cx)));
 
         let place = place_of(&self.v5);
         let places = PLACES.iter().enumerate().map(|(at, (name, sent))| self.choice(("place", at), *name, *sent == place, "v5.new.worktree", json!(sent), cx)).collect();
@@ -247,7 +267,6 @@ impl Settings {
         let threads = steps.map(|threads| self.choice(("threads", threads), said(threads), threads == self.threads, "performance.gaming.threads", json!(threads), cx)).collect();
 
         div().w_full().flex().flex_col()
-            .child(label("New chats"))
             .child(row("Model", None, self.chooser("model", Menu::Model, chosen, models, cx)))
             .child(row("Where code work happens", Some("A worktree keeps each chat's changes apart.".into()), self.chooser("place", Menu::Place, place_name.to_string(), places, cx)))
             .child(row("Agents use while I play", Some(format!("Of {all} processor threads.")), self.chooser("threads", Menu::Threads, said(self.threads), threads, cx)))
@@ -345,19 +364,43 @@ impl Settings {
     }
 }
 
+impl Settings {
+    /// Claude Code and the models of this PC are there to set only when the engine says so.
+    fn has_answers(&self) -> bool {
+        self.claude.is_object() || self.models["models"].is_array()
+    }
+}
+
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.stale {
             self.read(window, cx);
         }
-        div().id("settings").size_full().overflow_y_scrollbar().p(px(36.)).flex().flex_col()
-            .child(div().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Settings"))
-            .children(self.error.clone().map(|error| div().pt(px(12.)).text_size(px(12.5)).text_color(rgb(HELD)).child(SharedString::from(error))))
-            .child(div().w_full().max_w(px(680.)).flex().flex_col()
-                .child(self.look(cx))
-                .child(self.tell(cx))
-                .child(self.new_chats(cx))
-                .child(self.answers(cx)))
+        let answers = self.has_answers();
+        let section = if self.section == Section::Answers && !answers { Section::Look } else { self.section };
+        let mut bar = switch_bar();
+        for (at, (which, name)) in [(Section::Look, "Look"), (Section::Told, "Being told"), (Section::New, "New chats"), (Section::Answers, "Models")].into_iter().enumerate() {
+            if which == Section::Answers && !answers {
+                continue;
+            }
+            bar = bar.child(switch_tab(("section", at), name, which == section).on_click(cx.listener(move |settings, _, _, cx| {
+                (settings.section, settings.menu) = (which, None);
+                cx.notify();
+            })));
+        }
+        let head = div().w_full().flex().items_center().gap(px(12.))
+            .child(div().flex_1().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Settings"))
+            .child(bar);
+        let body = match section {
+            Section::Look => self.look(cx),
+            Section::Told => self.tell(cx),
+            Section::New => self.new_chats(cx),
+            Section::Answers => self.answers(cx),
+        };
+        div().id("settings").size_full().overflow_y_scrollbar().p(px(36.)).flex().flex_col().gap(px(24.))
+            .child(head)
+            .children(self.error.clone().map(|error| div().w_full().text_size(px(12.5)).text_color(rgb(HELD)).child(SharedString::from(error))))
+            .child(body)
     }
 }
 
@@ -369,10 +412,10 @@ mod tests {
     fn what_is_not_stored_reads_as_its_default() {
         let none = Value::Null;
         assert_eq!((accent_of(&none), text_of(&none), place_of(&none)), (ACCENTS[0], 1, "new"));
-        assert_eq!(picked(MODELS, &none["new"]["model"]), 0);
+        assert_eq!(picked(EFFORTS, &none["new"]["effort"]), 0);
         let set = json!({"look": {"accent": "#6CB6FF", "text": "large"}, "new": {"model": "opus", "effort": "high", "worktree": "primary"}});
         assert_eq!((accent_of(&set), text_of(&set), place_of(&set)), (0x6CB6FF, 2, "primary"));
-        assert_eq!((MODELS[picked(MODELS, &set["new"]["model"])].0, EFFORTS[picked(EFFORTS, &set["new"]["effort"])].0), ("Opus", "High"));
+        assert_eq!(EFFORTS[picked(EFFORTS, &set["new"]["effort"])].0, "High");
         // A colour that is not one of the six, typed into the store by hand, is not drawn.
         assert_eq!(accent_of(&json!({"look": {"accent": "#FF00FF"}})), ACCENTS[0]);
     }

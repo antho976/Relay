@@ -12,7 +12,8 @@
 //! messages), a finished job with a failed step, one that never started, and one in the second
 //! project. `--claude` runs the installed Claude Code in place of the stand-in. `--live` writes
 //! to the third a second after it is ready, so a job is under way without a hand on the window. `--changes N` gives that chat's folder a file
-//! changed in N places and 300 small ones, to time the Changes tab. It serves until it is ended; its folders go when it starts next.
+//! changed in N places and 300 small ones, to time the Changes tab; `--files M` adds a commit made in the chat with
+//! more, M in all, as a game's branch: one in five a texture or a font. It serves until it is ended; its folders go when it starts next.
 use relay_bus::envelope::Request;
 use relay_bus::Actor;
 use relay_chat::Event;
@@ -225,6 +226,30 @@ fn many(root: &Path, places: usize, changed: bool) {
     }
 }
 
+/// `--files`: `count` new files, as a game's branch brings them. One in five is a texture or a font,
+/// 16 KiB to 1 MiB of what does not compress; the rest are scripts of 10 to 40 lines.
+fn assets(root: &Path, count: usize) {
+    let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for n in 0..count {
+        if n % 5 == 0 {
+            let size = 16 * 1024 + (next() % (1008 * 1024)) as usize;
+            let bytes: Vec<u8> = (0..size.div_ceil(8)).flat_map(|_| next().to_le_bytes()).take(size).collect();
+            let path = root.join(if n % 10 == 0 { format!("assets/fonts/f{n:04}.ttf") } else { format!("assets/textures/t{n:04}.png") });
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        } else {
+            let lines = 10 + (next() % 31) as usize;
+            write(root, &format!("assets/scripts/s{:02}/m{n:04}.gd", n % 40), &(0..lines).map(|line| format!("var value_{line} = {n}\n")).collect::<String>());
+        }
+    }
+}
+
 fn write(root: &Path, path: &str, text: &str) {
     let path = root.join(path);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -244,6 +269,8 @@ fn host(root: &Path, args: &[String]) {
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("a runtime");
     let served = runtime.block_on(relay_core::serve::start(Instance::Test, Some(root.join("store").join("store.db")))).expect("the engine starts");
     let engine = served.engine.clone();
+    // Its stand-in answers `initialize` with Claude Code's models, as the real one does.
+    engine.provider_models.turn_on();
     let script = root.join("claude");
     std::fs::write(&script, AGENT).unwrap();
     {
@@ -373,6 +400,11 @@ fn host(root: &Path, args: &[String]) {
         let sessions = ok(&engine, "session.list", json!({"project_id": 1}));
         let folder = sessions["sessions"].as_array().unwrap().iter().find(|s| s["name"] == live.as_str()).and_then(|s| s["worktree"].as_str()).expect("the live chat's folder");
         many(Path::new(folder), places, true);
+        if let Some(files) = args.iter().position(|a| a == "--files").and_then(|at| args.get(at + 1)).and_then(|n| n.parse::<usize>().ok()) {
+            assets(Path::new(folder), files.saturating_sub(302));
+            git(Path::new(folder), &["add", "assets"]);
+            git(Path::new(folder), &["commit", "-q", "-m", "Add the level's assets"]);
+        }
     }
     println!("ready live={live} turns={turns}");
     if args.iter().any(|a| a == "--live") {

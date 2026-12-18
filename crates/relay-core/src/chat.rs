@@ -14,7 +14,8 @@
 //! - a turn: Claude's `result` (`done`). Asks nobody answered are answered no.
 //! - the agent: it left by itself (`ended` `exited`; the session reads `exited` too), Relay
 //!   closed it for a park or a close (`closed`), or Relay stopped (`restart`). An engine that
-//!   was killed says `restart` for it when it next opens the file ([`Store::settle`]).
+//!   was killed says `restart` for it when it next opens the file ([`Store::settle`]). One that
+//!   left for another model or effort (`chat.model`) says nothing: the next message resumes it.
 
 use crate::engine::Engine;
 use relay_bus::ops::chat::{About, ChatView};
@@ -49,6 +50,9 @@ const CLOSE_GRACE: Duration = Duration::from_secs(3);
 const UNANSWERED: &str = "The turn ended before it was answered";
 /// Why a chat's agent ended when the engine stopped under it.
 const RESTART: &str = "restart";
+/// Why a chat's agent left for another model or effort (`chat.model`): said nowhere, since the
+/// chat goes on with the next message.
+const SWITCH: &str = "switch";
 
 const SCHEMA: &str = "
 CREATE TABLE chat (
@@ -480,10 +484,14 @@ struct Turn {
     told: std::collections::VecDeque<(std::time::Instant, String)>,
     /// Its temporary folder is over its limit and it was told so (`chat_tmp`).
     tmp_over: bool,
+    /// Its model or effort changed during this turn: it leaves when the turn is over ([`switched`]).
+    switch: bool,
 }
 
 #[path = "chat_local.rs"]
 pub(crate) mod local;
+#[path = "chat_checkout.rs"]
+pub(crate) mod checkout;
 
 /// The engine's chats: the file, opened on first use, and the agents running now.
 #[derive(Default)]
@@ -492,6 +500,8 @@ pub struct Hub {
     live: Mutex<HashMap<Id, Arc<Agent>>>,
     /// The chats that wait for a model on this PC to load, or for their agent to start on it.
     loading: Mutex<HashMap<Id, local::Loading>>,
+    /// The chats whose checkout is being made, and what waits for it.
+    making: Mutex<HashMap<Id, checkout::Making>>,
     /// What each chat took, as far as it was last counted: the number of the last event in it.
     tallies: Mutex<HashMap<Id, (i64, relay_chat::Tally)>>,
     serial: AtomicU64,
@@ -625,7 +635,7 @@ pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView
     // Looked at before the agent: one just started for words that wait has none of them yet, and it
     // reads as working before they stop waiting (`local::deliver`). The other way round, the chat
     // read as done for the moment between.
-    let loading = local::loading(engine, session.id);
+    let loading = local::loading(engine, session.id) || checkout::waiting(engine, session.id);
     let state = match agent(engine, session.id) {
         _ if loading => "working",
         Some(agent) if lock(&agent.turn).working => "working",
@@ -877,16 +887,33 @@ fn mail_arrived(engine: &Arc<Engine>, mail: &Value) {
         .filter(|agent| agent.project_id == project && agent.name != from && (to == "*" || agent.name == to))
         .cloned().collect();
     for agent in to {
-        if !tell(engine, agent.session_id, &mail_line(from, text), true) {
-            continue;
+        // Marked read before it is handed, and handed only by whoever marked it: a `chat.write`
+        // in between hands the waiting mail with the person's words, and it must not come twice.
+        let mark = |read: bool| {
+            let name = agent.name.clone();
+            engine.system_write("mailbox.ack", None, Some(project), Some(agent.session_id), json!({"message_id": id}), |tx, now| {
+                let changed = if read {
+                    tx.execute("UPDATE message_recipients SET acked_at = ?1 WHERE message_id = ?2 AND session_id = ?3 AND acked_at IS NULL", rusqlite::params![now, id, agent.session_id])
+                } else {
+                    tx.execute("UPDATE message_recipients SET acked_at = NULL WHERE message_id = ?1 AND session_id = ?2", rusqlite::params![id, agent.session_id])
+                }.map_err(crate::engine::internal)?;
+                let acked = read.then_some(now);
+                Ok((changed > 0, if changed > 0 { vec![("mailbox.changed".to_string(), json!({"project_id": project, "message_id": id, "session": name, "acked_at": acked}))] } else { Vec::new() }))
+            })
+        };
+        match mark(true) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(error) => {
+                tracing::warn!(message = id, %error, "mail for a chat could not be marked read");
+                continue;
+            }
         }
-        let name = agent.name.clone();
-        let read = engine.system_write("mailbox.ack", None, Some(project), Some(agent.session_id), json!({"message_id": id}), |tx, now| {
-            tx.execute("UPDATE message_recipients SET acked_at = COALESCE(acked_at, ?1) WHERE message_id = ?2 AND session_id = ?3", rusqlite::params![now, id, agent.session_id]).map_err(crate::engine::internal)?;
-            Ok(((), vec![("mailbox.changed".to_string(), json!({"project_id": project, "message_id": id, "session": name, "acked_at": now}))]))
-        });
-        if let Err(error) = read {
-            tracing::warn!(message = id, %error, "a chat was handed mail that could not be marked read");
+        // Its agent left meanwhile: the mail waits for the next words written to it.
+        if !tell(engine, agent.session_id, &mail_line(from, text), true) {
+            if let Err(error) = mark(false) {
+                tracing::warn!(message = id, %error, "mail a chat was not handed stays read");
+            }
         }
     }
 }
@@ -900,25 +927,56 @@ fn mail_line(from: &str, text: &str) -> String {
     }
 }
 
-/// The mail that waited for this chat's agent to run, marked read: what to hand it with the
-/// person's words, and the messages' ids. At most twenty, oldest first; the rest come next time.
-pub(crate) fn waiting_mail(tx: &rusqlite::Transaction, session_id: Id, now: &str) -> Result<Option<(String, Vec<Id>)>, BusError> {
-    let waiting: Vec<(Id, String, String)> = {
+/// The most waiting messages handed with the person's words; older ones are counted instead.
+const WAITING_MAIL: usize = 20;
+/// Mail older than this many days is not handed as news, however long it waited: counted.
+const WAITING_MAIL_DAYS: f64 = 3.0;
+
+/// The mail that waited for this chat's agent: what to hand it with the person's words, and
+/// the ids of every message it waited on, all marked read now, so that nothing comes twice.
+/// Handed, oldest first: the newest [`WAITING_MAIL`] of the messages of the last
+/// [`WAITING_MAIL_DAYS`] days. Not handed: news about the session itself ("calm-otter
+/// finished: …" is what it said), and news of other sessions from before it last wrote, which
+/// it was told while it ran. Older mail is counted, with the op that lists it.
+pub(crate) fn waiting_mail(tx: &rusqlite::Transaction, session_id: Id, now: &str) -> Result<(Option<String>, Vec<Id>), BusError> {
+    struct Waiting { id: Id, from: String, text: String, old_news: bool, stale: bool }
+    let waiting: Vec<Waiting> = {
         let mut read = tx.prepare_cached(
-            "SELECT m.id, m.from_session, m.text FROM message_recipients r JOIN messages m ON m.id = r.message_id
-             WHERE r.session_id = ?1 AND r.acked_at IS NULL ORDER BY m.id LIMIT 20").map_err(crate::engine::internal)?;
-        let rows = read.query_map([session_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(crate::engine::internal)?
-            .collect::<rusqlite::Result<_>>().map_err(crate::engine::internal)?;
+            "SELECT m.id, m.from_session, m.text,
+                    m.from_session = 'system' AND m.to_spec = '*' AND (substr(m.text, 1, length(s.name) + 1) = s.name || ' '
+                      OR julianday(m.sent_at) < julianday(COALESCE(s.last_output_at, s.created_at))),
+                    julianday(?2) - julianday(m.sent_at) > ?3
+             FROM message_recipients r JOIN messages m ON m.id = r.message_id JOIN sessions s ON s.id = r.session_id
+             WHERE r.session_id = ?1 AND r.acked_at IS NULL ORDER BY m.id").map_err(crate::engine::internal)?;
+        let rows = read.query_map(rusqlite::params![session_id, now, WAITING_MAIL_DAYS], |r| Ok(Waiting {
+            id: r.get(0)?, from: r.get(1)?, text: r.get(2)?, old_news: r.get(3)?, stale: r.get(4)?,
+        })).map_err(crate::engine::internal)?.collect::<rusqlite::Result<_>>().map_err(crate::engine::internal)?;
         rows
     };
-    if waiting.is_empty() {
-        return Ok(None);
-    }
+    let Some(last) = waiting.last() else { return Ok((None, Vec::new())) };
     tx.execute("UPDATE message_recipients SET acked_at = ?1 WHERE session_id = ?2 AND acked_at IS NULL AND message_id <= ?3",
-        rusqlite::params![now, session_id, waiting[waiting.len() - 1].0]).map_err(crate::engine::internal)?;
-    let lines: Vec<String> = waiting.iter().map(|(_, from, text)| format!("- {}", mail_line(from, text))).collect();
-    let heading = if waiting.len() == 1 { "one message came while you were away".to_string() } else { format!("{} messages came while you were away", waiting.len()) };
-    Ok(Some((format!("{heading}:\n{}", lines.join("\n")), waiting.into_iter().map(|(id, ..)| id).collect())))
+        rusqlite::params![now, session_id, last.id]).map_err(crate::engine::internal)?;
+    let ids = waiting.iter().map(|m| m.id).collect();
+    let fresh: Vec<&Waiting> = waiting.iter().filter(|m| !m.old_news && !m.stale).collect();
+    let handed = &fresh[fresh.len().saturating_sub(WAITING_MAIL)..];
+    // Old news is dropped unsaid; mail a peer or the person wrote is counted.
+    let unsaid = waiting.iter().filter(|m| !m.old_news && m.from != "system" && !handed.iter().any(|h| h.id == m.id)).count();
+    if handed.is_empty() && unsaid == 0 {
+        return Ok((None, ids));
+    }
+    let mut lines: Vec<String> = handed.iter().map(|m| format!("- {}", mail_line(&m.from, &m.text))).collect();
+    if unsaid > 0 {
+        let (project, name): (Id, String) = tx.prepare_cached("SELECT project_id, name FROM sessions WHERE id = ?1").map_err(crate::engine::internal)?
+            .query_row([session_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(crate::engine::internal)?;
+        lines.push(format!("- {unsaid} older {} marked read unshown: `$RELAY_BIN q mailbox.list '{{\"project_id\":{project},\"session\":\"{name}\"}}'` lists them",
+            if unsaid == 1 { "message was" } else { "messages were" }));
+    }
+    let heading = match handed.len() {
+        0 => "mail came while you were away".to_string(),
+        1 => "one message came while you were away".to_string(),
+        n => format!("{n} messages came while you were away"),
+    };
+    Ok((Some(format!("{heading}:\n{}", lines.join("\n"))), ids))
 }
 
 /// Start the session's agent as a stream from its prepared launch; its pid. The caller holds
@@ -928,6 +986,10 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
         return Err(BusError::conflict("session.worktree_missing", format!("working directory {} is gone", spec.cwd.display())));
     }
     let failed = |what: &str| BusError::unavailable("session.spawn_failed", what.to_string());
+    // Claude Code may have been updated since its models were read: a `stat` says.
+    if session.provider == Provider::Claude {
+        crate::provider_models::check(engine, Path::new(&spec.cmd));
+    }
     let mut cmd = Command::new(&spec.cmd);
     cmd.args(STREAM_ARGS).args(&spec.args).current_dir(&spec.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     for name in &spec.env_remove {
@@ -1117,13 +1179,13 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
         // The chat's own agent writing is a turn under way, whoever started it (a background
         // task that finished starts one too); a helper's lines say nothing about the turn.
         let own = event.parent().is_none() && (event.partial() || event.finishes());
-        let changed = {
+        let (changed, leaves) = {
             let mut turn = lock(&agent.turn);
             if matches!(event, Event::Done { .. }) {
                 turn.stopping = false;
-                std::mem::replace(&mut turn.working, false)
+                (std::mem::replace(&mut turn.working, false), std::mem::take(&mut turn.switch))
             } else {
-                own && !std::mem::replace(&mut turn.working, true)
+                (own && !std::mem::replace(&mut turn.working, true), false)
             }
         };
         let asks = matches!(event, Event::Ask { .. });
@@ -1139,7 +1201,60 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
         if changed || asks {
             emit_changed(engine, agent.session_id);
         }
+        if leaves {
+            leave(engine, agent);
+            return;
+        }
     }
+}
+
+/// The chat's model or effort changed (`chat.model`): its agent leaves now, or once the turn
+/// under way is over, and the next message resumes the conversation on the new ones (a start
+/// is given the session's model and effort). Whether a turn was under way.
+pub(crate) fn switched(engine: &Engine, session_id: Id) -> bool {
+    let Some(agent) = agent(engine, session_id) else { return false };
+    let working = {
+        let mut turn = lock(&agent.turn);
+        turn.switch = turn.working;
+        turn.working
+    };
+    if !working {
+        leave(engine, &agent);
+    }
+    working
+}
+
+/// The agent leaves for another model: it is no chat's agent from now on, its session reads
+/// `exited`, as one that left by itself, so the next message resumes it, and the chat says
+/// nothing of it.
+fn leave(engine: &Engine, agent: &Arc<Agent>) {
+    {
+        let mut live = lock(&engine.chats.live);
+        if !live.get(&agent.session_id).is_some_and(|a| a.serial == agent.serial) {
+            return;
+        }
+        live.remove(&agent.session_id);
+    }
+    let _ = with_db(engine, |db| db.set_live(agent.session_id, false));
+    shut(agent, SWITCH);
+    let (sid, epoch) = (agent.session_id, agent.epoch);
+    let written = engine.system_write("chat.model", Some(agent.req_id), Some(agent.project_id), Some(sid), json!({}), |tx, now| {
+        let changed = tx.execute(
+            "UPDATE sessions SET state='exited',pid=NULL,updated_at=?1 WHERE id=?2 AND epoch=?3 AND state IN ('spawning','running','idle','blocked')",
+            params![now, sid, epoch as i64],
+        ).map_err(crate::engine::internal)?;
+        let mut events = Vec::new();
+        if changed > 0 {
+            if let Some(row) = crate::sessions::by_id(tx, sid)? {
+                events.push(("session.changed".to_string(), serde_json::to_value(&row.session).unwrap_or(Value::Null)));
+            }
+        }
+        Ok(((), events))
+    });
+    if let Err(e) = written {
+        tracing::warn!(session = %agent.name, "a chat's agent left for another model, and its session kept its state: {}", e.message);
+    }
+    emit_changed(engine, sid);
 }
 
 /// Claude's own id for the conversation, kept on the session: what the next start resumes, in a
@@ -1200,8 +1315,9 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
         ours
     };
     let closing = *lock(&agent.closing);
-    // An engine that is stopping said so for every chat at once ([`shutdown`]).
-    if closing != Some(RESTART) {
+    // An engine that is stopping said so for every chat at once ([`shutdown`]); one that left
+    // for another model says nothing.
+    if closing != Some(RESTART) && closing != Some(SWITCH) {
         unanswered(engine, agent);
         let detail = if closing.is_some() { None } else {
             stderr.lines().rev().find(|l| !l.trim().is_empty()).map(|l| relay_chat::cut(l.trim(), 300).0)
@@ -1266,7 +1382,7 @@ pub(crate) fn close(engine: &Engine, session_id: Id) -> bool {
 
 /// Whether a turn is under way in the session's chat.
 pub(crate) fn working(engine: &Engine, session_id: Id) -> bool {
-    local::loading(engine, session_id) || agent(engine, session_id).is_some_and(|agent| {
+    local::loading(engine, session_id) || checkout::waiting(engine, session_id) || agent(engine, session_id).is_some_and(|agent| {
         let working = lock(&agent.turn).working;
         working
     })
@@ -1298,6 +1414,7 @@ pub(crate) fn close_now(engine: &Engine, session_id: Id, grace: Duration) -> boo
 /// the agent: never with the store held.
 pub(crate) fn stop(engine: &Arc<Engine>, session_id: Id) {
     local::stop_loading(engine, session_id);
+    checkout::stop_waiting(engine, session_id);
     let Some(agent) = agent(engine, session_id) else { return };
     let (stops, first) = {
         let mut turn = lock(&agent.turn);

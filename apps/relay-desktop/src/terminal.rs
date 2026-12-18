@@ -5,6 +5,12 @@
 //! the shell runs on in the engine, is found again when the tab is next shown, and is closed
 //! with the chat. A terminal moves to a window of its own ([`Own`]) and back: the same shell,
 //! and while it is there the panel only says so.
+//!
+//! Its size is the room it is drawn in, wherever that is: the screen follows at once, and the
+//! shell is told (`session.resize`) once the room has stayed the same for a moment. Then what it
+//! printed is laid out again at the new size from what was heard ([`Heard`]), as a terminal that
+//! rewraps does: a line that was wrapped is one line again in a wider screen, and what a narrower
+//! one cut off is there again.
 use crate::icons::icon;
 use crate::link::{Link, Refused};
 use crate::theme::*;
@@ -24,6 +30,13 @@ fn line_now() -> Pixels { crate::theme::terminal().1 }
 const PAD: Pixels = px(10.);
 /// Lines kept above the screen to scroll back to.
 const KEPT: usize = 2000;
+/// What the shell printed that is kept to lay out again, at most: some thousands of lines, and
+/// parsed again in tens of milliseconds, off the window's thread. Older lines than these are not
+/// in the screen after a change of size.
+const HEARD: usize = 2 << 20;
+/// How long the room stays the same before the shell is told its new size: a drag of the panel's
+/// edge is one change, not one a frame.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
 
 gpui::actions!(terminal, [Forward, Back, Interrupt]);
 
@@ -56,9 +69,13 @@ pub struct Terminal {
     project: i64,
     /// The shell's session, once there is one.
     shell: Option<String>,
-    screen: Arc<Mutex<vt100::Parser<Asked>>>,
-    /// Rows and columns the shell was told.
+    screen: Arc<Mutex<Heard>>,
+    /// Rows and columns of the room it is drawn in, which the screen has.
     grid: Cell,
+    /// Rows and columns the shell was last told.
+    told: Cell,
+    /// Waits for the room to settle, then tells the shell and lays out what it printed again.
+    settling: Option<Task<()>>,
     /// Where the first cell is in the window, and a cell's size: what a click is read against.
     origin: Point<Pixels>,
     cell: Size<Pixels>,
@@ -116,8 +133,52 @@ fn screen(grid: Cell, kept: usize) -> vt100::Parser<Asked> {
     vt100::Parser::new_with_callbacks(grid.0, grid.1, kept, Asked::default())
 }
 
+/// The screen, and what the shell printed to it: `vt100` cuts a line that no longer fits and
+/// never wraps it again, so a change of size is a new screen that reads it all again.
+struct Heard {
+    parser: vt100::Parser<Asked>,
+    /// What was printed, from the start of a line, [`HEARD`] at most.
+    bytes: Vec<u8>,
+    /// How many bytes were ever heard: what came while a screen was laid out again is the end.
+    count: u64,
+}
+
+impl Heard {
+    fn new(grid: Cell, kept: usize) -> Self {
+        Heard { parser: screen(grid, kept), bytes: Vec::new(), count: 0 }
+    }
+
+    /// Prints what the shell sent, and gives what it asked the terminal.
+    fn hear(&mut self, bytes: &[u8]) -> String {
+        self.parser.process(bytes);
+        self.bytes.extend_from_slice(bytes);
+        self.count += bytes.len() as u64;
+        if self.bytes.len() > HEARD {
+            // The oldest go, to the end of the line they leave half printed.
+            let over = self.bytes.len() - HEARD;
+            let cut = self.bytes[over..].iter().position(|byte| *byte == b'\n').map_or(over, |at| over + at + 1);
+            self.bytes.drain(..cut);
+        }
+        std::mem::take(&mut self.parser.callbacks_mut().answers)
+    }
+
+    /// What came after the first `count` bytes.
+    fn since(&self, count: u64) -> &[u8] {
+        let new = usize::try_from(self.count - count).unwrap_or(usize::MAX).min(self.bytes.len());
+        &self.bytes[self.bytes.len() - new..]
+    }
+}
+
+/// What was heard, printed again on a screen of `grid`. Nothing it asks is answered again.
+fn again(bytes: &[u8], grid: Cell) -> vt100::Parser<Asked> {
+    let mut parser = screen(grid, KEPT);
+    parser.process(bytes);
+    parser.callbacks_mut().answers.clear();
+    parser
+}
+
 /// The chat's shell, what it prints from here on, and whether it was started just now.
-type Started = (String, async_channel::Receiver<Vec<u8>>, bool);
+type Started = (String, async_channel::Receiver<Vec<u8>>, bool, Cell);
 
 /// Finds the chat's shell or starts one, and asks for what it prints. Off the window's thread.
 fn start(link: &Link, chat: &str, project: i64, (rows, cols): Cell) -> Result<Started, Refused> {
@@ -151,7 +212,7 @@ fn start(link: &Link, chat: &str, project: i64, (rows, cols): Cell) -> Result<St
     };
     let frames = link.stream(&shell);
     link.call("session.attach", json!({"session": shell})).inspect_err(|_| link.unstream(&shell))?;
-    Ok((shell, frames, fresh))
+    Ok((shell, frames, fresh, (rows, cols)))
 }
 
 impl Terminal {
@@ -165,7 +226,7 @@ impl Terminal {
         }).detach();
         Terminal {
             link, chat: chat.session.clone(), project: chat.project_id, shell: None,
-            screen: Arc::new(Mutex::new(screen((24, 80), 0))), grid: (0, 0), origin: Point::default(), cell: size(px(7.5), line_now()),
+            screen: Arc::new(Mutex::new(Heard::new((24, 80), 0))), grid: (0, 0), told: (0, 0), settling: None, origin: Point::default(), cell: size(px(7.5), line_now()),
             focus: cx.focus_handle(), state: State::Fresh, picked: None, picking: false, wheel: 0., out, feed: None,
         }
     }
@@ -175,14 +236,15 @@ impl Terminal {
         self.focus.clone()
     }
 
-    /// The drawing says where the grid is and how many cells fit: the shell is told when that
-    /// changed, and is started the first time.
+    /// The drawing says where the grid is and how many cells fit. The screen takes a new size at
+    /// once, the shell when it has stayed so for [`SETTLE`]; the shell is started the first time.
     fn fit(&mut self, grid: Cell, origin: Point<Pixels>, cell: Size<Pixels>, cx: &mut Context<Self>) {
         (self.origin, self.cell) = (origin, cell);
         if grid != self.grid {
             self.grid = grid;
             self.picked = None;
-            let mut parser = self.screen.lock().unwrap();
+            let mut heard = self.screen.lock().unwrap();
+            let parser = &mut heard.parser;
             // Made shorter, a terminal keeps the line the cursor is on: what no longer fits goes
             // up into the lines kept above, as a shell expects when it draws its prompt again.
             let ((rows, _), (row, col)) = (parser.screen().size(), parser.screen().cursor_position());
@@ -191,14 +253,48 @@ impl Terminal {
                 parser.process(format!("\x1b[{rows};1H{}\x1b[{};{}H", "\n".repeat(up as usize), row + 1 - up, col + 1).as_bytes());
             }
             parser.screen_mut().set_size(grid.0, grid.1);
-            drop(parser);
-            if let Some(shell) = &self.shell {
-                let _ = self.out.try_send(("session.resize", json!({"session": shell, "cols": grid.1, "rows": grid.0})));
+            drop(heard);
+            if self.shell.is_some() {
+                // A task that is replaced is dropped, and its wait with it.
+                self.settling = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(SETTLE).await;
+                    let _ = this.update(cx, |terminal, cx| terminal.settle(cx));
+                }));
             }
         }
         if matches!(self.state, State::Fresh) {
             self.open(cx);
         }
+    }
+
+    /// Tells the shell the size it is drawn at, and lays out what it printed again at that size,
+    /// off the window's thread; what it prints meanwhile is read into the new screen after.
+    fn settle(&mut self, cx: &mut Context<Self>) {
+        let Some(shell) = &self.shell else { return };
+        let grid = self.grid;
+        if grid != self.told {
+            self.told = grid;
+            let _ = self.out.try_send(("session.resize", json!({"session": shell, "cols": grid.1, "rows": grid.0})));
+        }
+        let screen = self.screen.clone();
+        let (bytes, count) = {
+            let heard = screen.lock().unwrap();
+            (heard.bytes.clone(), heard.count)
+        };
+        self.settling = Some(cx.spawn(async move |this, cx| {
+            let mut parser = cx.background_spawn(async move { again(&bytes, grid) }).await;
+            let _ = this.update(cx, |terminal, cx| {
+                // Drawn at another size by now: that one is laid out next.
+                if terminal.grid != grid {
+                    return;
+                }
+                let mut heard = screen.lock().unwrap();
+                parser.process(heard.since(count));
+                parser.callbacks_mut().answers.clear();
+                heard.parser = parser;
+                cx.notify();
+            });
+        }));
     }
 
     fn open(&mut self, cx: &mut Context<Self>) {
@@ -208,7 +304,7 @@ impl Terminal {
             let opened = cx.background_spawn(async move { start(&link, &chat, project, grid) }).await;
             let _ = this.update(cx, |terminal, cx| {
                 match opened {
-                    Ok((shell, frames, fresh)) => terminal.read(shell, frames, fresh, cx),
+                    Ok((shell, frames, fresh, told)) => terminal.read(shell, frames, fresh, told, cx),
                     Err(refused) => terminal.state = State::Refused(refused.words()),
                 }
                 cx.notify();
@@ -221,18 +317,15 @@ impl Terminal {
     /// window is told at most once for all that arrived since it last drew. What the shell asks
     /// the terminal is answered, except in what a shell found already running printed before
     /// now: that was answered then, and an answer now would be typed at its prompt.
-    fn read(&mut self, shell: String, frames: async_channel::Receiver<Vec<u8>>, fresh: bool, cx: &mut Context<Self>) {
-        *self.screen.lock().unwrap() = screen(self.grid, KEPT);
+    /// The shell was started or found at `size`; drawn at another size since, it is told that one.
+    fn read(&mut self, shell: String, frames: async_channel::Receiver<Vec<u8>>, fresh: bool, size: Cell, cx: &mut Context<Self>) {
+        *self.screen.lock().unwrap() = Heard::new(self.grid, KEPT);
         let (screen, out, name) = (self.screen.clone(), self.out.clone(), shell.clone());
         let (tell, told) = async_channel::bounded::<()>(1);
         cx.background_spawn(async move {
             let mut live = fresh;
             while let Ok(bytes) = frames.recv().await {
-                let answers = {
-                    let mut parser = screen.lock().unwrap();
-                    parser.process(&bytes);
-                    std::mem::take(&mut parser.callbacks_mut().answers)
-                };
+                let answers = screen.lock().unwrap().hear(&bytes);
                 if live && !answers.is_empty() {
                     let _ = out.try_send(("session.input", json!({"session": name, "data": answers})));
                 }
@@ -249,6 +342,10 @@ impl Terminal {
         }));
         self.shell = Some(shell);
         self.state = State::Open;
+        self.told = size;
+        if size != self.grid {
+            self.settle(cx);
+        }
     }
 
     /// A session changed: when it is this shell and it no longer runs, say so.
@@ -267,13 +364,13 @@ impl Terminal {
             self.link.unstream(&shell);
             let _ = self.out.try_send(("session.detach", json!({"session": shell})));
         }
-        self.feed = None;
+        (self.feed, self.settling) = (None, None);
     }
 
     /// Sends what was typed, and shows the screen's end again.
     fn send(&mut self, data: &str, paste: bool, cx: &mut Context<Self>) {
         let Some(shell) = &self.shell else { return };
-        self.screen.lock().unwrap().screen_mut().set_scrollback(0);
+        self.screen.lock().unwrap().parser.screen_mut().set_scrollback(0);
         self.picked = None;
         let _ = self.out.try_send(("session.input", json!({"session": shell, "data": data, "paste": paste})));
         cx.notify();
@@ -309,7 +406,7 @@ impl Terminal {
             "pageup" if mods.shift => self.scroll(rows.saturating_sub(1) as i64, cx),
             "pagedown" if mods.shift => self.scroll(-(rows.saturating_sub(1) as i64), cx),
             _ => {
-                let keypad = self.screen.lock().unwrap().screen().application_cursor();
+                let keypad = self.screen.lock().unwrap().parser.screen().application_cursor();
                 match typed(stroke, keypad) {
                     Some(data) => self.send(&data, false, cx),
                     None => return,
@@ -327,10 +424,10 @@ impl Terminal {
 
     /// Moves the view `lines` towards what was printed earlier (or back, below zero).
     fn scroll(&mut self, lines: i64, cx: &mut Context<Self>) {
-        let mut parser = self.screen.lock().unwrap();
-        let at = parser.screen().scrollback() as i64 + lines;
-        parser.screen_mut().set_scrollback(at.max(0) as usize);
-        drop(parser);
+        let mut heard = self.screen.lock().unwrap();
+        let at = heard.parser.screen().scrollback() as i64 + lines;
+        heard.parser.screen_mut().set_scrollback(at.max(0) as usize);
+        drop(heard);
         self.picked = None;
         cx.notify();
     }
@@ -348,8 +445,8 @@ impl Terminal {
         // A program that took the whole screen (an editor, a pager) has no lines above it: the
         // wheel is its arrow keys there.
         let (whole, keypad) = {
-            let parser = self.screen.lock().unwrap();
-            (parser.screen().alternate_screen(), parser.screen().application_cursor())
+            let heard = self.screen.lock().unwrap();
+            (heard.parser.screen().alternate_screen(), heard.parser.screen().application_cursor())
         };
         if whole {
             let key = match (lines > 0., keypad) {
@@ -378,7 +475,7 @@ impl Terminal {
 
     fn selected(&self) -> Option<String> {
         let (from, to) = self.span()?;
-        let text = self.screen.lock().unwrap().screen().contents_between(from.0, from.1, to.0, to.1 + 1);
+        let text = self.screen.lock().unwrap().parser.screen().contents_between(from.0, from.1, to.0, to.1 + 1);
         Some(text).filter(|text| !text.is_empty())
     }
 }
@@ -590,8 +687,8 @@ impl Render for Terminal {
                 if !open {
                     return Drawn::default();
                 }
-                let parser = screen.lock().unwrap();
-                let screen = parser.screen();
+                let heard = screen.lock().unwrap();
+                let screen = heard.parser.screen();
                 let place = |row: u16, col: u16| origin + point(cell.width * f32::from(col), cell.height * f32::from(row));
                 let mut drawn = Drawn::default();
                 for run in runs(screen) {
@@ -799,6 +896,44 @@ mod tests {
             (1, 0, "x", PAGE, Some(INK)),
         ]);
         assert_eq!((numbered(196), numbered(244), numbered(16)), (0xFF0000, 0x808080, 0x000000));
+    }
+
+    #[test]
+    fn a_new_size_lays_out_again_what_was_printed() {
+        let rows = |parser: &vt100::Parser<Asked>| parser.screen().rows(0, parser.screen().size().1).map(|row| row.trim_end().to_string()).filter(|row| !row.is_empty()).collect::<Vec<_>>();
+        let mut heard = Heard::new((5, 20), KEPT);
+        // A line longer than the screen wraps; a short one stays as it is.
+        heard.hear(format!("{}\r\n{}\r\n$ ", "a".repeat(30), "b".repeat(15)).as_bytes());
+        assert_eq!(rows(&heard.parser), ["a".repeat(20), "a".repeat(10), "b".repeat(15), "$".into()]);
+        // Made narrower in place, `vt100` keeps what fits and loses the rest for good.
+        heard.parser.screen_mut().set_size(5, 10);
+        heard.parser.screen_mut().set_size(5, 40);
+        assert_eq!(rows(&heard.parser), ["a".repeat(10), "a".repeat(10), "b".repeat(10), "$".into()]);
+        // Read again, the wrapped line is one at the wider size, and nothing is lost.
+        let wide = again(&heard.bytes, (5, 40));
+        assert_eq!(rows(&wide), ["a".repeat(30), "b".repeat(15), "$".into()]);
+        assert_eq!(wide.screen().cursor_position(), (2, 2));
+        // What came after a count is what was heard since.
+        let count = heard.count;
+        heard.hear(b"ls\r\n");
+        assert_eq!(heard.since(count), b"ls\r\n");
+        // A question asked before is not answered a second time.
+        heard.hear(b"\x1b[6n");
+        assert!(again(&heard.bytes, (5, 40)).callbacks().answers.is_empty());
+    }
+
+    #[test]
+    fn what_is_kept_to_lay_out_again_is_bounded_and_starts_on_a_line() {
+        let mut heard = Heard::new((4, 20), 0);
+        let line = format!("{}\r\n", "x".repeat(99));
+        for _ in 0..(HEARD / 100 + 500) {
+            heard.hear(line.as_bytes());
+        }
+        assert!(heard.bytes.len() <= HEARD && heard.bytes.len() > HEARD - 101, "{}", heard.bytes.len());
+        assert!(heard.bytes.starts_with(line.as_bytes()));
+        assert_eq!(heard.since(heard.count - 202), line.repeat(2).as_bytes());
+        // More than is kept came since: all that is kept.
+        assert_eq!(heard.since(0).len(), heard.bytes.len());
     }
 
     #[test]

@@ -5,12 +5,17 @@
 //! note's items are the chat's plan, and each item is ticked when the plan says it is done.
 //! A note is pinned to the top of the list, moved to another project from its project's name,
 //! and its items put in another order by their numbers (dragged, or Alt with Up or Down).
+//! Notes moves to a window of its own ([`Own`]) and back: while it is there, the page only says
+//! so, and the note it had in view is the page's again when it closes.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{AnyElement, ClipboardEntry, Context, Div, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight, ImageFormat, SharedString, Subscription, Task, Window, div, img, prelude::*, px, rgb};
+use gpui::{
+    AnyElement, AnyWindowHandle, App, Bounds, ClipboardEntry, Context, Div, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight, ImageFormat, MouseButton, SharedString,
+    Subscription, Task, WeakEntity, Window, div, img, prelude::*, px, rgb, size,
+};
 use gpui_component::input::{Backspace, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_chat::note::{self, Item};
@@ -19,7 +24,9 @@ use serde_json::{Value, json};
 use crate::chat::{key, primary};
 use crate::icons::icon;
 use crate::link::{Link, Refused};
+use crate::panel::quiet;
 use crate::rules::edged;
+use crate::terminal::corner;
 use crate::theme::*;
 
 /// What the page asks of the window: show this chat, given whole when it was just made.
@@ -122,9 +129,95 @@ pub struct Notes {
     error: Option<String>,
     reading: bool,
     stale: bool,
+    /// This is the Notes of a window of its own.
+    own: bool,
+    /// The note to put in view once the list is read, when none is.
+    wanted: Option<i64>,
+    /// The page hears Notes go to a window of its own, and come back.
+    _apart: Option<Subscription>,
 }
 
 impl EventEmitter<Opened> for Notes {}
+
+/// Notes in a window of its own, while there is one: the window and what it shows; that Notes
+/// until the shell hears what it asks; the note it had in view when it closed.
+#[derive(Default)]
+pub struct Apart {
+    window: Option<(AnyWindowHandle, WeakEntity<Notes>)>,
+    unheard: Option<Entity<Notes>>,
+    last: Option<i64>,
+}
+
+impl gpui::Global for Apart {}
+
+impl Apart {
+    /// The window Notes is in, when it is in one.
+    pub fn window(cx: &App) -> Option<AnyWindowHandle> {
+        cx.try_global::<Apart>().and_then(|apart| apart.window.as_ref().map(|own| own.0))
+    }
+
+    /// The Notes of a window just opened, once: what it asks of the main window is heard there.
+    pub fn unheard(cx: &mut App) -> Option<Entity<Notes>> {
+        cx.try_global::<Apart>().is_some_and(|apart| apart.unheard.is_some()).then(|| cx.global_mut::<Apart>().unheard.take()).flatten()
+    }
+
+    /// What the engine said, for the Notes of a window of its own.
+    pub fn heard(event: &str, payload: &Value, cx: &mut App) {
+        let Some(notes) = cx.try_global::<Apart>().and_then(|apart| apart.window.as_ref()?.1.upgrade()) else { return };
+        match event {
+            "chat.changed" => notes.update(cx, |notes, cx| notes.chat(&payload["chat"], cx)),
+            "notes.changed" | "notes.deleted" | "chat.plan.changed" => notes.update(cx, |notes, cx| notes.told(cx)),
+            _ => {}
+        }
+    }
+}
+
+/// Notes' own window: what is typed there is stored as on the page, and when it closes.
+pub struct Own {
+    notes: Entity<Notes>,
+}
+
+impl Own {
+    /// Opens the window on `note`, or on the newest.
+    fn open(link: Arc<Link>, projects: Vec<(i64, String, String)>, note: Option<i64>, cx: &mut App) {
+        let options = gpui::WindowOptions {
+            window_bounds: Some(gpui::WindowBounds::Windowed(Bounds::centered(None, size(px(1040.), px(720.)), cx))),
+            window_min_size: Some(size(px(560.), px(320.))),
+            window_decorations: Some(gpui::WindowDecorations::Client),
+            app_id: Some("relay-desktop".into()),
+            ..Default::default()
+        };
+        cx.open_window(options, move |window, cx| {
+            let notes = cx.new(|cx| {
+                let mut notes = Notes::made(link, projects);
+                (notes.own, notes.wanted) = (true, note);
+                notes.read(window, cx);
+                notes
+            });
+            let apart = cx.default_global::<Apart>();
+            (apart.window, apart.unheard) = (Some((window.window_handle(), notes.downgrade())), Some(notes.clone()));
+            let own = cx.new(|cx: &mut Context<Own>| {
+                // However the window goes, what was typed is stored and the page has Notes again.
+                cx.on_release(|own: &mut Own, cx| {
+                    let last = own.notes.update(cx, |notes, cx| {
+                        notes.flush(cx);
+                        notes.open.as_ref().map(|open| open.id)
+                    });
+                    let apart = cx.default_global::<Apart>();
+                    (apart.window, apart.unheard, apart.last) = (None, None, last);
+                }).detach();
+                Own { notes }
+            });
+            cx.new(|cx| gpui_component::Root::new(own, window, cx))
+        }).detach_and_log_err(cx);
+    }
+}
+
+impl Render for Own {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        frame().child(div().size_full().bg(rgb(PAGE)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.)).child(self.notes.clone()))
+    }
+}
 
 /// "Dec 4", from a time as the engine writes it.
 pub fn day(at: &str) -> String {
@@ -175,12 +268,53 @@ fn keep(dir: &Path, id: i64, pasted: Vec<(Vec<u8>, &'static str)>, dropped: Vec<
 
 impl Notes {
     pub fn new(link: Arc<Link>, projects: Vec<(i64, String, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut notes = Notes {
-            link, projects, list: Vec::new(), hands: HashMap::new(), chats: Vec::new(), open: None, saving: None, menu: None, deleted: None, handing: None,
-            error: None, reading: false, stale: false,
-        };
-        notes.read(window, cx);
+        let mut notes = Self::made(link, projects);
+        notes._apart = Some(cx.observe_global_in::<Apart>(window, |notes, _, cx| notes.apart(cx)));
+        match Apart::window(cx) {
+            Some(_) => notes.stale = true,
+            None => notes.read(window, cx),
+        }
         notes
+    }
+
+    fn made(link: Arc<Link>, projects: Vec<(i64, String, String)>) -> Self {
+        Notes {
+            link, projects, list: Vec::new(), hands: HashMap::new(), chats: Vec::new(), open: None, saving: None, menu: None, deleted: None, handing: None,
+            error: None, reading: false, stale: false, own: false, wanted: None, _apart: None,
+        }
+    }
+
+    /// Notes went to a window of its own, or came back: the page lets go of its note while the
+    /// window has it, and reads again after, on the note the window had in view.
+    fn apart(&mut self, cx: &mut Context<Self>) {
+        match Apart::window(cx) {
+            Some(_) if self.open.is_some() => {
+                self.flush(cx);
+                (self.open, self.menu) = (None, None);
+            }
+            Some(_) => return,
+            None if !self.stale => return,
+            None => self.wanted = cx.global::<Apart>().last,
+        }
+        cx.notify();
+    }
+
+    /// Stores what was typed, then opens Notes in a window of its own on the same note.
+    fn out(&mut self, cx: &mut Context<Self>) {
+        let note = self.open.as_ref().map(|open| open.id);
+        let typed = self.open.as_ref().is_some_and(|open| open.dirty).then(|| self.written(cx)).flatten();
+        if let Some(open) = &mut self.open {
+            open.dirty = false;
+        }
+        (self.saving, self.stale) = (None, true);
+        let (link, projects) = (self.link.clone(), self.projects.clone());
+        cx.spawn(async move |_, cx| {
+            if let Some((id, title, body)) = typed {
+                let link = link.clone();
+                let _ = cx.background_executor().spawn(async move { link.call("notes.update", json!({"note_id": id, "title": title, "body": body})) }).await;
+            }
+            cx.update(|cx| Own::open(link, projects, note, cx));
+        }).detach();
     }
 
     /// The engine said a note, a plan or a chat changed.
@@ -246,7 +380,7 @@ impl Notes {
                         match listed {
                             Some(Some((id, true))) => notes.pick(id, window, cx),
                             Some(Some(_)) => {}
-                            Some(None) | None => match notes.list.first().map(|note| note.id) {
+                            Some(None) | None => match notes.wanted.take().filter(|id| notes.list.iter().any(|note| note.id == *id)).or(notes.list.first().map(|note| note.id)) {
                                 Some(first) => notes.pick(first, window, cx),
                                 None => notes.open = None,
                             },
@@ -612,13 +746,12 @@ impl Notes {
     fn side(&self, cx: &mut Context<Self>) -> Div {
         let first = self.projects.first().map(|project| project.0);
         let several = self.projects.len() > 1;
-        let fresh = edged("new", "New").child(icon("plus", 14, INK2)).flex_row_reverse().on_click(cx.listener(move |notes, _, window, cx| {
-            match first.filter(|_| !several) {
-                Some(only) => notes.create(only, window, cx),
-                None => notes.toggle(Menu::New),
-            }
-            cx.notify();
-        }));
+        let fresh = edged("new", "New").child(icon("plus", 14, INK2)).flex_row_reverse();
+        // With one project, the key starts a note there; with more, it drops the list of them.
+        let fresh = match first.filter(|_| !several) {
+            Some(only) => fresh.on_click(cx.listener(move |notes, _, window, cx| notes.create(only, window, cx))),
+            None => crate::theme::drops(fresh, self.menu == Some(Menu::New), cx.listener(|notes, open: &bool, _, cx| notes.toggle(Menu::New, *open, cx))),
+        };
         let menu = (self.menu == Some(Menu::New)).then(|| {
             let mut card = self.card(cx);
             for (at, (id, name, _)) in self.projects.iter().enumerate() {
@@ -654,16 +787,30 @@ impl Notes {
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("Deleted {}", if title.is_empty() { "a note".to_string() } else { title }))))
                 .child(key("undo", "Undo").on_click(cx.listener(move |notes, _, window, cx| notes.delete(Some(id), window, cx))))
         });
+        // In a window of its own, the head is what moves it and its last key what closes it;
+        // on the page, that key opens the window.
+        let away = if self.own {
+            corner("back", "x", "Back to the main window").on_click(|_, window, _| window.remove_window())
+        } else {
+            corner("apart", "external-link", "Open in its own window").on_click(cx.listener(|notes, _, _, cx| notes.out(cx)))
+        };
+        let own = self.own;
         div().w(px(292.)).h_full().flex_none().flex().flex_col().gap(px(10.)).p(px(12.)).border_r_1().border_color(edge())
-            .child(div().w_full().px(px(12.)).pt(px(12.)).flex().items_center()
+            .child(div().w_full().pl(px(12.)).pt(px(12.)).flex().items_center().gap(px(6.))
+                .when(own, |head| head.on_mouse_down(MouseButton::Left, |event, window, _| {
+                    if event.click_count == 2 { window.zoom_window() } else { window.start_window_move() }
+                }))
                 .child(div().flex_1().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Notes"))
-                .child(div().flex_none().child(fresh).children(menu)))
+                .child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(fresh).children(menu))
+                .child(away.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())))
             .children(undo)
             .child(list)
     }
 
-    fn toggle(&mut self, menu: Menu) {
-        self.menu = (self.menu != Some(menu)).then_some(menu);
+    /// Opens `menu`, or closes it when it was `open` as its key was drawn.
+    fn toggle(&mut self, menu: Menu, open: bool, cx: &mut Context<Self>) {
+        self.menu = (!open).then_some(menu);
+        cx.notify();
     }
 
     /// The card a key's list opens in: a press outside it closes it.
@@ -717,10 +864,8 @@ impl Notes {
                 }
                 crate::theme::dropped("move-to", card)
             });
-            div().flex_none().child(key("place", "").child(place).child(icon("chevron-down", 12, INK3)).on_click(cx.listener(|notes, _, _, cx| {
-                notes.toggle(Menu::Move);
-                cx.notify();
-            }))).children(elsewhere)
+            div().flex_none().child(crate::theme::drops(key("place", "").child(place).child(icon("chevron-down", 12, INK3)), self.menu == Some(Menu::Move),
+                cx.listener(|notes, open: &bool, _, cx| notes.toggle(Menu::Move, *open, cx)))).children(elsewhere)
         } else {
             place.flex_none()
         };
@@ -733,14 +878,11 @@ impl Notes {
             .child(place)
             .child(pin)
             .child(key("delete", "Delete").on_click(cx.listener(|notes, _, window, cx| notes.delete(None, window, cx))))
-            .children(over.filter(|_| filled).map(|hand| div().flex_none().child(hand.on_click(cx.listener(move |notes, _, window, cx| {
-                if choose {
-                    notes.toggle(Menu::Hand);
-                    cx.notify();
-                } else {
-                    notes.hand(None, window, cx);
-                }
-            }))).children(to)))
+            .children(over.filter(|_| filled).map(|hand| div().flex_none().child(if choose {
+                crate::theme::drops(hand, self.menu == Some(Menu::Hand), cx.listener(|notes, open: &bool, _, cx| notes.toggle(Menu::Hand, *open, cx)))
+            } else {
+                hand.on_click(cx.listener(|notes, _, window, cx| notes.hand(None, window, cx)))
+            }).children(to)))
             .children(self.handing.map(|says| div().flex_none().text_size(px(13.)).text_color(rgb(INK3)).child(says)));
 
         // Where its chat is with it, and the way there.
@@ -871,6 +1013,16 @@ impl Notes {
 
 impl Render for Notes {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // In a window of its own, the page says so and shows the way to it.
+        if let Some(apart) = Apart::window(cx).filter(|_| !self.own) {
+            return div().size_full().p(px(24.)).flex().flex_col().items_start().gap(px(10.))
+                .child(quiet("Notes is in a window of its own. Closing that window brings it back here."))
+                .child(div().id("to-window").h(px(28.)).px(px(10.)).flex().items_center().rounded(px(8.)).cursor_pointer()
+                    .border_1().border_color(edge2()).text_size(px(12.5)).text_color(rgb(INK)).hover(|key| key.bg(rgb(HOVER)))
+                    .child("Show the window")
+                    .on_click(move |_, _, cx| drop(apart.update(cx, |_, window, _| window.activate_window()))))
+                .into_any_element();
+        }
         if self.stale {
             self.read(window, cx);
         }
@@ -882,6 +1034,7 @@ impl Render for Notes {
         div().size_full().flex().flex_col()
             .children(self.error.clone().map(|error| div().px(px(24.)).pt(px(12.)).text_size(px(12.5)).text_color(rgb(HELD)).child(SharedString::from(error))))
             .child(div().flex_1().min_h_0().w_full().flex().child(self.side(cx)).child(sheet))
+            .into_any_element()
     }
 }
 

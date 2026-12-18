@@ -68,6 +68,7 @@ debug = "line-tables-only"
 | Terminal output flood | child writes → rendered; Ctrl-C stays responsive | 1 MiB end to end ≪ 100 ms; input never waits behind output | 37.6 ms / MiB |
 | A v5 chat opened | click → its last rows (`chat.get` with `bytes`, read into rows) | ≤ 1 frame | 0.34 ms for a chat of 1,000 turns (was 29.6; `V5-SPEED-2026-12-17.md`) |
 | A piece of an answer in a v5 chat | `chat.event` → rows | does not grow with the chat | 1.3 µs at 40 turns, 1.2 µs at 1,000 (was 129 and 2,992) |
+| A v5 chat's Changes tab opened | click → its list drawn | ≤ 100 ms | 20 ms for a branch of 2,004 files, textures among them; the first in the engine's life 165 ms (was 400; `V5-CHANGES-2026-12-17.md`) |
 | Any page open (Board, Code, Notes, Money, Threads, Devices) | click → content painted | ≤ 100 ms | not measured end to end yet |
 | Session list refresh after `session.changed` | event → sidebar repainted | ≤ 1 frame | `session.list` 13.7 µs; the GTK rebuild is unmeasured |
 | Board load | open board → cards painted | ≤ 100 ms at 400 tasks | cold 101 ms at 400 tasks, 83 ms at 2 000 (was 190 and 423; `V5-SPEED-2026-12-17.md`); reopen 2–6 ms |

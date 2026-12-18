@@ -639,6 +639,8 @@ pub struct Engine {
     pub(crate) next_mirror: AtomicI64,
     pub(crate) watchers: std::sync::Mutex<HashMap<String, crate::watch::Root>>,
     pub(crate) provider_updates: std::sync::Mutex<HashSet<String>>,
+    /// Claude Code's models as it lists them (`provider_models`). Its own lock; never the store's.
+    pub provider_models: crate::provider_models::Models,
     pub(crate) creating_sessions: std::sync::Mutex<HashSet<String>>,
     pub(crate) watcher_registrations: std::sync::Mutex<HashSet<String>>,
     pub(crate) ui: std::sync::Mutex<UiRuntime>,
@@ -723,6 +725,7 @@ impl Engine {
                 next_mirror: AtomicI64::new(1),
                 watchers: std::sync::Mutex::new(HashMap::new()),
                 provider_updates: std::sync::Mutex::new(HashSet::new()),
+                provider_models: crate::provider_models::Models::new(instance != Instance::Test),
                 creating_sessions: std::sync::Mutex::new(HashSet::new()),
                 watcher_registrations: std::sync::Mutex::new(HashSet::new()),
                 ui: std::sync::Mutex::new(UiRuntime::default()),

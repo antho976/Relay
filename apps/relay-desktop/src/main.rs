@@ -18,6 +18,7 @@ mod link;
 mod monitor;
 mod notes;
 mod panel;
+mod project;
 mod rules;
 mod settings;
 mod shell;

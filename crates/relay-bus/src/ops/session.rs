@@ -18,6 +18,9 @@ payload!(#[schemars(rename = "SessionCreateIn")] CreateIn {
     pub use_api_key: Option<bool>,
     /// Persist the initial assignment before spawning, so a partial launch can recover it.
     pub prompt: Option<String>,
+    /// A chat on a checkout of its own: answer before the checkout is made, which a thread then
+    /// makes. A `chat.write` meanwhile is kept and handed to the agent once it starts there.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub later: Option<bool>,
 });
 op!(Create, "session.create", CreateIn => Session,
     OpMeta::mutation(Scope::Project, 3, "Allocate a session (name, worktree, token); spawns nothing").actors(Actors::UserOnly).emits(&["session.changed"]));

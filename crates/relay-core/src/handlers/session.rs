@@ -868,8 +868,9 @@ fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, 
             title: kept.map(|kept| kept.title).filter(|title| !title.trim().is_empty()).unwrap_or_else(|| row.session.name.clone()),
             folder: row.session.worktree.clone(), branch: row.session.branch.clone(), base: project.base_branch.clone(),
             peers: crate::awareness::peers(conn, row.session.project_id, Some(&row.session.name), Some(engine))?
-                // A chat nobody has written in yet works on nothing.
-                .into_iter().filter(|peer| peer.state != SessionState::Created).map(|peer| (peer.session, peer.intent, peer.claimed)).collect(),
+                // A chat nobody has written in yet works on nothing; one asleep or idle for long
+                // works on nothing either, whatever it claimed (`who` names them).
+                .into_iter().filter(|peer| peer.state != SessionState::Created && !peer.claims_stale).map(|peer| (peer.session, peer.intent, peer.claimed)).collect(),
             // The temporary folders are named by what they are for, not by where they are.
             writes: write_roots.iter().filter(|root| **root != tmp && **root != std::env::temp_dir()).map(|root| root.display().to_string()).collect(),
             refused: cfg.denied_commands.clone(),
@@ -1467,6 +1468,8 @@ struct PreparedCreate {
     /// Read once in the prepare phase, so both phases agree even if a plugin is switched
     /// meanwhile (D160).
     default_checkout: &'static str,
+    /// Its checkout is made after the answer, on a thread (`later`): `checkout` says where.
+    later: bool,
 }
 
 impl Drop for PreparedCreate {
@@ -1619,6 +1622,43 @@ fn own_branch(repo: &Path, name: &str) -> Result<String, BusError> {
     Err(BusError::conflict("session.branch", format!("every {first}-<n> branch is taken")))
 }
 
+/// Makes a session's own checkout at `path`, on `branch` from the project's base, and wires its
+/// hooks: what `session.create` does before it answers, and after with `later`
+/// (`crate::chat::checkout`). Fetches and checks out: never with the store held.
+pub(crate) fn make_checkout(engine: &Engine, project: &relay_bus::types::Project, name: &str, branch: &str, path: &Path) -> Result<(String, String), BusError> {
+    let repo = Path::new(&project.path);
+    let start = super::git::new_worktree_start(repo, branch, &project.base_branch, None)?;
+    let wt = worktree::create_at(repo, path, branch, &start)
+        .map_err(|e| BusError::conflict("worktree.create_failed", e.to_string()))?;
+    // Its `target/` arrives on a thread of its own: a copy of the project's prebuilt
+    // dependencies, which its first cargo command waits for (build_seed).
+    if let Some(engine) = engine.arc() {
+        crate::build_seed::seed_new_worktree(&engine, engine.instance, project.id, repo, Path::new(&wt.path));
+    }
+    let _writes = crate::hooks::writes();
+    crate::hooks::install_git(repo, Path::new(&wt.path), name, engine.instance, &crate::hooks::relay_bin()).bus()?;
+    Ok((wt.path, wt.branch))
+}
+
+/// A chat's checkout that was left to be made (`session.create` with `later`) and is not there:
+/// its maker failed, or the engine stopped first. Made now, before its agent starts in it.
+pub(crate) fn checkout_missing(ctx: &crate::engine::Unlocked, session: &str) -> Result<(), BusError> {
+    let (s, project) = ctx.read(|conn| {
+        let s = sessions::by_name(conn, session)?.session;
+        let project = crate::handlers::workspace::get_project(conn, s.project_id)?;
+        Ok((s, project))
+    })?;
+    let path = Path::new(&s.worktree);
+    if s.spawned_at.is_some() || s.worktree.is_empty() || path.exists() || !path.starts_with(worktree::pool_dir(Path::new(&project.path))) {
+        return Ok(());
+    }
+    let (made, _) = make_checkout(ctx.engine(), &project, &s.name, &s.branch, path)?;
+    if made != s.worktree {
+        return Err(BusError::conflict("session.worktree", format!("the checkout of {} was made at {made}, not where its session says", s.name)));
+    }
+    Ok(())
+}
+
 pub fn register(e: &mut Engine) {
     e.register_staged::<Create, _>(|ctx, p| {
         if p.provider == Provider::Shell && ctx.thread().is_some() {
@@ -1634,7 +1674,7 @@ pub fn register(e: &mut Engine) {
                     || !reservations.insert(name.clone()) { continue; }
                 return Ok(PreparedCreate {
                     engine: Arc::downgrade(&ctx.engine().arc().ok_or_else(|| BusError::internal("engine unavailable"))?),
-                    name, project, checkout: None, hooked: false, default_checkout,
+                    name, project, checkout: None, hooked: false, default_checkout, later: false,
                 });
             }
             Err(BusError::conflict("session.names_busy", "Could not reserve a free session name"))
@@ -1658,6 +1698,18 @@ pub fn register(e: &mut Engine) {
         // Chats with no folder share Relay's own: a worktree of it would hold nothing.
         let home = ctx.read(|conn| Ok(super::workspace::is_home(ctx.engine(), conn, prepared.project.id)))?;
         let requested = if home { "primary" } else { requested };
+        // Left to a thread: a chat of Claude's on a checkout of its own. A model on this PC
+        // loads first, and a pair shares its partner's checkout.
+        prepared.later = p.later == Some(true) && requested == "new" && p.provider == Provider::Claude && p.pair_with.is_none()
+            && p.model.as_deref().and_then(crate::local_models::find).is_none();
+        if prepared.later {
+            let branch = match p.branch.clone() {
+                Some(branch) => branch,
+                None => own_branch(&repo, &prepared.name)?,
+            };
+            prepared.checkout = Some((worktree::pooled_path(&repo, &prepared.name).display().to_string(), branch));
+            return Ok(prepared);
+        }
         let (worktree_path, branch) = match requested {
             "primary" => {
                 let all = worktree::list_with_dirty(&repo, false).bus()?;
@@ -1670,15 +1722,10 @@ pub fn register(e: &mut Engine) {
                     None => own_branch(&repo, &prepared.name)?,
                 };
                 let path = worktree::pooled_path(&repo, &prepared.name);
-                let start = super::git::new_worktree_start(&repo, &branch, &prepared.project.base_branch, None)?;
-                let wt = worktree::create_at(&repo, &path, &branch, &start)
-                    .map_err(|e| BusError::conflict("worktree.create_failed", e.to_string()))?;
-                // Its `target/` arrives on a thread of its own: a copy of the project's prebuilt
-                // dependencies, which its first cargo command waits for (build_seed).
-                if let Some(engine) = ctx.engine().arc() {
-                    crate::build_seed::seed_new_worktree(&engine, ctx.instance(), prepared.project.id, &repo, Path::new(&wt.path));
-                }
-                (wt.path, wt.branch)
+                let made = make_checkout(ctx.engine(), &prepared.project, &prepared.name, &branch, &path)?;
+                prepared.checkout = Some(made);
+                prepared.hooked = true;
+                return Ok(prepared);
             }
             other => {
                 let path = Path::new(other);
@@ -1702,6 +1749,24 @@ pub fn register(e: &mut Engine) {
     }, |ctx: &mut Ctx, p, mut prepared| {
         let checkout = prepared.checkout.clone();
         let created = finish_create(ctx, &p, &mut prepared);
+        if let (Ok(session), true) = (&created, prepared.later) {
+            // Before the answer: the chat's first message must find its checkout being made.
+            let (id, name, branch, path, project) = (session.id, session.name.clone(), session.branch.clone(), session.worktree.clone(), prepared.project.clone());
+            ctx.after_commit(move |engine| {
+                crate::chat::checkout::begin(&engine, id, &branch);
+                let maker = engine.clone();
+                let made = std::thread::Builder::new().name(format!("chat-{id}-checkout")).spawn(move || {
+                    let made = make_checkout(&maker, &project, &name, &branch, Path::new(&path)).and_then(|(made, _)| if made == path { Ok(()) } else {
+                        Err(BusError::conflict("session.worktree", format!("the checkout was made at {made}, not where its session says")))
+                    });
+                    maker.emit_system("worktree.changed", json!({"project_id": project.id}));
+                    crate::chat::checkout::made(&maker, id, made.map_err(|e| e.message));
+                });
+                if let Err(e) = made {
+                    crate::chat::checkout::made(&engine, id, Err(format!("Could not start making its checkout: {e}")));
+                }
+            });
+        }
         if created.is_err() && prepared.hooked {
             // A create refused after its hook went in leaves the checkout's hook path as it found
             // it: wired to a session still on that checkout (a PAIR partner, or anyone sharing the
@@ -2128,8 +2193,8 @@ pub fn register(e: &mut Engine) {
         let ping = if status == "completed" { Ping::Finished } else { Ping::Always };
         let fresh_notification = record_agent_notification(ctx, s, ping, category, &headline, summary, &link)?;
         if fresh_notification {
-          if let Some(message) = crate::handlers::notes::send_system(
-            ctx.tx(), s.project_id, "*", &format!("{headline}: {summary}"), s.task_id, &ctx.now,
+          if let Some(message) = crate::handlers::notes::send_system_news(
+            ctx.tx(), s.project_id, &s.name, &format!("{headline}: {summary}"), s.task_id, &ctx.now,
           )? {
             ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
           }
@@ -2185,25 +2250,28 @@ pub fn register(e: &mut Engine) {
         let mut collisions = Vec::new();
         for path in &paths {
             let mut stmt = ctx.tx().prepare_cached(
-                "SELECT c.session, c.symbol, c.created_at, s.state FROM claims c JOIN sessions s ON s.id=c.session_id
+                &format!("SELECT c.session, c.symbol, c.created_at, s.state, {} AS stale FROM claims c JOIN sessions s ON s.id=c.session_id
                  WHERE c.project_id=?1 AND c.path=?2 AND c.session_id!=?3
-                   AND (c.symbol='' OR ?4='' OR c.symbol=?4) ORDER BY c.session",
+                   AND (c.symbol='' OR ?4='' OR c.symbol=?4) ORDER BY c.session", crate::awareness::claims_stale_sql(5)),
             ).bus()?;
-            let held = stmt.query_map(params![own.project_id, path, session_id, symbol], |row| {
-                Ok(Collision {
+            let held = stmt.query_map(params![own.project_id, path, session_id, symbol, ctx.now], |row| {
+                Ok((Collision {
                     path: path.clone(),
                     symbol: row.get("symbol")?,
                     session: row.get("session")?,
                     since: row.get("created_at")?,
                     state: sessions::parse_state(&row.get::<_, String>("state")?),
-                })
+                }, row.get::<_, bool>("stale")?))
             }).bus()?.collect::<rusqlite::Result<Vec<_>>>().bus()?;
             collisions.extend(held);
         }
-        // A session that is not running changes nothing until it is resumed, which may be never:
-        // its claim is kept and told, and whoever takes the file now is not made to wait for it.
-        let working: Vec<&Collision> = collisions.iter()
-            .filter(|c| matches!(c.state, SessionState::Created | SessionState::Spawning | SessionState::Running | SessionState::Idle | SessionState::Blocked)).collect();
+        // A session that is not running, or idle for long, changes nothing until it is resumed,
+        // which may be never: its claim is kept and told, and whoever takes the file now is not
+        // made to wait for it.
+        let (working, collisions): (Vec<Collision>, Vec<Collision>) = (
+            collisions.iter().filter(|(_, stale)| !stale).map(|(c, _)| c.clone()).collect(),
+            collisions.into_iter().map(|(c, _)| c).collect(),
+        );
         if let (true, Some(first)) = (p.exclusive.unwrap_or(false), working.first()) {
             return Err(BusError::conflict(
                 "session.claim_held",
@@ -2361,8 +2429,8 @@ pub fn register(e: &mut Engine) {
             let link = json!({"op":"session.get", "payload":{"session":s.name}}).to_string();
             if record_agent_notification(ctx, s, Ping::Always, "agent_blocked", &format!("{} needs attention", s.name), body, &link)? {
             ctx.emit("notify.new", json!({"category":"agent_blocked", "project_id":s.project_id, "session":s.name}));
-            if let Some(message) = crate::handlers::notes::send_system(
-                ctx.tx(), s.project_id, "*", &format!("{} is blocked: {}", s.name, body), s.task_id, &ctx.now,
+            if let Some(message) = crate::handlers::notes::send_system_news(
+                ctx.tx(), s.project_id, &s.name, &format!("{} is blocked: {}", s.name, body), s.task_id, &ctx.now,
             )? {
                 ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
             }
@@ -2568,6 +2636,11 @@ pub fn register(e: &mut Engine) {
         })?;
         let Hooks { teardown, survivor } = teardown;
         let s = &row.session;
+        // A thread is making its checkout: closed now, it would make one nobody removes.
+        if crate::chat::checkout::making(ctx.engine(), s.id) {
+            return Err(BusError::conflict("session.checkout_making", format!("the checkout of {} is still being made", s.name))
+                .with_hint("close it in a moment, once its checkout is there"));
+        }
         let wt = Path::new(&s.worktree);
         // Before anything is stopped or undone: a refused close leaves the agent running.
         let checked = remove && wt.starts_with(worktree::pool_dir(&repo)) && !p.discard_changes.unwrap_or(false);
