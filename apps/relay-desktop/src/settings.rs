@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::chat::key;
 use crate::icons::icon;
 use crate::link::{Link, Refused};
+use crate::rules::{switch_bar, switch_tab};
 use crate::shell::{EFFORTS, MODELS};
 use crate::theme::*;
 
@@ -30,6 +31,15 @@ enum Menu {
     Idle,
 }
 
+/// The pages of Settings, one at a time behind a switch.
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Look,
+    Told,
+    New,
+    Answers,
+}
+
 /// Minutes an unused model keeps the graphics card, as offered; 0 never gives it back.
 const IDLE: [u64; 6] = [2, 5, 15, 30, 60, 0];
 
@@ -44,6 +54,7 @@ pub struct Settings {
     /// Claude Code as `provider.list` knows it.
     claude: Value,
     menu: Option<Menu>,
+    section: Section,
     error: Option<String>,
     reading: bool,
     stale: bool,
@@ -85,7 +96,7 @@ fn row(title: impl Into<SharedString>, note: Option<String>, control: impl IntoE
 
 impl Settings {
     pub fn new(link: Arc<Link>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, models: Value::Null, claude: Value::Null, menu: None, error: None, reading: false, stale: false };
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, reading: false, stale: false };
         settings.read(window, cx);
         settings
     }
@@ -211,14 +222,12 @@ impl Settings {
                 .on_click(cx.listener(move |settings, _, window, cx| settings.set("v5.look.text", json!(SIZES[at]), window, cx))));
         }
         div().w_full().flex().flex_col()
-            .child(label("Look"))
             .child(row("Accent", Some("Marks what needs you, and nothing else.".into()), swatches))
             .child(row("Text size", Some("Chats, files and the terminal.".into()), sizes))
     }
 
     fn tell(&self, cx: &mut Context<Self>) -> Div {
         div().w_full().flex().flex_col()
-            .child(label("Tell me when"))
             .child(row("A chat needs me", Some("A permission, a question or a choice.".into()), self.switch("needs", "v5.tell.needs", self.on("needs"), cx)))
             .child(row("A chat is done", Some("Its turn is over. Nothing is said while this window is in front.".into()), self.switch("done", "v5.tell.done", self.on("done"), cx)))
             .child(row("While I play", Some("Hold everything until the game closes, then say it once.".into()), self.switch("hold", "v5.tell.hold", self.on("hold"), cx)))
@@ -247,7 +256,6 @@ impl Settings {
         let threads = steps.map(|threads| self.choice(("threads", threads), said(threads), threads == self.threads, "performance.gaming.threads", json!(threads), cx)).collect();
 
         div().w_full().flex().flex_col()
-            .child(label("New chats"))
             .child(row("Model", None, self.chooser("model", Menu::Model, chosen, models, cx)))
             .child(row("Where code work happens", Some("A worktree keeps each chat's changes apart.".into()), self.chooser("place", Menu::Place, place_name.to_string(), places, cx)))
             .child(row("Agents use while I play", Some(format!("Of {all} processor threads.")), self.chooser("threads", Menu::Threads, said(self.threads), threads, cx)))
@@ -345,19 +353,43 @@ impl Settings {
     }
 }
 
+impl Settings {
+    /// Claude Code and the models of this PC are there to set only when the engine says so.
+    fn has_answers(&self) -> bool {
+        self.claude.is_object() || self.models["models"].is_array()
+    }
+}
+
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.stale {
             self.read(window, cx);
         }
-        div().id("settings").size_full().overflow_y_scrollbar().p(px(36.)).flex().flex_col()
-            .child(div().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Settings"))
-            .children(self.error.clone().map(|error| div().pt(px(12.)).text_size(px(12.5)).text_color(rgb(HELD)).child(SharedString::from(error))))
-            .child(div().w_full().max_w(px(680.)).flex().flex_col()
-                .child(self.look(cx))
-                .child(self.tell(cx))
-                .child(self.new_chats(cx))
-                .child(self.answers(cx)))
+        let answers = self.has_answers();
+        let section = if self.section == Section::Answers && !answers { Section::Look } else { self.section };
+        let mut bar = switch_bar();
+        for (at, (which, name)) in [(Section::Look, "Look"), (Section::Told, "Being told"), (Section::New, "New chats"), (Section::Answers, "Models")].into_iter().enumerate() {
+            if which == Section::Answers && !answers {
+                continue;
+            }
+            bar = bar.child(switch_tab(("section", at), name, which == section).on_click(cx.listener(move |settings, _, _, cx| {
+                (settings.section, settings.menu) = (which, None);
+                cx.notify();
+            })));
+        }
+        let head = div().w_full().flex().items_center().gap(px(12.))
+            .child(div().flex_1().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Settings"))
+            .child(bar);
+        let body = match section {
+            Section::Look => self.look(cx),
+            Section::Told => self.tell(cx),
+            Section::New => self.new_chats(cx),
+            Section::Answers => self.answers(cx),
+        };
+        div().id("settings").size_full().overflow_y_scrollbar().p(px(36.)).flex().flex_col().gap(px(24.))
+            .child(head)
+            .children(self.error.clone().map(|error| div().w_full().text_size(px(12.5)).text_color(rgb(HELD)).child(SharedString::from(error))))
+            .child(body)
     }
 }
 
