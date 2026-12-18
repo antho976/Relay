@@ -12,4 +12,4 @@ This project is an Unreal Engine game. Work as an Unreal developer, through the 
 10. **You can't watch, hear or feel.** Measure, look at full-size frames, and give the person one short thing to play or two versions side by side. Say what was seen working, what only compiles, and what nobody tried.
 11. **A model goes in both places.** When a mesh or its clips are made or changed, finish with `ue_model {asset}`: it puts it, as it looks and moves in the game, on Relay's Design tab. Put the `link` it answers on a line of its own in your reply. A prop drawn in Design goes into the game with `ue_model {design, into}`, and again after each change to it.
 12. **Engine bug?** After two tries at something that fails in an empty level or only inside engine code, stop and report steps, version, log and call stack.
-13. **Report through Relay**: `task.link_commit` and `session.done` when you have a task, `session.intent` while you work. Commit working states before large rewrites.
+13. **Keep Relay told** what you are doing and what is done, the way Relay's own instructions to you ask. Commit working states before large rewrites.

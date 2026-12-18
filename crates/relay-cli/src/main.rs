@@ -29,6 +29,8 @@ mod cloud;
 mod write_targets;
 mod submit;
 mod turn;
+#[cfg(test)]
+mod named;
 
 #[derive(Parser)]
 #[command(name = "relay", version, about = "RELAY v4 command bus CLI", long_about = None)]

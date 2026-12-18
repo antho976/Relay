@@ -570,20 +570,7 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
     };
     let result = match method {
         Some("initialize") => {
-            // A small model's thread is told what the tools are for, not how the bus works.
-            let style = Style::from_env();
-            let instructions = if style.chat {
-                "Relay, for this chat: your plan, the person, the others working here. Everything else Relay does is `$RELAY_BIN` in a shell."
-            } else if style.lean && style.assistant {
-                "Relay itself: workspaces, projects, sessions, the board, notes and mail. What a session may not do is asked for with thread.ask."
-            } else if style.assistant {
-                // Not a session's: the assistant has no bootstrap, peers or role, only these tools.
-                "Relay itself, as the person: workspaces, projects, sessions, the board, notes, mail, skills and plugins. Tool names are bus op names; typed refusals are returned as tool errors. `bus.schema {op}` returns one op's payload and result schema. What the assistant may not do itself it asks for with thread.ask."
-            } else if style.lean {
-                "The person's own data: Tally, their budget (money.*), and Avex, their gym log (gym.*)."
-            } else {
-                "Relay's typed command bus. Tool names are bus op names; typed refusals are returned as tool errors. The tool list is filtered to what this session may actually call, all three gating layers applied — if an op is missing, your role cannot call it. Result shapes are not inlined here: `bus.schema {op}` returns one op's full payload and result schema. `session.bootstrap` returns your peers, your callable ops and your guardrails."
-            };
+            let instructions = server_instructions(&Style::from_env());
             Ok(json!({
                 "protocolVersion": protocol(&message),
                 // The tools follow the project's plugins as they are switched (`watch_tools`).
@@ -646,6 +633,32 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
         Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
         Err(error) => rpc_error(id, -32603, "Relay MCP transport error", Some(json!({"message":format!("{error:#}")}))),
     })
+}
+
+/// What this server tells the model it serves about itself, by its style. A small model's thread
+/// is told what the tools are for, not how the bus works.
+fn server_instructions(style: &Style) -> &'static str {
+    if style.chat {
+        "Relay, for this chat: your plan, the person, the others working here. Everything else Relay does is `$RELAY_BIN` in a shell."
+    } else if style.lean && style.assistant {
+        "Relay itself: workspaces, projects, sessions, the board, notes and mail. What a session may not do is asked for with thread.ask."
+    } else if style.assistant {
+        // Not a session's: the assistant has no bootstrap, peers or role, only these tools.
+        "Relay itself, as the person: workspaces, projects, sessions, the board, notes, mail, skills and plugins. Tool names are bus op names; typed refusals are returned as tool errors. `bus.schema {op}` returns one op's payload and result schema. What the assistant may not do itself it asks for with thread.ask."
+    } else if style.lean {
+        "The person's own data: Tally, their budget (money.*), and Avex, their gym log (gym.*)."
+    } else {
+        "Relay's typed command bus. Tool names are bus op names; typed refusals are returned as tool errors. The tool list is filtered to what this session may actually call, all three gating layers applied — if an op is missing, your role cannot call it. Result shapes are not inlined here: `bus.schema {op}` returns one op's full payload and result schema. `session.bootstrap` returns your peers, your callable ops and your guardrails."
+    }
+}
+
+/// Every introduction this server gives, by its style, for the test that reads what agents are
+/// told (`named.rs`).
+#[cfg(test)]
+pub(crate) fn every_introduction() -> Vec<(String, &'static str)> {
+    [(true, false, false), (false, true, true), (false, false, true), (false, true, false), (false, false, false)].into_iter()
+        .map(|(chat, lean, assistant)| (format!("chat {chat}, lean {lean}, assistant {assistant}"), server_instructions(&Style { chat, lean, assistant, ..Default::default() })))
+        .collect()
 }
 
 async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result<Value> {

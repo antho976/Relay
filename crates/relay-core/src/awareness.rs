@@ -469,7 +469,7 @@ pub fn brief(
     // No comms section: the compact half always travels behind the role instructions
     // (`providers::role_instructions`), which say how to reach peers already.
     let compact = format!(
-        "# Relay session brief\n\n## Current state\n{}\n\n## Live peers\n{}\n\n## Adjacent tasks\n{}\n\n## Assignment\nRun `session.bootstrap` for your launch assignment and current task.\n\n## Enabled skills\n{}\n\n## Enabled plugins\n{}",
+        "# Relay session brief\n\n## Current state\n{}\n\n## Live peers\n{}\n\n## Adjacent tasks\n{}\n\n## Assignment\n`$RELAY_BIN q session.bootstrap` answers your launch assignment and current task (a chat's is what the person wrote).\n\n## Enabled skills\n{}\n\n## Enabled plugins\n{}",
         state_public, parts.peers, parts.adjacent, skills_summary, parts.plugins,
     );
     let text = format!(
