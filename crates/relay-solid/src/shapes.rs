@@ -67,7 +67,9 @@ pub fn reach(solid: &Solid) -> f32 {
 
 /// A solid (no group) as triangles; `around` is how many sides a full turn is cut into.
 pub fn solid(solid: &Solid, around: usize) -> Geometry {
-    let [w, h, d] = solid.size.unwrap_or([1.; 3]).map(|n| n as f32);
+    // No side under a millionth, as a model is checked now: one stored before, a side of 1e-40 was
+    // 0 in 32 bits, and its depth over its width no number.
+    let [w, h, d] = solid.size.unwrap_or([1.; 3]).map(|n| (n as f32).max(1e-6));
     let smooth = solid.smooth == Some(true);
     let points = || solid.points.iter().flatten();
     let pairs = || points().filter_map(|p| Some([*p.first()? as f32, *p.get(1)? as f32])).collect::<Vec<[f32; 2]>>();

@@ -387,8 +387,11 @@ impl Design {
             if let Some(layer) = payload["touched"].as_array().and_then(|touched| touched.iter().find_map(Value::as_str)) {
                 self.drew = Some(layer.to_string());
             }
-            // Read when the tab is next drawn, one read at a time.
-            self.goes = Some(id).filter(|id| self.shown.as_ref().is_none_or(|shown| shown.id != *id));
+            // Read when the tab is next drawn, one read at a time; the design on the canvas is
+            // read again as it is, and a design asked for meanwhile is still gone to.
+            if self.shown.as_ref().is_none_or(|shown| shown.id != id) {
+                self.goes = Some(id);
+            }
         }
         cx.notify();
     }
@@ -635,25 +638,33 @@ impl Design {
         cx.notify();
     }
 
-    /// The layers under a point of the window, outermost first.
+    /// The page as the canvas draws it: the drawing under way, once it is placed, else the page.
+    fn drawn(&self) -> Option<(Rc<Scene>, Rc<Placed>)> {
+        let shown = self.shown.as_ref()?;
+        match &self.draft {
+            Some(Drafted { scene, placed: Some(placed), .. }) => Some((scene.clone(), placed.clone())),
+            _ => Some((shown.scene.clone(), shown.placed.clone()?)),
+        }
+    }
+
+    /// The layers under a point of the window, outermost first, as they are drawn.
     fn under(&self, at: Point<Pixels>) -> Option<Vec<String>> {
-        let (spot, shown) = (self.spot.get()?, self.shown.as_ref()?);
+        let (spot, shown, (scene, placed)) = (self.spot.get()?, self.shown.as_ref()?, self.drawn()?);
         let camera = self.camera.get();
         let (x, y) = camera.to_page(f64::from(f32::from(at.x - spot.origin.x)), f64::from(f32::from(at.y - spot.origin.y)));
-        Some(hit::chain(&shown.scene, shown.placed.as_ref()?, &shown.page, x, y, 4. / camera.zoom))
+        Some(hit::chain(&scene, &placed, &shown.page, x, y, 4. / camera.zoom))
     }
 
     /// A click at `at`: the deepest layer under it, or with that one picked already, the one
     /// that holds it.
     fn pick(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(under) = self.under(at) else { return };
+        let (Some(under), Some((scene, placed))) = (self.under(at), self.drawn()) else { return };
         let (Some(spot), Some(shown)) = (self.spot.get(), self.shown.as_mut()) else { return };
-        let Some(placed) = &shown.placed else { return };
         let camera = self.camera.get();
         let (x, y) = camera.to_page(f64::from(f32::from(at.x - spot.origin.x)), f64::from(f32::from(at.y - spot.origin.y)));
         // A click on an artboard's name shows that artboard.
-        let named = shown.scene.children(&shown.page).iter().find(|id| {
-            shown.scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame) && named(&shown.scene, placed, &shown.page, id, camera.zoom).is_some_and(|name| name.contains(x, y))
+        let named = scene.children(&shown.page).iter().find(|id| {
+            scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame) && named(&scene, &placed, &shown.page, id, camera.zoom).is_some_and(|name| name.contains(x, y))
         });
         if let Some(board) = named {
             self.fit.set(Some(Fit::Node(board.clone())));
@@ -663,7 +674,7 @@ impl Design {
         }
         // A click on a model that is picked already picks the part under it.
         let had = self.part.take();
-        if let Some(id) = under.last().filter(|id| shown.selected.as_ref() == Some(*id)) && let Some(model) = shown.scene.node(id).and_then(|node| node.model.as_deref()) && let Some(r) = placed.rect(id) {
+        if let Some(id) = under.last().filter(|id| shown.selected.as_ref() == Some(*id)) && let Some(model) = scene.node(id).and_then(|node| node.model.as_deref()) && let Some(r) = placed.rect(id) {
             let size = [r.w * camera.zoom, r.h * camera.zoom].map(|side| side as f32);
             self.part = self.solids.borrow().part(id, model, size, [((x - r.x) / r.w) as f32, ((y - r.y) / r.h) as f32]).filter(|part| had.as_ref() != Some(part));
             if self.part.is_some() {

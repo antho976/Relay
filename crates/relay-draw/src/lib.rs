@@ -4,8 +4,8 @@
 //! or under a headless engine could not look at what it drew. This draws the same answer from
 //! the code every canvas shares (`relay_client::design`: the scene, the layout, the boxes and
 //! the issues), with words measured by [`fonts::Fonts`] and the picture rasterized by
-//! [`paint`]. Nothing is kept between two renders: fonts are read when one starts and let go
-//! when it ends.
+//! [`paint`]. The fonts, pictures and models a render read are kept for the next one until
+//! [`let_go`] ([`keep`]), so a design drawn twice reads its files once.
 //!
 //! Short of v4's renderer: a picture of some nodes shows the page's area they cover with
 //! whatever else stands there, where v4 draws them alone on the nearest ground, and a picture
@@ -13,7 +13,10 @@
 //! leaves out is at the head of `paint.rs`.
 
 pub mod fonts;
+mod keep;
 pub mod paint;
+
+pub use keep::{holds, let_go};
 
 use base64::Engine as _;
 use relay_bus::design::{Node, NodeKind, Styles, TextAlign};
@@ -74,7 +77,7 @@ pub fn render(got: GetOut, req: &RenderRequest, read_ms: f64) -> Result<RenderDr
     let mut times = Vec::new();
     if let Some(clocks) = &moving {
         let roots = if ids.is_empty() { vec![page.to_string()] } else { ids.clone() };
-        let span = clocks.span_of(&scene, &roots).0.max(clips(&scene, &roots, Path::new(&assets)));
+        let span = clocks.span_of(&scene, &roots).0.max(clips(&scene, &roots, Path::new(&assets), 0));
         match (req.at_ms, req.frames) {
             (Some(at), _) => {
                 times.push(at);
@@ -168,16 +171,19 @@ pub fn render(got: GetOut, req: &RenderRequest, read_ms: f64) -> Result<RenderDr
     Ok(shaped(boxes::render_rect(&area), scale, png_b64, warnings, timings))
 }
 
-/// How long, ms, the longest clip is that a model in `roots` is seen in; 0 when none is.
-fn clips(scene: &Scene, roots: &[String], assets: &Path) -> f64 {
+/// How long, ms, the longest clip is that a model in `roots` is seen in; 0 when none is. As
+/// deep as layout places (`depth` levels in already), and each model read as painting reads it.
+fn clips(scene: &Scene, roots: &[String], assets: &Path, depth: usize) -> f64 {
     let own = |model: &relay_bus::design::model::Model| {
-        let (clip, src) = (model.clip.as_ref()?, model.src.as_ref()?);
-        let file = relay_solid::read(&std::fs::read(assets.join(src)).ok()?, &|_| None).ok()?;
-        relay_solid::Mesh::new(&Default::default(), Some(file)).clips().iter().find(|has| has.name == *clip).map(|has| f64::from(has.length) * 1e3)
+        let (clip, _) = (model.clip.as_ref()?, model.src.as_ref()?);
+        keep::model(assets, model).0.clips().iter().find(|has| has.name == *clip).map(|has| f64::from(has.length) * 1e3)
     };
+    if depth > layout::WALK {
+        return 0.;
+    }
     roots.iter().map(|id| {
         let here = scene.node(id).and_then(|node| node.model.as_deref()).and_then(own).unwrap_or(0.);
-        here.max(clips(scene, scene.children(id), assets))
+        here.max(clips(scene, scene.children(id), assets, depth + 1))
     }).fold(0., f64::max)
 }
 

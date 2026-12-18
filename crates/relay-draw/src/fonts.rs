@@ -4,7 +4,9 @@
 //! machine's own fonts are read only when the design names a family that is none of those, or
 //! has words in a script they do not hold (they are Latin alone), since that costs time and
 //! memory; and they are read once, the first time. A family that is still not found is drawn in Geist and said in
-//! [`Fonts::missing`]. Words are shaped by cosmic-text the way the v5 window's toolkit does on
+//! [`Fonts::missing`]; one named in another case than its faces have it is that family. The
+//! faces read, the outlines they gave and the words measured are a [`Kit`], kept from one render
+//! for the next ([`crate::keep`]). Words are shaped by cosmic-text the way the v5 window's toolkit does on
 //! Linux, and measured by the same rules as `apps/relay-desktop/src/canvas.rs`: a line is
 //! `line_height` (1.3 by default) times the size, the default face is Geist 400 at 16 px.
 
@@ -15,9 +17,9 @@ use relay_bus::design::Node;
 use relay_client::design::layout::Measure;
 use relay_client::design::{text, Scene};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// The families every render has, whatever the machine holds.
 pub const FAMILIES: [&str; 3] = ["Geist", "Geist Mono", "Sora"];
@@ -48,12 +50,54 @@ pub(crate) struct Shaped {
     pub colors: Vec<Option<String>>,
 }
 
+/// Most words measured a kit keeps between renders, and most glyphs' outlines.
+const SIZES: usize = 4096;
+const OUTLINES: usize = 8192;
+
+/// Faces read and what they shaped: the fonts one render had, kept for the next.
+pub(crate) struct Kit {
+    system: FontSystem,
+    cache: SwashCache,
+    /// What [`Fonts::measure`] found, by what it measured.
+    sizes: HashMap<u64, (f64, f64)>,
+    /// Every family found: its name in lower case, and as its faces have it.
+    known: Arc<HashMap<String, String>>,
+}
+
+impl Kit {
+    /// The built-in faces, and the machine's with them when `machine`.
+    fn new(machine: bool) -> Kit {
+        let mut db = if machine { self::machine().clone() } else { fontdb::Database::new() };
+        for face in FACES {
+            db.load_font_data(face.to_vec());
+        }
+        let mut known = HashMap::new();
+        for (name, _) in db.faces().flat_map(|face| face.families.iter()) {
+            known.entry(name.to_lowercase()).or_insert_with(|| name.clone());
+        }
+        let system = FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, PlatformFallback);
+        Kit { system, cache: SwashCache::new(), sizes: HashMap::new(), known: Arc::new(known) }
+    }
+
+    /// Down to what a kit keeps between renders: the faces it read, and its sizes and outlines
+    /// unless there are more of them than that.
+    pub(crate) fn trim(&mut self) {
+        if self.sizes.len() > SIZES {
+            self.sizes = HashMap::new();
+        }
+        if self.cache.outline_command_cache.len() > OUTLINES {
+            self.cache.outline_command_cache = Default::default();
+        }
+        self.cache.image_cache = Default::default();
+    }
+}
+
 pub struct Fonts {
-    system: RefCell<FontSystem>,
-    cache: RefCell<SwashCache>,
-    sizes: RefCell<HashMap<u64, (f64, f64)>>,
-    /// Every family found, lower case.
-    known: HashSet<String>,
+    /// Taken from those kept, or made, and given back when this is dropped.
+    kit: RefCell<Option<Kit>>,
+    known: Arc<HashMap<String, String>>,
+    /// Whether the kit has the machine's faces.
+    machine: bool,
     missing: Vec<String>,
 }
 
@@ -92,14 +136,11 @@ impl Fonts {
             }
             script = script || !n.text.as_deref().unwrap_or("").chars().all(built_in);
         }
-        let mut db = if wanted.is_empty() && !script { fontdb::Database::new() } else { machine().clone() };
-        for face in FACES {
-            db.load_font_data(face.to_vec());
-        }
-        let known: HashSet<String> = db.faces().flat_map(|face| face.families.iter().map(|(name, _)| name.to_lowercase())).collect();
-        let missing = wanted.into_iter().filter(|w| !known.contains(&w.to_lowercase())).collect();
-        let system = FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, PlatformFallback);
-        Fonts { system: RefCell::new(system), cache: RefCell::new(SwashCache::new()), sizes: RefCell::new(HashMap::new()), known, missing }
+        let machine = !wanted.is_empty() || script;
+        let kit = crate::keep::kit(machine).unwrap_or_else(|| Kit::new(machine));
+        let known = kit.known.clone();
+        let missing = wanted.into_iter().filter(|w| !known.contains_key(&w.to_lowercase())).collect();
+        Fonts { kit: RefCell::new(Some(kit)), known, machine, missing }
     }
 
     /// The families `scene` names that are not on this machine.
@@ -107,18 +148,15 @@ impl Fonts {
         self.missing.clone()
     }
 
-    /// The family words are drawn in: the one named when it is here, else Geist.
-    fn family<'a>(&self, name: Option<&'a str>) -> &'a str {
-        match name {
-            Some(name) if self.known.contains(&name.to_lowercase()) => name,
-            _ => "Geist",
-        }
+    /// The family words are drawn in: the one named when it is here, as its faces name it
+    /// (they are matched in that case alone), else Geist.
+    fn family(&self, name: Option<&str>) -> &str {
+        name.and_then(|name| self.known.get(&name.to_lowercase())).map_or("Geist", String::as_str)
     }
-
 
     /// How a stretch of words looks, `meta` saying whose colour it takes.
     #[allow(clippy::too_many_arguments)]
-    fn attrs<'a>(&self, size: f64, line: f64, family: Option<&'a str>, weight: Option<u16>, italic: Option<bool>, own: Option<f64>, spacing: Option<f64>, underline: Option<bool>, strike: Option<bool>, meta: usize) -> Attrs<'a> {
+    fn attrs<'a>(&'a self, size: f64, line: f64, family: Option<&str>, weight: Option<u16>, italic: Option<bool>, own: Option<f64>, spacing: Option<f64>, underline: Option<bool>, strike: Option<bool>, meta: usize) -> Attrs<'a> {
         let own = own.filter(|s| s.is_finite() && *s > 0.).unwrap_or(size);
         let mut a = Attrs::new()
             .family(Family::Name(self.family(family)))
@@ -174,9 +212,9 @@ impl Fonts {
         if at < words.len() {
             spans.push((&words[at..], plain.clone()));
         }
-        let mut system = self.system.try_borrow_mut().ok()?;
-        let mut cache = self.cache.try_borrow_mut().ok()?;
-        let mut buffer = Buffer::new(&mut system, Metrics::new(size as f32, line as f32));
+        let mut kit = self.kit.try_borrow_mut().ok()?;
+        let Kit { system, cache, .. } = kit.as_mut()?;
+        let mut buffer = Buffer::new(system, Metrics::new(size as f32, line as f32));
         buffer.set_wrap(if wrap.is_some() { Wrap::WordOrGlyph } else { Wrap::None });
         buffer.set_size(wrap.filter(|w| w.is_finite()).map(|w| w.max(1.) as f32), None);
         // What is cut after its last line allowed ends in "…", as every canvas shows it.
@@ -184,14 +222,14 @@ impl Fonts {
             buffer.set_ellipsize(cosmic_text::Ellipsize::End(cosmic_text::EllipsizeHeightLimit::Lines(usize::from(most).max(1))));
         }
         buffer.set_rich_text(spans, &plain, Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut system, false);
+        buffer.shape_until_scroll(system, false);
         let most = n.max_lines.map_or(usize::MAX, |m| usize::from(m).max(1));
         let mut lines = Vec::new();
         for run in buffer.layout_runs().take(most) {
             let mut builders: Vec<(usize, tiny_skia::PathBuilder)> = Vec::new();
             for glyph in run.glyphs {
                 let key = CacheKey::new(glyph.font_id, glyph.glyph_id, glyph.font_size, (0., 0.), glyph.font_weight, glyph.cache_key_flags).0;
-                let Some(commands) = cache.get_outline_commands(&mut system, key) else { continue };
+                let Some(commands) = cache.get_outline_commands(system, key) else { continue };
                 let (gx, gy) = (glyph.x + glyph.font_size * glyph.x_offset, run.line_y + glyph.y - glyph.font_size * glyph.y_offset);
                 let at = match builders.iter().position(|(m, _)| *m == glyph.metadata) {
                     Some(i) => i,
@@ -240,8 +278,8 @@ impl Measure for Fonts {
         (n.text.as_deref(), n.font.as_deref(), n.font_size.map(f64::to_bits), n.font_weight, n.italic, n.line_height.map(f64::to_bits), n.max_lines, wrap.map(f64::to_bits)).hash(&mut hasher);
         (n.letter_spacing.map(f64::to_bits), format!("{:?}{:?}", n.text_case, n.runs)).hash(&mut hasher);
         let key = hasher.finish();
-        if let Some(size) = self.sizes.borrow().get(&key) {
-            return *size;
+        if let Some(size) = self.kit.borrow().as_ref().and_then(|kit| kit.sizes.get(&key).copied()) {
+            return size;
         }
         let line = n.line_height.unwrap_or(1.3) * n.font_size.unwrap_or(16.);
         let size = match self.shape(n, wrap) {
@@ -251,14 +289,42 @@ impl Measure for Fonts {
             }
             _ => (2., line),
         };
-        self.sizes.borrow_mut().insert(key, size);
+        if let Some(kit) = self.kit.borrow_mut().as_mut() {
+            kit.sizes.insert(key, size);
+        }
         size
+    }
+}
+
+impl Drop for Fonts {
+    /// The kit kept for the next render; not one a render that stopped half way may have left half changed.
+    fn drop(&mut self) {
+        if let Some(kit) = self.kit.get_mut().take().filter(|_| !std::thread::panicking()) {
+            crate::keep::kit_back(kit, self.machine);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::built_in;
+    use super::{built_in, Fonts};
+    use relay_bus::design::{Node, NodeKind};
+    use relay_client::design::layout::Measure;
+    use relay_client::design::Scene;
+
+    #[test]
+    fn a_family_named_in_another_case_is_that_family() {
+        let text = |font: &str| {
+            let mut n = Node::new(NodeKind::Text);
+            (n.id, n.text, n.font) = ("t".into(), Some("iiiiiiii".into()), Some(font.into()));
+            n
+        };
+        let fonts = Fonts::new(&Scene::new(vec![text("geist MONO")]));
+        assert!(fonts.missing().is_empty());
+        let (lower, named, plain) = (fonts.measure(&text("geist MONO"), None), fonts.measure(&text("Geist Mono"), None), fonts.measure(&text("Geist"), None));
+        assert_eq!(lower, named);
+        assert!(lower.0 > plain.0 * 1.5, "{lower:?} is drawn in Geist ({plain:?}), not Geist Mono");
+    }
 
     #[test]
     fn the_built_in_faces_are_latin_and_nothing_else_is_taken_for_them() {

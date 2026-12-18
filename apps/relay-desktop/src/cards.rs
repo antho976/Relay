@@ -61,6 +61,8 @@ pub struct Card {
     gone: bool,
     reading: bool,
     stale: bool,
+    /// How many times it gave its picture back: a read under way since then keeps none.
+    forgot: u64,
     /// When it was last drawn, counted over every card.
     pub seen: u64,
 }
@@ -130,12 +132,14 @@ fn called(link: &Link, design: i64) -> Option<String> {
     got["design"]["deleted_at"].is_null().then(|| got["design"]["title"].as_str().unwrap_or("Design").to_string())
 }
 
-/// Opens a file in the machine's own player or viewer, off the window's thread.
-pub fn open(file: PathBuf, cx: &gpui::App) {
-    cx.background_executor().spawn(async move {
+/// Opens a file in the machine's own player or viewer, off the window's thread. `xdg-open` can
+/// last as long as the player it started does, so it is waited for on a thread of its own, not
+/// one of the executor's, which would be one fewer for every request that long.
+pub fn open(file: PathBuf, _: &gpui::App) {
+    let _ = std::thread::Builder::new().name("open".into()).spawn(move || {
         use std::process::{Command, Stdio};
         let _ = Command::new("xdg-open").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    }).detach();
+    });
 }
 
 /// A video's rendered file and its frame, title and length.
@@ -160,7 +164,7 @@ impl Card {
             Place::Web(to) => (to.clone(), String::new()),
         };
         let title = if words.is_empty() { title } else { words.to_string() };
-        Card { link, to, words: words.to_string(), root: root.to_string(), title: title.into(), about: about.into(), figures, wide, look: Look::Nothing, file: None, gone: false, reading: false, stale: true, seen: 0 }
+        Card { link, to, words: words.to_string(), root: root.to_string(), title: title.into(), about: about.into(), figures, wide, look: Look::Nothing, file: None, gone: false, reading: false, stale: true, forgot: 0, seen: 0 }
     }
 
     /// Whether it shows a picture over its line: such cards stand two in a row.
@@ -183,6 +187,7 @@ impl Card {
             let _ = window.drop_image(old);
         }
         self.stale = true;
+        self.forgot += 1;
     }
 
     /// A design or a video changed: a card of it is read again when next drawn.
@@ -212,6 +217,7 @@ impl Card {
             return;
         }
         self.reading = true;
+        let forgot = self.forgot;
         cx.spawn_in(window, async move |this, cx| {
             let began = std::time::Instant::now();
             let got = cx.background_executor().spawn(async move {
@@ -249,6 +255,15 @@ impl Card {
                         still.map_or(Look::None(None), Look::Still)
                     }
                     Err((_, why)) => Look::None(Some(why.into())),
+                };
+                // Given back while it was read (the chat left the window, or held too many): it
+                // is read again when next drawn.
+                let look = match look {
+                    Look::Still(still) if card.forgot != forgot => {
+                        let _ = window.drop_image(still);
+                        Look::Nothing
+                    }
+                    look => look,
                 };
                 if let Look::Still(old) = std::mem::replace(&mut card.look, look) {
                     let _ = window.drop_image(old);

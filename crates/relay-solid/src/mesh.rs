@@ -206,6 +206,11 @@ impl Build {
         let from = self.at.len() as u32;
         let (faces, turned) = place.faces();
         self.at.extend(geometry.at.iter().map(|p| place.point(*p)));
+        // A piece placed past what 32 bits hold is left out: one corner of it there made the
+        // whole model's middle and reach no number, and nothing of it was drawn.
+        if self.at[from as usize..].iter().flatten().any(|n| !n.is_finite()) {
+            return self.at.truncate(from as usize);
+        }
         self.facing.extend(geometry.facing.iter().map(|n| pack(faces.point(*n))));
         self.made.color.resize(self.at.len(), color);
         self.made.corners.extend(geometry.corners.iter().map(|[a, b, c]| if turned { [from + a, from + c, from + b] } else { [from + a, from + b, from + c] }));
@@ -292,9 +297,15 @@ impl Mesh {
     /// It as `model` has it seen: at a time, in seconds, of the clip that names, which begins
     /// again at its end. As it is when the file has no such clip.
     pub fn seen(self, model: &Model, at: f32) -> Mesh {
-        let Some(clip) = model.clip.as_ref().and_then(|name| self.clips().iter().position(|clip| clip.name == *name)) else { return self };
+        self.pose(model, at).unwrap_or(self)
+    }
+
+    /// It as [`Mesh::seen`] has it when `model` names one of its clips, leaving this one as it
+    /// is (one kept for many pictures); `None` when it is seen as it is.
+    pub fn pose(&self, model: &Model, at: f32) -> Option<Mesh> {
+        let clip = model.clip.as_ref().and_then(|name| self.clips().iter().position(|clip| clip.name == *name))?;
         let long = self.clips()[clip].length;
-        self.posed(clip, if at > long && long > 0. { at % long } else { at })
+        Some(self.posed(clip, if at > long && long > 0. { at % long } else { at }))
     }
 
     /// It as it is at a time, in seconds, of one of its clips. Cheap beside reading it: all but
@@ -375,6 +386,15 @@ mod tests {
         let empty = (0..4).fold(json!([{"shape": "box", "size": [1, 1, 1]}]), |inside, _| json!([{"shape": "group", "around": 64, "mirror": "xz", "parts": inside}]));
         let many = mesh(json!([{"shape": "sphere", "size": [2, 2, 2]}, empty[0]]));
         assert_eq!(many.made.pieces.len(), 1);
+    }
+
+    #[test]
+    fn a_side_too_small_to_hold_leaves_the_model_drawn() {
+        // A sphere stored before sides under a millionth were refused, beside a box: 1e-30 was 0
+        // in 32 bits, its depth over its width no number, and so was the whole model's reach.
+        let tiny = mesh(json!([{"shape": "sphere", "size": [1e-30, 1, 1]}, {"shape": "box", "size": [1, 1, 1], "at": [3, 0, 0]}]));
+        assert!(tiny.reach.is_finite() && tiny.at.iter().flatten().all(|n| n.is_finite()), "{}", tiny.reach);
+        close(tiny.size(), [3.5, 1., 1.]);
     }
 
     #[test]

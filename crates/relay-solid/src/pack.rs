@@ -77,9 +77,12 @@ pub fn join(mesh: &[u8], clips: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String>
         Ok(Some(out.accessors.len() - 1))
     };
     let (mut materials, mut textures, mut images) = (Vec::new(), Vec::new(), Vec::new());
-    let mut sets = Vec::new();
+    let (mut sets, mut moves, mut webp) = (Vec::new(), false, false);
     for material in from.json["materials"].as_array().into_iter().flatten() {
         let look = &material["pbrMetallicRoughness"];
+        // Older exports say a surface's colour and picture under this name, as `read` takes them;
+        // they are written the way of today.
+        let gloss = &material["extensions"]["KHR_materials_pbrSpecularGlossiness"];
         let mut kept = Map::new();
         for field in ["name", "doubleSided", "alphaMode"] {
             if !material[field].is_null() {
@@ -87,16 +90,22 @@ pub fn join(mesh: &[u8], clips: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String>
             }
         }
         let mut plain = json!({"metallicFactor": 0});
-        if look["baseColorFactor"].is_array() {
-            plain["baseColorFactor"] = look["baseColorFactor"].clone();
+        if let Some(base) = [&look["baseColorFactor"], &gloss["diffuseFactor"]].into_iter().find(|base| base.is_array()) {
+            plain["baseColorFactor"] = base.clone();
         }
-        let picture = &look["baseColorTexture"];
-        let image = picture["index"].as_u64().and_then(|at| from.json["textures"][at as usize]["source"].as_u64()).map(|at| &from.json["images"][at as usize]);
-        if let Some((image, (bytes, _))) = image.and_then(|image| Some((image, from.view(image["bufferView"].as_u64())?))) {
+        let picture = if look["baseColorTexture"].is_object() { &look["baseColorTexture"] } else { &gloss["diffuseTexture"] };
+        // A WebP picture is the source of its extension's name, which a reader has to know.
+        let texture = picture["index"].as_u64().map(|at| &from.json["textures"][at as usize]);
+        let source = texture.and_then(|said| said["source"].as_u64().map(|at| (at, false)).or_else(|| Some((said["extensions"]["EXT_texture_webp"]["source"].as_u64()?, true))));
+        let image = source.map(|(at, webp)| (&from.json["images"][at as usize], webp));
+        if let Some(((image, own), (bytes, _))) = image.and_then(|image| Some((image, from.view(image.0["bufferView"].as_u64())?))) {
             images.push(json!({"mimeType": image["mimeType"], "bufferView": out.view(bytes, 0)}));
-            textures.push(json!({"source": images.len() - 1}));
+            let own = own || image["mimeType"] == "image/webp";
+            webp |= own;
+            textures.push(if own { json!({"extensions": {"EXT_texture_webp": {"source": images.len() - 1}}}) } else { json!({"source": images.len() - 1}) });
             let mut picture = picture.clone();
             picture["index"] = json!(textures.len() - 1);
+            moves |= picture["extensions"]["KHR_texture_transform"].is_object();
             plain["baseColorTexture"] = picture;
         }
         sets.push(picture["extensions"]["KHR_texture_transform"]["texCoord"].as_u64().or(picture["texCoord"].as_u64()).unwrap_or(0));
@@ -187,6 +196,13 @@ pub fn join(mesh: &[u8], clips: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String>
     }
     if json["scene"].is_null() {
         json["scene"] = json!(0);
+    }
+    let used: Vec<&str> = [("KHR_texture_transform", moves), ("EXT_texture_webp", webp)].into_iter().filter(|(_, used)| *used).map(|(name, _)| name).collect();
+    if !used.is_empty() {
+        json["extensionsUsed"] = json!(used);
+    }
+    if webp {
+        json["extensionsRequired"] = json!(["EXT_texture_webp"]);
     }
     Ok(out.file(json))
 }
@@ -287,6 +303,26 @@ mod tests {
         let (was, now) = (mesh(&square()), mesh(&joined));
         let shot = Shot { size: [80., 80.], part: [0, 0, 80, 80], sight: Sight::Front, lit: None, bgra: false };
         assert!(draw(&was, &shot).pixels == draw(&now, &shot).pixels);
+    }
+
+    #[test]
+    fn an_older_exports_colour_and_a_webp_picture_are_kept() {
+        let square = square();
+        let of = open(&square, &two).unwrap();
+        let mut json = of.json.clone();
+        json["materials"] = json!([{"extensions": {"KHR_materials_pbrSpecularGlossiness": {"diffuseFactor": [1, 0.5, 0.5, 1], "diffuseTexture": {"index": 0}}}}]);
+        json["textures"] = json!([{"extensions": {"EXT_texture_webp": {"source": 0}}}]);
+        json["images"][0]["mimeType"] = json!("image/webp");
+        let mut out = Out { bin: (0..4).flat_map(|at| of.view(Some(at)).unwrap().0.to_vec()).collect(), ..Out::default() };
+        (out.views, out.accessors) = (json["bufferViews"].as_array().unwrap().clone(), json["accessors"].as_array().unwrap().clone());
+        let older = out.file(json);
+        let joined = join(&older, &[]).unwrap();
+        let (was, now) = (mesh(&older), mesh(&joined));
+        assert_eq!((was.made.textures.len(), now.made.textures.len()), (1, 1), "its picture is read, and kept");
+        let shot = Shot { size: [80., 80.], part: [0, 0, 80, 80], sight: Sight::Front, lit: None, bgra: false };
+        assert!(draw(&was, &shot).pixels == draw(&now, &shot).pixels);
+        let said = open(&joined, &two).unwrap().json;
+        assert_eq!((&said["extensionsRequired"], &said["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"]), (&json!(["EXT_texture_webp"]), &json!([1, 0.5, 0.5, 1])));
     }
 
     #[test]

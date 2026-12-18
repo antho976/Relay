@@ -119,7 +119,8 @@ fn say(el: &El, out: &mut String) {
     out.push('>');
     for part in parts {
         match part {
-            Part::Text(words) => out.push_str(&words.replace('&', "&amp;").replace('<', "&lt;")),
+            // A line break is written `\n`, so a backslash of the words is written so it is not one.
+            Part::Text(words) => out.push_str(&words.replace('&', "&amp;").replace('<', "&lt;").replace('\\', "&#92;").replace('\n', "\\n")),
             Part::El(el) => say(el, out),
         }
     }
@@ -231,8 +232,9 @@ impl Fill<'_> {
     /// Each `{name}` in `text` as what stands for it, in one pass: what is put in is not read
     /// again, so a value that says `{name}` many times over stays as it is said. The bytes read
     /// or made, whichever is more, are counted; what would take them past [`MOST_BYTES`] is
-    /// left as it was, and the use refused.
-    fn words(&mut self, text: &mut String) {
+    /// left as it was, and the use refused. Put in words (`said`), a value's written `\n` breaks
+    /// the line, as it would written there.
+    fn words(&mut self, text: &mut String, said: bool) {
         let had = text.len();
         if !self.args.is_empty() && text.contains('{') {
             let mut out = String::with_capacity(had);
@@ -249,7 +251,10 @@ impl Fill<'_> {
                     self.spent.bytes = usize::MAX;
                     return;
                 }
-                out.push_str(value);
+                match said && value.contains("\\n") {
+                    true => out.push_str(&value.replace("\\n", "\n")),
+                    false => out.push_str(value),
+                }
                 rest = &rest[close + 1..];
             }
             out.push_str(rest);
@@ -265,7 +270,7 @@ impl Fill<'_> {
         self.spent.tags += 1;
         self.spent.bytes = self.spent.bytes.saturating_add(el.tag.len() + el.attrs.iter().map(|(key, _)| key.len()).sum::<usize>());
         for (_, value) in &mut el.attrs {
-            self.words(value);
+            self.words(value, false);
         }
         if !outermost && !run {
             self.made += 1;
@@ -282,7 +287,7 @@ impl Fill<'_> {
         for part in std::mem::take(&mut el.parts) {
             match part {
                 Part::Text(mut words) => {
-                    self.words(&mut words);
+                    self.words(&mut words, true);
                     parts.push(Part::Text(words));
                 }
                 Part::El(inside) if inside.tag == "slot" => parts.extend(self.slot.take().unwrap_or_default()),
@@ -356,6 +361,18 @@ mod tests {
         let again = placed("<nav-row label=Home/>", &[("nav-row", &kept)]).unwrap();
         assert_eq!(text(&again), r##"<row h=32 pad="0 10" gap=8 items=center r=8><icon icon=file size=16 stroke=#9A9A9A/><text size=13>Home <b>new</b></text></row>"##);
         assert!(again.named.is_empty());
+    }
+
+    #[test]
+    fn a_line_break_and_a_backslash_are_kept_through_a_part() {
+        // Kept, a part's words read back as written; a value's `\n` put in words breaks the line.
+        let out = placed("<part name=tip label=\"\"><col><text>C:&#92;new\\n{label}</text></col></part><tip label=\"A\\nB\"/>", &[]).unwrap();
+        let text = |els: &[El]| match &els[0].parts[0] { Part::El(el) => el.parts.clone(), _ => unreachable!() };
+        assert_eq!(text(&out.els), [Part::Text("C:\\new\nA\nB".into())]);
+        let kept = out.named[0].1.clone().unwrap();
+        assert!(kept.contains("C:&#92;new\\n{label}"), "{kept}");
+        let again = placed("<tip label=x/>", &[("tip", &kept)]).unwrap();
+        assert_eq!(text(&again.els), [Part::Text("C:\\new\nx".into())]);
     }
 
     #[test]

@@ -435,6 +435,11 @@ impl Glb<'_> {
         too_many(self.out.corners.len() + faces.len())?;
         let (turn, inside_out) = place.faces();
         let at: Vec<V3> = points.as_chunks::<3>().0.iter().map(|p| place.point(*p)).collect();
+        // Its nodes may move it past what 32 bits hold (a translation of 1e39): one such corner
+        // made the whole model's middle and reach no number, and nothing of it was drawn.
+        if at.iter().flatten().any(|n| !n.is_finite()) {
+            return Err(format!("the .glb's nodes put its mesh {name:?} further off than a number holds"));
+        }
         if inside_out {
             faces.iter_mut().for_each(|f| f.swap(1, 2));
         }
@@ -604,6 +609,24 @@ pub(crate) mod tests {
 
     pub(crate) fn two(_: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         Some((2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]))
+    }
+
+    #[test]
+    fn a_glb_whose_nodes_move_it_past_any_number_is_refused() {
+        // The square's own JSON with its first node moved 1e39 along, which 32 bits make endless.
+        let whole = square();
+        let text = std::str::from_utf8(&whole[20..20 + u32::from_le_bytes(whole[12..16].try_into().unwrap()) as usize]).unwrap();
+        let far = text.replacen("[10,0,0]", "[1e39,0,0]", 1);
+        assert_ne!(far, text);
+        let mut out = whole[..20].to_vec();
+        out.extend(far.as_bytes());
+        while !out.len().is_multiple_of(4) { out.push(b' '); }
+        let chunk = (out.len() - 20) as u32;
+        out[12..16].copy_from_slice(&chunk.to_le_bytes());
+        out.extend(&whole[20 + text.len()..]);
+        let total = out.len() as u32;
+        out[8..12].copy_from_slice(&total.to_le_bytes());
+        assert!(read(&out, &two).err().unwrap().contains("further off than a number holds"));
     }
 
     #[test]

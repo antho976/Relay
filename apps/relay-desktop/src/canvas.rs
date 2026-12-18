@@ -105,7 +105,11 @@ fn shaped(fonts: &WindowTextSystem, n: &Node, color: Hsla, wrap: Option<f64>, zo
     Some((lines.into_iter().collect(), line))
 }
 
-/// This window's fonts as what the layout measures words with, each answer kept.
+/// The most answers [`Fonts`] keeps: past that, the words of designs no longer shown and of
+/// every edit made to a text along the way are let go.
+const SIZES: usize = 8192;
+
+/// This window's fonts as what the layout measures words with, each answer kept, up to [`SIZES`].
 pub struct Fonts {
     system: Rc<WindowTextSystem>,
     sizes: RefCell<HashMap<u64, (f64, f64)>>,
@@ -135,7 +139,11 @@ impl Measure for Fonts {
             }
             None => (2., line),
         };
-        self.sizes.borrow_mut().insert(key, size);
+        let mut sizes = self.sizes.borrow_mut();
+        if sizes.len() >= SIZES {
+            *sizes = HashMap::new();
+        }
+        sizes.insert(key, size);
         size
     }
 }

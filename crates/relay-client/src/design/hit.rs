@@ -2,7 +2,7 @@
 //! is what a click selects, its ancestors are the breadcrumb.
 
 use super::geom::{quads_overlap, segment_distance, Rect};
-use super::layout::Placed;
+use super::layout::{Placed, WALK};
 use super::scene::Scene;
 use super::shapes;
 use relay_bus::design::{Node, NodeKind};
@@ -67,7 +67,11 @@ pub fn chain(scene: &Scene, placed: &Placed, page: &str, x: f64, y: f64, slop: f
     out
 }
 
+/// `out` is the chain down to `parent`; it goes no deeper than layout places ([`WALK`]).
 fn descend(scene: &Scene, placed: &Placed, parent: &str, x: f64, y: f64, slop: f64, out: &mut Vec<String>) -> bool {
+    if out.len() > WALK {
+        return false;
+    }
     for id in scene.children(parent).iter().rev() {
         let Some(n) = scene.node(id).filter(|n| !n.is_hidden()) else {
             continue;
