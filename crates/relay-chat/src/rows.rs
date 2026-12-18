@@ -156,7 +156,8 @@ impl Work {
 /// The line above the composer while a turn runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
-    /// "Running cargo test -p relay-core", "Thinking", "Waiting for you".
+    /// "Working", "Working · 1 command", "Working · 3 commands", "Waiting for you", or a model on
+    /// this PC being loaded ("Loading Qwen3.5 4B on this PC").
     pub text: String,
     pub asking: bool,
     /// When the turn began.
@@ -793,18 +794,24 @@ pub fn folded(text: &str) -> Option<&str> {
 }
 
 /// What is happening now, for the line above the composer; `None` when no turn is under way.
-pub fn status(screen: &Screen, root: &str) -> Option<Status> {
+/// The line names no command: what runs is in the stretch of work above, where it can be opened.
+pub fn status(screen: &Screen) -> Option<Status> {
     let doing = screen.doing()?;
     // The turn began with the last thing said to the agent, or after the last turn's end. Walked
     // from the end: this is asked at every frame a turn draws.
-    let (mut since, mut live, mut calls) = (None, None, 0);
+    let (mut since, mut loading, mut commands, mut calls) = (None, None, 0, 0);
     for item in screen.items.iter().rev().filter(|item| item.parent.is_none()) {
         match &item.kind {
             ItemKind::Done { .. } | ItemKind::Ended { .. } => break,
             ItemKind::Call { name, summary, state, helper, .. } => {
-                if live.is_none() && matches!(state, CallState::Writing | CallState::Running | CallState::Asking) {
-                    live = Some(call_label(name, summary, *state, helper.as_ref(), root));
+                let running = matches!(state, CallState::Writing | CallState::Running);
+                // A model on this PC being loaded is named, as the stretch names it: a wait the
+                // person needs to see. It names no path, so the checkout is not needed for it.
+                if loading.is_none() && running && kind(name) == What::Load {
+                    loading = Some(call_label(name, summary, *state, helper.as_ref(), ""));
                 }
+                // A command written or running now: what the line counts.
+                commands += usize::from(running && kind(name) == What::Run);
                 // A model loading, or its checkout being made, is no call of the agent's.
                 calls += usize::from(name != "relay.load" && name != "relay.checkout");
             }
@@ -815,12 +822,12 @@ pub fn status(screen: &Screen, root: &str) -> Option<Status> {
             break;
         }
     }
-    let text = match (doing.asking, live, doing.what.as_str()) {
+    let text = match (doing.asking, loading, commands) {
         (true, _, _) => "Waiting for you".to_string(),
         (_, Some(label), _) => label,
-        (_, None, "thinking") => "Thinking".to_string(),
-        (_, None, "writing") => "Writing".to_string(),
-        _ => "Working".to_string(),
+        (_, None, 0) => "Working".to_string(),
+        (_, None, 1) => "Working \u{b7} 1 command".to_string(),
+        (_, None, n) => format!("Working \u{b7} {n} commands"),
     };
     Some(Status {
         text, asking: doing.asking,
@@ -892,7 +899,7 @@ mod tests {
         let loading = screen(&events);
         let [Row::User { .. }, Row::Work(load)] = &rows(&loading, "")[..] else { panic!("{:#?}", rows(&loading, "")) };
         assert_eq!((load.label().as_str(), load.only_thought()), ("Loading Qwen3.5 4B on this PC", true));
-        let now = status(&loading, "").unwrap();
+        let now = status(&loading).unwrap();
         assert_eq!((now.text.as_str(), now.calls), ("Loading Qwen3.5 4B on this PC", 0));
 
         events.push(output("l0", false, ""));
@@ -987,8 +994,34 @@ mod tests {
             ("Running cargo test -p relay-core check::", "", CallState::Running),
         ]);
         assert_eq!(fix.steps[1].output.as_deref(), Some("running 8 tests\ntest skip ... FAILED\ngym.rs reads apps/avex/docs/RS_SYNC.md"));
-        let status = status(&shown, "/w").unwrap();
-        assert_eq!((status.text.as_str(), status.calls, status.since.as_str()), ("Running cargo test -p relay-core check::", 13, at(0).as_str()));
+        let status = status(&shown).unwrap();
+        assert_eq!((status.text.as_str(), status.calls, status.since.as_str()), ("Working \u{b7} 1 command", 13, at(0).as_str()));
+    }
+
+    /// The line above the field names how many commands run, never what they are: that is in the
+    /// stretch of work, where a command opens.
+    #[test]
+    fn the_status_line_counts_the_commands_running_and_names_none() {
+        let user = Event::User { text: "Check it".into(), from: Who::Person, about: None, pictures: Vec::new() };
+        let text = |events: &[Event]| status(&screen(events)).map(|now| now.text);
+        let secret = "cat /var/tmp/relay-1000/dev/tidy-llama/tasks/bmyqk2fav.output";
+        assert_eq!(text(&[user.clone(), call("b1", "Bash", json!({"command": secret}))]).as_deref(), Some("Working \u{b7} 1 command"));
+        // Two running at once, one finished: two commands are running.
+        let mut events = vec![user.clone(), call("b1", "Bash", json!({"command": secret})), call("b2", "Bash", json!({"command": "ls"}))];
+        assert_eq!(text(&events).as_deref(), Some("Working \u{b7} 2 commands"));
+        events.push(output("b1", false, "done"));
+        assert_eq!(text(&events).as_deref(), Some("Working \u{b7} 1 command"));
+        // A read, a search or a thought is working, not a command.
+        assert_eq!(text(&[user.clone(), call("r1", "Read", json!({"file_path": "/w/a.rs"}))]).as_deref(), Some("Working"));
+        assert_eq!(text(&[user.clone(), Event::Thinking { parent: None, tokens: 40 }]).as_deref(), Some("Working"));
+        // A command asked about is the person's to say: the line says so.
+        let asked = vec![user.clone(), call("b1", "Bash", json!({"command": secret})), Event::Ask {
+            id: "q1".into(), source: "agent".into(), tool: Some("Bash".into()), call: Some("b1".into()), title: "Run a command".into(),
+            input: json!({"command": secret}), reason: None,
+        }];
+        assert_eq!(text(&asked).as_deref(), Some("Waiting for you"));
+        // None of the words name the command.
+        assert!(!text(&events).unwrap().contains("cat"));
     }
 
     /// A command is shown whole with the last of what it printed, from a lean screen as from a
@@ -1048,12 +1081,12 @@ mod tests {
         let [Row::User { .. }, Row::Work(work), Row::Ask { detail, answer: None, .. }] = &listed[..] else { panic!("{listed:#?}") };
         assert!(work.live, "the turn is at this stretch, waiting");
         assert_eq!((work.steps[0].label.as_str(), detail.as_str()), ("Wants to write /home/a/.config/fish/conf.d/relay.fish", "/home/a/.config/fish/conf.d/relay.fish"));
-        assert_eq!(status(&waiting, "/w").unwrap().text, "Waiting for you");
+        assert_eq!(status(&waiting).unwrap().text, "Waiting for you");
         events.push(Event::Ended { why: "restart".into(), detail: None });
         let listed = rows(&screen(&events), "/w");
         assert!(matches!(listed.last(), Some(Row::Notice { failed: true, text, .. }) if text.starts_with("Relay restarted")), "{listed:#?}");
         assert!(matches!(&listed[1], Row::Work(work) if !work.live && work.steps[0].label.starts_with("Stopped: writing")));
-        assert!(status(&screen(&events), "/w").is_none());
+        assert!(status(&screen(&events)).is_none());
     }
 
     #[test]

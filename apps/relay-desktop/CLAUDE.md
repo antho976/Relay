@@ -78,9 +78,10 @@ message: "chart" with five charts, "money" or "metro" with a `data` call through
 `relay mcp`, "short" with two sentences, "draw" with a design drawn through the chat's own `design.draw`
 (a second "draw" adds an artboard; "draw slow" writes the call at 30 characters a second),
 "link" with cards of two designs, a change, a file and a picture ("many links" with 28 more),
-"point" with the project's oldest design shown through the chat's own `show`; in a
-chat on the model of this PC, "delete" proposes a change. The Design plugin is on in the
-stage's first project.
+"point" with the project's oldest design shown through the chat's own `show`; "long" with a
+command longer than a row's column, still running for 12 s, then one asked outside the sandbox
+("long alone" with the long command only); in a chat on the model of this PC, "delete" proposes
+a change. The Design plugin is on in the stage's first project.
 
 `up --changes N` gives the stage's first chat a folder with 302 changed files, the first of them changed
 in N places (1,500 is near the most `git.diff.file` answers), to time the Changes tab. With `--files M` a commit

@@ -531,7 +531,7 @@ impl Pane {
     fn only_written(&mut self, splice: Splice, cx: &mut Context<Self>) -> bool {
         let (1, 1, Some(Row::Text { seq, text, .. }), Some((written, state))) = (splice.removed, splice.added, self.rows.get(splice.at), &self.writing) else { return false };
         // Out of view, its new height is the list's to know; a chart or a card is more than words.
-        if seq != written || !self.list.is_following_tail() || relay_chat::chart::drawn(text) || relay_chat::status(&self.screen, &self.view.worktree) != self.told {
+        if seq != written || !self.list.is_following_tail() || relay_chat::chart::drawn(text) || relay_chat::status(&self.screen) != self.told {
             return false;
         }
         state.update(cx, |state, cx| state.set_text(text, cx));
@@ -930,18 +930,16 @@ impl Pane {
         }
         let open = self.opened.get(&work.seq).copied().unwrap_or(work.live);
         let time = took(&work.since, work.until.as_deref()).map(relay_chat::span);
-        let words = match (work.live, time) {
-            (true, Some(time)) => format!("Working {time}"),
-            (true, None) => "Working".to_string(),
-            (false, Some(time)) => format!("{} \u{b7} {time}", work.label()),
-            (false, None) => work.label(),
-        };
+        // What it says is cut at the column's edge; its time and its chevron stay in view.
+        let (words, time) = if work.live { ("Working".to_string(), time) } else { (work.label(), time.map(|time| format!("\u{b7} {time}"))) };
         let seq = work.seq;
         // Folded, a stretch still says that something in it failed, and only that part is red.
-        let failed = Some(work.failures()).filter(|n| *n > 0 && !open).map(|n| div().text_color(rgb(HELD)).child(SharedString::from(format!("{n} failed"))));
-        let head = div().id(("work", seq as u64)).flex().items_center().gap(px(6.)).text_size(px(13.)).cursor_pointer().rounded(px(6.)).mx(px(-6.)).px(px(4.)).border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+        let failed = Some(work.failures()).filter(|n| *n > 0 && !open).map(|n| div().flex_none().text_color(rgb(HELD)).child(SharedString::from(format!("{n} failed"))));
+        // The head fills the column: a line that names a long command is cut inside it.
+        let head = div().id(("work", seq as u64)).w_full().flex().items_center().gap(px(6.)).text_size(px(13.)).cursor_pointer().rounded(px(6.)).mx(px(-6.)).px(px(4.)).border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
             .text_color(rgb(INK3)).hover(|s| s.text_color(rgb(INK2)))
-            .child(SharedString::from(words))
+            .child(div().min_w_0().truncate().child(SharedString::from(words)))
+            .children(time.map(|time| div().flex_none().child(SharedString::from(time))))
             .children(failed)
             .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12, INK3))
             .on_click(cx.listener(move |pane, _, _, cx| {
@@ -970,7 +968,7 @@ impl Pane {
         let proposal = id.starts_with("proposal-");
         let mut card = div().w_full().p(px(16.)).rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).flex().flex_col().gap(px(10.))
             .child(div().flex().items_center().gap(px(8.)).child(icon(if proposal { "edit" } else { "shield" }, 16, accent()))
-                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(title.to_string()))));
+                .child(div().flex_1().min_w_0().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(title.to_string()))));
         if !detail.is_empty() {
             // What a yes allows, every line of it: a long one folded until asked for whole.
             let folded = relay_chat::folded(detail);
@@ -1011,9 +1009,9 @@ impl Pane {
             .child(key(("deny", seq as u64), if proposal { "Decline" } else { "Deny" }).on_click(cx.listener(move |pane, _, _, cx| pane.answer(&no, false, false, cx)))))
     }
 
-    /// The line above the field: what is happening, on what, for how long, and the way to stop it.
+    /// The line above the field: what is happening, how many commands run, for how long, and the way to stop it.
     fn status(&mut self, cx: &mut Context<Self>) -> Option<Div> {
-        self.told = relay_chat::status(&self.screen, &self.view.worktree);
+        self.told = relay_chat::status(&self.screen);
         let status = self.told.clone()?;
         // In a narrow window the words give way; how long and how much stay.
         let mut facts: Vec<String> = took(&status.since, None).map(relay_chat::span).into_iter().collect();

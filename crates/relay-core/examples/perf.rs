@@ -1822,7 +1822,7 @@ fn chat_cases(c: &mut Vec<Case>) {
                 let (seq, at, event) = relay_chat::wire::heard(told.payload.unwrap().get(), "calm-otter").unwrap();
                 window.screen.take(seq, at, event);
                 let changed = window.rows.follow(&mut window.screen, "/w").map_or(0, |splice| splice.added);
-                let status = relay_chat::status(&window.screen, "/w");
+                let status = relay_chat::status(&window.screen);
                 Outcome { ok: changed == 1 && status.is_some(), code: None, result: None, bytes: 0, overlap: None }
             })
         });
