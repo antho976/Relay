@@ -330,7 +330,9 @@ pub fn install_git(
 /// check and refuses the push when it fails. A person's push (the Git panel's, from the
 /// engine, has no `RELAY_SESSION`) runs only their own hook. A `relay` older than the check
 /// (`RELAY_BIN` naming another checkout's build) lets the push through rather than fail it on
-/// an unknown subcommand.
+/// an unknown subcommand. With no pre-push of the user's, a repository that keeps files in Git
+/// LFS (`filter=lfs` in its attributes) has `git lfs pre-push` run, as LFS's own hook would: the
+/// hook path Relay sets hides that one, and a push of new LFS files is refused without it.
 fn pre_push_script(chain: Option<&Path>, instance: Instance, relay: &Path) -> String {
     let previous = chain
         .map(|dir| shell_quote_path(&dir.join("pre-push")))
@@ -345,6 +347,12 @@ fn pre_push_script(chain: Option<&Path>, instance: Instance, relay: &Path) -> St
          cat > \"$refs\"\n\
          if [ -n \"$previous\" ] && [ -x \"$previous\" ]; then\n\
            \"$previous\" \"$@\" < \"$refs\" || exit $?\n\
+         elif command -v git-lfs >/dev/null 2>&1; then\n\
+           top=$(git rev-parse --show-toplevel 2>/dev/null) || top=.\n\
+           common=$(git rev-parse --git-common-dir 2>/dev/null) || common=.git\n\
+           if grep -qs 'filter=lfs' \"$top/.gitattributes\" \"$common/info/attributes\"; then\n\
+             git lfs pre-push \"$@\" < \"$refs\" || exit $?\n\
+           fi\n\
          fi\n\
          [ -n \"${{RELAY_SESSION:-}}\" ] || exit 0\n\
          {relay} hook pre-push --help >/dev/null 2>&1 || exit 0\n\
@@ -1404,6 +1412,38 @@ mod tests {
         std::fs::remove_file(repo.join(".git/hooks/pre-push")).unwrap();
         install_git(&repo, &repo, "calm-otter", Instance::Test, Path::new("/bin/false")).unwrap();
         assert_eq!(push(Some("calm-otter")), Some(0));
+    }
+
+    /// A repository whose files are in Git LFS has LFS's pre-push run when the user has none of
+    /// their own (Relay's hook path hides LFS's), for a person's push and an agent's alike.
+    #[test]
+    fn a_push_of_a_repository_in_lfs_runs_lfs_pre_push() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let out = dir.path().join("pre-push.out");
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        executable(&bin.join("git-lfs"), "#!/bin/sh\necho \"lfs $*\" >> \"$GIT_DIR_OUT\"\ncat >> \"$GIT_DIR_OUT\"\n");
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        install_git(&repo, &repo, "calm-otter", Instance::Test, Path::new("/bin/false")).unwrap();
+        let push = || {
+            let mut child = Command::new(repo.join(".relay/hooks/calm-otter/pre-push")).args(["origin", "url"]).current_dir(&repo)
+                .env("GIT_DIR_OUT", &out).env("PATH", &path).env_remove("RELAY_SESSION").stdin(std::process::Stdio::piped()).spawn().unwrap();
+            child.stdin.take().unwrap().write_all(b"refs/heads/main sha\n").unwrap();
+            child.wait().unwrap().code()
+        };
+        assert_eq!(push(), Some(0));
+        assert!(!out.exists(), "a repository with no LFS files ran it");
+        std::fs::write(repo.join(".gitattributes"), "*.uasset filter=lfs diff=lfs merge=lfs -text\n").unwrap();
+        assert_eq!(push(), Some(0));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "lfs pre-push origin url\nrefs/heads/main sha\n");
+        // The user's own pre-push (LFS's, when it was installed there) runs instead.
+        std::fs::remove_file(&out).unwrap();
+        executable(&repo.join(".git/hooks/pre-push"), "#!/bin/sh\ncat > /dev/null\n");
+        install_git(&repo, &repo, "calm-otter", Instance::Test, Path::new("/bin/false")).unwrap();
+        assert_eq!(push(), Some(0));
+        assert!(!out.exists(), "LFS ran twice");
     }
 
     #[test]
