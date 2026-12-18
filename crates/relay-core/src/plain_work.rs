@@ -117,7 +117,10 @@ fn one(words: &[&Word], place: &Place<'_>, here: &mut PathBuf) -> bool {
         }
     }
     let Some(first) = words.get(at) else { return true };
-    let args: Vec<&str> = words[at + 1..].iter().map(|word| word.text.as_str()).collect();
+    if !redirects(&words[at..], place, here) {
+        return false;
+    }
+    let args = arguments(&words[at + 1..]);
     let name = first.text.as_str();
     if name.contains('/') {
         return place.script(here, name);
@@ -163,8 +166,80 @@ fn one(words: &[&Word], place: &Place<'_>, here: &mut PathBuf) -> bool {
         "find" => !args.iter().any(|arg| matches!(*arg, "-exec" | "-execdir" | "-ok" | "-okdir" | "-delete") || arg.starts_with("-fprint") || *arg == "-fls"),
         "rg" => !args.iter().any(|arg| arg.starts_with("--pre")),
         "sort" => !args.iter().any(|arg| arg.starts_with("-o") || arg.starts_with("--output")),
+        // What reads a file's contents reads only the checkout's: a look elsewhere (`cat ~/.ssh/…`)
+        // still asks, as Claude Code asks for a read outside its folder.
+        _ if READS.contains(&name) => args.iter().filter(|arg| !arg.starts_with('-')).all(|arg| !leaves(arg) || place.inside(here, arg).is_some()),
         _ => LOOKS.contains(&name),
     }
+}
+
+/// A command's words after its name, without its redirections and their files.
+fn arguments<'a>(words: &[&'a Word]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut skip = false;
+    for word in words {
+        let text = word.text.as_str();
+        if std::mem::take(&mut skip) {
+            continue;
+        }
+        if !word.quoted && text.contains(['<', '>']) {
+            // A bare arrow (`>`, `2>`, `<`) takes the next word as its file.
+            skip = text.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&').chars().all(|c| matches!(c, '<' | '>' | '|')) && !text.starts_with("<<");
+            continue;
+        }
+        out.push(text);
+    }
+    out
+}
+
+/// Looks that print what a file holds.
+const READS: &[&str] = &["cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "sort", "uniq", "cut", "diff", "cmp", "rg"];
+
+/// A word that names a place outside the folder it is said in, or may.
+fn leaves(arg: &str) -> bool {
+    arg.starts_with(['/', '~']) || arg.contains("..") || arg.contains('$')
+}
+
+/// A command's redirections: what it writes goes nowhere but `/dev/null` or another of its own
+/// streams (`2>&1`), and what it reads comes from inside the checkout. A redirection into a
+/// file is an edit, and an edit asks: `echo … > build.rs` and then a build would otherwise run
+/// whatever was written, and `> ~/.bashrc` writes outside the checkout altogether.
+fn redirects(words: &[&Word], place: &Place<'_>, here: &Path) -> bool {
+    let mut at = 0;
+    while at < words.len() {
+        let word = &words[at];
+        at += 1;
+        let text = word.text.as_str();
+        if word.quoted || !text.contains(['<', '>']) {
+            continue;
+        }
+        let Some(op) = text.find(['<', '>']) else { continue };
+        let (left, rest) = text.split_at(op);
+        if !(left.is_empty() || left == "&" || left.chars().all(|c| c.is_ascii_digit())) {
+            return false;
+        }
+        let arrows = rest.chars().take_while(|c| matches!(c, '<' | '>' | '|' | '&')).count();
+        let (arrow, target) = rest.split_at(arrows);
+        if arrow.starts_with("<<") {
+            // A here-document or here-string: what follows is words, not a file.
+            continue;
+        }
+        if arrow.ends_with('&') && !target.is_empty() && target.chars().all(|c| c.is_ascii_digit() || c == '-') {
+            continue;
+        }
+        let target = if target.is_empty() {
+            let Some(next) = words.get(at) else { return false };
+            at += 1;
+            next.text.as_str()
+        } else {
+            target
+        };
+        let fine = if arrow.contains('>') { target == "/dev/null" } else { place.inside(here, target).is_some() };
+        if !fine {
+            return false;
+        }
+    }
+    true
 }
 
 fn is_python(name: &str) -> bool {
@@ -288,6 +363,26 @@ mod tests {
         // Run from outside the checkout, nothing is its plain work.
         let committed = |_: &Path| true;
         assert!(!plain("git status", &root, Path::new("/"), &committed));
+    }
+
+    #[test]
+    fn a_redirection_into_a_file_or_a_read_outside_still_asks() {
+        let (_tmp, root) = checkout();
+        for line in ["cargo test 2>&1", "make > /dev/null 2>&1", "cargo build &>/dev/null", "cat src/main.rs", "grep -rn fn src", "wc -l < src/main.rs"] {
+            assert!(is_plain(&root, line), "{line}");
+        }
+        for line in [
+            "echo 'fn main(){}' > build.rs",
+            "echo x >> ~/.bashrc",
+            "printf x >out.txt",
+            "cargo test > /tmp/log 2>&1",
+            "cat ~/.ssh/id_ed25519",
+            "head /etc/passwd",
+            "grep -r key ../other",
+            "wc -l < /etc/shadow",
+        ] {
+            assert!(!is_plain(&root, line), "{line}");
+        }
     }
 
     /// A link inside the checkout that leads out of it is outside.
