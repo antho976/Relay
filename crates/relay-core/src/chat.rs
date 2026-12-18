@@ -7,7 +7,14 @@
 //! (`chat.event`), so what a window showed is what the file holds, wherever the engine stops.
 //!
 //! `chats.db` sits beside the store behind its own mutex, as `threads.db` does: nothing here
-//! takes the store's lock while holding it, and reading a chat never waits on a request.
+//! takes the store's lock while holding it, and reading a chat never waits on a request. Since a
+//! request holding the store may wait on it, it is held for short reads and writes alone: what
+//! is long (a log read in, a chat counted, a closed chat forgotten) goes a slice at a time.
+//!
+//! An agent's turns are numbered ([`Turn`]): whatever is set going for one turn (the stop's
+//! watchdog, a change of model) names it, and does nothing to another. What is written to an
+//! agent goes through a writer of its own ([`Line`]), in order: one that stops reading holds up
+//! nobody else's words.
 //!
 //! What ends, and how the chat says so:
 //!
@@ -24,13 +31,13 @@ use relay_bus::BusError;
 use relay_chat::{Event, Parent, Reader, Who};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
-use std::time::Duration;
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 /// What makes Claude Code a stream: lines of JSON both ways, each block as it is written, and
@@ -53,6 +60,16 @@ const RESTART: &str = "restart";
 /// Why a chat's agent left for another model or effort (`chat.model`): said nowhere, since the
 /// chat goes on with the next message.
 const SWITCH: &str = "switch";
+/// Why an agent whose start failed before its request committed was closed ([`abandon`]): said
+/// nowhere, since the request said it failed.
+const ABANDONED: &str = "abandoned";
+/// The most events one hold of the chats' file reads or writes, where a chat is read or written
+/// whole ([`tally`], [`sync`], [`forget`]): a request that holds the store may wait on the file.
+const SLICE: usize = 1000;
+/// What a reading or a forgetting of a chat waits between its slices, for a request waiting on
+/// the file to take it: a mutex let go is taken again at once by the thread that let it go,
+/// before the waiter it woke runs, and a slice after slice would hold the file all along.
+const BETWEEN_SLICES: Duration = Duration::from_millis(1);
 
 const SCHEMA: &str = "
 CREATE TABLE chat (
@@ -64,7 +81,8 @@ CREATE TABLE chat (
     preview TEXT,
     live INTEGER NOT NULL DEFAULT 0,
     log_ref TEXT,
-    log_bytes INTEGER NOT NULL DEFAULT 0
+    log_bytes INTEGER NOT NULL DEFAULT 0,
+    log_exact INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE event (
     session_id INTEGER NOT NULL REFERENCES chat(session_id) ON DELETE CASCADE,
@@ -99,6 +117,10 @@ pub struct Kept {
     /// The provider log read into it, and how far.
     log_ref: Option<String>,
     log_bytes: u64,
+    /// It holds the log up to `log_bytes` and nothing of it after: a read goes on from there and
+    /// takes every record. Not so once an agent ran for it and did not say where its log ended
+    /// ([`Store::set_live`]): a read then leaves out what is not newer than its last event.
+    log_exact: bool,
 }
 
 /// A page of events as they are kept, and whether the chat has more on either side of it.
@@ -128,12 +150,12 @@ impl Stored<'_> {
 }
 
 const KEPT_COLUMNS: &str = "c.session_id, c.title, c.updated_at, MAX(c.last_seq, COALESCE((SELECT MAX(e.seq) FROM event e WHERE e.session_id = c.session_id), 0)), c.preview, c.log_ref, c.log_bytes,
-    (SELECT COUNT(*) FROM ask a WHERE a.session_id = c.session_id)";
+    (SELECT COUNT(*) FROM ask a WHERE a.session_id = c.session_id), c.log_exact";
 
 fn kept(row: &rusqlite::Row) -> rusqlite::Result<(Id, Kept)> {
     Ok((row.get(0)?, Kept {
         title: row.get(1)?, updated_at: row.get(2)?, last_seq: row.get(3)?, preview: row.get(4)?,
-        log_ref: row.get(5)?, log_bytes: row.get::<_, i64>(6)?.max(0) as u64, asks: row.get(7)?,
+        log_ref: row.get(5)?, log_bytes: row.get::<_, i64>(6)?.max(0) as u64, asks: row.get(7)?, log_exact: row.get(8)?,
     }))
 }
 
@@ -181,8 +203,13 @@ impl Store {
             // are found by their numbers ([`Store::prune`]).
             conn.execute_batch("DROP INDEX IF EXISTS event_partial")?;
         }
-        if version < 2 {
-            conn.pragma_update(None, "user_version", 2)?;
+        if version > 0 && version < 3 {
+            // Whether a read of the log goes on with every record ([`Kept::log_exact`]): none of
+            // an older file's does, as before.
+            conn.execute_batch("ALTER TABLE chat ADD COLUMN log_exact INTEGER NOT NULL DEFAULT 0")?;
+        }
+        if version < 3 {
+            conn.pragma_update(None, "user_version", 3)?;
         }
         let store = Store { conn };
         store.settle(&crate::time::now())?;
@@ -203,18 +230,34 @@ impl Store {
         Ok(())
     }
 
+    /// Whether an agent runs for the chat, as [`Store::set_live`] said.
+    fn live(&self, id: Id) -> rusqlite::Result<bool> {
+        Ok(self.conn.prepare_cached("SELECT live FROM chat WHERE session_id = ?1")?.query_row([id], |r| r.get(0)).optional()?.unwrap_or(false))
+    }
+
     pub fn kept(&self, id: Id) -> rusqlite::Result<Option<Kept>> {
         self.conn.prepare_cached(&format!("SELECT {KEPT_COLUMNS} FROM chat c WHERE c.session_id = ?1"))?.query_row([id], kept).optional().map(|k| k.map(|(_, k)| k))
     }
 
-    /// The finished events of a chat after `after`, as stored, oldest first: `(seq, at, body)`.
-    pub fn finished(&self, id: Id, after: i64) -> rusqlite::Result<Vec<(i64, String, String)>> {
-        self.conn.prepare_cached("SELECT seq, at, body FROM event WHERE session_id = ?1 AND seq > ?2 AND partial = 0 ORDER BY seq")?
-            .query_map(params![id, after], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
+    /// The first `most` finished events of a chat after `after`, as stored, oldest first:
+    /// `(seq, at, body)`.
+    pub fn finished(&self, id: Id, after: i64, most: usize) -> rusqlite::Result<Vec<(i64, String, String)>> {
+        self.conn.prepare_cached("SELECT seq, at, body FROM event WHERE session_id = ?1 AND seq > ?2 AND partial = 0 ORDER BY seq LIMIT ?3+0")?
+            .query_map(params![id, after, most as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
     }
 
     pub fn all(&self) -> rusqlite::Result<HashMap<Id, Kept>> {
         self.conn.prepare_cached(&format!("SELECT {KEPT_COLUMNS} FROM chat c"))?.query_map([], kept)?.collect()
+    }
+
+    /// Every chat the file holds.
+    pub fn ids(&self) -> rusqlite::Result<Vec<Id>> {
+        self.conn.prepare_cached("SELECT session_id FROM chat")?.query_map([], |r| r.get(0))?.collect()
+    }
+
+    /// The asks of `source` waiting in any chat: `(chat, ask)`.
+    pub fn waiting(&self, source: &str) -> rusqlite::Result<Vec<(Id, String)>> {
+        self.conn.prepare_cached("SELECT session_id, id FROM ask WHERE source = ?1")?.query_map([source], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
     }
 
     /// Make the chat's row if it has none.
@@ -232,24 +275,23 @@ impl Store {
         Ok(seq)
     }
 
-    /// Store `events` as the chat's next, in one write: each one's number and its text as kept.
-    /// `prune`: the last of them is a finished block, and takes the place of its parent's
-    /// partial events from that number on.
-    fn append_all(&self, id: Id, events: &[Event], at: &str, prune: Option<i64>) -> rusqlite::Result<Vec<(i64, String)>> {
+    /// Store `events` as the chat's next, in one write, each kept as its text in `bodies`
+    /// ([`body_of`], made before the file is held): each one's number. `prune`: the last of
+    /// them is a finished block, and takes the place of its parent's partial events from that
+    /// number on.
+    fn append_all(&self, id: Id, events: &[Event], bodies: &[String], at: &str, prune: Option<i64>) -> rusqlite::Result<Vec<i64>> {
         // A piece by itself is one row written, which needs no transaction around it.
-        if let ([event], None) = (events, prune) {
+        if let ([event], [body], None) = (events, bodies, prune) {
             if event.partial() {
-                let body = body_of(event)?;
-                return Ok(vec![(self.append_body(id, event, &body, at)?, body)]);
+                return Ok(vec![self.append_body(id, event, body, at)?]);
             }
         }
-        let bodies = events.iter().map(body_of).collect::<rusqlite::Result<Vec<_>>>()?;
         let tx = self.conn.unchecked_transaction()?;
         let mut stored = Vec::with_capacity(events.len());
         for (event, body) in events.iter().zip(bodies) {
-            stored.push((self.append_body(id, event, &body, at)?, body));
+            stored.push(self.append_body(id, event, body, at)?);
         }
-        if let (Some(from), Some(event), Some((seq, _))) = (prune, events.last(), stored.last()) {
+        if let (Some(from), Some(event), Some(seq)) = (prune, events.last(), stored.last()) {
             self.prune(id, event.parent(), from, *seq)?;
         }
         tx.commit()?;
@@ -304,27 +346,31 @@ impl Store {
             .execute(params![id, from, before, parent])
     }
 
-    /// Events read from a provider's log, each with its own time, and how far the log was read;
-    /// `read` is how far the chat had it read when this reading began. Another reading that
-    /// came first (the chat opened while a message is written to it) leaves this one out:
-    /// stored twice, the history would be there twice for good. False when it was left out.
-    pub fn import(&self, id: Id, events: &[(String, Event)], log_ref: &str, read: (Option<&str>, u64), log_bytes: u64, now: &str) -> rusqlite::Result<bool> {
+    /// Events read from a provider's log, each with its own time and its text as kept
+    /// ([`Logged`]), and the log and how far it was read with them (`to`); `read` is how far
+    /// the chat had it read when they were read. Another reading that came first (the chat opened while a
+    /// message is written to it) leaves this one out: stored twice, the history would be there
+    /// twice for good; and while an agent runs for the chat, its stream is the source. False when
+    /// it was left out. `last`: nothing more of this reading follows.
+    /// A long log is stored a slice at a time ([`sync`]), each saying how far it read, so one
+    /// cut short by the engine stopping is read on from there.
+    pub fn import(&self, id: Id, events: &[Logged], to: (&str, u64), read: (Option<&str>, u64), last: bool, now: &str) -> rusqlite::Result<bool> {
         let tx = self.conn.unchecked_transaction()?;
         let kept = self.kept(id)?;
-        if kept.as_ref().map_or((None, 0), |kept| (kept.log_ref.as_deref(), kept.log_bytes)) != read {
+        if kept.as_ref().map_or((None, 0), |kept| (kept.log_ref.as_deref(), kept.log_bytes)) != read || self.live(id)? {
             return Ok(false);
         }
         self.ensure(id, now)?;
-        for (at, event) in events {
-            self.append_body(id, event, &body_of(event)?, at)?;
+        for logged in events {
+            self.append_body(id, &logged.event, &logged.body, &logged.at)?;
         }
         // A log holds no turn's end: what it read ran in a terminal, and no agent runs for the
         // chat now ([`sync`]). Read as a turn under way, the chat said "Working" for good.
-        if let Some((at, _)) = events.last().filter(|(_, last)| !last.ends_turn()) {
+        if let Some(logged) = events.last().filter(|logged| last && !logged.event.ends_turn()) {
             let closed = Event::Ended { why: "closed".into(), detail: None };
-            self.append_body(id, &closed, &body_of(&closed)?, at)?;
+            self.append_body(id, &closed, &body_of(&closed)?, &logged.at)?;
         }
-        self.set_log(id, log_ref, log_bytes)?;
+        self.set_log(id, to.0, to.1)?;
         tx.commit()?;
         Ok(true)
     }
@@ -336,13 +382,20 @@ impl Store {
         Ok(())
     }
 
+    /// The chat holds the log `log_ref` up to `log_bytes`, and nothing of it after
+    /// ([`Kept::log_exact`]). Said of a chat no agent runs for alone: one that runs is the
+    /// source, and an agent that left after another took its place no longer says how far.
     pub fn set_log(&self, id: Id, log_ref: &str, log_bytes: u64) -> rusqlite::Result<()> {
-        self.conn.prepare_cached("UPDATE chat SET log_ref = ?2, log_bytes = ?3 WHERE session_id = ?1")?.execute(params![id, log_ref, log_bytes as i64])?;
+        self.conn.prepare_cached("UPDATE chat SET log_ref = ?2, log_bytes = ?3, log_exact = 1 WHERE session_id = ?1 AND live = 0")?.execute(params![id, log_ref, log_bytes as i64])?;
         Ok(())
     }
 
+    /// Whether an agent runs for the chat. One that starts makes how far the log was read
+    /// inexact until it says where the log ended as it left ([`ended`]): an engine that dies
+    /// first leaves its words in the chat and in the log after that point.
     pub fn set_live(&self, id: Id, live: bool) -> rusqlite::Result<()> {
-        self.conn.prepare_cached("UPDATE chat SET live = ?2 WHERE session_id = ?1")?.execute(params![id, live])?;
+        let sql = if live { "UPDATE chat SET live = 1, log_exact = 0 WHERE session_id = ?1" } else { "UPDATE chat SET live = 0 WHERE session_id = ?1" };
+        self.conn.prepare_cached(sql)?.execute([id])?;
         Ok(())
     }
 
@@ -440,11 +493,28 @@ impl Page {
 }
 
 impl Store {
-    /// Forget a chat and its events.
-    pub fn delete(&self, id: Id) -> rusqlite::Result<()> {
+    /// Forget a chat, `most` of its events at a time: true while it has more. Its asks and
+    /// its row go with its last events.
+    pub fn forget(&self, id: Id, most: usize) -> rusqlite::Result<bool> {
+        let gone = self.conn
+            .prepare_cached("DELETE FROM event WHERE session_id = ?1 AND seq IN (SELECT seq FROM event WHERE session_id = ?1 ORDER BY seq LIMIT ?2+0)")?
+            .execute(params![id, most as i64])?;
+        if gone >= most {
+            return Ok(true);
+        }
         self.conn.prepare_cached("DELETE FROM chat WHERE session_id = ?1")?.execute([id])?;
-        Ok(())
+        Ok(false)
     }
+}
+
+/// An event read from a provider's log ([`logged`]): its record's time, the event and its text
+/// as kept, and the byte of the log after its record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Logged {
+    pub at: String,
+    pub event: Event,
+    pub body: String,
+    pub end: u64,
 }
 
 /// One running agent.
@@ -460,46 +530,181 @@ pub(crate) struct Agent {
     epoch: u64,
     /// The request that started it, for the audit row its exit writes.
     req_id: Uuid,
-    /// Written with nothing else locked: an agent that stops reading must hold up nobody.
-    stdin: Mutex<ChildStdin>,
+    /// What is written to it, in order, by a thread of its own ([`writer`]), so an agent that
+    /// stops reading holds up nobody: not the mail of the others, not a request. Gone when the
+    /// agent is, which ends the thread.
+    stdin: Mutex<Option<mpsc::Sender<Line>>>,
+    /// Use [`turn_of`], which takes in what `chat_local` and `chat_checkout` set.
     turn: Mutex<Turn>,
     /// Why Relay closed it; unset while it runs, and when it leaves by itself.
     closing: Mutex<Option<&'static str>>,
     gone: AtomicBool,
     /// It runs on a model of this PC.
     local: Option<local::Local>,
+    /// Its temporary folder is over its limit and it was told so (`chat_tmp`).
+    tmp_over: AtomicBool,
 }
 
 impl Agent {
     /// Whether `piece` says nothing but its own words: the turn it is of is under way, or it is a
     /// helper's.
     fn goes_on(&self, piece: &Event) -> bool {
-        piece.parent().is_some() || lock(&self.turn).working
+        piece.parent().is_some() || turn_of(self).working()
     }
 }
 
+/// Where an agent is in its turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Phase {
+    /// Waiting for words.
+    #[default]
+    Idle,
+    /// A turn under way.
+    Working,
+    /// The person stopped the turn under way, which has not ended yet. Said once in the chat,
+    /// however often they press.
+    Stopping,
+}
+
+/// An agent's turn, and what it keeps while its turns go. Each turn it begins takes the next
+/// number, and whatever is set going for a turn (the stop's watchdog, a change of model) names
+/// the number it was for: it finds another one, or the same one in another phase, and does
+/// nothing. A stop's watchdog once killed the person's next turn, and a stop's mark reached it.
 #[derive(Default)]
 struct Turn {
+    /// The turn under way, or the last one; 0 before the first.
+    number: u64,
+    phase: Phase,
+    /// The agent leaves once this turn is over: its model or effort changed during it
+    /// ([`switched`]).
+    leave_after: Option<u64>,
+    /// `phase` is not idle. `chat_local` and `chat_checkout` set it themselves, to begin the
+    /// turn that waited for a model or a checkout and to end it when nothing came of it;
+    /// [`Turn::sync`] takes that in at the next [`turn_of`]. Nothing here sets it but
+    /// [`Turn::set`].
     working: bool,
     /// Per agent (the chat's own, or a helper by its call), the first partial event no finished
     /// block has taken the place of.
     partial_from: HashMap<Parent, i64>,
     /// What Claude asked and waits on: its request's id and the input it asked about.
     asks: HashMap<String, Value>,
-    /// How many stops it was sent; a watchdog that finds another count leaves it alone.
-    stops: u64,
-    /// The person stopped this turn: said once in the chat, however often they press.
-    stopping: bool,
     /// The person's rules changed since this agent was last told them: what they are now, to
     /// hand over with the person's next message. Empty text is "none is on".
     rules: Option<String>,
     /// What Relay last told this agent, and when: a notice that is both mailed and typed (a
     /// turn that ended, an answer) is said once.
-    told: std::collections::VecDeque<(std::time::Instant, String)>,
-    /// Its temporary folder is over its limit and it was told so (`chat_tmp`).
-    tmp_over: bool,
-    /// Its model or effort changed during this turn: it leaves when the turn is over ([`switched`]).
-    switch: bool,
+    told: VecDeque<(Instant, String)>,
+}
+
+impl Turn {
+    fn working(&self) -> bool {
+        self.phase != Phase::Idle
+    }
+
+    /// Still turn `number`, and in `phase`.
+    fn is(&self, number: u64, phase: Phase) -> bool {
+        self.number == number && self.phase == phase
+    }
+
+    fn set(&mut self, phase: Phase) {
+        self.phase = phase;
+        self.working = phase != Phase::Idle;
+    }
+
+    /// A turn begins, unless one is under way: its number.
+    fn begin(&mut self) -> Option<u64> {
+        if self.working() {
+            return None;
+        }
+        self.number += 1;
+        self.set(Phase::Working);
+        Some(self.number)
+    }
+
+    /// The turn under way is over: its number, `None` when none was.
+    fn end(&mut self) -> Option<u64> {
+        if !self.working() {
+            return None;
+        }
+        self.set(Phase::Idle);
+        Some(self.number)
+    }
+
+    /// The person stops the turn under way: its number, and whether this is its first stop.
+    /// `None` when none is under way.
+    fn stop(&mut self) -> Option<(u64, bool)> {
+        match self.phase {
+            Phase::Idle => None,
+            Phase::Working => {
+                self.set(Phase::Stopping);
+                Some((self.number, true))
+            }
+            Phase::Stopping => Some((self.number, false)),
+        }
+    }
+
+    /// What `chat_local` or `chat_checkout` set of [`Turn::working`]: raised on an idle agent, a
+    /// turn began; lowered on one at work, it ended.
+    fn sync(&mut self) {
+        match (self.working, self.phase) {
+            (true, Phase::Idle) => {
+                self.begin();
+            }
+            (false, Phase::Working | Phase::Stopping) => {
+                self.end();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The agent's turn, with what was set from outside it taken in ([`Turn::sync`]).
+fn turn_of(agent: &Agent) -> MutexGuard<'_, Turn> {
+    let mut turn = lock(&agent.turn);
+    turn.sync();
+    turn
+}
+
+/// What runs once a line was written to its agent.
+type Then = Box<dyn FnOnce(&Arc<Engine>) + Send>;
+
+/// A line for an agent, queued for its writer ([`writer`]). `what` names it in the chat when the
+/// agent did not take it ("message", "answer"); `then` runs once it was written.
+struct Line {
+    text: String,
+    what: Option<&'static str>,
+    then: Option<Then>,
+}
+
+/// Queue a line for the agent, after what was queued before it. Never waits on the agent: an
+/// error only when its writer is gone, the agent with it.
+fn send(agent: &Agent, text: String, what: Option<&'static str>, then: Option<Then>) -> std::io::Result<()> {
+    let line = Line { text, what, then };
+    match lock(&agent.stdin).as_ref() {
+        Some(writer) if writer.send(line).is_ok() => Ok(()),
+        _ => Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the agent has left")),
+    }
+}
+
+/// Writes what is queued for one agent to its stdin, in order, until the agent is gone: a line
+/// it did not take is said in its chat when it was one the person or Relay wrote. One thread per
+/// agent, parked while nothing waits.
+fn writer(engine: Weak<Engine>, session_id: Id, name: String, mut stdin: ChildStdin, lines: mpsc::Receiver<Line>) {
+    for line in lines {
+        let wrote = stdin.write_all(line.text.as_bytes()).and_then(|()| stdin.flush());
+        let Some(engine) = engine.upgrade() else { return };
+        match (wrote, line.what) {
+            (Ok(()), _) => {
+                if let Some(then) = line.then {
+                    then(&engine);
+                }
+            }
+            (Err(e), Some(what)) => {
+                record(&engine, session_id, &name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the {what}: {e}") });
+            }
+            (Err(_), None) => {}
+        }
+    }
 }
 
 #[path = "chat_local.rs"]
@@ -518,6 +723,9 @@ pub struct Hub {
     making: Mutex<HashMap<Id, checkout::Making>>,
     /// What each chat took, as far as it was last counted: the number of the last event in it.
     tallies: Mutex<HashMap<Id, (i64, relay_chat::Tally)>>,
+    /// The chats of sessions closed while the engine runs ([`forget`]): nothing more is stored
+    /// for them, whatever their agent's last words.
+    forgotten: Mutex<HashSet<Id>>,
     serial: AtomicU64,
     watching: OnceLock<()>,
 }
@@ -530,22 +738,27 @@ fn sql(e: rusqlite::Error) -> BusError {
     BusError::internal(format!("chats.db: {e}"))
 }
 
-/// Runs `f` on `chats.db`, opening it beside the store on first use (in memory when the store
-/// is, as in tests).
 /// What a chat took (`chat.tally`). Counted once and kept: asking again reads only the events
 /// since, so a tab that asks every few seconds does not parse a long chat each time. The chats'
-/// file is held for the read alone, never for the parsing.
+/// file is held for a [`SLICE`] of events at a time, never for the parsing: a long chat read
+/// whole held it, and every request waiting on it, for as long as that took.
 pub fn tally(engine: &Engine, id: Id) -> Result<relay_chat::Tally, BusError> {
     let (mut seq, mut tally) = lock(&engine.chats.tallies).get(&id).cloned().unwrap_or_default();
-    let news = with_db(engine, |db| db.finished(id, seq))?;
-    if news.is_empty() {
-        return Ok(tally);
-    }
-    for (number, at, body) in &news {
-        if let Ok(event) = serde_json::from_str(body) {
-            tally.apply(at, &event);
+    let from = seq;
+    loop {
+        let news = with_db(engine, |db| db.finished(id, seq, SLICE))?;
+        for (number, at, body) in &news {
+            if let Ok(event) = serde_json::from_str(body) {
+                tally.apply(at, &event);
+            }
+            seq = *number;
         }
-        seq = *number;
+        if news.len() < SLICE {
+            break;
+        }
+    }
+    if seq == from {
+        return Ok(tally);
     }
     // Two askers at once count the same events: the one further along stays.
     let mut kept = lock(&engine.chats.tallies);
@@ -555,14 +768,39 @@ pub fn tally(engine: &Engine, id: Id) -> Result<relay_chat::Tally, BusError> {
     Ok(tally)
 }
 
+/// Runs `f` on `chats.db`, opening it beside the store on first use (in memory when the store
+/// is, as in tests). Whoever opens it starts its watcher ([`watch`]): a card it holds can be
+/// answered from then on, by whatever answers it.
 pub fn with_db<T>(engine: &Engine, f: impl FnOnce(&Store) -> rusqlite::Result<T>) -> Result<T, BusError> {
     let mut slot = lock(&engine.chats.db);
     if slot.is_none() {
         let store = engine.store.path();
         let opened = if store == Path::new(":memory:") { Store::open_in_memory() } else { Store::open(&store.with_file_name("chats.db")) };
         *slot = Some(opened.map_err(sql)?);
+        if let Some(engine) = engine.arc() {
+            watch(&engine);
+        }
     }
     f(slot.as_ref().expect("opened above")).map_err(sql)
+}
+
+/// The session was closed for good (a closed session never runs again): its chat is forgotten,
+/// a [`SLICE`] of events at a time, as the store lets a closed session's screen go. What its
+/// agent says after this is stored nowhere. Reads and writes the file for as long as the chat is
+/// long: never with the store held.
+pub(crate) fn forget(engine: &Engine, id: Id) {
+    lock(&engine.chats.forgotten).insert(id);
+    lock(&engine.chats.tallies).remove(&id);
+    loop {
+        match with_db(engine, |db| db.forget(id, SLICE)) {
+            Ok(true) => std::thread::sleep(BETWEEN_SLICES),
+            Ok(false) => break,
+            Err(e) => {
+                tracing::warn!(session_id = id, "forgetting a closed chat failed: {}", e.message);
+                break;
+            }
+        }
+    }
 }
 
 fn agent(engine: &Engine, session_id: Id) -> Option<Arc<Agent>> {
@@ -604,17 +842,28 @@ fn record_all(engine: &Engine, session_id: Id, name: &str, events: &[Event], pru
         return Vec::new();
     }
     let at = crate::time::now();
+    let bodies = match events.iter().map(body_of).collect::<rusqlite::Result<Vec<_>>>() {
+        Ok(bodies) => bodies,
+        Err(e) => {
+            tracing::warn!(session = name, "a chat event could not be written down: {e}");
+            return Vec::new();
+        }
+    };
     // Told while the file is held, so events are told in the order of their numbers: a window
-    // takes a number lower than the last it was told as one it already has.
+    // takes a number lower than the last it was told as one it already has. A forgotten chat is
+    // looked for with the file held too: one forgotten between would be made again.
     let stored = with_db(engine, |db| {
-        let stored = db.append_all(session_id, events, &at, prune)?;
-        for (seq, body) in &stored {
+        if lock(&engine.chats.forgotten).contains(&session_id) {
+            return Ok(Vec::new());
+        }
+        let stored = db.append_all(session_id, events, &bodies, &at, prune)?;
+        for (seq, body) in stored.iter().zip(&bodies) {
             told(engine, session_id, name, *seq, &at, body);
         }
         Ok(stored)
     });
     match stored {
-        Ok(stored) => stored.into_iter().map(|(seq, _)| seq).collect(),
+        Ok(stored) => stored,
         Err(e) => {
             tracing::warn!(session = name, "storing a chat event failed: {}", e.message);
             Vec::new()
@@ -656,7 +905,7 @@ pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView
     let loading = local::loading(engine, session.id) || checkout::waiting(engine, session.id);
     let state = match agent(engine, session.id) {
         _ if loading => "working",
-        Some(agent) if lock(&agent.turn).working => "working",
+        Some(agent) if turn_of(&agent).working() => "working",
         Some(_) => "idle",
         None if engine.pty(session.id).is_some_and(|pty| !pty.exited()) => "terminal",
         None if session.spawned_at.is_none() && kept.is_none_or(|k| k.last_seq == 0) => "new",
@@ -688,9 +937,11 @@ fn user_line(text: &str) -> String {
     line
 }
 
+/// Queue a message for the agent ([`send`]): a chat's words, written in order after what came
+/// before them. An error only when its writer is gone; one the agent then does not take is said
+/// in its chat by the writer.
 fn write_line(agent: &Agent, line: &str) -> std::io::Result<()> {
-    let mut stdin = lock(&agent.stdin);
-    stdin.write_all(line.as_bytes()).and_then(|()| stdin.flush())
+    send(agent, line.to_string(), Some("message"), None)
 }
 
 /// Write `text` into the session's running chat: stored now, and handed to the agent by the
@@ -778,10 +1029,10 @@ pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, a
     let seq = record(engine, session_id, &agent.name, &Event::User { text: text.to_string(), from, about: about.map(|about| about.label.trim().to_string()), pictures })?;
     let text = told.as_str();
     let (started, rules) = {
-        let mut turn = lock(&agent.turn);
+        let mut turn = turn_of(&agent);
         // Rules that changed ride on the person's own words, not on Relay's.
         let rules = if from == Who::Person { turn.rules.take() } else { None };
-        (!std::mem::replace(&mut turn.working, true), rules)
+        (turn.begin().is_some(), rules)
     };
     // A local model hears how its proposals were answered before the person's words.
     let (mut whole, heard) = match &agent.local {
@@ -804,17 +1055,14 @@ pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, a
         if started {
             emit_changed(&engine, session_id);
         }
-        match write_line(&agent, &line) {
-            Ok(()) => {
-                if let Some(answers) = heard {
-                    crate::threads::proposals::told(&engine, &answers);
-                    crate::local_models::touch(&engine);
-                }
-            }
-            // Its reader says the rest when the pipe closes; this says the words went nowhere.
-            Err(e) => {
-                record(&engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
-            }
+        // Queued, never waited on: the agent's own writer writes it after what came before.
+        let then = heard.map(|answers| Box::new(move |engine: &Arc<Engine>| {
+            crate::threads::proposals::told(engine, &answers);
+            crate::local_models::touch(engine);
+        }) as Then);
+        // Its reader says the rest when the pipe closes; this says the words went nowhere.
+        if let Err(e) = send(&agent, line, Some("message"), then) {
+            record(&engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
         }
     }))
 }
@@ -831,7 +1079,7 @@ pub(crate) fn live_projects(engine: &Engine) -> Vec<Id> {
 /// they are now, empty when none is on) with the person's next message.
 pub(crate) fn rules_changed(engine: &Engine, project: Id, rules: String) {
     for agent in lock(&engine.chats.live).values().filter(|agent| agent.project_id == project) {
-        lock(&agent.turn).rules = Some(rules.clone());
+        turn_of(agent).rules = Some(rules.clone());
     }
 }
 
@@ -864,13 +1112,13 @@ fn notice_key(text: &str) -> String {
 pub(crate) fn tell(engine: &Engine, session_id: Id, text: &str, at_work: bool, once: bool) -> bool {
     let Some(agent) = agent(engine, session_id) else { return false };
     {
-        let mut turn = lock(&agent.turn);
-        let (now, key) = (std::time::Instant::now(), notice_key(text));
+        let mut turn = turn_of(&agent);
+        let (now, key) = (Instant::now(), notice_key(text));
         turn.told.retain(|(at, _)| now.duration_since(*at) < SAID_ONCE);
         if once && turn.told.iter().any(|(_, told)| *told == key) {
             return true;
         }
-        if turn.working && !at_work {
+        if turn.working() && !at_work {
             return false;
         }
         if once {
@@ -886,9 +1134,10 @@ pub(crate) fn tell(engine: &Engine, session_id: Id, text: &str, at_work: bool, o
     }
 }
 
-/// Whether the chat's temporary folder is over its limit: sets it, and answers what it was.
+/// Whether the chat's temporary folder is over its limit and its agent was told: sets it, and
+/// answers what it was.
 pub(crate) fn over_tmp(engine: &Engine, session_id: Id, over: bool) -> bool {
-    agent(engine, session_id).is_some_and(|agent| std::mem::replace(&mut lock(&agent.turn).tmp_over, over))
+    agent(engine, session_id).is_some_and(|agent| agent.tmp_over.swap(over, Ordering::SeqCst))
 }
 
 /// A line of Relay's own in a chat, for the person: nothing the agent reads.
@@ -908,33 +1157,38 @@ fn mail_arrived(engine: &Arc<Engine>, mail: &Value) {
         .filter(|agent| agent.project_id == project && agent.name != from && (to == "*" || agent.name == to))
         .cloned().collect();
     for agent in to {
-        // Marked read before it is handed, and handed only by whoever marked it: a `chat.write`
-        // in between hands the waiting mail with the person's words, and it must not come twice.
-        let mark = |read: bool| {
-            let name = agent.name.clone();
-            engine.system_write("mailbox.ack", None, Some(project), Some(agent.session_id), json!({"message_id": id}), |tx, now| {
-                let changed = if read {
-                    tx.execute("UPDATE message_recipients SET acked_at = ?1 WHERE message_id = ?2 AND session_id = ?3 AND acked_at IS NULL", rusqlite::params![now, id, agent.session_id])
-                } else {
-                    tx.execute("UPDATE message_recipients SET acked_at = NULL WHERE message_id = ?1 AND session_id = ?2", rusqlite::params![id, agent.session_id])
-                }.map_err(crate::engine::internal)?;
-                let acked = read.then_some(now);
-                Ok((changed > 0, if changed > 0 { vec![("mailbox.changed".to_string(), json!({"project_id": project, "message_id": id, "session": name, "acked_at": acked}))] } else { Vec::new() }))
-            })
-        };
-        match mark(true) {
-            Ok(true) => {}
-            Ok(false) => continue,
-            Err(error) => {
-                tracing::warn!(message = id, %error, "mail for a chat could not be marked read");
-                continue;
-            }
+        hand_mail(engine, &agent, id, project, from, text);
+    }
+}
+
+/// Hand one message to a chat's agent. Queued for its writer: the agent's slowness is its own.
+fn hand_mail(engine: &Arc<Engine>, agent: &Agent, id: Id, project: Id, from: &str, text: &str) {
+    // Marked read before it is handed, and handed only by whoever marked it: a `chat.write`
+    // in between hands the waiting mail with the person's words, and it must not come twice.
+    let mark = |read: bool| {
+        let name = agent.name.clone();
+        engine.system_write("mailbox.ack", None, Some(project), Some(agent.session_id), json!({"message_id": id}), |tx, now| {
+            let changed = if read {
+                tx.execute("UPDATE message_recipients SET acked_at = ?1 WHERE message_id = ?2 AND session_id = ?3 AND acked_at IS NULL", rusqlite::params![now, id, agent.session_id])
+            } else {
+                tx.execute("UPDATE message_recipients SET acked_at = NULL WHERE message_id = ?1 AND session_id = ?2", rusqlite::params![id, agent.session_id])
+            }.map_err(crate::engine::internal)?;
+            let acked = read.then_some(now);
+            Ok((changed > 0, if changed > 0 { vec![("mailbox.changed".to_string(), json!({"project_id": project, "message_id": id, "session": name, "acked_at": acked}))] } else { Vec::new() }))
+        })
+    };
+    match mark(true) {
+        Ok(true) => {}
+        Ok(false) => return,
+        Err(error) => {
+            tracing::warn!(message = id, %error, "mail for a chat could not be marked read");
+            return;
         }
-        // Its agent left meanwhile: the mail waits for the next words written to it.
-        if !tell(engine, agent.session_id, &mail_line(from, text), true, from == "system") {
-            if let Err(error) = mark(false) {
-                tracing::warn!(message = id, %error, "mail a chat was not handed stays read");
-            }
+    }
+    // Its agent left meanwhile: the mail waits for the next words written to it.
+    if !tell(engine, agent.session_id, &mail_line(from, text), true, from == "system") {
+        if let Err(error) = mark(false) {
+            tracing::warn!(message = id, %error, "mail a chat was not handed stays read");
         }
     }
 }
@@ -1029,14 +1283,25 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
         return Err(failed("could not open the agent's pipes"));
     };
     let pid = child.id();
+    // Its writer first: nothing is written to it any other way.
+    let (lines, queued) = mpsc::channel();
+    let (weak, sid, name) = (Arc::downgrade(engine), session.id, session.name.clone());
+    if let Err(e) = std::thread::Builder::new().name(format!("chat-{}-stdin", session.id)).spawn(move || writer(weak, sid, name, stdin, queued)) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(failed(&format!("could not write to the agent: {e}")));
+    }
     let started = Arc::new(Agent {
         session_id: session.id, name: session.name.clone(), project_id: session.project_id, worktree: session.worktree.clone(), pid,
         serial: engine.chats.serial.fetch_add(1, Ordering::Relaxed) + 1, epoch: spec.epoch, req_id,
-        stdin: Mutex::new(stdin), turn: Mutex::default(), closing: Mutex::new(None), gone: AtomicBool::new(false),
-        local: local::starting(engine, session.id),
+        stdin: Mutex::new(Some(lines)), turn: Mutex::default(), closing: Mutex::new(None), gone: AtomicBool::new(false),
+        local: local::starting(engine, session.id), tmp_over: AtomicBool::new(false),
     });
     // Known to the socket door before it can ask for anything: its MCP server connects at once.
-    if let Some(replaced) = lock(&engine.chats.live).insert(session.id, started.clone()) {
+    // The one it takes the place of is shut with the agents let go: its reader holds its own
+    // `closing` and then looks for the agents ([`stored`]).
+    let replaced = lock(&engine.chats.live).insert(session.id, started.clone());
+    if let Some(replaced) = replaced {
         shut(&replaced, "closed");
     }
     let now = crate::time::now();
@@ -1089,11 +1354,27 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
     });
     if let Err(error) = watched {
         lock(&engine.chats.live).remove(&session.id);
+        lock(&started.stdin).take();
         shut(&started, "closed");
         return Err(error);
     }
-    watch_guardrails(engine);
     Ok(pid)
+}
+
+/// The agent of `session_id` that request `req_id` started, and that request then failed
+/// (`chat.write`, `chat.start`): its session's row, rolled back, says nothing of it, so it goes,
+/// and its chat says nothing. A failed write left it running for good, with no row that knew it.
+pub(crate) fn abandon(engine: &Engine, session_id: Id, req_id: Uuid) {
+    let agent = {
+        let mut live = lock(&engine.chats.live);
+        if !live.get(&session_id).is_some_and(|agent| agent.req_id == req_id) {
+            return;
+        }
+        live.remove(&session_id)
+    };
+    let Some(agent) = agent else { return };
+    let _ = with_db(engine, |db| db.set_live(session_id, false));
+    shut(&agent, ABANDONED);
 }
 
 /// Takes a piece of a reply into those waiting to be stored: into the last when it goes on from
@@ -1114,7 +1395,7 @@ fn stored(engine: &Arc<Engine>, agent: &Arc<Agent>, pieces: &mut Vec<Event>, las
     if let Some(last) = last {
         if last.finishes() {
             events.retain(|piece| piece.parent() != last.parent());
-            prune = lock(&agent.turn).partial_from.remove(&last.parent().map(str::to_string));
+            prune = turn_of(agent).partial_from.remove(&last.parent().map(str::to_string));
         }
         events.push(last);
     }
@@ -1122,12 +1403,12 @@ fn stored(engine: &Arc<Engine>, agent: &Arc<Agent>, pieces: &mut Vec<Event>, las
     // nothing else is locked under it.
     let numbers = {
         let closing = lock(&agent.closing);
-        if *closing == Some(RESTART) {
+        if *closing == Some(RESTART) || superseded(engine, agent) {
             return false;
         }
         record_all(engine, agent.session_id, &agent.name, &events, prune)
     };
-    let mut turn = lock(&agent.turn);
+    let mut turn = turn_of(agent);
     // Not stored: the pieces the block would have replaced are still there for the next.
     if let (true, Some(from), Some(last)) = (numbers.is_empty(), prune, events.last()) {
         turn.partial_from.entry(last.parent().map(str::to_string)).or_insert(from);
@@ -1143,18 +1424,30 @@ fn stored(engine: &Arc<Engine>, agent: &Arc<Agent>, pieces: &mut Vec<Event>, las
     true
 }
 
+/// Whether another agent of the same chat runs in this one's place: what this one still says
+/// is no longer the chat's (an agent closed for a park writes on for a moment, and the person
+/// may write again within it).
+fn superseded(engine: &Engine, agent: &Agent) -> bool {
+    lock(&engine.chats.live).get(&agent.session_id).is_some_and(|live| live.serial != agent.serial)
+}
+
+/// Whether this agent is the one its chat runs now.
+fn current(engine: &Engine, agent: &Agent) -> bool {
+    lock(&engine.chats.live).get(&agent.session_id).is_some_and(|live| live.serial == agent.serial)
+}
+
 /// One line the agent wrote. The pieces of a reply gather in `pieces`, stored before anything
 /// else is, or when nothing more waits to be read ([`stored`]).
 fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: &mut Vec<Event>, line: &Value) {
     if line["type"] == "control_request" {
         let Some(id) = line["request_id"].as_str() else { return };
         if line["request"]["subtype"] == "can_use_tool" {
-            lock(&agent.turn).asks.insert(id.to_string(), line["request"]["input"].clone());
+            turn_of(agent).asks.insert(id.to_string(), line["request"]["input"].clone());
         } else {
             // Something only a program built on Claude's own kit answers: said so, so it does
             // not wait for an answer that will never come.
             let refusal = json!({"type": "control_response", "response": {"subtype": "error", "request_id": id, "error": "Relay does not answer this request"}});
-            let _ = write_line(agent, &format!("{refusal}\n"));
+            let _ = send(agent, format!("{refusal}\n"), None, None);
             return;
         }
     }
@@ -1162,8 +1455,9 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
         local.observe(line);
     }
     for event in reader.read(line) {
-        // What it writes after the engine said it stopped was shown to nobody.
-        if *lock(&agent.closing) == Some(RESTART) {
+        // What it writes after the engine said it stopped was shown to nobody, and what it
+        // writes once another agent took its place is not the chat's.
+        if *lock(&agent.closing) == Some(RESTART) || superseded(engine, agent) {
             return;
         }
         // A local model's answer is checked before its turn is over; figures that do not match
@@ -1192,7 +1486,7 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
                 let _ = with_db(engine, |db| db.ask(agent.session_id, id, "agent"));
             }
             Event::Done { .. } => {
-                unanswered(engine, agent);
+                unanswered(engine, agent, current(engine, agent));
                 crate::chat_tmp::after_turn(engine, agent.session_id, &agent.name);
             }
             _ => {}
@@ -1201,12 +1495,14 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
         // task that finished starts one too); a helper's lines say nothing about the turn.
         let own = event.parent().is_none() && (event.partial() || event.finishes());
         let (changed, leaves) = {
-            let mut turn = lock(&agent.turn);
+            let mut turn = turn_of(agent);
             if matches!(event, Event::Done { .. }) {
-                turn.stopping = false;
-                (std::mem::replace(&mut turn.working, false), std::mem::take(&mut turn.switch))
+                let ended = turn.end();
+                // Its model changed during a turn now over: this one, or one since.
+                let number = turn.number;
+                (ended.is_some(), turn.leave_after.take_if(|after| *after <= number).is_some())
             } else {
-                (own && !std::mem::replace(&mut turn.working, true), false)
+                (own && turn.begin().is_some(), false)
             }
         };
         let asks = matches!(event, Event::Ask { .. });
@@ -1235,9 +1531,10 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
 pub(crate) fn switched(engine: &Engine, session_id: Id) -> bool {
     let Some(agent) = agent(engine, session_id) else { return false };
     let working = {
-        let mut turn = lock(&agent.turn);
-        turn.switch = turn.working;
-        turn.working
+        let mut turn = turn_of(&agent);
+        let working = turn.working();
+        turn.leave_after = working.then_some(turn.number);
+        working
     };
     if !working {
         leave(engine, &agent);
@@ -1303,10 +1600,13 @@ fn remember(engine: &Engine, agent: &Agent, agent_ref: &str) {
     }
 }
 
-/// What Claude asked and nobody answered is answered no: its turn is over, or it is gone.
-fn unanswered(engine: &Engine, agent: &Agent) {
-    lock(&agent.turn).asks.clear();
-    for ask in with_db(engine, |db| db.asks(agent.session_id, "agent")).unwrap_or_default() {
+/// What Claude asked and nobody answered is answered no: its turn is over, or it is gone. `all`:
+/// every ask of Claude's the chat holds, for the agent the chat runs now; else this agent's own,
+/// since another may have taken its place and asked its own.
+fn unanswered(engine: &Engine, agent: &Agent, all: bool) {
+    let own: Vec<String> = turn_of(agent).asks.drain().map(|(ask, _)| ask).collect();
+    let asks = if all { with_db(engine, |db| db.asks(agent.session_id, "agent")).unwrap_or_default() } else { own };
+    for ask in asks {
         answered(engine, agent.session_id, &agent.name, &ask, false, Some(UNANSWERED));
     }
 }
@@ -1326,19 +1626,31 @@ fn answered(engine: &Engine, session_id: Id, name: &str, ask: &str, allow: bool,
 
 /// The agent's output ended: Relay closed it, or it left by itself.
 fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &str) {
-    let ours = {
+    // Its writer goes with it: what still waits for it fails, and says so.
+    lock(&agent.stdin).take();
+    let (ours, succeeded) = {
         let mut live = lock(&engine.chats.live);
         let ours = live.get(&agent.session_id).is_some_and(|a| a.serial == agent.serial);
         if ours {
             live.remove(&agent.session_id);
         }
-        ours
+        (ours, !ours && live.contains_key(&agent.session_id))
     };
     let closing = *lock(&agent.closing);
+    // Another agent took its place (the person wrote again just after a park): the chat, its
+    // asks, its log and its session's row are that one's now. Its own asks alone are answered;
+    // an end said now would read as the new agent's, and its asks would be answered no.
+    if succeeded {
+        if closing != Some(RESTART) {
+            unanswered(engine, agent, false);
+        }
+        return;
+    }
     // An engine that is stopping said so for every chat at once ([`shutdown`]); one that left
-    // for another model says nothing.
-    if closing != Some(RESTART) && closing != Some(SWITCH) {
-        unanswered(engine, agent);
+    // for another model, or whose start failed, says nothing.
+    if !matches!(closing, Some(RESTART | SWITCH | ABANDONED)) {
+        // No agent runs for the chat now: whatever of Claude's it holds waits on nobody.
+        unanswered(engine, agent, true);
         let detail = if closing.is_some() { None } else {
             stderr.lines().rev().find(|l| !l.trim().is_empty()).map(|l| relay_chat::cut(l.trim(), 300).0)
                 .or_else(|| code.filter(|c| *c != 0).map(|c| format!("exit code {c}")))
@@ -1348,11 +1660,15 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
     // Its log holds everything this chat was told of: a later read of it starts after here.
     let reference = session_of(engine, agent.session_id).and_then(|s| s.provider_ref);
     let log = reference.as_deref().and_then(|r| crate::transcript::locate(Provider::Claude, r, Path::new(&agent.worktree)).map(|path| (r, path)));
+    // Not live first: where the log ends is said of a chat no agent runs for alone.
     let _ = with_db(engine, |db| {
+        if ours {
+            db.set_live(agent.session_id, false)?;
+        }
         if let Some((reference, size)) = log.and_then(|(r, path)| Some((r, std::fs::metadata(path).ok()?.len()))) {
             db.set_log(agent.session_id, reference, size)?;
         }
-        if ours { db.set_live(agent.session_id, false) } else { Ok(()) }
+        Ok(())
     });
     // Left by itself: the session's row says so, as a terminal's exit does. A close, a park or
     // a shutdown wrote the row already. One whose model was unloaded is as one that left.
@@ -1403,7 +1719,7 @@ pub(crate) fn close(engine: &Engine, session_id: Id) -> bool {
 /// Whether a turn is under way in the session's chat.
 pub(crate) fn working(engine: &Engine, session_id: Id) -> bool {
     local::loading(engine, session_id) || checkout::waiting(engine, session_id) || agent(engine, session_id).is_some_and(|agent| {
-        let working = lock(&agent.turn).working;
+        let working = turn_of(&agent).working();
         working
     })
 }
@@ -1436,34 +1752,26 @@ pub(crate) fn stop(engine: &Arc<Engine>, session_id: Id) {
     local::stop_loading(engine, session_id);
     checkout::stop_waiting(engine, session_id);
     let Some(agent) = agent(engine, session_id) else { return };
-    let (stops, first) = {
-        let mut turn = lock(&agent.turn);
-        if !turn.working {
-            return;
-        }
-        turn.stops += 1;
-        (turn.stops, !std::mem::replace(&mut turn.stopping, true))
-    };
+    let Some((number, first)) = turn_of(&agent).stop() else { return };
     // The turn's end then reads as the person's own act, not as something that went wrong.
     if first {
         record(engine, session_id, &agent.name, &Event::Note { kind: "stopped".into(), text: "You stopped it.".into() });
     }
-    let interrupt = json!({"type": "control_request", "request_id": format!("relay-stop-{stops}"), "request": {"subtype": "interrupt"}});
-    let sent = write_line(&agent, &format!("{interrupt}\n")).is_ok();
+    let interrupt = json!({"type": "control_request", "request_id": format!("relay-stop-{number}-{}", Uuid::new_v4().simple()), "request": {"subtype": "interrupt"}});
+    // Queued behind what was written before it: an agent that does not read it is killed all the same.
+    let sent = send(&agent, format!("{interrupt}\n"), None, None).is_ok();
     let weak = Arc::downgrade(engine);
     let watchdog = std::thread::Builder::new().name(format!("chat-{session_id}-stop")).spawn(move || {
         if sent {
             std::thread::sleep(STOP_GRACE);
         }
-        // `stopping` goes at the turn's end: a turn the person started since is not this one.
-        let stuck = {
-            let turn = lock(&agent.turn);
-            turn.working && turn.stopping && turn.stops == stops
-        };
+        // Still the turn it was stopped in, and still stopping: a turn the person began since
+        // has another number, and one that ended is idle.
+        let stuck = turn_of(&agent).is(number, Phase::Stopping);
         let Some(engine) = weak.upgrade() else { return };
         // Still this start, still that turn: it never answered the stop. Its reader records
         // the exit.
-        if stuck && lock(&engine.chats.live).get(&session_id).is_some_and(|a| a.serial == agent.serial) {
+        if stuck && current(&engine, &agent) {
             signal(agent.pid, true);
         }
     });
@@ -1478,7 +1786,7 @@ pub(crate) fn answer(engine: &Engine, session_id: Id, ask: &str, allow: bool, re
     let waiting = || BusError::not_found("chat.ask_unknown", format!("No ask {ask} waits in this chat"))
         .with_hint("it was answered, or its turn ended; an ask whose source is guardrail is answered with guardrail.confirm or guardrail.reject");
     let agent = agent(engine, session_id).ok_or_else(waiting)?;
-    let input = lock(&agent.turn).asks.remove(ask).ok_or_else(waiting)?;
+    let input = turn_of(&agent).asks.remove(ask).ok_or_else(waiting)?;
     let reason = reason.map(str::trim).filter(|r| !r.is_empty());
     let verdict = if allow {
         json!({"behavior": "allow", "updatedInput": input})
@@ -1489,7 +1797,7 @@ pub(crate) fn answer(engine: &Engine, session_id: Id, ask: &str, allow: bool, re
     answered(engine, session_id, &agent.name, ask, allow, reason);
     Ok(move |engine: Arc<Engine>| {
         emit_changed(&engine, session_id);
-        if let Err(e) = write_line(&agent, &format!("{line}\n")) {
+        if let Err(e) = send(&agent, format!("{line}\n"), Some("answer"), None) {
             record(&engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the answer: {e}") });
         }
     })
@@ -1520,90 +1828,204 @@ pub(crate) fn shutdown(engine: &Engine) {
     // Said here, not left to each agent's reader: this process may be gone before they get to
     // it, and the file would then say it on the next start, at that start's time.
     for agent in &agents {
-        unanswered(engine, agent);
+        unanswered(engine, agent, true);
         record(engine, agent.session_id, &agent.name, &Event::Ended { why: RESTART.into(), detail: None });
         let _ = with_db(engine, |db| db.set_live(agent.session_id, false));
     }
 }
 
-/// Mirror the guardrail's asks into the chats they were made from: an agent that asks Relay for
-/// an exception (`guardrail.request`), or whose call a guardrail holds for the person's yes
-/// (`guardrail.held`), shows a card in its chat, and the person's answer (`guardrail.confirm`,
-/// `guardrail.reject`) closes it. An exception's ask is `guardrail-<id>`, a held call's
-/// `hold-<id>`: only the first can be allowed for longer than once. One watcher per engine,
-/// gone with it.
-fn watch_guardrails(engine: &Arc<Engine>) {
+/// Mirror the guardrail's asks into the chats they were made from, and hand chats their mail: an
+/// agent that asks Relay for an exception (`guardrail.request`), or whose call a guardrail holds
+/// for the person's yes (`guardrail.held`), shows a card in its chat, and the person's answer
+/// (`guardrail.confirm`, `guardrail.reject`) closes it. An exception's ask is `guardrail-<id>`, a
+/// held call's `hold-<id>`: only the first can be allowed for longer than once. One watcher per
+/// engine, from the first time `chats.db` is opened ([`with_db`]), gone with the engine. What it
+/// did not hear, before it listened or when it fell behind the bus, it reads back from the store
+/// ([`catch_up`]): never skipped. It only waits for the bus; nothing ticks.
+pub(crate) fn watch(engine: &Arc<Engine>) {
     if engine.chats.watching.set(()).is_err() {
         return;
     }
     let weak: Weak<Engine> = Arc::downgrade(engine);
+    // Listening before it reads what it missed: what comes after the read is on the bus.
     let mut events = engine.subscribe();
-    let _ = std::thread::Builder::new().name("chat-guardrails".into()).spawn(move || loop {
-        let event = match events.blocking_recv() {
-            Ok(event) => event,
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-            Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
-        };
-        if event.ev == "mailbox.new" {
-            if let Some(engine) = weak.upgrade() {
-                mail_arrived(&engine, &event.payload);
-            }
-            continue;
-        }
-        let held = matches!(event.ev.as_str(), "guardrail.held" | "guardrail.resolved");
-        let request = match event.ev.as_str() {
-            "guardrail.requested" | crate::guardrail::grants::RESOLVED_EVENT => event.payload["request_id"].as_i64(),
-            "guardrail.held" | "guardrail.resolved" => event.payload["hold_id"].as_i64(),
-            _ => None,
-        };
-        let (Some(request), Some(engine)) = (request, weak.upgrade()) else { continue };
-        let ask = format!("{}-{request}", if held { "hold" } else { "guardrail" });
-        let p = &event.payload;
-        if event.ev == "guardrail.held" {
-            // An exception asked for is announced as a hold too; its card is the request's.
-            if p["policy"] == crate::guardrail::grants::POLICY {
-                continue;
-            }
-            let Some(agent) = p["session"].as_str().and_then(|name| lock(&engine.chats.live).values().find(|a| a.name == name).cloned()) else { continue };
-            // What was held, as the hold keeps it: a command, or a write to a file. Tied to
-            // the call that waits on it, so the chat reads as waiting for the person and the
-            // card as the agent's own asks do.
-            let gate = {
-                let conn = engine.store.lock();
-                crate::guardrail::frozen_envelope(&conn, request, false).map(|(frozen, _)| frozen.payload).unwrap_or_default()
+    let _ = std::thread::Builder::new().name("chat-watch".into()).spawn(move || {
+        let Some(mut seen) = weak.upgrade().map(|engine| catch_up(&engine, None)) else { return };
+        loop {
+            let event = match events.blocking_recv() {
+                Ok(event) => event,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let Some(engine) = weak.upgrade() else { return };
+                    seen = catch_up(&engine, Some(seen));
+                    continue;
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
             };
-            let (call, tool, input) = match held_call(&engine, agent.session_id, &gate) {
-                Some((call, tool, input)) => (Some(call), tool, input),
-                None => match gate["command"].as_str() {
-                    Some(command) => (None, "Bash".to_string(), json!({"command": command})),
-                    None => (None, "Write".to_string(), json!({"file_path": gate["path"]})),
-                },
-            };
-            if with_db(&engine, |db| db.ask(agent.session_id, &ask, "guardrail")).unwrap_or(false) {
-                record(&engine, agent.session_id, &agent.name, &Event::Ask {
-                    id: ask, source: "guardrail".into(), tool: Some(tool), call, title: String::new(), input,
-                    reason: p["message"].as_str().map(str::to_string),
-                });
-                emit_changed(&engine, agent.session_id);
-            }
-        } else if event.ev == "guardrail.requested" {
-            let Some(agent) = p["session"].as_str().and_then(|name| lock(&engine.chats.live).values().find(|a| a.name == name).cloned()) else { continue };
-            if with_db(&engine, |db| db.ask(agent.session_id, &ask, "guardrail")).unwrap_or(false) {
-                record(&engine, agent.session_id, &agent.name, &Event::Ask {
-                    id: ask, source: "guardrail".into(), tool: None, call: None,
-                    title: p["value"].as_str().unwrap_or_default().to_string(),
-                    input: json!({"request_id": request, "kind": p["kind"], "value": p["value"], "scope": p["scope"]}),
-                    reason: p["reason"].as_str().map(str::to_string),
-                });
-                emit_changed(&engine, agent.session_id);
-            }
-        } else if let Some(session_id) = with_db(&engine, |db| db.asked_in(&ask)).ok().flatten() {
-            let name = session_of(&engine, session_id).map(|s| s.name).unwrap_or_default();
-            if answered(&engine, session_id, &name, &ask, p["state"] == "confirmed", p["reason"].as_str()) {
-                emit_changed(&engine, session_id);
-            }
+            let Some(engine) = weak.upgrade() else { return };
+            on_bus(&engine, &event, &mut seen);
         }
     });
+}
+
+/// How far the watcher has heard the store's mail and holds: the newest of each it handled.
+#[derive(Debug, Default, Clone, Copy)]
+struct Seen {
+    mail: Id,
+    hold: Id,
+}
+
+/// One event the watcher heard. Only its name is read of one it does not follow: a chat's own
+/// events come as lines, and are not parsed for it.
+fn on_bus(engine: &Arc<Engine>, event: &crate::engine::Sent, seen: &mut Seen) {
+    if event.ev == "mailbox.new" {
+        seen.mail = seen.mail.max(event.payload["id"].as_i64().unwrap_or(0));
+        mail_arrived(engine, &event.payload);
+        return;
+    }
+    let held = matches!(event.ev.as_str(), "guardrail.held" | "guardrail.resolved");
+    let request = match event.ev.as_str() {
+        "guardrail.requested" | crate::guardrail::grants::RESOLVED_EVENT => event.payload["request_id"].as_i64(),
+        "guardrail.held" | "guardrail.resolved" => event.payload["hold_id"].as_i64(),
+        _ => None,
+    };
+    let Some(request) = request else { return };
+    let ask = format!("{}-{request}", if held { "hold" } else { "guardrail" });
+    let p = &event.payload;
+    let live = |name: Option<&str>| name.and_then(|name| lock(&engine.chats.live).values().find(|a| a.name == name).cloned());
+    if event.ev == "guardrail.held" {
+        seen.hold = seen.hold.max(request);
+        // An exception asked for is announced as a hold too; its card is the request's.
+        if p["policy"] == crate::guardrail::grants::POLICY {
+            return;
+        }
+        let Some(agent) = live(p["session"].as_str()) else { return };
+        let gate = engine.read_store("chat.watch", |conn| Ok(crate::guardrail::frozen_envelope(conn, request, false).map(|(frozen, _)| frozen.payload).unwrap_or_default()))
+            .unwrap_or_default();
+        held_card(engine, &agent, request, &gate, p["message"].as_str().map(str::to_string));
+    } else if event.ev == "guardrail.requested" {
+        seen.hold = seen.hold.max(request);
+        let Some(agent) = live(p["session"].as_str()) else { return };
+        card(engine, &agent, ask, None, None, p["value"].as_str().unwrap_or_default().to_string(),
+            json!({"request_id": request, "kind": p["kind"], "value": p["value"], "scope": p["scope"]}), p["reason"].as_str().map(str::to_string));
+    } else if let Some(session_id) = with_db(engine, |db| db.asked_in(&ask)).ok().flatten() {
+        closed_card(engine, session_id, &ask, p["state"] == "confirmed", p["reason"].as_str());
+    }
+}
+
+/// A card in the agent's chat for what the guardrail asks the person, unless it shows one.
+#[allow(clippy::too_many_arguments)]
+fn card(engine: &Engine, agent: &Agent, ask: String, tool: Option<String>, call: Option<String>, title: String, input: Value, reason: Option<String>) {
+    if with_db(engine, |db| db.ask(agent.session_id, &ask, "guardrail")).unwrap_or(false) {
+        record(engine, agent.session_id, &agent.name, &Event::Ask { id: ask, source: "guardrail".into(), tool, call, title, input, reason });
+        emit_changed(engine, agent.session_id);
+    }
+}
+
+/// The card of a hold: what was held, as the hold keeps it (`gate`), a command or a write to a
+/// file. Tied to the call that waits on it, so the chat reads as waiting for the person and the
+/// card as the agent's own asks do.
+fn held_card(engine: &Engine, agent: &Agent, hold: Id, gate: &Value, reason: Option<String>) {
+    let (call, tool, input) = match held_call(engine, agent.session_id, gate) {
+        Some((call, tool, input)) => (Some(call), tool, input),
+        None => match gate["command"].as_str() {
+            Some(command) => (None, "Bash".to_string(), json!({"command": command})),
+            None => (None, "Write".to_string(), json!({"file_path": gate["path"]})),
+        },
+    };
+    card(engine, agent, format!("hold-{hold}"), Some(tool), call, String::new(), input, reason);
+}
+
+/// The person answered what a card asked: it closes.
+fn closed_card(engine: &Engine, session_id: Id, ask: &str, allow: bool, reason: Option<&str>) {
+    let name = session_of(engine, session_id).map(|s| s.name).unwrap_or_default();
+    if answered(engine, session_id, &name, ask, allow, reason) {
+        emit_changed(engine, session_id);
+    }
+}
+
+/// What the watcher may not have heard, read back from the store: the mail of each running
+/// chat after the newest it handled, the holds and exceptions its agent waits on, every card
+/// whose hold was answered meanwhile, and, the first time (`since` none), the chats of sessions
+/// closed while no engine forgot them ([`forget`]). Mail and cards are handed once whoever
+/// hands them first: mail is marked read as it is handed, and a card is one row per ask. The
+/// store and the chats' file are each held for their own reads, never both.
+fn catch_up(engine: &Arc<Engine>, since: Option<Seen>) -> Seen {
+    use crate::guardrail::grants;
+    enum Open { Request(Id, relay_bus::types::GuardrailException), Hold(Id, Value) }
+    let agents: Vec<Arc<Agent>> = lock(&engine.chats.live).values().cloned().collect();
+    let (cards, chats) = with_db(engine, |db| Ok((db.waiting("guardrail")?, if since.is_none() { db.ids()? } else { Vec::new() }))).unwrap_or_default();
+    type Read = (Seen, Vec<(Id, String, bool, Option<String>)>, Vec<Id>, Vec<(Arc<Agent>, Open)>, Vec<(Arc<Agent>, Id, Id, String, String)>);
+    let read_all = |conn: &Connection| -> rusqlite::Result<Read> {
+        let newest = |table: &str| conn.prepare_cached(&format!("SELECT COALESCE(MAX(id), 0) FROM {table}"))?.query_row([], |r| r.get::<_, Id>(0));
+        let now = Seen { mail: newest("messages")?, hold: newest("holds")? };
+        // Cards whose hold is answered, or gone.
+        let mut answered = Vec::new();
+        for (chat, ask) in cards {
+            let Some(hold) = ask.strip_prefix("hold-").or_else(|| ask.strip_prefix("guardrail-")).and_then(|id| id.parse::<Id>().ok()) else { continue };
+            let state: Option<(String, Option<String>)> = conn.prepare_cached("SELECT state, json_extract(details, '$.rejection_reason') FROM holds WHERE id = ?1")?
+                .query_row([hold], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+            match state {
+                Some((state, _)) if state == "open" => {}
+                Some((state, reason)) => answered.push((chat, ask, state == "confirmed", reason)),
+                None => answered.push((chat, ask, false, None)),
+            }
+        }
+        let closed = chats.into_iter().filter_map(|id| {
+            conn.prepare_cached("SELECT state = 'closed' FROM sessions WHERE id = ?1").and_then(|mut stmt| stmt.query_row([id], |r| r.get::<_, bool>(0)).optional())
+                .map(|closed| closed.unwrap_or(true).then_some(id)).transpose()
+        }).collect::<rusqlite::Result<Vec<_>>>()?;
+        let (mut open, mut mail) = (Vec::new(), Vec::new());
+        for agent in &agents {
+            let holds: Vec<(Id, String)> = conn.prepare_cached(&format!(
+                "SELECT id, op FROM holds WHERE session_id = ?1 AND state = 'open' AND op IN ('guardrail.gate', '{}') AND id > ?2 ORDER BY id", grants::OP))?
+                .query_map(params![agent.session_id, since.map_or(0, |seen| seen.hold)], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            for (id, op) in holds {
+                if op == grants::OP {
+                    if let Ok(request) = grants::by_id(conn, id) {
+                        open.push((agent.clone(), Open::Request(id, request)));
+                    }
+                } else if let Ok((frozen, _)) = crate::guardrail::frozen_envelope(conn, id, false) {
+                    open.push((agent.clone(), Open::Hold(id, frozen.payload)));
+                }
+            }
+            // Mail the bus may have carried past it; none from before it listened, which waits
+            // for the person's next words as it always did.
+            let Some(seen) = since else { continue };
+            let waiting = conn.prepare_cached(
+                "SELECT m.id, m.project_id, m.from_session, m.text FROM message_recipients r JOIN messages m ON m.id = r.message_id
+                 WHERE r.session_id = ?1 AND r.acked_at IS NULL AND m.id > ?2 ORDER BY m.id")?
+                .query_map(params![agent.session_id, seen.mail], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<(Id, Id, String, String)>>>()?;
+            mail.extend(waiting.into_iter().map(|(id, project, from, text)| (agent.clone(), id, project, from, text)));
+        }
+        Ok((now, answered, closed, open, mail))
+    };
+    let (now, answered, closed, open, mail) = match engine.read_store("chat.watch", |conn| read_all(conn).map_err(crate::engine::internal)) {
+        Ok(read) => read,
+        Err(error) => {
+            tracing::warn!(%error, "a chat's guardrail cards and mail could not be read back");
+            return since.unwrap_or_default();
+        }
+    };
+    for id in closed {
+        forget(engine, id);
+    }
+    for (chat, ask, allow, reason) in answered {
+        closed_card(engine, chat, &ask, allow, reason.as_deref());
+    }
+    for (agent, open) in open {
+        match open {
+            Open::Request(id, request) => card(engine, &agent, format!("guardrail-{id}"), None, None, request.value.clone(),
+                json!({"request_id": id, "kind": request.kind, "value": request.value, "scope": request.requested_scope}), Some(request.reason).filter(|r| !r.is_empty())),
+            Open::Hold(id, gate) => held_card(engine, &agent, id, &gate, None),
+        }
+    }
+    for (agent, id, project, from, text) in mail {
+        if agent.name != from {
+            hand_mail(engine, &agent, id, project, &from, &text);
+        }
+    }
+    let since = since.unwrap_or(now);
+    Seen { mail: since.mail.max(now.mail), hold: since.hold.max(now.hold) }
 }
 
 /// The call a hold keeps waiting, among the chat's newest events: its id, tool and input. The
@@ -1637,26 +2059,70 @@ pub fn sync(engine: &Engine, session: &Session) {
     }
     let Some(reference) = session.provider_ref.as_deref() else { return };
     let Some(path) = crate::transcript::locate(Provider::Claude, reference, Path::new(&session.worktree)) else { return };
-    let Ok(size) = std::fs::metadata(&path).map(|m| m.len()) else { return };
-    let kept = with_db(engine, |db| db.kept(session.id)).ok().flatten().unwrap_or_default();
+    read_log(engine, session.id, &session.name, reference, &path);
+}
+
+/// [`sync`] from the log at `path`, Claude's conversation `reference`.
+fn read_log(engine: &Engine, id: Id, name: &str, reference: &str, path: &Path) {
+    let Ok(size) = std::fs::metadata(path).map(|m| m.len()) else { return };
+    let kept = with_db(engine, |db| db.kept(id)).ok().flatten().unwrap_or_default();
     let same = kept.log_ref.as_deref() == Some(reference);
     if same && kept.log_bytes == size {
         return;
     }
-    // Records no newer than the chat's last event are in it already, from the stream or from
-    // an earlier read: a log is never written by a terminal and a chat at once.
-    let after = (kept.last_seq > 0).then(|| kept.updated_at.clone());
-    let from = if same && kept.log_bytes < size { kept.log_bytes } else { 0 };
-    let Ok((events, read_to)) = logged(&path, from, after.as_deref()) else { return };
-    let read = (kept.log_ref.as_deref(), kept.log_bytes);
-    if let Err(e) = with_db(engine, |db| db.import(session.id, &events, reference, read, read_to, &crate::time::now())) {
-        tracing::warn!(session = %session.name, "reading a session's log into its chat failed: {}", e.message);
+    let on = same && kept.log_bytes < size;
+    let from = if on { kept.log_bytes } else { 0 };
+    // Read on from where the chat holds the log to, every record is new, though its time is no
+    // later than the last one's (a log's records are not in order of time): a long log cut short
+    // between slices reads on there. Otherwise records no newer than the chat's last event are
+    // in it already, from the stream or from an earlier read: a log is never written by a
+    // terminal and a chat at once.
+    let after = (!(on && kept.log_exact) && kept.last_seq > 0).then(|| kept.updated_at.clone());
+    let Ok((events, read_to)) = logged(path, from, after.as_deref()) else { return };
+    // Stored a slice at a time, each saying how far the log was read with it: the chats' file is
+    // held for one slice's write, and a log of hours does not hold every request that waits on
+    // it. Each slice goes in only if the chat still holds the log as the slice before left it,
+    // and was not forgotten meanwhile (a session closed as it was read): it would be made again.
+    let mut read = (kept.log_ref, kept.log_bytes);
+    let mut rest = events.as_slice();
+    let now = crate::time::now();
+    loop {
+        let (slice, more) = rest.split_at(slice_end(rest));
+        let last = more.is_empty();
+        let to = if last { read_to } else { slice.last().map_or(read.1, |logged| logged.end) };
+        let stored = with_db(engine, |db| {
+            if lock(&engine.chats.forgotten).contains(&id) {
+                return Ok(false);
+            }
+            db.import(id, slice, (reference, to), (read.0.as_deref(), read.1), last, &now)
+        });
+        match stored {
+            Ok(true) if !last => {
+                read = (Some(reference.to_string()), to);
+                rest = more;
+                std::thread::sleep(BETWEEN_SLICES);
+            }
+            // Read in, or another reading came first and reads it in.
+            Ok(_) => return,
+            Err(e) => {
+                tracing::warn!(session = %name, "reading a session's log into its chat failed: {}", e.message);
+                return;
+            }
+        }
     }
 }
 
-/// The events of a provider log from byte `from` on, each with its record's time, leaving out
-/// records not after `after`; and the byte after the last whole line read.
-fn logged(path: &Path, from: u64, after: Option<&str>) -> std::io::Result<(Vec<(String, Event)>, u64)> {
+/// Where the first slice of `events` to store at once ends: some [`SLICE`] events, and the rest
+/// of the last one's record, so a slice ends where the log can be read on from.
+fn slice_end(events: &[Logged]) -> usize {
+    let Some(last) = events.get(SLICE.min(events.len()).saturating_sub(1)) else { return 0 };
+    events.iter().position(|logged| logged.end > last.end).unwrap_or(events.len())
+}
+
+/// The events of a provider log from byte `from` on, each with its record's time and its text as
+/// kept ([`Logged`]), leaving out records not after `after`; and the byte after the last whole
+/// line read. With nothing locked: it parses and writes down what the file is then only stored.
+fn logged(path: &Path, from: u64, after: Option<&str>) -> std::io::Result<(Vec<Logged>, u64)> {
     let mut file = std::fs::File::open(path)?;
     file.seek(SeekFrom::Start(from))?;
     let mut lines = BufReader::with_capacity(256 * 1024, file);
@@ -1683,7 +2149,10 @@ fn logged(path: &Path, from: u64, after: Option<&str>) -> std::io::Result<(Vec<(
             }
         }
         let at = at.unwrap_or_else(crate::time::now);
-        events.extend(reader.logged(&record).into_iter().map(|event| (at.clone(), event)));
+        for event in reader.logged(&record) {
+            let Ok(body) = body_of(&event) else { continue };
+            events.push(Logged { at: at.clone(), event, body, end: read_to });
+        }
     }
     Ok((events, read_to))
 }
@@ -1779,11 +2248,14 @@ mod tests {
         ].join("\n") + "\n";
         std::fs::write(&path, &first).unwrap();
         let (events, read_to) = logged(&path, 0, None).unwrap();
-        assert_eq!(events.iter().map(|(at, e)| (at.as_str(), e.clone())).collect::<Vec<_>>(), [
+        assert_eq!(events.iter().map(|logged| (logged.at.as_str(), logged.event.clone())).collect::<Vec<_>>(), [
             ("2026-12-01T10:00:00.100000000Z", Event::User { text: "Rename the flag".into(), from: Who::Person, about: None, pictures: Vec::new() }),
             ("2026-12-01T10:00:02.000000000Z", text("Renamed.")),
         ]);
         assert_eq!(read_to, first.len() as u64);
+        // Each knows where its record ends, and is kept as it would be written down.
+        assert_eq!((events[1].end, events[1].body.as_str()), (read_to, body_of(&text("Renamed.")).unwrap().as_str()));
+        assert!(events[0].end < events[1].end);
         // A terminal adds a turn, and is still writing the next line.
         let more = record("2026-12-01T11:00:00.000Z", "user", json!("And the docs")) + "\n" + "{\"type\":\"assistant\",\"timest";
         std::fs::write(&path, format!("{first}{more}")).unwrap();
@@ -1795,14 +2267,18 @@ mod tests {
         assert_eq!(again, events);
     }
 
+    fn logged_at(at: &str, event: Event, end: u64) -> Logged {
+        Logged { at: at.to_string(), body: body_of(&event).unwrap(), event, end }
+    }
+
     #[test]
     fn a_log_read_into_a_chat_is_no_turn_under_way() {
         let db = Store::open_in_memory().unwrap();
         let (asked, said) = ("2026-12-01T10:00:00.100000000Z", "2026-12-01T10:00:02.000000000Z");
-        let events = [(asked.to_string(), Event::User { text: "Rename the flag".into(), from: Who::Person, about: None, pictures: Vec::new() }), (said.to_string(), text("Renamed."))];
-        assert!(db.import(4, &events, "ref", (None, 0), 100, said).unwrap());
+        let events = [logged_at(asked, Event::User { text: "Rename the flag".into(), from: Who::Person, about: None, pictures: Vec::new() }, 40), logged_at(said, text("Renamed."), 100)];
+        assert!(db.import(4, &events, ("ref", 100), (None, 0), true, said).unwrap());
         // A second reading of the same log, begun before the first was stored, stores nothing.
-        assert!(!db.import(4, &events, "ref", (None, 0), 100, said).unwrap());
+        assert!(!db.import(4, &events, ("ref", 100), (None, 0), true, said).unwrap());
         let page = db.page(4, None, None, GET_BUDGET).unwrap();
         let stored: Vec<(i64, String, Event)> = page.events().map(|e| (e.seq, e.at.to_string(), serde_json::from_value(e.event()).unwrap())).collect();
         let screen = relay_chat::Screen::of(stored.iter().map(|(seq, at, event)| (*seq, at.as_str(), event)));
@@ -1810,5 +2286,130 @@ mod tests {
         assert_eq!(relay_chat::rows(&screen, "/w").len(), 2, "and the chat shows only what was said");
         // What it ends with stands in time with the log, so the next read starts after it.
         assert_eq!(db.kept(4).unwrap().unwrap().updated_at, said);
+    }
+
+    /// A long log goes in a slice at a time, each ending where its record does and saying how far
+    /// the log was read; a reading that began before another stored its first slice stores none.
+    #[test]
+    fn a_long_log_is_read_in_slices_that_each_say_how_far_it_was_read() {
+        let at = "2026-12-01T10:00:00.000000000Z";
+        // Three events a record: a slice never ends inside one.
+        let events: Vec<Logged> = (0..SLICE as u64 + 10).map(|n| logged_at(at, text(&format!("line {n}")), 100 * (n / 3 + 1))).collect();
+        let first = slice_end(&events);
+        assert!(first >= SLICE && first < events.len() && events[first - 1].end < events[first].end, "{first}");
+        assert_eq!((slice_end(&events[first..]), slice_end(&[])), (events.len() - first, 0));
+        let db = Store::open_in_memory().unwrap();
+        let (one, two) = events.split_at(first);
+        assert!(db.import(9, one, ("ref", one.last().unwrap().end), (None, 0), false, at).unwrap());
+        let kept = db.kept(9).unwrap().unwrap();
+        assert_eq!((kept.log_ref.as_deref(), kept.log_bytes, kept.last_seq), (Some("ref"), one.last().unwrap().end, first as i64), "no end is said before the last slice");
+        // A reading that began before this one finds the log read further: it stores nothing.
+        assert!(!db.import(9, &events, ("ref", 9999), (None, 0), true, at).unwrap());
+        assert!(db.import(9, two, ("ref", 9999), (Some("ref"), one.last().unwrap().end), true, at).unwrap());
+        let kept = db.kept(9).unwrap().unwrap();
+        assert_eq!((kept.log_bytes, kept.last_seq), (9999, events.len() as i64 + 1), "and the last says the terminal's turn is over");
+    }
+
+    /// An engine whose chats have no sessions: no watcher, which takes such a chat as closed.
+    fn unwatched() -> Arc<Engine> {
+        let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
+        engine.chats.watching.set(()).unwrap();
+        engine
+    }
+
+    /// What a chat shows of what it holds: each person's message and text, in order.
+    fn said(engine: &Engine, id: Id) -> Vec<String> {
+        let page = with_db(engine, |db| db.page(id, None, None, GET_BUDGET)).unwrap();
+        page.events().map(|e| e.event()).filter(|e| e["t"] == "user" || e["t"] == "text").map(|e| e["text"].as_str().unwrap_or("").to_string()).collect()
+    }
+
+    /// A long log cut short between slices reads on with every record, though one is no newer
+    /// than the last read: a log's records are not in order of time. Once an agent ran for the
+    /// chat and did not say where the log ended, what is no newer than the chat is left out.
+    #[test]
+    fn a_log_cut_short_reads_on_with_every_record() {
+        let engine = unwatched();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log.jsonl");
+        let record = |at: &str, kind: &str, content: Value| json!({"type": kind, "timestamp": at, "message": {"role": kind, "content": content}}).to_string() + "\n";
+        let mut log = [
+            record("2026-12-01T10:00:00.000Z", "user", json!("Rename the flag")),
+            record("2026-12-01T10:00:03.000Z", "assistant", json!([{"type": "text", "text": "Renamed."}])),
+            record("2026-12-01T10:00:02.000Z", "user", json!("And the docs")),
+        ].concat();
+        std::fs::write(&path, &log).unwrap();
+        // The first slice went in, and the engine stopped before the next.
+        let (events, _) = logged(&path, 0, None).unwrap();
+        let first = &events[..2];
+        assert!(with_db(&engine, |db| db.import(5, first, ("ref", first[1].end), (None, 0), false, &first[1].at)).unwrap());
+        read_log(&engine, 5, "s", "ref", &path);
+        assert_eq!(said(&engine, 5), ["Rename the flag", "Renamed.", "And the docs"]);
+        // An agent runs for it: no reading goes in, and none says how far the log was read.
+        let kept = || with_db(&engine, |db| db.kept(5)).unwrap().unwrap();
+        let held = kept().log_bytes;
+        with_db(&engine, |db| db.set_live(5, true).and_then(|()| db.set_log(5, "ref", 1))).unwrap();
+        assert!(!with_db(&engine, |db| db.import(5, &events[..1], ("ref", 9), (Some("ref"), held), true, "now")).unwrap());
+        assert_eq!((kept().log_bytes, kept().log_exact), (held, false));
+        // It says something, and the engine stops before it says where the log ended.
+        with_db(&engine, |db| db.append(5, &text("From the stream."), "2026-12-01T10:00:04.000000000Z").and_then(|_| db.set_live(5, false))).unwrap();
+        log += &(record("2026-12-01T10:00:04.000Z", "assistant", json!([{"type": "text", "text": "From the stream."}])) + &record("2026-12-01T10:00:05.000Z", "user", json!("Thanks")));
+        std::fs::write(&path, &log).unwrap();
+        read_log(&engine, 5, "s", "ref", &path);
+        assert_eq!(said(&engine, 5), ["Rename the flag", "Renamed.", "And the docs", "From the stream.", "Thanks"], "what the stream stored is not read again");
+        assert!(kept().log_exact && kept().log_bytes == log.len() as u64);
+    }
+
+    /// A chat forgotten as its log was read (its session closed meanwhile) is not made again.
+    #[test]
+    fn a_forgotten_chat_is_not_read_into_again() {
+        let engine = unwatched();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log.jsonl");
+        std::fs::write(&path, json!({"type": "user", "timestamp": "2026-12-01T10:00:00.000Z", "message": {"role": "user", "content": "Hello"}}).to_string() + "\n").unwrap();
+        forget(&engine, 6);
+        read_log(&engine, 6, "s", "ref", &path);
+        assert!(with_db(&engine, |db| db.kept(6)).unwrap().is_none());
+        read_log(&engine, 8, "t", "ref", &path);
+        assert_eq!(said(&engine, 8), ["Hello"], "another chat reads it");
+    }
+
+    #[test]
+    fn a_turn_is_numbered_and_what_was_set_going_for_one_finds_another() {
+        let mut turn = Turn::default();
+        assert_eq!((turn.stop(), turn.end()), (None, None), "nothing to stop or end while idle");
+        assert_eq!(turn.begin(), Some(1));
+        assert_eq!(turn.begin(), None, "words that join a turn begin none");
+        assert_eq!((turn.stop(), turn.stop()), (Some((1, true)), Some((1, false))), "said once, however often pressed");
+        assert!(turn.is(1, Phase::Stopping) && turn.working);
+        // The stopped turn ends by itself and the person writes again: the stop's watchdog, made
+        // for turn 1, finds turn 2 at work and leaves it be.
+        assert_eq!((turn.end(), turn.begin()), (Some(1), Some(2)));
+        assert!(!turn.is(1, Phase::Stopping) && turn.is(2, Phase::Working));
+        assert_eq!(turn.stop(), Some((2, true)), "the next turn's stop is said again");
+        // What chat_local and chat_checkout set themselves is a turn begun or ended.
+        turn.working = false;
+        turn.sync();
+        assert!(!turn.working() && turn.phase == Phase::Idle);
+        turn.working = true;
+        turn.sync();
+        assert!(turn.is(3, Phase::Working));
+    }
+
+    #[test]
+    fn a_closed_chat_is_forgotten_a_slice_at_a_time() {
+        let db = Store::open_in_memory().unwrap();
+        let at = "2026-12-15T00:00:00.000000000Z";
+        for n in 0..25 {
+            db.append(5, &text(&format!("{n}")), at).unwrap();
+        }
+        db.append(6, &text("another chat"), at).unwrap();
+        db.ask(5, "hold-3", "guardrail").unwrap();
+        assert!(db.forget(5, 10).unwrap() && db.forget(5, 10).unwrap());
+        assert_eq!(db.page(5, None, None, GET_BUDGET).unwrap().events.len(), 5);
+        assert!(!db.forget(5, 10).unwrap(), "the last slice takes the chat with it");
+        assert!(db.kept(5).unwrap().is_none() && db.waiting("guardrail").unwrap().is_empty());
+        assert_eq!((db.ids().unwrap(), db.kept(6).unwrap().unwrap().last_seq), (vec![6], 1), "another chat is left as it was");
+        // Counted a slice at a time, a chat reads the same as at once.
+        assert_eq!(db.finished(6, 0, 1).unwrap().len(), 1);
     }
 }

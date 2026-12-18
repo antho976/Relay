@@ -128,6 +128,7 @@ pub fn register(e: &mut Engine) {
         chat::sync(ctx.engine(), &session);
         Ok((Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)), pictures))
     }, |ctx: &mut Ctx, p, (staged, pictures)| {
+        let launched = matches!(staged, Staged::Launch(_));
         let session = match staged {
             Staged::Launch(prepared) => super::session::finish_chat_launch(ctx, *prepared)?,
             Staged::Live => chat_session(ctx.tx(), &p.session)?,
@@ -155,15 +156,29 @@ pub fn register(e: &mut Engine) {
             }
         };
         // Mail that came while no agent ran for the chat goes with the person's words.
-        let (also, ids) = chat::waiting_mail(ctx.tx(), session.id, &ctx.now)?;
+        let said = chat::waiting_mail(ctx.tx(), session.id, &ctx.now).and_then(|(also, ids)| {
+            let said = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref(), pictures).ok_or_else(|| {
+                BusError::conflict("chat.agent_gone", "The agent left as this was written").with_hint("write it again: the chat resumes")
+            })?;
+            Ok((said, ids))
+        });
+        let ((seq, deliver), ids) = match said {
+            Ok(said) => said,
+            // The agent this request started goes with it: its session's row is rolled back,
+            // and nothing would ever close it.
+            Err(error) => {
+                if launched {
+                    chat::abandon(ctx.engine(), session.id, ctx.req_id);
+                }
+                return Err(error);
+            }
+        };
         for id in ids {
             ctx.emit("mailbox.changed", json!({"project_id": session.project_id, "message_id": id, "session": session.name, "acked_at": ctx.now}));
         }
-        let (seq, deliver) = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref(), pictures).ok_or_else(|| {
-            BusError::conflict("chat.agent_gone", "The agent left as this was written").with_hint("write it again: the chat resumes")
-        })?;
         ctx.after_commit(deliver);
-        let kept = chat::with_db(ctx.engine(), |db| db.kept(session.id))?;
+        // The words are said and stored: what the list holds of the chat is no reason to fail.
+        let kept = chat::with_db(ctx.engine(), |db| db.kept(session.id)).ok().flatten();
         Ok(WriteOut { chat: chat::view(ctx.engine(), &session, kept.as_ref()), seq })
     });
     e.register::<Plan>(|ctx, p| {

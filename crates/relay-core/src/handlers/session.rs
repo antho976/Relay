@@ -751,6 +751,12 @@ fn retire_session(ctx: &mut Ctx, s: &Session) -> Result<(), BusError> {
     ctx.tx().execute("UPDATE sessions SET state = 'closed', pid = NULL, closed_at = ?1, updated_at = ?1 WHERE id = ?2", params![ctx.now, s.id]).bus()?;
     // A kept checkout's build output and the agent's scratch space go once the agent is gone.
     ctx.after_commit(|engine| crate::disk_sweep::soon(std::sync::Arc::downgrade(&engine)));
+    // Its chat too, as its screen goes below: a closed session never runs again. A slice at a
+    // time, on a thread of its own: a long chat is no wait for the request.
+    let id = s.id;
+    ctx.after_commit(move |engine| {
+        let _ = std::thread::Builder::new().name("chat-forget".into()).spawn(move || crate::chat::forget(&engine, id));
+    });
     // A partner left pointing at the closed session takes the next member still linked to it:
     // a reviewer whose first builder closes keeps its second one, so the group stays whole
     // for validate_pair and assert_own. Anyone else is unpaired (RA-398).
@@ -1401,10 +1407,27 @@ pub(crate) fn finish_chat_launch(ctx: &mut Ctx, prepared: PreparedLaunch) -> Res
     let current = launch_row(ctx, sid, &name, expect, seen_epoch)?;
     let epoch = spec.epoch;
     let engine = ctx.engine().arc().ok_or_else(|| BusError::unavailable("session.spawn_failed", "the engine is stopping"))?;
+    // The terminal it ran in, exited, goes: kept, it was taken for the session's (a wake typed
+    // into it rather than said in the chat, its dead pid measured as the agent's).
+    if let Some(pty) = ctx.engine().pty(sid) {
+        if !pty.exited() {
+            return Err(BusError::conflict("chat.in_terminal", format!("session {name} runs in a terminal"))
+                .with_hint("park it there first (session.park), then write: the chat carries its conversation on"));
+        }
+        ctx.engine().take_pty(sid);
+    }
     let pid = crate::chat::spawn(&engine, &current.session, spec, ctx.req_id)?;
-    record_launch(ctx, sid, pid, epoch)?;
+    // The row says the agent runs; if it cannot, the agent goes with the request.
+    let recorded = record_launch(ctx, sid, pid, epoch)
+        .and_then(|()| sessions::by_id(ctx.tx(), sid)?.ok_or_else(|| BusError::internal("session vanished")));
+    let updated = match recorded {
+        Ok(updated) => updated,
+        Err(error) => {
+            crate::chat::abandon(&engine, sid, ctx.req_id);
+            return Err(error);
+        }
+    };
     crate::gaming::adopt(pid, &name);
-    let updated = sessions::by_id(ctx.tx(), sid)?.ok_or_else(|| BusError::internal("session vanished"))?;
     emit_session(ctx, &updated.session);
     Ok(updated.session)
 }
