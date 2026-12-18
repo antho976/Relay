@@ -233,6 +233,32 @@ fn show_and_base_diff_list_files_not_directories() {
     assert_eq!(base["files"][0]["added"], 1);
 }
 
+/// Against a base, a file its commits added or renamed keeps saying so once it is changed again
+/// and not committed: read as changed in place, the window took a hunk of it back from nothing
+/// and wrote it empty.
+#[test]
+fn base_diff_keeps_what_commits_added_or_renamed_when_changed_again() {
+    let e = engine();
+    let (_ws, repo) = project(&e);
+    let root = Path::new(&repo);
+    std::fs::write(root.join("README.md"), "one\ntwo\nthree\nfour\n").unwrap();
+    git(root, &["add", "README.md"]);
+    git(root, &["commit", "-q", "-m", "A readme of four lines"]);
+    std::fs::write(root.join("new.rs"), "fn a() {}\n").unwrap();
+    git(root, &["add", "new.rs"]);
+    git(root, &["mv", "README.md", "GUIDE.md"]);
+    git(root, &["commit", "-q", "-m", "Add a file, rename the readme"]);
+    std::fs::write(root.join("new.rs"), "fn a() {}\nfn b() {}\n").unwrap();
+    std::fs::write(root.join("GUIDE.md"), "one\ntwo\nthree\nfour\nfive\n").unwrap();
+    let base = ok(&e, "git.diff", json!({"project_id":1,"base":"HEAD~1"}));
+    let file = |path: &str| base["files"].as_array().unwrap().iter().find(|f| f["path"] == path).cloned().unwrap_or_else(|| panic!("{path} in {base}"));
+    let added = file("new.rs");
+    assert_eq!((added["status"].as_str(), added["added"].as_i64(), added["removed"].as_i64()), (Some("A"), Some(2), Some(0)));
+    let renamed = file("GUIDE.md");
+    assert_eq!((renamed["status"].as_str(), renamed["old_path"].as_str()), (Some("R"), Some("README.md")));
+    assert_eq!((renamed["added"].as_i64(), renamed["removed"].as_i64()), (Some(1), Some(0)), "counted against the file it was renamed from");
+}
+
 /// RA-157: a big or binary file is flagged rather than diffed line by line.
 #[test]
 fn big_and_binary_files_are_flagged_without_counts() {

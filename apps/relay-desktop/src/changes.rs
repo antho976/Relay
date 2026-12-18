@@ -187,8 +187,9 @@ fn read_diff(file: &Changed, mut out: Value, seen: Option<u64>) -> Read {
     let hunks: String = out["hunks"].as_array().into_iter().flatten().filter_map(|hunk| hunk["text"].as_str()).collect();
     let Some(files) = (!hunks.is_empty()).then(|| DiffFile::parse(&patch(file, &hunks)).ok()).flatten() else { return Read::NoLines };
     // An added or deleted file has no lines of its own to keep: it is taken back whole, in a
-    // terminal or by the chat.
-    let sides = files.first().filter(|_| matches!(file.status.as_str(), "M" | "R") && !file.binary).map(|shown| Sides {
+    // terminal or by the chat. One the base has no side of is such a file, whatever its letter:
+    // a hunk taken back from nothing would empty it.
+    let sides = files.first().filter(|_| matches!(file.status.as_str(), "M" | "R") && !file.binary && !old.is_empty()).map(|shown| Sides {
         path: file.path.clone(),
         hunks: hunk_starts(&hunks).into_iter().enumerate().map(|(nth, start)| {
             let at = DiffLinePosition::new(shown.path().clone(), if start.added { DiffSide::Modified } else { DiffSide::Original }, start.line);
@@ -426,7 +427,8 @@ impl Changes {
 
     /// Takes one hunk of the file in view back to the base's lines.
     fn take_back(&mut self, nth: usize, cx: &mut Context<Self>) {
-        let Some(sides) = self.sides.clone() else { return };
+        // A key drawn from a diff read again since may name a hunk it no longer has.
+        let Some(sides) = self.sides.clone().filter(|sides| nth < sides.hunks.len()) else { return };
         self.write(cx, move |link, mut ask| {
             let Some(text) = undo_hunk(&sides.old, &sides.new, &sides.hunks[nth].header) else { return Ok(None) };
             ask["path"] = json!(sides.path);
@@ -466,7 +468,8 @@ impl Changes {
                 if changes.picked == picked {
                     (changes.taken, changes.said) = match got {
                         Ok(taken) => (taken, None),
-                        Err(_) if conflict => (None, Some("The file changed since it was read, so nothing was written. It is shown as it is now.".into())),
+                        // Nothing was written: a hunk taken back before can still be put back.
+                        Err(_) if conflict => (changes.taken.take(), Some("The file changed since it was read, so nothing was written. It is shown as it is now.".into())),
                         Err(refused) => (changes.taken.take(), Some(refused.words().into())),
                     };
                 }
