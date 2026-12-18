@@ -7,14 +7,16 @@
 //! and its items put in another order by their numbers (dragged, or Alt with Up or Down).
 //! Notes moves to a window of its own ([`Own`]) and back: while it is there, the page only says
 //! so, and the note it had in view is the page's again when it closes.
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, AnyWindowHandle, App, Bounds, ClipboardEntry, Context, Div, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight, ImageFormat, MouseButton, SharedString,
-    Subscription, Task, WeakEntity, Window, div, img, prelude::*, px, rgb, size,
+    AnyElement, AnyWindowHandle, App, Bounds, ClipboardEntry, Context, Div, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight, ImageFormat, MouseButton, ObjectFit,
+    RenderImage, SharedString, Subscription, Task, WeakEntity, Window, div, img, prelude::*, px, rgb, size,
 };
 use gpui_component::input::{Backspace, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
@@ -121,6 +123,9 @@ pub struct Notes {
     open: Option<Open>,
     /// The save that waits for typing to pause.
     saving: Option<Task<()>>,
+    /// The note's pictures made small, by path, when first drawn (`None` until then, and for a
+    /// file that is gone): given back when another note is in view and when the page is left.
+    small: HashMap<String, Option<Arc<RenderImage>>>,
     menu: Option<Menu>,
     /// The note deleted last, until something else is done: it can come back.
     deleted: Option<(i64, String)>,
@@ -172,6 +177,40 @@ impl Apart {
     }
 }
 
+/// Notes' writes of what was typed that have not answered. Each starts at once, off the
+/// window's thread, and the window waits for those still running as it quits (`main`): a task of
+/// its own would never run again then, and the last words typed would be lost.
+#[derive(Default)]
+pub struct Writing(Rc<RefCell<Vec<Task<()>>>>);
+
+impl gpui::Global for Writing {}
+
+impl Writing {
+    /// Stores a note's title and body; what the engine answered comes back on what it returns.
+    fn start(link: Arc<Link>, (id, title, body): (i64, String, String), cx: &mut App) -> async_channel::Receiver<Result<Value, Refused>> {
+        let (answer, answered) = async_channel::bounded(1);
+        let write = cx.background_executor().spawn(async move {
+            let _ = answer.try_send(link.call("notes.update", json!({"note_id": id, "title": title, "body": body})));
+        });
+        let mut running = cx.default_global::<Writing>().0.borrow_mut();
+        running.retain(|write| !write.is_ready());
+        running.push(write);
+        answered
+    }
+
+    /// Waits for the writes still running, those begun as the windows close too.
+    pub fn done(cx: &mut App) -> impl Future<Output = ()> + use<> {
+        let running = cx.default_global::<Writing>().0.clone();
+        async move {
+            loop {
+                let next = running.borrow_mut().pop();
+                let Some(write) = next else { break };
+                write.await;
+            }
+        }
+    }
+}
+
 /// Notes' own window: what is typed there is stored as on the page, and when it closes.
 pub struct Own {
     notes: Entity<Notes>,
@@ -189,7 +228,7 @@ impl Own {
         };
         cx.open_window(options, move |window, cx| {
             let notes = cx.new(|cx| {
-                let mut notes = Notes::made(link, projects);
+                let mut notes = Notes::made(link, projects, cx);
                 (notes.own, notes.wanted) = (true, note);
                 notes.read(window, cx);
                 notes
@@ -238,6 +277,11 @@ fn pictures_dir(root: &str) -> PathBuf {
     data.unwrap_or_else(std::env::temp_dir).join("relay-v4/note-images")
 }
 
+/// An SVG, which GPUI draws itself, small as it is written: the decoder here reads none.
+fn drawn_whole(path: &str) -> bool {
+    Path::new(path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+}
+
 fn is_picture(path: &Path) -> bool {
     path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg"))
 }
@@ -268,7 +312,7 @@ fn keep(dir: &Path, id: i64, pasted: Vec<(Vec<u8>, &'static str)>, dropped: Vec<
 
 impl Notes {
     pub fn new(link: Arc<Link>, projects: Vec<(i64, String, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut notes = Self::made(link, projects);
+        let mut notes = Self::made(link, projects, cx);
         notes._apart = Some(cx.observe_global_in::<Apart>(window, |notes, _, cx| notes.apart(cx)));
         match Apart::window(cx) {
             Some(_) => notes.stale = true,
@@ -277,9 +321,15 @@ impl Notes {
         notes
     }
 
-    fn made(link: Arc<Link>, projects: Vec<(i64, String, String)>) -> Self {
+    fn made(link: Arc<Link>, projects: Vec<(i64, String, String)>, cx: &mut Context<Self>) -> Self {
+        // However it goes (the window closed, the program quits), what was typed is stored.
+        cx.on_release(|notes: &mut Notes, cx| {
+            if let Some(typed) = notes.open.as_ref().filter(|open| open.dirty).and_then(|_| notes.written(cx)) {
+                drop(Writing::start(notes.link.clone(), typed, cx));
+            }
+        }).detach();
         Notes {
-            link, projects, list: Vec::new(), hands: HashMap::new(), chats: Vec::new(), open: None, saving: None, menu: None, deleted: None, handing: None,
+            link, projects, list: Vec::new(), hands: HashMap::new(), chats: Vec::new(), open: None, saving: None, small: HashMap::new(), menu: None, deleted: None, handing: None,
             error: None, reading: false, stale: false, own: false, wanted: None, _apart: None,
         }
     }
@@ -307,11 +357,11 @@ impl Notes {
             open.dirty = false;
         }
         (self.saving, self.stale) = (None, true);
+        let answered = typed.map(|typed| Writing::start(self.link.clone(), typed, cx));
         let (link, projects) = (self.link.clone(), self.projects.clone());
         cx.spawn(async move |_, cx| {
-            if let Some((id, title, body)) = typed {
-                let link = link.clone();
-                let _ = cx.background_executor().spawn(async move { link.call("notes.update", json!({"note_id": id, "title": title, "body": body})) }).await;
+            if let Some(answered) = answered {
+                let _ = answered.recv().await;
             }
             cx.update(|cx| Own::open(link, projects, note, cx));
         }).detach();
@@ -335,10 +385,53 @@ impl Notes {
         cx.notify();
     }
 
-    /// Words typed and not stored yet are stored now: the page is being left.
+    /// Words typed and not stored yet are stored now, and the pictures made small given back:
+    /// the page is being left.
     pub fn flush(&mut self, cx: &mut Context<Self>) {
+        self.store(cx);
+        for small in self.small.drain().filter_map(|(_, small)| small) {
+            cx.drop_image(small, None);
+        }
+    }
+
+    /// Words typed and not stored yet are stored now, not when the typing pauses.
+    fn store(&mut self, cx: &mut Context<Self>) {
         self.saving = None;
         self.save(cx);
+    }
+
+    /// Gives back the pictures made small that the note in view does not show.
+    fn let_go(&mut self, cx: &mut Context<Self>) {
+        let shown: HashSet<&String> = self.open.iter().flat_map(|open| open.lines.iter().flat_map(|line| &line.pictures)).collect();
+        let gone: Vec<String> = self.small.keys().filter(|path| !shown.contains(path)).cloned().collect();
+        for small in gone.into_iter().filter_map(|path| self.small.remove(&path).flatten()) {
+            cx.drop_image(small, None);
+        }
+    }
+
+    /// Makes small, off the window's thread, the pictures of the note in view that are not yet:
+    /// GPUI's own `img` of a path would keep each whole for as long as the program runs.
+    fn shrink(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(open) = &self.open else { return };
+        // The height they are shown at, on this screen, for one twice as wide.
+        let side = (320. * window.scale_factor()).ceil() as u32;
+        for path in open.lines.iter().flat_map(|line| &line.pictures) {
+            if self.small.contains_key(path) || drawn_whole(path) {
+                continue;
+            }
+            self.small.insert(path.clone(), None);
+            let (file, path) = (PathBuf::from(path), path.clone());
+            cx.spawn(async move |this, cx| {
+                let made = cx.background_executor().spawn(async move { crate::attach::small(&file, side) }).await;
+                this.update(cx, |notes, cx| {
+                    // Not for a note left since, nor twice.
+                    if let Some(slot @ None) = notes.small.get_mut(&path) {
+                        *slot = made;
+                        cx.notify();
+                    }
+                }).ok();
+            }).detach();
+        }
     }
 
     fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -418,7 +511,7 @@ impl Notes {
 
     /// Puts a note in view, storing first what was typed in the one before.
     fn pick(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        self.flush(cx);
+        self.store(cx);
         let link = self.link.clone();
         cx.spawn_in(window, async move |this, cx| {
             let got = cx.background_executor().spawn(async move { link.call("notes.get", json!({"note_id": id})) }).await;
@@ -447,6 +540,7 @@ impl Notes {
                             id, project: stored["project_id"].as_i64().unwrap_or_default(), title, lines, at: stored["updated_at"].as_str().unwrap_or_default().to_string(), dirty: false, _sub,
                         });
                         notes.trail(window, cx);
+                        notes.let_go(cx);
                     }
                     Err(refused) => notes.error = Some(refused.words()),
                 }
@@ -456,7 +550,7 @@ impl Notes {
     }
 
     /// The note in view as it stands on screen: its title and its body.
-    fn written(&self, cx: &Context<Self>) -> Option<(i64, String, String)> {
+    fn written(&self, cx: &App) -> Option<(i64, String, String)> {
         let open = self.open.as_ref()?;
         let items: Vec<Item> = open.lines.iter().map(|line| Item { text: line.field.read(cx).value().to_string(), pictures: line.pictures.clone() }).collect();
         Some((open.id, open.title.read(cx).value().trim().to_string(), note::body(&items)))
@@ -478,16 +572,17 @@ impl Notes {
         if !self.open.as_ref().is_some_and(|open| open.dirty) {
             return;
         }
-        let Some((id, title, body)) = self.written(cx) else { return };
+        let Some(typed) = self.written(cx) else { return };
         if let Some(open) = &mut self.open {
             open.dirty = false;
         }
+        let id = typed.0;
         if let Some(listed) = self.list.iter_mut().find(|note| note.id == id) {
-            listed.title = title.clone();
+            listed.title = typed.1.clone();
         }
-        let link = self.link.clone();
+        let answered = Writing::start(self.link.clone(), typed, cx);
         cx.spawn(async move |this, cx| {
-            let saved = cx.background_executor().spawn(async move { link.call("notes.update", json!({"note_id": id, "title": title, "body": body})) }).await;
+            let Ok(saved) = answered.recv().await else { return };
             this.update(cx, |notes, cx| {
                 match (saved, notes.open.as_mut().filter(|open| open.id == id)) {
                     (Ok(saved), Some(open)) => open.at = saved["updated_at"].as_str().unwrap_or_default().to_string(),
@@ -599,7 +694,7 @@ impl Notes {
     fn move_to(&mut self, project: i64, cx: &mut Context<Self>) {
         self.menu = None;
         let Some(id) = self.open.as_ref().map(|open| open.id) else { return };
-        self.flush(cx);
+        self.store(cx);
         self.after("notes.move", json!({"note_id": id, "project_id": project}), id, cx);
         cx.notify();
     }
@@ -649,7 +744,7 @@ impl Notes {
 
     fn create(&mut self, project: i64, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
-        self.flush(cx);
+        self.store(cx);
         let link = self.link.clone();
         cx.spawn_in(window, async move |this, cx| {
             let made = cx.background_executor().spawn(async move { link.call("notes.create", json!({"project_id": project, "body": ""})) }).await;
@@ -672,13 +767,31 @@ impl Notes {
     fn delete(&mut self, back: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = back.or(self.open.as_ref().map(|open| open.id)) else { return };
         let title = self.list.iter().find(|note| note.id == id).map(|note| note.title.clone()).unwrap_or_default();
-        self.saving = None;
+        // What was typed in the note deleted is stored first, by the same request after it, so
+        // that Undo brings it back whole; one brought back stores the note in view.
+        let typed = match back {
+            Some(_) => {
+                self.store(cx);
+                None
+            }
+            None => {
+                self.saving = None;
+                self.open.as_ref().is_some_and(|open| open.dirty).then(|| self.written(cx)).flatten()
+            }
+        };
         if back.is_none() {
             self.open = None;
+            self.let_go(cx);
         }
+        let title = typed.as_ref().map_or(title, |typed| typed.1.clone());
         let link = self.link.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let done = cx.background_executor().spawn(async move { link.call(if back.is_some() { "notes.restore" } else { "notes.delete" }, json!({"note_id": id})) }).await;
+            let done = cx.background_executor().spawn(async move {
+                if let Some((_, named, body)) = typed {
+                    let _ = link.call("notes.update", json!({"note_id": id, "title": named, "body": body}));
+                }
+                link.call(if back.is_some() { "notes.restore" } else { "notes.delete" }, json!({"note_id": id}))
+            }).await;
             this.update_in(cx, |notes, window, cx| {
                 match done {
                     Ok(_) if back.is_some() => {
@@ -926,8 +1039,17 @@ impl Notes {
             // Under the words, which the field sets in by this much.
             let mut pictures = div().pl(px(10.)).pb(px(6.)).flex().flex_wrap().gap(px(8.));
             for (n, path) in item.pictures.iter().enumerate() {
+                // At its own shape, 150 high; a plate of that height while it is made small.
+                let small = self.small.get(path).cloned().flatten();
+                let wide = small.as_ref().map_or(150., |small| (150. * small.size(0).width.0 as f32 / (small.size(0).height.0 as f32).max(1.)).min(520.));
+                let plate = div().w(px(wide)).h(px(150.)).rounded(px(8.)).border_1().border_color(edge());
+                let shown = match small {
+                    _ if drawn_whole(path) => img(PathBuf::from(path)).h(px(150.)).max_w(px(520.)).rounded(px(8.)).border_1().border_color(edge()).into_any_element(),
+                    Some(small) => plate.overflow_hidden().child(img(small).size_full().object_fit(ObjectFit::Contain)).into_any_element(),
+                    None => plate.bg(rgb(CONTROL)).into_any_element(),
+                };
                 pictures = pictures.child(div().relative().flex_none()
-                    .child(img(PathBuf::from(path)).h(px(150.)).max_w(px(520.)).rounded(px(8.)).border_1().border_color(edge()))
+                    .child(shown)
                     .child(div().id(("drop", at * 100 + n)).absolute().top(px(4.)).right(px(4.)).size(px(22.)).flex().items_center().justify_center().rounded(px(6.)).bg(rgb(CARD)).cursor_pointer()
                         .hover(|s| s.bg(rgb(HOVER))).child(icon("x", 12, INK2))
                         .on_click(cx.listener(move |notes, _, _, cx| {
@@ -1026,6 +1148,7 @@ impl Render for Notes {
         if self.stale {
             self.read(window, cx);
         }
+        self.shrink(window, cx);
         let sheet: AnyElement = match &self.open {
             Some(open) => self.sheet(open, cx),
             None => div().flex_1().p(px(40.)).text_size(px(13.)).text_color(rgb(INK3))

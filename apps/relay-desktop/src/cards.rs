@@ -78,7 +78,7 @@ pub fn drawn() -> u64 {
 /// A picture off the engine's file or the agent's, in the painter's order (blue first): cut to its
 /// top when `cut` and it is taller than the box `fit` (pixels across, down) lets it be read, then
 /// made small enough to fit that box, never larger.
-fn painted(path: &Path, cut: bool, fit: (u32, u32)) -> Option<Arc<RenderImage>> {
+pub fn painted(path: &Path, cut: bool, fit: (u32, u32)) -> Option<Arc<RenderImage>> {
     let mut pixels = image::load_from_memory(&std::fs::read(path).ok()?).ok()?;
     let (w, h) = (pixels.width(), pixels.height());
     if cut && w < h {
