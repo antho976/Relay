@@ -35,6 +35,7 @@ pub mod paths;
 pub mod peer;
 pub mod picture;
 pub mod plaid;
+pub mod plain_work;
 pub mod pictures;
 pub mod plugin_folder;
 pub mod plugins;
