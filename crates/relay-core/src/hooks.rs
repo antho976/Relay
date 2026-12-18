@@ -914,11 +914,16 @@ const SANDBOX_HOSTS: &[&str] = &[
 /// the sandbox keeps a stray command out of the rest of home, not a build's own code out of later
 /// builds. A project's `sandbox_dirs` add to them.
 pub const BUILD_DIRS: &[&str] = &[
-    ".cache", ".cargo", ".rustup", ".npm", ".bun/install/cache", ".local/share/pnpm/store", "go/pkg/mod",
-    ".gradle", ".m2/repository", ".local/share/kotlin", ".konan", ".nuget", ".dotnet", ".android/cache", ".android/build-cache",
-    // Unreal's build tool and editor (its derived data is under `.config/Epic` too), Unity, Blender.
+    // Of each tool's folder, only what it downloads and builds into: never its installed programs,
+    // its toolchains or its settings (`~/.cargo/bin`, a cargo config, `~/.rustup/toolchains`,
+    // Gradle's init scripts, `~/.dotnet/tools`), which run later as the person, outside any
+    // sandbox, and which a missing file there could otherwise be made into.
+    ".cache", ".cargo/registry", ".cargo/git", ".rustup/downloads", ".rustup/tmp", ".npm", ".bun/install/cache", ".local/share/pnpm/store",
+    "go/pkg/mod", ".gradle/caches", ".gradle/wrapper", ".gradle/daemon", ".gradle/native", ".gradle/.tmp", ".m2/repository",
+    ".local/share/kotlin", ".konan/cache", ".konan/kotlin-native-prebuilt-cache", ".nuget/packages", ".android/cache", ".android/build-cache",
+    // Unreal's build tool and editor (its derived data is under `.config/Epic` too), Unity. Not
+    // Blender's settings: its startup scripts run whenever the person opens it.
     ".config/Epic", ".local/share/Epic", ".local/share/UnrealEngine", ".config/unity3d", ".local/share/unity3d",
-    ".config/blender",
 ];
 
 /// Relay's CLI commands that run outside the sandbox, each by name and at its path: they speak to
@@ -1673,7 +1678,7 @@ mod tests {
         let sandbox = super::sandbox_settings(Some(home.path()), None, &[], Path::new("/opt/relay dev/relay"), &given);
         let write: Vec<String> = sandbox["filesystem"]["allowWrite"].as_array().unwrap().iter().map(|dir| dir.as_str().unwrap().to_string()).collect();
         let at = |rest: &str| home.path().join(rest).display().to_string();
-        assert_eq!(write, [at(".cargo"), at(".gradle"), at(".konan"), at("ue")], "only what exists, once each");
+        assert_eq!(write, [at(".cargo/registry"), at(".gradle/caches"), at(".gradle/wrapper"), at("ue")], "only the caches that exist, once each");
         let kept: Vec<&str> = sandbox["filesystem"]["denyWrite"].as_array().unwrap().iter().map(|dir| dir.as_str().unwrap()).collect();
         assert_eq!(kept, [at(".cargo/bin"), at(".gradle/init.d")], "no folder of programs that run later");
         let outside = sandbox["excludedCommands"].as_array().unwrap();

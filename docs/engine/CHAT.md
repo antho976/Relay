@@ -76,8 +76,8 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   start, for any Claude agent of the project, chat or terminal). There a command writes only in
   the checkout, the launch's write roots (a chat's own temporary folder, not `/tmp` or the root
   every chat's is under), the build and engine folders that exist (`hooks::BUILD_DIRS`:
-  `~/.cache`, `~/.cargo`, `~/.rustup`, `~/.npm`, `~/.gradle`, `~/.nuget`, Epic's and Unreal's,
-  Unity's, Blender's and others), the folders the project names (`sandbox_dirs`, never all of the
+  `~/.cache`, the download caches of cargo, rustup, npm, Gradle and NuGet (never their programs, toolchains or settings), Epic's and Unreal's,
+  Unity's and others; not Blender's settings, whose startup scripts run when the person opens it), the folders the project names (`sandbox_dirs`, never all of the
   disk or of home) and what git writes for a linked checkout (its `.git/worktrees/<name>` and the
   repository's objects, refs and logs, never its config or hooks: `hooks::git_writes`). What in
   those runs later as the person (`hooks::RUNS_LATER`: `~/.cargo/bin`, cargo's config, Gradle's
