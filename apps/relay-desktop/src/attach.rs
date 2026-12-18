@@ -14,9 +14,10 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 /// The most pictures one message carries (the engine's `MAX_PICTURES`).
 const MOST: usize = 8;
 
-/// The kinds a chat's agent reads as pictures.
+/// The kinds a chat's agent reads as pictures. A path that is no text (a name in an old
+/// archive's encoding) is none: the engine is sent paths as JSON strings.
 pub fn is_picture(path: &Path) -> bool {
-    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
+    path.to_str().is_some() && path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
 }
 
 /// A picture's file made small enough to draw among words: at most `side` pixels either way.
@@ -185,6 +186,8 @@ mod tests {
     fn a_picture_is_known_by_its_kind_and_made_small_within_its_side() {
         assert!(is_picture(Path::new("/shots/Screenshot 1.PNG")) && is_picture(Path::new("a.webp")));
         assert!(!is_picture(Path::new("notes.txt")) && !is_picture(Path::new("drawing.svg")) && !is_picture(Path::new("png")));
+        // Sent to the engine as JSON, a path must be text: one in Latin-1 is named, not sent.
+        assert!(!is_picture(Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"caf\xe9.png"))));
         let dir = std::env::temp_dir().join(format!("relay-v5-attach-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("wide.png");

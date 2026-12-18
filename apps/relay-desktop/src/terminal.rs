@@ -358,6 +358,20 @@ impl Terminal {
         }
     }
 
+    /// The window reached the engine again after it went: what the shell prints was asked for
+    /// on the old connection, so it is found (or started) and asked for again.
+    pub fn again(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.state, State::Open) {
+            // Nothing to detach: that went with the old connection, and a detach queued now
+            // could reach the engine after the new attach.
+            if let Some(shell) = self.shell.take() {
+                self.link.unstream(&shell);
+            }
+            (self.feed, self.settling) = (None, None);
+            self.open(cx);
+        }
+    }
+
     /// Stops listening to the shell, which runs on.
     fn leave(&mut self) {
         if let Some(shell) = self.shell.take() {
@@ -779,6 +793,14 @@ impl Apart {
     /// The window `chat`'s terminal is in, when it is in one.
     pub fn window(chat: &str, cx: &App) -> Option<gpui::AnyWindowHandle> {
         cx.try_global::<Apart>().and_then(|apart| apart.0.get(chat).map(|own| own.0))
+    }
+
+    /// The window reached the engine again: each terminal no panel holds asks for its shell again.
+    pub fn again(cx: &mut App) {
+        let terminals: Vec<_> = cx.try_global::<Apart>().map(|apart| apart.0.values().filter_map(|own| own.1.upgrade()).collect()).unwrap_or_default();
+        for terminal in terminals {
+            terminal.update(cx, |terminal, cx| terminal.again(cx));
+        }
     }
 
     /// What a session became, for the terminals no panel holds: one of them may be its shell's.

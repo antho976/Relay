@@ -259,6 +259,13 @@ impl Panel {
         }
     }
 
+    /// The window reached the engine again: the terminal asks for its shell again.
+    pub fn again(&mut self, cx: &mut Context<Self>) {
+        if let Some(terminal) = &self.terminal {
+            terminal.update(cx, |terminal, cx| terminal.again(cx));
+        }
+    }
+
     /// The engine said something changed: the tabs it concerns read again, the one in view
     /// now and the others when they are next shown.
     pub fn told(&mut self, event: &str, payload: &Value, cx: &mut Context<Self>) {

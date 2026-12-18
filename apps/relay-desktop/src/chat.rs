@@ -175,6 +175,8 @@ pub struct Pane {
     earlier: bool,
     /// The page before what is shown is being read. Events are shown meanwhile.
     before: bool,
+    /// Reading the page before what is shown failed: it is not asked for again until the chat is.
+    unread: bool,
     /// Events that came while the chat was being read.
     early: Vec<Heard>,
     error: Option<String>,
@@ -389,7 +391,7 @@ impl Pane {
         let said = cx.new(|cx| Said { pane: this.downgrade(), _heard: cx.observe(&this, |_, _, cx| cx.notify()) });
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
-            said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held: cx.new(|_| crate::attach::Held::default()), small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false,
+            said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held: cx.new(|_| crate::attach::Held::default()), small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
             early: Vec::new(), error: None, ticker: None, picking: false, switched_from: None, read: HashSet::new(), _subs: subs,
         };
         pane.load(None, cx);
@@ -422,6 +424,7 @@ impl Pane {
         let page = match got {
             Ok(page) => page,
             Err(refused) => {
+                self.unread |= before.is_some();
                 (self.error, self.loading, self.before) = (Some(refused.words()), false, false);
                 return cx.notify();
             }
@@ -497,7 +500,7 @@ impl Pane {
     pub fn reload(&mut self, link: Arc<Link>, cx: &mut Context<Self>) {
         link.watch(&self.view.session);
         self.link = link;
-        self.loading = true;
+        (self.loading, self.unread) = (true, false);
         self.load(None, cx);
     }
 
@@ -563,12 +566,13 @@ impl Pane {
         }
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
         let pictures = self.held.update(cx, |held, cx| held.send(window, cx));
-        if pictures.is_empty() {
-            return self.call("chat.write", json!({"session": self.view.session, "text": text}), cx);
+        let mut ask = json!({"session": self.view.session, "text": text});
+        if !pictures.is_empty() {
+            ask["pictures"] = json!(pictures.iter().map(|one| one.path.clone()).collect::<Vec<_>>());
         }
         // The engine copies them into the chat's folder: a paste's own file goes once it has.
-        let (link, ask) = (self.link.clone(), json!({"session": self.view.session, "text": text, "pictures": pictures.iter().map(|one| one.path.clone()).collect::<Vec<_>>()}));
-        cx.spawn(async move |this, cx| {
+        let link = self.link.clone();
+        cx.spawn_in(window, async move |this, cx| {
             let (got, pictures) = cx.background_executor().spawn(async move {
                 let got = link.call("chat.write", ask);
                 if got.is_ok() {
@@ -576,11 +580,20 @@ impl Pane {
                 }
                 (got, pictures)
             }).await;
-            this.update(cx, |pane, cx| {
-                pane.error = got.err().map(|refused| {
-                    pane.held.update(cx, |held, cx| held.back(pictures, cx));
-                    refused.words()
-                });
+            this.update_in(cx, |pane, window, cx| {
+                // Refused, what was written is not lost: it is back in the field, unless the
+                // person has started another message there since.
+                if let Err(refused) = got {
+                    if !pictures.is_empty() {
+                        pane.held.update(cx, |held, cx| held.back(pictures, cx));
+                    }
+                    if !text.is_empty() && pane.input.read(cx).value().trim().is_empty() {
+                        pane.input.update(cx, |input, cx| input.set_value(text, window, cx));
+                    }
+                    pane.error = Some(refused.words());
+                } else {
+                    pane.error = None;
+                }
                 cx.notify();
             }).ok();
         }).detach();
@@ -871,8 +884,10 @@ impl Pane {
             return head.text_size(px(13.)).text_color(rgb(INK3)).child("Reading the chat");
         }
         // The top of what is held is in view and Relay holds more: the page before it is read.
+        // Not again after it failed, which redrew this head and asked at every frame: the next
+        // reading of the chat (the engine back, a lag) asks again.
         if self.earlier {
-            if let Some(first) = self.first().filter(|_| !self.before) {
+            if let Some(first) = self.first().filter(|_| !self.before && !self.unread) {
                 self.load(Some(first), cx);
             }
             return head.text_size(px(13.)).text_color(rgb(INK3)).child("Reading earlier messages");

@@ -229,13 +229,23 @@ impl Shell {
         shell
     }
 
-    /// Reaches the engine, reads the lists and listens; tries again while there is none.
+    /// Reaches the engine, reads the lists and listens; tries again while there is none. One
+    /// link for as long as the window is open, connected again in place when the engine went:
+    /// every page, tab and window that holds it carries on.
     fn connect(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
+            let mut kept: Option<Arc<Link>> = None;
             loop {
-                let reached = cx.background_executor().spawn(async move { Link::connect(EVENTS) }).await;
+                let again = kept.clone();
+                let reached = cx.background_executor().spawn(async move {
+                    match again {
+                        Some(link) => link.reconnect(EVENTS).map(|told| (link, told)),
+                        None => Link::connect(EVENTS),
+                    }
+                }).await;
                 match reached {
                     Ok((link, told)) => {
+                        let back = kept.replace(link.clone()).is_some();
                         if this.update(cx, |shell, cx| {
                             shell.link = Some(link.clone());
                             shell.down = None;
@@ -243,6 +253,13 @@ impl Shell {
                             shell.read_settings(cx);
                             if let Some(pane) = &shell.pane {
                                 pane.update(cx, |pane, cx| pane.reload(link, cx));
+                            }
+                            // What a terminal prints is asked for on a connection: its shell is found again.
+                            if back {
+                                if let Some(panel) = &shell.panel {
+                                    panel.update(cx, |panel, cx| panel.again(cx));
+                                }
+                                crate::terminal::Apart::again(cx);
                             }
                             cx.notify();
                         }).is_err() {
@@ -518,6 +535,8 @@ impl Shell {
                     if gone(&shell.page, &shell.chats) {
                         shell.page = Page::Home;
                         shell.pane = None;
+                        // Its panel goes with it: Monitor beside the new-chat page read on for good.
+                        shell.beside(cx);
                     }
                     for pages in [&mut shell.back, &mut shell.forward] {
                         pages.retain(|page| !gone(page, &shell.chats));

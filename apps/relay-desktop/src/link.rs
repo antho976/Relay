@@ -1,7 +1,8 @@
 //! The engine's socket: JSON lines, a request answered by its id, events as they happen.
 //!
-//! One connection. A thread reads it; [`Link::call`] blocks until its answer or the time is up,
-//! so it is only ever called off the window's thread. What a terminal prints comes up the same
+//! One connection at a time. A thread reads it; [`Link::call`] blocks until its answer or the
+//! time is up, so it is only ever called off the window's thread. The engine gone and back, the
+//! same `Link` connects again ([`Link::reconnect`]): every view that holds it works on. What a terminal prints comes up the same
 //! connection as frames of its own (`session.attach`), handed to whoever asked for that session's.
 use base64::Engine as _;
 use relay_chat::wire::{Heard, Line};
@@ -58,9 +59,15 @@ type Waiting = Mutex<Option<HashMap<String, mpsc::Sender<Result<String, Refused>
 /// Who reads what each session's terminal prints.
 type Streams = Mutex<HashMap<String, async_channel::Sender<Vec<u8>>>>;
 
-pub struct Link {
-    out: Mutex<UnixStream>,
+/// One connection: where requests are written and who waits for answers on it.
+struct Conn {
+    out: UnixStream,
     waiting: Arc<Waiting>,
+}
+
+pub struct Link {
+    /// None before the first connection.
+    conn: Mutex<Option<Conn>>,
     streams: Arc<Streams>,
     /// The chat whose events the window wants.
     watched: Arc<Mutex<Arc<str>>>,
@@ -88,14 +95,22 @@ unsafe extern "C" {
 impl Link {
     /// Connects and asks for the events named by `events` (`chat.*`, `session.changed`…).
     pub fn connect(events: &[&str]) -> Result<(Arc<Link>, async_channel::Receiver<Incoming>), Refused> {
+        let link = Arc::new(Link { conn: Mutex::new(None), streams: Arc::default(), watched: Arc::new(Mutex::new("".into())), serial: Mutex::new(0) });
+        let told = link.reconnect(events)?;
+        Ok((link, told))
+    }
+
+    /// Connects again, in place of a connection that is gone, and asks for `events`: what is
+    /// waited for on the old one is answered that the engine stopped. What a terminal prints is
+    /// asked for again by its terminal (`session.attach` holds for one connection).
+    pub fn reconnect(&self, events: &[&str]) -> Result<async_channel::Receiver<Incoming>, Refused> {
         let down = |why: String| Refused::local(&format!("Relay's engine is not running ({why})"));
         let stream = UnixStream::connect(socket()).map_err(|e| down(e.to_string()))?;
         let read = stream.try_clone().map_err(|e| down(e.to_string()))?;
         let waiting: Arc<Waiting> = Arc::new(Mutex::new(Some(HashMap::new())));
         let (tell, told) = async_channel::unbounded();
-        let streams: Arc<Streams> = Arc::default();
-        let watched: Arc<Mutex<Arc<str>>> = Arc::new(Mutex::new("".into()));
-        let link = Arc::new(Link { out: Mutex::new(stream), waiting: waiting.clone(), streams: streams.clone(), watched: watched.clone(), serial: Mutex::new(0) });
+        let (streams, watched) = (self.streams.clone(), self.watched.clone());
+        let thread_waiting = waiting.clone();
         std::thread::Builder::new().name("link".into()).spawn(move || {
             let mut read = BufReader::with_capacity(64 * 1024, read);
             let mut text = String::new();
@@ -124,7 +139,7 @@ impl Link {
                         break;
                     }
                 } else if !line.id.is_empty() {
-                    let Some(to) = waiting.lock().unwrap().as_mut().and_then(|w| w.remove(&*line.id)) else { continue };
+                    let Some(to) = thread_waiting.lock().unwrap().as_mut().and_then(|w| w.remove(&*line.id)) else { continue };
                     let _ = to.send(if line.ok {
                         Ok(line.result.to_string())
                     } else {
@@ -142,11 +157,15 @@ impl Link {
                 }
             }
             // Whoever waits hears that no answer comes, and nobody waits again.
-            waiting.lock().unwrap().take();
+            thread_waiting.lock().unwrap().take();
             let _ = tell.send_blocking(Incoming::Gone);
         }).map_err(|e| down(e.to_string()))?;
-        link.call("bus.subscribe", json!({"events": events}))?;
-        Ok((link, told))
+        // An old connection still open (its subscribe failed) ends: its reader says so to nobody.
+        if let Some(old) = self.conn.lock().unwrap().replace(Conn { out: stream, waiting }) {
+            let _ = old.out.shutdown(std::net::Shutdown::Both);
+        }
+        self.call("bus.subscribe", json!({"events": events}))?;
+        Ok(told)
     }
 
     /// What `session`'s terminal prints from now on, once `session.attach` is asked: one reader
@@ -162,9 +181,10 @@ impl Link {
         self.streams.lock().unwrap().remove(session);
     }
 
-    /// Writes one request and gives its id. The window is the person's own: the engine checks
-    /// that against the process that connected.
-    fn write(&self, op: &str, payload: Value, before: impl FnOnce(&str) -> bool) -> std::io::Result<()> {
+    /// Writes one request on the connection there is, after `before` was given its id and the
+    /// connection's waiting list (false: not written). The window is the person's own: the
+    /// engine checks that against the process that connected.
+    fn write(&self, op: &str, payload: Value, before: impl FnOnce(&str, &Arc<Waiting>) -> bool) -> std::io::Result<()> {
         let id = {
             let mut serial = self.serial.lock().unwrap();
             *serial += 1;
@@ -172,17 +192,19 @@ impl Link {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
             format!("{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}", (now >> 32) as u32, (now >> 16) as u16, now as u16 & 0xfff, std::process::id() as u16 & 0xfff, *serial & 0xffff_ffff_ffff)
         };
-        if !before(&id) {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        }
         let line = format!("{}\n", json!({"v": 1, "id": id, "actor": "user", "op": op, "payload": payload}));
-        self.out.lock().unwrap().write_all(line.as_bytes())
+        // Held while it is written: an answer comes on the connection its waiter is listed on.
+        let mut conn = self.conn.lock().unwrap();
+        let Some(conn) = conn.as_mut().filter(|conn| before(&id, &conn.waiting)) else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        conn.out.write_all(line.as_bytes())
     }
 
     /// Sends `op` and waits for nothing: a key typed into a terminal, whose answer says nothing.
     /// It writes to the socket, so it too stays off the window's thread.
     pub fn tell(&self, op: &str, payload: Value) {
-        let _ = self.write(op, payload, |_| true);
+        let _ = self.write(op, payload, |_, _| true);
     }
 
     /// The chat whose events come as [`Incoming::Heard`] from now on; no other's come at all.
@@ -204,10 +226,10 @@ impl Link {
     /// [`Link::call`] for an answer its caller reads by itself, as the JSON the engine wrote.
     pub fn text(&self, op: &str, payload: Value) -> Result<String, Refused> {
         let (to, answer) = mpsc::channel();
-        let mut id = String::new();
-        let sent = self.write(op, payload, |new| {
-            id = new.to_string();
-            self.waiting.lock().unwrap().as_mut().map(|waiting| waiting.insert(id.clone(), to)).is_some()
+        let (mut id, mut on) = (String::new(), None);
+        let sent = self.write(op, payload, |new, waiting| {
+            (id, on) = (new.to_string(), Some(waiting.clone()));
+            waiting.lock().unwrap().as_mut().map(|waiting| waiting.insert(id.clone(), to)).is_some()
         });
         if let Err(e) = sent {
             return Err(Refused::local(&match e.kind() {
@@ -215,12 +237,14 @@ impl Link {
                 _ => format!("Relay's engine is not running ({e})"),
             }));
         }
-        // Making a checkout and taking one away are the two that take a while.
-        let limit = Duration::from_secs(if matches!(op, "session.create" | "session.close") { 180 } else { 30 });
+        // Making a checkout and taking one away are what take a while; a message to a chat whose
+        // checkout is gone makes it first.
+        let limit = Duration::from_secs(if matches!(op, "session.create" | "session.close" | "chat.write") { 180 } else { 30 });
         match answer.recv_timeout(limit) {
             Ok(answer) => answer,
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                if let Some(waiting) = self.waiting.lock().unwrap().as_mut() {
+                if let Some(on) = &on
+                    && let Some(waiting) = on.lock().unwrap().as_mut() {
                     waiting.remove(&id);
                 }
                 Err(Refused::local("The engine did not answer in time"))
