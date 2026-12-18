@@ -4,13 +4,16 @@ use crate::file::{File, Texture};
 use crate::rig::{Clip, Rig};
 use crate::shadow::Shadows;
 use crate::{add, cross, dot, mul, shapes, sub, unit, V3};
-use relay_bus::design::model::{Mirror, Model, Shape, Solid};
+use relay_bus::design::model::{Mirror, Model, Shape, Solid, MAX_DRAWN};
 use relay_bus::design::parse_color;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 /// What a part is drawn in when neither it nor its group says.
 const PLAIN: [u8; 4] = [0xC9, 0xCD, 0xD3, 255];
+/// The most places a model's parts and groups are put at, as [`Model::check`] counts them: what
+/// stands past it is left out of a model stored before groups were counted.
+const MOST_PLACES: usize = 3 * MAX_DRAWN;
 
 /// A part that was written, and what a piece of the drawing belongs to.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,7 +142,9 @@ struct Stood<'a> {
     part: u16,
 }
 
-fn stand<'a>(parts: &'a [Solid], within: &[Place], color: [u8; 4], id: Option<&str>, out: &mut Vec<Stood<'a>>, names: &mut Vec<PartOf>) {
+/// `parts` and what their groups hold, at each of `within`; `left` is how many places may still
+/// be made.
+fn stand<'a>(parts: &'a [Solid], within: &[Place], color: [u8; 4], id: Option<&str>, left: &mut usize, out: &mut Vec<Stood<'a>>, names: &mut Vec<PartOf>) {
     for part in parts {
         let color = part.color.as_deref().and_then(parse_color).unwrap_or(color);
         let id = part.id.as_deref().or(id);
@@ -155,9 +160,11 @@ fn stand<'a>(parts: &'a [Solid], within: &[Place], color: [u8; 4], id: Option<&s
             }
         };
         let copies = copies(part);
+        let Some(rest) = left.checked_sub(within.len() * copies.len()) else { continue };
+        *left = rest;
         let places: Vec<Place> = within.iter().flat_map(|within| copies.iter().map(move |copy| within.after(copy).after(&stands))).collect();
         if part.shape == Shape::Group {
-            stand(&part.parts, &places, color, id, out, names);
+            stand(&part.parts, &places, color, id, left, out, names);
         } else {
             names.push(PartOf { id: id.map(String::from), name: part.shape.name().into() });
             out.push(Stood { solid: part, places, color, part: (names.len() - 1) as u16 });
@@ -236,7 +243,7 @@ impl Mesh {
             mesh.take(file);
         }
         let mut stood = Vec::new();
-        stand(&model.parts, &[Place::HERE], PLAIN, None, &mut stood, &mut mesh.made.parts);
+        stand(&model.parts, &[Place::HERE], PLAIN, None, &mut { MOST_PLACES }, &mut stood, &mut mesh.made.parts);
         // How finely a part is cut goes by its size beside the largest, and by how many there are.
         let largest = stood.iter().map(|s| shapes::reach(s.solid)).fold(0f32, f32::max).max(1e-9);
         let drawn: usize = stood.iter().map(|s| s.places.len()).sum();
@@ -363,6 +370,11 @@ mod tests {
         let cup = mesh(json!([{"shape": "group", "id": "cup", "parts": [{"shape": "lathe", "points": [[3, 0], [4, 9]]}]}]));
         assert!(cup.made.pieces[0].open);
         assert_eq!(cup.part(0).unwrap().id.as_deref(), Some("cup"));
+        // A model stored before its groups were counted: empty groups, each 256 times in the
+        // last, four deep, would be 256^4 places. What is past the most placed is left out.
+        let empty = (0..4).fold(json!([{"shape": "box", "size": [1, 1, 1]}]), |inside, _| json!([{"shape": "group", "around": 64, "mirror": "xz", "parts": inside}]));
+        let many = mesh(json!([{"shape": "sphere", "size": [2, 2, 2]}, empty[0]]));
+        assert_eq!(many.made.pieces.len(), 1);
     }
 
     #[test]

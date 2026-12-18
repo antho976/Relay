@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 /// Most parts a model is written with (groups and what they hold), the most it comes to once
-/// each `mirror` and `around` is drawn, and how deep groups go.
+/// each `mirror` and `around` is drawn (its groups counted apart), and how deep groups go.
 pub const MAX_PARTS: usize = 500;
 pub const MAX_DRAWN: usize = 4_000;
 const MAX_NESTED: usize = 8;
@@ -301,12 +301,13 @@ impl Model {
         if self.clip.as_deref().is_some_and(|clip| clip.is_empty() || clip.len() > MAX_CLIP) {
             return Err(format!("model.clip: the name of one of the file's clips, at most {MAX_CLIP} bytes"));
         }
-        let (mut written, mut drawn, mut ids) = (0, 0usize, std::collections::HashSet::new());
+        let (mut written, mut drawn, mut grouped, mut ids) = (0, 0usize, 0usize, std::collections::HashSet::new());
         walk(&self.parts, "model.", 1, 1, &mut |part, path, depth, times| {
             written += 1;
-            if part.shape != Shape::Group {
-                drawn = drawn.saturating_add(times);
-            }
+            // A group is placed as often as what it holds, held or not: empty ones repeated
+            // inside each other are places without end.
+            let count = if part.shape == Shape::Group { &mut grouped } else { &mut drawn };
+            *count = count.saturating_add(times);
             if depth > MAX_NESTED {
                 return Err(format!("{path}: groups go at most {MAX_NESTED} deep"));
             }
@@ -322,6 +323,10 @@ impl Model {
         }
         if drawn > MAX_DRAWN {
             return Err(format!("model.parts: {drawn} parts once each mirror and around is drawn; at most {MAX_DRAWN}"));
+        }
+        // Twice the parts: a grid of groups in groups is placed a little more often than it draws.
+        if grouped > 2 * MAX_DRAWN {
+            return Err(format!("model.parts: its groups are placed {grouped} times once each mirror and around is drawn; at most {}", 2 * MAX_DRAWN));
         }
         Ok(())
     }
@@ -487,6 +492,12 @@ mod tests {
         // A few words can stand for a great many parts: what is drawn is counted, not what is written.
         let deep = json!([{"shape": "group", "around": 64, "parts": [{"shape": "group", "around": 64, "parts": [{"shape": "box", "size": [1, 1, 1]}]}]}]);
         assert!(why(deep).contains("4096 parts once each mirror and around is drawn"));
+        // Groups holding nothing count too: four of them, each in the last, would be 256^4 places.
+        let empty = (0..4).fold(json!([]), |inside, _| json!([{"shape": "group", "around": 64, "mirror": "xz", "parts": inside}]));
+        assert!(why(empty).contains("its groups are placed 4311810304 times"));
+        // A grid of 63 by 63 boxes draws 3,969 and places its groups 4,032 times: it stands.
+        let grid = json!([{"shape": "group", "around": 63, "parts": [{"shape": "group", "around": 63, "parts": [{"shape": "box", "size": [1, 1, 1]}]}]}]);
+        assert!(model(json!({"parts": grid})).check().is_ok());
         assert!(model(json!({"src": "0123456789abcdef.glb"})).check().is_ok());
         assert!(model(json!({"src": "0123456789abcdef.png"})).check().is_err());
     }

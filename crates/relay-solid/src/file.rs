@@ -6,10 +6,14 @@ use crate::mesh::{pack, Place};
 use crate::rig::{self, Between, Bone, Clip, Hangs, Moves, Rig, Skin, Track};
 use crate::{add, cross, dot, sub, unit, V3};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-/// Most triangles a file is drawn with.
+/// Most triangles a file is drawn with, and corners: a corner is read before what it is a
+/// corner of, and a file can say millions it holds no numbers for (they are zeros).
 const MAX_FACES: usize = 1_000_000;
+const MAX_CORNERS: usize = 3 * MAX_FACES;
+/// The furthest a texture coordinate reaches from 0: a picture repeated a million times over.
+const FAR_UV: f32 = 1e6;
 /// A texture is kept no wider than this.
 const TEXTURE_SIDE: usize = 1024;
 const MAX_NESTED: usize = 64;
@@ -181,6 +185,8 @@ pub(crate) struct Glb<'a> {
     rig: Option<Rig>,
     bones: HashMap<usize, u16>,
     hangs: (u16, Option<usize>),
+    /// The nodes the scene's tree has reached: each is in one place of it.
+    walked: HashSet<usize>,
 }
 
 /// A `.glb`'s JSON and numbers, with nothing read of them yet.
@@ -206,7 +212,7 @@ pub(crate) fn open<'a>(bytes: &'a [u8], decode: Decode<'a>) -> Result<Glb<'a>, S
         }
     }
     let moves = json["animations"].as_array().is_some_and(|clips| !clips.is_empty());
-    Ok(Glb { json, bin, decode, out: File::default(), textures: HashMap::new(), rig: moves.then(Rig::default), bones: HashMap::new(), hangs: (0, None) })
+    Ok(Glb { json, bin, decode, out: File::default(), textures: HashMap::new(), rig: moves.then(Rig::default), bones: HashMap::new(), hangs: (0, None), walked: HashSet::new() })
 }
 
 fn glb(bytes: &[u8], decode: Decode) -> Result<File, String> {
@@ -260,12 +266,16 @@ impl Glb<'_> {
         if node.is_null() || depth > if self.rig.is_some() { MAX_NESTED * 4 } else { MAX_NESTED } {
             return Ok(());
         }
+        // Reached again, a node is a loop or a child of two: followed, either is without end.
+        if !self.walked.insert(at) {
+            return Err("the .glb has a node that hangs on itself, or on two others".into());
+        }
         let place = within.after(&local(node));
         let (mesh, children, skin) = (node["mesh"].as_u64(), list(&node["children"]), node["skin"].as_u64());
         let mut here = None;
         if let Some(rig) = &mut self.rig {
-            if rig.bones.len() >= usize::from(u16::MAX) || self.bones.contains_key(&at) {
-                return Err("the .glb has more bones than it can, or one that hangs on itself".into());
+            if rig.bones.len() >= usize::from(u16::MAX) {
+                return Err("the .glb has more bones than it can".into());
             }
             let bone = rig.bones.len() as u16;
             let said = |name: &str| node[name].is_array();
@@ -404,6 +414,10 @@ impl Glb<'_> {
 
     fn part(&mut self, part: &Value, mode: u64, name: &str, place: &Place) -> Result<(), String> {
         let with = &part["attributes"];
+        let corners = with["POSITION"].as_u64().map_or(0, |at| self.json["accessors"][at as usize]["count"].as_u64().unwrap_or(0));
+        if (self.out.at.len() as u64).saturating_add(corners) > MAX_CORNERS as u64 {
+            return Err(format!("the file has more than {MAX_CORNERS} corners; export it with fewer (Blender's Decimate, or a level of detail)"));
+        }
         let Some(points) = self.numbers(&with["POSITION"], 3)? else { return Ok(()) };
         let count = points.len() / 3;
         let order: Vec<u32> = match self.numbers(&part["indices"], 1)? {
@@ -476,7 +490,8 @@ impl Glb<'_> {
             let moved = &picture["extensions"]["KHR_texture_transform"];
             let (scale, by): ([f32; 2], [f32; 2]) = (floats(&moved["scale"]).unwrap_or([1.; 2]), floats(&moved["offset"]).unwrap_or([0.; 2]));
             self.out.uv.resize(from as usize, [0.; 2]);
-            self.out.uv.extend(uv.as_chunks::<2>().0.iter().map(|p| { let p = [p[0] * scale[0] + by[0], p[1] * scale[1] + by[1]]; if p[0].is_finite() && p[1].is_finite() { p } else { [0.; 2] } }));
+            // Past a million repeats a coordinate is no place on the picture: one is read as none.
+            self.out.uv.extend(uv.as_chunks::<2>().0.iter().map(|p| { let p = [p[0] * scale[0] + by[0], p[1] * scale[1] + by[1]]; if p[0].abs() <= FAR_UV && p[1].abs() <= FAR_UV { p } else { [0.; 2] } }));
         }
         self.out.corners.extend(faces.into_iter().map(|f| f.map(|i| from + i)));
         let until = self.out.corners.len();
@@ -520,8 +535,12 @@ impl Glb<'_> {
         if has == 0 || (each != 0 && each != has) {
             return Err("the .glb says its corners in a way it should not".into());
         }
-        if count > MAX_FACES * 3 {
+        if count > MAX_CORNERS {
             too_many(count)?;
+        }
+        // Four numbers for each corner at most (a colour, the bones that move it).
+        if count * has > MAX_CORNERS * 4 {
+            return Err("the .glb holds more numbers in one place than are read".into());
         }
         let Some(view) = said["bufferView"].as_u64() else {
             return if said["sparse"].is_object() { Err("the .glb says its corners as changes to none (sparse), which is not read".into()) } else { Ok(Some(vec![0.; count * has])) };
@@ -597,6 +616,32 @@ pub(crate) mod tests {
         for end in 0..whole.len() {
             assert!(read(&whole[..end], &two).is_err(), "{end}");
         }
+    }
+
+    /// A `.glb` of `json` alone: each accessor it says has no numbers, which reads as zeros.
+    fn bare(json: serde_json::Value) -> Vec<u8> {
+        let mut text = json.to_string().into_bytes();
+        while !text.len().is_multiple_of(4) { text.push(b' '); }
+        let mut out = b"glTF".to_vec();
+        for n in [2, (20 + text.len()) as u32, text.len() as u32, 0x4E4F_534A] { out.extend(n.to_le_bytes()); }
+        out.extend(text);
+        out
+    }
+
+    #[test]
+    fn a_glb_whose_nodes_loop_or_whose_corners_are_too_many_is_refused_at_once() {
+        let mesh = json!([{"primitives": [{"attributes": {"POSITION": 0}}]}]);
+        let three = json!([{"componentType": 5126, "count": 3, "type": "VEC3"}]);
+        // A node that is its child twice over is 2^64 nodes, followed; one under two is read twice.
+        for nodes in [json!([{"mesh": 0, "children": [0, 0]}]), json!([{"children": [1, 1]}, {"mesh": 0}]), json!([{"children": [1]}, {"mesh": 0, "children": [0]}])] {
+            let looped = bare(json!({"scenes": [{"nodes": [0]}], "nodes": nodes, "meshes": mesh, "accessors": three}));
+            assert!(read(&looped, &two).err().unwrap().contains("hangs on itself"), "{nodes}");
+        }
+        // A few hundred bytes that say 200 pieces of 2 million corners each, all zeros: 10 GB.
+        let parts = vec![json!({"attributes": {"POSITION": 0}, "indices": 1}); 200];
+        let zeros = json!([{"componentType": 5126, "count": 2_000_000, "type": "VEC3"}, {"componentType": 5125, "count": 3, "type": "SCALAR"}]);
+        let many = read(&bare(json!({"meshes": [{"primitives": parts}], "accessors": zeros})), &two).err().unwrap();
+        assert!(many.contains("more than 3000000 corners"), "{many}");
     }
 
     #[test]

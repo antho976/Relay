@@ -35,7 +35,9 @@ impl Shadows {
         let mut made = Shadows { near: vec![0; SIDE * SIDE], across, up: cross(LIGHT, across), middle: mesh.middle, reach: mesh.reach * 1.02, floor: Vec::new(), dark: [0.; 4] };
         let seen: Vec<V3> = mesh.at.iter().map(|p| made.lit(*p)).collect();
         lay(mesh, &seen, &mut made.near, SIDE, |places, near, across| {
-            places.iter_mut().enumerate().for_each(|(i, had)| *had = (*had).max((near + i as i32 as f32 * across) as i32 as u16));
+            // Straight to 16 bits, which stops at 0 and 65535: through 32, a place behind the light
+            // wrapped round to one right by it.
+            places.iter_mut().enumerate().for_each(|(i, had)| *had = (*had).max((near + i as i32 as f32 * across) as u16));
         });
         made.floor = floor(mesh);
         let dark = |along: usize, across: usize| {
@@ -72,7 +74,7 @@ impl Shadows {
         for (row, wy) in [1. - fy, 1., fy].into_iter().enumerate() {
             for (col, wx) in [1. - fx, 1., fx].into_iter().enumerate() {
                 // A place before the map's first is, unsigned, past its last.
-                let (x, y) = ((left + col as i32) as usize, (top + row as i32) as usize);
+                let (x, y) = (left.wrapping_add(col as i32) as usize, top.wrapping_add(row as i32) as usize);
                 let lit = x >= SIDE || y >= SIDE || f32::from(self.near[y * SIDE + x]) <= near;
                 light += if lit { wx * wy } else { 0. };
             }
