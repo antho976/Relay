@@ -1131,7 +1131,7 @@ impl Shell {
     /// A list that drops from the key that opened it.
     fn menu(&mut self, which: Menu, cx: &mut Context<Self>) -> AnyElement {
         let caption = |words: &'static str| div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child(words);
-        let mut card = div().occlude().mt(px(6.)).min_w(px(200.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+        let mut card = div().occlude().when(which != Menu::Model, |card| card.mt(px(6.))).min_w(px(200.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
             .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
                 shell.menu = None;
                 cx.notify();
@@ -1186,7 +1186,7 @@ impl Shell {
                     })));
                 }
                 if self.local.is_some() {
-                    return crate::theme::dropped("models", card).into_any_element();
+                    return crate::theme::rises("models", card).into_any_element();
                 }
                 card = card.child(caption("Effort"));
                 // Those the model takes, as Claude Code lists them.
@@ -1200,7 +1200,7 @@ impl Shell {
                 }
             }
         }
-        crate::theme::dropped("picks", card).into_any_element()
+        if which == Menu::Model { crate::theme::rises("picks", card).into_any_element() } else { crate::theme::dropped("picks", card).into_any_element() }
     }
 
     /// Where a chat starts: the field, the folder it works in, and the chats that wait for a yes.
@@ -1216,7 +1216,12 @@ impl Shell {
                     }
                     cx.notify();
                 })))
-                .children(open.then(|| div().absolute().top_full().left_0().child(shell.menu(which, cx))))
+                // The models' list is tall and its key sits mid-page: it rises over the field, as a
+                // chat's does, rather than drop past the window's foot and over its own key.
+                .children(open.then(|| match which {
+                    Menu::Model => div().absolute().top(px(-6.)).right_0().child(shell.menu(which, cx)),
+                    _ => div().absolute().top_full().left_0().child(shell.menu(which, cx)),
+                }))
         };
         let folder = picker("folder", Some("folder"), project.unwrap_or_else(|| "No folder".into()), Menu::Project, self, cx);
         // "Fable 5.2 · High", "Opus 5.5", "High effort", or the person's own default for both,

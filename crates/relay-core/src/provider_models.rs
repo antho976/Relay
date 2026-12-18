@@ -129,7 +129,9 @@ pub(crate) fn check(engine: &Engine, path: &Path) {
 pub(crate) fn read(path: &Path) -> Option<Vec<ProviderModel>> {
     let dir = tempfile::Builder::new().prefix("relay-models-").tempdir().ok()?;
     let mut command = Command::new(path);
-    command.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]).current_dir(dir.path());
+    // Only the empty folder's own settings: the person's hooks (SessionStart and the rest) are not
+    // run for a read that starts no conversation, and the list does not depend on them.
+    command.args(["-p", "--setting-sources", "project", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]).current_dir(dir.path());
     let output = crate::proc::output_with_input(&mut command, ASK, TIMEOUT).ok()??;
     let list = answered(&String::from_utf8_lossy(&output.stdout));
     if list.is_none() {
