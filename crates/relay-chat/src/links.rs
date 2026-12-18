@@ -191,16 +191,20 @@ mod tests {
     fn cards_that_follow_each_other_stand_together() {
         let said = "Two ways to do it:\n\n[A](relay:design/1/a)\n\n[B](relay:design/1/b)\n\nI prefer the first.";
         let cards = |cut: &[Piece], at: usize| match &cut[at] { Piece::Cards(cards) => cards.iter().map(|card| card.words.clone()).collect::<Vec<_>>(), other => panic!("{other:?}") };
-        let cut = pieces(said);
+        let cut = pieces(said, false);
         assert_eq!((cut.len(), cards(&cut, 1)), (3, vec!["A".to_string(), "B".to_string()]));
         assert_eq!(cut[0], Piece::Text("Two ways to do it:\n".into()));
         assert_eq!(cut[2], Piece::Text("\nI prefer the first.".into()));
         // In a block of code it is code.
         let code = "Write:\n```md\n[A](relay:design/1)\n```";
-        assert_eq!(pieces(code), [Piece::Text(code.into())]);
+        assert_eq!(pieces(code, false), [Piece::Text(code.into())]);
         // One still being written shows nothing of its address.
-        assert_eq!(pieces("Here it is:\n\n[Desk](relay:desi"), [Piece::Text("Here it is:\n".into())]);
-        assert_eq!(pieces("Here it is:\n\n![Pa"), [Piece::Text("Here it is:\n".into())]);
+        assert_eq!(pieces("Here it is:\n\n[Desk](relay:desi", true), [Piece::Text("Here it is:\n".into())]);
+        assert_eq!(pieces("Here it is:\n\n![Pa", true), [Piece::Text("Here it is:\n".into())]);
+        // A finished reply keeps its last line as written, a picture linked by reference too.
+        for finished in ["Done.\n![diagram][d]", "Here it is:\n\n[Desk](relay:desi"] {
+            assert_eq!(pieces(finished, false), [Piece::Text(finished.into())], "{finished}");
+        }
         assert!(may_hold(said) && !may_hold("Nothing [here](src/a.rs)."));
     }
 }

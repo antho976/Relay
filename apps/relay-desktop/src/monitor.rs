@@ -10,7 +10,10 @@ use relay_bus::ops::chat::ChatView;
 use relay_chat::{Tally, span};
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// How often it reads while it is in view.
+const EVERY: Duration = Duration::from_secs(5);
 
 pub struct Monitor {
     link: Arc<Link>,
@@ -28,6 +31,8 @@ pub struct Monitor {
     /// The chat changed since what it took was read.
     stale: bool,
     reading: bool,
+    /// When its readings were taken: shown again after a while unseen, it reads at once.
+    read_at: Option<Instant>,
     soon: Option<Task<()>>,
 }
 
@@ -92,15 +97,15 @@ fn count_cell(count: impl Into<SharedString>, name: impl Into<SharedString>) -> 
 
 impl Monitor {
     pub fn new(link: Arc<Link>, chat: &ChatView, cx: &mut Context<Self>) -> Self {
-        let mut monitor = Monitor { link, session: chat.session.clone(), usage: Value::Null, tally: Tally::default(), tmp: (0, 0, 0), resources: Value::Null, error: None, working: false, stale: true, reading: false, soon: None };
+        let mut monitor = Monitor { link, session: chat.session.clone(), usage: Value::Null, tally: Tally::default(), tmp: (0, 0, 0), resources: Value::Null, error: None, working: false, stale: true, reading: false, read_at: None, soon: None };
         monitor.read(cx);
         monitor
     }
 
-    /// The chat's turn began or ended: what it took is read again with the next reading.
-    pub fn changed(&mut self, cx: &mut Context<Self>) {
+    /// A chat's turn began or ended: the plan's usage and what this chat took are read again with
+    /// the next reading, which is due within 5 s; nothing is drawn again for it now.
+    pub fn changed(&mut self) {
         self.stale = true;
-        cx.notify();
     }
 
     /// What the machine holds, each time; the plan's usage and what the chat took only when
@@ -118,7 +123,7 @@ impl Monitor {
                 )
             }).await;
             this.update(cx, |monitor, cx| {
-                monitor.reading = false;
+                (monitor.reading, monitor.read_at) = (false, Some(Instant::now()));
                 monitor.error = [usage.as_ref().and_then(|usage| usage.as_ref().err()), tally.as_ref().and_then(|tally| tally.as_ref().err()), resources.as_ref().err()]
                     .into_iter().flatten().next().map(|refused| refused.words());
                 if let Some(Ok(out)) = usage {
@@ -250,14 +255,21 @@ impl Monitor {
 
 impl Render for Monitor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The next reading is due 5 s after the last: at once for a tab shown again after a while
+        // unseen, whose readings are old.
         if self.soon.is_none() && !self.reading {
-            self.soon = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(Duration::from_secs(5)).await;
-                this.update(cx, |monitor, cx| {
-                    monitor.soon = None;
-                    monitor.read(cx);
-                }).ok();
-            }));
+            let since = self.read_at.map_or(EVERY, |at| at.elapsed());
+            if since >= EVERY {
+                self.read(cx);
+            } else {
+                self.soon = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(EVERY - since).await;
+                    this.update(cx, |monitor, cx| {
+                        monitor.soon = None;
+                        monitor.read(cx);
+                    }).ok();
+                }));
+            }
         }
         let list = div().w_full().flex().flex_col().px(px(16.)).pb(px(16.))
             .children(self.error.clone().map(|error| div().py(px(4.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error))))

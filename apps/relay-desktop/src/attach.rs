@@ -6,7 +6,7 @@
 
 use crate::icons::icon;
 use crate::theme::*;
-use gpui::{ClipboardEntry, Context, ExternalPaths, ImageFormat, ObjectFit, RenderImage, Window, div, img, prelude::*, px, rgb};
+use gpui::{ClipboardEntry, Context, EventEmitter, ExternalPaths, ImageFormat, ObjectFit, RenderImage, Window, div, img, prelude::*, px, rgb};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -56,7 +56,14 @@ impl One {
 #[derive(Default)]
 pub struct Held {
     pictures: Vec<One>,
+    /// Pastes and drops still being read, off the window's thread.
+    taking: usize,
 }
+
+/// What was pasted or dropped has been read, and is held (or was not a picture after all).
+pub struct Taken;
+
+impl EventEmitter<Taken> for Held {}
 
 impl Held {
     /// Takes what the clipboard holds that is a picture. `false` when it holds none: the
@@ -100,21 +107,32 @@ impl Held {
     fn take(&mut self, pasted: Vec<(Vec<u8>, &'static str)>, files: Vec<PathBuf>, cx: &mut Context<Self>) {
         static SERIAL: AtomicU32 = AtomicU32::new(0);
         let room = MOST.saturating_sub(self.pictures.len());
+        self.taking += 1;
         cx.spawn(async move |this, cx| {
+            // A read that panics (a picture the decoder chokes on) takes nothing, and is still
+            // counted done: an Enter waiting on it would otherwise wait for good.
             let taken: Vec<One> = cx.background_executor().spawn(async move {
-                let dir = pasted_dir();
-                let written = pasted.into_iter().filter_map(|(bytes, kind)| {
-                    use std::os::unix::fs::DirBuilderExt;
-                    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).ok()?;
-                    let path = dir.join(format!("paste-{}-{}.{kind}", std::process::id(), SERIAL.fetch_add(1, Relaxed)));
-                    std::fs::write(&path, bytes).ok()?;
-                    Some((path, true))
-                });
-                written.chain(files.into_iter().map(|path| (path, false))).take(room)
-                    .map(|(path, ours)| One { small: small(&path, 128), path, ours }).collect()
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let dir = pasted_dir();
+                    let written = pasted.into_iter().filter_map(|(bytes, kind)| {
+                        use std::os::unix::fs::DirBuilderExt;
+                        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).ok()?;
+                        let path = dir.join(format!("paste-{}-{}.{kind}", std::process::id(), SERIAL.fetch_add(1, Relaxed)));
+                        std::fs::write(&path, bytes).ok()?;
+                        Some((path, true))
+                    });
+                    written.chain(files.into_iter().map(|path| (path, false))).take(room)
+                        .map(|(path, ours)| One { small: small(&path, 128), path, ours }).collect()
+                })).unwrap_or_default()
             }).await;
             this.update(cx, |held, cx| {
-                held.pictures.extend(taken);
+                held.taking -= 1;
+                // Two taken at once may hold more than a message carries: the last are let go.
+                let room = MOST.saturating_sub(held.pictures.len());
+                let mut taken = taken.into_iter();
+                held.pictures.extend(taken.by_ref().take(room));
+                taken.for_each(|one| one.done());
+                cx.emit(Taken);
                 cx.notify();
             }).ok();
         }).detach();
@@ -122,6 +140,11 @@ impl Held {
 
     pub fn is_empty(&self) -> bool {
         self.pictures.is_empty()
+    }
+
+    /// A paste or a drop is still being read: a message sent now would go without it.
+    pub fn taking(&self) -> bool {
+        self.taking > 0
     }
 
     /// Hands over what is held, to send: the field shows none from here.
@@ -135,10 +158,32 @@ impl Held {
         std::mem::take(&mut self.pictures)
     }
 
-    /// A message was refused: its pictures are held again.
+    /// A message was refused: its pictures are held again, first, as they were. Their small
+    /// copies were given back when they were sent, so they are made again, off the window's thread.
     pub fn back(&mut self, pictures: Vec<One>, cx: &mut Context<Self>) {
-        self.pictures.extend(pictures);
+        let paths: Vec<PathBuf> = pictures.iter().filter(|one| one.small.is_none()).map(|one| one.path.clone()).collect();
+        self.pictures.splice(0..0, pictures);
         cx.notify();
+        if paths.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let made: Vec<(PathBuf, Option<Arc<RenderImage>>)> = cx.background_executor().spawn(async move {
+                paths.into_iter().map(|path| {
+                    let made = small(&path, 128);
+                    (path, made)
+                }).collect()
+            }).await;
+            this.update(cx, |held, cx| {
+                // One sent or taken off meanwhile has no plate to draw it on.
+                for (path, made) in made {
+                    if let Some(one) = held.pictures.iter_mut().find(|one| one.path == path && one.small.is_none()) {
+                        one.small = made;
+                    }
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
     }
 
     fn remove(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {

@@ -151,8 +151,8 @@ impl Screen {
     }
 
     /// An empty screen that holds only what its rows show: a window's. What a call was given, what
-    /// it answered when it went well and the words of a thought are in the engine's copy, and were
-    /// most of what a long chat held in a window's memory.
+    /// it answered when it went well, the words of a thought and a helper's own words are in the
+    /// engine's copy, and were most of what a long chat held in a window's memory.
     pub fn lean() -> Screen {
         Screen { track: Track { lean: true, ..Track::default() }, ..Screen::default() }
     }
@@ -195,7 +195,10 @@ impl Screen {
                     seq
                 });
                 let Some(found) = self.items.iter().rposition(|i| i.seq == at_seq) else { return };
+                // Lean, a helper's words are not kept: no row shows them, its call says what it is on.
+                let unshown = lean && self.items[found].parent.is_some();
                 match &mut self.items[found].kind {
+                    ItemKind::Text { .. } if unshown => {}
                     ItemKind::Text { text: so_far, .. } => {
                         *so_far = [&**so_far, text.as_str()].concat().into();
                         self.grew(found);
@@ -214,7 +217,10 @@ impl Screen {
                     *so_far = tokens;
                 }
             }
-            Event::Text { parent, text } => self.finish(item(at, parent, ItemKind::Text { text: text.into(), partial: false })),
+            Event::Text { parent, text } => {
+                let text = if lean && parent.is_some() { "".into() } else { text.into() };
+                self.finish(item(at, parent, ItemKind::Text { text, partial: false }));
+            }
             Event::Thought { parent, text, tokens, ms } => self.finish(item(at, parent, ItemKind::Thought { text: if lean { String::new() } else { text }, tokens, ms, partial: false })),
             Event::Call { parent, id, name, summary, input, plus, minus } => self.finish(item(at, parent, ItemKind::Call {
                 // Lean, a command keeps its line: the row shows it whole when opened.

@@ -84,6 +84,13 @@ fn size(bytes: u64) -> String {
     }
 }
 
+/// The file shown after the one at `closed` closes, of `left`: the one shown stays shown, one
+/// closed before it moving it down a place; closed itself, the next takes its place, or the one
+/// before when it was the last.
+fn shown_after(closed: usize, shown: usize, left: usize) -> usize {
+    (if closed < shown { shown - 1 } else { shown }).min(left.saturating_sub(1))
+}
+
 impl Files {
     pub fn new(link: Arc<Link>, chat: &ChatView, project: &str, cx: &mut Context<Self>) -> Self {
         let mut files = Files {
@@ -127,11 +134,13 @@ impl Files {
                             files.listed.insert(folder, entries);
                             files.error = None;
                         }
-                        // A folder that is gone closes; anything else is said.
-                        Err(_) if !folder.is_empty() => {
+                        // A folder that is gone closes. One that could not be read this time (the
+                        // engine busy) stays open as it was read last, so the tree keeps its place.
+                        Err(refused) if !folder.is_empty() && refused.code == "file.not_found" => {
                             files.listed.remove(&folder);
                             files.open.remove(&folder);
                         }
+                        Err(_) if !folder.is_empty() => {}
                         Err(refused) => files.error = Some(refused.words()),
                     }
                 }
@@ -185,9 +194,9 @@ impl Files {
     fn fold(&mut self, folder: String, cx: &mut Context<Self>) {
         if !self.open.remove(&folder) {
             self.open.insert(folder.clone());
-            if !self.listed.contains_key(&folder) {
-                self.list(vec![folder], cx);
-            }
+            // Closed, it was not listed again when the folder changed: it shows as it was read
+            // and is read again now.
+            self.list(vec![folder], cx);
         }
         self.lay();
         cx.notify();
@@ -223,8 +232,18 @@ impl Files {
                             Some(text) => {
                                 file.note = cut.then(|| format!("Its first {} of {}.", size(MOST), size(bytes)).into());
                                 match &file.text {
-                                    // Read again after a change: the same view, new words.
-                                    Some(shown) if shown.read(cx).value() != text => shown.update(cx, |shown, cx| shown.set_value(text.to_string(), window, cx)),
+                                    // Read again after a change: the same view, new words, at the
+                                    // place it was read to and with what was selected in it.
+                                    Some(shown) if shown.read(cx).value() != text => shown.update(cx, |shown, cx| {
+                                        let (place, picked) = (shown.scroll_offset(), shown.selected_range());
+                                        shown.set_value(text.to_string(), window, cx);
+                                        // The selection first: setting it scrolls to its caret,
+                                        // which the place, set last, overrides.
+                                        if picked.end <= text.len() {
+                                            shown.set_selected_range(picked, cx);
+                                        }
+                                        shown.set_scroll_offset(place, cx);
+                                    }),
                                     Some(_) => {}
                                     None => {
                                         let text = text.to_string();
@@ -248,10 +267,7 @@ impl Files {
     fn close(&mut self, at: usize, cx: &mut Context<Self>) {
         if at < self.files.len() {
             self.files.remove(at);
-            self.at = self.at.min(self.files.len().saturating_sub(1));
-            if at < self.at {
-                self.at -= 1;
-            }
+            self.at = shown_after(at, self.at, self.files.len());
         }
         cx.notify();
     }
@@ -357,5 +373,13 @@ mod tests {
     fn a_file_is_coloured_by_its_ending_and_sized_as_a_person_reads_it() {
         assert_eq!((language("src/main.rs"), language("a/b.test.tsx"), language("Makefile"), language("x.d/notes")), ("rust", "tsx", "text", "text"));
         assert_eq!((size(512), size(2048), size(3 * 1024 * 1024 / 2)), ("512 B".to_string(), "2 KB".to_string(), "1.5 MB".to_string()));
+    }
+
+    #[test]
+    fn closing_a_file_leaves_the_one_shown_in_view() {
+        // A, B, C with C shown: closing A leaves B, C, and C is still the one shown.
+        assert_eq!(shown_after(0, 2, 2), 1);
+        // Closing a later one changes nothing; closing the one shown shows the next, or the last.
+        assert_eq!((shown_after(2, 0, 2), shown_after(1, 1, 2), shown_after(2, 2, 2), shown_after(0, 0, 0)), (0, 1, 1, 0));
     }
 }

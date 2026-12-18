@@ -310,14 +310,18 @@ impl Library {
         made.session.clone().filter(of).or_else(|| self.chats.iter().find(|chat| chat.0 == project).map(|chat| chat.1.clone()))
     }
 
-    /// Opens a file in the machine's own player, off the window's thread.
+    /// Opens a file in the machine's own player, off the window's thread. `xdg-open` can last
+    /// as long as the player it started does, so it is waited for on a thread of its own: one of
+    /// the executor's held that long was one fewer for every request.
     fn open(&mut self, file: PathBuf, cx: &mut Context<Self>) {
         self.error = None;
+        let (done, opened) = async_channel::bounded(1);
+        let waits = std::thread::Builder::new().name("open".into()).spawn(move || {
+            use std::process::{Command, Stdio};
+            let _ = done.send_blocking(Command::new("xdg-open").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success()));
+        }).is_ok();
         cx.spawn(async move |this, cx| {
-            let opened = cx.background_executor().spawn(async move {
-                use std::process::{Command, Stdio};
-                Command::new("xdg-open").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success())
-            }).await;
+            let opened = waits && opened.recv().await == Ok(true);
             if !opened {
                 this.update(cx, |library, cx| {
                     library.error = Some("Nothing on this machine opened it.".into());

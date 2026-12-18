@@ -82,8 +82,11 @@ pub enum Row {
     User { seq: i64, text: Arc<str>, from: Who, about: Option<String>, pictures: Vec<String> },
     Text { seq: i64, text: Arc<str>, partial: bool },
     Work(Work),
-    /// Something waits for the person's yes, or got it: `answer` is `(allowed, reason)`.
-    Ask { seq: i64, id: String, source: String, title: String, detail: String, reason: Option<String>, answer: Option<(bool, Option<String>)> },
+    /// Something waits for the person's yes, or got it: `answer` is `(allowed, reason)`. `detail`
+    /// is what it acts on: a file, or a command whole, every line of it ([`folded`] when long).
+    /// `cut`: what the agent gave was longer than Relay keeps, so `detail` is only its start,
+    /// and a yes is to all of it.
+    Ask { seq: i64, id: String, source: String, title: String, detail: String, cut: bool, reason: Option<String>, answer: Option<(bool, Option<String>)> },
     /// One quiet line: a limit, a stop, the agent gone. `failed` when it says something went wrong.
     Notice { seq: i64, text: String, failed: bool },
     /// What an answer of a model on this PC took, under it.
@@ -497,8 +500,8 @@ pub struct Rows {
     /// A proposal is asked while the call that makes it still runs: its card waits for the
     /// stretch of work to end, so the stretch reads whole and the card stands under it.
     held: Vec<(usize, Row)>,
-    /// The person stopped the turn under way: its end has been said.
-    stopped: bool,
+    /// The person stopped the turn under way.
+    stopped: Stop,
     /// The first item not read yet.
     next: usize,
     /// Where no stretch was open: places to read again from.
@@ -513,7 +516,17 @@ pub struct Rows {
 struct Mark {
     next: usize,
     closed: usize,
-    stopped: bool,
+    stopped: Stop,
+}
+
+/// The person stopped a turn (the engine's `stopped` note), which says so itself.
+#[derive(Debug, Clone, Copy, Default)]
+struct Stop {
+    /// Its end says nothing: the note said it.
+    ending: bool,
+    /// Until the next message, Claude Code's own word for the stop (`interrupt`) says nothing
+    /// either, whether it comes before the turn's end or after.
+    turn: bool,
 }
 
 impl std::ops::Deref for Rows {
@@ -587,7 +600,7 @@ impl Rows {
         self.steps.clear();
         self.held.clear();
         self.marks.truncate(self.marks.partition_point(|mark| mark.next <= from));
-        let mark = self.marks.last().copied().unwrap_or(Mark { next: 0, closed: 0, stopped: false });
+        let mark = self.marks.last().copied().unwrap_or(Mark { next: 0, closed: 0, stopped: Stop::default() });
         (self.next, self.closed, self.stopped) = (mark.next, mark.closed, mark.stopped);
     }
 
@@ -643,7 +656,7 @@ impl Rows {
             let seq = item.seq;
             if let ItemKind::Ask { id, source, title, reason, answer, .. } = &item.kind {
                 if source == "proposal" && !self.steps.is_empty() {
-                    self.held.push((at, Row::Ask { seq, id: id.clone(), source: source.clone(), title: title.clone(), detail: String::new(), reason: reason.clone(), answer: answer.clone() }));
+                    self.held.push((at, Row::Ask { seq, id: id.clone(), source: source.clone(), title: title.clone(), detail: String::new(), cut: false, reason: reason.clone(), answer: answer.clone() }));
                     continue;
                 }
             }
@@ -661,15 +674,20 @@ impl Rows {
 }
 
 /// The row of an item that is no step; `None` for one that says nothing.
-fn said(item: &Item, root: &str, stopped: &mut bool) -> Option<Row> {
+fn said(item: &Item, root: &str, stopped: &mut Stop) -> Option<Row> {
     let seq = item.seq;
     Some(match &item.kind {
-        ItemKind::User { text, from, about, pictures } => Row::User { seq, text: text.clone(), from: *from, about: about.clone(), pictures: pictures.clone() },
+        ItemKind::User { text, from, about, pictures } => {
+            stopped.turn = false;
+            Row::User { seq, text: text.clone(), from: *from, about: about.clone(), pictures: pictures.clone() }
+        }
         ItemKind::Text { text, partial } => Row::Text { seq, text: text.clone(), partial: *partial },
         ItemKind::Ask { id, source, tool, title, input, reason, answer, .. } => {
             // An agent's ask names its tool; when it says nothing more than what the call acts
             // on, the title is the act and the detail the thing.
             let on = tool.as_deref().map(|tool| crate::summary(tool, input)).unwrap_or_default();
+            // A command is asked about whole: a yes runs every line of it, not the one a step shows.
+            let command = input["command"].as_str().map(str::trim).filter(|command| !command.is_empty() && tool.as_deref().is_some_and(|tool| kind(tool) == What::Run));
             let (title, detail) = match tool.as_deref().map(|tool| (tool, kind(tool))) {
                 Some((tool, what)) => {
                     let act = match what {
@@ -681,13 +699,22 @@ fn said(item: &Item, root: &str, stopped: &mut bool) -> Option<Row> {
                         What::Helper => "Start a helper".to_string(),
                         _ => format!("Use {}", tool_name(tool)),
                     };
-                    let detail = if matches!(what, What::Read | What::Edit | What::Write) { short(&on, root) } else { on.clone() };
+                    let detail = match command {
+                        Some(command) => command.to_string(),
+                        None if matches!(what, What::Read | What::Edit | What::Write) => short(&on, root),
+                        // A title that names it already ("Allow network connection to x?").
+                        None if title.contains(on.as_str()) => String::new(),
+                        None => on.clone(),
+                    };
                     // Claude's own description of a write is the file's name: nothing more than `on`.
                     (if title.is_empty() || on.ends_with(title.as_str()) { act } else { title.clone() }, detail)
                 }
                 None => (title.clone(), String::new()),
             };
-            Row::Ask { seq, id: id.clone(), source: source.clone(), title, detail, reason: reason.clone(), answer: answer.clone() }
+            // Cut is what the card shows cut: the command. A file's path is shown whole however
+            // much of what is written to it was cut.
+            let cut = command.is_some() && crate::cut_off(&input["command"]);
+            Row::Ask { seq, id: id.clone(), source: source.clone(), title, detail, cut, reason: reason.clone(), answer: answer.clone() }
         }
         ItemKind::Limit { status, kind, .. } => {
             let which = match kind.as_str() {
@@ -703,12 +730,23 @@ fn said(item: &Item, root: &str, stopped: &mut bool) -> Option<Row> {
         }
         ItemKind::Note { text, kind } if kind == "local" => Row::Took { seq, text: text.clone() },
         ItemKind::Note { text, kind } => {
-            *stopped |= kind == "stopped";
-            Row::Notice { seq, text: text.clone(), failed: kind == "error" || kind == "no_tools" }
+            if kind == "stopped" {
+                *stopped = Stop { ending: true, turn: true };
+            }
+            // Claude Code says these with no words of its own; any other with none says nothing.
+            let text = match (kind.as_str(), text.trim()) {
+                // Stopped from here: the engine's note said it.
+                ("interrupt", _) if stopped.turn => return None,
+                ("compacted", "") => "The chat so far was summarized for the agent.".to_string(),
+                ("interrupt", "") => "You interrupted it.".to_string(),
+                (_, "") => return None,
+                _ => text.clone(),
+            };
+            Row::Notice { seq, text, failed: kind == "error" || kind == "no_tools" }
         }
         ItemKind::Done { ok, stop, error, .. } => {
             // A stop is the turn's it was pressed in, whether that turn then ended well or not.
-            if std::mem::take(stopped) || *ok {
+            if std::mem::take(&mut stopped.ending) || *ok {
                 return None;
             }
             let text = match (stop.as_str(), error) {
@@ -719,7 +757,7 @@ fn said(item: &Item, root: &str, stopped: &mut bool) -> Option<Row> {
             Row::Notice { seq, text, failed: true }
         }
         ItemKind::Ended { why, detail } => {
-            *stopped = false;
+            stopped.ending = false;
             let text = match (why.as_str(), detail) {
                 ("restart", _) => "Relay restarted while this chat was working. Write to carry on from here.".to_string(),
                 // A parked chat's close says nothing: its place in the list does.
@@ -732,6 +770,26 @@ fn said(item: &Item, root: &str, stopped: &mut bool) -> Option<Row> {
         }
         ItemKind::Thought { .. } | ItemKind::Call { .. } => return None,
     })
+}
+
+/// The most lines, and characters, of an ask's detail shown before the rest is asked for; a
+/// detail only a little longer is shown whole.
+const FOLD_LINES: usize = 12;
+const FOLD_CHARS: usize = 1200;
+
+/// The start of `text` to show when all of it is too long to read at a glance: its first lines,
+/// cut at a line's start where one is near. `None` when it is short enough to show whole.
+pub fn folded(text: &str) -> Option<&str> {
+    let newline = |n: usize| text.match_indices('\n').nth(n).map(|(at, _)| at);
+    let char_at = |n: usize| text.char_indices().nth(n).map(|(at, _)| at);
+    let lines = newline(FOLD_LINES + 3).and(newline(FOLD_LINES - 1)).unwrap_or(text.len());
+    let chars = char_at(FOLD_CHARS * 4 / 3).and(char_at(FOLD_CHARS)).unwrap_or(text.len());
+    if lines.min(chars) >= text.len() {
+        return None;
+    }
+    // Cut inside a line: at that line's start, unless the line is so long little would be left.
+    let end = if chars < lines { text[..chars].rfind('\n').filter(|at| chars - at < FOLD_CHARS / 2).unwrap_or(chars) } else { lines };
+    Some(text[..end].trim_end())
 }
 
 /// What is happening now, for the line above the composer; `None` when no turn is under way.
@@ -1013,6 +1071,114 @@ mod tests {
         // The next turn failing by itself is still a failure.
         events.extend([Event::User { text: "Again".into(), from: Who::Person, about: None, pictures: Vec::new() }, done(false)]);
         assert!(matches!(rows(&screen(&events), "/w").last(), Some(Row::Notice { failed: true, text, .. }) if text == "Stopped before it finished."));
+    }
+
+    /// Stopped from Relay, a turn says so once: Claude Code's own word for the interruption that
+    /// follows, before its end or after, is no second row. A turn after that is interrupted alone.
+    #[test]
+    fn a_stop_from_here_is_not_said_again_as_an_interruption() {
+        let note = |kind: &str, text: &str| Event::Note { kind: kind.into(), text: text.into() };
+        let user = |text: &str| Event::User { text: text.into(), from: Who::Person, about: None, pictures: Vec::new() };
+        let done = Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0 };
+        let notices = |events: &[Event]| -> Vec<String> {
+            rows(&screen(events), "/w").into_iter().filter_map(|row| match row {
+                Row::Notice { text, .. } => Some(text),
+                _ => None,
+            }).collect()
+        };
+        let stopped = note("stopped", "You stopped it.");
+        assert_eq!(notices(&[user("Tidy it"), stopped.clone(), note("interrupt", ""), done.clone()]), ["You stopped it."]);
+        assert_eq!(notices(&[user("Tidy it"), stopped.clone(), done.clone(), note("interrupt", "")]), ["You stopped it."]);
+        assert_eq!(notices(&[user("Tidy it"), stopped, done.clone(), user("Again"), note("interrupt", ""), done]), ["You stopped it.", "You interrupted it.", "Stopped before it finished."]);
+    }
+
+    /// Claude Code says a compaction and an interruption with no words of its own: their rows
+    /// say what happened. A note of any other kind with no words is no row at all.
+    #[test]
+    fn a_note_with_no_words_of_its_own_still_says_what_happened() {
+        let note = |kind: &str, text: &str| Event::Note { kind: kind.into(), text: text.into() };
+        let events = vec![
+            Event::User { text: "Go on".into(), from: Who::Person, about: None, pictures: Vec::new() },
+            note("compacted", ""), note("interrupt", ""), note("retry", " "),
+            note("compacted", "Its context was full: the chat so far was summarized for the agent."),
+        ];
+        let listed = rows(&screen(&events), "/w");
+        let said: Vec<&str> = listed.iter().filter_map(|row| match row {
+            Row::Notice { text, failed: false, .. } => Some(text.as_str()),
+            _ => None,
+        }).collect();
+        assert_eq!(said, ["The chat so far was summarized for the agent.", "You interrupted it.", "Its context was full: the chat so far was summarized for the agent."]);
+        assert_eq!(listed.len(), 4, "{listed:#?}");
+        // A stop with no words is still the stop of its turn.
+        let done = Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0 };
+        assert_eq!(rows(&screen(&[note("stopped", ""), done]), "/w"), []);
+    }
+
+    /// What a card shows of an ask other than a command is never cut, however much of the rest of
+    /// its input was: it says nothing of it.
+    #[test]
+    fn only_what_an_ask_shows_cut_says_it_was_cut() {
+        let asked = |tool: &str, input: serde_json::Value| {
+            let events = [
+                Event::User { text: "Go".into(), from: Who::Person, about: None, pictures: Vec::new() },
+                Event::Ask { id: "q1".into(), source: "agent".into(), tool: Some(tool.into()), call: None, title: String::new(), input, reason: None },
+            ];
+            match rows(&screen(&events), "/w").pop() {
+                Some(Row::Ask { detail, cut, .. }) => (detail, cut),
+                other => panic!("{other:#?}"),
+            }
+        };
+        let written = crate::cut_strings(&json!({"file_path": "/w/src/big.rs", "content": "fn a() {}\n".repeat(1000)}), crate::MAX_INPUT);
+        assert!(crate::cut_off(&written));
+        assert_eq!(asked("Write", written), ("src/big.rs".to_string(), false));
+        assert_eq!(asked("mcp__clips__trim", json!({"clip": "intro", "cut": true})), ("intro".to_string(), false));
+    }
+
+    /// The sandbox asks for a host by a title that names it: the host is not said twice.
+    #[test]
+    fn an_ask_whose_title_names_what_it_is_about_says_it_once() {
+        let events = [
+            Event::User { text: "Go".into(), from: Who::Person, about: None, pictures: Vec::new() },
+            Event::Ask { id: "q1".into(), source: "agent".into(), tool: Some("SandboxNetworkAccess".into()), call: Some("c1".into()),
+                title: "Allow network connection to example.com?".into(), input: json!({"host": "example.com"}), reason: None },
+        ];
+        let Some(Row::Ask { title, detail, .. }) = rows(&screen(&events), "/w").pop() else { panic!() };
+        assert_eq!((title.as_str(), detail.as_str()), ("Allow network connection to example.com?", ""));
+    }
+
+    /// A command asked about is shown whole, every line of it: a yes runs all of them. One that
+    /// was longer than Relay keeps says so, and a long one is shown folded until asked.
+    #[test]
+    fn a_command_asked_about_is_shown_whole_and_says_when_it_was_cut() {
+        let ask = |input: serde_json::Value| Event::Ask {
+            id: "q1".into(), source: "agent".into(), tool: Some("Bash".into()), call: Some("b1".into()), title: "Clean and rebuild".into(), input, reason: None,
+        };
+        let asked = |input: serde_json::Value| {
+            let command = input["command"].clone();
+            let events = [Event::User { text: "Rebuild".into(), from: Who::Person, about: None, pictures: Vec::new() }, call("b1", "Bash", json!({"command": command})), ask(input)];
+            match rows(&screen(&events), "/w").pop() {
+                Some(Row::Ask { title, detail, cut, .. }) => (title, detail, cut),
+                other => panic!("{other:#?}"),
+            }
+        };
+        let script = "cargo clean\nrm -rf target/old\ncargo build --release";
+        assert_eq!(asked(json!({"command": format!("  {script}\n")})), ("Clean and rebuild".to_string(), script.to_string(), false));
+        assert_eq!(folded(script), None);
+        // Cut on its way here, as the reader cuts a call's input: its start, and the card says so.
+        let long = format!("echo start\n{}rm -rf ~/x", "echo filler\n".repeat(600));
+        let (_, detail, cut) = asked(crate::cut_strings(&json!({"command": long}), crate::MAX_INPUT));
+        assert!(cut && detail.starts_with("echo start\necho filler") && !detail.contains("rm -rf"));
+        let shown = folded(&detail).unwrap();
+        assert_eq!((shown.lines().count(), shown.lines().last()), (12, Some("echo filler")));
+        // Or whole, however long.
+        let (_, detail, cut) = asked(json!({"command": long}));
+        assert!(!cut && detail.ends_with("rm -rf ~/x"));
+        // A field of the input's own called `cut` is no sign of Relay's.
+        assert!(!asked(json!({"command": "ls", "cut": true})).2);
+        // One long line folds at a place inside it, never past it.
+        let line = "x".repeat(5000);
+        assert_eq!(folded(&line).map(str::len), Some(1200));
+        assert_eq!(folded(&"y\n".repeat(15)), None, "a little over is shown whole");
     }
 
     #[test]

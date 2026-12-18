@@ -89,8 +89,9 @@ pub fn drawn(text: &str) -> bool {
 }
 
 /// What was said, cut at its chart blocks and its cards. A block still being written, or one
-/// Relay cannot draw, stays in the text as the code it is.
-pub fn pieces(text: &str) -> Vec<Piece> {
+/// Relay cannot draw, stays in the text as the code it is. While it is `partial`, a card begun on
+/// its last line waits for its end; finished, that line is shown as it was written.
+pub fn pieces(text: &str, partial: bool) -> Vec<Piece> {
     fn flush(kept: &mut Vec<&str>, out: &mut Vec<Piece>) {
         if kept.iter().any(|line| !line.trim().is_empty()) {
             out.push(Piece::Text(kept.join("\n")));
@@ -99,7 +100,7 @@ pub fn pieces(text: &str) -> Vec<Piece> {
     }
     let mut lines: Vec<&str> = text.split('\n').collect();
     let (mut out, mut kept, mut at, mut code) = (Vec::new(), Vec::<&str>::new(), 0, false);
-    if lines.last().is_some_and(|line| links::unfinished(line)) && lines.iter().filter(|line| line.trim_start().starts_with("```")).count().is_multiple_of(2) {
+    if partial && lines.last().is_some_and(|line| links::unfinished(line)) && lines.iter().filter(|line| line.trim_start().starts_with("```")).count().is_multiple_of(2) {
         lines.pop();
     }
     while at < lines.len() {
@@ -265,7 +266,9 @@ impl Chart {
         if self.from_zero {
             (lo, hi) = (lo.min(0.0), hi.max(0.0));
         }
-        let span = if hi > lo { hi - lo } else { hi.abs().max(1.0) };
+        // Values all but equal, or so far apart that their span is no number, are drawn on an
+        // axis of the size of the larger: tiny steps underflow to zero, and the axis to NaN.
+        let span = Some(hi - lo).filter(|span| *span > 1e-9 && span.is_finite()).unwrap_or_else(|| hi.abs().max(lo.abs()).max(1.0));
         let rough = span / 4.0;
         let power = 10_f64.powf(rough.log10().floor());
         let step = [1.0, 2.0, 2.5, 5.0, 10.0].into_iter().map(|times| times * power).find(|step| *step >= rough).unwrap_or(10.0 * power);
@@ -273,7 +276,8 @@ impl Chart {
         if hi <= lo {
             hi = lo + step;
         }
-        (lo, hi, step)
+        // What a screen divides by is a number whatever was written.
+        if [lo, hi, step].iter().all(|n| n.is_finite()) && step > 0.0 && hi - lo > 0.0 && (hi - lo).is_finite() { (lo, hi, step) } else { (0.0, 1.0, 0.25) }
     }
 
     /// A value as it is said: "$1,234.56", "82.5 kg", "12 sessions".
@@ -352,7 +356,7 @@ mod tests {
     #[test]
     fn what_was_said_is_cut_at_its_charts() {
         let said = "Groceries went up.\n\n```chart\n{\"type\": \"bar\", \"title\": \"Groceries by week\", \"query\": {\"by\": \"week\", \"periods\": 2}}\n```\n\nThe second week holds the party.";
-        let cut = pieces(said);
+        let cut = pieces(said, false);
         assert_eq!(cut.len(), 3);
         assert_eq!(cut[0], Piece::Text("Groceries went up.\n".to_string()));
         let Piece::Chart(spec) = &cut[1] else { panic!("{cut:?}") };
@@ -360,11 +364,11 @@ mod tests {
         assert_eq!(spec.changes_on(), Some("money.changed"));
         // A block still being written, one that is not JSON and other code stay as they are.
         for whole in ["Look:\n```chart\n{\"type\": \"bar\", \"query\": {", "```chart\nnot json\n```", "```rust\nfn main() {}\n```", ""] {
-            assert_eq!(pieces(whole), [Piece::Text(whole.to_string())]);
+            assert_eq!(pieces(whole, true), [Piece::Text(whole.to_string())]);
         }
         // Two charts in a row leave no empty text between them.
         let two = "```chart\n{\"gym\": {\"measure\": \"e1rm\"}, \"type\": \"line\"}\n```\n\n```chart\n{\"type\": \"donut\", \"query\": {\"by\": \"category\"}}\n```";
-        assert!(matches!(pieces(two).as_slice(), [Piece::Chart(a), Piece::Chart(b)] if a.kind == Kind::Line && b.kind == Kind::Donut));
+        assert!(matches!(pieces(two, false).as_slice(), [Piece::Chart(a), Piece::Chart(b)] if a.kind == Kind::Line && b.kind == Kind::Donut));
     }
 
     #[test]
@@ -407,6 +411,17 @@ mod tests {
         let weight = Spec::read(r#"{"type": "line", "data": {"unit": "kg", "labels": ["a", "b"], "series": [{"name": "Weight", "values": [80, 75.5]}]}}"#).unwrap();
         assert_eq!((weight.asks(), weight.changes_on()), (None, None));
         assert!(!Chart::of(&weight, &Value::Null).from_zero);
+        // Numbers too small, or too far apart, for an axis of their own still give one to divide by.
+        let gym = Spec::read(r#"{"type": "line", "gym": {"measure": "sets"}}"#).unwrap();
+        for values in ["[1e-323]", "[1e-323, 2e-323]", "[-1.7e308, 1.7e308]", "[5, 5]"] {
+            let spec = Spec::read(&format!(r#"{{"type": "bar", "data": {{"unit": "x", "labels": ["a", "b"], "series": [{{"values": {values}}}]}}}}"#)).unwrap();
+            let answer: Value = serde_json::from_str(&format!(r#"{{"labels": ["a", "b"], "series": [{{"values": {values}}}]}}"#)).unwrap();
+            for chart in [Chart::of(&spec, &Value::Null), Chart::of(&gym, &answer)] {
+                let (lo, hi, step) = chart.range();
+                assert!([lo, hi, step].iter().all(|n| n.is_finite()) && step > 0.0 && hi > lo && (hi - lo).is_finite(), "{values}: {:?}", (lo, hi, step));
+            }
+        }
+        assert_eq!(Chart::of(&Spec::read(r#"{"type": "bar", "data": {"unit": "x", "labels": ["a"], "series": [{"values": [1e-323]}]}}"#).unwrap(), &Value::Null).range(), (0.0, 0.25, 0.25));
         // A block that names nothing to draw is no chart.
         assert_eq!(Spec::read(r#"{"type": "bar", "title": "x"}"#), None);
         assert_eq!(Spec::read(r#"{"type": "radar", "query": {}}"#), None);
