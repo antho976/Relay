@@ -29,7 +29,11 @@ pub fn summary(name: &str, input: &Value) -> String {
     let found = found.map(str::to_string).or_else(|| {
         input.as_object()?.iter().find_map(|(key, value)| match value {
             Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
-            Value::Number(n) => Some(format!("{key} {n}")),
+            // A field's name as words: "design_id": 3 is "design 3", never the field's own name.
+            Value::Number(n) => Some(match key.strip_suffix("_id").unwrap_or(key).replace('_', " ") {
+                named if named.is_empty() || key == "id" => n.to_string(),
+                named => format!("{named} {n}"),
+            }),
             _ => None,
         })
     });
@@ -210,7 +214,7 @@ mod tests {
         assert_eq!(summary("TodoWrite", &json!({"todos": [{}, {}, {}]})), "3 steps");
         assert_eq!(summary("mcp__relay__design_render", &json!({"design_id": 55, "page": "page-2"})), "a picture of the design");
         // A tool Relay has no words for: the first short thing its input says.
-        assert_eq!(summary("mcp__relay__video_render", &json!({"video_id": 3})), "video_id 3");
+        assert_eq!(summary("mcp__relay__video_render", &json!({"video_id": 3})), "video 3");
         // A drawing by its design's name, else its first tag's: the markup itself is never the summary.
         assert_eq!(summary("mcp__relay__design_draw", &json!({"markup": "<col id=login w=390 name=\"Log in\">\n<text>Hi</text></col>", "title": "Phone login"})), "Phone login");
         assert_eq!(summary("mcp__relay__design_draw", &json!({"markup": "<col id=login w=390 name=\"Log in\">\n<text>Hi</text></col>", "design_id": 4})), "Log in");

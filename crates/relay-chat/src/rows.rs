@@ -227,6 +227,39 @@ fn tool_name(name: &str) -> String {
     }
 }
 
+/// A tool's name in plain words for a card's title: `SandboxNetworkAccess` is "sandbox network
+/// access", `mcp__relay__design_apply` is "Relay design apply". No separator of a name is left.
+fn tool_words(name: &str) -> String {
+    let (server, tool) = match name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
+        Some((server, tool)) => (Some(server), tool),
+        None => (None, name),
+    };
+    let mut spoken = String::new();
+    let mut after_lower = false;
+    for c in tool.chars() {
+        if matches!(c, '_' | '.' | '-') {
+            spoken.push(' ');
+            after_lower = false;
+            continue;
+        }
+        if c.is_uppercase() && after_lower {
+            spoken.push(' ');
+        }
+        after_lower = c.is_lowercase();
+        spoken.push(c.to_ascii_lowercase());
+    }
+    match server {
+        Some(server) => {
+            let mut server = server.to_string();
+            if let Some(first) = server.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            format!("{server} {}", spoken.trim())
+        }
+        None => spoken.trim().to_string(),
+    }
+}
+
 /// The words for one call where it stands.
 fn call_label(name: &str, summary: &str, state: CallState, helper: Option<&HelperView>, root: &str) -> String {
     let (going, done) = match kind(name) {
@@ -674,6 +707,23 @@ impl Rows {
     }
 }
 
+/// Claude Code's reason for asking, as a card says it. Its own names for what it asks about are
+/// never shown: a command that runs outside the sandbox says so in words, and an identifier
+/// (`dangerouslyDisableSandbox`, `run_in_background`) that has no words of its own says nothing.
+fn said_reason(reason: &str) -> Option<String> {
+    let reason = reason.trim();
+    if reason.contains("dangerouslyDisableSandbox") {
+        return Some("Runs outside the sandbox".to_string());
+    }
+    let one_word = !reason.contains(char::is_whitespace);
+    let identifier = reason.contains('_') || reason.chars().zip(reason.chars().skip(1)).any(|(a, b)| a.is_lowercase() && b.is_uppercase());
+    match reason {
+        "" => None,
+        _ if one_word && identifier => None,
+        _ => Some(reason.to_string()),
+    }
+}
+
 /// The row of an item that is no step; `None` for one that says nothing.
 fn said(item: &Item, root: &str, stopped: &mut Stop) -> Option<Row> {
     let seq = item.seq;
@@ -698,24 +748,26 @@ fn said(item: &Item, root: &str, stopped: &mut Stop) -> Option<Row> {
                         What::Run => "Run a command".to_string(),
                         What::Web => "Open a page".to_string(),
                         What::Helper => "Start a helper".to_string(),
-                        _ => format!("Use {}", tool_name(tool)),
+                        _ => format!("Use {}", tool_words(tool)),
                     };
+                    // Claude's own description of a write is the file's name: nothing more than `on`,
+                    // so the act names it instead, and the detail says what it is.
+                    let own_words = !(title.is_empty() || on.ends_with(title.as_str()));
                     let detail = match command {
                         Some(command) => command.to_string(),
                         None if matches!(what, What::Read | What::Edit | What::Write) => short(&on, root),
                         // A title that names it already ("Allow network connection to x?").
-                        None if title.contains(on.as_str()) => String::new(),
+                        None if own_words && title.contains(on.as_str()) => String::new(),
                         None => on.clone(),
                     };
-                    // Claude's own description of a write is the file's name: nothing more than `on`.
-                    (if title.is_empty() || on.ends_with(title.as_str()) { act } else { title.clone() }, detail)
+                    (if own_words { title.clone() } else { act }, detail)
                 }
                 None => (title.clone(), String::new()),
             };
             // Cut is what the card shows cut: the command. A file's path is shown whole however
             // much of what is written to it was cut.
             let cut = command.is_some() && crate::cut_off(&input["command"]);
-            Row::Ask { seq, id: id.clone(), source: source.clone(), title, detail, cut, reason: reason.clone(), answer: answer.clone() }
+            Row::Ask { seq, id: id.clone(), source: source.clone(), title, detail, cut, reason: reason.as_deref().and_then(said_reason), answer: answer.clone() }
         }
         ItemKind::Limit { status, kind, .. } => {
             let which = match kind.as_str() {
@@ -944,7 +996,7 @@ mod tests {
         assert_eq!(label("design_read", json!({"design_id": 12}), CallState::Done), "Looked up the design");
         assert_eq!(label("design_render", json!({"design_id": 12}), CallState::Running), "Looking up a picture of the design");
         // A tool Relay has no words for keeps its name.
-        assert_eq!(label("video_render", json!({"video_id": 3}), CallState::Done), "Relay video.render  video_id 3");
+        assert_eq!(label("video_render", json!({"video_id": 3}), CallState::Done), "Relay video.render  video 3");
 
         // Alone in a stretch, the call names it; beside the work, it is not counted.
         let alone = vec![call("s1", "mcp__relay__show", json!({"change": "src/wire.rs"})), output("s1", false, "{}")];
@@ -1087,6 +1139,40 @@ mod tests {
         assert!(matches!(listed.last(), Some(Row::Notice { failed: true, text, .. }) if text.starts_with("Relay restarted")), "{listed:#?}");
         assert!(matches!(&listed[1], Row::Work(work) if !work.live && work.steps[0].label.starts_with("Stopped: writing")));
         assert!(status(&screen(&events)).is_none());
+    }
+
+    /// A card says why in words: a command outside the sandbox, a sentence as it is. The names
+    /// Claude Code gives what it asks about are not shown.
+    #[test]
+    fn a_reason_a_card_shows_is_words_and_never_a_name_of_a_field() {
+        assert_eq!(said_reason("dangerouslyDisableSandbox").as_deref(), Some("Runs outside the sandbox"));
+        assert_eq!(said_reason("Asks to dangerouslyDisableSandbox: the person says whether it may.").as_deref(), Some("Runs outside the sandbox"));
+        assert_eq!(said_reason("run_in_background"), None);
+        assert_eq!(said_reason("runInBackground"), None);
+        assert_eq!(said_reason("  "), None);
+        assert_eq!(said_reason("Denied").as_deref(), Some("Denied"));
+        assert_eq!(said_reason("The path is outside this chat's checkout.").as_deref(), Some("The path is outside this chat's checkout."));
+
+        let asked = screen(&[
+            Event::User { text: "Undo the commits".into(), from: Who::Person, about: None, pictures: Vec::new() },
+            Event::Ask {
+                id: "q1".into(), source: "agent".into(), tool: Some("Bash".into()), call: None, title: "Undo the WIP commits, keep the changes".into(),
+                input: json!({"command": "git reset -q --soft origin/dev", "dangerouslyDisableSandbox": true}), reason: Some("dangerouslyDisableSandbox".into()),
+            },
+        ]);
+        let listed = rows(&asked, "/w");
+        let [Row::User { .. }, Row::Ask { detail, reason, answer: None, .. }] = &listed[..] else { panic!("{listed:#?}") };
+        assert_eq!((detail.as_str(), reason.as_deref()), ("git reset -q --soft origin/dev", Some("Runs outside the sandbox")));
+
+        // A tool with no description of its own is named in words, not by its name.
+        assert_eq!(tool_words("SandboxNetworkAccess"), "sandbox network access");
+        assert_eq!(tool_words("mcp__relay__design_apply"), "Relay design apply");
+        let unnamed = screen(&[Event::Ask {
+            id: "n1".into(), source: "agent".into(), tool: Some("SandboxNetworkAccess".into()), call: None, title: "x.com".into(),
+            input: json!({"host": "x.com"}), reason: None,
+        }]);
+        let [Row::Ask { title, detail, .. }] = &rows(&unnamed, "")[..] else { panic!("{:#?}", rows(&unnamed, "")) };
+        assert_eq!((title.as_str(), detail.as_str()), ("Use sandbox network access", "x.com"));
     }
 
     #[test]
