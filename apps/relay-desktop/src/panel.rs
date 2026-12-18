@@ -35,6 +35,17 @@ pub fn heading(label: &'static str, right: impl Into<SharedString>) -> Div {
         .child(div().flex_none().font_family(MONO).text_size(px(11.5)).child(right.into()))
 }
 
+/// A section's name in small uppercase, in the muted ink, and what it comes to after it as
+/// typed: `caps("This chat", " · 14 m")`.
+pub fn caps(label: &str, rest: &str) -> Div {
+    div().w_full().h(px(30.)).pt(px(8.)).flex().items_center().text_size(caps_size()).text_color(rgb(INK3)).child(SharedString::from(format!("{}{rest}", label.to_uppercase())))
+}
+
+/// A thin rule between two sections.
+pub fn rule() -> Div {
+    div().w_full().h(px(1.)).my(px(10.)).bg(edge())
+}
+
 /// A line that says a section is empty.
 pub fn quiet(text: impl Into<SharedString>) -> Div {
     div().w_full().py(px(3.)).text_size(px(12.5)).text_color(rgb(INK3)).child(text.into())

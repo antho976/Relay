@@ -2,9 +2,9 @@
 //! the machine hold. It reads when it is shown and every 5 s while it stays in view; a tab
 //! nobody looks at asks nothing.
 use crate::link::Link;
-use crate::panel::{heading, quiet, tokens};
+use crate::panel::{caps, quiet, rule, tokens};
 use crate::theme::*;
-use gpui::{Context, Div, SharedString, Task, Window, div, prelude::*, px, relative, rgb};
+use gpui::{Context, Div, FontWeight, SharedString, Task, Window, div, prelude::*, px, relative, rgb};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::ops::chat::ChatView;
 use relay_chat::{Tally, span};
@@ -37,7 +37,6 @@ fn meter(share: f64, color: u32) -> Div {
         .child(div().h_full().w(relative(share.clamp(0., 1.) as f32)).rounded_full().bg(rgb(color)))
 }
 
-/// One reading: its name, a word about it, and the figure.
 /// A size on disk, in the unit that fits.
 fn bytes(bytes: u64) -> String {
     match bytes {
@@ -49,29 +48,46 @@ fn bytes(bytes: u64) -> String {
     }
 }
 
-fn fact(label: &'static str, detail: impl Into<SharedString>, figure: impl Into<SharedString>) -> Div {
+/// A memory figure in megabytes, as a person reads it: "410 MB", "3.1 GB".
+fn memory(mb: f64) -> String {
+    if mb >= 1024. { format!("{:.1} GB", mb / 1024.) } else { format!("{mb:.0} MB") }
+}
+
+/// When a window resets, as a clock reads it when that is within a day, else the day of the week.
+fn resets(at: i64) -> String {
+    let time = at as libc::time_t;
+    // SAFETY: `localtime_r` reads `time` and writes the broken-down time into `tm`, which is ours.
+    let tm = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&time, &mut tm);
+        tm
+    };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_secs() as i64);
+    if (0..86_400).contains(&(at - now)) {
+        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    } else {
+        ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][tm.tm_wday.rem_euclid(7) as usize].to_string()
+    }
+}
+
+/// One reading: its name at the left, its figure at the right.
+fn fact(label: &'static str, figure: impl Into<SharedString>) -> Div {
     div().w_full().min_h(px(24.)).flex().items_center().gap(px(8.))
-        .child(div().flex_none().text_size(px(13.)).child(label))
-        .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(rgb(INK3)).child(detail.into()))
+        .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).child(label))
         .child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2)).child(figure.into()))
 }
 
-/// A reading with a meter under it. Near its end the meter says so.
-fn gauge(label: &'static str, detail: impl Into<SharedString>, figure: impl Into<SharedString>, share: f64) -> Div {
+/// A reading with a track under it. Near its end the track says so.
+fn gauge(label: &'static str, figure: impl Into<SharedString>, share: f64) -> Div {
     let color = if share >= 0.95 { HELD } else if share >= 0.8 { WAIT } else { INK };
-    div().w_full().flex().flex_col().gap(px(3.)).pb(px(7.)).child(fact(label, detail, figure)).child(meter(share, color))
+    div().w_full().flex().flex_col().gap(px(3.)).pb(px(10.)).child(fact(label, figure)).child(meter(share, color))
 }
 
-fn gb(mb: f64) -> String {
-    format!("{:.1}", mb / 1024.)
-}
-
-/// One part of a chat's time, in the legend under the bar.
-fn part(color: u32, label: &'static str, ms: u64) -> Div {
-    div().w_full().h(px(22.)).flex().items_center().gap(px(8.))
-        .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(color)))
-        .child(div().flex_1().text_size(px(13.)).text_color(rgb(INK2)).child(label))
-        .child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2)).child(span(ms)))
+/// A count set large, with its name under it.
+fn count_cell(count: impl Into<SharedString>, name: impl Into<SharedString>) -> Div {
+    div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
+        .child(div().text_size(figure_size()).font_weight(FontWeight::MEDIUM).text_color(rgb(INK)).child(count.into()))
+        .child(div().text_size(px(12.)).text_color(rgb(INK3)).child(name.into()))
 }
 
 impl Monitor {
@@ -122,113 +138,111 @@ impl Monitor {
         }).detach();
     }
 
-    /// What Claude's plan has left: the two windows it counts in.
+    /// What Claude's plan has left: the two windows it counts in, and when each resets.
     fn usage(&self) -> Div {
-        let mut section = div().w_full().flex().flex_col().child(heading("Usage", ""));
-        let windows = [("5-hour window", "five_hour"), ("This week", "seven_day")];
+        let mut section = div().w_full().flex().flex_col().child(caps("Claude usage", ""));
+        let windows = [("5-hour window", "five_hour"), ("Week", "seven_day")];
         if !windows.iter().any(|(_, key)| self.usage[key]["used_pct"].is_number()) {
             return section.child(quiet("No reading yet. Claude reports one after a turn."));
         }
         for (label, key) in windows {
             let window = &self.usage[key];
             let Some(used) = window["used_pct"].as_f64() else { continue };
-            let resets = window["resets_in"].as_str().map(|resets| format!("resets in {resets}")).unwrap_or_default();
-            section = section.child(gauge(label, resets, format!("{used:.0}% used"), used / 100.));
+            let figure = match window["resets_at"].as_i64() {
+                Some(at) => format!("{used:.0}% · resets {}", resets(at)),
+                None => format!("{used:.0}%"),
+            };
+            section = section.child(gauge(label, figure, used / 100.));
         }
         section
     }
 
-    /// This chat's time by what held it, and what it read, wrote and called.
+    /// This chat's time by what held it, what it read, wrote and called, and its temporary folder.
     fn chat(&self) -> Div {
         let tally = &self.tally;
-        let parts = [(INK, "The model writing", tally.model_ms), (INK3, "Tools running", tally.tools_ms), (accent(), "Waiting for you", tally.waiting_ms)];
+        let parts = [(INK, "Model", tally.model_ms), (INK3, "Calls", tally.tools_ms), (accent(), "Waiting on you", tally.waiting_ms)];
         let whole = tally.model_ms + tally.tools_ms + tally.waiting_ms;
-        let mut bar = div().w_full().h(px(6.)).mt(px(2.)).mb(px(6.)).flex().gap(px(2.)).rounded(px(3.)).overflow_hidden();
+        let mut bar = div().w_full().h(px(6.)).mt(px(2.)).mb(px(8.)).flex().gap(px(2.)).rounded(px(3.)).overflow_hidden();
         bar = if whole == 0 { bar.bg(edge()) } else {
             bar.children(parts.iter().filter(|(_, _, ms)| *ms > 0).map(|(color, _, ms)| div().h_full().min_w(px(2.)).w(relative(*ms as f32 / whole as f32)).bg(rgb(*color))))
         };
-        // A turn says what it took when it ends, and one read from a terminal's log never does:
-        // the count is of the turns that did.
-        let turns = |count: u64| format!("{count} {}", if count == 1 { "turn" } else { "turns" });
-        let counted = if tally.measured + 1 >= tally.turns { turns(tally.measured) } else { format!("{} of {}", tally.measured, turns(tally.turns)) };
-        let mut calls: Vec<String> = Vec::new();
-        if tally.failed > 0 {
-            calls.push(format!("{} failed", tally.failed));
+        let mut legend = div().w_full().flex().flex_wrap().gap(px(14.)).pb(px(12.)).text_size(px(12.)).text_color(rgb(INK3));
+        for (_, label, ms) in parts {
+            legend = legend.child(div().flex().items_baseline().gap(px(5.)).child(label).child(div().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2)).child(span(ms))));
         }
-        if tally.refused > 0 {
-            calls.push(format!("{} refused", tally.refused));
+        let calls = if tally.failed > 0 { format!("calls, {} failed", tally.failed) } else { "calls".to_string() };
+        let mut figures = div().w_full().flex().gap(px(20.)).pb(px(12.));
+        if tally.measured > 0 {
+            figures = figures.child(count_cell(tokens(tally.tokens_in), "tokens in")).child(count_cell(tokens(tally.tokens_out), "tokens out"));
         }
-        if let Some(slowest) = tally.slowest.as_ref().filter(|slowest| slowest.ms >= 1000) {
-            calls.push(format!("slowest {} {}", slowest.name, span(slowest.ms)));
-        }
+        figures = figures.child(count_cell(tally.calls.to_string(), calls));
         div().w_full().flex().flex_col()
-            .child(heading("This chat", span(whole)))
+            .child(caps("This chat", &format!(" · {}", span(whole))))
             .child(bar)
-            .children(parts.map(|(color, label, ms)| part(color, label, ms)))
-            .child(div().h(px(6.)))
-            .children((tally.measured == 0).then(|| fact("Tokens", "counted when a turn ends", "")))
-            .children((tally.measured > 0).then(|| fact("Read", "cached tokens included", format!("{} tokens", tokens(tally.tokens_in)))))
-            .children((tally.measured > 0).then(|| fact("Written", counted, format!("{} tokens", tokens(tally.tokens_out)))))
-            .child(fact("Tool calls", calls.join(", "), tally.calls.to_string()))
-            .child(fact("Temporary files", self.kept(), bytes(self.tmp.0)))
+            .child(legend)
+            .child(figures)
+            .children((tally.measured == 0).then(|| quiet("Tokens are counted when a turn ends.")))
+            .child(fact("Temporary folder", self.kept()))
     }
 
-    /// Beside what the chat's temporary folder holds: its limit, and the other chats' share
-    /// when they hold any.
+    /// What the chat's temporary folder holds, and the most a chat may keep.
     fn kept(&self) -> String {
-        let (mine, all, limit) = self.tmp;
-        let limit = if limit > 0 { format!("of {} a chat may keep", bytes(limit)) } else { String::new() };
-        match all.saturating_sub(mine) {
-            0 => limit,
-            others => format!("{limit}, {} in other chats", bytes(others)),
+        let (mine, _, limit) = self.tmp;
+        match limit {
+            0 => bytes(mine),
+            limit => format!("{} of {}", bytes(mine), bytes(limit)),
         }
     }
 
-    /// What each live agent holds, this chat's first, then the biggest.
-    fn agents(&self) -> Div {
+    /// What each live agent holds, this chat's first, then the biggest, and what the machine and
+    /// its graphics card hold.
+    fn holds(&self) -> Div {
         let column = |text: SharedString, width: f32| div().w(px(width)).flex_none().flex().justify_end().font_family(MONO).text_size(px(11.5)).child(text);
+        let row = |name: SharedString, cpu: SharedString, memory: SharedString, ink: u32| {
+            div().w_full().h(px(24.)).flex().items_center()
+                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(rgb(ink)).child(name))
+                .child(column(cpu, 52.).text_color(rgb(INK2)))
+                .child(column(memory, 84.).text_color(rgb(INK2)))
+        };
+        let head = div().w_full().h(px(22.)).flex().items_center()
+            .child(div().flex_1().text_size(px(12.)).text_color(rgb(INK3)).child("Agent"))
+            .child(column("CPU".into(), 52.).text_color(rgb(INK3)))
+            .child(column("Memory".into(), 84.).text_color(rgb(INK3)));
+        let mut section = div().w_full().flex().flex_col().child(caps("What each holds", "")).child(head);
         let mut panes: Vec<&Value> = self.resources["panes"].as_array().into_iter().flatten().filter(|pane| pane["pid"].is_number() || pane["memory_mb"].as_f64().unwrap_or(0.) > 0.).collect();
         panes.sort_by(|a, b| {
             let key = |pane: &Value| (pane["session"].as_str() != Some(&self.session), -pane["memory_mb"].as_f64().unwrap_or(0.));
             key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal)
         });
-        let mut section = div().w_full().flex().flex_col()
-            .child(div().w_full().flex().items_end().child(div().flex_1().child(heading("Agents", "")))
-                .child(column("memory".into(), 84.).text_color(rgb(INK3)).pb(px(6.))).child(column("CPU".into(), 52.).text_color(rgb(INK3)).pb(px(6.))));
         if panes.is_empty() {
-            return section.child(quiet("None running."));
+            section = section.child(quiet("None running."));
         }
         for pane in panes.iter().take(8) {
             let own = pane["session"].as_str() == Some(&self.session);
-            let memory = pane["memory_mb"].as_f64().unwrap_or(0.).max(pane["rss_mb"].as_f64().unwrap_or(0.));
-            section = section.child(div().w_full().h(px(24.)).flex().items_center()
-                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(rgb(if own { INK } else { INK2 })).child(SharedString::from(pane["session"].as_str().unwrap_or_default().to_string())))
-                .child(column(if memory >= 1024. { format!("{} GB", gb(memory)) } else { format!("{memory:.0} MiB") }.into(), 84.).text_color(rgb(INK2)))
-                .child(column(format!("{:.0}%", pane["cpu_pct"].as_f64().unwrap_or(0.)).into(), 52.).text_color(rgb(INK2))));
+            let held = pane["memory_mb"].as_f64().unwrap_or(0.).max(pane["rss_mb"].as_f64().unwrap_or(0.));
+            section = section.child(row(
+                SharedString::from(pane["session"].as_str().unwrap_or_default().to_string()),
+                format!("{:.0}%", pane["cpu_pct"].as_f64().unwrap_or(0.)).into(),
+                memory(held).into(),
+                if own { INK } else { INK2 },
+            ));
         }
         if panes.len() > 8 {
             section = section.child(quiet(format!("And {} more.", panes.len() - 8)));
         }
-        section
-    }
-
-    fn machine(&self) -> Div {
         let machine = &self.resources["machine"];
         let number = |value: &Value| value.as_f64().filter(|n| *n > 0.);
-        let mut section = div().w_full().flex().flex_col().child(heading("Machine", ""));
+        let mut rest = Vec::new();
         if let Some(total) = number(&machine["total_mb"]) {
             let used = total - machine["available_mb"].as_f64().unwrap_or(total);
-            let swapped = machine["swap_used_mb"].as_f64().filter(|mb| *mb >= 100.).map(|mb| format!("{} GB swapped out", gb(mb))).unwrap_or_default();
-            section = section.child(gauge("Memory", swapped, format!("{} of {} GB", gb(used), gb(total)), used / total));
+            rest.push(row("Machine".into(), SharedString::default(), memory(used).into(), INK));
         }
-        if let Some(total) = number(&machine["gpu"]["total_mb"]) {
+        if number(&machine["gpu"]["total_mb"]).is_some() {
             let used = machine["gpu"]["used_mb"].as_f64().unwrap_or(0.);
-            section = section.child(gauge("Graphics card", "", format!("{} of {} GB", gb(used), gb(total)), used / total));
+            rest.push(row("Graphics card".into(), SharedString::default(), memory(used).into(), INK));
         }
-        if let Some(total) = number(&machine["tmp_total_mb"]) {
-            let used = machine["tmp_used_mb"].as_f64().unwrap_or(0.);
-            let left = machine["left_behind_mb"].as_f64().filter(|mb| *mb >= 100.).map(|mb| format!("{} GB left by chats that ended", gb(mb))).unwrap_or_default();
-            section = section.child(gauge("Temp files", left, format!("{} of {} GB", gb(used), gb(total)), used / total));
+        if !rest.is_empty() {
+            section = section.child(rule()).children(rest);
         }
         section
     }
@@ -247,7 +261,7 @@ impl Render for Monitor {
         }
         let list = div().w_full().flex().flex_col().px(px(16.)).pb(px(16.))
             .children(self.error.clone().map(|error| div().py(px(4.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error))))
-            .child(self.usage()).child(self.chat()).child(self.agents()).child(self.machine());
+            .child(self.usage()).child(self.chat()).child(self.holds());
         div().size_full().border_t_1().border_color(edge()).child(div().id("monitor").size_full().overflow_y_scrollbar().child(list))
     }
 }

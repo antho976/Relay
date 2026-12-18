@@ -2,19 +2,21 @@
 //! the plan is the agent's), and who else works in its project. It reads when
 //! it is shown, when the engine says a chat or a session changed, and every few seconds while
 //! this chat's turn runs.
-use crate::changes::ago;
 use crate::chat::model_name;
 use crate::icons::icon;
 use crate::link::Link;
-use crate::panel::{heading, quiet, tokens};
+use crate::panel::{caps, quiet, rule};
 use crate::theme::*;
 use gpui::{Context, Div, FontWeight, SharedString, Task, Window, div, prelude::*, px, relative, rgb};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::ops::chat::{ChatView, Step, StepState};
-use relay_chat::{Tally, span};
+use relay_chat::{Helper, Tally, span};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
+
+/// The other agents of the project listed before "more".
+const FEW: usize = 4;
 
 pub struct Agents {
     link: Arc<Link>,
@@ -32,60 +34,101 @@ pub struct Agents {
     error: Option<String>,
     reading: bool,
     stale: bool,
+    /// Every other agent of the project is listed, not the first few.
+    all: bool,
     soon: Option<Task<()>>,
 }
 
-/// One agent: a mark of its state, its name, what it is, and what it took.
-fn who(dot: Option<u32>, name: impl Into<SharedString>, role: impl Into<SharedString>, right: impl Into<SharedString>) -> Div {
-    div().w_full().h(px(24.)).flex().items_center().gap(px(8.))
-        .child(match dot {
-            Some(color) => div().size(px(6.)).flex_none().rounded_full().bg(rgb(color)),
-            None => div().size(px(6.)).flex_none().rounded_full().border_1().border_color(rgb(INK3)),
-        })
-        .child(div().flex_none().max_w(relative(0.55)).truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(name.into()))
-        .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(rgb(INK3)).child(role.into()))
-        .child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(right.into()))
+/// A state's mark: a dot in its colour, or a ring for an agent with no run going.
+fn dot(color: Option<u32>) -> Div {
+    match color {
+        Some(color) => div().size(px(6.)).flex_none().rounded_full().bg(rgb(color)),
+        None => div().size(px(6.)).flex_none().rounded_full().border_1().border_color(rgb(INK3)),
+    }
 }
 
-/// A line under an agent's name: what it is doing.
+/// An agent's name in bold, and beside it what it is: its model and state, in small text.
+fn head(color: Option<u32>, name: impl Into<SharedString>, role: impl Into<SharedString>, role_color: u32) -> Div {
+    div().w_full().min_w_0().flex().items_center().gap(px(8.))
+        .child(dot(color))
+        .child(div().flex_none().max_w(relative(0.6)).truncate().text_size(px(13.)).font_weight(FontWeight::BOLD).child(name.into()))
+        .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(rgb(role_color)).child(role.into()))
+}
+
+/// What an agent is doing, in one line under its head.
 fn doing(text: impl Into<SharedString>) -> Div {
-    div().w_full().pl(px(14.)).pb(px(3.)).text_size(px(13.)).text_color(rgb(INK2)).child(text.into())
+    div().w_full().min_w_0().truncate().pb(px(2.)).text_size(px(13.)).text_color(rgb(INK2)).child(text.into())
 }
 
-/// One step of the plan: done, under way or to do, and how many files it touches. The step
-/// under way is lit only while the agent works.
+/// One step of the plan: a check once done, a filled dot for the step under way (green while
+/// the agent works), an empty ring for a step to do.
 fn step(step: &Step, working: bool) -> Div {
     let (mark, ink) = match step.state {
         StepState::Done => (icon("check", 12, INK3).into_any_element(), INK3),
-        StepState::Doing => (div().size(px(6.)).rounded_full().bg(rgb(if working { LIVE } else { INK2 })).into_any_element(), INK),
+        StepState::Doing => (div().size(px(6.)).rounded_full().bg(rgb(if working { LIVE } else { INK })).into_any_element(), INK),
         StepState::Todo => (div().size(px(6.)).rounded_full().border_1().border_color(rgb(INK3)).into_any_element(), INK2),
-    };
-    let files = match (step.state, step.files.len()) {
-        (StepState::Done, _) | (_, 0) => String::new(),
-        (_, 1) => "1 file".to_string(),
-        (_, files) => format!("{files} files"),
     };
     div().w_full().py(px(3.)).flex().items_start().gap(px(8.))
         .child(div().w(px(12.)).h(px(19.)).flex_none().flex().items_center().justify_center().child(mark))
         .child(div().flex_1().min_w_0().line_clamp(2).text_size(px(13.)).text_color(rgb(ink)).child(SharedString::from(step.text.clone())))
-        .child(div().flex_none().h(px(19.)).flex().items_center().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(files))
 }
 
-/// The files an agent holds, by name.
-fn holds(peer: &Value) -> Option<Div> {
-    let names: Vec<&str> = peer["claimed"].as_array()?.iter().filter_map(|path| path.as_str()).map(|path| path.rsplit('/').next().unwrap_or(path)).collect();
-    (!names.is_empty()).then(|| {
-        div().w_full().pl(px(14.)).pb(px(3.)).flex().items_center().gap(px(6.))
-            .child(icon("lock", 12, INK3))
-            .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(names.join(", "))))
-    })
+/// A helper of the chat's turn, indented under the chat: a chevron while it runs, a check when
+/// it is done, then its model, what it does or did, and how long it took.
+fn helper_row(helper: &Helper) -> Div {
+    let running = matches!(helper.state.as_str(), "started" | "working");
+    let done = helper.state == "completed";
+    let name = if helper.kind.is_empty() { "Helper".to_string() } else { helper.kind.clone() };
+    let what = match (running, helper.description.is_empty()) {
+        (true, false) => helper.description.clone(),
+        (true, true) => helper.tool.clone().unwrap_or_else(|| "starting".into()),
+        (false, _) if done => "done".to_string(),
+        (false, _) => helper.state.clone(),
+    };
+    let mut parts = Vec::new();
+    if !helper.model.is_empty() {
+        parts.push(model_name(&helper.model));
+    }
+    parts.push(what);
+    if helper.ms > 0 {
+        parts.push(span(helper.ms));
+    }
+    let mark = if done { "check" } else { "chevron-right" };
+    div().w_full().min_w_0().pl(px(14.)).flex().items_center().gap(px(6.))
+        .child(icon(mark, 12, if helper.state == "failed" { HELD } else { INK3 }))
+        .child(div().flex_none().text_size(px(13.)).text_color(rgb(INK2)).child(SharedString::from(name)))
+        .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(parts.join(" · "))))
+}
+
+/// Another agent of the project: its state, what it does, and the folders its claimed files are in.
+fn peer(peer: &Value) -> Div {
+    let (color, word, word_color) = match peer["state"].as_str() {
+        Some("blocked") => (Some(accent()), "asks you", accent()),
+        Some("running") => (Some(LIVE), "working", INK3),
+        Some("idle") => (Some(INK3), "idle", INK3),
+        Some("spawning") => (Some(INK3), "starting", INK3),
+        _ => (None, "asleep", INK3),
+    };
+    let mut folders: Vec<&str> = peer["claimed"].as_array().into_iter().flatten().filter_map(|path| path.as_str()?.rsplit_once('/').map(|(dir, _)| dir)).collect();
+    folders.sort_unstable();
+    folders.dedup();
+    let mut line: Vec<String> = Vec::new();
+    if let Some(intent) = peer["intent"].as_str().filter(|intent| !intent.is_empty()) {
+        line.push(intent.to_string());
+    }
+    if !folders.is_empty() {
+        line.push(folders.into_iter().take(2).collect::<Vec<_>>().join(", "));
+    }
+    div().w_full().min_w_0().pb(px(8.)).flex().flex_col().gap(px(1.))
+        .child(head(color, peer["session"].as_str().unwrap_or_default().to_string(), word, word_color))
+        .children((!line.is_empty()).then(|| div().w_full().min_w_0().truncate().text_size(px(12.5)).text_color(rgb(INK2)).child(SharedString::from(line.join(" · ")))))
 }
 
 impl Agents {
     pub fn new(link: Arc<Link>, chat: &ChatView, project: Option<&str>, cx: &mut Context<Self>) -> Self {
         let mut agents = Agents {
             link, session: chat.session.clone(), project: chat.project_id, place: project.map(|project| project.to_string().into()), chat: chat.clone(),
-            tally: Tally::default(), plan: Vec::new(), peers: Vec::new(), error: None, reading: false, stale: false, soon: None,
+            tally: Tally::default(), plan: Vec::new(), peers: Vec::new(), error: None, reading: false, stale: false, all: false, soon: None,
         };
         agents.read(cx);
         agents
@@ -152,72 +195,53 @@ impl Render for Agents {
         self.refresh(cx);
         let (chat, tally) = (&self.chat, &self.tally);
         let own = self.peers.iter().find(|peer| peer["session"].as_str() == Some(&self.session));
-        let state = match chat.state.as_str() {
-            "working" | "idle" => String::new(),
-            other => format!(" · {other}"),
+        let working = chat.state == "working";
+        let (color, word, word_color) = match (chat.asks > 0, chat.state.as_str()) {
+            (true, _) => (Some(accent()), "asks you".to_string(), accent()),
+            (false, "working") => (Some(LIVE), "working".to_string(), INK3),
+            (false, "idle") => (Some(INK3), "idle".to_string(), INK3),
+            (false, other) => (None, other.to_string(), INK3),
         };
-        let took = tally.model_ms + tally.tools_ms + tally.waiting_ms;
-        let mut right = if took > 0 { span(took) } else { String::new() };
-        if tally.measured > 0 {
-            right = format!("{right}   {} tokens", tokens(tally.tokens_out));
-        }
+        let model = chat.model.as_deref().map(model_name).unwrap_or_else(|| "Claude".into());
         let mut list = div().w_full().flex().flex_col().px(px(16.)).pb(px(16.))
             .children(self.error.clone().map(|error| div().py(px(4.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error))))
-            .child(heading("Agents", ""))
-            .child(who(
-                if chat.asks > 0 { Some(accent()) } else if chat.state == "working" { Some(LIVE) } else { None },
-                self.session.clone(), format!("lead · {}{state}", chat.model.as_deref().map(model_name).unwrap_or_else(|| "Claude".into())), right,
-            ))
+            .child(caps("This chat", ""))
+            .child(head(color, self.session.clone(), format!("{model} · {word}"), word_color))
             // What it says it is doing is its plan's step under way, when it keeps a plan: said once, there.
-            .children(own.and_then(|peer| peer["intent"].as_str()).filter(|_| !self.plan.iter().any(|step| step.state == StepState::Doing)).map(|intent| doing(intent.to_string())))
-            .children(own.and_then(holds));
+            .children(own.and_then(|peer| peer["intent"].as_str()).filter(|_| !self.plan.iter().any(|step| step.state == StepState::Doing)).map(|intent| doing(intent.to_string())));
         for helper in &tally.helpers {
-            let running = matches!(helper.state.as_str(), "started" | "working");
-            let calls = format!("{} {}", helper.tools, if helper.tools == 1 { "call" } else { "calls" });
-            list = list
-                .child(who(
-                    if running { Some(LIVE) } else if helper.state == "failed" { Some(HELD) } else { None },
-                    if helper.description.is_empty() { "Helper".to_string() } else { helper.description.clone() },
-                    if helper.kind.is_empty() { "helper".to_string() } else { format!("helper · {}", helper.kind) },
-                    if helper.ms == 0 && helper.tokens == 0 { String::new() } else { format!("{}   {} tokens", span(helper.ms), tokens(helper.tokens)) },
-                ))
-                .child(doing(match (&helper.tool, running) {
-                    (Some(tool), true) => format!("{tool}, {calls} so far"),
-                    (_, true) => "Starting".to_string(),
-                    (_, false) => format!("{}, {calls}", helper.state),
-                }));
+            list = list.child(helper_row(helper));
         }
-        let done = self.plan.iter().filter(|step| step.state == StepState::Done).count();
-        list = list.child(heading("Plan", if self.plan.is_empty() { String::new() } else { format!("{done} of {}", self.plan.len()) }));
-        list = if self.plan.is_empty() { list.child(quiet("No plan written.")) } else { list.children(self.plan.iter().map(|at| step(at, chat.state == "working"))) };
-        let Some(place) = self.place.clone() else {
+        list = list.child(caps("Plan", ""));
+        list = if self.plan.is_empty() { list.child(quiet("No plan written.")) } else { list.children(self.plan.iter().map(|at| step(at, working))) };
+        if self.place.is_none() {
             return div().size_full().border_t_1().border_color(edge()).child(div().id("agents").size_full().overflow_y_scrollbar().child(list));
-        };
-        let live = |peer: &Value| matches!(peer["state"].as_str(), Some("running" | "idle" | "blocked" | "spawning"));
-        let others: Vec<&Value> = self.peers.iter().filter(|peer| peer["session"].as_str() != Some(&self.session)).collect();
-        let asleep = others.iter().filter(|peer| !live(peer)).count();
-        list = list.child(heading("Also in this project", place));
-        for peer in others.iter().filter(|peer| live(peer)) {
-            list = list
-                .child(who(
-                    match peer["state"].as_str() {
-                        Some("running") => Some(LIVE),
-                        Some("blocked") => Some(accent()),
-                        _ => None,
-                    },
-                    peer["session"].as_str().unwrap_or_default().to_string(),
-                    format!("{} · {}", peer["role"].as_str().unwrap_or("agent"), peer["branch"].as_str().unwrap_or_default()),
-                    peer["last_output_at"].as_str().map(ago).unwrap_or_default(),
-                ))
-                .children(peer["intent"].as_str().map(|intent| doing(intent.to_string())))
-                .children(holds(peer));
         }
-        list = match (others.len() - asleep, asleep) {
-            (0, 0) => list.child(quiet("Nobody else.")),
-            (0, asleep) => list.child(quiet(format!("Nobody else is working. {asleep} asleep."))),
-            (_, 0) => list,
-            (_, asleep) => list.child(quiet(format!("{asleep} more asleep."))),
-        };
+        let mut others: Vec<&Value> = self.peers.iter().filter(|peer| peer["session"].as_str() != Some(&self.session)).collect();
+        others.sort_by_key(|peer| match peer["state"].as_str() {
+            Some("blocked") => 0,
+            Some("running") => 1,
+            Some("idle") => 2,
+            Some("spawning") => 3,
+            _ => 4,
+        });
+        list = list.child(rule()).child(caps("Also in this project", &format!(" · {}", others.len())));
+        if others.is_empty() {
+            list = list.child(quiet("Nobody else."));
+        }
+        let shown = if self.all { others.len() } else { others.len().min(FEW) };
+        for other in others.iter().take(shown) {
+            list = list.child(peer(other));
+        }
+        if shown < others.len() {
+            list = list.child(div().id("more-agents").pt(px(2.)).pb(px(6.)).text_size(px(12.)).text_color(rgb(INK2)).underline().cursor_pointer()
+                .hover(|link| link.text_color(rgb(INK)))
+                .child(SharedString::from(format!("{} more", others.len() - shown)))
+                .on_click(cx.listener(|agents, _, _, cx| {
+                    agents.all = true;
+                    cx.notify();
+                })));
+        }
         div().size_full().border_t_1().border_color(edge()).child(div().id("agents").size_full().overflow_y_scrollbar().child(list))
     }
 }

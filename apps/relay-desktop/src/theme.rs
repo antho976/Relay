@@ -50,6 +50,11 @@ pub fn terminal() -> (Pixels, Pixels) {
     (px(size), px(line))
 }
 
+/// A section's name in small capitals (Agents, Monitor).
+pub fn caps_size() -> Pixels { px(11.) }
+/// The figures a chat's counts are set in, large (Monitor).
+pub fn figure_size() -> Pixels { px(22.) }
+
 /// Takes the accent and text size the person set; says whether either changed.
 pub fn look(accent: u32, text: usize, cx: &mut App) -> bool {
     let text = text.min(2);
