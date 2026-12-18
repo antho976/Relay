@@ -155,13 +155,10 @@ pub fn register(e: &mut Engine) {
             }
         };
         // Mail that came while no agent ran for the chat goes with the person's words.
-        let waited = chat::waiting_mail(ctx.tx(), session.id, &ctx.now)?;
-        let also = waited.map(|(text, ids)| {
-            for id in ids {
-                ctx.emit("mailbox.changed", json!({"project_id": session.project_id, "message_id": id, "session": session.name, "acked_at": ctx.now}));
-            }
-            text
-        });
+        let (also, ids) = chat::waiting_mail(ctx.tx(), session.id, &ctx.now)?;
+        for id in ids {
+            ctx.emit("mailbox.changed", json!({"project_id": session.project_id, "message_id": id, "session": session.name, "acked_at": ctx.now}));
+        }
         let (seq, deliver) = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref(), pictures).ok_or_else(|| {
             BusError::conflict("chat.agent_gone", "The agent left as this was written").with_hint("write it again: the chat resumes")
         })?;

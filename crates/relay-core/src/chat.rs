@@ -887,16 +887,33 @@ fn mail_arrived(engine: &Arc<Engine>, mail: &Value) {
         .filter(|agent| agent.project_id == project && agent.name != from && (to == "*" || agent.name == to))
         .cloned().collect();
     for agent in to {
-        if !tell(engine, agent.session_id, &mail_line(from, text), true) {
-            continue;
+        // Marked read before it is handed, and handed only by whoever marked it: a `chat.write`
+        // in between hands the waiting mail with the person's words, and it must not come twice.
+        let mark = |read: bool| {
+            let name = agent.name.clone();
+            engine.system_write("mailbox.ack", None, Some(project), Some(agent.session_id), json!({"message_id": id}), |tx, now| {
+                let changed = if read {
+                    tx.execute("UPDATE message_recipients SET acked_at = ?1 WHERE message_id = ?2 AND session_id = ?3 AND acked_at IS NULL", rusqlite::params![now, id, agent.session_id])
+                } else {
+                    tx.execute("UPDATE message_recipients SET acked_at = NULL WHERE message_id = ?1 AND session_id = ?2", rusqlite::params![id, agent.session_id])
+                }.map_err(crate::engine::internal)?;
+                let acked = read.then_some(now);
+                Ok((changed > 0, if changed > 0 { vec![("mailbox.changed".to_string(), json!({"project_id": project, "message_id": id, "session": name, "acked_at": acked}))] } else { Vec::new() }))
+            })
+        };
+        match mark(true) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(error) => {
+                tracing::warn!(message = id, %error, "mail for a chat could not be marked read");
+                continue;
+            }
         }
-        let name = agent.name.clone();
-        let read = engine.system_write("mailbox.ack", None, Some(project), Some(agent.session_id), json!({"message_id": id}), |tx, now| {
-            tx.execute("UPDATE message_recipients SET acked_at = COALESCE(acked_at, ?1) WHERE message_id = ?2 AND session_id = ?3", rusqlite::params![now, id, agent.session_id]).map_err(crate::engine::internal)?;
-            Ok(((), vec![("mailbox.changed".to_string(), json!({"project_id": project, "message_id": id, "session": name, "acked_at": now}))]))
-        });
-        if let Err(error) = read {
-            tracing::warn!(message = id, %error, "a chat was handed mail that could not be marked read");
+        // Its agent left meanwhile: the mail waits for the next words written to it.
+        if !tell(engine, agent.session_id, &mail_line(from, text), true) {
+            if let Err(error) = mark(false) {
+                tracing::warn!(message = id, %error, "mail a chat was not handed stays read");
+            }
         }
     }
 }
@@ -910,25 +927,56 @@ fn mail_line(from: &str, text: &str) -> String {
     }
 }
 
-/// The mail that waited for this chat's agent to run, marked read: what to hand it with the
-/// person's words, and the messages' ids. At most twenty, oldest first; the rest come next time.
-pub(crate) fn waiting_mail(tx: &rusqlite::Transaction, session_id: Id, now: &str) -> Result<Option<(String, Vec<Id>)>, BusError> {
-    let waiting: Vec<(Id, String, String)> = {
+/// The most waiting messages handed with the person's words; older ones are counted instead.
+const WAITING_MAIL: usize = 20;
+/// Mail older than this many days is not handed as news, however long it waited: counted.
+const WAITING_MAIL_DAYS: f64 = 3.0;
+
+/// The mail that waited for this chat's agent: what to hand it with the person's words, and
+/// the ids of every message it waited on, all marked read now, so that nothing comes twice.
+/// Handed, oldest first: the newest [`WAITING_MAIL`] of the messages of the last
+/// [`WAITING_MAIL_DAYS`] days. Not handed: news about the session itself ("calm-otter
+/// finished: …" is what it said), and news of other sessions from before it last wrote, which
+/// it was told while it ran. Older mail is counted, with the op that lists it.
+pub(crate) fn waiting_mail(tx: &rusqlite::Transaction, session_id: Id, now: &str) -> Result<(Option<String>, Vec<Id>), BusError> {
+    struct Waiting { id: Id, from: String, text: String, old_news: bool, stale: bool }
+    let waiting: Vec<Waiting> = {
         let mut read = tx.prepare_cached(
-            "SELECT m.id, m.from_session, m.text FROM message_recipients r JOIN messages m ON m.id = r.message_id
-             WHERE r.session_id = ?1 AND r.acked_at IS NULL ORDER BY m.id LIMIT 20").map_err(crate::engine::internal)?;
-        let rows = read.query_map([session_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(crate::engine::internal)?
-            .collect::<rusqlite::Result<_>>().map_err(crate::engine::internal)?;
+            "SELECT m.id, m.from_session, m.text,
+                    m.from_session = 'system' AND m.to_spec = '*' AND (substr(m.text, 1, length(s.name) + 1) = s.name || ' '
+                      OR julianday(m.sent_at) < julianday(COALESCE(s.last_output_at, s.created_at))),
+                    julianday(?2) - julianday(m.sent_at) > ?3
+             FROM message_recipients r JOIN messages m ON m.id = r.message_id JOIN sessions s ON s.id = r.session_id
+             WHERE r.session_id = ?1 AND r.acked_at IS NULL ORDER BY m.id").map_err(crate::engine::internal)?;
+        let rows = read.query_map(rusqlite::params![session_id, now, WAITING_MAIL_DAYS], |r| Ok(Waiting {
+            id: r.get(0)?, from: r.get(1)?, text: r.get(2)?, old_news: r.get(3)?, stale: r.get(4)?,
+        })).map_err(crate::engine::internal)?.collect::<rusqlite::Result<_>>().map_err(crate::engine::internal)?;
         rows
     };
-    if waiting.is_empty() {
-        return Ok(None);
-    }
+    let Some(last) = waiting.last() else { return Ok((None, Vec::new())) };
     tx.execute("UPDATE message_recipients SET acked_at = ?1 WHERE session_id = ?2 AND acked_at IS NULL AND message_id <= ?3",
-        rusqlite::params![now, session_id, waiting[waiting.len() - 1].0]).map_err(crate::engine::internal)?;
-    let lines: Vec<String> = waiting.iter().map(|(_, from, text)| format!("- {}", mail_line(from, text))).collect();
-    let heading = if waiting.len() == 1 { "one message came while you were away".to_string() } else { format!("{} messages came while you were away", waiting.len()) };
-    Ok(Some((format!("{heading}:\n{}", lines.join("\n")), waiting.into_iter().map(|(id, ..)| id).collect())))
+        rusqlite::params![now, session_id, last.id]).map_err(crate::engine::internal)?;
+    let ids = waiting.iter().map(|m| m.id).collect();
+    let fresh: Vec<&Waiting> = waiting.iter().filter(|m| !m.old_news && !m.stale).collect();
+    let handed = &fresh[fresh.len().saturating_sub(WAITING_MAIL)..];
+    // Old news is dropped unsaid; mail a peer or the person wrote is counted.
+    let unsaid = waiting.iter().filter(|m| !m.old_news && m.from != "system" && !handed.iter().any(|h| h.id == m.id)).count();
+    if handed.is_empty() && unsaid == 0 {
+        return Ok((None, ids));
+    }
+    let mut lines: Vec<String> = handed.iter().map(|m| format!("- {}", mail_line(&m.from, &m.text))).collect();
+    if unsaid > 0 {
+        let (project, name): (Id, String) = tx.prepare_cached("SELECT project_id, name FROM sessions WHERE id = ?1").map_err(crate::engine::internal)?
+            .query_row([session_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(crate::engine::internal)?;
+        lines.push(format!("- {unsaid} older {} marked read unshown: `$RELAY_BIN q mailbox.list '{{\"project_id\":{project},\"session\":\"{name}\"}}'` lists them",
+            if unsaid == 1 { "message was" } else { "messages were" }));
+    }
+    let heading = match handed.len() {
+        0 => "mail came while you were away".to_string(),
+        1 => "one message came while you were away".to_string(),
+        n => format!("{n} messages came while you were away"),
+    };
+    Ok((Some(format!("{heading}:\n{}", lines.join("\n"))), ids))
 }
 
 /// Start the session's agent as a stream from its prepared launch; its pid. The caller holds

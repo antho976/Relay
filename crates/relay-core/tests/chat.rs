@@ -710,6 +710,55 @@ fn mail_for_a_chat_is_handed_to_its_agent() {
     f.wait_state("idle");
 }
 
+/// What waited for a chat is handed once, and only what is news to it. A session's news (it
+/// finished, it is blocked) goes to the peers at work, not to itself nor to one asleep; mail
+/// from days ago, or more than twenty messages, is counted rather than handed; and none of it
+/// comes again with the next words. A game project's chat was handed its own reports from a
+/// week before, twenty at a time, on every message it was sent.
+#[test]
+fn waiting_mail_is_handed_once_without_old_news_or_its_own() {
+    let f = fixture();
+    let new = || ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    let (peer, busy) = (new(), new());
+    f.engine.store.lock().execute("UPDATE sessions SET state='running' WHERE name=?1", [&busy]).unwrap();
+    let unread = |name: &str| ok(&f.engine, "mailbox.list", json!({"project_id": 1, "session": name, "unread_only": true}))["messages"].as_array().unwrap().len();
+    common::ok_as(&f.engine, Actor::agent(&peer), "session.done", json!({"status": "completed", "summary": "the sidebar is done"}));
+    assert_eq!((unread(&busy), unread(&peer), unread(&f.name)), (1, 0, 0), "news is for the peers at work, not for itself nor one asleep");
+
+    // What an older engine left unread for the chat: its own news, a peer's news from before it
+    // last ran, and a peer's word from five days ago.
+    {
+        let db = f.engine.store.lock();
+        let old = |from: &str, to: &str, text: String, at: &str| {
+            db.execute("INSERT INTO messages(project_id, from_session, to_spec, text, priority, sent_at) VALUES (1, ?1, ?2, ?3, 0, ?4)", [from, to, &text, at]).unwrap();
+            db.execute("INSERT INTO message_recipients(message_id, session_id, session) VALUES (?1, ?2, ?3)", rusqlite::params![db.last_insert_rowid(), f.id, f.name]).unwrap();
+        };
+        let days_ago = |days: i64| (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * days)).to_string();
+        old("system", "*", format!("{} finished: the old report", f.name), &days_ago(1));
+        old("system", "*", format!("{peer} finished: installed the engine"), "2020-01-01T00:00:00Z");
+        old(&peer, &f.name, "the first map is yours".into(), &days_ago(5));
+    }
+    let send = |text: String| common::ok_as(&f.engine, Actor::agent(&peer), "mailbox.send", json!({"project_id": 1, "to": f.name, "text": text}));
+    for n in 0..22 {
+        send(format!("note {n}"));
+    }
+    let heard = || f.kept("heard.log").iter().filter_map(|line| line["message"]["content"].as_str().map(str::to_string)).collect::<Vec<_>>();
+    f.write("hello");
+    f.wait_state("idle");
+    let first = heard().into_iter().find(|text| text.starts_with("hello")).unwrap();
+    assert!(first.contains("20 messages came while you were away:\n"), "{first}");
+    assert!(first.contains(&format!("- {peer} wrote: note 2\n")) && first.contains(&format!("- {peer} wrote: note 21\n")), "the newest twenty: {first}");
+    assert!(!first.contains("note 1\n") && !first.contains("the first map"), "{first}");
+    assert!(first.contains("- 3 older messages were marked read unshown: `$RELAY_BIN q mailbox.list"), "{first}");
+    assert!(!first.contains("finished:"), "neither its own news nor old news: {first}");
+    assert_eq!(unread(&f.name), 0);
+
+    f.write("again");
+    f.wait_state("idle");
+    let again = heard().into_iter().find(|text| text.starts_with("again")).unwrap();
+    assert_eq!(again, "again", "nothing comes twice");
+}
+
 /// What a chat keeps in its temporary folder is measured when its turn ends. Over its limit,
 /// its agent is told, once, with its largest files.
 #[test]

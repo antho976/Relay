@@ -2192,8 +2192,8 @@ pub fn register(e: &mut Engine) {
         let ping = if status == "completed" { Ping::Finished } else { Ping::Always };
         let fresh_notification = record_agent_notification(ctx, s, ping, category, &headline, summary, &link)?;
         if fresh_notification {
-          if let Some(message) = crate::handlers::notes::send_system(
-            ctx.tx(), s.project_id, "*", &format!("{headline}: {summary}"), s.task_id, &ctx.now,
+          if let Some(message) = crate::handlers::notes::send_system_news(
+            ctx.tx(), s.project_id, &s.name, &format!("{headline}: {summary}"), s.task_id, &ctx.now,
           )? {
             ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
           }
@@ -2425,8 +2425,8 @@ pub fn register(e: &mut Engine) {
             let link = json!({"op":"session.get", "payload":{"session":s.name}}).to_string();
             if record_agent_notification(ctx, s, Ping::Always, "agent_blocked", &format!("{} needs attention", s.name), body, &link)? {
             ctx.emit("notify.new", json!({"category":"agent_blocked", "project_id":s.project_id, "session":s.name}));
-            if let Some(message) = crate::handlers::notes::send_system(
-                ctx.tx(), s.project_id, "*", &format!("{} is blocked: {}", s.name, body), s.task_id, &ctx.now,
+            if let Some(message) = crate::handlers::notes::send_system_news(
+                ctx.tx(), s.project_id, &s.name, &format!("{} is blocked: {}", s.name, body), s.task_id, &ctx.now,
             )? {
                 ctx.emit("mailbox.new", serde_json::to_value(message).bus()?);
             }
