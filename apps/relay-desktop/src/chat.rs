@@ -1066,7 +1066,7 @@ impl Pane {
                     }
                 })))
             .child(self.held.clone())
-            .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.input).appearance(false)))
+            .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.input).appearance(false).context_menu(crate::fields::menu(&self.input))))
             .child(div().w_full().px(px(8.)).flex().items_center().gap(px(10.))
                 .child(div().flex_1())
                 .child(model)

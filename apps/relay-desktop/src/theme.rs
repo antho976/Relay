@@ -111,6 +111,9 @@ pub fn apply(cx: &mut App) {
         theme.colors.input = rgba(EDGE).into();
         theme.colors.accent = c(HOVER);
         theme.colors.accent_foreground = c(INK);
+        // A menu the kit draws (a field's, a selection's) is a card, as the window's lists are.
+        theme.colors.popover = c(CARD);
+        theme.colors.popover_foreground = c(INK);
         theme.colors.primary = c(INK);
         theme.colors.primary_foreground = c(GROUND);
         theme.colors.secondary = c(CONTROL);

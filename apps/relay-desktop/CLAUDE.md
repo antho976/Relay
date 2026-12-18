@@ -30,6 +30,7 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/settings.rs` | Settings: the accent and text size, what the person is told, what a new chat starts with, and what answers a chat (Claude Code as it is installed; the models of this PC from `thread.models`, with Unload and how long an unused one keeps the card). Stored under `v5` in the engine's settings; the window reads them back on `settings.changed`, and the models on `thread.local`. |
 | `src/tell.rs` | Being told: what is worth a notification (a chat needs the person, a chat is done), held while a game is open and said once after. Nothing is said while the window is in front. Pressing one brings the window forward on its chat. A chat's newest notification stands for it, and all are taken back when the window comes to the front; the waits for a press hold no thread (the bus library's one runtime wakes them). |
 | `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
+| `src/fields.rs` | The menu a text field opens on a right press: Cut, Copy, Paste and Select all, each greyed when it cannot act (no selection, a field that cannot change, an empty clipboard). Every field passes `context_menu(fields::menu(&state))`, `Input` and `Textarea` alike; the kit draws it, in the window's colours (`theme::apply`). |
 | `src/theme.rs`, `src/icons.rs` | Design 55's colours and type (code's colours too), and Relay's outline icons served as SVG. |
 
 What a chat shows is not decided here. `relay_chat::rows` turns a chat's events into rows
@@ -167,7 +168,9 @@ which is the one place its arrival (120 ms, then still) is set; its key goes thr
 which acts on the press, so a second press of the key closes the list the press outside would
 otherwise close and the click reopen. Words a person may want to copy are `SelectableText` or a
 selectable `TextView`: the window-wide selection is a layer inside the frame (`shell.rs`), as the
-frame's border takes the pointer's moves before the kit's Root sees them.
+frame's border takes the pointer's moves before the kit's Root sees them. A right press on selected text
+offers Copy (`Shell::offer_copy`, the text taken when it opens), and the terminal's offers Copy and Paste
+(`Terminal::offer_menu`); both are the kit's `PopupMenu`, where the press was.
 
 ## The terminal
 

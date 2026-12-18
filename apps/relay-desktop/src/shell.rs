@@ -6,10 +6,11 @@ use crate::link::{Incoming, Link, Refused, Told};
 use crate::panel::{Panel, Tab};
 use crate::theme::*;
 use gpui::{
-    AnyElement, Context, Div, Entity, ExternalPaths, FontWeight, MouseButton, SharedString, Stateful, StyleRefinement, Subscription, Task, WeakEntity, Window, div, prelude::*,
-    px, relative, rgb,
+    AnyElement, ClipboardItem, Context, DismissEvent, Div, Entity, ExternalPaths, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful,
+    Focusable, StyleRefinement, Subscription, Task, WeakEntity, Window, anchored, deferred, div, prelude::*, px, relative, rgb,
 };
 use gpui_component::input::{Input, InputEvent, InputState, Paste, Textarea, TextareaState};
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::ops::chat::ChatView;
 use relay_chat::links::Place;
@@ -189,6 +190,8 @@ pub struct Shell {
     /// made with and its session, so the words sent again go to it rather than make another.
     made: Option<(Made, String)>,
     menu: Option<Menu>,
+    /// The Copy a right press on selected text offers, where it was pressed.
+    selection_menu: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
     /// A chat's list was asked to close it: the next press does.
     closing: bool,
     /// A chat being named: its session, the field its row (or, from the title bar, its title)
@@ -238,7 +241,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, project_page: None, place: "new", rules: None, field, unlisted: Vec::new(), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, project_page: None, place: "new", rules: None, field, unlisted: Vec::new(), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -938,7 +941,7 @@ impl Shell {
                         cx.stop_propagation();
                     }
                 }))
-                .child(Input::new(field).appearance(false));
+                .child(Input::new(field).appearance(false).context_menu(crate::fields::menu(field)));
         }
         let session = chat.session.clone();
         let known = (chat.title != chat.session).then(|| div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(chat.session.clone())));
@@ -1006,7 +1009,7 @@ impl Shell {
                                 cx.stop_propagation();
                             }
                         }))
-                        .child(Input::new(field).appearance(false)));
+                        .child(Input::new(field).appearance(false).context_menu(crate::fields::menu(field))));
                     continue;
                 }
                 let on = self.page == Page::Chat(chat.session.clone());
@@ -1070,6 +1073,31 @@ impl Shell {
                     .when(self.page == Page::Settings, |key| key.bg(rgb(SELECTED)))
                     .child(icon("settings", 16, if self.page == Page::Settings { INK } else { INK2 }))
                     .on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Settings, window, cx)))))
+    }
+
+    /// A right press over selectable text offers Copy of the selection, as Ctrl C does, when
+    /// something is selected. The layer says whether a point is over text, not whether it is in
+    /// the selection, so a press on other text offers it too. The text is taken here, so choosing
+    /// Copy does not depend on the selection surviving the press on the menu. A field's own menu
+    /// is not selectable text, so a press on a field offers nothing here.
+    fn offer_copy(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if !gpui_base::TextSelection::has_selection(window, cx) || !gpui_base::TextSelection::is_selectable_at(at, window, cx) {
+            return;
+        }
+        let text = gpui_base::TextSelection::selected_text(window, cx).trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            menu.item(PopupMenuItem::new("Copy").action(Box::new(gpui_base::input::Copy)).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))))
+        });
+        let dismissed = cx.subscribe(&menu, |shell, _, _: &DismissEvent, cx| {
+            shell.selection_menu = None;
+            cx.notify();
+        });
+        menu.focus_handle(cx).focus(window, cx);
+        self.selection_menu = Some((at, menu, dismissed));
+        cx.notify();
     }
 
     /// What can be done to a chat, under its row: a name of the person's own, and closing it,
@@ -1311,7 +1339,7 @@ impl Shell {
                         }
                     })))
                 .child(self.held.clone())
-                .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.field).appearance(false)))
+                .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.field).appearance(false).context_menu(crate::fields::menu(&self.field))))
                 .child(div().w_full().px(px(2.)).flex().items_center().gap(px(2.))
                     .child(folder)
                     .child(div().flex_1())
@@ -1542,7 +1570,9 @@ impl Render for Shell {
                     }
                 }))
                 .on_mouse_up(MouseButton::Left, cx.listener(|shell, _, _, _| shell.resizing = false))
-                .child(bar).child(body),
+                .on_mouse_down(MouseButton::Right, cx.listener(|shell, event: &MouseDownEvent, window, cx| shell.offer_copy(event.position, window, cx)))
+                .child(bar).child(body)
+                .children(self.selection_menu.as_ref().map(|(at, menu, _)| deferred(anchored().position(*at).snap_to_window_with_margin(px(8.)).child(menu.clone())).with_priority(gpui_base::POPUP_PRIORITY))),
         )
     }
 }

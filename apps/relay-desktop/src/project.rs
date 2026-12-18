@@ -216,7 +216,7 @@ impl Render for ProjectPage {
         let mut rows = div().w_full().max_w(px(680.)).pt(px(12.)).flex().flex_col();
         let field = |at: usize| div().w(px(300.)).h(px(32.)).flex_none().px(px(4.)).flex().items_center().rounded(px(8.)).bg(rgb(CONTROL)).text_size(px(13.))
             .when(FIELDS[at].3, |field| field.font_family(MONO).text_size(px(12.5)))
-            .child(Input::new(&self.fields[at]).appearance(false));
+            .child(Input::new(&self.fields[at]).appearance(false).context_menu(crate::fields::menu(&self.fields[at])));
         for (at, (_, title, note, _)) in FIELDS.iter().enumerate().take(DIRS) {
             rows = rows.child(row(title, note, field(at)));
         }

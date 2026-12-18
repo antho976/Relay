@@ -10,7 +10,7 @@ the person's own Relay is touched, and no Claude usage is spent.
     stage.py drag X Y DX DY [STEPS]                       press, move in STEPS frames, release (a scrollbar's thumb:
                                                           KWin's fake wheel carries no click steps, which GPUI wants)
     stage.py shot OUT.png                                 a picture of the window
-    stage.py click X Y | move X Y | scroll X Y DY         pointer, in window pixels
+    stage.py click X Y | rclick X Y | move X Y | scroll X Y DY   pointer, in window pixels (rclick: the right button)
     stage.py type "words" | key enter|ctrl+c|shift+pageup  the keyboard, on a US layout whatever the desktop's is
     stage.py stat                                         the window's memory and processor time
     stage.py told SECONDS [press]                         be the notification service for that long: each
@@ -239,7 +239,7 @@ def main():
         up(args)
     elif what == "shot":
         shot(args[0])
-    elif what in ("click", "move", "drag"):
+    elif what in ("click", "rclick", "move", "drag"):
         fake(what, *args)
     elif what == "scroll":
         fake("scroll", *args)
