@@ -1378,13 +1378,12 @@ pub(crate) fn child_exited(engine: &Arc<Engine>, req_id: uuid::Uuid, project_id:
     }
 }
 
-/// [`stage_launch`] for a session about to run as a chat (`chat.write`): fresh when it never
-/// ran, else resumed by the conversation it had, in a terminal or as a chat.
+/// [`stage_launch`] for a session about to run as a chat (`chat.write`): resumed by the
+/// conversation it had, in a terminal or as a chat, else fresh. One that ran but never said
+/// which conversation it was (its first start died early) starts fresh too: resumed by none,
+/// Claude Code carries on the newest of its folder, and chats with no folder share one.
 pub(crate) fn stage_chat_launch(ctx: &crate::engine::Unlocked, session: &str) -> Result<PreparedLaunch, BusError> {
-    let fresh = {
-        let session = ctx.read(|conn| sessions::by_name(conn, session))?.session;
-        session.spawned_at.is_none() && session.provider_ref.is_none()
-    };
+    let fresh = ctx.read(|conn| sessions::by_name(conn, session))?.session.provider_ref.is_none();
     stage_launch_as(ctx, session, if fresh { LaunchKind::Fresh } else { LaunchKind::Resume }, |row| match row.session.state {
         SessionState::Created | SessionState::Restorable | SessionState::Exited | SessionState::Parked => Ok(()),
         state => Err(BusError::conflict(

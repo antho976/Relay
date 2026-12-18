@@ -114,16 +114,17 @@ fn reads_as_a_conversation(real: Option<&Path>) {
     assert_eq!(listed(&e)["last_seq"], 0);
     let kinds = |page: &Value| page["events"].as_array().unwrap().iter().map(|e| e["event"]["t"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     let chat = ok(&e, Actor::User, "chat.get", json!({"session": name}));
-    assert_eq!(kinds(&chat), ["user", "call", "output"]);
+    // No agent runs for it: what the log read ends, with no row, rather than reading as "Working" for good.
+    assert_eq!(kinds(&chat), ["user", "call", "output", "ended"]);
     assert_eq!((chat["events"][0]["event"]["text"].as_str(), chat["events"][0]["at"].as_str()), (Some("run the tests"), Some("2026-10-13T10:00:00.000000000Z")));
     assert_eq!((chat["chat"]["title"].as_str(), listed(&e)["state"].as_str()), (Some("run the tests"), Some("asleep")));
     // Read once: opening it again adds nothing, and what the terminal writes next is added alone.
-    assert_eq!(kinds(&ok(&e, Actor::User, "chat.get", json!({"session": name}))).len(), 3);
+    assert_eq!(kinds(&ok(&e, Actor::User, "chat.get", json!({"session": name}))).len(), 4);
     let later = jiff::Timestamp::now().to_string();
     std::fs::OpenOptions::new().append(true).open(&log).unwrap().write_all(line(json!({
         "type": "assistant", "uuid": "a2", "timestamp": later, "message": {"content": [{"type": "text", "text": "All 12 pass."}]},
     })).as_bytes()).unwrap();
-    let chat = ok(&e, Actor::User, "chat.get", json!({"session": name, "after": 3}));
-    assert_eq!(kinds(&chat), ["text"]);
+    let chat = ok(&e, Actor::User, "chat.get", json!({"session": name, "after": 4}));
+    assert_eq!(kinds(&chat), ["text", "ended"]);
     assert_eq!(listed(&e)["preview"], "All 12 pass.");
 }

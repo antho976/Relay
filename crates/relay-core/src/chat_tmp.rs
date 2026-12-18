@@ -186,7 +186,7 @@ pub(crate) fn after_turn(engine: &Arc<Engine>, session_id: Id, name: &str) {
             // Told once each time it goes over, not at every turn's end while it stays there.
             Some(text) => {
                 if !crate::chat::over_tmp(&engine, session_id, true) {
-                    crate::chat::tell(&engine, session_id, &text, false);
+                    crate::chat::tell(&engine, session_id, &text, false, true);
                 }
             }
             None => {

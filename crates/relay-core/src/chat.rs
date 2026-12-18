@@ -304,15 +304,29 @@ impl Store {
             .execute(params![id, from, before, parent])
     }
 
-    /// Events read from a provider's log, each with its own time, and how far the log was read.
-    pub fn import(&self, id: Id, events: &[(String, Event)], log_ref: &str, log_bytes: u64, now: &str) -> rusqlite::Result<()> {
+    /// Events read from a provider's log, each with its own time, and how far the log was read;
+    /// `read` is how far the chat had it read when this reading began. Another reading that
+    /// came first (the chat opened while a message is written to it) leaves this one out:
+    /// stored twice, the history would be there twice for good. False when it was left out.
+    pub fn import(&self, id: Id, events: &[(String, Event)], log_ref: &str, read: (Option<&str>, u64), log_bytes: u64, now: &str) -> rusqlite::Result<bool> {
         let tx = self.conn.unchecked_transaction()?;
+        let kept = self.kept(id)?;
+        if kept.as_ref().map_or((None, 0), |kept| (kept.log_ref.as_deref(), kept.log_bytes)) != read {
+            return Ok(false);
+        }
         self.ensure(id, now)?;
         for (at, event) in events {
             self.append_body(id, event, &body_of(event)?, at)?;
         }
+        // A log holds no turn's end: what it read ran in a terminal, and no agent runs for the
+        // chat now ([`sync`]). Read as a turn under way, the chat said "Working" for good.
+        if let Some((at, _)) = events.last().filter(|(_, last)| !last.ends_turn()) {
+            let closed = Event::Ended { why: "closed".into(), detail: None };
+            self.append_body(id, &closed, &body_of(&closed)?, at)?;
+        }
         self.set_log(id, log_ref, log_bytes)?;
-        tx.commit()
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Name a chat: its first words no longer do.
@@ -590,13 +604,17 @@ fn record_all(engine: &Engine, session_id: Id, name: &str, events: &[Event], pru
         return Vec::new();
     }
     let at = crate::time::now();
-    match with_db(engine, |db| db.append_all(session_id, events, &at, prune)) {
-        Ok(stored) => {
-            for (seq, body) in &stored {
-                told(engine, session_id, name, *seq, &at, body);
-            }
-            stored.into_iter().map(|(seq, _)| seq).collect()
+    // Told while the file is held, so events are told in the order of their numbers: a window
+    // takes a number lower than the last it was told as one it already has.
+    let stored = with_db(engine, |db| {
+        let stored = db.append_all(session_id, events, &at, prune)?;
+        for (seq, body) in &stored {
+            told(engine, session_id, name, *seq, &at, body);
         }
+        Ok(stored)
+    });
+    match stored {
+        Ok(stored) => stored.into_iter().map(|(seq, _)| seq).collect(),
         Err(e) => {
             tracing::warn!(session = name, "storing a chat event failed: {}", e.message);
             Vec::new()
@@ -820,7 +838,7 @@ pub(crate) fn rules_changed(engine: &Engine, project: Id, rules: String) {
 /// Start a turn in an idle chat with Relay's own words (mail, a wake), as [`Engine::wake`] types
 /// them into a terminal. False when no agent runs for the session or it is mid-turn.
 pub(crate) fn wake(engine: &Engine, session_id: Id, text: &str) -> bool {
-    tell(engine, session_id, text, false)
+    tell(engine, session_id, text, false, true)
 }
 
 /// How long two of Relay's notices that start alike count as one.
@@ -840,21 +858,24 @@ fn notice_key(text: &str) -> String {
 
 /// Relay's own words to a chat's agent. Idle, they start a turn. At work, they join the turn
 /// when `at_work` (mail: the agent reads it at its next step, as it reads what the person adds),
-/// and are refused otherwise. A notice it was told moments ago is not said twice. True when the
+/// and are refused otherwise. A notice of Relay's (`once`) it was told moments ago is not said
+/// twice; what the person or a peer sends always is, however alike it starts. True when the
 /// agent has it.
-pub(crate) fn tell(engine: &Engine, session_id: Id, text: &str, at_work: bool) -> bool {
+pub(crate) fn tell(engine: &Engine, session_id: Id, text: &str, at_work: bool, once: bool) -> bool {
     let Some(agent) = agent(engine, session_id) else { return false };
     {
         let mut turn = lock(&agent.turn);
         let (now, key) = (std::time::Instant::now(), notice_key(text));
         turn.told.retain(|(at, _)| now.duration_since(*at) < SAID_ONCE);
-        if turn.told.iter().any(|(_, told)| *told == key) {
+        if once && turn.told.iter().any(|(_, told)| *told == key) {
             return true;
         }
         if turn.working && !at_work {
             return false;
         }
-        turn.told.push_back((now, key));
+        if once {
+            turn.told.push_back((now, key));
+        }
     }
     match (say(engine, session_id, text, Who::Relay), engine.arc()) {
         (Some((_, deliver)), Some(engine)) => {
@@ -910,7 +931,7 @@ fn mail_arrived(engine: &Arc<Engine>, mail: &Value) {
             }
         }
         // Its agent left meanwhile: the mail waits for the next words written to it.
-        if !tell(engine, agent.session_id, &mail_line(from, text), true) {
+        if !tell(engine, agent.session_id, &mail_line(from, text), true, from == "system") {
             if let Err(error) = mark(false) {
                 tracing::warn!(message = id, %error, "mail a chat was not handed stays read");
             }
@@ -1293,15 +1314,14 @@ fn unanswered(engine: &Engine, agent: &Agent) {
 /// Store an ask's answer and tell whoever listens; false when no such ask waits.
 fn answered(engine: &Engine, session_id: Id, name: &str, ask: &str, allow: bool, reason: Option<&str>) -> bool {
     let at = crate::time::now();
-    match with_db(engine, |db| db.answer(session_id, ask, allow, reason, &at)) {
-        Ok(Some(seq)) => {
-            if let Ok(body) = body_of(&Event::Answered { id: ask.to_string(), allow, reason: reason.map(str::to_string) }) {
-                told(engine, session_id, name, seq, &at, &body);
-            }
-            true
+    // Told while the file is held, as in [`record_all`].
+    with_db(engine, |db| {
+        let seq = db.answer(session_id, ask, allow, reason, &at)?;
+        if let (Some(seq), Ok(body)) = (seq, body_of(&Event::Answered { id: ask.to_string(), allow, reason: reason.map(str::to_string) })) {
+            told(engine, session_id, name, seq, &at, &body);
         }
-        _ => false,
-    }
+        Ok(seq.is_some())
+    }).unwrap_or(false)
 }
 
 /// The agent's output ended: Relay closed it, or it left by itself.
@@ -1435,9 +1455,10 @@ pub(crate) fn stop(engine: &Arc<Engine>, session_id: Id) {
         if sent {
             std::thread::sleep(STOP_GRACE);
         }
+        // `stopping` goes at the turn's end: a turn the person started since is not this one.
         let stuck = {
             let turn = lock(&agent.turn);
-            turn.working && turn.stops == stops
+            turn.working && turn.stopping && turn.stops == stops
         };
         let Some(engine) = weak.upgrade() else { return };
         // Still this start, still that turn: it never answered the stop. Its reader records
@@ -1627,7 +1648,8 @@ pub fn sync(engine: &Engine, session: &Session) {
     let after = (kept.last_seq > 0).then(|| kept.updated_at.clone());
     let from = if same && kept.log_bytes < size { kept.log_bytes } else { 0 };
     let Ok((events, read_to)) = logged(&path, from, after.as_deref()) else { return };
-    if let Err(e) = with_db(engine, |db| db.import(session.id, &events, reference, read_to, &crate::time::now())) {
+    let read = (kept.log_ref.as_deref(), kept.log_bytes);
+    if let Err(e) = with_db(engine, |db| db.import(session.id, &events, reference, read, read_to, &crate::time::now())) {
         tracing::warn!(session = %session.name, "reading a session's log into its chat failed: {}", e.message);
     }
 }
@@ -1771,5 +1793,22 @@ mod tests {
         // The same log under another name (a resume that forked): only what is newer is read.
         let (again, _) = logged(&path, 0, Some("2026-12-01T10:00:02.000000000Z")).unwrap();
         assert_eq!(again, events);
+    }
+
+    #[test]
+    fn a_log_read_into_a_chat_is_no_turn_under_way() {
+        let db = Store::open_in_memory().unwrap();
+        let (asked, said) = ("2026-12-01T10:00:00.100000000Z", "2026-12-01T10:00:02.000000000Z");
+        let events = [(asked.to_string(), Event::User { text: "Rename the flag".into(), from: Who::Person, about: None, pictures: Vec::new() }), (said.to_string(), text("Renamed."))];
+        assert!(db.import(4, &events, "ref", (None, 0), 100, said).unwrap());
+        // A second reading of the same log, begun before the first was stored, stores nothing.
+        assert!(!db.import(4, &events, "ref", (None, 0), 100, said).unwrap());
+        let page = db.page(4, None, None, GET_BUDGET).unwrap();
+        let stored: Vec<(i64, String, Event)> = page.events().map(|e| (e.seq, e.at.to_string(), serde_json::from_value(e.event()).unwrap())).collect();
+        let screen = relay_chat::Screen::of(stored.iter().map(|(seq, at, event)| (*seq, at.as_str(), event)));
+        assert!(!screen.working && screen.doing().is_none(), "a terminal's turns read as over, not as \"Working\" for good");
+        assert_eq!(relay_chat::rows(&screen, "/w").len(), 2, "and the chat shows only what was said");
+        // What it ends with stands in time with the log, so the next read starts after it.
+        assert_eq!(db.kept(4).unwrap().unwrap().updated_at, said);
     }
 }
