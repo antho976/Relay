@@ -66,13 +66,13 @@ pub struct Panel {
     monitor: Option<Entity<Monitor>>,
     files: Option<Entity<Files>>,
     terminal: Option<Entity<Terminal>>,
-    /// Hears a terminal leave for a window of its own, and come back.
-    _apart: gpui::Subscription,
+    /// Hears a terminal or the design leave for a window of its own, and come back.
+    _apart: [gpui::Subscription; 2],
 }
 
 impl Panel {
     pub fn new(link: Arc<Link>, chat: ChatView, project: String, folder: bool, tab: Tab, cx: &mut Context<Self>) -> Self {
-        let apart = cx.observe_global::<Apart>(|panel, cx| panel.show(panel.tab, cx));
+        let apart = [cx.observe_global::<Apart>(|panel, cx| panel.show(panel.tab, cx)), cx.observe_global::<crate::design::Apart>(|_, cx| cx.notify())];
         let tab = if folder || matches!(tab, Tab::Design | Tab::Agents | Tab::Monitor) { tab } else { Tab::Agents };
         let mut panel = Panel { link, chat, project, folder, tab, draws: None, design: None, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
         panel.show(tab, cx);
@@ -119,10 +119,16 @@ impl Panel {
     pub fn design(&mut self, id: i64, layer: Option<String>, cx: &mut Context<Self>) {
         match &self.design {
             Some(design) => design.update(cx, |design, cx| design.go(id, layer, cx)),
-            None => {
-                let (link, chat) = (self.link.clone(), self.chat.clone());
-                self.design = Some(cx.new(|cx| Design::new(link, &chat, Some((id, layer)), cx)));
-            }
+            None => match crate::design::Apart::design(&self.chat.session, cx) {
+                Some(design) => {
+                    design.update(cx, |design, cx| design.go(id, layer, cx));
+                    self.design = Some(design);
+                }
+                None => {
+                    let (link, chat) = (self.link.clone(), self.chat.clone());
+                    self.design = Some(cx.new(|cx| Design::new(link, &chat, Some((id, layer)), cx)));
+                }
+            },
         }
         self.show(Tab::Design, cx);
     }
@@ -148,9 +154,10 @@ impl Panel {
         self.tab = tab;
         match tab {
             Tab::Design => {
+                // One in a window of its own is the chat's design still.
                 if self.design.is_none() {
                     let (link, chat) = (self.link.clone(), self.chat.clone());
-                    self.design = Some(cx.new(|cx| Design::new(link, &chat, None, cx)));
+                    self.design = Some(crate::design::Apart::design(&chat.session, cx).unwrap_or_else(|| cx.new(|cx| Design::new(link, &chat, None, cx))));
                 }
             }
             Tab::Changes => {
@@ -233,6 +240,17 @@ impl Panel {
     }
 }
 
+/// What a tab in a window of its own shows in the panel: where it is, and the way to it.
+fn apart(says: &'static str, window: gpui::AnyWindowHandle) -> gpui::AnyElement {
+    div().size_full().p(px(14.)).flex().flex_col().items_start().gap(px(10.))
+        .child(quiet(says))
+        .child(div().id("to-window").h(px(28.)).px(px(10.)).flex().items_center().rounded(px(8.)).cursor_pointer()
+            .border_1().border_color(edge2()).text_size(px(12.5)).text_color(rgb(INK)).hover(|key| key.bg(rgb(HOVER)))
+            .child("Show the window")
+            .on_click(move |_, _, cx| drop(window.update(cx, |_, window, _| window.activate_window()))))
+        .into_any_element()
+}
+
 /// A tab's key: its icon and name, on a ground when it is the one shown.
 fn tab_key(id: usize, label: &'static str, glyph: &'static str, on: bool) -> Stateful<Div> {
     div().id(("tab", id)).h(px(28.)).px(px(9.)).flex().flex_none().items_center().gap(px(7.)).rounded(px(8.)).cursor_pointer()
@@ -267,20 +285,17 @@ impl Render for Panel {
             })));
         }
         let body = match self.tab {
-            Tab::Design => self.design.clone().map(|design| design.into_any_element()),
+            Tab::Design => match crate::design::Apart::window(&self.chat.session, cx) {
+                Some(window) => Some(apart("The design is in a window of its own. Closing that window, or Esc there, brings it back here.", window)),
+                None => self.design.clone().map(|design| design.into_any_element()),
+            },
             Tab::Changes => self.changes.clone().map(|changes| changes.into_any_element()),
             Tab::Agents => self.agents.clone().map(|agents| agents.into_any_element()),
             Tab::Monitor => self.monitor.clone().map(|monitor| monitor.into_any_element()),
             Tab::Files => self.files.clone().map(|files| files.into_any_element()),
             Tab::Terminal => Some(match (&self.terminal, Apart::window(&self.chat.session, cx)) {
                 // In a window of its own, the panel says so and shows the way to it.
-                (_, Some(window)) => div().size_full().p(px(14.)).flex().flex_col().items_start().gap(px(10.))
-                    .child(quiet("This chat's terminal is in a window of its own. Closing that window brings it back here."))
-                    .child(div().id("to-window").h(px(28.)).px(px(10.)).flex().items_center().rounded(px(8.)).cursor_pointer()
-                        .border_1().border_color(edge2()).text_size(px(12.5)).text_color(rgb(INK)).hover(|key| key.bg(rgb(HOVER)))
-                        .child("Show the window")
-                        .on_click(move |_, _, cx| drop(window.update(cx, |_, window, _| window.activate_window()))))
-                    .into_any_element(),
+                (_, Some(window)) => apart("This chat's terminal is in a window of its own. Closing that window brings it back here.", window),
                 (Some(terminal), None) => terminal.clone().into_any_element(),
                 (None, None) => div().into_any_element(),
             }),

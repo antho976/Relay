@@ -5,9 +5,10 @@
 //! (`design.get`) when the tab is first drawn and again when the engine says the design changed
 //! (`design.changed`), only while the tab is in view. It opens on the first artboard, and goes to
 //! the one the chat's agent last drew on when that is out of view. Drag moves the page, the wheel
-//! scrolls it (zooms with Ctrl), `+` and `-` zoom, `0` and the figures at the top right show the
-//! whole page, a double click or a click on an artboard's name shows that artboard. A click picks the layer under
-//! it, a second click the one that holds it; what is typed in the field under the canvas is said
+//! scrolls it (zooms with Ctrl), `+` and `-` and their keys at the top right zoom, `0` and the
+//! zoom between them show the whole page, a double click or a click on an artboard's name shows
+//! that artboard. The key after them puts the design in a window of its own, full screen ([`Own`]);
+//! Esc there, or closing it, brings it back to the panel. A click picks the layer under it, a second click the one that holds it; what is typed in the field under the canvas is said
 //! to the chat (`chat.write` with `about`): the chat shows the words under the layer's name, and
 //! the agent is told which layer by its id.
 //!
@@ -24,11 +25,12 @@ use crate::chat::model_name;
 use crate::icons::icon;
 use crate::link::Link;
 use crate::panel::{heading, quiet};
+use crate::terminal::corner;
 use crate::solids::{Job, Playing, Solids, said};
 use crate::theme::*;
 use gpui::{
-    Bounds, Context, Div, Entity, FocusHandle, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderImage,
-    ScrollEvent, SharedString, Subscription, Window, anchored, canvas, deferred, div, font, outline, prelude::*, px, relative, rgb,
+    AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    RenderImage, ScrollEvent, SharedString, Subscription, WeakEntity, Window, anchored, canvas, deferred, div, font, outline, prelude::*, px, relative, rgb, size,
 };
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
@@ -201,6 +203,95 @@ pub struct Design {
     waits: bool,
     focus: FocusHandle,
     field: Option<(Entity<TextareaState>, Subscription)>,
+    /// The window it was last drawn in: the field and the fonts are that window's.
+    drawn_in: Option<AnyWindowHandle>,
+}
+
+/// The designs that are in windows of their own, by their chat's session.
+#[derive(Default)]
+pub struct Apart(HashMap<String, (AnyWindowHandle, WeakEntity<Design>)>);
+
+impl gpui::Global for Apart {}
+
+impl Apart {
+    /// The window `chat`'s design is in, when it is in one.
+    pub fn window(chat: &str, cx: &App) -> Option<AnyWindowHandle> {
+        cx.try_global::<Apart>().and_then(|apart| apart.0.get(chat).map(|own| own.0))
+    }
+
+    /// `chat`'s design in a window of its own: a panel made for the chat holds it again.
+    pub fn design(chat: &str, cx: &App) -> Option<Entity<Design>> {
+        cx.try_global::<Apart>().and_then(|apart| apart.0.get(chat)?.1.upgrade())
+    }
+
+    /// A design changed or went, for the designs in windows of their own: one whose chat has no
+    /// panel hears it only here.
+    pub fn told(event: &str, payload: &Value, cx: &mut App) {
+        if !matches!(event, "design.changed" | "design.deleted") {
+            return;
+        }
+        let designs: Vec<_> = cx.try_global::<Apart>().map(|apart| apart.0.values().filter_map(|own| own.1.upgrade()).collect()).unwrap_or_default();
+        for design in designs {
+            design.update(cx, |design, cx| {
+                if payload["project_id"].as_i64() == Some(design.chat.project_id) {
+                    design.changed(payload, cx);
+                }
+            });
+        }
+    }
+}
+
+/// A design's own window, full screen as it opens: its chat's name on a bar, and the design.
+/// Closed, or left with Esc, the design is the panel's again.
+pub struct Own {
+    design: Entity<Design>,
+    title: SharedString,
+}
+
+impl Own {
+    fn open(design: Entity<Design>, chat: &ChatView, cx: &mut App) {
+        let (session, title) = (chat.session.clone(), SharedString::from(chat.title.clone()));
+        let options = gpui::WindowOptions {
+            window_bounds: Some(gpui::WindowBounds::Fullscreen(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
+            window_min_size: Some(size(px(480.), px(320.))),
+            window_decorations: Some(gpui::WindowDecorations::Client),
+            app_id: Some("relay-desktop".into()),
+            ..Default::default()
+        };
+        cx.open_window(options, move |window, cx| {
+            cx.default_global::<Apart>().0.insert(session.clone(), (window.window_handle(), design.downgrade()));
+            let focus = design.read(cx).focus.clone();
+            focus.focus(window, cx);
+            let own = cx.new(|cx: &mut Context<Own>| {
+                // However the window goes, the panel hears that the design is its own again.
+                cx.on_release(move |_, cx| {
+                    cx.default_global::<Apart>().0.remove(&session);
+                }).detach();
+                Own { design, title }
+            });
+            cx.new(|cx| gpui_component::Root::new(own, window, cx))
+        }).detach_and_log_err(cx);
+    }
+}
+
+impl Render for Own {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let full = window.is_fullscreen();
+        let bar = div().id("bar").w_full().h(px(38.)).flex_none().flex().items_center().gap(px(8.)).pl(px(14.)).pr(px(6.))
+            .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, _| {
+                if event.click_count == 2 { window.zoom_window() } else { window.start_window_move() }
+            })
+            .child(icon("pen-tool", 15, INK3))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(rgb(INK2)).child(self.title.clone()))
+            .child(corner("full", if full { "minimize" } else { "maximize" }, if full { "Leave full screen" } else { "Full screen" })
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(|_, window, _| window.toggle_fullscreen()))
+            .child(corner("close", "x", "Back to the panel (Esc)").on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(|_, window, _| window.remove_window()));
+        frame().child(
+            div().size_full().flex().flex_col().bg(rgb(GROUND)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
+                .child(bar)
+                .child(div().flex_1().min_h_0().w_full().px(px(8.)).pb(px(8.)).child(div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(self.design.clone()))),
+        )
+    }
 }
 
 /// Runs `work`, and with `V5_TIMES` set says on standard error how long it took:
@@ -259,7 +350,7 @@ impl Design {
         });
         let mut design = Design {
             link, chat: chat.clone(), list: Vec::new(), shown: None, picking: false, error: None, reading: false, stale: false, fonts: None,
-            camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, draft: None, writes: false, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None,
+            camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, draft: None, writes: false, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None, drawn_in: None,
             solids: Rc::default(), turning: None, hovered: None, part: None, clips: None, scrubs: None, slider: Rc::default(), waits: false,
         };
         match open {
@@ -782,6 +873,16 @@ impl Render for Design {
         if self.picking || self.shown.is_none() {
             return self.listed(cx).into_any_element();
         }
+        // Moved to another window: the field and the fonts are made again for it, with what was typed.
+        let here = window.window_handle();
+        let typed = if self.drawn_in != Some(here) {
+            self.drawn_in = Some(here);
+            self.fonts = None;
+            self.field.take().map(|(field, _)| field.read(cx).value().to_string()).filter(|typed| !typed.is_empty())
+        } else {
+            None
+        };
+        let own = Apart::window(&self.chat.session, cx) == Some(here);
         let fonts = self.fonts.get_or_insert_with(|| Rc::new(Fonts::new(window))).clone();
         let field = self.field.get_or_insert_with(|| {
             let field = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 4).submit_on_enter(true));
@@ -790,6 +891,9 @@ impl Render for Design {
                     design.tell(window, cx);
                 }
             });
+            if let Some(typed) = typed {
+                field.update(cx, |field, cx| field.set_value(typed, window, cx));
+            }
             (field, heard)
         }).0.clone();
         let Some(shown) = self.shown.as_mut() else { return div().into_any_element() };
@@ -811,7 +915,7 @@ impl Render for Design {
         let boards = scene.children(&shown.page).iter().filter(|id| scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame)).count();
         let layers = scene.len().saturating_sub(1);
         let count = |count: usize, one: &str| format!("{count} {one}{}", if count == 1 { "" } else { "s" });
-        let status = format!("{}   {}   {:.0}%", count(boards, "artboard"), count(layers, "layer"), camera.zoom * 100.);
+        let status = format!("{}   {}", count(boards, "artboard"), count(layers, "layer"));
         let ground = scene.node(&shown.page).and_then(color::fill_of).unwrap_or_else(|| color::CANVAS.to_string());
         let agent = self.chat.model.as_deref().map_or("The agent".to_string(), model_name);
         let drawing = (self.writes || self.draft.is_some()).then(|| format!("{agent} is drawing"));
@@ -843,8 +947,19 @@ impl Render for Design {
         // What the tab writes on the page is read against the page's own colour, which is the design's.
         let light = relay_bus::design::parse_color(&ground).is_some_and(|[r, g, b, _]| 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b) > 140.);
         let (caption, picked): (Hsla, Hsla) = if light { (Hsla::from(rgb(GROUND)).opacity(0.62), rgb(GROUND).into()) } else { (rgb(INK3).into(), rgb(INK).into()) };
+        let middle = self.camera.clone();
         let drawn = canvas(
-            move |bounds, _, _| spot.set(Some(bounds)),
+            // A canvas that changes size (a window of its own, full screen, the panel made wider)
+            // keeps in its middle what was there.
+            move |bounds, _, _| {
+                if let Some(was) = spot.replace(Some(bounds)) && was.size != bounds.size {
+                    let mut camera = middle.get();
+                    let side = |size: Pixels| f64::from(f32::from(size)) / 2.;
+                    let (x, y) = camera.to_page(side(was.size.width), side(was.size.height));
+                    (camera.x, camera.y) = (x - side(bounds.size.width) / camera.zoom, y - side(bounds.size.height) / camera.zoom);
+                    middle.set(camera);
+                }
+            },
             move |bounds, _, window, cx| {
                 let (wide, tall) = (f64::from(f32::from(bounds.size.width)), f64::from(f32::from(bounds.size.height)));
                 if let Some(what) = fit.take() {
@@ -920,8 +1035,13 @@ impl Render for Design {
         top = top.child(div().flex_1())
             .children(drawing.map(|drawing| div().flex().flex_none().items_center().gap(px(7.)).mr(px(6.)).text_size(px(12.)).text_color(rgb(INK2))
                 .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(LIVE))).child(drawing)))
-            .child(over("fit", status, false).font_family(MONO).text_size(px(11.5))
-            .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Show the whole page").build(window, cx)).on_click(cx.listener(|design, _, _, cx| design.fit(cx))));
+            .child(div().flex_none().mr(px(6.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(status))
+            // Zoom out, the whole page, zoom in; then the design on the whole screen.
+            .child(corner("out", "minus", "Zoom out (-)").on_click(cx.listener(|design, _, _, cx| design.zoom(-1, cx))))
+            .child(over("fit", format!("{:.0}%", camera.zoom * 100.), false).w(px(52.)).justify_center().font_family(MONO).text_size(px(11.5))
+                .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Show the whole page (0)").build(window, cx)).on_click(cx.listener(|design, _, _, cx| design.fit(cx))))
+            .child(corner("in", "plus", "Zoom in (+)").on_click(cx.listener(|design, _, _, cx| design.zoom(1, cx))))
+            .children((!own).then(|| corner("full", "maximize", "Full screen").on_click(cx.listener(|design, _, _, cx| Own::open(cx.entity(), &design.chat, cx)))));
 
         let said = shown.selected.as_ref().and_then(|id| shown.scene.node(id)).map(|node| {
             let agent = self.chat.model.as_deref().map_or("the agent".to_string(), model_name);
@@ -1014,7 +1134,12 @@ impl Render for Design {
                         design.turn(&id, step.into_iter().find(|(name, _)| *name == key).map_or([0.; 2], |(_, by)| by), cx);
                     }
                 }
+                // Esc lets go of the picked layer; with none, a window of its own closes.
                 "escape" => {
+                    let picked = design.shown.as_ref().is_some_and(|shown| shown.selected.is_some()) || design.part.is_some();
+                    if !picked && Apart::window(&design.chat.session, cx) == Some(window.window_handle()) {
+                        return window.remove_window();
+                    }
                     design.part = None;
                     if let Some(shown) = design.shown.as_mut() {
                         shown.selected = None;

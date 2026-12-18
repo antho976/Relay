@@ -306,6 +306,7 @@ impl Shell {
                 crate::terminal::Apart::told(&payload, cx);
             }
             crate::notes::Apart::heard(&ev, &payload, cx);
+            crate::design::Apart::told(&ev, &payload, cx);
             // A note says where its chat is with it.
             if ev == "chat.changed" && let Some((notes, _)) = &self.notes {
                 notes.update(cx, |notes, cx| notes.chat(&payload["chat"], cx));
