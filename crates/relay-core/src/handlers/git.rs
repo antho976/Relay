@@ -1402,6 +1402,11 @@ fn branch_cleaned(ctx: &mut Ctx, project: &relay_bus::types::Project, rows: Vec<
 /// Changed files with their counts: the working tree (or, `staged`, the index) against `base`,
 /// HEAD when none is named. With a base, what was committed since it counts too.
 fn diff_files(root: &Path, base: Option<&str>, staged: bool) -> Result<Vec<DiffFile>, BusError> {
+    diff_files_of(root, base, staged, status_files(root)?)
+}
+
+/// [`diff_files`] with `git status` already read, by a caller that needs it too.
+fn diff_files_of(root: &Path, base: Option<&str>, staged: bool, statuses: Vec<FileStatus>) -> Result<Vec<DiffFile>, BusError> {
     // One repository, one comparison tree and one index for every file, not one of each
     // per file (RA-157).
     let mut repo = gix::open(root).map_err(gix_err("git.open_failed"))?;
@@ -1423,32 +1428,34 @@ fn diff_files(root: &Path, base: Option<&str>, staged: bool) -> Result<Vec<DiffF
     } else {
         None
     };
-    for status in status_files(root)? {
+    // Where each side is, then what they hold, read on the counters' threads (`share`).
+    let mut rows = Vec::new();
+    for status in statuses {
         if staged && status.index.is_empty() {
             continue;
         }
         // A rename's old side is its source, not an empty file at its new name.
-        let source = status.renamed_from.as_deref().unwrap_or(&status.path);
-        let old = tree_side(&repo, old_tree.as_ref(), source, DIFF_COUNT_MAX)?;
-        let new = match &index {
-            Some(index) => index_side(&repo, index, &status.path, DIFF_COUNT_MAX)?,
+        let old = tree_found(old_tree.as_ref(), status.renamed_from.as_deref().unwrap_or(&status.path))?;
+        let new = index.as_ref().map(|index| index_found(index, &status.path));
+        rows.push((status, old, new));
+    }
+    let counted = share(&repo, &rows, |repo, (status, old, new)| -> Result<_, BusError> {
+        let new = match new {
+            Some(found) => found_side(repo, *found, DIFF_COUNT_MAX)?,
             None => work_side(root, &status.path, DIFF_COUNT_MAX)?,
         };
-        let file = diff_file(
-            status.path,
-            status.renamed_from,
-            if !status.index.is_empty() {
-                status.index
-            } else {
-                status.worktree
-            },
-            &old,
-            &new,
-        );
-        if let Some(existing) = files.iter_mut().find(|existing| existing.path == file.path) {
-            *existing = file;
-        } else {
-            files.push(file);
+        Ok(counts(&found_side(repo, *old, DIFF_COUNT_MAX)?, &new))
+    });
+    let mut at: HashMap<String, usize> = files.iter().enumerate().map(|(nth, file)| (file.path.clone(), nth)).collect();
+    for ((status, _, _), counted) in rows.into_iter().zip(counted) {
+        let letter = if !status.index.is_empty() { status.index } else { status.worktree };
+        let file = diff_file(status.path, status.renamed_from, letter, counted?);
+        match at.get(&file.path) {
+            Some(&nth) => files[nth] = file,
+            None => {
+                at.insert(file.path.clone(), files.len());
+                files.push(file);
+            }
         }
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
@@ -1604,22 +1611,29 @@ fn revision_tree<'repo>(repo: &'repo gix::Repository, revision: &str) -> Result<
 }
 
 fn tree_side(repo: &gix::Repository, tree: Option<&gix::Tree<'_>>, path: &str, max: u64) -> Result<Side, BusError> {
-    let Some(tree) = tree else {
-        return Ok(Side::empty());
-    };
-    match tree.lookup_entry_by_path(path).map_err(gix_err("git.object"))? {
-        Some(entry) => object_side(repo, entry.object_id(), entry.mode(), max),
-        None => Ok(Side::empty()),
-    }
+    found_side(repo, tree_found(tree, path)?, max)
 }
 
 fn index_side(repo: &gix::Repository, index: &gix::index::State, path: &str, max: u64) -> Result<Side, BusError> {
+    found_side(repo, index_found(index, path), max)
+}
+
+/// Where `path` is in `tree`.
+fn tree_found(tree: Option<&gix::Tree<'_>>, path: &str) -> Result<Found, BusError> {
+    let Some(tree) = tree else { return Ok(None) };
+    Ok(tree.lookup_entry_by_path(path).map_err(gix_err("git.object"))?.map(|entry| (entry.object_id(), entry.mode())))
+}
+
+/// Where `path` is in the index.
+fn index_found(index: &gix::index::State, path: &str) -> Found {
     use gix::bstr::ByteSlice;
-    let Some(entry) = index.entry_by_path(path.as_bytes().as_bstr()) else {
-        return Ok(Side::empty());
-    };
-    match entry.mode.to_tree_entry_mode() {
-        Some(mode) => object_side(repo, entry.id, mode, max),
+    let entry = index.entry_by_path(path.as_bytes().as_bstr())?;
+    entry.mode.to_tree_entry_mode().map(|mode| (entry.id, mode))
+}
+
+fn found_side(repo: &gix::Repository, found: Found, max: u64) -> Result<Side, BusError> {
+    match found {
+        Some((id, mode)) => object_side(repo, id, mode, max),
         None => Ok(Side::empty()),
     }
 }
@@ -1699,8 +1713,7 @@ fn counts(old: &Side, new: &Side) -> Option<(i64, i64)> {
 }
 
 /// A changed file's row: binary (or too large to count, as git's big-file rule) has no counts.
-fn diff_file(path: String, old_path: Option<String>, status: String, old: &Side, new: &Side) -> DiffFile {
-    let counted = counts(old, new);
+fn diff_file(path: String, old_path: Option<String>, status: String, counted: Option<(i64, i64)>) -> DiffFile {
     let (added, removed) = counted.unwrap_or((0, 0));
     DiffFile { path, old_path, status, added, removed, binary: counted.is_none() }
 }
@@ -2257,11 +2270,9 @@ fn tree_diff_files(
     new_tree: &gix::Tree<'_>,
     code: &'static str,
 ) -> Result<Vec<DiffFile>, BusError> {
-    // Bounded like git.diff's sides; an unreadable object is an empty side, as it always was.
-    let side = |id: gix::Id<'_>, mode: gix::object::tree::EntryMode| {
-        object_side(repo, id.detach(), mode, DIFF_COUNT_MAX).unwrap_or_else(|_| Side::empty())
-    };
-    let mut files = Vec::new();
+    // What changed is read first, and only then each side's lines counted: the counting reads
+    // every object whole, so it is the work, and it is shared out (`counted`).
+    let mut found: Vec<(String, Option<String>, &'static str, Found, Found)> = Vec::new();
     old_tree
         .changes()
         .map_err(gix_err(code))?
@@ -2269,7 +2280,8 @@ fn tree_diff_files(
             use gix::object::tree::diff::Change;
             // A directory is not a changed file; the entries under it are reported on their
             // own (RA-159).
-            let (path, old_path, status, old, new) = match change {
+            let side = |id: gix::Id<'_>, mode| Some((id.detach(), mode));
+            let row = match change {
                 Change::Addition { entry_mode, .. } | Change::Deletion { entry_mode, .. } if entry_mode.is_tree() => {
                     return Ok(std::ops::ControlFlow::Continue(()));
                 }
@@ -2278,29 +2290,12 @@ fn tree_diff_files(
                 {
                     return Ok(std::ops::ControlFlow::Continue(()));
                 }
-                Change::Addition { location, entry_mode, id, .. } => {
-                    (location.to_string(), None, "A", Side::empty(), side(id, entry_mode))
+                Change::Addition { location, entry_mode, id, .. } => (location.to_string(), None, "A", None, side(id, entry_mode)),
+                Change::Deletion { location, entry_mode, id, .. } => (location.to_string(), None, "D", side(id, entry_mode), None),
+                Change::Modification { location, previous_entry_mode, previous_id, entry_mode, id, .. } => {
+                    (location.to_string(), None, "M", side(previous_id, previous_entry_mode), side(id, entry_mode))
                 }
-                Change::Deletion { location, entry_mode, id, .. } => {
-                    (location.to_string(), None, "D", side(id, entry_mode), Side::empty())
-                }
-                Change::Modification { location, previous_entry_mode, previous_id, entry_mode, id, .. } => (
-                    location.to_string(),
-                    None,
-                    "M",
-                    side(previous_id, previous_entry_mode),
-                    side(id, entry_mode),
-                ),
-                Change::Rewrite {
-                    source_location,
-                    source_entry_mode,
-                    source_id,
-                    location,
-                    entry_mode,
-                    id,
-                    copy,
-                    ..
-                } => (
+                Change::Rewrite { source_location, source_entry_mode, source_id, location, entry_mode, id, copy, .. } => (
                     location.to_string(),
                     Some(source_location.to_string()),
                     if copy { "C" } else { "R" },
@@ -2308,14 +2303,88 @@ fn tree_diff_files(
                     side(id, entry_mode),
                 ),
             };
-            if !path.is_empty() {
-                files.push(diff_file(path, old_path, status.into(), &old, &new));
+            if !row.0.is_empty() {
+                found.push(row);
             }
             Ok::<_, std::io::Error>(std::ops::ControlFlow::Continue(()))
         })
         .map_err(gix_err(code))?;
-    Ok(files)
+    let counts = counted(repo, found.iter().map(|row| (row.3, row.4)).collect());
+    Ok(found.into_iter().zip(counts).map(|((path, old_path, status, _, _), counted)| diff_file(path, old_path, status.into(), counted)).collect())
 }
+
+/// One side of a change in a tree: the object and its mode, none where the file is not.
+type Found = Option<(gix::ObjectId, gix::object::tree::EntryMode)>;
+
+/// Lines added and removed from one side to the other, by the objects: an object's id names
+/// what it holds, so the count of a pair is good for as long as the engine runs. The Changes tab
+/// reads a chat's changes again after each save, and a branch of 2,000 files, a game's
+/// textures among them, was half a second of reading every object whole each time
+/// (`docs/perf/V5-CHANGES-2026-12-17.md`).
+static COUNTED: std::sync::LazyLock<std::sync::Mutex<HashMap<(Found, Found), Counted>>> = std::sync::LazyLock::new(Default::default);
+/// Lines added and removed; none for a side that is not text.
+type Counted = Option<(i64, i64)>;
+/// The most pairs [`COUNTED`] keeps, some 5 MiB; past it, it starts again.
+const COUNTED_MOST: usize = 100_000;
+/// The most threads one diff's counting is shared among.
+const COUNTERS: usize = 4;
+
+/// [`counts`] of each pair, those not counted before read on the counters' threads.
+fn counted(repo: &gix::Repository, pairs: Vec<(Found, Found)>) -> Vec<Counted> {
+    let mut out: Vec<Option<Counted>> = {
+        let kept = COUNTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        pairs.iter().map(|pair| kept.get(pair).copied()).collect()
+    };
+    let todo: Vec<(Found, Found)> = pairs.iter().zip(&out).filter(|(_, kept)| kept.is_none()).map(|(pair, _)| *pair).collect();
+    // Bounded like git.diff's sides; an unreadable object is an empty side, as it always was.
+    let done = share(repo, &todo, |repo, &(old, new)| {
+        let side = |found| found_side(repo, found, DIFF_COUNT_MAX).unwrap_or_else(|_| Side::empty());
+        counts(&side(old), &side(new))
+    });
+    let mut kept = COUNTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if kept.len() + done.len() > COUNTED_MOST {
+        kept.clear();
+    }
+    let mut done = todo.into_iter().zip(done);
+    for slot in out.iter_mut().filter(|slot| slot.is_none()) {
+        let (pair, counted) = done.next().expect("one count for each pair not kept");
+        kept.insert(pair, counted);
+        *slot = Some(counted);
+    }
+    out.into_iter().map(Option::flatten).collect()
+}
+
+/// `work` done on each of `items`, in their order, shared among up to [`COUNTERS`] threads when
+/// there are enough of them: reading objects whole and counting their lines is what a diff of
+/// many files costs.
+fn share<T: Sync, R: Send>(repo: &gix::Repository, items: &[T], work: impl Fn(&gix::Repository, &T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(COUNTERS).min(items.len().div_ceil(32));
+    if threads <= 1 {
+        return items.iter().map(|item| work(repo, item)).collect();
+    }
+    // Taken one at a time from a shared place: a texture takes a thousand times a script.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads).map(|_| {
+            let mut repo = repo.clone();
+            // Each object is read once: a cache would only hold copies.
+            repo.object_cache_size(None);
+            let (next, work) = (&next, &work);
+            scope.spawn(move || {
+                let mut done = Vec::new();
+                loop {
+                    let nth = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(item) = items.get(nth) else { break done };
+                    done.push((nth, work(&repo, item)));
+                }
+            })
+        }).collect();
+        workers.into_iter().flat_map(|worker| worker.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
+    });
+    done.sort_unstable_by_key(|(nth, _)| *nth);
+    done.into_iter().map(|(_, result)| result).collect()
+}
+
 fn changed(ctx: &mut Ctx, project_id: relay_bus::types::Id, root: &Path) {
     ctx.set_project(project_id);
     ctx.emit(
@@ -2957,6 +3026,56 @@ mod tests {
         let brief = briefing_state(&new_path, "relay/fixture", "main");
         assert!(brief.contains("git_base_upstream_behind: 1"));
         assert!(brief.contains("cached snapshot"));
+    }
+
+    #[test]
+    fn many_files_are_counted_on_several_threads_as_on_one_and_again_from_what_was_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "-q", "-b", "main"]);
+        git(root, &["config", "user.name", "Fixture"]);
+        git(root, &["config", "user.email", "fixture@example.test"]);
+        let lines = |n: usize, now: &str| (0..n).map(|line| format!("line {line}{now}\n")).collect::<String>();
+        std::fs::create_dir(root.join("src")).unwrap();
+        for n in 0..120 {
+            std::fs::write(root.join(format!("src/f{n:03}.txt")), lines(n % 7 + 3, "")).unwrap();
+        }
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-q", "-m", "base"]);
+        let base = git(root, &["rev-parse", "HEAD"]);
+        // Committed: every text file's lines changed, and pictures added.
+        for n in 0..120 {
+            std::fs::write(root.join(format!("src/f{n:03}.txt")), lines(n % 7 + 3, " now")).unwrap();
+        }
+        for n in 0..40 {
+            std::fs::write(root.join(format!("src/p{n:02}.png")), [0u8, 1, 2, n as u8].repeat(n * 100 + 1)).unwrap();
+        }
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-q", "-m", "work"]);
+        // Not committed: a line more in some.
+        for n in (0..120).step_by(3) {
+            std::fs::write(root.join(format!("src/f{n:03}.txt")), lines(n % 7 + 3, " now") + "more\n").unwrap();
+        }
+        let read = || diff_files(root, Some(&base), false).unwrap();
+        let files = read();
+        assert_eq!(files.len(), 160);
+        for file in &files {
+            let n: usize = file.path[5..8].trim_end_matches('.').parse().unwrap();
+            match file.path.ends_with(".png") {
+                true => assert!(file.binary && file.status == "A", "{file:?}"),
+                false => {
+                    let more = i64::from(n.is_multiple_of(3));
+                    let want = ((n % 7 + 3) as i64 + more, (n % 7 + 3) as i64);
+                    assert_eq!((file.added, file.removed, file.binary), (want.0, want.1, false), "{}", file.path);
+                }
+            }
+        }
+        // What was kept counts the same, and a file changed since is counted again.
+        let again = read();
+        assert!(files.iter().zip(&again).all(|(a, b)| (&a.path, a.added, a.removed, a.binary) == (&b.path, b.added, b.removed, b.binary)));
+        std::fs::write(root.join("src/f001.txt"), lines(4, " now") + "two\nmore\n").unwrap();
+        let file = read().into_iter().find(|file| file.path == "src/f001.txt").unwrap();
+        assert_eq!((file.added, file.removed), (6, 4));
     }
 
     #[test]

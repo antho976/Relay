@@ -83,7 +83,8 @@ chat on the model of this PC, "delete" proposes a change. The Design plugin is o
 stage's first project.
 
 `up --changes N` gives the stage's first chat a folder with 302 changed files, the first of them changed
-in N places (1,500 is near the most `git.diff.file` answers), to time the Changes tab.
+in N places (1,500 is near the most `git.diff.file` answers), to time the Changes tab. With `--files M` a commit
+made in the chat adds more, M in all, as a game's branch: one in five a texture or a font.
 
 `up --rows FILE.sql` runs SQL on the stage's main store before the chats are made, for what no op
 can make there (a rendered video for the Library); the engine holds that store alone, so nothing
