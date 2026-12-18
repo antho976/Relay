@@ -1,8 +1,9 @@
 //! Words measured and shaped with no window.
 //!
 //! The seven faces every render has (Geist, Geist Mono, Sora) are built into this crate; the
-//! machine's own fonts are read only when the design names a family that is none of those, since
-//! that costs time and memory. A family that is still not found is drawn in Geist and said in
+//! machine's own fonts are read only when the design names a family that is none of those, or
+//! has words in a script they do not hold (they are Latin alone), since that costs time and
+//! memory; and they are read once, the first time. A family that is still not found is drawn in Geist and said in
 //! [`Fonts::missing`]. Words are shaped by cosmic-text the way the v5 window's toolkit does on
 //! Linux, and measured by the same rules as `apps/relay-desktop/src/canvas.rs`: a line is
 //! `line_height` (1.3 by default) times the size, the default face is Geist 400 at 16 px.
@@ -16,6 +17,7 @@ use relay_client::design::{text, Scene};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
+use std::sync::OnceLock;
 
 /// The families every render has, whatever the machine holds.
 pub const FAMILIES: [&str; 3] = ["Geist", "Geist Mono", "Sora"];
@@ -55,6 +57,23 @@ pub struct Fonts {
     missing: Vec<String>,
 }
 
+/// Whether the built-in faces hold `c`: the Latin set they were cut to (the web's `latin`
+/// range). Anything else, Japanese, Cyrillic, a check mark, takes a face of the machine's.
+fn built_in(c: char) -> bool {
+    matches!(c as u32, 0..=0xFF | 0x131 | 0x152 | 0x153 | 0x2BB | 0x2BC | 0x2C6 | 0x2DA | 0x2DC | 0x304 | 0x308 | 0x329
+        | 0x2000..=0x206F | 0x20AC | 0x2122 | 0x2191 | 0x2193 | 0x2212 | 0x2215 | 0xFEFF | 0xFFFD)
+}
+
+/// The machine's own fonts, found once: their folders were walked again for every render.
+fn machine() -> &'static fontdb::Database {
+    static MACHINE: OnceLock<fontdb::Database> = OnceLock::new();
+    MACHINE.get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        db
+    })
+}
+
 /// The families `n` names, its runs' included.
 fn named(n: &Node) -> impl Iterator<Item = &str> {
     n.font.as_deref().into_iter().chain(n.runs.iter().flatten().filter_map(|r| r.font.as_deref()))
@@ -63,11 +82,7 @@ fn named(n: &Node) -> impl Iterator<Item = &str> {
 impl Fonts {
     /// The fonts a render of `scene` needs.
     pub fn new(scene: &Scene) -> Fonts {
-        let mut db = fontdb::Database::new();
-        for face in FACES {
-            db.load_font_data(face.to_vec());
-        }
-        let mut wanted: Vec<String> = Vec::new();
+        let (mut wanted, mut script): (Vec<String>, bool) = (Vec::new(), false);
         for stored in scene.to_nodes() {
             let Some(n) = scene.node(&stored.id) else { continue };
             for family in named(n) {
@@ -75,9 +90,11 @@ impl Fonts {
                     wanted.push(family.to_string());
                 }
             }
+            script = script || !n.text.as_deref().unwrap_or("").chars().all(built_in);
         }
-        if !wanted.is_empty() {
-            db.load_system_fonts();
+        let mut db = if wanted.is_empty() && !script { fontdb::Database::new() } else { machine().clone() };
+        for face in FACES {
+            db.load_font_data(face.to_vec());
         }
         let known: HashSet<String> = db.faces().flat_map(|face| face.families.iter().map(|(name, _)| name.to_lowercase())).collect();
         let missing = wanted.into_iter().filter(|w| !known.contains(&w.to_lowercase())).collect();
@@ -236,5 +253,18 @@ impl Measure for Fonts {
         };
         self.sizes.borrow_mut().insert(key, size);
         size
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::built_in;
+
+    #[test]
+    fn the_built_in_faces_are_latin_and_nothing_else_is_taken_for_them() {
+        assert!("Sign in — café, 12 € ‘ok’ …".chars().all(built_in));
+        for other in ["ログイン", "Вход", "✓ Done", "⌘K", "👋"] {
+            assert!(!other.chars().all(built_in), "{other} needs the machine's fonts");
+        }
     }
 }
