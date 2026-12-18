@@ -58,6 +58,12 @@ pub struct Panel {
     /// terminal to show.
     folder: bool,
     tab: Tab,
+    /// The tab the person chose, or the chat's agent asked for: what the next chat's panel opens
+    /// on. A tab this chat has nothing for is passed over for this chat alone.
+    chosen: Tab,
+    /// Whether `tab` is final for this chat. Changes and Design can have nothing for a chat, so
+    /// they are checked first, and until then nothing of the tab is drawn.
+    settled: bool,
     /// The Design plugin is on for the chat's project: `None` until the engine has said.
     draws: Option<bool>,
     design: Option<Entity<Design>>,
@@ -72,33 +78,60 @@ pub struct Panel {
 
 impl Panel {
     pub fn new(link: Arc<Link>, chat: ChatView, project: String, folder: bool, tab: Tab, cx: &mut Context<Self>) -> Self {
-        let apart = [cx.observe_global::<Apart>(|panel, cx| panel.show(panel.tab, cx)), cx.observe_global::<crate::design::Apart>(|_, cx| cx.notify())];
+        let apart = [cx.observe_global::<Apart>(|panel, cx| if panel.settled { panel.reveal(panel.tab, cx) }), cx.observe_global::<crate::design::Apart>(|_, cx| cx.notify())];
+        let chosen = tab;
         let tab = if folder || matches!(tab, Tab::Design | Tab::Agents | Tab::Monitor) { tab } else { Tab::Agents };
-        let mut panel = Panel { link, chat, project, folder, tab, draws: None, design: None, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
-        panel.show(tab, cx);
+        let settled = !matches!(tab, Tab::Changes | Tab::Design);
+        let mut panel = Panel { link, chat, project, folder, tab, chosen, settled, draws: None, design: None, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
+        if settled {
+            panel.reveal(tab, cx);
+        }
         panel.plugins(cx);
         panel
     }
 
     /// Asks whether the Design plugin is on for the chat's project: its tab is there when it is.
+    /// A panel whose tab is not settled yet also asks what the chat changed and drew, and settles
+    /// on the tab it opens on.
     fn plugins(&mut self, cx: &mut Context<Self>) {
-        let (link, project) = (self.link.clone(), self.chat.project_id);
+        let (link, chat, folder, settle) = (self.link.clone(), self.chat.clone(), self.folder, !self.settled);
         cx.spawn(async move |this, cx| {
-            let listed = cx.background_executor().spawn(async move { link.call("plugin.list", json!({})) }).await;
+            let got = cx.background_executor().spawn(async move {
+                let on = link.call("plugin.list", json!({})).ok().map(|listed| listed["plugins"].as_array().into_iter().flatten()
+                    .any(|plugin| plugin["id"] == "design" && plugin["enabled_in"].as_array().is_some_and(|projects| projects.iter().any(|id| id.as_i64() == Some(chat.project_id)))));
+                let changed = settle && folder && chat_changed(&link, &chat);
+                let drew = settle && on == Some(true) && chat_drew(&link, &chat);
+                (on, changed, drew)
+            }).await;
             this.update(cx, |panel, cx| {
-                let Ok(listed) = listed else { return };
-                let on = listed["plugins"].as_array().into_iter().flatten()
-                    .any(|plugin| plugin["id"] == "design" && plugin["enabled_in"].as_array().is_some_and(|projects| projects.iter().any(|id| id.as_i64() == Some(project))));
-                panel.draws = Some(on);
-                if !on {
-                    panel.design = None;
-                    if panel.tab == Tab::Design {
-                        panel.show(Tab::Agents, cx);
+                let (on, changed, drew) = got;
+                if let Some(on) = on {
+                    panel.draws = Some(on);
+                    if !on {
+                        panel.design = None;
                     }
+                }
+                if !panel.settled {
+                    panel.settled = true;
+                    let tab = panel.pick(changed, drew);
+                    panel.reveal(tab, cx);
+                } else if panel.draws == Some(false) && panel.tab == Tab::Design {
+                    panel.reveal(Tab::Agents, cx);
                 }
                 cx.notify();
             }).ok();
         }).detach();
+    }
+
+    /// The tab a chat's panel opens on: the one chosen when this chat has something for it, else
+    /// Changes or Design when it does, else Agents, which always has the chat's own agent to show.
+    fn pick(&self, changed: bool, drew: bool) -> Tab {
+        let holds = |tab: Tab| match tab {
+            Tab::Changes => self.folder && changed,
+            Tab::Design => self.draws == Some(true) && drew,
+            other => self.has(other),
+        };
+        [self.chosen, Tab::Changes, Tab::Design].into_iter().find(|tab| holds(*tab)).unwrap_or(Tab::Agents)
     }
 
     /// Whether `tab` is one this chat has.
@@ -110,8 +143,9 @@ impl Panel {
         }
     }
 
-    pub fn tab(&self) -> Tab {
-        self.tab
+    /// The tab the person chose: what the next chat's panel opens on.
+    pub fn chosen(&self) -> Tab {
+        self.chosen
     }
 
     /// Shows a design of the chat's project on the Design tab, at a layer of it when one is
@@ -150,7 +184,15 @@ impl Panel {
         }
     }
 
+    /// Shows `tab` as the person or the chat's agent asked for it: the next chat's panel opens on it.
     fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.chosen = tab;
+        self.settled = true;
+        self.reveal(tab, cx);
+    }
+
+    /// Makes `tab` the one shown, its body made when first shown.
+    fn reveal(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
         match tab {
             Tab::Design => {
@@ -196,6 +238,11 @@ impl Panel {
 
     /// The chat's agent is writing a drawing, or stopped: the Design tab draws what is written.
     pub fn drawing(&mut self, drawing: Option<crate::chat::Draw>, cx: &mut Context<Self>) {
+        // A drawing under way is what the Design tab has to show: the panel opens on it.
+        if drawing.is_some() && !self.settled && self.tab == Tab::Design {
+            self.settled = true;
+            self.reveal(Tab::Design, cx);
+        }
         if let Some(design) = &self.design {
             design.update(cx, |design, cx| design.drafting(drawing, cx));
         }
@@ -262,12 +309,29 @@ fn tab_key(id: usize, label: &'static str, glyph: &'static str, on: bool) -> Sta
         .child(SharedString::from(label))
 }
 
+/// Whether the chat has changes or commits of its own in its folder: what the Changes tab opens on.
+/// Asked as Changes asks (`git.work`, from the chat's start).
+fn chat_changed(link: &Link, chat: &ChatView) -> bool {
+    let mut ask = json!({"project_id": chat.project_id, "since": chat.started_at});
+    if !chat.worktree.is_empty() {
+        ask["worktree"] = json!(chat.worktree);
+    }
+    link.call("git.work", ask).is_ok_and(|work| ["files", "commits"].iter().any(|key| work[*key].as_array().is_some_and(|list| !list.is_empty())))
+}
+
+/// Whether the chat drew a design of its own: what the Design tab opens on.
+fn chat_drew(link: &Link, chat: &ChatView) -> bool {
+    link.call("design.list", json!({"project_id": chat.project_id})).is_ok_and(|list| {
+        list["designs"].as_array().is_some_and(|designs| designs.iter().any(|design| design["session"].as_str() == Some(chat.session.as_str())))
+    })
+}
+
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut strip = div().w_full().h(px(44.)).flex_none().flex().items_center().gap(px(2.)).px(px(8.));
         for (nth, (tab, label, glyph)) in TABS.iter().enumerate().filter(|(_, (tab, ..))| self.has(*tab)) {
             let tab = *tab;
-            strip = strip.child(tab_key(nth, label, glyph, self.tab == tab).on_click(cx.listener(move |panel, _, window, cx| {
+            strip = strip.child(tab_key(nth, label, glyph, self.settled && self.tab == tab).on_click(cx.listener(move |panel, _, window, cx| {
                 panel.show(tab, cx);
                 // Asked for by hand, a terminal takes the keyboard.
                 if let (Tab::Terminal, Some(terminal)) = (tab, &panel.terminal) {
@@ -285,6 +349,7 @@ impl Render for Panel {
             })));
         }
         let body = match self.tab {
+            _ if !self.settled => None,
             Tab::Design => match crate::design::Apart::window(&self.chat.session, cx) {
                 Some(window) => Some(apart("The design is in a window of its own. Closing that window, or Esc there, brings it back here.", window)),
                 None => self.design.clone().map(|design| design.into_any_element()),

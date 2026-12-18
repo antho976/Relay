@@ -606,7 +606,7 @@ impl Shell {
     /// Makes the panel for the chat in view when it is open, and drops it otherwise.
     fn beside(&mut self, cx: &mut Context<Self>) {
         if let Some(panel) = &self.panel {
-            self.tab = panel.read(cx).tab();
+            self.tab = panel.read(cx).chosen();
             self.beside = self.beside.map(|_| self.tab);
         }
         self.panel = match (&self.page, &self.link, self.beside) {
