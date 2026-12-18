@@ -92,7 +92,7 @@ impl Reader {
         }
         match record["type"].as_str() {
             Some("assistant") => self.blocks(None, record),
-            Some("system") if record["subtype"] == "compact_boundary" => vec![note("compacted", "")],
+            Some("system") if record["subtype"] == "compact_boundary" => vec![compacted(&record["compactMetadata"])],
             Some("user") => {
                 let content = &record["message"]["content"];
                 let mut events = outputs(None, content);
@@ -130,7 +130,7 @@ impl Reader {
             Some("task_progress") => helper("working"),
             // `task_updated` says the same a moment earlier, without the usage.
             Some("task_notification") => helper(line["status"].as_str().unwrap_or("completed")),
-            Some("compact_boundary") => note("compacted", ""),
+            Some("compact_boundary") => compacted(&line["compact_metadata"]),
             Some("api_retry") => {
                 let attempt = line["attempt"].as_u64().unwrap_or(0);
                 let why = line["error"].as_str().or(line["error"]["message"].as_str()).unwrap_or("the provider did not answer");
@@ -214,6 +214,12 @@ impl Reader {
 
 fn note(kind: &str, text: &str) -> Event {
     Event::Note { kind: kind.to_string(), text: text.to_string() }
+}
+
+/// Claude Code summed the conversation up for its agent. Asked for, the note's row words it;
+/// done because the context was full, it says so.
+fn compacted(meta: &Value) -> Event {
+    note("compacted", if meta["trigger"] == "auto" { "Its context was full: the chat so far was summarized for the agent." } else { "" })
 }
 
 /// The answers to calls in a `user` line's content.
@@ -369,6 +375,20 @@ mod tests {
             [Event::Text { parent: None, text: "Done.".into() }, Event::Call { parent: None, id: "t1".into(), name: "Bash".into(), summary: "ls".into(), input: json!({"command": "ls"}), plus: 0, minus: 0 }]);
         assert_eq!(said(user(json!([{"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "a"}, {"type": "image"}], "is_error": true}]), json!({}))),
             [Event::Output { parent: None, id: "t1".into(), error: true, text: "a\n[picture]".into() }]);
+    }
+
+    #[test]
+    fn a_compaction_says_when_the_context_was_full_and_a_command_cut_short_is_marked() {
+        let mut reader = Reader::default();
+        let compact = |trigger: &str| json!({"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": trigger, "pre_tokens": 160_000}});
+        assert_eq!(reader.read(&compact("auto")), [note("compacted", "Its context was full: the chat so far was summarized for the agent.")]);
+        assert_eq!(reader.read(&compact("manual")), [note("compacted", "")]);
+        assert_eq!(reader.logged(&json!({"type": "system", "subtype": "compact_boundary", "compactMetadata": {"trigger": "auto"}})), reader.read(&compact("auto")));
+        let ask = |command: String| json!({"type": "control_request", "request_id": "r1", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "t1", "input": {"command": command}}});
+        let [Event::Ask { input, .. }] = &reader.read(&ask(format!("echo {}\nrm -rf target", "x".repeat(5000))))[..] else { panic!() };
+        assert!(crate::cut_off(input) && input["command"].as_str().unwrap().chars().count() == MAX_INPUT + 1);
+        let [Event::Ask { input, .. }] = &reader.read(&ask("cargo clean\ncargo build".into()))[..] else { panic!() };
+        assert!(!crate::cut_off(input) && input["command"] == "cargo clean\ncargo build");
     }
 
     #[test]

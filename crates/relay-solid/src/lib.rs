@@ -58,14 +58,18 @@ fn unit(a: V3) -> V3 {
 
 /// The whole number at or under `n`, and at or over it, for what fits in 32 bits: the processors
 /// this is built for round by a call into the maths library, and a picture asks millions of times.
+/// Past 32 bits `ceil`, which rows are cut by, stops at their end. `floor`, which every sample of
+/// a texture or a shadow is looked up by, wraps there as a release build always did: a saturating
+/// one is five instructions more. A texture's places are kept far inside 32 bits when its file is
+/// read, and a shadow's map takes what wrapped as past its edge, which it is.
 fn floor(n: f32) -> i32 {
     let whole = n as i32;
-    whole - i32::from(whole as f32 > n)
+    whole.wrapping_sub(i32::from(whole as f32 > n))
 }
 
 fn ceil(n: f32) -> i32 {
     let whole = n as i32;
-    whole + i32::from((whole as f32) < n)
+    whole.saturating_add(i32::from((whole as f32) < n))
 }
 
 /// How many threads a picture is drawn with: half the machine's, eight at most, so a model that

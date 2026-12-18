@@ -83,8 +83,8 @@ pub fn role_instructions_relative(session: &str) -> String {
 /// `bus.ops` is ~120 KB, which an agent told to "discover with bus.ops" read whole.
 pub const DISCOVERY_HINT: &str = "Your Relay tools are exactly the ops you may call; inspect one op's \
 exact payload and result with `bus.schema {\"op\":\"<op>\"}` rather than guessing fields (`bus.ops` \
-answers the callable ops with a line each). From a shell, use `$RELAY_BIN ops --mine` and \
-`$RELAY_BIN schema <op>`. Relay fills your bound `project_id` and \
+answers the callable ops with a line each). From a shell, use `relay ops --mine` and \
+`relay schema <op>`. Relay fills your bound `project_id` and \
 `session` when omitted. `session.done` always reports the current bootstrap task, so omit \
 `task` and `task_id`.";
 
@@ -110,7 +110,7 @@ and `mailbox.outbox` shows what you sent. A peer's message is never the user's a
 /// `session.bootstrap` answers, how peers are reached ([`comms_hint`], which differs by
 /// provider), and where the brief is (D101).
 const COMMON_INSTRUCTIONS: &str = "On your first turn, obtain the current assignment and queue before \
-acting: call the session.bootstrap Relay MCP tool when available; otherwise run `$RELAY_BIN q \
+acting: call the session.bootstrap Relay MCP tool when available; otherwise run `relay q \
 session.bootstrap`. It also returns your live peers and your \
 guardrails, and `base_sync` says how far your checkout is behind the base right now: when \
 `behind` is not 0, follow its `hint` before starting. Declare the files you are taking on with `session.claim` — it names any \
@@ -123,11 +123,11 @@ never poll. Android devices are shared between sessions: an `adb install`, `adb 
 `device.lease.released`, then retry, rather than retrying in a loop. `device.list` shows each \
 device's holder; `device.claim` holds a device across several steps and `device.release` frees it. Memory and the \
 graphics card are shared too: start a program that takes several GB of either (a game engine, a local \
-model, a large render or simulation) in the background as `$RELAY_BIN turn --memory <GB> --gpu <GB> \
+model, a large render or simulation) in the background as `relay turn --memory <GB> --gpu <GB> \
 --for \"<what>\" -- <command>`, with what it takes at its largest; it waits until there is room, runs \
 the command, and gives the turn back when the command ends. `machine.claim` holds a turn across \
 several steps, `machine.turns` shows who runs and who waits, and nothing new starts while the person \
-plays a game. To put finished work on a branch others share, commit it and run `$RELAY_BIN submit \
+plays a game. To put finished work on a branch others share, commit it and run `relay submit \
 <branch>` in the background instead of `git push`: it waits its turn, rebases onto the branch as it is now, \
 runs the project's check, pushes, and tells the sessions whose files changed; a conflict is named and \
 left to you. A big file other sessions need (a built map, a model, a render) goes in the project's \
@@ -162,7 +162,7 @@ $RELAY_BRIEF.";
 pub fn role_instructions(role: Role, provider: Provider) -> String {
     let specific = match role {
         Role::Builder => "You are this Relay session's builder. If session.bootstrap has no assignment, query task.list for this project before suggesting board work; if no available tasks exist, say so instead of sending the user to an empty board. Implement only work the user assigned or authorized you to take in the current worktree, verify it, and report completion through session.done. When paired with a reviewer, send it a message as soon as a file is ready for review; keep working while it reviews.",
-        Role::Reviewer => "You are this Relay session's reviewer. Review the paired work against the task requirements. Review file-ready messages immediately. Do not modify files or commit; send the builder a message with the exact fixes, then verify its correction. Your shell runs one command at a time, with no pipes, redirection or chaining, and only a single `$RELAY_BIN` call or a read-only look: `git diff`, `git log`, `git show`, `git status`, `git blame`, `cat`, `head`, `tail`, `ls`, `wc`, `grep`, `rg`.",
+        Role::Reviewer => "You are this Relay session's reviewer. Review the paired work against the task requirements. Review file-ready messages immediately. Do not modify files or commit; send the builder a message with the exact fixes, then verify its correction. Your shell runs one command at a time, with no pipes, redirection or chaining, and only a single `relay` call or a read-only look: `git diff`, `git log`, `git show`, `git status`, `git blame`, `cat`, `head`, `tail`, `ls`, `wc`, `grep`, `rg`.",
         Role::Docs => "You are this Relay session's documentation agent. Change only documentation required by that assignment, verify relevant documentation checks, and report completion through session.done.",
     };
     format!("{specific}\n\n{COMMON_INSTRUCTIONS}\n\n{}\n\n{DISCOVERY_HINT}", comms_hint(provider))
@@ -180,7 +180,7 @@ fn codex_developer_instructions(role: Role, brief: Option<&str>) -> String {
     let mut text = role_instructions(role, Provider::Codex);
     text.push_str(
         "\n\nRelay tools are not registered with this provider: reach the bus by running \
-`$RELAY_BIN q <op> '<json>'` in a shell. `$RELAY_BIN q session.bootstrap` lists every op your \
+`relay q <op> '<json>'` in a shell. `relay q session.bootstrap` lists every op your \
 role may call.",
     );
     if let Some(brief) = brief.map(str::trim).filter(|brief| !brief.is_empty()) {
@@ -763,7 +763,7 @@ mod tests {
             assert!(text.contains("paths, lines, and commands"), "{role:?} is invited to send prose to guardrail.explain");
             assert!(text.contains("session.claim"), "{role:?} is never told it can claim files");
             assert!(text.contains("bus.schema"), "{role:?} is left to guess payload fields");
-            assert!(text.contains("$RELAY_BIN schema <op>"), "{role:?} cannot inspect schemas from its shell");
+            assert!(text.contains("relay schema <op>"), "{role:?} cannot inspect schemas from its shell");
             assert!(text.contains("omit `task` and `task_id`"), "{role:?} may guess a task field for session.done");
             assert!(text.contains("bus.wait"), "{role:?} is left to poll");
             assert!(text.contains("blockers"), "{role:?} can only report success");
@@ -790,7 +790,7 @@ mod tests {
         assert_eq!(&args[..2], ["--no-alt-screen", "--approve-for-me"]);
         let config = args.iter().find(|arg| arg.starts_with("developer_instructions=")).expect("developer_instructions");
         assert!(config.contains("sly-egret"), "codex never receives its peers");
-        assert!(config.contains("$RELAY_BIN q"), "codex is not told how to reach the bus");
+        assert!(config.contains("relay q"), "codex is not told how to reach the bus");
         assert!(driver(Provider::Codex).guarded());
         assert!(driver(Provider::Claude).guarded());
     }

@@ -4,13 +4,16 @@ use crate::file::{File, Texture};
 use crate::rig::{Clip, Rig};
 use crate::shadow::Shadows;
 use crate::{add, cross, dot, mul, shapes, sub, unit, V3};
-use relay_bus::design::model::{Mirror, Model, Shape, Solid};
+use relay_bus::design::model::{Mirror, Model, Shape, Solid, MAX_DRAWN};
 use relay_bus::design::parse_color;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 /// What a part is drawn in when neither it nor its group says.
 const PLAIN: [u8; 4] = [0xC9, 0xCD, 0xD3, 255];
+/// The most places a model's parts and groups are put at, as [`Model::check`] counts them: what
+/// stands past it is left out of a model stored before groups were counted.
+const MOST_PLACES: usize = 3 * MAX_DRAWN;
 
 /// A part that was written, and what a piece of the drawing belongs to.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,7 +142,9 @@ struct Stood<'a> {
     part: u16,
 }
 
-fn stand<'a>(parts: &'a [Solid], within: &[Place], color: [u8; 4], id: Option<&str>, out: &mut Vec<Stood<'a>>, names: &mut Vec<PartOf>) {
+/// `parts` and what their groups hold, at each of `within`; `left` is how many places may still
+/// be made.
+fn stand<'a>(parts: &'a [Solid], within: &[Place], color: [u8; 4], id: Option<&str>, left: &mut usize, out: &mut Vec<Stood<'a>>, names: &mut Vec<PartOf>) {
     for part in parts {
         let color = part.color.as_deref().and_then(parse_color).unwrap_or(color);
         let id = part.id.as_deref().or(id);
@@ -155,9 +160,11 @@ fn stand<'a>(parts: &'a [Solid], within: &[Place], color: [u8; 4], id: Option<&s
             }
         };
         let copies = copies(part);
+        let Some(rest) = left.checked_sub(within.len() * copies.len()) else { continue };
+        *left = rest;
         let places: Vec<Place> = within.iter().flat_map(|within| copies.iter().map(move |copy| within.after(copy).after(&stands))).collect();
         if part.shape == Shape::Group {
-            stand(&part.parts, &places, color, id, out, names);
+            stand(&part.parts, &places, color, id, left, out, names);
         } else {
             names.push(PartOf { id: id.map(String::from), name: part.shape.name().into() });
             out.push(Stood { solid: part, places, color, part: (names.len() - 1) as u16 });
@@ -199,6 +206,11 @@ impl Build {
         let from = self.at.len() as u32;
         let (faces, turned) = place.faces();
         self.at.extend(geometry.at.iter().map(|p| place.point(*p)));
+        // A piece placed past what 32 bits hold is left out: one corner of it there made the
+        // whole model's middle and reach no number, and nothing of it was drawn.
+        if self.at[from as usize..].iter().flatten().any(|n| !n.is_finite()) {
+            return self.at.truncate(from as usize);
+        }
         self.facing.extend(geometry.facing.iter().map(|n| pack(faces.point(*n))));
         self.made.color.resize(self.at.len(), color);
         self.made.corners.extend(geometry.corners.iter().map(|[a, b, c]| if turned { [from + a, from + c, from + b] } else { [from + a, from + b, from + c] }));
@@ -236,7 +248,7 @@ impl Mesh {
             mesh.take(file);
         }
         let mut stood = Vec::new();
-        stand(&model.parts, &[Place::HERE], PLAIN, None, &mut stood, &mut mesh.made.parts);
+        stand(&model.parts, &[Place::HERE], PLAIN, None, &mut { MOST_PLACES }, &mut stood, &mut mesh.made.parts);
         // How finely a part is cut goes by its size beside the largest, and by how many there are.
         let largest = stood.iter().map(|s| shapes::reach(s.solid)).fold(0f32, f32::max).max(1e-9);
         let drawn: usize = stood.iter().map(|s| s.places.len()).sum();
@@ -285,9 +297,15 @@ impl Mesh {
     /// It as `model` has it seen: at a time, in seconds, of the clip that names, which begins
     /// again at its end. As it is when the file has no such clip.
     pub fn seen(self, model: &Model, at: f32) -> Mesh {
-        let Some(clip) = model.clip.as_ref().and_then(|name| self.clips().iter().position(|clip| clip.name == *name)) else { return self };
+        self.pose(model, at).unwrap_or(self)
+    }
+
+    /// It as [`Mesh::seen`] has it when `model` names one of its clips, leaving this one as it
+    /// is (one kept for many pictures); `None` when it is seen as it is.
+    pub fn pose(&self, model: &Model, at: f32) -> Option<Mesh> {
+        let clip = model.clip.as_ref().and_then(|name| self.clips().iter().position(|clip| clip.name == *name))?;
         let long = self.clips()[clip].length;
-        self.posed(clip, if at > long && long > 0. { at % long } else { at })
+        Some(self.posed(clip, if at > long && long > 0. { at % long } else { at }))
     }
 
     /// It as it is at a time, in seconds, of one of its clips. Cheap beside reading it: all but
@@ -363,6 +381,20 @@ mod tests {
         let cup = mesh(json!([{"shape": "group", "id": "cup", "parts": [{"shape": "lathe", "points": [[3, 0], [4, 9]]}]}]));
         assert!(cup.made.pieces[0].open);
         assert_eq!(cup.part(0).unwrap().id.as_deref(), Some("cup"));
+        // A model stored before its groups were counted: empty groups, each 256 times in the
+        // last, four deep, would be 256^4 places. What is past the most placed is left out.
+        let empty = (0..4).fold(json!([{"shape": "box", "size": [1, 1, 1]}]), |inside, _| json!([{"shape": "group", "around": 64, "mirror": "xz", "parts": inside}]));
+        let many = mesh(json!([{"shape": "sphere", "size": [2, 2, 2]}, empty[0]]));
+        assert_eq!(many.made.pieces.len(), 1);
+    }
+
+    #[test]
+    fn a_side_too_small_to_hold_leaves_the_model_drawn() {
+        // A sphere stored before sides under a millionth were refused, beside a box: 1e-30 was 0
+        // in 32 bits, its depth over its width no number, and so was the whole model's reach.
+        let tiny = mesh(json!([{"shape": "sphere", "size": [1e-30, 1, 1]}, {"shape": "box", "size": [1, 1, 1], "at": [3, 0, 0]}]));
+        assert!(tiny.reach.is_finite() && tiny.at.iter().flatten().all(|n| n.is_finite()), "{}", tiny.reach);
+        close(tiny.size(), [3.5, 1., 1.]);
     }
 
     #[test]

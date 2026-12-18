@@ -175,6 +175,8 @@ pub struct Pane {
     earlier: bool,
     /// The page before what is shown is being read. Events are shown meanwhile.
     before: bool,
+    /// Reading the page before what is shown failed: it is not asked for again until the chat is.
+    unread: bool,
     /// Events that came while the chat was being read.
     early: Vec<Heard>,
     error: Option<String>,
@@ -187,6 +189,11 @@ pub struct Pane {
     switched_from: Option<Option<(String, String)>>,
     /// Commands opened to read what they printed, by their step.
     read: HashSet<i64>,
+    /// Asks whose long detail the person opened whole, by their row.
+    unfolded: HashSet<i64>,
+    /// Enter was pressed while a picture pasted or dropped was still being read: the message
+    /// goes once it is, with it.
+    sending: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -377,11 +384,20 @@ impl EventEmitter<Pressed> for Pane {}
 impl Pane {
     pub fn new(link: Arc<Link>, view: ChatView, local: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 10).submit_on_enter(true));
-        let subs = vec![cx.subscribe_in(&input, window, |pane: &mut Pane, _, event: &InputEvent, window, cx| {
-            if let InputEvent::PressEnter { shift: false, .. } = event {
-                pane.send(window, cx);
-            }
-        })];
+        let held = cx.new(|_| crate::attach::Held::default());
+        let subs = vec![
+            cx.subscribe_in(&input, window, |pane: &mut Pane, _, event: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { shift: false, .. } = event {
+                    pane.send(window, cx);
+                }
+            }),
+            // A picture read while Enter waited for it: the message goes now.
+            cx.subscribe_in(&held, window, |pane: &mut Pane, held, _: &crate::attach::Taken, window, cx| {
+                if pane.sending && !held.read(cx).taking() {
+                    pane.send(window, cx);
+                }
+            }),
+        ];
         let list = ListState::new(1, ListAlignment::Top, px(400.));
         list.set_follow_mode(FollowMode::Tail);
         link.watch(&view.session);
@@ -389,8 +405,8 @@ impl Pane {
         let said = cx.new(|cx| Said { pane: this.downgrade(), _heard: cx.observe(&this, |_, _, cx| cx.notify()) });
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
-            said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held: cx.new(|_| crate::attach::Held::default()), small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false,
-            early: Vec::new(), error: None, ticker: None, picking: false, switched_from: None, read: HashSet::new(), _subs: subs,
+            said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
+            early: Vec::new(), error: None, ticker: None, picking: false, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
         };
         pane.load(None, cx);
         pane
@@ -422,6 +438,7 @@ impl Pane {
         let page = match got {
             Ok(page) => page,
             Err(refused) => {
+                self.unread |= before.is_some();
                 (self.error, self.loading, self.before) = (Some(refused.words()), false, false);
                 return cx.notify();
             }
@@ -497,7 +514,7 @@ impl Pane {
     pub fn reload(&mut self, link: Arc<Link>, cx: &mut Context<Self>) {
         link.watch(&self.view.session);
         self.link = link;
-        self.loading = true;
+        (self.loading, self.unread) = (true, false);
         self.load(None, cx);
     }
 
@@ -557,18 +574,24 @@ impl Pane {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A picture pasted just before Enter is still being read: it goes with the words, once read.
+        self.sending = self.held.read(cx).taking();
+        if self.sending {
+            return;
+        }
         let text = self.input.read(cx).value().trim().to_string();
         if text.is_empty() && self.held.read(cx).is_empty() {
             return;
         }
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
         let pictures = self.held.update(cx, |held, cx| held.send(window, cx));
-        if pictures.is_empty() {
-            return self.call("chat.write", json!({"session": self.view.session, "text": text}), cx);
+        let mut ask = json!({"session": self.view.session, "text": text});
+        if !pictures.is_empty() {
+            ask["pictures"] = json!(pictures.iter().map(|one| one.path.clone()).collect::<Vec<_>>());
         }
         // The engine copies them into the chat's folder: a paste's own file goes once it has.
-        let (link, ask) = (self.link.clone(), json!({"session": self.view.session, "text": text, "pictures": pictures.iter().map(|one| one.path.clone()).collect::<Vec<_>>()}));
-        cx.spawn(async move |this, cx| {
+        let link = self.link.clone();
+        cx.spawn_in(window, async move |this, cx| {
             let (got, pictures) = cx.background_executor().spawn(async move {
                 let got = link.call("chat.write", ask);
                 if got.is_ok() {
@@ -576,18 +599,31 @@ impl Pane {
                 }
                 (got, pictures)
             }).await;
-            this.update(cx, |pane, cx| {
-                pane.error = got.err().map(|refused| {
-                    pane.held.update(cx, |held, cx| held.back(pictures, cx));
-                    refused.words()
-                });
+            this.update_in(cx, |pane, window, cx| {
+                // Refused, what was written is not lost: it is back in the field, unless the
+                // person has started another message there since.
+                if let Err(refused) = got {
+                    if !pictures.is_empty() {
+                        pane.held.update(cx, |held, cx| held.back(pictures, cx));
+                    }
+                    if !text.is_empty() && pane.input.read(cx).value().trim().is_empty() {
+                        pane.input.update(cx, |input, cx| input.set_value(text, window, cx));
+                    }
+                    pane.error = Some(refused.words());
+                } else {
+                    pane.error = None;
+                }
                 cx.notify();
             }).ok();
         }).detach();
     }
 
-    /// The chat leaves the window: the pictures made small for it are given back.
+    /// The chat leaves the window: the pictures made small for it are given back, and its
+    /// agent's words are no longer read off the socket for it.
     pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.link.watch("");
+        // An Enter that waited for a picture to be read is not sent once the person moved on.
+        self.sending = false;
         for (_, small) in self.small.drain() {
             if let Some(small) = small {
                 let _ = window.drop_image(small);
@@ -621,12 +657,14 @@ impl Pane {
             }
             let file = std::path::PathBuf::from(path);
             let plate = div().id(("picture", (seq as u64) << 4 | at as u64)).h(px(150.)).flex_none().rounded(px(10.)).bg(rgb(CONTROL)).border_1().border_color(edge()).overflow_hidden().cursor_pointer()
-                .on_click(cx.listener(move |_, _, _, cx| {
+                .on_click(cx.listener(move |_, _, _, _| {
+                    // Some openers wait for the viewer they started to close: on a thread of its
+                    // own, not one of the executor's.
                     let file = file.clone();
-                    cx.background_executor().spawn(async move {
+                    let _ = std::thread::Builder::new().name("opened".into()).spawn(move || {
                         use std::process::{Command, Stdio};
                         let _ = Command::new("xdg-open").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-                    }).detach();
+                    });
                 }));
             strip = strip.child(match self.small.get(path).cloned().flatten() {
                 // As wide as its shape asks at this height; a very wide one is cut at its sides.
@@ -773,9 +811,9 @@ impl Pane {
     }
 
     /// What was said with more than words in it: its words, and each chart or card where it stood.
-    fn said_with_more(&mut self, seq: i64, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn said_with_more(&mut self, seq: i64, text: &str, partial: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut said = div().w_full().flex().flex_col().gap(px(8.)).text_color(rgb(INK));
-        for (at, piece) in relay_chat::chart::pieces(text).into_iter().enumerate() {
+        for (at, piece) in relay_chat::chart::pieces(text, partial).into_iter().enumerate() {
             said = match piece {
                 relay_chat::chart::Piece::Text(words) => said.child(self.linked(TextView::markdown(gpui::ElementId::Name(format!("said-{seq}-{at}").into()), SharedString::from(words)), cx)),
                 relay_chat::chart::Piece::Cards(cards) => said.child(self.cards(seq, at, cards, window, cx)),
@@ -814,7 +852,7 @@ impl Pane {
                 // Relay's own words to the agent: mail it handed over, a wake.
                 relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(gpui_base::SelectableText::new(("relayed", *seq as u64), relay_chat::relayed(text))).into_any_element(),
             },
-            Some(Row::Text { seq, text, .. }) if relay_chat::chart::drawn(text) => self.said_with_more(*seq, text, window, cx).into_any_element(),
+            Some(Row::Text { seq, text, partial }) if relay_chat::chart::drawn(text) => self.said_with_more(*seq, text, *partial, window, cx).into_any_element(),
             Some(Row::Text { seq, text, .. }) if self.screen.working && ix == self.rows.len() || self.writing.as_ref().is_some_and(|(written, _)| written == seq) => {
                 if self.writing.as_ref().is_none_or(|(written, _)| written != seq) {
                     self.writing = Some((*seq, cx.new(|cx| TextViewState::markdown(text, cx))));
@@ -827,8 +865,8 @@ impl Pane {
             Some(Row::Text { seq, text, .. }) => div().w_full().text_color(rgb(INK))
                 .child(self.linked(TextView::markdown(("said", *seq as u64), SharedString::from(text.clone())), cx)).into_any_element(),
             Some(Row::Work(work)) => self.work(work, cx).into_any_element(),
-            Some(Row::Ask { seq, id, source, title, detail, reason, answer }) => match answer {
-                None => self.ask(*seq, id, title, detail, reason.as_deref(), cx).into_any_element(),
+            Some(ask @ Row::Ask { seq, id, source, title, detail, answer, .. }) => match answer {
+                None => self.ask(ask, cx).into_any_element(),
                 // What a model on this PC proposed, and what the person said to it.
                 Some((allowed, why)) if source == "proposal" => {
                     // An approved change can be put back, once: Relay says when it was.
@@ -847,11 +885,11 @@ impl Pane {
                 // An ask the turn ended on was never the person's no.
                 Some((allowed, why)) => div().w_full().flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK3))
                     .child(icon(if *allowed { "check" } else { "x" }, 14, INK3))
-                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("{}: {title} {detail}", match (*allowed, why.as_deref()) {
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("{}: {title} {}", match (*allowed, why.as_deref()) {
                         (true, _) => "Allowed",
                         (false, Some(why)) if why.starts_with("The turn ended") => "Not answered",
                         (false, _) => "Denied",
-                    }).trim_end().to_string())))
+                    }, detail.lines().next().unwrap_or_default()).trim_end().to_string())))
                     .into_any_element(),
             },
             // What a model on this PC took to answer: a caption under its words.
@@ -871,8 +909,10 @@ impl Pane {
             return head.text_size(px(13.)).text_color(rgb(INK3)).child("Reading the chat");
         }
         // The top of what is held is in view and Relay holds more: the page before it is read.
+        // Not again after it failed, which redrew this head and asked at every frame: the next
+        // reading of the chat (the engine back, a lag) asks again.
         if self.earlier {
-            if let Some(first) = self.first().filter(|_| !self.before) {
+            if let Some(first) = self.first().filter(|_| !self.before && !self.unread) {
                 self.load(Some(first), cx);
             }
             return head.text_size(px(13.)).text_color(rgb(INK3)).child("Reading earlier messages");
@@ -920,7 +960,10 @@ impl Pane {
         column.child(div().w_full().pt(px(6.)).flex().flex_col().gap(px(2.)).children(steps))
     }
 
-    fn ask(&mut self, seq: i64, id: &str, title: &str, detail: &str, reason: Option<&str>, cx: &mut Context<Self>) -> Div {
+    /// The card of an ask still waiting: what is asked, what a yes allows, and the keys.
+    fn ask(&mut self, ask: &Row, cx: &mut Context<Self>) -> Div {
+        let Row::Ask { seq, id, title, detail, cut, reason, .. } = ask else { return div() };
+        let (seq, cut, reason) = (*seq, *cut, reason.as_deref());
         let (yes, always, no) = (id.to_string(), id.to_string(), id.to_string());
         let guardrail = id.starts_with("guardrail-");
         // A change to the person's data that a model on this PC may not make alone.
@@ -929,8 +972,35 @@ impl Pane {
             .child(div().flex().items_center().gap(px(8.)).child(icon(if proposal { "edit" } else { "shield" }, 16, accent()))
                 .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(title.to_string()))));
         if !detail.is_empty() {
+            // What a yes allows, every line of it: a long one folded until asked for whole.
+            let folded = relay_chat::folded(detail);
+            let unfolded = self.unfolded.contains(&seq);
+            let shown = folded.filter(|_| !unfolded).unwrap_or(detail);
             card = card.child(div().w_full().px(px(10.)).py(px(7.)).rounded(px(8.)).bg(rgb(CONTROL)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2))
-                .child(gpui_base::SelectableText::new(("detail", seq as u64), detail.to_string())));
+                .child(gpui_base::SelectableText::new(("detail", seq as u64), shown.to_string())));
+            if folded.is_some() {
+                let lines = detail.lines().count();
+                let more = match (unfolded, lines) {
+                    (true, _) => "Show less".to_string(),
+                    (false, 0..=1) => "Show all of it".to_string(),
+                    (false, lines) => format!("Show all {lines} lines"),
+                };
+                card = card.child(div().flex().child(key(("whole", seq as u64), more).mx(px(-9.)).on_click(cx.listener(move |pane, _, _, cx| {
+                    if !pane.unfolded.remove(&seq) {
+                        pane.unfolded.insert(seq);
+                    }
+                    // Its height changed: the list measures it again.
+                    if let Some(at) = pane.rows.iter().position(|row| row.seq() == seq) {
+                        pane.list.remeasure_items(at + 1..at + 2);
+                    }
+                    cx.notify();
+                }))));
+            }
+            if cut {
+                card = card.child(div().flex().items_center().gap(px(6.)).text_size(px(12.5)).text_color(rgb(HELD))
+                    .child(icon("alert", 13, HELD))
+                    .child("Only its start is shown: it is longer than Relay keeps, and a yes allows all of it."));
+            }
         }
         if let Some(reason) = reason.filter(|r| !r.trim().is_empty()) {
             card = card.child(div().text_size(px(13.)).text_color(rgb(INK2)).child(SharedString::from(reason.to_string())));
@@ -982,6 +1052,13 @@ impl Pane {
                 // A file that is no picture is named in the words: the agent reads it there.
                 .on_drop(cx.listener(|pane, dropped: &ExternalPaths, window, cx| {
                     let others = pane.held.update(cx, |held, cx| held.dropped(dropped, cx));
+                    // A name that is no text cannot be written in the words without naming another file.
+                    let (others, unnamed): (Vec<_>, Vec<_>) = others.into_iter().partition(|path| path.to_str().is_some());
+                    if !unnamed.is_empty() {
+                        let (were, its, them) = if unnamed.len() == 1 { ("A file was", "its", "it") } else { ("Files were", "their", "them") };
+                        pane.error = Some(format!("{were} not taken: {its} name is not text. Rename {them} and drop {them} again."));
+                        cx.notify();
+                    }
                     if !others.is_empty() {
                         let named = others.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>().join("\n");
                         pane.input.update(cx, |input, cx| {

@@ -2,7 +2,15 @@
 //! is done while the window is not in front. While a game is open nothing is said; what was held
 //! is said once when the game closes. Pressing a notification brings the window forward on the
 //! chat it was about.
+//!
+//! A chat's newest notification stands for it, and none stands once the person is at the window:
+//! a desktop that keeps every notification until it is dismissed (GNOME's tray) would otherwise
+//! hold one, and its wait, for each turn that ended while the person was away.
 use relay_bus::ops::chat::ChatView;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Mutex, MutexGuard};
+use std::task::{Context, Poll};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -62,11 +70,13 @@ impl Tell {
         Tell { front: true, playing: false, held: Vec::new(), needs: true, done: true, while_playing: false }
     }
 
-    /// The window came to the front or left it. What was held is before the person's eyes now.
+    /// The window came to the front or left it. What was held, and what was said, is before the
+    /// person's eyes now: the notifications still standing are taken back.
     pub fn front(&mut self, front: bool) {
         self.front = front;
         if front {
             self.held.clear();
+            standing().withdraw();
         }
     }
 
@@ -123,17 +133,108 @@ impl Tell {
     }
 }
 
-/// Hands a notification to the desktop and waits until it is pressed or gone: whether it was
-/// pressed. Blocks on the session bus for as long as the notification stands: on a thread of
-/// its own, never the window's.
-pub fn send(said: &Said) -> bool {
+/// The notifications standing on the desktop, each with the chat it is about and the way to
+/// take it back (dropping its sender ends its wait, which closes it).
+#[derive(Default)]
+struct Standing {
+    serial: u64,
+    shown: Vec<(u64, Option<String>, async_channel::Sender<()>)>,
+}
+
+impl Standing {
+    /// A notification about `chat` goes up: the one before it about the same chat is taken back.
+    fn stand(&mut self, chat: Option<String>) -> (u64, async_channel::Receiver<()>) {
+        if chat.is_some() {
+            self.shown.retain(|(_, about, _)| *about != chat);
+        }
+        self.serial += 1;
+        let (back, taken) = async_channel::bounded(1);
+        self.shown.push((self.serial, chat, back));
+        (self.serial, taken)
+    }
+
+    /// It was pressed, closed or taken back.
+    fn gone(&mut self, serial: u64) {
+        self.shown.retain(|(at, ..)| *at != serial);
+    }
+
+    /// Every notification standing is taken back.
+    fn withdraw(&mut self) {
+        self.shown.clear();
+    }
+}
+
+static STANDING: Mutex<Standing> = Mutex::new(Standing { serial: 0, shown: Vec::new() });
+
+fn standing() -> MutexGuard<'static, Standing> {
+    STANDING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Hands a notification to the desktop: whether it was pressed, once it is pressed, closed, or
+/// taken back (the window came to the front, or a newer one about its chat went up). It holds no
+/// thread while it waits: every notification's wait is on the bus library's one runtime, which a
+/// thread of its own runs while there is any, and polling this costs nothing in between. A
+/// desktop with nothing to show notifications has nothing to be told about either: `false`.
+pub fn show(said: Said) -> impl Future<Output = bool> + Send + 'static {
+    let (serial, taken) = standing().stand(said.chat.clone());
+    let stands = Stands(serial);
+    Caught(Box::pin(async move {
+        let _stands = stands;
+        shown(&said, taken).await
+    }))
+}
+
+/// A notification standing, until this goes: however its wait ends (an answer, a panic caught,
+/// the wait dropped), it is no longer.
+struct Stands(u64);
+
+impl Drop for Stands {
+    fn drop(&mut self) {
+        standing().gone(self.0);
+    }
+}
+
+async fn shown(said: &Said, taken: async_channel::Receiver<()>) -> bool {
+    let mut notification = notify_rust::Notification::new();
     // "default" is what a desktop calls when the notification itself is pressed.
-    let shown = notify_rust::Notification::new().appname("Relay").summary(&said.title).body(&said.body).action("default", "Open").show();
-    // A desktop with nothing to show notifications has nothing to be told about either.
-    let Ok(shown) = shown else { return false };
-    let mut pressed = false;
-    shown.wait_for_action(|action| pressed = action == "default");
-    pressed
+    notification.appname("Relay").summary(&said.title).body(&said.body).action("default", "Open");
+    let Ok(shown) = notification.show_async().await else { return false };
+    let answered = async {
+        let mut pressed = false;
+        shown.wait_for_action_async(|response| pressed = matches!(response, notify_rust::NotificationResponse::Default)).await;
+        Some(pressed)
+    };
+    let taken = async {
+        let _ = taken.recv().await;
+        None
+    };
+    match first(answered, taken).await {
+        Some(pressed) => pressed,
+        None => {
+            shown.close_async().await;
+            false
+        }
+    }
+}
+
+/// The answer of whichever of two futures is ready first.
+async fn first<T>(a: impl Future<Output = T>, b: impl Future<Output = T>) -> T {
+    let (mut a, mut b) = (std::pin::pin!(a), std::pin::pin!(b));
+    std::future::poll_fn(move |cx| match a.as_mut().poll(cx) {
+        Poll::Ready(out) => Poll::Ready(out),
+        Poll::Pending => b.as_mut().poll(cx),
+    }).await
+}
+
+/// A notification whose bus panics is one nobody pressed: the bus library unwraps what a broken
+/// bus answers, and a panic in an executor's task takes the executor's thread with it.
+struct Caught(Pin<Box<dyn Future<Output = bool> + Send>>);
+
+impl Future for Caught {
+    type Output = bool;
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<bool> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.0.as_mut().poll(cx))).unwrap_or(Poll::Ready(false))
+    }
 }
 
 #[cfg(test)]
@@ -195,6 +296,35 @@ mod tests {
         tell.chat(Kind::Done, &chat("Fix the list", "idle", 0));
         tell.front(true);
         assert_eq!(tell.playing(false), None);
+    }
+
+    /// A chat's newest notification stands for it, and the person at the window takes all back.
+    #[test]
+    fn a_chats_newest_notification_stands_for_it_and_none_once_the_person_is_back() {
+        let mut standing = Standing::default();
+        let (first, first_taken) = standing.stand(Some("amber-hare".into()));
+        let (_, other) = standing.stand(Some("calm-otter".into()));
+        let (_, several) = standing.stand(None);
+        let (newer, newer_taken) = standing.stand(Some("amber-hare".into()));
+        assert!(first != newer && first_taken.is_closed() && !newer_taken.is_closed() && !other.is_closed() && !several.is_closed());
+        standing.gone(newer);
+        assert!(newer_taken.is_closed() && standing.shown.len() == 2);
+        standing.withdraw();
+        assert!(other.is_closed() && several.is_closed() && standing.shown.is_empty());
+    }
+
+    /// A wait that panics is caught, and its notification stands no more all the same.
+    #[test]
+    fn a_notification_whose_wait_panics_stands_no_more() {
+        let (serial, _taken) = standing().stand(None);
+        let (stands, broken) = (Stands(serial), || -> bool { panic!("a broken bus") });
+        let mut caught = Caught(Box::pin(async move {
+            let _stands = stands;
+            broken()
+        }));
+        let polled = Pin::new(&mut caught).poll(&mut Context::from_waker(std::task::Waker::noop()));
+        assert_eq!(polled, Poll::Ready(false));
+        assert!(!standing().shown.iter().any(|(at, ..)| *at == serial));
     }
 
     #[test]

@@ -289,9 +289,15 @@ fn unix_ms(at: SystemTime) -> i64 {
 /// The lease of the engine's own offer; a connection's starts at 1 ([`Renders::new_lease`]).
 const OWN_LEASE: u64 = 0;
 
+/// How long the engine's renderer keeps the fonts, pictures and models it read once it has
+/// nothing more to draw: an agent's next look at a design is usually seconds after its last.
+const OWN_KEEP: Duration = Duration::from_secs(30);
+
 /// From now on this engine draws a design itself when no desktop app offers to: a queue of its
 /// own takes the request line an app's connection would, and `relay_draw` answers it, one
-/// picture at a time on a blocking thread. It holds nothing between two renders. Called once,
+/// picture at a time on a blocking thread. What a render read is kept for the next until
+/// [`OWN_KEEP`] passes with none, then given back; at rest it holds nothing and waits on no
+/// timer. Called once,
 /// inside the runtime, by what starts a whole engine (`serve::start`); an engine built without
 /// it answers `design.render.no_renderer` as before.
 pub fn draw_here(engine: &Arc<Engine>) {
@@ -301,11 +307,33 @@ pub fn draw_here(engine: &Arc<Engine>) {
     tokio::spawn(async move {
         // The offer lives as long as this sender does.
         let _offer = tx;
-        while let Some(line) = rx.recv().await {
+        loop {
+            let line = match relay_draw::holds() {
+                true => match tokio::time::timeout(OWN_KEEP, rx.recv()).await {
+                    Ok(line) => line,
+                    Err(_) => {
+                        let _ = tokio::task::spawn_blocking(let_go).await;
+                        continue;
+                    }
+                },
+                false => rx.recv().await,
+            };
+            let Some(line) = line else { break };
             let Some(engine) = engine.upgrade() else { break };
             let _ = tokio::task::spawn_blocking(move || draw_own(&engine, &line)).await;
         }
     });
+}
+
+/// What the renderer kept given back, and the pages the allocator kept of it with it: a
+/// machine's fonts and a photo decoded are tens of megabytes.
+fn let_go() {
+    relay_draw::let_go();
+    #[cfg(target_env = "gnu")]
+    // SAFETY: malloc_trim only hands free pages back to the system; it touches no live allocation.
+    unsafe {
+        libc::malloc_trim(0);
+    }
 }
 
 /// One request line drawn and answered, as an app would: the design read afresh, the picture

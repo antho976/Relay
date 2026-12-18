@@ -3,10 +3,12 @@
 //! player; one that has none says so and opens nothing. A design's tile shows its first artboard
 //! as the engine draws it (`design.render`), one design at a time and again only when the
 //! design changed, and opens the Design tab beside the chat that drew it, else its project's
-//! newest chat.
+//! newest chat. A video's or a clip's frame is made small off the window's thread when its tile
+//! is first drawn, again when its file was written since, and given back when the page is left.
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use gpui::{AnyElement, Context, Div, EventEmitter, FontWeight, ObjectFit, RenderImage, SharedString, Window, div, img, prelude::*, px, rgb};
 use gpui_component::scroll::ScrollableElement as _;
@@ -45,8 +47,9 @@ struct Made {
     title: String,
     /// The project it was made in: a clip's is its VOD's.
     project: Option<i64>,
-    /// A frame of it.
+    /// A frame of it, and when its file was last written, as read with the list.
     poster: Option<PathBuf>,
+    poster_at: Option<SystemTime>,
     seconds: f64,
     /// When it last changed.
     at: String,
@@ -71,6 +74,11 @@ pub struct Library {
     /// Each design's picture and the revision it is of; none where the engine drew nothing.
     drawn: HashMap<i64, (i64, Option<Arc<RenderImage>>)>,
     picturing: bool,
+    /// Each video's and clip's frame made small, for its file as it was when made: none while
+    /// it is made, nor for a file that is gone. Not GPUI's own `img` of a path, which keeps
+    /// every one whole for as long as the program runs.
+    posters: HashMap<PathBuf, (Option<SystemTime>, Option<Arc<RenderImage>>)>,
+    posting: bool,
     /// Only this kind, and only this project.
     kind: Option<Kind>,
     project: Option<i64>,
@@ -99,7 +107,7 @@ fn video(video: &Value) -> Option<Made> {
     let render = &video["last_render"];
     let file = (render["state"] == "done").then(|| path(&render["path"])).flatten();
     Some(Made {
-        kind: Kind::Video, id: video["id"].as_i64()?, title: video["title"].as_str()?.to_string(), project: video["project_id"].as_i64(), poster: path(&video["poster"]),
+        kind: Kind::Video, id: video["id"].as_i64()?, title: video["title"].as_str()?.to_string(), project: video["project_id"].as_i64(), poster: path(&video["poster"]), poster_at: None,
         seconds: video["duration_frames"].as_f64().unwrap_or_default() / video["fps"].as_f64().filter(|fps| *fps > 0.).unwrap_or(30.),
         at: video["updated_at"].as_str()?.to_string(), stands: file.is_none().then_some("Not rendered"), file, layers: 0, rev: 0, session: None,
     })
@@ -109,7 +117,7 @@ fn video(video: &Value) -> Option<Made> {
 fn design(design: &Value) -> Option<Made> {
     let layers = design["nodes"].as_i64()? - design["pages"].as_i64()?;
     (layers > 0).then_some(Made {
-        kind: Kind::Design, id: design["id"].as_i64()?, title: design["title"].as_str()?.to_string(), project: design["project_id"].as_i64(), poster: None, seconds: 0.,
+        kind: Kind::Design, id: design["id"].as_i64()?, title: design["title"].as_str()?.to_string(), project: design["project_id"].as_i64(), poster: None, poster_at: None, seconds: 0.,
         at: design["updated_at"].as_str()?.to_string(), file: None, stands: None, layers, rev: design["rev"].as_i64()?, session: design["session"].as_str().map(str::to_string),
     })
 }
@@ -126,7 +134,7 @@ fn clip(clip: &Value, vods: &[(i64, i64)]) -> Option<Made> {
         _ => "Not posted",
     };
     Some(Made {
-        kind: Kind::Clip, id: clip["id"].as_i64()?, title: clip["title"].as_str()?.to_string(), poster: path(&clip["poster"]),
+        kind: Kind::Clip, id: clip["id"].as_i64()?, title: clip["title"].as_str()?.to_string(), poster: path(&clip["poster"]), poster_at: None,
         project: clip["vod_id"].as_i64().and_then(|vod| vods.iter().find(|(id, _)| *id == vod)).map(|(_, project)| *project),
         seconds: clip["length_s"].as_f64().unwrap_or_default(), at: clip["updated_at"].as_str()?.to_string(), file: Some(file), stands: Some(stands), layers: 0, rev: 0, session: None,
     })
@@ -134,7 +142,7 @@ fn clip(clip: &Value, vods: &[(i64, i64)]) -> Option<Made> {
 
 impl Library {
     pub fn new(link: Arc<Link>, projects: Vec<(i64, String)>, chats: Vec<(i64, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut library = Library { link, projects, made: Vec::new(), chats, draws: Vec::new(), drawn: HashMap::new(), picturing: false, kind: None, project: None, menu: false, error: None, read_once: false, reading: false, stale: false };
+        let mut library = Library { link, projects, made: Vec::new(), chats, draws: Vec::new(), drawn: HashMap::new(), picturing: false, posters: HashMap::new(), posting: false, kind: None, project: None, menu: false, error: None, read_once: false, reading: false, stale: false };
         library.read(window, cx);
         library
     }
@@ -168,6 +176,10 @@ impl Library {
                     made.extend(clips["clips"].as_array().into_iter().flatten().filter_map(|made| clip(made, &vods)));
                 }
                 made.sort_by(|a, b| b.at.cmp(&a.at));
+                // A frame written again in place (a video rendered again) is read again.
+                for made in &mut made {
+                    made.poster_at = made.poster.as_deref().and_then(|poster| std::fs::metadata(poster).ok()?.modified().ok());
+                }
                 Ok((made, draws))
             }).await;
             this.update_in(cx, |library, window, cx| {
@@ -180,6 +192,15 @@ impl Library {
                         for id in gone {
                             if let Some((_, Some(picture))) = library.drawn.remove(&id) {
                                 let _ = window.drop_image(picture);
+                            }
+                        }
+                        // A frame no tile shows, or of a file written since, is given back.
+                        let made = &library.made;
+                        let gone: Vec<PathBuf> = library.posters.iter().filter(|(path, (at, _))| !made.iter().any(|made| made.poster.as_ref() == Some(*path) && made.poster_at == *at))
+                            .map(|(path, _)| path.clone()).collect();
+                        for path in gone {
+                            if let Some((_, Some(poster))) = library.posters.remove(&path) {
+                                let _ = window.drop_image(poster);
                             }
                         }
                         library.picture(window, cx);
@@ -235,12 +256,48 @@ impl Library {
         }).detach();
     }
 
+    /// Makes small the frames of the tiles shown that have none, one at a time and off the
+    /// window's thread, at the size of a design's picture.
+    fn posters(&mut self, cx: &mut Context<Self>) {
+        if self.posting {
+            return;
+        }
+        let wanted: Vec<(PathBuf, Option<SystemTime>)> = self.shown().filter_map(|made| Some((made.poster.clone()?, made.poster_at))).filter(|(path, _)| !self.posters.contains_key(path)).collect();
+        if wanted.is_empty() {
+            return;
+        }
+        self.posting = true;
+        for (path, at) in &wanted {
+            self.posters.insert(path.clone(), (*at, None));
+        }
+        cx.spawn(async move |this, cx| {
+            for (path, at) in wanted {
+                let file = path.clone();
+                let poster = cx.background_executor().spawn(async move { crate::cards::painted(&file, false, (PICTURE_SIDE, (PICTURE_SIDE as f32 / PLATE) as u32)) }).await;
+                let here = this.update(cx, |library, cx| {
+                    // Only for the file it was asked for: one written since, or let go, is not this.
+                    if let Some((made_at, kept)) = library.posters.get_mut(&path) && *made_at == at && kept.is_none() {
+                        *kept = poster;
+                        cx.notify();
+                    }
+                });
+                if here.is_err() {
+                    return;
+                }
+            }
+            this.update(cx, |library, cx| {
+                library.posting = false;
+                // What came into view, or was written again, while these were made.
+                library.posters(cx);
+            }).ok();
+        }).detach();
+    }
+
     /// The page is left: the pictures' textures go with it, and their memory back to the system.
     pub fn leave(&mut self, window: &mut Window) {
-        for (_, (_, picture)) in self.drawn.drain() {
-            if let Some(picture) = picture {
-                let _ = window.drop_image(picture);
-            }
+        let posters = self.posters.drain().map(|(_, (_, poster))| poster);
+        for picture in self.drawn.drain().map(|(_, (_, picture))| picture).chain(posters).flatten() {
+            let _ = window.drop_image(picture);
         }
         crate::design::give_back();
     }
@@ -253,14 +310,18 @@ impl Library {
         made.session.clone().filter(of).or_else(|| self.chats.iter().find(|chat| chat.0 == project).map(|chat| chat.1.clone()))
     }
 
-    /// Opens a file in the machine's own player, off the window's thread.
+    /// Opens a file in the machine's own player, off the window's thread. `xdg-open` can last
+    /// as long as the player it started does, so it is waited for on a thread of its own: one of
+    /// the executor's held that long was one fewer for every request.
     fn open(&mut self, file: PathBuf, cx: &mut Context<Self>) {
         self.error = None;
+        let (done, opened) = async_channel::bounded(1);
+        let waits = std::thread::Builder::new().name("open".into()).spawn(move || {
+            use std::process::{Command, Stdio};
+            let _ = done.send_blocking(Command::new("xdg-open").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success()));
+        }).is_ok();
         cx.spawn(async move |this, cx| {
-            let opened = cx.background_executor().spawn(async move {
-                use std::process::{Command, Stdio};
-                Command::new("xdg-open").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success())
-            }).await;
+            let opened = waits && opened.recv().await == Ok(true);
             if !opened {
                 this.update(cx, |library, cx| {
                     library.error = Some("Nothing on this machine opened it.".into());
@@ -327,7 +388,7 @@ impl Library {
         let picture = self.drawn.get(&made.id).filter(|_| made.kind == Kind::Design).and_then(|drawn| drawn.1.clone());
         let bare = made.poster.is_none() && picture.is_none() && !plays;
         let plate = div().w_full().h(px(162.)).relative().flex().items_center().justify_center().overflow_hidden().rounded(px(10.)).bg(rgb(CARD)).border_1().border_color(edge())
-            .children(made.poster.clone().map(|poster| img(poster).size_full().object_fit(ObjectFit::Contain)))
+            .children(made.poster.as_ref().and_then(|poster| self.posters.get(poster)?.1.clone()).map(|poster| img(poster).size_full().object_fit(ObjectFit::Contain)))
             .children(picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Contain).rounded(px(9.))))
             // No frame of it was ever drawn: the plate says what it is.
             .children(bare.then(|| icon(if made.kind == Kind::Design { "pen-tool" } else { "film" }, 20, 0x4A4A4A)))
@@ -373,6 +434,7 @@ impl Render for Library {
         if self.stale {
             self.read(window, cx);
         }
+        self.posters(cx);
         let mut grid = div().w_full().flex().flex_wrap().gap(px(18.));
         let mut any = false;
         for (at, made) in self.shown().enumerate() {

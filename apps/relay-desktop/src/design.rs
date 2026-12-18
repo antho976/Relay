@@ -29,7 +29,7 @@ use crate::terminal::corner;
 use crate::solids::{Job, Playing, Solids, said};
 use crate::theme::*;
 use gpui::{
-    AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, Focusable, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     RenderImage, ScrollEvent, SharedString, Subscription, WeakEntity, Window, anchored, canvas, deferred, div, font, outline, prelude::*, px, relative, rgb, size,
 };
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
@@ -105,6 +105,23 @@ fn since(link: &Link, id: i64, page: &str, rev: i64, mut scene: Scene, drew: Opt
     Some(Opened::new(got, None, page.to_string(), scene, shows, had))
 }
 
+/// The page that holds `layer`, of the design's `pages`: a page itself, the parent of an
+/// artboard, else the page whose layers of its kind name it (`design.get` of some nodes answers
+/// them and what is inside them, never their page).
+fn page_of(link: &Link, id: i64, layer: &str, pages: &[(String, String)]) -> Option<String> {
+    let page = |id: &str| pages.iter().any(|(page, _)| page == id);
+    if page(layer) {
+        return Some(layer.to_string());
+    }
+    let got = link.call("design.get", json!({"design_id": id, "nodes": [layer]})).ok()?;
+    let node = got["nodes"].as_array()?.iter().find(|node| node["id"] == layer)?;
+    match node["parent"].as_str() {
+        Some(parent) if page(parent) => Some(parent.to_string()),
+        _ => pages.iter().map(|(page, _)| page).find(|page| link.call("design.find", json!({"design_id": id, "page": page, "kind": [node["kind"]]}))
+            .is_ok_and(|found| found["ids"].as_array().is_some_and(|ids| ids.iter().any(|found| found == layer)))).cloned(),
+    }
+}
+
 /// Where an artboard's name is written, on the page: over its top left corner, unless it is
 /// too narrow on screen to be read or the design has something of its own there (a heading).
 fn named(scene: &Scene, placed: &Placed, page: &str, board: &str, zoom: f64) -> Option<Rect> {
@@ -172,6 +189,8 @@ pub struct Design {
     picking: bool,
     error: Option<String>,
     reading: bool,
+    /// How many reads were asked for: only the last one's answer is shown.
+    reads: u64,
     /// The engine said a design changed since the last read.
     stale: bool,
     fonts: Option<Rc<Fonts>>,
@@ -349,7 +368,7 @@ impl Design {
             ]);
         });
         let mut design = Design {
-            link, chat: chat.clone(), list: Vec::new(), shown: None, picking: false, error: None, reading: false, stale: false, fonts: None,
+            link, chat: chat.clone(), list: Vec::new(), shown: None, picking: false, error: None, reading: false, reads: 0, stale: false, fonts: None,
             camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, draft: None, writes: false, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None, drawn_in: None,
             solids: Rc::default(), turning: None, hovered: None, part: None, clips: None, scrubs: None, slider: Rc::default(), waits: false,
         };
@@ -368,8 +387,11 @@ impl Design {
             if let Some(layer) = payload["touched"].as_array().and_then(|touched| touched.iter().find_map(Value::as_str)) {
                 self.drew = Some(layer.to_string());
             }
-            // Read when the tab is next drawn, one read at a time.
-            self.goes = Some(id).filter(|id| self.shown.as_ref().is_none_or(|shown| shown.id != *id));
+            // Read when the tab is next drawn, one read at a time; the design on the canvas is
+            // read again as it is, and a design asked for meanwhile is still gone to.
+            if self.shown.as_ref().is_none_or(|shown| shown.id != id) {
+                self.goes = Some(id);
+            }
         }
         cx.notify();
     }
@@ -391,6 +413,10 @@ impl Design {
     fn read(&mut self, open: Option<(i64, Option<String>)>, cx: &mut Context<Self>) {
         self.reading = true;
         self.stale = false;
+        self.reads += 1;
+        let nth = self.reads;
+        // A page asked for by name is the one read, whatever was drawn elsewhere.
+        let chosen = open.as_ref().is_some_and(|(_, page)| page.is_some());
         let (link, project, session) = (self.link.clone(), self.chat.project_id, self.chat.session.clone());
         let wanted = open.or(self.goes.take().map(|id| (id, None))).or_else(|| self.shown.as_ref().filter(|shown| shown.id != UNMADE).map(|shown| (shown.id, Some(shown.page.clone()))));
         let drew = self.drew.take();
@@ -413,12 +439,9 @@ impl Design {
                 let listed = link.call("design.get", json!({"design_id": id, "pages_only": true}))?;
                 let pages: Vec<(String, String)> = listed["nodes"].as_array().into_iter().flatten().enumerate()
                     .filter_map(|(at, page)| Some((page["id"].as_str()?.to_string(), page["name"].as_str().map_or_else(|| format!("Page {}", at + 1), str::to_string)))).collect();
-                // What the agent just drew says which page, unless a page was asked for.
-                let drawn_on = match (&drawn, &page) {
-                    (Some(layer), None) => link.call("design.get", json!({"design_id": id, "nodes": [layer]})).ok()
-                        .and_then(|got| got["nodes"].as_array().and_then(|nodes| nodes.iter().find(|node| node["kind"] == "page").and_then(|page| page["id"].as_str().map(str::to_string)))),
-                    _ => None,
-                };
+                // What the agent just drew, or the layer asked for, says which page, unless a page
+                // was: here only when it is not on the page held (that is read above).
+                let drawn_on = drawn.as_deref().filter(|_| !chosen && pages.len() > 1).and_then(|layer| page_of(&link, id, layer, &pages));
                 let Some(page) = drawn_on.or(page).filter(|page| pages.iter().any(|(id, _)| id == page)).or_else(|| pages.first().map(|(id, _)| id.clone())) else {
                     return Ok((rows, None));
                 };
@@ -430,13 +453,16 @@ impl Design {
                 Ok((rows, Some(Opened::new(got, Some(pages), page, Scene::new(nodes).with_styles(styles), shows, &had))))
             }).await;
             this.update(cx, |design, cx| {
+                // A read asked for since (a page's key, a design of the list) has the last word.
+                if design.reads != nth {
+                    drop(read);
+                    return cx.background_executor().spawn(async { give_back() }).detach();
+                }
                 design.reading = false;
                 // The page as the engine has it takes the drawing's place; one still being
                 // written is drawn on it again when more of it arrives.
                 design.draft = None;
                 (design.turning, design.hovered) = (None, None);
-                // What the read before this one held is let go when this one has replaced it.
-                cx.background_executor().spawn(async { give_back() }).detach();
                 match read {
                     Err(refused) => design.error = Some(crate::link::Refused::words(&refused)),
                     Ok((rows, opened)) => {
@@ -445,7 +471,14 @@ impl Design {
                         match opened {
                             Some(Opened { got, whole, page, scene, pictures: read, assets }) => {
                                 let id = got.design.id;
-                                let before = design.shown.take().filter(|shown| shown.id == id && shown.page == page);
+                                // The pictures on screen were not read again (`had`): those this
+                                // page shows too are its own, whichever page or design they were on.
+                                let old = design.shown.take();
+                                let mut pictures: HashMap<String, Picture> = old.iter().flat_map(|shown| shown.pictures.iter()).filter_map(|(src, picture)| match picture {
+                                    Picture::Ready(image, size) => Some((src.clone(), Picture::Ready(image.clone(), *size))),
+                                    Picture::Missing => None,
+                                }).collect();
+                                let before = old.filter(|shown| shown.id == id && shown.page == page);
                                 {
                                     let mut solids = design.solids.borrow_mut();
                                     solids.assets = assets;
@@ -463,14 +496,6 @@ impl Design {
                                     (None, None) => Some(Fit::First),
                                     (Some(_), None) => asked,
                                 });
-                                let mut pictures: HashMap<String, Picture> = before.as_ref().and_then(|shown| Rc::try_unwrap(shown.pictures.clone()).ok()).unwrap_or_default();
-                                if let Some(shown) = &before {
-                                    for (src, picture) in shown.pictures.iter() {
-                                        if let Picture::Ready(image, size) = picture {
-                                            pictures.entry(src.clone()).or_insert_with(|| Picture::Ready(image.clone(), *size));
-                                        }
-                                    }
-                                }
                                 pictures.extend(read.into_iter().map(|(src, read)| (src, read.map_or(Picture::Missing, |(image, size)| Picture::Ready(image, size)))));
                                 if !pictures.is_empty() {
                                     let used: HashSet<&str> = scene.iter().filter_map(|node| node.src.as_deref()).collect();
@@ -490,6 +515,8 @@ impl Design {
                         }
                     }
                 }
+                // What the read before this one held is let go, now that this one has replaced it.
+                cx.background_executor().spawn(async { give_back() }).detach();
                 cx.notify();
             }).ok();
         }).detach();
@@ -611,25 +638,33 @@ impl Design {
         cx.notify();
     }
 
-    /// The layers under a point of the window, outermost first.
+    /// The page as the canvas draws it: the drawing under way, once it is placed, else the page.
+    fn drawn(&self) -> Option<(Rc<Scene>, Rc<Placed>)> {
+        let shown = self.shown.as_ref()?;
+        match &self.draft {
+            Some(Drafted { scene, placed: Some(placed), .. }) => Some((scene.clone(), placed.clone())),
+            _ => Some((shown.scene.clone(), shown.placed.clone()?)),
+        }
+    }
+
+    /// The layers under a point of the window, outermost first, as they are drawn.
     fn under(&self, at: Point<Pixels>) -> Option<Vec<String>> {
-        let (spot, shown) = (self.spot.get()?, self.shown.as_ref()?);
+        let (spot, shown, (scene, placed)) = (self.spot.get()?, self.shown.as_ref()?, self.drawn()?);
         let camera = self.camera.get();
         let (x, y) = camera.to_page(f64::from(f32::from(at.x - spot.origin.x)), f64::from(f32::from(at.y - spot.origin.y)));
-        Some(hit::chain(&shown.scene, shown.placed.as_ref()?, &shown.page, x, y, 4. / camera.zoom))
+        Some(hit::chain(&scene, &placed, &shown.page, x, y, 4. / camera.zoom))
     }
 
     /// A click at `at`: the deepest layer under it, or with that one picked already, the one
     /// that holds it.
     fn pick(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(under) = self.under(at) else { return };
+        let (Some(under), Some((scene, placed))) = (self.under(at), self.drawn()) else { return };
         let (Some(spot), Some(shown)) = (self.spot.get(), self.shown.as_mut()) else { return };
-        let Some(placed) = &shown.placed else { return };
         let camera = self.camera.get();
         let (x, y) = camera.to_page(f64::from(f32::from(at.x - spot.origin.x)), f64::from(f32::from(at.y - spot.origin.y)));
         // A click on an artboard's name shows that artboard.
-        let named = shown.scene.children(&shown.page).iter().find(|id| {
-            shown.scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame) && named(&shown.scene, placed, &shown.page, id, camera.zoom).is_some_and(|name| name.contains(x, y))
+        let named = scene.children(&shown.page).iter().find(|id| {
+            scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame) && named(&scene, &placed, &shown.page, id, camera.zoom).is_some_and(|name| name.contains(x, y))
         });
         if let Some(board) = named {
             self.fit.set(Some(Fit::Node(board.clone())));
@@ -639,7 +674,7 @@ impl Design {
         }
         // A click on a model that is picked already picks the part under it.
         let had = self.part.take();
-        if let Some(id) = under.last().filter(|id| shown.selected.as_ref() == Some(*id)) && let Some(model) = shown.scene.node(id).and_then(|node| node.model.as_deref()) && let Some(r) = placed.rect(id) {
+        if let Some(id) = under.last().filter(|id| shown.selected.as_ref() == Some(*id)) && let Some(model) = scene.node(id).and_then(|node| node.model.as_deref()) && let Some(r) = placed.rect(id) {
             let size = [r.w * camera.zoom, r.h * camera.zoom].map(|side| side as f32);
             self.part = self.solids.borrow().part(id, model, size, [((x - r.x) / r.w) as f32, ((y - r.y) / r.h) as f32]).filter(|part| had.as_ref() != Some(part));
             if self.part.is_some() {
@@ -754,12 +789,16 @@ impl Design {
                 shown.title, shown.id, node.id, node_caption(node).to_lowercase(), display_name(node), part.map(|part| format!(", the part \"{part}\" of its 3D model")).unwrap_or_default()),
         });
         field.update(cx, |field, cx| field.set_value("", window, cx));
-        let (link, session) = (self.link.clone(), self.chat.session.clone());
-        cx.spawn(async move |this, cx| {
+        let (link, session, said) = (self.link.clone(), self.chat.session.clone(), words.clone());
+        cx.spawn_in(window, async move |this, cx| {
             let sent = cx.background_executor().spawn(async move { link.call("chat.write", json!({"session": session, "text": words, "about": about})) }).await;
             if let Err(refused) = sent {
-                this.update(cx, |design, cx| {
+                this.update_in(cx, |design, window, cx| {
                     design.error = Some(refused.words());
+                    // Refused, the words are the field's again, unless more was typed since.
+                    if let Some((field, _)) = &design.field && field.read(cx).value().is_empty() {
+                        field.update(cx, |field, cx| field.set_value(said, window, cx));
+                    }
                     cx.notify();
                 }).ok();
             }
@@ -1113,6 +1152,8 @@ impl Render for Design {
                 cx.notify();
             }))
             .on_key_down(cx.listener(|design, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
+                // A key typed in the field under the canvas is a word of it.
+                key if key != "escape" && design.field.as_ref().is_some_and(|(field, _)| field.focus_handle(cx).is_focused(window)) => {}
                 "=" | "+" => design.zoom(1, cx),
                 "-" => design.zoom(-1, cx),
                 "0" => design.fit(cx),

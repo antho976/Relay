@@ -7,7 +7,7 @@
 //! has started there (`chat.start`), as a chat on a model of this PC hands over what waited for
 //! its model.
 
-use super::{agent, emit_changed, lock, record, session_of, user_line, with_db, write_line};
+use super::{agent, emit_changed, lock, record, session_of, turn_of, user_line, with_db, write_line};
 use crate::engine::Engine;
 use relay_bus::ops::chat::About;
 use relay_bus::types::{Id, Session};
@@ -120,13 +120,31 @@ pub(crate) fn made(engine: &Arc<Engine>, session_id: Id, outcome: Result<(), Str
 /// The agent has started on the checkout: hand it what waited. After `chat.start` commits, with
 /// nothing locked.
 pub(crate) fn deliver(engine: &Arc<Engine>, session_id: Id) {
-    let Some(agent) = agent(engine, session_id) else { return };
+    let Some(agent) = agent(engine, session_id) else {
+        // It left as it started. What waited for it is over: kept, the chat read as working for
+        // good, each message was kept for an agent that never came, and the session could not be
+        // closed while its checkout read as being made.
+        let left = {
+            let mut making = lock(&engine.chats.making);
+            if making.get(&session_id).is_some_and(|waiting| waiting.ready) { making.remove(&session_id) } else { None }
+        };
+        if let Some(waiting) = left {
+            // Words stopped as it started were said to be over already (`stop_waiting`).
+            if !waiting.words.is_empty() {
+                let name = session_of(engine, session_id).map(|session| session.name).unwrap_or_default();
+                let error = Some("The agent stopped before it read the message. Write again to start it.".to_string());
+                record(engine, session_id, &name, &Event::Done { ok: false, stop: "error".into(), error, ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
+            }
+            emit_changed(engine, session_id);
+        }
+        return;
+    };
     // Read as working before it stops reading as waiting.
-    lock(&agent.turn).working = true;
+    turn_of(&agent).begin();
     let words = lock(&engine.chats.making).remove(&session_id).map(|waiting| waiting.words).unwrap_or_default();
     if words.is_empty() {
         // Stopped as its agent started: it has nothing to answer.
-        lock(&agent.turn).working = false;
+        turn_of(&agent).end();
     } else if let Err(e) = write_line(&agent, &user_line(&words.join("\n\n"))) {
         record(engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
     }
@@ -145,4 +163,30 @@ pub(super) fn stop_waiting(engine: &Engine, session_id: Id) {
         record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
     }
     emit_changed(engine, session_id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{deliver, lock, making, Making};
+    use crate::engine::Engine;
+
+    /// The agent started on a made checkout left before it was handed what waited: the chat no
+    /// longer reads as waiting on it, says so, and the session can be closed. A checkout still
+    /// being made is left be.
+    #[test]
+    fn an_agent_that_leaves_as_it_starts_leaves_nothing_waiting() {
+        let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
+        // No watcher: it takes a chat with no session as closed.
+        engine.chats.watching.set(()).unwrap();
+        let waiting = |ready| Making { branch: "b".into(), words: vec!["hello".into()], ready, call: None };
+        lock(&engine.chats.making).insert(7, waiting(false));
+        deliver(&engine, 7);
+        assert!(making(&engine, 7), "its checkout is still being made");
+        lock(&engine.chats.making).insert(7, waiting(true));
+        deliver(&engine, 7);
+        assert!(!making(&engine, 7) && !super::super::working(&engine, 7), "the chat read as working for good");
+        let page = super::super::with_db(&engine, |db| db.page(7, None, None, super::super::GET_BUDGET)).unwrap();
+        let kinds: Vec<_> = page.events().map(|event| (event.event()["t"].as_str().unwrap_or("").to_string(), event.event()["ok"].as_bool())).collect();
+        assert_eq!(kinds, [("done".to_string(), Some(false))], "the turn that waited ends, failed");
+    }
 }

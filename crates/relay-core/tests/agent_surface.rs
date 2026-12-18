@@ -367,7 +367,7 @@ fn bootstrap_and_the_brief_disclose_what_the_engine_already_knows() {
     assert!(boot["comms"].as_str().unwrap().contains("{\"to\":\"*\",\"text\":\"...\"}"));
     assert!(boot["discovery"].as_str().unwrap().contains("bus.ops"));
     assert!(boot["discovery"].as_str().unwrap().contains("bus.schema"));
-    assert!(boot["discovery"].as_str().unwrap().contains("$RELAY_BIN schema <op>"));
+    assert!(boot["discovery"].as_str().unwrap().contains("relay schema <op>"));
     assert!(boot["discovery"].as_str().unwrap().contains("project_id"));
     assert_eq!(boot["guardrails"]["dry_run"], "guardrail.check");
     assert!(boot["guardrails"]["denied_commands"].as_array().unwrap().len() >= 4);

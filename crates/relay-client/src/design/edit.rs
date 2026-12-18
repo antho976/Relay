@@ -11,7 +11,7 @@
 //! copy, lets go where it is drawn.
 
 use super::geom::Rect;
-use super::layout::{fit_of, is_laid, stored_shift, unpinned, Fit, Placed};
+use super::layout::{fit_of, is_laid, stored_shift, unpinned, Fit, Placed, WALK};
 use super::scene::Scene;
 use super::shapes;
 use relay_bus::design::{Expect, Items, Layout, Node, NodeKind, NodeOp, Sizing, MAX_COORD};
@@ -182,17 +182,19 @@ fn stored_point(scene: &Scene, id: &str) -> Option<(f64, f64)> {
 /// `w`/`h`'s, or a group's, its shown children's stored bounds' (each child group's own where it
 /// sits), as layout bounds them but for a size only a measure gives (a hugging text).
 fn stored_centre(scene: &Scene, id: &str) -> (f64, f64) {
-    fn bounds(scene: &Scene, id: &str) -> Option<Rect> {
+    // Groups in groups as deep as layout goes ([`WALK`]), no deeper.
+    fn bounds(scene: &Scene, id: &str, depth: usize) -> Option<Rect> {
         let boxes = scene.children(id).iter().filter_map(|c| scene.node(c)).filter(|k| !k.is_hidden());
         boxes
             .filter_map(|k| match k.kind {
-                NodeKind::Group => bounds(scene, &k.id).map(|b| b.translate(k.x, k.y)),
+                NodeKind::Group if depth < WALK => bounds(scene, &k.id, depth + 1).map(|b| b.translate(k.x, k.y)),
+                NodeKind::Group => None,
                 _ => Some(Rect::new(k.x, k.y, k.w, k.h)),
             })
             .reduce(|a, b| a.union(&b))
     }
     match scene.node(id) {
-        Some(n) if n.kind == NodeKind::Group => bounds(scene, id).map_or((0.0, 0.0), |b| (b.cx(), b.cy())),
+        Some(n) if n.kind == NodeKind::Group => bounds(scene, id, 0).map_or((0.0, 0.0), |b| (b.cx(), b.cy())),
         Some(n) => (n.w / 2.0, n.h / 2.0),
         None => (0.0, 0.0),
     }

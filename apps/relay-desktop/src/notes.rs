@@ -7,14 +7,16 @@
 //! and its items put in another order by their numbers (dragged, or Alt with Up or Down).
 //! Notes moves to a window of its own ([`Own`]) and back: while it is there, the page only says
 //! so, and the note it had in view is the page's again when it closes.
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, AnyWindowHandle, App, Bounds, ClipboardEntry, Context, Div, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight, ImageFormat, MouseButton, SharedString,
-    Subscription, Task, WeakEntity, Window, div, img, prelude::*, px, rgb, size,
+    AnyElement, AnyWindowHandle, App, Bounds, ClipboardEntry, Context, Div, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight, ImageFormat, MouseButton, ObjectFit,
+    RenderImage, SharedString, Subscription, Task, WeakEntity, Window, div, img, prelude::*, px, rgb, size,
 };
 use gpui_component::input::{Backspace, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
@@ -37,6 +39,7 @@ pub struct Opened {
 
 struct Listed {
     id: i64,
+    project: i64,
     title: String,
     updated: String,
     pinned: bool,
@@ -91,6 +94,14 @@ struct Hand {
     doing: Option<String>,
 }
 
+/// One of what `notes.hands` answers, by its note.
+fn hand_of(hand: &Value) -> Option<(i64, Hand)> {
+    let texts = |list: &Value| list.as_array().into_iter().flatten().filter_map(|text| text.as_str().map(str::to_string)).collect::<Vec<_>>();
+    Some((hand["note_id"].as_i64()?, Hand {
+        session: hand["session"].as_str()?.to_string(), items: texts(&hand["items"]), done: texts(&hand["done"]), doing: hand["doing"].as_str().map(str::to_string),
+    }))
+}
+
 /// One item being written: its words and its pictures.
 struct Line {
     field: Entity<TextareaState>,
@@ -106,8 +117,47 @@ struct Open {
     lines: Vec<Line>,
     /// When it was last changed, as last read or saved here: later than this, someone else wrote.
     at: String,
+    /// What its words were typed on: the note as last read, merged or sent from here. A write
+    /// sends it as what it expects the note to be (`notes.update`'s `expected`).
+    base: Stored,
     dirty: bool,
+    /// Writes of it not answered yet; while one is, no other answer lands in its lines.
+    out: u32,
+    /// The typing paused while a write was out: the answer writes again.
+    again: bool,
+    /// The list has had it: gone from the list after, it was deleted elsewhere.
+    listed: bool,
+    /// A read of it failed: it is not read again until the engine says something of it
+    /// (`heard`), or `recheck` would ask at every frame.
+    stuck: bool,
     _sub: Subscription,
+}
+
+/// A note as the engine has it, as far as this window knows: what is typed in it is typed on this.
+#[derive(Clone, Default, PartialEq)]
+struct Stored {
+    title: Value,
+    body: String,
+}
+
+impl Stored {
+    fn of(note: &Value) -> Self {
+        Stored { title: note["title"].clone(), body: note["body"].as_str().unwrap_or_default().to_string() }
+    }
+
+    /// Its title as words: none and empty are one.
+    fn named(&self) -> &str {
+        self.title.as_str().unwrap_or_default().trim()
+    }
+}
+
+/// The note in view as the engine answered it, for its lines (`Notes::land`).
+struct Land {
+    id: i64,
+    now: Stored,
+    at: String,
+    /// It was changed here and elsewhere at once: that is said.
+    merged: bool,
 }
 
 pub struct Notes {
@@ -121,6 +171,17 @@ pub struct Notes {
     open: Option<Open>,
     /// The save that waits for typing to pause.
     saving: Option<Task<()>>,
+    /// Answers for the note in view that came while it was not drawn: landed when it is.
+    landing: Vec<Land>,
+    /// Projects whose notes' hands are to be read again: a plan there changed.
+    plans: Vec<i64>,
+    /// A note is being read (`pick`).
+    fetching: bool,
+    /// The note being moved to another project, until the engine answers.
+    moving: Option<i64>,
+    /// The note's pictures made small, by path, when first drawn (`None` until then, and for a
+    /// file that is gone): given back when another note is in view and when the page is left.
+    small: HashMap<String, Option<Arc<RenderImage>>>,
     menu: Option<Menu>,
     /// The note deleted last, until something else is done: it can come back.
     deleted: Option<(i64, String)>,
@@ -150,6 +211,13 @@ pub struct Apart {
 
 impl gpui::Global for Apart {}
 
+/// The Notes of the page, while there is one: what the engine says reaches it as it reaches the
+/// Notes of a window of its own ([`Apart::heard`]).
+#[derive(Default)]
+struct Paged(Option<WeakEntity<Notes>>);
+
+impl gpui::Global for Paged {}
+
 impl Apart {
     /// The window Notes is in, when it is in one.
     pub fn window(cx: &App) -> Option<AnyWindowHandle> {
@@ -161,13 +229,145 @@ impl Apart {
         cx.try_global::<Apart>().is_some_and(|apart| apart.unheard.is_some()).then(|| cx.global_mut::<Apart>().unheard.take()).flatten()
     }
 
-    /// What the engine said, for the Notes of a window of its own.
+    /// What the engine said, for the Notes of a window of its own and of the page.
     pub fn heard(event: &str, payload: &Value, cx: &mut App) {
-        let Some(notes) = cx.try_global::<Apart>().and_then(|apart| apart.window.as_ref()?.1.upgrade()) else { return };
-        match event {
-            "chat.changed" => notes.update(cx, |notes, cx| notes.chat(&payload["chat"], cx)),
-            "notes.changed" | "notes.deleted" | "chat.plan.changed" => notes.update(cx, |notes, cx| notes.told(cx)),
-            _ => {}
+        if !matches!(event, "chat.changed" | "notes.changed" | "notes.deleted" | "chat.plan.changed" | "bus.lagged") {
+            return;
+        }
+        let own = cx.try_global::<Apart>().and_then(|apart| apart.window.as_ref()?.1.upgrade());
+        // The shell tells the page's Notes of a chat itself.
+        let page = cx.try_global::<Paged>().filter(|_| event != "chat.changed").and_then(|paged| paged.0.as_ref()?.upgrade());
+        let mut open = Vec::new();
+        for notes in own.into_iter().chain(page) {
+            notes.update(cx, |notes, cx| {
+                notes.heard(event, payload, cx);
+                open.extend(notes.open.as_ref().map(|open| open.id));
+            });
+        }
+        // The engine may be back: what did not land is written again, a note in view's from its
+        // lines (`Notes::heard`).
+        if event == "bus.lagged" {
+            Writing::again(open, cx);
+        }
+    }
+}
+
+/// What is typed in a note, to be stored, and what it was typed on.
+struct Typed {
+    id: i64,
+    typed: Stored,
+    base: Stored,
+}
+
+/// Each note's last write that did not land: what it sent, and what that was typed on.
+type Failed = Mutex<HashMap<i64, (Stored, Stored)>>;
+
+fn held<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl Typed {
+    /// Stores it while the note is still what it was typed on. When it was changed elsewhere
+    /// meanwhile, both are kept (`note::merge`) and that is stored. The note as stored, and
+    /// whether it was merged.
+    fn write(self, link: &Link, failed: &Failed) -> Result<(Value, bool), Refused> {
+        let Typed { id, typed, mut base } = self;
+        // Typed on a write that never landed: on what that one was typed on.
+        if let Some((_, under)) = held(failed).remove(&id).filter(|(sent, _)| *sent == base) {
+            base = under;
+        }
+        let written = (|| {
+            let (mut sending, mut expected) = (typed.clone(), base.clone());
+            for merged in [false, true, true, true] {
+                let ask = json!({"note_id": id, "title": sending.title, "body": sending.body, "expected": {"title": expected.title, "body": expected.body}});
+                match link.call("notes.update", ask) {
+                    Err(refused) if refused.code == "notes.edit_conflict" => {}
+                    done => return done.map(|note| (note, merged)),
+                }
+                let theirs = Stored::of(&link.call("notes.get", json!({"note_id": id}))?);
+                let items = note::merge(&note::items(&base.body), &note::items(&typed.body), &note::items(&theirs.body));
+                let title = if typed.named() != base.named() { typed.title.clone() } else { theirs.title.clone() };
+                (sending, expected) = (Stored { title, body: note::body(&items) }, theirs);
+            }
+            Err(Refused { code: "notes.edit_conflict".into(), message: "The note kept changing elsewhere as it was stored.".into(), hint: None })
+        })();
+        if written.is_err() {
+            held(failed).insert(id, (typed, base));
+        }
+        written
+    }
+}
+
+/// Notes' requests that read or write a note, one after the other in the order they were asked:
+/// a note is written in the order it was typed and read after what was written of it. Each runs
+/// off the window's thread, and the window waits for those still running as it quits (`main`): a
+/// task of its own would never run again then, and the last words typed would be lost.
+#[derive(Default)]
+pub struct Writing {
+    running: Rc<RefCell<Vec<Task<()>>>>,
+    /// The end of the last one asked, which the next waits for.
+    last: Option<async_channel::Receiver<()>>,
+    failed: Arc<Failed>,
+    /// The window's link, which they go on: what failed is written again on it (`again`).
+    link: Option<Arc<Link>>,
+}
+
+impl gpui::Global for Writing {}
+
+impl Writing {
+    /// Runs `ask` once those asked before it have answered; its answer comes back on what this
+    /// returns.
+    fn queue<T: Send + 'static>(link: Arc<Link>, cx: &mut App, ask: impl FnOnce(&Link, &Failed) -> T + Send + 'static) -> async_channel::Receiver<T> {
+        let (answer, answered) = async_channel::bounded(1);
+        let (ended, end) = async_channel::bounded::<()>(1);
+        let executor = cx.background_executor().clone();
+        let writing = cx.default_global::<Writing>();
+        let (before, failed) = (writing.last.replace(end), writing.failed.clone());
+        writing.link = Some(link.clone());
+        let task = executor.spawn(async move {
+            if let Some(before) = before {
+                let _ = before.recv().await;
+            }
+            let _ = answer.try_send(ask(&link, &failed));
+            drop(ended);
+        });
+        let mut running = writing.running.borrow_mut();
+        running.retain(|task| !task.is_ready());
+        running.push(task);
+        answered
+    }
+
+    /// Stores what was typed in a note ([`Typed::write`]).
+    fn write(link: Arc<Link>, typed: Typed, cx: &mut App) -> async_channel::Receiver<Result<(Value, bool), Refused>> {
+        Writing::queue(link, cx, move |link, failed| typed.write(link, failed))
+    }
+
+    /// Writes again, as they were sent, the writes that did not land, but those of the notes in
+    /// `open`, which their lines write: of a note left, they would be lost otherwise.
+    fn again(open: Vec<i64>, cx: &mut App) {
+        let writing = cx.default_global::<Writing>();
+        let Some(link) = writing.link.clone() else { return };
+        if held(&writing.failed).keys().all(|id| open.contains(id)) {
+            return;
+        }
+        drop(Writing::queue(link, cx, move |link, failed| {
+            let left: Vec<(i64, Stored, Stored)> = held(failed).iter().filter(|(id, _)| !open.contains(id)).map(|(id, (sent, under))| (*id, sent.clone(), under.clone())).collect();
+            for (id, typed, base) in left {
+                // On what it was typed on; failing again, it is kept again.
+                let _ = Typed { id, typed, base }.write(link, failed);
+            }
+        }));
+    }
+
+    /// Waits for the writes still running, those begun as the windows close too.
+    pub fn done(cx: &mut App) -> impl Future<Output = ()> + use<> {
+        let running = cx.default_global::<Writing>().running.clone();
+        async move {
+            loop {
+                let next = running.borrow_mut().pop();
+                let Some(write) = next else { break };
+                write.await;
+            }
         }
     }
 }
@@ -189,7 +389,7 @@ impl Own {
         };
         cx.open_window(options, move |window, cx| {
             let notes = cx.new(|cx| {
-                let mut notes = Notes::made(link, projects);
+                let mut notes = Notes::made(link, projects, cx);
                 (notes.own, notes.wanted) = (true, note);
                 notes.read(window, cx);
                 notes
@@ -238,6 +438,11 @@ fn pictures_dir(root: &str) -> PathBuf {
     data.unwrap_or_else(std::env::temp_dir).join("relay-v4/note-images")
 }
 
+/// An SVG, which GPUI draws itself, small as it is written: the decoder here reads none.
+fn drawn_whole(path: &str) -> bool {
+    Path::new(path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+}
+
 fn is_picture(path: &Path) -> bool {
     path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg"))
 }
@@ -266,10 +471,43 @@ fn keep(dir: &Path, id: i64, pasted: Vec<(Vec<u8>, &'static str)>, dropped: Vec<
     Ok((pictures, others))
 }
 
+/// Hands note `id` to the chat `to`, or to a new one of `project` started as Settings says: the
+/// chat's name, and the chat as it stands once told.
+fn hand_over(link: &Link, id: i64, project: i64, to: Option<String>) -> Result<(String, Value), Refused> {
+    let session = match to {
+        Some(session) => session,
+        None => {
+            let v5 = link.call("settings.get", json!({"path": "v5"}))?["value"].take();
+            // Neither waits for its checkout (`later`); a model no longer offered is the
+            // person's default.
+            let mut ask = json!({"project_id": project, "provider": "claude", "worktree": crate::settings::place_of(&v5), "later": true});
+            if let Some(model) = crate::chat::chosen(v5["new"]["model"].as_str()) {
+                ask["model"] = json!(model);
+            }
+            if let Some(effort) = crate::shell::EFFORTS[crate::settings::picked(crate::shell::EFFORTS, &v5["new"]["effort"])].1 {
+                ask["effort"] = json!(effort);
+            }
+            // An engine from before `later` knows no such field, and makes the checkout first.
+            let made = match link.call("session.create", ask.clone()) {
+                Err(refused) if refused.code == "bus.schema" && refused.message.contains("later") => {
+                    ask.as_object_mut().map(|ask| ask.remove("later"));
+                    link.call("session.create", ask)?
+                }
+                made => made?,
+            };
+            made["name"].as_str().unwrap_or_default().to_string()
+        }
+    };
+    let handed = link.call("notes.hand", json!({"note_id": id, "session": session}))?;
+    let mut written = link.call("chat.write", json!({"session": session, "text": handed["text"]}))?;
+    Ok((session, written["chat"].take()))
+}
+
 impl Notes {
     pub fn new(link: Arc<Link>, projects: Vec<(i64, String, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut notes = Self::made(link, projects);
+        let mut notes = Self::made(link, projects, cx);
         notes._apart = Some(cx.observe_global_in::<Apart>(window, |notes, _, cx| notes.apart(cx)));
+        cx.set_global(Paged(Some(cx.weak_entity())));
         match Apart::window(cx) {
             Some(_) => notes.stale = true,
             None => notes.read(window, cx),
@@ -277,10 +515,16 @@ impl Notes {
         notes
     }
 
-    fn made(link: Arc<Link>, projects: Vec<(i64, String, String)>) -> Self {
+    fn made(link: Arc<Link>, projects: Vec<(i64, String, String)>, cx: &mut Context<Self>) -> Self {
+        // However it goes (the window closed, the program quits), what was typed is stored.
+        cx.on_release(|notes: &mut Notes, cx| {
+            if let Some(typed) = notes.typed(cx) {
+                drop(Writing::write(notes.link.clone(), typed, cx));
+            }
+        }).detach();
         Notes {
-            link, projects, list: Vec::new(), hands: HashMap::new(), chats: Vec::new(), open: None, saving: None, menu: None, deleted: None, handing: None,
-            error: None, reading: false, stale: false, own: false, wanted: None, _apart: None,
+            link, projects, list: Vec::new(), hands: HashMap::new(), chats: Vec::new(), open: None, saving: None, landing: Vec::new(), plans: Vec::new(), fetching: false, moving: None,
+            small: HashMap::new(), menu: None, deleted: None, handing: None, error: None, reading: false, stale: false, own: false, wanted: None, _apart: None,
         }
     }
 
@@ -302,24 +546,72 @@ impl Notes {
     /// Stores what was typed, then opens Notes in a window of its own on the same note.
     fn out(&mut self, cx: &mut Context<Self>) {
         let note = self.open.as_ref().map(|open| open.id);
-        let typed = self.open.as_ref().is_some_and(|open| open.dirty).then(|| self.written(cx)).flatten();
-        if let Some(open) = &mut self.open {
-            open.dirty = false;
-        }
-        (self.saving, self.stale) = (None, true);
+        self.store(cx);
+        self.stale = true;
         let (link, projects) = (self.link.clone(), self.projects.clone());
+        // Opened once what was typed is stored: the window reads the note after it.
+        let stored = Writing::queue(link.clone(), cx, |_, _| ());
         cx.spawn(async move |_, cx| {
-            if let Some((id, title, body)) = typed {
-                let link = link.clone();
-                let _ = cx.background_executor().spawn(async move { link.call("notes.update", json!({"note_id": id, "title": title, "body": body})) }).await;
-            }
+            let _ = stored.recv().await;
             cx.update(|cx| Own::open(link, projects, note, cx));
         }).detach();
     }
 
-    /// The engine said a note, a plan or a chat changed.
-    pub fn told(&mut self, cx: &mut Context<Self>) {
-        self.stale = true;
+    /// What the engine said of notes and plans. The list follows what it is told, and only what
+    /// that cannot tell is read: the note in view once it was written elsewhere (in `render`), and
+    /// the hands of a project one of whose chats wrote its plan.
+    fn heard(&mut self, event: &str, payload: &Value, cx: &mut Context<Self>) {
+        // The page holds nothing while Notes is in a window of its own, and reads all on its return.
+        if !self.own && Apart::window(cx).is_some() {
+            return;
+        }
+        match event {
+            "chat.changed" => return self.chat(&payload["chat"], cx),
+            "notes.changed" | "notes.deleted" => {
+                let Some(project) = payload["project_id"].as_i64() else { return };
+                // Many at once (an import) name no note: the list is read again, once.
+                let Some(id) = payload["id"].as_i64() else {
+                    if self.projects.iter().any(|known| known.0 == project) {
+                        self.stale = true;
+                        cx.notify();
+                    }
+                    return;
+                };
+                if let Some(open) = self.open.as_mut().filter(|open| open.id == id) {
+                    open.stuck = false;
+                }
+                self.list.retain(|note| note.id != id);
+                let here = event == "notes.changed" && payload["deleted_at"].is_null() && self.projects.iter().any(|known| known.0 == project);
+                if here {
+                    // The note in view is named as it is typed, not as it was last stored.
+                    let typed = self.open.as_ref().filter(|open| open.id == id).map(|open| open.title.read(cx).value().trim().to_string());
+                    let title = typed.unwrap_or_else(|| payload["title"].as_str().unwrap_or_default().trim().to_string());
+                    self.list.push(Listed { id, project, title, updated: payload["updated_at"].as_str().unwrap_or_default().to_string(), pinned: payload["pinned"] == true });
+                    sorted(&mut self.list);
+                    if let Some(open) = self.open.as_mut().filter(|open| open.id == id) {
+                        open.project = project;
+                    }
+                }
+            }
+            "chat.plan.changed" => {
+                // A plan in a project with no notes ticks none of them.
+                let Some(project) = payload["project_id"].as_i64().filter(|project| self.list.iter().any(|note| note.project == *project)) else { return };
+                if self.plans.contains(&project) {
+                    return;
+                }
+                self.plans.push(project);
+            }
+            "bus.lagged" => {
+                self.stale = true;
+                // The engine may be back: the note in view is read again when it should be, and
+                // what was typed in it and not stored is written.
+                if let Some(open) = &mut self.open {
+                    open.stuck = false;
+                }
+                self.save(cx);
+            }
+            _ => return,
+        }
         cx.notify();
     }
 
@@ -335,10 +627,54 @@ impl Notes {
         cx.notify();
     }
 
-    /// Words typed and not stored yet are stored now: the page is being left.
+    /// Words typed and not stored yet are stored now, and the pictures made small given back:
+    /// the page is being left.
     pub fn flush(&mut self, cx: &mut Context<Self>) {
+        self.store(cx);
+        for small in self.small.drain().filter_map(|(_, small)| small) {
+            cx.drop_image(small, None);
+        }
+    }
+
+    /// Words typed and not stored yet are stored now, not when the typing pauses, whatever else
+    /// is out: the note is being left, or acted on.
+    fn store(&mut self, cx: &mut Context<Self>) {
         self.saving = None;
-        self.save(cx);
+        self.write(cx);
+    }
+
+    /// Gives back the pictures made small that the note in view does not show.
+    fn let_go(&mut self, cx: &mut Context<Self>) {
+        let shown: HashSet<&String> = self.open.iter().flat_map(|open| open.lines.iter().flat_map(|line| &line.pictures)).collect();
+        let gone: Vec<String> = self.small.keys().filter(|path| !shown.contains(path)).cloned().collect();
+        for small in gone.into_iter().filter_map(|path| self.small.remove(&path).flatten()) {
+            cx.drop_image(small, None);
+        }
+    }
+
+    /// Makes small, off the window's thread, the pictures of the note in view that are not yet:
+    /// GPUI's own `img` of a path would keep each whole for as long as the program runs.
+    fn shrink(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(open) = &self.open else { return };
+        // The height they are shown at, on this screen, for one twice as wide.
+        let side = (320. * window.scale_factor()).ceil() as u32;
+        for path in open.lines.iter().flat_map(|line| &line.pictures) {
+            if self.small.contains_key(path) || drawn_whole(path) {
+                continue;
+            }
+            self.small.insert(path.clone(), None);
+            let (file, path) = (PathBuf::from(path), path.clone());
+            cx.spawn(async move |this, cx| {
+                let made = cx.background_executor().spawn(async move { crate::attach::small(&file, side) }).await;
+                this.update(cx, |notes, cx| {
+                    // Not for a note left since, nor twice.
+                    if let Some(slot @ None) = notes.small.get_mut(&path) {
+                        *slot = made;
+                        cx.notify();
+                    }
+                }).ok();
+            }).detach();
+        }
     }
 
     fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -361,29 +697,25 @@ impl Notes {
                 match got {
                     Ok((list, hands, chats)) => {
                         notes.list = list.iter().filter_map(|note| Some(Listed {
-                            id: note["id"].as_i64()?,
+                            id: note["id"].as_i64()?, project: note["project_id"].as_i64()?,
                             title: note["title"].as_str().unwrap_or_default().trim().to_string(), updated: note["updated_at"].as_str()?.to_string(),
                             pinned: note["pinned"] == true,
                         })).collect();
                         sorted(&mut notes.list);
-                        let texts = |list: &Value| list.as_array().into_iter().flatten().filter_map(|text| text.as_str().map(str::to_string)).collect::<Vec<_>>();
-                        notes.hands = hands.iter().filter_map(|hand| Some((hand["note_id"].as_i64()?, Hand {
-                            session: hand["session"].as_str()?.to_string(), items: texts(&hand["items"]), done: texts(&hand["done"]), doing: hand["doing"].as_str().map(str::to_string),
-                        }))).collect();
+                        notes.hands = hands.iter().filter_map(hand_of).collect();
                         notes.chats = chats["chats"].as_array().into_iter().flatten().filter_map(|chat| Some(Talk {
                             session: chat["session"].as_str()?.to_string(), project: chat["project_id"].as_i64()?,
                             title: chat["title"].as_str().unwrap_or_default().to_string(), state: chat["state"].as_str()?.to_string(),
                         })).collect();
-                        // The note in view is read again when someone else wrote it; one that is
-                        // gone gives its place to the newest.
-                        let listed = notes.open.as_ref().map(|open| notes.list.iter().find(|note| note.id == open.id).map(|note| (note.id, note.updated != open.at && !open.dirty)));
-                        match listed {
-                            Some(Some((id, true))) => notes.pick(id, window, cx),
-                            Some(Some(_)) => {}
-                            Some(None) | None => match notes.wanted.take().filter(|id| notes.list.iter().any(|note| note.id == *id)).or(notes.list.first().map(|note| note.id)) {
+                        // The note in view stays (`render` reads it again when it was written
+                        // elsewhere); one that is gone gives its place to the newest, unless what
+                        // was typed in it is not stored yet.
+                        let kept = notes.open.as_ref().is_some_and(|open| open.dirty || open.out > 0 || notes.list.iter().any(|note| note.id == open.id));
+                        if !kept {
+                            match notes.wanted.take().filter(|id| notes.list.iter().any(|note| note.id == *id)).or(notes.list.first().map(|note| note.id)) {
                                 Some(first) => notes.pick(first, window, cx),
                                 None => notes.open = None,
-                            },
+                            }
                         }
                     }
                     Err(refused) => notes.error = Some(refused.words()),
@@ -391,6 +723,41 @@ impl Notes {
                 cx.notify();
             }).ok();
         }).detach();
+    }
+
+    /// Reads again the hands of a project's notes: a chat there wrote its plan.
+    fn hands_of(&mut self, project: i64, cx: &mut Context<Self>) {
+        let link = self.link.clone();
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("notes.hands", json!({"project_id": project})) }).await;
+            this.update(cx, |notes, cx| {
+                let Ok(got) = got else { return };
+                let theirs: HashSet<i64> = notes.list.iter().filter(|note| note.project == project).map(|note| note.id).collect();
+                notes.hands.retain(|id, _| !theirs.contains(id));
+                notes.hands.extend(got["hands"].as_array().into_iter().flatten().filter_map(hand_of));
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// The note in view, written elsewhere since it was read, is read again; gone from the list
+    /// (deleted elsewhere), the newest takes its place. Not while it is written or read here.
+    fn recheck(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.fetching || self.reading {
+            return;
+        }
+        let Some(open) = self.open.as_mut().filter(|open| open.out == 0 && !open.stuck) else { return };
+        let id = open.id;
+        match self.list.iter().find(|note| note.id == id) {
+            Some(listed) => {
+                open.listed = true;
+                if listed.updated > open.at {
+                    self.pick(id, window, cx);
+                }
+            }
+            None if open.listed && self.moving != Some(id) => self.pick(id, window, cx),
+            None => {}
+        }
     }
 
     fn line(text: &str, pictures: Vec<String>, window: &mut Window, cx: &mut Context<Self>) -> Line {
@@ -416,17 +783,48 @@ impl Notes {
         }
     }
 
-    /// Puts a note in view, storing first what was typed in the one before.
+    /// Puts a note in view, storing first what was typed in the one before. The note in view,
+    /// read again, keeps what was typed in it meanwhile ([`Notes::land`]).
     fn pick(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        self.flush(cx);
-        let link = self.link.clone();
+        if self.open.as_ref().is_none_or(|open| open.id != id) {
+            self.store(cx);
+        }
+        self.fetching = true;
+        // Read after what was written of it.
+        let got = Writing::queue(self.link.clone(), cx, move |link, _| link.call("notes.get", json!({"note_id": id})));
         cx.spawn_in(window, async move |this, cx| {
-            let got = cx.background_executor().spawn(async move { link.call("notes.get", json!({"note_id": id})) }).await;
+            let Ok(got) = got.recv().await else { return };
             this.update_in(cx, |notes, window, cx| {
+                notes.fetching = false;
+                let here = |stored: &Value| notes.projects.iter().any(|project| Some(project.0) == stored["project_id"].as_i64());
                 match got {
+                    // Deleted, or moved to a project this window does not show.
+                    Err(refused) if refused.code == "notes.not_found" => notes.gone(id, window, cx),
+                    Ok(stored) if !here(&stored) => notes.gone(id, window, cx),
+                    Ok(stored) if notes.open.as_ref().is_some_and(|open| open.id == id) => {
+                        notes.list_one(&stored);
+                        let land = Land { id, now: Stored::of(&stored), at: stored["updated_at"].as_str().unwrap_or_default().to_string(), merged: false };
+                        notes.land(land, window, cx);
+                    }
                     Ok(stored) => {
+                        notes.list_one(&stored);
+                        // What was typed in the note before while this one was read.
+                        notes.store(cx);
+                        // What was typed in this one and never stored (a write that failed after
+                        // it was left) is in its lines again, with what the note is now, and
+                        // stored from there.
+                        let now = Stored::of(&stored);
+                        let failed = cx.default_global::<Writing>().failed.clone();
+                        let unsaved = held(&failed).remove(&id);
+                        let (named, items) = match &unsaved {
+                            Some((sent, under)) => {
+                                let named = if sent.named() != under.named() { sent.named() } else { now.named() };
+                                (named.to_string(), note::merge(&note::items(&under.body), &note::items(&sent.body), &note::items(&now.body)))
+                            }
+                            None => (stored["title"].as_str().unwrap_or_default().to_string(), note::items(&now.body)),
+                        };
                         let title = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 1).submit_on_enter(true).placeholder("Untitled"));
-                        title.update(cx, |field, cx| field.set_value(stored["title"].as_str().unwrap_or_default().to_string(), window, cx));
+                        title.update(cx, |field, cx| field.set_value(named.clone(), window, cx));
                         let _sub = cx.subscribe_in(&title, window, |notes: &mut Notes, _, event: &InputEvent, window, cx| match event {
                             InputEvent::Change => notes.edited(cx),
                             // Enter in the title goes on to the list.
@@ -437,29 +835,133 @@ impl Notes {
                             }
                             _ => {}
                         });
-                        let lines: Vec<Line> = note::items(stored["body"].as_str().unwrap_or_default()).into_iter().map(|item| Self::line(&item.text, item.pictures, window, cx)).collect();
+                        let lines: Vec<Line> = items.into_iter().map(|item| Self::line(&item.text, item.pictures, window, cx)).collect();
                         // Always a line to write the next thing on.
-                        let fresh = lines.is_empty() && stored["title"].as_str().is_none_or(|title| title.trim().is_empty());
+                        let fresh = lines.is_empty() && named.trim().is_empty();
                         if fresh {
                             title.update(cx, |field, cx| field.focus(window, cx));
                         }
                         notes.open = Some(Open {
-                            id, project: stored["project_id"].as_i64().unwrap_or_default(), title, lines, at: stored["updated_at"].as_str().unwrap_or_default().to_string(), dirty: false, _sub,
+                            id, project: stored["project_id"].as_i64().unwrap_or_default(), title, lines, at: stored["updated_at"].as_str().unwrap_or_default().to_string(),
+                            base: now, dirty: unsaved.is_some(), out: 0, again: false, listed: false, stuck: false, _sub,
                         });
                         notes.trail(window, cx);
+                        notes.let_go(cx);
+                        // What said it was not stored is said again if it still is not.
+                        if unsaved.is_some() {
+                            notes.error = None;
+                        }
+                        notes.save(cx);
                     }
-                    Err(refused) => notes.error = Some(refused.words()),
+                    Err(refused) => {
+                        // Not read again for nothing new: `recheck` would ask at every frame.
+                        if let Some(open) = notes.open.as_mut().filter(|open| open.id == id) {
+                            open.stuck = true;
+                        }
+                        notes.error = Some(refused.words());
+                    }
                 }
                 cx.notify();
             }).ok();
         }).detach();
     }
 
-    /// The note in view as it stands on screen: its title and its body.
-    fn written(&self, cx: &Context<Self>) -> Option<(i64, String, String)> {
-        let open = self.open.as_ref()?;
-        let items: Vec<Item> = open.lines.iter().map(|line| Item { text: line.field.read(cx).value().to_string(), pictures: line.pictures.clone() }).collect();
-        Some((open.id, open.title.read(cx).value().trim().to_string(), note::body(&items)))
+    /// A note as read, in the list as it is now.
+    fn list_one(&mut self, stored: &Value) {
+        let Some(id) = stored["id"].as_i64() else { return };
+        let (title, updated) = (stored["title"].as_str().unwrap_or_default().trim().to_string(), stored["updated_at"].as_str().unwrap_or_default().to_string());
+        match self.list.iter_mut().find(|note| note.id == id) {
+            Some(listed) if listed.updated >= updated => return,
+            Some(listed) => (listed.title, listed.updated) = (title, updated),
+            None => self.list.push(Listed { id, project: stored["project_id"].as_i64().unwrap_or_default(), title, updated, pinned: stored["pinned"] == true }),
+        }
+        sorted(&mut self.list);
+    }
+
+    /// Note `id` is no longer there to show: the newest takes its place in view, unless what was
+    /// typed in it is not stored, which stays there to be copied.
+    fn gone(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.open {
+            Some(open) if open.id != id => return,
+            Some(open) if open.dirty || open.out > 0 => {
+                self.error = Some("This note was deleted or moved elsewhere. What you typed in it is still here, and is not stored.".into());
+                // No longer listed, nor looked for (`recheck`) until it is listed again.
+                if let Some(open) = &mut self.open {
+                    open.listed = false;
+                }
+                return;
+            }
+            _ => {}
+        }
+        self.open = None;
+        self.let_go(cx);
+        if let Some(first) = self.list.iter().find(|note| note.id != id).map(|note| note.id) {
+            self.pick(first, window, cx);
+        }
+    }
+
+    /// The items of the note in view as they stand on screen.
+    fn items_of(open: &Open, cx: &App) -> Vec<Item> {
+        open.lines.iter().map(|line| Item { text: line.field.read(cx).value().to_string(), pictures: line.pictures.clone() }).collect()
+    }
+
+    /// The note in view as typed, when it was typed since it was stored.
+    fn typed(&self, cx: &App) -> Option<Typed> {
+        let open = self.open.as_ref().filter(|open| open.dirty)?;
+        let typed = Stored { title: json!(open.title.read(cx).value().trim()), body: note::body(&Self::items_of(open, cx)) };
+        Some(Typed { id: open.id, typed, base: open.base.clone() })
+    }
+
+    /// The note in view as the engine now has it, read or stored here or elsewhere: its lines
+    /// show it, and what was typed in them since what they were typed on stays, both kept
+    /// (`note::merge`). Not while a write of it is out, whose answer is newer; nor an answer
+    /// older than what is shown.
+    fn land(&mut self, Land { id, now, at, merged }: Land, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.open.as_mut().filter(|open| open.id == id && open.out == 0 && at >= open.at) else { return };
+        let ours = note::items(&note::body(&Self::items_of(open, cx)));
+        let (base, theirs) = (note::items(&open.base.body), note::items(&now.body));
+        let both = note::merge(&base, &ours, &theirs);
+        let title = open.title.read(cx).value().trim().to_string();
+        let typed = title != open.base.named();
+        if !typed && title != now.named() {
+            open.title.update(cx, |field, cx| field.set_value(now.named().to_string(), window, cx));
+        }
+        let said = merged || (ours != base && theirs != base && ours != theirs) || (typed && now.named() != open.base.named() && now.named() != title);
+        open.dirty = both != theirs || (typed && title != now.named());
+        (open.base, open.at) = (now, at);
+        let dirty = open.dirty;
+        if both != ours {
+            self.relines(both, window, cx);
+        }
+        if said {
+            self.error = Some("This note was changed elsewhere as you typed in it: both are kept.".into());
+        }
+        if dirty {
+            self.save(cx);
+        }
+        cx.notify();
+    }
+
+    /// Puts `items` in the lines of the note in view: a line whose words and pictures already
+    /// are one of them, as the note stores them, stays as it is, the caret in it too.
+    fn relines(&mut self, items: Vec<Item>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.open else { return };
+        // Each line as stored (`note::body`, read back): its lines' trailing spaces are not.
+        let stored: Vec<Vec<Item>> = open.lines.iter().map(|line| note::items(&note::body(&[Item { text: line.field.read(cx).value().to_string(), pictures: line.pictures.clone() }]))).collect();
+        let mut before: Vec<Option<Line>> = std::mem::take(&mut open.lines).into_iter().map(Some).collect();
+        let mut lines = Vec::with_capacity(items.len() + 1);
+        for item in items {
+            let same = (0..before.len()).find(|at| before[*at].is_some() && stored[*at] == std::slice::from_ref(&item));
+            lines.push(match same.and_then(|at| before[at].take()) {
+                Some(line) => line,
+                None => Self::line(&item.text, item.pictures, window, cx),
+            });
+        }
+        if let Some(open) = &mut self.open {
+            open.lines = lines;
+        }
+        self.trail(window, cx);
+        self.let_go(cx);
     }
 
     /// Something of the note in view changed: it is stored once the typing pauses.
@@ -474,34 +976,72 @@ impl Notes {
         cx.notify();
     }
 
+    /// The typing paused: what was typed is written, unless a write of it is out, whose answer
+    /// writes it then.
     fn save(&mut self, cx: &mut Context<Self>) {
-        if !self.open.as_ref().is_some_and(|open| open.dirty) {
+        match &mut self.open {
+            Some(open) if open.out > 0 => open.again = true,
+            _ => self.write(cx),
+        }
+    }
+
+    /// Writes what was typed in the note in view, now, on what the last write sent: the writes are
+    /// answered in order (`Writing`), and one that does not land gives that back.
+    fn write(&mut self, cx: &mut Context<Self>) {
+        let Some(typed) = self.typed(cx) else { return };
+        let Some(open) = self.open.as_mut() else { return };
+        open.dirty = false;
+        // Nothing to store: the note says this already.
+        if note::items(&typed.typed.body) == note::items(&typed.base.body) && typed.typed.named() == typed.base.named() {
             return;
         }
-        let Some((id, title, body)) = self.written(cx) else { return };
-        if let Some(open) = &mut self.open {
-            open.dirty = false;
-        }
+        let (id, sent, under) = (typed.id, typed.typed.clone(), typed.base.clone());
+        (open.out, open.base) = (open.out + 1, sent.clone());
         if let Some(listed) = self.list.iter_mut().find(|note| note.id == id) {
-            listed.title = title.clone();
+            listed.title = sent.named().to_string();
         }
-        let link = self.link.clone();
+        let answered = Writing::write(self.link.clone(), typed, cx);
         cx.spawn(async move |this, cx| {
-            let saved = cx.background_executor().spawn(async move { link.call("notes.update", json!({"note_id": id, "title": title, "body": body})) }).await;
-            this.update(cx, |notes, cx| {
-                match (saved, notes.open.as_mut().filter(|open| open.id == id)) {
-                    (Ok(saved), Some(open)) => open.at = saved["updated_at"].as_str().unwrap_or_default().to_string(),
-                    (Err(refused), open) => {
-                        notes.error = Some(format!("Not saved. {}", refused.words()));
-                        if let Some(open) = open {
-                            open.dirty = true;
-                        }
-                    }
-                    _ => {}
-                }
-                cx.notify();
-            }).ok();
+            let Ok(written) = answered.recv().await else { return };
+            this.update(cx, |notes, cx| notes.saved(id, sent, under, written, cx)).ok();
         }).detach();
+    }
+
+    /// A write of note `id` answered: what it `sent`, on what it was typed `under`.
+    fn saved(&mut self, id: i64, sent: Stored, under: Stored, written: Result<(Value, bool), Refused>, cx: &mut Context<Self>) {
+        let open = self.open.as_mut().filter(|open| open.id == id);
+        match (written, open) {
+            (Ok((stored, merged)), Some(open)) => {
+                open.out = open.out.saturating_sub(1);
+                let (now, at) = (Stored::of(&stored), stored["updated_at"].as_str().unwrap_or_default().to_string());
+                if merged {
+                    // Changed elsewhere too: its lines show both once it is drawn.
+                    self.landing.push(Land { id, now, at, merged });
+                } else if at >= open.at {
+                    // Stored as sent, with the title the engine keeps.
+                    if open.base == sent {
+                        open.base = now;
+                    }
+                    open.at = at;
+                }
+            }
+            (Err(refused), open) => {
+                self.error = Some(format!("Not saved. {}", refused.words()));
+                if let Some(open) = open {
+                    open.out = open.out.saturating_sub(1);
+                    open.dirty = true;
+                    if open.base == sent {
+                        open.base = under;
+                    }
+                }
+            }
+            (Ok(_), None) => {}
+        }
+        if let Some(open) = self.open.as_mut().filter(|open| open.id == id && open.out == 0 && open.again) {
+            open.again = false;
+            self.write(cx);
+        }
+        cx.notify();
     }
 
     /// Enter on a line with something on it: the next thing gets a line of its own under it.
@@ -599,32 +1139,37 @@ impl Notes {
     fn move_to(&mut self, project: i64, cx: &mut Context<Self>) {
         self.menu = None;
         let Some(id) = self.open.as_ref().map(|open| open.id) else { return };
-        self.flush(cx);
+        self.store(cx);
+        // Gone from its project's list and in the other's: kept in view meanwhile.
+        self.moving = Some(id);
         self.after("notes.move", json!({"note_id": id, "project_id": project}), id, cx);
         cx.notify();
     }
 
-    /// One change to a note other than its words: what the engine answers is how the note
-    /// stands, and a refusal is said.
+    /// One change to a note other than its words, made after what was written of it: what the
+    /// engine answers is how the note stands, its words too, and a refusal is said.
     fn after(&mut self, op: &'static str, ask: Value, id: i64, cx: &mut Context<Self>) {
-        let link = self.link.clone();
+        let done = Writing::queue(self.link.clone(), cx, move |link, _| link.call(op, ask));
         cx.spawn(async move |this, cx| {
-            let done = cx.background_executor().spawn(async move { link.call(op, ask) }).await;
+            let Ok(done) = done.recv().await else { return };
             this.update(cx, |notes, cx| {
+                notes.moving = None;
                 match done {
                     Ok(stored) => {
                         notes.error = None;
                         if let Some(open) = notes.open.as_mut().filter(|open| open.id == id) {
                             open.project = stored["project_id"].as_i64().unwrap_or(open.project);
-                            // Its words did not change: nothing to read again for it.
-                            if !open.dirty {
-                                open.at = stored["updated_at"].as_str().unwrap_or_default().to_string();
-                            }
                         }
+                        let at = stored["updated_at"].as_str().unwrap_or_default().to_string();
+                        notes.landing.push(Land { id, now: Stored::of(&stored), at, merged: false });
                     }
-                    Err(refused) => notes.error = Some(refused.words()),
+                    Err(refused) => {
+                        // What was shown at once (a pin) is read back.
+                        notes.error = Some(refused.words());
+                        notes.stale = true;
+                    }
                 }
-                notes.told(cx);
+                cx.notify();
             }).ok();
         }).detach();
     }
@@ -649,7 +1194,7 @@ impl Notes {
 
     fn create(&mut self, project: i64, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
-        self.flush(cx);
+        self.store(cx);
         let link = self.link.clone();
         cx.spawn_in(window, async move |this, cx| {
             let made = cx.background_executor().spawn(async move { link.call("notes.create", json!({"project_id": project, "body": ""})) }).await;
@@ -658,7 +1203,6 @@ impl Notes {
                     Ok(Some(id)) => {
                         notes.error = None;
                         notes.pick(id, window, cx);
-                        notes.told(cx);
                     }
                     Ok(None) => {}
                     Err(refused) => notes.error = Some(refused.words()),
@@ -671,69 +1215,71 @@ impl Notes {
     /// Deletes the note in view, or brings back the one deleted last.
     fn delete(&mut self, back: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = back.or(self.open.as_ref().map(|open| open.id)) else { return };
+        // What was typed in the note in view is stored first, so that Undo brings a note deleted
+        // back whole: the delete is asked after it.
+        self.store(cx);
         let title = self.list.iter().find(|note| note.id == id).map(|note| note.title.clone()).unwrap_or_default();
-        self.saving = None;
         if back.is_none() {
             self.open = None;
+            self.let_go(cx);
         }
-        let link = self.link.clone();
+        let done = Writing::queue(self.link.clone(), cx, move |link, _| link.call(if back.is_some() { "notes.restore" } else { "notes.delete" }, json!({"note_id": id})));
         cx.spawn_in(window, async move |this, cx| {
-            let done = cx.background_executor().spawn(async move { link.call(if back.is_some() { "notes.restore" } else { "notes.delete" }, json!({"note_id": id})) }).await;
+            let Ok(done) = done.recv().await else { return };
             this.update_in(cx, |notes, window, cx| {
                 match done {
                     Ok(_) if back.is_some() => {
                         notes.deleted = None;
                         notes.pick(id, window, cx);
                     }
-                    Ok(_) => notes.deleted = Some((id, title)),
-                    Err(refused) => notes.error = Some(refused.words()),
+                    Ok(_) => {
+                        notes.deleted = Some((id, title));
+                        if let Some(first) = notes.open.is_none().then(|| notes.list.iter().find(|note| note.id != id).map(|note| note.id)).flatten() {
+                            notes.pick(first, window, cx);
+                        }
+                    }
+                    Err(refused) => {
+                        notes.error = Some(refused.words());
+                        // Not deleted (a standing note): in view again.
+                        if back.is_none() && notes.open.is_none() {
+                            notes.pick(id, window, cx);
+                        }
+                    }
                 }
-                notes.told(cx);
+                cx.notify();
             }).ok();
         }).detach();
     }
 
     /// Hands the note in view to a chat of its project and asks the window to show it: the
-    /// chat named, or a new one started as Settings says new chats start.
-    fn hand(&mut self, to: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    /// chat named, or a new one started as a chat is from the new-chat page, as Settings says.
+    fn hand(&mut self, to: Option<String>, cx: &mut Context<Self>) {
         self.menu = None;
-        let Some((id, title, body)) = self.written(cx) else { return };
-        let Some(project) = self.open.as_ref().map(|open| open.project) else { return };
+        let Some((id, project)) = self.open.as_ref().map(|open| (open.id, open.project)) else { return };
         if self.handing.is_some() {
             return;
         }
-        (self.handing, self.saving, self.error) = (Some(if to.is_some() { "Handing it over" } else { "Starting its chat" }), None, None);
-        if let Some(open) = &mut self.open {
-            open.dirty = false;
-        }
+        (self.handing, self.error) = (Some(if to.is_some() { "Handing it over" } else { "Starting its chat" }), None);
+        // The note as typed is stored first: what is handed over is read after it. The handing
+        // itself is not in the queue of the notes' reads and writes, which would wait the minutes
+        // a chat started and written to may take.
+        self.store(cx);
+        let stored = Writing::queue(self.link.clone(), cx, move |_, failed| !held(failed).contains_key(&id));
         let link = self.link.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let got: Result<(String, Value), Refused> = cx.background_executor().spawn(async move {
-                link.call("notes.update", json!({"note_id": id, "title": title, "body": body}))?;
-                let session = match to {
-                    Some(session) => session,
-                    None => {
-                        let v5 = link.call("settings.get", json!({"path": "v5"}))?["value"].take();
-                        let mut ask = json!({"project_id": project, "provider": "claude", "worktree": crate::settings::place_of(&v5)});
-                        for key in ["model", "effort"] {
-                            if v5["new"][key].is_string() {
-                                ask[key] = v5["new"][key].clone();
-                            }
-                        }
-                        link.call("session.create", ask)?["name"].as_str().unwrap_or_default().to_string()
-                    }
-                };
-                let handed = link.call("notes.hand", json!({"note_id": id, "session": session}))?;
-                let mut written = link.call("chat.write", json!({"session": session, "text": handed["text"]}))?;
-                Ok((session, written["chat"].take()))
-            }).await;
+        cx.spawn(async move |this, cx| {
+            let got = match stored.recv().await {
+                Ok(true) => Some(cx.background_executor().spawn(async move { hand_over(&link, id, project, to) }).await),
+                Ok(false) => Some(Err(Refused { code: String::new(), message: "What was typed in the note is not stored, so it was not handed over.".into(), hint: None })),
+                Err(_) => None,
+            };
             this.update(cx, |notes, cx| {
                 notes.handing = None;
                 match got {
-                    Ok((session, chat)) => cx.emit(Opened { session, chat: Some(chat) }),
-                    Err(refused) => notes.error = Some(refused.words()),
+                    Some(Ok((session, chat))) => cx.emit(Opened { session, chat: Some(chat) }),
+                    Some(Err(refused)) => notes.error = Some(refused.words()),
+                    None => {}
                 }
-                notes.told(cx);
+                cx.notify();
             }).ok();
         }).detach();
     }
@@ -845,11 +1391,11 @@ impl Notes {
         let chats: Vec<&Talk> = self.chats.iter().filter(|talk| talk.project == project).collect();
         let choose = !chats.is_empty();
         let to = (self.menu == Some(Menu::Hand)).then(|| {
-            let mut card = self.card(cx).child(Self::choice("to-new", Some("plus"), "New chat").on_click(cx.listener(|notes, _, window, cx| notes.hand(None, window, cx))));
+            let mut card = self.card(cx).child(Self::choice("to-new", Some("plus"), "New chat").on_click(cx.listener(|notes, _, _, cx| notes.hand(None, cx))));
             for (at, talk) in chats.iter().enumerate() {
                 let session = talk.session.clone();
                 card = card.child(Self::choice(("to", at), Some("message"), if talk.title.is_empty() { "Untitled" } else { &talk.title })
-                    .on_click(cx.listener(move |notes, _, window, cx| notes.hand(Some(session.clone()), window, cx))));
+                    .on_click(cx.listener(move |notes, _, _, cx| notes.hand(Some(session.clone()), cx))));
             }
             crate::theme::dropped("hand-to", card)
         });
@@ -881,14 +1427,16 @@ impl Notes {
             .children(over.filter(|_| filled).map(|hand| div().flex_none().child(if choose {
                 crate::theme::drops(hand, self.menu == Some(Menu::Hand), cx.listener(|notes, open: &bool, _, cx| notes.toggle(Menu::Hand, *open, cx)))
             } else {
-                hand.on_click(cx.listener(|notes, _, window, cx| notes.hand(None, window, cx)))
+                hand.on_click(cx.listener(|notes, _, _, cx| notes.hand(None, cx)))
             }).children(to)))
             .children(self.handing.map(|says| div().flex_none().text_size(px(13.)).text_color(rgb(INK3)).child(says)));
 
         // Where its chat is with it, and the way there.
         let stands = hand.map(|hand| {
             let working = self.chats.iter().any(|talk| talk.session == hand.session && talk.state == "working");
-            let number = hand.doing.as_ref().and_then(|doing| items.iter().position(|item| note::same(&note::step(item), doing)));
+            // Its number as its badge says it: blank lines have none.
+            let filled = items.iter().filter(|item| !item.text.trim().is_empty() || !item.pictures.is_empty());
+            let number = hand.doing.as_ref().and_then(|doing| filled.clone().position(|item| note::same(&note::step(item), doing)));
             let says = match number {
                 Some(at) => format!("Its chat is on number {}", at + 1),
                 None if hand.done.len() == hand.items.len() => format!("Its chat did all {}", hand.items.len()),
@@ -926,8 +1474,17 @@ impl Notes {
             // Under the words, which the field sets in by this much.
             let mut pictures = div().pl(px(10.)).pb(px(6.)).flex().flex_wrap().gap(px(8.));
             for (n, path) in item.pictures.iter().enumerate() {
+                // At its own shape, 150 high; a plate of that height while it is made small.
+                let small = self.small.get(path).cloned().flatten();
+                let wide = small.as_ref().map_or(150., |small| (150. * small.size(0).width.0 as f32 / (small.size(0).height.0 as f32).max(1.)).min(520.));
+                let plate = div().w(px(wide)).h(px(150.)).rounded(px(8.)).border_1().border_color(edge());
+                let shown = match small {
+                    _ if drawn_whole(path) => img(PathBuf::from(path)).h(px(150.)).max_w(px(520.)).rounded(px(8.)).border_1().border_color(edge()).into_any_element(),
+                    Some(small) => plate.overflow_hidden().child(img(small).size_full().object_fit(ObjectFit::Contain)).into_any_element(),
+                    None => plate.bg(rgb(CONTROL)).into_any_element(),
+                };
                 pictures = pictures.child(div().relative().flex_none()
-                    .child(img(PathBuf::from(path)).h(px(150.)).max_w(px(520.)).rounded(px(8.)).border_1().border_color(edge()))
+                    .child(shown)
                     .child(div().id(("drop", at * 100 + n)).absolute().top(px(4.)).right(px(4.)).size(px(22.)).flex().items_center().justify_center().rounded(px(6.)).bg(rgb(CARD)).cursor_pointer()
                         .hover(|s| s.bg(rgb(HOVER))).child(icon("x", 12, INK2))
                         .on_click(cx.listener(move |notes, _, _, cx| {
@@ -1023,9 +1580,18 @@ impl Render for Notes {
                     .on_click(move |_, _, cx| drop(apart.update(cx, |_, window, _| window.activate_window()))))
                 .into_any_element();
         }
+        // What was stored or read of the note in view while it was not drawn.
+        for land in std::mem::take(&mut self.landing) {
+            self.land(land, window, cx);
+        }
         if self.stale {
             self.read(window, cx);
         }
+        for project in std::mem::take(&mut self.plans) {
+            self.hands_of(project, cx);
+        }
+        self.recheck(window, cx);
+        self.shrink(window, cx);
         let sheet: AnyElement = match &self.open {
             Some(open) => self.sheet(open, cx),
             None => div().flex_1().p(px(40.)).text_size(px(13.)).text_color(rgb(INK3))
@@ -1044,7 +1610,7 @@ mod tests {
 
     #[test]
     fn pinned_notes_lead_the_list_and_a_carried_line_never_passes_the_last() {
-        let note = |id, updated: &str, pinned| Listed { id, title: String::new(), updated: updated.to_string(), pinned };
+        let note = |id, updated: &str, pinned| Listed { id, project: 1, title: String::new(), updated: updated.to_string(), pinned };
         let mut list = vec![note(1, "2026-12-01", false), note(2, "2026-12-03", false), note(3, "2026-11-01", true)];
         sorted(&mut list);
         assert_eq!(list.iter().map(|note| note.id).collect::<Vec<_>>(), [3, 2, 1]);

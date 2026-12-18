@@ -5,16 +5,20 @@
 //! step, one event. What this file adds is what an edit list made its writer do by hand: an id
 //! for every tag that gives none, room on the page for a screen that names no place, and a new
 //! design when none is named.
+//!
+//! A draw is staged (`Engine::register_staged`): its markup is read, its parts placed and its
+//! ids gathered with the store free, against the parts the design kept then; with the store
+//! taken, it is placed again only when those parts changed in between.
 
 use super::apply::apply;
 use super::get::{get, named_page, resolve_page};
 use super::{create, kind_of, live_design};
-use crate::engine::{Ctx, Engine, IntoBus};
+use crate::engine::{Ctx, Engine, IntoBus, Unlocked};
 use crate::handlers::notes::assert_actor_project;
 use relay_bus::design::markup::{self, El, Part};
 use relay_bus::design::{explain, parts, NodeKind, NodeOp};
 use relay_bus::error::BusError;
-use relay_bus::ops::design::{ApplyIn, Draw, DrawOut, GetIn, Read, ReadOut, Reply};
+use relay_bus::ops::design::{ApplyIn, Draw, DrawIn, DrawOut, GetIn, Read, ReadOut, Reply};
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -37,16 +41,46 @@ fn lined(mut error: BusError, lines: &[u32]) -> BusError {
     error
 }
 
-/// Every id the markup gives, so none made up for a tag without one takes it.
-fn given(els: &[El], ids: &mut HashSet<String>) {
-    for el in els {
+/// Every id the markup gives, so none made up for a tag without one takes it. Walked with a
+/// list, not a call a level, each tag read once.
+fn given(els: &[El]) -> HashSet<String> {
+    let (mut ids, mut left): (HashSet<String>, Vec<&El>) = (HashSet::new(), els.iter().collect());
+    while let Some(el) = left.pop() {
         ids.extend(el.attrs.iter().filter(|(key, _)| key == "id" || key == "as").map(|(_, id)| id.clone()));
-        let inside: Vec<El> = el.parts.iter().filter_map(|part| match part {
-            Part::El(el) => Some(el.clone()),
+        left.extend(el.parts.iter().filter_map(|part| match part {
+            Part::El(el) => Some(el),
             Part::Text(_) => None,
-        }).collect();
-        given(&inside, ids);
+        }));
     }
+    ids
+}
+
+/// A draw's markup worked out before the store is taken: read, its parts placed as `seen` has
+/// them, and the ids it gives; `seen` is `None` when the design's parts could not be read.
+struct Staged {
+    warnings: Vec<String>,
+    seen: Option<BTreeMap<String, String>>,
+    placed: Result<parts::Placed, String>,
+    taken: HashSet<String>,
+}
+
+/// `markup` read and its parts placed, `kept` the parts its design keeps.
+fn stage(markup: &str, kept: Option<BTreeMap<String, String>>) -> Staged {
+    let read = markup::read(markup, false);
+    let Some(seen) = kept else { return Staged { warnings: read.warnings, seen: None, placed: Err(String::new()), taken: HashSet::new() } };
+    let placed = parts::place(read.els, &|name| seen.get(name).or_else(|| ready().get(name)).cloned());
+    let taken = placed.as_ref().map(|placed| given(&placed.els)).unwrap_or_default();
+    Staged { warnings: read.warnings, seen: Some(seen), placed, taken }
+}
+
+/// The read half of a draw, with the store free but for the one read of the parts kept.
+fn prepare(ctx: &mut Unlocked, p: &DrawIn) -> Result<Staged, BusError> {
+    // A design not there, or not this caller's, is said as before, inside: its parts go unread.
+    let kept = match p.design_id {
+        Some(id) => ctx.read(|conn| kept(conn, id).bus()).ok(),
+        None => Some(BTreeMap::new()),
+    };
+    Ok(stage(&p.markup, kept))
 }
 
 /// The parts a design keeps, each name with its `<part>` as written.
@@ -69,7 +103,7 @@ pub(crate) fn ready() -> &'static BTreeMap<String, String> {
 }
 
 pub(super) fn register(e: &mut Engine) {
-    e.register::<Draw>(|ctx: &mut Ctx, p| {
+    e.register_staged::<Draw, Staged>(prepare, |ctx: &mut Ctx, p, staged| {
         let made = p.design_id.is_none();
         // An agent that names neither draws a new design in the project it works in.
         let design = match (p.design_id, p.project_id.or(crate::handlers::notes::actor_project(ctx)?)) {
@@ -78,11 +112,15 @@ pub(super) fn register(e: &mut Engine) {
             (None, None) => return Err(BusError::invalid("design.draw", "give the design_id to draw on, or the project_id a new design is made in")),
         };
         assert_actor_project(ctx, design.project_id)?;
-        let read = markup::read(&p.markup, false);
         // The parts it names are taken out and kept, and the uses of a part, one named here or
-        // one the design keeps, become the part's own markup.
+        // one the design keeps, become the part's own markup: placed again when those changed
+        // since they were read.
         let mut parts = kept(ctx.tx(), design.id).bus()?;
-        let placed = parts::place(read.els, &|name| parts.get(name).or_else(|| ready().get(name)).cloned()).map_err(|why| BusError::invalid("design.markup", why))?;
+        let Staged { warnings, placed, taken, .. } = match staged {
+            staged if staged.seen.as_ref() == Some(&parts) => staged,
+            _ => stage(&p.markup, Some(parts.clone())),
+        };
+        let placed = placed.map_err(|why| BusError::invalid("design.markup", why))?;
         let named: Vec<String> = placed.named.iter().map(|(name, _)| name.clone()).collect();
         for (name, part) in placed.named {
             match part {
@@ -101,7 +139,7 @@ pub(super) fn register(e: &mut Engine) {
             let stored = serde_json::to_string(&parts).map_err(|why| BusError::internal(format!("design {}: its parts do not write: {why}", design.id)))?;
             ctx.tx().prepare_cached("UPDATE designs SET parts = ?2 WHERE id = ?1").bus()?.execute(params![design.id, stored]).bus()?;
         }
-        let read = markup::Read { els: placed.els, warnings: read.warnings.into_iter().chain(placed.warnings).collect() };
+        let read = markup::Read { els: placed.els, warnings: warnings.into_iter().chain(placed.warnings).collect() };
         if read.els.is_empty() && !named.is_empty() {
             // Parts alone: kept for the markup that will place them, with nothing drawn yet.
             let rev: i64 = ctx.tx().prepare_cached("SELECT rev FROM designs WHERE id = ?1").bus()?.query_row([design.id], |r| r.get(0)).bus()?;
@@ -128,8 +166,7 @@ pub(super) fn register(e: &mut Engine) {
                     }
                 }
             };
-            let mut taken = HashSet::new();
-            given(&read.els, &mut taken);
+            let mut taken = taken;
             let mut next: i64 = tx.prepare_cached("SELECT next_node FROM designs WHERE id = ?1").bus()?.query_row([design.id], |r| r.get(0)).bus()?;
             let mut fresh = |made: NodeKind| loop {
                 let id = format!("{}-{next}", made.name());
@@ -187,4 +224,43 @@ pub(super) fn register(e: &mut Engine) {
         let markup = markup::write(nodes["nodes"].as_array().map(Vec::as_slice).unwrap_or_default());
         Ok(ReadOut { design_id: got.design.id, title: got.design.title, rev: got.design.rev, markup, colors: got.colors, styles: got.styles, parts })
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reading the markup and placing its parts runs before the store is taken.
+    #[test]
+    fn a_draw_reads_its_markup_outside_the_store_lock() {
+        let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
+        assert!(engine.is_staged("design.draw"));
+    }
+
+    /// A use of a part the design keeps is placed by what was kept when it was read; a design
+    /// whose parts did not read is placed with the store taken.
+    #[test]
+    fn a_staged_draw_places_its_parts_as_the_design_kept_them() {
+        let kept = BTreeMap::from([("tip".to_string(), "<part name=tip><text id=words>Hi</text></part>".to_string())]);
+        let staged = stage("<frame id=f><tip id=t/></frame>", Some(kept.clone()));
+        assert_eq!(staged.seen.as_ref(), Some(&kept));
+        let placed = staged.placed.unwrap();
+        // The use is the part's one text, under the use's id.
+        assert!(matches!(&placed.els[0].parts[..], [Part::El(text)] if text.tag == "text"), "{placed:?}");
+        assert_eq!(staged.taken, HashSet::from(["f".to_string(), "t".to_string()]));
+        let unread = stage("<frame id=f/>", None);
+        assert!(unread.seen.is_none() && unread.taken.is_empty());
+    }
+
+    #[test]
+    fn every_id_given_is_gathered_however_deep() {
+        let el = |id: usize, inside: Vec<El>| El { tag: "frame".into(), attrs: vec![("id".into(), format!("f{id}"))], parts: inside.into_iter().map(Part::El).collect(), line: 1, open: false };
+        let mut deep = el(0, Vec::new());
+        for id in 1..300 {
+            deep = el(id, vec![deep]);
+        }
+        let ids = given(&[deep, el(300, Vec::new())]);
+        assert_eq!(ids.len(), 301);
+        assert!(ids.contains("f0") && ids.contains("f300"));
+    }
 }

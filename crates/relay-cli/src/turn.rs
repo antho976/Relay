@@ -104,7 +104,7 @@ fn say(name: &str, said: &mut String, text: &str) {
 }
 
 async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, payload: &Value, name: &str, said: &mut String) -> Result<Value> {
-    let mut client = Client::connect(socket).await.context("no engine is answering")?;
+    let mut client = Client::connect(socket).await.context("no engine is answering").map_err(walled_in)?;
     let mut ask = async |op: &str, payload: Value| -> Result<Value> {
         let mut request = Request::new(actor.clone(), op, payload);
         if let Some(token) = token {

@@ -18,7 +18,7 @@ use relay_bus::design::{parse_color, GradientKind, ImageFit, Node, NodeKind, Pos
 use relay_client::design::color::{fill_of, ground_of, text_color, text_on, CANVAS, STROKE};
 use relay_client::design::layout::{sticky_inner, Placed};
 use relay_client::design::shapes::{self, Seg};
-use relay_client::design::{icons, Rect, Scene};
+use relay_client::design::{boxes, icons, Rect, Scene};
 use std::collections::HashMap;
 use std::path::Path;
 use tiny_skia::{
@@ -56,8 +56,12 @@ impl Drawn {
     }
 }
 
-/// `shot`'s area as a picture `w` by `h` px.
+/// `shot`'s area as a picture `w` by `h` px. One past four times the most the engine draws is a
+/// size gone wrong somewhere, and is refused rather than asked of the memory.
 pub fn picture(shot: &Shot, (w, h): (u32, u32)) -> Result<Drawn, String> {
+    if f64::from(w) * f64::from(h) > 4. * boxes::MAX_AREA_PX {
+        return Err(format!("the picture would be {w} × {h} px, more than this draws"));
+    }
     let mut pixmap = Pixmap::new(w.max(1), h.max(1)).ok_or("the picture has no size")?;
     let ground = shot.scene.node(shot.page).and_then(fill_of).unwrap_or_else(|| CANVAS.into());
     pixmap.fill(ink(&ground, 1.).or_else(|| ink(CANVAS, 1.)).unwrap_or(tiny_skia::Color::BLACK));
@@ -646,21 +650,19 @@ impl Painter<'_> {
         }
     }
 
-    /// A picture in its box, as its `fit` says, cut to the box's corners; a quiet box when it
-    /// is not there or not read.
-    #[allow(clippy::too_many_arguments)]
     /// A frame's 3D object, as its `view` says it is first seen.
     fn model(&mut self, n: &Node, r: &Rect, alpha: f32, t: Transform, clip: Option<&Mask>) {
         let Some(model) = n.model.as_deref() else { return };
-        let decode = |bytes: &[u8]| image::load_from_memory(bytes).ok().map(|i| { let i = i.to_rgba8(); (i.width(), i.height(), i.into_raw()) });
-        let file = model.src.as_ref().map(|src| std::fs::read(self.shot.assets.join(src)).ok().and_then(|bytes| relay_solid::read(&bytes, &decode).ok()));
-        if let Some(None) = file {
+        // Read once for every picture drawn of it, and posed for this one.
+        let (kept, read) = crate::keep::model(self.shot.assets, model);
+        if !read {
             self.placeholders += 1;
             if let (Some(frame), Some(grey)) = (rounded(r, [0.; 4]), absent(alpha)) {
                 self.fill(&frame, &solid(grey), t, clip);
             }
         }
-        let mesh = relay_solid::Mesh::new(model, file.flatten()).seen(model, (self.shot.at_ms.unwrap_or(0.) / 1e3) as f32);
+        let posed = kept.pose(model, (self.shot.at_ms.unwrap_or(0.) / 1e3) as f32);
+        let mesh = posed.as_ref().unwrap_or(&kept);
         // Straight, only what the picture shows of it is drawn; turned, all of it, up to a side.
         let straight = t.kx == 0. && t.ky == 0. && t.sx > 0. && t.sy > 0.;
         let scale = if straight { t.sx } else { self.scale().min(2048. / (r.w.max(r.h) as f32).max(1.)) };
@@ -674,7 +676,7 @@ impl Painter<'_> {
         }
         let sight = relay_solid::Sight::of(model);
         let part = [x0 as u32, y0 as u32, (x1 - x0).ceil() as u32, (y1 - y0).ceil() as u32];
-        let mut drawn = relay_solid::draw(&mesh, &relay_solid::Shot { size, part, sight, lit: None, bgra: false });
+        let mut drawn = relay_solid::draw(mesh, &relay_solid::Shot { size, part, sight, lit: None, bgra: false });
         for px in drawn.pixels.as_chunks_mut::<4>().0 {
             let a = u16::from(px[3]);
             for c in &mut px[..3] {
@@ -687,7 +689,7 @@ impl Painter<'_> {
         self.pix.draw_pixmap(0, 0, pic.as_ref(), &paint, place, clip);
         // Under each flat view, what it is and how large.
         let by = 1. / f64::from(scale);
-        for pane in relay_solid::panes(&mesh, size, sight).iter().filter(|pane| !pane.name().is_empty()) {
+        for pane in relay_solid::panes(mesh, size, sight).iter().filter(|pane| !pane.name().is_empty()) {
             let [x, y, w, h] = pane.drawn.map(f64::from);
             let mut label = Node::new(NodeKind::Text);
             (label.text, label.font_size, label.color, label.align) = (Some(pane.says()), Some(f64::from(pane.text) * by), Some(text_on(self.shot.scene, &n.id).into()), Some(TextAlign::Center));
@@ -697,30 +699,20 @@ impl Painter<'_> {
         }
     }
 
+    /// A picture in its box, as its `fit` says, cut to the box's corners; a quiet box when it
+    /// is not there or not read. Decoded once for every picture drawn of it.
     fn image(&mut self, n: &Node, r: &Rect, radii: [f64; 4], alpha: f32, t: Transform, clip: Option<&Mask>) {
         let Some(frame) = rounded(r, radii) else { return };
         self.shadows(n, r, Some(radii), Some(&frame), alpha, t, clip);
-        let read = n.src.as_deref().filter(|src| !src.to_ascii_lowercase().ends_with(".svg")).and_then(|src| {
-            let file = self.shot.assets.join(src);
-            let rgba = image::ImageReader::open(file).ok()?.with_guessed_format().ok()?.decode().ok()?.to_rgba8();
-            let (w, h) = rgba.dimensions();
-            let mut data = rgba.into_raw();
-            // tiny-skia holds colours multiplied by their alpha.
-            for px in data.as_chunks_mut::<4>().0 {
-                let a = u16::from(px[3]);
-                for c in &mut px[..3] {
-                    *c = ((u16::from(*c) * a + 127) / 255) as u8;
-                }
-            }
-            Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(w, h)?)
-        });
-        let Some(pic) = read else {
+        let read = n.src.as_deref().filter(|src| !src.to_ascii_lowercase().ends_with(".svg")).and_then(|src| crate::keep::picture(&self.shot.assets.join(src)));
+        let Some(kept) = read else {
             self.placeholders += 1;
             if let Some(grey) = absent(alpha) {
                 self.fill(&frame, &solid(grey), t, clip);
             }
             return;
         };
+        let pic: &Pixmap = &kept;
         let (wide, tall) = (f64::from(pic.width()), f64::from(pic.height()));
         let drawn = match n.fit.unwrap_or(ImageFit::Cover) {
             ImageFit::Cover => Some((r.w / wide).max(r.h / tall)),

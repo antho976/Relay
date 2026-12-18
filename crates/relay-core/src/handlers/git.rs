@@ -1428,14 +1428,17 @@ fn diff_files_of(root: &Path, base: Option<&str>, staged: bool, statuses: Vec<Fi
     } else {
         None
     };
+    let mut at: HashMap<String, usize> = files.iter().enumerate().map(|(nth, file)| (file.path.clone(), nth)).collect();
     // Where each side is, then what they hold, read on the counters' threads (`share`).
     let mut rows = Vec::new();
     for status in statuses {
         if staged && status.index.is_empty() {
             continue;
         }
-        // A rename's old side is its source, not an empty file at its new name.
-        let old = tree_found(old_tree.as_ref(), status.renamed_from.as_deref().unwrap_or(&status.path))?;
+        // A rename's old side is its source, not an empty file at its new name: renamed since
+        // HEAD, or since the base, in a commit.
+        let committed = at.get(&status.path).and_then(|&nth| files[nth].old_path.as_deref());
+        let old = tree_found(old_tree.as_ref(), status.renamed_from.as_deref().or(committed).unwrap_or(&status.path))?;
         let new = index.as_ref().map(|index| index_found(index, &status.path));
         rows.push((status, old, new));
     }
@@ -1446,12 +1449,19 @@ fn diff_files_of(root: &Path, base: Option<&str>, staged: bool, statuses: Vec<Fi
         };
         Ok(counts(&found_side(repo, *old, DIFF_COUNT_MAX)?, &new))
     });
-    let mut at: HashMap<String, usize> = files.iter().enumerate().map(|(nth, file)| (file.path.clone(), nth)).collect();
     for ((status, _, _), counted) in rows.into_iter().zip(counted) {
         let letter = if !status.index.is_empty() { status.index } else { status.worktree };
-        let file = diff_file(status.path, status.renamed_from, letter, counted?);
+        let mut file = diff_file(status.path, status.renamed_from, letter, counted?);
         match at.get(&file.path) {
-            Some(&nth) => files[nth] = file,
+            Some(&nth) => {
+                // Against a base, a file its commits added or renamed is still that, changed
+                // since or not: `git status` says how it differs from HEAD. Only its going wins.
+                let since_base = &files[nth];
+                if file.status != "D" && file.old_path.is_none() && matches!(since_base.status.as_str(), "A" | "R" | "C") {
+                    (file.status, file.old_path) = (since_base.status.clone(), since_base.old_path.clone());
+                }
+                files[nth] = file;
+            }
             None => {
                 at.insert(file.path.clone(), files.len());
                 files.push(file);

@@ -2,10 +2,11 @@
 //! `docs/perf/V5-BASELINE-2026-12-15.md`, section 14). Closing the chat deletes the folder
 //! (`disk_sweep::remove_tmp`); this is the limit until then, and the figure Monitor shows.
 //!
-//! Each time a chat's turn ends its folder is measured, off every lock. Over the limit, files
-//! nobody used for a day go first, oldest first; if that is not enough the agent is told once,
-//! with its largest files, and clears what it is done with. All of it is a walk of the disk:
-//! never call it from a handler that holds the store.
+//! Each time a chat's turn ends its folder is measured, off every lock: its own folder alone, the
+//! others' taken from the last measurement of all of them, walked again only once that is
+//! [`OTHERS_FRESH`] old. Over the limit, files nobody used for a day go first, oldest first; if
+//! that is not enough the agent is told once, with its largest files, and clears what it is done
+//! with. All of it is a walk of the disk: never call it from a handler that holds the store.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,9 @@ pub const ALL_LIMIT: u64 = 20 << 30;
 const UNUSED: Duration = Duration::from_secs(24 * 3600);
 /// How long a measurement answers Monitor before the folders are walked again.
 const FRESH: Duration = Duration::from_secs(30);
+/// How long the other chats' measurement serves a turn's end. Each chat's own figure is new at
+/// each of its turns' ends: this only bounds what a chat that ran no turn added meanwhile.
+const OTHERS_FRESH: Duration = Duration::from_secs(5 * 60);
 /// A folder with more entries than this is counted this far and no further.
 const MOST_ENTRIES: usize = 400_000;
 
@@ -45,6 +49,32 @@ impl Held {
     fn limits(&self) -> (u64, u64) {
         let or = |set: &AtomicU64, default| match set.load(Ordering::Relaxed) { 0 => default, set => set };
         (or(&self.chat_limit, CHAT_LIMIT), or(&self.all_limit, ALL_LIMIT))
+    }
+
+    /// What `chat`'s folder holds and what every other chat's does, in bytes, from a
+    /// measurement at most `fresh` old. Walks every folder under `root` when it is older, unless
+    /// another caller is walking them: then the older figures, or none.
+    fn measured(&self, root: &Path, chat: &str, fresh: Duration) -> (u64, u64) {
+        let read = || self.measured.lock().unwrap_or_else(|p| p.into_inner()).as_ref()
+            .map(|(at, by_chat)| (at.elapsed(), by_chat.get(chat).copied().unwrap_or(0), by_chat.iter().filter(|(name, _)| *name != chat).map(|(_, bytes)| bytes).sum::<u64>()));
+        match read() {
+            Some((age, mine, others)) if age < fresh => return (mine, others),
+            _ => {}
+        }
+        if !self.measuring.swap(true, Ordering::AcqRel) {
+            let by_chat = measure(root);
+            *self.measured.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), by_chat));
+            self.measuring.store(false, Ordering::Release);
+        }
+        read().map_or((0, 0), |(_, mine, others)| (mine, others))
+    }
+
+    /// `chat`'s folder holds `bytes` now: its figure in the last measurement, the others' as
+    /// they were.
+    fn keep(&self, chat: &str, bytes: u64) {
+        if let Some((_, by_chat)) = self.measured.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+            by_chat.insert(chat.to_string(), bytes);
+        }
     }
 }
 
@@ -85,19 +115,8 @@ fn measure(root: &Path) -> HashMap<String, u64> {
 /// What `chat`'s folder holds and what every chat's holds together, in bytes, at most
 /// [`FRESH`] old. Walks the folders when it is older, unless another caller is walking them.
 pub fn held(engine: &Engine, chat: &str) -> (u64, u64) {
-    let held = &engine.chat_tmp_held;
-    let read = |held: &Held| held.measured.lock().unwrap_or_else(|p| p.into_inner()).as_ref()
-        .map(|(at, by_chat)| (at.elapsed(), by_chat.get(chat).copied().unwrap_or(0), by_chat.values().sum::<u64>()));
-    match read(held) {
-        Some((age, mine, all)) if age < FRESH => return (mine, all),
-        _ => {}
-    }
-    if !held.measuring.swap(true, Ordering::AcqRel) {
-        let by_chat = measure(&engine.chat_tmp());
-        *held.measured.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), by_chat));
-        held.measuring.store(false, Ordering::Release);
-    }
-    read(held).map_or((0, 0), |(_, mine, all)| (mine, all))
+    let (mine, others) = engine.chat_tmp_held.measured(&engine.chat_tmp(), chat, FRESH);
+    (mine, mine + others)
 }
 
 /// A size as the agent and the person read it.
@@ -121,8 +140,8 @@ pub struct Cleared {
 
 /// Bring `dir` (holding `mine` of all chats' `all` bytes) back under the limits: remove files
 /// unused for a day, oldest first, until it is; and word what the agent is told if it is not.
-fn clear(dir: &Path, others: u64, limits: (u64, u64), now: SystemTime) -> Cleared {
-    let mut files = files(dir);
+/// `files` are `dir`'s, as [`files`] lists them.
+fn clear(dir: &Path, mut files: Vec<File>, others: u64, limits: (u64, u64), now: SystemTime) -> Cleared {
     let mine: u64 = files.iter().map(|file| file.bytes).sum();
     let over = |mine: u64| mine.saturating_sub(limits.0).max((mine + others).saturating_sub(limits.1)).min(mine);
     let mut out = Cleared::default();
@@ -157,36 +176,48 @@ fn clear(dir: &Path, others: u64, limits: (u64, u64), now: SystemTime) -> Cleare
     out
 }
 
+/// A turn of the chat `name` ended: its folder under `root` measured, walked alone, against the
+/// others' last measurement ([`OTHERS_FRESH`]), and brought back under the limits ([`clear`]).
+/// What was done, `None` when it is under both.
+fn turn_ended(held: &Held, root: &Path, name: &str, now: SystemTime) -> Option<Cleared> {
+    let dir = root.join(name);
+    let listed = files(&dir);
+    let mine: u64 = listed.iter().map(|file| file.bytes).sum();
+    let (_, others) = held.measured(root, name, OTHERS_FRESH);
+    held.keep(name, mine);
+    let limits = held.limits();
+    if mine <= limits.0 && mine + others <= limits.1 {
+        return None;
+    }
+    let cleared = clear(&dir, listed, others, limits, now);
+    held.keep(name, mine - cleared.freed);
+    Some(cleared)
+}
+
 /// A chat's turn ended: measure its folder on a thread of its own and keep it under its limit.
 pub(crate) fn after_turn(engine: &Arc<Engine>, session_id: Id, name: &str) {
     let (engine, name) = (Arc::downgrade(engine), name.to_string());
     let _ = std::thread::Builder::new().name("chat-tmp".into()).spawn(move || {
         let Some(engine) = engine.upgrade() else { return };
         let root = engine.chat_tmp();
-        let dir = root.join(&name);
-        if !dir.is_dir() {
+        if !root.join(&name).is_dir() {
             return;
         }
-        let by_chat = measure(&root);
-        let others: u64 = by_chat.iter().filter(|(chat, _)| **chat != name).map(|(_, bytes)| bytes).sum();
-        let mine = by_chat.get(&name).copied().unwrap_or(0);
-        *engine.chat_tmp_held.measured.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), by_chat));
-        let limits = engine.chat_tmp_held.limits();
-        if mine <= limits.0 && mine + others <= limits.1 {
+        let Some(cleared) = turn_ended(&engine.chat_tmp_held, &root, &name, SystemTime::now()) else {
             crate::chat::over_tmp(&engine, session_id, false);
             return;
-        }
-        let cleared = clear(&dir, others, limits, SystemTime::now());
+        };
         if cleared.removed > 0 {
-            *engine.chat_tmp_held.measured.lock().unwrap_or_else(|p| p.into_inner()) = None;
             let files = if cleared.removed == 1 { "one temporary file".to_string() } else { format!("{} temporary files", cleared.removed) };
             crate::chat::note(&engine, session_id, "tmp", &format!("Relay removed {files} nobody used for a day ({}).", size(cleared.freed)));
         }
         match cleared.tell {
-            // Told once each time it goes over, not at every turn's end while it stays there.
+            // Told once each time it goes over, not at every turn's end while it stays there. A
+            // turn the person began meanwhile takes it in, as it takes mail; only an agent that
+            // is gone is not told, and is told at a later turn's end.
             Some(text) => {
-                if !crate::chat::over_tmp(&engine, session_id, true) {
-                    crate::chat::tell(&engine, session_id, &text, false);
+                if !crate::chat::over_tmp(&engine, session_id, true) && !crate::chat::tell(&engine, session_id, &text, true, true) {
+                    crate::chat::over_tmp(&engine, session_id, false);
                 }
             }
             None => {
@@ -220,18 +251,43 @@ mod tests {
         assert_eq!(measure(tmp.path()), HashMap::from([("calm-otter".to_string(), 12100)]));
 
         // Under both limits: nothing is touched.
-        assert_eq!(clear(&dir, 0, (20_000, 50_000), SystemTime::now()), Cleared::default());
+        assert_eq!(clear(&dir, files(&dir), 0, (20_000, 50_000), SystemTime::now()), Cleared::default());
         // Over by a little: the oldest unused file goes, and that is enough.
-        assert_eq!(clear(&dir, 0, (9000, 50_000), SystemTime::now()), Cleared { removed: 1, freed: 4000, tell: None });
+        assert_eq!(clear(&dir, files(&dir), 0, (9000, 50_000), SystemTime::now()), Cleared { removed: 1, freed: 4000, tell: None });
         assert!(!dir.join("old/a.bin").exists() && dir.join("old/b.bin").exists());
         // Over by more than the unused files hold: they go, and the agent is told its largest.
-        let cleared = clear(&dir, 0, (4096, 50_000), SystemTime::now());
+        let cleared = clear(&dir, files(&dir), 0, (4096, 50_000), SystemTime::now());
         assert_eq!((cleared.removed, cleared.freed), (1, 3000));
         assert_eq!(cleared.tell.as_deref(), Some("Your temporary folder ($TMPDIR) holds 5 KB: a chat may keep 4 KB. Its largest files: render/frame.png (5 KB), notes.txt (1 KB). Delete what you are done with now. What is worth keeping goes in the repository or the project's shared folder."));
         assert!(dir.join("render/frame.png").exists(), "a file in use is never removed");
         // Under its own limit, over with the others': told why.
-        let told = clear(&dir, 60_000, (1 << 20, 61_000), SystemTime::now()).tell.unwrap();
+        let told = clear(&dir, files(&dir), 60_000, (1 << 20, 61_000), SystemTime::now()).tell.unwrap();
         assert!(told.contains("all chats together hold 64 KB, and may keep 60 KB"), "{told}");
+    }
+
+    /// A turn's end walks its own chat's folder alone: the others' figures come from the last
+    /// measurement of all of them while it is fresh, and the folders are walked again once not.
+    #[test]
+    fn a_turns_end_walks_its_own_folder_and_takes_the_others_from_the_last_measurement() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(&tmp.path().join("mine"), "a.bin", 3000, 0);
+        write(&tmp.path().join("theirs"), "b.bin", 2000, 0);
+        let held = Held::default();
+        held.limit(1 << 20, 1 << 20);
+        // Nothing measured yet: every folder is.
+        assert_eq!(turn_ended(&held, tmp.path(), "mine", SystemTime::now()), None);
+        assert_eq!(held.measured(tmp.path(), "mine", FRESH), (3000, 2000));
+        // Another chat's folder grows, and this one's: only this one's is walked again.
+        write(&tmp.path().join("theirs"), "c.bin", 50_000, 0);
+        write(&tmp.path().join("mine"), "d.bin", 1000, 0);
+        assert_eq!(turn_ended(&held, tmp.path(), "mine", SystemTime::now()), None);
+        assert_eq!(held.measured(tmp.path(), "mine", FRESH), (4000, 2000), "the other folder was not walked");
+        // Over the limit with the others' figure as it was: the agent is told why.
+        held.limit(1 << 20, 5000);
+        let told = turn_ended(&held, tmp.path(), "mine", SystemTime::now()).unwrap().tell.unwrap();
+        assert!(told.contains("all chats together hold 6 KB"), "{told}");
+        // Once the measurement is old, a turn's end walks them all again.
+        assert_eq!(held.measured(tmp.path(), "mine", Duration::ZERO), (4000, 52_000));
     }
 
     #[test]

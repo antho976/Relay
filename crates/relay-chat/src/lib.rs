@@ -22,7 +22,7 @@ mod tally;
 pub mod wire;
 
 pub use read::Reader;
-pub use rows::{millis, relayed, rows, span, status, Row, Rows, Splice, Status, Step, What, Work};
+pub use rows::{folded, millis, relayed, rows, span, status, Row, Rows, Splice, Status, Step, What, Work};
 pub use screen::{CallState, Doing, HelperView, Item, ItemKind, Screen};
 pub use summary::{lines, summary};
 pub use tally::{Helper, Slowest, Tally};
@@ -157,7 +157,7 @@ pub enum Event {
         name: String,
         /// One line of what it acts on: the command, the file, the pattern ([`summary`]).
         summary: String,
-        /// Its input, each string cut to [`MAX_INPUT`].
+        /// Its input, each string cut to [`MAX_INPUT`] ([`cut_strings`]).
         input: Value,
         /// Lines an edit or a write adds and takes away, counted on the whole input ([`lines`]).
         #[serde(default, skip_serializing_if = "is_zero")]
@@ -253,7 +253,8 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
     },
-    /// A line that is neither side's words: `compacted`, `retry`, `no_tools`, `interrupt`.
+    /// A line that is neither side's words: `compacted`, `retry`, `no_tools`, `interrupt`. Its
+    /// `text` may be empty for `compacted` and `interrupt`, which a row words itself.
     Note {
         kind: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -295,12 +296,33 @@ pub fn cut(text: &str, max: usize) -> (String, bool) {
     }
 }
 
-/// `value` with every string inside cut to `max` characters.
+/// What ends a string of a call's input that [`cut_strings`] cut short, so what shows it can say
+/// that it is not whole.
+pub const CUT: char = '…';
+
+/// `value` with every string inside cut to `max` characters, and [`CUT`] after each one that was.
 pub fn cut_strings(value: &Value, max: usize) -> Value {
     match value {
-        Value::String(s) => Value::String(cut(s, max).0),
+        Value::String(s) => Value::String(match cut(s, max) {
+            (mut kept, true) => {
+                kept.push(CUT);
+                kept
+            }
+            (kept, false) => kept,
+        }),
         Value::Array(items) => Value::Array(items.iter().map(|v| cut_strings(v, max)).collect()),
         Value::Object(map) => Value::Object(map.iter().map(|(k, v)| (k.clone(), cut_strings(v, max))).collect()),
         other => other.clone(),
+    }
+}
+
+/// Whether some string of an input was cut to [`MAX_INPUT`] on its way here ([`cut_strings`]):
+/// what is shown of it is its start alone. A field of the input's own named `cut` is the tool's.
+pub fn cut_off(input: &Value) -> bool {
+    match input {
+        Value::String(s) => s.ends_with(CUT) && s.chars().count() > MAX_INPUT,
+        Value::Array(items) => items.iter().any(cut_off),
+        Value::Object(map) => map.values().any(cut_off),
+        _ => false,
     }
 }

@@ -265,3 +265,33 @@ fn project_update_refuses_a_base_branch_git_would_read_as_an_option() {
     assert_eq!(ok(e, "project.get", json!({"project_id": 1}))["base_branch"], "main");
     assert_eq!(ok(e, "project.update", json!({"project_id": 1, "base_branch": "release/2.0"}))["base_branch"], "release/2.0");
 }
+
+/// A project's agents run in the sandbox until it is switched off; the folders it may write in
+/// are named from / or ~/, never all of either, and an undo puts both back.
+#[test]
+fn project_update_keeps_the_sandbox_and_its_folders() {
+    let f = fixture();
+    let e = &f.engine;
+    let project = ok(e, "project.get", json!({"project_id": 1}));
+    assert_eq!((project["sandbox"].clone(), project["sandbox_dirs"].clone()), (json!(true), json!([])));
+    // Home itself, or a folder it is in, named from /, is all of home as `~` is.
+    let home = std::env::var("HOME").unwrap();
+    let above = std::path::Path::new(&home).parent().unwrap().display().to_string();
+    for bad in [json!(["relative/dir"]), json!(["/"]), json!(["~"]), json!(["~/"]), json!(["/data/../etc"]), json!(["/a\nb"]),
+        json!(["/."]), json!(["~/."]), json!(["/a/./b"]), json!(["//"]), json!(["//./"]), json!([home]), json!([format!("{home}/")]),
+        json!([format!("/{home}")]), json!([above]),
+        json!((0..33).map(|n| format!("/data/{n}")).collect::<Vec<_>>())] {
+        assert_eq!(refused(call(e, "project.update", json!({"project_id": 1, "sandbox_dirs": bad}))).code, "project.sandbox_dirs", "{bad}");
+    }
+    let updated = ok(e, "project.update", json!({"project_id": 1, "sandbox": false, "sandbox_dirs": [" ~/.ue/ ", "/data/ddc", "~/.ue"]}));
+    assert_eq!((updated["sandbox"].clone(), updated["sandbox_dirs"].clone()), (json!(false), json!(["~/.ue", "/data/ddc"])));
+    // A change of name alone leaves both as they are.
+    let renamed = ok(e, "project.update", json!({"project_id": 1, "name": "Game"}));
+    assert_eq!((renamed["sandbox"].clone(), renamed["sandbox_dirs"].clone()), (json!(false), json!(["~/.ue", "/data/ddc"])));
+    let sandboxed = ok(e, "project.update", json!({"project_id": 1, "sandbox": true, "sandbox_dirs": []}));
+    assert_eq!((sandboxed["sandbox"].clone(), sandboxed["sandbox_dirs"].clone()), (json!(true), json!([])));
+    let audit = ok(e, "audit.list", json!({"op_prefix": "project.update"}));
+    ok(e, "audit.undo", json!({"audit_id": audit["rows"][0]["id"]}));
+    let back = ok(e, "project.get", json!({"project_id": 1}));
+    assert_eq!((back["name"].clone(), back["sandbox"].clone(), back["sandbox_dirs"].clone()), (json!("Game"), json!(false), json!(["~/.ue", "/data/ddc"])));
+}

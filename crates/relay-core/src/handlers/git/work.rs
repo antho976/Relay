@@ -17,11 +17,14 @@ const MISSES: usize = 600;
 const AHEAD: usize = 24;
 
 /// Whether a line of HEAD's log records a commit made here: a commit, an amend, a cherry-pick,
-/// a revert, or a commit replayed by a rebase. A checkout, a reset, a pull and a rebase's first
-/// and last lines only move HEAD to commits made elsewhere.
+/// a revert, or a commit replayed by a rebase, `git pull --rebase`'s too (`pull --rebase (pick):
+/// …`). A checkout, a reset, a pull and a rebase's first and last lines only move HEAD to
+/// commits made elsewhere. Only the action before `: ` is read, not the commit's subject.
 fn made_here(message: &str) -> bool {
-    let rebase = || message.starts_with("rebase") && !["(start)", "(finish)", "(abort)"].iter().any(|step| message.contains(step));
-    ["commit", "cherry-pick", "revert", "am:"].iter().any(|kind| message.starts_with(kind)) || rebase()
+    let action = message.split_once(": ").map_or(message, |(action, _)| action);
+    let rebase = action.starts_with("rebase") && !["(start)", "(finish)", "(abort)"].iter().any(|step| action.contains(step));
+    let replayed = ["(pick)", "(reword)", "(edit)", "(squash)", "(fixup)", "(continue)"].iter().any(|step| action.ends_with(step));
+    ["commit", "cherry-pick", "revert", "am:"].iter().any(|kind| message.starts_with(kind)) || rebase || replayed
 }
 
 /// The commits HEAD's log says were made here at or after `since` (unix seconds).
@@ -242,6 +245,17 @@ mod tests {
         assert_eq!((out.remote.as_deref(), out.unpushed), (Some("origin/dev"), 1));
     }
 
+    /// `git pull --rebase` logs what it replays as `pull --rebase (pick): …`, not `rebase …`.
+    #[test]
+    fn commits_a_pull_rebase_replays_stay_its_work() {
+        let (_dir, theirs, mine) = checkout();
+        commit(&mine, "a.txt", "a\n", "mine");
+        land(&theirs, "theirs.txt", "theirs\n", "someone else's");
+        git(&mine, &["pull", "-q", "--rebase", "origin", "dev"]);
+        let out = work(&mine, None).expect("work");
+        assert_eq!((subjects(&out), paths(&out)), (vec!["mine"], vec!["a.txt"]));
+    }
+
     #[test]
     fn only_commits_since_the_moment_asked_count() {
         let (_dir, _theirs, mine) = checkout();
@@ -253,10 +267,17 @@ mod tests {
 
     #[test]
     fn a_line_of_the_log_is_a_commit_made_here_or_not() {
-        for made in ["commit: x", "commit (amend): x", "commit (initial): x", "cherry-pick: x", "revert: x", "rebase (pick): x", "rebase (continue): x", "am: x"] {
+        for made in [
+            "commit: x", "commit (amend): x", "commit (initial): x", "cherry-pick: x", "revert: x", "rebase (pick): x", "rebase (continue): x", "am: x",
+            "pull --rebase (pick): x", "pull (pick): x", "pull --rebase (continue): x", "rebase -i (squash): x", "rebase -i (fixup): x",
+            "rebase (pick): keep the (start) step",
+        ] {
             assert!(made_here(made), "{made}");
         }
-        for moved in ["checkout: moving from a to b", "rebase (start): checkout origin/dev", "rebase (finish): returning to refs/heads/x", "reset: moving to HEAD~1", "pull: Fast-forward", "clone: from x", "branch: Created from HEAD"] {
+        for moved in [
+            "checkout: moving from a to b", "rebase (start): checkout origin/dev", "rebase (finish): returning to refs/heads/x", "reset: moving to HEAD~1",
+            "pull: Fast-forward", "clone: from x", "branch: Created from HEAD", "pull --rebase (start): checkout 1234abc", "pull --rebase (finish): returning to refs/heads/x",
+        ] {
             assert!(!made_here(moved), "{moved}");
         }
     }

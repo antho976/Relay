@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 /// Most parts a model is written with (groups and what they hold), the most it comes to once
-/// each `mirror` and `around` is drawn, and how deep groups go.
+/// each `mirror` and `around` is drawn (its groups counted apart), and how deep groups go.
 pub const MAX_PARTS: usize = 500;
 pub const MAX_DRAWN: usize = 4_000;
 const MAX_NESTED: usize = 8;
@@ -20,6 +20,16 @@ const MAX_NESTED: usize = 8;
 pub const MAX_OUTLINE: usize = 512;
 /// The furthest a number of a model reaches from 0.
 const FAR: f64 = 1e6;
+/// The least side a sized part has.
+const LEAST_SIDE: f64 = 1e-6;
+
+/// `size` as it is written: a side a model was stored with when any above 0 was taken, below
+/// [`LEAST_SIDE`], at that least, as it was drawn. Read, it is what was stored, and a side a caller
+/// sends that small is still refused ([`Model::check`]); written back, it is one the check takes,
+/// so every edit of a node holding it (a move, a rename, an undo) does not fail on what it left.
+fn floored<S: serde::Serializer>(size: &Option<[f64; 3]>, s: S) -> Result<S::Ok, S::Error> {
+    size.map(|size| size.map(|n| if n > 0. && n < LEAST_SIDE { LEAST_SIDE } else { n })).serialize(s)
+}
 
 /// What a part is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -116,7 +126,7 @@ pub struct Solid {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// Width, height and depth of a box, cylinder, cone, sphere or ring.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "floored")]
     pub size: Option<[f64; 3]>,
     /// Where the middle of its underside stands (default 0, 0, 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -244,8 +254,10 @@ impl Solid {
                 return Err(format!("{path}.{field}: three numbers within ±{FAR}"));
             }
         }
-        if self.size.is_some_and(|size| size.iter().any(|n| *n <= 0.)) {
-            return Err(format!("{path}.size: width, height and depth above 0"));
+        // As small as a tube or a depth may be: smaller, a side was nothing once drawn, and its
+        // shape's depth over its width without end.
+        if self.size.is_some_and(|size| size.iter().any(|n| *n < LEAST_SIDE)) {
+            return Err(format!("{path}.size: width, height and depth of 0.000001 or more"));
         }
         for (field, v, least, most) in [("round", self.round, 0., FAR), ("top", self.top, 0., 20.), ("tube", self.tube, 1e-6, FAR), ("depth", self.depth, 1e-6, FAR)] {
             if v.is_some_and(|v| !(least..=most).contains(&v)) {
@@ -301,12 +313,13 @@ impl Model {
         if self.clip.as_deref().is_some_and(|clip| clip.is_empty() || clip.len() > MAX_CLIP) {
             return Err(format!("model.clip: the name of one of the file's clips, at most {MAX_CLIP} bytes"));
         }
-        let (mut written, mut drawn, mut ids) = (0, 0usize, std::collections::HashSet::new());
+        let (mut written, mut drawn, mut grouped, mut ids) = (0, 0usize, 0usize, std::collections::HashSet::new());
         walk(&self.parts, "model.", 1, 1, &mut |part, path, depth, times| {
             written += 1;
-            if part.shape != Shape::Group {
-                drawn = drawn.saturating_add(times);
-            }
+            // A group is placed as often as what it holds, held or not: empty ones repeated
+            // inside each other are places without end.
+            let count = if part.shape == Shape::Group { &mut grouped } else { &mut drawn };
+            *count = count.saturating_add(times);
             if depth > MAX_NESTED {
                 return Err(format!("{path}: groups go at most {MAX_NESTED} deep"));
             }
@@ -322,6 +335,10 @@ impl Model {
         }
         if drawn > MAX_DRAWN {
             return Err(format!("model.parts: {drawn} parts once each mirror and around is drawn; at most {MAX_DRAWN}"));
+        }
+        // Twice the parts: a grid of groups in groups is placed a little more often than it draws.
+        if grouped > 2 * MAX_DRAWN {
+            return Err(format!("model.parts: its groups are placed {grouped} times once each mirror and around is drawn; at most {}", 2 * MAX_DRAWN));
         }
         Ok(())
     }
@@ -479,7 +496,8 @@ mod tests {
         let why = |parts: Value| model(json!({"parts": parts})).check().unwrap_err();
         assert!(model(json!({})).check().unwrap_err().starts_with("model: give it parts"));
         assert_eq!(why(json!([{"shape": "box"}])), "model.parts[0]: a box needs size (width, height, depth)");
-        assert_eq!(why(json!([{"shape": "box", "size": [1, 0, 1]}])), "model.parts[0].size: width, height and depth above 0");
+        assert_eq!(why(json!([{"shape": "box", "size": [1, 0, 1]}])), "model.parts[0].size: width, height and depth of 0.000001 or more");
+        assert_eq!(why(json!([{"shape": "sphere", "size": [1e-30, 1, 1]}])), "model.parts[0].size: width, height and depth of 0.000001 or more");
         assert_eq!(why(json!([{"shape": "sphere", "size": [1, 1, 1], "round": 2}])), "model.parts[0].round: a sphere takes no round");
         assert_eq!(why(json!([{"shape": "group", "parts": [{"shape": "pipe", "points": [[0, 0, 0], [1, 1, 1]]}]}])), "model.parts[0].parts[0]: a pipe needs tube (how thick it is)");
         assert!(why(json!([{"shape": "extrude", "depth": 1, "points": [[0, 0], [1, 1]]}])).contains("three or more"));
@@ -487,8 +505,34 @@ mod tests {
         // A few words can stand for a great many parts: what is drawn is counted, not what is written.
         let deep = json!([{"shape": "group", "around": 64, "parts": [{"shape": "group", "around": 64, "parts": [{"shape": "box", "size": [1, 1, 1]}]}]}]);
         assert!(why(deep).contains("4096 parts once each mirror and around is drawn"));
+        // Groups holding nothing count too: four of them, each in the last, would be 256^4 places.
+        let empty = (0..4).fold(json!([]), |inside, _| json!([{"shape": "group", "around": 64, "mirror": "xz", "parts": inside}]));
+        assert!(why(empty).contains("its groups are placed 4311810304 times"));
+        // A grid of 63 by 63 boxes draws 3,969 and places its groups 4,032 times: it stands.
+        let grid = json!([{"shape": "group", "around": 63, "parts": [{"shape": "group", "around": 63, "parts": [{"shape": "box", "size": [1, 1, 1]}]}]}]);
+        assert!(model(json!({"parts": grid})).check().is_ok());
         assert!(model(json!({"src": "0123456789abcdef.glb"})).check().is_ok());
         assert!(model(json!({"src": "0123456789abcdef.png"})).check().is_err());
+    }
+
+    /// A frame stored when any side above 0 was taken, one of 1e-7, still moves, is renamed and
+    /// has its other parts changed and undone, written back with that side at the least; a side
+    /// that small sent now is refused.
+    #[test]
+    fn a_part_stored_below_the_least_side_stays_editable() {
+        let set = |v: Value| v.as_object().unwrap().clone();
+        let stored = crate::design::Node::read(json!({"kind": "frame", "id": "f", "parent": "p", "w": 100, "h": 100,
+            "model": {"parts": [{"shape": "box", "id": "a", "size": [1e-7, 1, 1]}, {"shape": "sphere", "id": "b", "size": [1, 1, 1]}]}})).unwrap();
+        let moved = stored.patched(&set(json!({"x": 5}))).unwrap();
+        assert_eq!((moved.x, moved.model.as_ref().unwrap().parts[0].size), (5., Some([1e-6, 1., 1.])));
+        assert!(stored.patched(&set(json!({"name": "Lid"}))).is_ok());
+        let change = set(json!({"model": {"change": [{"id": "b", "color": "#000"}]}}));
+        let changed = stored.patched(&change).unwrap();
+        assert!(changed.patched(&stored.before(&change)).is_ok(), "its undo");
+        for model in [json!({"change": [{"id": "a", "size": [1e-7, 1, 1]}]}), json!({"parts": [{"shape": "box", "size": [1e-7, 1, 1]}]})] {
+            assert_eq!(stored.patched(&set(json!({"model": model}))).unwrap_err(), "model.parts[0].size: width, height and depth of 0.000001 or more");
+        }
+        assert!(stored.validate().is_err(), "read as it was stored");
     }
 
     #[test]

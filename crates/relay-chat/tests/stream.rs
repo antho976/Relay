@@ -82,6 +82,22 @@ fn the_recorded_job_reads_as_it_happened() {
     assert!(matches!(&ask.kind, ItemKind::Ask { tool: Some(tool), title, source, .. } if tool == "Write" && title == "note.txt" && source == "agent"));
     assert!(matches!(shown.items.last().map(|i| &i.kind), Some(ItemKind::Done { ok: true, .. })));
     assert!(shown.items.iter().rev().any(|i| matches!(&i.kind, ItemKind::Text { text, partial: false } if text.contains("note.txt"))));
+    // A window's screen keeps none of a helper's own words, which no row shows.
+    let parent = Some(helper.1.clone());
+    let said = [
+        Event::Open { parent: parent.clone(), index: 0, block: Block::Text },
+        Event::Delta { parent: parent.clone(), index: 0, piece: Piece::Text, text: "Ran it: ".into() },
+        Event::Text { parent: parent.clone(), text: "Ran it: from-helper".into() },
+        Event::Delta { parent: parent.clone(), index: 1, piece: Piece::Text, text: "And".into() },
+    ];
+    let helpers = |screen: &Screen| screen.items.iter().filter(|i| i.parent.is_some() && matches!(&i.kind, ItemKind::Text { text, .. } if !text.is_empty())).count();
+    let (mut whole, mut lean) = (Screen::default(), Screen::lean());
+    for (seq, at, event) in events.iter().map(|(seq, at, event)| (*seq, at.as_str(), event)).chain(said.iter().zip(1..).map(|(event, n)| (events.len() as i64 + n, "2026-12-15T23:07:00Z", event))) {
+        whole.apply(seq, at, event);
+        lean.apply(seq, at, event);
+    }
+    assert_eq!((helpers(&whole), helpers(&lean)), (2, 0));
+    assert!(relay_chat::rows(&whole, "/work") == relay_chat::rows(&lean, "/work"));
 }
 
 #[test]
@@ -299,4 +315,27 @@ fn an_event_read_off_the_wire_is_the_one_stored() {
     let odd = r#"{"v":1,"ev":"a\u0062","payload":{"x":[1]},"later":{"a":2}}"#;
     let line = wire::Line::read(odd).unwrap();
     assert_eq!((&*line.ev, line.payload.unwrap().get(), &*line.id), ("ab", r#"{"x":[1]}"#, ""));
+}
+
+#[test]
+fn a_chat_read_in_pages_reads_as_one_read_whole() {
+    // The engine pages a chat at any event: a call's answer, a helper's line or the reply to an
+    // ask can be on a newer page than what it answers, and the turn's end too.
+    let events = kept(&recorded());
+    let whole = screen(&events);
+    let rows = relay_chat::rows(&whole, "/work");
+    for cut in 1..events.len() {
+        let (older, newer) = events.split_at(cut);
+        for lean in [false, true] {
+            let read = |events: &[(i64, String, Event)]| {
+                let mut screen = if lean { Screen::lean() } else { Screen::default() };
+                events.iter().for_each(|(seq, at, event)| screen.apply(*seq, at, event));
+                screen
+            };
+            let mut shown = read(newer);
+            shown.precede(read(older));
+            assert!(relay_chat::rows(&shown, "/work") == rows, "cut before event {} (lean: {lean})", events[cut].0);
+            assert_eq!((shown.working, shown.agent.clone(), shown.seq), (whole.working, whole.agent.clone(), whole.seq), "cut before event {}", events[cut].0);
+        }
+    }
 }

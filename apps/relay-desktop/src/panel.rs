@@ -77,6 +77,11 @@ pub struct Panel {
     settled: bool,
     /// The Design plugin is on for the chat's project: `None` until the engine has said.
     draws: Option<bool>,
+    /// What the chat changed (`git.work`), read to settle the tab, while it settles: the
+    /// Changes tab made then starts from it rather than ask again, unless the folder changed
+    /// while it was read (`moved`).
+    work: Option<Value>,
+    moved: bool,
     design: Option<Entity<Design>>,
     changes: Option<Entity<Changes>>,
     agents: Option<Entity<Agents>>,
@@ -93,7 +98,7 @@ impl Panel {
         let chosen = tab;
         let tab = if folder || matches!(tab, Tab::Design | Tab::Agents | Tab::Monitor) { tab } else { Tab::Agents };
         let settled = !matches!(tab, Tab::Changes | Tab::Design);
-        let mut panel = Panel { link, chat, project, folder, tab, chosen, settled, draws: None, design: None, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
+        let mut panel = Panel { link, chat, project, folder, tab, chosen, settled, draws: None, work: None, moved: false, design: None, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
         if settled {
             panel.reveal(tab, cx);
         }
@@ -110,12 +115,12 @@ impl Panel {
             let got = cx.background_executor().spawn(async move {
                 let on = link.call("plugin.list", json!({})).ok().map(|listed| listed["plugins"].as_array().into_iter().flatten()
                     .any(|plugin| plugin["id"] == "design" && plugin["enabled_in"].as_array().is_some_and(|projects| projects.iter().any(|id| id.as_i64() == Some(chat.project_id)))));
-                let changed = settle && folder && chat_changed(&link, &chat);
+                let work = (settle && folder).then(|| chat_work(&link, &chat)).flatten();
                 let drew = settle && on == Some(true) && chat_drew(&link, &chat);
-                (on, changed, drew)
+                (on, work, drew)
             }).await;
             this.update(cx, |panel, cx| {
-                let (on, changed, drew) = got;
+                let (on, work, drew) = got;
                 if let Some(on) = on {
                     panel.draws = Some(on);
                     if !on {
@@ -124,8 +129,10 @@ impl Panel {
                 }
                 if !panel.settled {
                     panel.settled = true;
-                    let tab = panel.pick(changed, drew);
+                    let tab = panel.pick(work.as_ref().is_some_and(changed), drew);
+                    panel.work = work.filter(|_| !panel.moved);
                     panel.reveal(tab, cx);
+                    panel.work = None;
                 } else if panel.draws == Some(false) && panel.tab == Tab::Design {
                     panel.reveal(Tab::Agents, cx);
                 }
@@ -215,8 +222,8 @@ impl Panel {
             }
             Tab::Changes => {
                 if self.changes.is_none() {
-                    let (link, chat) = (self.link.clone(), self.chat.clone());
-                    self.changes = Some(cx.new(|cx| Changes::new(link, &chat, cx)));
+                    let (link, chat, work) = (self.link.clone(), self.chat.clone(), self.work.take());
+                    self.changes = Some(cx.new(|cx| Changes::new(link, &chat, work, cx)));
                 }
             }
             Tab::Agents => {
@@ -259,6 +266,13 @@ impl Panel {
         }
     }
 
+    /// The window reached the engine again: the terminal asks for its shell again.
+    pub fn again(&mut self, cx: &mut Context<Self>) {
+        if let Some(terminal) = &self.terminal {
+            terminal.update(cx, |terminal, cx| terminal.again(cx));
+        }
+    }
+
     /// The engine said something changed: the tabs it concerns read again, the one in view
     /// now and the others when they are next shown.
     pub fn told(&mut self, event: &str, payload: &Value, cx: &mut Context<Self>) {
@@ -271,16 +285,20 @@ impl Panel {
             }
             return;
         }
-        // A chat's turn began or ended, or a session said what it does or holds.
+        // A chat's turn began or ended, or a session said what it does or holds. `chat.changed`
+        // holds the chat; `session.changed` is the session.
         if matches!(event, "chat.changed" | "session.changed") {
             if event == "session.changed" && let Some(terminal) = &self.terminal {
                 terminal.update(cx, |terminal, cx| terminal.told(payload, cx));
             }
-            if let Some(agents) = &self.agents {
+            // Agents shows this project's: another's chats and sessions change nothing of it.
+            let project = if event == "chat.changed" { &payload["chat"]["project_id"] } else { &payload["project_id"] };
+            if project.as_i64() == Some(self.chat.project_id) && let Some(agents) = &self.agents {
                 agents.update(cx, |agents, cx| agents.changed(cx));
             }
+            // Claude's usage is every chat's.
             if let Some(monitor) = &self.monitor {
-                monitor.update(cx, |monitor, cx| monitor.changed(cx));
+                monitor.update(cx, |monitor, _| monitor.changed());
             }
             return;
         }
@@ -289,6 +307,7 @@ impl Panel {
         if !here {
             return;
         }
+        self.moved |= !self.settled;
         if let Some(changes) = &self.changes {
             changes.update(cx, |changes, cx| changes.changed(cx));
         }
@@ -320,14 +339,18 @@ fn tab_key(id: usize, label: &'static str, glyph: &'static str, on: bool) -> Sta
         .child(SharedString::from(label))
 }
 
-/// Whether the chat has changes or commits of its own in its folder: what the Changes tab opens on.
-/// Asked as Changes asks (`git.work`, from the chat's start).
-fn chat_changed(link: &Link, chat: &ChatView) -> bool {
+/// What the chat changed in its folder, asked as Changes asks (`git.work`, from the chat's start).
+fn chat_work(link: &Link, chat: &ChatView) -> Option<Value> {
     let mut ask = json!({"project_id": chat.project_id, "since": chat.started_at});
     if !chat.worktree.is_empty() {
         ask["worktree"] = json!(chat.worktree);
     }
-    link.call("git.work", ask).is_ok_and(|work| ["files", "commits"].iter().any(|key| work[*key].as_array().is_some_and(|list| !list.is_empty())))
+    link.call("git.work", ask).ok()
+}
+
+/// Whether the chat has changes or commits of its own: what the Changes tab opens on.
+fn changed(work: &Value) -> bool {
+    ["files", "commits"].iter().any(|key| work[*key].as_array().is_some_and(|list| !list.is_empty()))
 }
 
 /// Whether the chat drew a design of its own: what the Design tab opens on.

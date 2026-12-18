@@ -16,7 +16,7 @@
 //! `design.apply`'s edits, so one set of rules holds for both ways of writing a design.
 
 use super::hints::{field_hint, value_hint, KIND_HINTS};
-use super::{field_kinds, solids, takes, NodeKind};
+use super::{field_kinds, solids, takes, NodeKind, MAX_DEPTH};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -46,14 +46,21 @@ pub struct Read {
     pub warnings: Vec<String>,
 }
 
+/// How deep tags nest as read: a design's deepest node, its page written round it, and room for
+/// runs of words inside it. A tag deeper than this is put beside the one at this depth, so
+/// nothing that walks the tags afterwards goes deeper, however the markup nests.
+pub const MAX_NESTING: usize = MAX_DEPTH + 8;
+
 /// The tags of `src`. Nothing is refused here: a close that matches nothing is passed over, a
 /// tag left open is closed where its parent closes, each with a warning. With `partial` the text
 /// is one still being written: what is open at its end is marked `open`, without a warning, and
-/// a tag cut off in the middle is left out.
+/// a tag cut off in the middle is left out. Tags nest at most [`MAX_NESTING`] deep.
 pub fn read(src: &str, partial: bool) -> Read {
     let mut warnings = Vec::new();
     let mut stack = vec![El { tag: String::new(), attrs: Vec::new(), parts: Vec::new(), line: 1, open: false }];
     let (mut at, mut line) = (0, 1u32);
+    // Tags put beside rather than inside, whose closes then close nothing.
+    let (mut beside, mut deep) = (0usize, false);
     let lines = |text: &str| text.bytes().filter(|b| *b == b'\n').count() as u32;
     let close = |stack: &mut Vec<El>| {
         let el = stack.pop().expect("the root stays");
@@ -70,7 +77,7 @@ pub fn read(src: &str, partial: bool) -> Read {
             let first = rest.chars().next().map_or(1, char::len_utf8);
             let end = rest[first..].find('<').map_or(rest.len(), |i| i + first);
             line += lines(&rest[..end]);
-            let words = decode(&rest[..end]);
+            let words = words(&rest[..end]);
             let top = stack.last_mut().expect("the root stays");
             if let Some(Part::Text(text)) = top.parts.last_mut() {
                 text.push_str(&words);
@@ -106,6 +113,7 @@ pub fn read(src: &str, partial: bool) -> Read {
                     }
                     close(&mut stack);
                 }
+                None if beside > 0 => beside -= 1,
                 None => warnings.push(format!("line {written}: </{name}> closes nothing, and was passed over")),
             }
             continue;
@@ -116,6 +124,14 @@ pub fn read(src: &str, partial: bool) -> Read {
         };
         let (tag, attrs) = attrs_of(inner);
         let alone = alone || tag == "br";
+        // The stack holds its root besides the open tags.
+        if stack.len() > MAX_NESTING {
+            if !std::mem::replace(&mut deep, true) {
+                warnings.push(format!("line {written}: tags nest more than {MAX_NESTING} deep; <{tag}> and those after it at that depth were put beside, not inside"));
+            }
+            beside += usize::from(!alone);
+            close(&mut stack);
+        }
         stack.push(El { tag, attrs, parts: Vec::new(), line: written, open: false });
         if alone {
             close(&mut stack);
@@ -142,20 +158,27 @@ pub fn read(src: &str, partial: bool) -> Read {
     Read { els, warnings }
 }
 
-/// Where the tag that starts `rest` ends (its `>`), past quoted values and JSON ones.
+/// Where the tag that starts `rest` ends (its `>`), past quoted values and JSON ones. A quote or
+/// a JSON value opens only where a value starts, right after `=`, as [`attrs_of`] reads them:
+/// `name=Bob's` is a word with an apostrophe in it, not the start of a quote that runs on past
+/// the tags after it. Inside a JSON value its strings are in double quotes, as `balanced` reads.
 fn tag_end(rest: &str) -> Option<usize> {
-    let (mut quote, mut depth, mut skip) = (None, 0u32, false);
+    let (mut quote, mut depth, mut skip, mut value) = (None, 0u32, false, false);
     for (at, c) in rest.char_indices().skip(1) {
         if std::mem::take(&mut skip) {
             continue;
         }
+        // A value starts after `=` and any blanks after it.
+        let starts = value;
+        value = quote.is_none() && (c == '=' || (starts && c.is_whitespace()));
         match (quote, c) {
             (Some(_), '\\') if depth > 0 => skip = true,
             (Some(open), c) if c == open => quote = None,
             (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '{' | '[') => depth += 1,
-            (None, '}' | ']') => depth = depth.saturating_sub(1),
+            (None, '"') if starts || depth > 0 => quote = Some(c),
+            (None, '\'') if starts && depth == 0 => quote = Some(c),
+            (None, '{' | '[') if starts || depth > 0 => depth += 1,
+            (None, '}' | ']') if depth > 0 => depth -= 1,
             (None, '>') if depth == 0 => return Some(at),
             _ => {}
         }
@@ -225,6 +248,13 @@ fn balanced(text: &str) -> Option<usize> {
     None
 }
 
+/// Words as written between tags, as a web page reads them: a written `\n` (backslash, n) is a
+/// line break, and a line break of the markup's own is one more blank. The `\n` are found before
+/// `&#92;` and its kin are read, so a backslash written so before an `n` stays those two.
+fn words(raw: &str) -> String {
+    raw.split("\\n").map(|piece| decode(piece).replace('\n', " ")).collect::<Vec<_>>().join("\n")
+}
+
 /// `&lt;` and its kin as the characters they stand for.
 fn decode(text: &str) -> String {
     if !text.contains('&') {
@@ -235,7 +265,8 @@ fn decode(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let end = rest[..rest.len().min(10)].find(';');
+        // By bytes: the tenth can fall inside a character (`&Aページ`).
+        let end = rest.as_bytes()[..rest.len().min(10)].iter().position(|b| *b == b';');
         let named = end.and_then(|end| Some((end, match &rest[1..end] {
             "lt" => '<',
             "gt" => '>',
@@ -525,7 +556,7 @@ fn value_of(field: &str, raw: &str) -> Value {
 }
 
 /// The words of a tag whose words are its own, as a web page would show them: runs of blanks
-/// are one space, `<br>` and a written `\n` break the line. `<b>`, `<i>`, `<u>`, `<s>` and
+/// are one space, `<br>` and a written `\n` (a line break as [`read`] gives it) break the line. `<b>`, `<i>`, `<u>`, `<s>` and
 /// `<span …>` inside them become `runs`.
 fn words_of(el: &El, warnings: &mut Vec<String>) -> (String, Vec<Value>) {
     struct Said {
@@ -539,7 +570,7 @@ fn words_of(el: &El, warnings: &mut Vec<String>) -> (String, Vec<Value>) {
             match part {
                 Part::Text(text) => {
                     let mut first = None;
-                    for (at, piece) in text.split("\\n").enumerate() {
+                    for (at, piece) in text.split('\n').enumerate() {
                         if at > 0 {
                             said.text.push('\n');
                             said.chars += 1;
@@ -886,9 +917,10 @@ fn written(field: &str, value: &Value) -> Option<String> {
 }
 
 /// Words as a tag's own, if a page showing them would show these very words: `None` for
-/// blanks at an end or two together, which only an attribute keeps.
+/// blanks at an end or two together, or any blank but a plain space (a tab, a no-break or narrow
+/// space, an ideographic one), which a page shows as a plain space and only an attribute keeps.
 fn body(text: &str, runs: Option<&Vec<Value>>) -> Option<String> {
-    let clean = !text.is_empty() && text.split('\n').all(|line| line == line.trim() && !line.contains("  ") && !line.contains(['\t', '\r', '\u{a0}']));
+    let clean = !text.is_empty() && text.split('\n').all(|line| line == line.trim() && !line.contains("  ") && !line.chars().any(|c| c.is_whitespace() && c != ' '));
     if !clean {
         return None;
     }
@@ -1021,6 +1053,9 @@ fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, 
     attrs.extend(model.map(solids::own).unwrap_or_default());
     let children = inside.get(id).map(Vec::as_slice).unwrap_or_default();
     out.push_str(&format!("{}<{name} {}", " ".repeat(depth), attrs.join(" ")));
+    // A design an older Relay stored deeper than markup nests is written down to that depth, and
+    // what is inside past it is counted, not walked: walked, each level was a frame of the stack.
+    let deeper = (depth + 1 >= MAX_NESTING && !children.is_empty()).then(|| held(inside, id));
     let solid = model.is_some_and(|model| model["parts"].as_array().is_some_and(|parts| !parts.is_empty()));
     match (&words, children.is_empty() && !solid) {
         (Some(words), _) => out.push_str(&format!(">{words}</{name}>\n")),
@@ -1031,12 +1066,27 @@ fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, 
             if let Some(model) = model {
                 solids::write(model, depth + 1, out);
             }
-            for child in children {
+            if let Some(deeper) = deeper {
+                out.push_str(&format!("{}<!-- {deeper} layers inside it nest deeper than markup is read; design.get answers them -->\n", " ".repeat(depth + 1)));
+            }
+            for child in children.iter().filter(|_| deeper.is_none()) {
                 tag(child, Some(kind), within, inside, depth + 1, out);
             }
             out.push_str(&format!("{}</{name}>\n", " ".repeat(depth)));
         }
     }
+}
+
+/// How many nodes `id` holds, every level of them, counted without walking them one in another.
+fn held(inside: &HashMap<&str, Vec<&Value>>, id: &str) -> usize {
+    let (mut count, mut next) = (0, vec![id]);
+    while let Some(at) = next.pop() {
+        for child in inside.get(at).into_iter().flatten() {
+            count += 1;
+            next.extend(child["id"].as_str());
+        }
+    }
+    count
 }
 
 #[cfg(test)]
@@ -1129,6 +1179,72 @@ mod tests {
         // Words past ASCII, a `<` that starts no tag, and a run counted in characters.
         let edits = drawn("<text>−12 °C < été <b>où</b></text>");
         assert_eq!(edits.ops[0]["node"], json!({"id": "text-1", "parent": "page-1", "kind": "text", "text": "−12 °C < été où", "runs": [{"font_weight": 700, "start": 13, "end": 15}]}));
+        // An `&` whose tenth byte is inside a character is a word, not a cut through it.
+        assert_eq!(drawn("<text>Q&Aページ &amp; &#x41;&ペ;</text>").ops[0]["node"]["text"], "Q&Aページ & A&ペ;");
+    }
+
+    #[test]
+    fn a_backslash_an_odd_blank_and_an_apostrophe_read_back_as_they_were_written() {
+        // A backslash before an `n` is those two characters, not a line break; a narrow or an
+        // ideographic space is not a plain one.
+        let nodes = vec![
+            json!({"id": "path", "parent": "page-1", "kind": "text", "text": "C:\\new\nprint(\"a\\nb\")"}),
+            json!({"id": "price", "parent": "page-1", "kind": "text", "text": "12\u{202f}€ 日本語\u{3000}テキスト"}),
+            json!({"id": "tab", "parent": "page-1", "kind": "sticky", "text": "a\tb"}),
+        ];
+        let markup = write(&nodes);
+        assert!(markup.contains("<text id=path>C:&#92;new<br/>print(\"a&#92;nb\")</text>"), "{markup}");
+        let back = read(&markup, false);
+        assert_eq!(back.warnings, Vec::<String>::new());
+        let drawn = edits(&back.els, "page-1", &|_| None, &mut |_| unreachable!("every tag has its id")).unwrap();
+        assert_eq!(drawn.ops.iter().map(|op| op["node"]["text"].clone()).collect::<Vec<_>>(), nodes.iter().map(|node| node["text"].clone()).collect::<Vec<_>>());
+        // Written by hand, `\n` still breaks the line, and a line break of the markup's own is a blank.
+        assert_eq!(drawn_text("<text>One\\nTwo\n  three &#92;n</text>"), "One\nTwo three \\n");
+        // An apostrophe in a value written bare is a letter of it, not a quote that runs on past
+        // the tags after it.
+        let both = read("<text id=t name=Bob's>Hi</text><text id=u>It's ok</text><text id=v name='Ann' title= \"a>b\">Yo</text>", false);
+        assert_eq!(both.warnings, Vec::<String>::new());
+        let said: Vec<_> = both.els.iter().map(|el| (el.attrs.clone(), el.parts.clone())).collect();
+        assert_eq!(said, [
+            (vec![("id".into(), "t".into()), ("name".into(), "Bob's".into())], vec![Part::Text("Hi".into())]),
+            (vec![("id".into(), "u".into())], vec![Part::Text("It's ok".into())]),
+            (vec![("id".into(), "v".into()), ("name".into(), "Ann".into()), ("title".into(), "a>b".into())], vec![Part::Text("Yo".into())]),
+        ]);
+    }
+
+    fn drawn_text(src: &str) -> Value {
+        drawn(src).ops[0]["node"]["text"].clone()
+    }
+
+    #[test]
+    fn a_design_stored_deeper_than_markup_nests_is_written_down_to_that_depth() {
+        // A chain an older Relay stored, far past what any walk of it may follow.
+        let mut nodes = vec![json!({"id": "page-1", "kind": "page"})];
+        nodes.extend((1..5_000).map(|n| json!({"id": format!("f{n}"), "parent": if n == 1 { "page-1".to_string() } else { format!("f{}", n - 1) }, "kind": "group"})));
+        let markup = write(&nodes);
+        assert!(markup.contains(&format!("<!-- {} layers inside it nest deeper than markup is read", 4_999 - MAX_NESTING + 1)), "{}", &markup[markup.len() - 300..]);
+        let back = read(&markup, false);
+        assert_eq!(back.warnings, Vec::<String>::new());
+    }
+
+    #[test]
+    fn tags_nested_past_any_design_are_put_beside_so_nothing_after_goes_deeper() {
+        fn deepest(parts: &[Part]) -> usize {
+            parts.iter().map(|part| match part { Part::El(el) => 1 + deepest(&el.parts), Part::Text(_) => 0 }).max().unwrap_or(0)
+        }
+        // Under the half megabyte a markup may be, this many nested tags were as many frames of
+        // every walk after: past the stack, which no catching of a panic stops.
+        let open = "<frame>".repeat(70_000);
+        for src in [open.clone(), format!("{open}{}", "</frame>".repeat(70_000))] {
+            let read = read(&src, false);
+            let all = read.els.iter().map(|el| Part::El(el.clone())).collect::<Vec<_>>();
+            assert_eq!(deepest(&all), MAX_NESTING);
+            assert!(read.warnings[0].starts_with(&format!("line 1: tags nest more than {MAX_NESTING} deep")), "{:?}", read.warnings.first());
+            // Closed, the closes of those put beside close nothing and say nothing.
+            assert_eq!(read.warnings.len(), if src == open { 1 + MAX_NESTING } else { 1 });
+        }
+        let ops = edits(&read(&"<frame>".repeat(500), true).els, "p", &|_| None, &mut |_| "x".into()).unwrap().ops;
+        assert_eq!(ops.len(), 500);
     }
 
     #[test]

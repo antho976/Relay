@@ -52,6 +52,9 @@ fn main() {
         gpui_component::init(cx);
         theme::apply(cx);
         terminal::init(cx);
+        // The program quits: what Notes was storing as its windows closed gets there (GPUI waits
+        // 200 ms at most).
+        cx.on_app_quit(notes::Writing::done).detach();
         let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
         // A test's compositor is the window's own: it fills it, so a picture of one is the other.
         let maximized = std::env::var("RELAY_DESKTOP_WINDOW").is_ok_and(|how| how == "maximized");

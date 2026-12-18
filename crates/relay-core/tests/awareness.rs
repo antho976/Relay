@@ -225,7 +225,7 @@ fn notes_mailbox_and_brief_are_persistent_and_scoped() {
     assert!(bootstrap["comms"].as_str().unwrap().contains("{\"to\":\"*\",\"text\":\"...\"}"));
     assert!(bootstrap["discovery"].as_str().unwrap().contains("bus.ops"));
     assert!(bootstrap["discovery"].as_str().unwrap().contains("bus.schema"));
-    assert!(bootstrap["discovery"].as_str().unwrap().contains("$RELAY_BIN schema <op>"));
+    assert!(bootstrap["discovery"].as_str().unwrap().contains("relay schema <op>"));
     assert!(bootstrap["discovery"].as_str().unwrap().contains("project_id"));
     assert!(bootstrap["discovery"].as_str().unwrap().contains("omit `task` and `task_id`"));
     let can_call: Vec<&str> = bootstrap["can_call"].as_array().unwrap().iter()

@@ -88,6 +88,8 @@ impl Held {
 /// A picture to make: what it needs is copied, so it is made on any thread.
 pub struct Job {
     pub id: String,
+    /// The page it was asked for on ([`Solids::clear`] counts them).
+    page: u64,
     of: Model,
     mesh: Option<Arc<Mesh>>,
     shot: Shot,
@@ -128,6 +130,9 @@ pub struct Solids {
     pub assets: PathBuf,
     held: HashMap<String, Held>,
     frame: u64,
+    /// How many pages were shown before this one: a picture asked for on another is not this
+    /// page's, even of a model with the same id.
+    page: u64,
     /// Pictures to give back when the window next draws.
     gone: Vec<Arc<RenderImage>>,
 }
@@ -255,7 +260,7 @@ impl Solids {
             let Some((shot, pose)) = held.wants.clone().filter(|(shot, pose)| !held.busy && held.drawn.as_ref().is_none_or(|(had, of, _)| had != shot || of != pose || held.mesh.is_none())) else { continue };
             held.busy = true;
             let posed = held.posed.as_ref().filter(|(of, _)| *of == pose).map(|(_, mesh)| mesh.clone());
-            jobs.push(Job { id: id.clone(), of: held.of.clone(), mesh: held.mesh.clone(), shot, pose, posed });
+            jobs.push(Job { id: id.clone(), page: self.page, of: held.of.clone(), mesh: held.mesh.clone(), shot, pose, posed });
         }
         jobs
     }
@@ -307,7 +312,7 @@ impl Solids {
 
     /// A picture is made. One of a model that changed since is shown until the next is there.
     pub fn made(&mut self, job: Job, made: Made) {
-        let Some(held) = self.held.get_mut(&job.id) else { return self.gone.push(made.image) };
+        let Some(held) = self.held.get_mut(&job.id).filter(|_| job.page == self.page) else { return self.gone.push(made.image) };
         held.busy = false;
         if held.of == job.of {
             (held.mesh, held.posed, held.missing) = (Some(made.mesh), Some((job.pose.clone(), made.posed)), made.missing);
@@ -321,6 +326,7 @@ impl Solids {
 
     /// Another page is shown: what was held of this one is let go.
     pub fn clear(&mut self) {
+        self.page += 1;
         self.gone.extend(self.held.drain().filter_map(|(_, held)| held.drawn.map(|(.., image)| image)));
     }
 
@@ -441,10 +447,18 @@ mod tests {
         // A frame without it: its picture goes, its mesh stays for when it is back.
         solids.frame += 1;
         assert!(solids.end(&page).is_empty() && solids.gone.len() == 1);
-        assert_eq!(paint(&mut solids).len(), 1);
+        let job = paint(&mut solids).pop().unwrap();
         assert!(solids.held["m"].mesh.is_some());
+        // One asked for on the page before lands on another page's model of the same id: it is
+        // let go, and that model is drawn for its own page.
+        let made = job.make(Path::new("none"));
+        solids.clear();
+        let gone = solids.gone.len();
+        assert_eq!(paint(&mut solids).len(), 1);
+        solids.made(job, made);
+        assert!(solids.held["m"].busy && solids.held["m"].drawn.is_none() && solids.gone.len() == gone + 1);
         // A file that is not there says so.
-        let lost = Job { id: "m".into(), of: Model { src: Some("0123456789abcdef.glb".into()), ..Model::default() }, mesh: None, shot, pose: None, posed: None };
+        let lost = Job { id: "m".into(), page: 0, of: Model { src: Some("0123456789abcdef.glb".into()), ..Model::default() }, mesh: None, shot, pose: None, posed: None };
         assert!(lost.make(Path::new("none")).missing);
     }
 

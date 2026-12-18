@@ -391,6 +391,15 @@ pub struct Project {
     pub critical_files: Vec<String>,
     pub order: i64,
     pub pinned: bool,
+    /// Whether its agents run their commands in Claude Code's sandbox: they write only in their
+    /// checkout and the folders below, reach only the hosts a build needs, and are not asked
+    /// about each command. From an agent's next start.
+    #[serde(default = "default_true")]
+    pub sandbox: bool,
+    /// Folders, besides the checkout, its agents may write in from the sandbox (absolute, or
+    /// under `~/`): what a build of the project writes elsewhere.
+    #[serde(default)]
+    pub sandbox_dirs: Vec<String>,
     pub created_at: Ts,
     pub updated_at: Ts,
 }

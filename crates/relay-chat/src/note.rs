@@ -11,8 +11,8 @@ pub struct Item {
     pub pictures: Vec<String>,
 }
 
-/// The words after a list marker (`3.`, `3)`, `-`, `*`, `- [ ]`, `- [x]`), when `line` starts
-/// with one.
+/// The words after a list marker (`3.`, `3)`, `-`, `*`), when `line` starts with one. A v4
+/// checklist's tick (`- [ ]`, `- [x]`) stays with the words: a note edited here keeps it.
 fn marked(line: &str) -> Option<&str> {
     let line = line.trim_start();
     let digits = line.bytes().take_while(u8::is_ascii_digit).count();
@@ -21,9 +21,16 @@ fn marked(line: &str) -> Option<&str> {
     } else {
         line.strip_prefix(['-', '*'])?
     };
-    let rest = rest.strip_prefix(' ').or(rest.is_empty().then_some(""))?;
-    Some(["[ ] ", "[x] ", "[X] "].iter().find_map(|tick| rest.strip_prefix(tick)).unwrap_or(rest))
+    rest.strip_prefix(' ').or(rest.is_empty().then_some(""))
 }
+
+/// `text` without a v4 checklist's tick before it.
+fn unticked(text: &str) -> &str {
+    ["[ ]", "[x]", "[X]"].iter().find_map(|tick| text.strip_prefix(tick).filter(|rest| rest.is_empty() || rest.starts_with([' ', '\n']))).unwrap_or(text)
+}
+
+/// The most items a note hands to a chat: a chat's plan holds 60 steps (`chat.plan`).
+pub const HANDED_MAX: usize = 60;
 
 /// The path of a line that is nothing but one picture: `![Image 1](/a/b.png)`, or
 /// `![Image 1](</a b/c.png>)` for a path with spaces or brackets.
@@ -38,12 +45,19 @@ fn picture(line: &str) -> Option<String> {
 }
 
 /// A note's body as its items. An item starts at a list marker or after an empty line; a line
-/// that is only a picture belongs to the item above it.
+/// that is only a picture belongs to the item above it. The lines of an item under its first are
+/// indented as [`body`] writes them, an empty one too, and are its words whatever they hold (a
+/// list of the person's own, `1. open`, is no new item).
 pub fn items(body: &str) -> Vec<Item> {
     let mut items: Vec<Item> = Vec::new();
     let mut open = false;
     for line in body.lines() {
-        if line.trim().is_empty() {
+        let words = open && items.last().is_some_and(|item| item.pictures.is_empty());
+        if let Some(inner) = line.strip_prefix(INDENT).filter(|_| words && picture(line).is_none()) {
+            let item = items.last_mut().expect("an item is open");
+            item.text.push('\n');
+            item.text.push_str(inner.trim_end());
+        } else if line.trim().is_empty() {
             open = false;
         } else if let Some(path) = picture(line) {
             if !open {
@@ -63,8 +77,16 @@ pub fn items(body: &str) -> Vec<Item> {
             open = true;
         }
     }
+    // A marker with nothing after it (`-`, `1.`, `- [ ]`) is no item, unless a picture is.
+    for item in &mut items {
+        item.text = item.text.trim().to_string();
+    }
+    items.retain(|item| !unticked(&item.text).trim().is_empty() || !item.pictures.is_empty());
     items
 }
+
+/// How the lines of an item under its first are set in: under its words, past `1. `.
+const INDENT: &str = "   ";
 
 /// The items as a note's body: a numbered list, each item's pictures under it. An item with
 /// neither words nor pictures is left out.
@@ -74,7 +96,7 @@ pub fn body(items: &[Item]) -> String {
         if at > 0 {
             body.push('\n');
         }
-        body.push_str(&format!("{}. {}\n", at + 1, item.text.trim().replace('\n', "\n   ")));
+        body.push_str(&format!("{}. {}\n", at + 1, item.text.trim().replace('\n', &format!("\n{INDENT}"))));
         for (n, path) in item.pictures.iter().enumerate() {
             let path = if path.contains([' ', '(', ')', '<', '>']) { format!("<{path}>") } else { path.clone() };
             body.push_str(&format!("![Image {}]({path})\n", n + 1));
@@ -83,9 +105,10 @@ pub fn body(items: &[Item]) -> String {
     body
 }
 
-/// An item as one step of a chat's plan: its first line, cut to a length a plan row holds.
+/// An item as one step of a chat's plan: its first line, without a v4 tick, cut to a length a
+/// plan row holds.
 pub fn step(item: &Item) -> String {
-    let line = item.text.lines().next().unwrap_or_default().trim();
+    let line = unticked(item.text.trim()).lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
     let line = if line.is_empty() && !item.pictures.is_empty() { "What the picture shows" } else { line };
     match line.char_indices().nth(140) {
         Some((cut, _)) => format!("{}…", line[..cut].trim_end()),
@@ -100,6 +123,39 @@ pub fn same(step: &str, handed: &str) -> bool {
     plain(step) == plain(handed)
 }
 
+/// A note as two people left it, each from `base`: `ours` and `theirs` both kept. An item either
+/// took away is gone, and every item either wrote is there: theirs where they put it, ours after
+/// the item before it in ours. An item both changed is there twice, as each wrote it. With only
+/// one side changed, that side is the note, its order too. Items that are the same are told
+/// apart by which of them each is (the first, the second), so two stay two and one of them
+/// taken away is gone.
+pub fn merge(base: &[Item], ours: &[Item], theirs: &[Item]) -> Vec<Item> {
+    if theirs == base {
+        return ours.to_vec();
+    }
+    if ours == base || ours == theirs {
+        return theirs.to_vec();
+    }
+    let (base, ours) = (counted(base), counted(ours));
+    // What they kept or added, less what we took away.
+    let mut merged: Vec<(&Item, usize)> = counted(theirs).into_iter().filter(|item| !base.contains(item) || ours.contains(item)).collect();
+    let mut at = 0;
+    for item in &ours {
+        if let Some(found) = merged.iter().position(|kept| kept == item) {
+            at = found + 1;
+        } else if !base.contains(item) {
+            merged.insert(at, *item);
+            at += 1;
+        }
+    }
+    merged.into_iter().map(|(item, _)| item.clone()).collect()
+}
+
+/// Each item with how many the same come before it: the one it is of them.
+fn counted(items: &[Item]) -> Vec<(&Item, usize)> {
+    items.iter().enumerate().map(|(at, item)| (item, items[..at].iter().filter(|before| *before == item).count())).collect()
+}
+
 /// What a chat is told when a note is handed to it. Its plan already holds the items.
 pub fn handed(title: &str, items: &[Item]) -> String {
     let count = if items.len() == 1 { "one thing".to_string() } else { format!("{} things", items.len()) };
@@ -109,7 +165,8 @@ pub fn handed(title: &str, items: &[Item]) -> String {
          steps of your own go after them.\n"
     );
     for (at, item) in items.iter().enumerate() {
-        text.push_str(&format!("\n{}. {}\n", at + 1, item.text.trim().replace('\n', "\n   ")));
+        // Worded as its step is: a v4 tick is not the agent's to copy.
+        text.push_str(&format!("\n{}. {}\n", at + 1, unticked(item.text.trim()).trim_start().replace('\n', "\n   ")));
         for path in &item.pictures {
             text.push_str(&format!("   Picture: {path}\n"));
         }
@@ -141,15 +198,70 @@ mod tests {
     fn a_note_written_in_v4_reads_as_items_too() {
         // Paragraphs, a checklist with a ticked line, a bare list, a picture on its own.
         let read = items("Fix the look of the board\n\n- [ ] cards too round\n- [x] the bell\n* icons\n\n![Image 1](/a.png)\n\nlast one\n");
-        assert_eq!(read, [item("Fix the look of the board", &[]), item("cards too round", &[]), item("the bell", &[]), item("icons", &[]), item("", &["/a.png"]), item("last one", &[])]);
+        assert_eq!(read, [item("Fix the look of the board", &[]), item("[ ] cards too round", &[]), item("[x] the bell", &[]), item("icons", &[]), item("", &["/a.png"]), item("last one", &[])]);
+        // Its ticks stay when it is written back from here, and a plan step goes without them.
+        assert_eq!(items(&body(&read)), read);
+        assert_eq!((step(&read[1]), step(&read[2])), ("cards too round".to_string(), "the bell".to_string()));
+        assert!(handed("Board", &read[1..3]).ends_with("\n1. cards too round\n\n2. the bell\n"), "the chat is told the words of its steps");
         // A line that only looks like a marker is words.
         assert_eq!(items("3.5 GB is too much\n-not a list"), [item("3.5 GB is too much\n-not a list", &[])]);
         assert_eq!(items(""), []);
     }
 
     #[test]
+    fn an_item_of_several_lines_is_one_item_when_read_back() {
+        // Typed with Shift Enter or pasted: a list of its own, an empty line, a picture under it.
+        let written = [item("Crash when:\n- opening settings\n\nalso on close", &["p.png"]), item("Steps:\n1. open\n2. click\n   indented", &[]), item("last", &[])];
+        assert_eq!(items(&body(&written)), written);
+        assert_eq!(body(&items(&body(&written))), body(&written));
+    }
+
+    #[test]
     fn an_empty_item_is_not_written() {
         assert_eq!(body(&[item("a", &[]), item("  ", &[]), item("", &["/b.png"])]), "1. a\n\n2. \n![Image 1](/b.png)\n");
+    }
+
+    /// A marker with nothing after it is no item, so no empty step a chat cannot write back; one
+    /// with a picture under it is the picture's.
+    #[test]
+    fn a_bare_marker_is_no_item() {
+        assert_eq!(items("-\n- [ ]\n2.\n\n- the bell\n*\n![Image 1](/a.png)\n"), [item("the bell", &[]), item("", &["/a.png"])]);
+        // Words under a bare marker are its item's.
+        let read = items("1.\n   the popup\n");
+        assert_eq!((read.clone(), step(&read[0])), (vec![item("the popup", &[])], "the popup".to_string()));
+        assert!(items("-\n\n- [x]").iter().all(|item| !step(item).is_empty()));
+    }
+
+    /// Changed here and elsewhere at once: both are kept, and what either took away is gone.
+    #[test]
+    fn a_note_changed_in_two_places_keeps_both() {
+        let [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map(|text| item(text, &[]));
+        let base = [a.clone(), b.clone(), c.clone()];
+        // One side alone: that side, its order too.
+        assert_eq!(merge(&base, &[c.clone(), a.clone()], &base), [c.clone(), a.clone()]);
+        assert_eq!(merge(&base, &base, &[a.clone(), d.clone()]), [a.clone(), d.clone()]);
+        // Each added one, and each took one away.
+        assert_eq!(merge(&base, &[a.clone(), c.clone(), e.clone()], &[b.clone(), c.clone(), d.clone()]), [c.clone(), e.clone(), d.clone()]);
+        // An item each changed is there as each wrote it, ours in its place.
+        let (ours, theirs) = (item("b, as I wrote it", &[]), item("b, as they wrote it", &[]));
+        assert_eq!(merge(&base, &[a.clone(), ours.clone(), c.clone()], &[a.clone(), theirs.clone(), c.clone()]), [a.clone(), ours, theirs, c.clone()]);
+        // A picture added is a change to its item.
+        let pictured = item("a", &["/p.png"]);
+        assert_eq!(merge(&base, &[pictured.clone(), b.clone(), c.clone()], &[a.clone(), b.clone(), c.clone(), d.clone()]), [pictured, b, c, d]);
+        assert_eq!(merge(&[], std::slice::from_ref(&e), std::slice::from_ref(&a)), [e, a]);
+    }
+
+    /// Two items with the same words are two: both added stay, and one of them taken away is gone.
+    #[test]
+    fn items_the_same_are_kept_apart_when_merged() {
+        let [a, t, x] = ["a", "t", "x"].map(|text| item(text, &[]));
+        // We added two the same, they one of their own.
+        assert_eq!(merge(&[], &[x.clone(), x.clone()], std::slice::from_ref(&t)), [x.clone(), x.clone(), t.clone()]);
+        assert_eq!(merge(std::slice::from_ref(&a), &[a.clone(), x.clone(), x.clone()], &[a.clone(), t.clone()]), [a.clone(), x.clone(), x.clone(), t.clone()]);
+        // We took one of two away as they added one: it stays away.
+        assert_eq!(merge(&[a.clone(), a.clone()], std::slice::from_ref(&a), &[a.clone(), a.clone(), t.clone()]), [a.clone(), t.clone()]);
+        // They took one of two away as we added one.
+        assert_eq!(merge(&[a.clone(), a.clone()], &[a.clone(), a.clone(), x.clone()], std::slice::from_ref(&a)), [a.clone(), x]);
     }
 
     #[test]

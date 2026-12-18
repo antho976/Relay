@@ -11449,6 +11449,19 @@
         "pinned": {
           "type": "boolean"
         },
+        "sandbox": {
+          "type": "boolean",
+          "description": "Whether its agents run their commands in Claude Code's sandbox: they write only in their\ncheckout and the folders below, reach only the hosts a build needs, and are not asked\nabout each command. From an agent's next start.",
+          "default": true
+        },
+        "sandbox_dirs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Folders, besides the checkout, its agents may write in from the sandbox (absolute, or\nunder `~/`): what a build of the project writes elsewhere.",
+          "default": []
+        },
         "created_at": {
           "type": "string"
         },
@@ -11623,6 +11636,23 @@
             "boolean",
             "null"
           ]
+        },
+        "sandbox": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether its agents' commands run in the sandbox (`Project::sandbox`)."
+        },
+        "sandbox_dirs": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "The folders its agents may write in from the sandbox, all of them: each absolute or under\n`~/`."
         }
       },
       "required": [

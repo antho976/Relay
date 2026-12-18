@@ -66,6 +66,11 @@ payload!(#[schemars(rename = "ProjectUpdateIn")] ProjectUpdateIn {
     pub project_id: Id, pub name: Option<String>, #[serde(default, deserialize_with = "crate::nullable")] pub build_cmd: Option<Option<String>>, #[serde(default, deserialize_with = "crate::nullable")] pub run_cmd: Option<Option<String>>,
     pub base_branch: Option<String>, pub protected_paths: Option<Vec<String>>, pub critical_files: Option<Vec<String>>,
     pub order: Option<i64>, pub pinned: Option<bool>,
+    /// Whether its agents' commands run in the sandbox (`Project::sandbox`).
+    pub sandbox: Option<bool>,
+    /// The folders its agents may write in from the sandbox, all of them: each absolute or under
+    /// `~/`.
+    pub sandbox_dirs: Option<Vec<String>>,
 });
 op!(ProjectUpdate, "project.update", ProjectUpdateIn => Project,
     OpMeta::mutation(Scope::Project, 1, "Patch project settings").actors(Actors::UserOnly).undo(Undo::Inverse).emits(&["project.changed"]));

@@ -1,6 +1,6 @@
 //! The tools a chat's agent is given (docs/V5.md, "Relay's tools"): eight, named for what they are
 //! for, in place of one tool per bus op. Of 215 ops named to every agent, 20 made nine calls in
-//! ten; the rest stay a shell command away (`$RELAY_BIN`).
+//! ten; the rest stay a shell command away (`relay`).
 //!
 //! Each tool stands for one or more ops and is answered by them, so a refusal reads as the op's
 //! own. `relay mcp` offers these when it is started for a chat (`RELAY_MCP_STYLE=chat`, set by the
@@ -42,7 +42,7 @@ pub enum Call {
 }
 
 /// What `data` reads: its name, the op that answers, and a line for the list (`with` names the
-/// arguments worth knowing; `$RELAY_BIN schema <op>` has them all).
+/// arguments worth knowing; `relay schema <op>` has them all).
 pub const DATA: &[(&str, &str, &str)] = &[
     ("money", "money.summary", "This budget month worked out: spent, income, left, pace, every category, the biggest expenses, last month, accounts, bills, goals."),
     ("money.entries", "money.tx.list", "The entries of a budget month or of days, added up by category, week and day. with: period_offset (0 this month, -1 last), or from and to (YYYY-MM-DD); query (a word of the note), category_id, account_id."),
@@ -155,8 +155,18 @@ pub fn call(name: &str, args: &Value, session: Option<&str>, project: Option<i64
                 let mut payload = taken(args, &[("question", "question")]);
                 payload.insert("path".into(), path.clone());
                 Call::Op("ask.review", Value::Object(payload))
-            } else if args.get("versions").is_some_and(|versions| !versions.is_null()) {
-                Call::Op("ask.pick", Value::Object(taken(args, &[("question", "question"), ("detail", "detail"), ("versions", "versions")])))
+            } else if let Some(versions) = args.get("versions").filter(|versions| !versions.is_null()) {
+                // `ask.pick` takes each version as `{path, label}`; the tool's are paths.
+                let versions = match versions {
+                    Value::Array(all) => Value::Array(all.iter().map(|version| match version {
+                        Value::String(path) => json!({"path": path}),
+                        other => other.clone(),
+                    }).collect()),
+                    other => other.clone(),
+                };
+                let mut payload = taken(args, &[("question", "question"), ("detail", "detail")]);
+                payload.insert("versions".into(), versions);
+                Call::Op("ask.pick", Value::Object(payload))
             } else {
                 Call::Op("ask.question", Value::Object(taken(args, &[("question", "question"), ("detail", "detail"), ("options", "options")])))
             }
@@ -264,7 +274,9 @@ mod tests {
         assert_eq!(op("plan", json!({"steps": [{"text": "Read"}]})), ("chat.plan", json!({"steps": [{"text": "Read"}]})));
         assert_eq!(op("ask", json!({"question": "Ship it?"})), ("ask.question", json!({"question": "Ship it?"})));
         assert_eq!(op("ask", json!({"question": "Which?", "options": ["a", "b"], "detail": null})), ("ask.question", json!({"question": "Which?", "options": ["a", "b"]})));
-        assert_eq!(op("ask", json!({"question": "Which cut?", "versions": ["a.mp4", "b.mp4"]})), ("ask.pick", json!({"question": "Which cut?", "versions": ["a.mp4", "b.mp4"]})));
+        assert_eq!(op("ask", json!({"question": "Which cut?", "versions": ["a.mp4", "b.mp4"]})), ("ask.pick", json!({"question": "Which cut?", "versions": [{"path": "a.mp4"}, {"path": "b.mp4"}]})));
+        let (_, pick) = op("ask", json!({"question": "Which cut?", "versions": ["a.mp4", "b.mp4"]}));
+        serde_json::from_value::<relay_bus::ops::ask::PickIn>(pick).expect("ask.pick takes what the tool sends");
         assert_eq!(op("ask", json!({"question": "Is the pace right?", "look_at": "out/a.mp4"})), ("ask.review", json!({"question": "Is the pace right?", "path": "out/a.mp4"})));
         assert_eq!(op("guardrail", json!({"commands": ["git push --force"]})), ("guardrail.explain", json!({"commands": ["git push --force"], "project_id": 3})));
         assert_eq!(

@@ -24,8 +24,47 @@ fn project_row(r: &Row) -> rusqlite::Result<Project> {
         protected_paths: super::util::json_vec(&r.get::<_, String>("protected_paths")?),
         critical_files: super::util::json_vec(&r.get::<_, String>("critical_files")?),
         order: r.get("ord")?, pinned: r.get::<_, i64>("pinned")? != 0,
+        sandbox: r.get::<_, i64>("sandbox")? != 0, sandbox_dirs: super::util::json_vec(&r.get::<_, String>("sandbox_dirs")?),
         created_at: r.get("created_at")?, updated_at: r.get("updated_at")?,
     })
+}
+
+/// The folders a project's agents may write in from the sandbox, as given: each absolute or under
+/// `~/`, with no `.` or `..`, none of them all of the disk or of home, nor a folder home is in
+/// (switching the sandbox off says that), at most 32. A trailing `/` is dropped and a folder
+/// named twice is kept once.
+fn sandbox_dirs(given: &[String]) -> Result<Vec<String>, BusError> {
+    const MOST: usize = 32;
+    let refuse = |message: String| BusError::invalid("project.sandbox_dirs", message)
+        .with_hint("name each folder from / or ~/, as /data/cache or ~/.gradle; to let agents write anywhere, switch the sandbox off");
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute());
+    // Where it leads, `~` as home and empty parts dropped: `/home/me/` is home as `~` is.
+    let holds_home = |tilde: bool, rest: &str| {
+        let base = if tilde { home.clone() } else { Some(PathBuf::from("/")) };
+        let full = base.map(|base| rest.split('/').filter(|part| !part.is_empty()).fold(base, |at, part| at.join(part)));
+        full.is_some_and(|full| full == Path::new("/") || home.as_ref().is_some_and(|home| home.starts_with(&full)))
+    };
+    let mut dirs: Vec<String> = Vec::new();
+    for dir in given {
+        let dir = dir.trim();
+        let dir = if dir.len() > 1 { dir.trim_end_matches('/') } else { dir };
+        let rest = if dir == "~" { Some("") } else { dir.strip_prefix("~/").or_else(|| dir.strip_prefix('/')) };
+        match rest {
+            None => return Err(refuse(format!("{dir:?} is not a folder from / or ~/"))),
+            Some(rest) if rest.trim_matches('/').is_empty() => return Err(refuse(format!("{dir:?} is every folder: the sandbox would keep nothing out"))),
+            Some(rest) if rest.split('/').any(|part| part == "." || part == "..") => return Err(refuse(format!("{dir:?} has a . or .. in it: name the folder itself"))),
+            Some(_) if dir.chars().any(char::is_control) => return Err(refuse(format!("{dir:?} holds a control character"))),
+            Some(rest) if holds_home(dir.starts_with('~'), rest) => return Err(refuse(format!("{dir:?} holds all of home: the sandbox would keep nothing out"))),
+            Some(_) => {}
+        }
+        if !dirs.iter().any(|kept| kept == dir) {
+            dirs.push(dir.to_string());
+        }
+    }
+    if dirs.len() > MOST {
+        return Err(refuse(format!("{} folders; at most {MOST}", dirs.len())));
+    }
+    Ok(dirs)
 }
 
 pub fn get_workspace(tx: &Connection, id: Id) -> Result<Workspace, BusError> {
@@ -467,9 +506,12 @@ pub fn register(e: &mut Engine) {
         let critical = p.critical_files.clone().unwrap_or_else(|| b.critical_files.clone());
         let ord = p.order.unwrap_or(b.order);
         let pinned = p.pinned.unwrap_or(b.pinned);
+        let sandbox = p.sandbox.unwrap_or(b.sandbox);
+        let dirs = match &p.sandbox_dirs { Some(given) => sandbox_dirs(given)?, None => b.sandbox_dirs.clone() };
         ctx.tx().execute(
-            "UPDATE projects SET name=?1, build_cmd=?2, run_cmd=?3, base_branch=?4, protected_paths=?5, critical_files=?6, ord=?7, pinned=?8, updated_at=?9 WHERE id=?10",
-            params![name, build_cmd, run_cmd, base_branch, serde_json::to_string(&protected).bus()?, serde_json::to_string(&critical).bus()?, ord, pinned as i64, ctx.now, b.id],
+            "UPDATE projects SET name=?1, build_cmd=?2, run_cmd=?3, base_branch=?4, protected_paths=?5, critical_files=?6, ord=?7, pinned=?8, sandbox=?9, sandbox_dirs=?10, updated_at=?11 WHERE id=?12",
+            params![name, build_cmd, run_cmd, base_branch, serde_json::to_string(&protected).bus()?, serde_json::to_string(&critical).bus()?, ord, pinned as i64,
+                sandbox as i64, serde_json::to_string(&dirs).bus()?, ctx.now, b.id],
         ).bus()?;
         // These legacy columns feed the project's guardrail config: one bad pattern there makes
         // it unreadable and refuses every agent mutation in the project, so it is checked the
@@ -482,6 +524,7 @@ pub fn register(e: &mut Engine) {
         ctx.set_undo("project.update", json!({
             "project_id": b.id, "name": b.name, "build_cmd": b.build_cmd, "run_cmd": b.run_cmd, "base_branch": b.base_branch,
             "protected_paths": b.protected_paths, "critical_files": b.critical_files, "order": b.order, "pinned": b.pinned,
+            "sandbox": b.sandbox, "sandbox_dirs": b.sandbox_dirs,
         }), Some(json!({ "updated_at": pr.updated_at })));
         ctx.emit("project.changed", serde_json::to_value(&pr).bus()?);
         Ok(pr)

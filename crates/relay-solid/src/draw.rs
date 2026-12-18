@@ -299,6 +299,11 @@ fn paint(mesh: &Mesh, eye: &Eye, shot: &Shot, [x0, y0, x1, y1]: [usize; 4], out:
         for (i, corners) in corners.iter().enumerate() {
             let i = at * chunk + i;
             let [a, b, c] = corners.map(|i| seen[i as usize]);
+            // In depth, a corner at or behind the eye is on no side of the picture: its triangle
+            // is left out, as a camera's near plane cuts it.
+            if !flat && !before_eye(a, b, c) {
+                continue;
+            }
             let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
             // Down the picture is up in numbers, so what faces the person goes round backwards.
             if area == 0. || (area > 0. && !mesh.made.pieces[usize::from(mesh.made.piece[i])].open) {
@@ -342,6 +347,13 @@ fn paint(mesh: &Mesh, eye: &Eye, shot: &Shot, [x0, y0, x1, y1]: [usize; 4], out:
     });
 }
 
+/// Whether a triangle seen in depth is wholly before the eye: each corner's nearness (1 over its
+/// share of the way off) neither past it, nor on it, nor so far either way that the picture is
+/// all of the triangle or none.
+fn before_eye(a: V3, b: V3, c: V3) -> bool {
+    [a, b, c].iter().all(|p| (1e-3..1e3).contains(&p[2]))
+}
+
 /// Writes a triangle over the samples of a band it is nearest at.
 fn cover(corners: [V3; 3], face: u32, band: &mut Band, wide: usize, first: i32, count: usize) {
     rows(corners, wide, first, count, |row, start, end, near, across| {
@@ -370,8 +382,8 @@ pub(crate) fn rows([a, b, c]: [V3; 3], wide: usize, first: i32, count: usize, mu
     let edge = |p: V3, q: V3| { let (p, q) = if (p[1], p[0]) <= (q[1], q[0]) { (p, q) } else { (q, p) }; (p[1], q[1], p[0], (q[0] - p[0]) / (q[1] - p[1])) };
     let edges = [edge(a, b), edge(b, c), edge(c, a)];
     let (low, high) = (a[1].min(b[1]).min(c[1]), a[1].max(b[1]).max(c[1]));
-    let from = (ceil(low - 0.5) - first).max(0) as usize;
-    let until = ((ceil(high - 0.5) - first).max(0) as usize).min(count);
+    let from = ceil(low - 0.5).saturating_sub(first).max(0) as usize;
+    let until = (ceil(high - 0.5).saturating_sub(first).max(0) as usize).min(count);
     for row in from..until {
         let y = (row as i32 + first) as f32 + 0.5;
         let (mut left, mut right) = (f32::MAX, f32::MIN);
@@ -596,7 +608,7 @@ pub fn pick(mesh: &Mesh, size: [f32; 2], sight: Sight, x: f32, y: f32) -> Option
         let [a, b, c] = corners.map(|i| seen[i as usize]);
         let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
         let piece = &mesh.made.pieces[usize::from(mesh.made.piece[i])];
-        if area == 0. || (area > 0. && !piece.open) {
+        if area == 0. || (area > 0. && !piece.open) || (eye.near > 0. && !before_eye(a, b, c)) {
             continue;
         }
         let v = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / area;
@@ -694,5 +706,40 @@ mod tests {
         assert!(left[0] > 150 && left[0] > left[2] * 2 && right[2] > 150 && right[2] > right[0] * 2, "{left:?} {right:?}");
         let turned = draw(&card, &Shot { bgra: true, ..shot(Sight::Front, [200, 200]) });
         assert_eq!(at(&turned, 85, 100), [left[2], left[1], left[0], left[3]]);
+        // Its picture said to repeat ten billion times across: each sample between such corners
+        // was looked up past the 256 steps of a colour. Such a corner is read as at none.
+        let mut far = crate::file::tests::square();
+        let json = u32::from_le_bytes(far[12..16].try_into().unwrap()) as usize;
+        let uv = 12 + 8 + json + 8 + 48;
+        for (i, n) in [0f32, 1., 1e10, 1., 1e10, 0., 0., 0.].into_iter().enumerate() {
+            far[uv + i * 4..uv + i * 4 + 4].copy_from_slice(&n.to_le_bytes());
+        }
+        let file = crate::read(&far, &crate::file::tests::two).unwrap();
+        assert_eq!((file.uv[0], file.uv[1], file.uv[2]), ([0., 1.], [0., 0.], [0., 0.]));
+        let card = Mesh::new(&Model::default(), Some(file));
+        for sight in [Sight::Front, Sight::Solid(Camera::default())] {
+            assert!(draw(&card, &shot(sight, [200, 200])).pixels.iter().any(|n| *n > 0));
+        }
+    }
+
+    #[test]
+    fn a_corner_at_or_behind_the_eye_takes_its_triangles_out() {
+        // A card with its picture on it, seen in depth, one corner pulled past the eye or onto it.
+        // Turned round there, a triangle shares its corners out to a sample by weights past 0
+        // and 1, which can look its picture up anywhere: it is left out, and the rest is drawn.
+        for (by, tilt) in [(2., 0.), (1., 0.), (3., 10.), (1.5, -20.)] {
+            let file = crate::read(&crate::file::tests::square(), &crate::file::tests::two).unwrap();
+            let mut card = Mesh::new(&Model::default(), Some(file));
+            // Seen from behind too, so a triangle turned round is drawn, not passed over.
+            std::sync::Arc::get_mut(&mut card.made).unwrap().pieces[0].open = true;
+            let sight = Sight::Solid(Camera { turn: 0., tilt });
+            let eye = Eye::new(&card, &panes(&card, [200., 200.], sight)[0]);
+            let past = add(card.at[1], mul(eye.back, by / eye.near));
+            card.at[1] = past;
+            let picture = draw(&card, &shot(sight, [200, 200]));
+            // The other triangle is drawn as it was.
+            assert!(picture.pixels.iter().any(|n| *n > 0), "{by} {tilt}");
+            pick(&card, [200., 200.], sight, 100., 100.);
+        }
     }
 }

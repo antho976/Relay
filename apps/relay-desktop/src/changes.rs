@@ -59,11 +59,15 @@ pub struct Changes {
     shown: Option<Shown>,
     /// The two sides of the file in view, when a hunk of it can be taken back.
     sides: Option<Arc<Sides>>,
+    /// Why the file in view has no keys to take a hunk back, when it is not plain.
+    bare: Option<&'static str>,
     /// The last hunk taken back, until it is put back or another file is picked.
     taken: Option<Taken>,
     /// Why a hunk was not taken back, or not put back.
     said: Option<SharedString>,
     writing: bool,
+    /// A write landed and the file is read again: until it is, its keys are of the text before.
+    held: bool,
     /// When the tab was made, until its list is first drawn: with `V5_TIMES` set, how long that
     /// took is said on standard error.
     made: Option<std::time::Instant>,
@@ -128,13 +132,30 @@ struct Taken {
     written: String,
 }
 
+/// What a write did.
+enum Wrote {
+    /// A hunk was taken back: it can be put back.
+    Taken(Taken),
+    /// The hunk taken back was put back.
+    Back,
+    /// Nothing: the hunk could not be taken back from the text read.
+    Nothing,
+}
+
 /// What reading one file's diff brought.
 enum Read {
     /// What is in view already.
     Same,
-    Diff(Vec<DiffFile>, Shown, Option<Sides>),
+    /// Its lines, what they were read from, the sides a hunk is taken back from, and why there
+    /// are none when it is a file changed in place.
+    Diff(Vec<DiffFile>, Shown, Option<Sides>, Option<&'static str>),
     NoLines,
 }
+
+/// Why a file changed in place whose text is not all UTF-8 has no keys: the engine reads it with
+/// stand-ins for what is not, which would be written back, and `file.write` refuses a file that
+/// is not the text it was read as.
+const NOT_PLAIN: &str = "This file is not all UTF-8 text, so its changes are not taken back here: a terminal can.";
 
 fn sha256(text: &str) -> String {
     use sha2::{Digest, Sha256};
@@ -187,8 +208,12 @@ fn read_diff(file: &Changed, mut out: Value, seen: Option<u64>) -> Read {
     let hunks: String = out["hunks"].as_array().into_iter().flatten().filter_map(|hunk| hunk["text"].as_str()).collect();
     let Some(files) = (!hunks.is_empty()).then(|| DiffFile::parse(&patch(file, &hunks)).ok()).flatten() else { return Read::NoLines };
     // An added or deleted file has no lines of its own to keep: it is taken back whole, in a
-    // terminal or by the chat.
-    let sides = files.first().filter(|_| matches!(file.status.as_str(), "M" | "R") && !file.binary).map(|shown| Sides {
+    // terminal or by the chat. One the base has no side of is such a file, whatever its letter:
+    // a hunk taken back from nothing would empty it.
+    let in_place = matches!(file.status.as_str(), "M" | "R") && !file.binary && !old.is_empty();
+    let plain = !old.contains('\u{FFFD}') && !new.contains('\u{FFFD}');
+    let bare = (in_place && !plain).then_some(NOT_PLAIN);
+    let sides = files.first().filter(|_| in_place && plain).map(|shown| Sides {
         path: file.path.clone(),
         hunks: hunk_starts(&hunks).into_iter().enumerate().map(|(nth, start)| {
             let at = DiffLinePosition::new(shown.path().clone(), if start.added { DiffSide::Modified } else { DiffSide::Original }, start.line);
@@ -196,7 +221,7 @@ fn read_diff(file: &Changed, mut out: Value, seen: Option<u64>) -> Read {
         }).collect(),
         old, new,
     });
-    Read::Diff(files, shown, sides)
+    Read::Diff(files, shown, sides, bare)
 }
 
 fn split(path: &str) -> (&str, &str) {
@@ -223,15 +248,20 @@ fn counts(added: i64, removed: i64) -> Div {
 }
 
 impl Changes {
-    pub fn new(link: Arc<Link>, chat: &ChatView, cx: &mut Context<Self>) -> Self {
+    /// The tab, from what the chat changed (`git.work`) when the panel read it a moment ago to
+    /// choose its tab, else read now.
+    pub fn new(link: Arc<Link>, chat: &ChatView, work: Option<Value>, cx: &mut Context<Self>) -> Self {
         let diff = cx.new(|cx| DiffState::new(Vec::new(), cx));
         let mut changes = Changes {
             link, project: chat.project_id, worktree: Some(chat.worktree.clone()).filter(|root| !root.is_empty()), since: chat.started_at.clone(),
             work: None, error: None, which: Which::Chat, folded: HashSet::new(), rows: Vec::new(), scroll: UniformListScrollHandle::new(), picked: None, diff, note: None, asked: 0, history: None,
-            reading: false, stale: false, soon: None, wanted: None, shown: None, sides: None, taken: None, said: None, writing: false,
+            reading: false, stale: false, soon: None, wanted: None, shown: None, sides: None, bare: None, taken: None, said: None, writing: false, held: false,
             made: std::env::var_os("V5_TIMES").map(|_| std::time::Instant::now()),
         };
-        changes.read(cx);
+        match work {
+            Some(work) => changes.got(Ok(work), None, cx),
+            None => changes.read(cx),
+        }
         changes
     }
 
@@ -356,6 +386,8 @@ impl Changes {
         self.which = which;
         self.lay();
         if which == Which::History {
+            // A read under way asks no history: the one after it does.
+            self.stale = true;
             self.read(cx);
         } else {
             let listed: Vec<String> = self.listed().iter().map(|file| file.path.clone()).collect();
@@ -374,7 +406,7 @@ impl Changes {
         let asked = self.asked;
         let file = self.picked.as_ref().and_then(|path| self.work.as_ref()?.files.iter().find(|file| &file.path == path)).cloned();
         let Some(file) = file else {
-            (self.note, self.shown, self.sides) = (None, None, None);
+            (self.note, self.shown, self.sides, self.bare, self.held) = (None, None, None, None, false);
             self.diff.update(cx, |diff, cx| diff.set_files(Vec::new(), cx));
             return;
         };
@@ -393,13 +425,15 @@ impl Changes {
                 if changes.asked != asked {
                     return;
                 }
+                // The file is as it is now: its keys are its own again.
+                changes.held = false;
                 let (files, note) = match got {
                     // A chat that saves another file has this one read again: its lines, the
                     // place they are scrolled to and what is selected in them stay.
                     Ok(Read::Same) => return,
-                    Ok(Read::Diff(files, shown, sides)) => {
+                    Ok(Read::Diff(files, shown, sides, bare)) => {
                         let place = changes.shown.as_ref().filter(|held| held.path == shown.path).and_then(|_| changes.diff.read(cx).top_visible_line(DiffSide::Modified));
-                        (changes.shown, changes.sides) = (Some(shown), sides.map(Arc::new));
+                        (changes.shown, changes.sides, changes.bare) = (Some(shown), sides.map(Arc::new), bare);
                         changes.note = None;
                         changes.diff.update(cx, |diff, cx| {
                             diff.set_files(files, cx);
@@ -417,23 +451,28 @@ impl Changes {
                     Ok(Read::NoLines) => (Vec::new(), "No lines differ.".into()),
                     Err(refused) => (Vec::new(), refused.message.into()),
                 };
-                (changes.note, changes.shown, changes.sides) = (Some(note), None, None);
+                (changes.note, changes.shown, changes.sides, changes.bare) = (Some(note), None, None, None);
                 changes.diff.update(cx, |diff, cx| diff.set_files(files, cx));
                 cx.notify();
             }).ok();
         }).detach();
     }
 
-    /// Takes one hunk of the file in view back to the base's lines.
-    fn take_back(&mut self, nth: usize, cx: &mut Context<Self>) {
-        let Some(sides) = self.sides.clone() else { return };
+    /// Takes one hunk of the file in view back to the base's lines. `drawn` is the read its key
+    /// was drawn from: a click lands on the last frame painted, and a read that came since may
+    /// hold other hunks at those places.
+    fn take_back(&mut self, nth: usize, drawn: &Arc<Sides>, cx: &mut Context<Self>) {
+        if self.held {
+            return;
+        }
+        let Some(sides) = self.sides.clone().filter(|sides| Arc::ptr_eq(sides, drawn) && nth < sides.hunks.len()) else { return };
         self.write(cx, move |link, mut ask| {
-            let Some(text) = undo_hunk(&sides.old, &sides.new, &sides.hunks[nth].header) else { return Ok(None) };
+            let Some(text) = undo_hunk(&sides.old, &sides.new, &sides.hunks[nth].header) else { return Ok(Wrote::Nothing) };
             ask["path"] = json!(sides.path);
             ask["expected_sha256"] = json!(sha256(&sides.new));
             let written = sha256(&text);
             ask["text"] = Value::String(text);
-            link.call("file.write", ask).map(|_| Some(Taken { path: sides.path.clone(), before: sides.new.clone(), written }))
+            link.call("file.write", ask).map(|_| Wrote::Taken(Taken { path: sides.path.clone(), before: sides.new.clone(), written }))
         });
     }
 
@@ -445,13 +484,13 @@ impl Changes {
             ask["path"] = json!(path);
             ask["expected_sha256"] = json!(before);
             ask["text"] = Value::String(text);
-            link.call("file.write", ask).map(|_| None)
+            link.call("file.write", ask).map(|_| Wrote::Back)
         });
     }
 
     /// Writes a file, only if it is still what was read: a chat that wrote it since keeps what it
     /// wrote. `work` runs off the window's thread, the hashing and the lines' swap with it.
-    fn write(&mut self, cx: &mut Context<Self>, work: impl FnOnce(&Link, Value) -> Result<Option<Taken>, Refused> + Send + 'static) {
+    fn write(&mut self, cx: &mut Context<Self>, work: impl FnOnce(&Link, Value) -> Result<Wrote, Refused> + Send + 'static) {
         if self.writing {
             return;
         }
@@ -461,14 +500,19 @@ impl Changes {
             let got = cx.background_executor().spawn(async move { work(&link, ask) }).await;
             this.update(cx, |changes, cx| {
                 changes.writing = false;
-                let conflict = matches!(&got, Err(refused) if refused.code == "file.edit_conflict");
-                // What is said is of the file it was done in, when that is still the one picked.
-                if changes.picked == picked {
-                    (changes.taken, changes.said) = match got {
-                        Ok(taken) => (taken, None),
-                        Err(_) if conflict => (None, Some("The file changed since it was read, so nothing was written. It is shown as it is now.".into())),
-                        Err(refused) => (changes.taken.take(), Some(refused.words().into())),
-                    };
+                changes.held = matches!(got, Ok(Wrote::Taken(_) | Wrote::Back));
+                match got {
+                    // Its line stands above the lists, whatever file is picked now.
+                    Ok(Wrote::Taken(taken)) => (changes.taken, changes.said) = (Some(taken), None),
+                    Ok(Wrote::Back) => (changes.taken, changes.said) = (None, None),
+                    Ok(Wrote::Nothing) => {}
+                    // What is said is of the file it was done in, when that is still the one picked.
+                    // Nothing was written: a hunk taken back before can still be put back.
+                    Err(_) if changes.picked != picked => {}
+                    Err(refused) if refused.code == "file.edit_conflict" => {
+                        changes.said = Some("The file changed since it was read, so nothing was written. It is shown as it is now.".into());
+                    }
+                    Err(refused) => changes.said = Some(refused.words().into()),
                 }
                 // Read now, so a second hunk is taken back from the text as it is.
                 changes.load(cx);
@@ -614,6 +658,7 @@ impl Changes {
                 .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string())))
                 .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(folder.to_string())))
                 .child(counts(file.added, file.removed)))
+            .children(self.bare.filter(|_| self.note.is_none()).map(|why| div().w_full().flex_none().px(px(14.)).py(px(4.)).text_size(px(12.)).text_color(rgb(INK3)).child(why)))
             .child(div().flex_1().min_h_0().w_full().child(lines))
     }
 
@@ -623,15 +668,15 @@ impl Changes {
         let diff = Diff::new(&self.diff).header_visible(false).hunk_separator(DiffHunkSeparator::Simple).size_full();
         let Some(sides) = &self.sides else { return diff.into_any_element() };
         let top = self.diff.read(cx).top_visible_line(DiffSide::Modified).map_or(0, |at| at.line());
-        let this = cx.entity().downgrade();
+        let (this, drawn) = (cx.entity().downgrade(), sides.clone());
         diff.gutter_markers(sides.hunks[sides.near(top)].iter().map(|hunk| hunk.key.clone())).render_gutter_marker(move |marker, _, _| {
-            let this = this.clone();
+            let (this, drawn) = (this.clone(), drawn.clone());
             let nth = if let ElementId::NamedInteger(_, nth) = marker.id() { *nth as usize } else { usize::MAX };
             div().id(marker.id().clone()).size_full().flex().items_center().justify_center().rounded(px(4.)).cursor_pointer()
                 .hover(|s| s.bg(rgb(HOVER)))
                 .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Take this change back").build(window, cx))
                 .child(icon("rotate-ccw", 12, INK3))
-                .on_click(move |_, _, cx| drop(this.update(cx, |changes, cx| changes.take_back(nth, cx))))
+                .on_click(move |_, _, cx| drop(this.update(cx, |changes, cx| changes.take_back(nth, &drawn, cx))))
         }).into_any_element()
     }
 
@@ -719,7 +764,7 @@ mod tests {
     #[test]
     fn a_diff_read_again_and_the_same_is_left_alone() {
         let (file, out) = diff_of(3);
-        let Read::Diff(files, shown, Some(sides)) = read_diff(&file, out.clone(), None) else { panic!("a diff with hunks to take back") };
+        let Read::Diff(files, shown, Some(sides), None) = read_diff(&file, out.clone(), None) else { panic!("a diff with hunks to take back") };
         assert_eq!((files.len(), sides.hunks.len()), (1, 3));
         assert_eq!((sides.hunks[1].at, sides.hunks[1].key.position().line(), sides.hunks[1].key.position().side()), (12, 16, DiffSide::Original));
         assert!(matches!(read_diff(&file, out.clone(), Some(shown.of)), Read::Same));
@@ -730,9 +775,21 @@ mod tests {
     }
 
     #[test]
+    fn a_file_read_with_stand_ins_for_what_is_not_utf8_has_no_keys_and_says_why() {
+        let (file, mut out) = diff_of(2);
+        out["new"] = json!(format!("{}\u{FFFD}\n", out["new"].as_str().unwrap()));
+        let Read::Diff(files, _, sides, bare) = read_diff(&file, out, None) else { panic!("its lines are still shown") };
+        assert_eq!((files.len(), sides.is_none(), bare), (1, true, Some(NOT_PLAIN)));
+        // An added file has none either, and nothing to say of it.
+        let (mut added, out) = diff_of(2);
+        added.status = "A".into();
+        assert!(!matches!(read_diff(&added, out, None), Read::Diff(_, _, Some(_), _) | Read::Diff(_, _, _, Some(_))), "an added file is taken back whole");
+    }
+
+    #[test]
     fn only_the_hunks_near_the_view_are_handed_to_the_diff() {
         let (file, out) = diff_of(1000);
-        let Read::Diff(_, _, Some(sides)) = read_diff(&file, out, None) else { panic!("a diff") };
+        let Read::Diff(_, _, Some(sides), _) = read_diff(&file, out, None) else { panic!("a diff") };
         assert_eq!(sides.near(0), 0..NEAR);
         assert_eq!(sides.near(5003), 499..499 + NEAR);
         assert_eq!(sides.near(usize::MAX), 998..1000);

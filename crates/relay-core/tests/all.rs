@@ -28,6 +28,8 @@ mod awareness;
 mod board;
 #[path = "chat.rs"]
 mod chat;
+#[path = "chat_turns.rs"]
+mod chat_turns;
 #[path = "clips.rs"]
 mod clips;
 #[path = "bounded_payloads.rs"]

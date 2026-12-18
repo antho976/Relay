@@ -19,7 +19,8 @@
 //! `library-title` for one the part calls `title`), so the same use sent again changes those
 //! nodes, as any tag with an id the design has does.
 
-use super::markup::{self, El, Part};
+use super::markup::{self, El, Part, MAX_NESTING};
+use super::{MAX_DESIGN_BYTES, MAX_NODES};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -28,6 +29,11 @@ pub const MAX_PARTS: usize = 128;
 pub const MAX_BYTES: usize = 128 * 1024;
 /// How far a part may use parts that use parts.
 const DEEPEST: usize = 12;
+/// The most tags the parts of one markup place, and the bytes of what those tags say: twice what
+/// a design holds, so parts that use parts many times over are refused, not followed out of
+/// memory. A part that uses the next four times, twelve deep, is sixteen million tags.
+const MOST_TAGS: usize = 2 * MAX_NODES;
+const MOST_BYTES: usize = 2 * MAX_DESIGN_BYTES as usize;
 
 /// Tags that are edits or pieces of markup, never a part's name.
 const TAKEN: &[&str] = &["part", "slot", "color", "colors", "style", "del", "delete", "remove", "move", "copy", "br", "u", "s"];
@@ -52,6 +58,14 @@ struct Placer<'a> {
     stored: &'a dyn Fn(&str) -> Option<String>,
     /// Parts by name as found so far; `None` for a name that is no part.
     defs: HashMap<String, Option<Rc<Def>>>,
+    spent: Spent,
+}
+
+/// What the uses of parts have placed so far: tags, and the bytes they say and were read from.
+#[derive(Default)]
+struct Spent {
+    tags: usize,
+    bytes: usize,
 }
 
 fn attr<'a>(el: &'a El, name: &str) -> Option<&'a str> {
@@ -105,7 +119,8 @@ fn say(el: &El, out: &mut String) {
     out.push('>');
     for part in parts {
         match part {
-            Part::Text(words) => out.push_str(&words.replace('&', "&amp;").replace('<', "&lt;")),
+            // A line break is written `\n`, so a backslash of the words is written so it is not one.
+            Part::Text(words) => out.push_str(&words.replace('&', "&amp;").replace('<', "&lt;").replace('\\', "&#92;").replace('\n', "\\n")),
             Part::El(el) => say(el, out),
         }
     }
@@ -116,7 +131,7 @@ fn say(el: &El, out: &mut String) {
 /// them taken out as `named`. `stored` answers the markup a design keeps for a name. `Err`
 /// names the line of a part that cannot be one.
 pub fn place(els: Vec<El>, stored: &dyn Fn(&str) -> Option<String>) -> Result<Placed, String> {
-    let mut placer = Placer { stored, defs: HashMap::new() };
+    let mut placer = Placer { stored, defs: HashMap::new(), spent: Spent::default() };
     let mut out = Placed::default();
     let mut rest = Vec::new();
     // Named first, wherever they stand: a part may be used above where it is written.
@@ -142,7 +157,7 @@ pub fn place(els: Vec<El>, stored: &dyn Fn(&str) -> Option<String>) -> Result<Pl
         placer.defs.insert(name, def.map(Rc::new));
     }
     for el in rest {
-        out.els.push(placer.el(el, 0)?);
+        out.els.push(placer.el(el, 0, 1)?);
     }
     Ok(out)
 }
@@ -163,7 +178,9 @@ impl Placer<'_> {
         found
     }
 
-    fn el(&mut self, mut el: El, depth: usize) -> Result<El, String> {
+    /// `el` with the parts it uses placed: `depth` uses of parts inside one another, at `level`
+    /// of the markup's nesting (an outermost tag is at 1).
+    fn el(&mut self, mut el: El, depth: usize, level: usize) -> Result<El, String> {
         if el.tag == "part" {
             return Err(format!("line {}: a part is named beside the nodes, not inside one", el.line));
         }
@@ -171,7 +188,16 @@ impl Placer<'_> {
             if depth >= DEEPEST {
                 return Err(format!("line {}: part <{}> is used inside itself", el.line, el.tag));
             }
-            return self.el(used(el, &def), depth + 1);
+            let line = el.line;
+            let placed = used(el, &def, &mut self.spent);
+            if self.spent.tags > MOST_TAGS || self.spent.bytes > MOST_BYTES {
+                return Err(format!("line {line}: the parts this markup uses come to more than {MOST_TAGS} tags or {} KiB once placed; use fewer, or parts that use fewer parts", MOST_BYTES / 1024));
+            }
+            return self.el(placed, depth + 1, level);
+        }
+        // Read markup nests no deeper than this; a part placed inside parts can.
+        if level > MAX_NESTING {
+            return Err(format!("line {}: the parts placed here nest <{}> more than {MAX_NESTING} deep", el.line, el.tag));
         }
         // A model's solids are its own: a part the design calls `box` is not one of them.
         let model = el.tag == "model";
@@ -179,7 +205,7 @@ impl Placer<'_> {
         for part in std::mem::take(&mut el.parts) {
             parts.push(match part {
                 Part::El(inside) if model && super::solids::solid(&inside) => Part::El(inside),
-                Part::El(inside) => Part::El(self.el(inside, depth)?),
+                Part::El(inside) => Part::El(self.el(inside, depth, level + 1)?),
                 words => words,
             });
         }
@@ -190,8 +216,8 @@ impl Placer<'_> {
 
 /// What one use fills a part with.
 struct Fill<'a> {
-    /// `{name}` and what stands for it.
-    args: Vec<(String, String)>,
+    /// What stands for each `{name}`, by the name.
+    args: HashMap<&'a str, &'a str>,
     /// The use's id, which the ids inside follow from.
     id: Option<&'a str>,
     line: u32,
@@ -199,23 +225,52 @@ struct Fill<'a> {
     made: u32,
     /// What the use holds, until a `<slot/>` takes it.
     slot: Option<Vec<Part>>,
+    spent: &'a mut Spent,
 }
 
 impl Fill<'_> {
-    fn words(&self, text: &mut String) {
-        if text.contains('{') {
-            for (name, value) in &self.args {
-                *text = text.replace(name, value);
+    /// Each `{name}` in `text` as what stands for it, in one pass: what is put in is not read
+    /// again, so a value that says `{name}` many times over stays as it is said. The bytes read
+    /// or made, whichever is more, are counted; what would take them past [`MOST_BYTES`] is
+    /// left as it was, and the use refused. Put in words (`said`), a value's written `\n` breaks
+    /// the line, as it would written there.
+    fn words(&mut self, text: &mut String, said: bool) {
+        let had = text.len();
+        if !self.args.is_empty() && text.contains('{') {
+            let mut out = String::with_capacity(had);
+            let mut rest = text.as_str();
+            while let Some(close) = rest.find('}') {
+                let Some(open) = rest[..close].rfind('{') else {
+                    out.push_str(&rest[..=close]);
+                    rest = &rest[close + 1..];
+                    continue;
+                };
+                out.push_str(&rest[..open]);
+                let value = self.args.get(&rest[open + 1..close]).copied().unwrap_or(&rest[open..=close]);
+                if self.spent.bytes.saturating_add(out.len() + value.len()) > MOST_BYTES {
+                    self.spent.bytes = usize::MAX;
+                    return;
+                }
+                match said && value.contains("\\n") {
+                    true => out.push_str(&value.replace("\\n", "\n")),
+                    false => out.push_str(value),
+                }
+                rest = &rest[close + 1..];
             }
+            out.push_str(rest);
+            *text = out;
         }
+        self.spent.bytes = self.spent.bytes.saturating_add(had.max(text.len()));
     }
 
     /// `el` filled in. `outermost` is the part's own node; `run` a tag inside words, which is
     /// no node and takes no id.
     fn el(&mut self, el: &mut El, outermost: bool, run: bool) {
         el.line = self.line;
+        self.spent.tags += 1;
+        self.spent.bytes = self.spent.bytes.saturating_add(el.tag.len() + el.attrs.iter().map(|(key, _)| key.len()).sum::<usize>());
         for (_, value) in &mut el.attrs {
-            self.words(value);
+            self.words(value, false);
         }
         if !outermost && !run {
             self.made += 1;
@@ -232,7 +287,7 @@ impl Fill<'_> {
         for part in std::mem::take(&mut el.parts) {
             match part {
                 Part::Text(mut words) => {
-                    self.words(&mut words);
+                    self.words(&mut words, true);
                     parts.push(Part::Text(words));
                 }
                 Part::El(inside) if inside.tag == "slot" => parts.extend(self.slot.take().unwrap_or_default()),
@@ -246,10 +301,14 @@ impl Fill<'_> {
     }
 }
 
-/// The part's markup as this use places it.
-fn used(by: El, def: &Def) -> El {
-    let args = def.params.iter().map(|(name, default)| (format!("{{{name}}}"), attr(&by, name).unwrap_or(default).to_string())).collect();
-    let mut fill = Fill { args, id: attr(&by, "id"), line: by.line, made: 0, slot: Some(by.parts.clone()) };
+/// The part's markup as this use places it, counted in `spent`.
+fn used(mut by: El, def: &Def, spent: &mut Spent) -> El {
+    let slot = std::mem::take(&mut by.parts);
+    let mut args = HashMap::with_capacity(def.params.len());
+    for (name, default) in &def.params {
+        args.entry(name.as_str()).or_insert_with(|| attr(&by, name).unwrap_or(default));
+    }
+    let mut fill = Fill { args, id: attr(&by, "id"), line: by.line, made: 0, slot: Some(slot), spent };
     let mut root = def.root.clone();
     fill.el(&mut root, true, false);
     // With no slot, what the use holds goes last in the part's node.
@@ -305,6 +364,18 @@ mod tests {
     }
 
     #[test]
+    fn a_line_break_and_a_backslash_are_kept_through_a_part() {
+        // Kept, a part's words read back as written; a value's `\n` put in words breaks the line.
+        let out = placed("<part name=tip label=\"\"><col><text>C:&#92;new\\n{label}</text></col></part><tip label=\"A\\nB\"/>", &[]).unwrap();
+        let text = |els: &[El]| match &els[0].parts[0] { Part::El(el) => el.parts.clone(), _ => unreachable!() };
+        assert_eq!(text(&out.els), [Part::Text("C:\\new\nA\nB".into())]);
+        let kept = out.named[0].1.clone().unwrap();
+        assert!(kept.contains("C:&#92;new\\n{label}"), "{kept}");
+        let again = placed("<tip label=x/>", &[("tip", &kept)]).unwrap();
+        assert_eq!(text(&again.els), [Part::Text("C:\\new\nx".into())]);
+    }
+
+    #[test]
     fn parts_use_parts_and_one_named_here_stands_before_the_one_kept() {
         let kept = [("nav-row", ROW), ("chip", "<part name=chip><rect w=8 h=8/></part>")];
         let out = placed(r##"<side id=s/>
@@ -333,5 +404,26 @@ mod tests {
             let refused = placed(src, &[]).unwrap_err();
             assert!(refused.starts_with(why), "{src}: {refused}");
         }
+    }
+
+    #[test]
+    fn parts_that_use_parts_many_times_over_are_refused_not_followed() {
+        // Twelve parts, each four uses of the next: sixteen million rects from one tag.
+        let mut src: String = (1..12).map(|n| format!("<part name=p{n}><frame>{}</frame></part>", format!("<p{}/>", n + 1).repeat(4))).collect();
+        src.push_str("<part name=p12><frame><rect/><rect/><rect/><rect/></frame></part>\n<p1/>");
+        let refused = placed(&src, &[]).unwrap_err();
+        assert!(refused.starts_with("line 2: the parts this markup uses come to more than 10000 tags"), "{refused}");
+        // A value that says another's name is put in as it is said, and not read again: read
+        // again, each of a few such values a thousand times over was a thousand times the last.
+        let (a, b) = ("{b}".repeat(1000), "{c}".repeat(1000));
+        let out = placed(&format!("<part name=x a=\"\" b=\"\" c=\"\"><text>{{a}} {{b}}</text></part><x a=\"{a}\" b=\"{b}\" c=\"{}\"/>", "{a}".repeat(1000)), &[]).unwrap();
+        assert_eq!(text(&out), format!("<text>{a} {b}</text>"));
+        // What a use would make past what parts may place is refused.
+        let refused = placed(&format!("<part name=y a=\"\"><text>{}</text></part><y a=\"{}\"/>", "{a}".repeat(1000), "x".repeat(4096)), &[]).unwrap_err();
+        assert!(refused.contains("KiB once placed"), "{refused}");
+        // And parts that nest what they place past any design's depth.
+        let deep = format!("<part name=d><frame>{}<slot/>{}</frame></part>", "<frame>".repeat(40), "</frame>".repeat(40));
+        let refused = placed(&format!("{deep}<d><d><d/></d></d>"), &[]).unwrap_err();
+        assert!(refused.contains(&format!("more than {MAX_NESTING} deep")), "{refused}");
     }
 }

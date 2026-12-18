@@ -46,9 +46,24 @@ const ASKED: &str = "\
 - When something is refused, do not work around it. If you cannot go on without it, ask with `guardrail`, saying why.
 - \"Design\", \"video\" and \"clip\" mean Relay's own tools.
 - Temporary files go in $TMPDIR; it is cleared when this chat closes. A big file other chats need goes in $RELAY_SHARED.
-- A program that takes several GB of memory or of the graphics card starts through `$RELAY_BIN turn`.
-- Finished work reaches a shared branch with `$RELAY_BIN submit <branch>`, in the background, not `git push`.
-- `$RELAY_BIN ops --mine` lists what else Relay can do.";
+- A program that takes several GB of memory or of the graphics card starts through `relay turn`.
+- Finished work reaches a shared branch with `relay submit <branch>`, in the background, not `git push`.
+- `relay ops --mine` lists what else Relay can do.
+- Run `relay` as a command of its own, not after `cd` or in a pipe.";
+
+/// What a chat whose commands run in Claude Code's sandbox is told besides: only when its launch
+/// really has one (`hooks::claude_sandbox`), which is known after the text is made ([`sandboxed`]).
+pub const SANDBOX: &str = "Your commands run in a sandbox: they write there and in build caches, and reach the sites builds fetch from; `relay`, `git commit` and git's remote commands run outside it when each is a command of its own, not chained with others. One that needs more is asked about.";
+
+/// `text`, made by [`text`], with [`SANDBOX`] after the folders it may write in. A chat with no
+/// folder is told nothing of it, as it is told nothing of folders.
+pub fn sandboxed(text: &str) -> String {
+    let writes = text.find("\nYou may write in: ").and_then(|at| text[at + 1..].find('\n').map(|end| at + end + 2));
+    match writes {
+        Some(end) => format!("{}{SANDBOX}\n{}", &text[..end], &text[end..]),
+        None => text.to_string(),
+    }
+}
 
 /// The most peers named, and the most files named for one of them: `who` has the rest.
 const PEERS: usize = 8;
@@ -133,13 +148,36 @@ mod tests {
         assert!(text.contains("Refused: `rm -rf`, `git push --force`.\n"));
         let alone = super::text(&Told { peers: Vec::new(), refused: Vec::new(), ..told() });
         assert!(alone.contains("Nobody else works here now.\n") && !alone.contains("Refused"));
+        assert!(!text.contains("sandbox"));
     }
 
-    /// V5.md's bar for the text: about 480 tokens with a project, two peers and the guardrails
-    /// filled in. Words are what can be counted here; a token is about three quarters of one.
+    /// Told of the sandbox only when the launch has one, after where it may write; a chat with no
+    /// folder is told nothing of it.
+    #[test]
+    fn a_sandboxed_chat_is_told_so_after_where_it_writes() {
+        let rules = vec![("Push to dev".to_string(), "Never to main.".to_string())];
+        let text = super::sandboxed(&text(&Told { rules: rules.clone(), ..told() }));
+        assert!(text.contains(&format!("You may write in: this folder, $TMPDIR, /home/a/.claude/projects/x/memory.\n{SANDBOX}\nRefused: ")), "{text}");
+        assert!(text.ends_with("Never to main.\n"), "the person's rules still come last");
+        let none = super::text(&Told { none: true, ..told() });
+        assert_eq!(super::sandboxed(&none), none);
+    }
+
+    /// A chat with no folder is told the first, third and fourth of what is asked: the plan, the
+    /// refusals and Relay's own tools, nothing of files or of `relay` in a shell.
+    #[test]
+    fn a_chat_with_no_folder_is_told_what_holds_anywhere() {
+        let text = super::text(&Told { none: true, ..told() });
+        assert!(text.contains("`plan`") && text.contains("`guardrail`") && text.contains("Relay's own tools"), "{text}");
+        assert!(!text.contains("`ask`") && !text.contains("relay") && !text.contains("$TMPDIR"), "{text}");
+    }
+
+    /// V5.md's bar for the text: about 480 tokens with a project, two peers, the guardrails and
+    /// the sandbox filled in. Words are what can be counted here; a token is about three quarters
+    /// of one.
     #[test]
     fn the_text_stays_short() {
-        let words = text(&told()).split_whitespace().count();
+        let words = sandboxed(&text(&told())).split_whitespace().count();
         assert!(words <= 300, "{words} words: every chat reads this on every turn");
     }
 

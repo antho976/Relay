@@ -14,7 +14,7 @@ use super::scene::Scene;
 use super::shards::Shards;
 use relay_bus::design::{follow_axis, Items, Justify, Layout, Node, NodeKind, Pin, Sizing, MAX_COORD};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 use std::ops::Range;
@@ -32,6 +32,12 @@ pub const STICKY_SIZE: f64 = 200.0;
 /// Slack when a wrap line is checked for room, so a line that fits exactly is not broken by
 /// rounding.
 const SLACK: f64 = 1e-6;
+
+/// How deep a pass goes: a design nests [`relay_bus::design::MAX_DEPTH`] deep, and one an older
+/// Relay stored deeper is placed down to here, what is further in left unplaced (so not drawn,
+/// hit or bounded either: every walk after goes by what is placed). Followed, each level was
+/// frames of the stack, which a chain of thousands ran past.
+pub const WALK: usize = relay_bus::design::MAX_DEPTH + 8;
 
 /// Measures a text or sticky's words: their size when wrapped at `wrap` px (or unwrapped).
 pub trait Measure {
@@ -333,6 +339,8 @@ struct Pass<'a> {
     sizes: RefCell<FxHashMap<SizeKey<'a>, (f64, f64)>>,
     /// Each group's children's bounds, worked out once a pass.
     bounds: RefCell<FxHashMap<&'a str, Option<Rect>>>,
+    /// How many levels in the walk is, placing or measuring: [`WALK`] at most.
+    deep: Cell<usize>,
 }
 
 /// Place every node of `page`, every scrolling frame at its start: the design as a still
@@ -396,7 +404,19 @@ pub fn place_again(scene: &Scene, page: &str, measure: &dyn Measure, before: &Sc
 
 impl<'a> Pass<'a> {
     fn new(scene: &'a Scene, measure: &'a dyn Measure, offsets: &'a dyn Fn(&str) -> Option<(f64, f64)>) -> Self {
-        Pass { scene, measure, offsets, placed: Placed::default(), sizes: RefCell::default(), bounds: RefCell::default() }
+        Pass { scene, measure, offsets, placed: Placed::default(), sizes: RefCell::default(), bounds: RefCell::default(), deep: Cell::new(0) }
+    }
+
+    /// `work` a level further in, or `past` when the walk is [`WALK`] deep already.
+    fn deeper<T>(&self, past: impl FnOnce() -> T, work: impl FnOnce() -> T) -> T {
+        let deep = self.deep.get();
+        if deep >= WALK {
+            return past();
+        }
+        self.deep.set(deep + 1);
+        let done = work();
+        self.deep.set(deep);
+        done
     }
 
     fn visible(&self, id: &str) -> Option<&'a Node> {
@@ -441,7 +461,8 @@ impl<'a> Pass<'a> {
         if let Some(size) = self.sizes.borrow().get(&key) {
             return *size;
         }
-        let size = self.size_of(n, ws, hs, offered);
+        // Past the deepest level a walk goes, its own size: what is inside it is not measured.
+        let size = self.deeper(|| (n.w.clamp(0.0, MAX_COORD), n.h.clamp(0.0, MAX_COORD)), || self.size_of(n, ws, hs, offered));
         self.sizes.borrow_mut().insert(key, size);
         size
     }
@@ -669,7 +690,7 @@ impl<'a> Pass<'a> {
                 continue;
             };
             let r = if k.kind == NodeKind::Group {
-                let Some(inner) = self.group_bounds(k) else {
+                let Some(inner) = self.deeper(|| None, || self.group_bounds(k)) else {
                     continue;
                 };
                 inner.translate(k.x, k.y)
@@ -731,6 +752,20 @@ impl<'a> Pass<'a> {
         };
         // Its children are placed from where it is placed, so paint and hit agree on them too.
         let rect = bounded(rect);
+        let deep = self.deep.get();
+        if deep >= WALK {
+            // As deep as a walk goes: it is placed, and nothing inside it.
+            self.placed.rects.insert(id, rect);
+            return;
+        }
+        self.deep.set(deep + 1);
+        self.place_inside(n, id, rect);
+        self.deep.set(deep);
+    }
+
+    /// [`Pass::arrange`] of `n`, a level further in.
+    fn place_inside(&mut self, n: &'a Node, id: &'a str, rect: Rect) {
+        let scene = self.scene;
         let children = scene.children(id);
         match (n.kind, n.layout_mode()) {
             (NodeKind::Group, _) => {
@@ -1755,6 +1790,33 @@ pub(crate) mod tests {
         assert_eq!(p.rect("row").unwrap().w, MAX_COORD);
         assert!((0..20).all(|i| p.rect(&format!("k{i}")).unwrap().x <= PLACED_LIMIT));
         assert_eq!(p.rect("k19").unwrap().x, PLACED_LIMIT);
+    }
+
+    /// A design stored before markup's nesting limit can be thousands of layers deep: layout
+    /// places it down to [`WALK`] and no further, so nothing walking what is placed (a click, a
+    /// flip, the painted bounds) runs out of stack either.
+    #[test]
+    fn a_chain_deeper_than_any_walk_is_placed_down_to_the_limit() {
+        let mut nodes = vec![node("p1", None, K::Page, [0.0; 4])];
+        for i in 0..5000 {
+            let parent = if i == 0 { "p1".to_string() } else { format!("n{}", i - 1) };
+            let mut n = node(&format!("n{i}"), Some(&parent), if i % 3 == 1 { K::Group } else { K::Frame }, [1.0, 1.0, 100.0, 100.0]);
+            // Frames that do not clip: what they hold is in their painted bounds, every level.
+            n.clip = Some(false);
+            if i % 3 == 0 { n.layout = Some(Layout::Column); n.w_sizing = Some(Sizing::Hug); n.h_sizing = Some(Sizing::Hug); }
+            nodes.push(n);
+        }
+        nodes.push(node("r", Some("n4999"), K::Rect, [0.0, 0.0, 10.0, 10.0]));
+        let s = Scene::new(nodes);
+        let p = place(&s, "p1", &Mono);
+        assert!(p.rect("n0").is_some() && p.rect(&format!("n{}", WALK - 2)).is_some());
+        assert!(p.rect(&format!("n{}", WALK + 1)).is_none() && p.rect("r").is_none());
+        let n0 = p.rect("n0").unwrap();
+        let chain = crate::design::hit::chain(&s, &p, "p1", n0.cx(), n0.cy(), 0.0);
+        assert!(!chain.is_empty() && chain.len() <= WALK + 1, "{}", chain.len());
+        assert!(crate::design::bounds::painted_bounds(&s, &p, &Mono, "n0").is_some());
+        let _ = crate::design::flip::flip(&s, &p, &Mono, &["n0".to_string()], true);
+        let _ = crate::design::edit::nudge(&s, &p, &["n1".to_string()], 5.0, 0.0);
     }
 
     /// Mono, keeping the widest wrap it is asked for.
