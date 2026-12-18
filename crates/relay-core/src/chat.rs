@@ -484,6 +484,8 @@ struct Turn {
 
 #[path = "chat_local.rs"]
 pub(crate) mod local;
+#[path = "chat_checkout.rs"]
+pub(crate) mod checkout;
 
 /// The engine's chats: the file, opened on first use, and the agents running now.
 #[derive(Default)]
@@ -492,6 +494,8 @@ pub struct Hub {
     live: Mutex<HashMap<Id, Arc<Agent>>>,
     /// The chats that wait for a model on this PC to load, or for their agent to start on it.
     loading: Mutex<HashMap<Id, local::Loading>>,
+    /// The chats whose checkout is being made, and what waits for it.
+    making: Mutex<HashMap<Id, checkout::Making>>,
     /// What each chat took, as far as it was last counted: the number of the last event in it.
     tallies: Mutex<HashMap<Id, (i64, relay_chat::Tally)>>,
     serial: AtomicU64,
@@ -625,7 +629,7 @@ pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView
     // Looked at before the agent: one just started for words that wait has none of them yet, and it
     // reads as working before they stop waiting (`local::deliver`). The other way round, the chat
     // read as done for the moment between.
-    let loading = local::loading(engine, session.id);
+    let loading = local::loading(engine, session.id) || checkout::waiting(engine, session.id);
     let state = match agent(engine, session.id) {
         _ if loading => "working",
         Some(agent) if lock(&agent.turn).working => "working",
@@ -1266,7 +1270,7 @@ pub(crate) fn close(engine: &Engine, session_id: Id) -> bool {
 
 /// Whether a turn is under way in the session's chat.
 pub(crate) fn working(engine: &Engine, session_id: Id) -> bool {
-    local::loading(engine, session_id) || agent(engine, session_id).is_some_and(|agent| {
+    local::loading(engine, session_id) || checkout::waiting(engine, session_id) || agent(engine, session_id).is_some_and(|agent| {
         let working = lock(&agent.turn).working;
         working
     })
@@ -1298,6 +1302,7 @@ pub(crate) fn close_now(engine: &Engine, session_id: Id, grace: Duration) -> boo
 /// the agent: never with the store held.
 pub(crate) fn stop(engine: &Arc<Engine>, session_id: Id) {
     local::stop_loading(engine, session_id);
+    checkout::stop_waiting(engine, session_id);
     let Some(agent) = agent(engine, session_id) else { return };
     let (stops, first) = {
         let mut turn = lock(&agent.turn);

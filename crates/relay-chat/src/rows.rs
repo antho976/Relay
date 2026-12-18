@@ -24,6 +24,8 @@ pub enum What {
     Tool,
     /// A model on this PC being loaded.
     Load,
+    /// The chat's own checkout being made, before its agent starts.
+    Checkout,
     /// The person's own data looked up (Relay's money and gym tools).
     Data,
     /// The person's data changed.
@@ -115,7 +117,7 @@ impl Work {
         ].into_iter().filter(|(n, ..)| *n > 0).map(|(n, verb, one, many)| format!("{verb} {}", plural(n, one, many))).collect();
         // Nothing but a model loading or thinking: its own words say it ("Thought for 4 s").
         // Or a plan written, something shown: the last of them says it.
-        let alone = self.steps.iter().rfind(|s| matches!(s.what, What::Load | What::Propose)).or(self.steps.iter().rfind(|s| s.what == What::Think)).or(self.steps.last());
+        let alone = self.steps.iter().rfind(|s| matches!(s.what, What::Load | What::Checkout | What::Propose)).or(self.steps.iter().rfind(|s| s.what == What::Think)).or(self.steps.last());
         let counted = |s: &&Arc<Step>| matches!(s.what, What::Read | What::Search | What::Edit | What::Write | What::Run | What::Helper | What::Web | What::Data | What::Change | What::Draw | What::Tool);
         let mut done = self.steps.iter().filter(counted);
         let mut label = match (alone, done.next(), done.next()) {
@@ -131,7 +133,7 @@ impl Work {
 
     /// It is thinking and nothing else: there is nothing in it to open.
     pub fn only_thought(&self) -> bool {
-        self.steps.iter().all(|s| s.what == What::Think) || (self.steps.len() == 1 && self.steps[0].what == What::Load && self.steps[0].state != CallState::Failed)
+        self.steps.iter().all(|s| s.what == What::Think) || (self.steps.len() == 1 && matches!(self.steps[0].what, What::Load | What::Checkout) && self.steps[0].state != CallState::Failed)
     }
 
     /// One of its steps did not go well.
@@ -177,6 +179,7 @@ fn kind(name: &str) -> What {
         "WebFetch" | "WebSearch" => What::Web,
         "TodoWrite" => What::Plan,
         "relay.load" => What::Load,
+        "relay.checkout" => What::Checkout,
         "design.draw" | "mcp__relay__design_draw" => What::Draw,
         _ => match name.strip_prefix("mcp__relay__") {
             Some("money_tx_add" | "money_tx_update" | "money_tx_restore" | "money_invest_add") => What::Change,
@@ -241,6 +244,14 @@ fn call_label(name: &str, summary: &str, state: CallState, helper: Option<&Helpe
                 CallState::Failed => format!("{summary} did not load"),
                 CallState::Cut => format!("Stopped: loading {summary}"),
                 _ => format!("Loading {summary} on this PC"),
+            };
+        }
+        What::Checkout => {
+            return match state {
+                CallState::Done => "Made its checkout".to_string(),
+                CallState::Failed => "Its checkout was not made".to_string(),
+                CallState::Cut => "Stopped: making its checkout".to_string(),
+                _ => "Making its checkout".to_string(),
             };
         }
         What::Change => match name.rsplit("__").next() {
@@ -687,8 +698,8 @@ pub fn status(screen: &Screen, root: &str) -> Option<Status> {
                 if live.is_none() && matches!(state, CallState::Writing | CallState::Running | CallState::Asking) {
                     live = Some(call_label(name, summary, *state, helper.as_ref(), root));
                 }
-                // A model loading is no call of the agent's.
-                calls += usize::from(name != "relay.load");
+                // A model loading, or its checkout being made, is no call of the agent's.
+                calls += usize::from(name != "relay.load" && name != "relay.checkout");
             }
             _ => {}
         }

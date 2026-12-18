@@ -13170,6 +13170,13 @@
             "null"
           ],
           "description": "Persist the initial assignment before spawning, so a partial launch can recover it."
+        },
+        "later": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "A chat on a checkout of its own: answer before the checkout is made, which a thread then\nmakes. A `chat.write` meanwhile is kept and handed to the agent once it starts there."
         }
       },
       "required": [

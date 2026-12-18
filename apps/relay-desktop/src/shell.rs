@@ -686,6 +686,8 @@ impl Shell {
     }
 
     /// Starts a chat with the field's words: a session in the folder picked, then its first message.
+    /// Neither waits for its checkout (`later`): the engine makes it after, and the agent starts
+    /// on the words once it is there.
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.field.read(cx).value().trim().to_string();
         let (Some(link), project) = (self.link.clone(), self.picked()) else { return };
@@ -708,14 +710,21 @@ impl Shell {
                 let got = (|| {
                 // A chat with no folder works in Relay's own, made the first time one is started.
                 let project = if project == NOWHERE { link.call("project.home", json!({}))?["id"].as_i64().unwrap_or_default() } else { project };
-                let mut ask = json!({"project_id": project, "provider": "claude", "worktree": place});
+                let mut ask = json!({"project_id": project, "provider": "claude", "worktree": place, "later": true});
                 if let Some(model) = model {
                     ask["model"] = json!(model);
                 }
                 if let Some(effort) = effort {
                     ask["effort"] = json!(effort);
                 }
-                let session = link.call("session.create", ask)?;
+                // An engine from before `later` knows no such field, and makes the checkout first.
+                let session = match link.call("session.create", ask.clone()) {
+                    Err(refused) if refused.code == "bus.schema" && refused.message.contains("later") => {
+                        ask.as_object_mut().map(|ask| ask.remove("later"));
+                        link.call("session.create", ask)?
+                    }
+                    made => made?,
+                };
                 link.call("chat.write", json!({"session": session["name"], "text": words, "pictures": sent}))
                 })();
                 // The engine has its own copy of each: a paste's file of the window's goes.
@@ -1104,7 +1113,7 @@ impl Shell {
             (Some(down), ..) => Some((format!("{down}. Start Relay, and this page connects by itself."), HELD)),
             _ if self.old => Some(("The Relay that is running was started before v5 was built. Update it and start it again.".to_string(), HELD)),
             (None, Some(error), _) => Some((error.clone(), HELD)),
-            (None, None, true) => Some(("Making its checkout and starting the agent".to_string(), INK3)),
+            (None, None, true) => Some(("Starting the chat".to_string(), INK3)),
             _ => None,
         };
         // What comes under the field takes the room under it: the field stays where it is.

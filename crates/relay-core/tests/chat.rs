@@ -967,6 +967,57 @@ fn a_chat_is_named_by_the_person_and_closed_with_its_session() {
     assert_eq!(title_of(&fresh), None);
 }
 
+/// A chat whose checkout is made after its `session.create` answers: what is written meanwhile is
+/// shown at once and handed to the one agent that starts once the checkout is there.
+#[test]
+fn a_chat_takes_its_first_words_before_its_checkout_is_made() {
+    let f = fixture();
+    // The thread making the checkout waits here, at its hooks, as long as this is held.
+    let held = relay_core::hooks::writes();
+    let session = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "worktree": "new", "later": true}));
+    let (name, worktree) = (session["name"].as_str().unwrap().to_string(), session["worktree"].as_str().unwrap().to_string());
+    assert!(worktree.ends_with(&format!(".relay/worktrees/{name}")), "{session}");
+    let state = || state_of(&f.engine, &name);
+    assert_eq!(state(), "new");
+    let written = ok(&f.engine, "chat.write", json!({"session": name, "text": "first"}));
+    assert_eq!((written["seq"].as_i64(), written["chat"]["state"].as_str(), written["chat"]["title"].as_str()), (Some(1), Some("working"), Some("first")));
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "second"}));
+    let page = ok(&f.engine, "chat.get", json!({"session": name}));
+    assert_eq!(kinds(&page), ["user", "call", "user"], "{page}");
+    assert!(matches!(&relay_chat::rows(&read(&page), "")[1], relay_chat::Row::Work(work) if work.label() == "Making its checkout"), "{:?}", relay_chat::rows(&read(&page), ""));
+    // Closed now, a checkout would be made that nobody removes.
+    assert_eq!(code(call(&f.engine, "session.close", json!({"session": name}))), "session.checkout_making");
+    drop(held);
+
+    wait_until_within("the answer", Duration::from_secs(20), || state() == "idle");
+    assert!(Path::new(&worktree).join("README.md").is_file());
+    let page = ok(&f.engine, "chat.get", json!({"session": name}));
+    assert_eq!(kinds(&page)[..4], ["user", "call", "user", "output"], "{page}");
+    assert!(kinds(&page).contains(&"text"), "{page}");
+    let heard = f.kept("heard.log");
+    let told: Vec<&str> = heard.iter().filter(|line| line["type"] == "user").map(|line| line["message"]["content"].as_str().unwrap()).collect();
+    assert_eq!(told, ["first\n\nsecond"], "both, to the one agent");
+    assert_eq!(f.kept("args.log").len(), 1);
+    ok(&f.engine, "session.close", json!({"session": name, "discard_changes": true}));
+    assert!(!Path::new(&worktree).exists());
+
+    // A checkout that is not there when the first words come (the engine stopped before it was
+    // made) is made then.
+    let session = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "worktree": "new", "later": true}));
+    let (name, worktree) = (session["name"].as_str().unwrap().to_string(), session["worktree"].as_str().unwrap().to_string());
+    wait_until("its checkout", || Path::new(&worktree).join("README.md").is_file());
+    std::thread::sleep(Duration::from_millis(200));
+    let removed = std::process::Command::new("git").args(["-C", &f.root.join("ws/app").display().to_string(), "worktree", "remove", "--force", &worktree]).status().unwrap();
+    assert!(removed.success() && !Path::new(&worktree).exists());
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "third"}));
+    wait_until_within("the answer", Duration::from_secs(20), || state_of(&f.engine, &name) == "idle");
+    assert!(Path::new(&worktree).join("README.md").is_file());
+}
+
+fn state_of(engine: &Engine, name: &str) -> String {
+    ok(engine, "chat.list", json!({}))["chats"].as_array().unwrap().iter().find(|c| c["session"] == name).unwrap()["state"].as_str().unwrap().to_string()
+}
+
 /// A note moves to another project: the one it leaves is told it is gone, the one it joins that
 /// it is there, and the chat it was handed to still says what it did of it.
 #[test]

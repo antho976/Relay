@@ -38,7 +38,7 @@ plan (`chat.plan`, below), and anyone may read one.
 | `chat.stop` | Interrupts the turn, and writes a `note` of kind `stopped` once per turn, so its end reads as the person's act and not as a failure. The agent stays; one that has not stopped in 5 s is killed and its session reads `exited`. |
 | `chat.rename` | `{session, title}` → `{chat}`: the person names the chat, one line of at most 120 characters. Until then its first words name it (one with nothing said in it reads "New chat", one that only ran in a terminal its session's name until it is opened), and they never do again. `chat.changed` follows. A chat is closed as its session is (`session.close`). |
 | `chat.answer` | Yes or no to what Claude asked before a call, or to what a model on this PC proposed. |
-| `chat.start` | Relay's own, never a window's: starts the agent of a chat whose model on this PC has just loaded. Refused (`chat.not_loading`) at any other time. |
+| `chat.start` | Relay's own, never a window's: starts the agent of a chat whose model on this PC has just loaded, or whose checkout has just been made (below). Refused (`chat.not_loading`) at any other time. |
 
 `chat.send`, the phone's older op, reaches a chat's agent the same way it types into a terminal.
 
@@ -89,6 +89,25 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   files, to delete what it is done with (which starts a turn). `chat.tally` carries
   `tmp_bytes`, `tmp_all_bytes` and `tmp_limit_bytes`, at most half a minute old, and Monitor
   shows them under "This chat".
+
+### A chat starts at once
+
+A checkout of its own is a fetch and a `git worktree add`: most of a second on a repository the
+size of Relay's, more on a slow network. `session.create` with `later: true` (a chat of Claude's
+on a checkout of its own, not a pair, not a model on this PC) answers before either, with the
+path and branch the checkout will have, and a thread makes it (`session::make_checkout`, as
+`session.create` does without `later`). The window starts every chat so, then writes its first
+message at once.
+
+A `chat.write` while the checkout is made stores the words and shows them as any message; the
+chat reads `working`, with a call `relay.checkout` ("Making its checkout") in its turn. Once the
+checkout is there the thread starts the agent (`chat.start`) and hands it every message that
+waited, as one, in order. Nothing written: the chat stays `new` and its first message starts the
+agent as usual. `chat.stop` ends the turn that waited; the checkout is still made. The checkout
+not made (the fetch failed, say), the turn ends with why; a checkout that is not there when a
+message starts the agent (that, or the engine stopped first) is made then, before it starts.
+`session.close` is refused (`session.checkout_making`) while the thread works, since a checkout
+would be made that nobody removes.
 
 ### A chat with no folder
 

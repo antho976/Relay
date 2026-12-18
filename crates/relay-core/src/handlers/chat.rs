@@ -40,6 +40,8 @@ enum Staged {
     Launch(Box<super::session::PreparedLaunch>),
     /// None does, and the chat runs on this model of this PC: it loads first.
     Local(&'static crate::local_models::Model),
+    /// None does yet: its checkout is being made (`chat::checkout`), and the words wait for it.
+    Making,
 }
 
 /// The session `name`, if it can be a chat.
@@ -119,12 +121,27 @@ pub fn register(e: &mut Engine) {
         if let Some(model) = local {
             return Ok((Staged::Local(model), pictures));
         }
+        if chat::checkout::making(ctx.engine(), session.id) {
+            return Ok((Staged::Making, pictures));
+        }
+        super::session::checkout_missing(ctx, &p.session)?;
         chat::sync(ctx.engine(), &session);
         Ok((Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)), pictures))
     }, |ctx: &mut Ctx, p, (staged, pictures)| {
         let session = match staged {
             Staged::Launch(prepared) => super::session::finish_chat_launch(ctx, *prepared)?,
             Staged::Live => chat_session(ctx.tx(), &p.session)?,
+            Staged::Making => {
+                let session = chat_session(ctx.tx(), &p.session)?;
+                // Made meanwhile, its agent takes the words as any running one does.
+                if let Some(seq) = chat::checkout::keep(ctx.engine(), &session, p.text.trim(), p.about.as_ref(), pictures.clone())? {
+                    let id = session.id;
+                    ctx.after_commit(move |engine| chat::emit_changed(&engine, id));
+                    let kept = chat::with_db(ctx.engine(), |db| db.kept(session.id))?;
+                    return Ok(WriteOut { chat: chat::view(ctx.engine(), &session, kept.as_ref()), seq });
+                }
+                session
+            }
             Staged::Local(model) => {
                 let session = chat_session(ctx.tx(), &p.session)?;
                 // Its agent started meanwhile: it takes the words as any running one does.
@@ -241,17 +258,23 @@ pub fn register(e: &mut Engine) {
         }
         Ok(StopOut { stopped })
     });
-    // The agent of a chat on a local model, once the model has loaded (`chat::local`).
+    // The agent of a chat on a local model, once the model has loaded (`chat::local`), or of one
+    // whose checkout has just been made (`chat::checkout`).
     e.register_staged::<Start, _>(|ctx, p| {
         let session = ctx.read(|conn| chat_session(conn, &p.session))?;
-        if chat::local::launching(ctx.engine(), session.id).is_none() {
-            return Err(BusError::conflict("chat.not_loading", format!("No model has just loaded for the chat of {}", session.name))
-                .with_hint("write to the chat (chat.write): it loads the model and starts the agent"));
+        let made = chat::checkout::ready(ctx.engine(), session.id);
+        if !made && chat::local::launching(ctx.engine(), session.id).is_none() {
+            return Err(BusError::conflict("chat.not_loading", format!("No model has just loaded for the chat of {}, nor its checkout been made", session.name))
+                .with_hint("write to the chat (chat.write): it starts the agent"));
         }
-        super::session::stage_chat_launch(ctx, &p.session)
-    }, |ctx: &mut Ctx, _, prepared| {
+        Ok((super::session::stage_chat_launch(ctx, &p.session)?, made))
+    }, |ctx: &mut Ctx, _, (prepared, made)| {
         let session = super::session::finish_chat_launch(ctx, prepared)?;
-        ctx.after_commit(move |engine| chat::local::deliver(&engine, session.id));
+        if made {
+            ctx.after_commit(move |engine| chat::checkout::deliver(&engine, session.id));
+        } else {
+            ctx.after_commit(move |engine| chat::local::deliver(&engine, session.id));
+        }
         Ok(Empty {})
     });
     e.register::<Rename>(|ctx, p| {

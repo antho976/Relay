@@ -880,6 +880,7 @@ fn step(step: &Step) -> Div {
         What::Tool => "wrench",
         What::Draw => "pen-tool",
         What::Load => "cpu",
+        What::Checkout => "git-branch",
         What::Data => "database",
         What::Change | What::Propose => "edit",
     };
