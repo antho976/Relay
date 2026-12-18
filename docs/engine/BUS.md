@@ -562,7 +562,9 @@ relay turn [--memory GB] [--gpu GB] [--kind NAME [--at-once N]] [--alone] [--for
                                              turn back when it ends; exits with the command's code
 relay submit <branch> [--memory GB] [--untracked]
                                              put this checkout's commits on a shared branch, one session at a
-                                             time (D172): turn, fetch, rebase, check and push, `git.landed`
+                                             time (D172): turn, fetch, rebase, check, push, a look that origin's
+                                             branch holds it, `git.landed`; what the network stopped is tried
+                                             again (1, 2, 4, 8 s)
 relay ping                                   liveness; exit 0 if the engine answers
 relay mcp                                    stdio MCP server; actor bound from this environment
 relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns the socket)

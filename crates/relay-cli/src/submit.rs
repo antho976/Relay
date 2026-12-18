@@ -4,6 +4,10 @@
 //!
 //! It runs in the agent's own terminal, not in the engine: the check's output is the agent's to
 //! read, a conflict is left for the agent to solve, and the hooks and rules of its checkout hold.
+//!
+//! What talks to origin (the fetch, the push, the look afterwards) is
+//! bounded by a time limit and tried again while the network is what stops it; a refusal is said
+//! once, in words. It says pushed only once origin's branch holds the commit.
 
 use super::*;
 use std::process::{Command as Process, Stdio};
@@ -22,6 +26,12 @@ pub struct SubmitArgs {
 
 /// How often it starts over when someone outside the line pushed meanwhile.
 const TRIES: usize = 4;
+/// Seconds between the tries of something that failed for the network: five tries in all.
+const WAITS: [u64; 4] = [1, 2, 4, 8];
+const FETCH_LIMIT: Duration = Duration::from_secs(600);
+/// The push holds the project's check when the pre-push hook runs it (an Unreal build, say).
+const PUSH_LIMIT: Duration = Duration::from_secs(3 * 3600);
+const LOOK_LIMIT: Duration = Duration::from_secs(120);
 
 pub async fn run(instance: Instance, actor_override: Option<&str>, args: SubmitArgs) -> Result<u8> {
     let here = PathBuf::from(git(Path::new("."), &["rev-parse", "--show-toplevel"])?);
@@ -74,7 +84,7 @@ async fn land(instance: Instance, actor_override: Option<&str>, here: &Path, bra
             }
         }
     };
-    println!("relay submit: pushed {} to {branch}.", &to[..to.len().min(9)]);
+    println!("relay submit: pushed {} to {branch}; origin's {branch} holds it.", &to[..to.len().min(9)]);
     // The push stands whatever becomes of the telling.
     if let Err(error) = tell(instance, actor_override, here, branch, &from, &to).await {
         eprintln!("relay submit: the other sessions were not told: {error:#}");
@@ -107,7 +117,10 @@ fn ready(here: &Path, untracked: bool) -> Result<()> {
 /// Fetch, and name what the commits go onto: the branch as it is now, or the default branch when
 /// nobody has made this one yet (or it went with the pull request that merged it).
 fn fetch(here: &Path, branch: &str) -> Result<String> {
-    git(here, &["fetch", "--quiet", "--prune", "origin"])?;
+    let fetched = remote_git(here, &["fetch", "--quiet", "--prune", "origin"], FETCH_LIMIT, "fetching origin", true)?;
+    if !fetched.ok {
+        bail!(Exit(1, format!("could not fetch origin: {}. Nothing was pushed.", fetched.why())));
+    }
     let there = format!("origin/{branch}");
     if git(here, &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{there}")]).is_ok() {
         return Ok(there);
@@ -185,19 +198,135 @@ enum Pushed {
     No(u8),
 }
 
+/// Push, and say pushed only when origin's branch holds the commit afterwards.
 fn push(here: &Path, branch: &str) -> Result<Pushed> {
-    use std::io::{BufRead, BufReader};
-    let mut push = Process::new("git").args(["push", "--porcelain", "origin", &format!("HEAD:refs/heads/{branch}")])
-        .current_dir(here).env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).spawn().context("running git push")?;
-    // The check's words go by as they come, on stderr; what became of the ref is on stdout.
-    let mut behind = false;
-    for line in BufReader::new(push.stdout.take().expect("piped")).lines() {
-        let line = line?;
-        behind |= moved(&line);
-        eprintln!("{line}");
+    let to = git(here, &["rev-parse", "HEAD"])?;
+    let ran = remote_git(here, &["push", "--porcelain", "origin", &format!("HEAD:refs/heads/{branch}")], PUSH_LIMIT, "the push", false)?;
+    // The check's words and what became of the ref, as git said them.
+    for text in [&ran.err, &ran.out] {
+        let text = text.trim_end();
+        if !text.is_empty() { eprintln!("{text}"); }
     }
-    let status = push.wait()?;
-    Ok(if status.success() { Pushed::Yes } else if behind { Pushed::Behind } else { Pushed::No(status.code().and_then(|c| u8::try_from(c).ok()).unwrap_or(1)) })
+    if ran.ok {
+        confirm(here, branch, &to)?;
+        return Ok(Pushed::Yes);
+    }
+    if ran.out.lines().any(moved) { return Ok(Pushed::Behind); }
+    eprintln!("relay submit: {}", ran.why());
+    Ok(Pushed::No(ran.code))
+}
+
+/// Whether origin's `branch` holds `to` now: it is there, or under what someone pushed on top since.
+fn confirm(here: &Path, branch: &str, to: &str) -> Result<()> {
+    let short = &to[..to.len().min(9)];
+    let looked = remote_git(here, &["ls-remote", "origin", &format!("refs/heads/{branch}")], LOOK_LIMIT, "asking origin what it holds", true)?;
+    if !looked.ok {
+        bail!(Exit(1, format!("git push said it pushed {short}, but origin could not be asked afterwards whether {branch} holds it: {}. Run `git ls-remote origin {branch}` to see.", looked.why())));
+    }
+    let there = looked.out.split_whitespace().next().unwrap_or_default().to_string();
+    if there == to { return Ok(()); }
+    if there.is_empty() {
+        bail!(Exit(1, format!("git push said it pushed {short}, but origin has no branch {branch} now.")));
+    }
+    let holds = |there: &str| git(here, &["merge-base", "--is-ancestor", to, there]).is_ok();
+    if git(here, &["cat-file", "-e", &format!("{there}^{{commit}}")]).is_ok() && holds(&there) { return Ok(()); }
+    let fetched = remote_git(here, &["fetch", "--quiet", "origin", &format!("refs/heads/{branch}")], FETCH_LIMIT, "fetching origin", true)?;
+    if fetched.ok && holds("FETCH_HEAD") { return Ok(()); }
+    bail!(Exit(1, format!("git push said it pushed {short}, but origin's {branch} is at {}, which does not hold it. Run `git ls-remote origin {branch}` to see.", &there[..there.len().min(9)])))
+}
+
+/// What a git command that talks to origin did.
+struct Ran {
+    ok: bool,
+    code: u8,
+    out: String,
+    err: String,
+    tries: usize,
+}
+
+impl Ran {
+    /// Why it failed, in words, with the line of git's that says it.
+    fn why(&self) -> String {
+        let text = format!("{}\n{}", self.err, self.out);
+        let stopped = !self.out.contains('\t') && text.contains("failed to push some refs");
+        let plain = refusal(&text).map(str::to_string)
+            .or_else(|| network(&text).then(|| format!("origin could not be reached, {} times; that is the network, not your commits", self.tries)))
+            .or_else(|| stopped.then(|| "a pre-push hook of this checkout stopped the push before it reached origin; its words are above".to_string()));
+        let said = said(&text);
+        plain.map_or_else(|| said.to_string(), |plain| format!("{plain} ({said})"))
+    }
+}
+
+/// The line of git's output that says what happened: its first error, else its last word.
+fn said(text: &str) -> &str {
+    let lines = || text.lines().map(str::trim).filter(|line| !line.is_empty() && *line != "Done" && !line.starts_with("hint:"));
+    lines().find(|line| ["fatal:", "ssh:", "remote: error:", "error: rpc", "batch ", "lfs:"].iter().any(|p| line.to_ascii_lowercase().starts_with(p)))
+        .or_else(|| lines().find(|line| line.starts_with('!')))
+        .or_else(|| lines().next_back()).unwrap_or("no reason given")
+}
+
+/// `git <args>` against origin, through the time limit, tried again with a pause while the network
+/// is what stopped it. A git that did not end in time is tried again when `again_after_limit`.
+fn remote_git(here: &Path, args: &[&str], limit: Duration, what: &str, again_after_limit: bool) -> Result<Ran> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let mut command = Process::new("git");
+        relay_core::proc::quiet_network_git(&mut command);
+        command.args(args).current_dir(here).env("LC_ALL", "C");
+        let ran = match relay_core::proc::output_with_timeout(&mut command, limit).context("running git")? {
+            Some(out) => Ran {
+                ok: out.status.success(), code: out.status.code().and_then(|c| u8::try_from(c).ok()).filter(|c| *c != 0).unwrap_or(1),
+                out: String::from_utf8_lossy(&out.stdout).into_owned(), err: String::from_utf8_lossy(&out.stderr).into_owned(), tries,
+            },
+            None if again_after_limit => Ran { ok: false, code: 1, out: String::new(), err: format!("fatal: {what} timed out after {} s", limit.as_secs()), tries },
+            None => return Ok(Ran { ok: false, code: 1, out: String::new(), err: format!("{what} did not end within {} min and was stopped", limit.as_secs() / 60), tries }),
+        };
+        let text = format!("{}\n{}", ran.err, ran.out);
+        let Some(wait) = WAITS.get(tries - 1).filter(|_| !ran.ok && network(&text)) else { return Ok(ran) };
+        eprintln!("relay submit: {what} failed for the network ({}); trying again in {wait} s", said(&text));
+        std::thread::sleep(Duration::from_millis(wait * if cfg!(test) { 10 } else { 1000 }));
+    }
+}
+
+/// Whether git's words say the network stopped it: no answer, a cut connection, a server error.
+/// A refusal (the branch moved, a hook, a protected branch, who you are) never is. Only git's own
+/// lines count: a push's text holds the pre-push hook's too, and a check that failed may print
+/// anything, while trying it again would run it again.
+fn network(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    let own = ["fatal:", "error:", "ssh:", "send-pack:", "kex_exchange_identification", "client_loop:", "batch ", "lfs:", "post \"", "put \""];
+    let said: String = text.lines().map(str::trim_start).filter(|line| own.iter().any(|p| line.starts_with(p))).collect::<Vec<_>>().join("\n");
+    refusal(&text).is_none() && !text.lines().any(|line| line.starts_with('!'))
+        && !["[rejected]", "[remote rejected]", "non-fast-forward", "fetch first", "hook declined", "push refused", "denied", "returned error: 4", "repository not found", "does not appear to be a git repository"].iter().any(|word| text.contains(word))
+        && [
+            "could not resolve host", "could not resolve hostname", "name resolution", "no such host", "failed to connect", "could not connect",
+            "connection refused", "connection reset", "connection was reset", "connection timed out", "timed out", "i/o timeout",
+            "network is unreachable", "no route to host", "early eof", "unexpected eof", "hung up unexpectedly", "unexpected disconnect",
+            "rpc failed", "broken pipe", "ssl_read", "ssl_write", "gnutls", "tls handshake", "ssl connect error", "http/2 stream",
+            "returned error: 5", "bad gateway", "service unavailable", "gateway timeout", "internal server error", "server error", "dial tcp",
+            "transfer closed",
+        ].iter().any(|word| said.contains(word))
+}
+
+/// What a refusal that is not the network means, in words, when git's say it plainly enough.
+fn refusal(text: &str) -> Option<&'static str> {
+    let text = text.to_ascii_lowercase();
+    Some(if text.contains("gh008") {
+        "GitHub refused the push because the large files (Git LFS) of these commits are not on GitHub yet (GH008). \
+         Upload them with `git lfs push origin HEAD`, then submit again"
+    } else if text.contains("gh006") || text.contains("protected branch") {
+        "the branch is protected on the server: it takes changes only in the way its rules say, such as through a pull request"
+    } else if text.contains("gh013") {
+        "a rule of the repository on the server refused the push (GH013)"
+    } else if ["authentication failed", "could not read username", "invalid username or password", "returned error: 401", "returned error: 403", "permission denied (publickey)"].iter().any(|word| text.contains(word))
+        || text.contains("permission to") && text.contains("denied") {
+        "origin refused who you are: the credentials or the SSH key of this machine are not allowed to push there"
+    } else if text.contains("hook declined") {
+        "a hook on the server refused the push; its words are above"
+    } else {
+        return None;
+    })
 }
 
 /// Whether a `--porcelain` line says the branch is not where it was when this push began.
@@ -262,6 +391,90 @@ mod tests {
         rebase(&b, &base).unwrap();
         assert!(matches!(push(&b, "dev").unwrap(), Pushed::Yes));
         assert_eq!(git(&b, &["log", "--format=%s", "-3"]).unwrap(), "three.txt\ntwo.txt\none.txt");
+    }
+
+    /// A program in the remote's `hooks/` folder, as a server's own rules would run it.
+    fn hook(origin: &Path, name: &str, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let path = origin.join("hooks").join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn a_push_git_calls_done_that_did_not_land_is_not_success() {
+        // The server takes the push and then puts the branch back, as a mirror that lags or a rule
+        // applied after the answer would: git says it pushed, origin's main does not hold it.
+        let (_dir, origin, a) = fixture();
+        hook(&origin, "post-receive", "while read old new ref; do git update-ref \"$ref\" \"$old\"; done");
+        commit(&a, "two.txt", "2\n");
+        let refused = push(&a, "main").map(|_| ()).unwrap_err().to_string();
+        assert!(refused.contains("does not hold") && refused.contains("main"), "{refused}");
+    }
+
+    /// Make `a`'s `side` of origin (`uploadpack` for fetching and looking, `receivepack` for
+    /// pushing) fail as a dropped Wi-Fi does, the first `times` times; answers where it counts them.
+    fn flaky(dir: &Path, a: &Path, side: &str, times: usize) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let (script, count) = (dir.join(format!("flaky-{side}")), dir.join(format!("count-{side}")));
+        let program = if side == "uploadpack" { "git-upload-pack" } else { "git-receive-pack" };
+        std::fs::write(&script, format!("#!/bin/sh\necho x >> '{}'\nif [ $(wc -l < '{}') -le {times} ]; then\n  echo \"fatal: unable to access 'https://example.test/x.git/': Failed to connect to example.test port 443 after 31 ms: Could not connect to server\" >&2\n  exit 128\nfi\nexec {program} \"$@\"\n", count.display(), count.display())).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        git(a, &["config", &format!("remote.origin.{side}"), script.to_str().unwrap()]).unwrap();
+        count
+    }
+    fn runs(count: &Path) -> usize { std::fs::read_to_string(count).map_or(0, |text| text.lines().count()) }
+
+    #[test]
+    fn a_fetch_and_a_push_the_network_dropped_are_tried_again() {
+        let (dir, _origin, a) = fixture();
+        let fetches = flaky(dir.path(), &a, "uploadpack", 2);
+        assert_eq!(fetch(&a, "main").unwrap(), "origin/main");
+        assert_eq!(runs(&fetches), 3);
+        let pushes = flaky(dir.path(), &a, "receivepack", 3);
+        commit(&a, "two.txt", "2\n");
+        assert!(matches!(push(&a, "main").unwrap(), Pushed::Yes));
+        assert_eq!(runs(&pushes), 4);
+        assert_eq!(git(&a, &["ls-remote", "origin", "refs/heads/main"]).unwrap().split_whitespace().next(), Some(git(&a, &["rev-parse", "HEAD"]).unwrap().as_str()));
+
+        // A network that stays away: five tries, then a failed submit that says nothing was pushed.
+        let fetches = flaky(dir.path(), &a, "uploadpack", 99);
+        std::fs::remove_file(&fetches).unwrap();
+        let failed = fetch(&a, "main").unwrap_err().to_string();
+        assert_eq!(runs(&fetches), 5);
+        assert!(failed.contains("could not fetch origin") && failed.contains("the network") && failed.contains("Nothing was pushed"), "{failed}");
+    }
+
+    #[test]
+    fn a_refusal_that_is_not_the_network_is_said_once() {
+        let (dir, origin, a) = fixture();
+        hook(&origin, "pre-receive", "echo 'remote: error: GH008: Your push referenced at least 1 unknown Git LFS object:' >&2\nexit 1");
+        let pushes = flaky(dir.path(), &a, "receivepack", 0);
+        commit(&a, "two.txt", "2\n");
+        assert!(matches!(push(&a, "main").unwrap(), Pushed::No(_)));
+        assert_eq!(runs(&pushes), 1);
+        // GitHub's words for what the owner's game met, read from its transcript.
+        let gh008 = "remote: error: GH008: Your push referenced at least 1 unknown Git LFS object:\nremote: pre-receive hook declined\nerror: failed to push some refs to 'https://github.com/o/r.git'\n!\tHEAD:refs/heads/dev\t[remote rejected] (pre-receive hook declined)\nDone";
+        assert!(!network(gh008) && refusal(gh008).unwrap().contains("large files"));
+        for net in [
+            "fatal: unable to access 'https://github.com/o/r.git/': Failed to connect to github.com:443 after 31 ms: Could not connect to server",
+            "fatal: the remote end hung up unexpectedly\nDone",
+            "error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502\nfatal: expected flush after ref listing",
+            "ssh: Could not resolve hostname github.com: Temporary failure in name resolution",
+            "batch request: Post \"https://github.com/o/r.git/info/lfs/objects/batch\": dial tcp: lookup github.com: no such host",
+        ] {
+            assert!(network(net), "{net}");
+        }
+        for refused in [
+            "!\tHEAD:refs/heads/dev\t[rejected] (fetch first)\nerror: failed to push some refs",
+            "remote: Permission to o/r.git denied to x.\nfatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 403",
+            "remote: error: GH006: Protected branch update failed for refs/heads/main.",
+            // A check that failed in the pre-push hook, whatever its tests printed.
+            "test net::dial ... connection refused\nrelay: push refused: `cargo test` failed (exit 101, 30s).\nerror: failed to push some refs to 'x'",
+            "the tests fail: connection timed out\nerror: failed to push some refs to 'x'",
+        ] {
+            assert!(!network(refused), "{refused}");
+        }
     }
 
     #[test]
