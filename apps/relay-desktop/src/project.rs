@@ -1,11 +1,14 @@
-//! A project's settings: its name, the branch new chats start from, and the commands that build
-//! and run it (`project.update`), as v4's project settings set them. A page in the chat's place,
-//! opened from the project's key in the side list.
+//! A project's settings: its name, the branch new chats start from, the commands that build and
+//! run it (`project.update`), as v4's project settings set them, and whether its agents' commands
+//! run in Claude Code's sandbox, with the folders they may write in from there. A page in the
+//! chat's place, opened from the project's key in the side list.
 use std::sync::Arc;
 
 use gpui::{Context, Div, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px, rgb};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::Sizable as _;
+use gpui_component::switch::Switch;
 use serde_json::{Value, json};
 
 use crate::chat::{key, primary};
@@ -13,20 +16,24 @@ use crate::link::{Link, Refused};
 use crate::theme::*;
 
 /// The fields, in order: what `project.update` calls each, what the page calls it, a line about
-/// it, and whether it reads as code.
-const FIELDS: [(&str, &str, &str, bool); 4] = [
+/// it, and whether it reads as code. The last is drawn under the sandbox's switch, and only while
+/// it is on.
+const FIELDS: [(&str, &str, &str, bool); 5] = [
     ("name", "Name", "How the side list names it.", false),
     ("base_branch", "Base branch", "New chats start from it. Those made before stay where they are.", true),
     ("build_cmd", "Build command", "Runs when an integration builds the merged work. Empty: no build step.", true),
     ("run_cmd", "Run command", "Installs the build on a device. Empty: an Android project uses its Gradle wrapper, any other has none.", true),
+    ("sandbox_dirs", "Folders it may write", "Besides the checkout, as ~/.cache/my-tool or /data/build, separated by commas. Cargo's, npm's and Gradle's caches already are.", true),
 ];
+/// Where the folders' field is in [`FIELDS`].
+const DIRS: usize = 4;
 
 pub struct ProjectPage {
     link: Arc<Link>,
     pub id: i64,
     /// What the engine holds of it, as last read.
     stored: Value,
-    fields: [Entity<InputState>; 4],
+    fields: [Entity<InputState>; 5],
     /// What the person typed differs from what is stored.
     dirty: bool,
     saving: bool,
@@ -38,9 +45,10 @@ pub struct ProjectPage {
 }
 
 /// What a field holds as `project.update` takes it: a name and a branch as typed, a command trimmed
-/// and none when empty.
+/// and none when empty, the folders as a list.
 fn sent(field: &str, typed: &str) -> Value {
     match (field, typed.trim()) {
+        ("sandbox_dirs", typed) => typed.split(',').map(str::trim).filter(|dir| !dir.is_empty()).collect(),
         ("build_cmd" | "run_cmd", "") => Value::Null,
         ("build_cmd" | "run_cmd" | "name", trimmed) => json!(trimmed),
         _ => json!(typed),
@@ -49,18 +57,21 @@ fn sent(field: &str, typed: &str) -> Value {
 
 /// What a stored value reads as in its field.
 fn shown(stored: &Value, field: &str) -> String {
-    stored[field].as_str().unwrap_or_default().to_string()
+    match &stored[field] {
+        Value::Array(dirs) => dirs.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
+        value => value.as_str().unwrap_or_default().to_string(),
+    }
 }
 
 /// What of the typed values differs from the stored ones, as `project.update` takes it.
-fn changes(stored: &Value, typed: &[String; 4]) -> serde_json::Map<String, Value> {
+fn changes(stored: &Value, typed: &[String; 5]) -> serde_json::Map<String, Value> {
     FIELDS.iter().zip(typed).filter(|((field, ..), typed)| sent(field, typed) != sent(field, &shown(stored, field)))
         .map(|((field, ..), typed)| (field.to_string(), sent(field, typed))).collect()
 }
 
 impl ProjectPage {
     pub fn new(link: Arc<Link>, id: i64, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let fields = FIELDS.map(|(field, ..)| cx.new(|cx| InputState::new(window, cx).placeholder(if matches!(field, "build_cmd" | "run_cmd") { "None" } else { "" })));
+        let fields = FIELDS.map(|(field, ..)| cx.new(|cx| InputState::new(window, cx).placeholder(match field { "build_cmd" | "run_cmd" => "None", "sandbox_dirs" => "None", _ => "" })));
         let subs = fields.iter().map(|field| cx.subscribe_in(field, window, |page: &mut ProjectPage, _, event: &InputEvent, window, cx| match event {
             InputEvent::Change => page.typed(cx),
             InputEvent::PressEnter { .. } => page.save(window, cx),
@@ -79,8 +90,8 @@ impl ProjectPage {
         }
     }
 
-    fn values(&self, cx: &Context<Self>) -> [String; 4] {
-        [0, 1, 2, 3].map(|at| self.fields[at].read(cx).value().to_string())
+    fn values(&self, cx: &Context<Self>) -> [String; 5] {
+        [0, 1, 2, 3, 4].map(|at| self.fields[at].read(cx).value().to_string())
     }
 
     fn typed(&mut self, cx: &mut Context<Self>) {
@@ -98,6 +109,11 @@ impl ProjectPage {
             let got = cx.background_executor().spawn(async move { link.call("project.get", json!({"project_id": id})) }).await;
             this.update_in(cx, |page, window, cx| {
                 match got {
+                    // What was typed while it was read stays: Discard shows what is stored.
+                    Ok(project) if page.dirty || page.saving => {
+                        page.stored = project;
+                        page.typed(cx);
+                    }
                     Ok(project) => page.fill(project, window, cx),
                     Err(refused) => page.said = Some((refused.words(), true)),
                 }
@@ -112,6 +128,35 @@ impl ProjectPage {
             self.fields[at].update(cx, |state, cx| state.set_value(value, window, cx));
         }
         (self.stored, self.dirty) = (project, false);
+    }
+
+    /// Switches the sandbox at once, as Settings' switches are, and keeps what is typed.
+    fn sandbox(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving {
+            return;
+        }
+        (self.saving, self.said) = (true, None);
+        let (link, id) = (self.link.clone(), self.id);
+        cx.spawn_in(window, async move |this, cx| {
+            let done = cx.background_executor().spawn(async move { link.call("project.update", json!({"project_id": id, "sandbox": on})) }).await;
+            this.update_in(cx, |page, window, cx| {
+                page.saving = false;
+                match done {
+                    Ok(project) if page.dirty => {
+                        page.stored = project;
+                        page.typed(cx);
+                    }
+                    Ok(project) => page.fill(project, window, cx),
+                    Err(refused) => page.said = Some((refused.words(), true)),
+                }
+                if page.said.is_none() {
+                    let said = if on { "Agents started from now on run their commands in the sandbox." } else { "Agents started from now on run their commands outside the sandbox." };
+                    page.said = Some((said.into(), false));
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+        cx.notify();
     }
 
     fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -169,11 +214,25 @@ impl Render for ProjectPage {
         let name = self.stored["name"].as_str().unwrap_or_default().to_string();
         let path = self.stored["path"].as_str().unwrap_or_default().to_string();
         let mut rows = div().w_full().max_w(px(680.)).pt(px(12.)).flex().flex_col();
-        for (at, (_, title, note, code)) in FIELDS.iter().enumerate() {
-            let field = div().w(px(300.)).h(px(32.)).flex_none().px(px(4.)).flex().items_center().rounded(px(8.)).bg(rgb(CONTROL)).text_size(px(13.))
-                .when(*code, |field| field.font_family(MONO).text_size(px(12.5)))
-                .child(Input::new(&self.fields[at]).appearance(false));
-            rows = rows.child(row(title, note, field));
+        let field = |at: usize| div().w(px(300.)).h(px(32.)).flex_none().px(px(4.)).flex().items_center().rounded(px(8.)).bg(rgb(CONTROL)).text_size(px(13.))
+            .when(FIELDS[at].3, |field| field.font_family(MONO).text_size(px(12.5)))
+            .child(Input::new(&self.fields[at]).appearance(false));
+        for (at, (_, title, note, _)) in FIELDS.iter().enumerate().take(DIRS) {
+            rows = rows.child(row(title, note, field(at)));
+        }
+        // An engine from before the sandbox says nothing of it, and the page offers nothing.
+        if let Some(on) = self.stored["sandbox"].as_bool() {
+            let note = if on {
+                "Agents' commands write only in their checkout and the folders below, and reach only the sites a build needs, so they are not asked about each one. From an agent's next start."
+            } else {
+                "Agents' commands can write anywhere you can, and each that is not plain work is asked about. From an agent's next start."
+            };
+            let switch = Switch::new("sandbox").small().checked(on).on_click(cx.listener(|page, on: &bool, window, cx| page.sandbox(*on, window, cx)));
+            rows = rows.child(row("Sandbox", note, div().flex_none().child(switch)));
+            if on {
+                let (_, title, note, _) = FIELDS[DIRS];
+                rows = rows.child(row(title, note, field(DIRS)));
+            }
         }
         let ready = self.dirty && !self.saving;
         let foot = div().w_full().max_w(px(680.)).pt(px(16.)).flex().items_center().gap(px(8.))
@@ -194,13 +253,15 @@ mod tests {
 
     #[test]
     fn only_what_changed_is_sent_and_an_empty_command_is_none() {
-        let stored = json!({"name": "relay", "base_branch": "main", "build_cmd": "cargo build", "run_cmd": null});
-        let same = ["relay".to_string(), "main".into(), "cargo build".into(), "".into()];
+        let stored = json!({"name": "relay", "base_branch": "main", "build_cmd": "cargo build", "run_cmd": null, "sandbox_dirs": ["~/.ue"]});
+        let same = ["relay".to_string(), "main".into(), "cargo build".into(), "".into(), "~/.ue".into()];
         assert!(changes(&stored, &same).is_empty());
-        // Spaces around a command are not a change; a command emptied is one, sent as none.
-        let typed = ["relay".to_string(), "main".into(), " cargo build ".into(), "".into()];
+        // Spaces around a command or a folder are not a change; a command emptied is one, sent as none.
+        let typed = ["relay".to_string(), "main".into(), " cargo build ".into(), "".into(), " ~/.ue, ".into()];
         assert!(changes(&stored, &typed).is_empty());
-        let typed = ["Relay".to_string(), "dev".into(), "".into(), "./run.sh".into()];
-        assert_eq!(Value::Object(changes(&stored, &typed)), json!({"name": "Relay", "base_branch": "dev", "build_cmd": null, "run_cmd": "./run.sh"}));
+        let typed = ["Relay".to_string(), "dev".into(), "".into(), "./run.sh".into(), "~/.ue,/data/ddc".into()];
+        assert_eq!(Value::Object(changes(&stored, &typed)),
+            json!({"name": "Relay", "base_branch": "dev", "build_cmd": null, "run_cmd": "./run.sh", "sandbox_dirs": ["~/.ue", "/data/ddc"]}));
+        assert_eq!(shown(&stored, "sandbox_dirs"), "~/.ue");
     }
 }

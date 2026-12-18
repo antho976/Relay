@@ -1243,7 +1243,7 @@ pub(crate) fn waiting_mail(tx: &rusqlite::Transaction, session_id: Id, now: &str
     if unsaid > 0 {
         let (project, name): (Id, String) = tx.prepare_cached("SELECT project_id, name FROM sessions WHERE id = ?1").map_err(crate::engine::internal)?
             .query_row([session_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(crate::engine::internal)?;
-        lines.push(format!("- {unsaid} older {} marked read unshown: `$RELAY_BIN q mailbox.list '{{\"project_id\":{project},\"session\":\"{name}\"}}'` lists them",
+        lines.push(format!("- {unsaid} older {} marked read unshown: `relay q mailbox.list '{{\"project_id\":{project},\"session\":\"{name}\"}}'` lists them",
             if unsaid == 1 { "message was" } else { "messages were" }));
     }
     let heading = match handed.len() {

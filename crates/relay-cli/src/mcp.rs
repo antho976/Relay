@@ -613,7 +613,7 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
                     }
                     Some(Err(why)) => return Some(json!({"jsonrpc":"2.0","id":id,"result":tool_error(json!({"kind":"invalid","code":"bus.schema","message":why}), None)})),
                     None if !crate::chat_tools::PLUGIN_OPS.iter().any(|pattern| relay_core::guardrail::op_matches(pattern, name)) => {
-                        return Some(rpc_error(id, -32602, "Unknown tool", Some(json!({"name":name, "hint":"everything else Relay does is `$RELAY_BIN` in a shell"}))));
+                        return Some(rpc_error(id, -32602, "Unknown tool", Some(json!({"name":name, "hint":"everything else Relay does is `relay` in a shell"}))));
                     }
                     None => {}
                 }
@@ -639,7 +639,7 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
 /// is told what the tools are for, not how the bus works.
 fn server_instructions(style: &Style) -> &'static str {
     if style.chat {
-        "Relay, for this chat: your plan, the person, the others working here. Everything else Relay does is `$RELAY_BIN` in a shell."
+        "Relay, for this chat: your plan, the person, the others working here. Everything else Relay does is `relay` in a shell."
     } else if style.lean && style.assistant {
         "Relay itself: workspaces, projects, sessions, the board, notes and mail. What a session may not do is asked for with thread.ask."
     } else if style.assistant {

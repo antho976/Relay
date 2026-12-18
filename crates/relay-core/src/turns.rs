@@ -608,22 +608,22 @@ pub fn tell(engine: &Engine, ending: Ending) {
     announce(engine);
 }
 
-/// How to start a job again, as the session started it.
+/// How to start a job again, as the session started it. The folder is named, not `cd`'d to on
+/// the same line: `relay` after a `cd` runs inside Claude Code's sandbox, which cannot reach Relay.
 fn again(ask: &Ask) -> String {
     let Some(command) = &ask.command else {
         return "Ask for another turn when you start it again.".into();
     };
     let gb = |mb: f64| format!("{}", (mb / 1024.0 * 10.0).round() / 10.0);
-    let mut line = String::new();
-    if let Some(cwd) = &ask.cwd {
-        line.push_str(&format!("cd {} && ", quote(cwd)));
-    }
-    line.push_str(&format!("$RELAY_BIN turn --memory {}", gb(ask.memory)));
+    let mut line = format!("relay turn --memory {}", gb(ask.memory));
     if ask.gpu > 0.0 {
         line.push_str(&format!(" --gpu {}", gb(ask.gpu)));
     }
     line.push_str(&format!(" --for {} -- {command}", quote(&ask.what)));
-    format!("To start it again (it waits for room): {line}")
+    match &ask.cwd {
+        Some(cwd) => format!("To start it again (it waits for room), from the folder {cwd}: {line}"),
+        None => format!("To start it again (it waits for room): {line}"),
+    }
 }
 
 /// `word` as one shell word.
@@ -745,7 +745,8 @@ mod tests {
         let editor = Turn { handed: true, ..full };
         assert_eq!(editor.why_ended(None, false), None, "nobody watches an editor, and people close them");
         let line = again(&Ask { command: Some("UnrealEditor 'My Game.uproject' -game".into()), cwd: Some("/w/it's".into()), ..ask(11.0, 5.2) });
-        assert_eq!(line, "To start it again (it waits for room): cd '/w/it'\\''s' && $RELAY_BIN turn --memory 11 --gpu 5.2 --for 'the editor' -- UnrealEditor 'My Game.uproject' -game");
+        assert_eq!(line, "To start it again (it waits for room), from the folder /w/it's: relay turn --memory 11 --gpu 5.2 --for 'the editor' -- UnrealEditor 'My Game.uproject' -game");
+        assert_eq!(again(&Ask { command: Some("blender".into()), cwd: None, ..ask(1.0, 0.0) }), "To start it again (it waits for room): relay turn --memory 1 --for 'the editor' -- blender");
     }
 
     #[test]

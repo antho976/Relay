@@ -49,7 +49,7 @@ fn unknown(text: &str) -> Vec<String> {
 }
 
 /// Ops `text` names that a chat cannot call as one of its tools. One written as a shell command
-/// (`$RELAY_BIN q session.get`) is a shell command away, and allowed.
+/// (`relay q session.get`) is a shell command away, and allowed.
 fn not_a_chats(text: &str) -> Vec<String> {
     spans(text).filter_map(|span| span.split_whitespace().next())
         .filter(|name| op(name) && !crate::chat_tools::PLUGIN_OPS.iter().any(|pattern| relay_core::guardrail::op_matches(pattern, name)))
@@ -57,14 +57,14 @@ fn not_a_chats(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// A chat's launch text with every bundled plugin on.
+/// A chat's launch text with every bundled plugin on, in a sandbox.
 fn chat_text() -> String {
     let plugins = relay_core::plugins::bundled().iter().map(|plugin| plugin.instructions()).collect::<Vec<_>>().join("\n\n");
-    relay_core::told::text(&relay_core::told::Told {
+    relay_core::told::sandboxed(&relay_core::told::text(&relay_core::told::Told {
         title: "Fix the sidebar".into(), folder: "/w".into(), branch: "relay/calm-otter".into(), base: "main".into(),
         peers: vec![("jade-urchin".into(), None, vec!["src/a.rs".into()])], refused: vec!["git push --force".into()], plugins,
         ..Default::default()
-    })
+    }))
 }
 
 /// Every text Relay gives an agent, by where it comes from.

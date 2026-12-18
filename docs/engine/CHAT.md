@@ -67,10 +67,38 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   `look` is false. The eight, `design.draw` and `design.read` are marked as loaded with the
   chat (`_meta`'s `anthropic/alwaysLoad`, `chat_tools::AT_HAND`): Claude Code otherwise looks
   a tool up before its first call (`ToolSearch`), a round of the model more. Everything else
-  is `$RELAY_BIN` in a shell.
+  is `relay` in a shell.
 - **Relay's tools are not asked about.** A chat asks the person before a call its settings do
   not allow; `mcp__relay` is allowed in the launch's settings, since the engine decides each of
   those calls as it always did.
+- **Its commands run in Claude Code's sandbox** unless the project switches it off
+  (`project.update {sandbox}`, the window's project page, never the phone; from an agent's next
+  start, for any Claude agent of the project, chat or terminal). There a command writes only in
+  the checkout, the launch's write roots (a chat's own temporary folder, not `/tmp` or the root
+  every chat's is under), the build caches that exist (`hooks::SANDBOX_CACHES`, never a folder of
+  programs other tools run) and the folders the project names (`sandbox_dirs`, never all of the
+  disk or of home). Those caches hold code a build runs, so the sandbox keeps a stray command out
+  of the rest of home, not a build's own code out of later builds. It reads nothing of the
+  engine's store folder but what agents are handed there (asks, design assets and renders,
+  attachments, videos, `bin/`), nor the person's logins (`~/.config/relay`, `~/.config/gh`,
+  `~/.git-credentials`, `~/.netrc`, `~/.npmrc`). It reaches the hosts builds download from
+  (`SANDBOX_HOSTS`), none a build could publish or push to, and any other host is a card ("Allow
+  network connection to …?", tool `SandboxNetworkAccess`). Once the guardrail has passed it, it
+  runs without asking. Relay's CLI talks to the engine's socket, which the sandbox closes, so
+  `relay`'s commands that reach it (`q`, `cmd`, `ops`, `turn`, `submit`…), `git commit` (Relay's
+  pre-commit hook asks the engine), and git and `gh` reaching a remote with the person's login,
+  run outside it through the guardrail and plain work as before. Claude Code matches those by
+  name only when every command of a line is one, and never through a variable, so agents are
+  told `relay` (first on their `PATH`, a link to the engine's own CLI under the store's `bin/`),
+  not `$RELAY_BIN`, and to run it as a command of its own: after a `cd` or in a pipe it stays
+  inside, where it says so and stops. `relay turn` runs its command outside the sandbox too, so
+  in a sandboxed session (`RELAY_SANDBOXED`, set by the launch) it is never plain work: the
+  person is asked. A command that asks to run outside the sandbox (`dangerouslyDisableSandbox`)
+  is the person's to allow: the hook answers `ask` for it, whatever passed it. Bubblewrap is
+  tried once per engine; where it does not start, or socat is missing, the launch has no
+  sandbox and commands are asked about as before, and one that has it fails a command rather
+  than run it unsandboxed (`failIfUnavailable`). A chat is told of its sandbox only when its
+  launch has one.
 - **A call a guardrail holds waits for the person.** In a terminal the hook blocks the call
   and the agent is mailed the answer to try again. In a chat the hold is a card (`ask`, source
   `guardrail`, id `hold-<id>`, tied to the call that waits, so the chat reads "Waiting for

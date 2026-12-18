@@ -45,7 +45,7 @@ fn an_ended_job_is_told_with_how_to_start_it_again() {
     let why = ok(&e, me(), "machine.ended", json!({"turn_id": second, "signal": 9}))["why"].as_str().unwrap().to_string();
     let told = mail();
     assert_eq!(told.len(), 1, "{told:?}");
-    assert!(told[0].contains(&why) && told[0].contains("cd /w/game && $RELAY_BIN turn --memory 0 --for 'the editor' -- UnrealEditor 'My Game.uproject' -game"), "{}", told[0]);
+    assert!(told[0].contains(&why) && told[0].contains("from the folder /w/game: relay turn --memory 0 --for 'the editor' -- UnrealEditor 'My Game.uproject' -game"), "{}", told[0]);
     let notices = ok(&e, Actor::User, "notify.list", json!({}));
     assert!(notices.to_string().contains("the editor was ended"), "{notices}");
     let ended = &ok(&e, Actor::User, "machine.turns", json!({}))["ended"];

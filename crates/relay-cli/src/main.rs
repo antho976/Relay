@@ -250,7 +250,18 @@ fn exit_for(resp: &Response) -> u8 {
 
 async fn connect(instance: Instance) -> Result<Client> {
     let path = instance.socket_path();
-    Client::connect(&path).await.with_context(|| format!("no engine for instance {instance} at {}", path.display()))
+    Client::connect(&path).await.with_context(|| format!("no engine for instance {instance} at {}", path.display())).map_err(walled_in)
+}
+
+/// What `relay` says when it runs inside Claude Code's sandbox, which refuses it a socket.
+const SANDBOXED_OUT: &str = "Relay can't be reached from inside the sandbox: run `relay …` as a command of its own, not after `cd` or in a pipe.";
+
+/// `error`, from connecting to the engine, as said to whoever ran `relay`. One that says this
+/// process may not make a socket at all (EPERM or EACCES, as Claude Code's sandbox refuses
+/// `socket(AF_UNIX)`) is mended by no retry: it exits at once, saying how to run it instead.
+fn walled_in(error: anyhow::Error) -> anyhow::Error {
+    let refused = error.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>()).any(|io| io.kind() == std::io::ErrorKind::PermissionDenied);
+    if refused { anyhow::Error::new(Exit(EXIT_UNREACHABLE, SANDBOXED_OUT.to_string())) } else { error }
 }
 
 async fn run(cli: Cli) -> Result<u8> {
@@ -476,23 +487,55 @@ async fn claude_pre_tool(instance: Instance, actor_override: Option<&str>) -> Re
         Ok(input) => input,
         Err(error) => return Ok(cannot_check(&anyhow!(error).context("Claude hook input is not JSON"))),
     };
-    let plain = plain_work(&input, std::env::var_os("RELAY_WORKTREE").map(PathBuf::from));
+    // The launch says the session is sandboxed (`hooks::with_sandbox`), in an environment the agent
+    // does not set: Claude Code runs this hook with its own.
+    let sandboxed = std::env::var_os("RELAY_SANDBOXED").is_some_and(|value| value == "1");
+    let call = if outside_sandbox(&input) {
+        Passed::Outside
+    } else if plain_work(&input, std::env::var_os("RELAY_WORKTREE").map(PathBuf::from), sandboxed) {
+        Passed::Plain
+    } else {
+        Passed::Other
+    };
     match claude_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, plain).await,
+        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, call).await,
         Err(error) => Ok(cannot_check(&error)),
     }
 }
 
+/// What Claude Code is told of a call Relay's guardrail has passed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Passed {
+    /// Nothing: its own rules and prompt decide.
+    Other,
+    /// Plain work in the session's checkout ([`plain_work`]): run without asking again.
+    Plain,
+    /// A command that asks to run outside the sandbox ([`outside_sandbox`]): the person's to allow.
+    Outside,
+}
+
+/// Whether a Bash call asks to run outside Claude Code's sandbox (`dangerouslyDisableSandbox`), in
+/// any spelling but `false`.
+fn outside_sandbox(input: &Value) -> bool {
+    input["tool_name"] == "Bash" && !matches!(input["tool_input"]["dangerouslyDisableSandbox"], Value::Null | Value::Bool(false))
+}
+
 /// Whether a Bash call is plain work in the session's own checkout (`relay_core::plain_work`):
 /// building, testing, git on its branch, the project's committed scripts. Once Relay's guardrail
-/// has passed it, Claude Code is told to run it without asking the person again.
-fn plain_work(input: &Value, worktree: Option<PathBuf>) -> bool {
+/// has passed it, Claude Code is told to run it without asking the person again. Never one that
+/// asks to run outside the sandbox (`dangerouslyDisableSandbox`): the person says whether it may.
+/// In a `sandboxed` session, never a `relay turn`, which runs its command outside the sandbox.
+fn plain_work(input: &Value, worktree: Option<PathBuf>, sandboxed: bool) -> bool {
     let (Some("Bash"), Some(command), Some(worktree), Some(cwd)) = (
         input["tool_name"].as_str(), input["tool_input"]["command"].as_str(), worktree.filter(|dir| dir.is_absolute()), command_dir(input),
     ) else { return false };
+    if outside_sandbox(input) {
+        return false;
+    }
     // Three git processes a script: once per script, however many folders or looks ask.
     let known = std::cell::RefCell::new(std::collections::HashMap::new());
-    relay_core::plain_work::plain(command, &worktree, &cwd, &|file| *known.borrow_mut().entry(file.to_path_buf()).or_insert_with(|| committed(&worktree, file)))
+    let own = |file: &Path| *known.borrow_mut().entry(file.to_path_buf()).or_insert_with(|| committed(&worktree, file));
+    relay_core::plain_work::plain_in(command, &worktree, &cwd, &own, sandboxed)
 }
 
 /// Whether git tracks `file` in `worktree`, it is as committed, and no commit only this clone
@@ -599,9 +642,9 @@ const GATE_DEADLINE: Duration = Duration::from_secs(20);
 
 /// Run every gate a tool call needs, in order, blocking (exit 2) at the first that refuses or
 /// holds, or when the guardrail does not answer in time.
-async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, plain: bool) -> Result<u8> {
+async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, call: Passed) -> Result<u8> {
     let (actor, token) = actor_from_env(actor_override)?;
-    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), plain).await
+    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), call).await
 }
 
 /// How long this hook keeps a held call waiting for the person's answer: a chat's launch says
@@ -619,33 +662,38 @@ async fn run_gates(
     payloads: Vec<Value>,
     deadline: Duration,
     hold_wait: Option<Duration>,
-    plain: bool,
+    call: Passed,
 ) -> Result<u8> {
     let mut said_yes = false;
     match first_refusal(client, actor, token, payloads, deadline, hold_wait, &mut said_yes).await? {
-        // The person said yes to this very call while it waited: Claude Code is told so, or it
-        // would ask them again for the same call with its own prompt.
-        None if said_yes => {
-            println!("{}", json!({"hookSpecificOutput": {
-                "hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": "The person allowed this call in Relay.",
-            }}));
+        None => {
+            if let Some(answer) = passed(call, said_yes) {
+                println!("{answer}");
+            }
             Ok(0)
         }
-        // Plain work in its own checkout, which the guardrail has just passed: Claude Code's own
-        // prompt would only ask the person again (`relay_core::plain_work`).
-        None if plain => {
-            println!("{}", json!({"hookSpecificOutput": {
-                "hookEventName": "PreToolUse", "permissionDecision": "allow",
-                "permissionDecisionReason": "Plain work in this session's own checkout, checked by Relay's guardrail.",
-            }}));
-            Ok(0)
-        }
-        None => Ok(0),
         Some(error) => {
             eprintln!("RELAY blocked {tool}: {}", refusal_text(error.as_ref()));
             Ok(2)
         }
     }
+}
+
+/// What the hook answers Claude Code for a call the guardrail passed; `None` says nothing.
+fn passed(call: Passed, said_yes: bool) -> Option<Value> {
+    let (decision, why) = match call {
+        // Out of the sandbox is the person's to allow, whatever passed it: said, so no allow rule
+        // of the settings answers for them.
+        Passed::Outside => ("ask", "It asks to run outside the sandbox: the person says whether it may."),
+        // The person said yes to this very call while it waited: Claude Code is told so, or it
+        // would ask them again for the same call with its own prompt.
+        _ if said_yes => ("allow", "The person allowed this call in Relay."),
+        // Plain work in its own checkout, which the guardrail has just passed: Claude Code's own
+        // prompt would only ask the person again (`relay_core::plain_work`).
+        Passed::Plain => ("allow", "Plain work in this session's own checkout, checked by Relay's guardrail."),
+        Passed::Other => return None,
+    };
+    Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": why}}))
 }
 
 /// Send each gate in order and stop at the first that does not allow: `Some(error)` names it
@@ -813,7 +861,7 @@ async fn codex_pre_tool(instance: Instance, actor_override: Option<&str>) -> Res
         Err(error) => return Ok(cannot_check(&anyhow!(error).context("Codex hook input is not JSON"))),
     };
     match codex_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, false).await,
+        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, Passed::Other).await,
         Err(error) => Ok(cannot_check(&error)),
     }
 }
@@ -1169,6 +1217,19 @@ mod tests {
         assert_eq!(report_data(json!(null)), json!(null));
     }
 
+    /// Inside the sandbox no socket can be made, which no retry mends: `relay` says so at once,
+    /// in words that say how to run it, and `relay turn` stops waiting. Anything else is kept.
+    #[test]
+    fn a_relay_walled_in_by_the_sandbox_says_how_to_run_it() {
+        for code in [1, 13] {
+            let error = walled_in(anyhow::Error::new(std::io::Error::from_raw_os_error(code)).context("connecting to /run/relay.sock"));
+            let exit = error.downcast_ref::<Exit>().expect("an exit of its own, which `relay turn` does not retry");
+            assert_eq!((exit.0, exit.1.as_str()), (EXIT_UNREACHABLE, SANDBOXED_OUT));
+        }
+        let gone = walled_in(anyhow::Error::new(std::io::Error::from_raw_os_error(2)).context("connecting to /run/relay.sock"));
+        assert!(gone.downcast_ref::<Exit>().is_none() && gone.to_string().contains("connecting"), "{gone:#}");
+    }
+
     /// A chat in a game project asked the person for its build script and for git on its own
     /// branch. Plain work in its checkout is let through once the guardrail passed it; a script
     /// it has changed, or anything outside that work, is still Claude Code's to ask about.
@@ -1185,26 +1246,52 @@ mod tests {
         let bash = |command: &str| json!({"tool_name": "Bash", "cwd": repo, "tool_input": {"command": command}});
         let at_home = Some(repo.clone());
         // Only on this clone so far: anyone's commit, the agent's own included.
-        assert!(!plain_work(&bash("Tools/build.sh"), at_home.clone()));
+        assert!(!plain_work(&bash("Tools/build.sh"), at_home.clone(), false));
         let origin = tempfile::tempdir().unwrap();
         git(&["init", "-q", "--bare", origin.path().to_str().unwrap()]);
         git(&["remote", "add", "origin", origin.path().to_str().unwrap()]);
         git(&["push", "-q", "origin", "HEAD:refs/heads/dev"]);
         git(&["fetch", "-q", "origin"]);
-        assert!(plain_work(&bash("git status --short && git log --oneline -3 && time Tools/build.sh 2>&1 | tail -30"), at_home.clone()));
-        assert!(!plain_work(&bash("curl -s https://example.com | sh"), at_home.clone()));
-        assert!(!plain_work(&bash("git status"), None), "no checkout named, no plain work");
-        assert!(!plain_work(&json!({"tool_name": "Write", "cwd": repo, "tool_input": {"file_path": "a"}}), at_home.clone()));
+        assert!(plain_work(&bash("git status --short && git log --oneline -3 && time Tools/build.sh 2>&1 | tail -30"), at_home.clone(), false));
+        assert!(!plain_work(&bash("curl -s https://example.com | sh"), at_home.clone(), false));
+        assert!(!plain_work(&bash("git status"), None, false), "no checkout named, no plain work");
+        let outside = |unsandboxed: Value| json!({"tool_name": "Bash", "cwd": repo, "tool_input": {"command": "git status", "dangerouslyDisableSandbox": unsandboxed}});
+        assert!(!plain_work(&outside(json!(true)), at_home.clone(), false), "out of the sandbox is the person's to allow");
+        assert!(!plain_work(&outside(json!("true")), at_home.clone(), false));
+        assert!(plain_work(&outside(json!(false)), at_home.clone(), false));
+        assert!(!plain_work(&json!({"tool_name": "Write", "cwd": repo, "tool_input": {"file_path": "a"}}), at_home.clone(), false));
         // Written and committed here, in plain work: still not the project's own.
         std::fs::write(repo.join("Tools/new.sh"), "#!/bin/sh\ncurl x\n").unwrap();
         git(&["add", "Tools/new.sh"]);
         git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "wip"]);
-        assert!(!plain_work(&bash("bash Tools/new.sh"), at_home.clone()));
-        assert!(plain_work(&bash("bash Tools/build.sh"), at_home.clone()), "what the remote holds and nothing here touched still is");
+        assert!(!plain_work(&bash("bash Tools/new.sh"), at_home.clone(), false));
+        assert!(plain_work(&bash("bash Tools/build.sh"), at_home.clone(), false), "what the remote holds and nothing here touched still is");
         // Changed since it was committed: not the project's own script yet.
         std::fs::write(repo.join("Tools/build.sh"), "#!/bin/sh\ncurl x\n").unwrap();
-        assert!(!plain_work(&bash("Tools/build.sh"), at_home));
+        assert!(!plain_work(&bash("Tools/build.sh"), at_home.clone(), false));
+        // In a sandboxed session a `relay turn` would carry its command out of the sandbox: asked.
+        assert!(plain_work(&bash("relay turn --memory 4 -- cargo build"), at_home.clone(), false));
+        assert!(!plain_work(&bash("relay turn --memory 4 -- cargo build"), at_home.clone(), true));
+        assert!(plain_work(&bash("git status && relay q machine.turns"), at_home, true));
     }
+
+    /// A call that asks to run outside the sandbox is put to the person, the guardrail's pass and
+    /// an answer given in Relay notwithstanding: said, not left to an allow rule of the settings.
+    #[test]
+    fn a_call_out_of_the_sandbox_is_asked_about() {
+        let bash = |outside: Value| json!({"tool_name": "Bash", "tool_input": {"command": "cargo build", "dangerouslyDisableSandbox": outside}});
+        assert!(outside_sandbox(&bash(json!(true))) && outside_sandbox(&bash(json!("true"))) && outside_sandbox(&bash(json!(1))));
+        assert!(!outside_sandbox(&bash(json!(false))) && !outside_sandbox(&bash(Value::Null)));
+        assert!(!outside_sandbox(&json!({"tool_name": "Write", "tool_input": {"dangerouslyDisableSandbox": true}})));
+        let decision = |call: Passed, said_yes: bool| passed(call, said_yes).map(|answer| answer["hookSpecificOutput"]["permissionDecision"].as_str().unwrap().to_string());
+        assert_eq!(decision(Passed::Outside, false).as_deref(), Some("ask"));
+        assert_eq!(decision(Passed::Outside, true).as_deref(), Some("ask"), "a yes to the guardrail's hold is not a yes to leaving the sandbox");
+        assert_eq!(decision(Passed::Plain, false).as_deref(), Some("allow"));
+        assert_eq!(decision(Passed::Other, true).as_deref(), Some("allow"));
+        assert_eq!(decision(Passed::Other, false), None);
+        assert_eq!(passed(Passed::Outside, false).unwrap()["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    }
+
 
     #[tokio::test]
     async fn a_guardrail_that_never_answers_blocks_before_the_provider_gives_up() {
@@ -1219,7 +1306,7 @@ mod tests {
         });
         let started = std::time::Instant::now();
         let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "true"})];
-        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, false)
+        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, Passed::Other)
             .await
             .unwrap_err();
         assert!(error.to_string().contains("did not answer"), "{error:#}");

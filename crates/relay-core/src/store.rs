@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 45;
+pub const SCHEMA_VERSION: i64 = 46;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -687,6 +687,12 @@ pub const MIGRATIONS: &[&str] = &[
     // with one tag. A JSON object, each name with its `<part>` as written.
     r#"
     ALTER TABLE designs ADD COLUMN parts TEXT NOT NULL DEFAULT '{}';
+    "#,
+    // v46 — a project's agents run their commands in Claude Code's sandbox unless the project
+    // switches it off, and may write there in the folders it names (a JSON list) besides theirs.
+    r#"
+    ALTER TABLE projects ADD COLUMN sandbox INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE projects ADD COLUMN sandbox_dirs TEXT NOT NULL DEFAULT '[]';
     "#,
 ];
 

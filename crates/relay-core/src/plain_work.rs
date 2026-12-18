@@ -40,7 +40,8 @@
 //!   `-exec` or `-delete`, `ps`, `sleep`, `echo`…, reading only files inside the checkout, and
 //!   `cd` to a folder inside it;
 //! - Relay's own CLI (`$RELAY_BIN q …`, `turn -- <a command that is itself plain>`), which the
-//!   bus authorizes call by call.
+//!   bus authorizes call by call. In a session whose commands run in Claude Code's sandbox
+//!   ([`plain_in`]), not `turn`: it runs outside the sandbox, so its command would too, unasked.
 //!
 //! Every path is judged as the shell will hand it over: a `{a,b}`, a `~`, a glob and a link are
 //! followed, a `$…` or a command's output is unknown, and after a `cd` every folder the line may
@@ -71,6 +72,13 @@ const FOLDERS: usize = 16;
 /// `committed` answers whether a file inside the checkout is the project's own script: tracked
 /// by git and unchanged.
 pub fn plain(line: &str, worktree: &Path, cwd: &Path, committed: &dyn Fn(&Path) -> bool) -> bool {
+    plain_in(line, worktree, cwd, committed, false)
+}
+
+/// [`plain`], for a session that is `sandboxed` or not: a sandboxed one's commands run in Claude
+/// Code's sandbox, and Relay's CLI outside it, so a `relay turn` there would carry its command
+/// out of the sandbox without anyone asked. It asks.
+pub fn plain_in(line: &str, worktree: &Path, cwd: &Path, committed: &dyn Fn(&Path) -> bool, sandboxed: bool) -> bool {
     let worktree = crate::guardrail::resolve(worktree);
     let here = crate::guardrail::resolve(cwd);
     // A here-string or here-document of nothing quoted (`<<<""`, `<<''`) is read as a bare arrow
@@ -90,7 +98,7 @@ pub fn plain(line: &str, worktree: &Path, cwd: &Path, committed: &dyn Fn(&Path) 
         return false;
     }
     let place = Place {
-        worktree: &worktree, committed,
+        worktree: &worktree, committed, sandboxed,
         looping: keywords.iter().flatten().any(|word| LOOPS.contains(word)),
         bent: lexical(cwd) != here,
         chained: chained(line) && keywords.iter().all(Vec::is_empty),
@@ -123,6 +131,8 @@ pub fn plain(line: &str, worktree: &Path, cwd: &Path, committed: &dyn Fn(&Path) 
 struct Place<'a> {
     worktree: &'a Path,
     committed: &'a dyn Fn(&Path) -> bool,
+    /// The session's commands run in Claude Code's sandbox ([`plain_in`]).
+    sandboxed: bool,
     looping: bool,
     /// The shell's folder was reached through a link: its `cd ..` goes back along the link, not
     /// where `..` of the folder really is.
@@ -1482,7 +1492,7 @@ fn go(args: &[&str], place: &Place<'_>, heres: &[PathBuf]) -> bool {
 fn relay(given: &[&Word], place: &Place<'_>, heres: &mut Vec<PathBuf>) -> bool {
     match given.first().map(|word| word.text.as_str()) {
         Some("q" | "cmd" | "ops" | "schema" | "ping") => true,
-        Some("turn") if !place.turn.get() => match given.iter().position(|word| word.text == "--") {
+        Some("turn") if !place.turn.get() && !place.sandboxed => match given.iter().position(|word| word.text == "--") {
             Some(at) if at + 1 < given.len() => {
                 place.turn.set(true);
                 let plain = one(&given[at + 1..], place, heres);
@@ -1980,6 +1990,21 @@ mod tests {
         let cds: String = (0..20).map(|n| format!("mkdir -p d{n}; cd d{n}; ")).collect();
         assert!(!is_plain(&root, &format!("{cds}cat */*/*/*/x")));
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    /// In a sandboxed session `relay turn` runs outside the sandbox, so what it starts would too:
+    /// it asks, however plain its command. Relay's other calls and the rest of the work do not.
+    #[test]
+    fn a_turn_in_a_sandboxed_session_asks() {
+        let (_tmp, root) = checkout();
+        let committed = |path: &Path| path == lexical(&root.join("Tools/build.sh"));
+        for line in ["relay turn -- cargo build", "relay turn --memory 4 -- Tools/build.sh", "$RELAY_BIN turn -- cargo test", "cargo test && relay turn -- cargo build"] {
+            assert!(plain(line, &root, &root, &committed), "{line}");
+            assert!(!plain_in(line, &root, &root, &committed, true), "{line}");
+        }
+        for line in ["relay q machine.turns", "relay ops --mine", "cargo build", "git status", "Tools/build.sh"] {
+            assert!(plain_in(line, &root, &root, &committed, true), "{line}");
+        }
     }
 
     /// Everyday commands the second review named: none of the rules above may ask for them.

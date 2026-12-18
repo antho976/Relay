@@ -45,7 +45,7 @@ if os.path.exists(os.path.join(here, "calls.json")):
         wire.flush()
         keep("answers.log", json.loads(wire.readline()))
     os.remove(os.path.join(here, "calls.json"))
-keep("env.log", {name: os.environ.get(name) for name in ("TMPDIR", "RELAY_MCP_STYLE", "RELAY_HOLD_WAIT", "RELAY_MCP_OPS", "RELAY_SESSION", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL")})
+keep("env.log", {name: os.environ.get(name) for name in ("TMPDIR", "RELAY_MCP_STYLE", "RELAY_HOLD_WAIT", "RELAY_MCP_OPS", "RELAY_SESSION", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "RELAY_SANDBOXED")})
 while True:
     raw = sys.stdin.readline()
     if not raw:
@@ -430,6 +430,12 @@ fn a_chats_agent_is_told_the_short_text_and_keeps_a_plan_and_a_folder_for_what_i
     let settings = args.as_array().unwrap().iter().skip_while(|arg| *arg != "--settings").nth(1).and_then(Value::as_str).unwrap().to_string();
     let settings: Value = serde_json::from_str(&settings).unwrap();
     assert!(settings["permissions"]["allow"].as_array().unwrap().contains(&json!("mcp__relay")), "{settings}");
+    // Its commands run in the sandbox, as a test engine's launch always has one: it is told so,
+    // its hook knows, and they write in its own temporary folder, never every chat's.
+    assert!(settings["sandbox"]["enabled"] == true && env["RELAY_SANDBOXED"] == "1", "{settings}");
+    assert!(told.contains(relay_core::told::SANDBOX), "{told}");
+    let grants: Vec<PathBuf> = settings["permissions"]["additionalDirectories"].as_array().unwrap().iter().map(|dir| PathBuf::from(dir.as_str().unwrap())).collect();
+    assert!(grants.contains(&tmp) && !grants.contains(&std::env::temp_dir()) && !grants.contains(&relay_core::paths::chat_tmp_root()), "{grants:?}");
 
     // Its plan: the files of the steps not done are what it holds, the step under way what it does.
     let me = || Actor::agent(&f.name);
@@ -749,7 +755,7 @@ fn waiting_mail_is_handed_once_without_old_news_or_its_own() {
     assert!(first.contains("20 messages came while you were away:\n"), "{first}");
     assert!(first.contains(&format!("- {peer} wrote: note 2\n")) && first.contains(&format!("- {peer} wrote: note 21\n")), "the newest twenty: {first}");
     assert!(!first.contains("note 1\n") && !first.contains("the first map"), "{first}");
-    assert!(first.contains("- 3 older messages were marked read unshown: `$RELAY_BIN q mailbox.list"), "{first}");
+    assert!(first.contains("- 3 older messages were marked read unshown: `relay q mailbox.list"), "{first}");
     assert!(!first.contains("finished:"), "neither its own news nor old news: {first}");
     assert_eq!(unread(&f.name), 0);
 

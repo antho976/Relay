@@ -1,6 +1,6 @@
 //! The tools a chat's agent is given (docs/V5.md, "Relay's tools"): eight, named for what they are
 //! for, in place of one tool per bus op. Of 215 ops named to every agent, 20 made nine calls in
-//! ten; the rest stay a shell command away (`$RELAY_BIN`).
+//! ten; the rest stay a shell command away (`relay`).
 //!
 //! Each tool stands for one or more ops and is answered by them, so a refusal reads as the op's
 //! own. `relay mcp` offers these when it is started for a chat (`RELAY_MCP_STYLE=chat`, set by the
@@ -42,7 +42,7 @@ pub enum Call {
 }
 
 /// What `data` reads: its name, the op that answers, and a line for the list (`with` names the
-/// arguments worth knowing; `$RELAY_BIN schema <op>` has them all).
+/// arguments worth knowing; `relay schema <op>` has them all).
 pub const DATA: &[(&str, &str, &str)] = &[
     ("money", "money.summary", "This budget month worked out: spent, income, left, pace, every category, the biggest expenses, last month, accounts, bills, goals."),
     ("money.entries", "money.tx.list", "The entries of a budget month or of days, added up by category, week and day. with: period_offset (0 this month, -1 last), or from and to (YYYY-MM-DD); query (a word of the note), category_id, account_id."),

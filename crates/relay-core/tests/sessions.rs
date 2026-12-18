@@ -261,10 +261,14 @@ fn worktree_remove_refuses_anything_that_is_not_a_worktree_of_the_project() {
 
 #[test]
 fn launch_passes_configured_and_memory_write_roots_to_both_providers() {
-    for provider in ["claude", "codex"] {
+    // Claude with the project's sandbox on and off; Codex has none. A test engine's launch is
+    // sandboxed as on a machine that runs the sandbox, wherever the tests run.
+    for (provider, sandbox) in [("claude", true), ("claude", false), ("codex", true)] {
         let f = fixture();
         let binary = fake_discovery_provider(&f.root, provider, "fixture 1.0");
         ok(&f.engine, "settings.set", json!({"path":format!("providers.{provider}.path"),"value":binary}));
+        ok(&f.engine, "project.update", json!({"project_id":1,"sandbox":sandbox}));
+        let sandboxed = provider == "claude" && sandbox;
         // Outside the temp dir, which is always a write root, so only the setting can let a
         // write land here; the sibling is the same kind of directory, not configured (RA-675).
         let outside = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
@@ -304,11 +308,22 @@ fn launch_passes_configured_and_memory_write_roots_to_both_providers() {
             assert!(add_dirs.is_empty(), "claude: no --add-dir, {add_dirs:?}");
             let settings = args.windows(2).find(|pair| pair[0] == "--settings").map(|pair| pair[1]).unwrap();
             let settings: serde_json::Value = serde_json::from_str(settings).unwrap();
+            assert_eq!(settings.get("sandbox").is_some(), sandboxed, "{settings}");
+            if sandboxed {
+                // Its hook knows it is sandboxed, and its commands do not read the engine's store.
+                assert_eq!(settings["env"]["RELAY_SANDBOXED"], "1");
+                let store = f.engine.store.path().display().to_string();
+                assert!(settings["sandbox"]["filesystem"]["denyRead"].as_array().unwrap().iter().any(|path| *path == store), "{settings}");
+            }
             settings["permissions"]["additionalDirectories"].as_array().unwrap().iter().map(|dir| PathBuf::from(dir.as_str().unwrap())).collect()
         } else {
             add_dirs
         };
-        assert_eq!(granted, expected, "{provider}: directory grants");
+        // Sandboxed, its commands are granted no temporary folder every chat's is under: a
+        // terminal's agent has none of its own. The guardrail lets it write there all the same.
+        let shared_tmp = [std::env::temp_dir(), relay_core::paths::chat_tmp_root()];
+        let expected_grants: Vec<PathBuf> = expected.iter().filter(|root| !sandboxed || !shared_tmp.contains(root)).cloned().collect();
+        assert_eq!(granted, expected_grants, "{provider}, sandbox {sandbox}: directory grants");
         let check = |path: PathBuf| f.engine.dispatch(Request::new(Actor::agent(session["name"].as_str().unwrap()), "guardrail.check", json!({
             "project_id":1,"kind":"write","path":path,"new_text":"note"
         })), Door::InProcess).into_result().unwrap();
@@ -1002,7 +1017,7 @@ fn codex_launch_uses_reviewer_instructions_and_types_the_private_start_prompt() 
     assert!(args.contains("\",\"hook\",\"codex-notify\"]"));
     // F7: Codex gets no MCP config and files no lifecycle report, so the one channel it does
     // have has to carry the brief and the shell path to the bus…
-    assert!(args.contains("$RELAY_BIN q"), "codex is never told how to reach the bus");
+    assert!(args.contains("relay q"), "codex is never told how to reach the bus");
     assert!(args.contains("Live peers"), "codex never receives the peer table");
     // …and Relay still sees it working, because the PTY is the signal (D108).
     let observed = ok(&f.engine, "session.get", json!({"session": name}));
