@@ -191,6 +191,9 @@ fn a_missing_picture_is_a_counted_placeholder_and_odd_input_does_not_panic() {
     assert_eq!(p.fonts.missing(), vec!["No Such Face".to_string()]);
     assert_eq!(draw(&p, Rect::new(0., 0., 100., 100.), 1.).placeholders, 2);
     assert_eq!(draw(&p, Rect::new(0., 0., 0., 0.), f64::NAN).pixmap.width(), 1);
+    // A size gone wrong is refused, not asked of the memory (a terabyte, here).
+    let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area: Rect::new(0., 0., 100., 100.), scale: 1., assets: Path::new(""), poses: None, at_ms: None };
+    assert!(picture(&shot, (1 << 20, 1 << 18)).is_err());
 }
 
 fn login(ground: &str, ink: &str, field: &str) -> Value {

@@ -16,7 +16,7 @@
 //! `design.apply`'s edits, so one set of rules holds for both ways of writing a design.
 
 use super::hints::{field_hint, value_hint, KIND_HINTS};
-use super::{field_kinds, solids, takes, NodeKind};
+use super::{field_kinds, solids, takes, NodeKind, MAX_DEPTH};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -46,14 +46,21 @@ pub struct Read {
     pub warnings: Vec<String>,
 }
 
+/// How deep tags nest as read: a design's deepest node, its page written round it, and room for
+/// runs of words inside it. A tag deeper than this is put beside the one at this depth, so
+/// nothing that walks the tags afterwards goes deeper, however the markup nests.
+pub const MAX_NESTING: usize = MAX_DEPTH + 8;
+
 /// The tags of `src`. Nothing is refused here: a close that matches nothing is passed over, a
 /// tag left open is closed where its parent closes, each with a warning. With `partial` the text
 /// is one still being written: what is open at its end is marked `open`, without a warning, and
-/// a tag cut off in the middle is left out.
+/// a tag cut off in the middle is left out. Tags nest at most [`MAX_NESTING`] deep.
 pub fn read(src: &str, partial: bool) -> Read {
     let mut warnings = Vec::new();
     let mut stack = vec![El { tag: String::new(), attrs: Vec::new(), parts: Vec::new(), line: 1, open: false }];
     let (mut at, mut line) = (0, 1u32);
+    // Tags put beside rather than inside, whose closes then close nothing.
+    let (mut beside, mut deep) = (0usize, false);
     let lines = |text: &str| text.bytes().filter(|b| *b == b'\n').count() as u32;
     let close = |stack: &mut Vec<El>| {
         let el = stack.pop().expect("the root stays");
@@ -106,6 +113,7 @@ pub fn read(src: &str, partial: bool) -> Read {
                     }
                     close(&mut stack);
                 }
+                None if beside > 0 => beside -= 1,
                 None => warnings.push(format!("line {written}: </{name}> closes nothing, and was passed over")),
             }
             continue;
@@ -116,6 +124,14 @@ pub fn read(src: &str, partial: bool) -> Read {
         };
         let (tag, attrs) = attrs_of(inner);
         let alone = alone || tag == "br";
+        // The stack holds its root besides the open tags.
+        if stack.len() > MAX_NESTING {
+            if !std::mem::replace(&mut deep, true) {
+                warnings.push(format!("line {written}: tags nest more than {MAX_NESTING} deep; <{tag}> and those after it at that depth were put beside, not inside"));
+            }
+            beside += usize::from(!alone);
+            close(&mut stack);
+        }
         stack.push(El { tag, attrs, parts: Vec::new(), line: written, open: false });
         if alone {
             close(&mut stack);
@@ -235,7 +251,8 @@ fn decode(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let end = rest[..rest.len().min(10)].find(';');
+        // By bytes: the tenth can fall inside a character (`&Aページ`).
+        let end = rest.as_bytes()[..rest.len().min(10)].iter().position(|b| *b == b';');
         let named = end.and_then(|end| Some((end, match &rest[1..end] {
             "lt" => '<',
             "gt" => '>',
@@ -1129,6 +1146,28 @@ mod tests {
         // Words past ASCII, a `<` that starts no tag, and a run counted in characters.
         let edits = drawn("<text>−12 °C < été <b>où</b></text>");
         assert_eq!(edits.ops[0]["node"], json!({"id": "text-1", "parent": "page-1", "kind": "text", "text": "−12 °C < été où", "runs": [{"font_weight": 700, "start": 13, "end": 15}]}));
+        // An `&` whose tenth byte is inside a character is a word, not a cut through it.
+        assert_eq!(drawn("<text>Q&Aページ &amp; &#x41;&ペ;</text>").ops[0]["node"]["text"], "Q&Aページ & A&ペ;");
+    }
+
+    #[test]
+    fn tags_nested_past_any_design_are_put_beside_so_nothing_after_goes_deeper() {
+        fn deepest(parts: &[Part]) -> usize {
+            parts.iter().map(|part| match part { Part::El(el) => 1 + deepest(&el.parts), Part::Text(_) => 0 }).max().unwrap_or(0)
+        }
+        // Under the half megabyte a markup may be, this many nested tags were as many frames of
+        // every walk after: past the stack, which no catching of a panic stops.
+        let open = "<frame>".repeat(70_000);
+        for src in [open.clone(), format!("{open}{}", "</frame>".repeat(70_000))] {
+            let read = read(&src, false);
+            let all = read.els.iter().map(|el| Part::El(el.clone())).collect::<Vec<_>>();
+            assert_eq!(deepest(&all), MAX_NESTING);
+            assert!(read.warnings[0].starts_with(&format!("line 1: tags nest more than {MAX_NESTING} deep")), "{:?}", read.warnings.first());
+            // Closed, the closes of those put beside close nothing and say nothing.
+            assert_eq!(read.warnings.len(), if src == open { 1 + MAX_NESTING } else { 1 });
+        }
+        let ops = edits(&read(&"<frame>".repeat(500), true).els, "p", &|_| None, &mut |_| "x".into()).unwrap().ops;
+        assert_eq!(ops.len(), 500);
     }
 
     #[test]

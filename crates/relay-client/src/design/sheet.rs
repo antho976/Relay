@@ -115,17 +115,24 @@ impl Sheet {
         Sheet { cols, rows: n.div_ceil(cols), cell, gutter, label }
     }
 
-    /// The whole sheet, in px.
+    /// The whole sheet, in px; a side past `u32::MAX` is that, never one wrapped round to a
+    /// small size that [`sheet_fit`] would take to fit.
     pub fn size(&self) -> (u32, u32) {
-        let (cw, ch) = self.cell;
-        (self.cols * cw + (self.cols + 1) * self.gutter, self.rows * (ch + self.label) + (self.rows + 1) * self.gutter)
+        let span = |count: u32, cell: u64| u64::from(count).saturating_mul(cell).saturating_add((u64::from(count) + 1).saturating_mul(u64::from(self.gutter)));
+        (px(span(self.cols, u64::from(self.cell.0))), px(span(self.rows, u64::from(self.cell.1) + u64::from(self.label))))
     }
 
     /// Cell `i`'s top-left corner, in reading order.
     pub fn origin(&self, i: usize) -> (u32, u32) {
-        let (col, row) = (i as u32 % self.cols, i as u32 / self.cols);
-        (self.gutter + col * (self.cell.0 + self.gutter), self.gutter + row * (self.cell.1 + self.label + self.gutter))
+        let (col, row) = (i as u64 % u64::from(self.cols), i as u64 / u64::from(self.cols));
+        let at = |n: u64, cell: u64| px(u64::from(self.gutter).saturating_add(n.saturating_mul(cell + u64::from(self.gutter))));
+        (at(col, u64::from(self.cell.0)), at(row, u64::from(self.cell.1) + u64::from(self.label)))
     }
+}
+
+/// px as a sheet says them, at most `u32::MAX`.
+fn px(n: u64) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// The sheet `n` frames of `area` are laid out on and the scale each is drawn at: `requested`,
@@ -249,6 +256,12 @@ mod tests {
         assert!(fits(&small, 256, boxes::MAX_AREA_PX) && small.label == 0 && small.cell.0 >= 45, "{small:?}");
         let (tiny, scale) = sheet_fit(&page, 24, 1.0, 64, boxes::MAX_AREA_PX);
         assert!(fits(&tiny, 64, boxes::MAX_AREA_PX) && tiny.label == 0 && scale > 0.0, "{tiny:?}");
+        // A mover scaled ten billion px tall: its cells are u32::MAX high, and a sheet of them is
+        // not taken to fit because its size wrapped round to a small one.
+        let tall = Rect::new(0.0, 0.0, 100.0, 1e10);
+        assert_eq!(Sheet::new(4, (100, u32::MAX), SHEET_GUTTER, SHEET_LABEL).size(), (2 * 100 + 3 * SHEET_GUTTER, u32::MAX));
+        let (sheet, scale) = sheet_fit(&tall, 4, 1.0, 2048, boxes::MAX_AREA_PX);
+        assert!(fits(&sheet, 2048, boxes::MAX_AREA_PX) && scale < 1e-6, "{sheet:?} at {scale}");
     }
 
     #[test]

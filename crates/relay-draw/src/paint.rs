@@ -18,7 +18,7 @@ use relay_bus::design::{parse_color, GradientKind, ImageFit, Node, NodeKind, Pos
 use relay_client::design::color::{fill_of, ground_of, text_color, text_on, CANVAS, STROKE};
 use relay_client::design::layout::{sticky_inner, Placed};
 use relay_client::design::shapes::{self, Seg};
-use relay_client::design::{icons, Rect, Scene};
+use relay_client::design::{boxes, icons, Rect, Scene};
 use std::collections::HashMap;
 use std::path::Path;
 use tiny_skia::{
@@ -56,8 +56,12 @@ impl Drawn {
     }
 }
 
-/// `shot`'s area as a picture `w` by `h` px.
+/// `shot`'s area as a picture `w` by `h` px. One past four times the most the engine draws is a
+/// size gone wrong somewhere, and is refused rather than asked of the memory.
 pub fn picture(shot: &Shot, (w, h): (u32, u32)) -> Result<Drawn, String> {
+    if f64::from(w) * f64::from(h) > 4. * boxes::MAX_AREA_PX {
+        return Err(format!("the picture would be {w} × {h} px, more than this draws"));
+    }
     let mut pixmap = Pixmap::new(w.max(1), h.max(1)).ok_or("the picture has no size")?;
     let ground = shot.scene.node(shot.page).and_then(fill_of).unwrap_or_else(|| CANVAS.into());
     pixmap.fill(ink(&ground, 1.).or_else(|| ink(CANVAS, 1.)).unwrap_or(tiny_skia::Color::BLACK));
