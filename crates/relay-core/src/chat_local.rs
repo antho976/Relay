@@ -12,7 +12,7 @@
 //! stands for the chat (`threads::of_chat`), so what it may read, add and propose is exactly what
 //! a thread's agent may, checked by the same door.
 
-use super::{agent, answered, emit_changed, lock, record, session_of, user_line, with_db, write_line, Agent};
+use super::{agent, answered, emit_changed, lock, record, session_of, turn_of, user_line, with_db, write_line, Agent};
 use crate::engine::Engine;
 use crate::local_models::{self, Model};
 use crate::threads::{self, proposals, LocalStyle, Watch};
@@ -101,7 +101,7 @@ pub(crate) fn busy(engine: &Engine) -> bool {
         return true;
     }
     let agents: Vec<Arc<Agent>> = lock(&engine.chats.live).values().filter(|agent| agent.local.is_some()).cloned().collect();
-    agents.iter().any(|agent| lock(&agent.turn).working)
+    agents.iter().any(|agent| turn_of(agent).working())
 }
 
 /// `chat.write` to a chat on a local model with no agent: the words are stored now, and the
@@ -140,13 +140,25 @@ pub(crate) fn begin(engine: &Engine, session: &Session, model: &'static Model, t
     }))
 }
 
+/// Takes the chat's load out when it is still the one `which` picks: in one hold of the loads, so
+/// a newer load put in its place between a look and the taking is never the one taken.
+fn take(engine: &Engine, session_id: Id, which: impl FnOnce(&Loading) -> bool) -> Option<Loading> {
+    let mut loading = lock(&engine.chats.loading);
+    loading.get(&session_id).is_some_and(which).then(|| loading.remove(&session_id)).flatten()
+}
+
 /// The turn that waited for the model ends here, saying why.
 fn fail(engine: &Engine, session: &Session, serial: u64, why: &str) {
-    if !mine(engine, session.id, serial) || lock(&engine.chats.loading).remove(&session.id).is_none() {
+    if take(engine, session.id, |waiting| waiting.serial == serial).is_none() {
         return;
     }
-    record(engine, session.id, &session.name, &Event::Done { ok: false, stop: "error".into(), error: Some(why.to_string()), ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
-    emit_changed(engine, session.id);
+    ended(engine, session.id, &session.name, why);
+}
+
+/// The turn that waited ends, failed: `why` is said, and the chat no longer reads as working.
+fn ended(engine: &Engine, session_id: Id, name: &str, why: &str) {
+    record(engine, session_id, name, &Event::Done { ok: false, stop: "error".into(), error: Some(why.to_string()), ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
+    emit_changed(engine, session_id);
 }
 
 /// Load the model, read the person's data, and start the agent. On a thread of its own: a model
@@ -237,13 +249,21 @@ pub(super) fn starting(engine: &Engine, session_id: Id) -> Option<Local> {
 
 /// The agent has started: hand it what waited. After `chat.start` commits, with nothing locked.
 pub(crate) fn deliver(engine: &Arc<Engine>, session_id: Id) {
-    let Some(agent) = agent(engine, session_id) else { return };
+    let Some(agent) = agent(engine, session_id) else {
+        // It left as it started. Its load, the one that started it, is over: the chat does not
+        // read as working for good, nor the model's server as busy.
+        if take(engine, session_id, |waiting| waiting.ready.is_some()).is_some() {
+            let name = session_of(engine, session_id).map(|session| session.name).unwrap_or_default();
+            ended(engine, session_id, &name, "The agent stopped before it read the message. Write again to start it.");
+        }
+        return;
+    };
     // Read as working before it stops reading as loading.
-    lock(&agent.turn).working = true;
-    let ready = lock(&engine.chats.loading).remove(&session_id).and_then(|waiting| waiting.ready.map(|ready| (ready, waiting.words)));
+    turn_of(&agent).begin();
+    let ready = take(engine, session_id, |waiting| waiting.ready.is_some()).and_then(|waiting| waiting.ready.map(|ready| (ready, waiting.words)));
     let Some((ready, words)) = ready else {
         // Stopped as its agent started: it has nothing to answer.
-        lock(&agent.turn).working = false;
+        turn_of(&agent).end();
         emit_changed(engine, session_id);
         return;
     };
@@ -253,14 +273,15 @@ pub(crate) fn deliver(engine: &Arc<Engine>, session_id: Id) {
         content.push_str("\n\n");
         content.push_str(late);
     }
-    match write_line(&agent, &user_line(&content)) {
-        Ok(()) => {
-            proposals::told(engine, &ready.answers);
-            local_models::touch(engine);
-        }
-        Err(e) => {
-            record(engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
-        }
+    // The answers it reads are heard, and the model's server used, once the line was written:
+    // queued, it may still never be read ([`super::send`]).
+    let answers = ready.answers;
+    let then: super::Then = Box::new(move |engine| {
+        proposals::told(engine, &answers);
+        local_models::touch(engine);
+    });
+    if let Err(e) = super::send(&agent, user_line(&content), Some("message"), Some(then)) {
+        record(engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
     }
     emit_changed(engine, session_id);
 }
@@ -414,7 +435,26 @@ pub(crate) fn resolved(engine: &Engine, proposal: &ProposalView) {
 
 #[cfg(test)]
 mod tests {
-    use super::took;
+    use super::{deliver, lock, take, took, Loading, Ready};
+    use crate::engine::Engine;
+
+    /// A load ends only as itself: a failure of an older one leaves the newer be, and one whose
+    /// agent left as it started no longer holds the chat as loading.
+    #[test]
+    fn a_load_ends_only_as_itself() {
+        let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
+        let load = |serial, ready: bool| Loading {
+            serial, thread: 1, words: vec!["hello".into()], ready: ready.then(|| Ready { port: 1, content: String::new(), counted: 1, answers: Vec::new() }),
+        };
+        lock(&engine.chats.loading).insert(7, load(2, false));
+        assert!(take(&engine, 7, |waiting| waiting.serial == 1).is_none());
+        // Still loading: the agent of an earlier load that left takes nothing of it.
+        deliver(&engine, 7);
+        assert_eq!(lock(&engine.chats.loading).get(&7).map(|waiting| waiting.serial), Some(2));
+        lock(&engine.chats.loading).insert(7, load(2, true));
+        deliver(&engine, 7);
+        assert!(lock(&engine.chats.loading).is_empty(), "a chat whose agent left reads as loading for good");
+    }
 
     #[test]
     fn what_an_answer_took_is_said_with_its_speed_when_the_server_counted() {

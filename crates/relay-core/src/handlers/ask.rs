@@ -101,23 +101,26 @@ pub fn register(e: &mut Engine) {
         Ok(ask)
     });
 
-    // The notes' pictures are cut with the store released; the answer is then one write.
-    e.register_staged::<AnswerOp, Answer>(
+    // The notes' pictures are cut with the store released, each answer's in a folder of its own;
+    // the answer is then one write.
+    e.register_staged::<AnswerOp, Answering>(
         |ctx, p| {
             let (ask, _, dir) = ctx.read(|conn| by_id(conn, p.ask_id))?;
             open(&ask)?;
             answer(ctx.engine(), &ask, dir.as_deref(), p)
         },
-        |ctx: &mut Ctx, p, answer| {
+        |ctx: &mut Ctx, p, answering| {
             let (ask, session_id, _) = by_id(ctx.tx(), p.ask_id)?;
             open(&ask)?;
+            let answer = &answering.answer;
             ctx.set_project(ask.project_id);
             ctx.tx().execute("UPDATE asks SET state='answered', answer=?1, answered_at=?2 WHERE id=?3",
-                params![serde_json::to_string(&answer).bus()?, ctx.now, ask.id]).bus()?;
+                params![serde_json::to_string(answer).bus()?, ctx.now, ask.id]).bus()?;
             read_notice(ctx, ask.id)?;
             let ask = changed(ctx, ask.id)?;
             ctx.emit("ask.answered", json!({"ask_id": ask.id, "session": ask.session, "project_id": ask.project_id}));
-            tell(ctx, &ask, session_id, asks::told(&ask, &answer));
+            tell(ctx, &ask, session_id, asks::told(&ask, answer));
+            answering.keep();
             Ok(ask)
         },
     );
@@ -176,6 +179,29 @@ fn stage(ctx: &mut Unlocked, files: &[(String, Option<String>)]) -> Result<Stage
         staged.clips.push(asks::take(ctx.engine(), &path, label, &staged.dir, n + 1)?);
     }
     Ok(staged)
+}
+
+/// An answer whose notes are pictured, not written yet. Dropped without [`Answering::keep`], its
+/// pictures go: two answers to one question each picture theirs in a folder of their own, and
+/// the one refused takes nothing of the other's.
+struct Answering {
+    answer: Answer,
+    /// Where its pictures are; empty when it has none.
+    dir: PathBuf,
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        if !self.dir.as_os_str().is_empty() {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+impl Answering {
+    fn keep(mut self) {
+        self.dir = PathBuf::new();
+    }
 }
 
 struct New {
@@ -275,7 +301,7 @@ fn open(ask: &Ask) -> Result<(), BusError> {
 }
 
 /// The answer as it is kept, its notes pictured; or why it does not answer this question.
-fn answer(engine: &Engine, ask: &Ask, dir: Option<&str>, p: &AnswerIn) -> Result<Answer, BusError> {
+fn answer(engine: &Engine, ask: &Ask, dir: Option<&str>, p: &AnswerIn) -> Result<Answering, BusError> {
     let invalid = |why: &str| Err(BusError::invalid("ask.answer", why));
     let names: Vec<String> = match ask.kind {
         Kind::Question => ask.options.clone(),
@@ -315,11 +341,15 @@ fn answer(engine: &Engine, ask: &Ask, dir: Option<&str>, p: &AnswerIn) -> Result
     }
     let mut notes = p.notes.clone();
     notes.sort_by(|a, b| a.at_ms.unwrap_or(-1.0).total_cmp(&b.at_ms.unwrap_or(-1.0)));
-    let notes = match (ask.clips.first(), dir) {
-        (Some(clip), Some(dir)) if !notes.is_empty() => asks::notes(engine, clip, &asks::dir(engine, dir), &notes),
-        _ => Vec::new(),
+    let (notes, pictured) = match (ask.clips.first(), dir) {
+        (Some(clip), Some(dir)) if !notes.is_empty() => {
+            let pictured = asks::dir(engine, dir).join(format!("answer-{}", uuid::Uuid::new_v4().simple()));
+            (asks::notes(engine, clip, &pictured, &notes), pictured)
+        }
+        _ => (Vec::new(), PathBuf::new()),
     };
-    Ok(Answer { yes: p.yes.filter(|_| chosen.is_none()), choice: p.choice, chosen, note, notes })
+    let answer = Answer { yes: p.yes.filter(|_| chosen.is_none()), choice: p.choice, chosen, note, notes };
+    Ok(Answering { answer, dir: pictured })
 }
 
 fn kind_str(kind: Kind) -> &'static str {
@@ -370,5 +400,32 @@ fn confine(conn: &Connection, session: Option<Id>, agent: bool, project: Id) -> 
     match own_project(conn, session, agent)? {
         Some(own) if own != project => Err(BusError::not_own("project")),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two answers to one question, made at once, each picture their notes in a folder of their
+    /// own: the one refused takes its own away, and none of the other's.
+    #[test]
+    fn two_answers_at_once_keep_their_pictures_apart() {
+        let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
+        let ask: Ask = serde_json::from_value(json!({
+            "id": 1, "project_id": 1, "session": "calm-otter", "kind": "review", "title": "The splash screen", "detail": null, "options": [],
+            "clips": [{"path": "/nowhere/splash.png", "source": "splash.png", "label": null, "media": "picture", "width": 64, "height": 64, "seconds": 0.0, "fps": 0.0, "poster": null}],
+            "state": "open", "answer": null, "created_at": "2026-12-18T00:00:00Z", "answered_at": null,
+        })).unwrap();
+        let p: AnswerIn = serde_json::from_value(json!({"ask_id": 1, "notes": [{"text": "too dark", "at_ms": null, "spot": null}]})).unwrap();
+        let name = format!("test-{}", uuid::Uuid::new_v4().simple());
+        let (first, second) = (answer(&engine, &ask, Some(&name), &p).unwrap(), answer(&engine, &ask, Some(&name), &p).unwrap());
+        let (kept, refused) = (first.dir.clone(), second.dir.clone());
+        assert!(kept != refused && kept.is_dir() && refused.is_dir(), "{kept:?} {refused:?}");
+        assert_eq!(first.answer.notes[0].text, "too dark");
+        drop(second);
+        first.keep();
+        assert!(kept.is_dir() && !refused.exists());
+        std::fs::remove_dir_all(asks::dir(&engine, &name)).unwrap();
     }
 }

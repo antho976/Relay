@@ -104,9 +104,12 @@ fn frame(engine: &Engine, path: &Path, seconds: Option<f64>, width: u32, to: &Pa
     to.is_file().then_some(()).ok_or_else(|| BusError::unavailable("ask.frame", "no frame at that moment"))
 }
 
-/// The person's notes with pictures of their moments. What cannot be drawn is left out: the words
-/// and the time must arrive whatever ffmpeg makes of the file.
+/// The person's notes with pictures of their moments, in `dir`, a folder of the answer's own. What
+/// cannot be drawn is left out: the words and the time must arrive whatever ffmpeg makes of the file.
 pub fn notes(engine: &Engine, clip: &Clip, dir: &Path, asked: &[NoteIn]) -> Vec<Note> {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        tracing::warn!(%error, "the notes go without their pictures");
+    }
     let next = std::sync::atomic::AtomicUsize::new(0);
     let done: Vec<std::sync::Mutex<Option<Note>>> = asked.iter().map(|_| Default::default()).collect();
     std::thread::scope(|scope| {
