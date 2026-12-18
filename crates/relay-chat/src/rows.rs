@@ -707,7 +707,8 @@ fn said(item: &Item, root: &str, stopped: &mut bool) -> Option<Row> {
             Row::Notice { seq, text: text.clone(), failed: kind == "error" || kind == "no_tools" }
         }
         ItemKind::Done { ok, stop, error, .. } => {
-            if *ok || std::mem::take(stopped) {
+            // A stop is the turn's it was pressed in, whether that turn then ended well or not.
+            if std::mem::take(stopped) || *ok {
                 return None;
             }
             let text = match (stop.as_str(), error) {
@@ -718,6 +719,7 @@ fn said(item: &Item, root: &str, stopped: &mut bool) -> Option<Row> {
             Row::Notice { seq, text, failed: true }
         }
         ItemKind::Ended { why, detail } => {
+            *stopped = false;
             let text = match (why.as_str(), detail) {
                 ("restart", _) => "Relay restarted while this chat was working. Write to carry on from here.".to_string(),
                 // A parked chat's close says nothing: its place in the list does.

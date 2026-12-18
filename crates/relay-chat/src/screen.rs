@@ -117,7 +117,15 @@ struct Track {
     settled: usize,
     /// Only what rows show is held ([`Screen::lean`]).
     lean: bool,
+    /// A turn ended here: a call still under way on a page put before this one was cut.
+    ended: bool,
+    /// Answers, helpers' lines and replies to asks whose call or ask is on a page not read yet,
+    /// each as it came: applied again when that page is put before ([`Screen::precede`]).
+    orphans: Vec<(i64, String, Event)>,
 }
+
+/// At most this many [`Track::orphans`] are kept: they come at the start of a page, a few at most.
+const ORPHANS: usize = 32;
 
 impl PartialEq for Track {
     fn eq(&self, _: &Track) -> bool {
@@ -218,32 +226,34 @@ impl Screen {
                 id, name, summary, writing: String::new(),
                 state: CallState::Running, output: None, helper: None, plus, minus, done_at: None,
             })),
-            Event::Output { id, error, text, .. } => {
-                if let Some(ItemKind::Call { name, state, output, done_at, .. }) = self.call(&id) {
-                    *state = if error { CallState::Failed } else { CallState::Done };
-                    // Lean, what a command printed is kept as its row shows it, and a failed
-                    // call's last lines.
-                    *output = match (lean, error) {
-                        (false, _) => Some(text),
-                        _ if crate::rows::kind(name) == crate::rows::What::Run => crate::rows::printed(&text),
-                        (true, true) => crate::rows::tail(&text),
-                        (true, false) => None,
-                    };
-                    *done_at = Some(at);
-                }
+            Event::Output { parent, id, error, text } => {
+                let Some(ItemKind::Call { name, state, output, done_at, .. }) = self.call(&id) else {
+                    return self.orphan(seq, at, Event::Output { parent, id, error, text });
+                };
+                *state = if error { CallState::Failed } else { CallState::Done };
+                // Lean, what a command printed is kept as its row shows it, and a failed
+                // call's last lines.
+                *output = match (lean, error) {
+                    (false, _) => Some(text),
+                    _ if crate::rows::kind(name) == crate::rows::What::Run => crate::rows::printed(&text),
+                    (true, true) => crate::rows::tail(&text),
+                    (true, false) => None,
+                };
+                *done_at = Some(at);
             }
             Event::Helper { id, state, kind, description, tool, tokens, tools, ms } => {
-                if let Some(ItemKind::Call { helper, .. }) = self.call(&id) {
-                    let before = helper.take();
-                    // Later lines repeat less than the first: what one leaves out stays.
-                    let kept = |new: String, old: fn(&HelperView) -> &String| if new.is_empty() { before.as_ref().map(old).cloned().unwrap_or_default() } else { new };
-                    *helper = Some(HelperView {
-                        state, kind: kept(kind, |h| &h.kind), description: kept(description, |h| &h.description),
-                        tool: tool.or_else(|| before.as_ref().and_then(|h| h.tool.clone())),
-                        tokens: tokens.max(before.as_ref().map_or(0, |h| h.tokens)), tools: tools.max(before.as_ref().map_or(0, |h| h.tools)),
-                        ms: ms.max(before.as_ref().map_or(0, |h| h.ms)),
-                    });
-                }
+                let Some(ItemKind::Call { helper, .. }) = self.call(&id) else {
+                    return self.orphan(seq, at, Event::Helper { id, state, kind, description, tool, tokens, tools, ms });
+                };
+                let before = helper.take();
+                // Later lines repeat less than the first: what one leaves out stays.
+                let kept = |new: String, old: fn(&HelperView) -> &String| if new.is_empty() { before.as_ref().map(old).cloned().unwrap_or_default() } else { new };
+                *helper = Some(HelperView {
+                    state, kind: kept(kind, |h| &h.kind), description: kept(description, |h| &h.description),
+                    tool: tool.or_else(|| before.as_ref().and_then(|h| h.tool.clone())),
+                    tokens: tokens.max(before.as_ref().map_or(0, |h| h.tokens)), tools: tools.max(before.as_ref().map_or(0, |h| h.tools)),
+                    ms: ms.max(before.as_ref().map_or(0, |h| h.ms)),
+                });
             }
             Event::Ask { id, source, tool, call, title, input, reason } => {
                 if let Some(ItemKind::Call { state, .. }) = call.as_deref().and_then(|call| self.call(call)) {
@@ -259,7 +269,9 @@ impl Screen {
                     }
                     _ => None,
                 });
-                let Some((ask, call)) = asked else { return };
+                let Some((ask, call)) = asked else {
+                    return self.orphan(seq, at, Event::Answered { id, allow, reason });
+                };
                 self.touch(ask);
                 if let Some(ItemKind::Call { state, .. }) = call.and_then(|call| self.call(&call)) {
                     if *state == CallState::Asking && allow {
@@ -280,12 +292,39 @@ impl Screen {
         }
     }
 
-    /// Puts an older page before what is shown. A call that runs across the two pages reads as
-    /// cut in the older one: its answer is in the newer.
+    /// Puts an older page before what is shown: the screen reads as if both were read in order.
+    /// What answered a call, a helper or an ask of the older page from this one is applied to it
+    /// now, and a call of it still under way when a turn ended on this page is cut.
     pub fn precede(&mut self, older: Screen) {
-        self.track.settled += older.items.len();
+        let before = older.items.len();
+        self.track.settled += before;
         self.items.splice(0..0, older.items);
         self.touch(0);
+        if self.agent.is_none() {
+            self.agent = older.agent;
+        }
+        // The older page's own orphans wait for the page before it.
+        let (orphans, seq) = (std::mem::replace(&mut self.track.orphans, older.track.orphans), self.seq);
+        for (at_seq, at, event) in orphans {
+            self.take(at_seq, at, event);
+        }
+        self.seq = seq;
+        if self.track.ended {
+            for item in &mut self.items[..before] {
+                if let ItemKind::Call { state, .. } = &mut item.kind {
+                    if matches!(state, CallState::Writing | CallState::Asking | CallState::Running) {
+                        *state = CallState::Cut;
+                    }
+                }
+            }
+        }
+    }
+
+    /// An event for a call or ask this screen does not hold (yet): kept for [`Screen::precede`].
+    fn orphan(&mut self, seq: i64, at: String, event: Event) {
+        if self.track.orphans.len() < ORPHANS {
+            self.track.orphans.push((seq, at, event));
+        }
     }
 
     /// What moved since this was last asked: for [`crate::Rows`], which holds the rows of it.
@@ -353,6 +392,7 @@ impl Screen {
     /// answered is cut.
     fn settle(&mut self) {
         self.working = false;
+        self.track.ended = true;
         self.open.clear();
         for at in self.track.settled..self.items.len() {
             if let ItemKind::Call { state, .. } = &mut self.items[at].kind {
