@@ -5,7 +5,7 @@
 //! It runs in the agent's own terminal, not in the engine: the check's output is the agent's to
 //! read, a conflict is left for the agent to solve, and the hooks and rules of its checkout hold.
 //!
-//! What talks to origin (the fetch, the push, the look afterwards) is
+//! What talks to origin (the fetch, the upload of large files, the push, the look afterwards) is
 //! bounded by a time limit and tried again while the network is what stops it; a refusal is said
 //! once, in words. It says pushed only once origin's branch holds the commit.
 
@@ -29,6 +29,8 @@ const TRIES: usize = 4;
 /// Seconds between the tries of something that failed for the network: five tries in all.
 const WAITS: [u64; 4] = [1, 2, 4, 8];
 const FETCH_LIMIT: Duration = Duration::from_secs(600);
+/// Large files over a slow line.
+const UPLOAD_LIMIT: Duration = Duration::from_secs(2 * 3600);
 /// The push holds the project's check when the pre-push hook runs it (an Unreal build, say).
 const PUSH_LIMIT: Duration = Duration::from_secs(3 * 3600);
 const LOOK_LIMIT: Duration = Duration::from_secs(120);
@@ -74,6 +76,7 @@ async fn land(instance: Instance, actor_override: Option<&str>, here: &Path, bra
             let refs = format!("HEAD {to} refs/heads/{branch} {from}\n");
             if let Some(failed) = checked(instance, actor_override, here, &refs).await? { return Ok(failed); }
         }
+        upload_large_files(here, &to)?;
         match push(here, branch)? {
             Pushed::Yes => break (from, to),
             Pushed::Behind if tries < TRIES => eprintln!("relay submit: {branch} moved while the check ran; once more from what it is now"),
@@ -329,6 +332,32 @@ fn refusal(text: &str) -> Option<&'static str> {
     })
 }
 
+/// Upload the large files (Git LFS) of the commits about to be pushed, before the push that names
+/// them: the checkout's pre-push hook may not do it (Relay's own hooks folder replaces Git's), and
+/// GitHub refuses commits whose large files it does not have yet (GH008).
+fn upload_large_files(here: &Path, to: &str) -> Result<()> {
+    if !uses_lfs(here) { return Ok(()); }
+    let lfs = relay_core::proc::output_with_timeout(Process::new("git").args(["lfs", "version"]).current_dir(here), Duration::from_secs(30));
+    if !matches!(lfs, Ok(Some(ref out)) if out.status.success()) {
+        bail!(Exit(1, "this repository keeps large files in Git LFS (its .gitattributes say filter=lfs), but git-lfs is not installed here, \
+            so they cannot be uploaded and the server would refuse the push. Install git-lfs and run `git lfs install`, then submit again. \
+            Nothing was pushed.".to_string()));
+    }
+    eprintln!("relay submit: uploading the large files (Git LFS) of these commits first");
+    let ran = remote_git(here, &["lfs", "push", "origin", to], UPLOAD_LIMIT, "the upload of large files", true)?;
+    if !ran.ok {
+        bail!(Exit(1, format!("the large files (Git LFS) could not be uploaded: {}. Nothing was pushed: the server would refuse commits whose large files it does not have.", ran.why())));
+    }
+    Ok(())
+}
+
+/// Whether the repository keeps files in Git LFS: an attributes file that sends some through it.
+fn uses_lfs(here: &Path) -> bool {
+    git(here, &["grep", "-q", "-F", "filter=lfs", "HEAD", "--", ":(glob)**/.gitattributes"]).is_ok()
+        || git(here, &["rev-parse", "--git-path", "info/attributes"]).ok()
+            .and_then(|path| std::fs::read_to_string(here.join(path)).ok()).is_some_and(|text| text.contains("filter=lfs"))
+}
+
 /// Whether a `--porcelain` line says the branch is not where it was when this push began.
 fn moved(line: &str) -> bool {
     line.starts_with('!') && ["(fetch first)", "(non-fast-forward)", "cannot lock ref", "(stale info)", "failed to update ref"].iter().any(|why| line.contains(why))
@@ -475,6 +504,33 @@ mod tests {
         ] {
             assert!(!network(refused), "{refused}");
         }
+    }
+
+    #[test]
+    fn the_large_files_go_up_before_the_push_that_names_them() {
+        if Process::new("git").args(["lfs", "version"]).output().map_or(true, |out| !out.status.success()) {
+            eprintln!("git-lfs is not installed: the upload of large files is not tried here");
+            return;
+        }
+        let (dir, origin, a) = fixture();
+        assert!(!uses_lfs(&a));
+        // Over file://, as git-lfs reaches a local origin; a hooks folder of Relay's that does
+        // not call git-lfs, as the owner's game had.
+        git(&a, &["remote", "set-url", "origin", &format!("file://{}", origin.display())]).unwrap();
+        git(&a, &["lfs", "install", "--local", "--skip-smudge"]).unwrap();
+        let hooks = dir.path().join("hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        hook(dir.path(), "pre-push", "cat >/dev/null\nexit 0");
+        git(&a, &["config", "core.hooksPath", hooks.to_str().unwrap()]).unwrap();
+        std::fs::write(a.join(".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n").unwrap();
+        commit(&a, "clip.bin", "frames");
+        assert!(uses_lfs(&a));
+        let objects = origin.join("lfs/objects");
+        assert!(!objects.exists(), "nothing went up with the commit");
+        upload_large_files(&a, &git(&a, &["rev-parse", "HEAD"]).unwrap()).unwrap();
+        let sent = std::fs::read_dir(&objects).map_or(0, |dirs| dirs.count());
+        assert_eq!(sent, 1, "one large file uploaded to {}", objects.display());
+        assert!(matches!(push(&a, "main").unwrap(), Pushed::Yes));
     }
 
     #[test]
