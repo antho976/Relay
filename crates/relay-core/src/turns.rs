@@ -18,6 +18,10 @@
 //!   waited [`AGED`] and would fit once the running ones end holds the line for [`HOLDS`].
 //! - Nothing new starts while the person plays (gaming mode); who is running is told to finish.
 //!
+//! A turn put on hold is told so at once, with why in plain words: what it needs, what is free,
+//! and what holds the rest (other turns, a model of this PC, the sessions using most), each with
+//! its size. Its session gets it as mail, and its chat's status line reads it ([`hold`]).
+//!
 //! All of it lives in memory, behind its own lock and never the store's. The agents end with the
 //! engine, so there is nothing to bring back after a restart.
 
@@ -51,9 +55,33 @@ const KEEP: f64 = 0.05;
 
 /// What a running turn's program takes now, in MB: memory, graphics memory.
 type Uses<'a> = dyn Fn(&Ask, Option<Id>) -> (f64, f64) + 'a;
-/// A turn that just started: its session, the turn, and whether the session has to be woken for it (no
-/// process of its own waits).
-type Started = (Option<Id>, View, bool);
+/// A turn that just started: its session, the turn, whether the session has to be woken for it (no
+/// process of its own waits), and whether its chat was told it was on hold.
+type Started = (Option<Id>, View, bool, bool);
+
+/// Something that holds memory and is not a turn: a model of this PC, a session's programs. In MB.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Holder {
+    /// "the model of this PC Qwen3.5 9B", "calm-otter's programs".
+    pub what: String,
+    pub memory: f64,
+    pub gpu: f64,
+    /// When it lets go, in a few words: "unloaded after 15 minutes unused".
+    pub until: Option<String>,
+}
+
+/// A turn that waits, to be told so: its session, the turn, what it is, why it waits, and whether
+/// this is the first time (later ones only change what its chat's status line reads).
+#[derive(Clone, Debug)]
+struct Held {
+    session: (Id, String),
+    turn: Id,
+    what: String,
+    why: String,
+    first: bool,
+    /// The turn is a background run's: its start already said it waits.
+    run: bool,
+}
 
 /// What a session asks for, in MB.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -97,6 +125,8 @@ struct Turn {
     /// It belongs to a program that outlives whoever started it: nobody is there to say that it
     /// finished, so its end alone is no news.
     handed: bool,
+    /// Its session was told it is on hold, and why last ([`hold`]).
+    told: Option<String>,
 }
 
 /// What the kernel had counted when a turn started.
@@ -224,8 +254,37 @@ fn gb(mb: f64) -> String {
     format!("{:.1} GB", mb.max(0.0) / 1024.0)
 }
 
-/// Why `ask` cannot start now, given what runs; `None` when it can.
-fn blocked(ask: &Ask, running: &[&Turn], room: &Room) -> Option<String> {
+/// Why a turn that can start waits for an instant: another started first in the same look.
+pub const STARTING: &str = "starting in a moment";
+
+/// Whether `why` is a turn on hold, rather than one about to start.
+fn on_hold(why: &str) -> bool {
+    !why.is_empty() && why != STARTING
+}
+
+/// What holds the memory (`gpu` false) or the graphics memory a turn waits for, biggest first:
+/// the running turns, with what they will still take, and `others`. Under 256 MB is not named.
+fn holding(running: &[&Turn], others: &[Holder], gpu: bool) -> String {
+    let pick = |pair: (f64, f64)| if gpu { pair.1 } else { pair.0 };
+    let mut held: Vec<(f64, String)> = running.iter().map(|turn| {
+        let (now, more) = (pick(turn.uses), pick(turn.to_come()));
+        let whose = match turn.who() { "you" => "your".to_string(), who => format!("{who}'s") };
+        let more = if more >= 256.0 { format!(" now, {} more to come", gb(more)) } else { String::new() };
+        (now + pick(turn.to_come()), format!("{whose} {} (turn {}): {}{more}", turn.ask.what, turn.id, gb(now)))
+    }).collect();
+    held.extend(others.iter().map(|other| {
+        let mb = if gpu { other.gpu } else { other.memory };
+        let until = other.until.as_ref().map(|until| format!(", {until}")).unwrap_or_default();
+        (mb, format!("{}: {}{until}", other.what, gb(mb)))
+    }));
+    held.retain(|(mb, _)| *mb >= 256.0);
+    held.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let named: Vec<String> = held.into_iter().take(4).map(|(_, what)| what).collect();
+    if named.is_empty() { String::new() } else { format!(". Held by: {}", named.join("; ")) }
+}
+
+/// Why `ask` cannot start now, given what runs and what else holds memory; `None` when it can.
+fn blocked(ask: &Ask, running: &[&Turn], room: &Room, others: &[Holder]) -> Option<String> {
     if let Some(alone) = running.iter().find(|turn| turn.ask.alone) {
         return Some(format!("{} has the machine alone for {}", alone.who(), alone.ask.what));
     }
@@ -246,11 +305,11 @@ fn blocked(ask: &Ask, running: &[&Turn], room: &Room) -> Option<String> {
     let (memory, gpu) = running.iter().map(|turn| turn.to_come()).fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
     let spare = room.memory - memory - room.memory_total * KEEP;
     if ask.memory > spare {
-        return Some(format!("needs {} of memory and {} is to spare", gb(ask.memory), gb(spare)));
+        return Some(format!("needs {} of memory and {} is to spare{}", gb(ask.memory), gb(spare), holding(running, others, false)));
     }
     if let Some((free, _)) = room.gpu {
         if ask.gpu > 0.0 && ask.gpu > free - gpu {
-            return Some(format!("needs {} of graphics memory and {} is to spare", gb(ask.gpu), gb(free - gpu)));
+            return Some(format!("needs {} of graphics memory and {} is to spare{}", gb(ask.gpu), gb(free - gpu), holding(running, others, true)));
         }
     }
     None
@@ -259,21 +318,21 @@ fn blocked(ask: &Ask, running: &[&Turn], room: &Room) -> Option<String> {
 /// Would `ask` fit if every running turn ended and gave back what it uses?
 fn fits_when_they_end(ask: &Ask, running: &[&Turn], room: &Room) -> bool {
     let (memory, gpu) = running.iter().fold((0.0, 0.0), |sum, turn| (sum.0 + turn.uses.0, sum.1 + turn.uses.1));
-    blocked(ask, &[], &Room { memory: room.memory + memory, gpu: room.gpu.map(|(free, total)| (free + gpu, total)), ..*room }).is_none()
+    blocked(ask, &[], &Room { memory: room.memory + memory, gpu: room.gpu.map(|(free, total)| (free + gpu, total)), ..*room }, &[]).is_none()
 }
 
 /// The waiting turn to start next, and why each of the others waits, in line order. `waiting` is
 /// in the order they asked.
-fn next(waiting: &[&Turn], running: &[&Turn], room: &Room, playing: bool, now: Instant) -> (Option<usize>, Vec<String>) {
+fn next(waiting: &[&Turn], running: &[&Turn], room: &Room, others: &[Holder], playing: bool, now: Instant) -> (Option<usize>, Vec<String>) {
     let mut why = Vec::with_capacity(waiting.len());
     let mut chosen = None;
     let mut held_by: Option<&str> = None;
     for (at, turn) in waiting.iter().enumerate() {
         if playing {
-            why.push("you are playing; it starts by itself afterwards".into());
+            why.push("the person is playing a game; it starts by itself afterwards".into());
             continue;
         }
-        if let Some(reason) = blocked(&turn.ask, running, room) {
+        if let Some(reason) = blocked(&turn.ask, running, room, others) {
             let waited = now.saturating_duration_since(turn.asked);
             if held_by.is_none() && waited >= AGED && waited < AGED + HOLDS && fits_when_they_end(&turn.ask, running, room) {
                 held_by = Some(turn.who());
@@ -285,7 +344,7 @@ fn next(waiting: &[&Turn], running: &[&Turn], room: &Room, playing: bool, now: I
             chosen = Some(at);
             why.push(String::new());
         } else {
-            why.push("starting in a moment".into());
+            why.push(STARTING.into());
         }
     }
     (chosen, why)
@@ -336,7 +395,7 @@ impl Turns {
         let id = state.last;
         state.turns.push(Turn {
             id, session, ask, pid_started: started, asked: Instant::now(), asked_at: crate::time::now(),
-            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: "starting in a moment".into(), marks: None, card_full: false, handed: false,
+            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: STARTING.into(), marks: None, card_full: false, handed: false, told: None,
         });
         Ok(id)
     }
@@ -425,7 +484,7 @@ impl Turns {
     /// Drop the turns whose process has ended or whose time is up, then start what fits. Returns
     /// the turns that just started, the running ones whose process went without its `relay turn`
     /// saying so, and whether anything changed.
-    fn look(&self, room: Option<&Room>, uses: &Uses) -> (Vec<Started>, Vec<Turn>, bool) {
+    fn look(&self, room: Option<&Room>, others: &[Holder], uses: &Uses) -> (Vec<Started>, Vec<Turn>, Vec<Held>, bool) {
         let mut state = self.lock();
         let now = Instant::now();
         let before = state.turns.len();
@@ -449,7 +508,7 @@ impl Turns {
             let playing = state.playing;
             let (chosen, why) = {
                 let (running, waiting): (Vec<&Turn>, Vec<&Turn>) = state.turns.iter().partition(|turn| turn.granted.is_some());
-                let (chosen, why) = next(&waiting, &running, room, playing, now);
+                let (chosen, why) = next(&waiting, &running, room, others, playing, now);
                 (chosen.map(|at| waiting[at].id), why)
             };
             for (turn, why) in state.turns.iter_mut().filter(|turn| turn.granted.is_none()).zip(why) {
@@ -462,10 +521,20 @@ impl Turns {
                 turn.baseline = uses(&turn.ask, turn.session.as_ref().map(|(id, _)| *id));
             }
             turn.marks = turn.ask.pid.map(Marks::read);
-            started.push((turn.session.as_ref().map(|(id, _)| *id), turn.view(None), turn.ask.pid.is_none()));
+            started.push((turn.session.as_ref().map(|(id, _)| *id), turn.view(None), turn.ask.pid.is_none(), turn.told.take().is_some()));
             changed = true;
         }
-        (started, gone, changed)
+        // What waits now is on hold: its session is told once, and again only when why changes
+        // in more than its numbers.
+        let mut held = Vec::new();
+        for turn in state.turns.iter_mut().filter(|turn| turn.granted.is_none() && on_hold(&turn.why)) {
+            let (Some(session), news) = (&turn.session, turn.told.as_deref().is_none_or(|told| coarse(told) != coarse(&turn.why))) else { continue };
+            if news {
+                held.push(Held { session: session.clone(), turn: turn.id, what: turn.ask.what.clone(), why: turn.why.clone(), first: turn.told.is_none(), run: false });
+                turn.told = Some(turn.why.clone());
+            }
+        }
+        (started, gone, held, changed)
     }
 
     /// The sessions with a turn running, when the person has just started to play.
@@ -516,11 +585,18 @@ pub fn look(engine: &Arc<Engine>) {
     let waits = turns.lock().turns.iter().any(|turn| turn.granted.is_none());
     let gpu = if waits { machine::refresh_gpu() } else { machine::gpu() };
     let room = if waits { Room::read(gpu.as_deref()) } else { None };
-    let (started, gone, changed) = turns.look(room.as_ref(), &|ask, session| uses_now(engine, gpu.as_deref(), ask, session));
+    let others = if waits { others(engine, gpu.as_deref()) } else { Vec::new() };
+    let (started, gone, held, changed) = turns.look(room.as_ref(), &others, &|ask, session| uses_now(engine, gpu.as_deref(), ask, session));
     for turn in gone {
         ended(engine, turn, None, false);
     }
-    for (session, turn, wake) in started {
+    for held in held {
+        hold(engine, &held);
+    }
+    for (session, turn, wake, held) in started {
+        if let (Some(id), true) = (session, held) {
+            crate::chat::hold_note(engine, id, "");
+        }
         engine.emit_system(GRANTED, serde_json::to_value(&turn).unwrap_or_default());
         // A process is waiting on its own turn. A session that claimed one may have gone to sleep.
         if let (Some(id), true) = (session, wake) {
@@ -529,6 +605,57 @@ pub fn look(engine: &Arc<Engine>) {
     }
     if changed {
         announce(engine);
+    }
+}
+
+/// What holds memory besides the turns: the model of this PC, and the sessions whose programs
+/// take the most (a session with a turn running is named by its turn). Read only while a turn
+/// waits.
+fn others(engine: &Engine, gpu: Option<&Gpu>) -> Vec<Holder> {
+    let mut others = Vec::new();
+    if let Some((name, pid, minutes)) = crate::local_models::held(engine) {
+        let (memory, gpu) = machine::tree_usage(i64::from(pid), gpu);
+        let until = match minutes {
+            0 => "kept until it is unloaded in Settings (Models on this PC)".to_string(),
+            minutes => format!("unloaded after {minutes} minutes unused, or at once with Unload in Settings (Models on this PC)"),
+        };
+        others.push(Holder { what: format!("the model of this PC {name}"), memory, gpu, until: Some(until) });
+    }
+    let running: Vec<Id> = engine.turns.lock().turns.iter().filter(|turn| turn.granted.is_some()).filter_map(|turn| turn.session.as_ref().map(|(id, _)| *id)).collect();
+    let names = engine.session_pids();
+    let mut sessions: Vec<Holder> = engine.agent_pids().into_iter().filter(|(id, _)| !running.contains(id))
+        .filter_map(|(_, pid)| {
+            let usage = machine::session_usage(i64::from(pid), gpu)?;
+            Some(Holder { what: format!("{}'s programs", names.get(&pid)?), memory: usage.memory, gpu: usage.gpu, until: None })
+        })
+        .filter(|holder| holder.memory >= 1024.0 || holder.gpu >= 1024.0)
+        .collect();
+    sessions.sort_by(|a, b| (b.memory + b.gpu).total_cmp(&(a.memory + a.gpu)));
+    others.extend(sessions.into_iter().take(2));
+    others
+}
+
+/// Tell a session its turn is on hold, and why: as mail the first time (a background run's start
+/// said so already), and on its chat's status line each time why changes.
+fn hold(engine: &Engine, held: &Held) {
+    let (id, name) = &held.session;
+    let short = held.why.split(". Held by:").next().unwrap_or(&held.why);
+    crate::chat::hold_note(engine, *id, &format!("{} {short}", held.what));
+    if !held.first || held.run {
+        return;
+    }
+    let text = format!("Relay: {} (turn {}) is on hold: {}. It starts by itself when there is room, and its command's output says so; `relay q machine.turns` shows the line.", held.what, held.turn, held.why);
+    let told = engine.system_write("machine.hold", None, None, Some(*id), json!({"turn_id": held.turn}), |tx, now| {
+        let mut events = Vec::new();
+        if let Some(row) = crate::sessions::by_id(tx, *id)? {
+            if let Some(message) = crate::handlers::notes::send_system_priority(tx, row.session.project_id, name, &text, None, now)? {
+                events.push(("mailbox.new".into(), serde_json::to_value(message).bus()?));
+            }
+        }
+        Ok(((), events))
+    });
+    if let Err(error) = told {
+        tracing::warn!(turn = held.turn, %error, "could not tell a session its turn is on hold");
     }
 }
 
@@ -719,7 +846,7 @@ mod tests {
     fn turn(id: Id, ask: Ask, waited: Duration) -> Turn {
         Turn {
             id, session: Some((id, format!("s{id}"))), ask, pid_started: None, asked: Instant::now() - waited, asked_at: String::new(),
-            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(), marks: None, card_full: false, handed: false,
+            granted: None, baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(), marks: None, card_full: false, handed: false, told: None,
         }
     }
     fn running(id: Id, ask: Ask, uses: (f64, f64)) -> Turn {
@@ -727,7 +854,7 @@ mod tests {
     }
     fn pick(waiting: &[Turn], running: &[Turn], room: &Room) -> (Option<Id>, Vec<String>) {
         let waiting: Vec<&Turn> = waiting.iter().collect();
-        let (chosen, why) = next(&waiting, &running.iter().collect::<Vec<_>>(), room, false, Instant::now());
+        let (chosen, why) = next(&waiting, &running.iter().collect::<Vec<_>>(), room, &[], false, Instant::now());
         (chosen.map(|at| waiting[at].id), why)
     }
 
@@ -759,7 +886,21 @@ mod tests {
         let grown = [running(1, ask(10.0, 5.0), (10.0, 5.0))];
         assert_eq!(pick(&[turn(2, ask(11.0, 5.0), Duration::ZERO)], &grown, &ROOM).0, Some(2));
         let (_, why) = pick(&[turn(2, ask(1.0, 8.0), Duration::ZERO)], &started, &ROOM);
-        assert_eq!(why, ["needs 8.0 GB of graphics memory and 7.0 GB is to spare"]);
+        assert_eq!(why, ["needs 8.0 GB of graphics memory and 7.0 GB is to spare. Held by: s1's the editor (turn 1): 1.0 GB now, 4.0 GB more to come"]);
+    }
+
+    /// The reason names what holds the memory, biggest first, with sizes and when it lets go.
+    #[test]
+    fn a_hold_says_what_holds_the_memory() {
+        let room = Room { memory: 6.0 * GB, ..ROOM };
+        let film = running(1, Ask { what: "the film".into(), ..ask(9.0, 0.0) }, (7.0, 0.0));
+        let model = Holder { what: "the model of this PC Qwen3.5 9B".into(), memory: 6.5 * GB, gpu: 6.0 * GB, until: Some("unloaded after 15 minutes unused".into()) };
+        let small = Holder { what: "calm-otter's programs".into(), memory: 100.0, gpu: 0.0, until: None };
+        let waiting: Vec<Turn> = vec![turn(2, ask(8.0, 0.0), Duration::ZERO)];
+        let (chosen, why) = next(&waiting.iter().collect::<Vec<_>>(), &[&film], &room, &[model, small], false, Instant::now());
+        assert_eq!(chosen, None);
+        assert_eq!(why, ["needs 8.0 GB of memory and 2.5 GB is to spare. Held by: s1's the film (turn 1): 7.0 GB now, 2.0 GB more to come; the model of this PC Qwen3.5 9B: 6.5 GB, unloaded after 15 minutes unused"]);
+        assert!(on_hold(&why[0]) && !on_hold(STARTING) && !on_hold(""));
     }
 
     #[test]
@@ -803,20 +944,25 @@ mod tests {
         let b = turns.ask(Some((2, "b".into())), ask(10.0, 4.0), &ROOM).unwrap();
 
         turns.play(true);
-        assert!(turns.look(Some(&ROOM), &nothing).0.is_empty());
-        assert_eq!(turns.get(a).unwrap().why.unwrap(), "you are playing; it starts by itself afterwards");
+        let (started, _, held, _) = turns.look(Some(&ROOM), &[], &nothing);
+        assert!(started.is_empty());
+        assert_eq!(turns.get(a).unwrap().why.unwrap(), "the person is playing a game; it starts by itself afterwards");
+        // Both are on hold, and told so once.
+        assert_eq!(held.iter().map(|held| (held.turn, held.first)).collect::<Vec<_>>(), [(a, true), (b, true)]);
+        assert!(turns.look(Some(&ROOM), &[], &nothing).2.is_empty(), "the same reason is not told again");
         turns.play(false);
-        let (started, _, changed) = turns.look(Some(&ROOM), &nothing);
-        assert_eq!((started.len(), started[0].1.turn_id, started[0].2, changed), (1, a, false, true));
+        let (started, _, held, changed) = turns.look(Some(&ROOM), &[], &nothing);
+        assert_eq!((started.len(), started[0].1.turn_id, started[0].2, started[0].3, changed), (1, a, false, true, true));
         let waits = turns.get(b).unwrap();
-        assert_eq!((waits.state.as_str(), waits.position, waits.why.as_deref()), ("waiting", Some(1), Some("needs 10.0 GB of memory and 8.5 GB is to spare")));
+        assert_eq!((waits.state.as_str(), waits.position, waits.why.as_deref()), ("waiting", Some(1), Some("needs 10.0 GB of memory and 8.5 GB is to spare. Held by: a's the editor (turn 1): 0.0 GB now, 10.0 GB more to come")));
+        assert_eq!(held.iter().map(|held| (held.turn, held.first)).collect::<Vec<_>>(), [(b, false)], "another reason: its status line changes");
         assert_eq!(turns.play(true), [(1, "the editor".to_string())], "who runs is told");
         assert!(turns.play(true).is_empty(), "once");
         turns.play(false);
 
         child.kill().unwrap();
         child.wait().unwrap();
-        let (started, _, _) = turns.look(Some(&ROOM), &nothing);
+        let (started, _, _, _) = turns.look(Some(&ROOM), &[], &nothing);
         assert_eq!((started.len(), started[0].1.turn_id, started[0].2), (1, b, true), "a claim without a process wakes its session");
         assert!(turns.get(a).is_none());
         assert_eq!(turns.release(|_, session| session == Some(2)), 1);

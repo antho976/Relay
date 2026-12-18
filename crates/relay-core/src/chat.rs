@@ -835,6 +835,14 @@ fn record(engine: &Engine, session_id: Id, name: &str, event: &Event) -> Option<
     record_all(engine, session_id, name, std::slice::from_ref(event), None).pop()
 }
 
+/// What a turn on the machine waits for, as the chat's status line reads it
+/// (`relay_chat::status`); empty once it starts. Only a chat whose agent runs has one.
+pub(crate) fn hold_note(engine: &Engine, session_id: Id, text: &str) {
+    let Some(agent) = agent(engine, session_id) else { return };
+    record(engine, session_id, &agent.name, &Event::Note { kind: relay_chat::HOLD.into(), text: text.to_string() });
+    emit_changed(engine, session_id);
+}
+
 /// [`record`] for events that came together, in one write: their numbers, none when they could
 /// not be stored. `prune` as in [`Store::append_all`].
 fn record_all(engine: &Engine, session_id: Id, name: &str, events: &[Event], prune: Option<i64>) -> Vec<i64> {

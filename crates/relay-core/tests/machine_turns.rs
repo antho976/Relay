@@ -48,6 +48,13 @@ fn a_session_asks_waits_its_turn_and_gives_it_back() {
         if event.ev == "machine.turn.granted" { granted.push(event.payload["turn_id"].clone()); }
     }
     assert_eq!(granted, [first["turn_id"].clone()]);
+    // The one that waits is told so at once, and why; once.
+    let mail = || ok(&e, Actor::agent(&b), "mailbox.list", json!({"unread_only": true}))["messages"].as_array().unwrap().clone();
+    let told = mail();
+    assert_eq!(told.len(), 1);
+    assert!(told[0]["text"].as_str().unwrap().contains(&format!("the editor (turn {}) is on hold: 1 of unreal at once; running now: {a}", second["turn_id"])), "{told:?}");
+    relay_core::turns::look(&e);
+    assert_eq!(mail().len(), 1);
 
     // Another session's turn is not theirs to end.
     let refused = refusal(&e, Actor::agent(&b), "machine.release", json!({"turn_id": first["turn_id"]}));
@@ -121,7 +128,9 @@ fn playing_tells_whoever_runs_something_and_their_hooks_say_it_once() {
     assert_eq!((&turns["playing"], &turns["turns"][1]["state"]), (&json!(true), &json!("waiting")));
 
     let mail = |who: &str| ok(&e, Actor::agent(who), "mailbox.list", json!({"unread_only": true}))["messages"].as_array().unwrap().clone();
-    assert!(mail(&b).is_empty(), "nothing to finish");
+    let held = mail(&b);
+    assert_eq!(held.len(), 1, "nothing to finish, but told at once why it waits");
+    assert!(held[0]["text"].as_str().unwrap().contains("another (turn 2) is on hold: the person is playing a game; it starts by itself afterwards"), "{held:?}");
     assert_eq!(mail(&a).len(), 1);
     assert!(mail(&a)[0]["text"].as_str().unwrap().contains("until 22:00. Please finish a render"));
     // The lifecycle hook is told of a message once; the agent's own calls every time.

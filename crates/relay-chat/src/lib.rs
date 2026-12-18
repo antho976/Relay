@@ -36,6 +36,9 @@ pub type Parent = Option<String>;
 
 /// The most of a call's answer an event keeps, in characters. The agent has the whole of it.
 pub const MAX_OUTPUT: usize = 20_000;
+/// The kind of note that says what a command of the agent's waits for on the machine (memory, a
+/// game being played), or with no words that it waits no more: read by [`status`], shown in no row.
+pub const HOLD: &str = "hold";
 /// The most of one string of a call's input an event keeps, in characters.
 pub const MAX_INPUT: usize = 4_000;
 

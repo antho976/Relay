@@ -782,6 +782,8 @@ fn said(item: &Item, root: &str, stopped: &mut Stop) -> Option<Row> {
             Row::Notice { seq, text, failed: status == "rejected" }
         }
         ItemKind::Note { text, kind } if kind == "local" => Row::Took { seq, text: text.clone() },
+        // Relay's mail said it in the chat; the status line reads it.
+        ItemKind::Note { kind, .. } if kind == crate::HOLD => return None,
         ItemKind::Note { text, kind } => {
             if kind == "stopped" {
                 *stopped = Stop { ending: true, turn: true };
@@ -851,12 +853,20 @@ pub fn status(screen: &Screen) -> Option<Status> {
     let doing = screen.doing()?;
     // The turn began with the last thing said to the agent, or after the last turn's end. Walked
     // from the end: this is asked at every frame a turn draws.
-    let (mut since, mut loading, mut commands, mut calls) = (None, None, 0, 0);
+    let (mut since, mut loading, mut commands, mut calls, mut running_now) = (None, None, 0, 0, false);
+    // What the command running waits for on the machine: a hold said after it started.
+    let (mut hold, mut held) = (None, true);
     for item in screen.items.iter().rev().filter(|item| item.parent.is_none()) {
         match &item.kind {
             ItemKind::Done { .. } | ItemKind::Ended { .. } => break,
+            ItemKind::Note { kind, text } if kind == crate::HOLD && held && hold.is_none() => hold = Some(text.trim()),
             ItemKind::Call { name, summary, state, helper, .. } => {
                 let running = matches!(state, CallState::Writing | CallState::Running);
+                if held && !(running || *state == CallState::Asking) {
+                    hold = None;
+                }
+                held = false;
+                running_now |= running || *state == CallState::Asking;
                 // A model on this PC being loaded is named, as the stretch names it: a wait the
                 // person needs to see. It names no path, so the checkout is not needed for it.
                 if loading.is_none() && running && kind(name) == What::Load {
@@ -874,8 +884,10 @@ pub fn status(screen: &Screen) -> Option<Status> {
             break;
         }
     }
+    let hold = hold.filter(|hold| !hold.is_empty() && running_now);
     let text = match (doing.asking, loading, commands) {
         (true, _, _) => "Waiting for you".to_string(),
+        _ if hold.is_some() => format!("On hold: {}", hold.unwrap_or_default()),
         (_, Some(label), _) => label,
         (_, None, 0) => "Working".to_string(),
         (_, None, 1) => "Working \u{b7} 1 command".to_string(),
@@ -1108,6 +1120,28 @@ mod tests {
         let endless = format!("{}é", "x".repeat(9000));
         let kept = super::printed(&endless).unwrap();
         assert!(kept.len() <= PRINTED_BYTES && kept.ends_with("xé") && super::printed(&kept).as_deref() == Some(kept.as_str()));
+    }
+
+    /// A command Relay holds for memory reads as on hold on the status line while it waits, and
+    /// as itself again once it goes; the hold is no row of its own.
+    #[test]
+    fn a_command_on_hold_says_so_on_the_status_line() {
+        let note = |text: &str| Event::Note { kind: crate::HOLD.into(), text: text.into() };
+        let mut events = vec![
+            Event::User { text: "Make the film".into(), from: Who::Person, about: None, pictures: Vec::new() },
+            call("b1", "Bash", json!({"command": "relay turn --memory 11 -- Tools/film.sh"})),
+        ];
+        let plain = rows(&screen(&events), "/w");
+        events.push(note("Tools/film.sh needs 11.0 GB of memory and 4.2 GB is to spare"));
+        let held = screen(&events);
+        assert_eq!(status(&held).unwrap().text, "On hold: Tools/film.sh needs 11.0 GB of memory and 4.2 GB is to spare");
+        assert!(rows(&held, "/w") == plain, "no row of its own");
+        events.push(note(""));
+        assert_eq!(status(&screen(&events)).unwrap().text, "Working \u{b7} 1 command");
+        // Said of a command that has ended, it is over.
+        events.push(note("Tools/film.sh needs 11.0 GB"));
+        events.push(output("b1", false, "done"));
+        assert!(!status(&screen(&events)).unwrap().text.starts_with("On hold"));
     }
 
     #[test]

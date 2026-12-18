@@ -1616,6 +1616,13 @@ covers it and leaves 5%. One that does not fit does not block a smaller one behi
 waited ten minutes: then room is kept for it, for fifteen. `machine.turns.changed` (the `machine.turns` result) fires on every change and
 `machine.turn.granted` (the turn) when one starts; a session asleep at its prompt is woken with it.
 
+A turn put on hold is told so at once. `why` says what it needs, what is to spare, and what holds the
+rest, biggest first with sizes: the running turns (with what they will still take), the model of
+this PC (and when it is unloaded), and the two sessions whose programs take most. Its session gets
+it as priority mail once (again only when why changes in more than its numbers), `relay turn` prints
+it on stderr as soon as the turn is held, and a chat's status line reads it from a `hold` note
+(`relay_chat::HOLD`, no row of its own) until the turn starts.
+
 A job that is ended instead of finishing is told (D174): to its session as priority mail, or typed
 at its prompt when it sleeps, with the command that starts it again (`relay turn` sends its command
 and directory in `machine.claim`'s `command` and `cwd`), and to the person as a notification.

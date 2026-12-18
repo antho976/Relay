@@ -123,11 +123,15 @@ async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, pay
             return Ok(turn["turn_id"].clone());
         }
         let why = turn["why"].as_str().unwrap_or("");
-        // A turn that can start does so in the moment after it was asked for.
-        if asked.elapsed() > Duration::from_secs(2) {
-            say(name, said, &format!("waiting, number {} in line: {why}", turn["position"]));
+        // A turn that can start does so in the moment after it was asked for; one on hold is
+        // said at once, with why.
+        let held = !why.is_empty() && why != relay_core::turns::STARTING;
+        if held {
+            say(name, said, &format!("on hold, number {} in line: {why}. It starts by itself when there is room", turn["position"]));
+        } else if asked.elapsed() > Duration::from_secs(2) {
+            say(name, said, &format!("waiting, number {} in line", turn["position"]));
         }
-        let wait = json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": if asked.elapsed() > Duration::from_secs(2) { 30_000 } else { 1_000 }, "since": turn["asked_at"]});
+        let wait = json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": if held || asked.elapsed() > Duration::from_secs(2) { 30_000 } else { 1_000 }, "since": turn["asked_at"]});
         ask("bus.wait", wait).await?;
     }
 }
