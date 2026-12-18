@@ -18,7 +18,7 @@ use relay_chat::links::Place;
 use relay_chat::wire::Heard;
 use relay_chat::{CallState, ItemKind, Row, Rows, Screen, Splice, Step, What, Work};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -180,6 +180,13 @@ pub struct Pane {
     error: Option<String>,
     /// Repaints the times once a second, only while a turn runs.
     ticker: Option<Task<()>>,
+    /// The list of models and efforts under the field is open.
+    picking: bool,
+    /// The person changed the model here: the agent that had started then, which no longer
+    /// says what the chat runs on.
+    switched_from: Option<Option<(String, String)>>,
+    /// Commands opened to read what they printed, by their step.
+    read: HashSet<i64>,
     _subs: Vec<Subscription>,
 }
 
@@ -194,8 +201,34 @@ fn took(since: &str, until: Option<&str>) -> Option<u64> {
     Some((to - from).max(0) as u64)
 }
 
-/// A model's id as a person says it: `claude-fable-5-2` is "Fable 5.2".
+/// The names of this PC's models (`thread.models`), by id: an id such as `qwen35-4b` cannot say
+/// "Qwen3.5 4B" by itself.
+static LOCAL_NAMES: std::sync::RwLock<Vec<(String, String)>> = std::sync::RwLock::new(Vec::new());
+
+pub fn know_locals(names: Vec<(String, String)>) {
+    *LOCAL_NAMES.write().unwrap_or_else(|e| e.into_inner()) = names;
+}
+
+/// A model of this PC's name, if `model` is one.
+pub fn local_name(model: &str) -> Option<String> {
+    LOCAL_NAMES.read().unwrap_or_else(|e| e.into_inner()).iter().find(|(id, _)| id == model).map(|(_, name)| name.clone())
+}
+
+/// A model's id as a person says it: `claude-fable-5-2` is "Fable 5.2", `qwen35-4b` "Qwen3.5 4B".
 pub fn model_name(model: &str) -> String {
+    if let Some(name) = local_name(model) {
+        return name;
+    }
+    let claude = model.starts_with("claude-") || ["fable", "opus", "sonnet", "haiku"].iter().any(|family| model.starts_with(family));
+    if !claude {
+        // Not known yet: its words, each begun in capitals, and a size such as "4b" as "4B".
+        return model.split(['-', '_']).filter(|word| !word.is_empty()).map(|word| {
+            let mut word = word.to_string();
+            if word.len() <= 4 && word.ends_with('b') && word[..word.len() - 1].chars().all(|c| c.is_ascii_digit() || c == '.') { word.make_ascii_uppercase() }
+            if let Some(first) = word.get_mut(0..1) { first.make_ascii_uppercase() }
+            word
+        }).collect::<Vec<_>>().join(" ");
+    }
     let name = model.strip_prefix("claude-").unwrap_or(model);
     let (family, version) = name.split_once('-').unwrap_or((name, ""));
     let version: Vec<&str> = version.split('-').filter(|part| (1..=2).contains(&part.len()) && part.chars().all(|c| c.is_ascii_digit())).collect();
@@ -204,6 +237,41 @@ pub fn model_name(model: &str) -> String {
         first.make_ascii_uppercase();
     }
     if version.is_empty() { family } else { format!("{family} {}", version.join(".")) }
+}
+
+/// The model Claude Code runs when none is asked for: the person's own setting, as its name
+/// says it ("Fable"). Read once, off the window's thread ([`read_default_model`]).
+static DEFAULT_MODEL: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+pub fn default_model() -> Option<String> {
+    DEFAULT_MODEL.get().cloned().flatten()
+}
+
+/// Reads the model in the person's Claude Code settings (`model`, in the settings file of
+/// `CLAUDE_CONFIG_DIR` or `~/.claude`), or `ANTHROPIC_MODEL`, which comes before it.
+pub fn read_default_model() {
+    if DEFAULT_MODEL.get().is_some() {
+        return;
+    }
+    let named = std::env::var("ANTHROPIC_MODEL").ok().filter(|model| !model.trim().is_empty()).or_else(|| {
+        let dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".claude")))?;
+        let settings: Value = serde_json::from_slice(&std::fs::read(dir.join("settings.json")).ok()?).ok()?;
+        settings["model"].as_str().map(str::to_string)
+    });
+    // "opus[1m]" is Opus; "default" is no model of its own.
+    let named = named.map(|model| model.split('[').next().unwrap_or_default().trim().to_string()).filter(|model| !model.is_empty() && model != "default");
+    let _ = DEFAULT_MODEL.set(named.as_deref().map(model_name));
+}
+
+/// An effort as a person reads it: `xhigh` is "Extra high".
+fn effort_name(effort: &str) -> String {
+    crate::shell::EFFORTS.iter().find(|(_, sent)| *sent == Some(effort)).map_or_else(|| {
+        let mut effort = effort.to_string();
+        if let Some(first) = effort.get_mut(0..1) {
+            first.make_ascii_uppercase();
+        }
+        effort
+    }, |(name, _)| name.to_string())
 }
 
 /// A quiet key: words on nothing, a ground under the pointer.
@@ -237,7 +305,7 @@ impl Pane {
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
             said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held: cx.new(|_| crate::attach::Held::default()), small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false,
-            early: Vec::new(), error: None, ticker: None, _subs: subs,
+            early: Vec::new(), error: None, ticker: None, picking: false, switched_from: None, read: HashSet::new(), _subs: subs,
         };
         pane.load(None, cx);
         pane
@@ -814,17 +882,7 @@ impl Pane {
             self.hint = hint;
             self.input.update(cx, |input, cx| input.set_placeholder(hint, window, cx));
         }
-        let named = match &self.local {
-            Some(name) => Some(format!("{name} \u{b7} on this PC")),
-            None => self.view.model.as_deref().map(model_name),
-        };
-        let model = [named, self.view.effort.as_deref().map(|effort| {
-            let mut effort = effort.to_string();
-            if let Some(first) = effort.get_mut(0..1) {
-                first.make_ascii_uppercase();
-            }
-            effort
-        })].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+        let model = self.chooser(cx);
         // A model of this PC reads no pictures: a paste there is the field's own.
         let pictures = self.local.is_none();
         div().w_full().rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).px(px(6.)).pt(px(6.)).pb(px(8.)).flex().flex_col()
@@ -849,10 +907,104 @@ impl Pane {
             .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.input).appearance(false)))
             .child(div().w_full().px(px(8.)).flex().items_center().gap(px(10.))
                 .child(div().flex_1())
-                .child(div().text_size(px(13.)).text_color(rgb(INK3)).child(SharedString::from(model)))
+                .child(model)
                 .child(div().id("send").size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(8.)).bg(rgb(INK)).cursor_pointer().tab_index(0).focus_visible(ring)
                     .hover(|s| s.bg(rgb(0xFFFFFF))).child(icon("arrow-up", 16, GROUND))
                     .on_click(cx.listener(|pane, _, window, cx| pane.send(window, cx)))))
+    }
+
+    /// What the chat runs on, as the key under the field says it: "Fable 5.2 · High".
+    fn named(&self) -> String {
+        if let Some(name) = &self.local {
+            return format!("{name} \u{b7} on this PC");
+        }
+        // The model its agent last started on names it best, with its version, unless the person
+        // chose another since.
+        let started = self.screen.agent.as_ref().filter(|agent| !matches!(&self.switched_from, Some(Some(before)) if before == *agent)).map(|(model, _)| model_name(model));
+        let model = match (self.view.model.as_deref().map(model_name), started) {
+            (Some(asked), Some(started)) if started.starts_with(&asked) => started,
+            (Some(asked), _) => asked,
+            (None, started) => started.or_else(default_model).unwrap_or_else(|| "Your default model".into()),
+        };
+        match self.view.effort.as_deref() {
+            Some(effort) => format!("{model} \u{b7} {}", effort_name(effort)),
+            None => model,
+        }
+    }
+
+    /// The key under the field that says what the chat runs on, and the list it raises: the
+    /// models and efforts Claude Code takes. One that started takes them from its next message.
+    fn chooser(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let named = SharedString::from(self.named());
+        if self.local.is_some() {
+            return div().text_size(px(13.)).text_color(rgb(INK3)).child(named).into_any_element();
+        }
+        let open = self.picking;
+        let key = crate::theme::drops(key("model", named).text_color(rgb(INK3)).child(icon("chevron-down", 12, INK3)), open, cx.listener(|pane, open: &bool, _, cx| {
+            pane.picking = !*open;
+            cx.notify();
+        }));
+        let list = open.then(|| {
+            let caption = |words: &'static str| div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child(words);
+            let (model, effort) = (self.view.model.clone(), self.view.effort.clone());
+            let mut card = div().occlude().min_w(px(200.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+                .on_mouse_down_out(cx.listener(|pane, _, _, cx| {
+                    pane.picking = false;
+                    cx.notify();
+                }));
+            if self.view.state != "new" {
+                card = card.child(caption("From your next message"));
+            }
+            for (at, (name, sent)) in crate::shell::MODELS.iter().enumerate() {
+                let label = match (sent, default_model()) {
+                    (None, Some(mine)) => format!("{name} ({mine})"),
+                    _ => name.to_string(),
+                };
+                let effort = effort.clone();
+                card = card.child(crate::shell::row(("model", at), model.as_deref() == *sent).child(SharedString::from(label))
+                    .on_click(cx.listener(move |pane, _, _, cx| pane.choose(sent.map(str::to_string), effort.clone(), cx))));
+            }
+            card = card.child(caption("Effort"));
+            for (at, (name, sent)) in crate::shell::EFFORTS.iter().enumerate() {
+                let model = model.clone();
+                card = card.child(crate::shell::row(("effort", at), effort.as_deref() == *sent).child(*name)
+                    .on_click(cx.listener(move |pane, _, _, cx| pane.choose(model.clone(), sent.map(str::to_string), cx))));
+            }
+            div().absolute().top(px(-6.)).right_0().child(crate::theme::rises("models", card))
+        });
+        div().relative().flex_none().child(key).children(list).into_any_element()
+    }
+
+    /// Another model or effort for the chat (`chat.model`): its agent leaves once its turn is
+    /// over, and the next message resumes the conversation on them.
+    fn choose(&mut self, model: Option<String>, effort: Option<String>, cx: &mut Context<Self>) {
+        self.picking = false;
+        if (&model, &effort) == (&self.view.model, &self.view.effort) {
+            return cx.notify();
+        }
+        let before = (self.switched_from.replace(self.screen.agent.clone()), self.view.model.clone(), self.view.effort.clone());
+        (self.view.model, self.view.effort) = (model.clone(), effort.clone());
+        cx.notify();
+        let (link, session) = (self.link.clone(), self.view.session.clone());
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("chat.model", json!({"session": session, "model": model, "effort": effort})) }).await;
+            this.update(cx, |pane, cx| {
+                match got {
+                    Ok(mut got) => {
+                        if let Ok(view) = serde_json::from_value::<ChatView>(got["chat"].take()) {
+                            pane.view = view;
+                        }
+                        pane.error = None;
+                    }
+                    // Refused: it runs on what it did.
+                    Err(refused) => {
+                        (pane.switched_from, pane.view.model, pane.view.effort) = before;
+                        pane.error = Some(refused.words());
+                    }
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
     }
 
     /// A session that runs in a terminal is read here, and written to there.

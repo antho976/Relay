@@ -433,11 +433,15 @@ impl Shell {
     fn read_settings(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else { return };
         cx.spawn(async move |this, cx| {
-            let got = cx.background_executor().spawn(async move { (link.call("settings.get", json!({"path": "v5"})), link.call("app.status", json!({})), link.call("thread.models", json!({}))) }).await;
+            let got = cx.background_executor().spawn(async move {
+                crate::chat::read_default_model();
+                (link.call("settings.get", json!({"path": "v5"})), link.call("app.status", json!({})), link.call("thread.models", json!({})))
+            }).await;
             this.update(cx, |shell, cx| {
                 if let Ok(models) = &got.2 {
                     shell.locals = models["models"].as_array().into_iter().flatten()
                         .filter_map(|model| Some((model["id"].as_str()?.to_string(), model["name"].as_str()?.to_string(), model["present"] == true))).collect();
+                    crate::chat::know_locals(shell.locals.iter().map(|(id, name, _)| (id.clone(), name.clone())).collect());
                 }
                 if let Ok(set) = &got.0 {
                     let v5 = &set["value"];
@@ -1123,8 +1127,13 @@ impl Shell {
             // A chat's and a project's own lists hang under their rows (`chat_menu`, `project_menu`).
             Menu::Chat(_) | Menu::Of(_) => {}
             Menu::Model => {
-                for (at, (name, _)) in MODELS.iter().enumerate() {
-                    card = card.child(row(("model", at), self.local.is_none() && self.model == at).child(*name).on_click(cx.listener(move |shell, _, _, cx| {
+                for (at, (name, sent)) in MODELS.iter().enumerate() {
+                    // "Your default (Fable)" when the person's settings name it.
+                    let name = match (sent, crate::chat::default_model()) {
+                        (None, Some(mine)) => format!("{name} ({mine})"),
+                        _ => name.to_string(),
+                    };
+                    card = card.child(row(("model", at), self.local.is_none() && self.model == at).child(name).on_click(cx.listener(move |shell, _, _, cx| {
                         (shell.model, shell.local) = (at, None);
                         shell.menu = None;
                         cx.notify();
@@ -1174,12 +1183,14 @@ impl Shell {
                 .children(open.then(|| div().absolute().top_full().left_0().child(shell.menu(which, cx))))
         };
         let folder = picker("folder", Some("folder"), project.unwrap_or_else(|| "No folder".into()), Menu::Project, self, cx);
-        // "Fable · High", "Opus", "High effort", or the person's own default for both.
+        // "Fable · High", "Opus", "High effort", or the person's own default for both, by the
+        // name of their model when their settings give it.
+        let mine = crate::chat::default_model();
         let chosen = match (self.local.and_then(|at| self.locals.get(at)), MODELS[self.model], EFFORTS[self.effort]) {
             (Some((_, name, _)), ..) => format!("{name} \u{b7} on this PC"),
-            (None, (_, None), (_, None)) => MODELS[0].0.to_string(),
+            (None, (_, None), (_, None)) => mine.unwrap_or_else(|| MODELS[0].0.to_string()),
             (None, (model, Some(_)), (_, None)) => model.to_string(),
-            (None, (_, None), (effort, _)) => format!("{effort} effort"),
+            (None, (_, None), (effort, _)) => mine.map_or_else(|| format!("{effort} effort"), |model| format!("{model} \u{b7} {effort}")),
             (None, (model, _), (effort, _)) => format!("{model} \u{b7} {effort}"),
         };
         let model = picker("model", None, chosen, Menu::Model, self, cx);
@@ -1248,7 +1259,7 @@ fn known_state(chat: &ChatView) -> &'static str {
 }
 
 /// A row of a list: the side's chats, a menu's choices.
-fn row(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
+pub fn row(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
     div().id(id).w_full().h(px(32.)).px(px(8.)).flex().flex_none().items_center().gap(px(10.)).rounded(px(8.)).text_size(px(13.)).text_color(rgb(0xCFCFCF)).cursor_pointer()
         .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
         .when(on, |row| row.bg(rgb(SELECTED)).text_color(rgb(INK)))

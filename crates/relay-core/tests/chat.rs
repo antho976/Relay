@@ -297,6 +297,47 @@ fn a_turn_is_stopped_and_an_agent_that_will_not_stop_is_ended() {
 }
 
 #[test]
+fn a_chat_that_started_goes_on_with_another_model_from_its_next_message() {
+    let mut f = fixture();
+    // Changed during a turn: the turn ends on the model it began with, and its agent then leaves.
+    f.write("stall here");
+    f.wait_for("the reply under way", |event| event.partial());
+    let pid = f.session()["pid"].clone();
+    let changed = ok(&f.engine, "chat.model", json!({"session": f.name, "model": "sonnet"}));
+    assert_eq!((changed["after_turn"].as_bool(), changed["chat"]["model"].as_str(), changed["chat"]["state"].as_str()), (Some(true), Some("sonnet"), Some("working")), "{changed}");
+    assert_eq!((f.state().as_str(), &f.session()["pid"]), ("working", &pid), "the turn goes on");
+    ok(&f.engine, "chat.stop", json!({"session": f.name}));
+    wait_until("the agent to leave after its turn", || f.session()["state"] == "exited");
+    assert_eq!(f.state(), "asleep");
+    // Asleep, it changes at once; nothing in the chat says the agent went.
+    let changed = ok(&f.engine, "chat.model", json!({"session": f.name, "model": "opus", "effort": "high"}));
+    assert_eq!((changed["after_turn"].as_bool(), changed["chat"]["effort"].as_str()), (Some(false), Some("high")));
+    assert!(!f.shown().items.iter().any(|item| matches!(item.kind, ItemKind::Ended { .. })), "{:?}", f.shown().items);
+    // The next message resumes the conversation on them.
+    f.write("still there?");
+    f.wait_for("an answer from the new agent", |event| matches!(event, Event::Text { text, .. } if text == "Two words."));
+    f.wait_state("idle");
+    let args = f.kept("args.log");
+    let resumed: Vec<&str> = args[1].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+    assert!(resumed.windows(2).any(|pair| pair == ["--resume", "00000000-0000-4000-8000-000000000001"]), "{resumed:?}");
+    assert!(resumed.windows(2).any(|pair| pair == ["--model", "opus"]) && resumed.windows(2).any(|pair| pair == ["--effort", "high"]), "{resumed:?}");
+    // Idle, its agent leaves at once; the same model again changes nothing.
+    let pid = f.session()["pid"].clone();
+    ok(&f.engine, "chat.model", json!({"session": f.name, "model": "opus", "effort": "high"}));
+    assert_eq!((f.state().as_str(), &f.session()["pid"]), ("idle", &pid));
+    ok(&f.engine, "chat.model", json!({"session": f.name, "model": null, "effort": "low"}));
+    wait_until("the idle agent to leave", || f.session()["state"] == "exited");
+    f.write("and now?");
+    f.wait_state("idle");
+    let third: Vec<String> = f.kept("args.log")[2].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+    assert!(!third.contains(&"--model".to_string()) && third.windows(2).any(|pair| pair == ["--effort", "low"]), "the person's own default model: {third:?}");
+    // What Claude Code has no such level of, and a model of this PC, are refused; the person's alone.
+    assert_eq!(code(call(&f.engine, "chat.model", json!({"session": f.name, "effort": "huge"}))), "session.effort");
+    assert_eq!(code(call(&f.engine, "chat.model", json!({"session": f.name, "model": "qwen35-4b"}))), "chat.model_local");
+    assert!(code(call_as(&f.engine, Actor::agent(&f.name), "chat.model", json!({"session": f.name, "model": "haiku"}))).starts_with("actor."));
+}
+
+#[test]
 fn what_was_shown_is_there_when_the_engine_comes_back() {
     let mut f = fixture();
     f.write("stall here");

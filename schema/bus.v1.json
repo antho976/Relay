@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 487,
+  "op_count": 488,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -6385,6 +6385,27 @@
       },
       "result": {
         "$ref": "#/$defs/ChatRenameOut"
+      }
+    },
+    "chat.model": {
+      "summary": "Change the model and effort a chat runs on: its agent leaves once its turn is over, and the next message resumes the conversation on them",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "user_only",
+      "doors": "all",
+      "emits": [
+        "chat.changed",
+        "session.changed"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/ChatModelIn"
+      },
+      "result": {
+        "$ref": "#/$defs/ChatModelOut"
       }
     },
     "chat.answer": {
@@ -27092,6 +27113,48 @@
       },
       "required": [
         "chat"
+      ]
+    },
+    "ChatModelIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Claude Code's name for the model (`opus`, or a full id); none is the person's own default."
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`low` to `max`; none is the person's own default."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "ChatModelOut": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatView"
+        },
+        "after_turn": {
+          "type": "boolean",
+          "description": "A turn was under way: it ends on the model it began with, and the next message runs on\nthis one."
+        }
+      },
+      "required": [
+        "chat",
+        "after_turn"
       ]
     },
     "ChatAnswerIn": {

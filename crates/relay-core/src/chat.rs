@@ -14,7 +14,8 @@
 //! - a turn: Claude's `result` (`done`). Asks nobody answered are answered no.
 //! - the agent: it left by itself (`ended` `exited`; the session reads `exited` too), Relay
 //!   closed it for a park or a close (`closed`), or Relay stopped (`restart`). An engine that
-//!   was killed says `restart` for it when it next opens the file ([`Store::settle`]).
+//!   was killed says `restart` for it when it next opens the file ([`Store::settle`]). One that
+//!   left for another model or effort (`chat.model`) says nothing: the next message resumes it.
 
 use crate::engine::Engine;
 use relay_bus::ops::chat::{About, ChatView};
@@ -49,6 +50,9 @@ const CLOSE_GRACE: Duration = Duration::from_secs(3);
 const UNANSWERED: &str = "The turn ended before it was answered";
 /// Why a chat's agent ended when the engine stopped under it.
 const RESTART: &str = "restart";
+/// Why a chat's agent left for another model or effort (`chat.model`): said nowhere, since the
+/// chat goes on with the next message.
+const SWITCH: &str = "switch";
 
 const SCHEMA: &str = "
 CREATE TABLE chat (
@@ -480,6 +484,8 @@ struct Turn {
     told: std::collections::VecDeque<(std::time::Instant, String)>,
     /// Its temporary folder is over its limit and it was told so (`chat_tmp`).
     tmp_over: bool,
+    /// Its model or effort changed during this turn: it leaves when the turn is over ([`switched`]).
+    switch: bool,
 }
 
 #[path = "chat_local.rs"]
@@ -1121,13 +1127,13 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
         // The chat's own agent writing is a turn under way, whoever started it (a background
         // task that finished starts one too); a helper's lines say nothing about the turn.
         let own = event.parent().is_none() && (event.partial() || event.finishes());
-        let changed = {
+        let (changed, leaves) = {
             let mut turn = lock(&agent.turn);
             if matches!(event, Event::Done { .. }) {
                 turn.stopping = false;
-                std::mem::replace(&mut turn.working, false)
+                (std::mem::replace(&mut turn.working, false), std::mem::take(&mut turn.switch))
             } else {
-                own && !std::mem::replace(&mut turn.working, true)
+                (own && !std::mem::replace(&mut turn.working, true), false)
             }
         };
         let asks = matches!(event, Event::Ask { .. });
@@ -1143,7 +1149,60 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
         if changed || asks {
             emit_changed(engine, agent.session_id);
         }
+        if leaves {
+            leave(engine, agent);
+            return;
+        }
     }
+}
+
+/// The chat's model or effort changed (`chat.model`): its agent leaves now, or once the turn
+/// under way is over, and the next message resumes the conversation on the new ones (a start
+/// is given the session's model and effort). Whether a turn was under way.
+pub(crate) fn switched(engine: &Engine, session_id: Id) -> bool {
+    let Some(agent) = agent(engine, session_id) else { return false };
+    let working = {
+        let mut turn = lock(&agent.turn);
+        turn.switch = turn.working;
+        turn.working
+    };
+    if !working {
+        leave(engine, &agent);
+    }
+    working
+}
+
+/// The agent leaves for another model: it is no chat's agent from now on, its session reads
+/// `exited`, as one that left by itself, so the next message resumes it, and the chat says
+/// nothing of it.
+fn leave(engine: &Engine, agent: &Arc<Agent>) {
+    {
+        let mut live = lock(&engine.chats.live);
+        if !live.get(&agent.session_id).is_some_and(|a| a.serial == agent.serial) {
+            return;
+        }
+        live.remove(&agent.session_id);
+    }
+    let _ = with_db(engine, |db| db.set_live(agent.session_id, false));
+    shut(agent, SWITCH);
+    let (sid, epoch) = (agent.session_id, agent.epoch);
+    let written = engine.system_write("chat.model", Some(agent.req_id), Some(agent.project_id), Some(sid), json!({}), |tx, now| {
+        let changed = tx.execute(
+            "UPDATE sessions SET state='exited',pid=NULL,updated_at=?1 WHERE id=?2 AND epoch=?3 AND state IN ('spawning','running','idle','blocked')",
+            params![now, sid, epoch as i64],
+        ).map_err(crate::engine::internal)?;
+        let mut events = Vec::new();
+        if changed > 0 {
+            if let Some(row) = crate::sessions::by_id(tx, sid)? {
+                events.push(("session.changed".to_string(), serde_json::to_value(&row.session).unwrap_or(Value::Null)));
+            }
+        }
+        Ok(((), events))
+    });
+    if let Err(e) = written {
+        tracing::warn!(session = %agent.name, "a chat's agent left for another model, and its session kept its state: {}", e.message);
+    }
+    emit_changed(engine, sid);
 }
 
 /// Claude's own id for the conversation, kept on the session: what the next start resumes, in a
@@ -1204,8 +1263,9 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
         ours
     };
     let closing = *lock(&agent.closing);
-    // An engine that is stopping said so for every chat at once ([`shutdown`]).
-    if closing != Some(RESTART) {
+    // An engine that is stopping said so for every chat at once ([`shutdown`]); one that left
+    // for another model says nothing.
+    if closing != Some(RESTART) && closing != Some(SWITCH) {
         unanswered(engine, agent);
         let detail = if closing.is_some() { None } else {
             stderr.lines().rev().find(|l| !l.trim().is_empty()).map(|l| relay_chat::cut(l.trim(), 300).0)

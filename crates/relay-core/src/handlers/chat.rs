@@ -289,6 +289,36 @@ pub fn register(e: &mut Engine) {
         ctx.after_commit(move |engine| chat::emit_changed(&engine, id));
         Ok(RenameOut { chat })
     });
+    // Another model or effort, for a chat that may have started: the session keeps them, and
+    // its agent leaves once nothing is under way, so the next message resumes it on them.
+    e.register::<Model>(|ctx, p| {
+        let session = chat_session(ctx.tx(), &p.session)?;
+        let (model, effort) = (p.model.as_deref(), p.effort.as_deref());
+        if chat::local::model_of(&session).is_some() || model.and_then(crate::local_models::find).is_some() {
+            return Err(BusError::invalid("chat.model_local", "A chat on a model of this PC stays on it, and one Claude answers stays with Claude")
+                .with_hint("start a new chat on the other"));
+        }
+        if !chat::is_live(ctx.engine(), session.id) && ctx.engine().pty(session.id).is_some_and(|pty| !pty.exited()) {
+            return Err(BusError::conflict("chat.in_terminal", format!("session {} runs in a terminal", session.name))
+                .with_hint("park it there first (session.park): the chat then runs on the model chosen"));
+        }
+        crate::providers::validate_options(session.provider, model, effort)?;
+        let id = session.id;
+        let same = session.model.as_deref() == model && session.effort.as_deref() == effort;
+        let session = if same { session } else {
+            ctx.tx().execute("UPDATE sessions SET model=?1,effort=?2,updated_at=?3 WHERE id=?4", params![model, effort, ctx.now, id]).map_err(crate::engine::internal)?;
+            let session = sessions::by_id(ctx.tx(), id)?.ok_or_else(|| BusError::internal("session vanished"))?.session;
+            super::session::emit_session(ctx, &session);
+            ctx.after_commit(move |engine| {
+                chat::switched(&engine, id);
+                chat::emit_changed(&engine, id);
+            });
+            session
+        };
+        let after_turn = !same && chat::working(ctx.engine(), id);
+        let kept = chat::with_db(ctx.engine(), |db| db.kept(id))?;
+        Ok(ModelOut { chat: chat::view(ctx.engine(), &session, kept.as_ref()), after_turn })
+    });
     e.register::<Answer>(|ctx, p| {
         let session = chat_session(ctx.tx(), &p.session)?;
         // A proposal of a local model's: approving it applies it, as the person.
