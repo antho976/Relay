@@ -1,7 +1,8 @@
 //! A project's settings: its name, the branch new chats start from, the commands that build and
 //! run it (`project.update`), as v4's project settings set them, and whether its agents' commands
-//! run in Claude Code's sandbox, with the folders they may write in from there. A page in the
-//! chat's place, opened from the project's key in the side list.
+//! run in Claude Code's sandbox, with the folders they may write in from there, and what its
+//! agents ask before (`asks`, or Settings' choice). A page in the chat's place, opened from the
+//! project's key in the side list.
 use std::sync::Arc;
 
 use gpui::{Context, Div, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px, rgb};
@@ -23,10 +24,13 @@ const FIELDS: [(&str, &str, &str, bool); 5] = [
     ("base_branch", "Base branch", "New chats start from it. Those made before stay where they are.", true),
     ("build_cmd", "Build command", "Runs when an integration builds the merged work. Empty: no build step.", true),
     ("run_cmd", "Run command", "Installs the build on a device. Empty: an Android project uses its Gradle wrapper, any other has none.", true),
-    ("sandbox_dirs", "Folders it may write", "Besides the checkout, as ~/.cache/my-tool or /data/build, separated by commas. Cargo's, npm's and Gradle's caches already are.", true),
+    ("sandbox_dirs", "Folders it may write", "Besides the checkout, as ~/.cache/my-tool or /data/build, separated by commas. Build tools' and game engines' folders already are.", true),
 ];
 /// Where the folders' field is in [`FIELDS`].
 const DIRS: usize = 4;
+/// What its agents may ask before, short enough for a row: as `project.update {asks}` takes it.
+/// The notes are Settings' (`settings::ASKS`), in the same order.
+const ASKS: [(&str, &str); 2] = [("Only risky changes", "risky"), ("Most commands", "most")];
 
 pub struct ProjectPage {
     link: Arc<Link>,
@@ -132,13 +136,26 @@ impl ProjectPage {
 
     /// Switches the sandbox at once, as Settings' switches are, and keeps what is typed.
     fn sandbox(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let said = if on { "Agents started from now on run their commands in the sandbox." } else { "Agents started from now on run their commands outside the sandbox." };
+        self.change(json!({"sandbox": on}), said, window, cx);
+    }
+
+    /// Chooses what its agents ask before at once: `null` follows Settings.
+    fn asks(&mut self, asks: Value, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(json!({"asks": asks}), "Its agents ask this way from their next command.", window, cx);
+    }
+
+    /// Stores one change at once, keeps what is typed, and says `said` when it is stored.
+    fn change(&mut self, change: Value, said: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving {
             return;
         }
         (self.saving, self.said) = (true, None);
         let (link, id) = (self.link.clone(), self.id);
+        let mut payload = change;
+        payload["project_id"] = json!(id);
         cx.spawn_in(window, async move |this, cx| {
-            let done = cx.background_executor().spawn(async move { link.call("project.update", json!({"project_id": id, "sandbox": on})) }).await;
+            let done = cx.background_executor().spawn(async move { link.call("project.update", payload) }).await;
             this.update_in(cx, |page, window, cx| {
                 page.saving = false;
                 match done {
@@ -150,7 +167,6 @@ impl ProjectPage {
                     Err(refused) => page.said = Some((refused.words(), true)),
                 }
                 if page.said.is_none() {
-                    let said = if on { "Agents started from now on run their commands in the sandbox." } else { "Agents started from now on run their commands outside the sandbox." };
                     page.said = Some((said.into(), false));
                 }
                 cx.notify();
@@ -233,6 +249,24 @@ impl Render for ProjectPage {
                 let (_, title, note, _) = FIELDS[DIRS];
                 rows = rows.child(row(title, note, field(DIRS)));
             }
+        }
+        // An engine from before it says nothing of what agents ask before.
+        if let Some(asks) = self.stored.get("asks").cloned() {
+            let at = ASKS.iter().position(|(_, sent)| asks.as_str() == Some(*sent));
+            let note = match at {
+                Some(at) => crate::settings::ASKS[at].2,
+                None => "As Settings, New chats, says for every project.",
+            };
+            let mut choices = div().flex_none().p(px(3.)).rounded(px(10.)).bg(rgb(CARD)).flex().items_center().gap(px(2.));
+            for (one, (name, sent)) in [("As in Settings", None)].into_iter().chain(ASKS.map(|(name, sent)| (name, Some(sent)))).enumerate() {
+                let on = sent == asks.as_str();
+                choices = choices.child(div().id(("asks", one)).h(px(28.)).px(px(10.)).flex().items_center().rounded(px(7.)).text_size(px(12.5)).cursor_pointer()
+                    .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+                    .text_color(rgb(if on { INK } else { INK2 })).when(on, |seg| seg.bg(rgb(SELECTED)).font_weight(FontWeight::MEDIUM)).when(!on, |seg| seg.hover(|s| s.text_color(rgb(INK))))
+                    .child(name)
+                    .on_click(cx.listener(move |page, _, window, cx| page.asks(json!(sent), window, cx))));
+            }
+            rows = rows.child(row("Before agents act", note, choices));
         }
         let ready = self.dirty && !self.saving;
         let foot = div().w_full().max_w(px(680.)).pt(px(16.)).flex().items_center().gap(px(8.))
