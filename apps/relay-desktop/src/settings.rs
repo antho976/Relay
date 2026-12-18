@@ -15,7 +15,7 @@ use crate::chat::key;
 use crate::icons::icon;
 use crate::link::{Link, Refused};
 use crate::rules::{switch_bar, switch_tab};
-use crate::shell::{EFFORTS, MODELS};
+use crate::shell::EFFORTS;
 use crate::theme::*;
 
 /// The sizes text is read at, as stored.
@@ -234,16 +234,27 @@ impl Settings {
     }
 
     fn new_chats(&self, cx: &mut Context<Self>) -> Div {
-        let (model, effort) = (picked(MODELS, &self.v5["new"]["model"]), picked(EFFORTS, &self.v5["new"]["effort"]));
-        let chosen = match (MODELS[model], EFFORTS[effort]) {
-            ((name, None), (_, None)) => name.to_string(),
-            ((name, Some(_)), (_, None)) => name.to_string(),
-            ((_, None), (effort, _)) => format!("{effort} effort"),
-            ((name, _), (effort, _)) => format!("{name} \u{b7} {effort}"),
+        // A stored model Claude Code no longer offers is the person's default.
+        let (model, effort) = (crate::chat::chosen(self.v5["new"]["model"].as_str()), picked(EFFORTS, &self.v5["new"]["effort"]));
+        let mine = crate::chat::default_model();
+        let named = |name: String, sent: &Option<String>| match (sent, &mine) {
+            (None, Some(mine)) => format!("{name} ({mine})"),
+            _ => name,
         };
-        let mut models: Vec<AnyElement> = MODELS.iter().enumerate().map(|(at, (name, sent))| self.choice(("model", at), *name, at == model, "v5.new.model", json!(sent), cx)).collect();
+        let choices = crate::chat::choices();
+        let name = choices.iter().find(|(_, sent)| *sent == model).map_or_else(|| choices[0].0.clone(), |(name, sent)| named(name.clone(), sent));
+        let chosen = match EFFORTS[effort] {
+            (_, None) => name,
+            (effort, _) if model.is_none() && mine.is_none() => format!("{effort} effort"),
+            (effort, _) => format!("{} \u{b7} {effort}", model.as_deref().map_or_else(|| mine.clone().unwrap_or_default(), crate::chat::model_name)),
+        };
+        let takes = crate::chat::efforts_for(model.as_deref());
+        let mut models: Vec<AnyElement> = choices.into_iter().enumerate().map(|(at, (name, sent))| {
+            let on = sent == model;
+            self.choice(("model", at), named(name, &sent), on, "v5.new.model", json!(sent), cx)
+        }).collect();
         models.push(div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child("Effort").into_any_element());
-        models.extend(EFFORTS.iter().enumerate().map(|(at, (name, sent))| self.choice(("effort", at), *name, at == effort, "v5.new.effort", json!(sent), cx)));
+        models.extend(EFFORTS.iter().enumerate().filter(|(_, one)| takes.contains(one)).map(|(at, (name, sent))| self.choice(("effort", at), *name, at == effort, "v5.new.effort", json!(sent), cx)));
 
         let place = place_of(&self.v5);
         let places = PLACES.iter().enumerate().map(|(at, (name, sent))| self.choice(("place", at), *name, *sent == place, "v5.new.worktree", json!(sent), cx)).collect();
@@ -401,10 +412,10 @@ mod tests {
     fn what_is_not_stored_reads_as_its_default() {
         let none = Value::Null;
         assert_eq!((accent_of(&none), text_of(&none), place_of(&none)), (ACCENTS[0], 1, "new"));
-        assert_eq!(picked(MODELS, &none["new"]["model"]), 0);
+        assert_eq!(picked(EFFORTS, &none["new"]["effort"]), 0);
         let set = json!({"look": {"accent": "#6CB6FF", "text": "large"}, "new": {"model": "opus", "effort": "high", "worktree": "primary"}});
         assert_eq!((accent_of(&set), text_of(&set), place_of(&set)), (0x6CB6FF, 2, "primary"));
-        assert_eq!((MODELS[picked(MODELS, &set["new"]["model"])].0, EFFORTS[picked(EFFORTS, &set["new"]["effort"])].0), ("Opus", "High"));
+        assert_eq!(EFFORTS[picked(EFFORTS, &set["new"]["effort"])].0, "High");
         // A colour that is not one of the six, typed into the store by hand, is not drawn.
         assert_eq!(accent_of(&json!({"look": {"accent": "#FF00FF"}})), ACCENTS[0]);
     }

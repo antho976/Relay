@@ -25,7 +25,7 @@ const BAR: f32 = 40.;
 /// What the engine is asked to tell this window about.
 const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged",
     "rule.changed", "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed", "notes.changed", "notes.deleted",
-    "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed", "design.changed", "design.deleted"];
+    "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed", "design.changed", "design.deleted", "provider.changed"];
 /// The least a chat and the panel beside it are each drawn in.
 const NARROWEST: f32 = 380.;
 
@@ -50,7 +50,8 @@ fn say(said: crate::tell::Said, cx: &mut Context<Shell>) {
 }
 
 /// The models a new chat can ask for; `None` is whatever the person's own Claude settings say.
-/// Claude Code's own names for its newest models and its effort levels (`claude --help`).
+/// Claude Code's own names for its newest models and its effort levels (`claude --help`): the
+/// models until it has listed its own (`chat::choices`), the efforts always.
 pub const MODELS: &[(&str, Option<&str>)] = &[("Your default", None), ("Fable", Some("fable")), ("Opus", Some("opus")), ("Sonnet", Some("sonnet")), ("Haiku", Some("haiku"))];
 pub const EFFORTS: &[(&str, Option<&str>)] = &[("Your default", None), ("Low", Some("low")), ("Medium", Some("medium")), ("High", Some("high")), ("Extra high", Some("xhigh")), ("Max", Some("max"))];
 
@@ -176,7 +177,9 @@ pub struct Shell {
     /// Pictures pasted or dropped on the new chat's field, to go with its first words.
     held: Entity<crate::attach::Held>,
     project: Option<i64>,
-    model: usize,
+    /// What a new chat asks for (`fable`), as stored or picked; `None`, or one Claude Code no
+    /// longer offers, is the person's default (`chat::chosen`).
+    model: Option<String>,
     /// The models on this PC (`thread.models`): id, name, and whether its file is here.
     locals: Vec<(String, String, bool)>,
     /// The one of them a new chat was given, in place of `model`.
@@ -220,7 +223,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, project_page: None, place: "new", rules: None, field, unlisted: Vec::new(), held: cx.new(|_| crate::attach::Held::default()), project: None, model: 0, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, project_page: None, place: "new", rules: None, field, unlisted: Vec::new(), held: cx.new(|_| crate::attach::Held::default()), project: None, model: None, locals: Vec::new(), local: None, effort: 0, menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -358,6 +361,7 @@ impl Shell {
                         pane.update(cx, |pane, cx| pane.told(&ev, cx));
                     }
                 }
+                "provider.changed" => self.read_offered(cx),
                 // A model of this PC loaded or gave the card back: Settings says which.
                 "thread.local" => {
                     if let Some(settings) = &self.settings {
@@ -438,6 +442,9 @@ impl Shell {
                 (link.call("settings.get", json!({"path": "v5"})), link.call("app.status", json!({})), link.call("thread.models", json!({})))
             }).await;
             this.update(cx, |shell, cx| {
+                if let Ok(status) = &got.1 {
+                    shell.offered(crate::chat::offered_in(status), cx);
+                }
                 if let Ok(models) = &got.2 {
                     shell.locals = models["models"].as_array().into_iter().flatten()
                         .filter_map(|model| Some((model["id"].as_str()?.to_string(), model["name"].as_str()?.to_string(), model["present"] == true))).collect();
@@ -448,7 +455,7 @@ impl Shell {
                     let on = |key: &str| v5["tell"][key].as_bool().unwrap_or(true);
                     (shell.tell.needs, shell.tell.done, shell.tell.while_playing) = (on("needs"), on("done"), !on("hold"));
                     // What a new chat starts with, until the person picks otherwise for one.
-                    (shell.model, shell.effort) = (crate::settings::picked(MODELS, &v5["new"]["model"]), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
+                    (shell.model, shell.effort) = (v5["new"]["model"].as_str().map(str::to_string), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
                     shell.place = crate::settings::place_of(v5);
                     if crate::theme::look(crate::settings::accent_of(v5), crate::settings::text_of(v5), cx) {
                         cx.refresh_windows();
@@ -458,6 +465,32 @@ impl Shell {
                     say(said, cx);
                 }
             }).ok();
+        }).detach();
+    }
+
+    /// Claude Code's models, as the engine last read them: what names a model and what is picked
+    /// from is drawn again when they changed. An engine that has none yet keeps those known.
+    fn offered(&mut self, list: Vec<crate::chat::Offered>, cx: &mut Context<Self>) {
+        if list.is_empty() || !crate::chat::know_offered(list) {
+            return;
+        }
+        if let Some(pane) = &self.pane {
+            pane.update(cx, |_, cx| cx.notify());
+        }
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |_, cx| cx.notify());
+        }
+        cx.notify();
+    }
+
+    /// Claude Code listed other models (`provider.changed`): a model it added is offered at once.
+    fn read_offered(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else { return };
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("provider.list", json!({})) }).await;
+            if let Ok(providers) = got {
+                this.update(cx, |shell, cx| shell.offered(crate::chat::offered_in(&providers), cx)).ok();
+            }
         }).detach();
     }
 
@@ -723,7 +756,7 @@ impl Shell {
         let local = self.local.and_then(|at| self.locals.get(at)).map(|(id, ..)| id.clone());
         let (model, effort, place) = match local {
             Some(id) => (Some(id), None, self.place),
-            None => (MODELS[self.model].1.map(str::to_string), EFFORTS[self.effort].1, self.place),
+            None => (crate::chat::chosen(self.model.as_deref()), EFFORTS[self.effort].1, self.place),
         };
         cx.spawn_in(window, async move |this, cx| {
             let words = text.clone();
@@ -1127,14 +1160,15 @@ impl Shell {
             // A chat's and a project's own lists hang under their rows (`chat_menu`, `project_menu`).
             Menu::Chat(_) | Menu::Of(_) => {}
             Menu::Model => {
-                for (at, (name, sent)) in MODELS.iter().enumerate() {
-                    // "Your default (Fable)" when the person's settings name it.
-                    let name = match (sent, crate::chat::default_model()) {
+                let picked = crate::chat::chosen(self.model.as_deref());
+                for (at, (name, sent)) in crate::chat::choices().into_iter().enumerate() {
+                    // "Your default (Fable 5.2)" when the person's settings name it.
+                    let name = match (&sent, crate::chat::default_model()) {
                         (None, Some(mine)) => format!("{name} ({mine})"),
-                        _ => name.to_string(),
+                        _ => name,
                     };
-                    card = card.child(row(("model", at), self.local.is_none() && self.model == at).child(name).on_click(cx.listener(move |shell, _, _, cx| {
-                        (shell.model, shell.local) = (at, None);
+                    card = card.child(row(("model", at), self.local.is_none() && picked == sent).child(name).on_click(cx.listener(move |shell, _, _, cx| {
+                        (shell.model, shell.local) = (sent.clone(), None);
                         shell.menu = None;
                         cx.notify();
                     })));
@@ -1155,7 +1189,9 @@ impl Shell {
                     return crate::theme::dropped("models", card).into_any_element();
                 }
                 card = card.child(caption("Effort"));
-                for (at, (name, _)) in EFFORTS.iter().enumerate() {
+                // Those the model takes, as Claude Code lists them.
+                let takes = crate::chat::efforts_for(picked.as_deref());
+                for (at, (name, _)) in EFFORTS.iter().enumerate().filter(|(_, one)| takes.contains(one)) {
                     card = card.child(row(("effort", at), self.effort == at).child(*name).on_click(cx.listener(move |shell, _, _, cx| {
                         shell.effort = at;
                         shell.menu = None;
@@ -1183,15 +1219,16 @@ impl Shell {
                 .children(open.then(|| div().absolute().top_full().left_0().child(shell.menu(which, cx))))
         };
         let folder = picker("folder", Some("folder"), project.unwrap_or_else(|| "No folder".into()), Menu::Project, self, cx);
-        // "Fable · High", "Opus", "High effort", or the person's own default for both, by the
-        // name of their model when their settings give it.
+        // "Fable 5.2 · High", "Opus 5.5", "High effort", or the person's own default for both,
+        // by the name of their model when their settings give it.
         let mine = crate::chat::default_model();
-        let chosen = match (self.local.and_then(|at| self.locals.get(at)), MODELS[self.model], EFFORTS[self.effort]) {
+        let named = crate::chat::chosen(self.model.as_deref()).map(|model| crate::chat::model_name(&model));
+        let chosen = match (self.local.and_then(|at| self.locals.get(at)), named, EFFORTS[self.effort]) {
             (Some((_, name, _)), ..) => format!("{name} \u{b7} on this PC"),
-            (None, (_, None), (_, None)) => mine.unwrap_or_else(|| MODELS[0].0.to_string()),
-            (None, (model, Some(_)), (_, None)) => model.to_string(),
-            (None, (_, None), (effort, _)) => mine.map_or_else(|| format!("{effort} effort"), |model| format!("{model} \u{b7} {effort}")),
-            (None, (model, _), (effort, _)) => format!("{model} \u{b7} {effort}"),
+            (None, None, (_, None)) => mine.unwrap_or_else(|| MODELS[0].0.to_string()),
+            (None, Some(model), (_, None)) => model,
+            (None, None, (effort, _)) => mine.map_or_else(|| format!("{effort} effort"), |model| format!("{model} \u{b7} {effort}")),
+            (None, Some(model), (effort, _)) => format!("{model} \u{b7} {effort}"),
         };
         let model = picker("model", None, chosen, Menu::Model, self, cx);
         let column = div().w_full().flex().flex_none().flex_col().items_center().gap(px(28.))

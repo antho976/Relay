@@ -214,9 +214,86 @@ pub fn local_name(model: &str) -> Option<String> {
     LOCAL_NAMES.read().unwrap_or_else(|e| e.into_inner()).iter().find(|(id, _)| id == model).map(|(_, name)| name.clone())
 }
 
-/// A model's id as a person says it: `claude-fable-5-2` is "Fable 5.2", `qwen35-4b` "Qwen3.5 4B".
+/// One of Claude Code's models, as it lists them (`provider.list`'s `models`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offered {
+    /// What a chat is started with: `fable`, `default`, a full id.
+    pub value: String,
+    /// "Fable 5.2".
+    pub name: String,
+    /// The full id the value stands for: `claude-fable-5-2`.
+    pub model: Option<String>,
+    pub efforts: Vec<String>,
+    /// Under Claude Code's "more models", not among its main choices.
+    pub more: bool,
+}
+
+/// Claude Code's models: empty until the engine has read them, and while it is not installed.
+static CLAUDE_MODELS: std::sync::RwLock<Vec<Offered>> = std::sync::RwLock::new(Vec::new());
+
+/// Claude Code's models in a `provider.list` answer.
+pub fn offered_in(providers: &Value) -> Vec<Offered> {
+    let claude = providers["providers"].as_array().into_iter().flatten().find(|provider| provider["provider"] == "claude");
+    claude.and_then(|claude| claude["models"].as_array()).into_iter().flatten().filter_map(|model| Some(Offered {
+        value: model["value"].as_str()?.to_string(),
+        name: model["name"].as_str()?.to_string(),
+        model: model["model"].as_str().map(str::to_string),
+        efforts: model["efforts"].as_array().into_iter().flatten().filter_map(|effort| effort.as_str().map(str::to_string)).collect(),
+        more: model["more"] == true,
+    })).collect()
+}
+
+/// Takes Claude Code's models in; whether they differ from those known.
+pub fn know_offered(list: Vec<Offered>) -> bool {
+    let mut known = CLAUDE_MODELS.write().unwrap_or_else(|e| e.into_inner());
+    let changed = *known != list;
+    *known = list;
+    changed
+}
+
+fn offered() -> std::sync::RwLockReadGuard<'static, Vec<Offered>> {
+    CLAUDE_MODELS.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Claude Code's name for a model, by what is sent (`fable`) or its full id (`claude-fable-5-2`).
+fn offered_name(model: &str) -> Option<String> {
+    let model = model.split('[').next().unwrap_or(model);
+    let known = offered();
+    let named = known.iter().filter(|one| one.value != "default");
+    named.clone().find(|one| one.value == model).or_else(|| named.clone().find(|one| one.model.as_deref() == Some(model))).map(|one| one.name.clone())
+}
+
+/// The models a chat can ask for, as a person reads them, and what is sent for each; `None` is
+/// the person's own default. Claude Code's main choices once they are known ("Fable 5.2"), else
+/// the families it has always had (`shell::MODELS`).
+pub fn choices() -> Vec<(String, Option<String>)> {
+    let known = offered();
+    let main: Vec<(String, Option<String>)> = known.iter().filter(|one| !one.more && one.value != "default").map(|one| (one.name.clone(), Some(one.value.clone()))).collect();
+    let rest = if main.is_empty() { crate::shell::MODELS[1..].iter().map(|(name, sent)| (name.to_string(), sent.map(str::to_string))).collect() } else { main };
+    std::iter::once((crate::shell::MODELS[0].0.to_string(), None)).chain(rest).collect()
+}
+
+/// A stored or chosen model, if it is still one of the [`choices`]: else the person's default.
+pub fn chosen(model: Option<&str>) -> Option<String> {
+    model.filter(|model| choices().iter().any(|(_, sent)| sent.as_deref() == Some(model))).map(str::to_string)
+}
+
+/// The efforts a model takes, as `shell::EFFORTS` names them, the person's default first: all of
+/// them while Claude Code has not said otherwise.
+pub fn efforts_for(model: Option<&str>) -> Vec<(&'static str, Option<&'static str>)> {
+    let known = offered();
+    let model = model.map(str::to_string).or_else(|| DEFAULT_MODEL.get().cloned().flatten()).unwrap_or_else(|| "default".into());
+    let takes = known.iter().find(|one| one.value == model).map(|one| one.efforts.clone()).filter(|efforts| !efforts.is_empty());
+    crate::shell::EFFORTS.iter().copied().filter(|(_, sent)| sent.is_none_or(|sent| takes.as_ref().is_none_or(|takes| takes.iter().any(|one| one == sent)))).collect()
+}
+
+/// A model's id as a person says it: `claude-fable-5-2` is "Fable 5.2", `qwen35-4b` "Qwen3.5 4B",
+/// and `fable` what Claude Code calls it today ("Fable 5.2"), "Fable" until it has said.
 pub fn model_name(model: &str) -> String {
     if let Some(name) = local_name(model) {
+        return name;
+    }
+    if let Some(name) = offered_name(model) {
         return name;
     }
     let claude = model.starts_with("claude-") || ["fable", "opus", "sonnet", "haiku"].iter().any(|family| model.starts_with(family));
@@ -239,12 +316,20 @@ pub fn model_name(model: &str) -> String {
     if version.is_empty() { family } else { format!("{family} {}", version.join(".")) }
 }
 
-/// The model Claude Code runs when none is asked for: the person's own setting, as its name
-/// says it ("Fable"). Read once, off the window's thread ([`read_default_model`]).
+/// The model Claude Code runs when none is asked for: the person's own setting, as they wrote it
+/// (`fable`). Read once, off the window's thread ([`read_default_model`]).
 static DEFAULT_MODEL: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
+/// That model as its name says it, with its version once Claude Code has listed its models
+/// ("Fable 5.2"); with no setting of the person's, the one Claude Code recommends ("Opus 5.5").
 pub fn default_model() -> Option<String> {
-    DEFAULT_MODEL.get().cloned().flatten()
+    match DEFAULT_MODEL.get().cloned().flatten() {
+        Some(mine) => Some(model_name(&mine)),
+        None => {
+            let recommended = offered().iter().find(|one| one.value == "default").and_then(|one| one.model.clone());
+            recommended.map(|model| model_name(&model))
+        }
+    }
 }
 
 /// Reads the model in the person's Claude Code settings (`model`, in the settings file of
@@ -260,7 +345,7 @@ pub fn read_default_model() {
     });
     // "opus[1m]" is Opus; "default" is no model of its own.
     let named = named.map(|model| model.split('[').next().unwrap_or_default().trim().to_string()).filter(|model| !model.is_empty() && model != "default");
-    let _ = DEFAULT_MODEL.set(named.as_deref().map(model_name));
+    let _ = DEFAULT_MODEL.set(named);
 }
 
 /// An effort as a person reads it: `xhigh` is "Extra high".
@@ -920,11 +1005,11 @@ impl Pane {
         if let Some(name) = &self.local {
             return format!("{name} \u{b7} on this PC");
         }
-        // The model its agent last started on names it best, with its version, unless the person
-        // chose another since.
+        // The model its agent last started on names it best, unless the person chose another
+        // since; before it starts, Claude Code's own name for what was asked ("Fable 5.2").
         let started = self.screen.agent.as_ref().filter(|agent| !matches!(&self.switched_from, Some(Some(before)) if before == *agent)).map(|(model, _)| model_name(model));
         let model = match (self.view.model.as_deref().map(model_name), started) {
-            (Some(asked), Some(started)) if started.starts_with(&asked) => started,
+            (Some(asked), Some(started)) if started.split(' ').next() == asked.split(' ').next() => started,
             (Some(asked), _) => asked,
             (None, started) => started.or_else(default_model).unwrap_or_else(|| "Your default model".into()),
         };
@@ -957,19 +1042,19 @@ impl Pane {
             if self.view.state != "new" {
                 card = card.child(caption("From your next message"));
             }
-            for (at, (name, sent)) in crate::shell::MODELS.iter().enumerate() {
-                let label = match (sent, default_model()) {
+            for (at, (name, sent)) in choices().into_iter().enumerate() {
+                let label = match (&sent, default_model()) {
                     (None, Some(mine)) => format!("{name} ({mine})"),
-                    _ => name.to_string(),
+                    _ => name,
                 };
                 let effort = effort.clone();
-                card = card.child(crate::shell::row(("model", at), model.as_deref() == *sent).child(SharedString::from(label))
-                    .on_click(cx.listener(move |pane, _, _, cx| pane.choose(sent.map(str::to_string), effort.clone(), cx))));
+                card = card.child(crate::shell::row(("model", at), model == sent).child(SharedString::from(label))
+                    .on_click(cx.listener(move |pane, _, _, cx| pane.choose(sent.clone(), effort.clone(), cx))));
             }
             card = card.child(caption("Effort"));
-            for (at, (name, sent)) in crate::shell::EFFORTS.iter().enumerate() {
+            for (at, (name, sent)) in efforts_for(model.as_deref()).into_iter().enumerate() {
                 let model = model.clone();
-                card = card.child(crate::shell::row(("effort", at), effort.as_deref() == *sent).child(*name)
+                card = card.child(crate::shell::row(("effort", at), effort.as_deref() == sent).child(name)
                     .on_click(cx.listener(move |pane, _, _, cx| pane.choose(model.clone(), sent.map(str::to_string), cx))));
             }
             div().absolute().top(px(-6.)).right_0().child(crate::theme::rises("models", card))
@@ -1122,5 +1207,40 @@ impl Render for Pane {
             .child(div().flex_1().min_h_0().relative().child(list).child(self.edge.clone()))
             .child(div().w_full().flex().justify_center().px(px(24.)).pb(px(16.)).pt(px(4.)).child(foot))
             .on_mouse_down(MouseButton::Left, |_, _, _| {})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The only test that sets Claude Code's list, which is the window's for all its views.
+    #[test]
+    fn a_model_is_named_and_offered_as_claude_code_lists_it() {
+        // Before the engine has read them: the families, as before.
+        assert_eq!((model_name("fable"), model_name("claude-fable-5-2")), ("Fable".to_string(), "Fable 5.2".to_string()));
+        assert_eq!(choices().iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["Your default", "Fable", "Opus", "Sonnet", "Haiku"]);
+        assert_eq!(default_model(), None);
+        let listed = json!({"providers": [{"provider": "codex", "models": [{"value": "gpt", "name": "GPT"}]}, {"provider": "claude", "models": [
+            {"value": "default", "name": "Default (recommended)", "model": "claude-opus-5-5", "efforts": ["low", "high"]},
+            {"value": "opus", "name": "Opus 5.5", "model": "claude-opus-5-5", "efforts": ["low", "high"]},
+            {"value": "fable", "name": "Fable 5.2", "model": "claude-fable-5-2", "efforts": ["low", "medium", "high", "xhigh", "max"]},
+            {"value": "claude-fable-5-1", "name": "Fable 5.1", "model": "claude-fable-5-1", "more": true},
+            {"value": "mythos", "name": "Mythos 1", "model": "claude-mythos-1"}]}]});
+        assert!(know_offered(offered_in(&listed)));
+        assert!(!know_offered(offered_in(&listed)));
+        // An alias says its version before the agent starts; a full id, or one under "more", too.
+        assert_eq!([model_name("fable"), model_name("claude-opus-5-5"), model_name("claude-fable-5-1"), model_name("opus[1m]")], ["Fable 5.2", "Opus 5.5", "Fable 5.1", "Opus 5.5"]);
+        // The person's default with no setting of theirs is the one Claude Code recommends.
+        assert_eq!(default_model().as_deref(), Some("Opus 5.5"));
+        // Its main choices, a model it added among them; a stored one it no longer has is the default.
+        assert_eq!(choices(), [("Your default", None), ("Opus 5.5", Some("opus")), ("Fable 5.2", Some("fable")), ("Mythos 1", Some("mythos"))]
+            .map(|(name, sent)| (name.to_string(), sent.map(str::to_string))));
+        assert_eq!((chosen(Some("mythos")).as_deref(), chosen(Some("haiku")), chosen(None)), (Some("mythos"), None, None));
+        // The efforts a model takes; all of them for one that says none.
+        let names = |model: Option<&str>| efforts_for(model).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+        assert_eq!(names(Some("opus")), ["Your default", "Low", "High"]);
+        assert_eq!(names(None), ["Your default", "Low", "High"]);
+        assert_eq!(names(Some("mythos")).len(), crate::shell::EFFORTS.len());
     }
 }
