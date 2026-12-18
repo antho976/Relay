@@ -75,42 +75,52 @@ pub fn drawn() -> u64 {
     DRAWN.load(Relaxed)
 }
 
-/// A picture off the engine's file or the agent's, in the painter's order (blue first), cut to its
-/// top when it is taller than `plate` (width over height) lets it be read.
-fn painted(path: &Path, plate: Option<f32>, side: u32) -> Option<Arc<RenderImage>> {
+/// A picture off the engine's file or the agent's, in the painter's order (blue first): cut to its
+/// top when `cut` and it is taller than the box `fit` (pixels across, down) lets it be read, then
+/// made small enough to fit that box, never larger.
+fn painted(path: &Path, cut: bool, fit: (u32, u32)) -> Option<Arc<RenderImage>> {
     let mut pixels = image::load_from_memory(&std::fs::read(path).ok()?).ok()?;
-    if pixels.width().max(pixels.height()) > side {
-        pixels = pixels.thumbnail(side, side);
+    let (w, h) = (pixels.width(), pixels.height());
+    if cut && w < h {
+        let tall = ((w as f32 * fit.1 as f32 / fit.0.max(1) as f32) as u32).clamp(1, h);
+        pixels = pixels.crop_imm(0, 0, w, tall);
+    }
+    if pixels.width() > fit.0 || pixels.height() > fit.1 {
+        pixels = pixels.thumbnail(fit.0, fit.1);
     }
     let mut pixels = pixels.into_rgba8();
-    let (w, h) = pixels.dimensions();
-    if let Some(plate) = plate.filter(|_| w < h) {
-        pixels = image::imageops::crop_imm(&pixels, 0, 0, w, ((w as f32 / plate) as u32).clamp(1, h)).to_image();
-    }
     pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
 }
 
-/// A design as the engine draws it, at most `side` pixels either way: one layer of it, or its first
-/// artboard. Read at once: the engine keeps a picture's file for a while only. A screen taller than
-/// it is wide (a phone's) is cut to its top at the plate's shape, where it can be read; a wider one
-/// is whole, and so is a 3D model, which half shown is no picture of it. `Err` says why there is none.
-pub fn still(link: &Link, design: i64, layer: Option<&str>, plate: f32, side: u32) -> Result<Arc<RenderImage>, String> {
+/// A design as the engine draws it for a box of `fit` pixels (across, down), at the size it is
+/// shown: one layer of it, or its first artboard. Measured first, then drawn at the scale that
+/// fills the box, as the engine allows (twice its own size at most), so a picture is never made
+/// larger after. Read at once: the engine keeps a picture's file for a while only. A screen taller
+/// than it is wide (a phone's) is cut to its top at the box's shape, where it can be read; a wider
+/// one is whole, and so is a 3D model, which half shown is no picture of it. `Err` says why there
+/// is none.
+pub fn still(link: &Link, design: i64, layer: Option<&str>, fit: (u32, u32)) -> Result<Arc<RenderImage>, String> {
     let first = match layer {
         Some(layer) => Some(layer.to_string()),
         None => link.call("design.find", json!({"design_id": design, "kind": ["frame"]})).map_err(|refused| refused.words())?["ids"][0].as_str().map(str::to_string),
     };
-    let mut ask = json!({"design_id": design, "scale": 2, "max_side": side.clamp(64, 2560), "boxes_limit": 0});
+    let mut ask = json!({"design_id": design, "png": false, "boxes_limit": 0});
     if let Some(first) = &first {
         ask["nodes"] = json!([first]);
     }
-    let drawn = link.call("design.render", ask).map_err(|refused| refused.words())?;
-    let file = drawn["png"]["path"].as_str();
+    let measured = link.call("design.render", ask.clone()).map_err(|refused| refused.words())?;
+    let (w, h) = (measured["area"]["w"].as_f64().unwrap_or(0.).max(1.), measured["area"]["h"].as_f64().unwrap_or(0.).max(1.));
     // Asked of the few that would be cut: a frame's answer holds all that is in it.
-    let whole = first.filter(|_| drawn["png"]["h"].as_u64() > drawn["png"]["w"].as_u64())
-        .and_then(|first| link.call("design.get", json!({"design_id": design, "nodes": [first]})).ok())
+    let whole = h <= w || first.as_ref().and_then(|first| link.call("design.get", json!({"design_id": design, "nodes": [first]})).ok())
         .is_some_and(|got| got["nodes"][0]["model"].is_object());
-    file.and_then(|path| painted(Path::new(path), (!whole).then_some(plate), side)).ok_or_else(|| "Nothing is drawn in it yet.".to_string())
+    let (across, down) = (fit.0 as f64, fit.1 as f64);
+    let scale = if whole { (across / w).min(down / h) } else { across / w }.clamp(0.25, 2.);
+    ask["png"] = json!(true);
+    ask["scale"] = json!(scale);
+    ask["max_side"] = json!(((w.max(h) * scale).ceil() as u32).clamp(64, 2560));
+    let drawn = link.call("design.render", ask).map_err(|refused| refused.words())?;
+    drawn["png"]["path"].as_str().and_then(|path| painted(Path::new(path), !whole, fit)).ok_or_else(|| "Nothing is drawn in it yet.".to_string())
 }
 
 /// What a design is called, read before it is drawn: the engine draws a deleted one too, until it
@@ -195,6 +205,8 @@ impl Card {
         self.stale = false;
         let side = |points: f32| (points * window.scale_factor()).ceil() as u32;
         let (link, to, wide, root) = (self.link.clone(), self.to.clone(), side(self.wide), PathBuf::from(&self.root));
+        // The plate's room inside its 10 px edge, where a design or a video's frame is shown.
+        let fit = (side(self.wide - 20.).max(1), side(self.wide / PLATE - 20.).max(1));
         let tallest = side(TALLEST);
         if matches!(to, Place::File(_) | Place::Change(_) | Place::Web(_)) {
             return;
@@ -206,14 +218,14 @@ impl Card {
                 match to {
                     Place::Design { id, layer } => {
                         let title = called(&link, id).ok_or((true, "This design was deleted.".to_string()))?;
-                        let still = still(&link, id, layer.as_deref(), PLATE, wide).map_err(|why| (false, why))?;
+                        let still = still(&link, id, layer.as_deref(), fit).map_err(|why| (false, why))?;
                         Ok((Some(still), None, Some((title, String::new()))))
                     }
-                    Place::Video(id) => video(&link, id).map_err(|why| (true, why)).map(|(file, poster, title, about)| (poster.and_then(|path| painted(&path, Some(PLATE), wide)), file, Some((title, about)))),
+                    Place::Video(id) => video(&link, id).map_err(|why| (true, why)).map(|(file, poster, title, about)| (poster.and_then(|path| painted(&path, true, fit)), file, Some((title, about)))),
                     // A path the folder does not hold is read from where it says.
                     Place::Picture(path) => {
                         let file = root.join(path);
-                        painted(&file, None, wide.max(tallest)).map(|still| (Some(still), Some(file), None)).ok_or_else(|| (true, "The picture is gone.".to_string()))
+                        painted(&file, false, (wide.max(tallest), wide.max(tallest))).map(|still| (Some(still), Some(file), None)).ok_or_else(|| (true, "The picture is gone.".to_string()))
                     }
                     _ => Ok((None, None, None)),
                 }

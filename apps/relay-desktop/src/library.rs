@@ -205,7 +205,7 @@ impl Library {
             let (began, count) = (std::time::Instant::now(), wanted.len());
             for (id, rev) in wanted {
                 let link = link.clone();
-                let picture = cx.background_executor().spawn(async move { crate::cards::still(&link, id, None, PLATE, PICTURE_SIDE).ok() }).await;
+                let picture = cx.background_executor().spawn(async move { crate::cards::still(&link, id, None, (PICTURE_SIDE, (PICTURE_SIDE as f32 / PLATE) as u32)).ok() }).await;
                 let here = this.update_in(cx, |library, window, cx| {
                     // The picture of a revision that is gone stays until the next one is drawn,
                     // and its texture goes when it is replaced.
