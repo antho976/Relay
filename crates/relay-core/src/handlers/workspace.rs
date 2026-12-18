@@ -25,6 +25,7 @@ fn project_row(r: &Row) -> rusqlite::Result<Project> {
         critical_files: super::util::json_vec(&r.get::<_, String>("critical_files")?),
         order: r.get("ord")?, pinned: r.get::<_, i64>("pinned")? != 0,
         sandbox: r.get::<_, i64>("sandbox")? != 0, sandbox_dirs: super::util::json_vec(&r.get::<_, String>("sandbox_dirs")?),
+        asks: r.get::<_, Option<String>>("asks")?.and_then(|asks| serde_json::from_value(json!(asks)).ok()),
         created_at: r.get("created_at")?, updated_at: r.get("updated_at")?,
     })
 }
@@ -508,10 +509,12 @@ pub fn register(e: &mut Engine) {
         let pinned = p.pinned.unwrap_or(b.pinned);
         let sandbox = p.sandbox.unwrap_or(b.sandbox);
         let dirs = match &p.sandbox_dirs { Some(given) => sandbox_dirs(given)?, None => b.sandbox_dirs.clone() };
+        let asks = p.asks.unwrap_or(b.asks);
+        let asks_text = asks.map(|asks| serde_json::to_value(asks).bus()).transpose()?.and_then(|asks| asks.as_str().map(str::to_string));
         ctx.tx().execute(
-            "UPDATE projects SET name=?1, build_cmd=?2, run_cmd=?3, base_branch=?4, protected_paths=?5, critical_files=?6, ord=?7, pinned=?8, sandbox=?9, sandbox_dirs=?10, updated_at=?11 WHERE id=?12",
+            "UPDATE projects SET name=?1, build_cmd=?2, run_cmd=?3, base_branch=?4, protected_paths=?5, critical_files=?6, ord=?7, pinned=?8, sandbox=?9, sandbox_dirs=?10, asks=?11, updated_at=?12 WHERE id=?13",
             params![name, build_cmd, run_cmd, base_branch, serde_json::to_string(&protected).bus()?, serde_json::to_string(&critical).bus()?, ord, pinned as i64,
-                sandbox as i64, serde_json::to_string(&dirs).bus()?, ctx.now, b.id],
+                sandbox as i64, serde_json::to_string(&dirs).bus()?, asks_text, ctx.now, b.id],
         ).bus()?;
         // These legacy columns feed the project's guardrail config: one bad pattern there makes
         // it unreadable and refuses every agent mutation in the project, so it is checked the
@@ -524,7 +527,7 @@ pub fn register(e: &mut Engine) {
         ctx.set_undo("project.update", json!({
             "project_id": b.id, "name": b.name, "build_cmd": b.build_cmd, "run_cmd": b.run_cmd, "base_branch": b.base_branch,
             "protected_paths": b.protected_paths, "critical_files": b.critical_files, "order": b.order, "pinned": b.pinned,
-            "sandbox": b.sandbox, "sandbox_dirs": b.sandbox_dirs,
+            "sandbox": b.sandbox, "sandbox_dirs": b.sandbox_dirs, "asks": b.asks,
         }), Some(json!({ "updated_at": pr.updated_at })));
         ctx.emit("project.changed", serde_json::to_value(&pr).bus()?);
         Ok(pr)

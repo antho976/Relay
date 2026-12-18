@@ -71,6 +71,9 @@ payload!(#[schemars(rename = "ProjectUpdateIn")] ProjectUpdateIn {
     /// The folders its agents may write in from the sandbox, all of them: each absolute or under
     /// `~/`.
     pub sandbox_dirs: Option<Vec<String>>,
+    /// When its agents' work is put to the person (`Project::asks`); null follows the setting for
+    /// every project.
+    #[serde(default, deserialize_with = "crate::nullable")] pub asks: Option<Option<crate::types::Asks>>,
 });
 op!(ProjectUpdate, "project.update", ProjectUpdateIn => Project,
     OpMeta::mutation(Scope::Project, 1, "Patch project settings").actors(Actors::UserOnly).undo(Undo::Inverse).emits(&["project.changed"]));

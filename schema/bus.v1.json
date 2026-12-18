@@ -11524,6 +11524,18 @@
           "description": "Folders, besides the checkout, its agents may write in from the sandbox (absolute, or\nunder `~/`): what a build of the project writes elsewhere.",
           "default": []
         },
+        "asks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Asks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When its agents' work is put to the person; none follows the setting for every project\n(`GuardrailConfig::asks`). From the next call.",
+          "default": null
+        },
         "created_at": {
           "type": "string"
         },
@@ -11544,6 +11556,21 @@
         "created_at",
         "updated_at"
       ]
+    },
+    "Asks": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "risky",
+          "description": "\"Ask only before risky changes\": nothing is asked about but what could harm the PC or\nfiles the agent did not make (`relay_core::risky`): root and the system, the person's\nfiles outside the checkout, secrets, git that rewrites what others share, other\nprocesses. Its own checkout, temporary folders and build caches are its to change."
+        },
+        {
+          "type": "string",
+          "const": "most",
+          "description": "\"Ask before most commands\": only plain work in the checkout runs unasked\n(`relay_core::plain_work`); Claude Code asks about the rest."
+        }
+      ],
+      "description": "When an agent's tool calls are put to the person before they run. Either way the guardrail\nstill refuses what it refuses (denied commands, protected paths, the person's own rules)."
     },
     "ProjectCloneIn": {
       "type": "object",
@@ -11715,6 +11742,18 @@
             "type": "string"
           },
           "description": "The folders its agents may write in from the sandbox, all of them: each absolute or under\n`~/`."
+        },
+        "asks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Asks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When its agents' work is put to the person (`Project::asks`); null follows the setting for\nevery project.",
+          "default": null
         }
       },
       "required": [
@@ -16413,6 +16452,17 @@
           ],
           "format": "int64",
           "description": "Never set; a hold's id is in the `held` error's `confirm.payload`."
+        },
+        "asks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Asks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the session's project puts its agents' work to the person (`GuardrailConfig::asks`):\nwith `risky`, Relay's hook lets what cannot harm the PC or the person's files run unasked."
         }
       },
       "required": [
@@ -16748,6 +16798,11 @@
           "type": "boolean",
           "description": "Whether an agent's `git push` first runs the project's check — its `build_cmd`, else\nthe test command of the build tool at the checkout's root — and is refused when the\ncheck fails. On by default. A person's own push never runs it, so pushing a branch does\nnot execute what that branch's code does.",
           "default": true
+        },
+        "asks": {
+          "$ref": "#/$defs/Asks",
+          "description": "When an agent's work is put to the person (`Asks`). A project's own choice\n(`Project::asks`) overrides this one.",
+          "default": "risky"
         }
       },
       "required": [

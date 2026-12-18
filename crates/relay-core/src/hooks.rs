@@ -899,48 +899,63 @@ const SANDBOX_HOSTS: &[&str] = &[
     "services.gradle.org", "downloads.gradle.org", "plugins.gradle.org", "plugins-artifacts.gradle.org", "jitpack.io",
 ];
 
-/// Caches under home that builds write, which a sandboxed command may write in when they exist.
-/// They hold code a build runs (a crate's `build.rs`, a package's scripts, a compiled object), so
-/// a command can leave there what a later build runs: the sandbox keeps a stray command out of the
-/// rest of home, not a build's own code out of later builds. Never a folder of programs that other
-/// tools run (`~/.cargo/bin`, Gradle's wrapper and JDKs, Kotlin/Native's toolchain), nor what a
-/// tool reads as its settings or runs at its start (`~/.gradle/init.d`).
-const SANDBOX_CACHES: &[&str] = &[
-    ".cargo/registry", ".cargo/git",
-    ".npm", ".cache/yarn", ".cache/pnpm", ".local/share/pnpm/store", ".bun/install/cache", ".cache/node-gyp",
-    ".cache/pip", ".cache/uv", ".cache/go-build", "go/pkg/mod", ".cache/sccache", ".cache/cargo-xwin", ".cache/clangd",
-    ".gradle/caches", ".gradle/daemon", ".gradle/native", ".gradle/kotlin-profile",
-    ".gradle/workers", ".gradle/notifications", ".gradle/.tmp", ".m2/repository", ".local/share/kotlin", ".cache/JNA",
-    ".nuget/packages", ".cache/fontconfig",
+/// Caches and per-user folders under home that builds, engines and their tools write, which an
+/// agent's commands may write in when they exist (in the sandbox and out of it, `risky`). They
+/// hold code a build runs (a crate's `build.rs`, a package's scripts, a compiled object, a
+/// toolchain), so a command can leave there what a later build runs, outside the sandbox too:
+/// the sandbox keeps a stray command out of the rest of home, not a build's own code out of later
+/// builds. A project's `sandbox_dirs` add to them.
+pub const BUILD_DIRS: &[&str] = &[
+    ".cache", ".cargo", ".rustup", ".npm", ".bun/install/cache", ".local/share/pnpm/store", "go/pkg/mod",
+    ".gradle", ".m2/repository", ".local/share/kotlin", ".konan", ".nuget", ".dotnet", ".android/cache", ".android/build-cache",
+    // Unreal's build tool and editor (its derived data is under `.config/Epic` too), Unity, Blender.
+    ".config/Epic", ".local/share/Epic", ".local/share/UnrealEngine", ".config/unity3d", ".local/share/unity3d",
+    ".config/blender",
 ];
 
 /// Relay's CLI commands that run outside the sandbox, each by name and at its path: they speak to
 /// the engine's socket, which the sandbox closes. The bus authorizes each call.
 const RELAY_OUTSIDE: &[&str] = &["q", "cmd", "ops", "schema", "ping", "events", "submit", "turn"];
 
-/// What else runs outside the sandbox, through the guardrail and plain work as every command did
-/// before it (Claude Code takes a line out only when these cover every command in it): git and
-/// `gh` reaching a remote with the person's login, and `git commit`, whose pre-commit hook asks
-/// the engine. A command named through a variable (`$RELAY_BIN`) never matches, so agents are told
-/// `relay`.
-const SANDBOX_OUTSIDE: &[&str] = &["git commit *", "git push *", "git fetch *", "git pull *", "gh *"];
+/// What else runs outside the sandbox, through the guardrail and Relay's hook as every command
+/// did before it (Claude Code takes a line out only when these cover every command in it): git
+/// and `gh` reaching a remote with the person's login, `git commit`, whose pre-commit hook asks
+/// the engine, and `ps` and `pgrep`, which inside see only the sandbox's own processes. A command
+/// named through a variable (`$RELAY_BIN`) never matches, so agents are told `relay`.
+const SANDBOX_OUTSIDE: &[&str] = &["git commit *", "git push *", "git fetch *", "git pull *", "gh *", "ps", "ps *", "pgrep *"];
 
 /// In the store's folder, what agents read: everything else there (the databases, the backups, the
 /// door's and the cloud's keys) is hidden from a sandboxed command.
 const STORE_READ: &[&str] = &["asks", "design-assets", "design-renders", "attachments", "videos", "bin"];
 
-/// Logins and keys under home that a sandboxed command never reads.
-const SANDBOX_SECRETS: &[&str] = &[".config/relay", ".config/gh", ".git-credentials", ".netrc", ".npmrc"];
+/// Logins, keys and browser profiles under home that agents' commands never read: hidden in the
+/// sandbox, and asked about when a command names one (`risky`).
+pub const SECRETS: &[&str] = &[
+    ".config/relay", ".config/gh", ".git-credentials", ".netrc", ".npmrc", ".pypirc", ".ssh", ".gnupg", ".password-store",
+    ".local/share/keyrings", ".aws", ".kube", ".docker/config.json", ".config/gcloud", ".cargo/credentials", ".cargo/credentials.toml",
+    ".claude/.credentials.json", ".mozilla", ".thunderbird", ".config/google-chrome", ".config/chromium", ".config/BraveSoftware",
+    ".config/vivaldi", ".config/microsoft-edge",
+];
+
+/// In the build folders agents write ([`BUILD_DIRS`]), what runs later as the person, outside any
+/// sandbox: installed programs, and the settings that name a program for every build. Kept from
+/// agents' commands (`denyWrite`, where they exist) and asked about when a command names one
+/// (`risky`).
+pub const RUNS_LATER: &[&str] = &[
+    ".cargo/bin", ".cargo/config", ".cargo/config.toml", ".cargo/env", ".gradle/init.d", ".gradle/init.gradle", ".gradle/init.gradle.kts",
+    ".gradle/gradle.properties", ".m2/settings.xml",
+];
 
 /// The `sandbox` of a Claude launch's settings, for a project that keeps it on
-/// (`Project::sandbox`): its commands write only in the checkout, the launch's other folders, the
-/// caches that exist of [`SANDBOX_CACHES`] and the project's own `dirs` (`~/` is `home`); they
-/// read nothing of the store's folder `store` but [`STORE_READ`] and what holds a folder of
-/// `keep` (the checkout, the launch's write roots), nor [`SANDBOX_SECRETS`]; they reach [`SANDBOX_HOSTS`] and ask for the rest; and they run without
-/// asking, once Relay's guardrail has passed them. `relay` is Relay's CLI at that path. `None`
-/// where this machine cannot run the sandbox ([`sandbox_runs`]); Claude Code is told to fail
-/// rather than run a command outside one it could not start. A test engine's launch is as on a
-/// machine that runs it, wherever its tests run: no Claude Code starts there.
+/// (`Project::sandbox`): its commands write only in the checkout, the launch's other folders,
+/// [`agent_writes`] (the build folders that exist, the project's own `dirs`, what git writes for
+/// the checkout); they read nothing of the store's folder `store` but [`STORE_READ`] and what
+/// holds a folder of `keep` (the checkout first, the launch's write roots), nor [`SECRETS`]; they
+/// reach [`SANDBOX_HOSTS`] and ask for the rest; and they run without asking, once Relay's
+/// guardrail has passed them. `relay` is Relay's CLI at that path. `None` where this machine
+/// cannot run the sandbox ([`sandbox_runs`]); Claude Code is told to fail rather than run a
+/// command outside one it could not start. A test engine's launch is as on a machine that runs
+/// it, wherever its tests run: no Claude Code starts there.
 pub fn claude_sandbox(instance: Instance, home: Option<&Path>, store: Option<&Path>, keep: &[&Path], relay: &Path, dirs: &[String]) -> Option<Value> {
     (instance == Instance::Test || sandbox_runs()).then(|| sandbox_settings(home, store, keep, relay, dirs))
 }
@@ -964,28 +979,49 @@ fn sandbox_runs() -> bool {
     })
 }
 
+/// Where git keeps what a linked checkout writes outside it: its own folder of the repository's
+/// (`.git/worktrees/<name>`: HEAD, index, a rebase under way) and the repository's objects, refs
+/// and their logs, which every checkout shares. Never the repository's config or hooks, which
+/// would run outside the sandbox. Read from the checkout's `.git` file, with no git run; none for
+/// a checkout that is not a linked one.
+pub fn git_writes(checkout: &Path) -> Vec<PathBuf> {
+    let (Some(own), Some(common)) = (crate::risky::git_dir(checkout), crate::risky::common_dir(checkout)) else { return Vec::new() };
+    std::iter::once(own).chain(["objects", "refs", "logs"].map(|dir| common.join(dir))).filter(|dir| dir.is_dir()).collect()
+}
+
+/// Where an agent's commands may write besides its checkout and temporary folders: the build
+/// folders of [`BUILD_DIRS`] that exist and the project's own `dirs` (`~/` is `home`), and what
+/// git writes for the checkout ([`git_writes`]). Never all of the disk or of home, however named
+/// (`~/..`, a link): switching the sandbox off says that. A folder that does not exist is left
+/// out: one made later counts from the next start.
+pub fn agent_writes(home: Option<&Path>, checkout: Option<&Path>, dirs: &[String]) -> Vec<PathBuf> {
+    let home = home.filter(|home| home.is_absolute());
+    let under_home = |rest: &str| home.map(|home| home.join(rest));
+    let real_home = home.and_then(|home| fs::canonicalize(home).ok());
+    let everything = |dir: &Path| fs::canonicalize(dir).is_ok_and(|real| real == Path::new("/") || real_home.as_ref().is_some_and(|home| home.starts_with(&real)));
+    let named = dirs.iter().map(|dir| match dir.strip_prefix("~/") { Some(rest) => under_home(rest), None => Some(PathBuf::from(dir)) });
+    let mut write: Vec<PathBuf> = Vec::new();
+    for dir in BUILD_DIRS.iter().map(|rest| under_home(rest)).chain(named).flatten().chain(checkout.map(git_writes).unwrap_or_default()) {
+        if dir.is_absolute() && dir.is_dir() && !everything(&dir) && !write.contains(&dir) {
+            write.push(dir);
+        }
+    }
+    write
+}
+
 fn sandbox_settings(home: Option<&Path>, store: Option<&Path>, keep: &[&Path], relay: &Path, dirs: &[String]) -> Value {
     let home = home.filter(|home| home.is_absolute());
     let under_home = |rest: &str| home.map(|home| home.join(rest));
-    // All of the disk or of home is no folder to grant, however it is named (`~/..`, a link):
-    // switching the sandbox off says that.
-    let real_home = home.and_then(|home| fs::canonicalize(home).ok());
-    let everything = |dir: &Path| fs::canonicalize(dir).is_ok_and(|real| real == Path::new("/") || real_home.as_ref().is_some_and(|home| home.starts_with(&real)));
-    // A folder that does not exist is no grant on Linux: one made later counts from the next start.
-    let mut write: Vec<String> = Vec::new();
-    let named = dirs.iter().map(|dir| match dir.strip_prefix("~/") { Some(rest) => under_home(rest), None => Some(PathBuf::from(dir)) });
-    for dir in SANDBOX_CACHES.iter().map(|rest| under_home(rest)).chain(named).flatten() {
-        if dir.is_absolute() && dir.is_dir() && !everything(&dir) && !write.contains(&dir.display().to_string()) {
-            write.push(dir.display().to_string());
-        }
-    }
+    let write: Vec<String> = agent_writes(home, keep.first().copied(), dirs).iter().map(|dir| dir.display().to_string()).collect();
     // What is there now: a file made later is not hidden until the next start. Never what holds
     // a folder the launch works in (a chat with no folder works in the store's `home`).
     let mut hidden: Vec<String> = store.and_then(|store| fs::read_dir(store).ok()).into_iter().flatten().flatten()
         .filter(|entry| !STORE_READ.iter().any(|name| entry.file_name() == *name)).map(|entry| entry.path())
-        .chain(SANDBOX_SECRETS.iter().filter_map(|rest| under_home(rest)).filter(|path| fs::symlink_metadata(path).is_ok()))
+        .chain(SECRETS.iter().filter_map(|rest| under_home(rest)).filter(|path| fs::symlink_metadata(path).is_ok()))
         .filter(|path| path.is_absolute() && !keep.iter().any(|kept| kept.starts_with(path))).map(|path| path.display().to_string()).collect();
     hidden.sort();
+    let kept: Vec<String> = RUNS_LATER.iter().filter_map(|rest| under_home(rest)).filter(|path| fs::symlink_metadata(path).is_ok())
+        .map(|path| path.display().to_string()).collect();
     let mut outside: Vec<String> = Vec::new();
     for command in RELAY_OUTSIDE {
         outside.push(format!("relay {command} *"));
@@ -996,7 +1032,7 @@ fn sandbox_settings(home: Option<&Path>, store: Option<&Path>, keep: &[&Path], r
     outside.extend(SANDBOX_OUTSIDE.iter().map(|rule| rule.to_string()));
     json!({
         "enabled": true, "failIfUnavailable": true, "autoAllowBashIfSandboxed": true, "excludedCommands": outside,
-        "filesystem": {"allowWrite": write, "denyRead": hidden}, "network": {"allowedDomains": SANDBOX_HOSTS},
+        "filesystem": {"allowWrite": write, "denyWrite": kept, "denyRead": hidden}, "network": {"allowedDomains": SANDBOX_HOSTS},
     })
 }
 
@@ -1597,7 +1633,9 @@ mod tests {
         let sandbox = super::sandbox_settings(Some(home.path()), None, &[], Path::new("/opt/relay dev/relay"), &given);
         let write: Vec<String> = sandbox["filesystem"]["allowWrite"].as_array().unwrap().iter().map(|dir| dir.as_str().unwrap().to_string()).collect();
         let at = |rest: &str| home.path().join(rest).display().to_string();
-        assert_eq!(write, [at(".cargo/registry"), at(".gradle/caches"), at("ue")], "only what exists, once each, and no folder of programs");
+        assert_eq!(write, [at(".cargo"), at(".gradle"), at(".konan"), at("ue")], "only what exists, once each");
+        let kept: Vec<&str> = sandbox["filesystem"]["denyWrite"].as_array().unwrap().iter().map(|dir| dir.as_str().unwrap()).collect();
+        assert_eq!(kept, [at(".cargo/bin"), at(".gradle/init.d")], "no folder of programs that run later");
         let outside = sandbox["excludedCommands"].as_array().unwrap();
         assert_eq!((outside[0].as_str(), outside[1].as_str()), (Some("relay q *"), Some("/opt/relay dev/relay q *")));
         for rule in ["relay turn *", "/opt/relay dev/relay submit *", "git commit *", "git fetch *", "gh *"] {

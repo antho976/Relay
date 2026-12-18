@@ -291,10 +291,13 @@ fn changes_what_runs(value: &serde_json::Value, op: &str) -> Option<&'static str
     // Anything but `true` or nothing, and any folders named: the engine reads no other spelling
     // as switching it on, and naming folders gives agents more of the disk.
     let loosens_sandbox = payload.get("sandbox").is_some_and(|v| !matches!(v, serde_json::Value::Bool(true) | serde_json::Value::Null))
-        || payload.get("sandbox_dirs").is_some_and(|v| !v.is_null());
+        || payload.get("sandbox_dirs").is_some_and(|v| !v.is_null())
+        // Asking before most commands only takes away; asking less, or following the setting
+        // for every project, may give agents more.
+        || payload.get("asks").is_some_and(|v| v != "most");
     match op {
         "project.update" if ["build_cmd", "run_cmd"].iter().any(|key| payload.get(key).is_some_and(|v| !v.is_null())) => Some("a project's build and run commands"),
-        "project.update" => loosens_sandbox.then_some("a project's sandbox and the folders it lets agents write"),
+        "project.update" => loosens_sandbox.then_some("a project's sandbox, the folders it lets agents write and what they run unasked"),
         // Any mention, `null` included: clearing a project's own list brings back a looser one.
         "guardrail.config.set" => PC_GUARDS.iter().any(|key| payload["patch"].get(key).is_some()).then_some(GUARDS),
         // A reset deletes everything under its path, so one at or above those keys clears them
@@ -306,7 +309,7 @@ fn changes_what_runs(value: &serde_json::Value, op: &str) -> Option<&'static str
 
 /// The guardrail keys that decide what agents may execute and where they may write: set from
 /// the PC alone.
-const PC_GUARDS: [&str; 5] = ["denied_commands", "allowed_write_roots", "roles", "shape_gates", "agent_builds"];
+const PC_GUARDS: [&str; 6] = ["denied_commands", "allowed_write_roots", "roles", "shape_gates", "agent_builds", "asks"];
 
 /// Whether `settings.reset` at `path` would clear a [`PC_GUARDS`] key of some guardrail layer.
 /// The global layer is `guardrails.<key>`; a workspace's and a project's are
@@ -502,6 +505,8 @@ mod tests {
             // Switching the sandbox on only takes away.
             ("project.update", r#"{"project_id":1,"sandbox":true}"#),
             ("project.update", r#"{"project_id":1,"sandbox":null,"sandbox_dirs":null}"#),
+            // Asking before most commands only takes away.
+            ("project.update", r#"{"project_id":1,"asks":"most"}"#),
             ("guardrail.config.set", r#"{"project_id":1,"patch":{"caps":{"files":80},"protected_paths":["deploy/**"],"check_on_push":true}}"#),
             ("guardrail.config.set", r#"{"project_id":1,"patch":{"destructive_write":{"min_removed_lines":40}}}"#),
             ("device.run", r#"{"project_id":1,"device":"emulator-5554"}"#),
@@ -525,6 +530,11 @@ mod tests {
             ("project.update", r#"{"project_id":1,"name":"Relay","sandbox":0}"#),
             ("project.update", r#"{"project_id":1,"sandbox_dirs":["~/.ue"]}"#),
             ("project.update", r#"{"project_id":1,"sandbox":true,"sandbox_dirs":[]}"#),
+            // Asking less, or as every project does.
+            ("project.update", r#"{"project_id":1,"asks":"risky"}"#),
+            ("project.update", r#"{"project_id":1,"asks":null}"#),
+            ("guardrail.config.set", r#"{"patch":{"asks":"risky"}}"#),
+            ("settings.reset", r#"{"path":"guardrails.asks"}"#),
             ("guardrail.config.set", r#"{"project_id":1,"patch":{"denied_commands":[]}}"#),
             ("guardrail.config.set", r#"{"patch":{"allowed_write_roots":["/"]}}"#),
             ("guardrail.config.set", r#"{"workspace_id":1,"patch":{"denied_commands":null}}"#),

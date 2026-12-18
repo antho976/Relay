@@ -3,6 +3,7 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand};
+use relay_bus::types::Asks;
 use relay_bus::{Actor, Registry, Request, Response};
 use relay_core::socket::Client;
 use relay_core::Instance;
@@ -497,10 +498,46 @@ async fn claude_pre_tool(instance: Instance, actor_override: Option<&str>) -> Re
     } else {
         Passed::Other
     };
+    let judged = judge(&input, sandboxed, |name| std::env::var_os(name));
     match claude_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, call).await,
+        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, call, judged).await,
         Err(error) => Ok(cannot_check(&error)),
     }
+}
+
+/// Whether a call in the agent's own checkout could harm the PC or files the agent did not make
+/// (`relay_core::risky`): `Some(None)` when it could not, `Some(Some(why))` when it could, and
+/// `None` for a call Relay does not judge (no checkout of the agent's own, an edit outside it).
+/// What the project asks before (`guardrails.asks`) decides, later, whether this is used.
+fn judge(input: &Value, sandboxed: bool, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<Option<String>> {
+    let checkout = env("RELAY_WORKTREE").map(PathBuf::from).filter(|dir| dir.is_absolute())?;
+    if !relay_core::risky::own_checkout(&checkout) {
+        return None;
+    }
+    let home = env("HOME").map(PathBuf::from).filter(|dir| dir.is_absolute());
+    let mut writable: Vec<PathBuf> = env("RELAY_WRITABLE").map(|paths| std::env::split_paths(&paths).collect()).unwrap_or_default();
+    writable.extend(env("TMPDIR").map(PathBuf::from));
+    writable.retain(|dir| dir.is_absolute() && Some(dir) != home.as_ref() && dir.parent().is_some());
+    let file = |key: &str| input["tool_input"][key].as_str().map(PathBuf::from);
+    match input["tool_name"].as_str()? {
+        "Bash" => {
+            let line = input["tool_input"]["command"].as_str()?;
+            let cwd = command_dir(input)?;
+            let branch = relay_core::risky::own_branch(&checkout);
+            let vars: Vec<(&str, String)> = ["HOME", "TMPDIR", "PWD", "RELAY_BIN", "RELAY_WORKTREE"].into_iter()
+                .filter_map(|name| Some((name, env(name)?.into_string().ok()?))).collect();
+            let reach = relay_core::risky::Reach {
+                checkout: &checkout, writable: &writable, home: home.as_deref(), branch: branch.as_deref(),
+                // Out of the sandbox, asked for or as a command Claude Code lets out, it is judged
+                // as what it is: free to write anywhere.
+                sandboxed: sandboxed && !outside_sandbox(input) && !relay_core::risky::runs_outside(line), vars: &vars,
+            };
+            return Some(relay_core::risky::risk(line, &cwd, &reach));
+        }
+        "Write" | "Edit" | "MultiEdit" => file("file_path"),
+        "NotebookEdit" => file("notebook_path"),
+        _ => None,
+    }.filter(|file| relay_core::risky::edit_is_own(file, &checkout, &writable)).map(|_| None)
 }
 
 /// What Claude Code is told of a call Relay's guardrail has passed.
@@ -642,9 +679,9 @@ const GATE_DEADLINE: Duration = Duration::from_secs(20);
 
 /// Run every gate a tool call needs, in order, blocking (exit 2) at the first that refuses or
 /// holds, or when the guardrail does not answer in time.
-async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, call: Passed) -> Result<u8> {
+async fn gate(instance: Instance, actor_override: Option<&str>, tool: &str, payloads: Vec<Value>, call: Passed, judged: Option<Option<String>>) -> Result<u8> {
     let (actor, token) = actor_from_env(actor_override)?;
-    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), call).await
+    run_gates(connect(instance), actor, token, tool, payloads, GATE_DEADLINE, hold_wait(), call, judged).await
 }
 
 /// How long this hook keeps a held call waiting for the person's answer: a chat's launch says
@@ -663,11 +700,14 @@ async fn run_gates(
     deadline: Duration,
     hold_wait: Option<Duration>,
     call: Passed,
+    judged: Option<Option<String>>,
 ) -> Result<u8> {
-    let mut said_yes = false;
-    match first_refusal(client, actor, token, payloads, deadline, hold_wait, &mut said_yes).await? {
+    let mut told = Told::default();
+    match first_refusal(client, actor, token, payloads, deadline, hold_wait, &mut told).await? {
         None => {
-            if let Some(answer) = passed(call, said_yes) {
+            // Judged only where the project asks before risky changes alone.
+            let judged = judged.filter(|_| told.asks == Some(Asks::Risky));
+            if let Some(answer) = passed(call, told.said_yes, judged) {
                 println!("{answer}");
             }
             Ok(0)
@@ -679,8 +719,28 @@ async fn run_gates(
     }
 }
 
+/// What the guardrail told the hook beyond its verdicts.
+#[derive(Default)]
+struct Told {
+    /// The person said yes to this very call while it waited.
+    said_yes: bool,
+    /// What the project asks before (`guardrails.asks`), as the first gate said.
+    asks: Option<Asks>,
+}
+
 /// What the hook answers Claude Code for a call the guardrail passed; `None` says nothing.
-fn passed(call: Passed, said_yes: bool) -> Option<Value> {
+/// `judged` is [`judge`]'s word, given only where the project asks before risky changes alone.
+fn passed(call: Passed, said_yes: bool, judged: Option<Option<String>>) -> Option<Value> {
+    let answer = |decision: &str, why: &str| Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": why}}));
+    match judged {
+        // Nothing in it reaches past the agent's own work: Claude Code's own prompt, or its
+        // sandbox's, would only ask the person about the agent's own files.
+        Some(None) => return answer("allow", "Nothing in it can harm the PC or files the agent did not make."),
+        // The person said yes to it in Relay; out of the sandbox is still theirs to allow.
+        Some(Some(_)) if said_yes && call != Passed::Outside => return answer("allow", "The person allowed this call in Relay."),
+        Some(Some(why)) => return answer("ask", &why),
+        None => {}
+    }
     let (decision, why) = match call {
         // Out of the sandbox is the person's to allow, whatever passed it: said, so no allow rule
         // of the settings answers for them.
@@ -693,7 +753,7 @@ fn passed(call: Passed, said_yes: bool) -> Option<Value> {
         Passed::Plain => ("allow", "Plain work in this session's own checkout, checked by Relay's guardrail."),
         Passed::Other => return None,
     };
-    Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": why}}))
+    answer(decision, why)
 }
 
 /// Send each gate in order and stop at the first that does not allow: `Some(error)` names it
@@ -711,7 +771,7 @@ async fn first_refusal(
     payloads: Vec<Value>,
     deadline: Duration,
     hold_wait: Option<Duration>,
-    said_yes: &mut bool,
+    told: &mut Told,
 ) -> Result<Option<Option<relay_bus::BusError>>> {
     let silent = || anyhow!("the guardrail did not answer within {} s", deadline.as_secs_f32());
     let request = |op: &str, payload: Value| {
@@ -730,6 +790,9 @@ async fn first_refusal(
         let gate = request("guardrail.gate", payload.clone());
         let response = tokio::time::timeout(deadline, client.call(&gate, |_| {})).await.map_err(|_| silent())??;
         if response.ok {
+            if told.asks.is_none() {
+                told.asks = response.result.as_ref().and_then(|out| serde_json::from_value(out["asks"].clone()).ok());
+            }
             continue;
         }
         let held = response.error.as_ref().and_then(|error| error.confirm.as_ref())
@@ -763,7 +826,10 @@ async fn first_refusal(
                 if !response.ok {
                     return Ok(Some(response.error));
                 }
-                *said_yes = true;
+                if told.asks.is_none() {
+                    told.asks = response.result.as_ref().and_then(|out| serde_json::from_value(out["asks"].clone()).ok());
+                }
+                told.said_yes = true;
             }
             Some((false, why)) => {
                 let why = why.filter(|why| !why.trim().is_empty()).map_or(String::new(), |why| format!(": {why}"));
@@ -861,7 +927,7 @@ async fn codex_pre_tool(instance: Instance, actor_override: Option<&str>) -> Res
         Err(error) => return Ok(cannot_check(&anyhow!(error).context("Codex hook input is not JSON"))),
     };
     match codex_payloads(&input, &session) {
-        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, Passed::Other).await,
+        Ok(payloads) => gate(instance, actor_override, input["tool_name"].as_str().unwrap_or("?"), payloads, Passed::Other, None).await,
         Err(error) => Ok(cannot_check(&error)),
     }
 }
@@ -1283,13 +1349,81 @@ mod tests {
         assert!(outside_sandbox(&bash(json!(true))) && outside_sandbox(&bash(json!("true"))) && outside_sandbox(&bash(json!(1))));
         assert!(!outside_sandbox(&bash(json!(false))) && !outside_sandbox(&bash(Value::Null)));
         assert!(!outside_sandbox(&json!({"tool_name": "Write", "tool_input": {"dangerouslyDisableSandbox": true}})));
-        let decision = |call: Passed, said_yes: bool| passed(call, said_yes).map(|answer| answer["hookSpecificOutput"]["permissionDecision"].as_str().unwrap().to_string());
+        let decision = |call: Passed, said_yes: bool| passed(call, said_yes, None).map(|answer| answer["hookSpecificOutput"]["permissionDecision"].as_str().unwrap().to_string());
         assert_eq!(decision(Passed::Outside, false).as_deref(), Some("ask"));
         assert_eq!(decision(Passed::Outside, true).as_deref(), Some("ask"), "a yes to the guardrail's hold is not a yes to leaving the sandbox");
         assert_eq!(decision(Passed::Plain, false).as_deref(), Some("allow"));
         assert_eq!(decision(Passed::Other, true).as_deref(), Some("allow"));
         assert_eq!(decision(Passed::Other, false), None);
-        assert_eq!(passed(Passed::Outside, false).unwrap()["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert_eq!(passed(Passed::Outside, false, None).unwrap()["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    }
+
+    /// Where the project asks before risky changes alone, the hook says what Relay judged of a call
+    /// in the agent's own checkout: the agent's own work runs, in or out of the sandbox, and a
+    /// risky call is asked about with its reason, out of the sandbox even after a yes in Relay.
+    #[test]
+    fn a_risky_call_is_asked_about_and_the_agents_own_work_runs() {
+        let decision = |call: Passed, said_yes: bool, judged: Option<Option<String>>| passed(call, said_yes, judged)
+            .map(|answer| (answer["hookSpecificOutput"]["permissionDecision"].as_str().unwrap().to_string(),
+                answer["hookSpecificOutput"]["permissionDecisionReason"].as_str().unwrap().to_string()));
+        let risky = || Some(Some("It deletes ~/Videos, outside its checkout.".to_string()));
+        assert_eq!(decision(Passed::Other, false, Some(None)).unwrap().0, "allow");
+        assert_eq!(decision(Passed::Outside, false, Some(None)).unwrap().0, "allow", "its own work out of the sandbox runs too");
+        assert_eq!(decision(Passed::Plain, false, risky()).unwrap(), ("ask".into(), "It deletes ~/Videos, outside its checkout.".into()));
+        assert_eq!(decision(Passed::Other, true, risky()).unwrap().0, "allow", "the person said yes in Relay");
+        assert_eq!(decision(Passed::Outside, true, risky()).unwrap().0, "ask");
+    }
+
+    /// A linked checkout of a repository in `dir`, on branch `relay/calm-otter`.
+    fn linked_checkout(dir: &Path) -> PathBuf {
+        let git = |args: &[&str], at: &Path| assert!(std::process::Command::new("git").args(args).current_dir(at).output().unwrap().status.success(), "git {args:?}");
+        let main = dir.join("main");
+        std::fs::create_dir_all(&main).unwrap();
+        git(&["init", "-q", "-b", "main"], &main);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"], &main);
+        let checkout = dir.join("calm-otter");
+        git(&["worktree", "add", "-q", "-b", "relay/calm-otter", checkout.to_str().unwrap()], &main);
+        std::fs::canonicalize(checkout).unwrap()
+    }
+
+    /// What Relay judges of a call, from the launch's environment: only in a checkout of the
+    /// agent's own, and edits only of its files.
+    #[test]
+    fn calls_are_judged_in_the_agents_own_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let checkout = linked_checkout(dir.path());
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join("Videos")).unwrap();
+        let tmp = dir.path().join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let env = |worktree: PathBuf| {
+            let (home, tmp) = (home.clone(), tmp.clone());
+            move |name: &str| match name {
+                "RELAY_WORKTREE" => Some(worktree.clone().into_os_string()),
+                "HOME" => Some(home.clone().into_os_string()),
+                "TMPDIR" => Some(tmp.clone().into_os_string()),
+                _ => None,
+            }
+        };
+        let bash = |command: &str, outside: bool| json!({"tool_name": "Bash", "cwd": checkout, "tool_input": {"command": command, "dangerouslyDisableSandbox": outside}});
+        let edit = |file: &Path| json!({"tool_name": "Edit", "cwd": checkout, "tool_input": {"file_path": file, "old_string": "a", "new_string": "b"}});
+        let own = env(checkout.clone());
+        assert_eq!(judge(&bash("find . -name '*.tmp' -delete && rm -rf build", false), true, &own), Some(None));
+        assert_eq!(judge(&bash("python3 cut.py > clips.txt; ffmpeg -i a.mp4 -t 3 out.mp4", true), true, &own), Some(None));
+        assert_eq!(judge(&bash("ls $TMPDIR && rm -rf $TMPDIR/x", true), false, &own), Some(None));
+        assert!(judge(&bash("rm -rf ~/Videos", false), true, &own).unwrap().is_some(), "a delete of the person's files asks in the sandbox too");
+        assert!(judge(&bash("cp out.mp4 ~/Videos/", true), true, &own).unwrap().is_some(), "out of the sandbox, a write of the person's asks");
+        assert_eq!(judge(&bash("cp out.mp4 ~/Videos/", false), true, &own), Some(None), "in the sandbox, which refuses it, it does not");
+        assert!(judge(&bash("sudo pacman -S ffmpeg", false), true, &own).unwrap().is_some());
+        assert_eq!(judge(&edit(&checkout.join("src/cut.rs")), true, &own), Some(None));
+        assert_eq!(judge(&edit(&tmp.join("notes.txt")), true, &own), Some(None));
+        assert_eq!(judge(&edit(&home.join("Videos/list.txt")), true, &own), None, "an edit of the person's is Claude Code's to ask");
+        assert_eq!(judge(&edit(&checkout.join(".claude/settings.json")), true, &own), None);
+        assert_eq!(judge(&edit(&checkout.join(".git/config")), true, &own), None);
+        // The project's own folder is the person's checkout too: not judged.
+        let main = std::fs::canonicalize(dir.path().join("main")).unwrap();
+        assert_eq!(judge(&bash("rm -rf build", false), true, env(main)), None);
+        assert_eq!(judge(&bash("rm -rf build", false), true, |_: &str| None), None);
     }
 
 
@@ -1306,7 +1440,7 @@ mod tests {
         });
         let started = std::time::Instant::now();
         let payloads = vec![json!({"session": "calm-otter", "kind": "exec", "command": "true"})];
-        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, Passed::Other)
+        let error = run_gates(Client::connect(&path), Actor::Agent("calm-otter".into()), None, "Bash", payloads, Duration::from_millis(300), None, Passed::Other, None)
             .await
             .unwrap_err();
         assert!(error.to_string().contains("did not answer"), "{error:#}");
@@ -1354,9 +1488,9 @@ mod tests {
         let resolved = |state: &str| json!({"event": {"ev": "guardrail.resolved", "payload": {"hold_id": 7, "state": state, "reason": "keep it"}}, "timed_out": false});
         let payloads = || vec![json!({"session": "calm-otter", "kind": "exec", "command": ": > big.txt"})];
         let ask = |path: PathBuf, wait: Option<Duration>| async move {
-            let mut said_yes = false;
-            let refusal = first_refusal(Client::connect(&path), Actor::Agent("calm-otter".into()), None, payloads(), Duration::from_secs(5), wait, &mut said_yes).await.unwrap();
-            (refusal, said_yes)
+            let mut told = Told::default();
+            let refusal = first_refusal(Client::connect(&path), Actor::Agent("calm-otter".into()), None, payloads(), Duration::from_secs(5), wait, &mut told).await.unwrap();
+            (refusal, told.said_yes)
         };
 
         let path = dir.path().join("yes.sock");

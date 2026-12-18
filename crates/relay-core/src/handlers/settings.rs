@@ -48,6 +48,8 @@ pub fn defaults() -> &'static Value {
                 "shape_gates": [],
                 "denied_commands": ["rm -rf", "git reset --hard", "git clean -fd", "git push --force"],
                 "allowed_write_roots": [],
+                // When agents' work is put to the person (`Asks`): only what is risky, or most of it.
+                "asks": "risky",
                 "roles": {
                     "builder": ["task.link_commit", "task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "overlap.flag", "overlap.ack", "integration.request", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report", "guardrail.gate"],
                     "reviewer": ["mailbox.*", "notes.append", "overlap.flag", "task.changelog.write", "task.comment", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report"],

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The schema version this build knows. Bump when appending to [`MIGRATIONS`].
-pub const SCHEMA_VERSION: i64 = 46;
+pub const SCHEMA_VERSION: i64 = 47;
 
 /// Numbered migrations; index 0 brings a fresh DB to `user_version = 1`.
 pub const MIGRATIONS: &[&str] = &[
@@ -693,6 +693,11 @@ pub const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE projects ADD COLUMN sandbox INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE projects ADD COLUMN sandbox_dirs TEXT NOT NULL DEFAULT '[]';
+    "#,
+    // v47 — when a project's agents' work is put to the person (`Asks`, snake_case), or NULL for
+    // the setting every project follows (`guardrails.asks`).
+    r#"
+    ALTER TABLE projects ADD COLUMN asks TEXT;
     "#,
 ];
 

@@ -424,6 +424,8 @@ fn bootstrap_and_the_brief_disclose_what_the_engine_already_knows() {
 #[test]
 fn short_files_are_not_destructive_just_because_the_share_is_large() {
     let f = Fixture::new();
+    // A project that asks before most commands: the rules this test is about.
+    ok(&f.engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
     let write = |path: &str, text: &str| {
         ok(&f.engine, f.me(), "guardrail.check",
             json!({"project_id": 1, "kind": "write", "path": path, "new_text": text}))["verdict"]
@@ -461,6 +463,8 @@ fn short_files_are_not_destructive_just_because_the_share_is_large() {
 #[test]
 fn a_large_rewrite_holds_only_when_the_content_would_be_lost() {
     let f = Fixture::new();
+    // A project that asks before most commands: the rules this test is about.
+    ok(&f.engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
     let worktree = Path::new(f.worktree());
     let long: String = (0..200).map(|line| format!("line-{line}\n")).collect();
     let check = |path: &str| {
@@ -506,6 +510,8 @@ fn a_large_rewrite_holds_only_when_the_content_would_be_lost() {
 #[test]
 fn a_confirmed_agent_write_lands_in_the_agents_worktree() {
     let f = Fixture::new();
+    // A project that asks before most commands: the rules this test is about.
+    ok(&f.engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
     let writer = ok(&f.engine, Actor::User, "session.create",
         json!({"project_id": 1, "provider": "claude", "role": "builder", "bus_writes": true}));
     let agent = Actor::agent(writer["name"].as_str().unwrap());

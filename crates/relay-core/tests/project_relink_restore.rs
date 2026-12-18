@@ -295,3 +295,20 @@ fn project_update_keeps_the_sandbox_and_its_folders() {
     let back = ok(e, "project.get", json!({"project_id": 1}));
     assert_eq!((back["name"].clone(), back["sandbox"].clone(), back["sandbox_dirs"].clone()), (json!("Game"), json!(false), json!(["~/.ue", "/data/ddc"])));
 }
+
+/// What a project asks before: its own choice, or the setting's (none), and an undo puts it back.
+#[test]
+fn project_update_keeps_what_the_project_asks_before() {
+    let f = fixture();
+    let e = &f.engine;
+    assert_eq!(ok(e, "project.get", json!({"project_id": 1}))["asks"], json!(null), "the setting's");
+    assert_eq!(ok(e, "project.update", json!({"project_id": 1, "asks": "most"}))["asks"], "most");
+    assert_eq!(ok(e, "project.update", json!({"project_id": 1, "name": "Game"}))["asks"], "most", "a change of name leaves it");
+    assert_eq!(ok(e, "guardrail.config.get", json!({"project_id": 1}))["asks"], "most");
+    assert_eq!(ok(e, "project.update", json!({"project_id": 1, "asks": null}))["asks"], json!(null));
+    assert_eq!(ok(e, "guardrail.config.get", json!({"project_id": 1}))["asks"], "risky", "the default");
+    assert!(!call(e, "project.update", json!({"project_id": 1, "asks": "never"})).ok);
+    let audit = ok(e, "audit.list", json!({"op_prefix": "project.update"}));
+    ok(e, "audit.undo", json!({"audit_id": audit["rows"][0]["id"]}));
+    assert_eq!(ok(e, "project.get", json!({"project_id": 1}))["asks"], "most");
+}

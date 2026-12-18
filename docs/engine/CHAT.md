@@ -75,13 +75,17 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   (`project.update {sandbox}`, the window's project page, never the phone; from an agent's next
   start, for any Claude agent of the project, chat or terminal). There a command writes only in
   the checkout, the launch's write roots (a chat's own temporary folder, not `/tmp` or the root
-  every chat's is under), the build caches that exist (`hooks::SANDBOX_CACHES`, never a folder of
-  programs other tools run) and the folders the project names (`sandbox_dirs`, never all of the
-  disk or of home). Those caches hold code a build runs, so the sandbox keeps a stray command out
+  every chat's is under), the build and engine folders that exist (`hooks::BUILD_DIRS`:
+  `~/.cache`, `~/.cargo`, `~/.rustup`, `~/.npm`, `~/.gradle`, `~/.nuget`, Epic's and Unreal's,
+  Unity's, Blender's and others), the folders the project names (`sandbox_dirs`, never all of the
+  disk or of home) and what git writes for a linked checkout (its `.git/worktrees/<name>` and the
+  repository's objects, refs and logs, never its config or hooks: `hooks::git_writes`). What in
+  those runs later as the person (`hooks::RUNS_LATER`: `~/.cargo/bin`, cargo's config, Gradle's
+  init scripts…) is kept read-only where it exists (`denyWrite`). Those folders hold code a build runs, so the sandbox keeps a stray command out
   of the rest of home, not a build's own code out of later builds. It reads nothing of the
   engine's store folder but what agents are handed there (asks, design assets and renders,
-  attachments, videos, `bin/`), nor the person's logins (`~/.config/relay`, `~/.config/gh`,
-  `~/.git-credentials`, `~/.netrc`, `~/.npmrc`). It reaches the hosts builds download from
+  attachments, videos, `bin/`), nor the person's logins, keys and browser profiles
+  (`hooks::SECRETS`: `~/.ssh`, `~/.gnupg`, keyrings, `~/.config/gh`, Claude's credentials…). It reaches the hosts builds download from
   (`SANDBOX_HOSTS`), none a build could publish or push to, and any other host is a card ("Allow
   network connection to …?", tool `SandboxNetworkAccess`). Once the guardrail has passed it, it
   runs without asking. Relay's CLI talks to the engine's socket, which the sandbox closes, so
@@ -91,14 +95,53 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   name only when every command of a line is one, and never through a variable, so agents are
   told `relay` (first on their `PATH`, a link to the engine's own CLI under the store's `bin/`),
   not `$RELAY_BIN`, and to run it as a command of its own: after a `cd` or in a pipe it stays
-  inside, where it says so and stops. `relay turn` runs its command outside the sandbox too, so
-  in a sandboxed session (`RELAY_SANDBOXED`, set by the launch) it is never plain work: the
-  person is asked. A command that asks to run outside the sandbox (`dangerouslyDisableSandbox`)
-  is the person's to allow: the hook answers `ask` for it, whatever passed it. Bubblewrap is
+  inside, where it says so and stops. `ps` and `pgrep` run outside too, as commands of their
+  own, so they see the machine's processes and not only the sandbox's. `relay turn` runs its
+  command outside the sandbox too, so in a sandboxed session (`RELAY_SANDBOXED`, set by the
+  launch) it is never plain work. Asking before most commands (below), a command that asks to
+  run outside the sandbox (`dangerouslyDisableSandbox`) is the person's to allow: the hook
+  answers `ask` for it, whatever passed it. Bubblewrap is
   tried once per engine; where it does not start, or socat is missing, the launch has no
   sandbox and commands are asked about as before, and one that has it fails a command rather
   than run it unsandboxed (`failIfUnavailable`). A chat is told of its sandbox only when its
   launch has one.
+- **What asks: only what could harm the PC or files the agent did not make.** A project asks
+  before agents act in one of two ways (`guardrails.asks`, a setting for all projects and
+  `project.update {asks}` for one; the window's Settings, New chats, and the project page; the
+  phone may only tighten it): `risky`, the default, "Ask only before risky changes", or `most`,
+  "Ask before most commands", which keeps the rules below this one as they were. With `risky`,
+  in a checkout of the agent's own (a linked worktree; the project's own folder, where the
+  person works, keeps `most`'s rules), Relay's hook judges each call (`risky::risk`) once the
+  guardrail has passed it and answers Claude Code `allow` or `ask` with the reason, in the
+  sandbox or out of it, so neither Claude Code's prompt nor its sandbox's asks again:
+  - never asked: whatever stays in the checkout (creating, editing, moving, deleting, `find
+    -delete`, `rm -rf` of what is in it), running any program or script there, the agent's own
+    and inline code included, its temporary folders and the folders above, git on its checkout
+    and branch (add, commit, reset, rebase, stash, checkout, fetch, pull, a push of its own
+    branch, forced or not), reading anywhere but secrets, downloads, Relay's CLI, `ps` and
+    `pgrep`, and Claude Code's own edits of files in the checkout and those folders;
+  - asked, with why: root (`sudo`, `su`, `pkexec`, `doas`), disks, `systemctl` that changes a
+    unit, `crontab`, shutting down, kernel modules, the firewall, system packages; writing or
+    deleting the person's files (outside the checkout and those folders: other checkouts, the
+    project's folder, other repositories, home, installed engines), deleting the checkout or one
+    of those folders whole, and in the checkout what sets up git or the agent's tools (`.git`,
+    `.relay`, `.mcp.json`, `.claude/settings*.json`); secrets (`hooks::SECRETS`, a `.env`
+    outside the checkout); git that rewrites what others share (a forced push or deletion of a
+    branch not its own, moving another branch, git on another checkout, the repository's config,
+    dropping stashes, pruning); `gh` beyond reading and opening pull requests and issues;
+    stopping processes it may not have started; and out of the sandbox, what cannot be told (a
+    path from a command's output or a variable it does not know, a program of the person's, a
+    path of theirs handed to a program whose effect is unknown, inline code naming home).
+  A line is read as the shell reads it: links are followed, `..` and `~` and the variables it
+  knows are expanded, a glob stands for what it may match, a `cd` moves the line (in a plain
+  chain in order, otherwise everywhere it could), and a call that asks to leave the sandbox
+  (`dangerouslyDisableSandbox`) is judged as running outside it. A risky call that asks to leave
+  the sandbox is asked about even after a yes in Relay. The engine agrees: with `risky`, in the
+  agent's own checkout the guardrail neither holds a large rewrite (`destructive_write`) nor
+  refuses the default denied commands when they only touch the checkout (`risky::own_work`:
+  `rm -rf` of plain paths in it, `git reset --hard`, `git clean`, a forced push of its own branch
+  alone), and the build folders and `sandbox_dirs` are write roots. Its refusals stand
+  otherwise: `rm -rf ~`, a forced push to main, protected paths and the person's own rules.
 - **A call a guardrail holds waits for the person.** In a terminal the hook blocks the call
   and the agent is mailed the answer to try again. In a chat the hold is a card (`ask`, source
   `guardrail`, id `hold-<id>`, tied to the call that waits, so the chat reads "Waiting for

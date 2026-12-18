@@ -54,7 +54,7 @@ const ASKED: &str = "\
 
 /// What a chat whose commands run in Claude Code's sandbox is told besides: only when its launch
 /// really has one (`hooks::claude_sandbox`), which is known after the text is made ([`sandboxed`]).
-pub const SANDBOX: &str = "Your commands run in a sandbox: they write there and in build caches, and reach the sites builds fetch from; `relay`, `git commit` and git's remote commands run outside it when each is a command of its own, not chained with others. One that needs more is asked about.";
+pub const SANDBOX: &str = "Your commands run in a sandbox: they write there and in build caches, and reach the sites builds fetch from; `relay`, `git commit`, git's remote commands, `ps` and `pgrep` run outside it when each is a command of its own, not chained with others (only then do `ps` and `pgrep` see the whole machine). One that needs more is asked about.";
 
 /// `text`, made by [`text`], with [`SANDBOX`] after the folders it may write in. A chat with no
 /// folder is told nothing of it, as it is told nothing of folders.
