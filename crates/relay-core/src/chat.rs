@@ -1678,6 +1678,10 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
     if ours {
         emit_changed(engine, agent.session_id);
     }
+    // Its chat closed, parked or lost its agent: a model of this PC nothing else uses is stopped.
+    if agent.local.is_some() {
+        crate::local_models::released(engine);
+    }
 }
 
 /// Signal the agent's whole group: it leads its own (`process_group(0)`), so its tools and its

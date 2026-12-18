@@ -362,6 +362,12 @@ fn touches_plugins(path: &str) -> bool {
 }
 
 /// A change at or around `performance.gaming` (the subtree, a leaf in it, or an ancestor).
+/// The idle time of a model of this PC is under `threads.local`.
+fn touches_local(path: &str) -> bool {
+    const LOCAL: &str = "threads.local";
+    path.is_empty() || path.starts_with(LOCAL) || LOCAL.starts_with(path)
+}
+
 fn touches_gaming(path: &str) -> bool {
     const GAMING: &str = "performance.gaming";
     path.is_empty() || path.starts_with(GAMING) || GAMING.starts_with(path)
@@ -397,6 +403,9 @@ pub fn register(e: &mut Engine) {
         if touches_plugins(&p.path) {
             ctx.after_commit(|_| crate::plugin_folder::nudge());
         }
+        if touches_local(&p.path) {
+            ctx.after_commit(|engine| crate::local_models::settings_changed(&engine));
+        }
         Ok(ValueOut { value })
     });
     e.register::<SettingsReset>(|ctx: &mut Ctx, p| {
@@ -413,6 +422,9 @@ pub fn register(e: &mut Engine) {
         }
         if touches_plugins(&path) {
             ctx.after_commit(|_| crate::plugin_folder::nudge());
+        }
+        if touches_local(&path) {
+            ctx.after_commit(|engine| crate::local_models::settings_changed(&engine));
         }
         ctx.emit("settings.changed", json!({ "path": path, "value": value }));
         Ok(ValueOut { value })
