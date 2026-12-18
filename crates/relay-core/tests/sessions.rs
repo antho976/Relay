@@ -923,6 +923,63 @@ fn provider_discovery_is_explicit_cached_and_reports_version_changes() {
     assert_eq!(ok(&f.engine, "app.status", json!({}))["providers"][0]["version"], "claude 1.1.0");
 }
 
+/// A stand-in for Claude Code that answers a stream's `initialize` with `models` (JSON) and
+/// counts how often it was asked, in `asked` beside it.
+fn fake_model_lister(dir: &Path, models: &str) -> PathBuf {
+    let path = dir.join("claude");
+    let answer = format!(r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"relay-models","response":{{"models":{models}}}}}}}"#);
+    let body = format!("#!/bin/sh\necho x >> '{}'\nread -r line\ncase \"$line\" in *initialize*) echo '{answer}';; esac\n", dir.join("asked").display());
+    std::fs::write(&path, body).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[test]
+fn claude_models_are_read_in_the_background_and_again_when_claude_code_changes() {
+    let f = fixture();
+    let dir = f.root.join("lister");
+    std::fs::create_dir_all(&dir).unwrap();
+    let claude = fake_model_lister(&dir, r#"[{"value":"fable","resolvedModel":"claude-fable-5-2","displayName":"Fable 5.2","supportsEffort":true,"supportedEffortLevels":["low","high"]}]"#);
+    ok(&f.engine, "settings.set", json!({"path": "providers.claude.path", "value": claude}));
+    let models = |engine: &Engine| ok(engine, "provider.list", json!({}))["providers"][0]["models"].clone();
+    let asked = || std::fs::read_to_string(dir.join("asked")).unwrap_or_default().lines().count();
+    // A test engine reads none until it is asked to.
+    assert_eq!(models(&f.engine), json!([]));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(asked(), 0);
+
+    f.engine.provider_models.turn_on();
+    let mut events = f.engine.subscribe();
+    // Answered at once with what is known: nothing yet.
+    assert_eq!(models(&f.engine), json!([]));
+    wait_until("the models read", || models(&f.engine).as_array().is_some_and(|list| !list.is_empty()));
+    assert_eq!(models(&f.engine), json!([{"value": "fable", "name": "Fable 5.2", "model": "claude-fable-5-2", "efforts": ["low", "high"], "more": false}]));
+    let mut told = 0;
+    while let Ok(event) = events.try_recv() {
+        told += usize::from(event.ev == "provider.changed");
+    }
+    assert_eq!(told, 1);
+    // The same binary is not asked again.
+    for _ in 0..3 {
+        models(&f.engine);
+    }
+    assert_eq!(asked(), 1);
+
+    // Claude Code updated: a model it adds is there without a restart.
+    fake_model_lister(&dir, r#"[{"value":"fable","resolvedModel":"claude-fable-5-2","displayName":"Fable 5.2"},{"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus 5.5","overflow":true}]"#);
+    wait_until("the new model read", || models(&f.engine).as_array().is_some_and(|list| list.len() == 2));
+    assert_eq!(models(&f.engine)[1]["name"], "Opus 5.5");
+    assert_eq!(models(&f.engine)[1]["more"], true);
+    assert_eq!(asked(), 2);
+
+    // One that stops answering keeps the last list.
+    std::fs::write(&claude, "#!/bin/sh\nexit 1\n").unwrap();
+    models(&f.engine);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(models(&f.engine).as_array().map(Vec::len), Some(2));
+}
+
 #[test]
 fn codex_launch_uses_reviewer_instructions_and_types_the_private_start_prompt() {
     let f = fixture();

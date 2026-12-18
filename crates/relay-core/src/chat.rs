@@ -986,6 +986,10 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
         return Err(BusError::conflict("session.worktree_missing", format!("working directory {} is gone", spec.cwd.display())));
     }
     let failed = |what: &str| BusError::unavailable("session.spawn_failed", what.to_string());
+    // Claude Code may have been updated since its models were read: a `stat` says.
+    if session.provider == Provider::Claude {
+        crate::provider_models::check(engine, Path::new(&spec.cmd));
+    }
     let mut cmd = Command::new(&spec.cmd);
     cmd.args(STREAM_ARGS).args(&spec.args).current_dir(&spec.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     for name in &spec.env_remove {

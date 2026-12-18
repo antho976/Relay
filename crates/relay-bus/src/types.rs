@@ -765,6 +765,28 @@ pub struct ProviderInfo {
     /// Whether this provider supports Relay's `PreToolUse` guardrail and lifecycle adapters.
     /// Provider-native trust may still require one explicit approval before a generated hook runs.
     pub guarded: bool,
+    /// The models it offers, as it lists them itself (Claude Code's `initialize`); empty until
+    /// they were read, and for a provider that lists none. `provider.changed` says they changed.
+    #[serde(default)]
+    pub models: Vec<ProviderModel>,
+}
+
+/// One model a provider offers, in its own words.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProviderModel {
+    /// What a session is started with (`--model`): an alias such as `fable`, `default`, or a full id.
+    pub value: String,
+    /// Its name as the provider shows it: "Fable 5.2".
+    pub name: String,
+    /// The full id the value stands for today: `claude-fable-5-2`.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The effort levels it takes, in order; empty when it takes none.
+    #[serde(default)]
+    pub efforts: Vec<String>,
+    /// Offered only under the provider's "more models", not among its main choices.
+    #[serde(default)]
+    pub more: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

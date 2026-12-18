@@ -1,4 +1,5 @@
-//! `provider.*` — explicit, cached CLI discovery. No polling and no background subprocesses.
+//! `provider.*` — explicit, cached CLI discovery. No polling; the one background subprocess is
+//! Claude Code listing its models, once for each binary (`provider_models`, D182).
 
 use crate::engine::{Ctx, Engine, IntoBus};
 use crate::github::DownloadedSkill;
@@ -15,9 +16,9 @@ const REPORTED_AT: &str = "relay_reported_at";
 pub fn register(e: &mut Engine) {
     crate::provider_updates::register(e);
     e.register_unlocked::<List>(|ctx, _| {
-        Ok(ListOut {
-            providers: ctx.read(crate::providers::list)?,
-        })
+        let mut providers = ctx.read(crate::providers::list)?;
+        crate::provider_models::fill(ctx.engine(), &mut providers);
+        Ok(ListOut { providers })
     });
     // Each probe is a subprocess (`--version`, auth status) with a deadline of seconds; they
     // run before the transaction opens and only the cache rows are written under it (D149).
@@ -48,7 +49,9 @@ pub fn register(e: &mut Engine) {
                 "changed": item.version_changed,
             }));
         }
-        Ok(ListOut { providers: discovered.into_iter().map(|item| item.info).collect() })
+        let mut providers: Vec<_> = discovered.into_iter().map(|item| item.info).collect();
+        crate::provider_models::fill(ctx.engine(), &mut providers);
+        Ok(ListOut { providers })
         },
     );
     // The reported half is three columns of SQLite; the discovered half walks each provider's

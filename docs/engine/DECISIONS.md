@@ -108,7 +108,7 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   PostToolUse, Stop, and Notification report through `session.report` and may update state or
   create notifications/mail. Reporting failure exits zero because a Stop hook must never trap
   the provider. The PreToolUse adapter remains exit-2 fail-closed under D23.
-- **D30 Provider discovery is explicit and cached.** `provider.list` never spawns a subprocess;
+- **D30 Provider discovery is explicit and cached.** `provider.list` never waits on a subprocess (D182);
   it combines configured/PATH executables with the last `provider.refresh` result. Refresh runs
   bounded `--version` and auth-status commands, records the exact spawn profile, and notifies only
   on a change from a previously observed version. There is no background version watcher because
@@ -1234,3 +1234,12 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   committed, ignored files worth keeping, a detached HEAD to rescue, a lock) are the same and come first. An
   engine that ends too soon leaves files there; the next start deletes them. `.relay/trash` that is a link is not
   followed, and a checkout that cannot be renamed, or is not in Relay's areas, is removed by `git worktree remove` as before.
+- **D182 Claude Code's models are its own list, read once for each binary.** The window named a chat's
+  model "Fable" until its agent started, and a model Claude Code added was nowhere to pick. Claude Code
+  answers a stream's `initialize` with its models (alias, name, full id, efforts) before any conversation,
+  so it spends nothing. `provider.list` still waits on no subprocess (D30): it answers with what is known
+  and, the first time and whenever the binary it names is another file (its path, size or time: an
+  update), starts one bounded read in the background, in an empty folder, with no message sent. A chat
+  starting looks at the same `stat`. Nothing reads on a clock. A new list is said with `provider.changed`;
+  a read that fails keeps the last list and is tried again no sooner than ten minutes later. Kept in
+  memory only: the first ask after a start reads it again in about a second.

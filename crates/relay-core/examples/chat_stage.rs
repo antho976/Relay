@@ -269,6 +269,8 @@ fn host(root: &Path, args: &[String]) {
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("a runtime");
     let served = runtime.block_on(relay_core::serve::start(Instance::Test, Some(root.join("store").join("store.db")))).expect("the engine starts");
     let engine = served.engine.clone();
+    // Its stand-in answers `initialize` with Claude Code's models, as the real one does.
+    engine.provider_models.turn_on();
     let script = root.join("claude");
     std::fs::write(&script, AGENT).unwrap();
     {

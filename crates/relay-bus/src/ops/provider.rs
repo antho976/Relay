@@ -5,9 +5,9 @@ use crate::{op, Empty};
 use serde_json::Value;
 
 result!(#[schemars(rename = "ProviderListOut")] ListOut { pub providers: Vec<ProviderInfo> });
-op!(List, "provider.list", Empty => ListOut, OpMeta::query(Scope::Global, 6, "Installed / version / auth / spawn profile per provider"));
+op!(List, "provider.list", Empty => ListOut, OpMeta::query(Scope::Global, 6, "Installed / version / auth / spawn profile / models per provider").emits(&["provider.changed"]));
 op!(Refresh, "provider.refresh", Empty => ListOut,
-    OpMeta::mutation(Scope::Global, 6, "Re-detect providers now").audit(Audit::Never).actors(Actors::UserOnly).emits(&["provider.version"]));
+    OpMeta::mutation(Scope::Global, 6, "Re-detect providers now").audit(Audit::Never).actors(Actors::UserOnly).emits(&["provider.version", "provider.changed"]));
 payload!(#[schemars(rename = "ProviderUpdateIn")] UpdateIn { pub provider: Provider, pub automatic: Option<bool> });
 result!(#[schemars(rename = "ProviderUpdateOut")] UpdateOut { pub started: bool, pub method: String, pub message: String });
 op!(Update, "provider.update", UpdateIn => UpdateOut,

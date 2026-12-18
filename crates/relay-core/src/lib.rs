@@ -42,6 +42,7 @@ pub mod plugins;
 pub mod private;
 pub mod proc;
 pub mod providers;
+pub mod provider_models;
 mod provider_updates;
 pub mod pty;
 pub mod purge;

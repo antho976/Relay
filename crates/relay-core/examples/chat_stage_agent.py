@@ -412,6 +412,27 @@ def turn(words, root):
         say({"type": "result", "subtype": "error_during_execution", "is_error": True, "duration_ms": 1000, "num_turns": 1, "session_id": SID})
 
 
+# What `initialize` answers with: Claude Code's list, or `models.json` beside this file in its
+# place, to see a model it adds appear (touch this file after, as an update would change it).
+MODELS = [
+    {"value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default (recommended)", "description": "Opus 5.5 · For complex work and everyday tasks"},
+    {"value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus 5.5"},
+    {"value": "fable", "resolvedModel": "claude-fable-5-2", "displayName": "Fable 5.2"},
+    {"value": "sonnet", "resolvedModel": "claude-sonnet-5-5", "displayName": "Sonnet 5.5"},
+    {"value": "haiku", "resolvedModel": "claude-haiku-5-5", "displayName": "Haiku 5.5"},
+    {"value": "claude-fable-5-1", "resolvedModel": "claude-fable-5-1", "displayName": "Fable 5.1", "overflow": True},
+]
+
+
+def models():
+    import os
+    try:
+        with open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "models.json")) as listed:
+            return json.load(listed)
+    except (OSError, ValueError):
+        return [dict(model, supportsEffort=True, supportedEffortLevels=["low", "medium", "high", "xhigh", "max"]) for model in MODELS]
+
+
 def main():
     threading.Thread(target=reader, daemon=True).start()
     started = False
@@ -421,6 +442,9 @@ def main():
         line = heard.get()
         if line is None:
             return
+        if line.get("type") == "control_request" and line.get("request", {}).get("subtype") == "initialize":
+            say({"type": "control_response", "response": {"subtype": "success", "request_id": line.get("request_id"), "response": {"models": models()}}})
+            continue
         if line.get("type") != "user":
             continue
         if not started:

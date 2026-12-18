@@ -4326,14 +4326,16 @@
       }
     },
     "provider.list": {
-      "summary": "Installed / version / auth / spawn profile per provider",
+      "summary": "Installed / version / auth / spawn profile / models per provider",
       "kind": "query",
       "audit": "never",
       "undo": "none",
       "scope": "global",
       "actors": "all",
       "doors": "all",
-      "emits": [],
+      "emits": [
+        "provider.changed"
+      ],
       "since": "1.0",
       "phase": 6,
       "payload": {
@@ -4352,7 +4354,8 @@
       "actors": "user_only",
       "doors": "all",
       "emits": [
-        "provider.version"
+        "provider.version",
+        "provider.changed"
       ],
       "since": "1.0",
       "phase": 6,
@@ -10259,6 +10262,14 @@
         "guarded": {
           "type": "boolean",
           "description": "Whether this provider supports Relay's `PreToolUse` guardrail and lifecycle adapters.\nProvider-native trust may still require one explicit approval before a generated hook runs."
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProviderModel"
+          },
+          "description": "The models it offers, as it lists them itself (Claude Code's `initialize`); empty until\nthey were read, and for a provider that lists none. `provider.changed` says they changed.",
+          "default": []
         }
       },
       "required": [
@@ -10275,6 +10286,45 @@
         "codex",
         "shell"
       ]
+    },
+    "ProviderModel": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "description": "What a session is started with (`--model`): an alias such as `fable`, `default`, or a full id."
+        },
+        "name": {
+          "type": "string",
+          "description": "Its name as the provider shows it: \"Fable 5.2\"."
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The full id the value stands for today: `claude-fable-5-2`.",
+          "default": null
+        },
+        "efforts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The effort levels it takes, in order; empty when it takes none.",
+          "default": []
+        },
+        "more": {
+          "type": "boolean",
+          "description": "Offered only under the provider's \"more models\", not among its main choices.",
+          "default": false
+        }
+      },
+      "required": [
+        "value",
+        "name"
+      ],
+      "description": "One model a provider offers, in its own words."
     },
     "GamingStatus": {
       "type": "object",

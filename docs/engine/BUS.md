@@ -188,7 +188,7 @@ Every op is registered with, and the schema publishes:
 `project.reorder` / `workspace.reorder`, `{projects: Project[]}` / `{workspaces: Workspace[]}`
 with every entity it changed), `noun.deleted` (payload `{id}`),
 plus domain events (`session.state`, `session.output` on the data plane, `guardrail.held`,
-`notify.new`, `integration.result`, `provider.version`, `resource.sample`, `ui.changed` and
+`notify.new`, `integration.result`, `provider.version`, `provider.changed`, `resource.sample`, `ui.changed` and
 `ui.toast` from the shell model of §6.5). `design.changed` carries the `Design` row, never its
 nodes; `design.deleted` is `{id, project_id}` (§10.18). Rule: **every
 mutation emits at least one event**, and every event's payload is reproducible by a query op.
@@ -1168,7 +1168,7 @@ write holding it returned; `batch_bytes`).
 
 | op | attrs | payload → result |
 |---|---|---|
-| `provider.list` | query | `{}` → `{ providers: ProviderInfo[] }` — installed, path, version, auth (`signed_in_as?`), spawn profile |
+| `provider.list` | query | `{}` → `{ providers: ProviderInfo[] }` — installed, path, version, auth (`signed_in_as?`), spawn profile, and the models it offers (`models: [{ value, name, model?, efforts, more }]`, Claude Code's own list, read in the background: D182). `provider.changed` `{provider}` says a provider's models changed |
 | `provider.refresh` | mutation · never | `{}` → `{ providers: ProviderInfo[] }` — re-detect now |
 | `usage.get` | query | `{ provider?: Provider }` → `{ usage: Usage[] }` — per provider, in its own units and windows; combines stored agent reports with bounded read-only CLI state inspection and never calls a provider endpoint. Where a provider left state to read (the Claude status-line file, Codex's newest rollout), it wins over a stored report whatever their ages |
 | `usage.report` | mutation · never · session · agent | `{ session, provider, payload: object }` → `{}` — metering an agent reports for its own session; core stores the latest per session as `usage.get`'s fallback. No hook sends it: the Claude status line writes a file instead (D64) |
