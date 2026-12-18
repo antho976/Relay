@@ -134,7 +134,7 @@ impl<'de> Deserialize<'de> for Lean {
 
 impl Page {
     /// Reads `chat.get`'s result for a [`crate::Screen::lean`] one: what that does not hold (a
-    /// call's input, what it answered when it went well, a thought's words) is passed over.
+    /// call's input but for a command's, a thought's words) is passed over.
     pub fn lean(result: &str) -> Option<Page> {
         // In one pass; an event of a shape this version does not know costs a second, which
         // leaves out that one alone.
@@ -260,14 +260,17 @@ impl Flat<'_> {
             "open" => Event::Open { parent, index: self.index?, block: serde_json::from_str::<Block>(self.block?.get()).ok()? },
             "text" => Event::Text { parent, text: words(self.text)? },
             "thought" => Event::Thought { parent, text: if lean || self.text.is_none() { String::new() } else { words(self.text)? }, tokens: self.tokens.unwrap_or(0), ms: self.ms },
+            // A command's input is read lean too: its row shows the command whole.
             "call" => Event::Call {
+                input: if lean && crate::rows::kind(self.name.as_deref()?) != crate::rows::What::Run { Value::Null } else { serde_json::from_str(self.input?.get()).ok()? },
                 parent, id: self.id?, name: self.name?, summary: self.summary?,
-                input: if lean { Value::Null } else { serde_json::from_str(self.input?.get()).ok()? },
                 plus: self.plus.unwrap_or(0), minus: self.minus.unwrap_or(0),
             },
             "output" => {
                 let error = self.error.is_some_and(|error| error.get() == "true");
-                Event::Output { parent, id: self.id?, error, text: if lean && !error { String::new() } else { words(self.text)? } }
+                // Read whole: which call it answers is not known here, and what a command printed
+                // is shown. The screen keeps of it only what a row shows.
+                Event::Output { parent, id: self.id?, error, text: words(self.text)? }
             }
             "user" => Event::User { text: words(self.text)?, from: self.from.unwrap_or_default(), about: self.about, pictures: self.pictures.unwrap_or_default() },
             "done" => Event::Done {

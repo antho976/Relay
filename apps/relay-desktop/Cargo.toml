@@ -30,6 +30,9 @@ gpui-component = { version = "1.0.0", features = [
     "tree-sitter-javascript", "tree-sitter-bash", "tree-sitter-markdown", "tree-sitter-markdown-inline", "tree-sitter-yaml",
     "tree-sitter-css", "tree-sitter-html", "tree-sitter-c", "tree-sitter-cpp",
 ] }
+# Its text selection layer, mounted again inside the window's frame (shell.rs): the version
+# gpui-component brings.
+gpui-base = "=1.0.0"
 async-channel = "2"
 # Being told: a notification through the desktop's own service, on the bus library GPUI brings.
 notify-rust = "4"

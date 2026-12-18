@@ -723,10 +723,11 @@ impl Pane {
                     .children(about.clone().map(|about| div().max_w(relative(0.82)).pr(px(4.)).flex().items_center().gap(px(6.)).text_size(px(12.)).text_color(rgb(INK3))
                         .child(icon("pen-tool", 12, INK3)).child(div().min_w_0().truncate().child(SharedString::from(about)))))
                     .children(self.pictures(*seq, pictures, cx))
-                    .children((!text.is_empty()).then(|| div().max_w(relative(0.82)).px(px(14.)).py(px(9.)).rounded(px(14.)).bg(rgb(CONTROL)).text_color(rgb(INK)).child(SharedString::from(text.clone()))))
+                    .children((!text.is_empty()).then(|| div().max_w(relative(0.82)).px(px(14.)).py(px(9.)).rounded(px(14.)).bg(rgb(CONTROL)).text_color(rgb(INK))
+                        .child(gpui_base::SelectableText::new(("user", *seq as u64), SharedString::from(text.to_string())))))
                     .into_any_element(),
                 // Relay's own words to the agent: mail it handed over, a wake.
-                relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(relay_chat::relayed(text))).into_any_element(),
+                relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(gpui_base::SelectableText::new(("relayed", *seq as u64), relay_chat::relayed(text))).into_any_element(),
             },
             Some(Row::Text { seq, text, .. }) if relay_chat::chart::drawn(text) => self.said_with_more(*seq, text, window, cx).into_any_element(),
             Some(Row::Text { seq, text, .. }) if self.screen.working && ix == self.rows.len() || self.writing.as_ref().is_some_and(|(written, _)| written == seq) => {
@@ -770,10 +771,10 @@ impl Pane {
             },
             // What a model on this PC took to answer: a caption under its words.
             Some(Row::Took { text, .. }) => div().w_full().mt(px(-8.)).text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(text.clone())).into_any_element(),
-            Some(Row::Notice { text, failed, .. }) => div().w_full().flex().items_start().gap(px(8.)).text_size(px(13.))
+            Some(Row::Notice { seq, text, failed }) => div().w_full().flex().items_start().gap(px(8.)).text_size(px(13.))
                 .text_color(rgb(if *failed { HELD } else { INK3 }))
                 .child(div().pt(px(3.)).child(icon(if *failed { "alert" } else { "info" }, 14, if *failed { HELD } else { INK3 })))
-                .child(div().flex_1().min_w_0().child(SharedString::from(text.clone()))).into_any_element(),
+                .child(div().flex_1().min_w_0().child(gpui_base::SelectableText::new(("notice", *seq as u64), text.clone()))).into_any_element(),
         };
         div().w_full().flex().justify_center().px(px(24.)).pt(px(if ix == 0 { 8. } else { 0. })).pb(px(if ix == self.rows.len() { 26. } else { 18. })).child(div().w_full().max_w(px(COLUMN)).child(body)).into_any_element()
     }
@@ -830,7 +831,8 @@ impl Pane {
         if !open {
             return column;
         }
-        column.child(div().w_full().pt(px(6.)).flex().flex_col().gap(px(2.)).children(work.steps.iter().map(|one| step(one))))
+        let steps: Vec<Div> = work.steps.iter().map(|one| self.step(seq, one, cx)).collect();
+        column.child(div().w_full().pt(px(6.)).flex().flex_col().gap(px(2.)).children(steps))
     }
 
     fn ask(&mut self, seq: i64, id: &str, title: &str, detail: &str, reason: Option<&str>, cx: &mut Context<Self>) -> Div {
@@ -843,7 +845,7 @@ impl Pane {
                 .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(title.to_string()))));
         if !detail.is_empty() {
             card = card.child(div().w_full().px(px(10.)).py(px(7.)).rounded(px(8.)).bg(rgb(CONTROL)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2))
-                .child(SharedString::from(detail.to_string())));
+                .child(gpui_base::SelectableText::new(("detail", seq as u64), detail.to_string())));
         }
         if let Some(reason) = reason.filter(|r| !r.trim().is_empty()) {
             card = card.child(div().text_size(px(13.)).text_color(rgb(INK2)).child(SharedString::from(reason.to_string())));
@@ -1018,7 +1020,8 @@ impl Pane {
     }
 }
 
-fn step(step: &Step) -> Div {
+/// A step's line: its icon, what it did, its figures and time.
+fn step_line(step: &Step) -> Div {
     let glyph = match step.what {
         What::Read => "file",
         What::Search => "search",
@@ -1056,12 +1059,51 @@ fn step(step: &Step) -> Div {
     if live {
         line = line.child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(if step.state == CallState::Asking { accent() } else { LIVE })));
     }
-    let column = div().w_full().flex().flex_col().child(line);
-    match &step.output {
-        Some(output) => column.child(div().w_full().pl(px(23.)).pt(px(2.)).pb(px(6.)).child(
-            div().w_full().px(px(10.)).py(px(8.)).rounded(px(8.)).bg(gpui::rgba(DELETED_GROUND)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2))
-                .child(SharedString::from(output.clone())))),
-        None => column,
+    line
+}
+
+/// What a step says under its line, in code's type on a ground of its own (red when it failed):
+/// words that can be selected and copied.
+fn under(id: impl Into<gpui::ElementId>, text: String, failed: bool) -> Div {
+    div().w_full().pl(px(23.)).pt(px(2.)).pb(px(6.)).child(
+        div().w_full().px(px(10.)).py(px(8.)).rounded(px(8.)).bg(if failed { gpui::rgba(DELETED_GROUND) } else { rgb(CONTROL) }).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2))
+            .child(gpui_base::SelectableText::new(id, text)))
+}
+
+impl Pane {
+    /// One step of a stretch of work, in the row `row`. A failed one says why under it; a
+    /// command opens, from its line, to its whole line and the last of what it printed.
+    fn step(&mut self, row: i64, step: &Step, cx: &mut Context<Self>) -> Div {
+        let line = step_line(step);
+        let column = div().w_full().flex().flex_col();
+        let seq = step.seq;
+        if step.state == CallState::Failed && step.command.is_none() {
+            return column.child(line).children(step.output.clone().map(|output| under(("said", seq as u64), output, true)));
+        }
+        let Some(command) = step.command.clone().filter(|_| step.state != CallState::Writing) else { return column.child(line) };
+        // A failed command is open until it is shut: it says why.
+        let open = self.read.contains(&seq) != (step.state == CallState::Failed);
+        let line = div().id(("step", seq as u64)).w_full().rounded(px(6.)).mx(px(-6.)).px(px(6.)).cursor_pointer().border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
+            .hover(|s| s.bg(rgb(HOVER)))
+            .child(line.child(icon(if open { "chevron-down" } else { "chevron-right" }, 12, INK3)))
+            .on_click(cx.listener(move |pane, _, _, cx| {
+                if !pane.read.remove(&seq) {
+                    pane.read.insert(seq);
+                }
+                if let Some(at) = pane.rows.iter().position(|shown| shown.seq() == row) {
+                    pane.list.remeasure_items(at + 1..at + 2);
+                }
+                cx.notify();
+            }));
+        if !open {
+            return column.child(line);
+        }
+        let printed = match &step.output {
+            Some(output) => format!("$ {command}\n{output}"),
+            None if matches!(step.state, CallState::Running | CallState::Asking) => format!("$ {command}"),
+            None => format!("$ {command}\nIt printed nothing."),
+        };
+        column.child(line).child(under(("said", seq as u64), printed, step.state == CallState::Failed))
     }
 }
 

@@ -4839,6 +4839,7 @@ dependencies = [
  "async-channel",
  "base64",
  "gpui",
+ "gpui-base",
  "gpui-component",
  "gpui_platform",
  "image",

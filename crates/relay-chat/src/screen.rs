@@ -209,14 +209,23 @@ impl Screen {
             Event::Text { parent, text } => self.finish(item(at, parent, ItemKind::Text { text: text.into(), partial: false })),
             Event::Thought { parent, text, tokens, ms } => self.finish(item(at, parent, ItemKind::Thought { text: if lean { String::new() } else { text }, tokens, ms, partial: false })),
             Event::Call { parent, id, name, summary, input, plus, minus } => self.finish(item(at, parent, ItemKind::Call {
-                id, name, summary, input: if lean { Value::Null } else { input }, writing: String::new(),
+                // Lean, a command keeps its line: the row shows it whole when opened.
+                input: match (lean, crate::rows::command(&name, &input)) {
+                    (false, _) => input,
+                    (true, Some(command)) => serde_json::json!({"command": command}),
+                    (true, None) => Value::Null,
+                },
+                id, name, summary, writing: String::new(),
                 state: CallState::Running, output: None, helper: None, plus, minus, done_at: None,
             })),
             Event::Output { id, error, text, .. } => {
-                if let Some(ItemKind::Call { state, output, done_at, .. }) = self.call(&id) {
+                if let Some(ItemKind::Call { name, state, output, done_at, .. }) = self.call(&id) {
                     *state = if error { CallState::Failed } else { CallState::Done };
+                    // Lean, what a command printed is kept as its row shows it, and a failed
+                    // call's last lines.
                     *output = match (lean, error) {
                         (false, _) => Some(text),
+                        _ if crate::rows::kind(name) == crate::rows::What::Run => crate::rows::printed(&text),
                         (true, true) => crate::rows::tail(&text),
                         (true, false) => None,
                     };

@@ -1387,7 +1387,10 @@ impl Render for Shell {
                 body.child(div().flex_1().min_w_0().h_full().pr(px(8.)).pb(px(8.)).when(!self.sidebar, |page| page.pl(px(8.))).child(card))
             };
         }
-        frame().child(
+        // Text is selected by the window's selection layer, which the kit's root holds outside the
+        // frame; the frame keeps every pointer move to itself, so a drag over text selected nothing.
+        // A second layer inside it is the same selection, and it hears the moves.
+        frame().child(gpui_base::TextSelectionLayer).child(
             div().size_full().flex().flex_col().bg(rgb(GROUND)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
                 // Escape closes an open menu, wherever the keyboard is.
                 .on_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {

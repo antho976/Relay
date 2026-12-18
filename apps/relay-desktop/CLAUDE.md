@@ -161,8 +161,12 @@ Load `house-style` before changing what it draws. Colours and type come from `th
 literal in a view. One accent, for what waits on the person: `accent()`, which the person picks
 in Settings, as they pick the size of what is read at length (`body()`, `terminal()`). Nothing that does nothing: a key or
 a row appears when the step that makes it work lands (a section of Settings appears with what it sets).
-A list that drops from a key goes through `theme::dropped`, which is the one place its arrival
-(120 ms, then still) is set.
+A list that drops from a key goes through `theme::dropped` (or `rises`, for one above its key),
+which is the one place its arrival (120 ms, then still) is set; its key goes through `theme::drops`,
+which acts on the press, so a second press of the key closes the list the press outside would
+otherwise close and the click reopen. Words a person may want to copy are `SelectableText` or a
+selectable `TextView`: the window-wide selection is a layer inside the frame (`shell.rs`), as the
+frame's border takes the pointer's moves before the kit's Root sees them.
 
 ## The terminal
 
