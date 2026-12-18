@@ -188,8 +188,8 @@ impl Settings {
                 .children(choices);
             crate::theme::dropped("choices", card)
         });
-        div().child(key(id, chosen).child(icon("chevron-down", 12, INK3)).on_click(cx.listener(move |settings, _, _, cx| {
-            settings.menu = if open { None } else { Some(which) };
+        div().child(crate::theme::drops(key(id, chosen).child(icon("chevron-down", 12, INK3)), open, cx.listener(move |settings, open: &bool, _, cx| {
+            settings.menu = if *open { None } else { Some(which) };
             cx.notify();
         }))).children(card)
     }

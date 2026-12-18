@@ -285,10 +285,11 @@ impl Rules {
     /// A key that names a project and opens the list of them.
     fn project_key(&self, which: Menu, cx: &mut Context<Self>) -> Div {
         let label = self.project_name(if which == Menu::Scope { self.scope } else { self.project });
-        div().flex_none().child(key(if which == Menu::Scope { "scope" } else { "project" }, label).child(icon("chevron-down", 12, INK3)).on_click(cx.listener(move |rules, _, _, cx| {
-            rules.menu = if rules.menu == Some(which) { None } else { Some(which) };
+        let open = self.menu == Some(which);
+        div().flex_none().child(crate::theme::drops(key(if which == Menu::Scope { "scope" } else { "project" }, label).child(icon("chevron-down", 12, INK3)), open, cx.listener(move |rules, open: &bool, _, cx| {
+            rules.menu = if *open { None } else { Some(which) };
             cx.notify();
-        }))).children((self.menu == Some(which)).then(|| self.projects_menu(which, cx)))
+        }))).children(open.then(|| self.projects_menu(which, cx)))
     }
 
     fn rules_tab(&self, cx: &mut Context<Self>) -> Div {

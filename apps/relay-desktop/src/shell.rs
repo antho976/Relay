@@ -921,20 +921,18 @@ impl Shell {
                 let open = self.menu == Some(Menu::Chat(id));
                 // What asks for you is the accent's; what runs is green; the rest says nothing.
                 let dot = if chat.asks > 0 { Some(accent()) } else if chat.state == "working" { Some(LIVE) } else { None };
+                // As the list stood when the row was drawn: a press closes an open one first.
                 let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
-                    (shell.menu, shell.closing) = ((shell.menu != Some(Menu::Chat(id))).then_some(Menu::Chat(id)), false);
+                    (shell.menu, shell.closing) = ((!open).then_some(Menu::Chat(id)), false);
                     cx.notify();
                 };
                 // What can be done to it: there for the chat in view, and under the pointer, in the
                 // place of its session's name.
                 let shown = on || open;
-                let more = div().id(("more", id as u64)).absolute().top_0().right(px(-6.)).size(px(28.)).flex().items_center().justify_center().rounded(px(6.)).cursor_pointer()
+                let more = crate::theme::drops(div().id(("more", id as u64)).absolute().top_0().right(px(-6.)).size(px(28.)).flex().items_center().justify_center().rounded(px(6.)).cursor_pointer()
                     .border_2().border_color(clear()).hover(|s| s.bg(rgb(CONTROL))).child(icon("more-horizontal", 14, INK2))
-                    .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Rename or close").build(window, cx))
-                    .on_click(cx.listener(move |shell, _, _, cx| {
-                        cx.stop_propagation();
-                        pick(shell, cx);
-                    }));
+                    .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Rename or close").build(window, cx)),
+                    open, cx.listener(move |shell, _: &bool, _, cx| pick(shell, cx)));
                 let more = if shown { more.tab_index(0).focus_visible(ring_in) } else { more.invisible().group_hover("chat", |s| s.visible()) };
                 // The name agents, branches and `who` know it by, when its title is not that.
                 let known = (chat.title != chat.session).then(|| div().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(chat.session.clone()))
@@ -1165,10 +1163,10 @@ impl Shell {
         let project = self.projects.iter().find(|p| p.id == self.picked()).map(|p| p.name.clone());
         let picker = |id: &'static str, glyph: Option<&'static str>, label: String, which: Menu, shell: &mut Shell, cx: &mut Context<Shell>| {
             let open = shell.menu == Some(which);
-            div().relative().child(key(id, "").children(glyph.map(|glyph| icon(glyph, 14, INK3))).child(SharedString::from(label)).child(icon("chevron-down", 12, INK3))
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.menu = if open { None } else { Some(which) };
-                    if !open && which == Menu::Project {
+            div().relative().child(crate::theme::drops(key(id, "").children(glyph.map(|glyph| icon(glyph, 14, INK3))).child(SharedString::from(label)).child(icon("chevron-down", 12, INK3)),
+                open, cx.listener(move |shell, open: &bool, _, cx| {
+                    shell.menu = if *open { None } else { Some(which) };
+                    if !*open && which == Menu::Project {
                         shell.discover(cx);
                     }
                     cx.notify();

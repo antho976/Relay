@@ -746,13 +746,12 @@ impl Notes {
     fn side(&self, cx: &mut Context<Self>) -> Div {
         let first = self.projects.first().map(|project| project.0);
         let several = self.projects.len() > 1;
-        let fresh = edged("new", "New").child(icon("plus", 14, INK2)).flex_row_reverse().on_click(cx.listener(move |notes, _, window, cx| {
-            match first.filter(|_| !several) {
-                Some(only) => notes.create(only, window, cx),
-                None => notes.toggle(Menu::New),
-            }
-            cx.notify();
-        }));
+        let fresh = edged("new", "New").child(icon("plus", 14, INK2)).flex_row_reverse();
+        // With one project, the key starts a note there; with more, it drops the list of them.
+        let fresh = match first.filter(|_| !several) {
+            Some(only) => fresh.on_click(cx.listener(move |notes, _, window, cx| notes.create(only, window, cx))),
+            None => crate::theme::drops(fresh, self.menu == Some(Menu::New), cx.listener(|notes, open: &bool, _, cx| notes.toggle(Menu::New, *open, cx))),
+        };
         let menu = (self.menu == Some(Menu::New)).then(|| {
             let mut card = self.card(cx);
             for (at, (id, name, _)) in self.projects.iter().enumerate() {
@@ -808,8 +807,10 @@ impl Notes {
             .child(list)
     }
 
-    fn toggle(&mut self, menu: Menu) {
-        self.menu = (self.menu != Some(menu)).then_some(menu);
+    /// Opens `menu`, or closes it when it was `open` as its key was drawn.
+    fn toggle(&mut self, menu: Menu, open: bool, cx: &mut Context<Self>) {
+        self.menu = (!open).then_some(menu);
+        cx.notify();
     }
 
     /// The card a key's list opens in: a press outside it closes it.
@@ -863,10 +864,8 @@ impl Notes {
                 }
                 crate::theme::dropped("move-to", card)
             });
-            div().flex_none().child(key("place", "").child(place).child(icon("chevron-down", 12, INK3)).on_click(cx.listener(|notes, _, _, cx| {
-                notes.toggle(Menu::Move);
-                cx.notify();
-            }))).children(elsewhere)
+            div().flex_none().child(crate::theme::drops(key("place", "").child(place).child(icon("chevron-down", 12, INK3)), self.menu == Some(Menu::Move),
+                cx.listener(|notes, open: &bool, _, cx| notes.toggle(Menu::Move, *open, cx)))).children(elsewhere)
         } else {
             place.flex_none()
         };
@@ -879,14 +878,11 @@ impl Notes {
             .child(place)
             .child(pin)
             .child(key("delete", "Delete").on_click(cx.listener(|notes, _, window, cx| notes.delete(None, window, cx))))
-            .children(over.filter(|_| filled).map(|hand| div().flex_none().child(hand.on_click(cx.listener(move |notes, _, window, cx| {
-                if choose {
-                    notes.toggle(Menu::Hand);
-                    cx.notify();
-                } else {
-                    notes.hand(None, window, cx);
-                }
-            }))).children(to)))
+            .children(over.filter(|_| filled).map(|hand| div().flex_none().child(if choose {
+                crate::theme::drops(hand, self.menu == Some(Menu::Hand), cx.listener(|notes, open: &bool, _, cx| notes.toggle(Menu::Hand, *open, cx)))
+            } else {
+                hand.on_click(cx.listener(|notes, _, window, cx| notes.hand(None, window, cx)))
+            }).children(to)))
             .children(self.handing.map(|says| div().flex_none().text_size(px(13.)).text_color(rgb(INK3)).child(says)));
 
         // Where its chat is with it, and the way there.

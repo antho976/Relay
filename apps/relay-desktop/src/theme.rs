@@ -1,6 +1,6 @@
 //! The look, as design 55 names it: a near-black ground, off-white ink, one accent for what asks
 //! for you, state colours only where they mean state.
-use gpui::{Animation, AnimationExt as _, App, Deferred, ElementId, Hsla, IntoElement, Pixels, Rgba, anchored, deferred, div, ease_out_quint, prelude::*, px, rgb, rgba};
+use gpui::{Animation, AnimationExt as _, App, ClickEvent, Deferred, ElementId, Hsla, IntoElement, MouseButton, Pixels, Rgba, Window, anchored, deferred, div, ease_out_quint, prelude::*, px, rgb, rgba};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 use gpui_component::theme::{Theme, ThemeMode};
 
@@ -151,10 +151,40 @@ fn code() -> serde_json::Value {
     }})
 }
 
+/// The key a list drops from: a press opens the list, and closes it when it is open (`toggle`
+/// is told whether it was). It acts on the press, as the list stood when the key was drawn: an
+/// open list closes itself at a press outside it, before the key hears the press, and a click
+/// heard on the release found it closed and opened it again. Enter and Space press it too.
+pub fn drops<E: StatefulInteractiveElement>(key: E, open: bool, toggle: impl Fn(&bool, &mut Window, &mut App) + 'static) -> E {
+    let toggle = std::rc::Rc::new(toggle);
+    let pressed = toggle.clone();
+    key.on_mouse_down(MouseButton::Left, move |_, window, cx| pressed(&open, window, cx)).on_click(move |event: &ClickEvent, window, cx| {
+        cx.stop_propagation();
+        if event.is_keyboard() {
+            toggle(&open, window, cx);
+        }
+    })
+}
+
 /// A list that drops from the key that opened it, over what is under it: it arrives in 120 ms,
 /// fading in as it settles 4 px down into its place, and then holds still. `id` is the list's
 /// own, so one opened in another's place arrives too.
 pub fn dropped(id: impl Into<ElementId>, card: impl IntoElement) -> Deferred {
-    let arriving = div().child(card).with_animation(id, Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()), |card, t| card.opacity(t).mt(px(-4. * (1. - t))));
-    deferred(anchored().snap_to_window().child(arriving)).with_priority(1)
+    arrives(id, card, false)
+}
+
+/// [`dropped`] for a key at the foot of the window: the list rises from it, its bottom right
+/// corner where it is placed.
+pub fn rises(id: impl Into<ElementId>, card: impl IntoElement) -> Deferred {
+    arrives(id, card, true)
+}
+
+fn arrives(id: impl Into<ElementId>, card: impl IntoElement, up: bool) -> Deferred {
+    // Over its place at first, by 4 px: under it when it rises.
+    let arriving = div().child(card).with_animation(id, Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()), move |card, t| {
+        let by = px(-4. * (1. - t));
+        if up { card.opacity(t).mb(by) } else { card.opacity(t).mt(by) }
+    });
+    let anchored = if up { anchored().anchor(gpui::Anchor::BottomRight) } else { anchored() };
+    deferred(anchored.snap_to_window().child(arriving)).with_priority(1)
 }
