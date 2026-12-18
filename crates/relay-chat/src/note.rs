@@ -38,12 +38,19 @@ fn picture(line: &str) -> Option<String> {
 }
 
 /// A note's body as its items. An item starts at a list marker or after an empty line; a line
-/// that is only a picture belongs to the item above it.
+/// that is only a picture belongs to the item above it. The lines of an item under its first are
+/// indented as [`body`] writes them, an empty one too, and are its words whatever they hold (a
+/// list of the person's own, `1. open`, is no new item).
 pub fn items(body: &str) -> Vec<Item> {
     let mut items: Vec<Item> = Vec::new();
     let mut open = false;
     for line in body.lines() {
-        if line.trim().is_empty() {
+        let words = open && items.last().is_some_and(|item| item.pictures.is_empty());
+        if let Some(inner) = line.strip_prefix(INDENT).filter(|_| words && picture(line).is_none()) {
+            let item = items.last_mut().expect("an item is open");
+            item.text.push('\n');
+            item.text.push_str(inner.trim_end());
+        } else if line.trim().is_empty() {
             open = false;
         } else if let Some(path) = picture(line) {
             if !open {
@@ -63,8 +70,14 @@ pub fn items(body: &str) -> Vec<Item> {
             open = true;
         }
     }
+    for item in &mut items {
+        item.text.truncate(item.text.trim_end().len());
+    }
     items
 }
+
+/// How the lines of an item under its first are set in: under its words, past `1. `.
+const INDENT: &str = "   ";
 
 /// The items as a note's body: a numbered list, each item's pictures under it. An item with
 /// neither words nor pictures is left out.
@@ -74,7 +87,7 @@ pub fn body(items: &[Item]) -> String {
         if at > 0 {
             body.push('\n');
         }
-        body.push_str(&format!("{}. {}\n", at + 1, item.text.trim().replace('\n', "\n   ")));
+        body.push_str(&format!("{}. {}\n", at + 1, item.text.trim().replace('\n', &format!("\n{INDENT}"))));
         for (n, path) in item.pictures.iter().enumerate() {
             let path = if path.contains([' ', '(', ')', '<', '>']) { format!("<{path}>") } else { path.clone() };
             body.push_str(&format!("![Image {}]({path})\n", n + 1));
@@ -145,6 +158,14 @@ mod tests {
         // A line that only looks like a marker is words.
         assert_eq!(items("3.5 GB is too much\n-not a list"), [item("3.5 GB is too much\n-not a list", &[])]);
         assert_eq!(items(""), []);
+    }
+
+    #[test]
+    fn an_item_of_several_lines_is_one_item_when_read_back() {
+        // Typed with Shift Enter or pasted: a list of its own, an empty line, a picture under it.
+        let written = [item("Crash when:\n- opening settings\n\nalso on close", &["p.png"]), item("Steps:\n1. open\n2. click\n   indented", &[]), item("last", &[])];
+        assert_eq!(items(&body(&written)), written);
+        assert_eq!(body(&items(&body(&written))), body(&written));
     }
 
     #[test]
