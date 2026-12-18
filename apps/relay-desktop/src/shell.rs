@@ -199,7 +199,16 @@ impl Shell {
             if let InputEvent::PressEnter { shift: false, .. } = event {
                 shell.start(window, cx);
             }
-        }), cx.observe_window_activation(window, |shell, window, _| shell.tell.front(window.is_window_active()))];
+        }), cx.observe_window_activation(window, |shell, window, _| shell.tell.front(window.is_window_active())),
+        // Notes in a window of its own: a chat it hands a note to opens here.
+        cx.observe_global_in::<crate::notes::Apart>(window, |_, window, cx| {
+            if let Some(notes) = crate::notes::Apart::unheard(cx) {
+                cx.subscribe_in(&notes, window, |shell: &mut Shell, _, opened, window, cx| {
+                    shell.noted(opened, window, cx);
+                    window.activate_window();
+                }).detach();
+            }
+        })];
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
@@ -296,6 +305,7 @@ impl Shell {
             if ev == "session.changed" {
                 crate::terminal::Apart::told(&payload, cx);
             }
+            crate::notes::Apart::heard(&ev, &payload, cx);
             // A note says where its chat is with it.
             if ev == "chat.changed" && let Some((notes, _)) = &self.notes {
                 notes.update(cx, |notes, cx| notes.chat(&payload["chat"], cx));
@@ -483,6 +493,16 @@ impl Shell {
         self.shown(window, cx);
     }
 
+    /// Notes asked for a chat: one it just made is listed, and it is shown.
+    fn noted(&mut self, opened: &crate::notes::Opened, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = opened.chat.clone().and_then(|chat| serde_json::from_value::<ChatView>(chat).ok())
+            && !self.chats.iter().any(|chat| chat.session_id == view.session_id)
+        {
+            self.chats.push(view);
+        }
+        self.show(Page::Chat(opened.session.clone()), window, cx);
+    }
+
     /// The page changed: its chat is opened, or the new chat's field takes the keys.
     fn shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.menu, self.closing, self.said) = (None, false, None);
@@ -537,14 +557,7 @@ impl Shell {
             (Page::Notes, Some(link), None) => {
                 let (link, projects) = (link.clone(), self.projects.iter().map(|project| (project.id, project.name.clone(), project.path.clone())).collect());
                 let notes = cx.new(|cx| crate::notes::Notes::new(link, projects, window, cx));
-                let asked = cx.subscribe_in(&notes, window, |shell: &mut Shell, _, opened: &crate::notes::Opened, window, cx| {
-                    if let Some(view) = opened.chat.clone().and_then(|chat| serde_json::from_value::<ChatView>(chat).ok())
-                        && !shell.chats.iter().any(|chat| chat.session_id == view.session_id)
-                    {
-                        shell.chats.push(view);
-                    }
-                    shell.show(Page::Chat(opened.session.clone()), window, cx);
-                });
+                let asked = cx.subscribe_in(&notes, window, |shell: &mut Shell, _, opened, window, cx| shell.noted(opened, window, cx));
                 Some((notes, asked))
             }
             _ => None,
