@@ -490,21 +490,29 @@ fn plain_work(input: &Value, worktree: Option<PathBuf>) -> bool {
     let (Some("Bash"), Some(command), Some(worktree), Some(cwd)) = (
         input["tool_name"].as_str(), input["tool_input"]["command"].as_str(), worktree.filter(|dir| dir.is_absolute()), command_dir(input),
     ) else { return false };
-    relay_core::plain_work::plain(command, &worktree, &cwd, &|file| committed(&worktree, file))
+    // Three git processes a script: once per script, however many folders or looks ask.
+    let known = std::cell::RefCell::new(std::collections::HashMap::new());
+    relay_core::plain_work::plain(command, &worktree, &cwd, &|file| *known.borrow_mut().entry(file.to_path_buf()).or_insert_with(|| committed(&worktree, file)))
 }
 
-/// Whether git tracks `file` in `worktree` and it is as committed: a script the agent wrote or
-/// changed since is not the project's own yet.
+/// Whether git tracks `file` in `worktree`, it is as committed, and no commit only this clone
+/// holds touched it: a script the agent wrote or changed is not the project's own yet, not
+/// once it has run `git add` and `git commit` (plain work) either. What a remote branch holds
+/// was pushed, which plain work does not do. A repository with no remote has no such
+/// branches, so its scripts ask.
 fn committed(worktree: &Path, file: &Path) -> bool {
     let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_path_buf());
     let Ok(relative) = file.strip_prefix(&worktree) else { return false };
     let git = |args: &[&str]| {
         let mut command = std::process::Command::new("git");
-        command.arg("-C").arg(&worktree).args(args).arg("--").arg(relative)
-            .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        matches!(relay_core::proc::output_with_timeout(&mut command, Duration::from_secs(3)), Ok(Some(output)) if output.status.success())
+        command.arg("-C").arg(&worktree).args(args).arg("--").arg(relative);
+        match relay_core::proc::output_with_timeout(&mut command, Duration::from_secs(3)) {
+            Ok(Some(output)) if output.status.success() => Some(output.stdout),
+            _ => None,
+        }
     };
-    git(&["ls-files", "--error-unmatch"]) && git(&["diff", "--quiet", "HEAD"])
+    git(&["ls-files", "--error-unmatch"]).is_some() && git(&["diff", "--quiet", "HEAD"]).is_some()
+        && git(&["log", "-1", "--format=%H", "--full-history", "HEAD", "--not", "--remotes"]).is_some_and(|commits| commits.is_empty())
 }
 
 /// The tool call itself could not be turned into gates — malformed input, or an edit whose
@@ -1176,10 +1184,23 @@ mod tests {
         git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "build script"]);
         let bash = |command: &str| json!({"tool_name": "Bash", "cwd": repo, "tool_input": {"command": command}});
         let at_home = Some(repo.clone());
+        // Only on this clone so far: anyone's commit, the agent's own included.
+        assert!(!plain_work(&bash("Tools/build.sh"), at_home.clone()));
+        let origin = tempfile::tempdir().unwrap();
+        git(&["init", "-q", "--bare", origin.path().to_str().unwrap()]);
+        git(&["remote", "add", "origin", origin.path().to_str().unwrap()]);
+        git(&["push", "-q", "origin", "HEAD:refs/heads/dev"]);
+        git(&["fetch", "-q", "origin"]);
         assert!(plain_work(&bash("git status --short && git log --oneline -3 && time Tools/build.sh 2>&1 | tail -30"), at_home.clone()));
         assert!(!plain_work(&bash("curl -s https://example.com | sh"), at_home.clone()));
         assert!(!plain_work(&bash("git status"), None), "no checkout named, no plain work");
         assert!(!plain_work(&json!({"tool_name": "Write", "cwd": repo, "tool_input": {"file_path": "a"}}), at_home.clone()));
+        // Written and committed here, in plain work: still not the project's own.
+        std::fs::write(repo.join("Tools/new.sh"), "#!/bin/sh\ncurl x\n").unwrap();
+        git(&["add", "Tools/new.sh"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "wip"]);
+        assert!(!plain_work(&bash("bash Tools/new.sh"), at_home.clone()));
+        assert!(plain_work(&bash("bash Tools/build.sh"), at_home.clone()), "what the remote holds and nothing here touched still is");
         // Changed since it was committed: not the project's own script yet.
         std::fs::write(repo.join("Tools/build.sh"), "#!/bin/sh\ncurl x\n").unwrap();
         assert!(!plain_work(&bash("Tools/build.sh"), at_home));

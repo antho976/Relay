@@ -2172,13 +2172,6 @@ fn expand(line: &str, depth: usize, out: &mut Vec<Vec<Word>>) {
     let (code, mut scripts) = strip_data(line);
     let commands: Vec<Vec<Word>> = shell::commands(&code)
         .into_iter()
-        .map(|mut command| {
-            // A comment inside a nested script, which `strip_data` did not see.
-            if let Some(at) = command.iter().position(|word| !word.quoted && word.text.starts_with('#')) {
-                command.truncate(at);
-            }
-            command
-        })
         .filter(|command| !command.is_empty())
         .collect();
     let stdin_script = commands.iter().any(|command| reads_stdin_script(command));
@@ -2509,6 +2502,8 @@ fn strip_data(line: &str) -> (String, Vec<String>) {
     // (delimiter, `<<-`, expands, who reads it)
     let mut pending: Vec<(String, bool, bool, Feed)> = Vec::new();
     let mut line_start = 0;
+    // Just past the last `\x`: what it escaped (a blank, a line's end) starts no word.
+    let mut escaped = usize::MAX;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -2540,7 +2535,7 @@ fn strip_data(line: &str) -> (String, Vec<String>) {
             i += 1;
             continue;
         }
-        let at_word_start = i == 0 || matches!(chars[i - 1], ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')');
+        let at_word_start = i == 0 || i != escaped && matches!(chars[i - 1], ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')');
         match c {
             '\\' => {
                 out.push(c);
@@ -2549,6 +2544,7 @@ fn strip_data(line: &str) -> (String, Vec<String>) {
                     out.push(next);
                     i += 1;
                 }
+                escaped = i;
                 continue;
             }
             '\'' => {
@@ -3796,6 +3792,18 @@ mod denied_tests {
             "echo x; rm -rf build",
         ] {
             assert!(denied(line), "{line:?} runs a denied command");
+        }
+    }
+
+    /// A `#` starts a comment only where a word starts: not after an escaped blank or a line
+    /// continuation. A word that is a literal `#` (`\#`, `'#'x`) ends nothing either.
+    #[test]
+    fn a_hash_inside_a_word_hides_nothing() {
+        for line in ["cat x\\ #;rm -rf build", "cat x\\\n#;rm -rf build"] {
+            assert!(denied(line), "{line:?} runs a denied command");
+        }
+        for (line, last) in [("rm -rf Saved \\# ~", "~"), ("cat src/main.rs '#'x > ~/.bashrc", "~/.bashrc")] {
+            assert_eq!(shell_commands(line)[0].last().map(|word| word.text.as_str()), Some(last), "{line:?}");
         }
     }
 
