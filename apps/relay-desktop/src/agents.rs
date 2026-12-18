@@ -102,14 +102,18 @@ fn helper_row(helper: &Helper) -> Div {
 
 /// Another agent of the project: its state, what it does, and the folders its claimed files are in.
 fn peer(peer: &Value) -> Div {
+    // One idle for half a day, parked or gone holds nothing any more (`claims_stale`): it is asleep,
+    // and what it claimed is what it left, not where it works.
+    let stale = peer["claims_stale"] == true;
     let (color, word, word_color) = match peer["state"].as_str() {
+        _ if stale => (None, "asleep", INK3),
         Some("blocked") => (Some(accent()), "asks you", accent()),
         Some("running") => (Some(LIVE), "working", INK3),
         Some("idle") => (Some(INK3), "idle", INK3),
         Some("spawning") => (Some(INK3), "starting", INK3),
         _ => (None, "asleep", INK3),
     };
-    let mut folders: Vec<&str> = peer["claimed"].as_array().into_iter().flatten().filter_map(|path| path.as_str()?.rsplit_once('/').map(|(dir, _)| dir)).collect();
+    let mut folders: Vec<&str> = peer["claimed"].as_array().into_iter().flatten().filter(|_| !stale).filter_map(|path| path.as_str()?.rsplit_once('/').map(|(dir, _)| dir)).collect();
     folders.sort_unstable();
     folders.dedup();
     let mut line: Vec<String> = Vec::new();
@@ -219,6 +223,7 @@ impl Render for Agents {
         }
         let mut others: Vec<&Value> = self.peers.iter().filter(|peer| peer["session"].as_str() != Some(&self.session)).collect();
         others.sort_by_key(|peer| match peer["state"].as_str() {
+            _ if peer["claims_stale"] == true => 4,
             Some("blocked") => 0,
             Some("running") => 1,
             Some("idle") => 2,

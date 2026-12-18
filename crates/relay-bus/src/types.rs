@@ -640,6 +640,10 @@ pub struct Peer {
     /// One line of what this peer is doing, in its own words (`session.intent`). Coordination
     /// needs to know what a peer is *up to*, which no amount of state and branch names says.
     pub intent: Option<String>,
+    /// What it claimed is what it left, not work under way: it is not running (parked, asleep
+    /// since a restart, exited), or it has been idle for half a day. Nobody waits on such claims.
+    #[serde(default)]
+    pub claims_stale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

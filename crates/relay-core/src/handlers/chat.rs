@@ -187,12 +187,12 @@ pub fn register(e: &mut Engine) {
         wanted.dedup();
         let mut held = Vec::new();
         for file in &wanted {
-            let mut stmt = ctx.tx().prepare_cached(
+            let mut stmt = ctx.tx().prepare_cached(&format!(
                 "SELECT DISTINCT c.session FROM claims c JOIN sessions s ON s.id = c.session_id
-                 WHERE c.project_id = ?1 AND c.path = ?2 AND c.session_id != ?3
-                   AND s.state IN ('created','spawning','running','idle','blocked') ORDER BY c.session",
-            ).map_err(crate::engine::internal)?;
-            let by = stmt.query_map(params![own.project_id, file, sid], |row| row.get::<_, String>(0)).map_err(crate::engine::internal)?
+                 WHERE c.project_id = ?1 AND c.path = ?2 AND c.session_id != ?3 AND NOT {} ORDER BY c.session",
+                crate::awareness::claims_stale_sql(4),
+            )).map_err(crate::engine::internal)?;
+            let by = stmt.query_map(params![own.project_id, file, sid, ctx.now], |row| row.get::<_, String>(0)).map_err(crate::engine::internal)?
                 .collect::<rusqlite::Result<Vec<_>>>().map_err(crate::engine::internal)?;
             held.extend(by.into_iter().map(|by| Held { file: file.to_string(), by }));
         }

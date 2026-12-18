@@ -868,8 +868,9 @@ fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, 
             title: kept.map(|kept| kept.title).filter(|title| !title.trim().is_empty()).unwrap_or_else(|| row.session.name.clone()),
             folder: row.session.worktree.clone(), branch: row.session.branch.clone(), base: project.base_branch.clone(),
             peers: crate::awareness::peers(conn, row.session.project_id, Some(&row.session.name), Some(engine))?
-                // A chat nobody has written in yet works on nothing.
-                .into_iter().filter(|peer| peer.state != SessionState::Created).map(|peer| (peer.session, peer.intent, peer.claimed)).collect(),
+                // A chat nobody has written in yet works on nothing; one asleep or idle for long
+                // works on nothing either, whatever it claimed (`who` names them).
+                .into_iter().filter(|peer| peer.state != SessionState::Created && !peer.claims_stale).map(|peer| (peer.session, peer.intent, peer.claimed)).collect(),
             // The temporary folders are named by what they are for, not by where they are.
             writes: write_roots.iter().filter(|root| **root != tmp && **root != std::env::temp_dir()).map(|root| root.display().to_string()).collect(),
             refused: cfg.denied_commands.clone(),
@@ -2249,25 +2250,28 @@ pub fn register(e: &mut Engine) {
         let mut collisions = Vec::new();
         for path in &paths {
             let mut stmt = ctx.tx().prepare_cached(
-                "SELECT c.session, c.symbol, c.created_at, s.state FROM claims c JOIN sessions s ON s.id=c.session_id
+                &format!("SELECT c.session, c.symbol, c.created_at, s.state, {} AS stale FROM claims c JOIN sessions s ON s.id=c.session_id
                  WHERE c.project_id=?1 AND c.path=?2 AND c.session_id!=?3
-                   AND (c.symbol='' OR ?4='' OR c.symbol=?4) ORDER BY c.session",
+                   AND (c.symbol='' OR ?4='' OR c.symbol=?4) ORDER BY c.session", crate::awareness::claims_stale_sql(5)),
             ).bus()?;
-            let held = stmt.query_map(params![own.project_id, path, session_id, symbol], |row| {
-                Ok(Collision {
+            let held = stmt.query_map(params![own.project_id, path, session_id, symbol, ctx.now], |row| {
+                Ok((Collision {
                     path: path.clone(),
                     symbol: row.get("symbol")?,
                     session: row.get("session")?,
                     since: row.get("created_at")?,
                     state: sessions::parse_state(&row.get::<_, String>("state")?),
-                })
+                }, row.get::<_, bool>("stale")?))
             }).bus()?.collect::<rusqlite::Result<Vec<_>>>().bus()?;
             collisions.extend(held);
         }
-        // A session that is not running changes nothing until it is resumed, which may be never:
-        // its claim is kept and told, and whoever takes the file now is not made to wait for it.
-        let working: Vec<&Collision> = collisions.iter()
-            .filter(|c| matches!(c.state, SessionState::Created | SessionState::Spawning | SessionState::Running | SessionState::Idle | SessionState::Blocked)).collect();
+        // A session that is not running, or idle for long, changes nothing until it is resumed,
+        // which may be never: its claim is kept and told, and whoever takes the file now is not
+        // made to wait for it.
+        let (working, collisions): (Vec<Collision>, Vec<Collision>) = (
+            collisions.iter().filter(|(_, stale)| !stale).map(|(c, _)| c.clone()).collect(),
+            collisions.into_iter().map(|(c, _)| c).collect(),
+        );
         if let (true, Some(first)) = (p.exclusive.unwrap_or(false), working.first()) {
             return Err(BusError::conflict(
                 "session.claim_held",
