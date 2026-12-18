@@ -60,6 +60,7 @@ Join steps with `&&`. With `;` a failed build gets filmed or pushed. Both happen
 - Use a queue that lets two run only when both fit. Count what the running one **will** take, not what it takes now: an idle editor grows when it loads a level.
 - First come, first served, but someone who waits for more than there is must not block the line. Ours stood still for two hours.
 - The tools use one port per checkout and refuse an editor with another copy of the project. A script of your own has to check the same: a session once could have saved into another one's files.
+- A run of more than a few minutes from your own shell (a film, a cook, a robot playing a level) starts with `relay turn --background --expect 40m --memory 10 --gpu 6 --for "the film" -- <command>`. Claude Code ends its own background commands after a while, and a 30-minute film was killed halfway that way; this one runs outside them. It answers at once with its output file, waits for room as any turn does, and Relay tells you when it ends.
 - `/tmp` is memory on many Linux systems. Frames and logs belong on the disk. 10 GB of film frames got sessions killed. [tested]
 - Stop what you started by its process id. `pgrep -f` in a waiting loop finds itself and waits forever.
 - Binary assets can't be merged. Claim them, and after an import put back what you did not mean to change (`git checkout -- <file>`).

@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 488,
+  "op_count": 491,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -4313,6 +4313,7 @@
       "doors": "all",
       "emits": [
         "machine.turns.changed",
+        "machine.run.ended",
         "mailbox.new",
         "notify.new"
       ],
@@ -4323,6 +4324,67 @@
       },
       "result": {
         "$ref": "#/$defs/MachineEndedOut"
+      }
+    },
+    "machine.run.open": {
+      "summary": "Open the record of a background run, which says where its output goes: `relay turn --background` does, then starts it in a process of its own that asks for its turn with `run_id`",
+      "kind": "mutation",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineRunOpenIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineRun"
+      }
+    },
+    "machine.run.get": {
+      "summary": "A background run: running or ended, how, for how long, and its last lines. With `wait_s` it answers when the run ends or that time is up",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineRunGetIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineRun"
+      }
+    },
+    "machine.run.stop": {
+      "summary": "Stop a background run: its command is asked to end, and made to after 10 seconds. Yours, or any for the person",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "global",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "machine.turns.changed",
+        "machine.run.ended",
+        "mailbox.new",
+        "notify.new"
+      ],
+      "since": "1.0",
+      "phase": 10,
+      "payload": {
+        "$ref": "#/$defs/MachineRunStopIn"
+      },
+      "result": {
+        "$ref": "#/$defs/MachineRun"
       }
     },
     "provider.list": {
@@ -21106,6 +21168,14 @@
           },
           "description": "The last jobs that were ended instead of finishing, newest first (at most 10, since Relay started).",
           "default": []
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineRun"
+          },
+          "description": "Background runs: those not ended, then the last 10 that did, newest first.",
+          "default": []
         }
       },
       "required": [
@@ -21194,6 +21264,25 @@
             "string",
             "null"
           ]
+        },
+        "run_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The background run it is the turn of (`machine.run.get`).",
+          "default": null
+        },
+        "expect_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How long its run is expected to take, as its session said.",
+          "default": null
         }
       },
       "required": [
@@ -21264,6 +21353,119 @@
         "gpu_mb",
         "ended_at",
         "why"
+      ]
+    },
+    "MachineRun": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Absent for the person's own."
+        },
+        "what": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "description": "`starting` (its process has not asked for its turn yet), `waiting` (on hold for room),\n`running` or `ended`."
+        },
+        "expect_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How long it is expected to take, as its session said."
+        },
+        "asked_at": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ran_s": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Seconds it has run, or ran."
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it waits, while it is on hold."
+        },
+        "code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How it ended, in a few words: \"finished\", \"failed with exit code 2\", \"was stopped by the person\"."
+        },
+        "output": {
+          "type": "string",
+          "description": "The file its output goes to, what it prints and what it says to the shell together."
+        },
+        "tail": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Its last lines, when asked for (`machine.run.get`'s `lines`).",
+          "default": []
+        }
+      },
+      "required": [
+        "run_id",
+        "what",
+        "command",
+        "state",
+        "asked_at",
+        "output"
       ]
     },
     "MachineClaimIn": {
@@ -21349,6 +21551,14 @@
           ],
           "format": "int64",
           "description": "A turn of yours that already runs: from now on it belongs to `pid`, with its `command` and\n`cwd`. For a program that had to be started after its turn came."
+        },
+        "run_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The background run this turn is for (`machine.run.open`); `relay turn --background` sets it."
         }
       },
       "required": [
@@ -21391,6 +21601,14 @@
           "type": "integer",
           "format": "int64"
         },
+        "run_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The background run it was: found by this when Relay restarted since and the turn is gone."
+        },
         "code": {
           "type": [
             "integer",
@@ -21423,6 +21641,84 @@
           "description": "Why it was ended, when it was not stopped on purpose; the session and the person are told."
         }
       }
+    },
+    "MachineRunOpenIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "type": "string",
+          "description": "What it is, in a few words: the others read it."
+        },
+        "command": {
+          "type": "string",
+          "description": "The command line, as it is shown and started again."
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where it runs, absolute."
+        },
+        "expect_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How long it is expected to take, in minutes."
+        }
+      },
+      "required": [
+        "what",
+        "command"
+      ]
+    },
+    "MachineRunGetIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "wait_s": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Answer when it has ended, or after this many seconds, whichever is first (at most 540)."
+        },
+        "lines": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Its last lines of output to include (at most 200)."
+        }
+      },
+      "required": [
+        "run_id"
+      ]
+    },
+    "MachineRunStopIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "run_id"
+      ]
     },
     "ProviderListOut": {
       "type": "object",

@@ -1768,6 +1768,12 @@ pub(crate) fn stop(engine: &Arc<Engine>, session_id: Id) {
     // The turn's end then reads as the person's own act, not as something that went wrong.
     if first {
         record(engine, session_id, &agent.name, &Event::Note { kind: "stopped".into(), text: "You stopped it.".into() });
+        // What it set going in the background is not stopped with it: the chat says so.
+        let going: Vec<String> = crate::runs::going(engine, session_id).into_iter().map(|(id, what)| format!("{what} (run {id})")).collect();
+        if !going.is_empty() {
+            let text = format!("Still running in the background: {}. It goes on by itself; ask for it to be stopped if it should not.", going.join(", "));
+            record(engine, session_id, &agent.name, &Event::Note { kind: "runs".into(), text });
+        }
     }
     let interrupt = json!({"type": "control_request", "request_id": format!("relay-stop-{number}-{}", Uuid::new_v4().simple()), "request": {"subtype": "interrupt"}});
     // Queued behind what was written before it: an agent that does not read it is killed all the same.

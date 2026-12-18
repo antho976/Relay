@@ -560,6 +560,10 @@ relay ops [--mine]                           list ops (with --mine: only those m
 relay turn [--memory GB] [--gpu GB] [--kind NAME [--at-once N]] [--alone] [--for TEXT] -- <command…>
                                              wait for a turn on the machine (§10.22), run the command, give the
                                              turn back when it ends; exits with the command's code
+relay turn --background [--expect TIME] [the same options] -- <command…>
+                                             a long command run outside the caller's shell (§10.22): prints the
+                                             run's id, its output file and how to look at it, and returns at once;
+                                             Relay tells the session when it ends. TIME is `30m`, `2h`, `1h30m`
 relay submit <branch> [--memory GB] [--untracked]
                                              put this checkout's commits on a shared branch, one session at a
                                              time (D172): turn, fetch, rebase, check, upload of Git LFS files,
@@ -636,8 +640,8 @@ allow-sets, straight from SPEC §3's agent action list plus reads:
 
 | role | may call |
 |---|---|
-| `builder` | all queries · `task.link_commit` · `task.changelog.write` (own) · `task.comment` (own) · `task.update` (own; body/changelog only) · `mailbox.*` · `notes.append` · `overlap.flag/ack` · `integration.request` · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `usage.report` · `guardrail.gate/check` |
-| `reviewer` | all queries · `mailbox.*` · `notes.append` · `overlap.flag` · `task.changelog.write` / `task.comment` on the reviewed task · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `usage.report` · `guardrail.check` — **nothing** that writes files, commits, or moves the task |
+| `builder` | all queries · `task.link_commit` · `task.changelog.write` (own) · `task.comment` (own) · `task.update` (own; body/changelog only) · `mailbox.*` · `notes.append` · `overlap.flag/ack` · `integration.request` · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `machine.run.open/stop` · `usage.report` · `guardrail.gate/check` |
+| `reviewer` | all queries · `mailbox.*` · `notes.append` · `overlap.flag` · `task.changelog.write` / `task.comment` on the reviewed task · `session.done/report/intent/claim/release` (self) · `device.claim/release` · `machine.claim/release` · `machine.run.open/stop` · `usage.report` · `guardrail.check` — **nothing** that writes files, commits, or moves the task |
 | `docs` | builder's set minus `task.link_commit`/`integration.request`, plus `notes.create/update` |
 
 **Open to every role:** `design.*` and `video.*` (`guardrail::OPEN_TO_EVERY_ROLE`) pass layer 3 for
@@ -1609,6 +1613,9 @@ read the command after its `--` as if it were typed alone.
 | `machine.turns` | query | `{}` → `{ turns: MachineTurn[], playing }` — running first, then the line in order. `MachineTurn = { turn_id, session?, what, state: "waiting"\|"running", memory_mb, gpu_mb, kind?, asked_at, granted_at?, position?, why?, expires_in_s? }`; `why` says in a sentence what a waiting one waits for |
 | `machine.claim` | mutation | `{ what, memory_gb, gpu_gb?, kind?, at_once?, alone?, pid?, minutes?, turn_id? }` → `MachineTurn` — what it takes at its largest. With `pid` the turn lasts as long as that process, and asking again with it is the same turn; without one it lasts `minutes` (60, at most 480) from its start. `at_once` caps how many of one `kind` run together; `alone` runs beside no other turn. `turn_id` with a `pid` hands your running turn to a program started since (`ue_editor_launch` does, for an editor that outlives the server that asked). Refused: `machine.claim` (a missing or impossible field), `machine.too_big` (more than the machine has) |
 | `machine.ended` | mutation · never | `{ turn_id, code?, signal? }` → `{ why: string \| null }` — what `relay turn` says when its command ends. When it was ended rather than finished (§10.22, D174), `why` says so in a sentence and the session and the person are told; one stopped on purpose (SIGINT, SIGTERM, SIGHUP, SIGPIPE) or that exited is not news. Another session's turn is `machine.not_yours` |
+| `machine.run.open` | mutation · never | `{ what, command, cwd?, expect_minutes? }` → `MachineRun` — the record of a background run and its output file; `relay turn --background` opens it and starts the process that runs it |
+| `machine.run.get` | query | `{ run_id, wait_s?, lines? }` → `MachineRun` — with `wait_s` (at most 540) it answers when the run ends or the time is up, whichever is first. `MachineRun = { run_id, session?, what, command, cwd?, state: "starting"\|"waiting"\|"running"\|"ended", expect_minutes?, asked_at, started_at?, ended_at?, ran_s?, why?, code?, signal?, outcome?, output, tail }`; `tail` is the output's last `lines` lines when asked (at most 200) |
+| `machine.run.stop` | mutation · never | `{ run_id }` → `MachineRun` — stops its command (SIGTERM to its process group, SIGKILL ten seconds later). The session's own, or the person's: `machine.not_yours` otherwise, `machine.run_unknown` for none |
 | `machine.release` | mutation · never | `{ turn_id? }` → `{ released }` — one turn, or every one the caller holds or waits for; another session's is `machine.not_yours`, the person may end any. A session's turns also end with it |
 
 A turn starts when the memory free now, less what the running turns have asked for and not taken yet,
@@ -1631,6 +1638,22 @@ memory_mb, gpu_mb, ended_at, signal?, why }`). Why is read from the kernel: prog
 memory in the session's scope and on the machine, and how long everything stalled for memory, since
 the turn began; else the graphics card nearly full while the job used it, or the signal. A job whose
 `relay turn` went with it (its session's agent was ended, say) is found gone by Relay and told the same.
+
+A background run is a command that outlives the shell that started it: Claude Code ends an agent's
+background command after its own time limit, and a 30-minute render must not go with it.
+`relay turn --background --expect 30m -- command` opens a run (`machine.run.open`) and starts
+`relay turn --run <id> …` in a session of its own, writing to the run's `output.log`; that process
+asks for its turn with `run_id` and its pid, runs the command and says how it ended with `run_id` in
+`machine.ended`, trying again for an hour while Relay is away. `machine.turns` lists the runs in
+`runs` and their turns carry `run_id` and `expect_minutes`; a run's turn has no time limit and
+`machine.release` leaves it alone. Its end emits `machine.run.ended` and is told to its session as
+priority mail (outcome, how long it ran, the output file and its last lines), which wakes an agent
+asleep at its prompt; the person gets a notification when nobody runs in the session to read it or
+it did not finish. What a run survives: its chat parked or its agent ended, it goes on and its end
+waits in the mail; Stop in its chat stops the agent's turn, not the run, and the chat says so; its
+session closed, it is stopped; Relay restarting, it goes on: its records are read back from `runs/`
+beside the store, a running one takes its turn again, and one whose process is gone is told as lost
+with where its output is. Records are kept a week after the run ends.
 
 While the person plays (gaming mode) nothing new starts. Each session with a turn running gets one
 priority mail asking it to finish; nothing is stopped for them, and the line goes on when they are done.

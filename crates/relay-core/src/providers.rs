@@ -125,7 +125,11 @@ device's holder; `device.claim` holds a device across several steps and `device.
 graphics card are shared too: start a program that takes several GB of either (a game engine, a local \
 model, a large render or simulation) in the background as `relay turn --memory <GB> --gpu <GB> \
 --for \"<what>\" -- <command>`, with what it takes at its largest; it waits until there is room, runs \
-the command, and gives the turn back when the command ends. `machine.claim` holds a turn across \
+the command, and gives the turn back when the command ends. A command that takes more than a few \
+minutes (a film, a render, a long build or test run) starts with `relay turn --background --expect <time> \
+-- <command>` instead: it answers at once with the run's number and the file its output goes to, the \
+command runs outside Claude Code's own limit on background commands, and Relay tells you when it ends \
+(`machine.run.get` looks at it, and with `wait_s` waits for it). `machine.claim` holds a turn across \
 several steps, `machine.turns` shows who runs and who waits, and nothing new starts while the person \
 plays a game. To put finished work on a branch others share, commit it and run `relay submit \
 <branch>` in the background instead of `git push`: it waits its turn, rebases onto the branch as it is now, \

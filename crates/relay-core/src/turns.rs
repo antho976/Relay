@@ -98,6 +98,10 @@ pub struct Ask {
     pub minutes: Option<u32>,
     pub command: Option<String>,
     pub cwd: Option<String>,
+    /// The background run it is the turn of (`runs`): its process is the run's own.
+    pub run: Option<Id>,
+    /// How long that run is expected to take, in minutes.
+    pub expect: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -183,7 +187,7 @@ impl Turn {
     }
     fn expires(&self) -> Option<Instant> {
         let (at, _) = self.granted.as_ref()?;
-        self.ask.pid.is_none().then(|| *at + Duration::from_secs(u64::from(self.ask.minutes.unwrap_or(CLAIM_MINUTES)) * 60))
+        (self.ask.pid.is_none() && self.ask.run.is_none()).then(|| *at + Duration::from_secs(u64::from(self.ask.minutes.unwrap_or(CLAIM_MINUTES)) * 60))
     }
     fn view(&self, position: Option<u32>) -> View {
         View {
@@ -201,6 +205,8 @@ impl Turn {
             expires_in_s: self.expires().map(|at| at.saturating_duration_since(Instant::now()).as_secs()),
             command: self.ask.command.clone(),
             cwd: self.ask.cwd.clone(),
+            run_id: self.ask.run,
+            expect_minutes: self.ask.expect,
         }
     }
 
@@ -258,7 +264,7 @@ fn gb(mb: f64) -> String {
 pub const STARTING: &str = "starting in a moment";
 
 /// Whether `why` is a turn on hold, rather than one about to start.
-fn on_hold(why: &str) -> bool {
+pub fn on_hold(why: &str) -> bool {
     !why.is_empty() && why != STARTING
 }
 
@@ -420,15 +426,51 @@ impl Turns {
         Ok(id)
     }
 
-    /// Give turns back; returns how many there were.
-    pub fn release(&self, which: impl Fn(Id, Option<Id>) -> bool) -> usize {
+    /// Give turns back; returns how many there were. `which` is asked of each turn's id, session
+    /// and whether it is a background run's.
+    pub fn release(&self, which: impl Fn(Id, Option<Id>, bool) -> bool) -> usize {
         let mut state = self.lock();
         let before = state.turns.len();
-        state.turns.retain(|turn| !which(turn.id, turn.session.as_ref().map(|(id, _)| *id)));
+        state.turns.retain(|turn| !which(turn.id, turn.session.as_ref().map(|(id, _)| *id), turn.ask.run.is_some()));
         before - state.turns.len()
     }
 
+    /// The turn of background run `run`, as `machine.turns` shows it.
+    pub fn of_run(&self, run: Id) -> Option<View> {
+        self.lock().turns.iter().find(|turn| turn.ask.run == Some(run)).map(|turn| turn.view(None))
+    }
+
+    /// Take out the turn of background run `run`: it ended, or was stopped. Whether it had one.
+    pub fn take_run(&self, run: Id) -> bool {
+        self.take_run_turn(run).is_some()
+    }
+
+    fn take_run_turn(&self, run: Id) -> Option<Turn> {
+        let mut state = self.lock();
+        let at = state.turns.iter().position(|turn| turn.ask.run == Some(run))?;
+        let turn = state.turns.remove(at);
+        drop(state);
+        nudge();
+        Some(turn)
+    }
+
+    /// A background run's process that kept running while Relay restarted takes its turn again,
+    /// running from now.
+    pub fn adopt(&self, session: Option<(Id, String)>, ask: Ask) {
+        let mut state = self.lock();
+        state.last += 1;
+        let id = state.last;
+        let pid_started = ask.pid.and_then(started);
+        let marks = ask.pid.map(Marks::read);
+        let now = crate::time::now();
+        state.turns.push(Turn {
+            id, session, ask, pid_started, asked: Instant::now(), asked_at: now.clone(), granted: Some((Instant::now(), now)),
+            baseline: (0.0, 0.0), uses: (0.0, 0.0), why: String::new(), marks, card_full: false, handed: false, told: None,
+        });
+    }
+
     /// Running first, then the line.
+    /// What `machine.turns` answers without the runs ([`listed`] adds them).
     pub fn list(&self) -> TurnsOut {
         let state = self.lock();
         let mut line = 0;
@@ -437,7 +479,7 @@ impl Turns {
             line += 1;
             turn.view(Some(line))
         }));
-        TurnsOut { turns, playing: state.playing, ended: state.ended.iter().cloned().collect() }
+        TurnsOut { turns, playing: state.playing, ended: state.ended.iter().cloned().collect(), runs: Vec::new() }
     }
 
     /// Take a turn whose command has ended, if it is `session`'s (or anyone's, for the person).
@@ -530,7 +572,7 @@ impl Turns {
         for turn in state.turns.iter_mut().filter(|turn| turn.granted.is_none() && on_hold(&turn.why)) {
             let (Some(session), news) = (&turn.session, turn.told.as_deref().is_none_or(|told| coarse(told) != coarse(&turn.why))) else { continue };
             if news {
-                held.push(Held { session: session.clone(), turn: turn.id, what: turn.ask.what.clone(), why: turn.why.clone(), first: turn.told.is_none(), run: false });
+                held.push(Held { session: session.clone(), turn: turn.id, what: turn.ask.what.clone(), why: turn.why.clone(), first: turn.told.is_none(), run: turn.ask.run.is_some() });
                 turn.told = Some(turn.why.clone());
             }
         }
@@ -556,7 +598,7 @@ fn coarse(why: &str) -> String {
 }
 
 /// When a process started, in clock ticks since boot: with its number, its identity.
-fn started(pid: u32) -> Option<u64> {
+pub fn started(pid: u32) -> Option<u64> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let mut fields = stat.rsplit_once(") ")?.1.split_whitespace();
     // A zombie has ended; only its parent has not looked yet.
@@ -588,6 +630,12 @@ pub fn look(engine: &Arc<Engine>) {
     let others = if waits { others(engine, gpu.as_deref()) } else { Vec::new() };
     let (started, gone, held, changed) = turns.look(room.as_ref(), &others, &|ask, session| uses_now(engine, gpu.as_deref(), ask, session));
     for turn in gone {
+        // A run's process went without saying how its command ended.
+        if let Some(run) = turn.ask.run {
+            let why = turn.why_ended(None, false);
+            crate::runs::ended(engine, run, crate::runs::End::Said { code: None, signal: None, why });
+            continue;
+        }
         ended(engine, turn, None, false);
     }
     for held in held {
@@ -596,6 +644,9 @@ pub fn look(engine: &Arc<Engine>) {
     for (session, turn, wake, held) in started {
         if let (Some(id), true) = (session, held) {
             crate::chat::hold_note(engine, id, "");
+        }
+        if let Some(run) = turn.run_id {
+            crate::runs::started(engine, run);
         }
         engine.emit_system(GRANTED, serde_json::to_value(&turn).unwrap_or_default());
         // A process is waiting on its own turn. A session that claimed one may have gone to sleep.
@@ -682,6 +733,15 @@ pub fn report(engine: &Engine, id: Id, session: Option<Id>, person: bool, signal
     Ok(why.map(|why| Ending { turn, signal, why }))
 }
 
+/// The process of background run `run` said how its command ended: its turn goes back, and why
+/// it was ended rather than finished, when it was. Reads the kernel's counters: never with the
+/// store held.
+pub fn report_run(engine: &Engine, run: Id, signal: Option<i32>) -> Option<String> {
+    let turn = engine.turns.take_run_turn(run)?;
+    announce(engine);
+    turn.granted.as_ref().and_then(|_| turn.why_ended(signal, true))
+}
+
 /// A session's agent ended: its jobs whose process went with it were ended too.
 pub fn session_gone(engine: &Engine, session: Id) {
     for turn in engine.turns.take_gone(session) {
@@ -762,8 +822,13 @@ pub fn quote(word: &str) -> String {
     }
 }
 
+/// `machine.turns`' answer: the turns, and the background runs.
+pub fn listed(engine: &Engine) -> TurnsOut {
+    TurnsOut { runs: crate::runs::list(engine), ..engine.turns.list() }
+}
+
 pub fn announce(engine: &Engine) {
-    engine.emit_system(CHANGED, serde_json::to_value(engine.turns.list()).unwrap_or_default());
+    engine.emit_system(CHANGED, serde_json::to_value(listed(engine)).unwrap_or_default());
 }
 
 /// Gaming mode went on or off. On: nothing new starts, and whoever runs something is told, since
@@ -965,7 +1030,7 @@ mod tests {
         let (started, _, _, _) = turns.look(Some(&ROOM), &[], &nothing);
         assert_eq!((started.len(), started[0].1.turn_id, started[0].2), (1, b, true), "a claim without a process wakes its session");
         assert!(turns.get(a).is_none());
-        assert_eq!(turns.release(|_, session| session == Some(2)), 1);
+        assert_eq!(turns.release(|_, session, _| session == Some(2)), 1);
         assert!(turns.is_empty());
     }
 }

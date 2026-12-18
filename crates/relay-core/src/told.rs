@@ -47,6 +47,7 @@ const ASKED: &str = "\
 - \"Design\", \"video\" and \"clip\" mean Relay's own tools.
 - Temporary files go in $TMPDIR; it is cleared when this chat closes. A big file other chats need goes in $RELAY_SHARED.
 - A program that takes several GB of memory or of the graphics card starts through `relay turn`.
+- A command longer than a few minutes (a film, a long build) starts with `relay turn --background --expect <time>`: it outlives Claude Code's time limit and Relay tells you when it ends.
 - Finished work reaches a shared branch with `relay submit <branch>`, in the background, not `git push`.
 - `relay ops --mine` lists what else Relay can do.
 - Run `relay` as a command of its own, not after `cd` or in a pipe.";

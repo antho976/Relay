@@ -154,3 +154,95 @@ fn switching_gaming_on_forgets_an_old_end_time() {
     let gaming = ok(&e, Actor::User, "settings.get", json!({"path": "performance.gaming"}));
     assert_eq!(gaming["value"], json!({"on": true, "auto": false, "threads": 4, "until": null}));
 }
+
+/// Unread mail of `who` whose text holds `needle`, waited for: a run's end is told after it
+/// commits.
+fn told(e: &Engine, who: &str, needle: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let mail = ok(e, Actor::agent(who), "mailbox.list", json!({"unread_only": true}))["messages"].as_array().unwrap().clone();
+        if let Some(text) = mail.iter().filter_map(|m| m["text"].as_str()).find(|text| text.contains(needle)) {
+            return text.to_string();
+        }
+        assert!(Instant::now() < deadline, "{who} was not told {needle:?}: {mail:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A process of its own group, standing in for `relay turn --run`.
+fn carrier() -> std::process::Child {
+    use std::os::unix::process::CommandExt;
+    std::process::Command::new("sleep").arg("60").process_group(0).spawn().unwrap()
+}
+
+/// A background run: its record says where its output goes, its process takes the turn with the
+/// run, `machine.turns` shows it with its expected time, and its end is told to its session with
+/// its exit code, where its output is and its last lines.
+#[test]
+fn a_background_run_is_shown_and_its_end_told() {
+    let (_root, e, a, b) = fixture();
+    let run = ok(&e, Actor::agent(&a), "machine.run.open", json!({"what": "the film", "command": "Tools/film.sh", "cwd": "/", "expect_minutes": 30}));
+    assert_eq!(run["state"], "starting");
+    let id = run["run_id"].clone();
+    let output = std::path::PathBuf::from(run["output"].as_str().unwrap());
+    let mut process = carrier();
+    let claim = json!({"what": "the film", "memory_gb": 0.0, "run_id": id, "pid": process.id()});
+    assert_eq!(refusal(&e, Actor::agent(&b), "machine.claim", claim.clone()).code, "machine.not_yours");
+    ok(&e, Actor::agent(&a), "machine.claim", claim);
+    relay_core::turns::look(&e);
+    let listed = ok(&e, Actor::agent(&b), "machine.turns", json!({}));
+    assert_eq!((&listed["turns"][0]["run_id"], &listed["turns"][0]["expect_minutes"]), (&id, &json!(30)), "{listed}");
+    assert_eq!((&listed["runs"][0]["state"], &listed["runs"][0]["session"]), (&json!("running"), &json!(a)));
+    assert_eq!(refusal(&e, Actor::agent(&b), "machine.run.stop", json!({"run_id": id})).code, "machine.not_yours");
+    assert_eq!(ok(&e, Actor::agent(&a), "machine.release", json!({}))["released"], 0, "a run's turn is its process's");
+    // Waiting answers when the time is up, still running.
+    let started = Instant::now();
+    assert_eq!(ok(&e, Actor::agent(&b), "machine.run.get", json!({"run_id": id, "wait_s": 1}))["state"], "running");
+    assert!(started.elapsed() >= Duration::from_millis(900));
+
+    std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+    std::fs::write(&output, "frame 1\nframe 2\nwrote film.mp4\n").unwrap();
+    // Its process says how it ended; a turn number from before a restart is no matter.
+    ok(&e, Actor::agent(&a), "machine.ended", json!({"turn_id": 999, "run_id": id, "code": 0}));
+    let got = ok(&e, Actor::agent(&a), "machine.run.get", json!({"run_id": id, "wait_s": 5, "lines": 2}));
+    assert_eq!((&got["state"], &got["outcome"], &got["code"], &got["tail"]), (&json!("ended"), &json!("finished"), &json!(0), &json!(["frame 2", "wrote film.mp4"])));
+    let text = told(&e, &a, "background run");
+    assert!(text.contains(&format!("your background run {id} (the film) finished")) && text.contains(output.to_str().unwrap()) && text.ends_with("wrote film.mp4"), "{text}");
+    assert!(ok(&e, Actor::User, "machine.turns", json!({}))["turns"].as_array().unwrap().is_empty());
+    process.kill().unwrap();
+    process.wait().unwrap();
+}
+
+/// Stopped, a run's process is asked to end, and its end says who stopped it. One whose process
+/// is gone when Relay starts again is told as lost; one still running takes its turn again.
+#[test]
+fn a_background_run_is_stopped_and_survives_a_restart() {
+    let (root, e, a, _) = fixture();
+    let open = |what: &str| ok(&e, Actor::agent(&a), "machine.run.open", json!({"what": what, "command": "x"}))["run_id"].clone();
+    let (stopped, kept, lost) = (open("stopped"), open("kept"), open("lost"));
+    let mut processes = Vec::new();
+    for id in [&stopped, &kept, &lost] {
+        let process = carrier();
+        ok(&e, Actor::agent(&a), "machine.claim", json!({"what": "x", "memory_gb": 0.0, "run_id": id, "pid": process.id()}));
+        processes.push(process);
+    }
+    relay_core::turns::look(&e);
+    ok(&e, Actor::User, "machine.run.stop", json!({"run_id": stopped}));
+    processes[0].wait().unwrap();
+    relay_core::turns::look(&e);
+    assert_eq!(ok(&e, Actor::User, "machine.run.get", json!({"run_id": stopped, "wait_s": 5}))["outcome"], "was stopped by the person");
+    told(&e, &a, "(stopped) was stopped by the person");
+
+    // Relay restarts: the records are read again beside the same store.
+    processes[2].kill().unwrap();
+    processes[2].wait().unwrap();
+    let again = Engine::new(relay_core::Instance::Test, relay_core::store::Store::open(&std::fs::canonicalize(root.path()).unwrap().join("store/store.db"), false).unwrap());
+    relay_core::runs::restore(&again);
+    let turns = ok(&again, Actor::User, "machine.turns", json!({}));
+    assert_eq!((turns["turns"].as_array().unwrap().len(), &turns["turns"][0]["run_id"], &turns["turns"][0]["state"]), (1, &kept, &json!("running")), "{turns}");
+    let lost_now = ok(&again, Actor::User, "machine.run.get", json!({"run_id": lost}));
+    assert_eq!(lost_now["outcome"], "ended while Relay was restarting, and nothing said how");
+    told(&again, &a, "(lost) ended while Relay was restarting");
+    processes[1].kill().unwrap();
+    processes[1].wait().unwrap();
+}

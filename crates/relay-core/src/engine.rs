@@ -654,6 +654,8 @@ pub struct Engine {
     pub(crate) device_leases: crate::device_lease::Leases,
     /// Who runs something large on the machine and who waits to (`turns`). Its own lock.
     pub(crate) turns: crate::turns::Turns,
+    /// Background runs (`runs`): commands that outlive the shell that started them. Its own lock.
+    pub(crate) runs: crate::runs::Runs,
     /// The newest priority message each session's hooks have been told of ([`Engine::mail_hint`]).
     mail_hinted: std::sync::Mutex<HashMap<Id, Id>>,
     /// The desktop apps that offered to draw designs for `design.render`, and the renders
@@ -737,6 +739,7 @@ impl Engine {
                 resource_disk_refresh: std::sync::Mutex::new((false, None)),
                 device_leases: Default::default(),
                 turns: crate::turns::Turns::default(),
+                runs: crate::runs::Runs::default(),
                 mail_hinted: std::sync::Mutex::new(HashMap::new()),
                 renders: Default::default(),
                 pictures: Default::default(),

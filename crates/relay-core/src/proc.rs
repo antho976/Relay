@@ -28,6 +28,19 @@ const DRAIN_GRACE: Duration = Duration::from_millis(250);
 /// How long a child past its deadline has to exit on SIGTERM before it is SIGKILLed.
 pub(crate) const TERM_GRACE: Duration = Duration::from_secs(1);
 
+/// Start `cmd` in a session of its own (`setsid`): no terminal's hangup and no signal to the
+/// group that started it reaches it. A background run's process is started so.
+pub fn own_session(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid is async-signal-safe and touches nothing of the parent's.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+}
+
 /// Run `cmd` to completion, or kill it once `timeout` elapses.
 ///
 /// Returns `Ok(None)` when the child outlived the deadline. `stdin` is closed, and one wait is
