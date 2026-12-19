@@ -20,10 +20,33 @@ pub fn is_picture(path: &Path) -> bool {
     path.to_str().is_some() && path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
 }
 
+/// The most of a picture's file that is read. The path of a picture in a note or a reply is
+/// anyone's to write (agents write both): one to `/dev/zero` would be read until memory ran out,
+/// and a pipe would hold the thread reading it for good.
+pub const MOST_READ: u64 = 64 << 20;
+
+/// `path` opened, when it is a plain file of at most [`MOST_READ`] bytes. Opened without
+/// waiting (a pipe's open waits for a writer) and looked at once open, so what is read is what was
+/// looked at.
+pub fn plain(path: &Path) -> Option<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    (meta.is_file() && meta.len() <= MOST_READ).then_some(file)
+}
+
+/// A picture's file read whole, when it is [`plain`]. Off the window's thread.
+pub fn read(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    plain(path)?.take(MOST_READ + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= MOST_READ).then_some(bytes)
+}
+
 /// A picture's file made small enough to draw among words: at most `side` pixels either way.
 /// It reads and decodes: off the window's thread.
 pub fn small(path: &Path, side: u32) -> Option<Arc<RenderImage>> {
-    let mut pixels = image::load_from_memory(&std::fs::read(path).ok()?).ok()?.thumbnail(side, side).into_rgba8();
+    let mut pixels = image::load_from_memory(&read(path)?).ok()?.thumbnail(side, side).into_rgba8();
     // The painter takes blue first.
     pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))

@@ -91,7 +91,7 @@ pub fn drawn() -> u64 {
 /// top when `cut` and it is taller than the box `fit` (pixels across, down) lets it be read, then
 /// made small enough to fit that box, never larger.
 pub fn painted(path: &Path, cut: bool, fit: (u32, u32)) -> Option<Arc<RenderImage>> {
-    let mut pixels = image::load_from_memory(&std::fs::read(path).ok()?).ok()?;
+    let mut pixels = image::load_from_memory(&crate::attach::read(path)?).ok()?;
     let (w, h) = (pixels.width(), pixels.height());
     if cut && w < h {
         let tall = ((w as f32 * fit.1 as f32 / fit.0.max(1) as f32) as u32).clamp(1, h);

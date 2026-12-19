@@ -185,6 +185,8 @@ pub struct Notes {
     /// The note's pictures made small, by path, when first drawn (`None` until then, and for a
     /// file that is gone): given back when another note is in view and when the window closes.
     small: HashMap<String, Option<Arc<RenderImage>>>,
+    /// The note's SVGs, drawn whole from their files: true once found a plain file to read.
+    whole: HashMap<String, bool>,
     menu: Option<Menu>,
     /// The note deleted last, until something else is done: it can come back.
     deleted: Option<(i64, String)>,
@@ -476,7 +478,11 @@ fn clip(title: &str, items: &[Item]) -> (Vec<(&'static str, Vec<u8>)>, usize) {
     for item in items.iter().filter(|item| !item.text.trim().is_empty() || !item.pictures.is_empty()) {
         html.push_str(&format!("<li>{}", escape(item.text.trim()).replace('\n', "<br>")));
         for path in &item.pictures {
-            let Ok(bytes) = std::fs::read(path) else {
+            // A picture's path is anyone's to write (agents write notes): only a file that is a
+            // picture goes on the clipboard, never a key or a pipe named as one.
+            let svg = drawn_whole(path);
+            let Some(bytes) = crate::attach::read(Path::new(path))
+                .filter(|bytes| if svg { bytes.trim_ascii_start().starts_with(b"<") } else { image::guess_format(bytes).is_ok() }) else {
                 missing += 1;
                 continue;
             };
@@ -631,7 +637,7 @@ impl Notes {
         }).detach();
         Notes {
             link, projects, list: Vec::new(), hands: HashMap::new(), ticked: HashMap::new(), chats: Vec::new(), open: None, saving: None, landing: Vec::new(), plans: Vec::new(), fetching: false, moving: None,
-            small: HashMap::new(), menu: None, deleted: None, handing: None, error: None, reading: false, stale: false, wanted: None, copied: None,
+            small: HashMap::new(), whole: HashMap::new(), menu: None, deleted: None, handing: None, error: None, reading: false, stale: false, wanted: None, copied: None,
         }
     }
 
@@ -705,6 +711,7 @@ impl Notes {
     /// the window is closing.
     pub fn flush(&mut self, cx: &mut Context<Self>) {
         self.store(cx);
+        self.whole.clear();
         for small in self.small.drain().filter_map(|(_, small)| small) {
             cx.drop_image(small, None);
         }
@@ -720,6 +727,7 @@ impl Notes {
     /// Gives back the pictures made small that the note in view does not show.
     fn let_go(&mut self, cx: &mut Context<Self>) {
         let shown: HashSet<&String> = self.open.iter().flat_map(|open| open.lines.iter().flat_map(|line| &line.pictures)).collect();
+        self.whole.retain(|path, _| shown.contains(path));
         let gone: Vec<String> = self.small.keys().filter(|path| !shown.contains(path)).cloned().collect();
         for small in gone.into_iter().filter_map(|path| self.small.remove(&path).flatten()) {
             cx.drop_image(small, None);
@@ -733,6 +741,21 @@ impl Notes {
         // The height they are shown at, on this screen, for one twice as wide.
         let side = (320. * window.scale_factor()).ceil() as u32;
         for path in open.lines.iter().flat_map(|line| &line.pictures) {
+            // An SVG is drawn whole by GPUI from its file: once it was found to be a plain file
+            // it may read ([`crate::attach::plain`]).
+            if drawn_whole(path) && !self.whole.contains_key(path) {
+                self.whole.insert(path.clone(), false);
+                let (file, path) = (PathBuf::from(path), path.clone());
+                cx.spawn(async move |this, cx| {
+                    let plain = cx.background_executor().spawn(async move { crate::attach::plain(&file).is_some() }).await;
+                    this.update(cx, |notes, cx| {
+                        if let Some(slot) = notes.whole.get_mut(&path).filter(|_| plain) {
+                            *slot = true;
+                            cx.notify();
+                        }
+                    }).ok();
+                }).detach();
+            }
             if self.small.contains_key(path) || drawn_whole(path) {
                 continue;
             }
@@ -1629,7 +1652,7 @@ impl Notes {
                 let wide = small.as_ref().map_or(150., |small| (150. * small.size(0).width.0 as f32 / (small.size(0).height.0 as f32).max(1.)).min(520.));
                 let plate = div().w(px(wide)).h(px(150.)).rounded(px(8.)).border_1().border_color(edge());
                 let shown = match small {
-                    _ if drawn_whole(path) => img(PathBuf::from(path)).h(px(150.)).max_w(px(520.)).rounded(px(8.)).border_1().border_color(edge()).into_any_element(),
+                    _ if drawn_whole(path) && self.whole.get(path) == Some(&true) => img(PathBuf::from(path)).h(px(150.)).max_w(px(520.)).rounded(px(8.)).border_1().border_color(edge()).into_any_element(),
                     Some(small) => plate.overflow_hidden().child(img(small).size_full().object_fit(ObjectFit::Contain)).into_any_element(),
                     None => plate.bg(rgb(CONTROL)).into_any_element(),
                 };

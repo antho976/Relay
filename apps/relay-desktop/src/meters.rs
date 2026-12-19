@@ -183,10 +183,20 @@ impl Meters {
         parts
     }
 
-    /// The plan's two windows: what is used of each, and when it resets.
-    fn windows(&self) -> Vec<(&'static str, f64, Option<i64>)> {
+    /// The plan's two windows: what is used of each, and when it resets. Claude reports only after
+    /// a turn, so a window whose reset has passed since has rolled over: nothing of it is used, and
+    /// its time is `None` with `true` (v4's `Window::stale`).
+    fn windows(&self) -> Vec<(&'static str, f64, Option<i64>, bool)> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_secs() as i64);
         [("5-hour limit", "five_hour"), ("Weekly · all models", "seven_day")].into_iter()
-            .filter_map(|(label, key)| Some((label, self.usage[key]["used_pct"].as_f64()?, self.usage[key]["resets_at"].as_i64()))).collect()
+            .filter_map(|(label, key)| {
+                let used = self.usage[key]["used_pct"].as_f64()?;
+                let resets = self.usage[key]["resets_at"].as_i64();
+                Some(match resets {
+                    Some(at) if at <= now => (label, 0., None, true),
+                    _ => (label, used, resets, false),
+                })
+            }).collect()
     }
 
     fn holds_card(&self) -> Div {
@@ -222,11 +232,12 @@ impl Meters {
         if windows.is_empty() {
             return card.child(quiet("No reading yet. Claude reports one after a turn."));
         }
-        for (label, used, resets) in windows {
+        for (label, used, resets, reset) in windows {
+            let when = if reset { Some("Reset since the last report".to_string()) } else { resets.map(|at| format!("Resets {}", clock(at))) };
             card = card.child(div().w_full().flex().flex_col().gap(px(4.))
                 .child(div().w_full().flex().items_center().gap(px(8.)).text_size(px(13.))
                     .child(div().flex_1().min_w_0().truncate().child(label))
-                    .children(resets.map(|at| div().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(format!("Resets {}", clock(at))))))
+                    .children(when.map(|when| div().text_size(px(12.)).text_color(rgb(INK3)).child(SharedString::from(when))))
                     .child(div().w(px(36.)).text_right().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2)).child(SharedString::from(format!("{used:.0}%")))))
                 .child(meter(used / 100., share_color(used / 100.))));
         }
@@ -264,7 +275,7 @@ impl Render for Meters {
         let (mb, cpu) = parts.iter().fold((0., 0.), |(mb, cpu), part| (mb + part.1, cpu + part.2));
         let said = format!("Relay {} \u{b7} {cpu:.0}% CPU", memory(mb));
         // The tightest of the plan's windows is the ring's.
-        let tightest = self.windows().into_iter().map(|(_, used, _)| used).fold(None, |most: Option<f64>, used| Some(most.map_or(used, |most| most.max(used))));
+        let tightest = self.windows().into_iter().map(|(_, used, _, _)| used).fold(None, |most: Option<f64>, used| Some(most.map_or(used, |most| most.max(used))));
         let open = self.open;
         let close = cx.listener(|meters: &mut Meters, _: &gpui::MouseDownEvent, _, cx| {
             meters.open = None;
