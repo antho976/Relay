@@ -36,6 +36,9 @@ const PUSH_LIMIT: Duration = Duration::from_secs(3 * 3600);
 const LOOK_LIMIT: Duration = Duration::from_secs(120);
 
 pub async fn run(instance: Instance, actor_override: Option<&str>, args: SubmitArgs) -> Result<u8> {
+    if walled(instance) {
+        return Err(needs_outside("submit", "fetches and pushes with the person's login"));
+    }
     let here = PathBuf::from(git(Path::new("."), &["rev-parse", "--show-toplevel"])?);
     let branch = args.branch.trim_start_matches("origin/");
     git(&here, &["check-ref-format", &format!("refs/heads/{branch}")]).map_err(|_| invalid(format!("{branch:?} is not a branch name")))?;

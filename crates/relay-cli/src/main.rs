@@ -250,19 +250,69 @@ fn exit_for(resp: &Response) -> u8 {
 }
 
 async fn connect(instance: Instance) -> Result<Client> {
-    let path = instance.socket_path();
-    Client::connect(&path).await.with_context(|| format!("no engine for instance {instance} at {}", path.display())).map_err(walled_in)
+    reach(&instance.socket_path(), &door_of(instance, |name| std::env::var_os(name))).await
+        .map_err(|error| if error.is::<Exit>() { error } else { error.context(format!("no engine for instance {instance}")) })
 }
 
-/// What `relay` says when it runs inside Claude Code's sandbox, which refuses it a socket.
-const SANDBOXED_OUT: &str = "Relay can't be reached from inside the sandbox: run `relay …` as a command of its own, not after `cd` or in a pipe.";
+/// The engine at `socket`, or, where this process may make no socket at all (Claude Code's
+/// sandbox refuses `socket(AF_UNIX)` with EPERM), through the door at `door` (`relay_core::door`),
+/// which it may. A door that does not answer either is said as what it is, at once: no retry mends
+/// it, and `relay turn` does not wait on it.
+async fn reach(socket: &Path, door: &Path) -> Result<Client> {
+    match Client::connect(socket).await {
+        Ok(client) => Ok(client),
+        Err(error) if socket_refused(&error) => {
+            Client::through_door(door).await.map_err(|knocked| anyhow::Error::new(Exit(EXIT_UNREACHABLE, walled_in(door, &knocked))))
+        }
+        Err(error) => Err(error),
+    }
+}
 
-/// `error`, from connecting to the engine, as said to whoever ran `relay`. One that says this
-/// process may not make a socket at all (EPERM or EACCES, as Claude Code's sandbox refuses
-/// `socket(AF_UNIX)`) is mended by no retry: it exits at once, saying how to run it instead.
-fn walled_in(error: anyhow::Error) -> anyhow::Error {
-    let refused = error.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>()).any(|io| io.kind() == std::io::ErrorKind::PermissionDenied);
-    if refused { anyhow::Error::new(Exit(EXIT_UNREACHABLE, SANDBOXED_OUT.to_string())) } else { error }
+/// The door of the engine whose store a session's agent is given (`RELAY_STORE`, for the
+/// instance it runs under), else the instance's own.
+fn door_of(instance: Instance, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    let own = env("RELAY_INSTANCE").is_some_and(|name| name == instance.as_str());
+    let store = env("RELAY_STORE").filter(|_| own).map(PathBuf::from).filter(|path| path.is_absolute())
+        .and_then(|path| path.parent().map(Path::to_path_buf));
+    relay_core::door::path(&store.unwrap_or_else(|| instance.data_dir()))
+}
+
+/// Whether this process may make no socket, as in Claude Code's sandbox: there `relay` reaches the
+/// engine through its door, but what must run outside the sandbox (a push with the person's
+/// login, a run that outlives the command) cannot.
+fn walled(instance: Instance) -> bool {
+    std::os::unix::net::UnixStream::connect(instance.socket_path()).is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+/// What `relay <what>` says when it runs in the sandbox and needs to run outside it: `does`.
+fn needs_outside(what: &str, does: &str) -> anyhow::Error {
+    anyhow::Error::new(Exit(EXIT_UNREACHABLE, format!(
+        "`relay {what}` {does}, which Claude Code's sandbox does not allow, and this one runs inside it. \
+         Claude Code runs it outside the sandbox when `relay {what} …` is the whole command line, called `relay` by name: \
+         not `\"$RELAY_BIN\" …`, nor after `cd`, `;` or `&&`, in a pipe, a loop or `$(…)`."
+    )))
+}
+
+/// Whether connecting failed because this process may not make a socket: EPERM or EACCES.
+fn socket_refused(error: &anyhow::Error) -> bool {
+    error.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>()).any(|io| io.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+/// What `relay` says when it may make no socket and the door at `door` did not answer either:
+/// what went wrong, and how to reach Relay meanwhile.
+fn walled_in(door: &Path, knocked: &anyhow::Error) -> String {
+    let kind = knocked.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>()).map(std::io::Error::kind).next();
+    let why = match kind {
+        Some(std::io::ErrorKind::NotFound) => "Relay has no door for the sandbox open: it is not running, or it started before it had one (a restart of Relay opens it)".to_string(),
+        Some(std::io::ErrorKind::NotConnected) => "Relay is not running: nothing reads its door".to_string(),
+        Some(std::io::ErrorKind::TimedOut) => format!("Relay did not answer at its door ({}) within 5 seconds", door.display()),
+        _ => format!("its door ({}) did not open: {knocked:#}", door.display()),
+    };
+    format!(
+        "Relay's socket is closed to commands in Claude Code's sandbox, and {why}. \
+         Meanwhile Claude Code runs `relay q|cmd|ops|schema|ping|events|submit|turn …` outside the sandbox only when that one command is the whole line, \
+         called `relay` by name: not `\"$RELAY_BIN\" …`, nor after `cd`, `;` or `&&`, in a pipe, a loop or `$(…)`."
+    )
 }
 
 async fn run(cli: Cli) -> Result<u8> {
@@ -362,8 +412,9 @@ async fn run(cli: Cli) -> Result<u8> {
                         Err(e) => return Err(anyhow::Error::new(Exit(e.kind.exit_code() as u8, format!("bus.ops failed: {} {}", e.code, e.message)))),
                     }
                 }
-                Err(_) => {
-                    if mine { anyhow::bail!("--mine needs a running engine"); }
+                Err(error) => {
+                    // What only the engine knows: why it could not be asked, as it is.
+                    if mine { return Err(error.context("--mine asks the running engine")); }
                     Registry::global().entries().iter().map(|e| serde_json::to_value(relay_bus::registry::OpInfo::from_entry(e, false)).unwrap()).collect()
                 }
             };
@@ -1283,17 +1334,65 @@ mod tests {
         assert_eq!(report_data(json!(null)), json!(null));
     }
 
-    /// Inside the sandbox no socket can be made, which no retry mends: `relay` says so at once,
-    /// in words that say how to run it, and `relay turn` stops waiting. Anything else is kept.
+    /// Inside the sandbox no socket can be made, which no retry mends: `relay` knocks on the
+    /// engine's door instead, and when that does not answer either says what went wrong, at once,
+    /// as an exit `relay turn` does not retry. Any other failure is kept as it is.
     #[test]
-    fn a_relay_walled_in_by_the_sandbox_says_how_to_run_it() {
+    fn a_relay_walled_in_by_the_sandbox_says_what_went_wrong() {
         for code in [1, 13] {
-            let error = walled_in(anyhow::Error::new(std::io::Error::from_raw_os_error(code)).context("connecting to /run/relay.sock"));
-            let exit = error.downcast_ref::<Exit>().expect("an exit of its own, which `relay turn` does not retry");
-            assert_eq!((exit.0, exit.1.as_str()), (EXIT_UNREACHABLE, SANDBOXED_OUT));
+            assert!(socket_refused(&anyhow::Error::new(std::io::Error::from_raw_os_error(code)).context("connecting to /run/relay.sock")));
         }
-        let gone = walled_in(anyhow::Error::new(std::io::Error::from_raw_os_error(2)).context("connecting to /run/relay.sock"));
-        assert!(gone.downcast_ref::<Exit>().is_none() && gone.to_string().contains("connecting"), "{gone:#}");
+        assert!(!socket_refused(&anyhow::Error::new(std::io::Error::from_raw_os_error(2)).context("connecting to /run/relay.sock")));
+        let door = Path::new("/store/door/knock");
+        let said = |kind: std::io::ErrorKind| walled_in(door, &anyhow::Error::new(std::io::Error::from(kind)).context("knocking"));
+        assert!(said(std::io::ErrorKind::NotFound).contains("no door for the sandbox open"));
+        assert!(said(std::io::ErrorKind::NotConnected).contains("Relay is not running"));
+        assert!(said(std::io::ErrorKind::TimedOut).contains("did not answer"));
+        for kind in [std::io::ErrorKind::NotFound, std::io::ErrorKind::PermissionDenied] {
+            let text = said(kind);
+            assert!(text.contains("the whole line") && text.contains("$RELAY_BIN") && !text.contains("as a command of its own"), "{text}");
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        // A socket path this process may not reach (a file in a folder it may not search), and no door.
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+        let refused = runtime.block_on(reach(&locked.join("relay.sock"), &dir.path().join("door/knock")));
+        // Root searches any folder: the socket is then only missing.
+        let walled = std::fs::read_dir(&locked).is_err();
+        std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        if walled {
+            let error = refused.err().expect("nothing answers");
+            let exit = error.downcast_ref::<Exit>().expect("an exit of its own, which `relay turn` does not retry");
+            assert_eq!(exit.0, EXIT_UNREACHABLE);
+            assert!(exit.1.contains("no door for the sandbox open"), "{}", exit.1);
+        }
+        let gone = runtime.block_on(reach(&dir.path().join("none.sock"), &dir.path().join("door/knock"))).err().unwrap();
+        assert!(gone.downcast_ref::<Exit>().is_none() && format!("{gone:#}").contains("connecting"), "{gone:#}");
+    }
+
+    /// A session's agent knocks on its own engine's door; anyone else on the instance's.
+    #[test]
+    fn the_door_is_the_sessions_engines() {
+        let env = |instance: &'static str| move |name: &str| match name {
+            "RELAY_STORE" => Some("/data/relay-v4/dev/store.db".into()),
+            "RELAY_INSTANCE" => Some(instance.into()),
+            _ => None,
+        };
+        assert_eq!(door_of(Instance::Dev, env("dev")), Path::new("/data/relay-v4/dev/door/knock"));
+        assert_eq!(door_of(Instance::Stable, env("dev")), Instance::Stable.data_dir().join("door/knock"));
+    }
+
+    /// What must run outside the sandbox says so, and how to run it there.
+    #[test]
+    fn what_needs_the_outside_says_how_to_get_there() {
+        let error = needs_outside("submit", "pushes with the person's login");
+        let exit = error.downcast_ref::<Exit>().unwrap();
+        assert_eq!(exit.0, EXIT_UNREACHABLE);
+        assert!(exit.1.starts_with("`relay submit` pushes with the person's login") && exit.1.contains("`relay submit …` is the whole command line"), "{}", exit.1);
+        // Outside the sandbox a socket is made: nothing is walled in here.
+        assert!(!walled(Instance::Test));
     }
 
     /// A chat in a game project asked the person for its build script and for git on its own

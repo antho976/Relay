@@ -88,15 +88,22 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   (`hooks::SECRETS`: `~/.ssh`, `~/.gnupg`, keyrings, `~/.config/gh`, Claude's credentials…). It reaches the hosts builds download from
   (`SANDBOX_HOSTS`), none a build could publish or push to, and any other host is a card ("Allow
   network connection to …?", tool `SandboxNetworkAccess`). Once the guardrail has passed it, it
-  runs without asking. Relay's CLI talks to the engine's socket, which the sandbox closes, so
-  `relay`'s commands that reach it (`q`, `cmd`, `ops`, `turn`, `submit`…), `git commit` (Relay's
-  pre-commit hook asks the engine), and git and `gh` reaching a remote with the person's login,
-  run outside it through the guardrail and plain work as before. Claude Code matches those by
-  name only when every command of a line is one, and never through a variable, so agents are
-  told `relay` (first on their `PATH`, a link to the engine's own CLI under the store's `bin/`),
-  not `$RELAY_BIN`, and to run it as a command of its own: after a `cd` or in a pipe it stays
-  inside, where it says so and stops. `ps` and `pgrep` run outside too, as commands of their
-  own, so they see the machine's processes and not only the sandbox's. `relay turn` runs its
+  runs without asking. Relay's CLI talks to the engine's socket, which the sandbox closes (its
+  seccomp filter refuses every Unix socket), so `relay`'s commands (`q`, `cmd`, `ops`, `turn`,
+  `submit`…), `git commit` (Relay's pre-commit hook asks the engine), and git and `gh` reaching a
+  remote with the person's login, run outside it through the guardrail and plain work as before.
+  Claude Code matches those by name only when every command of a line is one, and never through
+  a variable, so agents are told `relay` (first on their `PATH`, a link to the engine's own CLI
+  under the store's `bin/`). A `relay` that runs inside anyway (after a `cd`, in a pipe or a
+  loop, as `"$RELAY_BIN"`) reaches the engine through its door instead (`door.rs`): a FIFO in the
+  store's `door/`, which the sandbox may open, and two FIFOs of the client's own in its temporary
+  folder for the connection. What comes through it names no process, so it never speaks as the
+  person. Only `relay submit` (a push with the person's login) and `relay turn --background` (a
+  run that outlives the command) refuse there, saying how to run them outside; a plain
+  `relay turn` runs its command where the line runs. `ps` and `pgrep` run outside too, as
+  commands of their own, so they see the machine's processes and not only the sandbox's.
+  Unreal's build tool takes its locks in .NET's `/tmp/.dotnet`, which is the one folder of
+  `/tmp` sandboxed commands write (`hooks::SHARED_TMP`; made at launch when missing). `relay turn` runs its
   command outside the sandbox too, so in a sandboxed session (`RELAY_SANDBOXED`, set by the
   launch) it is never plain work. Asking before most commands (below), a command that asks to
   run outside the sandbox (`dangerouslyDisableSandbox`) is the person's to allow: the hook

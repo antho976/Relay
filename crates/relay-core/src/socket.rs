@@ -22,6 +22,11 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+/// What a connection reads from and writes to: a socket's halves, or the sandbox's door's FIFOs
+/// (`door`).
+pub type ReadHalf = Box<dyn tokio::io::AsyncRead + Unpin + Send>;
+pub type WriteHalf = Box<dyn tokio::io::AsyncWrite + Unpin + Send>;
+
 /// Why we could not become the engine for this instance.
 #[derive(Debug, thiserror::Error)]
 pub enum BindError {
@@ -41,6 +46,8 @@ pub struct SocketServer {
     pub path: PathBuf,
     _lock: File,
     accept: Option<JoinHandle<()>>,
+    /// The sandbox's door (`door`), where the store has a folder for it.
+    door: Option<(PathBuf, JoinHandle<()>)>,
     conns: Arc<std::sync::Mutex<Conns>>,
 }
 
@@ -143,6 +150,16 @@ impl InstanceLock {
         let eng = engine.clone();
         let recent = Arc::new(Recent::new(&engine));
         let conns = Arc::new(std::sync::Mutex::new(Conns::default()));
+        let door = engine.store.path().parent().filter(|dir| dir.is_dir()).and_then(|dir| {
+            let path = crate::door::path(dir);
+            match crate::door::open(&path) {
+                Ok(knocks) => Some((path, tokio::spawn(answer_knocks(engine.clone(), recent.clone(), conns.clone(), knocks)))),
+                Err(error) => {
+                    tracing::warn!(door = %path.display(), %error, "the sandbox's door did not open: sandboxed agents reach Relay only by commands it lets out");
+                    None
+                }
+            }
+        });
         let served = conns.clone();
         let accept = tokio::spawn(async move {
             loop {
@@ -172,6 +189,7 @@ impl InstanceLock {
             path: sock_path,
             _lock: lock,
             accept: Some(accept),
+            door,
             conns,
         })
     }
@@ -194,6 +212,10 @@ impl Drop for SocketServer {
     fn drop(&mut self) {
         if let Some(h) = self.accept.take() {
             h.abort();
+        }
+        if let Some((path, knocks)) = self.door.take() {
+            knocks.abort();
+            let _ = std::fs::remove_file(path);
         }
         // Aborting a connection runs its drops — streams, mirrors, watch leases, borrowed
         // sizes — as it would had the client hung up.
@@ -545,13 +567,13 @@ enum Incoming {
 /// here across a cancelled [`LineReader::next`], so a `bus.wait` can listen for the client
 /// leaving without losing what it sends.
 struct LineReader {
-    r: BufReader<tokio::net::unix::OwnedReadHalf>,
+    r: BufReader<ReadHalf>,
     buf: Vec<u8>,
     over: bool,
 }
 
 impl LineReader {
-    fn new(r: tokio::net::unix::OwnedReadHalf) -> LineReader {
+    fn new(r: ReadHalf) -> LineReader {
         LineReader { r: BufReader::new(r), buf: Vec::new(), over: false }
     }
 
@@ -727,11 +749,42 @@ const MAX_CONCURRENT_QUERIES: usize = 8;
 async fn handle_conn(engine: Arc<Engine>, recent: Arc<Recent>, stream: UnixStream) -> Result<()> {
     // Who connected, once: a process never leaves the tree it was born in (RA-096, D165).
     let peer = crate::peer::identify(&stream, &engine);
-    serve_conn(engine, recent, stream, peer).await
+    let (r, w) = stream.into_split();
+    serve_conn(engine, recent, Box::new(r), Box::new(w), peer).await
+}
+
+/// The knocks on the sandbox's door (`door`), each answered with a connection of its own, served
+/// as the socket's are until the door closes. What comes through it names no process.
+async fn answer_knocks(engine: Arc<Engine>, recent: Arc<Recent>, conns: Arc<std::sync::Mutex<Conns>>, knocks: tokio::net::unix::pipe::Receiver) {
+    let mut reader = LineReader::new(Box::new(knocks));
+    loop {
+        let knock = match reader.next().await {
+            Ok(Some(Incoming::Line(line))) => line,
+            Ok(Some(Incoming::TooLong)) => continue,
+            // The door is held open for writing as well, so it never ends while it is open.
+            Ok(None) | Err(_) => break,
+        };
+        let mut conns = conns.lock().unwrap_or_else(|poison| poison.into_inner());
+        if conns.closed {
+            break;
+        }
+        while conns.set.try_join_next().is_some() {}
+        let (engine, recent) = (engine.clone(), recent.clone());
+        conns.set.spawn(async move {
+            match crate::door::answer(&knock).await {
+                Ok((r, w)) => {
+                    if let Err(err) = serve_conn(engine, recent, Box::new(r), Box::new(w), crate::peer::Peer::Unknown(crate::door::WHO)).await {
+                        tracing::debug!(error = %err, "door connection ended");
+                    }
+                }
+                Err(error) => tracing::debug!(%error, "a knock on the sandbox's door went unanswered"),
+            }
+        });
+    }
 }
 
 /// One connection from `peer`, request by request.
-async fn serve_conn(engine: Arc<Engine>, recent: Arc<Recent>, stream: UnixStream, peer: crate::peer::Peer) -> Result<()> {
+async fn serve_conn(engine: Arc<Engine>, recent: Arc<Recent>, r: ReadHalf, mut w: WriteHalf, peer: crate::peer::Peer) -> Result<()> {
     // A thread's agent proposes for its own thread alone (`thread.propose`): its requests carry
     // the thread to their handler, which nothing in a request can claim.
     let thread = match peer {
@@ -750,7 +803,6 @@ async fn serve_conn(engine: Arc<Engine>, recent: Arc<Recent>, stream: UnixStream
         engine: engine.clone(),
         active: std::sync::Mutex::new(false),
     });
-    let (r, mut w) = stream.into_split();
     let (out_tx, mut out_rx) = mpsc::channel::<String>(1024);
     let writer = tokio::spawn(async move {
         // Terminal output arrives as a burst of small lines, one per PTY read across every
@@ -1430,8 +1482,8 @@ async fn stored_answer(engine: &Arc<Engine>, id: relay_bus::types::Id, matching:
 
 /// A tiny client for tests and the CLI: one connection, request/response by line.
 pub struct Client {
-    lines: tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
-    w: tokio::net::unix::OwnedWriteHalf,
+    lines: tokio::io::Lines<BufReader<ReadHalf>>,
+    w: WriteHalf,
 }
 
 /// Refuse an engine run by another user. Whoever listens at the socket path receives agent
@@ -1451,10 +1503,18 @@ impl Client {
             .with_context(|| format!("connecting to {}", path.display()))?;
         same_user(&stream).with_context(|| format!("connecting to {}", path.display()))?;
         let (r, w) = stream.into_split();
-        Ok(Client {
-            lines: BufReader::new(r).lines(),
-            w,
-        })
+        Ok(Client::over(Box::new(r), Box::new(w)))
+    }
+
+    /// The engine through the sandbox's door at `door` (`door`): for a process that may make no
+    /// socket, as in Claude Code's sandbox.
+    pub async fn through_door(door: &Path) -> Result<Client> {
+        let (r, w) = crate::door::knock(door).await.with_context(|| format!("knocking on {}", door.display()))?;
+        Ok(Client::over(Box::new(r), Box::new(w)))
+    }
+
+    fn over(r: ReadHalf, w: WriteHalf) -> Client {
+        Client { lines: BufReader::new(r).lines(), w }
     }
     pub async fn send_raw(&mut self, line: &str) -> Result<()> {
         self.w.write_all(line.as_bytes()).await?;
@@ -1502,6 +1562,41 @@ pub enum Line {
     Response(Response),
     Event(Event),
     Frame(Frame),
+}
+
+#[cfg(test)]
+mod door_tests {
+    use super::*;
+    use relay_bus::Actor;
+    use serde_json::json;
+
+    /// From inside Claude Code's sandbox, where no socket can be made, `relay` reaches the
+    /// engine through the door in the store's folder, as a connection of its own that carries
+    /// one request after another. What comes through it names no process, so it never acts as
+    /// the person; and the door goes with the engine.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_sandboxed_relay_reaches_the_engine_through_the_door() {
+        let fixture = tempfile::tempdir().unwrap();
+        let store = crate::Store::open(&fixture.path().join("store").join("store.db"), true).unwrap();
+        let engine = Engine::new(crate::Instance::Test, store);
+        let server = SocketServer::start_in(engine.clone(), fixture.path().join("socket")).await.unwrap();
+        let door = crate::door::path(&fixture.path().join("store"));
+        let mut client = Client::through_door(&door).await.unwrap();
+        for _ in 0..2 {
+            let answer = client.call(&Request::new(Actor::Agent("calm-otter".into()), "bus.ping", json!({})), |_| {}).await.unwrap();
+            assert_ne!(answer.error.as_ref().map(|e| e.code.as_str()), Some("actor.peer"), "{answer:?}");
+        }
+        let person = client.call(&Request::new(Actor::User, "guardrail.requests.list", json!({})), |_| {}).await.unwrap();
+        let refused = person.error.expect("the door never speaks for the person");
+        assert_eq!((refused.code.as_str(), refused.details.as_ref().map(|d| d["peer"].clone())), ("actor.peer", Some(json!("unknown"))));
+        // Two at once, each its own.
+        let (mut a, mut b) = (Client::through_door(&door).await.unwrap(), Client::through_door(&door).await.unwrap());
+        assert!(a.call(&Request::new(Actor::Agent("a".into()), "bus.ping", json!({})), |_| {}).await.is_ok());
+        assert!(b.call(&Request::new(Actor::Agent("b".into()), "bus.ping", json!({})), |_| {}).await.is_ok());
+        drop(server);
+        assert!(!door.exists(), "the door closes with the engine");
+        assert!(Client::through_door(&door).await.is_err());
+    }
 }
 
 #[cfg(test)]
@@ -2272,9 +2367,10 @@ mod thread_tests {
         }
         let (ours, theirs) = (UnixStream::from_std(ours).unwrap(), UnixStream::from_std(theirs).unwrap());
         let recent = Arc::new(Recent::new(engine));
-        tokio::spawn(serve_conn(engine.clone(), recent, theirs, peer));
+        let (r, w) = theirs.into_split();
+        tokio::spawn(serve_conn(engine.clone(), recent, Box::new(r), Box::new(w), peer));
         let (r, w) = ours.into_split();
-        Client { lines: BufReader::new(r).lines(), w }
+        Client::over(Box::new(r), Box::new(w))
     }
 
     fn ok(engine: &Engine, op: &str, payload: serde_json::Value) -> serde_json::Value {

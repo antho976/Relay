@@ -926,6 +926,25 @@ pub const BUILD_DIRS: &[&str] = &[
     ".config/Epic", ".local/share/Epic", ".local/share/UnrealEngine", ".config/unity3d", ".local/share/unity3d",
 ];
 
+/// Folders outside home that build tools share whatever `TMPDIR` says, which an agent's commands
+/// may write in like [`BUILD_DIRS`]: .NET keeps its named mutexes and shared memory under
+/// `/tmp/.dotnet` (`shm`, `lockfiles`), so Unreal's build tool takes its locks there. Only a real
+/// folder, never a link: `/tmp` is everyone's, and a link there could lead anywhere.
+pub const SHARED_TMP: &[&str] = &["/tmp/.dotnet"];
+
+/// Makes the [`SHARED_TMP`] folders that are missing, as their tools would, so a sandboxed build
+/// finds them writable: in the sandbox `/tmp` itself is not, and a folder made later counts only
+/// from the next start. Open to every user, as .NET makes it (`0777`): its processes of every
+/// user share it.
+fn prepare_shared_tmp() {
+    use std::os::unix::fs::PermissionsExt;
+    for dir in SHARED_TMP {
+        if fs::create_dir(dir).is_ok() {
+            let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o777));
+        }
+    }
+}
+
 /// Relay's CLI commands that run outside the sandbox, each by name and at its path: they speak to
 /// the engine's socket, which the sandbox closes. The bus authorizes each call.
 const RELAY_OUTSIDE: &[&str] = &["q", "cmd", "ops", "schema", "ping", "events", "submit", "turn"];
@@ -939,7 +958,7 @@ const SANDBOX_OUTSIDE: &[&str] = &["git commit *", "git push *", "git fetch *", 
 
 /// In the store's folder, what agents read: everything else there (the databases, the backups, the
 /// door's and the cloud's keys) is hidden from a sandboxed command.
-const STORE_READ: &[&str] = &["asks", "design-assets", "design-renders", "attachments", "videos", "bin"];
+const STORE_READ: &[&str] = &["asks", "door", "design-assets", "design-renders", "attachments", "videos", "bin"];
 
 /// Logins, keys and browser profiles under home that agents' commands never read: hidden in the
 /// sandbox, and asked about when a command names one (`risky`).
@@ -970,6 +989,9 @@ pub const RUNS_LATER: &[&str] = &[
 /// command outside one it could not start. A test engine's launch is as on a machine that runs
 /// it, wherever its tests run: no Claude Code starts there.
 pub fn claude_sandbox(instance: Instance, home: Option<&Path>, store: Option<&Path>, keep: &[&Path], relay: &Path, dirs: &[String]) -> Option<Value> {
+    if instance != Instance::Test && sandbox_runs() {
+        prepare_shared_tmp();
+    }
     (instance == Instance::Test || sandbox_runs()).then(|| sandbox_settings(home, store, keep, relay, dirs))
 }
 
@@ -1003,8 +1025,8 @@ pub fn git_writes(checkout: &Path) -> Vec<PathBuf> {
 }
 
 /// Where an agent's commands may write besides its checkout and temporary folders: the build
-/// folders of [`BUILD_DIRS`] that exist and the project's own `dirs` (`~/` is `home`), and what
-/// git writes for the checkout ([`git_writes`]). Never all of the disk or of home, however named
+/// folders of [`BUILD_DIRS`] that exist and the project's own `dirs` (`~/` is `home`), what
+/// git writes for the checkout ([`git_writes`]), and the [`SHARED_TMP`] folders that are real ones. Never all of the disk or of home, however named
 /// (`~/..`, a link): switching the sandbox off says that. A folder that does not exist is left
 /// out: one made later counts from the next start.
 pub fn agent_writes(home: Option<&Path>, checkout: Option<&Path>, dirs: &[String]) -> Vec<PathBuf> {
@@ -1019,7 +1041,13 @@ pub fn agent_writes(home: Option<&Path>, checkout: Option<&Path>, dirs: &[String
             write.push(dir);
         }
     }
+    write.extend(shared_writes(SHARED_TMP));
     write
+}
+
+/// Of `dirs`, the real folders: never a link, nor what is missing.
+fn shared_writes(dirs: &[&str]) -> Vec<PathBuf> {
+    dirs.iter().map(PathBuf::from).filter(|dir| dir.is_absolute() && fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir())).collect()
 }
 
 fn sandbox_settings(home: Option<&Path>, store: Option<&Path>, keep: &[&Path], relay: &Path, dirs: &[String]) -> Value {
@@ -1676,7 +1704,9 @@ mod tests {
         let given = ["~/ue".to_string(), "~/missing".into(), "/".into(), home.path().join("ue").display().to_string(),
             home.path().display().to_string(), "~/..".into(), "~/.cargo/..".into()];
         let sandbox = super::sandbox_settings(Some(home.path()), None, &[], Path::new("/opt/relay dev/relay"), &given);
-        let write: Vec<String> = sandbox["filesystem"]["allowWrite"].as_array().unwrap().iter().map(|dir| dir.as_str().unwrap().to_string()).collect();
+        // What this machine's `/tmp` holds is the next test's.
+        let write: Vec<String> = sandbox["filesystem"]["allowWrite"].as_array().unwrap().iter().map(|dir| dir.as_str().unwrap().to_string())
+            .filter(|dir| !super::SHARED_TMP.contains(&dir.as_str())).collect();
         let at = |rest: &str| home.path().join(rest).display().to_string();
         assert_eq!(write, [at(".cargo/registry"), at(".gradle/caches"), at(".gradle/wrapper"), at("ue")], "only the caches that exist, once each");
         let kept: Vec<&str> = sandbox["filesystem"]["denyWrite"].as_array().unwrap().iter().map(|dir| dir.as_str().unwrap()).collect();
@@ -1695,9 +1725,26 @@ mod tests {
         assert!(!hosts.iter().any(|host| host == "github.com" || host == "*.github.com" || host == "crates.io"), "nowhere to publish to");
         // A relative path to the CLI is no rule, and no home is no cache.
         let bare = super::sandbox_settings(None, None, &[], Path::new("relay"), &["~/ue".to_string()]);
-        assert_eq!(bare["filesystem"]["allowWrite"], json!([]));
+        assert!(bare["filesystem"]["allowWrite"].as_array().unwrap().iter().all(|dir| super::SHARED_TMP.contains(&dir.as_str().unwrap())));
         assert_eq!(bare["excludedCommands"][1], "relay cmd *");
         assert_eq!(bare["filesystem"]["denyRead"], json!([]));
+    }
+
+    /// .NET's shared folder in `/tmp` (Unreal's build tool takes its locks there) is written in
+    /// the sandbox when it is a real folder; a link there, which anyone may plant, is not.
+    #[test]
+    fn a_sandbox_writes_dotnets_shared_folder_and_no_link() {
+        assert_eq!(super::SHARED_TMP, ["/tmp/.dotnet"]);
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join(".dotnet");
+        let planted = tmp.path().join(".planted");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), &planted).unwrap();
+        let named = [real.to_str().unwrap(), planted.to_str().unwrap(), "/nowhere/.dotnet", ".dotnet"];
+        assert_eq!(super::shared_writes(&named), std::slice::from_ref(&real));
+        // Every launch's list holds it once it exists, sandboxed or judged (`RELAY_WRITABLE`).
+        let writes = super::agent_writes(None, None, &[]);
+        assert_eq!(writes.iter().any(|dir| dir == Path::new("/tmp/.dotnet")), Path::new("/tmp/.dotnet").is_dir() && !Path::new("/tmp/.dotnet").is_symlink());
     }
 
     /// A sandboxed command reads none of the engine's own files, nor the person's logins: only what
