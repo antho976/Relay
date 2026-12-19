@@ -71,6 +71,9 @@ pub struct Settings {
     menu: Option<Menu>,
     section: Section,
     error: Option<String>,
+    /// `error` is a read's that failed: the next read that succeeds takes it away. A refused
+    /// setting's reason stays through the read its refusal starts.
+    read_failed: bool,
     reading: bool,
     stale: bool,
     /// The person's name, as typed: stored on Enter and when the field is left.
@@ -170,7 +173,7 @@ impl Settings {
                 settings.flush(window, cx);
             }
         });
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, reading: false, stale: false, name, _named: named, read_once: false };
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, read_failed: false, reading: false, stale: false, name, _named: named, read_once: false };
         settings.read(window, cx);
         settings
     }
@@ -207,7 +210,10 @@ impl Settings {
                 settings.asks = asks.map(|asks| asks["value"].clone()).unwrap_or(Value::Null);
                 match (v5, threads) {
                     (Ok(v5), Ok(threads)) => {
-                        (settings.v5, settings.error) = (v5["value"].clone(), None);
+                        settings.v5 = v5["value"].clone();
+                        if std::mem::take(&mut settings.read_failed) {
+                            settings.error = None;
+                        }
                         settings.read_once = true;
                         // What is being typed stays as typed.
                         let stored = settings.v5["me"]["name"].as_str().unwrap_or_default().to_string();
@@ -216,7 +222,7 @@ impl Settings {
                         }
                         settings.threads = threads["value"].as_u64().unwrap_or(2);
                     }
-                    (Err(refused), _) | (_, Err(refused)) => settings.error = Some(refused.words()),
+                    (Err(refused), _) | (_, Err(refused)) => (settings.error, settings.read_failed) = (Some(refused.words()), true),
                 }
                 // An engine without them shows no section for them.
                 settings.models = models.unwrap_or(Value::Null);
@@ -252,7 +258,7 @@ impl Settings {
             let answer = cx.background_executor().spawn(async move { link.call("settings.set", json!({"path": path, "value": value})) }).await;
             if let Err(refused) = answer {
                 this.update(cx, |settings, cx| {
-                    settings.error = Some(Refused::words(&refused));
+                    (settings.error, settings.read_failed) = (Some(Refused::words(&refused)), false);
                     settings.told(cx);
                 }).ok();
             }
@@ -444,7 +450,7 @@ impl Settings {
         cx.spawn_in(window, async move |this, cx| {
             let answer = cx.background_executor().spawn(async move { link.call("thread.pick", json!({})) }).await;
             this.update(cx, |settings, cx| {
-                settings.error = answer.err().map(|refused| refused.words());
+                (settings.error, settings.read_failed) = (answer.err().map(|refused| refused.words()), false);
                 settings.told(cx);
             }).ok();
         }).detach();

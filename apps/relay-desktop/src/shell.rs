@@ -223,6 +223,8 @@ pub struct Shell {
     /// `locals` is read again in another order.
     local: Option<String>,
     effort: usize,
+    /// `v5.new` as last read, which `model` and `effort` were set from.
+    new_settings: Option<serde_json::Value>,
     /// A chat made for the field's words whose first message the engine refused: what it was
     /// made with and its session, so the words sent again go to it rather than make another.
     made: Option<(Made, String)>,
@@ -331,8 +333,11 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            done: HashSet::new(), arrived: HashMap::new(), listed: false, meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            done: HashSet::new(), arrived: HashMap::new(), listed: false, meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, new_settings: None, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
+        // Activation is told only when it changes: a window that opens behind another (another
+        // workspace, focus kept by what was in front) starts as it is.
+        shell.tell.front(window.is_window_active());
         shell.connect(cx);
         shell
     }
@@ -463,6 +468,10 @@ impl Shell {
                         if self.chats.iter().any(|chat| chat.session_id == view.session_id && chat.state == "working") && view.state != "working" {
                             self.done.insert(view.session_id);
                         }
+                        // A list read before this change may answer after it: read it again then.
+                        if self.refreshing.is_some() {
+                            self.again = true;
+                        }
                         match self.chats.iter_mut().find(|chat| chat.session_id == view.session_id) {
                             Some(chat) => *chat = view,
                             None => {
@@ -585,8 +594,12 @@ impl Shell {
                     let v5 = &set["value"];
                     let on = |key: &str| v5["tell"][key].as_bool().unwrap_or(true);
                     (shell.tell.needs, shell.tell.done, shell.tell.while_playing) = (on("needs"), on("done"), !on("hold"));
-                    // What a new chat starts with, until the person picks otherwise for one.
-                    (shell.model, shell.effort) = (v5["new"]["model"].as_str().map(str::to_string), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
+                    // What a new chat starts with, until the person picks otherwise for one: only
+                    // when it changed, so another of `v5`'s settings stored keeps their pick.
+                    if shell.new_settings.as_ref() != Some(&v5["new"]) {
+                        shell.new_settings = Some(v5["new"].clone());
+                        (shell.model, shell.effort) = (v5["new"]["model"].as_str().map(str::to_string), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
+                    }
                     shell.place = crate::settings::place_of(v5);
                     let groups = crate::groups::read(v5);
                     if groups != shell.groups {
@@ -1467,7 +1480,12 @@ impl Shell {
         let (name, picture) = self.me.clone();
         if self.meters.is_none() && let Some(link) = &self.link {
             let link = link.clone();
-            self.meters = Some(cx.new(|cx| crate::meters::Meters::new(link, cx)));
+            let front = self.tell.is_front();
+            self.meters = Some(cx.new(|cx| {
+                let mut meters = crate::meters::Meters::new(link, cx);
+                meters.front(front, cx);
+                meters
+            }));
         }
         let search = div().w_full().h(px(32.)).mb(px(4.)).pl(px(8.)).flex().flex_none().items_center().gap(px(2.)).rounded(px(8.)).bg(rgb(CARD)).text_size(px(13.))
             .child(icon("search", 14, INK3))
