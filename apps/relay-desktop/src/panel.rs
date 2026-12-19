@@ -257,13 +257,16 @@ impl Panel {
         self.lagged(cx);
     }
 
-    /// Events were lost (`bus.lagged`): Changes and Files read again, for what they missed.
+    /// Events were lost (`bus.lagged`): Changes, Files and Design read again, for what they missed.
     pub fn lagged(&mut self, cx: &mut Context<Self>) {
         if let Some(changes) = &self.changes {
             changes.update(cx, |changes, cx| changes.changed(cx));
         }
         if let Some(files) = &self.files {
             files.update(cx, |files, cx| files.changed(cx));
+        }
+        if let Some(design) = &self.design {
+            design.update(cx, |design, cx| design.lagged(cx));
         }
     }
 

@@ -248,6 +248,14 @@ impl Apart {
         cx.try_global::<Apart>().and_then(|apart| apart.0.get(chat)?.1.upgrade())
     }
 
+    /// Events were lost, or the engine was away: each design in a window of its own reads again.
+    pub fn lagged(cx: &mut App) {
+        let designs: Vec<_> = cx.try_global::<Apart>().map(|apart| apart.0.values().filter_map(|own| own.1.upgrade()).collect()).unwrap_or_default();
+        for design in designs {
+            design.update(cx, |design, cx| design.lagged(cx));
+        }
+    }
+
     /// A design changed or went, for the designs in windows of their own: one whose chat has no
     /// panel hears it only here.
     pub fn told(event: &str, payload: &Value, cx: &mut App) {
@@ -384,6 +392,12 @@ impl Design {
         design
     }
 
+    /// Events were lost, or the engine was away: what is shown is read again when next drawn.
+    pub fn lagged(&mut self, cx: &mut Context<Self>) {
+        self.stale = true;
+        cx.notify();
+    }
+
     /// The engine said a design of this project changed or went. One this chat's agent changed
     /// is the one to show.
     pub fn changed(&mut self, payload: &Value, cx: &mut Context<Self>) {
@@ -393,9 +407,10 @@ impl Design {
                 self.drew = Some(layer.to_string());
             }
             // Read when the tab is next drawn, one read at a time; the design on the canvas is
-            // read again as it is, and a design asked for meanwhile is still gone to.
+            // read again as it is, and a design asked for meanwhile is still gone to, in the
+            // chat's own project (another's may be open: the agent's is not among its designs).
             if self.shown.as_ref().is_none_or(|shown| shown.id != id) {
-                self.goes = Some(id);
+                (self.goes, self.of) = (Some(id), None);
             }
         }
         cx.notify();
@@ -424,6 +439,9 @@ impl Design {
         let chosen = open.as_ref().is_some_and(|(_, page)| page.is_some());
         let (link, project, session) = (self.link.clone(), self.of.unwrap_or(self.chat.project_id), self.chat.session.clone());
         let named = self.projects.is_empty();
+        // Only a read that goes somewhere closes the list of designs: one that reads the shown
+        // design again, as another changed, leaves it open under the pointer.
+        let goes = open.is_some() || self.goes.is_some();
         let wanted = open.or(self.goes.take().map(|id| (id, None))).or_else(|| self.shown.as_ref().filter(|shown| shown.id != UNMADE).map(|shown| (shown.id, Some(shown.page.clone()))));
         let drew = self.drew.take();
         let drawn = drew.clone();
@@ -525,7 +543,9 @@ impl Design {
                                     id, title: got.design.title, pages: whole.unwrap_or(kept), page, rev: got.design.rev, scene: Rc::new(scene), placed: None, was, selected,
                                     pictures: Rc::new(pictures), parts: got.parts,
                                 });
-                                design.picking = false;
+                                if goes {
+                                    design.picking = false;
+                                }
                             }
                             // The design on the canvas is gone.
                             None => design.shown = None,

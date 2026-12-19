@@ -950,6 +950,17 @@ impl Apart {
         }
     }
 
+    /// A checkout of `project` was made, for the terminals no panel holds: one whose shell was
+    /// refused while its chat's checkout was made starts now.
+    pub fn made(project: i64, cx: &mut App) {
+        let terminals: Vec<_> = cx.try_global::<Apart>().map(|apart| apart.0.values().filter_map(|own| own.1.upgrade()).collect()).unwrap_or_default();
+        for terminal in terminals {
+            terminal.update(cx, |terminal, cx| if terminal.project == project {
+                terminal.made(cx);
+            });
+        }
+    }
+
     /// What a session became, for the terminals no panel holds: one of them may be its shell's.
     pub fn told(session: &Value, cx: &mut App) {
         let terminals: Vec<_> = cx.try_global::<Apart>().map(|apart| apart.0.values().filter_map(|own| own.1.upgrade()).collect()).unwrap_or_default();

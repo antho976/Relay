@@ -294,10 +294,12 @@ impl Files {
         }).detach();
     }
 
-    fn close(&mut self, at: usize, cx: &mut Context<Self>) {
+    fn close(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         if at < self.files.len() {
             self.files.remove(at);
             self.at = shown_after(at, self.at, self.files.len());
+            // The one shown in its place may have changed while another was.
+            self.look(window, cx);
         }
         cx.notify();
     }
@@ -348,9 +350,9 @@ impl Files {
                 .child(SharedString::from(name))
                 .child(div().id(("close", at)).size(px(18.)).flex().flex_none().items_center().justify_center().rounded(px(5.)).hover(|s| s.bg(rgb(HOVER)))
                     .child(icon("x", 11, INK3))
-                    .on_click(cx.listener(move |files, _, _, cx| {
+                    .on_click(cx.listener(move |files, _, window, cx| {
                         cx.stop_propagation();
-                        files.close(at, cx);
+                        files.close(at, window, cx);
                     })))
                 .on_click(cx.listener(move |files, _, window, cx| {
                     files.at = at;

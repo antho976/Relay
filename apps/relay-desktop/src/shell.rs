@@ -373,6 +373,7 @@ impl Shell {
                                     panel.update(cx, |panel, cx| panel.again(cx));
                                 }
                                 crate::terminal::Apart::again(cx);
+                                crate::design::Apart::lagged(cx);
                                 // Notes follows the events, and missed those while the engine was away.
                                 crate::notes::Apart::heard("bus.lagged", &serde_json::Value::Null, cx);
                             }
@@ -446,6 +447,9 @@ impl Shell {
             }
             if ev == "session.changed" {
                 crate::terminal::Apart::told(&payload, cx);
+            }
+            if ev == "worktree.changed" && let Some(project) = payload["project_id"].as_i64() {
+                crate::terminal::Apart::made(project, cx);
             }
             crate::notes::Apart::heard(&ev, &payload, cx);
             crate::design::Apart::told(&ev, &payload, cx);
@@ -535,6 +539,7 @@ impl Shell {
                     if let Some(panel) = &self.panel {
                         panel.update(cx, |panel, cx| panel.lagged(cx));
                     }
+                    crate::design::Apart::lagged(cx);
                 }
                 // A session of another kind changing is none of this list's business. The event is
                 // the session itself.

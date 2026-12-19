@@ -330,8 +330,9 @@ impl Changes {
         if self.stale {
             self.read(cx);
         }
-        if let Some(path) = self.wanted.take() {
-            self.show(path, cx);
+        // What the agent asked to show, once a read made after it lands: one listed then is shown.
+        if !self.reading && let Some(path) = self.wanted.take() && self.work.as_ref().is_some_and(|work| work.files.iter().any(|file| file.path == path)) {
+            self.show_listed(path, cx);
         }
         cx.notify();
     }
@@ -339,14 +340,20 @@ impl Changes {
     /// Shows one file's changes, as the chat's agent asked: in what the chat changed when it is
     /// there, else in what is not committed. One that is in neither list changes nothing.
     pub fn show(&mut self, path: String, cx: &mut Context<Self>) {
-        let Some(work) = &self.work else {
-            // Still reading: shown when the list arrives.
+        let path = path.strip_prefix("./").map_or(path.clone(), str::to_string);
+        let listed = self.work.as_ref().is_some_and(|work| work.files.iter().any(|file| file.path == path));
+        // Not read yet, or read before the agent changed it: shown when a read made now lands.
+        if !listed || self.stale || self.reading {
             self.wanted = Some(path);
-            return;
-        };
-        if !work.files.iter().any(|file| file.path == path) {
+            if !self.reading {
+                self.read(cx);
+            }
             return;
         }
+        self.show_listed(path, cx);
+    }
+
+    fn show_listed(&mut self, path: String, cx: &mut Context<Self>) {
         self.which = Which::Chat;
         self.lay();
         self.look(path, cx);
