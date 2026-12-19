@@ -260,12 +260,13 @@ fn done(line: &Value) -> Event {
     }).flatten();
     let usage = &line["usage"];
     let count = |key: &str| usage[key].as_u64().unwrap_or(0);
-    // The context is what the turn's last request read and wrote; the most it holds, the
-    // largest window of the models that answered (a helper's smaller model is not the chat's).
+    // The context is what the turn's last request read and wrote; the most it holds, the window
+    // of the model that read the most, the chat's own: a helper's model may hold more or less.
     let last = usage["iterations"].as_array().and_then(|all| all.last()).unwrap_or(&Value::Null);
     let context = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].iter().map(|key| last[key].as_u64().unwrap_or(0)).sum();
     let window = line["model_usage_since_last_result"].as_object().or(line["modelUsage"].as_object()).into_iter().flatten()
-        .filter_map(|(_, model)| model["contextWindow"].as_u64()).max().unwrap_or(0);
+        .max_by_key(|(_, model)| ["inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"].iter().map(|key| model[*key].as_u64().unwrap_or(0)).sum::<u64>())
+        .and_then(|(_, model)| model["contextWindow"].as_u64()).unwrap_or(0);
     Event::Done {
         ok, stop, error,
         ms: line["duration_ms"].as_u64().unwrap_or(0), turns: line["num_turns"].as_u64().unwrap_or(0), cost: line["total_cost_usd"].as_f64(),
@@ -406,11 +407,13 @@ mod tests {
         assert_eq!(reader.read(&json!({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "rateLimitType": "five_hour"}})), []);
         assert_eq!(reader.read(&json!({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "rateLimitType": "seven_day", "resetsAt": 1797390000}})),
             [Event::Limit { status: "rejected".into(), kind: "seven_day".into(), resets_at: Some(1797390000) }]);
-        // How full the context is: the turn's last request, and the largest window that answered.
+        // How full the context is: the turn's last request, and the window of the model that read
+        // the most (the chat's, not its helper's larger one).
         let full = reader.read(&json!({"type": "result", "subtype": "success", "usage": {"input_tokens": 8, "iterations": [
             {"input_tokens": 2, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 0, "output_tokens": 5},
             {"input_tokens": 2, "cache_read_input_tokens": 109_000, "cache_creation_input_tokens": 150, "output_tokens": 48}]},
-            "model_usage_since_last_result": {"claude-haiku-5-5": {"contextWindow": 200_000}, "claude-opus-5-5": {"contextWindow": 400_000}}}));
+            "model_usage_since_last_result": {"claude-haiku-5-5": {"contextWindow": 1_000_000, "inputTokens": 40, "cacheReadInputTokens": 9_000},
+                "claude-opus-5-5": {"contextWindow": 400_000, "inputTokens": 12, "cacheReadInputTokens": 209_000, "cacheCreationInputTokens": 300}}}));
         assert!(matches!(full[..], [Event::Done { context: 109_200, window: 400_000, .. }]));
         // Claude's other requests to its host are not asks.
         assert_eq!(reader.read(&json!({"type": "control_request", "request_id": "r", "request": {"subtype": "hook_callback"}})), []);

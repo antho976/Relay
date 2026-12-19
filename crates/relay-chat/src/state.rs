@@ -70,15 +70,28 @@ pub fn rest(screen: &Screen) -> Option<Rest> {
         return None;
     }
     let mut items = screen.items.iter().rev().filter(|item| item.parent.is_none());
-    let end = items.next()?;
-    // A turn whose end was never said (read from a log, or its engine stopped under it) and that
-    // no agent runs for any more: it ended with the last thing in it.
-    let (word, ms, unended) = match &end.kind {
+    // What may follow a turn's end and is no turn: the engine's `ended` (it restarted, or the chat
+    // was closed, after the turn was done), a limit, a note. The turn is the one before them.
+    let (mut gone, mut last) = (false, None);
+    for item in items.by_ref() {
+        match &item.kind {
+            ItemKind::Ended { .. } => gone = true,
+            ItemKind::Limit { .. } | ItemKind::Note { .. } => {}
+            _ => {
+                last = Some(item);
+                break;
+            }
+        }
+    }
+    let last = last?;
+    // A turn whose end was never said: its agent went under it (`ended` after it, "Cut off"), or
+    // it was read from a log or no agent runs for it now ("Ended"). It ended with the last thing in
+    // it, not when the engine noticed, which may be days later.
+    let (word, ms, unended) = match &last.kind {
         ItemKind::Done { ok: true, ms, .. } => ("Done", *ms, None),
         ItemKind::Done { stop, ms, .. } if stop == "error_during_execution" => ("Stopped", *ms, None),
         ItemKind::Done { ms, .. } => ("Failed", *ms, None),
-        ItemKind::Ended { .. } => ("Cut off", 0, None),
-        _ => ("Ended", 0, Some(end)),
+        _ => (if gone { "Cut off" } else { "Ended" }, 0, Some(last)),
     };
     let (mut calls, mut began) = (0, None);
     for item in unended.into_iter().chain(items) {
@@ -92,13 +105,12 @@ pub fn rest(screen: &Screen) -> Option<Rest> {
             break;
         }
     }
-    // An agent gone in the middle of a turn ends with nothing said of its length: from its start
-    // to the last thing in it. A turn that ended twice in a row (an `ended` after a `done`) took nothing.
+    // A turn that said nothing of its length: from its start to its end.
     let took = match (ms, began) {
-        (0, Some(began)) => millis(&end.at).zip(millis(began)).map_or(0, |(end, began)| (end - began).max(0) as u64),
+        (0, Some(began)) => millis(&last.at).zip(millis(began)).map_or(0, |(end, began)| (end - began).max(0) as u64),
         (ms, _) => ms,
     };
-    Some(Rest { word, at: end.at.clone(), took, calls })
+    Some(Rest { word, at: last.at.clone(), took, calls })
 }
 
 /// How full the chat's context is, as its last turn to say so left it.
@@ -107,8 +119,10 @@ pub struct Context {
     pub used: u64,
     /// The most it holds.
     pub window: u64,
-    /// When Claude last made it smaller (`compacted`), if it did in what the window holds.
+    /// When Claude last made it smaller (`compacted`), in the turn measured or after it.
     pub compacted: Option<String>,
+    /// That was after the turn measured: `used` is what it held before, more than it holds now.
+    pub since: bool,
 }
 
 impl Context {
@@ -119,12 +133,19 @@ impl Context {
 
 /// The chat's context; `None` before a turn said how full it is (a model of this PC, a log).
 pub fn context(screen: &Screen) -> Option<Context> {
+    let mut items = screen.items.iter().rev().filter(|item| item.parent.is_none());
     let mut compacted = None;
-    for item in screen.items.iter().rev().filter(|item| item.parent.is_none()) {
+    let compaction = |item: &crate::screen::Item| matches!(&item.kind, ItemKind::Note { kind, .. } if kind == "compacted");
+    for item in items.by_ref() {
         match &item.kind {
-            ItemKind::Note { kind, .. } if kind == "compacted" && compacted.is_none() => compacted = Some(item.at.clone()),
+            _ if compaction(item) && compacted.is_none() => compacted = Some(item.at.clone()),
             ItemKind::Done { context, window, .. } if *context > 0 && *window > 0 => {
-                return Some(Context { used: *context, window: *window, compacted });
+                let (used, window, since) = (*context, *window, compacted.is_some());
+                // Else one in the turn it measured, which ends at the turn before.
+                if compacted.is_none() {
+                    compacted = items.take_while(|item| !matches!(item.kind, ItemKind::Done { .. })).find(|item| compaction(item)).map(|item| item.at.clone());
+                }
+                return Some(Context { used, window, compacted, since });
             }
             _ => {}
         }
@@ -185,9 +206,14 @@ mod tests {
         assert_eq!(rest(&screen(&events)), Some(Rest { word: "Done", at: at(3), took: 4_000, calls: 2 }));
         events.extend([user(), done(false, "error_during_execution", 900, 0)]);
         assert_eq!(rest(&screen(&events)).map(|r| (r.word, r.calls)), Some(("Stopped", 0)), "only the last turn's calls");
-        // An agent gone in the middle of a turn: from its start to its end.
+        // An engine restarted after the turn was done: the turn was still done.
+        let restarted = [user(), call("a"), done(true, "success", 4_000, 0), Event::Limit { status: "allowed_warning".into(), kind: "five_hour".into(), resets_at: None }, Event::Ended { why: "restart".into(), detail: None }];
+        assert_eq!(rest(&screen(&restarted)), Some(Rest { word: "Done", at: at(2), took: 4_000, calls: 1 }));
+        // An agent gone in the middle of a turn: from its start to the last thing in it, not to
+        // when the engine said so, which may be days later.
         let cut = [user(), call("a"), Event::Ended { why: "restart".into(), detail: None }];
-        assert_eq!(rest(&screen(&cut)), Some(Rest { word: "Cut off", at: at(2), took: 2_000, calls: 1 }));
+        assert_eq!(rest(&screen(&cut)), Some(Rest { word: "Cut off", at: at(1), took: 1_000, calls: 1 }));
+        assert_eq!(rest(&screen(&[Event::Ended { why: "closed".into(), detail: None }])), None, "nothing was said");
         // A chat whose agent is gone with no end said: its line rests too, once the engine says so.
         let mut gone = screen(&[user(), call("a")]);
         gone.agent_gone();
@@ -198,10 +224,18 @@ mod tests {
     #[test]
     fn the_context_is_the_last_turn_that_measured_it() {
         assert_eq!(context(&screen(&[user(), done(true, "success", 1, 0)])), None, "a turn that said nothing of it");
-        let events = [user(), done(true, "success", 1, 109_200), user(), Event::Note { kind: "compacted".into(), text: String::new() }, done(true, "success", 1, 0)];
+        let compacted = || Event::Note { kind: "compacted".into(), text: String::new() };
+        // Compacted after the turn measured: the figure is from before.
+        let events = [user(), done(true, "success", 1, 109_200), user(), compacted(), done(true, "success", 1, 0)];
         let got = context(&screen(&events)).unwrap();
-        assert_eq!((got.used, got.window, got.compacted.clone()), (109_200, 400_000, Some(at(3))));
+        assert_eq!((got.used, got.window, got.compacted.clone(), got.since), (109_200, 400_000, Some(at(3)), true));
         assert!((got.share() - 0.273).abs() < 0.001);
+        // Compacted in the turn measured, and once in a turn before it, which is not looked for.
+        let events = [user(), compacted(), done(true, "success", 1, 0), user(), compacted(), done(true, "success", 1, 50_000)];
+        let got = context(&screen(&events)).unwrap();
+        assert_eq!((got.used, got.compacted, got.since), (50_000, Some(at(4)), false));
+        let events = [user(), compacted(), done(true, "success", 1, 0), user(), done(true, "success", 1, 50_000)];
+        assert_eq!(context(&screen(&events)).unwrap().compacted, None);
         assert_eq!((tokens(830), tokens(21_100), tokens(400_000), tokens(1_000_000)), ("830".into(), "21.1K".into(), "400K".into(), "1M".into()));
     }
 }

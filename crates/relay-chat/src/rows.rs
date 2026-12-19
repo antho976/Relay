@@ -561,6 +561,8 @@ struct Stop {
     /// Until the next message, Claude Code's own word for the stop (`interrupt`) says nothing
     /// either, whether it comes before the turn's end or after.
     turn: bool,
+    /// A turn is under way: something was said or done since the last turn's end.
+    busy: bool,
 }
 
 impl std::ops::Deref for Rows {
@@ -680,6 +682,13 @@ impl Rows {
             if item.parent.is_some() {
                 continue;
             }
+            // Whether a turn was under way when this came; a limit or a note leaves that as it was.
+            let busy = self.stopped.busy;
+            self.stopped.busy = match item.kind {
+                ItemKind::Done { .. } | ItemKind::Ended { .. } => false,
+                ItemKind::Limit { .. } | ItemKind::Note { .. } => busy,
+                _ => true,
+            };
             if let Some((next, on)) = step(item, root) {
                 bundle(&mut self.steps, next, on, at);
                 continue;
@@ -697,7 +706,7 @@ impl Rows {
             self.stretch(Some(&item.at));
             self.steps.clear();
             self.held.clear();
-            if let Some(row) = said(item, root, &mut self.stopped) {
+            if let Some(row) = said(item, root, &mut self.stopped, busy) {
                 self.shown.push(row);
             }
             self.closed = self.shown.len();
@@ -725,7 +734,8 @@ fn said_reason(reason: &str) -> Option<String> {
 }
 
 /// The row of an item that is no step; `None` for one that says nothing.
-fn said(item: &Item, root: &str, stopped: &mut Stop) -> Option<Row> {
+/// `busy`: a turn was under way when it came.
+fn said(item: &Item, root: &str, stopped: &mut Stop, busy: bool) -> Option<Row> {
     let seq = item.seq;
     Some(match &item.kind {
         ItemKind::User { text, from, about, pictures } => {
@@ -786,7 +796,7 @@ fn said(item: &Item, root: &str, stopped: &mut Stop) -> Option<Row> {
         ItemKind::Note { kind, .. } if kind == crate::HOLD => return None,
         ItemKind::Note { text, kind } => {
             if kind == "stopped" {
-                *stopped = Stop { ending: true, turn: true };
+                (stopped.ending, stopped.turn) = (true, true);
             }
             // Claude Code says these with no words of its own; any other with none says nothing.
             let text = match (kind.as_str(), text.trim()) {
@@ -814,9 +824,10 @@ fn said(item: &Item, root: &str, stopped: &mut Stop) -> Option<Row> {
         ItemKind::Ended { why, detail } => {
             stopped.ending = false;
             let text = match (why.as_str(), detail) {
-                ("restart", _) => "Relay restarted while this chat was working. Write to carry on from here.".to_string(),
-                // A parked chat's close says nothing: its place in the list does.
-                ("closed", _) => return None,
+                ("restart", _) if busy => "Relay restarted while this chat was working. Write to carry on from here.".to_string(),
+                // A parked chat's close says nothing: its place in the list does. Nor does a restart
+                // that found its turn over: nothing was cut, and the line above the field says it is asleep.
+                ("closed" | "restart", _) => return None,
                 ("unloaded", _) => "Its model was unloaded. Write to load it again.".to_string(),
                 (_, Some(detail)) => format!("The agent stopped by itself: {detail}"),
                 _ => "The agent stopped by itself. Write to carry on from here.".to_string(),
@@ -1199,6 +1210,16 @@ mod tests {
         assert!(matches!(listed.last(), Some(Row::Notice { failed: true, text, .. }) if text.starts_with("Relay restarted")), "{listed:#?}");
         assert!(matches!(&listed[1], Row::Work(work) if !work.live && work.steps[0].label.starts_with("Stopped: writing")));
         assert!(status(&screen(&events)).is_none());
+        // A restart that finds the turn over cut nothing: no row says it did, a limit between or not.
+        let done = vec![events[0].clone(), Event::Text { parent: None, text: "Added.".into() },
+            Event::Done { ok: true, stop: "success".into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 },
+            Event::Limit { status: "allowed_warning".into(), kind: "five_hour".into(), resets_at: None }];
+        let before = rows(&screen(&done), "/w");
+        let restarted = [done.clone(), vec![Event::Ended { why: "restart".into(), detail: None }]].concat();
+        assert_eq!(rows(&screen(&restarted), "/w"), before);
+        // And the next turn cut by one says so again.
+        let cut = [restarted, vec![events[0].clone(), Event::Ended { why: "restart".into(), detail: None }]].concat();
+        assert!(matches!(rows(&screen(&cut), "/w").last(), Some(Row::Notice { failed: true, text, .. }) if text.starts_with("Relay restarted")));
     }
 
     /// A card says why in words: a command outside the sandbox, a sentence as it is. The names
