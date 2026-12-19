@@ -669,13 +669,17 @@ impl Shell {
                     // An open Notes window lists the projects as they are now.
                     crate::notes::Own::projects(shell.projects.iter().map(|project| (project.id, project.name.clone(), project.path.clone())).collect(), cx);
                     let before: HashSet<i64> = shell.chats.iter().map(|chat| chat.session_id).collect();
-                    shell.chats = chats["chats"].as_array().into_iter().flatten().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
+                    let listed = chats["chats"].as_array().map_or(&[][..], Vec::as_slice);
+                    shell.chats = listed.iter().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
+                    // A row this window cannot read (an engine of another build) is no closed chat.
+                    let whole = shell.chats.len() == listed.len();
                     let new: Vec<i64> = shell.chats.iter().map(|chat| chat.session_id).filter(|id| !before.contains(id)).collect();
                     new.into_iter().for_each(|id| shell.arrive(id));
                     shell.listed = true;
-                    // A closed chat leaves its group, and a group left with one goes.
+                    // A closed chat leaves its group, and a group left with one goes; not on a list
+                    // that left rows out, which would empty every group of the person's for good.
                     let open: HashSet<String> = shell.chats.iter().map(|chat| chat.session.clone()).collect();
-                    if crate::groups::prune(&mut shell.groups, &|session| open.contains(session)) {
+                    if whole && crate::groups::prune(&mut shell.groups, &|session| open.contains(session)) {
                         shell.save_groups(cx);
                     }
                     // A chat that is gone is not a page any more, here or in where Back leads.

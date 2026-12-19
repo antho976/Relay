@@ -72,6 +72,9 @@ pub struct Link {
     /// The chat whose events the window wants.
     watched: Arc<Mutex<Arc<str>>>,
     serial: Mutex<u64>,
+    /// The socket of the first connection: a reconnect dials the same engine, never another
+    /// instance found running while this one restarts (its socket is gone meanwhile).
+    path: Mutex<Option<PathBuf>>,
 }
 
 /// The socket to talk to: `RELAY_SOCKET` when a test names one, else `RELAY_INSTANCE`'s, else the
@@ -95,7 +98,7 @@ unsafe extern "C" {
 impl Link {
     /// Connects and asks for the events named by `events` (`chat.*`, `session.changed`…).
     pub fn connect(events: &[&str]) -> Result<(Arc<Link>, async_channel::Receiver<Incoming>), Refused> {
-        let link = Arc::new(Link { conn: Mutex::new(None), streams: Arc::default(), watched: Arc::new(Mutex::new("".into())), serial: Mutex::new(0) });
+        let link = Arc::new(Link { conn: Mutex::new(None), streams: Arc::default(), watched: Arc::new(Mutex::new("".into())), serial: Mutex::new(0), path: Mutex::new(None) });
         let told = link.reconnect(events)?;
         Ok((link, told))
     }
@@ -105,7 +108,8 @@ impl Link {
     /// asked for again by its terminal (`session.attach` holds for one connection).
     pub fn reconnect(&self, events: &[&str]) -> Result<async_channel::Receiver<Incoming>, Refused> {
         let down = |why: String| Refused::local(&format!("Relay's engine is not running ({why})"));
-        let stream = UnixStream::connect(socket()).map_err(|e| down(e.to_string()))?;
+        let path = self.path.lock().unwrap().clone().unwrap_or_else(socket);
+        let stream = UnixStream::connect(&path).map_err(|e| down(e.to_string()))?;
         let read = stream.try_clone().map_err(|e| down(e.to_string()))?;
         let waiting: Arc<Waiting> = Arc::new(Mutex::new(Some(HashMap::new())));
         let (tell, told) = async_channel::unbounded();
@@ -164,7 +168,15 @@ impl Link {
         if let Some(old) = self.conn.lock().unwrap().replace(Conn { out: stream, waiting }) {
             let _ = old.out.shutdown(std::net::Shutdown::Both);
         }
-        self.call("bus.subscribe", json!({"events": events}))?;
+        if let Err(refused) = self.call("bus.subscribe", json!({"events": events})) {
+            // Nothing is told on this connection: it ends, and its reader with it, rather than
+            // wait on it for good while the next try opens another.
+            if let Some(conn) = self.conn.lock().unwrap().take() {
+                let _ = conn.out.shutdown(std::net::Shutdown::Both);
+            }
+            return Err(refused);
+        }
+        self.path.lock().unwrap().get_or_insert(path);
         Ok(told)
     }
 

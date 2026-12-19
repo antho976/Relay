@@ -1095,8 +1095,13 @@ impl Notes {
         let Some(typed) = self.typed(cx) else { return };
         let Some(open) = self.open.as_mut() else { return };
         open.dirty = false;
-        // Nothing to store: the note says this already.
+        // Nothing to store: the note says this already. With no write of it out, a write of it
+        // that failed is over too: what it held was taken back, and written again it would
+        // bring that back.
         if note::items(&typed.typed.body) == note::items(&typed.base.body) && typed.typed.named() == typed.base.named() {
+            if open.out == 0 {
+                held(&cx.default_global::<Writing>().failed).remove(&typed.id);
+            }
             return;
         }
         let (id, sent, under) = (typed.id, typed.typed.clone(), typed.base.clone());

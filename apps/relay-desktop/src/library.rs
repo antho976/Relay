@@ -237,6 +237,9 @@ impl Library {
                             }
                         }
                         library.picture(window, cx);
+                        // A tile still in view whose frame was new or written again has it made
+                        // now: the tiles in view did not change, which is when frames are made.
+                        library.posters(cx);
                     }
                     Err(refused) => library.error = Some(refused.words()),
                 }

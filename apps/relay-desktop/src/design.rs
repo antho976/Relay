@@ -800,10 +800,13 @@ impl Design {
         let Some(node) = shown.selected.as_ref().and_then(|id| shown.scene.node(id)).filter(|_| !words.is_empty()) else { return };
         // The chat shows the words under the layer's name; the agent is told which layer by its id.
         let part = self.part.as_ref().filter(|_| node.model.is_some());
+        // The engine takes a label of at most 120 characters and 2000 told: a design and a layer
+        // may each be named in 200, and a model's part in any number. Cut, they still name them.
+        let cut = |words: String, most: usize| if words.chars().count() <= most { words } else { format!("{}\u{2026}", words.chars().take(most - 1).collect::<String>()) };
         let about = json!({
-            "label": format!("{} \u{b7} {}{}", shown.title, display_name(node), part.map(|part| format!(" \u{b7} {part}")).unwrap_or_default()),
-            "told": format!("The person wrote this on the design canvas, with a layer picked: design \"{}\" (design_id {}), layer {} ({} \"{}\"){}. Read it with design.read and change it with design.draw.",
-                shown.title, shown.id, node.id, node_caption(node).to_lowercase(), display_name(node), part.map(|part| format!(", the part \"{part}\" of its 3D model")).unwrap_or_default()),
+            "label": cut(format!("{} \u{b7} {}{}", shown.title, display_name(node), part.map(|part| format!(" \u{b7} {part}")).unwrap_or_default()), 120),
+            "told": cut(format!("The person wrote this on the design canvas, with a layer picked: design \"{}\" (design_id {}), layer {} ({} \"{}\"){}. Read it with design.read and change it with design.draw.",
+                shown.title, shown.id, node.id, node_caption(node).to_lowercase(), display_name(node), part.map(|part| format!(", the part \"{part}\" of its 3D model")).unwrap_or_default()), 2000),
         });
         field.update(cx, |field, cx| field.set_value("", window, cx));
         let (link, session, said) = (self.link.clone(), self.chat.session.clone(), words.clone());

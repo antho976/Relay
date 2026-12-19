@@ -207,7 +207,7 @@ impl Settings {
                 settings.asks = asks.map(|asks| asks["value"].clone()).unwrap_or(Value::Null);
                 match (v5, threads) {
                     (Ok(v5), Ok(threads)) => {
-                        settings.v5 = v5["value"].clone();
+                        (settings.v5, settings.error) = (v5["value"].clone(), None);
                         settings.read_once = true;
                         // What is being typed stays as typed.
                         let stored = settings.v5["me"]["name"].as_str().unwrap_or_default().to_string();
