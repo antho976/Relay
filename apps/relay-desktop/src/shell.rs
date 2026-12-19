@@ -59,7 +59,6 @@ enum Page {
     Chat(String),
     /// Skills and rules: what agents start with.
     Rules,
-    Notes,
     Library,
     Settings,
     /// A project's settings, by its id.
@@ -158,8 +157,6 @@ pub struct Shell {
     /// The new chat's field, folder and model.
     /// What the person is told when they are not looking (a chat needs them, a chat is done).
     tell: crate::tell::Tell,
-    /// Notes, while it is the page in view, and what hears it ask for a chat.
-    notes: Option<(Entity<crate::notes::Notes>, Subscription)>,
     /// Library, while it is the page in view.
     library: Option<(Entity<crate::library::Library>, gpui::Subscription)>,
     /// Settings, while it is the page in view.
@@ -241,7 +238,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), notes: None, library: None, settings: None, project_page: None, place: "new", rules: None, field, unlisted: Vec::new(), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", rules: None, field, unlisted: Vec::new(), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -356,10 +353,6 @@ impl Shell {
             crate::design::Apart::told(&ev, &payload, cx);
             if ev == "project.changed" && let Some(page) = &self.project_page {
                 page.update(cx, |page, cx| page.told(cx));
-            }
-            // A note says where its chat is with it.
-            if ev == "chat.changed" && let Some((notes, _)) = &self.notes {
-                notes.update(cx, |notes, cx| notes.chat(&payload["chat"], cx));
             }
             match ev.as_str() {
                 "chat.changed" => {
@@ -587,6 +580,13 @@ impl Shell {
         self.shown(window, cx);
     }
 
+    /// Notes is a window of its own: brought forward when it is open, opened when not.
+    fn open_notes(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else { return };
+        let projects = self.projects.iter().map(|project| (project.id, project.name.clone(), project.path.clone())).collect();
+        crate::notes::Own::show(link, projects, cx);
+    }
+
     /// Notes asked for a chat: one it just made is listed, and it is shown.
     fn noted(&mut self, opened: &crate::notes::Opened, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = opened.chat.clone().and_then(|chat| serde_json::from_value::<ChatView>(chat).ok())
@@ -637,25 +637,6 @@ impl Shell {
         if rules && let Some(page) = &self.rules {
             page.update(cx, |page, cx| page.told(cx));
         }
-        // Notes stores what was typed as it is left.
-        let kept = match self.notes.take() {
-            Some(notes) if self.page == Page::Notes => Some(notes),
-            Some((left, _)) => {
-                left.update(cx, |notes, cx| notes.flush(cx));
-                None
-            }
-            None => None,
-        };
-        self.notes = match (&self.page, &self.link, kept) {
-            (Page::Notes, _, Some(kept)) => Some(kept),
-            (Page::Notes, Some(link), None) => {
-                let (link, projects) = (link.clone(), self.projects.iter().map(|project| (project.id, project.name.clone(), project.path.clone())).collect());
-                let notes = cx.new(|cx| crate::notes::Notes::new(link, projects, window, cx));
-                let asked = cx.subscribe_in(&notes, window, |shell: &mut Shell, _, opened, window, cx| shell.noted(opened, window, cx));
-                Some((notes, asked))
-            }
-            _ => None,
-        };
         self.library = match (&self.page, &self.link, self.library.take()) {
             (Page::Library, _, Some(kept)) => Some(kept),
             (Page::Library, Some(link), None) => {
@@ -696,7 +677,7 @@ impl Shell {
             }
             _ => None,
         };
-        if self.pane.is_none() && !(rules && self.rules.is_some()) && self.settings.is_none() && self.notes.is_none() && self.library.is_none() && self.project_page.is_none() {
+        if self.pane.is_none() && !(rules && self.rules.is_some()) && self.settings.is_none() && self.library.is_none() && self.project_page.is_none() {
             self.page = Page::Home;
             self.field.update(cx, |field, cx| field.focus(window, cx));
         }
@@ -879,7 +860,6 @@ impl Shell {
         match &self.page {
             Page::Home => "New chat".into(),
             Page::Rules => "Skills and rules".into(),
-            Page::Notes => "Notes".into(),
             Page::Library => "Library".into(),
             Page::Settings => "Settings".into(),
             Page::Project(id) => self.projects.iter().find(|project| project.id == *id).map_or_else(|| "Project".into(), |project| project.name.clone()),
@@ -1061,7 +1041,7 @@ impl Shell {
         div().w(px(SIDEBAR)).h_full().flex_none().flex().flex_col().px(px(8.)).pb(px(8.))
             .child(row("new", home).child(icon("plus", 16, INK)).child("New chat").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Home, window, cx))))
             .child(row("library", self.page == Page::Library).child(icon("layers", 16, INK2)).child("Library").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Library, window, cx))))
-            .child(row("notes", self.page == Page::Notes).child(icon("note", 16, INK2)).child("Notes").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Notes, window, cx))))
+            .child(row("notes", false).child(icon("note", 16, INK2)).child("Notes").on_click(cx.listener(|shell, _, _, cx| shell.open_notes(cx))))
             .child(row("rules", self.page == Page::Rules).child(icon("puzzle", 16, INK2)).child("Skills and rules").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Rules, window, cx))))
             .child(list)
             .children(self.said.clone().map(|(words, refused)| div().w_full().flex_none().px(px(10.)).py(px(6.)).text_size(px(12.)).text_color(rgb(if refused { HELD } else { INK3 })).child(SharedString::from(words))))
@@ -1516,7 +1496,6 @@ impl Render for Shell {
             (Page::Settings, .., Some(settings)) => settings.clone().cached(whole()).into_any_element(),
             (Page::Project(_), ..) if self.project_page.is_some() => self.project_page.as_ref().map(|page| page.clone().cached(whole()).into_any_element()).expect("the project's page"),
             (Page::Library, ..) if self.library.is_some() => self.library.as_ref().map(|library| library.0.clone().cached(whole()).into_any_element()).expect("the library's page"),
-            (Page::Notes, ..) if self.notes.is_some() => self.notes.as_ref().map(|(notes, _)| notes.clone().cached(whole()).into_any_element()).expect("the page of notes"),
             _ => self.home(cx).into_any_element(),
         };
         let bar = self.top.clone().cached(StyleRefinement::default().w_full().h(px(BAR)).flex_none());

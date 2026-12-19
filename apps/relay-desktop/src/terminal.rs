@@ -951,10 +951,12 @@ impl Apart {
     }
 }
 
-/// A key drawn as its icon alone, which says what it does when the pointer rests on it.
+/// A key drawn as its icon alone, which says what it does when the pointer rests on it. Its
+/// press stops there: on a bar that moves the window, the move would take the click.
 pub fn corner(id: &'static str, glyph: &'static str, does: &'static str) -> gpui::Stateful<gpui::Div> {
     div().id(id).size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).cursor_pointer()
         .hover(|key| key.bg(rgb(HOVER))).child(icon(glyph, 16, INK3))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(does).build(window, cx))
 }
 
