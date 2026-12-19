@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use crate::chat::{key, primary};
 use crate::icons::icon;
 use crate::link::{Link, Refused};
-use crate::rules::edged;
+use crate::kits::edged;
 use crate::terminal::corner;
 use crate::theme::*;
 

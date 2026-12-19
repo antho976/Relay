@@ -184,6 +184,8 @@ pub struct Pane {
     ticker: Option<Task<()>>,
     /// The list of models and efforts under the field is open.
     picking: bool,
+    /// The key that switches skills and plugins for the chat's project; none on a model of this PC.
+    kits: Option<Entity<crate::kits::Kits>>,
     /// The person changed the model here: the agent that had started then, which no longer
     /// says what the chat runs on.
     switched_from: Option<Option<(String, String)>>,
@@ -406,8 +408,11 @@ impl Pane {
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
             said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
-            early: Vec::new(), error: None, ticker: None, picking: false, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
+            early: Vec::new(), error: None, ticker: None, picking: false, kits: None, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
         };
+        if pane.local.is_none() {
+            pane.kits = Some(cx.new(|_| crate::kits::Kits::new(pane.link.clone(), pane.view.project_id)));
+        }
         pane.load(None, cx);
         pane
     }
@@ -1069,6 +1074,7 @@ impl Pane {
             .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.input).appearance(false).context_menu(crate::fields::menu(&self.input))))
             .child(div().w_full().px(px(8.)).flex().items_center().gap(px(10.))
                 .child(div().flex_1())
+                .children(self.kits.clone())
                 .child(model)
                 .child(div().id("send").size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(8.)).bg(rgb(INK)).cursor_pointer().tab_index(0).focus_visible(ring)
                     .hover(|s| s.bg(rgb(0xFFFFFF))).child(icon("arrow-up", 16, GROUND))
@@ -1135,6 +1141,13 @@ impl Pane {
             div().absolute().top(px(-6.)).right_0().child(crate::theme::rises("models", card))
         });
         div().relative().flex_none().child(key).children(list).into_any_element()
+    }
+
+    /// A skill or plugin changed: the open list of them reads again.
+    pub fn kits_told(&mut self, cx: &mut Context<Self>) {
+        if let Some(kits) = &self.kits {
+            kits.update(cx, |kits, cx| kits.told(cx));
+        }
     }
 
     /// Another model or effort for the chat (`chat.model`): its agent leaves once its turn is

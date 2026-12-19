@@ -20,7 +20,7 @@ mod monitor;
 mod notes;
 mod panel;
 mod project;
-mod rules;
+mod kits;
 mod settings;
 mod shell;
 mod solids;

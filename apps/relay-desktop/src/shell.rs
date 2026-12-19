@@ -25,7 +25,7 @@ const BAR: f32 = 40.;
 
 /// What the engine is asked to tell this window about.
 const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged",
-    "rule.changed", "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed", "notes.changed", "notes.deleted",
+    "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed", "notes.changed", "notes.deleted",
     "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed", "design.changed", "design.deleted", "provider.changed"];
 /// The least a chat and the panel beside it are each drawn in.
 const NARROWEST: f32 = 380.;
@@ -57,8 +57,6 @@ enum Page {
     /// Where a new chat starts.
     Home,
     Chat(String),
-    /// Skills and rules: what agents start with.
-    Rules,
     Library,
     Settings,
     /// A project's settings, by its id.
@@ -165,8 +163,6 @@ pub struct Shell {
     project_page: Option<Entity<crate::project::ProjectPage>>,
     /// Where a new chat works, as Settings has it: `new` (a worktree of its own) or `primary`.
     place: &'static str,
-    /// The page of skills and rules, while it is the page in view.
-    rules: Option<Entity<crate::rules::Rules>>,
     field: Entity<TextareaState>,
     /// Repositories in the person's workspaces that are no project yet, read when the folder
     /// list opens: the workspace's id, the path, the name.
@@ -259,7 +255,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", rules: None, field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -424,9 +420,9 @@ impl Shell {
                         settings.update(cx, |settings, cx| settings.told(cx));
                     }
                 }
-                "rule.changed" | "skill.changed" | "skill.deleted" | "plugin.changed" => {
-                    if let Some(rules) = &self.rules {
-                        rules.update(cx, |rules, cx| rules.told(cx));
+                "skill.changed" | "skill.deleted" | "plugin.changed" => {
+                    if let Some(pane) = &self.pane {
+                        pane.update(cx, |pane, cx| pane.kits_told(cx));
                     }
                 }
                 // The agent of the chat in view points at something: the panel opens on it.
@@ -646,19 +642,6 @@ impl Shell {
             }),
             _ => None,
         };
-        // The page of rules is dropped when left, unless it holds words not yet saved.
-        let rules = self.page == Page::Rules;
-        let kept = self.rules.take().filter(|page| rules || page.read(cx).unsaved());
-        self.rules = match (&kept, &self.link) {
-            (None, Some(link)) if rules => {
-                let (link, projects) = (link.clone(), self.projects.iter().map(|project| (project.id, project.name.clone())).collect());
-                Some(cx.new(|cx| crate::rules::Rules::new(link, projects, window, cx)))
-            }
-            _ => kept,
-        };
-        if rules && let Some(page) = &self.rules {
-            page.update(cx, |page, cx| page.told(cx));
-        }
         self.library = match (&self.page, &self.link, self.library.take()) {
             (Page::Library, _, Some(kept)) => Some(kept),
             (Page::Library, Some(link), None) => {
@@ -704,7 +687,7 @@ impl Shell {
             }
             _ => None,
         };
-        if self.pane.is_none() && !(rules && self.rules.is_some()) && self.settings.is_none() && self.library.is_none() && self.project_page.is_none() {
+        if self.pane.is_none() && self.settings.is_none() && self.library.is_none() && self.project_page.is_none() {
             self.page = Page::Home;
             self.field.update(cx, |field, cx| field.focus(window, cx));
         }
@@ -926,7 +909,6 @@ impl Shell {
     fn title(&self) -> String {
         match &self.page {
             Page::Home => "New chat".into(),
-            Page::Rules => "Skills and rules".into(),
             Page::Library => "Library".into(),
             Page::Settings => "Settings".into(),
             Page::Project(id) => self.projects.iter().find(|project| project.id == *id).map_or_else(|| "Project".into(), |project| project.name.clone()),
@@ -1104,7 +1086,6 @@ impl Shell {
             .child(row("new", home).child(icon("plus", 16, INK)).child("New chat").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Home, window, cx))))
             .child(row("library", self.page == Page::Library).child(icon("layers", 16, INK2)).child("Library").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Library, window, cx))))
             .child(row("notes", false).child(icon("note", 16, INK2)).child("Notes").on_click(cx.listener(|shell, _, _, cx| shell.open_notes(cx))))
-            .child(row("rules", self.page == Page::Rules).child(icon("puzzle", 16, INK2)).child("Skills and rules").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Rules, window, cx))))
             .child(div().h(px(8.)).flex_none())
             .child(search)
             .child(list)
@@ -1666,10 +1647,9 @@ impl Render for Shell {
         }
         // A cached view that is drawn again draws all it holds again, cached or not: the chat is
         // none here, so that its rows can be (`chat.rs`, `Said`).
-        let page: AnyElement = match (&self.page, &self.pane, &self.rules, &self.settings) {
+        let page: AnyElement = match (&self.page, &self.pane, &self.settings) {
             (Page::Chat(_), Some(pane), ..) => pane.clone().into_any_element(),
-            (Page::Rules, _, Some(rules), _) => rules.clone().cached(whole()).into_any_element(),
-            (Page::Settings, .., Some(settings)) => settings.clone().cached(whole()).into_any_element(),
+            (Page::Settings, _, Some(settings)) => settings.clone().cached(whole()).into_any_element(),
             (Page::Project(_), ..) if self.project_page.is_some() => self.project_page.as_ref().map(|page| page.clone().cached(whole()).into_any_element()).expect("the project's page"),
             (Page::Library, ..) if self.library.is_some() => self.library.as_ref().map(|library| library.0.clone().cached(whole()).into_any_element()).expect("the library's page"),
             _ => self.home(cx).into_any_element(),

@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::chat::key;
 use crate::icons::icon;
 use crate::link::{Link, Refused};
-use crate::rules::{switch_bar, switch_tab};
+use crate::kits::{switch_bar, switch_tab};
 use crate::shell::EFFORTS;
 use crate::theme::*;
 
