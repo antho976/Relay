@@ -72,6 +72,10 @@ impl Tell {
 
     /// The window came to the front or left it. What was held, and what was said, is before the
     /// person's eyes now: the notifications still standing are taken back.
+    pub fn is_front(&self) -> bool {
+        self.front
+    }
+
     pub fn front(&mut self, front: bool) {
         self.front = front;
         if front {

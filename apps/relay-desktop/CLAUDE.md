@@ -19,8 +19,8 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/changes.rs` | Changes: what the chat did to its folder (`git.work`), one file's diff, the folder's history (by day, each commit a dot on one line and a merge a ring, with its branches, who made it, its short hash and when). A hunk of a file changed in place is taken back from the key in its first changed line's margin (`file.write` with the hash of what was read, so a file changed since is left alone) and put back from the line that says so, which stands until a person picks another file. A read that brings the same text leaves the diff as it is (its place, its selection). |
 | `src/files.rs` | Files: the folder as a tree, files opened to read. Read only. |
 | `src/agents.rs` | Agents: the chat's agent and helpers (`chat.tally`), the plan it keeps (`chat.plan.get`, read only), and who else works in the project (`session.peers`). |
-| `src/monitor.rs` | Monitor: Claude's usage windows, what the chat took, what agents and the machine hold. |
-| `src/design.rs` | Design: the design the chat draws (`design.list`, `design.get` a page at a time), there when the Design plugin is on for the project. It opens on the first artboard and goes to what the chat's agent drew last (`design.changed`), to a design the agent points at (`chat.show`) or one opened from the Library; its list of designs also shows another project's, chosen from the key at its head, to look at them; drag, wheel, `+` `-` `0` (and keys for them at its top), a double click for an artboard. A canvas that changes size keeps its middle. Its last key puts the design in a window of its own, full screen (`Own`, the same `Design`, which the panel finds again and still tells what the agent draws); Esc there with nothing picked, or closing it, brings it back. A picked layer is what the field under the canvas tells the agent to change (`chat.write` with `about`). While the chat's agent writes a `design.draw` call, what it has written is drawn on a copy of the page (`relay_bus::design::draft`), at every batch of events; `V5_TIMES=1` in the window's environment says on standard error what each such redraw took. |
+| `src/meters.rs` | The line under the side list: what Relay holds (the window, the engine, each agent, the machine; `app.resources.get`), and a ring of the plan's usage that opens the 5-hour and weekly limits (`usage.get`). Read every 15 s while the window is in front, none behind another. Also the small ring the chat's context is drawn with. |
+| `src/design.rs` | Design: the design the chat draws (`design.list`, `design.get` a page at a time), there when the Design plugin is on for the project. It opens on the first artboard and goes to what the chat's agent drew last (`design.changed`), to a design the agent points at (`chat.show`) or one opened from the Library; drag, wheel, `+` `-` `0` (and keys for them at its top), a double click for an artboard. A canvas that changes size keeps its middle. Its last key puts the design in a window of its own, full screen (`Own`, the same `Design`, which the panel finds again and still tells what the agent draws); Esc there with nothing picked, or closing it, brings it back. A picked layer is what the field under the canvas tells the agent to change (`chat.write` with `about`). While the chat's agent writes a `design.draw` call, what it has written is drawn on a copy of the page (`relay_bus::design::draft`), at every batch of events; `V5_TIMES=1` in the window's environment says on standard error what each such redraw took. |
 | `src/canvas.rs` | A design's page painted: boxes as quads, shapes, lines and icons as paths, words shaped by the window's fonts, which also measure them for the shared layout (`relay_client::design`). Its head lists what it paints short of v4's canvas. |
 | `src/solids.rs` | A design's 3D models (`relay_solid` draws them, on the processor): each one's mesh and its picture from where the person turned it, made off the window's thread, one at a time for each model and the newest turn last. A model out of view gives its picture back. A drag turns it, its `3D`/`2D` keys (or `3`, `2` and the arrows) change the view, and a second click picks a part, which the field then names. One whose file has clips has a bar at its foot (`Design::bar`) that plays them: a step of a thirtieth of a second at a time, each waited for by a timer of its own (`Solids::next`), so one that is held, flat or out of view costs nothing. With `V5_TIMES=1` each picture's time is said. |
 | `src/terminal.rs` | Terminal: the person's shell in the chat's folder (a `shell` session opened `beside` the chat's), drawn from a `vt100` screen; its own window (`Own`) and back. |
@@ -32,6 +32,16 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 | `src/kinds.rs` | A file's icon and colour from its name (design 55, sheet 12), for both trees. |
 | `src/fields.rs` | The menu a text field opens on a right press: Cut, Copy, Paste and Select all, each greyed when it cannot act (no selection, a field that cannot change, an empty clipboard). Every field passes `context_menu(fields::menu(&state))`, `Input` and `Textarea` alike; the kit draws it, in the window's colours (`theme::apply`). |
 | `src/theme.rs`, `src/icons.rs` | Design 55's colours and type (code's colours too), and Relay's outline icons served as SVG. |
+
+What a chat is doing shows in two places. The side list marks each chat by its phase
+(`relay_chat::Phase`): what needs the person in the accent, a turn running in green, a turn ended
+since the person last looked (`Shell::seen`) in white, an agent waiting as a ring, a chat asleep
+with none, each named under the pointer. Above the field, a turn's line while it runs, and once it ended
+the chat's rest (`relay_chat::rest`): idle or asleep, how and when it ended, what it took. A chat
+no agent runs for (`asleep`, `terminal`, `new`) has no turn under way whatever its events say
+(`Screen::agent_gone`): one that ended on what was said, with no end recorded, counted its clock
+for days. Beside the model's key, a ring of the context as the last turn left it
+(`relay_chat::context`), which opens what it comes to.
 
 What a chat shows is not decided here. `relay_chat::rows` turns a chat's events into rows
 (stretches of work, what was said, asks, notices) and `relay_chat::status` into the line above the
@@ -133,8 +143,8 @@ Five things that cost a bar, or would, so they do not come back:
   `main` sets one arena, and the Design tab gives freed pages back (`malloc_trim`) when a read
   is replaced and when it goes.
 - A tab that works while nobody looks. A panel tab reads again from its own `render`, so one that
-  is not drawn asks nothing; the engine says when a folder changed (`file.changed`). Only Monitor
-  reads on a clock, every 5 s while it is the tab in view, and Agents while its chat's turn runs.
+  is not drawn asks nothing; the engine says when a folder changed (`file.changed`). Only the meters
+  under the side list read on a clock, every 15 s while the window is in front, and Agents while its chat's turn runs.
   The terminal's cursor does not blink, and what its shell prints is parsed off the window's
   thread, the window told once for all that arrived since it last drew.
 

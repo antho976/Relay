@@ -16,7 +16,7 @@ use relay_bus::ops::chat::ChatView;
 use relay_chat::links::Place;
 use relay_chat::wire::Heard;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -124,6 +124,11 @@ fn whole() -> StyleRefinement {
 }
 
 pub struct Shell {
+    /// The last event of each chat the person has seen, by its session's id: a chat whose turn
+    /// ended after that reads "Done" in the side list until it is opened.
+    seen: HashMap<i64, i64>,
+    /// What Relay holds and what the plan has left, under the side list.
+    meters: Option<Entity<crate::meters::Meters>>,
     /// The title bar and the side list, each drawn by itself.
     top: Entity<Part>,
     left: Entity<Part>,
@@ -228,7 +233,16 @@ impl Shell {
             if let InputEvent::PressEnter { shift: false, .. } = event {
                 shell.start(window, cx);
             }
-        }), cx.observe_window_activation(window, |shell, window, _| shell.tell.front(window.is_window_active())),
+        }), cx.observe_window_activation(window, |shell, window, cx| {
+            let front = window.is_window_active();
+            shell.tell.front(front);
+            if let Some(meters) = &shell.meters {
+                meters.update(cx, |meters, cx| meters.front(front, cx));
+            }
+            if front {
+                shell.saw();
+            }
+        }),
         // Notes in a window of its own: a chat it hands a note to opens here.
         cx.observe_global_in::<crate::notes::Apart>(window, |_, window, cx| {
             if let Some(notes) = crate::notes::Apart::unheard(cx) {
@@ -283,7 +297,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            seen: HashMap::new(), meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -407,15 +421,17 @@ impl Shell {
                             say(said, cx);
                         }
                         if let Some(pane) = self.pane.as_ref().filter(|_| self.page == Page::Chat(view.session.clone())) {
-                            pane.update(cx, |pane, cx| {
-                                pane.view = view.clone();
-                                cx.notify();
-                            });
+                            pane.update(cx, |pane, cx| pane.viewed(view.clone(), cx));
                         }
+                        if let Some(meters) = &self.meters && self.chats.iter().any(|chat| chat.session_id == view.session_id && chat.state != view.state) {
+                            meters.update(cx, |meters, cx| meters.changed(cx));
+                        }
+                        self.seen.entry(view.session_id).or_insert(0);
                         match self.chats.iter_mut().find(|chat| chat.session_id == view.session_id) {
                             Some(chat) => *chat = view,
                             None => self.chats.push(view),
                         }
+                        self.saw();
                     }
                 }
                 "file.changed" | "git.changed" => {}
@@ -606,12 +622,16 @@ impl Shell {
                     // An open Notes window lists the projects as they are now.
                     crate::notes::Own::projects(shell.projects.iter().map(|project| (project.id, project.name.clone(), project.path.clone())).collect(), cx);
                     shell.chats = chats["chats"].as_array().into_iter().flatten().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
+                    // What was there when the window first read the list counts as seen.
+                    for chat in &shell.chats {
+                        shell.seen.entry(chat.session_id).or_insert(chat.last_seq);
+                    }
                     // A chat that is gone is not a page any more, here or in where Back leads.
                     let gone = |page: &Page, chats: &[ChatView]| matches!(page, Page::Chat(session) if !chats.iter().any(|chat| &chat.session == session));
                     if gone(&shell.page, &shell.chats) {
                         // Its pane is left at the next frame, where the window is (`render`).
                         shell.page = Page::Home;
-                        // Its panel goes with it: Monitor beside the new-chat page read on for good.
+                        // Its panel goes with it: a tab beside the new-chat page read on for good.
                         shell.beside(cx);
                     }
                     for pages in [&mut shell.back, &mut shell.forward] {
@@ -657,7 +677,15 @@ impl Shell {
     }
 
     /// The page changed: its chat is opened, or the new chat's field takes the keys.
+    /// The chat in view, in a window in front, is seen as far as it goes.
+    fn saw(&mut self) {
+        if let Page::Chat(session) = &self.page && self.tell.is_front() && let Some(chat) = self.chats.iter().find(|chat| &chat.session == session) {
+            self.seen.insert(chat.session_id, chat.last_seq);
+        }
+    }
+
     fn shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.saw();
         // An Enter on the new chat's field that waited for a picture to be read starts nothing
         // once the page changed.
         (self.menu, self.closing, self.said, self.made, self.waiting) = (None, false, None, None, false);
@@ -1120,6 +1148,10 @@ impl Shell {
         }
         let settings = self.page == Page::Settings;
         let (name, picture) = self.me.clone();
+        if self.meters.is_none() && let Some(link) = &self.link {
+            let link = link.clone();
+            self.meters = Some(cx.new(|cx| crate::meters::Meters::new(link, cx)));
+        }
         let search = div().w_full().h(px(32.)).mb(px(4.)).pl(px(8.)).flex().flex_none().items_center().gap(px(2.)).rounded(px(8.)).bg(rgb(CARD)).text_size(px(13.))
             .child(icon("search", 14, INK3))
             .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, window, cx| {
@@ -1142,6 +1174,7 @@ impl Shell {
             .child(search)
             .child(list)
             .children(self.said.clone().map(|(words, refused)| div().w_full().flex_none().px(px(10.)).py(px(6.)).text_size(px(12.)).text_color(rgb(if refused { HELD } else { INK3 })).child(SharedString::from(words))))
+            .children(self.meters.clone().filter(|_| self.down.is_none()))
             .children(self.down.is_some().then(|| div().w_full().flex_none().px(px(10.)).py(px(6.)).flex().items_center().gap(px(8.)).text_size(px(12.)).text_color(rgb(HELD))
                 .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(HELD))).child("No engine")))
             // The person, by name and picture: a press opens Settings, and closes it again.
@@ -1175,8 +1208,8 @@ impl Shell {
         let on = self.page == Page::Chat(chat.session.clone());
         let (id, session) = (chat.session_id, chat.session.clone());
         let open = self.menu == Some(Menu::Chat(id));
-        // What asks for you is the accent's; what runs is green; the rest says nothing.
-        let dot = if chat.asks > 0 { Some(accent()) } else if chat.state == "working" { Some(LIVE) } else { None };
+        let unseen = self.seen.get(&chat.session_id).is_some_and(|seen| chat.last_seq > *seen);
+        let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, unseen), id);
         // As the list stood when the row was drawn: a press closes an open one first.
         let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
             (shell.menu, shell.closing) = ((!open).then_some(Menu::Chat(id)), false);
@@ -1198,7 +1231,7 @@ impl Shell {
         div().w_full().flex_none()
             .child(row(("chat", id as u64), on).group("chat")
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(chat.title.clone())))
-                .children(dot.map(|color| div().size(px(6.)).flex_none().rounded_full().bg(rgb(color))))
+                .children(mark)
                 .child(div().relative().h_full().min_w(px(22.)).flex().flex_none().items_center().children(known).child(more))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |shell, _, _, cx| pick(shell, cx)))
                 // A second press names it.
@@ -1594,6 +1627,23 @@ fn begin(link: &Link, project: i64, model: Option<String>, effort: Option<&str>,
 fn finds(typed: &str, names: &[&str]) -> bool {
     let names: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
     typed.to_lowercase().split_whitespace().all(|word| names.iter().any(|name| name.contains(word)))
+}
+
+/// A chat's phase in the side list, a mark at the row's end that names it under the pointer:
+/// what needs the person in the accent, what runs in green, a turn ended unseen in white, an agent
+/// that waits as a ring, a chat asleep with none.
+fn mark(phase: relay_chat::Phase, id: i64) -> Option<Stateful<Div>> {
+    use relay_chat::Phase;
+    let dot = div().id(("phase", id as u64)).size(px(7.)).flex_none().rounded_full();
+    let dot = match phase {
+        Phase::Waiting => dot.bg(rgb(accent())),
+        Phase::Working => dot.bg(rgb(LIVE)),
+        Phase::Done => dot.bg(rgb(INK)),
+        Phase::Idle => dot.border_1().border_color(rgb(INK3)),
+        Phase::Terminal => dot.border_1().border_color(rgb(LIVE)),
+        Phase::Asleep | Phase::New => return None,
+    };
+    Some(dot.tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(phase.word()).build(window, cx)))
 }
 
 /// The state a chat's session row reads when the chat says `state`, as far as the two can be told apart.

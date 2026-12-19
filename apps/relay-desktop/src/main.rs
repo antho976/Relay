@@ -16,7 +16,7 @@ mod icons;
 mod kinds;
 mod library;
 mod link;
-mod monitor;
+mod meters;
 mod notes;
 mod panel;
 mod project;
