@@ -184,6 +184,11 @@ pub struct Design {
     chat: ChatView,
     /// The project's designs, newest change first.
     list: Vec<Value>,
+    /// Another project whose designs the list shows, to look at them; none is the chat's own.
+    /// Every project by name, read with the first list, and whether their list is open.
+    of: Option<i64>,
+    projects: Vec<(i64, String)>,
+    choosing: bool,
     shown: Option<Shown>,
     /// The list is asked for though a design is open.
     picking: bool,
@@ -368,7 +373,7 @@ impl Design {
             ]);
         });
         let mut design = Design {
-            link, chat: chat.clone(), list: Vec::new(), shown: None, picking: false, error: None, reading: false, reads: 0, stale: false, fonts: None,
+            link, chat: chat.clone(), list: Vec::new(), of: None, projects: Vec::new(), choosing: false, shown: None, picking: false, error: None, reading: false, reads: 0, stale: false, fonts: None,
             camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, draft: None, writes: false, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None, drawn_in: None,
             solids: Rc::default(), turning: None, hovered: None, part: None, clips: None, scrubs: None, slider: Rc::default(), waits: false,
         };
@@ -399,7 +404,7 @@ impl Design {
     /// Goes to a design of the project, and to a layer of it when one is named: read when the
     /// tab is next drawn.
     pub fn go(&mut self, id: i64, layer: Option<String>, cx: &mut Context<Self>) {
-        (self.goes, self.stale, self.picking) = (Some(id), true, false);
+        (self.goes, self.stale, self.picking, self.of) = (Some(id), true, false, None);
         if let Some(layer) = layer {
             // The layer says which page, and its artboard is framed whether in view or not.
             self.fit.set(Some(Fit::Node(layer.clone())));
@@ -417,7 +422,8 @@ impl Design {
         let nth = self.reads;
         // A page asked for by name is the one read, whatever was drawn elsewhere.
         let chosen = open.as_ref().is_some_and(|(_, page)| page.is_some());
-        let (link, project, session) = (self.link.clone(), self.chat.project_id, self.chat.session.clone());
+        let (link, project, session) = (self.link.clone(), self.of.unwrap_or(self.chat.project_id), self.chat.session.clone());
+        let named = self.projects.is_empty();
         let wanted = open.or(self.goes.take().map(|id| (id, None))).or_else(|| self.shown.as_ref().filter(|shown| shown.id != UNMADE).map(|shown| (shown.id, Some(shown.page.clone()))));
         let drew = self.drew.take();
         let drawn = drew.clone();
@@ -429,8 +435,16 @@ impl Design {
             let read = cx.background_executor().spawn(async move {
                 let list = link.call("design.list", json!({"project_id": project}))?;
                 let rows = list["designs"].as_array().cloned().unwrap_or_default();
-                let wanted = wanted.or_else(|| rows.iter().find(|row| row["session"].as_str() == Some(session.as_str())).and_then(|row| Some((row["id"].as_i64()?, None))));
-                let Some((id, page)) = wanted.filter(|(id, _)| rows.iter().any(|row| row["id"].as_i64() == Some(*id))) else {
+                // The projects' names, once, for the list of another project's designs.
+                let projects: Vec<(i64, String)> = if named {
+                    link.call("project.list", json!({})).ok().and_then(|listed| listed["projects"].as_array().cloned()).unwrap_or_default().iter()
+                        .filter_map(|project| Some((project["id"].as_i64()?, project["name"].as_str()?.to_string()))).collect()
+                } else {
+                    Vec::new()
+                };
+                let rows = (rows, projects);
+                let wanted = wanted.or_else(|| rows.0.iter().find(|row| row["session"].as_str() == Some(session.as_str())).and_then(|row| Some((row["id"].as_i64()?, None))));
+                let Some((id, page)) = wanted.filter(|(id, _)| rows.0.iter().any(|row| row["id"].as_i64() == Some(*id))) else {
                     return Ok((rows, None));
                 };
                 if let Some((page, rev, scene)) = held && let Some(opened) = timed("read what changed", || since(&link, id, &page, rev, scene, drawn.as_deref(), &had)) {
@@ -465,9 +479,12 @@ impl Design {
                 (design.turning, design.hovered) = (None, None);
                 match read {
                     Err(refused) => design.error = Some(crate::link::Refused::words(&refused)),
-                    Ok((rows, opened)) => {
+                    Ok(((rows, projects), opened)) => {
                         design.error = None;
                         design.list = rows;
+                        if !projects.is_empty() {
+                            design.projects = projects;
+                        }
                         match opened {
                             Some(Opened { got, whole, page, scene, pictures: read, assets }) => {
                                 let id = got.design.id;
@@ -805,11 +822,53 @@ impl Design {
         }).detach();
     }
 
-    /// The project's designs, to open one.
+    /// Which project's designs the list shows: the chat's, or another's to look at.
+    fn project_key(&self, cx: &mut Context<Self>) -> Div {
+        let mine = self.chat.project_id;
+        let of = self.of.unwrap_or(mine);
+        let name = |id: i64| self.projects.iter().find(|project| project.0 == id).map(|project| project.1.clone()).unwrap_or_else(|| "This project".into());
+        let open = self.choosing;
+        let key = crate::theme::drops(div().id("design-of").h(px(26.)).px(px(8.)).flex().items_center().gap(px(6.)).rounded(px(7.)).text_size(px(12.)).text_color(rgb(INK2)).cursor_pointer()
+            .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK)))
+            .child(icon("folder", 13, INK3)).child(SharedString::from(if of == mine { format!("{} (this chat)", name(mine)) } else { name(of) })).child(icon("chevron-down", 12, INK3)),
+            open, cx.listener(|design, open: &bool, _, cx| {
+                design.choosing = !*open;
+                cx.notify();
+            }));
+        let menu = open.then(|| {
+            let mut card = div().occlude().mt(px(4.)).min_w(px(200.)).max_h(px(320.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+                .on_mouse_down_out(cx.listener(|design, _, _, cx| {
+                    design.choosing = false;
+                    cx.notify();
+                }));
+            // The chat's own project first, then the others.
+            let order = std::iter::once(mine).chain(self.projects.iter().map(|project| project.0).filter(|id| *id != mine));
+            for (at, id) in order.enumerate() {
+                card = card.child(crate::shell::row(("design-of", at), id == of).text_size(px(13.)).child(div().flex_1().min_w_0().truncate().child(SharedString::from(name(id))))
+                    .children((id == mine).then(|| div().flex_none().text_size(px(11.5)).text_color(rgb(INK3)).child("this chat")))
+                    .on_click(cx.listener(move |design, _, _, cx| {
+                        design.choosing = false;
+                        let wanted = (id != mine).then_some(id);
+                        if wanted != design.of {
+                            (design.of, design.picking, design.shown) = (wanted, true, None);
+                            design.list.clear();
+                            design.read(None, cx);
+                        }
+                        cx.notify();
+                    })));
+            }
+            div().absolute().top_full().right_0().child(crate::theme::dropped("design-of", card))
+        });
+        div().relative().flex_none().child(key).children(menu)
+    }
+
+    /// The project's designs, to open one; another project's, to look at them.
     fn listed(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut list = div().w_full().flex().flex_col().child(heading("Designs", self.list.len().to_string()));
+        let mut list = div().w_full().flex().flex_col().child(div().w_full().flex().items_center().gap(px(8.))
+            .child(div().flex_1().child(heading("Designs", self.list.len().to_string())))
+            .children((self.projects.len() > 1).then(|| self.project_key(cx))));
         if self.list.is_empty() && !self.reading {
-            list = list.child(quiet("No design in this project yet. Ask for one in the chat and it is drawn here."));
+            list = list.child(quiet(if self.of.is_some() { "No design in this project yet." } else { "No design in this project yet. Ask for one in the chat and it is drawn here." }));
         }
         for (at, row) in self.list.iter().enumerate() {
             let Some(id) = row["id"].as_i64() else { continue };
