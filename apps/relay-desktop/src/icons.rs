@@ -34,6 +34,8 @@ fn outline(name: &str) -> Option<&'static str> {
         "file-ts" => "M5 5 h14 M12 5 v15",
         "file-video" => "M3 6 h18 v12 H3 z M10 9.5 v5 l4.5 -2.5 z",
         "file-web" => "M9 6 l-6 6 l6 6 M15 6 l6 6 l-6 6",
+        // Sound off: the speaker of `volume` with a cross where its waves were.
+        "volume-x" => "M11 5 6 9H2v6h4l5 4z M16 9 l6 6 M22 9 l-6 6",
         "folder-open" => "M3 18 V5.5 h6 l2 2.5 h8 v3 M3 18 l2.8 -7 H22 l-2.8 7 z",
         _ => return relay_client::design::icons::path(name),
     })

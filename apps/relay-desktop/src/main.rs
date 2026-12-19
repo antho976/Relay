@@ -20,6 +20,7 @@ mod link;
 mod meters;
 mod notes;
 mod panel;
+mod player;
 mod project;
 mod kits;
 mod settings;

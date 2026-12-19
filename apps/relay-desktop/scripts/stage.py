@@ -6,7 +6,9 @@ the person's own Relay is touched, and no Claude usage is spent.
     stage.py up [--turns N] [--live] [--claude [--model M] [--effort E]] [--rows FILE.sql] [--changes N [--files M]] [--size 1600x1000] [--frames] [--session-bus]
                                                           start it all; runs until `down`. --frames: the
                                                           window draws every frame and writes its frame
-                                                          times to target/desktop-stage/frames.jsonl
+                                                          times to target/desktop-stage/frames.jsonl.
+                                                          A clip the window plays sounds nowhere
+                                                          (SDL_AUDIODRIVER=dummy)
     stage.py drag X Y DX DY [STEPS]                       press, move in STEPS frames, release (a scrollbar's thumb:
                                                           KWin's fake wheel carries no click steps, which GPUI wants)
     stage.py shot OUT.png                                 a picture of the window
@@ -108,7 +110,8 @@ def up(args):
         if line.startswith("ready "):
             live = line.split("live=")[1].split()[0]
             break
-    window_env = dict(env, WAYLAND_DISPLAY=sock, RELAY_SOCKET=f"{stage_runtime}/relay-v4/test.sock", RELAY_DESKTOP_WINDOW="maximized")
+    # A clip played on the stage is heard nowhere: ffplay's sound goes to SDL's dummy device.
+    window_env = dict(env, WAYLAND_DISPLAY=sock, RELAY_SOCKET=f"{stage_runtime}/relay-v4/test.sock", RELAY_DESKTOP_WINDOW="maximized", SDL_AUDIODRIVER="dummy")
     if "--session-bus" in args:
         # For a memory reading as on the desktop: the window (and only it) on the bus this was
         # started from, where the settings portal answers. Pictures still come from the private one.

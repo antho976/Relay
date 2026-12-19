@@ -2,22 +2,28 @@
 //! with its picture and the key that opens it in the Design tab, a file, what changed in one, a
 //! video, a picture. A picture is asked for when its card is first drawn, made off the window's
 //! thread at the size it is shown, and again when what it shows changed and the card is drawn.
-//! [`HELD_PICTURES`] pictures are kept at most, and none when the chat leaves the window.
+//! [`HELD_PICTURES`] pictures are kept at most, and none when the chat leaves the window. A video
+//! file in the folder is a poster that plays in the card (`player`), [`PLAYS`] wide once played.
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use gpui::{Context, Div, EventEmitter, FontWeight, ObjectFit, RenderImage, SharedString, Stateful, Window, div, img, prelude::*, px, rgb};
+use gpui::{Context, Div, Entity, EventEmitter, FontWeight, MouseButton, ObjectFit, RenderImage, SharedString, Stateful, Window, div, img, prelude::*, px, rgb};
 use relay_chat::links::Place;
 use serde_json::json;
 
 use crate::icons::icon;
 use crate::link::Link;
+use crate::player::{Played, Player, Postered};
 use crate::theme::*;
 
 /// How wide a card is, alone and beside another, and its plate's width for its height.
 pub const WIDE: f32 = 440.;
 pub const PAIRED: f32 = 354.;
+/// How wide a video plays in its card.
+pub const PLAYS: f32 = 640.;
 const PLATE: f32 = 16. / 9.;
 /// The most cards that keep their pictures; of the rest, those
 /// out of view and drawn longest ago give theirs back.
@@ -65,6 +71,10 @@ pub struct Card {
     forgot: u64,
     /// When it was last drawn, counted over every card.
     pub seen: u64,
+    /// A video file's player, made when the card is first drawn, and whether it holds a picture.
+    player: Option<(Entity<Player>, Rc<Cell<bool>>)>,
+    /// It has played: the card is [`PLAYS`] wide.
+    played: bool,
 }
 
 impl EventEmitter<Pressed> for Card {}
@@ -164,12 +174,17 @@ impl Card {
             Place::Web(to) => (to.clone(), String::new()),
         };
         let title = if words.is_empty() { title } else { words.to_string() };
-        Card { link, to, words: words.to_string(), root: root.to_string(), title: title.into(), about: about.into(), figures, wide, look: Look::Nothing, file: None, gone: false, reading: false, stale: true, forgot: 0, seen: 0 }
+        Card { link, to, words: words.to_string(), root: root.to_string(), title: title.into(), about: about.into(), figures, wide, look: Look::Nothing, file: None, gone: false, reading: false, stale: true, forgot: 0, seen: 0, player: None, played: false }
     }
 
     /// Whether it shows a picture over its line: such cards stand two in a row.
     pub fn pictured(to: &Place) -> bool {
-        matches!(to, Place::Design { .. } | Place::Video(_))
+        matches!(to, Place::Design { .. } | Place::Video(_)) || Self::plays(to)
+    }
+
+    /// Whether it is a video file of the folder, played in the card.
+    fn plays(to: &Place) -> bool {
+        matches!(to, Place::File(path) if crate::player::is_video(path))
     }
 
     /// Whether it is the card of this link still: one rewritten while it streams gets a new one.
@@ -178,7 +193,7 @@ impl Card {
     }
 
     pub fn holds(&self) -> bool {
-        matches!(self.look, Look::Still(_))
+        matches!(self.look, Look::Still(_)) || self.player.as_ref().is_some_and(|(_, holds)| holds.get())
     }
 
     /// Gives its picture back; it is read again if the card is drawn again.
@@ -186,6 +201,8 @@ impl Card {
         if let Look::Still(old) = std::mem::replace(&mut self.look, Look::Nothing) {
             let _ = window.drop_image(old);
         }
+        // A player that goes stops what it ran, and its pictures go with it.
+        (self.player, self.played) = (None, false);
         self.stale = true;
         self.forgot += 1;
     }
@@ -275,6 +292,10 @@ impl Card {
     }
 
     fn press(&mut self, cx: &mut Context<Self>) {
+        // Opened in Files, a video plays there.
+        if let Some((player, _)) = &self.player {
+            player.update(cx, |player, cx| player.stop(cx));
+        }
         match (&self.to, &self.file) {
             _ if self.gone => {}
             (Place::Video(_) | Place::Picture(_), Some(file)) => open(file.clone(), cx),
@@ -318,6 +339,17 @@ impl Render for Card {
             return div().flex().flex_col().gap(px(6.)).child(shown)
                 .children((!self.title.is_empty()).then(|| div().max_w(px(self.wide)).text_size(px(12.)).text_color(rgb(INK3)).child(self.title.clone()))).into_any_element();
         }
+        if Self::plays(&self.to) && self.player.is_none() {
+            let file = Path::new(&self.root).join(match &self.to { Place::File(path) => path.as_str(), _ => "" });
+            let player = cx.new(|_| Player::new(file, true, Some(PLAYS)));
+            cx.subscribe(&player, |card, _, played: &Played, cx| {
+                card.played |= played.0;
+                cx.notify();
+            }).detach();
+            cx.subscribe(&player, |_, _, _: &Postered, cx| cx.emit(Pictured)).detach();
+            let holds = player.read(cx).holds.clone();
+            self.player = Some((player, holds));
+        }
         let (mark, key) = match &self.to {
             Place::Design { .. } => (icon("pen-tool", 14, INK2).into_any_element(), Some("Open in Design")),
             Place::File(path) => (kind(path), Some("Open")),
@@ -336,14 +368,30 @@ impl Render for Card {
                 .child(div().flex_shrink_0().max_w(px(self.wide * 0.6)).truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK)).child(self.title.clone()))
                 .child(div().min_w_0().truncate().text_size(px(12.)).text_color(rgb(INK3)).child(self.about.clone())))
             .children(figures)
+            // A video has the machine's own player too, a key of its own beside the card's.
+            .children(self.player.as_ref().map(|(player, _)| {
+                let player = player.downgrade();
+                opens("Open in player").id("own").border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|key| key.bg(rgb(PRESSABLE)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        player.update(cx, |player, cx| {
+                            player.stop(cx);
+                            open(player.file.clone(), cx);
+                        }).ok();
+                    })
+            }))
             .children(key.filter(|_| !self.gone).map(opens));
-        let plate = Self::pictured(&self.to).then(|| div().w_full().h(px(self.wide / PLATE)).flex().items_center().justify_center().bg(rgb(CONTROL)).map(|plate| match &self.look {
-            Look::Still(still) => plate.p(px(10.)).child(img(still.clone()).size_full().object_fit(ObjectFit::Contain)),
-            Look::None(why) => plate.px(px(24.)).text_center().text_size(px(12.5)).text_color(rgb(INK3)).children(why.clone()),
-            Look::Nothing => plate,
+        // Once it has played, a video is wider and has its bar under it.
+        let wide = if self.played { PLAYS } else { self.wide };
+        let plate = Self::pictured(&self.to).then(|| div().w_full().h(px(wide / PLATE + if self.played { 36. } else { 0. })).flex().items_center().justify_center().bg(rgb(CONTROL)).map(|plate| match (&self.player, &self.look) {
+            (Some((player, _)), _) => plate.child(player.clone()),
+            (_, Look::Still(still)) => plate.p(px(10.)).child(img(still.clone()).size_full().object_fit(ObjectFit::Contain)),
+            (_, Look::None(why)) => plate.px(px(24.)).text_center().text_size(px(12.5)).text_color(rgb(INK3)).children(why.clone()),
+            (_, Look::Nothing) => plate,
         }));
         // Two in a row share what width the chat has.
-        pressed(div().id("card").group("card"), cx).map(|card| if self.wide < WIDE { card.flex_1().min_w(px(240.)).max_w(px(self.wide)) } else { card.w(px(self.wide)).max_w_full() }).flex().flex_col().rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge()).overflow_hidden()
+        pressed(div().id("card").group("card"), cx).map(|card| if wide < WIDE { card.flex_1().min_w(px(240.)).max_w(px(wide)) } else { card.w(px(wide)).max_w_full() }).flex().flex_col().rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge()).overflow_hidden()
             .children(plate).child(line).into_any_element()
     }
 }

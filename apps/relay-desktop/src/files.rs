@@ -1,10 +1,12 @@
 //! The Files tab: the chat's folder as a tree, and files opened from it to read. Read only: an
 //! agent changes files, a person reads them here. A folder is listed when it is first opened
-//! and a file is read when it is first shown; closing a file drops its text.
+//! and a file is read when it is first shown; closing a file drops its text. A video is played
+//! (`player`): the engine sends where it is, not its bytes.
 use crate::changes::file_row;
 use crate::icons::icon;
 use crate::kinds;
 use crate::link::{Link, Refused};
+use crate::player::Player;
 use crate::theme::*;
 use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Task, UniformListScrollHandle, Window, div, prelude::*, px, relative, rgb, uniform_list};
 use gpui_component::input::{Editor, EditorState};
@@ -32,6 +34,8 @@ struct Row {
 struct Opened {
     path: String,
     text: Option<Entity<EditorState>>,
+    /// A video, played in place of its text; made again when the file's size changed.
+    player: Option<(u64, Entity<Player>)>,
     /// Why there is no text to show, or that only its start is shown.
     note: Option<SharedString>,
 }
@@ -210,7 +214,7 @@ impl Files {
             if self.files.len() >= OPEN {
                 self.files.remove(0);
             }
-            self.files.push(Opened { path: path.clone(), text: None, note: None });
+            self.files.push(Opened { path: path.clone(), text: None, player: None, note: None });
             self.at = self.files.len() - 1;
             self.read(path, window, cx);
         }
@@ -228,6 +232,19 @@ impl Files {
                 match got {
                     Ok(out) => {
                         let (bytes, cut) = (out["size"].as_u64().unwrap_or(0), out["truncated"].as_bool().unwrap_or(false));
+                        let video = out["path"].as_str().filter(|_| out["mime"].as_str().is_some_and(|mime| mime.starts_with("video/")));
+                        if out["text"].is_null() && let Some(on_disk) = video {
+                            // Read again after a change in the folder: the same video plays on;
+                            // one of another size is another video, and the old one stops.
+                            if file.player.as_ref().is_none_or(|(size, _)| *size != bytes) {
+                                let on_disk = std::path::PathBuf::from(on_disk);
+                                file.player = Some((bytes, cx.new(|_| Player::new(on_disk, false, None))));
+                            }
+                            (file.text, file.note) = (None, None);
+                            cx.notify();
+                            return;
+                        }
+                        file.player = None;
                         match out["text"].as_str() {
                             Some(text) => {
                                 file.note = cut.then(|| format!("Its first {} of {}.", size(MOST), size(bytes)).into());
@@ -257,7 +274,7 @@ impl Files {
                             }
                         }
                     }
-                    Err(refused) => (file.text, file.note) = (None, Some(refused.message.into())),
+                    Err(refused) => (file.text, file.player, file.note) = (None, None, Some(refused.message.into())),
                 }
                 cx.notify();
             }).ok();
@@ -345,7 +362,8 @@ impl Files {
         }
         pane.child(self.opened(cx)).child(crumbs)
             .children(file.note.clone().map(|note| div().px(px(14.)).py(px(4.)).text_size(px(12.)).text_color(rgb(INK3)).child(note)))
-            .child(div().flex_1().min_h_0().w_full().children(file.text.as_ref().map(|text| crate::theme::shows(crate::theme::named("file", &file.path), Editor::new(text).readonly(true).appearance(false).bordered(false).h(relative(1.))))))
+            .child(div().flex_1().min_h_0().w_full().children(file.player.as_ref().map(|(_, player)| player.clone()))
+                .children(file.text.as_ref().map(|text| crate::theme::shows(crate::theme::named("file", &file.path), Editor::new(text).readonly(true).appearance(false).bordered(false).h(relative(1.))))))
     }
 }
 
