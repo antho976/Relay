@@ -71,6 +71,24 @@ enum Menu {
     Chat(i64),
     /// What can be done to a project of the side list, by its id.
     Of(i64),
+    /// What can be done to a group of chats, by its id.
+    Group(u64),
+}
+
+/// A chat's row dragged in the side list, onto another to group the two: its session and title.
+#[derive(Clone)]
+struct Dragged(String, String);
+
+impl Render for Dragged {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().h(px(30.)).max_w(px(220.)).px(px(10.)).flex().items_center().rounded(px(8.)).bg(rgb(SELECTED)).border_1().border_color(edge2())
+            .text_size(px(13.)).text_color(rgb(INK)).child(div().truncate().child(SharedString::from(self.1.clone())))
+    }
+}
+
+/// An id for a new group: the time it was made, in milliseconds.
+fn new_group_id() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |since| since.as_millis() as u64)
 }
 
 struct Project {
@@ -211,6 +229,16 @@ pub struct Shell {
     /// A chat being named: its session, the field its row (or, from the title bar, its title)
     /// became, and whether it is the title's.
     naming: Option<(String, Entity<InputState>, Subscription, bool)>,
+    /// Chats kept together (`groups`), as stored under `v5.groups`.
+    groups: Vec<crate::groups::Group>,
+    /// The groups folded in the side list.
+    folded_groups: HashSet<u64>,
+    /// A group being named: its id and the field its row became.
+    naming_group: Option<(u64, Entity<InputState>, Subscription)>,
+    /// A chat's list shows the chats it can be grouped with.
+    grouping: bool,
+    /// The new chat joins this group when made: it was started from its tabs' `+`.
+    joining: Option<u64>,
     /// What the side list says of the last thing done to a chat, and whether it was refused.
     said: Option<(String, bool)>,
     starting: bool,
@@ -298,7 +326,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            done: HashSet::new(), meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            done: HashSet::new(), meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -549,6 +577,11 @@ impl Shell {
                     // What a new chat starts with, until the person picks otherwise for one.
                     (shell.model, shell.effort) = (v5["new"]["model"].as_str().map(str::to_string), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
                     shell.place = crate::settings::place_of(v5);
+                    let groups = crate::groups::read(v5);
+                    if groups != shell.groups {
+                        shell.groups = groups;
+                        cx.notify();
+                    }
                     let me = crate::settings::me_of(v5);
                     if me != shell.me {
                         crate::settings::picture(me.1.clone(), cx);
@@ -625,6 +658,11 @@ impl Shell {
                     // An open Notes window lists the projects as they are now.
                     crate::notes::Own::projects(shell.projects.iter().map(|project| (project.id, project.name.clone(), project.path.clone())).collect(), cx);
                     shell.chats = chats["chats"].as_array().into_iter().flatten().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
+                    // A closed chat leaves its group, and a group left with one goes.
+                    let open: HashSet<String> = shell.chats.iter().map(|chat| chat.session.clone()).collect();
+                    if crate::groups::prune(&mut shell.groups, &|session| open.contains(session)) {
+                        shell.save_groups(cx);
+                    }
                     // A chat that is gone is not a page any more, here or in where Back leads.
                     let gone = |page: &Page, chats: &[ChatView]| matches!(page, Page::Chat(session) if !chats.iter().any(|chat| &chat.session == session));
                     if gone(&shell.page, &shell.chats) {
@@ -692,6 +730,10 @@ impl Shell {
         // once the page changed.
         (self.menu, self.closing, self.said, self.made, self.waiting) = (None, false, None, None, false);
         self.error = None;
+        // A chat started from a group's `+` joins it only from the page it was started on.
+        if self.page != Page::Home {
+            self.joining = None;
+        }
         self.leave(window, cx);
         self.pane = match (&self.page, &self.link) {
             (Page::Chat(session), Some(link)) => self.chats.iter().find(|chat| &chat.session == session).cloned().map(|view| {
@@ -967,6 +1009,11 @@ impl Shell {
                             if !shell.chats.iter().any(|chat| chat.session_id == view.session_id) {
                                 shell.chats.push(view);
                             }
+                            // Started from a group's tabs: it is one of them.
+                            if let Some(group) = shell.joining.take() {
+                                crate::groups::add(&mut shell.groups, group, &session);
+                                shell.save_groups(cx);
+                            }
                             shell.show(Page::Chat(session), window, cx);
                         }
                         // Its folder may be new to this window.
@@ -1052,8 +1099,11 @@ impl Shell {
                 .child(Input::new(field).appearance(false).context_menu(crate::fields::menu(field)));
         }
         let session = chat.session.clone();
+        // In a group: its name first, as the place the chat is in.
+        let group = self.group_of(&session).map(|(group, chats)| div().flex_none().flex().items_center().gap(px(6.)).mr(px(2.)).text_size(px(13.)).text_color(rgb(INK3))
+            .child(SharedString::from(group.label(chats.len()))).child(icon("chevron-right", 12, INK3)));
         let known = (chat.title != chat.session).then(|| div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(chat.session.clone())));
-        div().flex_1().min_w_0().flex().items_center().child(div().id("heading").group("heading").min_w_0().h(px(28.)).ml(px(-10.)).px(px(8.)).flex().items_center().gap(px(8.)).rounded(px(7.)).cursor_pointer()
+        div().flex_1().min_w_0().flex().items_center().children(group).child(div().id("heading").group("heading").min_w_0().h(px(28.)).ml(px(-10.)).px(px(8.)).flex().items_center().gap(px(8.)).rounded(px(7.)).cursor_pointer()
             .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)))
             .child(div().min_w_0().truncate().text_size(px(13.)).text_color(rgb(INK2)).child(SharedString::from(chat.title.clone())))
             .children(known)
@@ -1084,6 +1134,212 @@ impl Shell {
         cx.notify();
     }
 
+    /// Stores the groups (`v5.groups`), off the window's thread. A refusal is said at the side
+    /// list's foot, and the stored ones read back.
+    fn save_groups(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else { return };
+        let groups = serde_json::to_value(&self.groups).unwrap_or_default();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let done = cx.background_executor().spawn(async move { link.call("settings.set", json!({"path": "v5.groups", "value": groups})) }).await;
+            if let Err(refused) = done {
+                this.update(cx, |shell, cx| {
+                    shell.said = Some((refused.words(), true));
+                    shell.read_settings(cx);
+                    cx.notify();
+                }).ok();
+            }
+        }).detach();
+    }
+
+    /// A chat's group and its chats that are open, in the order they joined; none for a chat
+    /// alone, or one whose group holds no other open chat.
+    fn group_of(&self, session: &str) -> Option<(crate::groups::Group, Vec<ChatView>)> {
+        let group = crate::groups::of(&self.groups, session)?;
+        let chats: Vec<ChatView> = group.chats.iter().filter_map(|member| self.chats.iter().find(|chat| &chat.session == member).cloned()).collect();
+        (chats.len() >= 2).then(|| (group.clone(), chats))
+    }
+
+    /// Puts the chat `moved` with `onto`, from a drag or the list of "Group with".
+    fn group_with(&mut self, onto: &str, moved: &str, cx: &mut Context<Self>) {
+        (self.menu, self.grouping) = (None, false);
+        crate::groups::join(&mut self.groups, onto, moved, new_group_id());
+        if let Some(group) = crate::groups::of(&self.groups, onto) {
+            self.folded_groups.remove(&group.id);
+        }
+        self.save_groups(cx);
+    }
+
+    /// Takes a chat out of its group.
+    fn ungroup_chat(&mut self, session: &str, cx: &mut Context<Self>) {
+        self.menu = None;
+        crate::groups::leave(&mut self.groups, session);
+        self.save_groups(cx);
+    }
+
+    /// A group's row becomes a field with its name: Enter keeps what is typed (nothing gives it
+    /// none), Escape or a press elsewhere leaves it as it was.
+    fn name_group(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        let Some(group) = self.groups.iter().find(|group| group.id == id) else { return };
+        let name = group.name.clone().unwrap_or_default();
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder("Name the group"));
+        field.update(cx, |field, cx| {
+            field.set_value(name, window, cx);
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+        let heard = cx.subscribe_in(&field, window, |shell: &mut Shell, field, event: &InputEvent, _, cx| match event {
+            InputEvent::PressEnter { .. } => {
+                let typed = field.read(cx).value().to_string();
+                if let Some((id, ..)) = shell.naming_group.take() {
+                    crate::groups::rename(&mut shell.groups, id, &typed);
+                    shell.save_groups(cx);
+                }
+            }
+            InputEvent::Blur => {
+                shell.naming_group = None;
+                cx.notify();
+            }
+            _ => {}
+        });
+        self.naming_group = Some((id, field, heard));
+        cx.notify();
+    }
+
+    /// A group in the side list: its row (fold, name, how many) and, unfolded, its chats.
+    fn group_rows(&mut self, group: &crate::groups::Group, chats: &[ChatView], cx: &mut Context<Self>) -> Div {
+        let id = group.id;
+        let folded = self.folded_groups.contains(&id);
+        let open = self.menu == Some(Menu::Group(id));
+        let mut rows = div().w_full().flex_none().flex().flex_col().gap(px(1.));
+        if let Some((_, field, _)) = self.naming_group.as_ref().filter(|naming| naming.0 == id) {
+            rows = rows.child(div().w_full().h(px(32.)).flex().flex_none().items_center().rounded(px(8.)).bg(rgb(SELECTED)).text_size(px(13.))
+                .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        shell.naming_group = None;
+                        cx.notify();
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(Input::new(field).appearance(false).context_menu(crate::fields::menu(field))));
+        } else {
+            let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                shell.menu = (shell.menu != Some(Menu::Group(id))).then_some(Menu::Group(id));
+                cx.notify();
+            };
+            let more = crate::theme::drops(div().id(("group-more", id)).size(px(24.)).mr(px(-4.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).cursor_pointer()
+                .border_2().border_color(clear()).hover(|s| s.bg(rgb(CONTROL))).child(icon("more-horizontal", 14, INK2))
+                .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Name or ungroup").build(window, cx)),
+                open, cx.listener(move |shell, _: &bool, _, cx| pick(shell, cx)));
+            let more = if open { more.tab_index(0).focus_visible(ring_in) } else { more.invisible().group_hover("group", |s| s.visible()) };
+            // The chat in view is in it: the group reads as where you are.
+            let here = matches!(&self.page, Page::Chat(session) if chats.iter().any(|chat| &chat.session == session));
+            let label = group.label(chats.len());
+            // The row and its list in one block, as a chat's are: the list drops under the row.
+            let mut head = div().w_full().flex_none().child(row(("group", id), false).group("group").text_color(rgb(if here { INK } else { 0xCFCFCF }))
+                .child(icon(if folded { "chevron-right" } else { "chevron-down" }, 14, INK3))
+                .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(SharedString::from(label)))
+                .child(div().flex_none().relative().min_w(px(22.)).flex().items_center().justify_end()
+                    .child(div().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).when(!open, |count| count.group_hover("group", |s| s.invisible())).when(open, |count| count.invisible())
+                        .child(SharedString::from(chats.len().to_string())))
+                    .child(div().absolute().right_0().child(more)))
+                // A chat dropped on the group joins it.
+                .drag_over::<Dragged>(|style, _, _, _| style.bg(rgb(PICKED)))
+                .on_drop(cx.listener({
+                    let onto = chats[0].session.clone();
+                    move |shell, dragged: &Dragged, _, cx| shell.group_with(&onto, &dragged.0, cx)
+                }))
+                .on_mouse_down(MouseButton::Right, cx.listener(move |shell, _, _, cx| pick(shell, cx)))
+                .on_click(cx.listener(move |shell, event: &gpui::ClickEvent, window, cx| {
+                    if event.click_count() == 2 {
+                        shell.folded_groups.remove(&id);
+                        shell.name_group(id, window, cx);
+                    } else if !shell.folded_groups.remove(&id) {
+                        shell.folded_groups.insert(id);
+                    }
+                    cx.notify();
+                })));
+            if open {
+                let card = div().occlude().mt(px(2.)).ml(px(8.)).min_w(px(168.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
+                    .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
+                        shell.menu = None;
+                        cx.notify();
+                    }))
+                    .child(row(("group-name", id), false).child(icon("edit", 14, INK3)).child(if group.name.is_some() { "Rename" } else { "Name it" })
+                        .on_click(cx.listener(move |shell, _, window, cx| shell.name_group(id, window, cx))))
+                    .child(row(("group-undo", id), false).child(icon("x", 14, INK3)).child("Ungroup").on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.menu = None;
+                        crate::groups::ungroup(&mut shell.groups, id);
+                        shell.save_groups(cx);
+                    })));
+                head = head.child(crate::theme::dropped(("group-menu", id), card));
+            }
+            rows = rows.child(head);
+        }
+        if !folded {
+            for chat in chats {
+                rows = rows.child(self.chat_row(chat, None, true, cx));
+            }
+        }
+        rows
+    }
+
+    /// The tabs over a grouped chat: each of its group's chats, what it is doing, and `+` for a
+    /// new one in the group, in the chat in view's folder.
+    fn tabs(&mut self, session: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let (group, chats) = self.group_of(session)?;
+        let mut strip = div().id("group-tabs").w_full().h(px(44.)).flex_none().px(px(12.)).flex().items_center().gap(px(2.)).overflow_x_scroll()
+            .border_b_1().border_color(edge());
+        for (at, chat) in chats.iter().enumerate() {
+            let on = chat.session == session;
+            let target = chat.session.clone();
+            let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, self.done.contains(&chat.session_id)), chat.session_id);
+            let hint = if at < 9 { format!("{} \u{b7} Ctrl {}", chat.title, at + 1) } else { chat.title.clone() };
+            strip = strip.child(div().id(("group-tab", chat.session_id as u64)).h(px(30.)).max_w(px(220.)).px(px(10.)).flex().flex_none().items_center().gap(px(8.)).rounded(px(8.)).cursor_pointer()
+                .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).text_size(px(13.))
+                .text_color(rgb(if on { INK } else { INK2 })).when(on, |tab| tab.bg(rgb(SELECTED))).when(!on, |tab| tab.hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK))))
+                .children(mark)
+                .child(div().min_w_0().truncate().child(SharedString::from(chat.title.clone())))
+                .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
+                .on_click(cx.listener(move |shell, _, window, cx| shell.show(Page::Chat(target.clone()), window, cx))));
+        }
+        let (gid, project) = (group.id, chats.iter().find(|chat| chat.session == session).map(|chat| chat.project_id));
+        let folder = project.filter(|id| self.nowhere.as_ref().is_none_or(|own| own.id != *id)).unwrap_or(NOWHERE);
+        strip = strip.child(div().id("group-new").size(px(28.)).ml(px(4.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).cursor_pointer()
+            .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER))).child(icon("plus", 16, INK2))
+            .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("New chat in this group").build(window, cx))
+            .on_click(cx.listener(move |shell, _, window, cx| {
+                shell.show(Page::Home, window, cx);
+                (shell.project, shell.joining) = (Some(folder), Some(gid));
+                cx.notify();
+            })));
+        Some(strip)
+    }
+
+    /// Ctrl 1 to 9 goes to that tab of the chat in view's group, Ctrl Tab to the next and Ctrl
+    /// Shift Tab to the one before. Whether it went.
+    fn tab_key(&mut self, keys: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Page::Chat(session) = &self.page else { return false };
+        let Some((_, chats)) = self.group_of(session) else { return false };
+        if !keys.modifiers.control || keys.modifiers.alt {
+            return false;
+        }
+        let at = chats.iter().position(|chat| &chat.session == session).unwrap_or(0);
+        let to = match keys.key.as_str() {
+            "tab" if keys.modifiers.shift => (at + chats.len() - 1) % chats.len(),
+            "tab" => (at + 1) % chats.len(),
+            digit if !keys.modifiers.shift => match digit.parse::<usize>() {
+                Ok(n @ 1..=9) if n <= chats.len() => n - 1,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        let session = chats[to].session.clone();
+        self.show(Page::Chat(session), window, cx);
+        true
+    }
+
     fn side(&mut self, cx: &mut Context<Self>) -> Div {
         let home = self.page == Page::Home;
         let typed = self.query.read(cx).value().trim().to_string();
@@ -1096,7 +1352,7 @@ impl Shell {
             }
             for chat in &found {
                 let folder = self.projects.iter().find(|project| project.id == chat.project_id).map(|project| project.name.clone());
-                list = list.child(self.chat_row(chat, folder, cx));
+                list = list.child(self.chat_row(chat, folder, false, cx));
             }
         }
         // Chats with no folder head the list as chats like any other; then each folder's.
@@ -1106,8 +1362,13 @@ impl Shell {
             Vec::new()
         };
         for (id, name, own) in groups {
+            // A folder whose chats are all in groups listed elsewhere has no head of its own.
             let mut chats: Vec<&ChatView> = self.chats.iter().filter(|chat| chat.project_id == id).collect();
-            if chats.is_empty() {
+            let shown = chats.iter().any(|chat| match self.group_of(&chat.session) {
+                None => true,
+                Some((_, members)) => members.iter().max_by(|a, b| a.updated_at.cmp(&b.updated_at)).map(|newest| newest.project_id) == Some(id),
+            });
+            if !shown {
                 continue;
             }
             chats.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -1144,8 +1405,21 @@ impl Shell {
             if folded {
                 continue;
             }
-            for chat in chats.into_iter().cloned().collect::<Vec<_>>() {
-                list = list.child(self.chat_row(&chat, None, cx));
+            // A group lists where its newest chat would, with its chats under it; one whose newest
+            // chat is in another folder lists there.
+            let chats: Vec<ChatView> = chats.into_iter().cloned().collect();
+            let mut listed: HashSet<u64> = HashSet::new();
+            for chat in &chats {
+                match self.group_of(&chat.session) {
+                    None => list = list.child(self.chat_row(chat, None, false, cx)),
+                    Some((group, mut members)) => {
+                        let newest = members.iter().max_by(|a, b| a.updated_at.cmp(&b.updated_at)).map(|newest| newest.project_id);
+                        if newest == Some(id) && listed.insert(group.id) {
+                            members.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+                            list = list.child(self.group_rows(&group, &members, cx));
+                        }
+                    }
+                }
             }
         }
         let settings = self.page == Page::Settings;
@@ -1194,8 +1468,9 @@ impl Shell {
                 })))
     }
 
-    /// A chat's row in the side list; with its folder named when the list is a search's.
-    fn chat_row(&mut self, chat: &ChatView, folder: Option<String>, cx: &mut Context<Self>) -> AnyElement {
+    /// A chat's row in the side list; with its folder named when the list is a search's, and set
+    /// in under its group's when it is in one. Dragged onto another chat's row, the two are grouped.
+    fn chat_row(&mut self, chat: &ChatView, folder: Option<String>, grouped: bool, cx: &mut Context<Self>) -> AnyElement {
         // Being named, its row is the field.
         if let Some((_, field, ..)) = self.naming.as_ref().filter(|naming| naming.0 == chat.session && !naming.3) {
             return div().w_full().h(px(32.)).flex().flex_none().items_center().rounded(px(8.)).bg(rgb(SELECTED)).text_size(px(13.))
@@ -1213,7 +1488,7 @@ impl Shell {
         let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, self.done.contains(&id)), id);
         // As the list stood when the row was drawn: a press closes an open one first.
         let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
-            (shell.menu, shell.closing) = ((!open).then_some(Menu::Chat(id)), false);
+            (shell.menu, shell.closing, shell.grouping) = ((!open).then_some(Menu::Chat(id)), false, false);
             cx.notify();
         };
         // What can be done to it: there for the chat in view, and under the pointer, in the
@@ -1229,8 +1504,12 @@ impl Shell {
         let aside = folder.or_else(|| (chat.title != chat.session).then(|| chat.session.clone()));
         let known = aside.map(|aside| div().max_w(px(96.)).truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(aside))
             .when(shown, |name| name.invisible()).when(!shown, |name| name.group_hover("chat", |s| s.invisible())));
-        div().w_full().flex_none()
+        let (onto, dragged) = (chat.session.clone(), Dragged(chat.session.clone(), chat.title.clone()));
+        div().w_full().flex_none().when(grouped, |rows| rows.pl(px(14.)))
             .child(row(("chat", id as u64), on).group("chat")
+                .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                .drag_over::<Dragged>(|style, _, _, _| style.bg(rgb(PICKED)))
+                .on_drop(cx.listener(move |shell, dragged: &Dragged, _, cx| shell.group_with(&onto, &dragged.0, cx)))
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(chat.title.clone())))
                 .children(mark)
                 .child(div().relative().h_full().min_w(px(22.)).flex().flex_none().items_center().children(known).child(more))
@@ -1278,10 +1557,11 @@ impl Shell {
         let (rename, close) = (chat.session.clone(), chat.session.clone());
         let card = div().occlude().mt(px(2.)).ml(px(8.)).min_w(px(168.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
             .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
-                (shell.menu, shell.closing) = (None, false);
+                (shell.menu, shell.closing, shell.grouping) = (None, false, false);
                 cx.notify();
             }))
             .child(row(("rename", id), false).child(icon("edit", 14, INK3)).child("Rename").on_click(cx.listener(move |shell, _, window, cx| shell.name(&rename, false, window, cx))))
+            .child(self.grouping_rows(chat, cx))
             .child(row(("close", id), false).when(closing, |row| row.text_color(rgb(INK)).font_weight(FontWeight::MEDIUM)).child(icon("x", 14, INK3)).child(if closing { "Close it for good" } else { "Close" })
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     if shell.closing {
@@ -1292,6 +1572,44 @@ impl Shell {
                     }
                 })));
         crate::theme::dropped(("chat-menu", id), card).into_any_element()
+    }
+
+    /// In a chat's list: "Group with…", which opens the chats it can join (newest first, those
+    /// already with it left out), and "Leave group" for one in a group.
+    fn grouping_rows(&self, chat: &ChatView, cx: &mut Context<Self>) -> Div {
+        let (id, session) = (chat.session_id as u64, chat.session.clone());
+        let mut rows = div().flex().flex_col();
+        if self.group_of(&session).is_some() {
+            let leaving = session.clone();
+            rows = rows.child(row(("leave", id), false).child(icon("x", 14, INK3)).child("Leave group").on_click(cx.listener(move |shell, _, _, cx| shell.ungroup_chat(&leaving, cx))));
+        }
+        let mut others: Vec<&ChatView> = self.chats.iter().filter(|other| other.session != session && crate::groups::of(&self.groups, &other.session).is_none_or(|group| !group.chats.contains(&session))).collect();
+        if others.is_empty() {
+            return rows;
+        }
+        rows = rows.child(row(("group-with", id), self.grouping).child(icon("layers", 14, INK3)).child("Group with\u{2026}").child(div().flex_1()).child(icon(if self.grouping { "chevron-down" } else { "chevron-right" }, 12, INK3))
+            .on_click(cx.listener(|shell, _, _, cx| {
+                shell.grouping = !shell.grouping;
+                cx.notify();
+            })));
+        if self.grouping {
+            others.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            // As wide as the side list allows: a long title is cut, not the card widened past it.
+            let mut list = div().id(("group-with-list", id)).w(px(SIDEBAR - 40.)).max_h(px(260.)).overflow_y_scroll().flex().flex_col();
+            for other in others {
+                // Into the other's group when it has one, as a drop on it does.
+                let (onto, moved) = (other.session.clone(), session.clone());
+                let label = match self.group_of(&other.session) {
+                    Some((group, members)) => format!("{} \u{b7} {}", other.title, group.label(members.len())),
+                    None => other.title.clone(),
+                };
+                list = list.child(row(("with", other.session_id as u64), false).pl(px(30.))
+                    .child(div().flex_1().min_w_0().truncate().text_color(rgb(INK2)).child(SharedString::from(label)))
+                    .on_click(cx.listener(move |shell, _, _, cx| shell.group_with(&onto, &moved, cx))));
+            }
+            rows = rows.child(list);
+        }
+        rows
     }
 
     /// What can be done to a project, under its head: a chat started in it, and its settings.
@@ -1456,7 +1774,7 @@ impl Shell {
                 return crate::theme::dropped("picks", div().id("folders").max_h(px(460.)).overflow_y_scroll().child(card)).into_any_element();
             }
             // A chat's and a project's own lists hang under their rows (`chat_menu`, `project_menu`).
-            Menu::Chat(_) | Menu::Of(_) => {}
+            Menu::Chat(_) | Menu::Of(_) | Menu::Group(_) => {}
             Menu::Model => {
                 let picked = crate::chat::chosen(self.model.as_deref());
                 for (at, (name, sent)) in crate::chat::choices().into_iter().enumerate() {
@@ -1580,6 +1898,18 @@ impl Shell {
         let mut under = div().w_full().flex_1().min_h_0().flex().flex_col().gap(px(20.)).pt(px(12.));
         if let Some((words, color)) = note {
             under = under.child(div().w_full().px(px(6.)).text_size(px(13.)).text_color(rgb(color)).child(SharedString::from(words)));
+        }
+        // Started from a group's `+`: the chat joins it, which is said, and can be not.
+        if let Some(group) = self.joining.and_then(|id| self.groups.iter().find(|group| group.id == id)) {
+            let count = group.chats.iter().filter(|member| self.chats.iter().any(|chat| &chat.session == *member)).count();
+            under = under.child(div().w_full().px(px(6.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK3))
+                .child(icon("layers", 14, INK3))
+                .child(SharedString::from(format!("Joins {}", group.label(count))))
+                .child(div().id("not-joining").px(px(6.)).rounded(px(6.)).cursor_pointer().text_color(rgb(INK2)).hover(|s| s.bg(rgb(HOVER)).text_color(rgb(INK)))
+                    .child("Not in a group").on_click(cx.listener(|shell, _, _, cx| {
+                        shell.joining = None;
+                        cx.notify();
+                    }))));
         }
         let waiting: Vec<&ChatView> = self.chats.iter().filter(|chat| chat.asks > 0).collect();
         if !waiting.is_empty() {
@@ -1755,8 +2085,16 @@ impl Render for Shell {
         }
         // A cached view that is drawn again draws all it holds again, cached or not: the chat is
         // none here, so that its rows can be (`chat.rs`, `Said`).
+        // A grouped chat has its group's tabs over it.
+        let tabs = match &self.page {
+            Page::Chat(session) => self.tabs(&session.clone(), cx),
+            _ => None,
+        };
         let page: AnyElement = match (&self.page, &self.pane, &self.settings) {
-            (Page::Chat(_), Some(pane), ..) => pane.clone().into_any_element(),
+            (Page::Chat(_), Some(pane), ..) => match tabs {
+                Some(tabs) => div().size_full().flex().flex_col().child(tabs).child(div().flex_1().min_h_0().child(pane.clone())).into_any_element(),
+                None => pane.clone().into_any_element(),
+            },
             (Page::Settings, _, Some(settings)) => settings.clone().cached(whole()).into_any_element(),
             (Page::Project(_), ..) if self.project_page.is_some() => self.project_page.as_ref().map(|page| page.clone().cached(whole()).into_any_element()).expect("the project's page"),
             (Page::Library, ..) if self.library.is_some() => self.library.as_ref().map(|library| library.0.clone().cached(whole()).into_any_element()).expect("the library's page"),
@@ -1800,6 +2138,8 @@ impl Render for Shell {
                     let keys = &event.keystroke;
                     if keys.key == "k" && keys.modifiers.control && !keys.modifiers.shift && !keys.modifiers.alt {
                         shell.search(window, cx);
+                        cx.stop_propagation();
+                    } else if shell.tab_key(keys, window, cx) {
                         cx.stop_propagation();
                     }
                 }))

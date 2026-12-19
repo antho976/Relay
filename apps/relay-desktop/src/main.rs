@@ -11,6 +11,7 @@ mod attach;
 mod chat;
 mod design;
 mod fields;
+mod groups;
 mod files;
 mod icons;
 mod kinds;
