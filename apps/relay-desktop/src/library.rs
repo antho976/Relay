@@ -37,6 +37,8 @@ impl EventEmitter<Opened> for Library {}
 
 /// The longest side a design's picture is asked at: twice a tile's plate, for a sharp screen.
 const PICTURE_SIDE: u32 = 576;
+/// Pictures kept for tiles out of view (`Library::forget`), so a scroll back does not make them again.
+const KEPT_OUT: usize = 24;
 /// A tile's plate: how wide it is for its height.
 const PLATE: f32 = 288. / 162.;
 /// The narrowest a tile is: the page fits as many as it can side by side, each as wide as the
@@ -336,6 +338,24 @@ impl Library {
     }
 
     /// The page is left: the pictures' textures go with it, and their memory back to the system.
+    /// Gives back the pictures of tiles out of view, past the few kept for a scroll back: a page
+    /// of hundreds held every one it had drawn until it was left. Made again when back in view.
+    fn forget(&mut self, window: &mut Window) {
+        let out: Vec<i64> = self.drawn.iter().filter(|(id, (_, picture))| picture.is_some() && !self.in_view.contains(&(Kind::Design, **id))).map(|(id, _)| *id).collect();
+        for id in out.into_iter().skip(KEPT_OUT) {
+            if let Some((_, Some(picture))) = self.drawn.remove(&id) {
+                let _ = window.drop_image(picture);
+            }
+        }
+        let shown: HashSet<&PathBuf> = self.made.iter().filter(|made| self.in_view.contains(&(made.kind, made.id))).filter_map(|made| made.poster.as_ref()).collect();
+        let out: Vec<PathBuf> = self.posters.iter().filter(|(path, (_, poster))| poster.is_some() && !shown.contains(path)).map(|(path, _)| path.clone()).collect();
+        for path in out.into_iter().skip(KEPT_OUT) {
+            if let Some((_, Some(poster))) = self.posters.remove(&path) {
+                let _ = window.drop_image(poster);
+            }
+        }
+    }
+
     pub fn leave(&mut self, window: &mut Window) {
         let posters = self.posters.drain().map(|(_, (_, poster))| poster);
         for picture in self.drawn.drain().map(|(_, (_, picture))| picture).chain(posters).flatten() {
@@ -504,6 +524,7 @@ impl Library {
             self.in_view = in_view;
             // Asked after this frame: a picture is not made while the grid is laid out.
             cx.defer_in(window, |library, window, cx| {
+                library.forget(window);
                 library.picture(window, cx);
                 library.posters(cx);
             });

@@ -660,6 +660,10 @@ impl Notes {
                 if let Some(open) = self.open.as_mut().filter(|open| open.id == id) {
                     open.stuck = false;
                 }
+                // A list being read may have been read before this: it is read again after.
+                if self.reading {
+                    self.stale = true;
+                }
                 self.list.retain(|note| note.id != id);
                 let here = event == "notes.changed" && payload["deleted_at"].is_null() && self.projects.iter().any(|known| known.0 == project);
                 if here {
@@ -1428,6 +1432,14 @@ impl Notes {
         if self.handing.is_some() {
             return;
         }
+        // What the engine would refuse is said before a chat is made for it.
+        let items = self.open.as_ref().map(|open| note::items(&note::body(&Self::items_of(open, cx))).len()).unwrap_or_default();
+        if items == 0 || items > note::HANDED_MAX {
+            self.error = Some(if items == 0 { "There is nothing in it to hand over.".to_string() } else {
+                format!("It has {items} items, and a chat's plan holds {}: split it into two notes, and hand them over one after the other.", note::HANDED_MAX)
+            });
+            return cx.notify();
+        }
         (self.handing, self.error) = (Some(if to.is_some() { "Handing it over" } else { "Starting its chat" }), None);
         // The note as typed is stored first: what is handed over is read after it. The handing
         // itself is not in the queue of the notes' reads and writes, which would wait the minutes
@@ -1550,7 +1562,8 @@ impl Notes {
         };
         // The chats of its project: with one there, the key asks which takes it.
         let project = open.project;
-        let chats: Vec<&Talk> = self.chats.iter().filter(|talk| talk.project == project).collect();
+        // A chat run in a terminal takes no words from here.
+        let chats: Vec<&Talk> = self.chats.iter().filter(|talk| talk.project == project && talk.state != "terminal").collect();
         let choose = !chats.is_empty();
         let to = (self.menu == Some(Menu::Hand)).then(|| {
             let mut card = self.card(cx).child(Self::choice("to-new", Some("plus"), "New chat").on_click(cx.listener(|notes, _, _, cx| notes.hand(None, cx))));
