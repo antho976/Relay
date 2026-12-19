@@ -1379,6 +1379,11 @@ pub fn stop_local(engine: &Engine) {
     }
 }
 
+/// Whether a thread has an agent on the local model server, writing or not.
+pub fn local_agents(engine: &Engine) -> bool {
+    lock(&engine.threads.live).agents.values().any(|a| a.local)
+}
+
 /// Whether an agent on the local model server is writing a reply.
 pub fn local_busy(engine: &Engine) -> bool {
     if crate::chat::local::busy(engine) {
@@ -1971,6 +1976,8 @@ fn ended(engine: &Engine, id: Id, serial: u64, stderr: &str) {
     } else if ours {
         emit_changed(engine, id);
     }
+    // A model of this PC nothing uses any more is stopped.
+    crate::local_models::released(engine);
 }
 
 /// One line of Claude's stream-json output, from the agent `serial`.

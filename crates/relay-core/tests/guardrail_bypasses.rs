@@ -34,6 +34,11 @@ impl Fixture {
         (name.clone(), Actor::agent(&name), worktree)
     }
 
+    /// The project asks before most commands: a large rewrite of what git cannot bring back is held.
+    fn asks_most(&self) {
+        ok(&self.engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
+    }
+
     fn protect(&self, paths: &[&str]) {
         ok(&self.engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"protected_paths": paths}}));
     }
@@ -52,6 +57,7 @@ fn long_text() -> String {
 #[test]
 fn replacing_a_file_that_is_not_text_is_a_destructive_write() {
     let f = Fixture::new();
+    f.asks_most();
     let (name, agent, worktree) = f.agent();
     let write = |path: &str| call(&f.engine, agent.clone(), "guardrail.gate",
         json!({"session": name, "kind": "write", "path": path, "new_text": "x\n"}));
@@ -70,6 +76,7 @@ fn replacing_a_file_that_is_not_text_is_a_destructive_write() {
 #[test]
 fn an_ignored_file_is_not_recoverable() {
     let f = Fixture::new();
+    f.asks_most();
     let (name, agent, worktree) = f.agent();
     std::fs::write(worktree.join(".gitignore"), ".env\n").unwrap();
     std::fs::write(worktree.join(".env"), long_text()).unwrap();
@@ -249,4 +256,38 @@ fn the_dry_runs_run_unlocked() {
     let f = Fixture::new();
     assert!(f.engine.runs_unlocked("guardrail.check"));
     assert!(f.engine.runs_unlocked("guardrail.explain"));
+}
+
+/// A project that asks only before risky changes (the default) lets an agent's own work in its
+/// own checkout through: deleting there, resetting and cleaning it, force-pushing its own branch,
+/// and rewriting what git cannot bring back. What reaches
+/// past it is still refused, and a project that asks before most commands holds it all again.
+#[test]
+fn an_agents_own_work_in_its_checkout_goes_unasked_by_default() {
+    let f = Fixture::new();
+    let (name, agent, worktree) = f.agent();
+    let branch = relay_core::risky::own_branch(&worktree).unwrap();
+    let cwd = worktree.display().to_string();
+    let exec = |command: &str| call(&f.engine, agent.clone(), "guardrail.gate", json!({"session": name, "kind": "exec", "command": command, "cwd": cwd}));
+    let write = |path: &str| call(&f.engine, agent.clone(), "guardrail.gate", json!({"session": name, "kind": "write", "path": path, "new_text": "x\n"}));
+    std::fs::create_dir_all(worktree.join("build/obj")).unwrap();
+    let blob: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8 | 0x80).collect();
+    std::fs::write(worktree.join("model.bin"), &blob).unwrap();
+    let own = ["rm -rf build", "rm -rf build/obj", "git reset --hard", "git clean -fd", &format!("git push --force origin {branch}")];
+    for command in own {
+        let passed = exec(command);
+        assert!(passed.ok, "{command}: {:?}", passed.error);
+        assert_eq!(passed.result.unwrap()["asks"], "risky", "the hook is told what the project asks before");
+    }
+    assert!(write("model.bin").ok, "a rewrite in its own checkout");
+    for command in ["rm -rf ~", "rm -rf /", "rm -rf ..", "rm -rf .", "rm -rf .git", "cd .. && rm -rf app", "rm -rf build ../app",
+        "git push --force origin main", "git push --force", "git push -f origin HEAD:main", "git -C ../app reset --hard",
+        "GIT_DIR=../app/.git git reset --hard"] {
+        assert_eq!(code(&exec(command)), "guardrail.command", "{command}");
+    }
+    f.asks_most();
+    for command in own {
+        assert_eq!(code(&exec(command)), "guardrail.command", "{command}");
+    }
+    assert_eq!(code(&write("model.bin")), "guardrail.destructive_write");
 }

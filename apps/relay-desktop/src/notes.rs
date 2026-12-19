@@ -1420,7 +1420,7 @@ impl Notes {
             .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(if pinned { "Unpin" } else { "Pin to the top" }).build(window, cx))
             .on_click(cx.listener(|notes, _, _, cx| notes.pin(cx)));
         let head = div().w_full().flex().items_center().gap(px(10.))
-            .child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).child(Textarea::new(&open.title).appearance(false).text_size(px(22.))))
+            .child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).child(Textarea::new(&open.title).appearance(false).text_size(px(22.)).context_menu(crate::fields::menu(&open.title))))
             .child(place)
             .child(pin)
             .child(key("delete", "Delete").on_click(cx.listener(|notes, _, window, cx| notes.delete(None, window, cx))))
@@ -1499,7 +1499,7 @@ impl Notes {
                 .on_drop(cx.listener(move |notes, carried: &Carried, _, cx| notes.carry(carried.0, at, cx)))
                 .child(badge)
                 .child(div().flex_1().min_w_0().flex().flex_col().gap(px(8.))
-                    .child(div().w_full().when(done, |words| words.text_color(rgb(INK3))).child(Textarea::new(&line.field).appearance(false).text_size(px(14.))))
+                    .child(div().w_full().when(done, |words| words.text_color(rgb(INK3))).child(Textarea::new(&line.field).appearance(false).text_size(px(14.)).context_menu(crate::fields::menu(&line.field))))
                     .children((!item.pictures.is_empty()).then_some(pictures))));
         }
         let lines = div().w_full()

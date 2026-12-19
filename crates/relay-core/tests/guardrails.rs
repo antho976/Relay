@@ -96,6 +96,8 @@ fn effective_config_merges_without_erasing_project_overrides() {
 fn refusals_holds_confirmation_replay_and_expiry_are_durable() {
     let fixture = Fixture::new();
     let engine = &fixture.engine;
+    // A project that asks before most commands: the rules this test is about.
+    ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
     ok(
         engine,
         Actor::User,

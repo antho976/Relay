@@ -162,7 +162,7 @@ fn the_job_is_drawn_as_stretches_of_work_between_what_was_said() {
         "ask: Write a file note.txt None",
         "text",
     ], "{drawn:#?}");
-    assert!(relay_chat::status(&shown, "/work").is_none(), "the turn is over");
+    assert!(relay_chat::status(&shown).is_none(), "the turn is over");
 }
 
 /// Follows `events` in a window's screen, told in runs of `step(n)` events, and says whenever the
@@ -188,7 +188,7 @@ fn followed(events: &[(i64, String, Event)], mut step: impl FnMut() -> usize) {
         if let Some(at) = (0..made.len().max(rows.len())).find(|at| made.get(*at) != rows.get(*at)) {
             panic!("after {last:?}, row {at}:\n{:#?}\nis not\n{:#?}", rows.get(at), made.get(at));
         }
-        assert_eq!(relay_chat::status(&whole, "/work"), relay_chat::status(&lean, "/work"), "after {last:?}");
+        assert_eq!(relay_chat::status(&whole), relay_chat::status(&lean), "after {last:?}");
         assert!(rows.follow(&mut lean, "/work").is_none(), "nothing moved since");
     }
 }

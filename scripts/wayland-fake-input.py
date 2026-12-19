@@ -6,6 +6,7 @@ client, so it needs nothing installed.
 
     wayland-fake-input.py drag X Y DX DY [STEPS]   press at X,Y, move by DX,DY in STEPS, release
     wayland-fake-input.py click X Y
+    wayland-fake-input.py rclick X Y               the right button, pressed and released there
     wayland-fake-input.py move X Y
     wayland-fake-input.py scroll X Y DY [STEPS]    the wheel at X,Y by DY in all, in STEPS
     wayland-fake-input.py keys CTRL KEY...         evdev key codes, Ctrl held when CTRL is 1"""
@@ -46,7 +47,7 @@ send(2, 0, u(name) + s("org_kde_kwin_fake_input") + u(min(version, 5)) + u(FI))
 send(FI, 0, s("relay smoke") + s("drives a private test compositor"))
 sync()
 def at(x, y): send(FI, 9, fx(x) + fx(y)); sync()
-def button(down): send(FI, 2, u(0x110) + u(1 if down else 0)); sync()
+def button(down, code=0x110): send(FI, 2, u(code) + u(1 if down else 0)); sync()
 def key(code, down): send(FI, 10, u(code) + u(1 if down else 0)); sync()
 cmd = sys.argv[1]
 a = [float(v) for v in sys.argv[2:(3 if cmd == "keys" else None)]]
@@ -60,6 +61,8 @@ elif cmd == "move":
     at(a[0], a[1])
 elif cmd == "click":
     at(a[0], a[1]); time.sleep(0.1); button(True); button(False)
+elif cmd == "rclick":
+    at(a[0], a[1]); time.sleep(0.1); button(True, 0x111); button(False, 0x111)
 elif cmd == "scroll":
     # X Y DY [STEPS]: the wheel at X,Y, DY in all (positive is down), a step a frame.
     steps = int(a[3]) if len(a) > 3 else 12

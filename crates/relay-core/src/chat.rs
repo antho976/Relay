@@ -835,6 +835,14 @@ fn record(engine: &Engine, session_id: Id, name: &str, event: &Event) -> Option<
     record_all(engine, session_id, name, std::slice::from_ref(event), None).pop()
 }
 
+/// What a turn on the machine waits for, as the chat's status line reads it
+/// (`relay_chat::status`); empty once it starts. Only a chat whose agent runs has one.
+pub(crate) fn hold_note(engine: &Engine, session_id: Id, text: &str) {
+    let Some(agent) = agent(engine, session_id) else { return };
+    record(engine, session_id, &agent.name, &Event::Note { kind: relay_chat::HOLD.into(), text: text.to_string() });
+    emit_changed(engine, session_id);
+}
+
 /// [`record`] for events that came together, in one write: their numbers, none when they could
 /// not be stored. `prune` as in [`Store::append_all`].
 fn record_all(engine: &Engine, session_id: Id, name: &str, events: &[Event], prune: Option<i64>) -> Vec<i64> {
@@ -1678,6 +1686,10 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
     if ours {
         emit_changed(engine, agent.session_id);
     }
+    // Its chat closed, parked or lost its agent: a model of this PC nothing else uses is stopped.
+    if agent.local.is_some() {
+        crate::local_models::released(engine);
+    }
 }
 
 /// Signal the agent's whole group: it leads its own (`process_group(0)`), so its tools and its
@@ -1756,6 +1768,12 @@ pub(crate) fn stop(engine: &Arc<Engine>, session_id: Id) {
     // The turn's end then reads as the person's own act, not as something that went wrong.
     if first {
         record(engine, session_id, &agent.name, &Event::Note { kind: "stopped".into(), text: "You stopped it.".into() });
+        // What it set going in the background is not stopped with it: the chat says so.
+        let going: Vec<String> = crate::runs::going(engine, session_id).into_iter().map(|(id, what)| format!("{what} (run {id})")).collect();
+        if !going.is_empty() {
+            let text = format!("Still running in the background: {}. It goes on by itself; ask for it to be stopped if it should not.", going.join(", "));
+            record(engine, session_id, &agent.name, &Event::Note { kind: "runs".into(), text });
+        }
     }
     let interrupt = json!({"type": "control_request", "request_id": format!("relay-stop-{number}-{}", Uuid::new_v4().simple()), "request": {"subtype": "interrupt"}});
     // Queued behind what was written before it: an agent that does not read it is killed all the same.

@@ -265,6 +265,31 @@ pub struct GuardrailConfig {
     /// not execute what that branch's code does.
     #[serde(default = "default_true")]
     pub check_on_push: bool,
+    /// When an agent's work is put to the person (`Asks`). A project's own choice
+    /// (`Project::asks`) overrides this one.
+    #[serde(default)]
+    pub asks: Asks,
+    /// The project's own folders its agents may write (`Project::sandbox_dirs`), filled in by the
+    /// engine when it reads a project's config; never stored or sent.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub project_dirs: Vec<String>,
+}
+
+/// When an agent's tool calls are put to the person before they run. Either way the guardrail
+/// still refuses what it refuses (denied commands, protected paths, the person's own rules).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Asks {
+    /// "Ask only before risky changes": nothing is asked about but what could harm the PC or
+    /// files the agent did not make (`relay_core::risky`): root and the system, the person's
+    /// files outside the checkout, secrets, git that rewrites what others share, other
+    /// processes. Its own checkout, temporary folders and build caches are its to change.
+    #[default]
+    Risky,
+    /// "Ask before most commands": only plain work in the checkout runs unasked
+    /// (`relay_core::plain_work`); Claude Code asks about the rest.
+    Most,
 }
 
 impl GuardrailConfig {
@@ -400,6 +425,10 @@ pub struct Project {
     /// under `~/`): what a build of the project writes elsewhere.
     #[serde(default)]
     pub sandbox_dirs: Vec<String>,
+    /// When its agents' work is put to the person; none follows the setting for every project
+    /// (`GuardrailConfig::asks`). From the next call.
+    #[serde(default)]
+    pub asks: Option<Asks>,
     pub created_at: Ts,
     pub updated_at: Ts,
 }

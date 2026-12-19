@@ -1156,6 +1156,14 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   undoes the rebase and names the files: solving it is work, not queueing. To the guardrails it is the
   `git push origin <branch>` it makes. Afterwards every session hears what landed, and those whose files
   moved hear it with priority. An Unreal project's check is its own `Tools/build.sh` and `Tools/check.sh`.
+  Over a line that drops, what talks to origin (the fetch, the upload of large files, the push, the look
+  afterwards) has a time limit and is tried again after 1, 2, 4 and 8 seconds when git's own words say the
+  network stopped it; a refusal
+  (the branch moved, a hook, a protected branch, who you are) is said once, in words, and a check that
+  failed in the pre-push hook is never run again for it. In a repository with Git LFS the large files go
+  up first (`git lfs push`): Relay's hooks folder replaces Git's, so git-lfs's own pre-push hook may never
+  run, and GitHub refuses commits whose large files it lacks (GH008); without git-lfs it refuses before
+  pushing. It says pushed only once `git ls-remote` shows origin's branch holding the commit.
 - **D173 What a session made is its own to replace and remove.** `destructive_write` stopped an agent
   replacing a video it had rendered a minute before, and the recursive removal was refused for a folder
   it had just made, so each asked the person for something nobody needed to judge. A file or folder is

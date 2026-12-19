@@ -902,7 +902,7 @@ fn glob(here: &Path, pattern: &str, place: &Place<'_>) -> Option<Vec<PathBuf>> {
 }
 
 /// Whether `name` matches the glob `pattern` (`*`, `?`, `[…]`), in time linear in both.
-fn fits(pattern: &str, name: &str) -> bool {
+pub(crate) fn fits(pattern: &str, name: &str) -> bool {
     let (pattern, name): (Vec<char>, Vec<char>) = (pattern.chars().collect(), name.chars().collect());
     let (mut p, mut n, mut star, mut mark) = (0, 0, None, 0);
     while n < name.len() {

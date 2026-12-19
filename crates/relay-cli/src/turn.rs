@@ -4,6 +4,11 @@
 //!
 //! Says why it waits on stderr, once per reason, so an agent that started it in the background
 //! reads what it is waiting for and not a line every few seconds.
+//!
+//! `--background` answers at once and leaves the command to a process of its own
+//! (`relay turn --run <id>`, in a session of its own), which Claude Code's limit on a background
+//! command does not reach: Relay keeps the run's record (`relay_core::runs`), its output goes to
+//! a file, and the session is told when it ends.
 
 use super::*;
 
@@ -27,23 +32,185 @@ pub struct TurnArgs {
     /// Run beside nothing else that takes turns, for measuring speed
     #[arg(long)]
     alone: bool,
+    /// Answer at once and keep the command running outside this shell, its output in a file;
+    /// Relay tells this session when it ends
+    #[arg(long)]
+    background: bool,
+    /// With --background: how long it is expected to take, such as 30m, 2h or 1h30m
+    #[arg(long, requires = "background")]
+    expect: Option<String>,
+    /// The background run this process carries out (--background sets it)
+    #[arg(long, hide = true, conflicts_with = "background")]
+    run: Option<i64>,
     /// The command to run
     #[arg(last = true, required = true)]
     command: Vec<String>,
 }
 
 pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArgs) -> Result<u8> {
-    let turn = wait(instance, actor_override, &payload(&args), "relay turn").await?;
+    if args.background {
+        return background(instance, actor_override, &args).await;
+    }
+    let mut asked = payload(&args);
+    if let Some(run) = args.run {
+        asked["run_id"] = json!(run);
+    }
+    let turn = wait(instance, actor_override, &asked, "relay turn").await?;
     eprintln!("relay turn: go");
     let (program, rest) = args.command.split_first().expect("clap requires a command");
-    let mut child = match tokio::process::Command::new(program).args(rest).spawn() {
-        Ok(child) => child,
-        Err(error) => return Err(anyhow::Error::new(Exit(127, format!("running {program}: {error}")))),
-    };
-    let status = forward_signals(&mut child).await?;
+    let spawned = tokio::process::Command::new(program).args(rest).spawn();
     use std::os::unix::process::ExitStatusExt;
-    ended(instance, actor_override, turn, status.code(), status.signal()).await;
-    Ok(exit_code(status))
+    let (status, code, signal) = match spawned {
+        Ok(mut child) => {
+            let status = forward_signals(&mut child).await?;
+            (Some(status), status.code(), status.signal())
+        }
+        Err(error) if args.run.is_none() => return Err(anyhow::Error::new(Exit(127, format!("running {program}: {error}")))),
+        Err(error) => {
+            eprintln!("relay turn: running {program}: {error}");
+            (None, Some(127), None)
+        }
+    };
+    match args.run {
+        Some(run) => run_ended(instance, actor_override, turn, run, code, signal).await,
+        None => ended(instance, actor_override, turn, code, signal).await,
+    }
+    Ok(status.map_or(127, exit_code))
+}
+
+/// How long `--expect` says, in whole minutes: `30m`, `2h`, `1h30m`, `90s`, or a bare number of
+/// minutes.
+fn minutes(text: &str) -> Result<u32> {
+    let text = text.trim().to_ascii_lowercase();
+    let bad = || anyhow::Error::new(Exit(2, format!("--expect {text:?}: say how long, such as 30m, 2h or 1h30m")));
+    if let Ok(minutes) = text.parse::<u32>() {
+        return Ok(minutes.max(1));
+    }
+    let (mut seconds, mut number) = (0u64, String::new());
+    for c in text.chars() {
+        match c {
+            '0'..='9' => number.push(c),
+            'h' | 'm' | 's' if !number.is_empty() => {
+                let n: u64 = number.parse().map_err(|_| bad())?;
+                seconds += n * match c { 'h' => 3600, 'm' => 60, _ => 1 };
+                number.clear();
+            }
+            _ => return Err(bad()),
+        }
+    }
+    if !number.is_empty() || seconds == 0 {
+        return Err(bad());
+    }
+    u32::try_from(seconds.div_ceil(60)).map_err(|_| bad())
+}
+
+/// `--background`: open the run, start the process that carries it out in a session of its own,
+/// and say where it stands once that process has asked for its turn.
+async fn background(instance: Instance, actor_override: Option<&str>, args: &TurnArgs) -> Result<u8> {
+    let expect = args.expect.as_deref().map(minutes).transpose()?;
+    let asked = payload(args);
+    let (actor, token) = actor_from_env(actor_override)?;
+    let mut client = Client::connect(&instance.socket_path()).await.context("no engine is answering").map_err(walled_in)?;
+    let mut ask = async |op: &str, payload: Value| -> Result<Value> {
+        let mut request = Request::new(actor.clone(), op, payload);
+        if let Some(token) = &token {
+            request = request.with_token(token.clone());
+        }
+        client.call(&request, |_| {}).await?.into_result().map_err(|error| {
+            let hint = error.hint.as_deref().map(|hint| format!(" ({hint})")).unwrap_or_default();
+            anyhow::Error::new(Exit(2, format!("{}: {}{hint}", error.code, error.message)))
+        })
+    };
+    let run = ask("machine.run.open", json!({"what": asked["what"], "command": asked["command"], "cwd": asked["cwd"], "expect_minutes": expect})).await?;
+    let id = run["run_id"].as_i64().context("machine.run.open answered no run_id")?;
+    let output = PathBuf::from(run["output"].as_str().unwrap_or_default());
+    if let Some(dir) = output.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
+    }
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(&output).with_context(|| format!("opening {}", output.display()))?;
+    let mut carrier = std::process::Command::new(std::env::current_exe().context("finding relay itself")?);
+    carrier.args(["--instance", instance.as_str()]);
+    if let Some(actor) = actor_override {
+        carrier.args(["--actor", actor]);
+    }
+    carrier.args(["turn", "--run", &id.to_string(), "--memory", &args.memory.to_string(), "--gpu", &args.gpu.to_string()]);
+    carrier.args(["--for", asked["what"].as_str().unwrap_or_default()]);
+    if let Some(kind) = &args.kind {
+        carrier.args(["--kind", kind]);
+    }
+    if let Some(at_once) = args.at_once {
+        carrier.args(["--at-once", &at_once.to_string()]);
+    }
+    if args.alone {
+        carrier.arg("--alone");
+    }
+    carrier.arg("--").args(&args.command).stdin(std::process::Stdio::null()).stdout(log.try_clone()?).stderr(log);
+    relay_core::proc::own_session(&mut carrier);
+    // Not waited for: from here it is nobody's child but the system's.
+    let carried = carrier.spawn().context("starting the process that carries out the run")?;
+    drop(carried);
+    // Where it stands, once its process has asked for its turn: a moment, unless Relay is slow.
+    let asked_at = Instant::now();
+    let mut now = run;
+    while asked_at.elapsed() < Duration::from_secs(3) {
+        now = ask("machine.run.get", json!({"run_id": id})).await?;
+        if now["state"] != "starting" && (now["state"] != "waiting" || now["why"].is_string()) {
+            break;
+        }
+        ask("bus.wait", json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": 1000})).await?;
+    }
+    println!("{}", started(&now, expect));
+    Ok(0)
+}
+
+/// What `--background` answers: where the run stands, where its output goes, and how to look at
+/// it, wait for it and stop it.
+fn started(run: &Value, expect: Option<u32>) -> String {
+    let id = &run["run_id"];
+    let expected = expect.map(|minutes| format!(" (expected to take about {})", relay_core::time::span(u64::from(minutes) * 60, relay_core::time::Unit::Minute))).unwrap_or_default();
+    let stands = match (run["state"].as_str(), run["why"].as_str()) {
+        (Some("waiting"), Some(why)) => format!("is on hold: {why}. It starts by itself when there is room"),
+        (Some("ended"), _) => format!("has already ended: it {}", run["outcome"].as_str().unwrap_or("ended")),
+        (Some("running"), _) => "is running".to_string(),
+        _ => "is starting".to_string(),
+    };
+    format!(
+        "relay turn: background run {id}, {}{expected}, {stands}.\n\
+         Its output goes to {}.\n\
+         Relay tells this session when it ends, with its exit code and its last lines: carry on, or end your turn.\n\
+         Look at it: relay q machine.run.get '{{\"run_id\":{id},\"lines\":20}}'\n\
+         Wait for it, up to 9 minutes a call: relay q machine.run.get '{{\"run_id\":{id},\"wait_s\":540,\"lines\":20}}'\n\
+         Stop it: relay q machine.run.stop '{{\"run_id\":{id}}}'",
+        run["what"].as_str().unwrap_or_default(), run["output"].as_str().unwrap_or_default(),
+    )
+}
+
+/// [`ended`] for a background run, which nobody else would say: tried again while Relay cannot be
+/// reached (restarting), for an hour.
+async fn run_ended(instance: Instance, actor_override: Option<&str>, turn: Value, run: i64, code: Option<i32>, signal: Option<i32>) {
+    let Ok((actor, token)) = actor_from_env(actor_override) else { return };
+    let mut request = Request::new(actor, "machine.ended", json!({"turn_id": turn, "run_id": run, "code": code, "signal": signal}));
+    if let Some(token) = token {
+        request = request.with_token(token);
+    }
+    let until = Instant::now() + Duration::from_secs(3600);
+    // Told to end meanwhile, it ends: what it would have said is lost, and said so by Relay.
+    let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) else { return };
+    while Instant::now() < until {
+        let told = async { connect(instance).await?.call(&request, |_| {}).await };
+        match tokio::time::timeout(Duration::from_secs(20), told).await {
+            Ok(Ok(response)) => {
+                if let Some(why) = response.result.as_ref().and_then(|result| result["why"].as_str()) {
+                    eprintln!("relay turn: it was ended: {why}");
+                }
+                return;
+            }
+            _ => tokio::select! {
+                () = tokio::time::sleep(Duration::from_secs(5)) => {}
+                _ = term.recv() => return,
+            },
+        }
+    }
 }
 
 /// Say how the command ended, so Relay can say why when it was ended rather than finished, and
@@ -123,11 +290,15 @@ async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, pay
             return Ok(turn["turn_id"].clone());
         }
         let why = turn["why"].as_str().unwrap_or("");
-        // A turn that can start does so in the moment after it was asked for.
-        if asked.elapsed() > Duration::from_secs(2) {
-            say(name, said, &format!("waiting, number {} in line: {why}", turn["position"]));
+        // A turn that can start does so in the moment after it was asked for; one on hold is
+        // said at once, with why.
+        let held = !why.is_empty() && why != relay_core::turns::STARTING;
+        if held {
+            say(name, said, &format!("on hold, number {} in line: {why}. It starts by itself when there is room", turn["position"]));
+        } else if asked.elapsed() > Duration::from_secs(2) {
+            say(name, said, &format!("waiting, number {} in line", turn["position"]));
         }
-        let wait = json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": if asked.elapsed() > Duration::from_secs(2) { 30_000 } else { 1_000 }, "since": turn["asked_at"]});
+        let wait = json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": if held || asked.elapsed() > Duration::from_secs(2) { 30_000 } else { 1_000 }, "since": turn["asked_at"]});
         ask("bus.wait", wait).await?;
     }
 }
@@ -171,6 +342,23 @@ mod tests {
             (&json!("UnrealEditor"), &json!(11.0), &json!(5.2), &json!(2), &json!(false)));
         assert_eq!(asked["pid"], std::process::id());
         assert!(Cli::try_parse_from(["relay", "turn", "--memory", "11"]).is_err(), "a turn runs something");
+    }
+
+    /// `--background` says how long, and its answer says where the output goes and how to look,
+    /// wait and stop.
+    #[test]
+    fn a_background_run_says_how_long_and_where_it_stands() {
+        let cli = Cli::parse_from(["relay", "turn", "--background", "--expect", "1h30m", "--memory", "10", "--", "Tools/film.sh", "--long"]);
+        let Command::Turn(args) = cli.cmd else { panic!("not a turn") };
+        assert!(args.background && args.run.is_none());
+        assert_eq!(minutes(args.expect.as_deref().unwrap()).unwrap(), 90);
+        assert_eq!([minutes("30m").unwrap(), minutes("2h").unwrap(), minutes("45").unwrap(), minutes("90s").unwrap()], [30, 120, 45, 2]);
+        assert!(minutes("soon").is_err() && minutes("3x").is_err() && minutes("").is_err());
+        assert!(Cli::try_parse_from(["relay", "turn", "--expect", "30m", "--", "x"]).is_err(), "--expect is for --background");
+        let run = json!({"run_id": 7, "what": "the film", "state": "waiting", "why": "needs 10.0 GB of memory and 4.0 GB is to spare", "output": "/d/runs/7/output.log"});
+        let said = started(&run, Some(90));
+        assert!(said.starts_with("relay turn: background run 7, the film (expected to take about 1h 30m), is on hold: needs 10.0 GB"), "{said}");
+        assert!(said.contains("Its output goes to /d/runs/7/output.log.") && said.contains(r#"relay q machine.run.get '{"run_id":7,"wait_s":540,"lines":20}'"#), "{said}");
     }
 
     #[test]

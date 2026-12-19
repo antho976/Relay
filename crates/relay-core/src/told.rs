@@ -47,13 +47,14 @@ const ASKED: &str = "\
 - \"Design\", \"video\" and \"clip\" mean Relay's own tools.
 - Temporary files go in $TMPDIR; it is cleared when this chat closes. A big file other chats need goes in $RELAY_SHARED.
 - A program that takes several GB of memory or of the graphics card starts through `relay turn`.
+- Commands over a few minutes (films, long builds): `relay turn --background --expect <time>`, which outlives Claude Code's limit and says when it ends.
 - Finished work reaches a shared branch with `relay submit <branch>`, in the background, not `git push`.
 - `relay ops --mine` lists what else Relay can do.
 - Run `relay` as a command of its own, not after `cd` or in a pipe.";
 
 /// What a chat whose commands run in Claude Code's sandbox is told besides: only when its launch
 /// really has one (`hooks::claude_sandbox`), which is known after the text is made ([`sandboxed`]).
-pub const SANDBOX: &str = "Your commands run in a sandbox: they write there and in build caches, and reach the sites builds fetch from; `relay`, `git commit` and git's remote commands run outside it when each is a command of its own, not chained with others. One that needs more is asked about.";
+pub const SANDBOX: &str = "Your commands run in a sandbox: they write there and in build caches, and reach the sites builds fetch from; `relay`, `git commit`, git's remote commands, `ps` and `pgrep` run outside it when each is a command of its own (only then do `ps` and `pgrep` see the whole machine). One that needs more is asked about.";
 
 /// `text`, made by [`text`], with [`SANDBOX`] after the folders it may write in. A chat with no
 /// folder is told nothing of it, as it is told nothing of folders.

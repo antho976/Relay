@@ -22,7 +22,8 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
 - **One driver.** Tools that change the editor take a lock, `Saved/Relay/editor-lock.json`, in the agent's session name. It
   frees itself after 15 idle minutes, or at once when its owner is gone.
 - **A turn on the machine.** `ue_film`, `ue_editor launch` and a headless `ue_run_tests` wait until their memory and graphics
-  memory fit (`machine.turns` shows the line). An editor gives its turn back when it quits.
+  memory fit (`machine.turns` shows the line). An editor gives its turn back when it quits. A long run from a shell
+  goes through `relay turn --background --expect <time> -- <command>`, past Claude Code's limit on background commands.
 - **Guardrail.** `ue_python`, `ue_python console`, `ue_play`, `ue_profile`, `ue_film`, `ue_model` with `design` and the `calls` of `ue_toolset` pass Relay's
   guardrail first and are audited. The code itself is not sandboxed: it has all of the editor's access. Cancelling a call
   drops its answer, and the Python runs on.

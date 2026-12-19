@@ -825,9 +825,10 @@ struct LaunchPlan {
     initial_scrollback: Vec<u8>,
     /// For an agent started as a chat: what it is told in place of the role's text and the brief.
     told: Option<String>,
-    /// The folders the project lets its agents write in from Claude Code's sandbox, when it keeps
-    /// the sandbox on (`Project::sandbox`).
-    sandbox: Option<Vec<String>>,
+    /// Whether the project keeps Claude Code's sandbox on (`Project::sandbox`), and the folders it
+    /// lets its agents write in besides their own (`Project::sandbox_dirs`), in it or out of it.
+    sandbox: bool,
+    sandbox_dirs: Vec<String>,
 }
 
 /// A launch whose external work is done: only the PTY and the row update remain.
@@ -892,7 +893,7 @@ fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, 
     Ok(LaunchPlan {
         row, kind, cmd, project_path: PathBuf::from(&project.path), relay_bin, plugin_servers, skills,
         brief_compact: brief.compact, brief_skills: brief.parts.skills, write_roots, initial_scrollback, told,
-        sandbox: project.sandbox.then_some(project.sandbox_dirs),
+        sandbox: project.sandbox, sandbox_dirs: project.sandbox_dirs,
     })
 }
 
@@ -965,7 +966,7 @@ fn shell_launch(row: Row_, kind: LaunchKind, cmd: PathBuf, project_path: &str, i
 /// The external half of a launch: git hooks, provider adapters, skill folders, the brief and
 /// role files. All of it is idempotent, so a launch refused afterwards leaves nothing wrong.
 fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, BusError> {
-    let LaunchPlan { row, kind, cmd, project_path, relay_bin, plugin_servers, skills, brief_compact, brief_skills, write_roots, initial_scrollback, told, sandbox } = plan;
+    let LaunchPlan { row, kind, cmd, project_path, relay_bin, plugin_servers, skills, brief_compact, brief_skills, write_roots, initial_scrollback, told, sandbox, sandbox_dirs } = plan;
     let instance = engine.instance;
     let cwd = PathBuf::from(&row.session.worktree);
     if !cwd.is_dir() {
@@ -1055,8 +1056,8 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
     // about (`hooks::claude_sandbox`). A chat is told so only then.
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let keep: Vec<&Path> = std::iter::once(cwd.as_path()).chain(chat_tmp.as_deref()).chain(write_roots.iter().map(PathBuf::as_path)).collect();
-    let sandboxed = sandbox.filter(|_| row.session.provider == Provider::Claude)
-        .and_then(|dirs| crate::hooks::claude_sandbox(instance, home.as_deref(), engine.store.path().parent(), &keep, &relay_bin, &dirs));
+    let sandboxed = (sandbox && row.session.provider == Provider::Claude).then_some(&sandbox_dirs)
+        .and_then(|dirs| crate::hooks::claude_sandbox(instance, home.as_deref(), engine.store.path().parent(), &keep, &relay_bin, dirs));
     let told = told.map(|text| if sandboxed.is_some() { crate::told::sandboxed(&text) } else { text });
     let instructions = told.unwrap_or_else(|| format!(
         "{}\n\n{}",
@@ -1123,6 +1124,10 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
     // Relay's hook reads it to know the session is sandboxed (`relay hook claude-pre-tool`); the
     // agent cannot change the environment Claude Code runs it with.
     let sandboxed_env = sandboxed.is_some().then(|| ("RELAY_SANDBOXED".to_string(), "1".to_string()));
+    // Where its commands may write besides the checkout, in the sandbox or out of it: the hook
+    // lets a command that writes nowhere else run unasked (`risky`, `Asks::Risky`).
+    let writable = std::env::join_paths(write_roots.iter().cloned().chain(crate::hooks::agent_writes(home.as_deref(), Some(&cwd), &sandbox_dirs)))
+        .ok().and_then(|paths| paths.into_string().ok()).map(|paths| ("RELAY_WRITABLE".to_string(), paths));
     if let Some((sandbox, at)) = sandboxed.zip(args.iter().position(|arg| arg == "--settings")) {
         if let Some(settings) = args.get_mut(at + 1) {
             *settings = crate::hooks::with_sandbox(settings, sandbox);
@@ -1191,7 +1196,7 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
                 engine.store.path().display().to_string(),
             ),
             ("RELAY_SHARED".into(), shared.display().to_string()),
-        ]).chain(relay_path).chain(sandboxed_env).collect(),
+        ]).chain(relay_path).chain(sandboxed_env).chain(writable).collect(),
         // Claude takes a key from these before anything else, and its tools inherit them: one
         // exported where Relay started would reach every agent's shell and override the
         // session's own choice between the subscription and the key proxy.

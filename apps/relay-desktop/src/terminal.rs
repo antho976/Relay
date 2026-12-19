@@ -15,9 +15,11 @@ use crate::icons::icon;
 use crate::link::{Link, Refused};
 use crate::theme::*;
 use gpui::{
-    App, Bounds, Context, FocusHandle, Hsla, KeyBinding, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
-    ScrollEvent, ShapedLine, SharedString, Size, Task, TextRun, UnderlineStyle, Window, canvas, div, fill, outline, point, prelude::*, px, rgb, size,
+    App, Bounds, Context, DismissEvent, Entity, FocusHandle, Focusable, Hsla, KeyBinding, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Pixels, Point, ScrollEvent, ShapedLine, SharedString, Size, Subscription, Task, TextRun, UnderlineStyle, Window, anchored, canvas, deferred, div, fill, outline,
+    point, prelude::*, px, rgb, size,
 };
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use relay_bus::ops::chat::ChatView;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -89,6 +91,8 @@ pub struct Terminal {
     /// What the pointer selected, from where it went down to where it is.
     picked: Option<(Cell, Cell)>,
     picking: bool,
+    /// The Copy and Paste a right press offers, where it was pressed.
+    menu: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
     /// The part of a line the wheel has turned that is not scrolled yet.
     wheel: f32,
     /// What is sent to the engine, in order, off the window's thread.
@@ -301,7 +305,7 @@ impl Terminal {
         Terminal {
             link, chat: chat.session.clone(), project: chat.project_id, shell: None,
             screen: Arc::new(Mutex::new(Heard::new((24, 80), 0))), grid: (0, 0), told: (0, 0), settling: None, origin: Point::default(), cell: size(px(7.5), line_now()),
-            focus: cx.focus_handle(), state: State::Fresh, picked: None, picking: false, wheel: 0., out, feed: None,
+            focus: cx.focus_handle(), state: State::Fresh, picked: None, picking: false, menu: None, wheel: 0., out, feed: None,
         }
     }
 
@@ -520,6 +524,34 @@ impl Terminal {
             }
         }
         cx.stop_propagation();
+    }
+
+    /// A right press offers Copy (what is picked) and Paste (the clipboard's text), as Ctrl Shift C
+    /// and Ctrl Shift V do. Each is greyed when it cannot act; the menu is the kit's, in the
+    /// window's colours, and closes on a choice, a press outside it or Escape.
+    fn offer_menu(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = self.selected();
+        let pasteable = cx.read_from_clipboard().and_then(|item| item.text()).is_some_and(|text| !text.is_empty());
+        let open = matches!(self.state, State::Open);
+        let me = cx.entity().downgrade();
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            let copy = picked.clone();
+            menu.item(PopupMenuItem::new("Copy").disabled(picked.is_none()).on_click(move |_, _, cx| {
+                if let Some(text) = copy.clone() {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                }
+            }))
+            .item(PopupMenuItem::new("Paste").disabled(!(open && pasteable)).on_click(move |_, _, cx| {
+                let _ = me.update(cx, |terminal, cx| terminal.paste(cx));
+            }))
+        });
+        let dismissed = cx.subscribe(&menu, |terminal, _, _: &DismissEvent, cx| {
+            terminal.menu = None;
+            cx.notify();
+        });
+        menu.focus_handle(cx).focus(window, cx);
+        self.menu = Some((at, menu, dismissed));
+        cx.notify();
     }
 
     fn paste(&mut self, cx: &mut Context<Self>) {
@@ -883,8 +915,10 @@ impl Render for Terminal {
                 }
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|terminal, _, _, _| terminal.picking = false))
+            .on_mouse_down(MouseButton::Right, cx.listener(|terminal, event: &MouseDownEvent, window, cx| terminal.offer_menu(event.position, window, cx)))
             .child(grid)
             .children(says.map(|says| div().absolute().top(PAD).left(PAD).right(PAD).text_size(px(12.5)).text_color(rgb(INK3)).child(says)))
+            .children(self.menu.as_ref().map(|(at, menu, _)| deferred(anchored().position(*at).snap_to_window_with_margin(px(8.)).child(menu.clone())).with_priority(gpui_base::POPUP_PRIORITY)))
     }
 }
 

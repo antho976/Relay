@@ -95,6 +95,11 @@ pub(crate) fn pids(engine: &Engine) -> Vec<(u32, Id)> {
     lock(&engine.chats.live).values().filter_map(|agent| agent.local.as_ref().map(|local| (agent.pid, local.thread))).collect()
 }
 
+/// Whether a chat waits for the model or has an agent on it, writing or not: the server is wanted.
+pub(crate) fn uses(engine: &Engine) -> bool {
+    !lock(&engine.chats.loading).is_empty() || lock(&engine.chats.live).values().any(|agent| agent.local.is_some())
+}
+
 /// Whether a chat is loading the model or one of its agents writes a reply: the server is not idle.
 pub(crate) fn busy(engine: &Engine) -> bool {
     if !lock(&engine.chats.loading).is_empty() {
@@ -296,6 +301,8 @@ pub(super) fn stop_loading(engine: &Engine, session_id: Id) {
         record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
     }
     emit_changed(engine, session_id);
+    // The model loads on; unless another chat waits for it, it is stopped once it has.
+    local_models::released(engine);
 }
 
 /// The model's server stopped (idle, another model picked, or it died): the agents that talked

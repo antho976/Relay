@@ -3,9 +3,13 @@
 //! A thread may run on a model on this PC instead of one of Anthropic's. Its agent is still
 //! Claude Code, pointed at a llama.cpp server (`llama-server`) that answers Anthropic's Messages
 //! API. Relay starts the server when a local model is picked or a thread on one gets a message,
-//! and stops it when another model is picked or no thread has used it for
+//! and stops it when another model is picked, when the last agent on it leaves (its chat closed
+//! or parked, its thread closed for idling: [`released`]), or when nothing has used it for
 //! `threads.local.idle_minutes`, so the model holds the graphics card only while it is wanted.
 //! One runs at a time: starting another stops the first, and the agents talking to it.
+//!
+//! One thread watches it ([`start_watcher`]): it sleeps until the idle time is up or an agent
+//! left, and while no server runs it sleeps until one starts. Nothing looks at rest.
 //!
 //! Loading a model takes seconds, so nothing here runs inside a handler. The server is started
 //! from a thread of its own that waits on it, with the parent-death signal set, so it never
@@ -150,8 +154,18 @@ pub struct Local {
     /// Held while a server loads, so two starts cannot run two.
     starting: Mutex<()>,
     next_serial: AtomicU64,
-    watcher: OnceLock<()>,
+    /// The thread that stops the server when it is unused ([`start_watcher`]).
+    watcher: OnceLock<std::thread::Thread>,
+    /// When to see whether any agent still uses the server: one on it just left ([`released`]).
+    check: Mutex<Option<Instant>>,
 }
+
+/// How long after an agent on the server left that it is stopped when nothing else uses it: a
+/// thread whose model has just loaded starts its agent in this time.
+#[cfg(not(test))]
+const GRACE: Duration = Duration::from_secs(10);
+#[cfg(test)]
+const GRACE: Duration = Duration::from_millis(300);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -238,6 +252,39 @@ pub fn stop(engine: &Engine) {
     kill(server.pid, false);
     crate::threads::stop_local(engine);
     emit(engine, server.model, "stopped", None);
+}
+
+/// An agent that talked to the server left (its chat closed or parked, its thread closed, or it
+/// died): unless another uses it within [`GRACE`], the server stops.
+pub fn released(engine: &Engine) {
+    if lock(&engine.local.server).is_none() {
+        return;
+    }
+    *lock(&engine.local.check) = Some(Instant::now() + GRACE);
+    wake_watcher(engine);
+}
+
+/// The idle time may have changed (`threads.local.*` was set): the watcher reads it again.
+pub fn settings_changed(engine: &Engine) {
+    wake_watcher(engine);
+}
+
+fn wake_watcher(engine: &Engine) {
+    if let Some(watcher) = engine.local.watcher.get() {
+        watcher.unpark();
+    }
+}
+
+/// The model the server runs, its process, and the minutes it is kept unused: what holds that
+/// part of the machine, for a turn that waits for room (`turns`).
+pub fn held(engine: &Engine) -> Option<(&'static str, u32, u64)> {
+    let (name, pid) = lock(&engine.local.server).as_ref().map(|s| (s.model.name, s.pid))?;
+    Some((name, pid, idle_minutes(engine)))
+}
+
+/// Whether an agent talks to the server or waits for it to load.
+fn in_use(engine: &Engine) -> bool {
+    crate::chat::local::uses(engine) || crate::threads::local_agents(engine)
 }
 
 /// The port of a server running `model`, started and loaded first when it is not. Blocks while
@@ -382,6 +429,7 @@ pub fn ensure(engine: &Arc<Engine>, model: &'static Model) -> Result<u16, String
         None => return Err(format!("{} stopped before it loaded", model.name)),
     }
     emit(engine, model, "ready", None);
+    wake_watcher(engine);
     Ok(port)
 }
 
@@ -501,29 +549,70 @@ fn kill(pid: u32, hard: bool) {
 #[cfg(not(unix))]
 fn kill(_pid: u32, _hard: bool) {}
 
-/// Stop a server unused for `threads.local.idle_minutes`; one watcher per engine, gone with it.
-/// A reply in progress counts as use.
+/// Stop a server unused for `threads.local.idle_minutes`, or that no agent uses since one left
+/// ([`released`]); one watcher per engine, gone with it. It sleeps until the next of the two is
+/// due, and without a server until one is ready.
 fn start_watcher(engine: &Arc<Engine>) {
-    if engine.local.watcher.set(()).is_err() {
+    if engine.local.watcher.get().is_some() {
         return;
     }
     let weak: Weak<Engine> = Arc::downgrade(engine);
-    let _ = std::thread::Builder::new().name("local-model-idle".into()).spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(15));
+    let spawned = std::thread::Builder::new().name("local-model-idle".into()).spawn(move || loop {
         let Some(engine) = weak.upgrade() else { return };
-        let minutes = idle_minutes(&engine);
-        if minutes == 0 || lock(&engine.local.server).as_ref().is_none_or(|s| !s.ready) {
-            continue;
-        }
-        if crate::threads::local_busy(&engine) {
-            touch(&engine);
-            continue;
-        }
-        let idle = lock(&engine.local.server).as_ref().is_some_and(|s| s.last_used.elapsed() >= Duration::from_secs(minutes * 60));
-        if idle {
-            stop(&engine);
+        let rest = look(&engine);
+        drop(engine);
+        match rest {
+            Some(rest) => std::thread::park_timeout(rest),
+            None => std::thread::park(),
         }
     });
+    if let Ok(handle) = spawned {
+        let _ = engine.local.watcher.set(handle.thread().clone());
+    }
+}
+
+/// Stop the server when it is unused, and say how long until the next look: `None` while no
+/// server is ready (its start wakes the watcher). A reply in progress counts as use.
+fn look(engine: &Engine) -> Option<Duration> {
+    let last_used = match lock(&engine.local.server).as_ref() {
+        Some(server) if server.ready => server.last_used,
+        Some(_) => return None,
+        None => {
+            *lock(&engine.local.check) = None;
+            return None;
+        }
+    };
+    let now = Instant::now();
+    let check = lock(&engine.local.check).filter(|at| *at <= now);
+    if check.is_some() {
+        *lock(&engine.local.check) = None;
+        if !in_use(engine) {
+            // Used a moment ago (a thread's agent about to start on it): look again then.
+            if now.saturating_duration_since(last_used) < GRACE {
+                *lock(&engine.local.check) = Some(last_used + GRACE);
+            } else {
+                stop(engine);
+                return None;
+            }
+        }
+    }
+    let mut next = *lock(&engine.local.check);
+    let minutes = idle_minutes(engine);
+    if minutes > 0 {
+        let idle = Duration::from_secs(minutes * 60);
+        let due = if now.saturating_duration_since(last_used) < idle {
+            last_used + idle
+        } else if crate::threads::local_busy(engine) {
+            // A reply still being written: unused, at the earliest, from now.
+            touch(engine);
+            now + idle
+        } else {
+            stop(engine);
+            return None;
+        };
+        next = Some(next.map_or(due, |at| at.min(due)));
+    }
+    next.map(|at| at.saturating_duration_since(now))
 }
 
 #[cfg(test)]
@@ -599,6 +688,57 @@ mod tests {
         for model in MODELS {
             assert_eq!(model.runtime == Runtime::Prism, model.file.contains("PTQ1_0"), "{}", model.id);
         }
+    }
+
+    /// With a stand-in for llama-server that answers anything: a model no agent uses is stopped
+    /// moments after the last one left, and one left unused for the idle time is stopped by the
+    /// watcher, which wakes for it and not before.
+    #[test]
+    fn a_model_nothing_uses_is_stopped() {
+        use std::os::unix::fs::PermissionsExt;
+        let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path().join("llama-server");
+        std::fs::write(&server, r#"#!/usr/bin/env python3
+import sys, http.server
+port = int(sys.argv[sys.argv.index('--port') + 1])
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Length', '2')
+        self.end_headers()
+        self.wfile.write(b'{}')
+    def log_message(self, *a):
+        pass
+http.server.HTTPServer(('127.0.0.1', port), H).serve_forever()
+"#).unwrap();
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let model = find("qwen35-4b").unwrap();
+        std::fs::write(dir.path().join(model.file), b"").unwrap();
+        for (path, value) in [("threads.local.dir", json!(dir.path())), ("threads.local.server", json!(server))] {
+            engine.store.lock().execute("INSERT INTO settings(path,value,updated_at) VALUES (?1,?2,'')", rusqlite::params![path, value.to_string()]).unwrap();
+        }
+        let gone_within = |within: Duration| {
+            let until = Instant::now() + within;
+            while status(&engine).is_some() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            status(&engine).is_none()
+        };
+        ensure(&engine, model).unwrap();
+        assert_eq!(look(&engine).map(|rest| rest > Duration::from_secs(14 * 60)), Some(true), "nothing to look at before the idle time is up");
+        released(&engine);
+        assert!(!gone_within(GRACE / 2), "another agent may still start on it");
+        assert!(gone_within(Duration::from_secs(5)), "no agent uses it");
+
+        ensure(&engine, model).unwrap();
+        if let Some(server) = lock(&engine.local.server).as_mut() {
+            server.last_used = Instant::now() - Duration::from_secs(16 * 60);
+        }
+        wake_watcher(&engine);
+        assert!(gone_within(Duration::from_secs(5)), "unused for longer than the idle time");
+        assert_eq!(look(&engine), None, "no server: the watcher sleeps until one starts");
     }
 
     #[test]

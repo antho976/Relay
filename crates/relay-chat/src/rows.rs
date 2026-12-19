@@ -156,7 +156,8 @@ impl Work {
 /// The line above the composer while a turn runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
-    /// "Running cargo test -p relay-core", "Thinking", "Waiting for you".
+    /// "Working", "Working · 1 command", "Working · 3 commands", "Waiting for you", or a model on
+    /// this PC being loaded ("Loading Qwen3.5 4B on this PC").
     pub text: String,
     pub asking: bool,
     /// When the turn began.
@@ -223,6 +224,39 @@ fn tool_name(name: &str) -> String {
             format!("{server} {}", tool.replacen('_', ".", 1))
         }
         None => name.to_string(),
+    }
+}
+
+/// A tool's name in plain words for a card's title: `SandboxNetworkAccess` is "sandbox network
+/// access", `mcp__relay__design_apply` is "Relay design apply". No separator of a name is left.
+fn tool_words(name: &str) -> String {
+    let (server, tool) = match name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
+        Some((server, tool)) => (Some(server), tool),
+        None => (None, name),
+    };
+    let mut spoken = String::new();
+    let mut after_lower = false;
+    for c in tool.chars() {
+        if matches!(c, '_' | '.' | '-') {
+            spoken.push(' ');
+            after_lower = false;
+            continue;
+        }
+        if c.is_uppercase() && after_lower {
+            spoken.push(' ');
+        }
+        after_lower = c.is_lowercase();
+        spoken.push(c.to_ascii_lowercase());
+    }
+    match server {
+        Some(server) => {
+            let mut server = server.to_string();
+            if let Some(first) = server.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            format!("{server} {}", spoken.trim())
+        }
+        None => spoken.trim().to_string(),
     }
 }
 
@@ -673,6 +707,23 @@ impl Rows {
     }
 }
 
+/// Claude Code's reason for asking, as a card says it. Its own names for what it asks about are
+/// never shown: a command that runs outside the sandbox says so in words, and an identifier
+/// (`dangerouslyDisableSandbox`, `run_in_background`) that has no words of its own says nothing.
+fn said_reason(reason: &str) -> Option<String> {
+    let reason = reason.trim();
+    if reason.contains("dangerouslyDisableSandbox") {
+        return Some("Runs outside the sandbox".to_string());
+    }
+    let one_word = !reason.contains(char::is_whitespace);
+    let identifier = reason.contains('_') || reason.chars().zip(reason.chars().skip(1)).any(|(a, b)| a.is_lowercase() && b.is_uppercase());
+    match reason {
+        "" => None,
+        _ if one_word && identifier => None,
+        _ => Some(reason.to_string()),
+    }
+}
+
 /// The row of an item that is no step; `None` for one that says nothing.
 fn said(item: &Item, root: &str, stopped: &mut Stop) -> Option<Row> {
     let seq = item.seq;
@@ -697,24 +748,26 @@ fn said(item: &Item, root: &str, stopped: &mut Stop) -> Option<Row> {
                         What::Run => "Run a command".to_string(),
                         What::Web => "Open a page".to_string(),
                         What::Helper => "Start a helper".to_string(),
-                        _ => format!("Use {}", tool_name(tool)),
+                        _ => format!("Use {}", tool_words(tool)),
                     };
+                    // Claude's own description of a write is the file's name: nothing more than `on`,
+                    // so the act names it instead, and the detail says what it is.
+                    let own_words = !(title.is_empty() || on.ends_with(title.as_str()));
                     let detail = match command {
                         Some(command) => command.to_string(),
                         None if matches!(what, What::Read | What::Edit | What::Write) => short(&on, root),
                         // A title that names it already ("Allow network connection to x?").
-                        None if title.contains(on.as_str()) => String::new(),
+                        None if own_words && title.contains(on.as_str()) => String::new(),
                         None => on.clone(),
                     };
-                    // Claude's own description of a write is the file's name: nothing more than `on`.
-                    (if title.is_empty() || on.ends_with(title.as_str()) { act } else { title.clone() }, detail)
+                    (if own_words { title.clone() } else { act }, detail)
                 }
                 None => (title.clone(), String::new()),
             };
             // Cut is what the card shows cut: the command. A file's path is shown whole however
             // much of what is written to it was cut.
             let cut = command.is_some() && crate::cut_off(&input["command"]);
-            Row::Ask { seq, id: id.clone(), source: source.clone(), title, detail, cut, reason: reason.clone(), answer: answer.clone() }
+            Row::Ask { seq, id: id.clone(), source: source.clone(), title, detail, cut, reason: reason.as_deref().and_then(said_reason), answer: answer.clone() }
         }
         ItemKind::Limit { status, kind, .. } => {
             let which = match kind.as_str() {
@@ -729,6 +782,8 @@ fn said(item: &Item, root: &str, stopped: &mut Stop) -> Option<Row> {
             Row::Notice { seq, text, failed: status == "rejected" }
         }
         ItemKind::Note { text, kind } if kind == "local" => Row::Took { seq, text: text.clone() },
+        // Relay's mail said it in the chat; the status line reads it.
+        ItemKind::Note { kind, .. } if kind == crate::HOLD => return None,
         ItemKind::Note { text, kind } => {
             if kind == "stopped" {
                 *stopped = Stop { ending: true, turn: true };
@@ -793,18 +848,32 @@ pub fn folded(text: &str) -> Option<&str> {
 }
 
 /// What is happening now, for the line above the composer; `None` when no turn is under way.
-pub fn status(screen: &Screen, root: &str) -> Option<Status> {
+/// The line names no command: what runs is in the stretch of work above, where it can be opened.
+pub fn status(screen: &Screen) -> Option<Status> {
     let doing = screen.doing()?;
     // The turn began with the last thing said to the agent, or after the last turn's end. Walked
     // from the end: this is asked at every frame a turn draws.
-    let (mut since, mut live, mut calls) = (None, None, 0);
+    let (mut since, mut loading, mut commands, mut calls, mut running_now) = (None, None, 0, 0, false);
+    // What the command running waits for on the machine: a hold said after it started.
+    let (mut hold, mut held) = (None, true);
     for item in screen.items.iter().rev().filter(|item| item.parent.is_none()) {
         match &item.kind {
             ItemKind::Done { .. } | ItemKind::Ended { .. } => break,
+            ItemKind::Note { kind, text } if kind == crate::HOLD && held && hold.is_none() => hold = Some(text.trim()),
             ItemKind::Call { name, summary, state, helper, .. } => {
-                if live.is_none() && matches!(state, CallState::Writing | CallState::Running | CallState::Asking) {
-                    live = Some(call_label(name, summary, *state, helper.as_ref(), root));
+                let running = matches!(state, CallState::Writing | CallState::Running);
+                if held && !(running || *state == CallState::Asking) {
+                    hold = None;
                 }
+                held = false;
+                running_now |= running || *state == CallState::Asking;
+                // A model on this PC being loaded is named, as the stretch names it: a wait the
+                // person needs to see. It names no path, so the checkout is not needed for it.
+                if loading.is_none() && running && kind(name) == What::Load {
+                    loading = Some(call_label(name, summary, *state, helper.as_ref(), ""));
+                }
+                // A command written or running now: what the line counts.
+                commands += usize::from(running && kind(name) == What::Run);
                 // A model loading, or its checkout being made, is no call of the agent's.
                 calls += usize::from(name != "relay.load" && name != "relay.checkout");
             }
@@ -815,12 +884,14 @@ pub fn status(screen: &Screen, root: &str) -> Option<Status> {
             break;
         }
     }
-    let text = match (doing.asking, live, doing.what.as_str()) {
+    let hold = hold.filter(|hold| !hold.is_empty() && running_now);
+    let text = match (doing.asking, loading, commands) {
         (true, _, _) => "Waiting for you".to_string(),
+        _ if hold.is_some() => format!("On hold: {}", hold.unwrap_or_default()),
         (_, Some(label), _) => label,
-        (_, None, "thinking") => "Thinking".to_string(),
-        (_, None, "writing") => "Writing".to_string(),
-        _ => "Working".to_string(),
+        (_, None, 0) => "Working".to_string(),
+        (_, None, 1) => "Working \u{b7} 1 command".to_string(),
+        (_, None, n) => format!("Working \u{b7} {n} commands"),
     };
     Some(Status {
         text, asking: doing.asking,
@@ -892,7 +963,7 @@ mod tests {
         let loading = screen(&events);
         let [Row::User { .. }, Row::Work(load)] = &rows(&loading, "")[..] else { panic!("{:#?}", rows(&loading, "")) };
         assert_eq!((load.label().as_str(), load.only_thought()), ("Loading Qwen3.5 4B on this PC", true));
-        let now = status(&loading, "").unwrap();
+        let now = status(&loading).unwrap();
         assert_eq!((now.text.as_str(), now.calls), ("Loading Qwen3.5 4B on this PC", 0));
 
         events.push(output("l0", false, ""));
@@ -937,7 +1008,7 @@ mod tests {
         assert_eq!(label("design_read", json!({"design_id": 12}), CallState::Done), "Looked up the design");
         assert_eq!(label("design_render", json!({"design_id": 12}), CallState::Running), "Looking up a picture of the design");
         // A tool Relay has no words for keeps its name.
-        assert_eq!(label("video_render", json!({"video_id": 3}), CallState::Done), "Relay video.render  video_id 3");
+        assert_eq!(label("video_render", json!({"video_id": 3}), CallState::Done), "Relay video.render  video 3");
 
         // Alone in a stretch, the call names it; beside the work, it is not counted.
         let alone = vec![call("s1", "mcp__relay__show", json!({"change": "src/wire.rs"})), output("s1", false, "{}")];
@@ -987,8 +1058,34 @@ mod tests {
             ("Running cargo test -p relay-core check::", "", CallState::Running),
         ]);
         assert_eq!(fix.steps[1].output.as_deref(), Some("running 8 tests\ntest skip ... FAILED\ngym.rs reads apps/avex/docs/RS_SYNC.md"));
-        let status = status(&shown, "/w").unwrap();
-        assert_eq!((status.text.as_str(), status.calls, status.since.as_str()), ("Running cargo test -p relay-core check::", 13, at(0).as_str()));
+        let status = status(&shown).unwrap();
+        assert_eq!((status.text.as_str(), status.calls, status.since.as_str()), ("Working \u{b7} 1 command", 13, at(0).as_str()));
+    }
+
+    /// The line above the field names how many commands run, never what they are: that is in the
+    /// stretch of work, where a command opens.
+    #[test]
+    fn the_status_line_counts_the_commands_running_and_names_none() {
+        let user = Event::User { text: "Check it".into(), from: Who::Person, about: None, pictures: Vec::new() };
+        let text = |events: &[Event]| status(&screen(events)).map(|now| now.text);
+        let secret = "cat /var/tmp/relay-1000/dev/tidy-llama/tasks/bmyqk2fav.output";
+        assert_eq!(text(&[user.clone(), call("b1", "Bash", json!({"command": secret}))]).as_deref(), Some("Working \u{b7} 1 command"));
+        // Two running at once, one finished: two commands are running.
+        let mut events = vec![user.clone(), call("b1", "Bash", json!({"command": secret})), call("b2", "Bash", json!({"command": "ls"}))];
+        assert_eq!(text(&events).as_deref(), Some("Working \u{b7} 2 commands"));
+        events.push(output("b1", false, "done"));
+        assert_eq!(text(&events).as_deref(), Some("Working \u{b7} 1 command"));
+        // A read, a search or a thought is working, not a command.
+        assert_eq!(text(&[user.clone(), call("r1", "Read", json!({"file_path": "/w/a.rs"}))]).as_deref(), Some("Working"));
+        assert_eq!(text(&[user.clone(), Event::Thinking { parent: None, tokens: 40 }]).as_deref(), Some("Working"));
+        // A command asked about is the person's to say: the line says so.
+        let asked = vec![user.clone(), call("b1", "Bash", json!({"command": secret})), Event::Ask {
+            id: "q1".into(), source: "agent".into(), tool: Some("Bash".into()), call: Some("b1".into()), title: "Run a command".into(),
+            input: json!({"command": secret}), reason: None,
+        }];
+        assert_eq!(text(&asked).as_deref(), Some("Waiting for you"));
+        // None of the words name the command.
+        assert!(!text(&events).unwrap().contains("cat"));
     }
 
     /// A command is shown whole with the last of what it printed, from a lean screen as from a
@@ -1025,6 +1122,28 @@ mod tests {
         assert!(kept.len() <= PRINTED_BYTES && kept.ends_with("xé") && super::printed(&kept).as_deref() == Some(kept.as_str()));
     }
 
+    /// A command Relay holds for memory reads as on hold on the status line while it waits, and
+    /// as itself again once it goes; the hold is no row of its own.
+    #[test]
+    fn a_command_on_hold_says_so_on_the_status_line() {
+        let note = |text: &str| Event::Note { kind: crate::HOLD.into(), text: text.into() };
+        let mut events = vec![
+            Event::User { text: "Make the film".into(), from: Who::Person, about: None, pictures: Vec::new() },
+            call("b1", "Bash", json!({"command": "relay turn --memory 11 -- Tools/film.sh"})),
+        ];
+        let plain = rows(&screen(&events), "/w");
+        events.push(note("Tools/film.sh needs 11.0 GB of memory and 4.2 GB is to spare"));
+        let held = screen(&events);
+        assert_eq!(status(&held).unwrap().text, "On hold: Tools/film.sh needs 11.0 GB of memory and 4.2 GB is to spare");
+        assert!(rows(&held, "/w") == plain, "no row of its own");
+        events.push(note(""));
+        assert_eq!(status(&screen(&events)).unwrap().text, "Working \u{b7} 1 command");
+        // Said of a command that has ended, it is over.
+        events.push(note("Tools/film.sh needs 11.0 GB"));
+        events.push(output("b1", false, "done"));
+        assert!(!status(&screen(&events)).unwrap().text.starts_with("On hold"));
+    }
+
     #[test]
     fn a_drawing_reads_as_one_and_never_as_its_tool_or_its_markup() {
         let label = |summary: &str, state| call_label("mcp__relay__design_draw", summary, state, None, "");
@@ -1048,12 +1167,46 @@ mod tests {
         let [Row::User { .. }, Row::Work(work), Row::Ask { detail, answer: None, .. }] = &listed[..] else { panic!("{listed:#?}") };
         assert!(work.live, "the turn is at this stretch, waiting");
         assert_eq!((work.steps[0].label.as_str(), detail.as_str()), ("Wants to write /home/a/.config/fish/conf.d/relay.fish", "/home/a/.config/fish/conf.d/relay.fish"));
-        assert_eq!(status(&waiting, "/w").unwrap().text, "Waiting for you");
+        assert_eq!(status(&waiting).unwrap().text, "Waiting for you");
         events.push(Event::Ended { why: "restart".into(), detail: None });
         let listed = rows(&screen(&events), "/w");
         assert!(matches!(listed.last(), Some(Row::Notice { failed: true, text, .. }) if text.starts_with("Relay restarted")), "{listed:#?}");
         assert!(matches!(&listed[1], Row::Work(work) if !work.live && work.steps[0].label.starts_with("Stopped: writing")));
-        assert!(status(&screen(&events), "/w").is_none());
+        assert!(status(&screen(&events)).is_none());
+    }
+
+    /// A card says why in words: a command outside the sandbox, a sentence as it is. The names
+    /// Claude Code gives what it asks about are not shown.
+    #[test]
+    fn a_reason_a_card_shows_is_words_and_never_a_name_of_a_field() {
+        assert_eq!(said_reason("dangerouslyDisableSandbox").as_deref(), Some("Runs outside the sandbox"));
+        assert_eq!(said_reason("Asks to dangerouslyDisableSandbox: the person says whether it may.").as_deref(), Some("Runs outside the sandbox"));
+        assert_eq!(said_reason("run_in_background"), None);
+        assert_eq!(said_reason("runInBackground"), None);
+        assert_eq!(said_reason("  "), None);
+        assert_eq!(said_reason("Denied").as_deref(), Some("Denied"));
+        assert_eq!(said_reason("The path is outside this chat's checkout.").as_deref(), Some("The path is outside this chat's checkout."));
+
+        let asked = screen(&[
+            Event::User { text: "Undo the commits".into(), from: Who::Person, about: None, pictures: Vec::new() },
+            Event::Ask {
+                id: "q1".into(), source: "agent".into(), tool: Some("Bash".into()), call: None, title: "Undo the WIP commits, keep the changes".into(),
+                input: json!({"command": "git reset -q --soft origin/dev", "dangerouslyDisableSandbox": true}), reason: Some("dangerouslyDisableSandbox".into()),
+            },
+        ]);
+        let listed = rows(&asked, "/w");
+        let [Row::User { .. }, Row::Ask { detail, reason, answer: None, .. }] = &listed[..] else { panic!("{listed:#?}") };
+        assert_eq!((detail.as_str(), reason.as_deref()), ("git reset -q --soft origin/dev", Some("Runs outside the sandbox")));
+
+        // A tool with no description of its own is named in words, not by its name.
+        assert_eq!(tool_words("SandboxNetworkAccess"), "sandbox network access");
+        assert_eq!(tool_words("mcp__relay__design_apply"), "Relay design apply");
+        let unnamed = screen(&[Event::Ask {
+            id: "n1".into(), source: "agent".into(), tool: Some("SandboxNetworkAccess".into()), call: None, title: "x.com".into(),
+            input: json!({"host": "x.com"}), reason: None,
+        }]);
+        let [Row::Ask { title, detail, .. }] = &rows(&unnamed, "")[..] else { panic!("{:#?}", rows(&unnamed, "")) };
+        assert_eq!((title.as_str(), detail.as_str()), ("Use sandbox network access", "x.com"));
     }
 
     #[test]

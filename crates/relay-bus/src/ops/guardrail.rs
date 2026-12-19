@@ -26,6 +26,10 @@ result!(#[schemars(rename = "GuardrailGateOut")] GateOut {
     pub error: Option<BusError>,
     /// Never set; a hold's id is in the `held` error's `confirm.payload`.
     pub hold_id: Option<Id>,
+    /// When the session's project puts its agents' work to the person (`GuardrailConfig::asks`):
+    /// with `risky`, Relay's hook lets what cannot harm the PC or the person's files run unasked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<crate::types::Asks>,
 });
 op!(Gate, "guardrail.gate", GateIn => GateOut,
     OpMeta::mutation(Scope::Session, 4, "The enforcement door: hooks call it before a write/commit/exec; may create a hold").actors(Actors::AgentOnly).emits(&["guardrail.held", "guardrail.refused", "guardrail.grant_used", "guardrail.resolved", "notify.new", "device.lease.acquired", "device.lease.released"]));

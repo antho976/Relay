@@ -347,9 +347,9 @@ impl Rules {
         let ready = self.dirty && !self.name.read(cx).value().trim().is_empty() && !text.trim().is_empty();
         div().flex_1().min_w(px(320.)).max_w(px(720.)).p(px(20.)).rounded(px(14.)).bg(rgb(CARD)).flex().flex_col().gap(px(12.))
             .child(div().w_full().flex().items_center().gap(px(8.))
-                .child(div().flex_1().min_w_0().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(Textarea::new(&self.name).appearance(false).text_size(px(15.))))
+                .child(div().flex_1().min_w_0().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(Textarea::new(&self.name).appearance(false).text_size(px(15.)).context_menu(crate::fields::menu(&self.name))))
                 .child(self.project_key(Menu::Scope, cx)))
-            .child(div().w_full().text_size(px(14.)).child(Textarea::new(&self.text).appearance(false)))
+            .child(div().w_full().text_size(px(14.)).child(Textarea::new(&self.text).appearance(false).context_menu(crate::fields::menu(&self.text))))
             .child(div().w_full().pl(px(10.)).flex().items_center().gap(px(8.))
                 .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(facts.join("   "))))
                 .children(self.dirty.then(|| key("discard", "Discard").on_click(cx.listener(|rules, _, window, cx| {

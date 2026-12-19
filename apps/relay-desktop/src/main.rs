@@ -10,6 +10,7 @@ mod agents;
 mod attach;
 mod chat;
 mod design;
+mod fields;
 mod files;
 mod icons;
 mod kinds;

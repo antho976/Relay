@@ -9,7 +9,7 @@ use relay_bus::envelope::{Actor, Request};
 use relay_bus::error::BusError;
 use relay_bus::registry::{Callable, OpEntry, OpKind, Registry};
 use relay_bus::types::{
-    GateKind, GuardrailConfig, GuardrailLayer, Hold, HoldState, Id, Role, Session, ShapeGate,
+    Asks, GateKind, GuardrailConfig, GuardrailLayer, Hold, HoldState, Id, Role, Session, ShapeGate,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 use serde_json::{json, Value};
@@ -206,6 +206,11 @@ pub fn config(conn: &Connection, project_id: Option<Id>) -> Result<GuardrailConf
     // checkout, and its agents get the folder at launch (Claude in its settings, Codex by --add-dir). The person's stored
     // settings (`config_for`) do not show it.
     if let Some(id) = project_id {
+        // The folders the project lets its agents write besides their own (`Project::sandbox_dirs`):
+        // with `Asks::Risky`, a write there is the agent's to make ([`write_target`]).
+        let dirs: Option<String> = conn.prepare_cached("SELECT sandbox_dirs FROM projects WHERE id = ?1").bus()?
+            .query_row([id], |r| r.get(0)).optional().bus()?;
+        cfg.project_dirs = dirs.map(|dirs| crate::handlers::util::json_vec(&dirs)).unwrap_or_default();
         let on = crate::plugins::enabled_ids(conn, id).bus()?.iter().any(|p| p == crate::video::PLUGIN);
         if let Some(db) = conn.path().filter(|path| !path.is_empty() && on) {
             if let Some(dir) = Path::new(db).parent() {
@@ -245,20 +250,20 @@ pub fn layers(conn: &Connection, scope: ConfigScope) -> Result<Layers, BusError>
         ConfigScope::Global => (None, None),
         ConfigScope::Workspace(id) => (Some(id), None),
         ConfigScope::Project(project_id) => {
-            let row: Option<(Id, String, String)> = conn
-                .prepare_cached("SELECT workspace_id, protected_paths, critical_files FROM projects WHERE id = ?1")
+            let row: Option<(Id, String, String, Option<String>)> = conn
+                .prepare_cached("SELECT workspace_id, protected_paths, critical_files, asks FROM projects WHERE id = ?1")
                 .bus()?
-                .query_row([project_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .query_row([project_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
                 .optional()
                 .bus()?;
-            let Some((workspace_id, protected, critical)) = row else {
+            let Some((workspace_id, protected, critical, asks)) = row else {
                 return Err(BusError::not_found("project.not_found", format!("no project {project_id}")));
             };
-            (Some(workspace_id), Some((project_id, protected, critical)))
+            (Some(workspace_id), Some((project_id, protected, critical, asks)))
         }
     };
     let workspace_prefix = workspace_id.map(|id| format!("workspaces.{id}"));
-    let project_prefix = project.as_ref().map(|(id, _, _)| format!("projects.{id}"));
+    let project_prefix = project.as_ref().map(|(id, ..)| format!("projects.{id}"));
     let mut global = json!({});
     let mut workspace = json!({});
     let mut own = json!({});
@@ -316,9 +321,14 @@ pub fn layers(conn: &Connection, scope: ConfigScope) -> Result<Layers, BusError>
         apply(GuardrailLayer::Workspace, workspace, &mut current);
     }
     let mut legacy = false;
-    if let Some((_, protected, critical)) = project {
+    if let Some((_, protected, critical, asks)) = project {
         let mut next = current.clone();
         crate::handlers::settings::merge_value(&mut next, &own);
+        // The project's own choice of when its agents' work is asked about (`Project::asks`).
+        if let (Some(asks), Some(map)) = (asks, next.as_object_mut()) {
+            legacy = true;
+            map.insert("asks".into(), json!(asks));
+        }
         let mut protected_paths: Vec<String> = serde_json::from_str(&protected).unwrap_or_default();
         legacy |= !protected_paths.is_empty();
         protected_paths.extend(
@@ -772,23 +782,35 @@ pub fn evaluate_with(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result
 
 /// [`evaluate`], and when that would not allow an agent's action, once more with the grants
 /// its session holds. The common path pays nothing for grants. Returns the decision and the
-/// grants it leaned on — consume those only if the action then really happens.
+/// grants it leaned on — consume those only if the action then really happens — and when the
+/// project asks about its agents' work (`GuardrailConfig::asks`).
 pub fn evaluate_granted(
     conn: &Connection,
     request: &GateRequest<'_>,
     session_id: Option<Id>,
-) -> Result<(Decision, Vec<Id>), BusError> {
+) -> Result<(Decision, Vec<Id>, Asks), BusError> {
     let cfg = config(conn, Some(request.project_id))?;
     let first = evaluate_with(&cfg, request)?;
     let (Some(session_id), true) = (session_id, request.actor.is_agent()) else {
-        return Ok((first, Vec::new()));
+        return Ok((first, Vec::new(), cfg.asks));
     };
     if matches!(first, Decision::Allow) {
-        return Ok((first, Vec::new()));
+        return Ok((first, Vec::new(), cfg.asks));
     }
     let grants = Grants::load(conn, session_id)?;
-    granted_retry(&cfg, request, first, &grants)
+    granted_retry(&cfg, request, first, &grants).map(|(decision, used)| (decision, used, cfg.asks))
 }
+
+/// Whether the project lets its agents change what is in their own checkout without asking
+/// (`Asks::Risky`), and `request` works in a checkout of the agent's own: a linked worktree, not
+/// the project's own folder, where the person works too.
+fn loose(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> bool {
+    cfg.asks == Asks::Risky && request.actor.is_agent() && crate::risky::own_checkout(request.worktree)
+}
+
+/// The patterns of the guardrail's defaults that an agent's own work in its checkout may run
+/// when its project asks only before risky changes ([`crate::risky::own_work`]).
+const OWN_WORK: &[&str] = &["rm -rf", "git reset --hard", "git clean -fd", "git push --force"];
 
 /// The second half of [`evaluate_granted`], for a caller that loaded the grants itself.
 pub fn granted_retry(
@@ -967,7 +989,7 @@ fn evaluate_write(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<De
 /// A rewrite of a file that cannot be measured is judged as a destructive one: a confirmed
 /// hold, a path grant or git being able to restore it lets it through, nothing else.
 fn unmeasured(cfg: &GuardrailConfig, request: &GateRequest<'_>, path: &Path, message: String, details: Value) -> Decision {
-    if request.skip_policy == Some("destructive_write") || granted_path(request, path) {
+    if request.skip_policy == Some("destructive_write") || granted_path(request, path) || loose(cfg, request) {
         return Decision::Allow;
     }
     if cfg.destructive_write.allow_if_recoverable && request.recoverable(path).is_some() {
@@ -1118,6 +1140,16 @@ fn write_target(
     if request.grants.is_some_and(|grants| grants.covers_root(&landing)) {
         return Ok(WriteTarget::Scratch);
     }
+    // The caches and per-user folders builds write, and the project's own folders, when the
+    // project asks only before risky changes; never what in them runs later as the person
+    // (`hooks::RUNS_LATER`), nor what git keeps of the repository.
+    if cfg.asks == Asks::Risky && request.actor.is_agent() {
+        let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute());
+        let runs_later = home.as_ref().is_some_and(|home| crate::hooks::RUNS_LATER.iter().any(|rest| landing.starts_with(resolve(&home.join(rest)))));
+        if !runs_later && crate::hooks::agent_writes(home.as_deref(), None, &cfg.project_dirs).iter().any(|dir| landing.starts_with(resolve(dir))) {
+            return Ok(WriteTarget::Scratch);
+        }
+    }
     let listed: Vec<String> = roots.iter().map(|root| root.display().to_string()).collect();
     let shown = if landing == absolute { raw_path.to_string() } else { format!("{raw_path} (which is {})", landing.display()) };
     Ok(WriteTarget::Outside(Box::new(refuse_or_user_hold(
@@ -1237,7 +1269,9 @@ fn destructive_decision(
         .map(|old| removed as f64 * 100.0 / old as f64);
     let over_lines = removed > limits.min_removed_lines;
     let over_pct = removed_pct.is_some_and(|pct| pct > limits.min_removed_pct);
-    if (over_lines || over_pct) && request.skip_policy != Some("destructive_write") && !granted_path(request, path) {
+    // In its own checkout, with a project that asks only before risky changes, what it rewrites
+    // is the agent's own.
+    if (over_lines || over_pct) && request.skip_policy != Some("destructive_write") && !granted_path(request, path) && !loose(cfg, request) {
         // Volume is a proxy; what actually matters is whether the work can come back. Asked
         // only here, on the path that was about to block, so the common write pays nothing.
         if limits.allow_if_recoverable {
@@ -1771,10 +1805,16 @@ fn evaluate_exec(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<Dec
     if request.skip_policy == Some("denied_command") {
         return Ok(Decision::Allow);
     }
+    let own = loose(cfg, request);
+    let branch = own.then(|| crate::risky::own_branch(request.worktree)).flatten();
     let uncovered = denied_matches_in(&cfg.denied_commands, &commands).into_iter().find(|hit| {
         !request.grants.is_some_and(|grants| grants.covers_command(&hit.words, &commands))
             // A command before it could move the shell, or the file, first.
             && !(commands.len() == 1 && request.removes_own(&hit.words))
+            // The agent's own work in its own checkout, with a project that asks only before
+            // risky changes.
+            && !(own && OWN_WORK.contains(&hit.pattern.as_str())
+                && crate::risky::own_work(&hit.words, &commands, request.cwd, request.worktree, branch.as_deref()))
     });
     if let Some(DeniedMatch { pattern, words, .. }) = uncovered {
         let argv: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();

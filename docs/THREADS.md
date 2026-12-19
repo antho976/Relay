@@ -437,8 +437,11 @@ Claude Code would use, its background one included, is pointed there (`ANTHROPIC
   stops the agents talking to it.
 - **It turns off when unused.** The server stops after `threads.local.idle_minutes` (default 15;
   0 = never) with no message to a local thread. A reply in progress counts as use. The picker
-  sets the minutes ("Turn off after"). The server runs in its own process group with the
-  parent-death signal set, so it also stops with Relay.
+  sets the minutes ("Turn off after"). It also stops 10 seconds after the last agent on it left,
+  when nothing else uses it: its chat closed or parked, its thread closed for idling, or the agent
+  died (`local_models::released`). One thread watches it and sleeps until the next of the two is
+  due; with no server running it sleeps until one starts. The server runs in its own process
+  group with the parent-death signal set, so it also stops with Relay.
 - **Locating the server:** each model names the llama.cpp build that loads it
   (`local_models::Runtime`). Relay finds llama.cpp's `llama-server` from `threads.local.server`,
   else on PATH, else in `~/.local/bin`; PrismML's build, which only Bonsai needs, the same way

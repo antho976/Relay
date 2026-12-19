@@ -84,9 +84,10 @@ def text(words, pace=0.035):
     stream({"type": "content_block_stop", "index": 0})
 
 
-def call(name, given, answer, took=0.4, error=False, parent=None, ask=None, pace=0):
+def call(name, given, answer, took=0.4, error=False, parent=None, ask=None, pace=0, reason="The path is outside this chat's checkout."):
     """One tool call. `answer` may be a function, run once the call is written: it gives the
-    answer and whether it failed. `pace` is how many characters of the input come a second."""
+    answer and whether it failed. `pace` is how many characters of the input come a second.
+    `ask` is the card's title; `reason` is Claude Code's own reason for asking."""
     serial[0] += 1
     ident = "toolu_stage%04d" % serial[0]
     stream({"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": ident, "name": name, "input": {}}}, parent)
@@ -100,7 +101,7 @@ def call(name, given, answer, took=0.4, error=False, parent=None, ask=None, pace
     if ask:
         request = str(uuid.uuid4())
         say({"type": "control_request", "request_id": request, "request": {"subtype": "can_use_tool", "tool_name": name, "display_name": name, "input": given,
-                                                                           "description": ask, "decision_reason": "The path is outside this chat's checkout.", "tool_use_id": ident}})
+                                                                           "description": ask, "decision_reason": reason, "tool_use_id": ident}})
         while True:
             line = heard.get()
             if line is None:
@@ -387,6 +388,25 @@ def point():
     call("mcp__relay__show", given, lambda: tool("show", given), 0.2)
     text("It is open beside this chat.")
 
+
+def long(root, words):
+    """A command far longer than a row's column, a long command still running (the status line
+    names no command), and one asked outside the sandbox, whose card says why in words. "long
+    alone" is the long command alone in its stretch, to see its head cut."""
+    counted = "ls -la Saved/poses_new.csv Saved/poses_off.csv; awk -F, 'NR==1 || $1==9' Saved/poses_new.csv > Saved/Scratch/op/posesB.csv; " \
+              "python3 Art/Animation/seen.py Saved/poses_new.csv Saved/poses_off.csv --report Saved/Scratch/op/poses-report-with-a-long-name.txt"
+    if "alone" in words:
+        text("I'll count the poses in both films.")
+        call("Bash", {"command": counted, "description": "Count the poses in both films"}, "poses_new.csv 1204 lines\nposes_off.csv 1204 lines", 12)
+        text("Counted: the two films have 1204 lines each.")
+        return
+    text("I'll count the poses in both films, then undo the two commits.")
+    call("Bash", {"command": counted, "description": "Count the poses in both films"}, "poses_new.csv 1204 lines\nposes_off.csv 1204 lines", 12)
+    call("Bash", {"command": "git reset -q --soft origin/dev && git reset -q", "description": "Undo the WIP commits, keep the changes"}, "ok", 1,
+         ask="Undo the WIP commits, keep the changes", reason="dangerouslyDisableSandbox")
+    text("Both commits are undone and the changes are kept.")
+
+
 def turn(words, root):
     try:
         import os
@@ -402,6 +422,8 @@ def turn(words, root):
             draw(words)
         elif "point" in words.lower():
             point()
+        elif "long" in words.lower():
+            long(root, words)
         elif "short" in words:
             text("Two sentences, as asked. Nothing was changed.")
         else:

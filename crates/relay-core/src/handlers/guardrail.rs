@@ -653,7 +653,7 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
     let project_id = session.session.project_id;
     ctx.set_project(project_id);
     ctx.set_session(session.session.id);
-    let (decision, used) = guardrail::evaluate_granted(
+    let (decision, used, asks) = guardrail::evaluate_granted(
         ctx.tx(),
         &GateRequest {
             actor: &ctx.actor,
@@ -692,7 +692,7 @@ fn gate(ctx: &mut Ctx, payload: GateIn, skip_policy: Option<&str>, probes: &Prob
                 super::device_lease::gate_command(ctx, session.session.id, &session.session.name, command)?;
             }
             use_grants(ctx, &used, Some(&payload.session))?;
-            Ok(GateOut { verdict: Verdict::Allow, error: None, hold_id: None })
+            Ok(GateOut { verdict: Verdict::Allow, error: None, hold_id: None, asks: Some(asks) })
         }
         Decision::Refuse(error) => {
             guardrail::insert_refusal_notification(ctx.tx(), project_id, &ctx.actor, &error, &ctx.now)?;
@@ -792,7 +792,7 @@ fn confirm(
     let outcome = match decision {
         Decision::Allow => Response::ok(
             ctx.req_id,
-            serde_json::to_value(GateOut { verdict: Verdict::Allow, error: None, hold_id: None })
+            serde_json::to_value(GateOut { verdict: Verdict::Allow, error: None, hold_id: None, asks: None })
                 .map_err(crate::engine::internal)?,
         ),
         Decision::Refuse(error) => Response::err(ctx.req_id, error),
@@ -941,7 +941,7 @@ fn enforce_request(
     probes: Option<&Probes>,
 ) -> Result<(), BusError> {
     let session_id = ctx.actor_session_id();
-    let (decision, used) = guardrail::evaluate_granted(ctx.tx(), &GateRequest {
+    let (decision, used, _) = guardrail::evaluate_granted(ctx.tx(), &GateRequest {
         actor: &ctx.actor, project_id, worktree, kind, path, new_text, diff, command,
         skip_policy: ctx.skip_policy(), grants: None, path_only, probes, cwd: None,
     }, session_id)?;

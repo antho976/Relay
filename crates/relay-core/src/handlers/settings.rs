@@ -48,10 +48,12 @@ pub fn defaults() -> &'static Value {
                 "shape_gates": [],
                 "denied_commands": ["rm -rf", "git reset --hard", "git clean -fd", "git push --force"],
                 "allowed_write_roots": [],
+                // When agents' work is put to the person (`Asks`): only what is risky, or most of it.
+                "asks": "risky",
                 "roles": {
-                    "builder": ["task.link_commit", "task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "overlap.flag", "overlap.ack", "integration.request", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "shared.put", "shared.remove", "usage.report", "guardrail.gate"],
-                    "reviewer": ["mailbox.*", "notes.append", "overlap.flag", "task.changelog.write", "task.comment", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "shared.put", "shared.remove", "usage.report"],
-                    "docs": ["task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "notes.create", "notes.update", "overlap.flag", "overlap.ack", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "shared.put", "shared.remove", "usage.report", "guardrail.gate"]
+                    "builder": ["task.link_commit", "task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "overlap.flag", "overlap.ack", "integration.request", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report", "guardrail.gate"],
+                    "reviewer": ["mailbox.*", "notes.append", "overlap.flag", "task.changelog.write", "task.comment", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report"],
+                    "docs": ["task.changelog.write", "task.comment", "task.update", "mailbox.*", "notes.append", "notes.create", "notes.update", "overlap.flag", "overlap.ack", "git.landed", "session.done", "session.report", "session.intent", "session.claim", "session.release", "session.repo.add", "device.claim", "device.release", "machine.claim", "machine.release", "machine.ended", "machine.run.open", "machine.run.stop", "shared.put", "shared.remove", "usage.report", "guardrail.gate"]
                 },
                 "projects": {},
             },
@@ -362,6 +364,12 @@ fn touches_plugins(path: &str) -> bool {
 }
 
 /// A change at or around `performance.gaming` (the subtree, a leaf in it, or an ancestor).
+/// The idle time of a model of this PC is under `threads.local`.
+fn touches_local(path: &str) -> bool {
+    const LOCAL: &str = "threads.local";
+    path.is_empty() || path.starts_with(LOCAL) || LOCAL.starts_with(path)
+}
+
 fn touches_gaming(path: &str) -> bool {
     const GAMING: &str = "performance.gaming";
     path.is_empty() || path.starts_with(GAMING) || GAMING.starts_with(path)
@@ -397,6 +405,9 @@ pub fn register(e: &mut Engine) {
         if touches_plugins(&p.path) {
             ctx.after_commit(|_| crate::plugin_folder::nudge());
         }
+        if touches_local(&p.path) {
+            ctx.after_commit(|engine| crate::local_models::settings_changed(&engine));
+        }
         Ok(ValueOut { value })
     });
     e.register::<SettingsReset>(|ctx: &mut Ctx, p| {
@@ -413,6 +424,9 @@ pub fn register(e: &mut Engine) {
         }
         if touches_plugins(&path) {
             ctx.after_commit(|_| crate::plugin_folder::nudge());
+        }
+        if touches_local(&path) {
+            ctx.after_commit(|engine| crate::local_models::settings_changed(&engine));
         }
         ctx.emit("settings.changed", json!({ "path": path, "value": value }));
         Ok(ValueOut { value })

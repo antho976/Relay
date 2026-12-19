@@ -482,6 +482,8 @@ fn a_chats_agent_is_told_the_short_text_and_keeps_a_plan_and_a_folder_for_what_i
 #[test]
 fn a_held_call_is_asked_in_its_chat_and_answered_without_mail_while_it_waits() {
     let mut f = fixture();
+    // A project that asks before most commands, where a large rewrite is held.
+    ok(&f.engine, "settings.set", json!({"path": "guardrails.asks", "value": "most"}));
     f.write("hello");
     f.wait_state("idle");
     let worktree = std::path::PathBuf::from(f.session()["worktree"].as_str().unwrap());

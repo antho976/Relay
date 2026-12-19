@@ -1208,7 +1208,7 @@ impl Render for Design {
                         .flex().items_center().gap(px(8.))
                         .child(div().flex_1().min_w_0().relative().text_size(px(14.))
                             .when(!ready, |field| field.child(div().absolute().left(px(8.)).top_0().bottom_0().flex().items_center().truncate().text_color(rgb(INK3)).child(SharedString::from(hint))))
-                            .child(Textarea::new(&field).appearance(false)))
+                            .child(Textarea::new(&field).appearance(false).context_menu(crate::fields::menu(&field))))
                         .child(div().id("tell").size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(8.)).bg(rgb(INK)).cursor_pointer().tab_index(0).focus_visible(ring)
                             .hover(|key| key.bg(rgb(0xFFFFFF))).child(icon("arrow-up", 16, GROUND))
                             .on_click(cx.listener(|design, _, window, cx| design.tell(window, cx)))))

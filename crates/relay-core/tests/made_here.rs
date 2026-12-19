@@ -21,6 +21,8 @@ fn a_session_removes_and_replaces_what_it_made_and_nothing_else() {
     // Born before any session began, to be moved into a new folder later.
     std::fs::write(base.join("old.bin"), [9u8]).unwrap();
     let e = engine_with_project(&base, &ws, &repo);
+    // A project that asks before most commands: the rules this test is about.
+    ok(&e, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
     let made = |role| ok(&e, Actor::User, "session.create", json!({"project_id": 1, "provider": "claude", "role": role}));
     let (a, b) = (made("builder"), made("builder"));
     let (name, other) = (a["name"].as_str().unwrap().to_string(), b["name"].as_str().unwrap().to_string());
@@ -105,6 +107,8 @@ fn nothing_is_a_sessions_own_in_a_checkout_others_work_in() {
     let (ws, repo) = (base.join("ws"), base.join("ws/app"));
     committed_repo(&repo, &[(".gitignore", "Saved/\n"), ("src/main.rs", "fn main() {}\n")]);
     let e = engine_with_project(&base, &ws, &repo);
+    // A project that asks before most commands: the rules this test is about.
+    ok(&e, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"asks": "most"}}));
     let made = || ok(&e, Actor::User, "session.create", json!({"project_id": 1, "provider": "claude", "role": "builder"}));
     let (a, b) = (made(), made());
     let (name, other) = (a["name"].as_str().unwrap(), b["name"].as_str().unwrap());

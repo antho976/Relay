@@ -93,6 +93,8 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
     crate::machine::spawn_watch(&engine);
     // Turns on the machine start as room comes free (turns).
     crate::turns::spawn_worker(&engine);
+    // Background runs the last engine left going take their turns again, or are told lost (runs).
+    crate::runs::restore(&engine);
     // Arbiter's strategies wake on their bars (arbiter::spawn_runner).
     crate::arbiter::spawn_runner(&engine);
     // Aide's jobs wake on their schedules and on the person's data (aide::spawn).

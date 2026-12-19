@@ -2,7 +2,8 @@
 //! new chat starts with, and what answers a chat. What it stores is under `v5` in the engine's
 //! settings (`settings.set`), which the window reads back when the engine says they changed; how
 //! many threads agents get during a game is the engine's own `performance.gaming.threads`, and
-//! how long an unused model keeps the graphics card its `threads.local.idle_minutes`.
+//! how long an unused model keeps the graphics card its `threads.local.idle_minutes`, and what
+//! agents ask before (`guardrails.asks`) the guardrail's own.
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgb};
@@ -22,6 +23,16 @@ use crate::theme::*;
 pub const SIZES: [&str; 3] = ["small", "normal", "large"];
 /// Where a new chat's work happens, as `session.create` names it.
 const PLACES: [(&str, &str); 2] = [("New worktree", "new"), ("The project's folder", "primary")];
+/// What agents ask the person before, as `guardrails.asks` stores it, and a line about each.
+pub const ASKS: [(&str, &str, &str); 2] = [
+    ("Ask only before risky changes", "risky", "Agents' own work in their worktree runs at once. Anything that could harm this PC or files they did not make is asked about."),
+    ("Ask before most commands", "most", "Most commands and large rewrites wait for your yes."),
+];
+
+/// Where in [`ASKS`] what is stored is; the first, the engine's default, when nothing is.
+pub fn asks_of(stored: &Value) -> usize {
+    ASKS.iter().position(|(_, sent, _)| stored.as_str() == Some(*sent)).unwrap_or(0)
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Menu {
@@ -29,6 +40,7 @@ enum Menu {
     Place,
     Threads,
     Idle,
+    Asks,
 }
 
 /// The pages of Settings, one at a time behind a switch.
@@ -49,6 +61,8 @@ pub struct Settings {
     v5: Value,
     /// Threads agents share while a game is open.
     threads: u64,
+    /// What agents ask before, as the guardrail's settings store it.
+    asks: Value,
     /// The models of this PC, as `thread.models` gives them.
     models: Value,
     /// Claude Code as `provider.list` knows it.
@@ -96,7 +110,7 @@ fn row(title: impl Into<SharedString>, note: Option<String>, control: impl IntoE
 
 impl Settings {
     pub fn new(link: Arc<Link>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, reading: false, stale: false };
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, reading: false, stale: false };
         settings.read(window, cx);
         settings
     }
@@ -116,11 +130,13 @@ impl Settings {
         cx.spawn_in(window, async move |this, cx| {
             let got = cx.background_executor().spawn(async move {
                 (link.call("settings.get", json!({"path": "v5"})), link.call("settings.get", json!({"path": "performance.gaming.threads"})),
-                 link.call("thread.models", json!({})), link.call("provider.list", json!({})))
+                 link.call("thread.models", json!({})), link.call("provider.list", json!({})), link.call("settings.get", json!({"path": "guardrails.asks"})))
             }).await;
             this.update(cx, |settings, cx| {
                 settings.reading = false;
-                let (v5, threads, models, providers) = got;
+                let (v5, threads, models, providers, asks) = got;
+                // An engine from before it shows no row for it.
+                settings.asks = asks.map(|asks| asks["value"].clone()).unwrap_or(Value::Null);
                 match (v5, threads) {
                     (Ok(v5), Ok(threads)) => {
                         settings.v5 = v5["value"].clone();
@@ -147,6 +163,8 @@ impl Settings {
                 at = &mut at[part];
             }
             *at = value.clone();
+        } else if path == "guardrails.asks" {
+            self.asks = value.clone();
         } else if path == "threads.local.idle_minutes" {
             if self.models.is_object() {
                 self.models["idle_minutes"] = value.clone();
@@ -266,9 +284,16 @@ impl Settings {
         let steps = [1, 2, 4, 6, 8, 12, 16].into_iter().filter(|threads| *threads <= all).chain((!matches!(self.threads, 1 | 2 | 4 | 6 | 8 | 12 | 16)).then_some(self.threads));
         let threads = steps.map(|threads| self.choice(("threads", threads), said(threads), threads == self.threads, "performance.gaming.threads", json!(threads), cx)).collect();
 
+        let asks = self.asks.is_string().then(|| {
+            let at = asks_of(&self.asks);
+            let choices = ASKS.iter().enumerate().map(|(one, (name, sent, _))| self.choice(("asks", one), *name, one == at, "guardrails.asks", json!(sent), cx)).collect();
+            row("Before agents act", Some(format!("{} A project can choose otherwise on its page.", ASKS[at].2)), self.chooser("asks", Menu::Asks, ASKS[at].0.to_string(), choices, cx))
+        });
+
         div().w_full().flex().flex_col()
             .child(row("Model", None, self.chooser("model", Menu::Model, chosen, models, cx)))
             .child(row("Where code work happens", Some("A worktree keeps each chat's changes apart.".into()), self.chooser("place", Menu::Place, place_name.to_string(), places, cx)))
+            .children(asks)
             .child(row("Agents use while I play", Some(format!("Of {all} processor threads.")), self.chooser("threads", Menu::Threads, said(self.threads), threads, cx)))
     }
 }
