@@ -38,6 +38,8 @@ struct Opened {
     player: Option<(u64, Entity<Player>)>,
     /// Why there is no text to show, or that only its start is shown.
     note: Option<SharedString>,
+    /// The folder changed while another file was in view: read again when shown.
+    stale: bool,
 }
 
 pub struct Files {
@@ -187,9 +189,10 @@ impl Files {
                     let mut folders: Vec<String> = files.open.iter().filter(|folder| files.listed.contains_key(*folder)).cloned().collect();
                     folders.push(String::new());
                     files.list(folders, cx);
-                    if let Some(path) = files.files.get(files.at).map(|file| file.path.clone()) {
-                        files.read(path, window, cx);
-                    }
+                    // Any open file may be what changed: the one in view is read now, the others
+                    // when they are shown.
+                    files.files.iter_mut().for_each(|file| file.stale = true);
+                    files.look(window, cx);
                 }).ok();
             }));
         }
@@ -206,15 +209,25 @@ impl Files {
         cx.notify();
     }
 
+    /// The file in view is read again when the folder changed since it was read.
+    fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(file) = self.files.get_mut(self.at).filter(|file| file.stale) {
+            file.stale = false;
+            let path = file.path.clone();
+            self.read(path, window, cx);
+        }
+    }
+
     /// Shows a file: the one already open, or a new one read from the folder.
     pub fn show(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(at) = self.files.iter().position(|file| file.path == path) {
             self.at = at;
+            self.look(window, cx);
         } else {
             if self.files.len() >= OPEN {
                 self.files.remove(0);
             }
-            self.files.push(Opened { path: path.clone(), text: None, player: None, note: None });
+            self.files.push(Opened { path: path.clone(), text: None, player: None, note: None, stale: false });
             self.at = self.files.len() - 1;
             self.read(path, window, cx);
         }
@@ -339,8 +352,9 @@ impl Files {
                         cx.stop_propagation();
                         files.close(at, cx);
                     })))
-                .on_click(cx.listener(move |files, _, _, cx| {
+                .on_click(cx.listener(move |files, _, window, cx| {
                     files.at = at;
+                    files.look(window, cx);
                     cx.notify();
                 })));
         }

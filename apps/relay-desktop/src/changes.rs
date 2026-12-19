@@ -192,13 +192,27 @@ fn patch(file: &Changed, hunks: &str) -> String {
 }
 
 /// `git.diff.file`'s answer as the diff view takes it; `Same` when both sides are what `seen` was
-/// of. Read off the window's thread.
-fn read_diff(file: &Changed, mut out: Value, seen: Option<u64>) -> Read {
+/// of. `dirty`: against the last commit, where the file's letter (said against where the chat
+/// started) does not hold, so it is taken from the sides: a file committed and changed again is
+/// no new file there. Read off the window's thread.
+fn read_diff(file: &Changed, mut out: Value, seen: Option<u64>, dirty: bool) -> Read {
     let mut side = |key: &str| match out[key].take() {
         Value::String(text) => text,
         _ => String::new(),
     };
     let (old, new) = (side("old"), side("new"));
+    let against_head;
+    let file = if dirty {
+        let status = match (old.is_empty(), new.is_empty()) {
+            (true, false) => "A",
+            (false, true) => "D",
+            _ => "M",
+        };
+        against_head = Changed { old_path: None, status: status.to_string(), ..file.clone() };
+        &against_head
+    } else {
+        file
+    };
     let mut hash = DefaultHasher::new();
     (&file.path, &file.old_path, &file.status, &old, &new).hash(&mut hash);
     let shown = Shown { path: file.path.clone(), of: hash.finish() };
@@ -412,15 +426,18 @@ impl Changes {
         };
         let (link, mut ask) = (self.link.clone(), self.place());
         ask["path"] = json!(file.path);
-        if let Some(old) = &file.old_path {
+        // What is not committed is against the last commit, which holds the file under its name
+        // now once a rename was committed: the name it had where the chat started is the base's.
+        let dirty = self.which == Which::Dirty;
+        if let Some(old) = file.old_path.as_ref().filter(|_| !dirty) {
             ask["old_path"] = json!(old);
         }
-        if let Some(base) = self.work.as_ref().and_then(|work| work.base.as_ref()).filter(|_| self.which != Which::Dirty) {
+        if let Some(base) = self.work.as_ref().and_then(|work| work.base.as_ref()).filter(|_| !dirty) {
             ask["base"] = json!(base);
         }
         let seen = self.shown.as_ref().map(|shown| shown.of);
         cx.spawn(async move |this, cx| {
-            let got = cx.background_executor().spawn(async move { link.call("git.diff.file", ask).map(|out| read_diff(&file, out, seen)) }).await;
+            let got = cx.background_executor().spawn(async move { link.call("git.diff.file", ask).map(|out| read_diff(&file, out, seen, dirty)) }).await;
             this.update(cx, |changes, cx| {
                 if changes.asked != asked {
                     return;
@@ -856,32 +873,43 @@ mod tests {
     #[test]
     fn a_diff_read_again_and_the_same_is_left_alone() {
         let (file, out) = diff_of(3);
-        let Read::Diff(files, shown, Some(sides), None) = read_diff(&file, out.clone(), None) else { panic!("a diff with hunks to take back") };
+        let Read::Diff(files, shown, Some(sides), None) = read_diff(&file, out.clone(), None, false) else { panic!("a diff with hunks to take back") };
         assert_eq!((files.len(), sides.hunks.len()), (1, 3));
         assert_eq!((sides.hunks[1].at, sides.hunks[1].key.position().line(), sides.hunks[1].key.position().side()), (12, 16, DiffSide::Original));
-        assert!(matches!(read_diff(&file, out.clone(), Some(shown.of)), Read::Same));
+        assert!(matches!(read_diff(&file, out.clone(), Some(shown.of), false), Read::Same));
         // A hunk taken back, or the same text under another name, is another diff.
         let back = undo_hunk(&sides.old, &sides.new, &sides.hunks[0].header).unwrap();
-        assert!(!matches!(read_diff(&file, json!({"old": sides.old, "new": back, "hunks": out["hunks"]}), Some(shown.of)), Read::Same));
-        assert!(!matches!(read_diff(&Changed { path: "src/b.rs".into(), ..file }, out, Some(shown.of)), Read::Same));
+        assert!(!matches!(read_diff(&file, json!({"old": sides.old, "new": back, "hunks": out["hunks"]}), Some(shown.of), false), Read::Same));
+        assert!(!matches!(read_diff(&Changed { path: "src/b.rs".into(), ..file }, out, Some(shown.of), false), Read::Same));
     }
 
     #[test]
     fn a_file_read_with_stand_ins_for_what_is_not_utf8_has_no_keys_and_says_why() {
         let (file, mut out) = diff_of(2);
         out["new"] = json!(format!("{}\u{FFFD}\n", out["new"].as_str().unwrap()));
-        let Read::Diff(files, _, sides, bare) = read_diff(&file, out, None) else { panic!("its lines are still shown") };
+        let Read::Diff(files, _, sides, bare) = read_diff(&file, out, None, false) else { panic!("its lines are still shown") };
         assert_eq!((files.len(), sides.is_none(), bare), (1, true, Some(NOT_PLAIN)));
         // An added file has none either, and nothing to say of it.
         let (mut added, out) = diff_of(2);
         added.status = "A".into();
-        assert!(!matches!(read_diff(&added, out, None), Read::Diff(_, _, Some(_), _) | Read::Diff(_, _, _, Some(_))), "an added file is taken back whole");
+        assert!(!matches!(read_diff(&added, out, None, false), Read::Diff(_, _, Some(_), _) | Read::Diff(_, _, _, Some(_))), "an added file is taken back whole");
+    }
+
+    /// "Not committed" is against the last commit: a file the chat added and committed, then
+    /// changed again, reads as the lines it changed there, not as a new file the patch refuses.
+    #[test]
+    fn a_file_added_then_committed_and_changed_reads_as_changed_against_the_last_commit() {
+        let (mut added, out) = diff_of(2);
+        added.status = "A".into();
+        assert!(matches!(read_diff(&added, out.clone(), None, false), Read::NoLines), "the base's letter on HEAD's sides");
+        let Read::Diff(files, _, Some(sides), None) = read_diff(&added, out, None, true) else { panic!("its changed lines, with keys") };
+        assert_eq!((files.len(), sides.hunks.len()), (1, 2));
     }
 
     #[test]
     fn only_the_hunks_near_the_view_are_handed_to_the_diff() {
         let (file, out) = diff_of(1000);
-        let Read::Diff(_, _, Some(sides), _) = read_diff(&file, out, None) else { panic!("a diff") };
+        let Read::Diff(_, _, Some(sides), _) = read_diff(&file, out, None, false) else { panic!("a diff") };
         assert_eq!(sides.near(0), 0..NEAR);
         assert_eq!(sides.near(5003), 499..499 + NEAR);
         assert_eq!(sides.near(usize::MAX), 998..1000);

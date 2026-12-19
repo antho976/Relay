@@ -454,6 +454,14 @@ impl Terminal {
         }
     }
 
+    /// A checkout of the project was made: a shell refused while its chat's was still being
+    /// made starts now.
+    pub fn made(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.state, State::Refused(_)) {
+            self.open(cx);
+        }
+    }
+
     /// The window reached the engine again after it went: what the shell prints was asked for
     /// on the old connection, so it is found (or started) and asked for again.
     pub fn again(&mut self, cx: &mut Context<Self>) {

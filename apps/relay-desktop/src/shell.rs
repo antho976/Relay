@@ -24,7 +24,7 @@ const SIDEBAR: f32 = 264.;
 const BAR: f32 = 40.;
 
 /// What the engine is asked to tell this window about.
-const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged",
+const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged", "worktree.changed",
     "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed", "notes.changed", "notes.deleted",
     "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed", "design.changed", "design.deleted", "provider.changed"];
 /// The least a chat and the panel beside it are each drawn in.
@@ -424,7 +424,7 @@ impl Shell {
                 }
             };
             mine = true;
-            if matches!(ev.as_str(), "chat.changed" | "session.changed" | "file.changed" | "git.changed" | "design.changed" | "design.deleted" | "plugin.changed")
+            if matches!(ev.as_str(), "chat.changed" | "session.changed" | "file.changed" | "git.changed" | "worktree.changed" | "design.changed" | "design.deleted" | "plugin.changed")
                 && let Some(panel) = &self.panel
             {
                 panel.update(cx, |panel, cx| panel.told(&ev, &payload, cx));
@@ -473,7 +473,7 @@ impl Shell {
                         self.saw();
                     }
                 }
-                "file.changed" | "git.changed" => {}
+                "file.changed" | "git.changed" | "worktree.changed" => {}
                 "video.changed" | "video.render.changed" | "clips.changed" => {}
                 // Notes hears these itself (`notes::Apart::heard`, above).
                 "notes.changed" | "notes.deleted" | "chat.plan.changed" => {}
@@ -522,6 +522,9 @@ impl Shell {
                     lists = true;
                     if let (Some(pane), Some(link)) = (&self.pane, &self.link) {
                         pane.update(cx, |pane, cx| pane.reload(link.clone(), cx));
+                    }
+                    if let Some(panel) = &self.panel {
+                        panel.update(cx, |panel, cx| panel.lagged(cx));
                     }
                 }
                 // A session of another kind changing is none of this list's business. The event is

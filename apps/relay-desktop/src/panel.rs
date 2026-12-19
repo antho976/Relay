@@ -248,10 +248,22 @@ impl Panel {
         }
     }
 
-    /// The window reached the engine again: the terminal asks for its shell again.
+    /// The window reached the engine again: the terminal asks for its shell again, and Changes
+    /// and Files read again (an engine started anew watches no folder until they do).
     pub fn again(&mut self, cx: &mut Context<Self>) {
         if let Some(terminal) = &self.terminal {
             terminal.update(cx, |terminal, cx| terminal.again(cx));
+        }
+        self.lagged(cx);
+    }
+
+    /// Events were lost (`bus.lagged`): Changes and Files read again, for what they missed.
+    pub fn lagged(&mut self, cx: &mut Context<Self>) {
+        if let Some(changes) = &self.changes {
+            changes.update(cx, |changes, cx| changes.changed(cx));
+        }
+        if let Some(files) = &self.files {
+            files.update(cx, |files, cx| files.changed(cx));
         }
     }
 
@@ -279,6 +291,11 @@ impl Panel {
                 agents.update(cx, |agents, cx| agents.changed(cx));
             }
             return;
+        }
+        // A checkout of the project was made, the chat's among them maybe: a shell refused while
+        // it was being made starts, and Changes and Files, which could not read it, read again.
+        if event == "worktree.changed" && payload["project_id"].as_i64() == Some(self.chat.project_id) && let Some(terminal) = &self.terminal {
+            terminal.update(cx, |terminal, cx| terminal.made(cx));
         }
         let here = payload["project_id"].as_i64() == Some(self.chat.project_id)
             && payload["worktree"].as_str().is_none_or(|root| self.chat.worktree.is_empty() || root == self.chat.worktree);
