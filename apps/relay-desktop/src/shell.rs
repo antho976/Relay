@@ -78,6 +78,14 @@ struct Project {
     name: String,
     /// Its folder.
     path: String,
+    /// Its folder is not on the disk (any more), as last read: off the window's thread.
+    gone: bool,
+}
+
+/// Whether a project's folder is missing from the disk. A stat, so never on the window's thread:
+/// a folder on a mount that went away can hold it for seconds.
+fn missing(path: &str) -> bool {
+    !path.is_empty() && !std::path::Path::new(path).exists()
 }
 
 /// In place of a project's id on the new-chat page: the chat is to have no folder.
@@ -244,13 +252,33 @@ impl Shell {
                 let typed = query.read(cx).value().to_string();
                 if let Some(session) = shell.found(&typed).first().map(|chat| chat.session.clone()) {
                     query.update(cx, |query, cx| query.set_value("", window, cx));
+                    // Its pane takes the keys as it is made (`shown`).
                     shell.show(Page::Chat(session), window, cx);
                 }
             }
             _ => {}
         }));
         let folder_query = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        subs.push(cx.subscribe(&folder_query, |_: &mut Shell, _, event: &InputEvent, cx| if let InputEvent::Change = event { cx.notify() }));
+        subs.push(cx.subscribe_in(&folder_query, window, |shell: &mut Shell, query, event: &InputEvent, window, cx| match event {
+            InputEvent::Change => cx.notify(),
+            // Enter takes the first folder found: one of the person's, else one to add.
+            InputEvent::PressEnter { .. } => {
+                let typed = query.read(cx).value().trim().to_string();
+                if typed.is_empty() {
+                    return;
+                }
+                if let Some(id) = shell.projects.iter().find(|project| finds(&typed, &[&project.name, &project.path])).map(|project| project.id) {
+                    shell.project = Some(id);
+                    shell.menu = None;
+                } else if let Some((workspace, path, _)) = shell.unlisted.iter().find(|(_, path, name)| finds(&typed, &[name, path])).cloned() {
+                    shell.add(workspace, path, cx);
+                }
+                query.update(cx, |query, cx| query.set_value("", window, cx));
+                shell.field.update(cx, |field, cx| field.focus(window, cx));
+                cx.notify();
+            }
+            _ => {}
+        }));
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
@@ -502,7 +530,12 @@ impl Shell {
                     // What a new chat starts with, until the person picks otherwise for one.
                     (shell.model, shell.effort) = (v5["new"]["model"].as_str().map(str::to_string), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
                     shell.place = crate::settings::place_of(v5);
-                    shell.me = crate::settings::me_of(v5);
+                    let me = crate::settings::me_of(v5);
+                    if me != shell.me {
+                        crate::settings::picture(me.1.clone(), cx);
+                        shell.me = me;
+                        cx.notify();
+                    }
                     if crate::theme::look(crate::settings::accent_of(v5), crate::settings::text_of(v5), cx) {
                         cx.refresh_windows();
                     }
@@ -555,13 +588,19 @@ impl Shell {
             if this.update(cx, |shell, _| shell.again = false).is_err() {
                 return;
             }
-            let got = cx.background_executor().spawn(async move { (link.call("project.list", json!({"home": true})), link.call("chat.list", json!({}))) }).await;
+            let got = cx.background_executor().spawn(async move {
+                let projects = link.call("project.list", json!({"home": true}));
+                let gone: HashSet<String> = projects.iter().flat_map(|got| got["projects"].as_array().into_iter().flatten())
+                    .filter_map(|p| p["path"].as_str()).filter(|path| missing(path)).map(str::to_string).collect();
+                (projects, link.call("chat.list", json!({})), gone)
+            }).await;
+            let (got, gone) = ((got.0, got.1), got.2);
             this.update(cx, |shell, cx| {
                 shell.refreshing = None;
                 shell.old = matches!(&got.1, Err(refused) if refused.code == "bus.unknown_op");
                 if let (Ok(projects), Ok(chats)) = got {
                     shell.projects = projects["projects"].as_array().into_iter().flatten()
-                        .filter_map(|p| Some(Project { id: p["id"].as_i64()?, name: p["name"].as_str()?.to_string(), path: p["path"].as_str().unwrap_or_default().to_string() })).collect();
+                        .filter_map(|p| Some(Project { id: p["id"].as_i64()?, name: p["name"].as_str()?.to_string(), path: p["path"].as_str().unwrap_or_default().to_string(), gone: p["path"].as_str().is_some_and(|path| gone.contains(path)) })).collect();
                     let own = projects["home"].as_i64();
                     shell.nowhere = shell.projects.iter().position(|project| Some(project.id) == own).map(|at| shell.projects.remove(at));
                     // An open Notes window lists the projects as they are now.
@@ -743,33 +782,42 @@ impl Shell {
     }
 
     /// Reads which repositories of the person's workspaces Relay holds no project for: a walk
-    /// of those folders, asked when the folder list opens and never otherwise.
+    /// of those folders, asked when the folder list opens and never otherwise; and which of its
+    /// folders are gone from the disk.
     fn discover(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else { return };
         let held: Vec<String> = self.projects.iter().map(|project| project.path.clone()).collect();
         cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move {
-                let workspaces = link.call("workspace.list", json!({})).ok()?;
-                let mut found = Vec::new();
-                for workspace in workspaces["workspaces"].as_array()? {
-                    let Some(id) = workspace["id"].as_i64() else { continue };
-                    let Ok(inside) = link.call("workspace.discover", json!({"path": workspace["path"]})) else { continue };
-                    found.extend(inside["repositories"].as_array().into_iter().flatten()
-                        .filter_map(|repo| Some((id, repo["path"].as_str()?.to_string(), repo["name"].as_str()?.to_string())))
-                        .filter(|(_, path, _)| !held.contains(path)));
-                }
-                found.sort_by_key(|repo| repo.2.to_lowercase());
-                Some(found)
+            let (found, gone) = cx.background_executor().spawn(async move {
+                // Which folders went from the disk since the lists were read, for "Not found".
+                let gone: HashSet<String> = held.iter().filter(|path| missing(path)).cloned().collect();
+                let found = (|| {
+                    let workspaces = link.call("workspace.list", json!({})).ok()?;
+                    let mut found = Vec::new();
+                    for workspace in workspaces["workspaces"].as_array()? {
+                        let Some(id) = workspace["id"].as_i64() else { continue };
+                        let Ok(inside) = link.call("workspace.discover", json!({"path": workspace["path"]})) else { continue };
+                        found.extend(inside["repositories"].as_array().into_iter().flatten()
+                            .filter_map(|repo| Some((id, repo["path"].as_str()?.to_string(), repo["name"].as_str()?.to_string())))
+                            .filter(|(_, path, _)| !held.contains(path)));
+                    }
+                    found.sort_by_key(|repo| repo.2.to_lowercase());
+                    Some(found)
+                })();
+                (found, gone)
             }).await;
             this.update(cx, |shell, cx| {
                 shell.unlisted = found.unwrap_or_default();
+                for project in &mut shell.projects {
+                    project.gone = gone.contains(&project.path);
+                }
                 cx.notify();
             }).ok();
         }).detach();
     }
 
     /// "Open a folder": the person picks one, which becomes a project (in the workspace that
-    /// holds it, or a workspace made of its parent) and the folder the new chat starts in.
+    /// holds it, or a workspace of its own) and the folder the new chat starts in.
     fn open_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         let asked = cx.prompt_for_paths(gpui::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Open".into()) });
@@ -786,10 +834,9 @@ impl Shell {
                     .and_then(|ws| ws["id"].as_i64());
                 match holds {
                     Some(id) => Ok(id),
-                    None => {
-                        let parent = std::path::Path::new(&found).parent().and_then(|parent| parent.to_str()).unwrap_or("/").to_string();
-                        Ok(link.call("workspace.create", json!({"path": parent}))?["id"].as_i64().unwrap_or_default())
-                    }
+                    // None does: the folder is a workspace of its own, so that Relay walks no more
+                    // than it was shown (its parent may be the whole home folder).
+                    None => Ok(link.call("workspace.create", json!({"path": found}))?["id"].as_i64().unwrap_or_default()),
                 }
             }).await;
             this.update(cx, |shell, cx| match workspace {
@@ -817,7 +864,7 @@ impl Shell {
                             let path = project["path"].as_str().unwrap_or_default().to_string();
                             shell.unlisted.retain(|(_, other, _)| *other != path);
                             if !shell.projects.iter().any(|held| held.id == id) {
-                                shell.projects.push(Project { id, name: name.to_string(), path });
+                                shell.projects.push(Project { id, name: name.to_string(), path, gone: false });
                             }
                             shell.project = Some(id);
                         }
@@ -1015,7 +1062,7 @@ impl Shell {
             // What was found, newest first, each with its folder: no heads, nothing folded.
             let found: Vec<ChatView> = self.found(&typed).into_iter().cloned().collect();
             if found.is_empty() {
-                list = list.child(div().px(px(10.)).py(px(8.)).text_size(px(12.5)).text_color(rgb(INK3)).child("No chat has that in its name"));
+                list = list.child(div().px(px(10.)).py(px(8.)).text_size(px(12.5)).text_color(rgb(INK3)).child("No chat matches"));
             }
             for chat in &found {
                 let folder = self.projects.iter().find(|project| project.id == chat.project_id).map(|project| project.name.clone());
@@ -1078,7 +1125,10 @@ impl Shell {
             .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     shell.query.update(cx, |query, cx| query.set_value("", window, cx));
-                    shell.field.update(cx, |field, cx| field.focus(window, cx));
+                    match &shell.pane {
+                        Some(pane) => pane.update(cx, |pane, cx| pane.focus(window, cx)),
+                        None => shell.field.update(cx, |field, cx| field.focus(window, cx)),
+                    }
                     cx.stop_propagation();
                 }
             }))
@@ -1217,7 +1267,7 @@ impl Shell {
                 shell.menu = None;
                 cx.notify();
             }))
-            .child(row(("here", id as u64), false).child(icon("plus", 14, INK3)).child("New chat here").on_click(cx.listener(move |shell, _, window, cx| {
+            .child(row(("here", id as u64), false).child(icon("plus", 14, INK3)).child(if own { "New chat" } else { "New chat here" }).on_click(cx.listener(move |shell, _, window, cx| {
                 let id = if own { NOWHERE } else { id };
                 shell.project = Some(id);
                 shell.show(Page::Home, window, cx);
@@ -1324,9 +1374,9 @@ impl Shell {
                         shell.project = Some(id);
                         shell.menu = None;
                         shell.folder_query.update(cx, |query, cx| query.set_value("", window, cx));
+                        shell.field.update(cx, |field, cx| field.focus(window, cx));
                         cx.notify();
                     }));
-                let gone = |path: &str| !path.is_empty() && !std::path::Path::new(path).exists();
                 let mut ordered: Vec<i64> = Vec::new();
                 let mut chats: Vec<&ChatView> = self.chats.iter().collect();
                 chats.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -1339,7 +1389,7 @@ impl Shell {
                     card = card.child(caption("Recent")).child(folder(("pick", 0), NOWHERE, "Start from scratch".into(), false, cx));
                     for id in ordered.iter().take(3) {
                         let project = self.projects.iter().find(|project| project.id == *id).expect("a listed project");
-                        card = card.child(folder(("recent", *id as u64), *id, project.name.clone(), gone(&project.path), cx));
+                        card = card.child(folder(("recent", *id as u64), *id, project.name.clone(), project.gone, cx));
                     }
                 }
                 let mut shown = 0;
@@ -1351,7 +1401,7 @@ impl Shell {
                         card = card.child(div().my(px(4.)).mx(px(8.)).h(px(1.)).bg(edge())).child(caption("Folders"));
                     }
                     shown += 1;
-                    card = card.child(folder(("pick", project.id as u64), project.id, project.name.clone(), gone(&project.path), cx));
+                    card = card.child(folder(("pick", project.id as u64), project.id, project.name.clone(), project.gone, cx));
                 }
                 // Repositories of the person's workspaces Relay holds no project for: a press
                 // makes one a project and picks it.
@@ -1423,10 +1473,15 @@ impl Shell {
         let picker = |id: &'static str, glyph: Option<&'static str>, label: String, which: Menu, shell: &mut Shell, cx: &mut Context<Shell>| {
             let open = shell.menu == Some(which);
             div().relative().child(crate::theme::drops(key(id, "").children(glyph.map(|glyph| icon(glyph, 14, INK3))).child(SharedString::from(label)).child(icon("chevron-down", 12, INK3)),
-                open, cx.listener(move |shell, open: &bool, _, cx| {
+                open, cx.listener(move |shell, open: &bool, window, cx| {
                     shell.menu = if *open { None } else { Some(which) };
                     if !*open && which == Menu::Project {
                         shell.discover(cx);
+                        shell.folder_query.update(cx, |query, cx| query.set_value("", window, cx));
+                        // Its field is drawn in the next frame, and the key pressed would
+                        // otherwise keep the keys: the search takes them once it is there.
+                        let query = shell.folder_query.clone();
+                        window.on_next_frame(move |window, cx| query.update(cx, |query, cx| query.focus(window, cx)));
                     }
                     cx.notify();
                 })))
@@ -1438,7 +1493,7 @@ impl Shell {
                 }))
         };
         // The folder picked is gone from the disk: the key says so, as Claude's does.
-        let gone = self.projects.iter().find(|p| p.id == self.picked()).is_some_and(|p| !p.path.is_empty() && !std::path::Path::new(&p.path).exists());
+        let gone = self.projects.iter().find(|p| p.id == self.picked()).is_some_and(|p| p.gone);
         let label = if gone { "Folder not found".to_string() } else { project.unwrap_or_else(|| "No folder".into()) };
         let folder = picker("folder", Some("folder"), label, Menu::Project, self, cx);
         // "Fable 5.2 · High", "Opus 5.5", "High effort", or the person's own default for both,
@@ -1688,8 +1743,9 @@ impl Render for Shell {
         // A second layer inside it is the same selection, and it hears the moves.
         frame().child(gpui_base::TextSelectionLayer).child(
             div().size_full().flex().flex_col().bg(rgb(GROUND)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
-                // Ctrl K finds a chat, wherever the keyboard is.
-                .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, window, cx| {
+                // Ctrl K finds a chat, wherever the keyboard is but the terminal, which keeps it
+                // (readline cuts to the line's end with it) and stops it on its way here.
+                .on_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, window, cx| {
                     let keys = &event.keystroke;
                     if keys.key == "k" && keys.modifiers.control && !keys.modifiers.shift && !keys.modifiers.alt {
                         shell.search(window, cx);

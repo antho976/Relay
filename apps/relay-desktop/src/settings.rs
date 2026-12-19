@@ -76,6 +76,8 @@ pub struct Settings {
     /// The person's name, as typed: stored on Enter and when the field is left.
     name: gpui::Entity<InputState>,
     _named: gpui::Subscription,
+    /// What is stored was read: before, an empty field is no name taken away.
+    read_once: bool,
 }
 
 /// The person's name and the file of their picture, as stored under `v5.me`.
@@ -84,11 +86,41 @@ pub fn me_of(v5: &Value) -> (String, Option<String>) {
     (name, v5["me"]["picture"].as_str().filter(|path| !path.is_empty()).map(str::to_string))
 }
 
-/// The person's picture, round, `size` across: their file, else their initial.
+/// The person's picture as made small (`attach::small`), by its file: a photo straight from a
+/// camera is tens of megabytes as pixels, and the window keeps under 150 MiB at rest. `None`
+/// beside a file is one that could not be read (gone, or no picture): their initial stands.
+static PICTURE: std::sync::Mutex<Option<(String, Option<Arc<gpui::RenderImage>>)>> = std::sync::Mutex::new(None);
+
+/// The side a picture is made small to: the largest it is drawn (Settings' 32 px) at twice the
+/// pixels, for a screen scaled by two.
+const PICTURE_SIDE: u32 = 64;
+
+/// Makes the person's picture small off the window's thread when it is not the one held, and
+/// draws the windows again with it.
+pub fn picture(path: Option<String>, cx: &mut gpui::App) {
+    let mut held = PICTURE.lock().unwrap();
+    let Some(path) = path else {
+        *held = None;
+        return;
+    };
+    if held.as_ref().is_some_and(|(file, _)| *file == path) {
+        return;
+    }
+    drop(held);
+    let file = path.clone();
+    cx.spawn(async move |cx| {
+        let small = cx.background_executor().spawn(async move { crate::attach::small(std::path::Path::new(&file), PICTURE_SIDE) }).await;
+        *PICTURE.lock().unwrap() = Some((path, small));
+        cx.update(|cx| cx.refresh_windows());
+    }).detach();
+}
+
+/// The person's picture, round, `size` across: their file made small, else their initial.
 pub fn avatar(name: &str, picture: Option<&str>, size: f32) -> Div {
     let circle = div().size(px(size)).flex().flex_none().items_center().justify_center().rounded_full().overflow_hidden().bg(rgb(PRESSABLE));
-    match picture {
-        Some(path) => circle.child(gpui::img(std::path::PathBuf::from(path)).size(px(size)).rounded_full().object_fit(gpui::ObjectFit::Cover)),
+    let small = picture.and_then(|path| PICTURE.lock().unwrap().as_ref().filter(|(held, _)| held == path).and_then(|(_, small)| small.clone()));
+    match small {
+        Some(small) => circle.child(gpui::img(gpui::ImageSource::Render(small)).size(px(size)).rounded_full().object_fit(gpui::ObjectFit::Cover)),
         None => {
             let initial = name.chars().next().map_or_else(|| "?".to_string(), |first| first.to_uppercase().collect());
             circle.text_size(px(size * 0.46)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(initial))
@@ -133,15 +165,12 @@ fn row(title: impl Into<SharedString>, note: Option<String>, control: impl IntoE
 impl Settings {
     pub fn new(link: Arc<Link>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Your name"));
-        let named = cx.subscribe_in(&name, window, |settings: &mut Settings, name, event: &InputEvent, window, cx| {
+        let named = cx.subscribe_in(&name, window, |settings: &mut Settings, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                let typed = name.read(cx).value().trim().to_string();
-                if settings.v5["me"]["name"].as_str().unwrap_or_default() != typed {
-                    settings.set("v5.me.name", json!(typed), window, cx);
-                }
+                settings.flush(window, cx);
             }
         });
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, reading: false, stale: false, name, _named: named };
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, reading: false, stale: false, name, _named: named, read_once: false };
         settings.read(window, cx);
         settings
     }
@@ -149,7 +178,7 @@ impl Settings {
     /// The page is left: a name typed and not yet stored is.
     pub fn flush(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.name.read(cx).value().trim().to_string();
-        if self.v5.is_object() && self.v5["me"]["name"].as_str().unwrap_or_default() != typed {
+        if self.read_once && self.v5["me"]["name"].as_str().unwrap_or_default() != typed {
             self.set("v5.me.name", json!(typed), window, cx);
         }
     }
@@ -179,6 +208,7 @@ impl Settings {
                 match (v5, threads) {
                     (Ok(v5), Ok(threads)) => {
                         settings.v5 = v5["value"].clone();
+                        settings.read_once = true;
                         // What is being typed stays as typed.
                         let stored = settings.v5["me"]["name"].as_str().unwrap_or_default().to_string();
                         if !gpui::Focusable::focus_handle(settings.name.read(cx), cx).is_focused(window) {
@@ -495,6 +525,13 @@ impl Render for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_person_is_their_name_trimmed_and_a_picture_only_when_one_is_named() {
+        assert_eq!(me_of(&Value::Null), (String::new(), None));
+        assert_eq!(me_of(&json!({"me": {"name": "  antho ", "picture": ""}})), ("antho".to_string(), None));
+        assert_eq!(me_of(&json!({"me": {"picture": "/home/a/me.png"}})), (String::new(), Some("/home/a/me.png".to_string())));
+    }
 
     #[test]
     fn what_is_not_stored_reads_as_its_default() {
