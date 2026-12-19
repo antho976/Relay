@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_component::Sizable as _;
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
 use serde_json::{Value, json};
@@ -72,6 +73,27 @@ pub struct Settings {
     error: Option<String>,
     reading: bool,
     stale: bool,
+    /// The person's name, as typed: stored on Enter and when the field is left.
+    name: gpui::Entity<InputState>,
+    _named: gpui::Subscription,
+}
+
+/// The person's name and the file of their picture, as stored under `v5.me`.
+pub fn me_of(v5: &Value) -> (String, Option<String>) {
+    let name = v5["me"]["name"].as_str().unwrap_or_default().trim().to_string();
+    (name, v5["me"]["picture"].as_str().filter(|path| !path.is_empty()).map(str::to_string))
+}
+
+/// The person's picture, round, `size` across: their file, else their initial.
+pub fn avatar(name: &str, picture: Option<&str>, size: f32) -> Div {
+    let circle = div().size(px(size)).flex().flex_none().items_center().justify_center().rounded_full().overflow_hidden().bg(rgb(PRESSABLE));
+    match picture {
+        Some(path) => circle.child(gpui::img(std::path::PathBuf::from(path)).size(px(size)).rounded_full().object_fit(gpui::ObjectFit::Cover)),
+        None => {
+            let initial = name.chars().next().map_or_else(|| "?".to_string(), |first| first.to_uppercase().collect());
+            circle.text_size(px(size * 0.46)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(initial))
+        }
+    }
 }
 
 /// The accent stored, when it is one of the six.
@@ -110,9 +132,26 @@ fn row(title: impl Into<SharedString>, note: Option<String>, control: impl IntoE
 
 impl Settings {
     pub fn new(link: Arc<Link>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, reading: false, stale: false };
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Your name"));
+        let named = cx.subscribe_in(&name, window, |settings: &mut Settings, name, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                let typed = name.read(cx).value().trim().to_string();
+                if settings.v5["me"]["name"].as_str().unwrap_or_default() != typed {
+                    settings.set("v5.me.name", json!(typed), window, cx);
+                }
+            }
+        });
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, reading: false, stale: false, name, _named: named };
         settings.read(window, cx);
         settings
+    }
+
+    /// The page is left: a name typed and not yet stored is.
+    pub fn flush(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.name.read(cx).value().trim().to_string();
+        if self.v5.is_object() && self.v5["me"]["name"].as_str().unwrap_or_default() != typed {
+            self.set("v5.me.name", json!(typed), window, cx);
+        }
     }
 
     /// The engine said a setting changed.
@@ -132,7 +171,7 @@ impl Settings {
                 (link.call("settings.get", json!({"path": "v5"})), link.call("settings.get", json!({"path": "performance.gaming.threads"})),
                  link.call("thread.models", json!({})), link.call("provider.list", json!({})), link.call("settings.get", json!({"path": "guardrails.asks"})))
             }).await;
-            this.update(cx, |settings, cx| {
+            this.update_in(cx, |settings, window, cx| {
                 settings.reading = false;
                 let (v5, threads, models, providers, asks) = got;
                 // An engine from before it shows no row for it.
@@ -140,6 +179,11 @@ impl Settings {
                 match (v5, threads) {
                     (Ok(v5), Ok(threads)) => {
                         settings.v5 = v5["value"].clone();
+                        // What is being typed stays as typed.
+                        let stored = settings.v5["me"]["name"].as_str().unwrap_or_default().to_string();
+                        if !gpui::Focusable::focus_handle(settings.name.read(cx), cx).is_focused(window) {
+                            settings.name.update(cx, |name, cx| name.set_value(stored, window, cx));
+                        }
                         settings.threads = threads["value"].as_u64().unwrap_or(2);
                     }
                     (Err(refused), _) | (_, Err(refused)) => settings.error = Some(refused.words()),
@@ -239,7 +283,26 @@ impl Settings {
                 .child(name)
                 .on_click(cx.listener(move |settings, _, window, cx| settings.set("v5.look.text", json!(SIZES[at]), window, cx))));
         }
+        let (named, picture) = me_of(&self.v5);
+        let pictured = picture.is_some();
+        let picture_keys = div().flex().items_center().gap(px(8.))
+            .child(avatar(&named, picture.as_deref(), 32.))
+            .child(key("picture", if pictured { "Change" } else { "Choose a picture" }).on_click(cx.listener(|_, _, window, cx| {
+                let asked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose".into()) });
+                cx.spawn_in(window, async move |this, cx| {
+                    if let Ok(Ok(Some(paths))) = asked.await
+                        && let Some(path) = paths.first().and_then(|path| path.to_str()).map(str::to_string)
+                    {
+                        this.update_in(cx, |settings, window, cx| settings.set("v5.me.picture", json!(path), window, cx)).ok();
+                    }
+                }).detach();
+            })))
+            .children(pictured.then(|| key("unpicture", "Remove").on_click(cx.listener(|settings, _, window, cx| settings.set("v5.me.picture", Value::Null, window, cx)))));
         div().w_full().flex().flex_col()
+            .child(row("Your name", Some("Shown at the foot of the side list.".into()),
+                div().w(px(220.)).h(px(32.)).px(px(4.)).flex().items_center().rounded(px(8.)).bg(rgb(CARD)).text_size(px(13.))
+                    .child(Input::new(&self.name).appearance(false).context_menu(crate::fields::menu(&self.name)))))
+            .child(row("Picture", Some("Your initial, until you choose one.".into()), picture_keys))
             .child(row("Accent", Some("Marks what needs you, and nothing else.".into()), swatches))
             .child(row("Text size", Some("Chats, files and the terminal.".into()), sizes))
     }

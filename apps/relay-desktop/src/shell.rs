@@ -171,6 +171,13 @@ pub struct Shell {
     /// Repositories in the person's workspaces that are no project yet, read when the folder
     /// list opens: the workspace's id, the path, the name.
     unlisted: Vec<(i64, String, String)>,
+    /// The side list's search: chats by title, session name or folder, newest first; Ctrl K
+    /// comes to it from anywhere and Enter opens the first found.
+    query: Entity<InputState>,
+    /// The folder list's own search.
+    folder_query: Entity<InputState>,
+    /// The person's name and picture, as Settings stores them (`v5.me`).
+    me: (String, Option<String>),
     /// Pictures pasted or dropped on the new chat's field, to go with its first words.
     held: Entity<crate::attach::Held>,
     project: Option<i64>,
@@ -234,11 +241,25 @@ impl Shell {
                 shell.start(window, cx);
             }
         }));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search chats"));
+        subs.push(cx.subscribe_in(&query, window, |shell: &mut Shell, query, event: &InputEvent, window, cx| match event {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { .. } => {
+                let typed = query.read(cx).value().to_string();
+                if let Some(session) = shell.found(&typed).first().map(|chat| chat.session.clone()) {
+                    query.update(cx, |query, cx| query.set_value("", window, cx));
+                    shell.show(Page::Chat(session), window, cx);
+                }
+            }
+            _ => {}
+        }));
+        let folder_query = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        subs.push(cx.subscribe(&folder_query, |_: &mut Shell, _, event: &InputEvent, cx| if let InputEvent::Change = event { cx.notify() }));
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", rules: None, field, unlisted: Vec::new(), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", rules: None, field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -485,6 +506,7 @@ impl Shell {
                     // What a new chat starts with, until the person picks otherwise for one.
                     (shell.model, shell.effort) = (v5["new"]["model"].as_str().map(str::to_string), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
                     shell.place = crate::settings::place_of(v5);
+                    shell.me = crate::settings::me_of(v5);
                     if crate::theme::look(crate::settings::accent_of(v5), crate::settings::text_of(v5), cx) {
                         cx.refresh_windows();
                     }
@@ -667,7 +689,12 @@ impl Shell {
                 let link = link.clone();
                 Some(self.settings.take().unwrap_or_else(|| cx.new(|cx| crate::settings::Settings::new(link, window, cx))))
             }
-            _ => None,
+            _ => {
+                if let Some(left) = self.settings.take() {
+                    left.update(cx, |settings, cx| settings.flush(window, cx));
+                }
+                None
+            }
         };
         self.project_page = match (&self.page, &self.link, self.project_page.take()) {
             (Page::Project(id), _, Some(kept)) if kept.read(cx).id == *id => Some(kept),
@@ -756,10 +783,46 @@ impl Shell {
         }).detach();
     }
 
+    /// "Open a folder": the person picks one, which becomes a project (in the workspace that
+    /// holds it, or a workspace made of its parent) and the folder the new chat starts in.
+    fn open_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        let asked = cx.prompt_for_paths(gpui::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Open".into()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(path) = paths.first().and_then(|path| path.to_str()).map(str::to_string) else { return };
+            let link = this.update(cx, |shell, _| shell.link.clone()).ok().flatten();
+            let Some(link) = link else { return };
+            let found = path.clone();
+            let workspace = cx.background_executor().spawn(async move {
+                let listed = link.call("workspace.list", json!({}))?;
+                let holds = listed["workspaces"].as_array().into_iter().flatten()
+                    .find(|ws| ws["path"].as_str().is_some_and(|at| std::path::Path::new(&found).starts_with(at)))
+                    .and_then(|ws| ws["id"].as_i64());
+                match holds {
+                    Some(id) => Ok(id),
+                    None => {
+                        let parent = std::path::Path::new(&found).parent().and_then(|parent| parent.to_str()).unwrap_or("/").to_string();
+                        Ok(link.call("workspace.create", json!({"path": parent}))?["id"].as_i64().unwrap_or_default())
+                    }
+                }
+            }).await;
+            this.update(cx, |shell, cx| match workspace {
+                Ok(workspace) => shell.add(workspace, path, cx),
+                Err(refused) => {
+                    let refused: Refused = refused;
+                    shell.error = Some(refused.words());
+                    cx.notify();
+                }
+            }).ok();
+        }).detach();
+    }
+
     /// Makes a repository of a workspace a project, and the folder the new chat starts in.
     fn add(&mut self, workspace: i64, path: String, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else { return };
         (self.menu, self.error) = (None, None);
+        let asked = path.clone();
         cx.spawn(async move |this, cx| {
             let added = cx.background_executor().spawn(async move { link.call("project.add", json!({"workspace_id": workspace, "path": path})) }).await;
             this.update(cx, |shell, cx| {
@@ -773,6 +836,10 @@ impl Shell {
                             }
                             shell.project = Some(id);
                         }
+                    }
+                    // A folder that is a project already is picked.
+                    Err(refused) if refused.code == "project.exists" => {
+                        shell.project = shell.projects.iter().find(|held| held.path == asked).map(|held| held.id).or(shell.project);
                     }
                     Err(refused) => shell.error = Some(refused.words()),
                 }
@@ -935,41 +1002,78 @@ impl Shell {
             .on_click(cx.listener(move |shell, _, window, cx| shell.name(&session, true, window, cx))))
     }
 
+    /// The chats a search finds, newest first: each word typed is in the title, the session's
+    /// name or the folder's.
+    fn found(&self, typed: &str) -> Vec<&ChatView> {
+        let mut found: Vec<&ChatView> = self.chats.iter().filter(|chat| {
+            let folder = self.projects.iter().find(|project| project.id == chat.project_id).map_or("", |project| project.name.as_str());
+            finds(typed, &[&chat.title, &chat.session, folder])
+        }).collect();
+        found.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        found
+    }
+
+    /// Ctrl K: the side list opens if it was shut, and its search takes the keys.
+    fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar = true;
+        self.query.update(cx, |query, cx| {
+            query.focus(window, cx);
+            query.select_all(window, cx);
+        });
+        cx.notify();
+    }
+
     fn side(&mut self, cx: &mut Context<Self>) -> Div {
         let home = self.page == Page::Home;
+        let typed = self.query.read(cx).value().trim().to_string();
         let mut list = div().id("chats").flex_1().min_h_0().overflow_y_scrollbar().flex().flex_col().gap(px(1.));
-        for project in self.projects.iter().chain(&self.nowhere) {
-            let mut chats: Vec<&ChatView> = self.chats.iter().filter(|chat| chat.project_id == project.id).collect();
+        if !typed.is_empty() {
+            // What was found, newest first, each with its folder: no heads, nothing folded.
+            let found: Vec<ChatView> = self.found(&typed).into_iter().cloned().collect();
+            if found.is_empty() {
+                list = list.child(div().px(px(10.)).py(px(8.)).text_size(px(12.5)).text_color(rgb(INK3)).child("No chat has that in its name"));
+            }
+            for chat in &found {
+                let folder = self.projects.iter().find(|project| project.id == chat.project_id).map(|project| project.name.clone());
+                list = list.child(self.chat_row(chat, folder, cx));
+            }
+        }
+        // Chats with no folder head the list as chats like any other; then each folder's.
+        let groups: Vec<(i64, String, bool)> = if typed.is_empty() {
+            self.nowhere.iter().map(|own| (own.id, "Chats".to_string(), true)).chain(self.projects.iter().map(|project| (project.id, project.name.clone(), false))).collect()
+        } else {
+            Vec::new()
+        };
+        for (id, name, own) in groups {
+            let mut chats: Vec<&ChatView> = self.chats.iter().filter(|chat| chat.project_id == id).collect();
             if chats.is_empty() {
                 continue;
             }
             chats.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-            let (id, folded) = (project.id, self.folded.contains(&project.id));
-            // "No folder" is Relay's own: there is nothing of it to set.
-            let own = self.nowhere.as_ref().is_some_and(|nowhere| nowhere.id == id);
+            let folded = self.folded.contains(&id);
             let open = self.menu == Some(Menu::Of(id));
             let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
                 shell.menu = (shell.menu != Some(Menu::Of(id))).then_some(Menu::Of(id));
                 cx.notify();
             };
-            let more = (!own).then(|| {
+            let more = {
                 let more = div().id(("project-more", id as u64)).size(px(24.)).mr(px(-4.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).cursor_pointer()
                     .border_2().border_color(clear()).hover(|s| s.bg(rgb(CONTROL))).child(icon("more-horizontal", 14, INK2))
-                    .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("New chat or settings").build(window, cx))
+                    .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(if own { "New chat" } else { "New chat or settings" }).build(window, cx))
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         cx.stop_propagation();
                         pick(shell, cx);
                     }));
                 if open || self.page == Page::Project(id) { more.tab_index(0).focus_visible(ring_in) } else { more.invisible().group_hover("project", |s| s.visible()) }
-            });
-            let menu = open.then(|| self.project_menu(id, cx));
+            };
+            let menu = open.then(|| self.project_menu(id, own, cx));
             list = list.child(div().w_full().flex_none().mt(px(10.)).child(div().id(("project", id as u64)).group("project").h(px(26.)).px(px(8.)).flex().flex_none().items_center().gap(px(6.)).cursor_pointer().rounded(px(6.)).border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
                 .text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(if self.page == Page::Project(id) { INK2 } else { INK3 })).hover(|s| s.text_color(rgb(INK2)))
-                .child(div().min_w_0().truncate().child(SharedString::from(project.name.clone())))
+                .child(div().min_w_0().truncate().child(SharedString::from(name)))
                 .child(icon(if folded { "chevron-right" } else { "chevron-down" }, 12, INK3))
                 .child(div().flex_1())
-                .children(more)
-                .when(!own, |head| head.on_mouse_down(MouseButton::Right, cx.listener(move |shell, _, _, cx| pick(shell, cx))))
+                .child(more)
+                .on_mouse_down(MouseButton::Right, cx.listener(move |shell, _, _, cx| pick(shell, cx)))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     if !shell.folded.remove(&id) {
                         shell.folded.insert(id);
@@ -979,80 +1083,100 @@ impl Shell {
             if folded {
                 continue;
             }
-            for chat in chats {
-                // Being named, its row is the field.
-                if let Some((_, field, ..)) = self.naming.as_ref().filter(|naming| naming.0 == chat.session && !naming.3) {
-                    list = list.child(div().w_full().h(px(32.)).flex().flex_none().items_center().rounded(px(8.)).bg(rgb(SELECTED)).text_size(px(13.))
-                        .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {
-                            if event.keystroke.key == "escape" {
-                                shell.named(None, cx);
-                                cx.stop_propagation();
-                            }
-                        }))
-                        .child(Input::new(field).appearance(false).context_menu(crate::fields::menu(field))));
-                    continue;
-                }
-                let on = self.page == Page::Chat(chat.session.clone());
-                let (id, session) = (chat.session_id, chat.session.clone());
-                let open = self.menu == Some(Menu::Chat(id));
-                // What asks for you is the accent's; what runs is green; the rest says nothing.
-                let dot = if chat.asks > 0 { Some(accent()) } else if chat.state == "working" { Some(LIVE) } else { None };
-                // As the list stood when the row was drawn: a press closes an open one first.
-                let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
-                    (shell.menu, shell.closing) = ((!open).then_some(Menu::Chat(id)), false);
-                    cx.notify();
-                };
-                // What can be done to it: there for the chat in view, and under the pointer, in the
-                // place of its session's name.
-                let shown = on || open;
-                let more = crate::theme::drops(div().id(("more", id as u64)).absolute().top_0().right(px(-6.)).size(px(28.)).flex().items_center().justify_center().rounded(px(6.)).cursor_pointer()
-                    .border_2().border_color(clear()).hover(|s| s.bg(rgb(CONTROL))).child(icon("more-horizontal", 14, INK2))
-                    .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Rename or close").build(window, cx)),
-                    open, cx.listener(move |shell, _: &bool, _, cx| pick(shell, cx)));
-                let more = if shown { more.tab_index(0).focus_visible(ring_in) } else { more.invisible().group_hover("chat", |s| s.visible()) };
-                // The name agents, branches and `who` know it by, when its title is not that.
-                let known = (chat.title != chat.session).then(|| div().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(chat.session.clone()))
-                    .when(shown, |name| name.invisible()).when(!shown, |name| name.group_hover("chat", |s| s.invisible())));
-                list = list.child(div().w_full().flex_none()
-                    .child(row(("chat", id as u64), on).group("chat")
-                        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(chat.title.clone())))
-                        .children(dot.map(|color| div().size(px(6.)).flex_none().rounded_full().bg(rgb(color))))
-                        .child(div().relative().h_full().min_w(px(22.)).flex().flex_none().items_center().children(known).child(more))
-                        .on_mouse_down(MouseButton::Right, cx.listener(move |shell, _, _, cx| pick(shell, cx)))
-                        // A second press names it.
-                        .on_click(cx.listener(move |shell, event: &gpui::ClickEvent, window, cx| {
-                            if event.click_count() == 2 {
-                                shell.name(&session, false, window, cx);
-                            } else {
-                                shell.show(Page::Chat(session.clone()), window, cx);
-                            }
-                        })))
-                    .children(open.then(|| self.chat_menu(chat, cx))));
+            for chat in chats.into_iter().cloned().collect::<Vec<_>>() {
+                list = list.child(self.chat_row(&chat, None, cx));
             }
         }
-        let live = self.chats.iter().filter(|chat| chat.state == "working").count();
-        let waiting = self.chats.iter().filter(|chat| chat.asks > 0).count();
-        let foot = match (&self.down, live, waiting) {
-            (Some(_), ..) => "No engine".to_string(),
-            (None, 0, 0) => "Nothing running".to_string(),
-            (None, live, 0) => format!("{live} working"),
-            (None, live, waiting) => format!("{live} working \u{b7} {waiting} waiting for you"),
-        };
+        let settings = self.page == Page::Settings;
+        let (name, picture) = self.me.clone();
+        let search = div().w_full().h(px(32.)).mb(px(4.)).pl(px(8.)).flex().flex_none().items_center().gap(px(2.)).rounded(px(8.)).bg(rgb(CARD)).text_size(px(13.))
+            .child(icon("search", 14, INK3))
+            .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    shell.query.update(cx, |query, cx| query.set_value("", window, cx));
+                    shell.field.update(cx, |field, cx| field.focus(window, cx));
+                    cx.stop_propagation();
+                }
+            }))
+            .child(Input::new(&self.query).appearance(false).context_menu(crate::fields::menu(&self.query)))
+            .child(div().pr(px(8.)).flex_none().font_family(MONO).text_size(px(11.)).text_color(rgb(INK3)).child("Ctrl K"));
         div().w(px(SIDEBAR)).h_full().flex_none().flex().flex_col().px(px(8.)).pb(px(8.))
             .child(row("new", home).child(icon("plus", 16, INK)).child("New chat").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Home, window, cx))))
             .child(row("library", self.page == Page::Library).child(icon("layers", 16, INK2)).child("Library").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Library, window, cx))))
             .child(row("notes", false).child(icon("note", 16, INK2)).child("Notes").on_click(cx.listener(|shell, _, _, cx| shell.open_notes(cx))))
             .child(row("rules", self.page == Page::Rules).child(icon("puzzle", 16, INK2)).child("Skills and rules").on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Rules, window, cx))))
+            .child(div().h(px(8.)).flex_none())
+            .child(search)
             .child(list)
             .children(self.said.clone().map(|(words, refused)| div().w_full().flex_none().px(px(10.)).py(px(6.)).text_size(px(12.)).text_color(rgb(if refused { HELD } else { INK3 })).child(SharedString::from(words))))
-            .child(div().h(px(28.)).px(px(10.)).flex().flex_none().items_center().gap(px(8.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3))
-                .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(if self.down.is_some() { HELD } else if live > 0 { LIVE } else { 0x4A4A4A })))
-                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(foot)))
-                .child(div().id("settings").size(px(28.)).mr(px(-6.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).cursor_pointer()
-                    .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)))
-                    .when(self.page == Page::Settings, |key| key.bg(rgb(SELECTED)))
-                    .child(icon("settings", 16, if self.page == Page::Settings { INK } else { INK2 }))
-                    .on_click(cx.listener(|shell, _, window, cx| shell.show(Page::Settings, window, cx)))))
+            .children(self.down.is_some().then(|| div().w_full().flex_none().px(px(10.)).py(px(6.)).flex().items_center().gap(px(8.)).text_size(px(12.)).text_color(rgb(HELD))
+                .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(HELD))).child("No engine")))
+            // The person, by name and picture: a press opens Settings, and closes it again.
+            .child(row("me", settings).h(px(40.)).mt(px(4.))
+                .child(crate::settings::avatar(&name, picture.as_deref(), 24.))
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(if name.is_empty() { "You".to_string() } else { name })))
+                .child(icon("settings", 14, INK3))
+                .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Settings").build(window, cx))
+                .on_click(cx.listener(|shell, _, window, cx| {
+                    if shell.page == Page::Settings {
+                        if shell.back.is_empty() { shell.show(Page::Home, window, cx) } else { shell.step(false, window, cx) }
+                    } else {
+                        shell.show(Page::Settings, window, cx);
+                    }
+                })))
+    }
+
+    /// A chat's row in the side list; with its folder named when the list is a search's.
+    fn chat_row(&mut self, chat: &ChatView, folder: Option<String>, cx: &mut Context<Self>) -> AnyElement {
+        // Being named, its row is the field.
+        if let Some((_, field, ..)) = self.naming.as_ref().filter(|naming| naming.0 == chat.session && !naming.3) {
+            return div().w_full().h(px(32.)).flex().flex_none().items_center().rounded(px(8.)).bg(rgb(SELECTED)).text_size(px(13.))
+                .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        shell.named(None, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(Input::new(field).appearance(false).context_menu(crate::fields::menu(field))).into_any_element();
+        }
+        let on = self.page == Page::Chat(chat.session.clone());
+        let (id, session) = (chat.session_id, chat.session.clone());
+        let open = self.menu == Some(Menu::Chat(id));
+        // What asks for you is the accent's; what runs is green; the rest says nothing.
+        let dot = if chat.asks > 0 { Some(accent()) } else if chat.state == "working" { Some(LIVE) } else { None };
+        // As the list stood when the row was drawn: a press closes an open one first.
+        let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
+            (shell.menu, shell.closing) = ((!open).then_some(Menu::Chat(id)), false);
+            cx.notify();
+        };
+        // What can be done to it: there for the chat in view, and under the pointer, in the
+        // place of its session's name.
+        let shown = on || open;
+        let more = crate::theme::drops(div().id(("more", id as u64)).absolute().top_0().right(px(-6.)).size(px(28.)).flex().items_center().justify_center().rounded(px(6.)).cursor_pointer()
+            .border_2().border_color(clear()).hover(|s| s.bg(rgb(CONTROL))).child(icon("more-horizontal", 14, INK2))
+            .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Rename or close").build(window, cx)),
+            open, cx.listener(move |shell, _: &bool, _, cx| pick(shell, cx)));
+        let more = if shown { more.tab_index(0).focus_visible(ring_in) } else { more.invisible().group_hover("chat", |s| s.visible()) };
+        // The name agents, branches and `who` know it by, when its title is not that; in a
+        // search, its folder's.
+        let aside = folder.or_else(|| (chat.title != chat.session).then(|| chat.session.clone()));
+        let known = aside.map(|aside| div().max_w(px(96.)).truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(aside))
+            .when(shown, |name| name.invisible()).when(!shown, |name| name.group_hover("chat", |s| s.invisible())));
+        div().w_full().flex_none()
+            .child(row(("chat", id as u64), on).group("chat")
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(chat.title.clone())))
+                .children(dot.map(|color| div().size(px(6.)).flex_none().rounded_full().bg(rgb(color))))
+                .child(div().relative().h_full().min_w(px(22.)).flex().flex_none().items_center().children(known).child(more))
+                .on_mouse_down(MouseButton::Right, cx.listener(move |shell, _, _, cx| pick(shell, cx)))
+                // A second press names it.
+                .on_click(cx.listener(move |shell, event: &gpui::ClickEvent, window, cx| {
+                    if event.click_count() == 2 {
+                        shell.name(&session, false, window, cx);
+                    } else {
+                        shell.show(Page::Chat(session.clone()), window, cx);
+                    }
+                })))
+            .children(open.then(|| self.chat_menu(chat, cx))).into_any_element()
     }
 
     /// A right press over selectable text offers Copy of the selection, as Ctrl C does, when
@@ -1104,19 +1228,20 @@ impl Shell {
     }
 
     /// What can be done to a project, under its head: a chat started in it, and its settings.
-    fn project_menu(&self, id: i64, cx: &mut Context<Self>) -> AnyElement {
+    fn project_menu(&self, id: i64, own: bool, cx: &mut Context<Self>) -> AnyElement {
         let card = div().occlude().mt(px(2.)).ml(px(8.)).min_w(px(168.)).p(px(4.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col()
             .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
                 shell.menu = None;
                 cx.notify();
             }))
             .child(row(("here", id as u64), false).child(icon("plus", 14, INK3)).child("New chat here").on_click(cx.listener(move |shell, _, window, cx| {
+                let id = if own { NOWHERE } else { id };
                 shell.project = Some(id);
                 shell.show(Page::Home, window, cx);
                 (shell.menu, shell.project) = (None, Some(id));
                 cx.notify();
             })))
-            .child(row(("set", id as u64), false).child(icon("settings", 14, INK3)).child("Settings").on_click(cx.listener(move |shell, _, window, cx| shell.show(Page::Project(id), window, cx))));
+            .when(!own, |card| card.child(row(("set", id as u64), false).child(icon("settings", 14, INK3)).child("Settings").on_click(cx.listener(move |shell, _, window, cx| shell.show(Page::Project(id), window, cx)))));
         crate::theme::dropped(("project-menu", id as u64), card).into_any_element()
     }
 
@@ -1203,23 +1328,65 @@ impl Shell {
         match which {
             Menu::Project => {
                 let picked = self.picked();
-                // The person's projects, then the choice of none.
-                for (id, name) in self.projects.iter().map(|project| (project.id, project.name.clone())).chain([(NOWHERE, "No folder".to_string())]) {
-                    card = card.child(row(("pick", id as u64), picked == id).child(SharedString::from(name)).on_click(cx.listener(move |shell, _, _, cx| {
+                let typed = self.folder_query.read(cx).value().trim().to_string();
+                // A search at its head, as Claude's folder list has.
+                card = card.child(div().h(px(34.)).px(px(6.)).mb(px(2.)).flex().items_center().border_b_1().border_color(edge()).text_size(px(13.))
+                    .child(Input::new(&self.folder_query).appearance(false).context_menu(crate::fields::menu(&self.folder_query))));
+                // A folder whose path is gone says so beside its name.
+                let folder = |at: (&'static str, u64), id: i64, name: String, gone: bool, cx: &mut Context<Shell>| row(at, picked == id)
+                    .child(icon(if id == NOWHERE { "edit" } else { "folder" }, 14, INK3))
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(name)))
+                    .children(gone.then(|| div().flex_none().text_size(px(12.)).text_color(rgb(INK3)).child("Not found")))
+                    .on_click(cx.listener(move |shell, _, window, cx| {
                         shell.project = Some(id);
                         shell.menu = None;
+                        shell.folder_query.update(cx, |query, cx| query.set_value("", window, cx));
                         cx.notify();
-                    })));
+                    }));
+                let gone = |path: &str| !path.is_empty() && !std::path::Path::new(path).exists();
+                let mut ordered: Vec<i64> = Vec::new();
+                let mut chats: Vec<&ChatView> = self.chats.iter().collect();
+                chats.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+                for chat in chats {
+                    if self.projects.iter().any(|project| project.id == chat.project_id) && !ordered.contains(&chat.project_id) {
+                        ordered.push(chat.project_id);
+                    }
+                }
+                if typed.is_empty() {
+                    card = card.child(caption("Recent")).child(folder(("pick", 0), NOWHERE, "Start from scratch".into(), false, cx));
+                    for id in ordered.iter().take(3) {
+                        let project = self.projects.iter().find(|project| project.id == *id).expect("a listed project");
+                        card = card.child(folder(("recent", *id as u64), *id, project.name.clone(), gone(&project.path), cx));
+                    }
+                }
+                let mut shown = 0;
+                for project in self.projects.iter().filter(|project| finds(&typed, &[&project.name, &project.path])) {
+                    if typed.is_empty() && ordered.iter().take(3).any(|id| *id == project.id) {
+                        continue;
+                    }
+                    if shown == 0 && typed.is_empty() {
+                        card = card.child(div().my(px(4.)).mx(px(8.)).h(px(1.)).bg(edge())).child(caption("Folders"));
+                    }
+                    shown += 1;
+                    card = card.child(folder(("pick", project.id as u64), project.id, project.name.clone(), gone(&project.path), cx));
                 }
                 // Repositories of the person's workspaces Relay holds no project for: a press
                 // makes one a project and picks it.
-                if !self.unlisted.is_empty() {
+                let unlisted: Vec<(i64, String, String)> = self.unlisted.iter().filter(|(_, path, name)| finds(&typed, &[name, path])).take(8).cloned().collect();
+                if !unlisted.is_empty() {
                     card = card.child(caption("Not in Relay yet"));
                 }
-                for (at, (workspace, path, name)) in self.unlisted.iter().take(8).cloned().enumerate() {
+                for (at, (workspace, path, name)) in unlisted.into_iter().enumerate() {
+                    shown += 1;
                     card = card.child(row(("add", at), false).child(icon("plus", 14, INK3)).child(div().flex_1().min_w_0().truncate().child(SharedString::from(name)))
                         .on_click(cx.listener(move |shell, _, _, cx| shell.add(workspace, path.clone(), cx))));
                 }
+                if shown == 0 && !typed.is_empty() {
+                    card = card.child(div().px(px(10.)).py(px(8.)).text_size(px(12.5)).text_color(rgb(INK3)).child("No folder by that name"));
+                }
+                card = card.child(div().my(px(4.)).mx(px(8.)).h(px(1.)).bg(edge()))
+                    .child(row("open-folder", false).child(icon("folder-open", 14, INK3)).child("Open a folder").on_click(cx.listener(|shell, _, window, cx| shell.open_folder(window, cx))));
+                return crate::theme::dropped("picks", div().id("folders").max_h(px(460.)).overflow_y_scroll().child(card)).into_any_element();
             }
             // A chat's and a project's own lists hang under their rows (`chat_menu`, `project_menu`).
             Menu::Chat(_) | Menu::Of(_) => {}
@@ -1287,7 +1454,10 @@ impl Shell {
                     _ => div().absolute().top_full().left_0().child(shell.menu(which, cx)),
                 }))
         };
-        let folder = picker("folder", Some("folder"), project.unwrap_or_else(|| "No folder".into()), Menu::Project, self, cx);
+        // The folder picked is gone from the disk: the key says so, as Claude's does.
+        let gone = self.projects.iter().find(|p| p.id == self.picked()).is_some_and(|p| !p.path.is_empty() && !std::path::Path::new(&p.path).exists());
+        let label = if gone { "Folder not found".to_string() } else { project.unwrap_or_else(|| "No folder".into()) };
+        let folder = picker("folder", Some("folder"), label, Menu::Project, self, cx);
         // "Fable 5.2 · High", "Opus 5.5", "High effort", or the person's own default for both,
         // by the name of their model when their settings give it.
         let mine = crate::chat::default_model();
@@ -1380,6 +1550,12 @@ fn begin(link: &Link, project: i64, model: Option<String>, effort: Option<&str>,
         made => made?,
     };
     Ok(made["name"].as_str().unwrap_or_default().to_string())
+}
+
+/// Whether each word typed is in one of the names, as a person would type it: case aside.
+fn finds(typed: &str, names: &[&str]) -> bool {
+    let names: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
+    typed.to_lowercase().split_whitespace().all(|word| names.iter().any(|name| name.contains(word)))
 }
 
 /// The state a chat's session row reads when the chat says `state`, as far as the two can be told apart.
@@ -1530,6 +1706,14 @@ impl Render for Shell {
         // A second layer inside it is the same selection, and it hears the moves.
         frame().child(gpui_base::TextSelectionLayer).child(
             div().size_full().flex().flex_col().bg(rgb(GROUND)).text_color(rgb(INK)).font_family(SANS).text_size(px(13.))
+                // Ctrl K finds a chat, wherever the keyboard is.
+                .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, window, cx| {
+                    let keys = &event.keystroke;
+                    if keys.key == "k" && keys.modifiers.control && !keys.modifiers.shift && !keys.modifiers.alt {
+                        shell.search(window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
                 // Escape closes an open menu, wherever the keyboard is.
                 .on_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {
                     if event.keystroke.key == "escape" && shell.menu.take().is_some() {
@@ -1553,5 +1737,20 @@ impl Render for Shell {
                 .child(bar).child(body)
                 .children(self.selection_menu.as_ref().map(|(at, menu, _)| deferred(anchored().position(*at).snap_to_window_with_margin(px(8.)).child(menu.clone())).with_priority(gpui_base::POPUP_PRIORITY))),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::finds;
+
+    #[test]
+    fn a_search_finds_every_word_in_some_name() {
+        let names = ["Fix the login page", "spry-walrus", "Relay"];
+        assert!(finds("login", &names));
+        assert!(finds("LOGIN walrus", &names));
+        assert!(finds("relay fix", &names));
+        assert!(!finds("login avex", &names));
+        assert!(finds("", &names));
     }
 }
