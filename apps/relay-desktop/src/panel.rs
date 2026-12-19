@@ -399,6 +399,6 @@ impl Render for Panel {
                 (None, None) => div().into_any_element(),
             }),
         };
-        div().size_full().flex().flex_col().child(strip).child(div().flex_1().min_h_0().w_full().children(body))
+        div().size_full().flex().flex_col().child(strip).child(div().flex_1().min_h_0().w_full().children(body.map(|body| crate::theme::shows(("tab-body", self.tab as usize), body))))
     }
 }

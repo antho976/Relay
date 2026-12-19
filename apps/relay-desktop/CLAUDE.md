@@ -166,7 +166,10 @@ a row appears when the step that makes it work lands (a section of Settings appe
 A list that drops from a key goes through `theme::dropped` (or `rises`, for one above its key),
 which is the one place its arrival (120 ms, then still) is set; its key goes through `theme::drops`,
 which acts on the press, so a second press of the key closes the list the press outside would
-otherwise close and the click reopen. Words a person may want to copy are `SelectableText` or a
+otherwise close and the click reopen. What takes another's place (a panel tab, Changes and History, a file or diff picked) goes
+through `theme::shows`, keyed by what is shown (`theme::named` for a path), so the same thing read again
+does not play it again: 100 ms, a fade from 35 %, no movement. Where the window moves and why not
+elsewhere is `docs/v5-animations.md`; nothing there may make the person wait. Words a person may want to copy are `SelectableText` or a
 selectable `TextView`: the window-wide selection is a layer inside the frame (`shell.rs`), as the
 frame's border takes the pointer's moves before the kit's Root sees them. A right press on selected text
 offers Copy (`Shell::offer_copy`, the text taken when it opens), and the terminal's offers Copy and Paste

@@ -345,7 +345,7 @@ impl Files {
         }
         pane.child(self.opened(cx)).child(crumbs)
             .children(file.note.clone().map(|note| div().px(px(14.)).py(px(4.)).text_size(px(12.)).text_color(rgb(INK3)).child(note)))
-            .child(div().flex_1().min_h_0().w_full().children(file.text.as_ref().map(|text| Editor::new(text).readonly(true).appearance(false).bordered(false).h(relative(1.)))))
+            .child(div().flex_1().min_h_0().w_full().children(file.text.as_ref().map(|text| crate::theme::shows(crate::theme::named("file", &file.path), Editor::new(text).readonly(true).appearance(false).bordered(false).h(relative(1.))))))
     }
 }
 

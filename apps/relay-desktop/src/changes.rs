@@ -659,7 +659,7 @@ impl Changes {
                 .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(folder.to_string())))
                 .child(counts(file.added, file.removed)))
             .children(self.bare.filter(|_| self.note.is_none()).map(|why| div().w_full().flex_none().px(px(14.)).py(px(4.)).text_size(px(12.)).text_color(rgb(INK3)).child(why)))
-            .child(div().flex_1().min_h_0().w_full().child(lines))
+            .child(div().flex_1().min_h_0().w_full().child(crate::theme::shows(crate::theme::named("diff", &file.path), lines)))
     }
 
     /// The picked file's diff, with a key at the first changed line of each hunk that takes it
@@ -731,7 +731,7 @@ impl Render for Changes {
             .child(self.head(work))
             .children(self.chips(work))
             .children(self.error.clone().map(|error| div().px(px(16.)).py(px(4.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error))))
-            .child(div().mt(px(6.)).flex_1().min_h_0().w_full().flex().flex_col().border_t_1().border_color(edge()).child(self.switch(work, cx)).children(self.word(cx)).child(body))
+            .child(div().mt(px(6.)).flex_1().min_h_0().w_full().flex().flex_col().border_t_1().border_color(edge()).child(self.switch(work, cx)).children(self.word(cx)).child(div().flex_1().min_h_0().w_full().flex().flex_col().child(crate::theme::shows(("changes-page", (self.which == Which::History) as usize), body))))
     }
 }
 

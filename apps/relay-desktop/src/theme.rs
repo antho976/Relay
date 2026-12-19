@@ -182,6 +182,22 @@ pub fn rises(id: impl Into<ElementId>, card: impl IntoElement) -> Deferred {
     arrives(id, card, true)
 }
 
+/// What takes another's place (a panel tab, a page of Changes): it fades in over 100 ms, mostly
+/// in the first 40, and never moves. It is there and takes the pointer from its first frame, so
+/// nothing waits on it; `id` must name what is shown, so that only a change of it plays again.
+pub fn shows(id: impl Into<ElementId>, what: impl IntoElement) -> impl IntoElement {
+    div().size_full().flex().flex_col().child(what).with_animation(id, Animation::new(std::time::Duration::from_millis(100)).with_easing(ease_out_quint()), |what, t| what.opacity(0.35 + 0.65 * t))
+}
+
+/// An id for [`shows`] that names a thing by its text (a file's path), so a different one plays
+/// again and the same one read again does not.
+pub fn named(kind: &'static str, what: &str) -> ElementId {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    what.hash(&mut hasher);
+    ElementId::NamedInteger(kind.into(), hasher.finish())
+}
+
 fn arrives(id: impl Into<ElementId>, card: impl IntoElement, up: bool) -> Deferred {
     // Over its place at first, by 4 px: under it when it rises.
     let arriving = div().child(card).with_animation(id, Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()), move |card, t| {
