@@ -1286,7 +1286,7 @@ async fn who(instance: Instance, actor: &Actor, token: Option<&str>) -> Value {
     let peers = read(&mut client, actor, token, "session.peers", json!({})).await;
     let leases = read(&mut client, actor, token, "device.leases", json!({})).await;
     let machine = read(&mut client, actor, token, "machine.turns", json!({})).await;
-    tool_result(crate::chat_tools::who(peers.as_ref(), leases.as_ref(), machine.as_ref()), false)
+    tool_result(crate::chat_tools::who(actor.session_name(), peers.as_ref(), leases.as_ref(), machine.as_ref()), false)
 }
 
 /// One op's result, or `None` when it is refused or the engine does not answer.
