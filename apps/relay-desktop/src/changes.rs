@@ -593,7 +593,7 @@ impl Changes {
             Row::Blank => place,
             Row::Nothing(words) => place.child(div().px(px(8.)).py(px(4.)).text_size(px(12.5)).text_color(rgb(INK3)).child(*words)),
             Row::Commits => place.child(div().h(px(26.)).px(px(8.)).flex().items_center().text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child("Commits in this chat")),
-            Row::Commit(at) => place.children(work.commits.get(*at).map(|commit| commit_row(commit, false))),
+            Row::Commit(at) => place.children(work.commits.get(*at).map(commit_row)),
             Row::Folder(name) => {
                 let (folded, name) = (self.folded.contains(name), name.clone());
                 place.child(div().id(("folder", nth)).w_full().h(px(26.)).px(px(6.)).flex().flex_none().items_center().gap(px(6.)).rounded(px(6.)).cursor_pointer()
@@ -680,22 +680,104 @@ impl Changes {
         }).into_any_element()
     }
 
-    /// The branch's history, newest first.
+    /// The branch's history, newest first, in days: each commit a dot on one line (a merge a
+    /// ring), with the branches at it, who made it and when.
     fn history(&self) -> impl IntoElement {
-        let mut list = div().id("history").flex_1().min_h_0().overflow_y_scrollbar().flex().flex_col().gap(px(1.)).px(px(8.)).py(px(6.));
-        for commit in self.history.iter().flatten() {
-            list = list.child(commit_row(commit, true));
+        let mut list = div().id("history").flex_1().min_h_0().overflow_y_scrollbar().flex().flex_col().px(px(12.)).pb(px(10.));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_secs() as i64);
+        let commits = self.history.as_deref().unwrap_or_default();
+        let (today, secs) = (local(now), |commit: &Commit| relay_chat::millis(&commit.at).map_or(now, |ms| ms / 1000));
+        let days: Vec<(i32, i32, i32, i32, i32, i32, i32)> = commits.iter().map(|commit| local(secs(commit))).collect();
+        for (at, commit) in commits.iter().enumerate() {
+            let day = days[at];
+            let same = |other: Option<&(i32, i32, i32, i32, i32, i32, i32)>| other.is_some_and(|other| (other.0, other.1) == (day.0, day.1));
+            // The line runs through a day's commits and stops at its first and last.
+            let (first, last) = (!same(at.checked_sub(1).and_then(|before| days.get(before))), !same(days.get(at + 1)));
+            if first {
+                list = list.child(div().w_full().pt(px(if at == 0 { 10. } else { 18. })).pb(px(6.)).px(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3))
+                    .child(SharedString::from(day_name(day, today))));
+            }
+            list = list.child(history_row(commit, when(secs(commit), now, day), first, last));
+        }
+        if commits.is_empty() {
+            list = list.child(crate::panel::quiet("No commits yet."));
         }
         list
     }
 }
 
-/// One commit: what it says and how long ago; in the history, also its number and who made it.
-fn commit_row(commit: &Commit, full: bool) -> Div {
+/// A moment in local time: its year, its day of the year, the day of the week, the month (0 is
+/// January), the day of the month, the hour and the minute.
+fn local(secs: i64) -> (i32, i32, i32, i32, i32, i32, i32) {
+    let time = secs as libc::time_t;
+    // SAFETY: `localtime_r` reads `time` and writes the broken-down time into `tm`, which is ours.
+    let tm = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&time, &mut tm);
+        tm
+    };
+    (tm.tm_year + 1900, tm.tm_yday, tm.tm_wday, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min)
+}
+
+/// A day's head in the history: "Today", "Yesterday", "Wednesday 16 Dec", "3 Nov 2025".
+fn day_name(day: (i32, i32, i32, i32, i32, i32, i32), today: (i32, i32, i32, i32, i32, i32, i32)) -> String {
+    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let month = MONTHS[day.3.rem_euclid(12) as usize];
+    // Days back, across a new year too (a year is counted as 365 days, near enough for a week).
+    let back = (today.0 - day.0) * 365 + today.1 - day.1;
+    match back {
+        0 => "Today".into(),
+        1 => "Yesterday".into(),
+        _ if day.0 != today.0 && back > 6 => format!("{} {month} {}", day.4, day.0),
+        _ => format!("{} {} {month}", DAYS[day.2.rem_euclid(7) as usize], day.4),
+    }
+}
+
+/// When a commit was made, under its day: "now", "16m ago", "4h ago" today, else its time.
+fn when(then: i64, now: i64, day: (i32, i32, i32, i32, i32, i32, i32)) -> String {
+    let today = local(now);
+    match (now - then).max(0) / 60 {
+        _ if (day.0, day.1) != (today.0, today.1) => format!("{:02}:{:02}", day.5, day.6),
+        0 => "now".into(),
+        minutes @ 1..60 => format!("{minutes}m ago"),
+        minutes => format!("{}h ago", minutes / 60),
+    }
+}
+
+/// One commit of the history: its dot on the line, what it says, the branches at it, who made
+/// it, its short hash and when.
+fn history_row(commit: &Commit, when: String, first: bool, last: bool) -> Div {
+    let merge = commit.parents.len() > 1;
+    let rail = div().w(px(18.)).h_full().flex_none().relative().flex().items_center().justify_center()
+        .child(div().absolute().left(px(8.)).w(px(2.)).top(px(if first { 15. } else { 0. })).bottom(px(if last { 15. } else { 0. })).bg(edge2()))
+        .child(if merge {
+            div().size(px(10.)).rounded_full().border_2().border_color(rgb(INK3)).bg(rgb(PAGE))
+        } else {
+            div().size(px(8.)).rounded_full().bg(rgb(if first { INK } else { INK2 }))
+        });
+    let refs = commit.refs.iter().map(|name| name.trim_start_matches("HEAD -> ").to_string()).filter(|name| name != "HEAD").take(3).map(|name| {
+        div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().gap(px(4.)).rounded(px(5.)).border_1().border_color(edge2()).text_size(px(11.)).text_color(rgb(INK2))
+            .child(icon(if name.starts_with("tag: ") { "tag" } else { "git-branch" }, 11, INK3)).child(SharedString::from(name.trim_start_matches("tag: ").to_string()))
+    });
+    let initial = commit.author.chars().next().map(|first| first.to_uppercase().to_string()).unwrap_or_default();
+    div().w_full().h(px(30.)).flex().flex_none().items_center().gap(px(10.)).rounded(px(6.)).text_size(px(12.5)).hover(|s| s.bg(rgb(HOVER)))
+        .child(rail)
+        .child(div().flex_1().min_w_0().flex().items_center().gap(px(8.))
+            .child(div().min_w_0().truncate().text_color(rgb(if merge { INK3 } else { INK })).child(SharedString::from(commit.subject.clone())))
+            .children(refs))
+        .child(div().flex_none().flex().items_center().gap(px(6.)).max_w(px(130.)).text_color(rgb(INK3))
+            .child(div().size(px(18.)).flex_none().flex().items_center().justify_center().rounded_full().bg(rgb(CONTROL)).text_size(px(10.)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK2)).child(SharedString::from(initial)))
+            .child(div().min_w_0().truncate().text_size(px(12.)).child(SharedString::from(commit.author.clone()))))
+        .child(div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().rounded(px(5.)).bg(rgb(CONTROL)).font_family(MONO).text_size(px(11.)).text_color(rgb(INK2))
+            .child(SharedString::from(commit.sha.chars().take(7).collect::<String>())))
+        .child(div().flex_none().w(px(58.)).flex().justify_end().pr(px(6.)).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(when)))
+}
+
+/// One commit of the chat's: what it says and how long ago.
+fn commit_row(commit: &Commit) -> Div {
     div().w_full().h(px(26.)).px(px(8.)).flex().flex_none().items_center().gap(px(10.)).text_size(px(12.5)).text_color(rgb(0xCFCFCF))
-        .children(full.then(|| div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(commit.sha.chars().take(7).collect::<String>()))))
         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(commit.subject.clone())))
-        .children(full.then(|| div().flex_none().max_w(px(120.)).truncate().text_color(rgb(INK3)).child(SharedString::from(commit.author.clone()))))
         .child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(ago(&commit.at))))
 }
 
@@ -738,6 +820,16 @@ impl Render for Changes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_day_of_the_history_is_named_as_a_person_says_it() {
+        // (year, day of the year, weekday, month, day of the month, hour, minute)
+        let today = (2026, 351, 5, 11, 18, 12, 0);
+        assert_eq!(day_name(today, today), "Today");
+        assert_eq!(day_name((2026, 350, 4, 11, 17, 9, 0), today), "Yesterday");
+        assert_eq!(day_name((2026, 349, 3, 11, 16, 9, 0), today), "Wednesday 16 Dec");
+        assert_eq!(day_name((2025, 306, 1, 10, 3, 9, 0), today), "3 Nov 2025");
+    }
 
     #[test]
     fn a_patch_names_both_sides_as_git_does() {
