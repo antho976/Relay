@@ -183,6 +183,10 @@ pub struct Pane {
     unread: bool,
     /// Events that came while the chat was being read.
     early: Vec<Heard>,
+    /// Reads of the whole chat asked for: only the answer to the last is shown.
+    loads: u64,
+    /// The engine said how the chat stands while it was read: newer than what the read says.
+    told_view: bool,
     error: Option<String>,
     /// Repaints the times once a second, only while a turn runs.
     ticker: Option<Task<()>>,
@@ -414,7 +418,7 @@ impl Pane {
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
             said, edge, writing: None, told: None, line: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
-            early: Vec::new(), error: None, ticker: None, picking: false, measuring: false, kits: None, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
+            early: Vec::new(), loads: 0, told_view: false, error: None, ticker: None, picking: false, measuring: false, kits: None, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
         };
         if pane.local.is_none() {
             pane.kits = Some(cx.new(|_| crate::kits::Kits::new(pane.link.clone(), pane.view.project_id)));
@@ -433,6 +437,10 @@ impl Pane {
         // One already shown is read again as far back as a page goes, so it keeps its place.
         let bytes = self.rows.is_empty().then_some(FIRST);
         self.before = before.is_some();
+        if before.is_none() {
+            (self.loads, self.told_view) = (self.loads + 1, false);
+        }
+        let nth = self.loads;
         cx.spawn(async move |this, cx| {
             let got = cx.background_executor().spawn(async move {
                 let text = link.text("chat.get", match before {
@@ -441,17 +449,31 @@ impl Pane {
                 })?;
                 Page::read(&text, &root).ok_or_else(|| Refused { code: String::new(), message: "Relay's engine answered something that is no chat".into(), hint: None })
             }).await;
-            this.update(cx, |pane, cx| pane.loaded(got, before, cx)).ok();
+            this.update(cx, |pane, cx| pane.loaded(got, before, nth, cx)).ok();
         }).detach();
     }
 
-    fn loaded(&mut self, got: Result<Page, Refused>, before: Option<i64>, cx: &mut Context<Self>) {
+    fn loaded(&mut self, got: Result<Page, Refused>, before: Option<i64>, nth: u64, cx: &mut Context<Self>) {
+        // A read of the whole chat asked for after this one is under way: its answer is shown.
+        if before.is_none() && nth != self.loads {
+            return;
+        }
         let page = match got {
             Ok(page) => page,
             Err(refused) => {
-                self.unread |= before.is_some();
-                (self.error, self.loading, self.before) = (Some(refused.words()), false, false);
-                return cx.notify();
+                self.error = Some(refused.words());
+                if before.is_some() {
+                    (self.unread, self.before) = (true, false);
+                    return cx.notify();
+                }
+                // What was heard meanwhile goes on what is shown, as it would have.
+                self.loading = false;
+                for (seq, at, event) in std::mem::take(&mut self.early) {
+                    if seq > self.screen.seq {
+                        self.screen.take(seq, at, event);
+                    }
+                }
+                return self.changed(cx);
             }
         };
         if before.is_some() {
@@ -465,7 +487,7 @@ impl Pane {
             return self.changed(cx);
         }
         (self.earlier, self.error, self.loading) = (page.earlier, None, false);
-        if let Some(view) = page.view {
+        if let Some(view) = page.view.filter(|_| !self.told_view) {
             self.view = view;
         }
         let old = std::mem::replace(&mut self.rows, page.rows);
@@ -556,6 +578,7 @@ impl Pane {
     /// it ended is over (`relay_chat::Screen::agent_gone`): its clock stops.
     pub fn viewed(&mut self, view: ChatView, cx: &mut Context<Self>) {
         self.view = view;
+        self.told_view |= self.loading;
         if self.agentless() && self.screen.agent_gone() {
             self.changed(cx);
         }
