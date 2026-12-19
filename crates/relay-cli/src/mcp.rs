@@ -598,7 +598,10 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
                         return Some(json!({"jsonrpc":"2.0","id":id,"result":told}));
                     }
                     Some(Ok(crate::chat_tools::Call::Menu)) => {
-                        return Some(json!({"jsonrpc":"2.0","id":id,"result":reading_success(crate::chat_tools::menu(), None)}));
+                        // What this chat may read: its project may not see the person's own data.
+                        let callable = ops_i_may_call(instance, actor, token).await;
+                        let menu = crate::chat_tools::menu_of(|op| callable.as_ref().is_none_or(|ops| ops.contains(op)));
+                        return Some(json!({"jsonrpc":"2.0","id":id,"result":reading_success(menu, None)}));
                     }
                     Some(Ok(call @ (crate::chat_tools::Call::Op(..) | crate::chat_tools::Call::Read(..)))) => {
                         // The person's data is answered in words where Relay has them.
@@ -662,6 +665,15 @@ pub(crate) fn every_introduction() -> Vec<(String, &'static str)> {
     [(true, false, false), (false, true, true), (false, false, true), (false, true, false), (false, false, false)].into_iter()
         .map(|(chat, lean, assistant)| (format!("chat {chat}, lean {lean}, assistant {assistant}"), server_instructions(&Style { chat, lean, assistant, ..Default::default() })))
         .collect()
+}
+
+/// The ops this session may call, as `bus.ops` answers; `None` when it does not answer.
+async fn ops_i_may_call(instance: Instance, actor: &Actor, token: Option<&str>) -> Option<std::collections::HashSet<String>> {
+    let mut client = connect(instance).await.ok()?;
+    let mut request = Request::new(actor.clone(), "bus.ops", json!({}));
+    if let Some(token) = token { request = request.with_token(token); }
+    let result = client.call(&request, |_| {}).await.ok()?.into_result().ok()?;
+    Some(result["ops"].as_array()?.iter().filter(|info| info["call"] != "no").filter_map(|info| Some(info["name"].as_str()?.to_string())).collect())
 }
 
 async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result<Value> {

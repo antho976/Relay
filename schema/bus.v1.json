@@ -6550,7 +6550,7 @@
         "$ref": "#/$defs/ChatShowIn"
       },
       "result": {
-        "$ref": "#/$defs/Empty"
+        "$ref": "#/$defs/ChatShowOut"
       }
     },
     "rule.list": {
@@ -20800,7 +20800,7 @@
             "string",
             "null"
           ],
-          "description": "What it is, in a few words. Default: the file's name."
+          "description": "What it is, in a few words. Default: the question, else the file's name."
         },
         "question": {
           "type": [
@@ -20808,6 +20808,13 @@
             "null"
           ],
           "description": "What to look at."
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is about, if the question does not say it."
         }
       },
       "required": [
@@ -27781,6 +27788,43 @@
           "maxLength": 64
         }
       }
+    },
+    "ChatShowOut": {
+      "type": "object",
+      "properties": {
+        "what": {
+          "type": "string",
+          "description": "What was sent to the window: `file`, `change` or `design`."
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file, from the folder's root, for `file` and `change`."
+        },
+        "design_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "layer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shown": {
+          "type": "string",
+          "description": "Where the person sees it, in words: Relay cannot see their screen."
+        }
+      },
+      "required": [
+        "what",
+        "shown"
+      ]
     },
     "RuleListIn": {
       "type": "object",

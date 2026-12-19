@@ -1100,6 +1100,37 @@ fn an_agents_command_meets_protected_paths_the_shared_stash_and_others_processes
     assert!(!message.contains("guardrail.check") && message.contains("guardrail.explain"), "{message}");
 }
 
+/// The person's own data (budget, investments, trading, training) is read by an agent only where
+/// the person switched Your data on, and in the chats with no folder from the start. The person
+/// reads it from anywhere.
+#[test]
+fn an_agent_reads_the_persons_data_only_where_your_data_is_on() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    let agent = Actor::agent(fixture.session("builder", "claude")["name"].as_str().unwrap());
+    let reads = ["money.summary", "money.invest.summary", "money.tx.list", "gym.summary", "gym.sessions", "arbiter.summary"];
+    let refused = |actor: &Actor, op: &str| {
+        let answer = engine.dispatch(relay_bus::Request::new(actor.clone(), op, json!({})), relay_core::engine::Door::InProcess);
+        answer.error.is_some_and(|error| error.code == "plugin.off")
+    };
+    for op in reads {
+        assert!(relay_bus::Registry::global().get(op).unwrap().meta.plugin == Some("your-data"), "{op}");
+        assert!(refused(&agent, op), "{op} is read in a game's project");
+        assert!(!refused(&Actor::User, op), "{op} is the person's");
+    }
+    let listed = ok(engine, agent.clone(), "bus.ops", json!({}));
+    let row = listed["ops"].as_array().unwrap().iter().find(|row| row["name"] == "money.summary").unwrap().clone();
+    assert_eq!((row["call"].as_str(), row["why"].as_str()), (Some("no"), Some("plugin:your-data is off for this project")));
+    ok(engine, Actor::User, "plugin.enable", json!({"plugin_id": "your-data", "project_id": 1, "enabled": true}));
+    for op in reads {
+        assert!(!refused(&agent, op), "{op} where the person switched it on");
+    }
+    // The chats with no folder have it from the start.
+    let home = ok(engine, Actor::User, "project.home", json!({}));
+    let on = relay_core::plugins::enabled_ids(&engine.store.lock(), home["id"].as_i64().unwrap()).unwrap();
+    assert!(on.iter().any(|id| id == "your-data"), "{on:?}");
+}
+
 /// The plugin layer (pictures-SPEC-v2 §4, C1): an op a plugin brings is offered to an agent and
 /// callable by it only in a project with that plugin on; discovery (`callability`) and execution
 /// (`authorize`) answer from one rule. The person is not gated.

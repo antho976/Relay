@@ -259,7 +259,17 @@ payload!(#[schemars(rename = "ChatShowIn")] ShowIn {
     #[schemars(length(min = 1, max = 64))]
     pub layer: Option<String>,
 });
-op!(Show, "chat.show", ShowIn => Empty,
+result!(#[schemars(rename = "ChatShowOut")] ShowOut {
+    /// What was sent to the window: `file`, `change` or `design`.
+    pub what: String,
+    /// The file, from the folder's root, for `file` and `change`.
+    pub path: Option<String>,
+    pub design_id: Option<Id>,
+    pub layer: Option<String>,
+    /// Where the person sees it, in words: Relay cannot see their screen.
+    pub shown: String,
+});
+op!(Show, "chat.show", ShowIn => ShowOut,
     OpMeta::mutation(Scope::Session, 5, "Open a file, a file's changes or a design in the panel beside the calling chat, for the person to look at").actors(Actors::AgentOnly).emits(&["chat.show"]));
 
 op!(Start, "chat.start", SessionIn => Empty,

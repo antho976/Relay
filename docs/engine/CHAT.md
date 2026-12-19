@@ -256,8 +256,11 @@ answer) reaches a chat once: two of Relay's lines that start alike within ten se
 
 `chat.show {file}`, `{change}` or `{design_id, layer?}`, by the chat's own agent: a path of
 its folder, or a design of its project (`design.not_found` for another's, `design.deleted`)
-and a layer of it to go to. It changes nothing and says `chat.show {session, project_id, what:
-"file"|"change", path}` or `{…, what: "design", design_id, layer}`; the window, when that chat
+and a layer of it to go to; a `file` that is not in the folder is `chat.show.not_found`. It
+changes nothing, answers what it sent (`{what, path | design_id, layer, shown}`, `shown` saying in
+words where the person sees it, since the engine cannot see the screen) and says `chat.show
+{session, project_id, what: "file"|"change", path}` or `{…, what: "design", design_id, layer}`;
+the window, when that chat
 is the one in view, opens the panel beside it on Files with the file, on Changes with that
 file's diff, or on Design with that design, the layer's artboard framed. A chat nobody is
 looking at shows nothing later: the call is in the chat's own record. The chat's tool is
@@ -408,7 +411,11 @@ before they are parsed.
 
 `data {of?, with?}` reads the person's money, training, clips, notes and videos, and changes
 nothing: every name in `chat_tools::DATA` stands for one query op, which a test holds. Nothing of
-it is told at a chat's start. Called with nothing it lists what there is, nineteen names with a
+it is told at a chat's start. The person's own data (the `money.*`, `gym.*` and `arbiter.*` ops)
+comes with the Your data plugin (`plugins/your-data`): an agent reads it only in a project the
+person switched it on for, which the chats with no folder have from the start; elsewhere `data`'s
+list leaves it out and says why, and a read of it is `plugin.off`. The person, threads and the
+phone are not gated. Called with nothing it lists what there is, nineteen names with a
 line each (about 300 words); called with `of` it runs that read with `with` as the op's own
 arguments, a project's own things (notes, videos) for the chat's project.
 

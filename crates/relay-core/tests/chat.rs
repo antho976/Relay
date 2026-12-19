@@ -656,8 +656,14 @@ fn a_chat_on_a_model_of_this_pc_takes_no_picture() {
 fn a_chats_agent_shows_a_file_or_its_changes_beside_the_chat() {
     let mut f = fixture();
     let agent = Actor::agent(&f.name);
-    common::ok_as(&f.engine, agent.clone(), "chat.show", json!({"change": "./src/wire.rs"}));
-    common::ok_as(&f.engine, agent.clone(), "chat.show", json!({"file": "README.md"}));
+    // Each says what was sent and where the person sees it, so the agent knows it went.
+    let change = common::ok_as(&f.engine, agent.clone(), "chat.show", json!({"change": "./src/wire.rs"}));
+    let file = common::ok_as(&f.engine, agent.clone(), "chat.show", json!({"file": "README.md"}));
+    assert_eq!((&change["what"], &change["path"], &file["what"], &file["path"]), (&json!("change"), &json!("src/wire.rs"), &json!("file"), &json!("README.md")));
+    assert!(file["shown"].as_str().unwrap().starts_with("Sent to the panel beside this chat"), "{file}");
+    // A file that is not there opens nothing: said, not sent.
+    let missing = common::refused(call_as(&f.engine, agent.clone(), "chat.show", json!({"file": "src/nowhere.rs"})));
+    assert_eq!(missing.code, "chat.show.not_found");
     let mut shown = Vec::new();
     while let Ok(event) = f.events.try_recv() {
         if event.ev == "chat.show" {
@@ -670,7 +676,8 @@ fn a_chats_agent_shows_a_file_or_its_changes_beside_the_chat() {
     ]);
     // A design of the chat's project, and a layer of it to go to.
     let design = common::ok(&f.engine, "design.create", json!({"project_id": 1, "title": "Login"}))["design"]["id"].as_i64().unwrap();
-    common::ok_as(&f.engine, agent.clone(), "chat.show", json!({"design_id": design, "layer": "hero"}));
+    let shown_design = common::ok_as(&f.engine, agent.clone(), "chat.show", json!({"design_id": design, "layer": "hero"}));
+    assert_eq!((&shown_design["what"], &shown_design["design_id"], &shown_design["layer"]), (&json!("design"), &json!(design), &json!("hero")));
     let said = std::iter::from_fn(|| f.events.try_recv().ok()).find(|event| event.ev == "chat.show").unwrap().payload.clone();
     assert_eq!(said, json!({"project_id": 1, "session": f.name, "what": "design", "design_id": design, "layer": "hero"}));
     for payload in [json!({}), json!({"file": "a", "change": "b"}), json!({"file": "../outside"}), json!({"file": "/etc/passwd"}),

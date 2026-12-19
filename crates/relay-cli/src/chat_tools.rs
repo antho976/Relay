@@ -71,10 +71,22 @@ const CHART: &str = "To show a chart, write a fenced block with the language `ch
 `title`, and `query` with money.series' arguments or `gym` with gym.series'. Relay draws it from the data and again when the data changes, so copy no figures into it.";
 
 /// What `data` answers when asked for nothing: every name with what it holds.
+#[cfg(test)]
 pub fn menu() -> String {
+    menu_of(|_| true)
+}
+
+/// [`menu`] of what this chat may read (`readable`, by op): the person's money and training only
+/// where Your data is on for its project (`plugins/your-data`), and saying so where it is not.
+pub fn menu_of(readable: impl Fn(&str) -> bool) -> String {
     let mut lines = vec!["Call data again with `of`, and `with` for its arguments. Reading only: nothing here changes anything.".to_string()];
-    lines.extend(DATA.iter().map(|(name, _, about)| format!("- {name}: {about}")));
-    lines.push(CHART.to_string());
+    lines.extend(DATA.iter().filter(|(_, op, _)| readable(op)).map(|(name, _, about)| format!("- {name}: {about}")));
+    if DATA.iter().any(|(_, op, _)| !readable(op)) {
+        lines.push("The person's budget, investments and training are not read in this project: Your data is off here, and only the person switches it on, under Plugins.".to_string());
+    }
+    if readable("money.series") || readable("gym.series") {
+        lines.push(CHART.to_string());
+    }
     lines.join("\n")
 }
 
@@ -324,6 +336,10 @@ mod tests {
         }
         let listed = menu();
         assert!(listed.lines().count() == DATA.len() + 2 && listed.split_whitespace().count() < 420, "{} words", listed.split_whitespace().count());
+        // Where Your data is off, the person's money and training are not offered, and it says why.
+        let mine = menu_of(|op| !(op.starts_with("money.") || op.starts_with("gym.")));
+        assert!(!mine.contains("- money") && !mine.contains("- gym") && mine.contains("- notes:") && mine.contains("Your data is off here"), "{mine}");
+        assert!(!mine.contains("```") && !mine.contains("chart"), "no chart of what it cannot read");
     }
 
     #[test]

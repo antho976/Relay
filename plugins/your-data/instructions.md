@@ -1,0 +1,1 @@
+This project has Your data: the person's own budget, investments, trading and training are yours to read here (`data` in a chat; `money.*`, `gym.*`, `arbiter.*`). Read only what the work in hand needs. Never copy figures, payees, accounts or holdings into a file, a commit, a message to another session or anything that leaves this machine unless the person asks for exactly that.

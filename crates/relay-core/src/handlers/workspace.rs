@@ -128,6 +128,29 @@ pub(crate) fn home_id(conn: &Connection, path: &str) -> Result<Option<Id>, BusEr
     conn.prepare_cached("SELECT id FROM projects WHERE path = ?1").bus()?.query_row([path], |r| r.get(0)).optional().bus()
 }
 
+/// The meta key that says Your data was switched on for the chats with no folder of a store made
+/// before the plugin: once, so the person's own choice later stands.
+const YOUR_DATA_AT_HOME: &str = "plugins.your_data.home";
+
+/// Your data is on for the chats with no folder, which `project.home` does as it makes their
+/// project; a store whose project was made before the plugin has it switched on here, once.
+pub fn your_data_at_home(engine: &Engine) -> Result<(), BusError> {
+    let path = home_path(engine);
+    let conn = engine.store.lock();
+    let done: bool = conn.prepare_cached("SELECT EXISTS(SELECT 1 FROM meta WHERE key = ?1)").bus()?.query_row([YOUR_DATA_AT_HOME], |r| r.get(0)).bus()?;
+    if done {
+        return Ok(());
+    }
+    if let Some(id) = home_id(&conn, &path)? {
+        conn.execute(
+            "INSERT OR IGNORE INTO plugin_projects(plugin_id,project_id,enabled_at) VALUES (?1,?2,?3)",
+            params![relay_bus::ops::money::PLUGIN, id, crate::time::now()],
+        ).bus()?;
+    }
+    conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES (?1, '1')", [YOUR_DATA_AT_HOME]).bus()?;
+    Ok(())
+}
+
 /// Whether `project` is the one of chats with no folder.
 pub(crate) fn is_home(engine: &Engine, conn: &Connection, project: Id) -> bool {
     home_id(conn, &home_path(engine)).ok().flatten() == Some(project)
@@ -489,6 +512,11 @@ pub fn register(e: &mut Engine) {
                 params![id, workspace, path, ctx.now],
             ).bus()?;
             give_skills(ctx, id, folder)?;
+            // The person asks these chats about their own data: Your data is on here from the start.
+            ctx.tx().execute(
+                "INSERT OR IGNORE INTO plugin_projects(plugin_id,project_id,enabled_at) VALUES (?1,?2,?3)",
+                params![relay_bus::ops::money::PLUGIN, id, ctx.now],
+            ).bus()?;
             get_project(ctx.tx(), id)
         },
     );
