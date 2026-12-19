@@ -135,7 +135,7 @@ fn turn(n: u64, root: &str) -> Vec<(u64, Event)> {
     events.push((when, event(json!({"t": "text", "text": format!(
         "Part {} is tidied. Two helpers that did the same thing are now one, `settle`, and the three call sites use it.\n\n\
          - `part{}.rs`: {} lines shorter\n- the tests pass: 802 of 802\n\nNothing else changed.", n % 40, (n * 7) % 40, 4 + n % 23)}))));
-    events.push((when + 1, event(json!({"t": "done", "ok": true, "stop": "success", "ms": when * 1000, "tokens_in": 12000, "tokens_out": 600}))));
+    events.push((when + 1, event(json!({"t": "done", "ok": true, "stop": "success", "ms": when * 1000, "tokens_in": 12000, "tokens_out": 600, "context": 109200, "window": 400000}))));
     events
 }
 

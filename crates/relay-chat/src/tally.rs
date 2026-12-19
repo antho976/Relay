@@ -210,7 +210,7 @@ mod tests {
     }
 
     fn done() -> Event {
-        Event::Done { ok: true, stop: "success".into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 1000, tokens_out: 50 }
+        Event::Done { ok: true, stop: "success".into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 1000, tokens_out: 50, context: 0, window: 0 }
     }
 
     #[test]

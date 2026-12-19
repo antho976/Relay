@@ -63,7 +63,7 @@ pub enum ItemKind {
     Limit { status: String, kind: String, resets_at: Option<i64> },
     Note { kind: String, text: String },
     /// A turn's end: how it went and what it took.
-    Done { ok: bool, stop: String, error: Option<String>, ms: u64, tokens_in: u64, tokens_out: u64 },
+    Done { ok: bool, stop: String, error: Option<String>, ms: u64, tokens_in: u64, tokens_out: u64, context: u64, window: u64 },
     Ended { why: String, detail: Option<String> },
 }
 
@@ -287,9 +287,9 @@ impl Screen {
             }
             Event::Limit { status, kind, resets_at } => self.push(item(at, None, ItemKind::Limit { status, kind, resets_at })),
             Event::Note { kind, text } => self.push(item(at, None, ItemKind::Note { kind, text })),
-            Event::Done { ok, stop, error, ms, tokens_in, tokens_out, .. } => {
+            Event::Done { ok, stop, error, ms, tokens_in, tokens_out, context, window, .. } => {
                 self.settle();
-                self.push(item(at, None, ItemKind::Done { ok, stop, error, ms, tokens_in, tokens_out }));
+                self.push(item(at, None, ItemKind::Done { ok, stop, error, ms, tokens_in, tokens_out, context, window }));
             }
             Event::Ended { why, detail } => {
                 self.settle();
@@ -409,6 +409,18 @@ impl Screen {
             }
         }
         self.track.settled = self.items.len();
+    }
+
+    /// No agent runs for the chat, as the engine says (`asleep`, `terminal`, `new`): a turn
+    /// that never said it ended is over. A chat read from a log before the engine ended such a
+    /// read, or whose engine stopped without saying so, ends on what was said, and its line said
+    /// "Working" from then on, the clock counting days. True when that changed anything.
+    pub fn agent_gone(&mut self) -> bool {
+        let was = self.working;
+        if was {
+            self.settle();
+        }
+        was
     }
 
     /// Asks still waiting for the person.

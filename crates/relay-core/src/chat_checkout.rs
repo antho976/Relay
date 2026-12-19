@@ -101,7 +101,7 @@ pub(crate) fn made(engine: &Arc<Engine>, session_id: Id, outcome: Result<(), Str
                 let words = making.remove(&session_id).is_some_and(|waiting| !waiting.words.is_empty());
                 drop(making);
                 if words {
-                    record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error".into(), error: Some(why.clone()), ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
+                    record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error".into(), error: Some(why.clone()), ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 });
                 }
                 emit_changed(engine, session_id);
                 return;
@@ -111,7 +111,7 @@ pub(crate) fn made(engine: &Arc<Engine>, session_id: Id, outcome: Result<(), Str
     let start = relay_bus::Request::new(relay_bus::Actor::User, "chat.start", json!({"session": session.name}));
     if let Err(e) = engine.dispatch(start, crate::engine::Door::InProcess).into_result() {
         if lock(&engine.chats.making).remove(&session_id).is_some() {
-            record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error".into(), error: Some(e.message), ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
+            record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error".into(), error: Some(e.message), ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 });
             emit_changed(engine, session_id);
         }
     }
@@ -133,7 +133,7 @@ pub(crate) fn deliver(engine: &Arc<Engine>, session_id: Id) {
             if !waiting.words.is_empty() {
                 let name = session_of(engine, session_id).map(|session| session.name).unwrap_or_default();
                 let error = Some("The agent stopped before it read the message. Write again to start it.".to_string());
-                record(engine, session_id, &name, &Event::Done { ok: false, stop: "error".into(), error, ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
+                record(engine, session_id, &name, &Event::Done { ok: false, stop: "error".into(), error, ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 });
             }
             emit_changed(engine, session_id);
         }
@@ -160,7 +160,7 @@ pub(super) fn stop_waiting(engine: &Engine, session_id: Id) {
         let Some(waiting) = making.get_mut(&session_id).filter(|waiting| !waiting.words.is_empty()) else { return };
         waiting.words.clear();
         record(engine, session_id, &session.name, &Event::Note { kind: "stopped".into(), text: "You stopped it.".into() });
-        record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
+        record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 });
     }
     emit_changed(engine, session_id);
 }

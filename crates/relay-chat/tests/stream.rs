@@ -239,7 +239,7 @@ fn made_up(seed: u64) -> Vec<(i64, String, Event)> {
             21 => Event::Answered { id: format!("a{}", dice(4)), allow: dice(2) == 0, reason: None },
             22 => Event::Note { kind: ["stopped", "local", "error", "model"][dice(4) as usize].into(), text: words },
             23 => Event::Limit { status: "rejected".into(), kind: "five_hour".into(), resets_at: None },
-            24 => Event::Done { ok: dice(2) == 0, stop: "error".into(), error: None, ms: 4, tokens_in: 1, tokens_out: 1, turns: 1, cost: None },
+            24 => Event::Done { ok: dice(2) == 0, stop: "error".into(), error: None, ms: 4, tokens_in: 1, tokens_out: 1, turns: 1, cost: None, context: 0, window: 0 },
             _ => Event::Ended { why: ["closed", "restart", "exited"][dice(3) as usize].into(), detail: None },
         };
         events.push((seq, format!("2026-12-15T23:{:02}:{:02}Z", seq / 60, seq % 60), event));

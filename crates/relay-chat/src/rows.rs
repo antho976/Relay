@@ -948,6 +948,32 @@ mod tests {
         Screen::of(events.iter().enumerate().map(|(n, event)| (n as i64 + 1, times[n].as_str(), event)))
     }
 
+    /// Screenshot 4: a chat whose events end on what the agent said, with no `done` (read from
+    /// its log before the engine ended such a read, or cut by an engine that stopped), said
+    /// "Working · 148 h 03 m · 54 calls" for good. Once the engine says no agent runs, it is over.
+    #[test]
+    fn a_turn_whose_agent_is_gone_no_longer_reads_as_working() {
+        let events = [
+            Event::User { text: "Free some space".into(), from: Who::Person, about: None, pictures: Vec::new() },
+            call("b1", "Bash", json!({"command": "du -sh ~"})),
+            output("b1", false, "200G"),
+            Event::Note { kind: "task".into(), text: "Background command completed".into() },
+            Event::Text { parent: None, text: "The cleanup is finished.".into() },
+        ];
+        let mut ended = screen(&events);
+        assert!(status(&ended).is_some(), "with nothing said of its end, a turn is taken as under way");
+        assert!(ended.agent_gone());
+        assert!(status(&ended).is_none() && ended.doing().is_none(), "no clock counts on a chat nothing runs for");
+        assert!(!ended.agent_gone(), "and a chat already at rest is left as it is");
+        // A call never answered is cut, not drawn as running.
+        let mut cut = screen(&events[..2]);
+        cut.agent_gone();
+        assert!(rows(&cut, "/w").iter().all(|row| !matches!(row, Row::Work(work) if work.steps.iter().any(|s| s.state == CallState::Running))));
+        // The agent's next turn starts the clock again.
+        ended.apply(9, &at(9), &Event::User { text: "Thanks".into(), from: Who::Person, about: None, pictures: Vec::new() });
+        assert_eq!(status(&ended).unwrap().since, at(9));
+    }
+
     /// A model on this PC: its load and what it looked up are one stretch, the change it
     /// proposes is asked under that stretch, and what the answer took is said under the answer.
     #[test]
@@ -975,7 +1001,7 @@ mod tests {
         events.push(output("p1", false, "{}"));
         events.push(Event::Text { parent: None, text: "I proposed deleting one of the two.".into() });
         events.push(Event::Note { kind: "local".into(), text: "Answered in 6 s".into() });
-        events.push(Event::Done { ok: true, stop: "success".into(), error: None, ms: 6000, turns: 1, cost: None, tokens_in: 0, tokens_out: 0 });
+        events.push(Event::Done { ok: true, stop: "success".into(), error: None, ms: 6000, turns: 1, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 });
         let listed = rows(&screen(&events), "");
         let [Row::User { .. }, Row::Work(work), Row::Ask { source, title, answer: None, .. }, Row::Text { .. }, Row::Took { text, .. }] = &listed[..] else { panic!("{listed:#?}") };
         assert_eq!(work.label(), "Looked up entries matching Metro");
@@ -1211,7 +1237,7 @@ mod tests {
 
     #[test]
     fn a_turn_the_person_stopped_says_so_once_and_not_as_a_failure() {
-        let done = |ok: bool| Event::Done { ok, stop: if ok { "success" } else { "error_during_execution" }.into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0 };
+        let done = |ok: bool| Event::Done { ok, stop: if ok { "success" } else { "error_during_execution" }.into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 };
         let mut events = vec![
             Event::User { text: "Tidy it".into(), from: Who::Person, about: None, pictures: Vec::new() },
             call("c1", "Bash", json!({"command": "cargo test"})),
@@ -1232,7 +1258,7 @@ mod tests {
     fn a_stop_from_here_is_not_said_again_as_an_interruption() {
         let note = |kind: &str, text: &str| Event::Note { kind: kind.into(), text: text.into() };
         let user = |text: &str| Event::User { text: text.into(), from: Who::Person, about: None, pictures: Vec::new() };
-        let done = Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0 };
+        let done = Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 };
         let notices = |events: &[Event]| -> Vec<String> {
             rows(&screen(events), "/w").into_iter().filter_map(|row| match row {
                 Row::Notice { text, .. } => Some(text),
@@ -1263,7 +1289,7 @@ mod tests {
         assert_eq!(said, ["The chat so far was summarized for the agent.", "You interrupted it.", "Its context was full: the chat so far was summarized for the agent."]);
         assert_eq!(listed.len(), 4, "{listed:#?}");
         // A stop with no words is still the stop of its turn.
-        let done = Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0 };
+        let done = Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 1, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 };
         assert_eq!(rows(&screen(&[note("stopped", ""), done]), "/w"), []);
     }
 

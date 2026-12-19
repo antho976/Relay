@@ -260,10 +260,17 @@ fn done(line: &Value) -> Event {
     }).flatten();
     let usage = &line["usage"];
     let count = |key: &str| usage[key].as_u64().unwrap_or(0);
+    // The context is what the turn's last request read and wrote; the most it holds, the
+    // largest window of the models that answered (a helper's smaller model is not the chat's).
+    let last = usage["iterations"].as_array().and_then(|all| all.last()).unwrap_or(&Value::Null);
+    let context = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].iter().map(|key| last[key].as_u64().unwrap_or(0)).sum();
+    let window = line["model_usage_since_last_result"].as_object().or(line["modelUsage"].as_object()).into_iter().flatten()
+        .filter_map(|(_, model)| model["contextWindow"].as_u64()).max().unwrap_or(0);
     Event::Done {
         ok, stop, error,
         ms: line["duration_ms"].as_u64().unwrap_or(0), turns: line["num_turns"].as_u64().unwrap_or(0), cost: line["total_cost_usd"].as_f64(),
         tokens_in: count("input_tokens") + count("cache_creation_input_tokens") + count("cache_read_input_tokens"), tokens_out: count("output_tokens"),
+        context, window,
     }
 }
 
@@ -395,10 +402,16 @@ mod tests {
     fn a_turn_that_ended_badly_says_why_and_a_limit_is_told_only_when_it_bites() {
         let mut reader = Reader::default();
         let stopped = reader.read(&json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["Request was aborted."], "duration_ms": 900, "num_turns": 2}));
-        assert_eq!(stopped, [Event::Done { ok: false, stop: "error_during_execution".into(), error: Some("Request was aborted.".into()), ms: 900, turns: 2, cost: None, tokens_in: 0, tokens_out: 0 }]);
+        assert_eq!(stopped, [Event::Done { ok: false, stop: "error_during_execution".into(), error: Some("Request was aborted.".into()), ms: 900, turns: 2, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 }]);
         assert_eq!(reader.read(&json!({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "rateLimitType": "five_hour"}})), []);
         assert_eq!(reader.read(&json!({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "rateLimitType": "seven_day", "resetsAt": 1797390000}})),
             [Event::Limit { status: "rejected".into(), kind: "seven_day".into(), resets_at: Some(1797390000) }]);
+        // How full the context is: the turn's last request, and the largest window that answered.
+        let full = reader.read(&json!({"type": "result", "subtype": "success", "usage": {"input_tokens": 8, "iterations": [
+            {"input_tokens": 2, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 0, "output_tokens": 5},
+            {"input_tokens": 2, "cache_read_input_tokens": 109_000, "cache_creation_input_tokens": 150, "output_tokens": 48}]},
+            "model_usage_since_last_result": {"claude-haiku-5-5": {"contextWindow": 200_000}, "claude-opus-5-5": {"contextWindow": 400_000}}}));
+        assert!(matches!(full[..], [Event::Done { context: 109_200, window: 400_000, .. }]));
         // Claude's other requests to its host are not asks.
         assert_eq!(reader.read(&json!({"type": "control_request", "request_id": "r", "request": {"subtype": "hook_callback"}})), []);
     }

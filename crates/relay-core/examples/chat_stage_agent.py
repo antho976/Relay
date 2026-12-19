@@ -429,7 +429,9 @@ def turn(words, root):
         else:
             job(root)
         say({"type": "result", "subtype": "success", "is_error": False, "duration_ms": 30000, "num_turns": 1, "stop_reason": "end_turn",
-             "usage": {"input_tokens": 12000, "output_tokens": 900}, "session_id": SID})
+             "usage": {"input_tokens": 12000, "output_tokens": 900,
+                       "iterations": [{"input_tokens": 2, "cache_read_input_tokens": 109000, "cache_creation_input_tokens": 150, "output_tokens": 48}]},
+             "model_usage_since_last_result": {"claude-opus-5-5": {"contextWindow": 400000}}, "session_id": SID})
     except Stopped:
         say({"type": "result", "subtype": "error_during_execution", "is_error": True, "duration_ms": 1000, "num_turns": 1, "session_id": SID})
 

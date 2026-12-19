@@ -17,12 +17,14 @@ pub mod note;
 mod read;
 mod rows;
 mod screen;
+mod state;
 mod summary;
 mod tally;
 pub mod wire;
 
 pub use read::Reader;
 pub use rows::{folded, millis, relayed, rows, span, status, Row, Rows, Splice, Status, Step, What, Work};
+pub use state::{context, rest, tokens, Context, Phase, Rest};
 pub use screen::{CallState, Doing, HelperView, Item, ItemKind, Screen};
 pub use summary::{lines, summary};
 pub use tally::{Helper, Slowest, Tally};
@@ -248,6 +250,12 @@ pub enum Event {
         tokens_in: u64,
         #[serde(default)]
         tokens_out: u64,
+        /// What the context held at the turn's last request (read, cached and written), and the
+        /// most it holds: the ring by the model's name. 0 when the turn did not say.
+        #[serde(default, skip_serializing_if = "nothing")]
+        context: u64,
+        #[serde(default, skip_serializing_if = "nothing")]
+        window: u64,
     },
     /// The agent's process is gone: `closed` (by the person or Relay), `restart` (Relay
     /// restarted under it), `exited` (by itself).
@@ -292,6 +300,10 @@ impl Event {
 }
 
 /// `text` cut to `max` characters; whether it was longer.
+fn nothing(n: &u64) -> bool {
+    *n == 0
+}
+
 pub fn cut(text: &str, max: usize) -> (String, bool) {
     match text.char_indices().nth(max) {
         Some((at, _)) => (text[..at].to_string(), true),
