@@ -31,7 +31,7 @@ use crate::kits::edged;
 use crate::terminal::corner;
 use crate::theme::*;
 
-/// What the page asks of the window: show this chat, given whole when it was just made.
+/// What Notes asks of the main window: show this chat, given whole when it was just made.
 pub struct Opened {
     pub session: String,
     pub chat: Option<Value>,
@@ -53,7 +53,7 @@ struct Talk {
     state: String,
 }
 
-/// The list open under one of the page's keys.
+/// The list open under one of Notes' keys.
 #[derive(Clone, Copy, PartialEq)]
 enum Menu {
     New,
@@ -180,7 +180,7 @@ pub struct Notes {
     /// The note being moved to another project, until the engine answers.
     moving: Option<i64>,
     /// The note's pictures made small, by path, when first drawn (`None` until then, and for a
-    /// file that is gone): given back when another note is in view and when the page is left.
+    /// file that is gone): given back when another note is in view and when the window closes.
     small: HashMap<String, Option<Arc<RenderImage>>>,
     menu: Option<Menu>,
     /// The note deleted last, until something else is done: it can come back.
@@ -361,7 +361,7 @@ impl Writing {
     }
 }
 
-/// Notes' own window: what is typed there is stored as on the page, and when it closes.
+/// Notes' window: what is typed there is stored 0.7 s after the last key, and when it closes.
 pub struct Own {
     notes: Entity<Notes>,
 }
@@ -376,6 +376,21 @@ impl Own {
         }
         let last = cx.try_global::<Apart>().and_then(|apart| apart.last);
         Own::open(link, projects, last, cx);
+    }
+
+    /// The projects as they are now, for the Notes window while it is open: a project added
+    /// since it opened is one a note can be started in, and its notes are read.
+    pub fn projects(projects: Vec<(i64, String, String)>, cx: &mut App) {
+        let Some(notes) = cx.try_global::<Apart>().and_then(|apart| apart.window.as_ref()?.1.upgrade()) else { return };
+        notes.update(cx, |notes, cx| {
+            if notes.projects != projects {
+                // Another set of projects (one added or gone, not renamed): their notes are read.
+                let ids = |list: &[(i64, String, String)]| list.iter().map(|project| project.0).collect::<HashSet<_>>();
+                notes.stale |= ids(&notes.projects) != ids(&projects);
+                notes.projects = projects;
+                cx.notify();
+            }
+        });
     }
 
     /// Opens the window on `note`, or on the newest.
@@ -397,7 +412,8 @@ impl Own {
             let apart = cx.default_global::<Apart>();
             (apart.window, apart.unheard) = (Some((window.window_handle(), notes.downgrade())), Some(notes.clone()));
             let own = cx.new(|cx: &mut Context<Own>| {
-                // However the window goes, what was typed is stored and the page has Notes again.
+                // However the window goes, what was typed is stored, and Notes opens again on the
+                // note it had in view.
                 cx.on_release(|own: &mut Own, cx| {
                     let last = own.notes.update(cx, |notes, cx| {
                         notes.flush(cx);
@@ -443,7 +459,8 @@ fn words(title: &str, items: &[Item]) -> String {
 
 /// A note as the clipboard holds it: Markdown for what reads words, a page with the pictures in it
 /// for what reads HTML, the first picture for what takes one, and the pictures' files.
-fn clip(title: &str, items: &[Item]) -> Vec<(&'static str, Vec<u8>)> {
+/// The pictures whose files could not be read are left out, and counted.
+fn clip(title: &str, items: &[Item]) -> (Vec<(&'static str, Vec<u8>)>, usize) {
     use base64::Engine as _;
     let text = words(title, items);
     let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
@@ -452,11 +469,14 @@ fn clip(title: &str, items: &[Item]) -> Vec<(&'static str, Vec<u8>)> {
         html.push_str(&format!("<h1>{}</h1>", escape(title.trim())));
     }
     html.push_str("<ol>");
-    let (mut first, mut uris) = (None, Vec::new());
+    let (mut first, mut uris, mut missing) = (None, Vec::new(), 0);
     for item in items.iter().filter(|item| !item.text.trim().is_empty() || !item.pictures.is_empty()) {
         html.push_str(&format!("<li>{}", escape(item.text.trim()).replace('\n', "<br>")));
         for path in &item.pictures {
-            let Ok(bytes) = std::fs::read(path) else { continue };
+            let Ok(bytes) = std::fs::read(path) else {
+                missing += 1;
+                continue;
+            };
             let mime = match Path::new(path).extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase).as_deref() {
                 Some("jpg" | "jpeg") => "image/jpeg",
                 Some("webp") => "image/webp",
@@ -484,7 +504,21 @@ fn clip(title: &str, items: &[Item]) -> Vec<(&'static str, Vec<u8>)> {
         clip.extend(first.map(|png| ("image/png", png)));
         clip.push(("text/uri-list", uris.join("\r\n").into_bytes()));
     }
-    clip
+    (clip, missing)
+}
+
+/// Words pasted that are a note, as Copy writes one: its items, with their pictures, its title
+/// left out. Words that only look like one stay words: a note has pictures, or is a numbered list
+/// of more than one item.
+fn pasted_note(text: &str) -> Option<Vec<Item>> {
+    let body = text.trim_start();
+    let body = match body.strip_prefix("# ") {
+        Some(titled) => titled.split_once('\n').map_or("", |(_, rest)| rest),
+        None => body,
+    };
+    let items = note::items(body);
+    let listed = body.trim_start().starts_with("1. ") && items.len() > 1;
+    (listed || items.iter().any(|item| !item.pictures.is_empty())).then_some(items)
 }
 
 /// Puts `clip` on the Wayland clipboard, every kind at once; GPUI's own offers words alone.
@@ -665,7 +699,7 @@ impl Notes {
     }
 
     /// Words typed and not stored yet are stored now, and the pictures made small given back:
-    /// the page is being left.
+    /// the window is closing.
     pub fn flush(&mut self, cx: &mut Context<Self>) {
         self.store(cx);
         for small in self.small.drain().filter_map(|(_, small)| small) {
@@ -1175,11 +1209,21 @@ impl Notes {
         let (id, title, items) = (open.id, open.title.read(cx).value().to_string(), Self::items_of(open, cx));
         let words = words(&title, &items);
         let done = cx.spawn(async move |this, cx| {
-            let offered = cx.background_executor().spawn(async move { offer(clip(&title, &items)) }).await;
-            this.update(cx, |_, cx| {
+            let (offered, missing) = cx.background_executor().spawn(async move {
+                let (clip, missing) = clip(&title, &items);
+                (offer(clip), missing)
+            }).await;
+            this.update(cx, |notes, cx| {
                 if !offered {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(words));
                 }
+                // Said, not left for the paste to show: a picture whose file is gone.
+                match missing {
+                    0 => {}
+                    1 => notes.error = Some("Copied without one picture: its file is gone.".into()),
+                    n => notes.error = Some(format!("Copied without {n} pictures: their files are gone.")),
+                }
+                cx.notify();
             }).ok();
             cx.background_executor().timer(Duration::from_millis(1500)).await;
             this.update(cx, |notes, cx| {
@@ -1189,6 +1233,25 @@ impl Notes {
         });
         self.copied = Some((id, done));
         cx.notify();
+    }
+
+    /// A note's items pasted on the line the caret is on: they take its place when it holds
+    /// nothing, else go under it; the caret ends at the end of the last.
+    fn paste_items(&mut self, items: Vec<Item>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(onto) = self.target(window, cx) else { return };
+        let Some(open) = &self.open else { return };
+        let Some(at) = open.lines.iter().position(|line| line.field == onto) else { return };
+        let empty = open.lines[at].pictures.is_empty() && open.lines[at].field.read(cx).value().trim().is_empty();
+        let lines: Vec<Line> = items.into_iter().map(|item| Self::line(&item.text, item.pictures, window, cx)).collect();
+        let count = lines.len();
+        let from = if empty { at } else { at + 1 };
+        let Some(open) = &mut self.open else { return };
+        open.lines.splice(from..at + 1, lines);
+        if let Some(last) = open.lines.get(from + count - 1) {
+            last.field.update(cx, |field, cx| Notes::to_end(field, window, cx));
+        }
+        self.trail(window, cx);
+        self.edited(cx);
     }
 
     /// Pins the note in view to the top of the list, or lets it go.
@@ -1482,8 +1545,10 @@ impl Notes {
             .on_click(cx.listener(|notes, _, _, cx| notes.pin(cx)));
         // The title on a row of its own, as wide as the note: a long one wraps there, line under
         // line, and the keys stay in their row under it.
-        let title = div().w_full().font_weight(FontWeight::SEMIBOLD).text_size(px(22.)).line_height(px(30.))
-            .child(Textarea::new(&open.title).appearance(false).text_size(px(22.)).context_menu(crate::fields::menu(&open.title)));
+        // Its rows 30 high: the kit's fields are 1.25 rem whatever their size, and a title's
+        // second row lay over its first.
+        let title = div().w_full().font_weight(FontWeight::SEMIBOLD)
+            .child(Textarea::new(&open.title).appearance(false).text_size(px(22.)).line_height(px(30.)).context_menu(crate::fields::menu(&open.title)));
         let head = div().w_full().flex().flex_wrap().items_center().gap(px(10.))
             .child(place)
             .child(div().flex_1())
@@ -1626,6 +1691,10 @@ impl Notes {
                 if !pasted.is_empty() || !files.is_empty() {
                     cx.stop_propagation();
                     notes.attach(pasted, files, window, cx);
+                } else if let Some(items) = clip.text().as_deref().and_then(pasted_note) {
+                    // A note copied: its items are lines, their pictures under them.
+                    cx.stop_propagation();
+                    notes.paste_items(items, window, cx);
                 }
             }))
             .child(list);
@@ -1688,6 +1757,42 @@ mod tests {
         assert_eq!(landing(1, 1, 4), None);
         assert_eq!(landing(3, 0, 4), None, "the last line stays last");
         assert_eq!(landing(0, 0, 1), None);
+    }
+
+    #[test]
+    fn a_note_copied_pastes_as_its_items_and_other_words_stay_words() {
+        let items = vec![Item { text: "The close key sits too low".into(), pictures: vec!["/tmp/a b.png".into()] }, Item { text: "Copy pictures too".into(), pictures: vec![] }];
+        let copied = words("Fix the bar", &items);
+        assert_eq!(pasted_note(&copied), Some(items.clone()), "{copied}");
+        assert_eq!(pasted_note(&note::body(&items)), Some(items), "without its title too");
+        // A numbered list of more than one is a note; one item, or prose, is words.
+        assert_eq!(pasted_note("1. one\n2. two\n").map(|items| items.len()), Some(2));
+        assert_eq!(pasted_note("1. one\n"), None);
+        assert_eq!(pasted_note("A paragraph.\n\nAnother one."), None);
+        assert_eq!(pasted_note("# Not a note\njust words"), None);
+    }
+
+    #[test]
+    fn a_copy_leaves_out_and_counts_the_pictures_whose_files_are_gone() {
+        let dir = std::env::temp_dir().join(format!("relay-notes-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shot = dir.join("shot.png");
+        image::RgbImage::new(2, 2).save(&shot).unwrap();
+        let items = vec![Item { text: "a <b> & c".into(), pictures: vec![shot.to_string_lossy().into_owned(), dir.join("gone.png").to_string_lossy().into_owned()] }];
+        let (clip, missing) = clip("T", &items);
+        assert_eq!(missing, 1);
+        let kinds: Vec<&str> = clip.iter().map(|entry| entry.0).collect();
+        assert!(["text/plain", "text/html", "image/png", "text/uri-list"].iter().all(|kind| kinds.contains(kind)), "{kinds:?}");
+        let html = String::from_utf8(clip.iter().find(|entry| entry.0 == "text/html").unwrap().1.clone()).unwrap();
+        assert!(html.contains("a &lt;b&gt; &amp; c") && html.matches("<img").count() == 1, "{html}");
+        // No picture read, no picture offered: words alone.
+        let (clip, missing) = clip_of_gone(&dir);
+        assert_eq!((clip.len(), missing), (3, 1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn clip_of_gone(dir: &Path) -> (Vec<(&'static str, Vec<u8>)>, usize) {
+        clip("", &[Item { text: "x".into(), pictures: vec![dir.join("gone.png").to_string_lossy().into_owned()] }])
     }
 
     #[test]
