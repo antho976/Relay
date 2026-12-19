@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_component::Sizable as _;
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
 use serde_json::{Value, json};
@@ -15,7 +16,7 @@ use serde_json::{Value, json};
 use crate::chat::key;
 use crate::icons::icon;
 use crate::link::{Link, Refused};
-use crate::rules::{switch_bar, switch_tab};
+use crate::kits::{switch_bar, switch_tab};
 use crate::shell::EFFORTS;
 use crate::theme::*;
 
@@ -70,8 +71,64 @@ pub struct Settings {
     menu: Option<Menu>,
     section: Section,
     error: Option<String>,
+    /// `error` is a read's that failed: the next read that succeeds takes it away. A refused
+    /// setting's reason stays through the read its refusal starts.
+    read_failed: bool,
     reading: bool,
     stale: bool,
+    /// The person's name, as typed: stored on Enter and when the field is left.
+    name: gpui::Entity<InputState>,
+    _named: gpui::Subscription,
+    /// What is stored was read: before, an empty field is no name taken away.
+    read_once: bool,
+}
+
+/// The person's name and the file of their picture, as stored under `v5.me`.
+pub fn me_of(v5: &Value) -> (String, Option<String>) {
+    let name = v5["me"]["name"].as_str().unwrap_or_default().trim().to_string();
+    (name, v5["me"]["picture"].as_str().filter(|path| !path.is_empty()).map(str::to_string))
+}
+
+/// The person's picture as made small (`attach::small`), by its file: a photo straight from a
+/// camera is tens of megabytes as pixels, and the window keeps under 150 MiB at rest. `None`
+/// beside a file is one that could not be read (gone, or no picture): their initial stands.
+static PICTURE: std::sync::Mutex<Option<(String, Option<Arc<gpui::RenderImage>>)>> = std::sync::Mutex::new(None);
+
+/// The side a picture is made small to: the largest it is drawn (Settings' 32 px) at twice the
+/// pixels, for a screen scaled by two.
+const PICTURE_SIDE: u32 = 64;
+
+/// Makes the person's picture small off the window's thread when it is not the one held, and
+/// draws the windows again with it.
+pub fn picture(path: Option<String>, cx: &mut gpui::App) {
+    let mut held = PICTURE.lock().unwrap();
+    let Some(path) = path else {
+        *held = None;
+        return;
+    };
+    if held.as_ref().is_some_and(|(file, _)| *file == path) {
+        return;
+    }
+    drop(held);
+    let file = path.clone();
+    cx.spawn(async move |cx| {
+        let small = cx.background_executor().spawn(async move { crate::attach::small(std::path::Path::new(&file), PICTURE_SIDE) }).await;
+        *PICTURE.lock().unwrap() = Some((path, small));
+        cx.update(|cx| cx.refresh_windows());
+    }).detach();
+}
+
+/// The person's picture, round, `size` across: their file made small, else their initial.
+pub fn avatar(name: &str, picture: Option<&str>, size: f32) -> Div {
+    let circle = div().size(px(size)).flex().flex_none().items_center().justify_center().rounded_full().overflow_hidden().bg(rgb(PRESSABLE));
+    let small = picture.and_then(|path| PICTURE.lock().unwrap().as_ref().filter(|(held, _)| held == path).and_then(|(_, small)| small.clone()));
+    match small {
+        Some(small) => circle.child(gpui::img(gpui::ImageSource::Render(small)).size(px(size)).rounded_full().object_fit(gpui::ObjectFit::Cover)),
+        None => {
+            let initial = name.chars().next().map_or_else(|| "?".to_string(), |first| first.to_uppercase().collect());
+            circle.text_size(px(size * 0.46)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(initial))
+        }
+    }
 }
 
 /// The accent stored, when it is one of the six.
@@ -110,9 +167,23 @@ fn row(title: impl Into<SharedString>, note: Option<String>, control: impl IntoE
 
 impl Settings {
     pub fn new(link: Arc<Link>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, reading: false, stale: false };
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Your name"));
+        let named = cx.subscribe_in(&name, window, |settings: &mut Settings, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                settings.flush(window, cx);
+            }
+        });
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, read_failed: false, reading: false, stale: false, name, _named: named, read_once: false };
         settings.read(window, cx);
         settings
+    }
+
+    /// The page is left: a name typed and not yet stored is.
+    pub fn flush(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.name.read(cx).value().trim().to_string();
+        if self.read_once && self.v5["me"]["name"].as_str().unwrap_or_default() != typed {
+            self.set("v5.me.name", json!(typed), window, cx);
+        }
     }
 
     /// The engine said a setting changed.
@@ -132,7 +203,7 @@ impl Settings {
                 (link.call("settings.get", json!({"path": "v5"})), link.call("settings.get", json!({"path": "performance.gaming.threads"})),
                  link.call("thread.models", json!({})), link.call("provider.list", json!({})), link.call("settings.get", json!({"path": "guardrails.asks"})))
             }).await;
-            this.update(cx, |settings, cx| {
+            this.update_in(cx, |settings, window, cx| {
                 settings.reading = false;
                 let (v5, threads, models, providers, asks) = got;
                 // An engine from before it shows no row for it.
@@ -140,9 +211,18 @@ impl Settings {
                 match (v5, threads) {
                     (Ok(v5), Ok(threads)) => {
                         settings.v5 = v5["value"].clone();
+                        if std::mem::take(&mut settings.read_failed) {
+                            settings.error = None;
+                        }
+                        settings.read_once = true;
+                        // What is being typed stays as typed.
+                        let stored = settings.v5["me"]["name"].as_str().unwrap_or_default().to_string();
+                        if !gpui::Focusable::focus_handle(settings.name.read(cx), cx).is_focused(window) {
+                            settings.name.update(cx, |name, cx| name.set_value(stored, window, cx));
+                        }
                         settings.threads = threads["value"].as_u64().unwrap_or(2);
                     }
-                    (Err(refused), _) | (_, Err(refused)) => settings.error = Some(refused.words()),
+                    (Err(refused), _) | (_, Err(refused)) => (settings.error, settings.read_failed) = (Some(refused.words()), true),
                 }
                 // An engine without them shows no section for them.
                 settings.models = models.unwrap_or(Value::Null);
@@ -178,7 +258,7 @@ impl Settings {
             let answer = cx.background_executor().spawn(async move { link.call("settings.set", json!({"path": path, "value": value})) }).await;
             if let Err(refused) = answer {
                 this.update(cx, |settings, cx| {
-                    settings.error = Some(Refused::words(&refused));
+                    (settings.error, settings.read_failed) = (Some(Refused::words(&refused)), false);
                     settings.told(cx);
                 }).ok();
             }
@@ -239,7 +319,26 @@ impl Settings {
                 .child(name)
                 .on_click(cx.listener(move |settings, _, window, cx| settings.set("v5.look.text", json!(SIZES[at]), window, cx))));
         }
+        let (named, picture) = me_of(&self.v5);
+        let pictured = picture.is_some();
+        let picture_keys = div().flex().items_center().gap(px(8.))
+            .child(avatar(&named, picture.as_deref(), 32.))
+            .child(key("picture", if pictured { "Change" } else { "Choose a picture" }).on_click(cx.listener(|_, _, window, cx| {
+                let asked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose".into()) });
+                cx.spawn_in(window, async move |this, cx| {
+                    if let Ok(Ok(Some(paths))) = asked.await
+                        && let Some(path) = paths.first().and_then(|path| path.to_str()).map(str::to_string)
+                    {
+                        this.update_in(cx, |settings, window, cx| settings.set("v5.me.picture", json!(path), window, cx)).ok();
+                    }
+                }).detach();
+            })))
+            .children(pictured.then(|| key("unpicture", "Remove").on_click(cx.listener(|settings, _, window, cx| settings.set("v5.me.picture", Value::Null, window, cx)))));
         div().w_full().flex().flex_col()
+            .child(row("Your name", Some("Shown at the foot of the side list.".into()),
+                div().w(px(220.)).h(px(32.)).px(px(4.)).flex().items_center().rounded(px(8.)).bg(rgb(CARD)).text_size(px(13.))
+                    .child(Input::new(&self.name).appearance(false).context_menu(crate::fields::menu(&self.name)))))
+            .child(row("Picture", Some("Your initial, until you choose one.".into()), picture_keys))
             .child(row("Accent", Some("Marks what needs you, and nothing else.".into()), swatches))
             .child(row("Text size", Some("Chats, files and the terminal.".into()), sizes))
     }
@@ -351,7 +450,7 @@ impl Settings {
         cx.spawn_in(window, async move |this, cx| {
             let answer = cx.background_executor().spawn(async move { link.call("thread.pick", json!({})) }).await;
             this.update(cx, |settings, cx| {
-                settings.error = answer.err().map(|refused| refused.words());
+                (settings.error, settings.read_failed) = (answer.err().map(|refused| refused.words()), false);
                 settings.told(cx);
             }).ok();
         }).detach();
@@ -432,6 +531,13 @@ impl Render for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_person_is_their_name_trimmed_and_a_picture_only_when_one_is_named() {
+        assert_eq!(me_of(&Value::Null), (String::new(), None));
+        assert_eq!(me_of(&json!({"me": {"name": "  antho ", "picture": ""}})), ("antho".to_string(), None));
+        assert_eq!(me_of(&json!({"me": {"picture": "/home/a/me.png"}})), (String::new(), Some("/home/a/me.png".to_string())));
+    }
 
     #[test]
     fn what_is_not_stored_reads_as_its_default() {

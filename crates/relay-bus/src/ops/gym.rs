@@ -9,6 +9,11 @@ use crate::{op, Empty};
 use relay_gym::sync_wire::{Change, SyncOut};
 use relay_gym::views::{CardioRow, LiftDetail, LiftRow, Series, SeriesQuery, SessionDetail, SessionRow, Summary};
 
+/// Each op an agent may call comes with the Your data plugin: an agent reads the person's own
+/// data only in a project the person switched it on for (`plugins/your-data`). The person, threads
+/// and the phone are not gated.
+pub const PLUGIN: &str = "your-data";
+
 payload!(#[schemars(rename = "GymSummaryIn")] SummaryIn {
     /// Read as if this day (`YYYY-MM-DD`) were today: the weeks, the streak and each lift's four
     /// weeks count back from it. Give the export's day to see the copy's last week. Today on the
@@ -16,7 +21,7 @@ payload!(#[schemars(rename = "GymSummaryIn")] SummaryIn {
     pub today: Option<String>,
 });
 op!(SummaryOp, "gym.summary", SummaryIn => Summary,
-    OpMeta::query(Scope::Global, 12, "The Avex overview: when the history was exported, totals, this week and the twelve before, the streak, recent workouts, records, the lifts done most and open goals with each lift goal's best"));
+    OpMeta::query(Scope::Global, 12, "The Avex overview: when the history was exported, totals, this week and the twelve before, the streak, recent workouts, records, the lifts done most and open goals with each lift goal's best").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymSessionsIn")] SessionsIn {
     /// Skip this many, newest first.
@@ -37,13 +42,13 @@ result!(#[schemars(rename = "GymSessionsOut")] SessionsOut {
     /// How many of `total` the person excluded in Avex (untracked).
     pub untracked: u32,
 });
-op!(Sessions, "gym.sessions", SessionsIn => SessionsOut, OpMeta::query(Scope::Global, 12, "Workouts, newest first, each with its lifts, sets, volume and records"));
+op!(Sessions, "gym.sessions", SessionsIn => SessionsOut, OpMeta::query(Scope::Global, 12, "Workouts, newest first, each with its lifts, sets, volume and records").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymIdIn")] IdIn {
     /// The session's id, as the lists give it.
     pub id: i64,
 });
-op!(SessionGet, "gym.session.get", IdIn => SessionDetail, OpMeta::query(Scope::Global, 12, "One workout: every exercise and set, with each set's estimated one-rep max and each lift's last time before, the journal, and the workouts either side"));
+op!(SessionGet, "gym.session.get", IdIn => SessionDetail, OpMeta::query(Scope::Global, 12, "One workout: every exercise and set, with each set's estimated one-rep max and each lift's last time before, the journal, and the workouts either side").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymLiftsIn")] LiftsIn {
     /// Only lifts whose name contains this.
@@ -52,7 +57,7 @@ payload!(#[schemars(rename = "GymLiftsIn")] LiftsIn {
     pub today: Option<String>,
 });
 result!(#[schemars(rename = "GymLiftsOut")] LiftsOut { pub unit: String, pub lifts: Vec<LiftRow> });
-op!(Lifts, "gym.lifts", LiftsIn => LiftsOut, OpMeta::query(Scope::Global, 12, "Every lift, done most first: how often, its best set, and its last four weeks beside the four before"));
+op!(Lifts, "gym.lifts", LiftsIn => LiftsOut, OpMeta::query(Scope::Global, 12, "Every lift, done most first: how often, its best set, and its last four weeks beside the four before").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymLiftIn")] LiftIn {
     /// The lift's name as Avex shows it; a unique part of it is enough.
@@ -62,17 +67,17 @@ payload!(#[schemars(rename = "GymLiftIn")] LiftIn {
     /// Count the lift's four weeks back from this day (`YYYY-MM-DD`), as gym.summary's `today`.
     pub today: Option<String>,
 });
-op!(LiftGet, "gym.lift.get", LiftIn => LiftDetail, OpMeta::query(Scope::Global, 12, "One lift's history: each session's heaviest set, estimated one-rep max, sets and volume, records marked"));
+op!(LiftGet, "gym.lift.get", LiftIn => LiftDetail, OpMeta::query(Scope::Global, 12, "One lift's history: each session's heaviest set, estimated one-rep max, sets and volume, records marked").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymCardioIn")] CardioIn {
     /// At most this many, newest first; 50 by default.
     pub limit: Option<u32>,
 });
 result!(#[schemars(rename = "GymCardioOut")] CardioOut { pub entries: Vec<CardioRow> });
-op!(Cardio, "gym.cardio", CardioIn => CardioOut, OpMeta::query(Scope::Global, 12, "Cardio and rest-day entries, newest first"));
+op!(Cardio, "gym.cardio", CardioIn => CardioOut, OpMeta::query(Scope::Global, 12, "Cardio and rest-day entries, newest first").plugin(PLUGIN));
 
 op!(SeriesOp, "gym.series", SeriesQuery => Series,
-    OpMeta::query(Scope::Global, 12, "A chart's numbers: volume, sessions, sets, minutes, a lift's estimated one-rep max or top weight, cardio minutes or distance, by week, month or session"));
+    OpMeta::query(Scope::Global, 12, "A chart's numbers: volume, sessions, sets, minutes, a lift's estimated one-rep max or top weight, cardio minutes or distance, by week, month or session").plugin(PLUGIN));
 
 payload!(#[schemars(rename = "GymPathIn")] PathIn {
     /// An absolute path on the PC.

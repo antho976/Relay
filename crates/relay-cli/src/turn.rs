@@ -49,6 +49,10 @@ pub struct TurnArgs {
 
 pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArgs) -> Result<u8> {
     if args.background {
+        // The run outlives the command that starts it, which nothing started in the sandbox does.
+        if walled(instance) {
+            return Err(needs_outside("turn --background", "starts a run that outlives this command"));
+        }
         return background(instance, actor_override, &args).await;
     }
     let mut asked = payload(&args);
@@ -110,7 +114,7 @@ async fn background(instance: Instance, actor_override: Option<&str>, args: &Tur
     let expect = args.expect.as_deref().map(minutes).transpose()?;
     let asked = payload(args);
     let (actor, token) = actor_from_env(actor_override)?;
-    let mut client = Client::connect(&instance.socket_path()).await.context("no engine is answering").map_err(walled_in)?;
+    let mut client = connect(instance).await?;
     let mut ask = async |op: &str, payload: Value| -> Result<Value> {
         let mut request = Request::new(actor.clone(), op, payload);
         if let Some(token) = &token {
@@ -235,7 +239,7 @@ pub async fn wait(instance: Instance, actor_override: Option<&str>, payload: &Va
     let (actor, token) = actor_from_env(actor_override)?;
     let mut said = String::new();
     loop {
-        match wait_for_turn(&instance.socket_path(), &actor, &token, payload, name, &mut said).await {
+        match wait_for_turn(&instance.socket_path(), &door_of(instance, |name| std::env::var_os(name)), &actor, &token, payload, name, &mut said).await {
             Ok(turn) => return Ok(turn),
             // What the engine refused stays refused; a connection that went (Relay restarting)
             // comes back, and asking again keeps the same place while the engine remembers it.
@@ -270,8 +274,8 @@ fn say(name: &str, said: &mut String, text: &str) {
     }
 }
 
-async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, payload: &Value, name: &str, said: &mut String) -> Result<Value> {
-    let mut client = Client::connect(socket).await.context("no engine is answering").map_err(walled_in)?;
+async fn wait_for_turn(socket: &Path, door: &Path, actor: &Actor, token: &Option<String>, payload: &Value, name: &str, said: &mut String) -> Result<Value> {
+    let mut client = reach(socket, door).await.map_err(|error| if error.is::<Exit>() { error } else { error.context("no engine is answering") })?;
     let mut ask = async |op: &str, payload: Value| -> Result<Value> {
         let mut request = Request::new(actor.clone(), op, payload);
         if let Some(token) = token {
@@ -283,9 +287,25 @@ async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, pay
         })
     };
     let asked = Instant::now();
+    // The turn this process waits in, once asked for.
+    let mut waiting: Option<Value> = None;
     loop {
-        // Asking again is the same turn: its answer says whether it runs now.
+        // Asking again is the same turn while it waits: its answer says whether it runs now. One
+        // given back meanwhile (`machine.release`, by the person or the session) is not asked for
+        // again: that would only stand in line anew.
+        if let Some(id) = &waiting {
+            let turns = ask("machine.turns", json!({})).await?;
+            if !turns["turns"].as_array().is_some_and(|turns| turns.iter().any(|turn| turn["turn_id"] == *id)) {
+                return Err(given_back(id));
+            }
+        }
         let turn = ask("machine.claim", payload.clone()).await?;
+        if let Some(id) = waiting.as_ref().filter(|id| **id != turn["turn_id"]) {
+            // Given back between the look and the claim: this one is not wanted either.
+            let _ = ask("machine.release", json!({"turn_id": turn["turn_id"]})).await;
+            return Err(given_back(id));
+        }
+        waiting = Some(turn["turn_id"].clone());
         if turn["state"] == "running" {
             return Ok(turn["turn_id"].clone());
         }
@@ -301,6 +321,12 @@ async fn wait_for_turn(socket: &Path, actor: &Actor, token: &Option<String>, pay
         let wait = json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": if held || asked.elapsed() > Duration::from_secs(2) { 30_000 } else { 1_000 }, "since": turn["asked_at"]});
         ask("bus.wait", wait).await?;
     }
+}
+
+/// The end of a wait whose turn was given back: refused, so `relay turn` neither runs its command
+/// nor asks again.
+fn given_back(id: &Value) -> anyhow::Error {
+    anyhow::Error::new(Exit(2, format!("turn {id} was given back while it waited (machine.release), so the command did not run; ask again when it should")))
 }
 
 /// Wait for `child`, passing on the signals that would otherwise end only this process and leave
@@ -408,15 +434,36 @@ mod tests {
         });
         let socket = server.path.clone();
         let payload = asked("the second", std::process::id());
-        let second = tokio::spawn(async move { wait_for_turn(&socket, &Actor::User, &None, &payload, "t", &mut String::new()).await });
+        let second = tokio::spawn(async move { wait_for_turn(&socket, Path::new("/no/door"), &Actor::User, &None, &payload, "t", &mut String::new()).await });
         tokio::time::sleep(Duration::from_millis(1500)).await;
         assert!(!second.is_finished(), "it went while the first still ran");
         let release = Request::new(Actor::User, "machine.release", json!({"turn_id": first["turn_id"]}));
         engine.dispatch(release, relay_core::engine::Door::InProcess).into_result().unwrap();
         tokio::time::timeout(Duration::from_secs(3), second).await.expect("woken when the first ended").unwrap().unwrap();
 
+        // A waiting turn the person gives back ends its wait: it is not asked for again.
+        let mut third = tokio::process::Command::new("sleep").arg("60").kill_on_drop(true).spawn().unwrap();
+        let (socket, payload) = (server.path.clone(), asked("the third", third.id().unwrap()));
+        let waiter = tokio::spawn(async move { wait_for_turn(&socket, Path::new("/no/door"), &Actor::User, &None, &payload, "t", &mut String::new()).await });
+        let line = || {
+            let turns = engine.dispatch(Request::new(Actor::User, "machine.turns", json!({})), relay_core::engine::Door::InProcess).into_result().unwrap();
+            turns["turns"].as_array().unwrap().iter().filter(|turn| !turn["position"].is_null()).map(|turn| turn["turn_id"].as_i64().unwrap()).collect::<Vec<_>>()
+        };
+        let waits = tokio::time::timeout(Duration::from_secs(3), async { loop {
+            if let [one] = line()[..] { break one }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        } }).await.expect("the third stands in line");
+        let release = Request::new(Actor::User, "machine.release", json!({"turn_id": waits}));
+        engine.dispatch(release, relay_core::engine::Door::InProcess).into_result().unwrap();
+        let ended = tokio::time::timeout(Duration::from_secs(3), waiter).await.expect("the wait ends once it is given back").unwrap();
+        let exit = ended.unwrap_err();
+        assert!(exit.downcast_ref::<Exit>().is_some_and(|exit| exit.1.contains("was given back")), "{exit:#}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(line().is_empty(), "nothing stands in line for it anew");
+        third.kill().await.unwrap();
+
         // What the engine refuses ends the wait, rather than being asked again for ever.
-        let refused = wait_for_turn(&server.path, &Actor::User, &None, &json!({"what": "x", "memory_gb": 1e6}), "t", &mut String::new()).await;
+        let refused = wait_for_turn(&server.path, Path::new("/no/door"), &Actor::User, &None, &json!({"what": "x", "memory_gb": 1e6}), "t", &mut String::new()).await;
         assert!(refused.unwrap_err().downcast_ref::<Exit>().is_some());
         looker.abort();
         other.kill().await.unwrap();

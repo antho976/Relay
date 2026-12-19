@@ -157,6 +157,37 @@ fn a_big_blob_at_a_revision_is_cut_or_refused_by_its_size() {
     assert_eq!(err(&refused).code, "file.too_large");
 }
 
+/// A video, or a file past `SHOWN_BYTES` that is not text, comes back as its mime, size and
+/// path, with no bytes: a clip was read whole and sent as base64 to a window that cannot show
+/// it. `content` asks for the bytes all the same; a large text file and a picture are still read.
+#[test]
+fn a_video_or_a_large_binary_is_named_not_sent() {
+    let (e, _ws, repo) = project();
+    std::fs::write(repo.join("clip.MP4"), b"\0\0\0\x18ftypmp42").unwrap();
+    std::fs::write(repo.join("shot.webp"), b"RIFF\0\0\0\0WEBP").unwrap();
+    std::fs::write(repo.join("pack.bin"), vec![0u8; 9 << 20]).unwrap();
+    std::fs::write(repo.join("log.txt"), "line\n".repeat(2 << 20)).unwrap();
+    let clip = ok(&e, "file.read", json!({"project_id": 1, "path": "clip.MP4"}));
+    assert_eq!((clip["mime"].as_str(), clip["size"].as_u64()), (Some("video/mp4"), Some(12)));
+    assert!(clip["text"].is_null() && clip["bytes_b64"].is_null(), "{clip}");
+    assert_eq!(clip["path"].as_str().map(PathBuf::from), Some(repo.join("clip.MP4")));
+    let asked = ok(&e, "file.read", json!({"project_id": 1, "path": "clip.MP4", "content": true}));
+    assert!(asked["bytes_b64"].is_string() && asked["path"].is_null(), "{asked}");
+    let pack = ok(&e, "file.read", json!({"project_id": 1, "path": "pack.bin", "max_bytes": 1024}));
+    assert!(pack["bytes_b64"].is_null() && pack["path"].is_string(), "{pack}");
+    assert_eq!((pack["size"].as_u64(), pack["truncated"].as_bool()), (Some(9 << 20), Some(true)));
+    let log = ok(&e, "file.read", json!({"project_id": 1, "path": "log.txt", "max_bytes": 1024}));
+    assert_eq!((log["text"].as_str().map(str::len), log["path"].as_str()), (Some(1024), None));
+    let webp = ok(&e, "file.read", json!({"project_id": 1, "path": "shot.webp"}));
+    assert_eq!(webp["mime"], "image/webp");
+    assert!(webp["bytes_b64"].is_string(), "{webp}");
+    // At a revision there is no path to give, and still no bytes of a video.
+    git(&repo, &["add", "clip.MP4"]);
+    git(&repo, &["commit", "-q", "-m", "clip"]);
+    let before = ok(&e, "file.read", json!({"project_id": 1, "path": "clip.MP4", "rev": "HEAD"}));
+    assert!(before["bytes_b64"].is_null() && before["path"].is_null() && before["size"] == 12, "{before}");
+}
+
 /// `file.write` reads the file it replaces under the store lock, so it reads only a regular file:
 /// `fs::read_to_string` on a FIFO there never returned, and every request queued behind it.
 #[test]

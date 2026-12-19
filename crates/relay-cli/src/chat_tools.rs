@@ -71,10 +71,22 @@ const CHART: &str = "To show a chart, write a fenced block with the language `ch
 `title`, and `query` with money.series' arguments or `gym` with gym.series'. Relay draws it from the data and again when the data changes, so copy no figures into it.";
 
 /// What `data` answers when asked for nothing: every name with what it holds.
+#[cfg(test)]
 pub fn menu() -> String {
+    menu_of(|_| true)
+}
+
+/// [`menu`] of what this chat may read (`readable`, by op): the person's money and training only
+/// where Your data is on for its project (`plugins/your-data`), and saying so where it is not.
+pub fn menu_of(readable: impl Fn(&str) -> bool) -> String {
     let mut lines = vec!["Call data again with `of`, and `with` for its arguments. Reading only: nothing here changes anything.".to_string()];
-    lines.extend(DATA.iter().map(|(name, _, about)| format!("- {name}: {about}")));
-    lines.push(CHART.to_string());
+    lines.extend(DATA.iter().filter(|(_, op, _)| readable(op)).map(|(name, _, about)| format!("- {name}: {about}")));
+    if DATA.iter().any(|(_, op, _)| !readable(op)) {
+        lines.push("The person's budget, investments and training are not read in this project: Your data is off here, and only the person switches it on, under Plugins.".to_string());
+    }
+    if readable("money.series") || readable("gym.series") {
+        lines.push(CHART.to_string());
+    }
     lines.join("\n")
 }
 
@@ -152,7 +164,7 @@ pub fn call(name: &str, args: &Value, session: Option<&str>, project: Option<i64
         "who" => Call::Who,
         "ask" => {
             if let Some(path) = args.get("look_at").filter(|path| !path.is_null()) {
-                let mut payload = taken(args, &[("question", "question")]);
+                let mut payload = taken(args, &[("question", "question"), ("detail", "detail")]);
                 payload.insert("path".into(), path.clone());
                 Call::Op("ask.review", Value::Object(payload))
             } else if let Some(versions) = args.get("versions").filter(|versions| !versions.is_null()) {
@@ -219,19 +231,24 @@ fn short(value: &Value, keep: &[&str]) -> Value {
     }).collect())
 }
 
-/// `who`'s answer, from what `session.peers`, `device.leases` and `machine.turns` said (each
-/// `None` when it could not be read): only what someone holds or does.
-pub fn who(peers: Option<&Value>, leases: Option<&Value>, machine: Option<&Value>) -> Value {
+/// `who`'s answer for the chat `me`, from what `session.peers`, `device.leases` and
+/// `machine.turns` said (each `None` when it could not be read): only what someone holds or does.
+/// The chat that asks is at work, asking: it is first of those working here, as itself
+/// (`session.peers` leaves it out).
+pub fn who(me: Option<&str>, peers: Option<&Value>, leases: Option<&Value>, machine: Option<&Value>) -> Value {
     let list = |from: Option<&Value>, key: &str, keep: &[&str]| -> Vec<Value> {
         from.and_then(|value| value[key].as_array()).map(|rows| rows.iter().map(|row| short(row, keep)).collect()).unwrap_or_default()
     };
     let mut out = Map::new();
     // A chat nobody has written in yet works on nothing. One between turns is not at work, but
     // its files are still its own; one asleep, or idle for half a day, holds nothing it claimed.
-    let rows: Vec<&Value> = peers.and_then(|value| value["peers"].as_array()).map(|rows| rows.iter().filter(|peer| peer["state"] != "created").collect()).unwrap_or_default();
+    let rows: Vec<&Value> = peers.and_then(|value| value["peers"].as_array()).map(|rows| rows.iter().filter(|peer| peer["state"] != "created" && me.is_none_or(|me| peer["session"] != me)).collect()).unwrap_or_default();
     let (stale, here): (Vec<&Value>, Vec<&Value>) = rows.into_iter().partition(|peer| peer["claims_stale"] == true);
     let (idle, working): (Vec<&Value>, Vec<&Value>) = here.into_iter().partition(|peer| peer["state"] == "idle");
-    out.insert("working_here".into(), json!(working.iter().map(|peer| short(peer, &["session", "state", "intent", "claimed", "branch"])).collect::<Vec<_>>()));
+    let you = me.filter(|me| !me.is_empty()).map(|me| json!({"session": me, "you": true}));
+    out.insert("working_here".into(), json!(you.into_iter()
+        .chain(working.iter().map(|peer| short(peer, &["session", "state", "intent", "claimed", "branch"])))
+        .collect::<Vec<_>>()));
     if !idle.is_empty() {
         out.insert("idle_here".into(), json!({
             "note": "Between turns, not working now; the files they claimed are still theirs.",
@@ -278,6 +295,8 @@ mod tests {
         let (_, pick) = op("ask", json!({"question": "Which cut?", "versions": ["a.mp4", "b.mp4"]}));
         serde_json::from_value::<relay_bus::ops::ask::PickIn>(pick).expect("ask.pick takes what the tool sends");
         assert_eq!(op("ask", json!({"question": "Is the pace right?", "look_at": "out/a.mp4"})), ("ask.review", json!({"question": "Is the pace right?", "path": "out/a.mp4"})));
+        assert_eq!(op("ask", json!({"question": "Is the pace right?", "detail": "The second half.", "look_at": "out/a.mp4"})),
+            ("ask.review", json!({"question": "Is the pace right?", "detail": "The second half.", "path": "out/a.mp4"})));
         assert_eq!(op("guardrail", json!({"commands": ["git push --force"]})), ("guardrail.explain", json!({"commands": ["git push --force"], "project_id": 3})));
         assert_eq!(
             op("guardrail", json!({"request": {"kind": "command", "value": "git push --force", "reason": "rebased"}})),
@@ -317,6 +336,10 @@ mod tests {
         }
         let listed = menu();
         assert!(listed.lines().count() == DATA.len() + 2 && listed.split_whitespace().count() < 420, "{} words", listed.split_whitespace().count());
+        // Where Your data is off, the person's money and training are not offered, and it says why.
+        let mine = menu_of(|op| !(op.starts_with("money.") || op.starts_with("gym.")));
+        assert!(!mine.contains("- money") && !mine.contains("- gym") && mine.contains("- notes:") && mine.contains("Your data is off here"), "{mine}");
+        assert!(!mine.contains("```") && !mine.contains("chart"), "no chart of what it cannot read");
     }
 
     #[test]
@@ -329,8 +352,9 @@ mod tests {
             {"session": "calm-otter", "state": "idle", "intent": null, "claimed": ["src/b.rs"], "branch": "relay/calm-otter", "claims_stale": true},
         ]});
         let machine = json!({"turns": [{"session": "jade-urchin", "what": "Unreal editor", "state": "running", "memory_mb": 9000.0, "gpu_mb": 4000.0, "why": null}], "playing": true});
-        let told = who(Some(&peers), Some(&json!({"leases": []})), Some(&machine));
+        let told = who(Some("swift-yak"), Some(&peers), Some(&json!({"leases": []})), Some(&machine));
         assert_eq!(told["working_here"], json!([
+            {"session": "swift-yak", "you": true},
             {"session": "jade-urchin", "state": "running", "intent": "the phone's link", "claimed": ["src/wire.rs"], "branch": "relay/jade-urchin"},
         ]));
         assert_eq!(told["idle_here"]["sessions"], json!([{"session": "spry-walrus", "claimed": ["src/a.rs"], "last_output_at": "2026-12-17T10:00:00Z"}]));
@@ -343,6 +367,10 @@ mod tests {
         assert!(told.get("phones_held").is_none());
         assert_eq!(told["machine"][0]["what"], "Unreal editor");
         assert!(told["playing"].as_str().unwrap().contains("playing"));
-        assert_eq!(who(None, None, None), json!({"working_here": []}));
+        assert_eq!(who(None, None, None, None), json!({"working_here": []}));
+        // The one asking is at work, and only once, whatever `session.peers` says of it.
+        let alone = who(Some("calm-otter"), Some(&peers), None, None);
+        assert_eq!(alone["working_here"][0], json!({"session": "calm-otter", "you": true}));
+        assert!(!alone["not_working"]["sessions"].as_array().unwrap().iter().any(|peer| peer["session"] == "calm-otter"));
     }
 }

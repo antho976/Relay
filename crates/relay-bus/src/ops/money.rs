@@ -18,13 +18,18 @@ use relay_money::views::{
     AccountView, ActivityView, Change, ImportAccount, ImportPreview, ImportResult, Lists, Portfolio, Settings, Summary, SyncOut, Tx, TxPage,
 };
 
+/// Each op an agent may call comes with the Your data plugin: an agent reads the person's own
+/// data only in a project the person switched it on for (`plugins/your-data`). The person, threads
+/// and the phone are not gated.
+pub const PLUGIN: &str = "your-data";
+
 payload!(#[schemars(rename = "MoneySummaryIn")] SummaryIn {
     /// The day to read the month from; today in the engine's time zone when absent.
     pub today: Option<String>,
 });
 op!(SummaryOp, "money.summary", SummaryIn => Summary,
-    OpMeta::query(Scope::Global, 12, "The Money Home reading: what is left this budget period and its pace, budgets, bills, accounts, goals and recent entries. Posts any bill due by today first"));
-op!(ListsOp, "money.lists", Empty => Lists, OpMeta::query(Scope::Global, 12, "The ledger's accounts (with balances) and categories, for pickers"));
+    OpMeta::query(Scope::Global, 12, "The Money Home reading: what is left this budget period and its pace, budgets, bills, accounts, goals and recent entries. Posts any bill due by today first").plugin(PLUGIN));
+op!(ListsOp, "money.lists", Empty => Lists, OpMeta::query(Scope::Global, 12, "The ledger's accounts (with balances) and categories, for pickers").plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyTxListIn")] TxListIn {
     /// 0 is the current budget period, -1 the one before.
     pub period_offset: Option<i64>,
@@ -41,9 +46,9 @@ payload!(#[schemars(rename = "MoneyTxListIn")] TxListIn {
     pub limit: Option<u32>,
     pub today: Option<String>,
 });
-op!(TxList, "money.tx.list", TxListIn => TxPage, OpMeta::query(Scope::Global, 12, "One budget period's entries, or a range of days', newest first"));
+op!(TxList, "money.tx.list", TxListIn => TxPage, OpMeta::query(Scope::Global, 12, "One budget period's entries, or a range of days', newest first").plugin(PLUGIN));
 op!(SeriesOp, "money.series", SeriesQuery => Series,
-    OpMeta::query(Scope::Global, 12, "A chart's numbers: spending, income or net by category, week, day or budget period, over one or more periods"));
+    OpMeta::query(Scope::Global, 12, "A chart's numbers: spending, income or net by category, week, day or budget period, over one or more periods").plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyTxAddIn")] TxAddIn {
     pub r#type: TxType, #[schemars(extend("x-unit" = "minor"))] pub amount: i64, pub date: String, pub account_id: i64,
     /// Transfers only: the account the money goes to.
@@ -52,7 +57,7 @@ payload!(#[schemars(rename = "MoneyTxAddIn")] TxAddIn {
     pub category_id: Option<i64>,
     pub note: Option<String>,
 });
-op!(TxAdd, "money.tx.add", TxAddIn => Tx, OpMeta::mutation(Scope::Global, 12, "Add an expense, income or transfer").emits(&["money.changed"]));
+op!(TxAdd, "money.tx.add", TxAddIn => Tx, OpMeta::mutation(Scope::Global, 12, "Add an expense, income or transfer").emits(&["money.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyTxUpdateIn")] TxUpdateIn {
     pub id: i64, pub r#type: Option<TxType>, #[schemars(extend("x-unit" = "minor"))] pub amount: Option<i64>, pub date: Option<String>,
     pub account_id: Option<i64>, pub to_account_id: Option<i64>, pub category_id: Option<i64>, pub note: Option<String>,
@@ -66,10 +71,10 @@ result!(#[schemars(rename = "MoneyTxChanged")] TxChanged {
     /// it back.
     pub previous: Tx,
 });
-op!(TxUpdate, "money.tx.update", TxUpdateIn => TxChanged, OpMeta::mutation(Scope::Global, 12, "Change an entry; absent fields keep their value. Answers with the entry and how it was before").emits(&["money.changed"]));
+op!(TxUpdate, "money.tx.update", TxUpdateIn => TxChanged, OpMeta::mutation(Scope::Global, 12, "Change an entry; absent fields keep their value. Answers with the entry and how it was before").emits(&["money.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyIdIn")] IdIn { pub id: i64 });
-op!(TxDelete, "money.tx.delete", IdIn => Empty, OpMeta::mutation(Scope::Global, 12, "Delete an entry (kept as a tombstone for sync)").emits(&["money.changed"]));
-op!(TxRestore, "money.tx.restore", IdIn => Tx, OpMeta::mutation(Scope::Global, 12, "Bring back a deleted entry: the Undo of money.tx.delete").emits(&["money.changed"]));
+op!(TxDelete, "money.tx.delete", IdIn => Empty, OpMeta::mutation(Scope::Global, 12, "Delete an entry (kept as a tombstone for sync)").emits(&["money.changed"]).plugin(PLUGIN));
+op!(TxRestore, "money.tx.restore", IdIn => Tx, OpMeta::mutation(Scope::Global, 12, "Bring back a deleted entry: the Undo of money.tx.delete").emits(&["money.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyBudgetSetIn")] BudgetSetIn {
     /// Absent: the overall monthly budget.
     pub category_id: Option<i64>,
@@ -77,7 +82,7 @@ payload!(#[schemars(rename = "MoneyBudgetSetIn")] BudgetSetIn {
     #[schemars(extend("x-unit" = "minor"))]
     pub amount: i64,
 });
-op!(BudgetSet, "money.budget.set", BudgetSetIn => Empty, OpMeta::mutation(Scope::Global, 12, "Set or remove a monthly budget").emits(&["money.changed"]));
+op!(BudgetSet, "money.budget.set", BudgetSetIn => Empty, OpMeta::mutation(Scope::Global, 12, "Set or remove a monthly budget").emits(&["money.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyAccountAddIn")] AccountAddIn {
     pub name: String, pub r#type: AccountType, #[schemars(extend("x-unit" = "minor"))] pub opening_balance: Option<i64>,
     /// Investment accounts only: TFSA, RRSP, FHSA…
@@ -86,7 +91,7 @@ payload!(#[schemars(rename = "MoneyAccountAddIn")] AccountAddIn {
     pub institution: Option<String>,
 });
 op!(AccountAdd, "money.account.add", AccountAddIn => AccountView,
-    OpMeta::mutation(Scope::Global, 12, "Add an account; the first one also seeds Tally's default categories").emits(&["money.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Add an account; the first one also seeds Tally's default categories").emits(&["money.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyAccountUpdateIn")] AccountUpdateIn {
     pub id: i64, pub name: Option<String>,
     /// Investment accounts only.
@@ -94,10 +99,10 @@ payload!(#[schemars(rename = "MoneyAccountUpdateIn")] AccountUpdateIn {
     pub institution: Option<String>, pub archived: Option<bool>,
 });
 op!(AccountUpdate, "money.account.update", AccountUpdateIn => AccountView,
-    OpMeta::mutation(Scope::Global, 12, "Rename an account, set its registration or institution, or archive it; absent fields keep their value").emits(&["money.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Rename an account, set its registration or institution, or archive it; absent fields keep their value").emits(&["money.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyValueSetIn")] ValueSetIn { pub account_id: i64, pub date: String, #[schemars(extend("x-unit" = "minor"))] pub value: i64 });
 op!(ValueSet, "money.value.set", ValueSetIn => AccountView,
-    OpMeta::mutation(Scope::Global, 12, "Record what an investment account was worth on a day; a second value the same day replaces the first").emits(&["money.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Record what an investment account was worth on a day; a second value the same day replaces the first").emits(&["money.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneySettingsSetIn")] SettingsSetIn {
     /// An ISO 4217 code, e.g. CAD.
     pub currency: Option<String>,
@@ -152,7 +157,7 @@ payload!(#[schemars(rename = "MoneyInvestSummaryIn")] InvestSummaryIn {
     pub today: Option<String>,
 });
 op!(InvestSummary, "money.invest.summary", InvestSummaryIn => Portfolio,
-    OpMeta::query(Scope::Global, 12, "The investments: value, book, gain and income, each account with its money-weighted return, the allocation, holdings, and the TFSA, RRSP and FHSA room left this year"));
+    OpMeta::query(Scope::Global, 12, "The investments: value, book, gain and income, each account with its money-weighted return, the allocation, holdings, and the TFSA, RRSP and FHSA room left this year").plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyInvestListIn")] InvestListIn {
     pub account_id: Option<i64>, pub r#type: Option<ActivityType>,
     /// `YYYY-MM-DD`: activities on or after it.
@@ -162,7 +167,7 @@ payload!(#[schemars(rename = "MoneyInvestListIn")] InvestListIn {
 });
 result!(#[schemars(rename = "MoneyInvestListOut")] InvestListOut { pub activities: Vec<ActivityView> });
 op!(InvestList, "money.invest.list", InvestListIn => InvestListOut,
-    OpMeta::query(Scope::Global, 12, "Investment activities (buys, sells, dividends, deposits…), newest first"));
+    OpMeta::query(Scope::Global, 12, "Investment activities (buys, sells, dividends, deposits…), newest first").plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyInvestAddIn")] InvestAddIn {
     pub account_id: i64, pub r#type: ActivityType, pub date: String,
     /// The security, e.g. XEQT; it is made when the ledger does not know it yet.
@@ -182,11 +187,11 @@ payload!(#[schemars(rename = "MoneyInvestAddIn")] InvestAddIn {
     pub to_amount: Option<i64>, pub to_currency: Option<String>,
 });
 op!(InvestAdd, "money.invest.add", InvestAddIn => ActivityView,
-    OpMeta::mutation(Scope::Global, 12, "Record an investment activity in an investment account: a buy, sell, dividend, deposit, fee…").emits(&["money.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Record an investment activity in an investment account: a buy, sell, dividend, deposit, fee…").emits(&["money.changed"]).plugin(PLUGIN));
 op!(InvestDelete, "money.invest.delete", IdIn => Empty,
-    OpMeta::mutation(Scope::Global, 12, "Delete an investment activity (kept as a tombstone, so an imported line is never imported again)").emits(&["money.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Delete an investment activity (kept as a tombstone, so an imported line is never imported again)").emits(&["money.changed"]).plugin(PLUGIN));
 op!(InvestRestore, "money.invest.restore", IdIn => ActivityView,
-    OpMeta::mutation(Scope::Global, 12, "Bring back a deleted investment activity: the Undo of money.invest.delete").emits(&["money.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Bring back a deleted investment activity: the Undo of money.invest.delete").emits(&["money.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyInvestPreviewIn")] InvestPreviewIn {
     /// An absolute path on the PC: a Wealthsimple holdings report, activities export or monthly statement (CSV).
     pub path: String,
@@ -215,7 +220,7 @@ payload!(#[schemars(rename = "MoneyInvestRoomIn")] InvestRoomIn {
     pub amount: i64,
 });
 op!(InvestRoom, "money.invest.room", InvestRoomIn => Empty,
-    OpMeta::mutation(Scope::Global, 12, "Set or remove the CRA contribution room for a registration and year").emits(&["money.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Set or remove the CRA contribution room for a registration and year").emits(&["money.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyInvestPriceIn")] InvestPriceIn {
     pub symbol: String, pub date: String,
     /// At 1e-8 of the security's currency's major unit: 3812000000 is 38.12.
@@ -223,13 +228,13 @@ payload!(#[schemars(rename = "MoneyInvestPriceIn")] InvestPriceIn {
     pub price: i64,
 });
 op!(InvestPrice, "money.invest.price", InvestPriceIn => Empty,
-    OpMeta::mutation(Scope::Global, 12, "Record a security's price on a day").emits(&["money.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Record a security's price on a day").emits(&["money.changed"]).plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyFxSetIn")] FxSetIn {
     /// ISO 4217 codes: `rate` is units of `quote` for one `base`, at 1e-8.
     pub base: String, pub quote: String, pub date: String, #[schemars(extend("x-unit" = "e8"))] pub rate: i64,
 });
 op!(FxSet, "money.fx.set", FxSetIn => Empty,
-    OpMeta::mutation(Scope::Global, 12, "Record an exchange rate on a day").emits(&["money.changed"]));
+    OpMeta::mutation(Scope::Global, 12, "Record an exchange rate on a day").emits(&["money.changed"]).plugin(PLUGIN));
 result!(#[schemars(rename = "MoneyFxFetchOut")] FxFetchOut {
     /// False when a fetch is already on its way.
     pub started: bool,
@@ -274,7 +279,7 @@ result!(#[schemars(rename = "MoneyBank")] BankView {
 });
 result!(#[schemars(rename = "MoneyBankListOut")] BankListOut { pub banks: Vec<BankView> });
 op!(BankList, "money.bank.list", Empty => BankListOut,
-    OpMeta::query(Scope::Global, 12, "The banks connected through Plaid, their accounts and which are followed"));
+    OpMeta::query(Scope::Global, 12, "The banks connected through Plaid, their accounts and which are followed").plugin(PLUGIN));
 payload!(#[schemars(rename = "MoneyBankLinkTokenIn")] BankLinkTokenIn {
     /// The Android app asking, as listed in Plaid's dashboard.
     pub android_package_name: String,

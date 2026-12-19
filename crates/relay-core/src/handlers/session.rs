@@ -1265,10 +1265,17 @@ fn stage_launch_as(
             let project = crate::handlers::workspace::get_project(conn, row.session.project_id)?;
             let cmd = crate::providers::executable(conn, Provider::Shell)?;
             let initial = initial_scrollback(conn, engine, &row, kind)?;
-            // Opened beside a session, it starts where that session works.
+            // Opened beside a session, it starts where that session works. Beside a chat whose
+            // checkout is still being made it waits for it: started now it would start in the
+            // project's own folder, where the person works, and stay there.
             let folder = match row.session.beside.as_deref() {
-                Some(beside) => sessions::by_name(conn, beside).ok().map(|beside| beside.session.worktree)
-                    .filter(|folder| Path::new(folder).is_dir()).unwrap_or(project.path),
+                Some(beside) => {
+                    let beside = sessions::by_name(conn, beside).ok();
+                    if let Some(making) = beside.as_ref().filter(|beside| crate::chat::checkout::making(engine, beside.session.id) && !Path::new(&beside.session.worktree).is_dir()) {
+                        return Err(BusError::unavailable("session.checkout_making", format!("{}'s checkout is still being made: its shell starts there once it is", making.session.name)));
+                    }
+                    beside.map(|beside| beside.session.worktree).filter(|folder| Path::new(folder).is_dir()).unwrap_or(project.path)
+                }
                 None => project.path,
             };
             Ok((row, folder, cmd, initial))

@@ -192,13 +192,27 @@ fn patch(file: &Changed, hunks: &str) -> String {
 }
 
 /// `git.diff.file`'s answer as the diff view takes it; `Same` when both sides are what `seen` was
-/// of. Read off the window's thread.
-fn read_diff(file: &Changed, mut out: Value, seen: Option<u64>) -> Read {
+/// of. `dirty`: against the last commit, where the file's letter (said against where the chat
+/// started) does not hold, so it is taken from the sides: a file committed and changed again is
+/// no new file there. Read off the window's thread.
+fn read_diff(file: &Changed, mut out: Value, seen: Option<u64>, dirty: bool) -> Read {
     let mut side = |key: &str| match out[key].take() {
         Value::String(text) => text,
         _ => String::new(),
     };
     let (old, new) = (side("old"), side("new"));
+    let against_head;
+    let file = if dirty {
+        let status = match (old.is_empty(), new.is_empty()) {
+            (true, false) => "A",
+            (false, true) => "D",
+            _ => "M",
+        };
+        against_head = Changed { old_path: None, status: status.to_string(), ..file.clone() };
+        &against_head
+    } else {
+        file
+    };
     let mut hash = DefaultHasher::new();
     (&file.path, &file.old_path, &file.status, &old, &new).hash(&mut hash);
     let shown = Shown { path: file.path.clone(), of: hash.finish() };
@@ -316,8 +330,9 @@ impl Changes {
         if self.stale {
             self.read(cx);
         }
-        if let Some(path) = self.wanted.take() {
-            self.show(path, cx);
+        // What the agent asked to show, once a read made after it lands: one listed then is shown.
+        if !self.reading && let Some(path) = self.wanted.take() && self.work.as_ref().is_some_and(|work| work.files.iter().any(|file| file.path == path)) {
+            self.show_listed(path, cx);
         }
         cx.notify();
     }
@@ -325,14 +340,20 @@ impl Changes {
     /// Shows one file's changes, as the chat's agent asked: in what the chat changed when it is
     /// there, else in what is not committed. One that is in neither list changes nothing.
     pub fn show(&mut self, path: String, cx: &mut Context<Self>) {
-        let Some(work) = &self.work else {
-            // Still reading: shown when the list arrives.
+        let path = path.strip_prefix("./").map_or(path.clone(), str::to_string);
+        let listed = self.work.as_ref().is_some_and(|work| work.files.iter().any(|file| file.path == path));
+        // Not read yet, or read before the agent changed it: shown when a read made now lands.
+        if !listed || self.stale || self.reading {
             self.wanted = Some(path);
-            return;
-        };
-        if !work.files.iter().any(|file| file.path == path) {
+            if !self.reading {
+                self.read(cx);
+            }
             return;
         }
+        self.show_listed(path, cx);
+    }
+
+    fn show_listed(&mut self, path: String, cx: &mut Context<Self>) {
         self.which = Which::Chat;
         self.lay();
         self.look(path, cx);
@@ -412,15 +433,18 @@ impl Changes {
         };
         let (link, mut ask) = (self.link.clone(), self.place());
         ask["path"] = json!(file.path);
-        if let Some(old) = &file.old_path {
+        // What is not committed is against the last commit, which holds the file under its name
+        // now once a rename was committed: the name it had where the chat started is the base's.
+        let dirty = self.which == Which::Dirty;
+        if let Some(old) = file.old_path.as_ref().filter(|_| !dirty) {
             ask["old_path"] = json!(old);
         }
-        if let Some(base) = self.work.as_ref().and_then(|work| work.base.as_ref()).filter(|_| self.which != Which::Dirty) {
+        if let Some(base) = self.work.as_ref().and_then(|work| work.base.as_ref()).filter(|_| !dirty) {
             ask["base"] = json!(base);
         }
         let seen = self.shown.as_ref().map(|shown| shown.of);
         cx.spawn(async move |this, cx| {
-            let got = cx.background_executor().spawn(async move { link.call("git.diff.file", ask).map(|out| read_diff(&file, out, seen)) }).await;
+            let got = cx.background_executor().spawn(async move { link.call("git.diff.file", ask).map(|out| read_diff(&file, out, seen, dirty)) }).await;
             this.update(cx, |changes, cx| {
                 if changes.asked != asked {
                     return;
@@ -593,7 +617,7 @@ impl Changes {
             Row::Blank => place,
             Row::Nothing(words) => place.child(div().px(px(8.)).py(px(4.)).text_size(px(12.5)).text_color(rgb(INK3)).child(*words)),
             Row::Commits => place.child(div().h(px(26.)).px(px(8.)).flex().items_center().text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child("Commits in this chat")),
-            Row::Commit(at) => place.children(work.commits.get(*at).map(|commit| commit_row(commit, false))),
+            Row::Commit(at) => place.children(work.commits.get(*at).map(commit_row)),
             Row::Folder(name) => {
                 let (folded, name) = (self.folded.contains(name), name.clone());
                 place.child(div().id(("folder", nth)).w_full().h(px(26.)).px(px(6.)).flex().flex_none().items_center().gap(px(6.)).rounded(px(6.)).cursor_pointer()
@@ -659,7 +683,7 @@ impl Changes {
                 .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(folder.to_string())))
                 .child(counts(file.added, file.removed)))
             .children(self.bare.filter(|_| self.note.is_none()).map(|why| div().w_full().flex_none().px(px(14.)).py(px(4.)).text_size(px(12.)).text_color(rgb(INK3)).child(why)))
-            .child(div().flex_1().min_h_0().w_full().child(lines))
+            .child(div().flex_1().min_h_0().w_full().child(crate::theme::shows(crate::theme::named("diff", &file.path), lines)))
     }
 
     /// The picked file's diff, with a key at the first changed line of each hunk that takes it
@@ -680,22 +704,104 @@ impl Changes {
         }).into_any_element()
     }
 
-    /// The branch's history, newest first.
+    /// The branch's history, newest first, in days: each commit a dot on one line (a merge a
+    /// ring), with the branches at it, who made it and when.
     fn history(&self) -> impl IntoElement {
-        let mut list = div().id("history").flex_1().min_h_0().overflow_y_scrollbar().flex().flex_col().gap(px(1.)).px(px(8.)).py(px(6.));
-        for commit in self.history.iter().flatten() {
-            list = list.child(commit_row(commit, true));
+        let mut list = div().id("history").flex_1().min_h_0().overflow_y_scrollbar().flex().flex_col().px(px(12.)).pb(px(10.));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_secs() as i64);
+        let commits = self.history.as_deref().unwrap_or_default();
+        let (today, secs) = (local(now), |commit: &Commit| relay_chat::millis(&commit.at).map_or(now, |ms| ms / 1000));
+        let days: Vec<(i32, i32, i32, i32, i32, i32, i32)> = commits.iter().map(|commit| local(secs(commit))).collect();
+        for (at, commit) in commits.iter().enumerate() {
+            let day = days[at];
+            let same = |other: Option<&(i32, i32, i32, i32, i32, i32, i32)>| other.is_some_and(|other| (other.0, other.1) == (day.0, day.1));
+            // The line runs through a day's commits and stops at its first and last.
+            let (first, last) = (!same(at.checked_sub(1).and_then(|before| days.get(before))), !same(days.get(at + 1)));
+            if first {
+                list = list.child(div().w_full().pt(px(if at == 0 { 10. } else { 18. })).pb(px(6.)).px(px(4.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3))
+                    .child(SharedString::from(day_name(day, today))));
+            }
+            list = list.child(history_row(commit, when(secs(commit), now, day), first, last));
+        }
+        if commits.is_empty() {
+            list = list.child(crate::panel::quiet("No commits yet."));
         }
         list
     }
 }
 
-/// One commit: what it says and how long ago; in the history, also its number and who made it.
-fn commit_row(commit: &Commit, full: bool) -> Div {
+/// A moment in local time: its year, its day of the year, the day of the week, the month (0 is
+/// January), the day of the month, the hour and the minute.
+fn local(secs: i64) -> (i32, i32, i32, i32, i32, i32, i32) {
+    let time = secs as libc::time_t;
+    // SAFETY: `localtime_r` reads `time` and writes the broken-down time into `tm`, which is ours.
+    let tm = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&time, &mut tm);
+        tm
+    };
+    (tm.tm_year + 1900, tm.tm_yday, tm.tm_wday, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min)
+}
+
+/// A day's head in the history: "Today", "Yesterday", "Wednesday 16 Dec", "3 Nov 2025".
+fn day_name(day: (i32, i32, i32, i32, i32, i32, i32), today: (i32, i32, i32, i32, i32, i32, i32)) -> String {
+    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let month = MONTHS[day.3.rem_euclid(12) as usize];
+    // Days back, across a new year too (a year is counted as 365 days, near enough for a week).
+    let back = (today.0 - day.0) * 365 + today.1 - day.1;
+    match back {
+        0 => "Today".into(),
+        1 => "Yesterday".into(),
+        _ if day.0 != today.0 && back > 6 => format!("{} {month} {}", day.4, day.0),
+        _ => format!("{} {} {month}", DAYS[day.2.rem_euclid(7) as usize], day.4),
+    }
+}
+
+/// When a commit was made, under its day: "now", "16m ago", "4h ago" today, else its time.
+fn when(then: i64, now: i64, day: (i32, i32, i32, i32, i32, i32, i32)) -> String {
+    let today = local(now);
+    match (now - then).max(0) / 60 {
+        _ if (day.0, day.1) != (today.0, today.1) => format!("{:02}:{:02}", day.5, day.6),
+        0 => "now".into(),
+        minutes @ 1..60 => format!("{minutes}m ago"),
+        minutes => format!("{}h ago", minutes / 60),
+    }
+}
+
+/// One commit of the history: its dot on the line, what it says, the branches at it, who made
+/// it, its short hash and when.
+fn history_row(commit: &Commit, when: String, first: bool, last: bool) -> Div {
+    let merge = commit.parents.len() > 1;
+    let rail = div().w(px(18.)).h_full().flex_none().relative().flex().items_center().justify_center()
+        .child(div().absolute().left(px(8.)).w(px(2.)).top(px(if first { 15. } else { 0. })).bottom(px(if last { 15. } else { 0. })).bg(edge2()))
+        .child(if merge {
+            div().size(px(10.)).rounded_full().border_2().border_color(rgb(INK3)).bg(rgb(PAGE))
+        } else {
+            div().size(px(8.)).rounded_full().bg(rgb(if first { INK } else { INK2 }))
+        });
+    let refs = commit.refs.iter().map(|name| name.trim_start_matches("HEAD -> ").to_string()).filter(|name| name != "HEAD").take(3).map(|name| {
+        div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().gap(px(4.)).rounded(px(5.)).border_1().border_color(edge2()).text_size(px(11.)).text_color(rgb(INK2))
+            .child(icon(if name.starts_with("tag: ") { "tag" } else { "git-branch" }, 11, INK3)).child(SharedString::from(name.trim_start_matches("tag: ").to_string()))
+    });
+    let initial = commit.author.chars().next().map(|first| first.to_uppercase().to_string()).unwrap_or_default();
+    div().w_full().h(px(30.)).flex().flex_none().items_center().gap(px(10.)).rounded(px(6.)).text_size(px(12.5)).hover(|s| s.bg(rgb(HOVER)))
+        .child(rail)
+        .child(div().flex_1().min_w_0().flex().items_center().gap(px(8.))
+            .child(div().min_w_0().truncate().text_color(rgb(if merge { INK3 } else { INK })).child(SharedString::from(commit.subject.clone())))
+            .children(refs))
+        .child(div().flex_none().flex().items_center().gap(px(6.)).max_w(px(130.)).text_color(rgb(INK3))
+            .child(div().size(px(18.)).flex_none().flex().items_center().justify_center().rounded_full().bg(rgb(CONTROL)).text_size(px(10.)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK2)).child(SharedString::from(initial)))
+            .child(div().min_w_0().truncate().text_size(px(12.)).child(SharedString::from(commit.author.clone()))))
+        .child(div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().rounded(px(5.)).bg(rgb(CONTROL)).font_family(MONO).text_size(px(11.)).text_color(rgb(INK2))
+            .child(SharedString::from(commit.sha.chars().take(7).collect::<String>())))
+        .child(div().flex_none().w(px(58.)).flex().justify_end().pr(px(6.)).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(when)))
+}
+
+/// One commit of the chat's: what it says and how long ago.
+fn commit_row(commit: &Commit) -> Div {
     div().w_full().h(px(26.)).px(px(8.)).flex().flex_none().items_center().gap(px(10.)).text_size(px(12.5)).text_color(rgb(0xCFCFCF))
-        .children(full.then(|| div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(commit.sha.chars().take(7).collect::<String>()))))
         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(commit.subject.clone())))
-        .children(full.then(|| div().flex_none().max_w(px(120.)).truncate().text_color(rgb(INK3)).child(SharedString::from(commit.author.clone()))))
         .child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(ago(&commit.at))))
 }
 
@@ -731,13 +837,23 @@ impl Render for Changes {
             .child(self.head(work))
             .children(self.chips(work))
             .children(self.error.clone().map(|error| div().px(px(16.)).py(px(4.)).text_size(px(12.)).text_color(rgb(HELD)).child(SharedString::from(error))))
-            .child(div().mt(px(6.)).flex_1().min_h_0().w_full().flex().flex_col().border_t_1().border_color(edge()).child(self.switch(work, cx)).children(self.word(cx)).child(body))
+            .child(div().mt(px(6.)).flex_1().min_h_0().w_full().flex().flex_col().border_t_1().border_color(edge()).child(self.switch(work, cx)).children(self.word(cx)).child(div().flex_1().min_h_0().w_full().flex().flex_col().child(crate::theme::shows(("changes-page", (self.which == Which::History) as usize), body))))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_day_of_the_history_is_named_as_a_person_says_it() {
+        // (year, day of the year, weekday, month, day of the month, hour, minute)
+        let today = (2026, 351, 5, 11, 18, 12, 0);
+        assert_eq!(day_name(today, today), "Today");
+        assert_eq!(day_name((2026, 350, 4, 11, 17, 9, 0), today), "Yesterday");
+        assert_eq!(day_name((2026, 349, 3, 11, 16, 9, 0), today), "Wednesday 16 Dec");
+        assert_eq!(day_name((2025, 306, 1, 10, 3, 9, 0), today), "3 Nov 2025");
+    }
 
     #[test]
     fn a_patch_names_both_sides_as_git_does() {
@@ -764,32 +880,43 @@ mod tests {
     #[test]
     fn a_diff_read_again_and_the_same_is_left_alone() {
         let (file, out) = diff_of(3);
-        let Read::Diff(files, shown, Some(sides), None) = read_diff(&file, out.clone(), None) else { panic!("a diff with hunks to take back") };
+        let Read::Diff(files, shown, Some(sides), None) = read_diff(&file, out.clone(), None, false) else { panic!("a diff with hunks to take back") };
         assert_eq!((files.len(), sides.hunks.len()), (1, 3));
         assert_eq!((sides.hunks[1].at, sides.hunks[1].key.position().line(), sides.hunks[1].key.position().side()), (12, 16, DiffSide::Original));
-        assert!(matches!(read_diff(&file, out.clone(), Some(shown.of)), Read::Same));
+        assert!(matches!(read_diff(&file, out.clone(), Some(shown.of), false), Read::Same));
         // A hunk taken back, or the same text under another name, is another diff.
         let back = undo_hunk(&sides.old, &sides.new, &sides.hunks[0].header).unwrap();
-        assert!(!matches!(read_diff(&file, json!({"old": sides.old, "new": back, "hunks": out["hunks"]}), Some(shown.of)), Read::Same));
-        assert!(!matches!(read_diff(&Changed { path: "src/b.rs".into(), ..file }, out, Some(shown.of)), Read::Same));
+        assert!(!matches!(read_diff(&file, json!({"old": sides.old, "new": back, "hunks": out["hunks"]}), Some(shown.of), false), Read::Same));
+        assert!(!matches!(read_diff(&Changed { path: "src/b.rs".into(), ..file }, out, Some(shown.of), false), Read::Same));
     }
 
     #[test]
     fn a_file_read_with_stand_ins_for_what_is_not_utf8_has_no_keys_and_says_why() {
         let (file, mut out) = diff_of(2);
         out["new"] = json!(format!("{}\u{FFFD}\n", out["new"].as_str().unwrap()));
-        let Read::Diff(files, _, sides, bare) = read_diff(&file, out, None) else { panic!("its lines are still shown") };
+        let Read::Diff(files, _, sides, bare) = read_diff(&file, out, None, false) else { panic!("its lines are still shown") };
         assert_eq!((files.len(), sides.is_none(), bare), (1, true, Some(NOT_PLAIN)));
         // An added file has none either, and nothing to say of it.
         let (mut added, out) = diff_of(2);
         added.status = "A".into();
-        assert!(!matches!(read_diff(&added, out, None), Read::Diff(_, _, Some(_), _) | Read::Diff(_, _, _, Some(_))), "an added file is taken back whole");
+        assert!(!matches!(read_diff(&added, out, None, false), Read::Diff(_, _, Some(_), _) | Read::Diff(_, _, _, Some(_))), "an added file is taken back whole");
+    }
+
+    /// "Not committed" is against the last commit: a file the chat added and committed, then
+    /// changed again, reads as the lines it changed there, not as a new file the patch refuses.
+    #[test]
+    fn a_file_added_then_committed_and_changed_reads_as_changed_against_the_last_commit() {
+        let (mut added, out) = diff_of(2);
+        added.status = "A".into();
+        assert!(matches!(read_diff(&added, out.clone(), None, false), Read::NoLines), "the base's letter on HEAD's sides");
+        let Read::Diff(files, _, Some(sides), None) = read_diff(&added, out, None, true) else { panic!("its changed lines, with keys") };
+        assert_eq!((files.len(), sides.hunks.len()), (1, 2));
     }
 
     #[test]
     fn only_the_hunks_near_the_view_are_handed_to_the_diff() {
         let (file, out) = diff_of(1000);
-        let Read::Diff(_, _, Some(sides), _) = read_diff(&file, out, None) else { panic!("a diff") };
+        let Read::Diff(_, _, Some(sides), _) = read_diff(&file, out, None, false) else { panic!("a diff") };
         assert_eq!(sides.near(0), 0..NEAR);
         assert_eq!(sides.near(5003), 499..499 + NEAR);
         assert_eq!(sides.near(usize::MAX), 998..1000);

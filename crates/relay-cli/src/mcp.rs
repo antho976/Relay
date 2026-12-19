@@ -137,22 +137,23 @@ pub(crate) enum Lane {
 /// The loop of the synchronous plugin servers (`blender-mcp`, `unreal-mcp`; RA-061). Every
 /// `tools/call` runs on its own thread, so a render or a build no longer blocks the server;
 /// `lane` keeps the calls that share one external thing (an editor) in order. A cancelled call
-/// that has not started is skipped; one already running is a subprocess or an editor request
-/// this side cannot interrupt, so it runs to its own timeout and its answer is dropped.
+/// that has not started is skipped; one already running is stopped where it can be: the programs
+/// it started end (`proc::stoppable`), and a wait for a turn gives up. A request to the editor
+/// runs to its own timeout. Either way its answer is dropped.
 pub(crate) fn serve_sync(handle: fn(&Value) -> Option<Value>, lane: fn(&str, &Value) -> Lane) -> Result<u8> {
     serve_sync_on(std::io::stdin().lock(), Output::stdout(), handle, lane)
 }
 
 fn serve_sync_on(input: impl BufRead, output: Output, handle: fn(&Value) -> Option<Value>, lane: fn(&str, &Value) -> Lane) -> Result<u8> {
     // Request id -> cancelled.
-    let running: Arc<Mutex<HashMap<String, bool>>> = Arc::default();
+    let running: Arc<Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>> = Arc::default();
     let serial = Arc::new(Mutex::new(()));
     let mut threads: Vec<std::thread::JoinHandle<()>> = Vec::new();
     for line in input.lines() {
         let Some(message) = parse_line(&line.context("reading MCP stdin")?, &output)? else { continue };
         if let Some(id) = cancelled(&message) {
-            if let Some(flag) = lock(&running).get_mut(&id) {
-                *flag = true;
+            if let Some(flag) = lock(&running).get(&id) {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             continue;
         }
@@ -166,15 +167,17 @@ fn serve_sync_on(input: impl BufRead, output: Output, handle: fn(&Value) -> Opti
         let name = message.pointer("/params/name").and_then(Value::as_str).unwrap_or_default();
         let turn = matches!(lane(name, message.pointer("/params/arguments").unwrap_or(&Value::Null)), Lane::Serial)
             .then(|| serial.clone());
-        lock(&running).insert(key.clone(), false);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        lock(&running).insert(key.clone(), stop.clone());
         let (out, table) = (output.clone(), running.clone());
         threads.retain(|thread| !thread.is_finished());
         threads.push(std::thread::spawn(move || {
             let _turn = turn.as_deref().map(lock);
             // Its own statement: the guard must be gone before the call runs.
-            let wanted = lock(&table).get(&key) == Some(&false);
-            let response = if wanted { handle(&message) } else { None };
-            if lock(&table).remove(&key) == Some(false) {
+            let wanted = !stop.load(std::sync::atomic::Ordering::Relaxed);
+            let response = if wanted { relay_core::proc::stoppable(stop.clone(), || handle(&message)) } else { None };
+            lock(&table).remove(&key);
+            if !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 if let Some(response) = response {
                     let _ = out.send(&response);
                 }
@@ -595,7 +598,10 @@ async fn handle(instance: Instance, actor: &Actor, token: Option<&str>, message:
                         return Some(json!({"jsonrpc":"2.0","id":id,"result":told}));
                     }
                     Some(Ok(crate::chat_tools::Call::Menu)) => {
-                        return Some(json!({"jsonrpc":"2.0","id":id,"result":reading_success(crate::chat_tools::menu(), None)}));
+                        // What this chat may read: its project may not see the person's own data.
+                        let callable = ops_i_may_call(instance, actor, token).await;
+                        let menu = crate::chat_tools::menu_of(|op| callable.as_ref().is_none_or(|ops| ops.contains(op)));
+                        return Some(json!({"jsonrpc":"2.0","id":id,"result":reading_success(menu, None)}));
                     }
                     Some(Ok(call @ (crate::chat_tools::Call::Op(..) | crate::chat_tools::Call::Read(..)))) => {
                         // The person's data is answered in words where Relay has them.
@@ -659,6 +665,15 @@ pub(crate) fn every_introduction() -> Vec<(String, &'static str)> {
     [(true, false, false), (false, true, true), (false, false, true), (false, true, false), (false, false, false)].into_iter()
         .map(|(chat, lean, assistant)| (format!("chat {chat}, lean {lean}, assistant {assistant}"), server_instructions(&Style { chat, lean, assistant, ..Default::default() })))
         .collect()
+}
+
+/// The ops this session may call, as `bus.ops` answers; `None` when it does not answer.
+async fn ops_i_may_call(instance: Instance, actor: &Actor, token: Option<&str>) -> Option<std::collections::HashSet<String>> {
+    let mut client = connect(instance).await.ok()?;
+    let mut request = Request::new(actor.clone(), "bus.ops", json!({}));
+    if let Some(token) = token { request = request.with_token(token); }
+    let result = client.call(&request, |_| {}).await.ok()?.into_result().ok()?;
+    Some(result["ops"].as_array()?.iter().filter(|info| info["call"] != "no").filter_map(|info| Some(info["name"].as_str()?.to_string())).collect())
 }
 
 async fn tools(instance: Instance, actor: &Actor, token: Option<&str>) -> Result<Value> {
@@ -1283,7 +1298,7 @@ async fn who(instance: Instance, actor: &Actor, token: Option<&str>) -> Value {
     let peers = read(&mut client, actor, token, "session.peers", json!({})).await;
     let leases = read(&mut client, actor, token, "device.leases", json!({})).await;
     let machine = read(&mut client, actor, token, "machine.turns", json!({})).await;
-    tool_result(crate::chat_tools::who(peers.as_ref(), leases.as_ref(), machine.as_ref()), false)
+    tool_result(crate::chat_tools::who(actor.session_name(), peers.as_ref(), leases.as_ref(), machine.as_ref()), false)
 }
 
 /// One op's result, or `None` when it is refused or the engine does not answer.
@@ -2339,6 +2354,12 @@ mod tests {
         if name.ends_with("slow") {
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
+        if name == "program" {
+            // As a build: a program that would run for a minute, unless the call is stopped.
+            let started = std::time::Instant::now();
+            let out = relay_core::proc::output_of_tree(std::process::Command::new("sleep").arg("60"), std::time::Duration::from_secs(60)).unwrap();
+            *lock(&PROGRAM_RAN) = Some((out.is_none(), started.elapsed()));
+        }
         if name == "serial_marker" {
             assert!(!std::mem::replace(&mut *lock(&SERIAL_BUSY), true), "two serial calls ran at once");
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -2347,6 +2368,25 @@ mod tests {
         Some(json!({"jsonrpc":"2.0","id":message["id"],"result":{}}))
     }
     static SERIAL_BUSY: Mutex<bool> = Mutex::new(false);
+    static PROGRAM_RAN: Mutex<Option<(bool, std::time::Duration)>> = Mutex::new(None);
+
+    /// Stopping a call that runs ends the program it started, at once, and its answer goes unsent.
+    #[test]
+    fn a_running_plugin_call_that_is_stopped_ends_its_program() {
+        let captured = Captured::default();
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        let feeder = std::thread::spawn(move || {
+            use std::io::Write;
+            writeln!(writer, "{}", call(6, "program")).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            writeln!(writer, "{}", cancel(6)).unwrap();
+        });
+        serve_sync_on(std::io::BufReader::new(reader), captured.output(), plugin_handle, plugin_lane).unwrap();
+        feeder.join().unwrap();
+        let (ended_early, took) = lock(&PROGRAM_RAN).take().expect("the call ran");
+        assert!(ended_early && took < std::time::Duration::from_secs(10), "{took:?}");
+        assert!(!captured.ids().contains(&json!(6)), "a stopped call gets no answer");
+    }
 
     fn plugin_lane(name: &str, _args: &Value) -> Lane {
         if name.starts_with("serial") { Lane::Serial } else { Lane::Parallel }

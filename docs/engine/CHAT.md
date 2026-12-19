@@ -88,15 +88,22 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   (`hooks::SECRETS`: `~/.ssh`, `~/.gnupg`, keyrings, `~/.config/gh`, Claude's credentials…). It reaches the hosts builds download from
   (`SANDBOX_HOSTS`), none a build could publish or push to, and any other host is a card ("Allow
   network connection to …?", tool `SandboxNetworkAccess`). Once the guardrail has passed it, it
-  runs without asking. Relay's CLI talks to the engine's socket, which the sandbox closes, so
-  `relay`'s commands that reach it (`q`, `cmd`, `ops`, `turn`, `submit`…), `git commit` (Relay's
-  pre-commit hook asks the engine), and git and `gh` reaching a remote with the person's login,
-  run outside it through the guardrail and plain work as before. Claude Code matches those by
-  name only when every command of a line is one, and never through a variable, so agents are
-  told `relay` (first on their `PATH`, a link to the engine's own CLI under the store's `bin/`),
-  not `$RELAY_BIN`, and to run it as a command of its own: after a `cd` or in a pipe it stays
-  inside, where it says so and stops. `ps` and `pgrep` run outside too, as commands of their
-  own, so they see the machine's processes and not only the sandbox's. `relay turn` runs its
+  runs without asking. Relay's CLI talks to the engine's socket, which the sandbox closes (its
+  seccomp filter refuses every Unix socket), so `relay`'s commands (`q`, `cmd`, `ops`, `turn`,
+  `submit`…), `git commit` (Relay's pre-commit hook asks the engine), and git and `gh` reaching a
+  remote with the person's login, run outside it through the guardrail and plain work as before.
+  Claude Code matches those by name only when every command of a line is one, and never through
+  a variable, so agents are told `relay` (first on their `PATH`, a link to the engine's own CLI
+  under the store's `bin/`). A `relay` that runs inside anyway (after a `cd`, in a pipe or a
+  loop, as `"$RELAY_BIN"`) reaches the engine through its door instead (`door.rs`): a FIFO in the
+  store's `door/`, which the sandbox may open, and two FIFOs of the client's own in its temporary
+  folder for the connection. What comes through it names no process, so it never speaks as the
+  person. Only `relay submit` (a push with the person's login) and `relay turn --background` (a
+  run that outlives the command) refuse there, saying how to run them outside; a plain
+  `relay turn` runs its command where the line runs. `ps` and `pgrep` run outside too, as
+  commands of their own, so they see the machine's processes and not only the sandbox's.
+  Unreal's build tool takes its locks in .NET's `/tmp/.dotnet`, which is the one folder of
+  `/tmp` sandboxed commands write (`hooks::SHARED_TMP`; made at launch when missing). `relay turn` runs its
   command outside the sandbox too, so in a sandboxed session (`RELAY_SANDBOXED`, set by the
   launch) it is never plain work. Asking before most commands (below), a command that asks to
   run outside the sandbox (`dangerouslyDisableSandbox`) is the person's to allow: the hook
@@ -249,8 +256,11 @@ answer) reaches a chat once: two of Relay's lines that start alike within ten se
 
 `chat.show {file}`, `{change}` or `{design_id, layer?}`, by the chat's own agent: a path of
 its folder, or a design of its project (`design.not_found` for another's, `design.deleted`)
-and a layer of it to go to. It changes nothing and says `chat.show {session, project_id, what:
-"file"|"change", path}` or `{…, what: "design", design_id, layer}`; the window, when that chat
+and a layer of it to go to; a `file` that is not in the folder is `chat.show.not_found`. It
+changes nothing, answers what it sent (`{what, path | design_id, layer, shown}`, `shown` saying in
+words where the person sees it, since the engine cannot see the screen) and says `chat.show
+{session, project_id, what: "file"|"change", path}` or `{…, what: "design", design_id, layer}`;
+the window, when that chat
 is the one in view, opens the panel beside it on Files with the file, on Changes with that
 file's diff, or on Design with that design, the layer's artboard framed. A chat nobody is
 looking at shows nothing later: the call is in the chat's own record. The chat's tool is
@@ -401,7 +411,11 @@ before they are parsed.
 
 `data {of?, with?}` reads the person's money, training, clips, notes and videos, and changes
 nothing: every name in `chat_tools::DATA` stands for one query op, which a test holds. Nothing of
-it is told at a chat's start. Called with nothing it lists what there is, nineteen names with a
+it is told at a chat's start. The person's own data (the `money.*`, `gym.*` and `arbiter.*` ops)
+comes with the Your data plugin (`plugins/your-data`): an agent reads it only in a project the
+person switched it on for, which the chats with no folder have from the start; elsewhere `data`'s
+list leaves it out and says why, and a read of it is `plugin.off`. The person, threads and the
+phone are not gated. Called with nothing it lists what there is, nineteen names with a
 line each (about 300 words); called with `of` it runs that read with `with` as the op's own
 arguments, a project's own things (notes, videos) for the chat's project.
 

@@ -7,11 +7,12 @@ fn outline(name: &str) -> Option<&'static str> {
     Some(match name {
         "panel-left" => "M5 3 h14 a2 2 0 0 1 2 2 v14 a2 2 0 0 1 -2 2 H5 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z M9 3 v18",
         "columns-2" => "M5 3 h14 a2 2 0 0 1 2 2 v14 a2 2 0 0 1 -2 2 H5 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z M12 3 v18",
-        "note" => "M5 4 h14 v10 l-5 5 H5 z M14 19 v-5 h5 M8.5 8.5 h7 M8.5 12 h3.5",
+        // A notebook with a pen across it (Notes), and three sparks (skills).
+        "note" => "M13.4 2 H6 a2 2 0 0 0 -2 2 v16 a2 2 0 0 0 2 2 h12 a2 2 0 0 0 2 -2 v-7.4 M2 6 h4 M2 10 h4 M2 14 h4 M2 18 h4 M21.378 5.626 a1 1 0 1 0 -3.004 -3.004 l-5.01 5.012 a2 2 0 0 0 -0.506 0.854 l-0.837 2.87 a0.5 0.5 0 0 0 0.62 0.62 l2.87 -0.837 a2 2 0 0 0 0.854 -0.506 z",
+        "sparkles" => "M9.937 15.5 A2 2 0 0 0 8.5 14.063 l-6.135 -1.582 a0.5 0.5 0 0 1 0 -0.962 L8.5 9.936 A2 2 0 0 0 9.937 8.5 l1.582 -6.135 a0.5 0.5 0 0 1 0.963 0 L14.063 8.5 A2 2 0 0 0 15.5 9.937 l6.135 1.581 a0.5 0.5 0 0 1 0 0.964 L15.5 14.063 a2 2 0 0 0 -1.437 1.437 l-1.582 6.135 a0.5 0.5 0 0 1 -0.963 0 z M20 3 v4 M22 5 h-4",
         "stop" => "M7 7h10v10H7z",
         "pin" => "M12 16 v5 M8 3 h8 M9.5 3 v6.5 L6.5 14 v2 h11 v-2 l-3 -4.5 V3",
         "pen-tool" => "M15.707 21.293 a1 1 0 0 1 -1.414 0 l-1.586 -1.586 a1 1 0 0 1 0 -1.414 l5.586 -5.586 a1 1 0 0 1 1.414 0 l1.586 1.586 a1 1 0 0 1 0 1.414 z M18 13 l-1.375 -6.874 a1 1 0 0 0 -0.746 -0.776 L3.235 2.028 a1 1 0 0 0 -1.207 1.207 L5.35 15.879 a1 1 0 0 0 0.776 0.746 L13 18 M2.3 2.3 l7.286 7.286 M11 9 a2 2 0 1 0 0 4 a2 2 0 1 0 0 -4 z",
-        "puzzle" => "M4 9 h4.5 a2.5 2.5 0 1 1 5 0 H18 v4 a2.5 2.5 0 1 1 0 5 V20 H4 z",
         // The kinds of file (design 55, sheet 12), saved to Relay's set from the design.
         "file-archive" => "M5 3 h14 v18 H5 z M12 3 v3 M12 8.5 v3 M10 14 h4 v3.5 h-4 z",
         "file-asset" => "M12 3 l8 4.5 v9 L12 21 l-8 -4.5 v-9 z M4 7.5 l8 4.5 l8 -4.5 M12 12 v9",
@@ -33,6 +34,8 @@ fn outline(name: &str) -> Option<&'static str> {
         "file-ts" => "M5 5 h14 M12 5 v15",
         "file-video" => "M3 6 h18 v12 H3 z M10 9.5 v5 l4.5 -2.5 z",
         "file-web" => "M9 6 l-6 6 l6 6 M15 6 l6 6 l-6 6",
+        // Sound off: the speaker of `volume` with a cross where its waves were.
+        "volume-x" => "M11 5 6 9H2v6h4l5 4z M16 9 l6 6 M22 9 l-6 6",
         "folder-open" => "M3 18 V5.5 h6 l2 2.5 h8 v3 M3 18 l2.8 -7 H22 l-2.8 7 z",
         _ => return relay_client::design::icons::path(name),
     })

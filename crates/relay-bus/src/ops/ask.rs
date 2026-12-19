@@ -125,10 +125,12 @@ op!(Question, "ask.question", QuestionIn => Ask,
 payload!(#[schemars(rename = "AskReviewIn")] ReviewIn {
     /// The file: absolute, or from your worktree. Video, picture or sound.
     pub path: String,
-    /// What it is, in a few words. Default: the file's name.
+    /// What it is, in a few words. Default: the question, else the file's name.
     pub title: Option<String>,
     /// What to look at.
     pub question: Option<String>,
+    /// What it is about, if the question does not say it.
+    pub detail: Option<String>,
 });
 op!(Review, "ask.review", ReviewIn => Ask,
     OpMeta::mutation(Scope::Global, 10, "Have the person look at a video, picture or sound: they pause, write and draw on it, and you get each note with its time and pictures of the moment")

@@ -162,7 +162,7 @@ fn fail(engine: &Engine, session: &Session, serial: u64, why: &str) {
 
 /// The turn that waited ends, failed: `why` is said, and the chat no longer reads as working.
 fn ended(engine: &Engine, session_id: Id, name: &str, why: &str) {
-    record(engine, session_id, name, &Event::Done { ok: false, stop: "error".into(), error: Some(why.to_string()), ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
+    record(engine, session_id, name, &Event::Done { ok: false, stop: "error".into(), error: Some(why.to_string()), ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 });
     emit_changed(engine, session_id);
 }
 
@@ -298,7 +298,7 @@ pub(super) fn stop_loading(engine: &Engine, session_id: Id) {
     }
     if let Some(session) = session_of(engine, session_id) {
         record(engine, session_id, &session.name, &Event::Note { kind: "stopped".into(), text: "You stopped it.".into() });
-        record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0 });
+        record(engine, session_id, &session.name, &Event::Done { ok: false, stop: "error_during_execution".into(), error: None, ms: 0, turns: 0, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 });
     }
     emit_changed(engine, session_id);
     // The model loads on; unless another chat waits for it, it is stopped once it has.

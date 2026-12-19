@@ -18,6 +18,7 @@ pub mod device;
 pub mod device_lease;
 pub mod design_render;
 pub mod disk_sweep;
+pub mod door;
 pub mod engine;
 pub mod gaming;
 pub mod guardrail;

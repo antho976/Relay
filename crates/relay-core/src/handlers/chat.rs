@@ -15,6 +15,7 @@ use relay_bus::{BusError, Empty};
 use relay_chat::Who;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
+use std::path::Path;
 
 /// The most steps a plan holds, the most files one step names, and a step's longest line.
 const PLAN_STEPS: usize = 60;
@@ -235,6 +236,10 @@ pub fn register(e: &mut Engine) {
     e.register::<Show>(|ctx, p| {
         let sid = ctx.actor_session_id().ok_or_else(|| BusError::actor("chat.show opens something beside a chat: it needs a bound agent session"))?;
         let own = sessions::by_id(ctx.tx(), sid)?.ok_or_else(|| BusError::actor("bound session vanished"))?.session;
+        // Relay sends it to the window, which opens it while the person has this chat in view;
+        // it cannot see their screen to say more.
+        let shown = |what: &str| format!("Sent to the panel beside this chat: it opens there while the person has the chat in view, \
+            and otherwise when they open it. To point at {what} in your reply as well, put its link on a line of its own.");
         let (what, path) = match (p.file, p.change, p.design_id) {
             (Some(file), None, None) => ("file", file),
             (None, Some(change), None) => ("change", change),
@@ -244,7 +249,7 @@ pub fn register(e: &mut Engine) {
                     return Err(BusError::not_found("design.not_found", format!("no design {id} in this chat's project")));
                 }
                 ctx.emit("chat.show", json!({"project_id": own.project_id, "session": own.name, "what": "design", "design_id": id, "layer": p.layer}));
-                return Ok(Empty {});
+                return Ok(ShowOut { what: "design".into(), path: None, design_id: Some(id), layer: p.layer, shown: shown("the design") });
             }
             _ => return Err(BusError::invalid("chat.show", "name one thing to show: `file`, `change` or `design_id`")),
         };
@@ -253,8 +258,13 @@ pub fn register(e: &mut Engine) {
         }
         // A path of the folder, as a claim's is: the window opens it from the folder's root.
         let path = super::session::claim_path(&path)?;
+        // A file that is not there opens nothing. A change may be a file's removal.
+        if what == "file" && !own.worktree.is_empty() && !Path::new(&own.worktree).join(&path).exists() {
+            return Err(BusError::not_found("chat.show.not_found", format!("there is no {path} in this chat's folder"))
+                .with_hint("name it from the folder's root, as `git status` does"));
+        }
         ctx.emit("chat.show", json!({"project_id": own.project_id, "session": own.name, "what": what, "path": path}));
-        Ok(Empty {})
+        Ok(ShowOut { what: what.into(), path: Some(path), design_id: None, layer: None, shown: shown(if what == "file" { "the file" } else { "its changes" }) })
     });
     e.register::<PlanGet>(|ctx, p| {
         let session = sessions::by_name(ctx.tx(), &p.session)?.session;

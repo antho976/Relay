@@ -421,7 +421,8 @@ impl Store {
             return Ok(None);
         }
         let event = Event::Answered { id: ask.to_string(), allow, reason: reason.map(str::to_string) };
-        let body = serde_json::to_string(&event).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        // Redacted as every event is, and as the window is told it: a reason may hold a key.
+        let body = body_of(&event)?;
         let seq = self.append_body(id, &event, &body, at)?;
         tx.commit()?;
         Ok(Some(seq))
@@ -1003,6 +1004,10 @@ pub(crate) fn keep_pictures(engine: &Engine, session: &str, pictures: &[String])
     let dir = engine.chat_tmp().join(session).join("pictures");
     let failed = |what: &Path, error: std::io::Error| BusError::unavailable("chat.pictures", format!("{} was not kept: {error}", what.display()));
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|error| failed(&dir, error))?;
+    // The folder is in the agent's own, which it writes: held open without following a link, and
+    // each copy made new in it, so a `pictures` or a picture's name it made a link to elsewhere
+    // is refused rather than written through.
+    let folder = open_folder(&dir).map_err(|error| failed(&dir, error))?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_millis());
     let mut kept = Vec::new();
     for (n, sent) in pictures.iter().enumerate() {
@@ -1020,11 +1025,35 @@ pub(crate) fn keep_pictures(engine: &Engine, session: &str, pictures: &[String])
         let mut head = [0u8; 12];
         let read = std::fs::File::open(from).and_then(|mut file| file.read(&mut head)).map_err(|error| failed(from, error))?;
         let kind = picture_kind(&head[..read]).ok_or_else(|| refuse(format!("{name} is not a PNG, JPEG, GIF or WebP picture")))?;
-        let to = dir.join(format!("{stamp}-{n}.{kind}"));
-        std::fs::copy(from, &to).map_err(|error| failed(from, error))?;
+        let named = format!("{stamp}-{n}.{kind}");
+        let to = dir.join(&named);
+        copy_new(from, &folder, &named).map_err(|error| failed(from, error))?;
         kept.push(to.to_string_lossy().into_owned());
     }
     Ok(kept)
+}
+
+/// `dir`, a folder, held open; refused when it is a link.
+fn open_folder(dir: &Path) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let folder = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir)?;
+    Ok(folder.into())
+}
+
+/// `from` copied to a file `name` made new in `folder`: one already there, a link included, is
+/// refused (`O_EXCL`), never written through.
+fn copy_new(from: &Path, folder: &std::os::fd::OwnedFd, name: &str) -> std::io::Result<()> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let name = std::ffi::CString::new(name).map_err(std::io::Error::other)?;
+    // SAFETY: `folder` is held open and `name` ends in a NUL.
+    let fd = unsafe { libc::openat(folder.as_raw_fd(), name.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600 as libc::c_uint) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: a descriptor just opened, which nothing else holds.
+    let mut to = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    std::io::copy(&mut std::fs::File::open(from)?, &mut to)?;
+    Ok(())
 }
 
 /// [`say`], with words of Relay's own after the person's (`also`: mail that waited for the
@@ -1100,16 +1129,22 @@ pub(crate) fn wake(engine: &Engine, session_id: Id, text: &str) -> bool {
 /// How long two of Relay's notices that start alike count as one.
 const SAID_ONCE: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// What makes two notices the same one: their first words, without Relay's own prefix. The
-/// mailed and the typed form of a notice differ further in (a turn's number).
+/// What makes two notices the same one: their words, without Relay's own prefix and a turn's
+/// number, which the mailed form of a notice has and the typed one does not. All of them: two
+/// answers to asks whose titles start alike are two notices.
 fn notice_key(text: &str) -> String {
     let text = text.trim_start();
     let text = text.strip_prefix("Relay: ").or_else(|| text.strip_prefix("[Relay] ")).unwrap_or(text);
-    let text = match text.find(" (turn ").and_then(|from| Some((from, from + text[from..].find(')')? + 1))) {
+    let number = |from: usize| {
+        let to = from + text[from..].find(')')? + 1;
+        let inner = &text[from + " (turn ".len()..to - 1];
+        (!inner.is_empty() && inner.bytes().all(|b| b.is_ascii_digit())).then_some((from, to))
+    };
+    let text = match text.find(" (turn ").and_then(number) {
         Some((from, to)) => format!("{}{}", &text[..from], &text[to..]),
         None => text.to_string(),
     };
-    text.chars().flat_map(char::to_lowercase).take(24).collect()
+    text.chars().flat_map(char::to_lowercase).collect()
 }
 
 /// Relay's own words to a chat's agent. Idle, they start a turn. At work, they join the turn
@@ -1218,15 +1253,15 @@ const WAITING_MAIL_DAYS: f64 = 3.0;
 /// The mail that waited for this chat's agent: what to hand it with the person's words, and
 /// the ids of every message it waited on, all marked read now, so that nothing comes twice.
 /// Handed, oldest first: the newest [`WAITING_MAIL`] of the messages of the last
-/// [`WAITING_MAIL_DAYS`] days. Not handed: news about the session itself ("calm-otter
-/// finished: …" is what it said), and news of other sessions from before it last wrote, which
+/// [`WAITING_MAIL_DAYS`] days. Not handed: what the session sent itself, news about the session
+/// itself ("calm-otter finished: …" is what it said), and news of other sessions from before it last wrote, which
 /// it was told while it ran. Older mail is counted, with the op that lists it.
 pub(crate) fn waiting_mail(tx: &rusqlite::Transaction, session_id: Id, now: &str) -> Result<(Option<String>, Vec<Id>), BusError> {
     struct Waiting { id: Id, from: String, text: String, old_news: bool, stale: bool }
     let waiting: Vec<Waiting> = {
         let mut read = tx.prepare_cached(
             "SELECT m.id, m.from_session, m.text,
-                    m.from_session = 'system' AND m.to_spec = '*' AND (substr(m.text, 1, length(s.name) + 1) = s.name || ' '
+                    m.from_session = s.name OR m.from_session = 'system' AND m.to_spec = '*' AND (substr(m.text, 1, length(s.name) + 1) = s.name || ' '
                       OR julianday(m.sent_at) < julianday(COALESCE(s.last_output_at, s.created_at))),
                     julianday(?2) - julianday(m.sent_at) > ?3
              FROM message_recipients r JOIN messages m ON m.id = r.message_id JOIN sessions s ON s.id = r.session_id
@@ -1613,6 +1648,12 @@ fn remember(engine: &Engine, agent: &Agent, agent_ref: &str) {
 /// since another may have taken its place and asked its own.
 fn unanswered(engine: &Engine, agent: &Agent, all: bool) {
     let own: Vec<String> = turn_of(agent).asks.drain().map(|(ask, _)| ask).collect();
+    // Claude still waits on each of its own (a helper's outlives the turn): it is told no, as
+    // the chat says, or that helper waits for good, and `chat.answer` no longer finds it.
+    for ask in &own {
+        let line = json!({"type": "control_response", "response": {"subtype": "success", "request_id": ask, "response": {"behavior": "deny", "message": UNANSWERED}}});
+        let _ = send(agent, format!("{line}\n"), None, None);
+    }
     let asks = if all { with_db(engine, |db| db.asks(agent.session_id, "agent")).unwrap_or_default() } else { own };
     for ask in asks {
         answered(engine, agent.session_id, &agent.name, &ask, false, Some(UNANSWERED));
@@ -1706,16 +1747,15 @@ fn signal(pid: u32, force: bool) {
 #[cfg(not(unix))]
 fn signal(_pid: u32, _force: bool) {}
 
-/// Tell an agent to leave, saying `why` in its chat, and make sure it does.
+/// Tell an agent to leave, saying `why` in its chat, and make sure it does: it and what it
+/// started (its MCP servers, a command it left running), which may outlive it, its group whole.
 fn shut(agent: &Arc<Agent>, why: &'static str) {
     lock(&agent.closing).get_or_insert(why);
     signal(agent.pid, false);
     let agent = agent.clone();
     let _ = std::thread::Builder::new().name(format!("chat-{}-close", agent.session_id)).spawn(move || {
         std::thread::sleep(CLOSE_GRACE);
-        if !agent.gone.load(Ordering::SeqCst) {
-            signal(agent.pid, true);
-        }
+        signal(agent.pid, true);
     });
 }
 
@@ -2190,6 +2230,9 @@ mod tests {
             assert_eq!(notice_key(mailed), notice_key(typed), "{mailed}");
         }
         assert_ne!(notice_key("jade-urchin wrote: wire.rs is yours"), notice_key("spry-walrus wrote: wire.rs is yours"));
+        // Two answers whose asks start alike are two answers, and so are two turns granted.
+        assert_ne!(notice_key("[Relay] The person answered \"Should I keep it?\" (ask 4): yes."), notice_key("[Relay] The person answered \"Should I bump it?\" (ask 5): no."));
+        assert_ne!(notice_key("Relay: your turn on the machine has come (turn 3, build). Release it."), notice_key("Relay: your turn on the machine has come (turn 4, render). Release it."));
         assert_eq!(mail_line("system", "Your turn has come."), "Your turn has come.");
         assert_eq!(mail_line("user", "look at 12"), "The person sent you this: look at 12");
     }

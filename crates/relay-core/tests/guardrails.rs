@@ -1051,6 +1051,86 @@ fn destructive_pushes_and_pairing_commands_are_refused_to_an_agent() {
     assert_eq!(user["verdict"], "allow");
 }
 
+/// A protected path is the person's to show as much as to change: a command that reads it out is
+/// refused as a write to it is, however it names it. And what every session shares (the stash,
+/// other sessions' processes) is out of an agent's reach in every project.
+#[test]
+fn an_agents_command_meets_protected_paths_the_shared_stash_and_others_processes() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"protected_paths": [".env", "secret/**"]}}));
+    let session = fixture.session("builder", "claude");
+    let agent = Actor::agent(session["name"].as_str().unwrap());
+    let check = |actor: &Actor, command: &str| ok(engine, actor.clone(), "guardrail.check", json!({"project_id": 1, "kind": "exec", "command": command}));
+    for command in [
+        "cat .env", "grep KEY .env", "cat ./.env | head", "python3 -c \"print(open('.env').read())\"", "source .env", "cp .env /tmp/x",
+        "less secret/keys.txt", "cd secret && cat keys.txt", "cat .e*", "docker run --env-file=.env app", "cat src/../.env",
+    ] {
+        let verdict = check(&agent, command);
+        assert_eq!((verdict["verdict"].as_str(), verdict["error"]["code"].as_str()), (Some("refuse"), Some("guardrail.protected_path")), "{command}: {verdict}");
+    }
+    for command in [
+        "cat .env.example", "grep KEY src/config.rs", "echo .env", "git commit -m 'keep .env out of the build'", "ls",
+        "relay q guardrail.explain '{\"paths\": [\".env\"]}'", "cargo build",
+    ] {
+        assert_eq!(check(&agent, command)["verdict"], "allow", "{command}");
+    }
+    // The person's own look at their file is theirs.
+    assert_eq!(check(&Actor::User, "cat .env")["verdict"], "allow");
+
+    for command in [
+        "git stash", "git stash -u", "git stash push", "git stash push -u", "git stash pop", "git stash pop stash@{1}",
+        "git stash apply", "git stash drop", "git stash clear", "git stash save", "git -C sub stash", "cd x && git stash",
+        "pkill -f UnrealEditor", "pkill -9f relay", "pkill --full film.sh", "sudo pkill -f x",
+    ] {
+        let verdict = check(&agent, command);
+        assert_eq!((verdict["verdict"].as_str(), verdict["error"]["code"].as_str()), (Some("refuse"), Some("guardrail.command")), "{command}: {verdict}");
+    }
+    for command in [
+        "git stash list", "git stash show -p stash@{0}", "git stash push -u -m relay-tidy-llama", "git stash -m mine",
+        "git stash push --message=mine", "git stash save 'mine'", "git stash apply 3f2a1b", "git stash drop stash@{2}",
+        "pkill UnrealEditor", "pgrep -f film.sh", "kill 1234",
+    ] {
+        assert_eq!(check(&agent, command)["verdict"], "allow", "{command}");
+    }
+    assert_eq!(check(&Actor::User, "git stash")["verdict"], "allow", "the person's stash is theirs");
+    // A denied command's refusal says how to look first in words a chat's agent can act on.
+    let denied = check(&agent, "rm -rf build");
+    let message = denied["error"]["message"].as_str().unwrap();
+    assert!(!message.contains("guardrail.check") && message.contains("guardrail.explain"), "{message}");
+}
+
+/// The person's own data (budget, investments, trading, training) is read by an agent only where
+/// the person switched Your data on, and in the chats with no folder from the start. The person
+/// reads it from anywhere.
+#[test]
+fn an_agent_reads_the_persons_data_only_where_your_data_is_on() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    let agent = Actor::agent(fixture.session("builder", "claude")["name"].as_str().unwrap());
+    let reads = ["money.summary", "money.invest.summary", "money.tx.list", "gym.summary", "gym.sessions", "arbiter.summary"];
+    let refused = |actor: &Actor, op: &str| {
+        let answer = engine.dispatch(relay_bus::Request::new(actor.clone(), op, json!({})), relay_core::engine::Door::InProcess);
+        answer.error.is_some_and(|error| error.code == "plugin.off")
+    };
+    for op in reads {
+        assert!(relay_bus::Registry::global().get(op).unwrap().meta.plugin == Some("your-data"), "{op}");
+        assert!(refused(&agent, op), "{op} is read in a game's project");
+        assert!(!refused(&Actor::User, op), "{op} is the person's");
+    }
+    let listed = ok(engine, agent.clone(), "bus.ops", json!({}));
+    let row = listed["ops"].as_array().unwrap().iter().find(|row| row["name"] == "money.summary").unwrap().clone();
+    assert_eq!((row["call"].as_str(), row["why"].as_str()), (Some("no"), Some("plugin:your-data is off for this project")));
+    ok(engine, Actor::User, "plugin.enable", json!({"plugin_id": "your-data", "project_id": 1, "enabled": true}));
+    for op in reads {
+        assert!(!refused(&agent, op), "{op} where the person switched it on");
+    }
+    // The chats with no folder have it from the start.
+    let home = ok(engine, Actor::User, "project.home", json!({}));
+    let on = relay_core::plugins::enabled_ids(&engine.store.lock(), home["id"].as_i64().unwrap()).unwrap();
+    assert!(on.iter().any(|id| id == "your-data"), "{on:?}");
+}
+
 /// The plugin layer (pictures-SPEC-v2 §4, C1): an op a plugin brings is offered to an agent and
 /// callable by it only in a project with that plugin on; discovery (`callability`) and execution
 /// (`authorize`) answer from one rule. The person is not gated.

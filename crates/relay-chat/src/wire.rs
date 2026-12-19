@@ -202,6 +202,10 @@ struct Flat<'a> {
     #[serde(default)]
     tokens_out: Option<u64>,
     #[serde(default)]
+    context: Option<u64>,
+    #[serde(default)]
+    window: Option<u64>,
+    #[serde(default)]
     agent_ref: Option<String>,
     #[serde(default)]
     model: Option<String>,
@@ -276,6 +280,7 @@ impl Flat<'_> {
             "done" => Event::Done {
                 ok: self.ok?, stop: self.stop?, error: match self.error { Some(error) => serde_json::from_str(error.get()).ok()?, None => None }, ms: self.ms.unwrap_or(0),
                 turns: self.turns.unwrap_or(0), cost: self.cost, tokens_in: self.tokens_in.unwrap_or(0), tokens_out: self.tokens_out.unwrap_or(0),
+                context: self.context.unwrap_or(0), window: self.window.unwrap_or(0),
             },
             "started" => Event::Started {
                 agent_ref: self.agent_ref?, model: self.model?, mode: self.mode.unwrap_or_default(), tools: self.tools? as u32,

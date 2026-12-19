@@ -7,7 +7,6 @@ use crate::design::Design;
 use crate::files::Files;
 use crate::icons::icon;
 use crate::link::Link;
-use crate::monitor::Monitor;
 use crate::terminal::{Apart, Own, Terminal, corner};
 use crate::theme::*;
 use gpui::{Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
@@ -20,13 +19,12 @@ pub enum Tab {
     Design,
     Changes,
     Agents,
-    Monitor,
     Files,
     Terminal,
 }
 
 const TABS: &[(Tab, &str, &str)] =
-    &[(Tab::Design, "Design", "pen-tool"), (Tab::Changes, "Changes", "git-branch"), (Tab::Agents, "Agents", "users"), (Tab::Monitor, "Monitor", "activity"), (Tab::Files, "Files", "folder"), (Tab::Terminal, "Terminal", "terminal")];
+    &[(Tab::Design, "Design", "pen-tool"), (Tab::Changes, "Changes", "git-branch"), (Tab::Agents, "Agents", "users"), (Tab::Files, "Files", "folder"), (Tab::Terminal, "Terminal", "terminal")];
 
 /// A section's name, with what it comes to at the right.
 pub fn heading(label: &'static str, right: impl Into<SharedString>) -> Div {
@@ -49,15 +47,6 @@ pub fn rule() -> Div {
 /// A line that says a section is empty.
 pub fn quiet(text: impl Into<SharedString>) -> Div {
     div().w_full().py(px(3.)).text_size(px(12.5)).text_color(rgb(INK3)).child(text.into())
-}
-
-/// A count of tokens as a person reads it: "950", "38k", "1.2M".
-pub fn tokens(count: u64) -> String {
-    match count {
-        0..1000 => count.to_string(),
-        1000..1_000_000 => format!("{}k", (count + 500) / 1000),
-        _ => format!("{:.1}M", count as f64 / 1_000_000.),
-    }
 }
 
 pub struct Panel {
@@ -85,7 +74,6 @@ pub struct Panel {
     design: Option<Entity<Design>>,
     changes: Option<Entity<Changes>>,
     agents: Option<Entity<Agents>>,
-    monitor: Option<Entity<Monitor>>,
     files: Option<Entity<Files>>,
     terminal: Option<Entity<Terminal>>,
     /// Hears a terminal or the design leave for a window of its own, and come back.
@@ -96,9 +84,9 @@ impl Panel {
     pub fn new(link: Arc<Link>, chat: ChatView, project: String, folder: bool, tab: Tab, cx: &mut Context<Self>) -> Self {
         let apart = [cx.observe_global::<Apart>(|panel, cx| if panel.settled { panel.reveal(panel.tab, cx) }), cx.observe_global::<crate::design::Apart>(|_, cx| cx.notify())];
         let chosen = tab;
-        let tab = if folder || matches!(tab, Tab::Design | Tab::Agents | Tab::Monitor) { tab } else { Tab::Agents };
+        let tab = if folder || matches!(tab, Tab::Design | Tab::Agents) { tab } else { Tab::Agents };
         let settled = !matches!(tab, Tab::Changes | Tab::Design);
-        let mut panel = Panel { link, chat, project, folder, tab, chosen, settled, draws: None, work: None, moved: false, design: None, changes: None, agents: None, monitor: None, files: None, terminal: None, _apart: apart };
+        let mut panel = Panel { link, chat, project, folder, tab, chosen, settled, draws: None, work: None, moved: false, design: None, changes: None, agents: None, files: None, terminal: None, _apart: apart };
         if settled {
             panel.reveal(tab, cx);
         }
@@ -156,7 +144,7 @@ impl Panel {
     fn has(&self, tab: Tab) -> bool {
         match tab {
             Tab::Design => self.draws == Some(true),
-            Tab::Agents | Tab::Monitor => true,
+            Tab::Agents => true,
             _ => self.folder,
         }
     }
@@ -232,12 +220,6 @@ impl Panel {
                     self.agents = Some(cx.new(|cx| Agents::new(link, &chat, project.as_deref(), cx)));
                 }
             }
-            Tab::Monitor => {
-                if self.monitor.is_none() {
-                    let (link, chat) = (self.link.clone(), self.chat.clone());
-                    self.monitor = Some(cx.new(|cx| Monitor::new(link, &chat, cx)));
-                }
-            }
             Tab::Files => {
                 if self.files.is_none() {
                     let (link, chat, project) = (self.link.clone(), self.chat.clone(), self.project.clone());
@@ -266,10 +248,25 @@ impl Panel {
         }
     }
 
-    /// The window reached the engine again: the terminal asks for its shell again.
+    /// The window reached the engine again: the terminal asks for its shell again, and Changes
+    /// and Files read again (an engine started anew watches no folder until they do).
     pub fn again(&mut self, cx: &mut Context<Self>) {
         if let Some(terminal) = &self.terminal {
             terminal.update(cx, |terminal, cx| terminal.again(cx));
+        }
+        self.lagged(cx);
+    }
+
+    /// Events were lost (`bus.lagged`): Changes, Files and Design read again, for what they missed.
+    pub fn lagged(&mut self, cx: &mut Context<Self>) {
+        if let Some(changes) = &self.changes {
+            changes.update(cx, |changes, cx| changes.changed(cx));
+        }
+        if let Some(files) = &self.files {
+            files.update(cx, |files, cx| files.changed(cx));
+        }
+        if let Some(design) = &self.design {
+            design.update(cx, |design, cx| design.lagged(cx));
         }
     }
 
@@ -296,11 +293,12 @@ impl Panel {
             if project.as_i64() == Some(self.chat.project_id) && let Some(agents) = &self.agents {
                 agents.update(cx, |agents, cx| agents.changed(cx));
             }
-            // Claude's usage is every chat's.
-            if let Some(monitor) = &self.monitor {
-                monitor.update(cx, |monitor, _| monitor.changed());
-            }
             return;
+        }
+        // A checkout of the project was made, the chat's among them maybe: a shell refused while
+        // it was being made starts, and Changes and Files, which could not read it, read again.
+        if event == "worktree.changed" && payload["project_id"].as_i64() == Some(self.chat.project_id) && let Some(terminal) = &self.terminal {
+            terminal.update(cx, |terminal, cx| terminal.made(cx));
         }
         let here = payload["project_id"].as_i64() == Some(self.chat.project_id)
             && payload["worktree"].as_str().is_none_or(|root| self.chat.worktree.is_empty() || root == self.chat.worktree);
@@ -390,7 +388,6 @@ impl Render for Panel {
             },
             Tab::Changes => self.changes.clone().map(|changes| changes.into_any_element()),
             Tab::Agents => self.agents.clone().map(|agents| agents.into_any_element()),
-            Tab::Monitor => self.monitor.clone().map(|monitor| monitor.into_any_element()),
             Tab::Files => self.files.clone().map(|files| files.into_any_element()),
             Tab::Terminal => Some(match (&self.terminal, Apart::window(&self.chat.session, cx)) {
                 // In a window of its own, the panel says so and shows the way to it.
@@ -399,6 +396,6 @@ impl Render for Panel {
                 (None, None) => div().into_any_element(),
             }),
         };
-        div().size_full().flex().flex_col().child(strip).child(div().flex_1().min_h_0().w_full().children(body))
+        div().size_full().flex().flex_col().child(strip).child(div().flex_1().min_h_0().w_full().children(body.map(|body| crate::theme::shows(("tab-body", self.tab as usize), body))))
     }
 }

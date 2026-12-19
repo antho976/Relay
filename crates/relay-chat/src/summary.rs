@@ -121,7 +121,7 @@ fn data(tool: &str, input: &Value) -> Option<String> {
         (Some(0), ..) => ", this month".to_string(),
         (Some(-1), ..) => ", last month".to_string(),
         (Some(-2), ..) => ", the month before last".to_string(),
-        (Some(back), ..) if back < 0 => format!(", {} months back", -back),
+        (Some(back), ..) if back < 0 => format!(", {} months back", back.unsigned_abs()),
         _ => String::new(),
     };
     let by = |what: &str| match (text("measure"), text("by")) {

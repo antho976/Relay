@@ -454,6 +454,14 @@ impl Terminal {
         }
     }
 
+    /// A checkout of the project was made: a shell refused while its chat's was still being
+    /// made starts now.
+    pub fn made(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.state, State::Refused(_)) {
+            self.open(cx);
+        }
+    }
+
     /// The window reached the engine again after it went: what the shell prints was asked for
     /// on the old connection, so it is found (or started) and asked for again.
     pub fn again(&mut self, cx: &mut Context<Self>) {
@@ -942,6 +950,17 @@ impl Apart {
         }
     }
 
+    /// A checkout of `project` was made, for the terminals no panel holds: one whose shell was
+    /// refused while its chat's checkout was made starts now.
+    pub fn made(project: i64, cx: &mut App) {
+        let terminals: Vec<_> = cx.try_global::<Apart>().map(|apart| apart.0.values().filter_map(|own| own.1.upgrade()).collect()).unwrap_or_default();
+        for terminal in terminals {
+            terminal.update(cx, |terminal, cx| if terminal.project == project {
+                terminal.made(cx);
+            });
+        }
+    }
+
     /// What a session became, for the terminals no panel holds: one of them may be its shell's.
     pub fn told(session: &Value, cx: &mut App) {
         let terminals: Vec<_> = cx.try_global::<Apart>().map(|apart| apart.0.values().filter_map(|own| own.1.upgrade()).collect()).unwrap_or_default();
@@ -951,10 +970,12 @@ impl Apart {
     }
 }
 
-/// A key drawn as its icon alone, which says what it does when the pointer rests on it.
+/// A key drawn as its icon alone, which says what it does when the pointer rests on it. Its
+/// press stops there: on a bar that moves the window, the move would take the click.
 pub fn corner(id: &'static str, glyph: &'static str, does: &'static str) -> gpui::Stateful<gpui::Div> {
     div().id(id).size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).cursor_pointer()
         .hover(|key| key.bg(rgb(HOVER))).child(icon(glyph, 16, INK3))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(does).build(window, cx))
 }
 

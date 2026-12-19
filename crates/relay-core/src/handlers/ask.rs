@@ -31,8 +31,9 @@ pub fn register(e: &mut Engine) {
         |ctx, p| stage(ctx, &[(p.path.clone(), None)]),
         |ctx: &mut Ctx, p, staged| {
             let name = Path::new(&p.path).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let title = words("title", p.title.as_deref().unwrap_or(&name), TITLE_MAX)?;
-            let detail = detail(p.question)?;
+            let (title, under) = review_words(p.title, p.question, p.detail, name);
+            let title = words("title", &title, TITLE_MAX)?;
+            let detail = detail(under)?;
             staged.keep(ctx, |clips, dir| New { kind: Kind::Review, title, detail, options: Vec::new(), clips, dir: Some(dir) })
         },
     );
@@ -222,6 +223,21 @@ fn words(what: &str, text: &str, most: usize) -> Result<String, BusError> {
     Ok(text.to_string())
 }
 
+/// A review's title and what is said under it, as a question and a pick say theirs: the question
+/// is the title and the detail goes under it. With a title of its own, the question goes under
+/// it, before the detail; with neither, the file's `name` is the title.
+fn review_words(title: Option<String>, question: Option<String>, detail: Option<String>, name: String) -> (String, Option<String>) {
+    let said = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
+    match (said(title), said(question), said(detail)) {
+        (Some(title), question, detail) => {
+            let under: Vec<String> = [question, detail].into_iter().flatten().collect();
+            (title, (!under.is_empty()).then(|| under.join("\n\n")))
+        }
+        (None, Some(question), detail) => (question, detail),
+        (None, None, detail) => (name, detail),
+    }
+}
+
 fn detail(text: Option<String>) -> Result<Option<String>, BusError> {
     text.filter(|t| !t.trim().is_empty()).map(|t| words("detail", &t, TEXT_MAX)).transpose()
 }
@@ -406,6 +422,20 @@ fn confine(conn: &Connection, session: Option<Id>, agent: bool, project: Id) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A review keeps all an agent says, as a question and a pick do: the question is its title
+    /// and the detail goes under it, not the file's name over the question with the detail lost.
+    #[test]
+    fn a_review_keeps_its_question_and_its_detail() {
+        let s = |text: &str| Some(text.to_string());
+        let name = || "take_03".to_string();
+        assert_eq!(review_words(None, s("Is the hand right?"), s("Frames 20-40, the left hand."), name()),
+            ("Is the hand right?".to_string(), s("Frames 20-40, the left hand.")));
+        assert_eq!(review_words(s("Opening shot"), s("Is the hand right?"), s("The left one."), name()),
+            ("Opening shot".to_string(), s("Is the hand right?\n\nThe left one.")));
+        assert_eq!(review_words(s("Opening shot"), None, None, name()), ("Opening shot".to_string(), None));
+        assert_eq!(review_words(s(" "), s(""), s("Only this."), name()), ("take_03".to_string(), s("Only this.")));
+    }
 
     /// Two answers to one question, made at once, each picture their notes in a folder of their
     /// own: the one refused takes its own away, and none of the other's.

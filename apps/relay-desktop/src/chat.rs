@@ -122,7 +122,7 @@ impl Render for Edge {
                 cx.notify();
             })))
             .children(bar.then(|| Scrollbar::vertical(&self.list)))
-            .children(up.then(|| div().absolute().left_0().right_0().bottom(px(16.)).flex().justify_center().child(
+            .children(up.then(|| div().absolute().left_0().right_0().bottom(px(16.)).flex().justify_center().child(crate::theme::rises_in("latest-in",
                 div().id("latest").size(px(32.)).flex().items_center().justify_center().rounded_full().bg(rgb(CARD)).border_1().border_color(edge2()).cursor_pointer()
                     .hover(|s| s.bg(rgb(CONTROL))).tab_index(0).focus_visible(ring).tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Latest").build(window, cx))
                     .child(icon("arrow-down", 16, INK))
@@ -132,7 +132,7 @@ impl Render for Edge {
                         edge.said.update(cx, |_, cx| cx.notify());
                         cx.notify();
                     })),
-            )))
+            ))))
     }
 }
 
@@ -149,6 +149,10 @@ pub struct Pane {
     writing: Option<(i64, Entity<TextViewState>)>,
     /// The line of what is happening, as last drawn.
     told: Option<relay_chat::Status>,
+    /// What the line over the field said when last drawn (working, asking, how it rested), and
+    /// since when it says what it says now: a change of it while the chat is in view turns the
+    /// line (`theme::turns`); the first drawing does not, the page arriving already fades.
+    line: Option<(String, Option<std::time::Instant>)>,
     /// Stretches of work the person opened or shut; the others are open while they run.
     opened: HashMap<i64, bool>,
     /// The charts among what was said, by the text's event and their place in it: made when
@@ -179,11 +183,19 @@ pub struct Pane {
     unread: bool,
     /// Events that came while the chat was being read.
     early: Vec<Heard>,
+    /// Reads of the whole chat asked for: only the answer to the last is shown.
+    loads: u64,
+    /// The engine said how the chat stands while it was read: newer than what the read says.
+    told_view: bool,
     error: Option<String>,
     /// Repaints the times once a second, only while a turn runs.
     ticker: Option<Task<()>>,
     /// The list of models and efforts under the field is open.
     picking: bool,
+    /// The key that switches skills and plugins for the chat's project; none on a model of this PC.
+    kits: Option<Entity<crate::kits::Kits>>,
+    /// The context's card is open, from its ring beside the model's key.
+    measuring: bool,
     /// The person changed the model here: the agent that had started then, which no longer
     /// says what the chat runs on.
     switched_from: Option<Option<(String, String)>>,
@@ -405,9 +417,12 @@ impl Pane {
         let said = cx.new(|cx| Said { pane: this.downgrade(), _heard: cx.observe(&this, |_, _, cx| cx.notify()) });
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
-            said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
-            early: Vec::new(), error: None, ticker: None, picking: false, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
+            said, edge, writing: None, told: None, line: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
+            early: Vec::new(), loads: 0, told_view: false, error: None, ticker: None, picking: false, measuring: false, kits: None, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
         };
+        if pane.local.is_none() {
+            pane.kits = Some(cx.new(|_| crate::kits::Kits::new(pane.link.clone(), pane.view.project_id)));
+        }
         pane.load(None, cx);
         pane
     }
@@ -422,6 +437,10 @@ impl Pane {
         // One already shown is read again as far back as a page goes, so it keeps its place.
         let bytes = self.rows.is_empty().then_some(FIRST);
         self.before = before.is_some();
+        if before.is_none() {
+            (self.loads, self.told_view) = (self.loads + 1, false);
+        }
+        let nth = self.loads;
         cx.spawn(async move |this, cx| {
             let got = cx.background_executor().spawn(async move {
                 let text = link.text("chat.get", match before {
@@ -430,17 +449,31 @@ impl Pane {
                 })?;
                 Page::read(&text, &root).ok_or_else(|| Refused { code: String::new(), message: "Relay's engine answered something that is no chat".into(), hint: None })
             }).await;
-            this.update(cx, |pane, cx| pane.loaded(got, before, cx)).ok();
+            this.update(cx, |pane, cx| pane.loaded(got, before, nth, cx)).ok();
         }).detach();
     }
 
-    fn loaded(&mut self, got: Result<Page, Refused>, before: Option<i64>, cx: &mut Context<Self>) {
+    fn loaded(&mut self, got: Result<Page, Refused>, before: Option<i64>, nth: u64, cx: &mut Context<Self>) {
+        // A read of the whole chat asked for after this one is under way: its answer is shown.
+        if before.is_none() && nth != self.loads {
+            return;
+        }
         let page = match got {
             Ok(page) => page,
             Err(refused) => {
-                self.unread |= before.is_some();
-                (self.error, self.loading, self.before) = (Some(refused.words()), false, false);
-                return cx.notify();
+                self.error = Some(refused.words());
+                if before.is_some() {
+                    (self.unread, self.before) = (true, false);
+                    return cx.notify();
+                }
+                // What was heard meanwhile goes on what is shown, as it would have.
+                self.loading = false;
+                for (seq, at, event) in std::mem::take(&mut self.early) {
+                    if seq > self.screen.seq {
+                        self.screen.take(seq, at, event);
+                    }
+                }
+                return self.changed(cx);
             }
         };
         if before.is_some() {
@@ -454,7 +487,7 @@ impl Pane {
             return self.changed(cx);
         }
         (self.earlier, self.error, self.loading) = (page.earlier, None, false);
-        if let Some(view) = page.view {
+        if let Some(view) = page.view.filter(|_| !self.told_view) {
             self.view = view;
         }
         let old = std::mem::replace(&mut self.rows, page.rows);
@@ -466,6 +499,9 @@ impl Pane {
             if seq > self.screen.seq {
                 self.screen.take(seq, at, event);
             }
+        }
+        if self.agentless() {
+            self.screen.agent_gone();
         }
         self.changed(cx);
         // What is in view is drawn: the rest of the last megabyte is read behind it, so it is
@@ -536,6 +572,22 @@ impl Pane {
         }
         state.update(cx, |state, cx| state.set_text(text, cx));
         true
+    }
+
+    /// The chat as the engine now says it is. With no agent running for it, a turn that never said
+    /// it ended is over (`relay_chat::Screen::agent_gone`): its clock stops.
+    pub fn viewed(&mut self, view: ChatView, cx: &mut Context<Self>) {
+        self.view = view;
+        self.told_view |= self.loading;
+        if self.agentless() && self.screen.agent_gone() {
+            self.changed(cx);
+        }
+        cx.notify();
+    }
+
+    /// No agent runs for the chat: asleep, in a terminal, or never started.
+    fn agentless(&self) -> bool {
+        matches!(self.view.state.as_str(), "asleep" | "terminal" | "new")
     }
 
     /// The rows follow the screen: the last ones as a reply is written, the first ones when an
@@ -732,7 +784,7 @@ impl Pane {
                         match got {
                             Ok((Some(file), ..)) => crate::cards::open(file, cx),
                             Ok(_) => pane.error = Some("That video has not been rendered yet.".into()),
-                            Err(why) => pane.error = Some(why),
+                            Err(refused) => pane.error = Some(refused.words()),
                         }
                         cx.notify();
                     }).ok();
@@ -1010,21 +1062,98 @@ impl Pane {
     }
 
     /// The line above the field: what is happening, how many commands run, for how long, and the way to stop it.
-    fn status(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+    fn status(&mut self, cx: &mut Context<Self>) -> Option<(String, Div)> {
         self.told = relay_chat::status(&self.screen);
-        let status = self.told.clone()?;
+        let Some(status) = self.told.clone() else { return self.rested() };
+        let says = if status.asking { "asking" } else { "working" }.to_string();
         // In a narrow window the words give way; how long and how much stay.
         let mut facts: Vec<String> = took(&status.since, None).map(relay_chat::span).into_iter().collect();
         if status.calls > 0 {
             facts.push(format!("{} {}", status.calls, if status.calls == 1 { "call" } else { "calls" }));
         }
         let facts: String = facts.iter().map(|fact| format!("\u{b7}  {fact}")).collect::<Vec<_>>().join("  ");
-        Some(div().w_full().h(px(30.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK2))
+        Some((says, div().w_full().h(px(30.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK2))
             .child(div().size(px(7.)).flex_none().rounded_full().bg(rgb(if status.asking { accent() } else { LIVE })))
             .child(div().min_w_0().truncate().child(SharedString::from(status.text.clone())))
             .child(div().flex_none().child(SharedString::from(facts)))
             .child(div().flex_1())
-            .child(key("stop", "Stop").on_click(cx.listener(|pane, _, _, cx| pane.stop(cx)))))
+            .child(key("stop", "Stop").on_click(cx.listener(|pane, _, _, cx| pane.stop(cx))))))
+    }
+
+    /// The line above the field of a chat at rest: whether its agent waits (idle) or is gone
+    /// (asleep), how its last turn ended and when, what it took. It names a time of day, not a
+    /// time since, so nothing ticks to keep it true.
+    fn rested(&self) -> Option<(String, Div)> {
+        let phase = relay_chat::Phase::of(&self.view.state, self.view.asks, false);
+        // The engine says a turn runs that the events do not show yet (a model or a checkout
+        // being made ready): no line says the last one is where it stands.
+        if matches!(phase, relay_chat::Phase::Working | relay_chat::Phase::Waiting) {
+            return None;
+        }
+        let rest = relay_chat::rest(&self.screen)?;
+        let word = match rest.word {
+            "Done" => "finished",
+            "Stopped" => "stopped",
+            "Failed" => "failed",
+            "Ended" => "ended",
+            _ => "cut off",
+        };
+        let mut facts = vec![match relay_chat::millis(&rest.at) {
+            Some(ms) => format!("{word} {}", crate::meters::clock(ms / 1000)),
+            None => word.to_string(),
+        }];
+        if rest.took > 0 {
+            facts.push(format!("took {}", relay_chat::span(rest.took)));
+        }
+        if rest.calls > 0 {
+            facts.push(format!("{} {}", rest.calls, if rest.calls == 1 { "call" } else { "calls" }));
+        }
+        // Idle: a ring, its agent is there. Asleep: a ring of the faintest ink. A turn that failed says so in red.
+        let mark = if rest.word == "Failed" { HELD } else if phase == relay_chat::Phase::Idle { INK2 } else { 0x4A4A4A };
+        Some((format!("{} {}", phase.word(), rest.word), div().w_full().h(px(30.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK3))
+            .child(div().size(px(7.)).flex_none().rounded_full().border_1().border_color(rgb(mark)))
+            .child(div().flex_none().text_color(rgb(INK2)).child(phase.word()))
+            .child(div().min_w_0().truncate().child(SharedString::from(facts.iter().map(|fact| format!("\u{b7}  {fact}")).collect::<Vec<_>>().join("  "))))))
+    }
+
+    /// A ring beside the model's key: how full the chat's context was when its last turn ended,
+    /// opening what that comes to. None before a turn said so.
+    fn context(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let context = relay_chat::context(&self.screen)?;
+        let share = context.share();
+        let open = self.measuring;
+        let key = crate::theme::drops(div().id("context").size(px(24.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).cursor_pointer()
+            .border_2().border_color(clear()).tab_index(0).focus_visible(ring).hover(|s| s.bg(rgb(HOVER)))
+            .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(format!("Context {:.0}% used", share * 100.)).build(window, cx))
+            .child(crate::meters::ring(share, 14., crate::meters::share_color(share))),
+            open, cx.listener(|pane, open: &bool, _, cx| {
+                pane.measuring = !*open;
+                cx.notify();
+            }));
+        let card = open.then(|| {
+            let line = |label: &'static str, figure: String| div().w_full().flex().items_center().text_size(px(12.5))
+                .child(div().flex_1().text_color(rgb(INK2)).child(label))
+                .child(div().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2)).child(SharedString::from(figure)));
+            let card = div().occlude().w(px(280.)).p(px(12.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).flex().flex_col().gap(px(8.))
+                .on_mouse_down_out(cx.listener(|pane, _, _, cx| {
+                    pane.measuring = false;
+                    cx.notify();
+                }))
+                .child(div().text_size(px(12.)).text_color(rgb(INK3)).child("Context"))
+                .child(div().w_full().flex().items_baseline().text_size(px(13.))
+                    .child(div().flex_1().child(SharedString::from(format!("{:.0}% used", share * 100.))))
+                    .child(div().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK2)).child(SharedString::from(format!("{} / {}", relay_chat::tokens(context.used), relay_chat::tokens(context.window))))))
+                .child(crate::meters::meter(share, crate::meters::share_color(share)))
+                .child(line("Free", relay_chat::tokens(context.window.saturating_sub(context.used))))
+                .child(div().text_size(px(12.)).text_color(rgb(INK3)).child("As the last turn ended. Claude compacts older messages into a summary as it nears full."))
+                .children(context.compacted.as_deref().and_then(relay_chat::millis).map(|ms| div().text_size(px(12.)).text_color(rgb(INK3))
+                    .child(SharedString::from(match context.since {
+                        true => format!("Compacted {} since then: it holds less now.", crate::meters::clock(ms / 1000)),
+                        false => format!("Compacted {}.", crate::meters::clock(ms / 1000)),
+                    }))));
+            div().absolute().top(px(-6.)).right_0().child(crate::theme::rises("context-card", card))
+        });
+        Some(div().relative().flex_none().child(key).children(card).into_any_element())
     }
 
     fn composer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -1038,6 +1167,7 @@ impl Pane {
             self.input.update(cx, |input, cx| input.set_placeholder(hint, window, cx));
         }
         let model = self.chooser(cx);
+        let context = self.context(cx);
         // A model of this PC reads no pictures: a paste there is the field's own.
         let pictures = self.local.is_none();
         div().w_full().rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).px(px(6.)).pt(px(6.)).pb(px(8.)).flex().flex_col()
@@ -1069,6 +1199,8 @@ impl Pane {
             .child(div().w_full().text_size(px(15.)).child(Textarea::new(&self.input).appearance(false).context_menu(crate::fields::menu(&self.input))))
             .child(div().w_full().px(px(8.)).flex().items_center().gap(px(10.))
                 .child(div().flex_1())
+                .children(self.kits.clone())
+                .children(context)
                 .child(model)
                 .child(div().id("send").size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(8.)).bg(rgb(INK)).cursor_pointer().tab_index(0).focus_visible(ring)
                     .hover(|s| s.bg(rgb(0xFFFFFF))).child(icon("arrow-up", 16, GROUND))
@@ -1135,6 +1267,13 @@ impl Pane {
             div().absolute().top(px(-6.)).right_0().child(crate::theme::rises("models", card))
         });
         div().relative().flex_none().child(key).children(list).into_any_element()
+    }
+
+    /// A skill or plugin changed: the open list of them reads again.
+    pub fn kits_told(&mut self, cx: &mut Context<Self>) {
+        if let Some(kits) = &self.kits {
+            kits.update(cx, |kits, cx| kits.told(cx));
+        }
     }
 
     /// Another model or effort for the chat (`chat.model`): its agent leaves once its turn is
@@ -1274,8 +1413,15 @@ impl Render for Pane {
         if let Some(error) = &self.error {
             foot = foot.child(div().w_full().pb(px(4.)).text_size(px(13.)).text_color(rgb(HELD)).child(SharedString::from(error.clone())));
         }
-        if let Some(status) = self.status(cx) {
-            foot = foot.child(status);
+        if let Some((says, status)) = self.status(cx) {
+            match &self.line {
+                Some((said, _)) if *said == says => {}
+                // Changed in view: from now. Drawn the first time: never fresh.
+                Some(_) => self.line = Some((says.clone(), Some(std::time::Instant::now()))),
+                None => self.line = Some((says.clone(), None)),
+            }
+            let at = self.line.as_ref().and_then(|(_, at)| *at);
+            foot = foot.child(if crate::theme::fresh(at.as_ref()) { crate::theme::turns(crate::theme::named("line", &says), status).into_any_element() } else { status.into_any_element() });
         }
         foot = foot.child(if self.view.state == "terminal" { self.in_terminal(cx) } else { self.composer(window, cx) });
         div().size_full().flex().flex_col().text_size(body()).line_height(relative(1.55))

@@ -1,10 +1,12 @@
 //! The Files tab: the chat's folder as a tree, and files opened from it to read. Read only: an
 //! agent changes files, a person reads them here. A folder is listed when it is first opened
-//! and a file is read when it is first shown; closing a file drops its text.
+//! and a file is read when it is first shown; closing a file drops its text. A video is played
+//! (`player`): the engine sends where it is, not its bytes.
 use crate::changes::file_row;
 use crate::icons::icon;
 use crate::kinds;
 use crate::link::{Link, Refused};
+use crate::player::Player;
 use crate::theme::*;
 use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Task, UniformListScrollHandle, Window, div, prelude::*, px, relative, rgb, uniform_list};
 use gpui_component::input::{Editor, EditorState};
@@ -32,8 +34,12 @@ struct Row {
 struct Opened {
     path: String,
     text: Option<Entity<EditorState>>,
+    /// A video, played in place of its text; made again when the file's size changed.
+    player: Option<(u64, Entity<Player>)>,
     /// Why there is no text to show, or that only its start is shown.
     note: Option<SharedString>,
+    /// The folder changed while another file was in view: read again when shown.
+    stale: bool,
 }
 
 pub struct Files {
@@ -183,9 +189,10 @@ impl Files {
                     let mut folders: Vec<String> = files.open.iter().filter(|folder| files.listed.contains_key(*folder)).cloned().collect();
                     folders.push(String::new());
                     files.list(folders, cx);
-                    if let Some(path) = files.files.get(files.at).map(|file| file.path.clone()) {
-                        files.read(path, window, cx);
-                    }
+                    // Any open file may be what changed: the one in view is read now, the others
+                    // when they are shown.
+                    files.files.iter_mut().for_each(|file| file.stale = true);
+                    files.look(window, cx);
                 }).ok();
             }));
         }
@@ -202,15 +209,25 @@ impl Files {
         cx.notify();
     }
 
+    /// The file in view is read again when the folder changed since it was read.
+    fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(file) = self.files.get_mut(self.at).filter(|file| file.stale) {
+            file.stale = false;
+            let path = file.path.clone();
+            self.read(path, window, cx);
+        }
+    }
+
     /// Shows a file: the one already open, or a new one read from the folder.
     pub fn show(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(at) = self.files.iter().position(|file| file.path == path) {
             self.at = at;
+            self.look(window, cx);
         } else {
             if self.files.len() >= OPEN {
                 self.files.remove(0);
             }
-            self.files.push(Opened { path: path.clone(), text: None, note: None });
+            self.files.push(Opened { path: path.clone(), text: None, player: None, note: None, stale: false });
             self.at = self.files.len() - 1;
             self.read(path, window, cx);
         }
@@ -228,6 +245,19 @@ impl Files {
                 match got {
                     Ok(out) => {
                         let (bytes, cut) = (out["size"].as_u64().unwrap_or(0), out["truncated"].as_bool().unwrap_or(false));
+                        let video = out["path"].as_str().filter(|_| out["mime"].as_str().is_some_and(|mime| mime.starts_with("video/")));
+                        if out["text"].is_null() && let Some(on_disk) = video {
+                            // Read again after a change in the folder: the same video plays on;
+                            // one of another size is another video, and the old one stops.
+                            if file.player.as_ref().is_none_or(|(size, _)| *size != bytes) {
+                                let on_disk = std::path::PathBuf::from(on_disk);
+                                file.player = Some((bytes, cx.new(|_| Player::new(on_disk, false, None))));
+                            }
+                            (file.text, file.note) = (None, None);
+                            cx.notify();
+                            return;
+                        }
+                        file.player = None;
                         match out["text"].as_str() {
                             Some(text) => {
                                 file.note = cut.then(|| format!("Its first {} of {}.", size(MOST), size(bytes)).into());
@@ -257,17 +287,19 @@ impl Files {
                             }
                         }
                     }
-                    Err(refused) => (file.text, file.note) = (None, Some(refused.message.into())),
+                    Err(refused) => (file.text, file.player, file.note) = (None, None, Some(refused.message.into())),
                 }
                 cx.notify();
             }).ok();
         }).detach();
     }
 
-    fn close(&mut self, at: usize, cx: &mut Context<Self>) {
+    fn close(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         if at < self.files.len() {
             self.files.remove(at);
             self.at = shown_after(at, self.at, self.files.len());
+            // The one shown in its place may have changed while another was.
+            self.look(window, cx);
         }
         cx.notify();
     }
@@ -318,12 +350,13 @@ impl Files {
                 .child(SharedString::from(name))
                 .child(div().id(("close", at)).size(px(18.)).flex().flex_none().items_center().justify_center().rounded(px(5.)).hover(|s| s.bg(rgb(HOVER)))
                     .child(icon("x", 11, INK3))
-                    .on_click(cx.listener(move |files, _, _, cx| {
+                    .on_click(cx.listener(move |files, _, window, cx| {
                         cx.stop_propagation();
-                        files.close(at, cx);
+                        files.close(at, window, cx);
                     })))
-                .on_click(cx.listener(move |files, _, _, cx| {
+                .on_click(cx.listener(move |files, _, window, cx| {
                     files.at = at;
+                    files.look(window, cx);
                     cx.notify();
                 })));
         }
@@ -345,7 +378,8 @@ impl Files {
         }
         pane.child(self.opened(cx)).child(crumbs)
             .children(file.note.clone().map(|note| div().px(px(14.)).py(px(4.)).text_size(px(12.)).text_color(rgb(INK3)).child(note)))
-            .child(div().flex_1().min_h_0().w_full().children(file.text.as_ref().map(|text| Editor::new(text).readonly(true).appearance(false).bordered(false).h(relative(1.)))))
+            .child(div().flex_1().min_h_0().w_full().children(file.player.as_ref().map(|(_, player)| player.clone()))
+                .children(file.text.as_ref().map(|text| crate::theme::shows(crate::theme::named("file", &file.path), Editor::new(text).readonly(true).appearance(false).bordered(false).h(relative(1.))))))
     }
 }
 

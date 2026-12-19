@@ -138,6 +138,46 @@ pub struct Cleared {
     pub tell: Option<String>,
 }
 
+/// Removes `path`, a file `files` listed under `dir`, without following a link anywhere below
+/// `dir`: each folder is opened from the one above it with `O_NOFOLLOW`, and the file is unlinked
+/// from its own folder. The agent writes in `dir` and the engine deletes as the person, outside
+/// the sandbox: by its path, a folder the agent swapped for a link to elsewhere between the
+/// listing and this would have the engine delete there. False when anything on the way is not
+/// the folder it was.
+fn remove_under(dir: &Path, path: &Path) -> bool {
+    use std::ffi::{CStr, CString};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(rest) = path.strip_prefix(dir) else { return false };
+    let mut names = Vec::new();
+    for part in rest.components() {
+        let std::path::Component::Normal(name) = part else { return false };
+        let Ok(name) = CString::new(name.as_bytes()) else { return false };
+        names.push(name);
+    }
+    let (Some(last), Ok(dir)) = (names.pop(), CString::new(dir.as_os_str().as_bytes())) else { return false };
+    let open = |at: Option<&OwnedFd>, name: &CStr| -> Option<OwnedFd> {
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        // SAFETY: `name` ends in a NUL and `at` is a folder held open here.
+        let fd = unsafe {
+            match at {
+                Some(at) => libc::openat(at.as_raw_fd(), name.as_ptr(), flags),
+                None => libc::open(name.as_ptr(), flags),
+            }
+        };
+        // SAFETY: a descriptor just opened, which nothing else holds.
+        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+    };
+    let Some(mut folder) = open(None, &dir) else { return false };
+    for name in &names {
+        let Some(next) = open(Some(&folder), name) else { return false };
+        folder = next;
+    }
+    // SAFETY: `folder` is held open and `last` ends in a NUL; without AT_REMOVEDIR this removes
+    // a file or a link itself, never what a link points at, and never a folder.
+    unsafe { libc::unlinkat(folder.as_raw_fd(), last.as_ptr(), 0) == 0 }
+}
+
 /// Bring `dir` (holding `mine` of all chats' `all` bytes) back under the limits: remove files
 /// unused for a day, oldest first, until it is; and word what the agent is told if it is not.
 /// `files` are `dir`'s, as [`files`] lists them.
@@ -152,7 +192,7 @@ fn clear(dir: &Path, mut files: Vec<File>, others: u64, limits: (u64, u64), now:
     let mut kept = Vec::new();
     for file in files {
         let stale = now.duration_since(file.used).is_ok_and(|unused| unused >= UNUSED);
-        if stale && over(mine - out.freed) > 0 && std::fs::remove_file(&file.path).is_ok() {
+        if stale && over(mine - out.freed) > 0 && remove_under(dir, &file.path) {
             out.removed += 1;
             out.freed += file.bytes;
         } else {
@@ -288,6 +328,27 @@ mod tests {
         assert!(told.contains("all chats together hold 6 KB"), "{told}");
         // Once the measurement is old, a turn's end walks them all again.
         assert_eq!(held.measured(tmp.path(), "mine", Duration::ZERO), (4000, 52_000));
+    }
+
+    /// A folder the agent swaps for a link after the listing: the engine deletes nothing through
+    /// it, and what the link points at is left alone.
+    #[test]
+    fn a_folder_swapped_for_a_link_after_the_listing_is_not_deleted_through() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, elsewhere) = (tmp.path().join("calm-otter"), tmp.path().join("home"));
+        write(&dir, "d/.bashrc", 4000, 3);
+        write(&elsewhere, ".bashrc", 10, 0);
+        let listed = files(&dir);
+        std::fs::remove_dir_all(dir.join("d")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, dir.join("d")).unwrap();
+        let cleared = clear(&dir, listed, 0, (1000, 50_000), SystemTime::now());
+        assert_eq!((cleared.removed, cleared.freed), (0, 0));
+        assert!(elsewhere.join(".bashrc").exists(), "deleted through the link");
+        // Put back as a folder, the same file goes as it should.
+        std::fs::remove_file(dir.join("d")).unwrap();
+        write(&dir, "d/.bashrc", 4000, 3);
+        assert_eq!(clear(&dir, files(&dir), 0, (1000, 50_000), SystemTime::now()).removed, 1);
+        assert!(!dir.join("d/.bashrc").exists());
     }
 
     #[test]

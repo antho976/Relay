@@ -54,7 +54,7 @@ fn sent(field: &str, typed: &str) -> Value {
     match (field, typed.trim()) {
         ("sandbox_dirs", typed) => typed.split(',').map(str::trim).filter(|dir| !dir.is_empty()).collect(),
         ("build_cmd" | "run_cmd", "") => Value::Null,
-        ("build_cmd" | "run_cmd" | "name", trimmed) => json!(trimmed),
+        ("build_cmd" | "run_cmd" | "name" | "base_branch", trimmed) => json!(trimmed),
         _ => json!(typed),
     }
 }

@@ -63,7 +63,7 @@ pub enum ItemKind {
     Limit { status: String, kind: String, resets_at: Option<i64> },
     Note { kind: String, text: String },
     /// A turn's end: how it went and what it took.
-    Done { ok: bool, stop: String, error: Option<String>, ms: u64, tokens_in: u64, tokens_out: u64 },
+    Done { ok: bool, stop: String, error: Option<String>, ms: u64, tokens_in: u64, tokens_out: u64, context: u64, window: u64 },
     Ended { why: String, detail: Option<String> },
 }
 
@@ -120,11 +120,20 @@ struct Track {
     /// A turn ended here: a call still under way on a page put before this one was cut.
     ended: bool,
     /// Answers, helpers' lines and replies to asks whose call or ask is on a page not read yet,
-    /// each as it came: applied again when that page is put before ([`Screen::precede`]).
+    /// each as it came: applied again when that page is put before ([`Screen::precede`]). A
+    /// helper's lines are one, as its call would take them.
     orphans: Vec<(i64, String, Event)>,
+    /// Blocks this screen begins part way through (pieces with no start), before their parent
+    /// finished a block or a turn ended: `(parent, index)` and their item's number. An older page
+    /// that ends with such a block open holds its start ([`Screen::precede`]).
+    began: Vec<(Parent, u32, i64)>,
+    /// Parents that finished a block here before a turn ended: one of theirs an older page ends
+    /// with still open was finished here.
+    closed: Vec<Parent>,
 }
 
-/// At most this many [`Track::orphans`] are kept: they come at the start of a page, a few at most.
+/// At most this many helpers' [`Track::orphans`] are kept: they come at the start of a page, a few
+/// at most. An answer and a reply to an ask always are.
 const ORPHANS: usize = 32;
 
 impl PartialEq for Track {
@@ -138,6 +147,14 @@ impl PartialEq for Track {
 pub(crate) struct Changes {
     pub from: Option<usize>,
     pub grown: Vec<usize>,
+}
+
+/// An item of `screen` taken away, its turn's mark kept on the items it marked.
+fn drop_item(screen: &mut Screen, at: usize) {
+    screen.items.remove(at);
+    if at < screen.track.settled {
+        screen.track.settled -= 1;
+    }
 }
 
 impl Screen {
@@ -186,6 +203,9 @@ impl Screen {
                 let found = self.open.iter().find(|(p, i, _)| *p == parent && *i == index).map(|(_, _, seq)| *seq);
                 // A page that begins in the middle of a block has its pieces without its start.
                 let at_seq = found.unwrap_or_else(|| {
+                    if !self.track.ended && !self.track.closed.contains(&parent) {
+                        self.track.began.push((parent.clone(), index, seq));
+                    }
                     self.open.push((parent.clone(), index, seq));
                     self.push(item(at, parent, match piece {
                         Piece::Text => ItemKind::Text { text: "".into(), partial: true },
@@ -287,9 +307,9 @@ impl Screen {
             }
             Event::Limit { status, kind, resets_at } => self.push(item(at, None, ItemKind::Limit { status, kind, resets_at })),
             Event::Note { kind, text } => self.push(item(at, None, ItemKind::Note { kind, text })),
-            Event::Done { ok, stop, error, ms, tokens_in, tokens_out, .. } => {
+            Event::Done { ok, stop, error, ms, tokens_in, tokens_out, context, window, .. } => {
                 self.settle();
-                self.push(item(at, None, ItemKind::Done { ok, stop, error, ms, tokens_in, tokens_out }));
+                self.push(item(at, None, ItemKind::Done { ok, stop, error, ms, tokens_in, tokens_out, context, window }));
             }
             Event::Ended { why, detail } => {
                 self.settle();
@@ -301,9 +321,17 @@ impl Screen {
     /// Puts an older page before what is shown: the screen reads as if both were read in order.
     /// What answered a call, a helper or an ask of the older page from this one is applied to it
     /// now, and a call of it still under way when a turn ended on this page is cut.
-    pub fn precede(&mut self, older: Screen) {
+    pub fn precede(&mut self, mut older: Screen) {
+        let began = self.join(&mut older);
         let before = older.items.len();
-        self.track.settled += before;
+        // A turn ended on this page: nothing of the older one is under way. Else what was under
+        // way there still is, and a turn's end to come cuts it.
+        self.track.settled = if self.track.ended { self.track.settled + before } else { older.track.settled };
+        // A turn under way on the older page still is when this one has not ended it: a first page
+        // of a helper's lines alone holds nothing of the agent's own that says so.
+        if !self.track.ended {
+            self.working |= older.working;
+        }
         self.items.splice(0..0, older.items);
         self.touch(0);
         if self.agent.is_none() {
@@ -317,20 +345,103 @@ impl Screen {
         self.seq = seq;
         if self.track.ended {
             for item in &mut self.items[..before] {
-                if let ItemKind::Call { state, .. } = &mut item.kind {
-                    if matches!(state, CallState::Writing | CallState::Asking | CallState::Running) {
-                        *state = CallState::Cut;
-                    }
+                match &mut item.kind {
+                    ItemKind::Call { state, .. } if matches!(state, CallState::Writing | CallState::Asking | CallState::Running) => *state = CallState::Cut,
+                    ItemKind::Thought { partial, .. } => *partial = false,
+                    _ => {}
                 }
             }
         }
+        // What starts the screen now is the older page: a page put before it next is joined to
+        // what that page began, closed and ended, and to what this one did where it did not.
+        let (ended, closed) = (older.track.ended, older.track.closed);
+        if !ended {
+            for parent in std::mem::take(&mut self.track.closed) {
+                if !closed.contains(&parent) {
+                    self.track.closed.push(parent);
+                }
+            }
+        } else {
+            self.track.closed.clear();
+        }
+        self.track.closed.splice(0..0, closed);
+        self.track.began = older.track.began;
+        if !ended {
+            for (parent, index, at) in began {
+                if !self.track.closed.contains(&parent) && !self.track.began.iter().any(|(p, i, _)| *p == parent && *i == index) {
+                    self.track.began.push((parent, index, at));
+                }
+            }
+        }
+        self.track.ended |= ended;
+    }
+
+    /// The blocks `older` ends with still open, joined to this screen before it is put after it:
+    /// one this screen goes on writing takes what this screen has of it, one this screen finished
+    /// is gone as a finished block takes its place, and one still open is open here. What this
+    /// screen began that `older` did not hold the start of is given back.
+    fn join(&mut self, older: &mut Screen) -> Vec<(Parent, u32, i64)> {
+        let mut began = std::mem::take(&mut self.track.began);
+        let mut still = Vec::new();
+        for (parent, index, written) in std::mem::take(&mut older.open) {
+            let Some(at) = older.items.iter().rposition(|item| item.seq == written) else { continue };
+            let went_on = began.iter().position(|(p, i, _)| *p == parent && *i == index).map(|went_on| began.remove(went_on).2);
+            match went_on.map(|seq| self.items.iter().position(|item| item.seq == seq)) {
+                // Its pieces here go on its own, and it stands in their place.
+                Some(Some(here)) => {
+                    let gone = self.items.remove(here);
+                    if here < self.track.settled {
+                        self.track.settled -= 1;
+                    }
+                    match (&mut older.items[at].kind, gone.kind) {
+                        (ItemKind::Text { text, .. }, ItemKind::Text { text: more, .. }) => *text = [&**text, &*more].concat().into(),
+                        (ItemKind::Thought { text, tokens, .. }, ItemKind::Thought { text: more, tokens: counted, .. }) => {
+                            text.push_str(&more);
+                            *tokens = (*tokens).max(counted);
+                        }
+                        (ItemKind::Call { writing, .. }, ItemKind::Call { writing: more, .. }) => writing.push_str(&more),
+                        _ => {}
+                    }
+                    if let Some(open) = self.open.iter_mut().find(|(.., seq)| Some(*seq) == went_on) {
+                        open.2 = written;
+                    }
+                }
+                // Its pieces here were finished: so is it.
+                Some(None) => drop_item(older, at),
+                None if self.track.closed.contains(&parent) => drop_item(older, at),
+                // A turn ended here: it stays as far as it got.
+                None if self.track.ended => {}
+                None => still.push((parent, index, written)),
+            }
+        }
+        self.open.splice(0..0, still);
+        began
     }
 
     /// An event for a call or ask this screen does not hold (yet): kept for [`Screen::precede`].
     fn orphan(&mut self, seq: i64, at: String, event: Event) {
-        if self.track.orphans.len() < ORPHANS {
-            self.track.orphans.push((seq, at, event));
+        let Event::Helper { id, state, kind, description, tool, tokens, tools, ms } = event else {
+            return self.track.orphans.push((seq, at, event));
+        };
+        // A helper's lines as its call takes them: what a later one leaves out stays.
+        let Some(held) = self.track.orphans.iter().position(|(.., held)| matches!(held, Event::Helper { id: of, .. } if *of == id)) else {
+            if self.track.orphans.len() < ORPHANS {
+                self.track.orphans.push((seq, at, Event::Helper { id, state, kind, description, tool, tokens, tools, ms }));
+            }
+            return;
+        };
+        let (held_seq, held_at, Event::Helper { state: was, kind: old_kind, description: old_description, tool: old_tool, tokens: old_tokens, tools: old_tools, ms: old_ms, .. }) = &mut self.track.orphans[held] else { return };
+        (*held_seq, *held_at, *was) = (seq, at, state);
+        if !kind.is_empty() {
+            *old_kind = kind;
         }
+        if !description.is_empty() {
+            *old_description = description;
+        }
+        if tool.is_some() {
+            *old_tool = tool;
+        }
+        (*old_tokens, *old_tools, *old_ms) = ((*old_tokens).max(tokens), (*old_tools).max(tools), (*old_ms).max(ms));
     }
 
     /// What moved since this was last asked: for [`crate::Rows`], which holds the rows of it.
@@ -374,6 +485,9 @@ impl Screen {
     /// A finished block: what was being written under its parent gives way to it.
     fn finish(&mut self, item: Item) {
         self.own(&item.parent);
+        if !self.track.ended && !self.track.closed.contains(&item.parent) {
+            self.track.closed.push(item.parent.clone());
+        }
         let mut at = 0;
         while at < self.open.len() {
             if self.open[at].0 != item.parent {
@@ -401,14 +515,32 @@ impl Screen {
         self.track.ended = true;
         self.open.clear();
         for at in self.track.settled..self.items.len() {
-            if let ItemKind::Call { state, .. } = &mut self.items[at].kind {
-                if matches!(state, CallState::Writing | CallState::Asking | CallState::Running) {
+            match &mut self.items[at].kind {
+                ItemKind::Call { state, .. } if matches!(state, CallState::Writing | CallState::Asking | CallState::Running) => {
                     *state = CallState::Cut;
                     self.touch(at);
                 }
+                // A thought cut off is no longer being thought.
+                ItemKind::Thought { partial, .. } if *partial => {
+                    *partial = false;
+                    self.touch(at);
+                }
+                _ => {}
             }
         }
         self.track.settled = self.items.len();
+    }
+
+    /// No agent runs for the chat, as the engine says (`asleep`, `terminal`, `new`): a turn
+    /// that never said it ended is over. A chat read from a log before the engine ended such a
+    /// read, or whose engine stopped without saying so, ends on what was said, and its line said
+    /// "Working" from then on, the clock counting days. True when that changed anything.
+    pub fn agent_gone(&mut self) -> bool {
+        let was = self.working;
+        if was {
+            self.settle();
+        }
+        was
     }
 
     /// Asks still waiting for the person.
@@ -430,7 +562,10 @@ impl Screen {
                 Some(helper) if summary.is_empty() => helper.description.clone(),
                 _ => summary.clone(),
             };
-            return Some(Doing { what: name.clone(), on, since: at.clone(), asking: *state == CallState::Asking });
+            // Waiting for the person whichever call asks: another of the agent's own may run
+            // beside it, and a helper's ask leaves the agent's own call running.
+            let asking = turn.iter().any(|i| matches!(i.kind, ItemKind::Call { state: CallState::Asking, .. }));
+            return Some(Doing { what: name.clone(), on, since: at.clone(), asking: asking || *state == CallState::Asking });
         }
         let last = self.items.last()?;
         let what = match last.kind {

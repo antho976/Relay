@@ -5,8 +5,9 @@ It writes the lines Claude Code 2.1.348 writes with `--output-format stream-json
 a real job: thinking, words a few at a time, calls that take a while, one that fails, a helper,
 and a write it asks about first. A message with "short" in it gets two sentences, one with
 "draw" a design drawn through the chat's own tool, written at the pace a model writes, one with
-"link" two designs, then a reply of links to them, to a file, to a change and to a picture ("many links": 28 cards more). An
-interrupt ends the turn. Nothing here runs a command or touches a file.
+"link" two designs, then a reply of links to them, to a file, to a change and to a picture ("many links": 28 cards more), one
+with "clip" a video saved in the chat's folder and its card (the file `STAGE_CLIP` names, copied, else five seconds `ffmpeg`
+makes: forty seconds). An interrupt ends the turn. Nothing else here runs a command or touches a file.
 """
 import json, queue, sys, threading, time, uuid
 
@@ -357,6 +358,23 @@ def links(root, sheets=1):
          f"The rule is in [check.rs](crates/relay-core/src/check.rs#L3), and the lamp is [its own group]({made[0].rsplit('/', 1)[0]}/deskmodel) of the desk.", 0.02)
 
 
+def clip(root):
+    """A take saved in the chat's folder, and its card: a copy of the file `STAGE_CLIP` names, or
+    forty seconds of a test picture and a tone, long enough for bars.py to time it playing."""
+    import os, shutil, subprocess
+    given = os.environ.get("STAGE_CLIP")
+    name = os.path.basename(given) if given else "take.mp4"
+    folder = os.path.join(root, "Saved", "Film")
+    os.makedirs(folder, exist_ok=True)
+    if given:
+        shutil.copyfile(given, os.path.join(folder, name))
+    else:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=40", "-f", "lavfi", "-i", "sine=frequency=440:duration=40",
+                        "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", os.path.join(folder, name)], check=True)
+    call("Bash", {"command": "ls Saved/Film", "description": "List the saved takes"}, name, 0.2)
+    text(f"The take is saved:\n\n[{name}](relay:file/Saved/Film/{name})\n\nIt is in the folder with the others.", 0.02)
+
+
 def local(words):
     """A model on this PC: it looks the person's money up and proposes what it may not change."""
     if "delete" in words or "twice" in words:
@@ -416,6 +434,8 @@ def turn(words, root):
             text(CHARTS, 0.01)
         elif "money" in words.lower() or "metro" in words.lower():
             data(words)
+        elif "clip" in words.lower():
+            clip(root)
         elif "link" in words.lower():
             links(root, 8 if "many" in words.lower() else 1)
         elif "draw" in words.lower():
@@ -429,7 +449,9 @@ def turn(words, root):
         else:
             job(root)
         say({"type": "result", "subtype": "success", "is_error": False, "duration_ms": 30000, "num_turns": 1, "stop_reason": "end_turn",
-             "usage": {"input_tokens": 12000, "output_tokens": 900}, "session_id": SID})
+             "usage": {"input_tokens": 12000, "output_tokens": 900,
+                       "iterations": [{"input_tokens": 2, "cache_read_input_tokens": 109000, "cache_creation_input_tokens": 150, "output_tokens": 48}]},
+             "model_usage_since_last_result": {"claude-opus-5-5": {"contextWindow": 400000}}, "session_id": SID})
     except Stopped:
         say({"type": "result", "subtype": "error_during_execution", "is_error": True, "duration_ms": 1000, "num_turns": 1, "session_id": SID})
 

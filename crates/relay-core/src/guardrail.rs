@@ -1802,8 +1802,36 @@ fn evaluate_exec(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<Dec
             ));
         }
     }
+    // A protected path is the person's to show as much as to change: a command that reads it out
+    // (`cat .env`, `grep KEY .env`, `python3 -c "print(open('.env').read())"`) is judged as a
+    // write to it is.
+    if request.actor.is_agent() && request.skip_policy != Some("protected_path") {
+        if let Some(named) = names_protected(cfg, request, &commands) {
+            let argv: Vec<&str> = named.words.iter().map(|word| word.text.as_str()).collect();
+            return Ok(refuse_or_user_hold(
+                request.actor,
+                "protected_path",
+                "guardrail.protected_path",
+                format!("{} names {}, which is protected by {:?}", argv.join(" "), named.path.display(), named.pattern),
+                json!({"command": command, "argv": argv, "path": named.path, "pattern": named.pattern}),
+            ));
+        }
+    }
     if request.skip_policy == Some("denied_command") {
         return Ok(Decision::Allow);
+    }
+    // What reaches past the session into what every session shares, whatever the project lists.
+    if request.actor.is_agent() {
+        if let Some((words, why)) = shared_state(&commands).filter(|(words, _)| !request.grants.is_some_and(|grants| grants.covers_command(words, &commands))) {
+            let argv: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+            return Ok(refuse_or_user_hold(
+                request.actor,
+                "denied_command",
+                "guardrail.command",
+                format!("{} {why}", argv.join(" ")),
+                json!({"command": command, "argv": argv}),
+            ));
+        }
     }
     let own = loose(cfg, request);
     let branch = own.then(|| crate::risky::own_branch(request.worktree)).flatten();
@@ -1823,13 +1851,160 @@ fn evaluate_exec(cfg: &GuardrailConfig, request: &GateRequest<'_>) -> Result<Dec
             "denied_command",
             "guardrail.command",
             format!(
-                "{} runs the denied command {pattern:?}; test a command with guardrail.check first",
+                "{} runs the denied command {pattern:?}; see what would be refused before running it with `guardrail` \
+                 (`relay q guardrail.explain`)",
                 argv.join(" ")
             ),
             json!({"command": command, "pattern": pattern, "argv": argv}),
         ));
     }
     Ok(Decision::Allow)
+}
+
+/// Commands no agent runs, in any project, because they act on what every session shares: the
+/// stash of a repository is one for all its checkouts, and `pkill -f` matches any process whose
+/// command line holds the pattern, other sessions' and the person's. Built in, not a default
+/// denied command, because a stored `denied_commands` list replaces the defaults whole.
+const SHARED_KILLS: &[&str] = &["pkill -f", "pkill --full"];
+
+/// The command of `commands` that reaches into what every session shares, and why that is
+/// refused: a bare `git stash` ([`bare_stash`]) or `pkill -f`.
+fn shared_state(commands: &[Vec<Word>]) -> Option<(Vec<Word>, &'static str)> {
+    let kills: Vec<String> = SHARED_KILLS.iter().map(|pattern| pattern.to_string()).collect();
+    if let Some(hit) = denied_matches_in(&kills, commands).into_iter().next() {
+        return Some((hit.words, "matches any process whose command line holds the pattern: other sessions' and the person's \
+            too. Stop what you started by its pid (`kill <pid>`; `pgrep -a` shows them)."));
+    }
+    commands.iter().find(|command| bare_stash(command)).map(|command| (command.clone(), "acts on the stash, which every checkout \
+        of this repository shares, so it can take or drop another session's work. Name yours: `git stash push -m <tag>`, then \
+        `git stash apply <sha>` (`git stash list --format='%H %gs'` shows it) and `git stash drop` of that entry; or commit it."))
+}
+
+/// A `git stash` that takes whatever is on top of the stash every checkout shares: a push or save
+/// with no message of its own to find it by, `pop`, an `apply` or `drop` that names no stash,
+/// and `clear`. `list`, `show`, `push -m`, `apply <sha>` and their like are not.
+fn bare_stash(command: &[Word]) -> bool {
+    (0..command.len()).any(|at| {
+        if !program_at(command, at) || canonical_program(&command[at].text) != "git" {
+            return false;
+        }
+        let rest: Vec<&str> = command[at + 1..].iter().map(|word| word.text.as_str()).collect();
+        let mut next = 0;
+        while let Some(word) = rest.get(next).filter(|word| word.starts_with('-')) {
+            next += if takes_value("git", word) { 2 } else { 1 };
+        }
+        if rest.get(next) != Some(&"stash") {
+            return false;
+        }
+        let args = &rest[next + 1..];
+        let named = |args: &[&str]| args.iter().any(|word| !word.starts_with('-'));
+        let message = |args: &[&str]| args.iter().enumerate().any(|(i, word)| {
+            matches!(*word, "-m" | "--message") && args.get(i + 1).is_some()
+                || word.starts_with("--message=") || word.len() > 2 && word.starts_with("-m") && !word.starts_with("--")
+        });
+        match args.first().copied() {
+            None => true,
+            Some(flag) if flag.starts_with('-') => !message(args),
+            Some("push") => !message(&args[1..]),
+            Some("save") => !named(&args[1..]),
+            Some("pop" | "clear") => true,
+            Some("apply" | "drop") => !named(&args[1..]),
+            Some(_) => false,
+        }
+    })
+}
+
+/// A protected path a command names, and the command.
+struct NamedProtected<'c> {
+    words: &'c [Word],
+    path: PathBuf,
+    pattern: String,
+}
+
+/// The most words of one command line looked at as paths: past it, a line is let through to the
+/// rest of the gate rather than cost the store's lock its time.
+const NAMED_MAX: usize = 512;
+
+/// The first protected path a command of `commands` names: one of its words, or a piece of one
+/// (the code `python3 -c` runs, `--env-file=.env`), read as a path from where the command runs
+/// (`cwd`, else the worktree) and judged where it leads, `./`, `..` and links followed. Not the
+/// words that are only said (`echo`, a commit's message), nor a Relay call, which the bus judges.
+fn names_protected<'c>(cfg: &GuardrailConfig, request: &GateRequest<'_>, commands: &'c [Vec<Word>]) -> Option<NamedProtected<'c>> {
+    if cfg.protected_paths.is_empty() {
+        return None;
+    }
+    let mut base = request.cwd.filter(|cwd| cwd.is_absolute()).unwrap_or(request.worktree).to_path_buf();
+    let real_worktree = std::fs::canonicalize(request.worktree).ok();
+    let inside = |base: &Path, path: &Path| -> Vec<PathBuf> {
+        let lexical = normalize(&base.join(path));
+        let mut found: Vec<PathBuf> = lexical.strip_prefix(request.worktree).ok().map(Path::to_path_buf).into_iter().collect();
+        if let (Ok(real), Some(worktree)) = (std::fs::canonicalize(&lexical), real_worktree.as_ref()) {
+            found.extend(real.strip_prefix(worktree).ok().map(Path::to_path_buf));
+        }
+        found
+    };
+    let mut looked = 0;
+    for command in commands {
+        if is_guardrail_dry_run(command) || command.iter().enumerate().any(|(at, word)| program_at(command, at) && is_relay(&word.text)) {
+            continue;
+        }
+        let program = command.iter().enumerate().find(|(at, _)| program_at(command, *at)).map(|(_, word)| shell::program(&word.text)).unwrap_or("");
+        if matches!(program, "echo" | "printf" | "true" | ":") {
+            continue;
+        }
+        // Where the commands after it run: `cd secret && cat keys.txt`.
+        if program == "cd" {
+            if let Some(to) = command.iter().skip(1).find(|word| !word.text.starts_with('-')) {
+                base = normalize(&base.join(&to.text));
+            }
+            continue;
+        }
+        let mut said = false;
+        for word in command {
+            // A commit's or a tag's message is said, not read.
+            if std::mem::take(&mut said) {
+                continue;
+            }
+            if program == "git" && matches!(word.text.as_str(), "-m" | "--message") {
+                said = true;
+                continue;
+            }
+            for piece in word.text.split(|c: char| c.is_whitespace() || "'\"`()[]{},;=<>|&$:!".contains(c)).filter(|piece| !piece.is_empty()) {
+                looked += 1;
+                if looked > NAMED_MAX {
+                    return None;
+                }
+                let globbed = piece.contains(['*', '?']);
+                for path in inside(&base, Path::new(piece)) {
+                    let shown = path.to_string_lossy();
+                    let hit = cfg.protected_paths.iter().find(|pattern| {
+                        path_matches(pattern, &path)
+                            // `cat .e*` reaches `.env` too.
+                            || globbed && !pattern.contains(['*', '?']) && wildcard_matches(&shown, pattern.trim_matches('/'))
+                    });
+                    if let Some(pattern) = hit {
+                        return Some(NamedProtected { words: command, path, pattern: pattern.clone() });
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// `path` with `.` and `..` taken out as written, links not followed.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// The user-only answers to a guardrail, reached through the CLI as the user. Best effort: the

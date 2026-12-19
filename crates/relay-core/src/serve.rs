@@ -69,6 +69,10 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
     if let Err(e) = crate::recovery::run_with(&engine, crate::recovery::DirtyScan::Deferred) {
         tracing::warn!(error = %e, "crash recovery failed; continuing");
     }
+    // Your data on for the chats with no folder of a store from before the plugin (once).
+    if let Err(e) = crate::handlers::workspace::your_data_at_home(&engine) {
+        tracing::warn!(error = %e, "switching Your data on for the chats with no folder");
+    }
     // Mirror forwards the last run of this engine left open (it crashed, or quit before adb).
     crate::handlers::device::clear_stale_forwards(&engine);
     // Renders this engine's last run left queued or running did not finish (video::jobs).

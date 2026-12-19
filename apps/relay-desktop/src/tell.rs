@@ -70,6 +70,11 @@ impl Tell {
         Tell { front: true, playing: false, held: Vec::new(), needs: true, done: true, while_playing: false }
     }
 
+    /// Whether the window is in front, as last told.
+    pub fn is_front(&self) -> bool {
+        self.front
+    }
+
     /// The window came to the front or left it. What was held, and what was said, is before the
     /// person's eyes now: the notifications still standing are taken back.
     pub fn front(&mut self, front: bool) {

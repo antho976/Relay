@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Geist, sans-serif" font-size="13">
+  <rect width="1280" height="720" fill="#070707"/>
+  <!-- title bar -->
+  <text x="300" y="25" fill="#A8A8A8">Login rework</text>
+  <text x="400" y="25" fill="#8E8E8E" font-size="11">3 chats · group</text>
+  <!-- sidebar -->
+  <g transform="translate(8,40)">
+    <rect x="0" y="0" width="248" height="30" rx="8" fill="#171717"/>
+    <text x="12" y="20" fill="#8E8E8E">⌕  Search chats</text><text x="196" y="20" fill="#8E8E8E" font-size="11">Ctrl K</text>
+    <text x="8" y="58" fill="#8E8E8E" font-size="11.5">relay ⌄</text>
+    <!-- a group row -->
+    <rect x="0" y="68" width="248" height="32" rx="8" fill="#242424"/>
+    <text x="10" y="89" fill="#EDEDED">▾ Login rework</text><text x="206" y="89" fill="#8E8E8E" font-size="11">3</text>
+    <text x="28" y="121" fill="#EDEDED">Fix token refresh</text><circle cx="230" cy="117" r="3" fill="#3FCF8E"/>
+    <text x="28" y="153" fill="#CFCFCF">Login page layout</text>
+    <text x="28" y="185" fill="#CFCFCF">Tests for sessions</text>
+    <text x="10" y="217" fill="#CFCFCF">Profile avatar</text>
+    <text x="10" y="249" fill="#CFCFCF">Bump GPUI</text>
+    <text x="8" y="285" fill="#8E8E8E" font-size="11.5">avex ⌄</text>
+    <text x="10" y="315" fill="#CFCFCF">Rest timer bug</text>
+    <circle cx="20" cy="660" r="12" fill="#323232"/><text x="15" y="665" fill="#EDEDED">A</text>
+    <text x="42" y="665" fill="#EDEDED">antho</text>
+  </g>
+  <!-- page -->
+  <rect x="264" y="40" width="1008" height="672" rx="12" fill="#0F0F0F"/>
+  <!-- tabs of the group's chats -->
+  <g transform="translate(280,52)">
+    <rect x="0" y="0" width="170" height="30" rx="8" fill="#242424"/>
+    <circle cx="14" cy="15" r="3" fill="#3FCF8E"/><text x="26" y="20" fill="#EDEDED">Fix token refresh</text>
+    <text x="194" y="20" fill="#A8A8A8">Login page layout</text>
+    <text x="344" y="20" fill="#A8A8A8">Tests for sessions</text><circle cx="470" cy="15" r="3" fill="#D97757"/>
+    <text x="494" y="20" fill="#A8A8A8" font-size="16">+</text>
+  </g>
+  <line x1="264" y1="92" x2="1272" y2="92" stroke="#FFFFFF12"/>
+  <text x="560" y="380" fill="#8E8E8E">the chat in the picked tab, as today</text>
+  <!-- notes -->
+  <g fill="#E5B454" font-size="12">
+    <text x="760" y="140">• Tabs: the group's chats. Click switches, Ctrl Tab / Ctrl 1–9 too.</text>
+    <text x="760" y="160">• + starts a chat in the group (same folder), as a new tab.</text>
+    <text x="760" y="180">• Dot on a tab: green working, accent waiting for you.</text>
+    <text x="760" y="200">• Drag a tab off, or "Leave group", to ungroup it.</text>
+    <text x="760" y="240">• Sidebar: a group is one foldable row with its count,</text>
+    <text x="760" y="260">  its chats under it. Name optional ("Group of 3" until named).</text>
+    <text x="760" y="280">• Make one: a chat's ⋯ → "Group with…", or drag a row onto another.</text>
+    <text x="760" y="320">• A chat alone shows no tab strip at all.</text>
+  </g>
+</svg>

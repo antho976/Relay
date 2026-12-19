@@ -56,7 +56,7 @@ pub fn items(body: &str) -> Vec<Item> {
         if let Some(inner) = line.strip_prefix(INDENT).filter(|_| words && picture(line).is_none()) {
             let item = items.last_mut().expect("an item is open");
             item.text.push('\n');
-            item.text.push_str(inner.trim_end());
+            item.text.push_str(unescaped(inner.trim_end()));
         } else if line.trim().is_empty() {
             open = false;
         } else if let Some(path) = picture(line) {
@@ -88,6 +88,18 @@ pub fn items(body: &str) -> Vec<Item> {
 /// How the lines of an item under its first are set in: under its words, past `1. `.
 const INDENT: &str = "   ";
 
+/// Whether a line of an item's words under its first is written with a `\` before it: one that
+/// would read back as a picture (`![logo](/a.png)`, typed as words), or one that starts with
+/// such a `\` already, so each reads back as it was typed.
+fn escaped(line: &str) -> bool {
+    picture(line).is_some() || line.strip_prefix('\\').is_some_and(escaped)
+}
+
+/// A line of an item's words as typed, from the line [`body`] wrote.
+fn unescaped(line: &str) -> &str {
+    line.strip_prefix('\\').filter(|rest| escaped(rest)).unwrap_or(line)
+}
+
 /// The items as a note's body: a numbered list, each item's pictures under it. An item with
 /// neither words nor pictures is left out.
 pub fn body(items: &[Item]) -> String {
@@ -96,7 +108,9 @@ pub fn body(items: &[Item]) -> String {
         if at > 0 {
             body.push('\n');
         }
-        body.push_str(&format!("{}. {}\n", at + 1, item.text.trim().replace('\n', &format!("\n{INDENT}"))));
+        let lines: Vec<String> = item.text.trim().split('\n').enumerate()
+            .map(|(n, line)| if n > 0 && escaped(line) { format!("\\{line}") } else { line.to_string() }).collect();
+        body.push_str(&format!("{}. {}\n", at + 1, lines.join(&format!("\n{INDENT}"))));
         for (n, path) in item.pictures.iter().enumerate() {
             let path = if path.contains([' ', '(', ')', '<', '>']) { format!("<{path}>") } else { path.clone() };
             body.push_str(&format!("![Image {}]({path})\n", n + 1));
@@ -206,6 +220,14 @@ mod tests {
         // A line that only looks like a marker is words.
         assert_eq!(items("3.5 GB is too much\n-not a list"), [item("3.5 GB is too much\n-not a list", &[])]);
         assert_eq!(items(""), []);
+    }
+
+    #[test]
+    fn words_under_an_item_that_look_like_a_picture_stay_words() {
+        // Typed under an item's first line, picture syntax is words: no picture, no second item.
+        let written = [item("Logo is wrong\n![logo](/a.png)\n  ![b](</x y.png>)\n\\![c](/c.png)\n\\ plain\nsee header", &["/real.png"]), item("last", &[])];
+        assert_eq!(items(&body(&written)), written);
+        assert_eq!(body(&items(&body(&written))), body(&written));
     }
 
     #[test]

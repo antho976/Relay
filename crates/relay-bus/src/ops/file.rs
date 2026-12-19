@@ -22,9 +22,23 @@ payload!(#[schemars(rename = "FileReadIn")] ReadIn {
     /// the one on disk: what a change's "before" side shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rev: Option<String>,
+    /// Send the bytes of a file that is not shown from a read: a video (`video/*`), or a file
+    /// larger than [`SHOWN_BYTES`] that is not text. Without it such a file comes back with
+    /// neither `text` nor `bytes_b64`, and with `path` to read or play it from instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<bool>,
 });
-result!(#[schemars(rename = "FileReadOut")] ReadOut { pub text: Option<String>, pub bytes_b64: Option<String>, pub mime: String, pub size: u64, pub truncated: bool });
-op!(Read, "file.read", ReadIn => ReadOut, OpMeta::query(Scope::Project, 8, "Read a file (text or base64)"));
+/// The largest file `file.read` sends that is not text, unless `content` asks for it: past it a
+/// file is a game's texture, an archive or a recording, read from its `path` if at all.
+pub const SHOWN_BYTES: u64 = 8 * 1024 * 1024;
+result!(#[schemars(rename = "FileReadOut")] ReadOut {
+    pub text: Option<String>, pub bytes_b64: Option<String>, pub mime: String, pub size: u64, pub truncated: bool,
+    /// Where the file is on the engine's machine, absolute, when its bytes were left out (a
+    /// video, or a large file that is not text): a player opens it from here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+});
+op!(Read, "file.read", ReadIn => ReadOut, OpMeta::query(Scope::Project, 8, "Read a file (text or base64; a video or a large binary only its mime, size and path)"));
 payload!(#[schemars(rename = "FileWriteIn")] WriteIn { pub project_id: Id, pub worktree: Option<String>, pub path: String, pub text: String, pub expected_sha256: Option<String> });
 result!(#[schemars(rename = "FileWriteOut")] WriteOut { pub bytes: u64, pub removed_lines: i64, pub added_lines: i64 });
 op!(Write, "file.write", WriteIn => WriteOut,
