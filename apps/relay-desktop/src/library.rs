@@ -5,12 +5,13 @@
 //! design changed, and opens the Design tab beside the chat that drew it, else its project's
 //! newest chat. A video's or a clip's frame is made small off the window's thread when its tile
 //! is first drawn, again when its file was written since, and given back when the page is left.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use gpui::{AnyElement, Context, Div, EventEmitter, FontWeight, ObjectFit, RenderImage, SharedString, Window, div, img, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, Div, EventEmitter, FontWeight, ObjectFit, RenderImage, SharedString, UniformListScrollHandle, Window, canvas, div, img, prelude::*, px, rgb, uniform_list};
 use gpui_component::scroll::ScrollableElement as _;
 use serde_json::{Value, json};
 
@@ -19,7 +20,7 @@ use crate::link::{Link, Refused};
 use crate::notes::day;
 use crate::theme::*;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Kind {
     Video,
     Clip,
@@ -38,6 +39,14 @@ impl EventEmitter<Opened> for Library {}
 const PICTURE_SIDE: u32 = 576;
 /// A tile's plate: how wide it is for its height.
 const PLATE: f32 = 288. / 162.;
+/// The narrowest a tile is: the page fits as many as it can side by side, each as wide as the
+/// room shared out, so the grid always reaches both edges.
+const NARROWEST: f32 = 250.;
+/// Between tiles, both ways, and the line of words under a plate.
+const GAP: f32 = 18.;
+const WORDS: f32 = 52.;
+/// The page's sides.
+const SIDE: f32 = 36.;
 
 /// One thing made.
 #[derive(Debug, PartialEq)]
@@ -84,6 +93,13 @@ pub struct Library {
     project: Option<i64>,
     menu: bool,
     error: Option<String>,
+    /// How wide the grid is drawn, measured as it is laid out, and the designs and frames of
+    /// the rows in view (and one each side): only those have their pictures made.
+    width: f32,
+    in_view: HashSet<(Kind, i64)>,
+    scroll: UniformListScrollHandle,
+    /// When the page was opened, until its first list and its first pictures are in.
+    opened: Option<std::time::Instant>,
     read_once: bool,
     reading: bool,
     stale: bool,
@@ -142,7 +158,7 @@ fn clip(clip: &Value, vods: &[(i64, i64)]) -> Option<Made> {
 
 impl Library {
     pub fn new(link: Arc<Link>, projects: Vec<(i64, String)>, chats: Vec<(i64, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut library = Library { link, projects, made: Vec::new(), chats, draws: Vec::new(), drawn: HashMap::new(), picturing: false, posters: HashMap::new(), posting: false, kind: None, project: None, menu: false, error: None, read_once: false, reading: false, stale: false };
+        let mut library = Library { link, projects, made: Vec::new(), chats, draws: Vec::new(), drawn: HashMap::new(), picturing: false, posters: HashMap::new(), posting: false, kind: None, project: None, menu: false, error: None, width: 0., in_view: HashSet::new(), scroll: UniformListScrollHandle::new(), opened: Some(std::time::Instant::now()), read_once: false, reading: false, stale: false };
         library.read(window, cx);
         library
     }
@@ -161,10 +177,21 @@ impl Library {
         let (link, projects) = (self.link.clone(), self.projects.iter().map(|project| project.0).collect::<Vec<_>>());
         cx.spawn_in(window, async move |this, cx| {
             let got: Result<(Vec<Made>, Vec<i64>), Refused> = cx.background_executor().spawn(async move {
+                // Each project's lists at once: one after another, the page waited for the sum.
+                let lists: Vec<Result<Vec<Made>, Refused>> = std::thread::scope(|scope| {
+                    let asked: Vec<_> = projects.iter().map(|&project| {
+                        let link = &link;
+                        scope.spawn(move || -> Result<Vec<Made>, Refused> {
+                            let mut made: Vec<Made> = link.call("video.list", json!({"project_id": project}))?["videos"].as_array().into_iter().flatten().filter_map(video).collect();
+                            made.extend(link.call("design.list", json!({"project_id": project}))?["designs"].as_array().into_iter().flatten().filter_map(design));
+                            Ok(made)
+                        })
+                    }).collect();
+                    asked.into_iter().map(|asked| asked.join().unwrap_or_else(|_| Ok(Vec::new()))).collect()
+                });
                 let mut made = Vec::new();
-                for project in projects {
-                    made.extend(link.call("video.list", json!({"project_id": project}))?["videos"].as_array().into_iter().flatten().filter_map(video));
-                    made.extend(link.call("design.list", json!({"project_id": project}))?["designs"].as_array().into_iter().flatten().filter_map(design));
+                for list in lists {
+                    made.extend(list?);
                 }
                 let draws = link.call("plugin.list", json!({})).ok().and_then(|listed| {
                     let design = listed["plugins"].as_array()?.iter().find(|plugin| plugin["id"] == "design")?;
@@ -184,6 +211,9 @@ impl Library {
             }).await;
             this.update_in(cx, |library, window, cx| {
                 (library.reading, library.read_once) = (false, true);
+                if std::env::var_os("V5_TIMES").is_some() && let Some(opened) = library.opened {
+                    eprintln!("library listed {:.0} ms", opened.elapsed().as_secs_f64() * 1000.);
+                }
                 match got {
                     Ok((made, draws)) => {
                         (library.made, library.draws, library.error) = (made, draws, None);
@@ -216,7 +246,8 @@ impl Library {
     /// time and off the window's thread. A design it draws nothing of is not asked again
     /// until it changes.
     fn picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let wanted: Vec<(i64, i64)> = self.made.iter().filter(|made| made.kind == Kind::Design && self.drawn.get(&made.id).is_none_or(|(rev, _)| *rev != made.rev)).map(|made| (made.id, made.rev)).collect();
+        let wanted: Vec<(i64, i64)> = self.made.iter().filter(|made| made.kind == Kind::Design && self.in_view.contains(&(Kind::Design, made.id)) && self.drawn.get(&made.id).is_none_or(|(rev, _)| *rev != made.rev))
+            .map(|made| (made.id, made.rev)).collect();
         if self.picturing || wanted.is_empty() {
             return;
         }
@@ -245,10 +276,13 @@ impl Library {
                 }
             }
             // With `V5_TIMES` set: how long the tiles took to get their pictures.
-            if std::env::var_os("V5_TIMES").is_some() {
-                eprintln!("library {count} pictures {:.0} ms", began.elapsed().as_secs_f64() * 1000.);
-            }
             this.update_in(cx, |library, window, cx| {
+                if std::env::var_os("V5_TIMES").is_some() {
+                    eprintln!("library {count} pictures {:.0} ms", began.elapsed().as_secs_f64() * 1000.);
+                    if let Some(opened) = library.opened.take() {
+                        eprintln!("library pictured in view {:.0} ms", opened.elapsed().as_secs_f64() * 1000.);
+                    }
+                }
                 library.picturing = false;
                 // What changed while these were drawn.
                 library.picture(window, cx);
@@ -262,7 +296,7 @@ impl Library {
         if self.posting {
             return;
         }
-        let wanted: Vec<(PathBuf, Option<SystemTime>)> = self.shown().filter_map(|made| Some((made.poster.clone()?, made.poster_at))).filter(|(path, _)| !self.posters.contains_key(path)).collect();
+        let wanted: Vec<(PathBuf, Option<SystemTime>)> = self.shown().filter(|made| self.in_view.contains(&(made.kind, made.id))).filter_map(|made| Some((made.poster.clone()?, made.poster_at))).filter(|(path, _)| !self.posters.contains_key(path)).collect();
         if wanted.is_empty() {
             return;
         }
@@ -383,11 +417,11 @@ impl Library {
         div().flex().items_center().gap(px(12.)).child(kinds).children((self.projects.len() > 1).then_some(projects))
     }
 
-    fn tile(&self, at: usize, made: &Made, cx: &mut Context<Self>) -> AnyElement {
+    fn tile(&self, at: usize, made: &Made, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let plays = made.file.is_some();
         let picture = self.drawn.get(&made.id).filter(|_| made.kind == Kind::Design).and_then(|drawn| drawn.1.clone());
         let bare = made.poster.is_none() && picture.is_none() && !plays;
-        let plate = div().w_full().h(px(162.)).relative().flex().items_center().justify_center().overflow_hidden().rounded(px(10.)).bg(rgb(CARD)).border_1().border_color(edge())
+        let plate = div().w_full().h(px(width / PLATE)).relative().flex().items_center().justify_center().overflow_hidden().rounded(px(10.)).bg(rgb(CARD)).border_1().border_color(edge())
             .children(made.poster.as_ref().and_then(|poster| self.posters.get(poster)?.1.clone()).map(|poster| img(poster).size_full().object_fit(ObjectFit::Contain)))
             .children(picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Contain).rounded(px(9.))))
             // No frame of it was ever drawn: the plate says what it is.
@@ -409,7 +443,7 @@ impl Library {
             (None, Some(place), None) => format!("{place}, {}", day(&made.at)),
             (None, None, _) => day(&made.at),
         };
-        let tile = div().id(("made", at)).w(px(288.)).flex_none().flex().flex_col().gap(px(8.)).rounded(px(10.))
+        let tile = div().id(("made", at)).w(px(width)).flex_none().flex().flex_col().gap(px(8.)).rounded(px(10.))
             .child(plate)
             .child(div().px(px(2.)).flex().flex_col().gap(px(4.))
                 .child(div().w_full().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).child(SharedString::from(made.title.clone())))
@@ -429,20 +463,52 @@ impl Library {
     }
 }
 
+impl Library {
+    /// How many tiles a row holds, and how wide each is, for the grid's width.
+    fn columns(&self) -> (usize, f32) {
+        let width = self.width.max(NARROWEST);
+        let columns = (((width + GAP) / (NARROWEST + GAP)).floor() as usize).max(1);
+        (columns, (width - GAP * (columns - 1) as f32) / columns as f32)
+    }
+
+    /// The rows `range` of the grid. What they show, with a row each side, is what has its
+    /// pictures made: a page of hundreds of designs draws only those in view.
+    fn rows(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let (columns, width) = self.columns();
+        let near = range.start.saturating_sub(1) * columns..(range.end + 1) * columns;
+        let in_view: HashSet<(Kind, i64)> = self.shown().skip(near.start).take(near.len()).map(|made| (made.kind, made.id)).collect();
+        if in_view != self.in_view {
+            self.in_view = in_view;
+            // Asked after this frame: a picture is not made while the grid is laid out.
+            cx.defer_in(window, |library, window, cx| {
+                library.picture(window, cx);
+                library.posters(cx);
+            });
+        }
+        let shown: Vec<usize> = self.shown_at().collect();
+        range.map(|row| {
+            let mut line = div().w_full().h(px(width / PLATE + WORDS + GAP)).flex().gap(px(GAP));
+            for at in shown.iter().skip(row * columns).take(columns) {
+                line = line.child(self.tile(*at, &self.made[*at], width, cx));
+            }
+            line.into_any_element()
+        }).collect()
+    }
+
+    /// Where in `made` each tile shown is.
+    fn shown_at(&self) -> impl Iterator<Item = usize> + '_ {
+        self.made.iter().enumerate().filter(|(_, made)| self.kind.is_none_or(|kind| kind == made.kind) && self.project.is_none_or(|project| made.project == Some(project))).map(|(at, _)| at)
+    }
+}
+
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.stale {
             self.read(window, cx);
         }
-        self.posters(cx);
-        let mut grid = div().w_full().flex().flex_wrap().gap(px(18.));
-        let mut any = false;
-        for (at, made) in self.shown().enumerate() {
-            any = true;
-            grid = grid.child(self.tile(at, made, cx));
-        }
+        let count = self.shown().count();
         // Nothing made is said in the words of what was asked for.
-        let none = (!any && self.read_once && self.error.is_none()).then(|| {
+        let none = (count == 0 && self.read_once && self.error.is_none()).then(|| {
             let what = match self.kind {
                 None => "designs, videos or clips",
                 Some(Kind::Design) => "designs",
@@ -452,14 +518,30 @@ impl Render for Library {
             let place = self.project.and_then(|id| self.projects.iter().find(|project| project.0 == id)).map(|project| format!(" in {}", project.1)).unwrap_or_default();
             div().text_size(px(13.)).text_color(rgb(INK3)).child(SharedString::from(format!("No {what}{place} yet.")))
         });
-        div().id("library").size_full().overflow_y_scrollbar()
-            .child(div().w_full().px(px(36.)).py(px(24.)).flex().flex_col().gap(px(22.))
+        let (columns, _) = self.columns();
+        let this = cx.entity().downgrade();
+        // The grid's width, as laid out: a new one lays the rows out again.
+        let measure = canvas(move |bounds, _, cx| {
+            let width = f32::from(bounds.size.width);
+            this.update(cx, |library, cx| {
+                if (library.width - width).abs() > 0.5 {
+                    library.width = width;
+                    cx.notify();
+                }
+            }).ok();
+        }, |_, _, _, _| {}).absolute().inset_0();
+        let grid = uniform_list("library-rows", count.div_ceil(columns), cx.processor(|library: &mut Library, range: Range<usize>, window, cx| library.rows(range, window, cx)))
+            .track_scroll(&self.scroll).size_full();
+        div().id("library").size_full().flex().flex_col()
+            .child(div().w_full().flex_none().px(px(SIDE)).pt(px(24.)).pb(px(18.)).flex().flex_col().gap(px(12.))
                 .child(div().w_full().flex().items_center()
                     .child(div().flex_1().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child("Library"))
                     .child(self.filters(cx)))
                 .children(self.error.clone().map(|error| div().text_size(px(12.5)).text_color(rgb(HELD)).child(SharedString::from(error))))
-                .children(none)
-                .child(grid))
+                .children(none))
+            .child(div().flex_1().min_h_0().w_full().relative()
+                .child(div().absolute().inset_0().px(px(SIDE)).child(div().size_full().relative().child(measure).child(grid)))
+                .vertical_scrollbar(&self.scroll))
     }
 }
 
