@@ -1129,16 +1129,22 @@ pub(crate) fn wake(engine: &Engine, session_id: Id, text: &str) -> bool {
 /// How long two of Relay's notices that start alike count as one.
 const SAID_ONCE: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// What makes two notices the same one: their first words, without Relay's own prefix. The
-/// mailed and the typed form of a notice differ further in (a turn's number).
+/// What makes two notices the same one: their words, without Relay's own prefix and a turn's
+/// number, which the mailed form of a notice has and the typed one does not. All of them: two
+/// answers to asks whose titles start alike are two notices.
 fn notice_key(text: &str) -> String {
     let text = text.trim_start();
     let text = text.strip_prefix("Relay: ").or_else(|| text.strip_prefix("[Relay] ")).unwrap_or(text);
-    let text = match text.find(" (turn ").and_then(|from| Some((from, from + text[from..].find(')')? + 1))) {
+    let number = |from: usize| {
+        let to = from + text[from..].find(')')? + 1;
+        let inner = &text[from + " (turn ".len()..to - 1];
+        (!inner.is_empty() && inner.bytes().all(|b| b.is_ascii_digit())).then_some((from, to))
+    };
+    let text = match text.find(" (turn ").and_then(number) {
         Some((from, to)) => format!("{}{}", &text[..from], &text[to..]),
         None => text.to_string(),
     };
-    text.chars().flat_map(char::to_lowercase).take(24).collect()
+    text.chars().flat_map(char::to_lowercase).collect()
 }
 
 /// Relay's own words to a chat's agent. Idle, they start a turn. At work, they join the turn
@@ -1741,16 +1747,15 @@ fn signal(pid: u32, force: bool) {
 #[cfg(not(unix))]
 fn signal(_pid: u32, _force: bool) {}
 
-/// Tell an agent to leave, saying `why` in its chat, and make sure it does.
+/// Tell an agent to leave, saying `why` in its chat, and make sure it does: it and what it
+/// started (its MCP servers, a command it left running), which may outlive it, its group whole.
 fn shut(agent: &Arc<Agent>, why: &'static str) {
     lock(&agent.closing).get_or_insert(why);
     signal(agent.pid, false);
     let agent = agent.clone();
     let _ = std::thread::Builder::new().name(format!("chat-{}-close", agent.session_id)).spawn(move || {
         std::thread::sleep(CLOSE_GRACE);
-        if !agent.gone.load(Ordering::SeqCst) {
-            signal(agent.pid, true);
-        }
+        signal(agent.pid, true);
     });
 }
 
@@ -2225,6 +2230,9 @@ mod tests {
             assert_eq!(notice_key(mailed), notice_key(typed), "{mailed}");
         }
         assert_ne!(notice_key("jade-urchin wrote: wire.rs is yours"), notice_key("spry-walrus wrote: wire.rs is yours"));
+        // Two answers whose asks start alike are two answers, and so are two turns granted.
+        assert_ne!(notice_key("[Relay] The person answered \"Should I keep it?\" (ask 4): yes."), notice_key("[Relay] The person answered \"Should I bump it?\" (ask 5): no."));
+        assert_ne!(notice_key("Relay: your turn on the machine has come (turn 3, build). Release it."), notice_key("Relay: your turn on the machine has come (turn 4, render). Release it."));
         assert_eq!(mail_line("system", "Your turn has come."), "Your turn has come.");
         assert_eq!(mail_line("user", "look at 12"), "The person sent you this: look at 12");
     }
