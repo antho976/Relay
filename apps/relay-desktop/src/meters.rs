@@ -55,18 +55,19 @@ pub fn ring(share: f64, size: f32, color: u32) -> impl IntoElement {
             let angle = (turn * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2) as f32;
             point(middle.x + px(radius * angle.cos()), middle.y + px(radius * angle.sin()))
         };
-        let mut arc = |from: f64, to: f64, color: u32| {
+        let mut arc = |from: f64, to: f64, color: gpui::Rgba| {
             let steps = ((to - from) * 64.).ceil().max(2.) as usize;
             let mut path = PathBuilder::stroke(px(2.));
             path.move_to(around(from));
             (1..=steps).for_each(|step| path.line_to(around(from + (to - from) * step as f64 / steps as f64)));
             if let Ok(path) = path.build() {
-                window.paint_path(path, rgb(color));
+                window.paint_path(path, color);
             }
         };
-        arc(0., 1., PRESSABLE);
+        // A track plain enough to see whole, so the ring reads as a share and never as a spinner.
+        arc(0., 1., gpui::Rgba { a: 0.45, ..rgb(INK3) });
         if share > 0. {
-            arc(0., share.max(0.02), color);
+            arc(0., share.max(0.02), rgb(color));
         }
     }).flex_none().size(px(size))
 }
@@ -232,8 +233,10 @@ impl Meters {
         card
     }
 
-    fn toggle(&mut self, card: Card, cx: &mut Context<Self>) {
-        self.open = if self.open == Some(card) { None } else { Some(card) };
+    /// A press on a card's key: `was` is whether that card was open when the press began, since
+    /// the press outside an open card has closed it by the time the key hears it.
+    fn toggle(&mut self, card: Card, was: bool, cx: &mut Context<Self>) {
+        self.open = (!was).then_some(card);
         cx.notify();
     }
 }
@@ -273,13 +276,13 @@ impl Render for Meters {
             .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)))
             .child(crate::icons::icon("activity", 12, INK3))
             .child(div().min_w_0().truncate().child(SharedString::from(said))),
-            open == Some(Card::Holds), cx.listener(|meters, _: &bool, _, cx| meters.toggle(Card::Holds, cx)));
+            open == Some(Card::Holds), cx.listener(|meters, was: &bool, _, cx| meters.toggle(Card::Holds, *was, cx)));
         let usage = drops(div().id("usage").h(px(26.)).px(px(6.)).flex().flex_none().items_center().gap(px(6.)).rounded(px(7.)).cursor_pointer()
             .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).hover(|s| s.bg(rgb(HOVER)))
             .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Plan usage limits").build(window, cx))
             .child(ring(tightest.unwrap_or(0.) / 100., 14., share_color(tightest.unwrap_or(0.) / 100.)))
             .children(tightest.map(|used| SharedString::from(format!("{used:.0}%")))),
-            open == Some(Card::Usage), cx.listener(|meters, _: &bool, _, cx| meters.toggle(Card::Usage, cx)));
+            open == Some(Card::Usage), cx.listener(|meters, was: &bool, _, cx| meters.toggle(Card::Usage, *was, cx)));
         div().relative().w_full().h(px(28.)).px(px(4.)).flex().items_center().gap(px(2.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3))
             .child(holds).child(usage)
             .children(match open {

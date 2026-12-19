@@ -16,7 +16,7 @@ use relay_bus::ops::chat::ChatView;
 use relay_chat::links::Place;
 use relay_chat::wire::Heard;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -124,9 +124,10 @@ fn whole() -> StyleRefinement {
 }
 
 pub struct Shell {
-    /// The last event of each chat the person has seen, by its session's id: a chat whose turn
-    /// ended after that reads "Done" in the side list until it is opened.
-    seen: HashMap<i64, i64>,
+    /// The chats whose turn ended while the person was not looking at them, by their session's
+    /// id: "Done" in the side list until opened. Only a turn seen to end counts, so an `ended` the
+    /// engine adds to every idle chat when it restarts marks none.
+    done: HashSet<i64>,
     /// What Relay holds and what the plan has left, under the side list.
     meters: Option<Entity<crate::meters::Meters>>,
     /// The title bar and the side list, each drawn by itself.
@@ -239,8 +240,8 @@ impl Shell {
             if let Some(meters) = &shell.meters {
                 meters.update(cx, |meters, cx| meters.front(front, cx));
             }
-            if front {
-                shell.saw();
+            if front && shell.saw() {
+                cx.notify();
             }
         }),
         // Notes in a window of its own: a chat it hands a note to opens here.
@@ -297,7 +298,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            seen: HashMap::new(), meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            done: HashSet::new(), meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -426,7 +427,9 @@ impl Shell {
                         if let Some(meters) = &self.meters && self.chats.iter().any(|chat| chat.session_id == view.session_id && chat.state != view.state) {
                             meters.update(cx, |meters, cx| meters.changed(cx));
                         }
-                        self.seen.entry(view.session_id).or_insert(0);
+                        if self.chats.iter().any(|chat| chat.session_id == view.session_id && chat.state == "working") && view.state != "working" {
+                            self.done.insert(view.session_id);
+                        }
                         match self.chats.iter_mut().find(|chat| chat.session_id == view.session_id) {
                             Some(chat) => *chat = view,
                             None => self.chats.push(view),
@@ -622,10 +625,6 @@ impl Shell {
                     // An open Notes window lists the projects as they are now.
                     crate::notes::Own::projects(shell.projects.iter().map(|project| (project.id, project.name.clone(), project.path.clone())).collect(), cx);
                     shell.chats = chats["chats"].as_array().into_iter().flatten().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
-                    // What was there when the window first read the list counts as seen.
-                    for chat in &shell.chats {
-                        shell.seen.entry(chat.session_id).or_insert(chat.last_seq);
-                    }
                     // A chat that is gone is not a page any more, here or in where Back leads.
                     let gone = |page: &Page, chats: &[ChatView]| matches!(page, Page::Chat(session) if !chats.iter().any(|chat| &chat.session == session));
                     if gone(&shell.page, &shell.chats) {
@@ -676,14 +675,17 @@ impl Shell {
         self.show(Page::Chat(opened.session.clone()), window, cx);
     }
 
-    /// The page changed: its chat is opened, or the new chat's field takes the keys.
-    /// The chat in view, in a window in front, is seen as far as it goes.
-    fn saw(&mut self) {
-        if let Page::Chat(session) = &self.page && self.tell.is_front() && let Some(chat) = self.chats.iter().find(|chat| &chat.session == session) {
-            self.seen.insert(chat.session_id, chat.last_seq);
+    /// The chat in view, in a window in front, is seen: its "done" mark goes. True when there was
+    /// one, which the side list then draws again.
+    fn saw(&mut self) -> bool {
+        let Page::Chat(session) = &self.page else { return false };
+        match self.chats.iter().find(|chat| &chat.session == session).filter(|_| self.tell.is_front()) {
+            Some(chat) => self.done.remove(&chat.session_id),
+            None => false,
         }
     }
 
+    /// The page changed: its chat is opened, or the new chat's field takes the keys.
     fn shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.saw();
         // An Enter on the new chat's field that waited for a picture to be read starts nothing
@@ -1208,8 +1210,7 @@ impl Shell {
         let on = self.page == Page::Chat(chat.session.clone());
         let (id, session) = (chat.session_id, chat.session.clone());
         let open = self.menu == Some(Menu::Chat(id));
-        let unseen = self.seen.get(&chat.session_id).is_some_and(|seen| chat.last_seq > *seen);
-        let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, unseen), id);
+        let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, self.done.contains(&id)), id);
         // As the list stood when the row was drawn: a press closes an open one first.
         let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
             (shell.menu, shell.closing) = ((!open).then_some(Menu::Chat(id)), false);

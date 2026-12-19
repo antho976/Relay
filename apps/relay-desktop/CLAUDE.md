@@ -35,13 +35,13 @@ is taken away (step 9 of the plan), `apps/relay-native` is the window the owner 
 
 What a chat is doing shows in two places. The side list marks each chat by its phase
 (`relay_chat::Phase`): what needs the person in the accent, a turn running in green, a turn ended
-since the person last looked (`Shell::seen`) in white, an agent waiting as a ring, a chat asleep
-with none, each named under the pointer. Above the field, a turn's line while it runs, and once it ended
-the chat's rest (`relay_chat::rest`): idle or asleep, how and when it ended, what it took. A chat
-no agent runs for (`asleep`, `terminal`, `new`) has no turn under way whatever its events say
-(`Screen::agent_gone`): one that ended on what was said, with no end recorded, counted its clock
-for days. Beside the model's key, a ring of the context as the last turn left it
-(`relay_chat::context`), which opens what it comes to.
+while the person was not looking at it (`Shell::done`, a turn seen to end) in white, an agent
+waiting as a ring, a chat asleep with none, each named under the pointer. Above the field, a turn's
+line while it runs, and once it ended the chat's rest (`relay_chat::rest`): idle or asleep, how and
+when it ended, what it took. A chat no agent runs for (`asleep`, `terminal`, `new`) has no turn
+under way whatever its events say (`Screen::agent_gone`): one that ended on what was said, with no
+end recorded, counted its clock for days. Beside the model's key, a ring of the context as the last
+turn left it (`relay_chat::context`), which opens what it comes to.
 
 What a chat shows is not decided here. `relay_chat::rows` turns a chat's events into rows
 (stretches of work, what was said, asks, notices) and `relay_chat::status` into the line above the

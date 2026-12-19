@@ -1056,8 +1056,13 @@ impl Pane {
     /// (asleep), how its last turn ended and when, what it took. It names a time of day, not a
     /// time since, so nothing ticks to keep it true.
     fn rested(&self) -> Option<Div> {
-        let rest = relay_chat::rest(&self.screen)?;
         let phase = relay_chat::Phase::of(&self.view.state, self.view.asks, false);
+        // The engine says a turn runs that the events do not show yet (a model or a checkout
+        // being made ready): no line says the last one is where it stands.
+        if matches!(phase, relay_chat::Phase::Working | relay_chat::Phase::Waiting) {
+            return None;
+        }
+        let rest = relay_chat::rest(&self.screen)?;
         let word = match rest.word {
             "Done" => "finished",
             "Stopped" => "stopped",
@@ -1114,7 +1119,10 @@ impl Pane {
                 .child(line("Free", relay_chat::tokens(context.window.saturating_sub(context.used))))
                 .child(div().text_size(px(12.)).text_color(rgb(INK3)).child("As the last turn ended. Claude compacts older messages into a summary as it nears full."))
                 .children(context.compacted.as_deref().and_then(relay_chat::millis).map(|ms| div().text_size(px(12.)).text_color(rgb(INK3))
-                    .child(SharedString::from(format!("Compacted {}", crate::meters::clock(ms / 1000))))));
+                    .child(SharedString::from(match context.since {
+                        true => format!("Compacted {} since then: it holds less now.", crate::meters::clock(ms / 1000)),
+                        false => format!("Compacted {}.", crate::meters::clock(ms / 1000)),
+                    }))));
             div().absolute().top(px(-6.)).right_0().child(crate::theme::rises("context-card", card))
         });
         Some(div().relative().flex_none().child(key).children(card).into_any_element())
