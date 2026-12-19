@@ -40,7 +40,7 @@ pub struct Refused {
 }
 
 impl Refused {
-    fn local(message: &str) -> Self {
+    pub fn local(message: &str) -> Self {
         Refused { code: String::new(), message: message.into(), hint: None }
     }
 

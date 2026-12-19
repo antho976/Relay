@@ -761,7 +761,7 @@ impl Pane {
                         match got {
                             Ok((Some(file), ..)) => crate::cards::open(file, cx),
                             Ok(_) => pane.error = Some("That video has not been rendered yet.".into()),
-                            Err(why) => pane.error = Some(why),
+                            Err(refused) => pane.error = Some(refused.words()),
                         }
                         cx.notify();
                     }).ok();

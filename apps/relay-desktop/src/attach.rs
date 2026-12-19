@@ -43,10 +43,16 @@ pub fn read(path: &Path) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= MOST_READ).then_some(bytes)
 }
 
+/// A picture's bytes decoded; `None` for one the decoder refuses or panics on. A panic on the
+/// executor's thread would end the task the window waits on, and the window with it.
+pub fn decoded(bytes: &[u8]) -> Option<image::DynamicImage> {
+    std::panic::catch_unwind(|| image::load_from_memory(bytes).ok()).ok().flatten()
+}
+
 /// A picture's file made small enough to draw among words: at most `side` pixels either way.
 /// It reads and decodes: off the window's thread.
 pub fn small(path: &Path, side: u32) -> Option<Arc<RenderImage>> {
-    let mut pixels = image::load_from_memory(&read(path)?).ok()?.thumbnail(side, side).into_rgba8();
+    let mut pixels = decoded(&read(path)?)?.thumbnail(side, side).into_rgba8();
     // The painter takes blue first.
     pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))

@@ -8,14 +8,15 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::time::Duration;
 
-use gpui::{Context, Div, Entity, EventEmitter, FontWeight, MouseButton, ObjectFit, RenderImage, SharedString, Stateful, Window, div, img, prelude::*, px, rgb};
+use gpui::{BackgroundExecutor, Context, Div, Entity, EventEmitter, FontWeight, MouseButton, ObjectFit, RenderImage, SharedString, Stateful, Window, div, img, prelude::*, px, rgb};
 use relay_chat::links::Place;
 use serde_json::json;
 
 use crate::icons::icon;
-use crate::link::Link;
+use crate::link::{Link, Refused};
 use crate::player::{Played, Player, Postered};
 use crate::theme::*;
 
@@ -91,7 +92,7 @@ pub fn drawn() -> u64 {
 /// top when `cut` and it is taller than the box `fit` (pixels across, down) lets it be read, then
 /// made small enough to fit that box, never larger.
 pub fn painted(path: &Path, cut: bool, fit: (u32, u32)) -> Option<Arc<RenderImage>> {
-    let mut pixels = image::load_from_memory(&crate::attach::read(path)?).ok()?;
+    let mut pixels = crate::attach::decoded(&crate::attach::read(path)?)?;
     let (w, h) = (pixels.width(), pixels.height());
     if cut && w < h {
         let tall = ((w as f32 * fit.1 as f32 / fit.0.max(1) as f32) as u32).clamp(1, h);
@@ -112,16 +113,16 @@ pub fn painted(path: &Path, cut: bool, fit: (u32, u32)) -> Option<Arc<RenderImag
 /// than it is wide (a phone's) is cut to its top at the box's shape, where it can be read; a wider
 /// one is whole, and so is a 3D model, which half shown is no picture of it. `Err` says why there
 /// is none.
-pub fn still(link: &Link, design: i64, layer: Option<&str>, fit: (u32, u32)) -> Result<Arc<RenderImage>, String> {
+pub fn still(link: &Link, design: i64, layer: Option<&str>, fit: (u32, u32)) -> Result<Arc<RenderImage>, Refused> {
     let first = match layer {
         Some(layer) => Some(layer.to_string()),
-        None => link.call("design.find", json!({"design_id": design, "kind": ["frame"]})).map_err(|refused| refused.words())?["ids"][0].as_str().map(str::to_string),
+        None => link.call("design.find", json!({"design_id": design, "kind": ["frame"]}))?["ids"][0].as_str().map(str::to_string),
     };
     let mut ask = json!({"design_id": design, "png": false, "boxes_limit": 0});
     if let Some(first) = &first {
         ask["nodes"] = json!([first]);
     }
-    let measured = link.call("design.render", ask.clone()).map_err(|refused| refused.words())?;
+    let measured = link.call("design.render", ask.clone())?;
     let (w, h) = (measured["area"]["w"].as_f64().unwrap_or(0.).max(1.), measured["area"]["h"].as_f64().unwrap_or(0.).max(1.));
     // Asked of the few that would be cut: a frame's answer holds all that is in it.
     let whole = h <= w || first.as_ref().and_then(|first| link.call("design.get", json!({"design_id": design, "nodes": [first]})).ok())
@@ -131,15 +132,51 @@ pub fn still(link: &Link, design: i64, layer: Option<&str>, fit: (u32, u32)) -> 
     ask["png"] = json!(true);
     ask["scale"] = json!(scale);
     ask["max_side"] = json!(((w.max(h) * scale).ceil() as u32).clamp(64, 2560));
-    let drawn = link.call("design.render", ask).map_err(|refused| refused.words())?;
-    drawn["png"]["path"].as_str().and_then(|path| painted(Path::new(path), !whole, fit)).ok_or_else(|| "Nothing is drawn in it yet.".to_string())
+    let drawn = link.call("design.render", ask)?;
+    drawn["png"]["path"].as_str().and_then(|path| painted(Path::new(path), !whole, fit)).ok_or_else(|| Refused::local("Nothing is drawn in it yet."))
+}
+
+/// Cards' pictures being drawn, of every chat. The engine keeps four renders waiting at most, for
+/// the window and every agent together (`design.render.busy`): a reply of many designs has them
+/// drawn in turn, two at a time.
+static DRAWING: AtomicUsize = AtomicUsize::new(0);
+const DRAWN_AT_ONCE: usize = 2;
+
+/// [`still`] for a card: in its turn among the others, and again a while later while the engine
+/// has too many waiting (others than cards draw too).
+async fn still_in_turn(link: &Link, executor: &BackgroundExecutor, design: i64, layer: Option<&str>, fit: (u32, u32)) -> Result<Arc<RenderImage>, String> {
+    let mut tried = 0;
+    loop {
+        while DRAWING.fetch_add(1, Relaxed) >= DRAWN_AT_ONCE {
+            DRAWING.fetch_sub(1, Relaxed);
+            executor.timer(Duration::from_millis(100)).await;
+        }
+        let got = still(link, design, layer, fit);
+        DRAWING.fetch_sub(1, Relaxed);
+        match got {
+            Err(refused) if refused.code == "design.render.busy" && tried < 8 => {
+                tried += 1;
+                executor.timer(Duration::from_millis(250 << tried.min(4))).await;
+            }
+            got => return got.map_err(|refused| refused.words()),
+        }
+    }
+}
+
+/// Whether a refusal says the thing asked for is not there: anything else (the engine away, a
+/// request that waited too long) passes, and the card is not taken for gone.
+fn missing(refused: &Refused) -> bool {
+    refused.code.ends_with("not_found")
 }
 
 /// What a design is called, read before it is drawn: the engine draws a deleted one too, until it
-/// is emptied. `None` when it is gone.
-fn called(link: &Link, design: i64) -> Option<String> {
-    let got = link.call("design.get", json!({"design_id": design, "pages_only": true})).ok()?;
-    got["design"]["deleted_at"].is_null().then(|| got["design"]["title"].as_str().unwrap_or("Design").to_string())
+/// is emptied. `Ok(None)` when it is gone.
+fn called(link: &Link, design: i64) -> Result<Option<String>, Refused> {
+    let got = match link.call("design.get", json!({"design_id": design, "pages_only": true})) {
+        Err(refused) if missing(&refused) => return Ok(None),
+        got => got?,
+    };
+    Ok(got["design"]["deleted_at"].is_null().then(|| got["design"]["title"].as_str().unwrap_or("Design").to_string()))
 }
 
 /// Opens a file in the machine's own player or viewer, off the window's thread. `xdg-open` can
@@ -153,8 +190,8 @@ pub fn open(file: PathBuf, _: &gpui::App) {
 }
 
 /// A video's rendered file and its frame, title and length.
-pub fn video(link: &Link, id: i64) -> Result<(Option<PathBuf>, Option<PathBuf>, String, String), String> {
-    let got = link.call("video.get", json!({"id": id})).map_err(|refused| refused.words())?;
+pub fn video(link: &Link, id: i64) -> Result<(Option<PathBuf>, Option<PathBuf>, String, String), Refused> {
+    let got = link.call("video.get", json!({"video_id": id}))?;
     let (video, render) = (&got["video"], &got["video"]["last_render"]);
     let file = render["path"].as_str().filter(|_| render["state"] == "done").map(PathBuf::from).filter(|path| path.exists());
     let seconds = (video["duration_frames"].as_f64().unwrap_or_default() / video["fps"].as_f64().filter(|fps| *fps > 0.).unwrap_or(30.)).round() as u64;
@@ -237,14 +274,15 @@ impl Card {
         let forgot = self.forgot;
         cx.spawn_in(window, async move |this, cx| {
             let began = std::time::Instant::now();
+            let executor = cx.background_executor().clone();
             let got = cx.background_executor().spawn(async move {
                 match to {
                     Place::Design { id, layer } => {
-                        let title = called(&link, id).ok_or((true, "This design was deleted.".to_string()))?;
-                        let still = still(&link, id, layer.as_deref(), fit).map_err(|why| (false, why))?;
+                        let title = called(&link, id).map_err(|refused| (false, refused.words()))?.ok_or((true, "This design was deleted.".to_string()))?;
+                        let still = still_in_turn(&link, &executor, id, layer.as_deref(), fit).await.map_err(|why| (false, why))?;
                         Ok((Some(still), None, Some((title, String::new()))))
                     }
-                    Place::Video(id) => video(&link, id).map_err(|why| (true, why)).map(|(file, poster, title, about)| (poster.and_then(|path| painted(&path, true, fit)), file, Some((title, about)))),
+                    Place::Video(id) => video(&link, id).map_err(|refused| (missing(&refused), refused.words())).map(|(file, poster, title, about)| (poster.and_then(|path| painted(&path, true, fit)), file, Some((title, about)))),
                     // A path the folder does not hold is read from where it says.
                     Place::Picture(path) => {
                         let file = root.join(path);
