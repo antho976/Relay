@@ -43,13 +43,14 @@ pub fn register(e: &mut Engine) {
         crate::watch::ensure_after_commit(ctx, root.clone(), project.id);
         let rel = rel(&p.path, false)?;
         let limit = p.max_bytes.unwrap_or(4 * 1024 * 1024).min(32 * 1024 * 1024);
+        let (mime, wanted) = (mime(&rel), p.content.unwrap_or(false));
         // As it was at a revision: the blob git keeps, read with gix, never the file on disk.
         if let Some(rev) = &p.rev {
             let (bytes, size) = read_at(&root, rev, &rel, limit)?;
             let truncated = size > limit;
-            let mime = mime(&rel);
             let (text, bytes_b64) = decode(bytes, truncated);
-            return Ok(ReadOut { text, bytes_b64, mime, size, truncated });
+            let (text, bytes_b64) = if !wanted && unshown(&mime, size, || text.is_some()) { (None, None) } else { (text, bytes_b64) };
+            return Ok(ReadOut { text, bytes_b64, mime, size, truncated, path: None });
         }
         let path = safe_join(&root, &rel, false)?;
         let md = fs::metadata(&path).map_err(|e| io_err("file.read_failed", &rel, e))?;
@@ -57,20 +58,27 @@ pub fn register(e: &mut Engine) {
             return Err(BusError::invalid("file.type", "path is not a file"));
         }
         use std::io::Read;
+        let size = md.len();
+        // A video, or a large file whose start is not text, is not read at all: a 24 MB clip
+        // was 32 MB of base64 over the socket for a window that cannot show it.
+        if !wanted && unshown(&mime, size, || starts_as_text(&path)) {
+            let path = Some(path.to_string_lossy().into_owned());
+            return Ok(ReadOut { text: None, bytes_b64: None, mime, size, truncated: size > limit, path });
+        }
         let mut bytes = Vec::new();
         fs::File::open(&path)
             .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
             .map_err(|e| io_err("file.read_failed", &rel, e))?;
         let truncated = bytes.len() as u64 > limit;
         bytes.truncate(limit as usize);
-        let mime = mime(&rel);
         let (text, bytes_b64) = decode(bytes, truncated);
         Ok(ReadOut {
             text,
             bytes_b64,
             mime,
-            size: md.len(),
+            size,
             truncated,
+            path: None,
         })
     });
     // Staged (D149): the file being replaced is read, hashed and diffed, and the guardrail's
@@ -1479,6 +1487,24 @@ fn decode(bytes: Vec<u8>, truncated: bool) -> (Option<String>, Option<String>) {
     }
 }
 
+/// Whether `file.read` leaves a file's bytes out unless asked for them: a video, which no reader
+/// shows from its bytes, or a file past [`SHOWN_BYTES`] that is not text.
+fn unshown(mime: &str, size: u64, text: impl FnOnce() -> bool) -> bool {
+    mime.starts_with("video/") || (size > SHOWN_BYTES && !text())
+}
+
+/// Whether a file's first 8 KiB read as text (UTF-8 with no NUL; a character cut at the end is
+/// still text), the way [`decode`] would take the whole of it.
+fn starts_as_text(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(8192);
+    if fs::File::open(path).and_then(|file| file.take(8192).read_to_end(&mut head)).is_err() {
+        return false;
+    }
+    let cut = head.len() == 8192;
+    decode(head, cut).0.is_some()
+}
+
 fn mime(path: &Path) -> String {
     match path
         .extension()
@@ -1493,7 +1519,14 @@ fn mime(path: &Path) -> String {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "svg" => "image/svg+xml",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
         "pdf" => "application/pdf",
+        "mp4" => "video/mp4",
+        "m4v" => "video/x-m4v",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
         _ => "application/octet-stream",
     }
     .to_string()

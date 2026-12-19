@@ -3419,7 +3419,7 @@
       }
     },
     "file.read": {
-      "summary": "Read a file (text or base64)",
+      "summary": "Read a file (text or base64; a video or a large binary only its mime, size and path)",
       "kind": "query",
       "audit": "never",
       "undo": "none",
@@ -19271,6 +19271,13 @@
             "null"
           ],
           "description": "The file as it was at this revision (a commit, a branch, `HEAD`), from git, in place of\nthe one on disk: what a change's \"before\" side shows."
+        },
+        "content": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Send the bytes of a file that is not shown from a read: a video (`video/*`), or a file\nlarger than [`SHOWN_BYTES`] that is not text. Without it such a file comes back with\nneither `text` nor `bytes_b64`, and with `path` to read or play it from instead."
         }
       },
       "required": [
@@ -19303,6 +19310,13 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the file is on the engine's machine, absolute, when its bytes were left out (a\nvideo, or a large file that is not text): a player opens it from here."
         }
       },
       "required": [
