@@ -321,8 +321,10 @@ fn typed(record: &Value, content: &Value) -> Option<Event> {
     if text.starts_with("<task-notification>") {
         return Some(note("task", between(text, "<summary>", "</summary>").unwrap_or("A background task finished").trim()));
     }
-    // `<local-command-stdout>`, `<system-reminder>` and the like: context, not words.
-    if text.starts_with('<') && text.split_once('>').is_some_and(|(tag, _)| tag.len() > 1 && tag[1..].chars().all(|c| c.is_ascii_lowercase() || c == '-')) {
+    // `<local-command-stdout>…</local-command-stdout>`, `<system-reminder>…` and the like:
+    // context, not words. Claude Code closes what it opens; a person's "<div> renders twice"
+    // opens a tag and closes none, and is the person's words.
+    if text.starts_with('<') && text.split_once('>').is_some_and(|(tag, _)| tag.len() > 1 && tag[1..].chars().all(|c| c.is_ascii_lowercase() || c == '-') && text.contains(&format!("</{}>", &tag[1..]))) {
         return None;
     }
     (!text.is_empty()).then(|| Event::User { text: text.to_string(), from: Who::Person, about: None, pictures: Vec::new() })

@@ -303,7 +303,14 @@ impl Screen {
     /// now, and a call of it still under way when a turn ended on this page is cut.
     pub fn precede(&mut self, older: Screen) {
         let before = older.items.len();
-        self.track.settled += before;
+        // A turn ended on this page: nothing of the older one is under way. Else what was under
+        // way there still is, and a turn's end to come cuts it.
+        self.track.settled = if self.track.ended { self.track.settled + before } else { older.track.settled };
+        // A turn under way on the older page still is when this one has not ended it: a first page
+        // of a helper's lines alone holds nothing of the agent's own that says so.
+        if !self.track.ended {
+            self.working |= older.working;
+        }
         self.items.splice(0..0, older.items);
         self.touch(0);
         if self.agent.is_none() {
@@ -401,11 +408,17 @@ impl Screen {
         self.track.ended = true;
         self.open.clear();
         for at in self.track.settled..self.items.len() {
-            if let ItemKind::Call { state, .. } = &mut self.items[at].kind {
-                if matches!(state, CallState::Writing | CallState::Asking | CallState::Running) {
+            match &mut self.items[at].kind {
+                ItemKind::Call { state, .. } if matches!(state, CallState::Writing | CallState::Asking | CallState::Running) => {
                     *state = CallState::Cut;
                     self.touch(at);
                 }
+                // A thought cut off is no longer being thought.
+                ItemKind::Thought { partial, .. } if *partial => {
+                    *partial = false;
+                    self.touch(at);
+                }
+                _ => {}
             }
         }
         self.track.settled = self.items.len();
@@ -442,7 +455,10 @@ impl Screen {
                 Some(helper) if summary.is_empty() => helper.description.clone(),
                 _ => summary.clone(),
             };
-            return Some(Doing { what: name.clone(), on, since: at.clone(), asking: *state == CallState::Asking });
+            // Waiting for the person whichever call asks: another of the agent's own may run
+            // beside it, and a helper's ask leaves the agent's own call running.
+            let asking = turn.iter().any(|i| matches!(i.kind, ItemKind::Call { state: CallState::Asking, .. }));
+            return Some(Doing { what: name.clone(), on, since: at.clone(), asking: asking || *state == CallState::Asking });
         }
         let last = self.items.last()?;
         let what = match last.kind {
