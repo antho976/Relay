@@ -718,6 +718,21 @@ fn mail_for_a_chat_is_handed_to_its_agent() {
     f.wait_state("idle");
 }
 
+/// A message a session sends itself reaches nobody, so it is refused rather than kept and handed
+/// back later as news that came while it was away.
+#[test]
+fn a_message_to_oneself_is_refused() {
+    let f = fixture();
+    let me = Actor::agent(&f.name);
+    let refused = common::refused(common::call_as(&f.engine, me.clone(), "mailbox.send", json!({"project_id": 1, "to": f.name, "text": "note to self"})));
+    assert_eq!(refused.code, "mailbox.self", "{refused:?}");
+    let unread = ok(&f.engine, "mailbox.list", json!({"project_id": 1, "session": f.name, "unread_only": true}));
+    assert_eq!(unread["messages"], json!([]), "nothing was kept for it");
+    // To another, it still goes.
+    let peer = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude"}))["name"].as_str().unwrap().to_string();
+    common::ok_as(&f.engine, me, "mailbox.send", json!({"project_id": 1, "to": peer, "text": "the map is mine"}));
+}
+
 /// What waited for a chat is handed once, and only what is news to it. A session's news (it
 /// finished, it is blocked) goes to the peers at work, not to itself nor to one asleep; mail
 /// from days ago, or more than twenty messages, is counted rather than handed; and none of it

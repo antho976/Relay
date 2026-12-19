@@ -1218,15 +1218,15 @@ const WAITING_MAIL_DAYS: f64 = 3.0;
 /// The mail that waited for this chat's agent: what to hand it with the person's words, and
 /// the ids of every message it waited on, all marked read now, so that nothing comes twice.
 /// Handed, oldest first: the newest [`WAITING_MAIL`] of the messages of the last
-/// [`WAITING_MAIL_DAYS`] days. Not handed: news about the session itself ("calm-otter
-/// finished: …" is what it said), and news of other sessions from before it last wrote, which
+/// [`WAITING_MAIL_DAYS`] days. Not handed: what the session sent itself, news about the session
+/// itself ("calm-otter finished: …" is what it said), and news of other sessions from before it last wrote, which
 /// it was told while it ran. Older mail is counted, with the op that lists it.
 pub(crate) fn waiting_mail(tx: &rusqlite::Transaction, session_id: Id, now: &str) -> Result<(Option<String>, Vec<Id>), BusError> {
     struct Waiting { id: Id, from: String, text: String, old_news: bool, stale: bool }
     let waiting: Vec<Waiting> = {
         let mut read = tx.prepare_cached(
             "SELECT m.id, m.from_session, m.text,
-                    m.from_session = 'system' AND m.to_spec = '*' AND (substr(m.text, 1, length(s.name) + 1) = s.name || ' '
+                    m.from_session = s.name OR m.from_session = 'system' AND m.to_spec = '*' AND (substr(m.text, 1, length(s.name) + 1) = s.name || ' '
                       OR julianday(m.sent_at) < julianday(COALESCE(s.last_output_at, s.created_at))),
                     julianday(?2) - julianday(m.sent_at) > ?3
              FROM message_recipients r JOIN messages m ON m.id = r.message_id JOIN sessions s ON s.id = r.session_id

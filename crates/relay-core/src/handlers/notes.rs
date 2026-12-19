@@ -329,6 +329,12 @@ fn send(
         }
     }
 
+    // A message to its own sender reaches nobody: the session wrote it, and its chat would hand it
+    // back later as news that came while it was away.
+    if to.trim() == from {
+        return Err(BusError::invalid("mailbox.self", format!("{from:?} is your own session: a message to yourself reaches nobody"))
+            .with_hint("keep it in your plan or a note; a message is for another session (`who` names them)"));
+    }
     let mut recipients = Vec::<(Id, String)>::new();
     if to == "*" {
         let mut stmt = tx
