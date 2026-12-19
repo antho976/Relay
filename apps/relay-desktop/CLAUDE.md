@@ -187,8 +187,13 @@ which is the one place its arrival (120 ms, then still) is set; its key goes thr
 which acts on the press, so a second press of the key closes the list the press outside would
 otherwise close and the click reopen. What takes another's place (a panel tab, Changes and History, a file or diff picked) goes
 through `theme::shows`, keyed by what is shown (`theme::named` for a path), so the same thing read again
-does not play it again: 100 ms, a fade from 35 %, no movement. Where the window moves and why not
-elsewhere is `docs/v5-animations.md`; nothing there may make the person wait. Words a person may want to copy are `SelectableText` or a
+does not play it again: 100 ms, a fade from 35 %, no movement; `turns` is the same for one element whose
+meaning changed in place (the line over the field). What arrives by itself (a picture made, a chat's
+mark, a row another made) `appears` (120 ms from nothing), and in a list that forgets what scrolls out
+it does so only while `theme::fresh`, so scrolling back replays nothing. Fades are never nested.
+Where the window moves and why not elsewhere is `docs/v5-animations.md`; nothing there may make the
+person wait. `V5_SLOW=15` in the window's environment (`V5_SLOW=15 stage.py up …`) makes every one
+fifteen times longer, so a picture on the stage catches it part way. Words a person may want to copy are `SelectableText` or a
 selectable `TextView`: the window-wide selection is a layer inside the frame (`shell.rs`), as the
 frame's border takes the pointer's moves before the kit's Root sees them. A right press on selected text
 offers Copy (`Shell::offer_copy`, the text taken when it opens), and the terminal's offers Copy and Paste

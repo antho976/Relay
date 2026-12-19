@@ -43,71 +43,90 @@ it gets, and why; then what GPUI and the kit offer to build it with.
 
 The window's helpers, in `theme.rs`, are the one place each length is set:
 
-- `dropped` / `rises` (existed): a list from a key, 120 ms, fade and a 4 px settle.
-- `shows(id, el)` (new): what takes another's place, 100 ms, fade from 35 %, no movement.
-- `named(kind, text)` (new): an id for `shows` from a path or name.
+| Helper | For | Motion |
+|---|---|---|
+| `dropped` / `rises` | a list from a key | 120 ms, fade and a 4 px settle toward the key |
+| `shows(id, el)` | what takes another's place: a page, a panel tab, a file | 100 ms, fade from 35 %, no movement, in a box of its own |
+| `turns(id, el)` | one element whose meaning changed in place | as `shows`, with no box |
+| `appears(id, el)` | what arrives by itself: a picture made, a mark that changed, a row another made | 120 ms, fade from nothing, its place held from the first frame |
+| `rises_in(id, el)` | a key that comes when it is useful | 120 ms, fade and a 4 px rise |
+| `named(kind, text)` | an id from a path or a name | |
+| `fresh(at)` | whether an arrival at `at` is still to be shown arriving (300 ms) | |
+
+Three things about GPUI decide how these are used:
+
+- **An animation plays once per element state, under its id.** Keyed by what is shown (the page,
+  the file's path), a redraw of the same thing never replays it, and another thing always does.
+- **A list that drops rows out of view forgets.** `uniform_list` (the Library's grid, the Files
+  tree) and a side list folder opened again lose a row's state, so a fade keyed only by the row
+  would replay on every scroll back. What arrives there is asked with `fresh`: the time it came
+  is kept by the view, and past 300 ms it is drawn plain.
+- **A cached view under a fade is not stuck faint.** GPUI's cache key holds the opacity a view
+  was painted at (`view.rs`, `ViewElementCacheKey`), so a cached view inside a fade is drawn
+  again each frame of it, then reused again. Fades are never nested: a fade inside a fade starts
+  at a third of a third, near a blank flash, so the panel has none of its own (its tab's body
+  has), and the line over the field does not turn on a chat's first drawing (the page fades).
 
 ## The spots
-
-"Built" means in this change. "Owner" means another session is rewriting that code now (Notes,
-chat status, sidebar, pages); its entry is the spec they or a follow-up build against, using
-`shows`/`dropped`, after their work is on `dev`.
 
 ### Panels, pages and switching
 
 | Spot | File | Kind | ms | Easing | Why | State |
 |---|---|---|---|---|---|---|
-| Panel tab switched (Design, Changes, Agents, Monitor, Files, Terminal) | `panel.rs` | fade from 35 %, keyed by tab | 100 | ease-out quint | Tells the eye the body changed while the strip stays put; same tab redrawn does not replay. | **built** |
-| Changes ⇄ History | `changes.rs` | fade, keyed by page | 100 | ease-out quint | Same as a tab. | **built** |
-| A file picked in Changes (its diff) | `changes.rs` | fade, keyed by path | 100 | ease-out quint | Picking down a list of similar diffs is easy to lose; a re-read of the same file (it changed on disk) must not blink, and does not. | **built** |
-| A file opened in Files | `files.rs` | fade, keyed by path, played when its text arrives | 100 | ease-out quint | Text arrives after the read; fading it in at that moment covers the pop, and adds no wait. | **built** |
-| Panel opened beside a chat | `shell.rs` | fade of the panel only | 100 | ease-out quint | **No slide or width change**: that relays out the whole chat every frame. | owner: sidebar |
-| Switching chats | `shell.rs` | `shows` keyed by session | 100 | ease-out quint | Same chat redrawn, or a row arriving, must not replay; keying by session does that. | owner: sidebar |
-| Pages taking the chat's place (Library, History, Settings, Rules, Notes, project settings, new chat) | `shell.rs` + pages | `shows` keyed by page | 100 | ease-out quint | | owner: pages |
-| Design or terminal into its own window and back | `design.rs`, `terminal.rs` | none | — | — | A new OS window; the compositor animates it. | no |
+| Switching chats | `shell.rs` | `shows`, keyed by the chat's session | 100 | ease-out quint | Says the page changed though it looks the same; a chat drawn again, or a row arriving, does not replay it. | **built** |
+| Pages taking the chat's place (new chat, Library, Settings, a project's settings) | `shell.rs` | `shows`, keyed by page | 100 | ease-out quint | As a chat. | **built** |
+| Panel opened beside a chat | `panel.rs` | its tab's body, `shows` | 100 | ease-out quint | The panel is made for each chat, so its body fades on open and on a switch. **No slide or width change**: that would lay the chat out again every frame. No fade around the panel too (fades are not nested). | **built** |
+| Panel tab switched (Design, Changes, Agents, Monitor, Files, Terminal) | `panel.rs` | `shows`, keyed by tab | 100 | ease-out quint | The body changed while the strip stays put. | **built** |
+| Changes ⇄ History | `changes.rs` | `shows`, keyed by page | 100 | ease-out quint | As a tab. | **built** |
+| A file picked in Changes (its diff) | `changes.rs` | `shows`, keyed by path | 100 | ease-out quint | Picking down a list of similar diffs is easy to lose; a re-read of the same file must not blink, and does not. | **built** |
+| A file opened in Files | `files.rs` | `shows`, keyed by path, when its text arrives | 100 | ease-out quint | Text arrives after the read; fading it in then covers the pop, and adds no wait. | **built** |
+| Notes, design and terminal in a window of their own | `notes.rs`, `design.rs`, `terminal.rs` | none | — | — | A new window; the compositor animates it. | no |
 
 ### Lists, menus and overlays
 
 | Spot | File | Kind | ms | Easing | Why | State |
 |---|---|---|---|---|---|---|
-| Lists from keys: model, project, chat menu, note menus, rule menu, choices, library filter | `theme::dropped` / `rises` | fade + 4 px settle toward the key | 120 | ease-out quint | Says where the list came from. | built before |
+| Lists from keys: model, project, chat menu, note menus, choices, Library filter, context card | `theme::dropped` / `rises` | fade + 4 px settle toward the key | 120 | ease-out quint | Says where the list came from. | built before |
 | Context menus (fields, Copy, terminal) | kit `PopupMenu` | kit's enter | 150 | ease-out cubic | | kit |
-| Tooltips | kit `Tooltip` | none (kit shows after its delay) | — | — | The delay is the kit's; an extra fade would only lengthen it. | no |
-| "Close this chat?" asked twice | `shell.rs` | the key's words change in place, instant | — | — | It is a second press on the same spot; motion would move the target. | no |
-| Pictures held over the field (pasted or dropped) | `chat.rs` `Pane`, `shell.rs` | fade in, keyed by file | 100 | ease-out quint | Confirms the paste landed. Lives in `Pane`, not `Said`. | owner: chat status |
+| Tooltips | kit `Tooltip` | none (kit shows after its delay) | — | — | The delay is the kit's; a fade would only lengthen it. | no |
+| "Close this chat?" asked twice | `shell.rs` | words change in place, instant | — | — | A second press on the same spot; motion would move the target. | no |
+| Pictures held over the field (pasted or dropped) | `attach.rs` | `appears` when its small copy is made, keyed by its file | 120 | ease-out quint | Says the paste landed. Keyed by file, so taking one off does not replay the others. | **built** |
 
 ### Chat status and what is going on
 
 | Spot | File | Kind | ms | Easing | Why | State |
 |---|---|---|---|---|---|---|
-| Active ⇄ idle | `chat.rs` `Part` | dot colour cross-fade | 150 | ease-out quint | A change of state is worth seeing; a flip of colour is easy to miss. | owner: chat status |
-| While a turn runs | `chat.rs` `Part` | dot opacity pulse 60 %↔100 %, `with_max_fps(10)` | 1,200 loop | ease-in-out | Shows life when no text is coming. Only while the turn runs (the clock already ticks then), in `Part`, a cached view of its own; stops dead at idle. | owner: chat status |
-| Context and usage meters changing | `chat.rs` `Part`, `monitor.rs` | width eased from old to new | 150 | ease-out quint | A jump reads as a glitch. Monitor reads every 5 s, so ~6 frames per 5 s while that tab is in view. | owner: chat status |
-| Side list: needs-you / done mark appearing | `shell.rs` | fade | 120 | ease-out quint | The accent is what waits on the person; its arrival should be noticed. | owner: sidebar |
-| A slow read (panel settling, Library, Agents, a card's picture) | `panel.rs`, `library.rs`, `agents.rs`, `cards.rs` | quiet indicator after 250 ms, fade in | 120 | ease-out quint | Rule 7: fast reads show nothing. | next, per owner |
-| Ask card arriving | `chat.rs` `Said` | none | — | — | In the rows' view (rule 5). Its accent and the side list's mark carry it. | no |
+| The line over the field changing meaning: working ⇄ asking ⇄ at rest (idle, asleep, finished, stopped, failed) | `chat.rs` `Pane` | `turns`, keyed by what it says, only when it changed in view | 100 | ease-out quint | A change of state is worth seeing; a flip of colour alone is easy to miss. The seconds ticking in it are the same line and never replay it. In `Pane`, beside the rows' view, not in it. | **built** |
+| Side list: a chat's mark changing (needs you, working, done, idle) | `shell.rs` | `appears`, keyed by chat and phase | 120 | ease-out quint | The accent is what waits on the person; its arrival should be noticed. | **built** |
+| While a turn runs: a pulse on the dot | `chat.rs` | none | — | — | Considered (60 %↔100 %, capped at 10 frames a second) and left out: the line already ticks each second while a turn runs, which says it is alive, and a pulse would draw the chat's foot ten times a second through every turn for nothing that tick does not say. | no |
+| Context ring and usage meters changing | `chat.rs`, `meters.rs`, `monitor.rs` | none | — | — | Considered (width eased old→new) and left out: they change once a turn or by a little every 5 s, a step of a 3 px bar reads as an update, not a glitch, and easing needs each meter to keep its last value. | no |
+| A slow read (panel settling, Library, Agents, a card's picture) | `panel.rs`, `library.rs`, `agents.rs`, `cards.rs` | quiet indicator after 250 ms, fade in | 120 | ease-out quint | Rule 7: fast reads show nothing. Each needs a wait to be timed where it starts; its own step. | later |
+| Ask card arriving | `chat.rs` `Said` | none | — | — | In the rows' view (rule 5). The line over the field turns to asking, and the side list's mark appears in the accent. | no |
 
 ### Lists of things
 
 | Spot | File | Kind | ms | Easing | Why | State |
 |---|---|---|---|---|---|---|
-| Side list: chat added, renamed, closed | `shell.rs` | added: fade in 120; closed: instant | 120 | ease-out quint | Added rows are the news; a closing fade would delay the rows under it moving up. | owner: sidebar |
-| Notes: item added, ticked, reordered | `notes.rs` | added: fade 100; tick: mark fade 100; reorder: none | 100 | ease-out quint | A dragged item already follows the hand. | owner: notes |
-| Library tiles' pictures | `library.rs` | fade when the picture arrives, keyed by design | 120 | ease-out quint | Pictures arrive one at a time; a pop per tile is jumpy. | owner: pages |
-| Files tree folder opened | `files.rs` | none | — | — | A `uniform_list`: rows have no own state to animate, and a tree must answer the arrow keys at once. | no |
+| Side list: a chat added | `shell.rs` | `appears` while `fresh`, only for a chat that came after the list was first read | 120 | ease-out quint | Added rows are the news. The list read at start, a folder opened again or a search draw plain. | **built** |
+| Side list: a chat renamed, closed | `shell.rs` | none | — | — | A rename is typed in place; a closing fade would hold the rows under it from moving up. | no |
+| Notes: a step ticked by the chat's plan | `notes.rs` | the check `appears` while `fresh`, only for a step that became done while the notes were open | 120 | ease-out quint | Shows the plan moving. A note opened with ticks shows them still. | **built** |
+| Notes: a line added, reordered | `notes.rs` | none | — | — | A line is added by Enter and the caret is on it at once: a faint line under typing reads as lag. A dragged line already follows the hand. | no |
+| Library tiles' pictures | `library.rs` | `appears` while `fresh`, keyed by when the picture came | 120 | ease-out quint | Pictures come one at a time; a pop per tile is jumpy. A tile scrolled back to has its picture plain; a design drawn again appears again. | **built** |
+| Files tree folder opened | `files.rs` | none | — | — | A `uniform_list`, and a tree must answer the arrow keys at once. | no |
 | New chat rows, text being written, a stretch of work or a command opened | `chat.rs` `Said` | none | — | — | Rule 5, and text already arrives as written. | no |
 
 ### Moving things
 
 | Spot | File | Kind | ms | Easing | Why | State |
 |---|---|---|---|---|---|---|
-| "Latest" key appearing | `chat.rs` `Edge` | fade + 4 px rise | 120 | ease-out quint | In `Edge`, beside the rows. | owner: chat status |
+| "Latest" key appearing | `chat.rs` `Edge` | `rises_in` | 120 | ease-out quint | Comes when the person scrolls up; in `Edge`, beside the rows. | **built** |
 | Scrollbar shown on hover | `chat.rs` `Edge` | fade | as built | | | built before |
-| Design: going to what the agent drew last (`design.changed`, `chat.show`) | `design.rs` | none for now | — | — | An eased pan (150 ms) would show where the view went, but any drag or wheel must cancel it at once; worth doing as its own step, with that rule tested. | later |
+| Design: going to what the agent drew last (`design.changed`, `chat.show`) | `design.rs` | none for now | — | — | An eased pan (150 ms) would show where the view went, but any drag or wheel must cancel it at once; its own step, with that rule tested. | later |
 | Design pan, zoom, 3D turn, clips | `design.rs`, `solids.rs` | none added | — | — | They follow the hand; clips already play at their own rate. | no |
 
 ## Cost
 
-An animation draws the view it lives in for about six frames, then asks for nothing. `shows` on a
-tab, a page or a file plays once per switch; at rest nothing changes. `bars.py` readings for this
-change are in `docs/perf/V5-WINDOW-2026-12-15.md` ("After the first animations").
+An animation draws the view it lives in for about seven frames, then asks for nothing. A chat
+switched to is drawn whole seven times in 100 ms, once; at rest nothing changes. `bars.py`
+readings are in `docs/perf/V5-WINDOW-2026-12-15.md` ("After the first animations", "After the
+second round of animations").

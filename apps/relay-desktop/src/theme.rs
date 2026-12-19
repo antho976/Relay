@@ -184,7 +184,47 @@ pub fn rises(id: impl Into<ElementId>, card: impl IntoElement) -> Deferred {
 /// in the first 40, and never moves. It is there and takes the pointer from its first frame, so
 /// nothing waits on it; `id` must name what is shown, so that only a change of it plays again.
 pub fn shows(id: impl Into<ElementId>, what: impl IntoElement) -> impl IntoElement {
-    div().size_full().flex().flex_col().child(what).with_animation(id, Animation::new(std::time::Duration::from_millis(100)).with_easing(ease_out_quint()), |what, t| what.opacity(0.35 + 0.65 * t))
+    fade(id, div().size_full().flex().flex_col().child(what), 0.35, 100)
+}
+
+/// What changes its meaning in place (the line over the field going from working to asking):
+/// [`shows`] for one element, with no box of its own around it.
+pub fn turns(id: impl Into<ElementId>, what: impl IntoElement + Styled + 'static) -> impl IntoElement {
+    fade(id, what, 0.35, 100)
+}
+
+/// What arrives by itself, not at a press (a picture made, a chat's mark that changed, a row
+/// another made): it fades in from nothing over 120 ms. Its place is held from the first frame,
+/// so nothing under it moves when it lands.
+pub fn appears(id: impl Into<ElementId>, what: impl IntoElement + Styled + 'static) -> impl IntoElement {
+    fade(id, what, 0., 120)
+}
+
+/// [`appears`] for a key that comes when it is useful ("Latest"): it rises 4 px as it fades in.
+pub fn rises_in(id: impl Into<ElementId>, what: impl IntoElement + Styled + 'static) -> impl IntoElement {
+    what.relative().with_animation(id, lasting(120), |what, t| what.opacity(t).top(px(4. * (1. - t))))
+}
+
+/// Whether something that arrived at `at` is still new enough to be shown arriving. A list that
+/// drops what scrolls out of it (`uniform_list`) forgets that an arrival was played: asked this
+/// way, a picture scrolled back into view is simply there.
+pub fn fresh(at: Option<&std::time::Instant>) -> bool {
+    at.is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(300 * slow()))
+}
+
+fn fade<E: IntoElement + Styled + 'static>(id: impl Into<ElementId>, what: E, from: f32, ms: u64) -> gpui::AnimationElement<E> {
+    what.with_animation(id, lasting(ms), move |what, t| what.opacity(from + (1. - from) * t))
+}
+
+/// An arrival `ms` long, eased out. With `V5_SLOW=N` in the window's environment every one lasts
+/// N times as long, to be seen on the stage, where a picture takes longer than one lasts.
+fn lasting(ms: u64) -> Animation {
+    Animation::new(std::time::Duration::from_millis(ms * slow())).with_easing(ease_out_quint())
+}
+
+fn slow() -> u64 {
+    static SLOW: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *SLOW.get_or_init(|| std::env::var("V5_SLOW").ok().and_then(|n| n.parse().ok()).filter(|n| *n > 0).unwrap_or(1))
 }
 
 /// An id for [`shows`] that names a thing by its text (a file's path), so a different one plays
@@ -198,7 +238,7 @@ pub fn named(kind: &'static str, what: &str) -> ElementId {
 
 fn arrives(id: impl Into<ElementId>, card: impl IntoElement, up: bool) -> Deferred {
     // Over its place at first, by 4 px: under it when it rises.
-    let arriving = div().child(card).with_animation(id, Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()), move |card, t| {
+    let arriving = div().child(card).with_animation(id, lasting(120), move |card, t| {
         let by = px(-4. * (1. - t));
         if up { card.opacity(t).mb(by) } else { card.opacity(t).mt(by) }
     });

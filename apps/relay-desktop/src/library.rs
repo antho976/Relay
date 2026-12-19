@@ -88,6 +88,9 @@ pub struct Library {
     /// every one whole for as long as the program runs.
     posters: HashMap<PathBuf, (Option<SystemTime>, Option<Arc<RenderImage>>)>,
     posting: bool,
+    /// When each picture came (a design's by its id, a frame by its file): it appears
+    /// (`theme::appears`) while that is fresh, and is simply there when scrolled back to.
+    came: HashMap<String, std::time::Instant>,
     /// Only this kind, and only this project.
     kind: Option<Kind>,
     project: Option<i64>,
@@ -158,7 +161,7 @@ fn clip(clip: &Value, vods: &[(i64, i64)]) -> Option<Made> {
 
 impl Library {
     pub fn new(link: Arc<Link>, projects: Vec<(i64, String)>, chats: Vec<(i64, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut library = Library { link, projects, made: Vec::new(), chats, draws: Vec::new(), drawn: HashMap::new(), picturing: false, posters: HashMap::new(), posting: false, kind: None, project: None, menu: false, error: None, width: 0., in_view: HashSet::new(), scroll: UniformListScrollHandle::new(), opened: Some(std::time::Instant::now()), read_once: false, reading: false, stale: false };
+        let mut library = Library { link, projects, made: Vec::new(), chats, draws: Vec::new(), drawn: HashMap::new(), picturing: false, posters: HashMap::new(), posting: false, came: HashMap::new(), kind: None, project: None, menu: false, error: None, width: 0., in_view: HashSet::new(), scroll: UniformListScrollHandle::new(), opened: Some(std::time::Instant::now()), read_once: false, reading: false, stale: false };
         library.read(window, cx);
         library
     }
@@ -264,6 +267,7 @@ impl Library {
                     match library.drawn.get_mut(&id) {
                         Some(drawn) if picture.is_none() => drawn.0 = rev,
                         _ => {
+                            library.came(format!("design {id}"));
                             if let Some((_, Some(old))) = library.drawn.insert(id, (rev, picture)) {
                                 let _ = window.drop_image(old);
                             }
@@ -312,6 +316,7 @@ impl Library {
                     // Only for the file it was asked for: one written since, or let go, is not this.
                     if let Some((made_at, kept)) = library.posters.get_mut(&path) && *made_at == at && kept.is_none() {
                         *kept = poster;
+                        library.came(path.to_string_lossy().into_owned());
                         cx.notify();
                     }
                 });
@@ -417,13 +422,28 @@ impl Library {
         div().flex().items_center().gap(px(12.)).child(kinds).children((self.projects.len() > 1).then_some(projects))
     }
 
+    /// A picture came now.
+    fn came(&mut self, what: String) {
+        self.came.retain(|_, at| crate::theme::fresh(Some(at)));
+        self.came.insert(what, std::time::Instant::now());
+    }
+
+    /// A tile's picture, appearing when it has just come.
+    fn arriving(&self, what: String, picture: gpui::Img) -> AnyElement {
+        // Named by when it came, so a design drawn again appears again under the same tile.
+        match self.came.get(&what).filter(|at| crate::theme::fresh(Some(at))) {
+            Some(at) => crate::theme::appears(crate::theme::named("tile", &format!("{what} {at:?}")), picture).into_any_element(),
+            None => picture.into_any_element(),
+        }
+    }
+
     fn tile(&self, at: usize, made: &Made, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let plays = made.file.is_some();
         let picture = self.drawn.get(&made.id).filter(|_| made.kind == Kind::Design).and_then(|drawn| drawn.1.clone());
         let bare = made.poster.is_none() && picture.is_none() && !plays;
         let plate = div().w_full().h(px(width / PLATE)).relative().flex().items_center().justify_center().overflow_hidden().rounded(px(10.)).bg(rgb(CARD)).border_1().border_color(edge())
-            .children(made.poster.as_ref().and_then(|poster| self.posters.get(poster)?.1.clone()).map(|poster| img(poster).size_full().object_fit(ObjectFit::Contain)))
-            .children(picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Contain).rounded(px(9.))))
+            .children(made.poster.as_ref().and_then(|path| Some((path, self.posters.get(path)?.1.clone()?))).map(|(path, poster)| self.arriving(path.to_string_lossy().into_owned(), img(poster).size_full().object_fit(ObjectFit::Contain))))
+            .children(picture.map(|picture| self.arriving(format!("design {}", made.id), img(picture).size_full().object_fit(ObjectFit::Contain).rounded(px(9.)))))
             // No frame of it was ever drawn: the plate says what it is.
             .children(bare.then(|| icon(if made.kind == Kind::Design { "pen-tool" } else { "film" }, 20, 0x4A4A4A)))
             .children(plays.then(|| div().absolute().inset_0().flex().items_center().justify_center()

@@ -166,6 +166,9 @@ pub struct Notes {
     projects: Vec<(i64, String, String)>,
     list: Vec<Listed>,
     hands: HashMap<i64, Hand>,
+    /// Steps a chat's plan ticked while the notes were open, by note, and when: their check
+    /// appears (`theme::appears`) while that is fresh. A note opened with ticks shows them still.
+    ticked: HashMap<(i64, String), std::time::Instant>,
     /// The chats, most recently used first.
     chats: Vec<Talk>,
     open: Option<Open>,
@@ -627,7 +630,7 @@ impl Notes {
             }
         }).detach();
         Notes {
-            link, projects, list: Vec::new(), hands: HashMap::new(), chats: Vec::new(), open: None, saving: None, landing: Vec::new(), plans: Vec::new(), fetching: false, moving: None,
+            link, projects, list: Vec::new(), hands: HashMap::new(), ticked: HashMap::new(), chats: Vec::new(), open: None, saving: None, landing: Vec::new(), plans: Vec::new(), fetching: false, moving: None,
             small: HashMap::new(), menu: None, deleted: None, handing: None, error: None, reading: false, stale: false, wanted: None, copied: None,
         }
     }
@@ -804,6 +807,13 @@ impl Notes {
             this.update(cx, |notes, cx| {
                 let Ok(got) = got else { return };
                 let theirs: HashSet<i64> = notes.list.iter().filter(|note| note.project == project).map(|note| note.id).collect();
+                let now = std::time::Instant::now();
+                notes.ticked.retain(|_, at| crate::theme::fresh(Some(at)));
+                for (id, hand) in got["hands"].as_array().into_iter().flatten().filter_map(hand_of) {
+                    let before = notes.hands.get(&id).map(|hand| hand.done.as_slice()).unwrap_or_default();
+                    let new: Vec<String> = hand.done.iter().filter(|done| !before.contains(done)).cloned().collect();
+                    notes.ticked.extend(new.into_iter().map(|done| ((id, done), now)));
+                }
                 notes.hands.retain(|id, _| !theirs.contains(id));
                 notes.hands.extend(got["hands"].as_array().into_iter().flatten().filter_map(hand_of));
                 cx.notify();
@@ -1591,11 +1601,16 @@ impl Notes {
             if !blank {
                 number += 1;
             }
-            let done = !blank && hand.is_some_and(|hand| hand.done.iter().any(|done| note::same(&note::step(item), done)));
+            let done_as = hand.and_then(|hand| hand.done.iter().find(|done| note::same(&note::step(item), done))).filter(|_| !blank);
+            let done = done_as.is_some();
             let badge = div().size(px(22.)).mt(px(3.)).flex().flex_none().items_center().justify_center().rounded_full().font_family(MONO).text_size(px(11.)).text_color(rgb(INK2));
             let badge = match (blank, done) {
                 (true, _) => badge.into_any_element(),
-                (_, true) => badge.bg(rgb(CONTROL)).child(icon("check", 12, LIVE)).into_any_element(),
+                // Ticked by the chat just now: its check appears.
+                (_, true) => badge.bg(rgb(CONTROL)).child(match done_as.and_then(|done| self.ticked.get_key_value(&(open.id, done.clone()))).filter(|(_, at)| crate::theme::fresh(Some(at))) {
+                    Some(((_, done), at)) => crate::theme::appears(crate::theme::named("tick", &format!("{done} {at:?}")), icon("check", 12, LIVE)).into_any_element(),
+                    None => icon("check", 12, LIVE).into_any_element(),
+                }).into_any_element(),
                 _ => badge.border_1().border_color(edge2()).child(SharedString::from(number.to_string())).into_any_element(),
             };
             // Its number is what a line is carried by.

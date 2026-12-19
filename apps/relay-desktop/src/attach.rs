@@ -213,7 +213,7 @@ impl Render for Held {
         for (at, one) in self.pictures.iter().enumerate() {
             // Its picture, or the plate it will be on while it is made small.
             let plate = div().size(px(56.)).rounded(px(8.)).bg(rgb(CONTROL)).border_1().border_color(edge()).overflow_hidden()
-                .children(one.small.clone().map(|small| img(small).size_full().object_fit(ObjectFit::Cover)));
+                .children(one.small.clone().map(|small| crate::theme::appears(crate::theme::named("held", &one.path.to_string_lossy()), img(small).size_full().object_fit(ObjectFit::Cover))));
             strip = strip.child(div().relative().flex_none().child(plate)
                 .child(div().id(("off", at)).absolute().top(px(-6.)).right(px(-6.)).size(px(18.)).flex().items_center().justify_center().rounded_full().bg(rgb(SELECTED)).border_1().border_color(edge2())
                     .cursor_pointer().hover(|s| s.bg(rgb(HOVER))).child(icon("x", 10, INK))

@@ -122,7 +122,7 @@ impl Render for Edge {
                 cx.notify();
             })))
             .children(bar.then(|| Scrollbar::vertical(&self.list)))
-            .children(up.then(|| div().absolute().left_0().right_0().bottom(px(16.)).flex().justify_center().child(
+            .children(up.then(|| div().absolute().left_0().right_0().bottom(px(16.)).flex().justify_center().child(crate::theme::rises_in("latest-in",
                 div().id("latest").size(px(32.)).flex().items_center().justify_center().rounded_full().bg(rgb(CARD)).border_1().border_color(edge2()).cursor_pointer()
                     .hover(|s| s.bg(rgb(CONTROL))).tab_index(0).focus_visible(ring).tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Latest").build(window, cx))
                     .child(icon("arrow-down", 16, INK))
@@ -132,7 +132,7 @@ impl Render for Edge {
                         edge.said.update(cx, |_, cx| cx.notify());
                         cx.notify();
                     })),
-            )))
+            ))))
     }
 }
 
@@ -149,6 +149,10 @@ pub struct Pane {
     writing: Option<(i64, Entity<TextViewState>)>,
     /// The line of what is happening, as last drawn.
     told: Option<relay_chat::Status>,
+    /// What the line over the field said when last drawn (working, asking, how it rested), and
+    /// since when it says what it says now: a change of it while the chat is in view turns the
+    /// line (`theme::turns`); the first drawing does not, the page arriving already fades.
+    line: Option<(String, Option<std::time::Instant>)>,
     /// Stretches of work the person opened or shut; the others are open while they run.
     opened: HashMap<i64, bool>,
     /// The charts among what was said, by the text's event and their place in it: made when
@@ -409,7 +413,7 @@ impl Pane {
         let said = cx.new(|cx| Said { pane: this.downgrade(), _heard: cx.observe(&this, |_, _, cx| cx.notify()) });
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
-            said, edge, writing: None, told: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
+            said, edge, writing: None, told: None, line: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
             early: Vec::new(), error: None, ticker: None, picking: false, measuring: false, kits: None, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
         };
         if pane.local.is_none() {
@@ -1035,27 +1039,28 @@ impl Pane {
     }
 
     /// The line above the field: what is happening, how many commands run, for how long, and the way to stop it.
-    fn status(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+    fn status(&mut self, cx: &mut Context<Self>) -> Option<(String, Div)> {
         self.told = relay_chat::status(&self.screen);
         let Some(status) = self.told.clone() else { return self.rested() };
+        let says = if status.asking { "asking" } else { "working" }.to_string();
         // In a narrow window the words give way; how long and how much stay.
         let mut facts: Vec<String> = took(&status.since, None).map(relay_chat::span).into_iter().collect();
         if status.calls > 0 {
             facts.push(format!("{} {}", status.calls, if status.calls == 1 { "call" } else { "calls" }));
         }
         let facts: String = facts.iter().map(|fact| format!("\u{b7}  {fact}")).collect::<Vec<_>>().join("  ");
-        Some(div().w_full().h(px(30.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK2))
+        Some((says, div().w_full().h(px(30.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK2))
             .child(div().size(px(7.)).flex_none().rounded_full().bg(rgb(if status.asking { accent() } else { LIVE })))
             .child(div().min_w_0().truncate().child(SharedString::from(status.text.clone())))
             .child(div().flex_none().child(SharedString::from(facts)))
             .child(div().flex_1())
-            .child(key("stop", "Stop").on_click(cx.listener(|pane, _, _, cx| pane.stop(cx)))))
+            .child(key("stop", "Stop").on_click(cx.listener(|pane, _, _, cx| pane.stop(cx))))))
     }
 
     /// The line above the field of a chat at rest: whether its agent waits (idle) or is gone
     /// (asleep), how its last turn ended and when, what it took. It names a time of day, not a
     /// time since, so nothing ticks to keep it true.
-    fn rested(&self) -> Option<Div> {
+    fn rested(&self) -> Option<(String, Div)> {
         let phase = relay_chat::Phase::of(&self.view.state, self.view.asks, false);
         // The engine says a turn runs that the events do not show yet (a model or a checkout
         // being made ready): no line says the last one is where it stands.
@@ -1082,10 +1087,10 @@ impl Pane {
         }
         // Idle: a ring, its agent is there. Asleep: a ring of the faintest ink. A turn that failed says so in red.
         let mark = if rest.word == "Failed" { HELD } else if phase == relay_chat::Phase::Idle { INK2 } else { 0x4A4A4A };
-        Some(div().w_full().h(px(30.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK3))
+        Some((format!("{} {}", phase.word(), rest.word), div().w_full().h(px(30.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK3))
             .child(div().size(px(7.)).flex_none().rounded_full().border_1().border_color(rgb(mark)))
             .child(div().flex_none().text_color(rgb(INK2)).child(phase.word()))
-            .child(div().min_w_0().truncate().child(SharedString::from(facts.iter().map(|fact| format!("\u{b7}  {fact}")).collect::<Vec<_>>().join("  ")))))
+            .child(div().min_w_0().truncate().child(SharedString::from(facts.iter().map(|fact| format!("\u{b7}  {fact}")).collect::<Vec<_>>().join("  "))))))
     }
 
     /// A ring beside the model's key: how full the chat's context was when its last turn ended,
@@ -1385,8 +1390,15 @@ impl Render for Pane {
         if let Some(error) = &self.error {
             foot = foot.child(div().w_full().pb(px(4.)).text_size(px(13.)).text_color(rgb(HELD)).child(SharedString::from(error.clone())));
         }
-        if let Some(status) = self.status(cx) {
-            foot = foot.child(status);
+        if let Some((says, status)) = self.status(cx) {
+            match &self.line {
+                Some((said, _)) if *said == says => {}
+                // Changed in view: from now. Drawn the first time: never fresh.
+                Some(_) => self.line = Some((says.clone(), Some(std::time::Instant::now()))),
+                None => self.line = Some((says.clone(), None)),
+            }
+            let at = self.line.as_ref().and_then(|(_, at)| *at);
+            foot = foot.child(if crate::theme::fresh(at.as_ref()) { crate::theme::turns(crate::theme::named("line", &says), status).into_any_element() } else { status.into_any_element() });
         }
         foot = foot.child(if self.view.state == "terminal" { self.in_terminal(cx) } else { self.composer(window, cx) });
         div().size_full().flex().flex_col().text_size(body()).line_height(relative(1.55))

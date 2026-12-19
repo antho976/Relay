@@ -16,7 +16,7 @@ use relay_bus::ops::chat::ChatView;
 use relay_chat::links::Place;
 use relay_chat::wire::Heard;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -146,6 +146,11 @@ pub struct Shell {
     /// id: "Done" in the side list until opened. Only a turn seen to end counts, so an `ended` the
     /// engine adds to every idle chat when it restarts marks none.
     done: HashSet<i64>,
+    /// Chats that came into the side list after it was first read, by their session's id, and
+    /// when: their rows appear (`theme::appears`) while that is fresh, and never again after.
+    arrived: HashMap<i64, std::time::Instant>,
+    /// The side list has been read once: what is in it then is no arrival.
+    listed: bool,
     /// What Relay holds and what the plan has left, under the side list.
     meters: Option<Entity<crate::meters::Meters>>,
     /// The title bar and the side list, each drawn by itself.
@@ -326,7 +331,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            done: HashSet::new(), meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            done: HashSet::new(), arrived: HashMap::new(), listed: false, meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         shell.connect(cx);
         shell
@@ -460,7 +465,10 @@ impl Shell {
                         }
                         match self.chats.iter_mut().find(|chat| chat.session_id == view.session_id) {
                             Some(chat) => *chat = view,
-                            None => self.chats.push(view),
+                            None => {
+                                self.arrive(view.session_id);
+                                self.chats.push(view);
+                            }
                         }
                         self.saw();
                     }
@@ -657,7 +665,11 @@ impl Shell {
                     shell.nowhere = shell.projects.iter().position(|project| Some(project.id) == own).map(|at| shell.projects.remove(at));
                     // An open Notes window lists the projects as they are now.
                     crate::notes::Own::projects(shell.projects.iter().map(|project| (project.id, project.name.clone(), project.path.clone())).collect(), cx);
+                    let before: HashSet<i64> = shell.chats.iter().map(|chat| chat.session_id).collect();
                     shell.chats = chats["chats"].as_array().into_iter().flatten().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
+                    let new: Vec<i64> = shell.chats.iter().map(|chat| chat.session_id).filter(|id| !before.contains(id)).collect();
+                    new.into_iter().for_each(|id| shell.arrive(id));
+                    shell.listed = true;
                     // A closed chat leaves its group, and a group left with one goes.
                     let open: HashSet<String> = shell.chats.iter().map(|chat| chat.session.clone()).collect();
                     if crate::groups::prune(&mut shell.groups, &|session| open.contains(session)) {
@@ -687,6 +699,26 @@ impl Shell {
         }));
     }
 
+    /// A chat came into the side list: its row appears, unless the list is being read the first time.
+    fn arrive(&mut self, id: i64) {
+        if self.listed {
+            self.arrived.retain(|_, at| at.elapsed() < Duration::from_secs(1));
+            self.arrived.insert(id, std::time::Instant::now());
+        }
+    }
+
+    /// What names the page in view, for its arrival (`theme::shows`): another page plays it, the
+    /// same one drawn again does not.
+    fn page_key(&self) -> String {
+        match &self.page {
+            Page::Home => "home".into(),
+            Page::Chat(session) => format!("chat {session}"),
+            Page::Library => "library".into(),
+            Page::Settings => "settings".into(),
+            Page::Project(id) => format!("project {id}"),
+        }
+    }
+
     fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         if page == self.page {
             return;
@@ -708,6 +740,7 @@ impl Shell {
         if let Some(view) = opened.chat.clone().and_then(|chat| serde_json::from_value::<ChatView>(chat).ok())
             && !self.chats.iter().any(|chat| chat.session_id == view.session_id)
         {
+            self.arrive(view.session_id);
             self.chats.push(view);
         }
         self.show(Page::Chat(opened.session.clone()), window, cx);
@@ -1007,6 +1040,7 @@ impl Shell {
                         if let Ok(view) = serde_json::from_value::<ChatView>(written["chat"].take()) {
                             let session = view.session.clone();
                             if !shell.chats.iter().any(|chat| chat.session_id == view.session_id) {
+                                shell.arrive(view.session_id);
                                 shell.chats.push(view);
                             }
                             // Started from a group's tabs: it is one of them.
@@ -1505,7 +1539,8 @@ impl Shell {
         let known = aside.map(|aside| div().max_w(px(96.)).truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(aside))
             .when(shown, |name| name.invisible()).when(!shown, |name| name.group_hover("chat", |s| s.invisible())));
         let (onto, dragged) = (chat.session.clone(), Dragged(chat.session.clone(), chat.title.clone()));
-        div().w_full().flex_none().when(grouped, |rows| rows.pl(px(14.)))
+        let fresh = fresh(self.arrived.get(&id));
+        let row = div().w_full().flex_none().when(grouped, |rows| rows.pl(px(14.)))
             .child(row(("chat", id as u64), on).group("chat")
                 .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
                 .drag_over::<Dragged>(|style, _, _, _| style.bg(rgb(PICKED)))
@@ -1522,7 +1557,8 @@ impl Shell {
                         shell.show(Page::Chat(session.clone()), window, cx);
                     }
                 })))
-            .children(open.then(|| self.chat_menu(chat, cx))).into_any_element()
+            .children(open.then(|| self.chat_menu(chat, cx)));
+        if fresh { appears(("arrived", id as u64), row).into_any_element() } else { row.into_any_element() }
     }
 
     /// A right press over selectable text offers Copy of the selection, as Ctrl C does, when
@@ -1963,7 +1999,7 @@ fn finds(typed: &str, names: &[&str]) -> bool {
 /// A chat's phase in the side list, a mark at the row's end that names it under the pointer:
 /// what needs the person in the accent, what runs in green, a turn ended unseen in white, an agent
 /// that waits as a ring, a chat asleep with none.
-fn mark(phase: relay_chat::Phase, id: i64) -> Option<Stateful<Div>> {
+fn mark(phase: relay_chat::Phase, id: i64) -> Option<AnyElement> {
     use relay_chat::Phase;
     let dot = div().id(("phase", id as u64)).size(px(7.)).flex_none().rounded_full();
     let dot = match phase {
@@ -1974,7 +2010,9 @@ fn mark(phase: relay_chat::Phase, id: i64) -> Option<Stateful<Div>> {
         Phase::Terminal => dot.border_1().border_color(rgb(LIVE)),
         Phase::Asleep | Phase::New => return None,
     };
-    Some(dot.tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(phase.word()).build(window, cx)))
+    // A mark that changed fades in, so a chat that comes to need the person is seen to.
+    let key = named("phase", &format!("{id} {}", phase.word()));
+    Some(appears(key, dot.tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(phase.word()).build(window, cx))).into_any_element())
 }
 
 /// The state a chat's session row reads when the chat says `state`, as far as the two can be told apart.
@@ -2090,15 +2128,18 @@ impl Render for Shell {
             Page::Chat(session) => self.tabs(&session.clone(), cx),
             _ => None,
         };
+        // What is in the page arrives (`theme::shows`), keyed by the page; a group's tabs over a
+        // chat stay still, as the strip of a panel does.
+        let arrives = named("page", &self.page_key());
         let page: AnyElement = match (&self.page, &self.pane, &self.settings) {
             (Page::Chat(_), Some(pane), ..) => match tabs {
-                Some(tabs) => div().size_full().flex().flex_col().child(tabs).child(div().flex_1().min_h_0().child(pane.clone())).into_any_element(),
-                None => pane.clone().into_any_element(),
+                Some(tabs) => div().size_full().flex().flex_col().child(tabs).child(div().flex_1().min_h_0().child(shows(arrives, pane.clone()))).into_any_element(),
+                None => shows(arrives, pane.clone()).into_any_element(),
             },
-            (Page::Settings, _, Some(settings)) => settings.clone().cached(whole()).into_any_element(),
-            (Page::Project(_), ..) if self.project_page.is_some() => self.project_page.as_ref().map(|page| page.clone().cached(whole()).into_any_element()).expect("the project's page"),
-            (Page::Library, ..) if self.library.is_some() => self.library.as_ref().map(|library| library.0.clone().cached(whole()).into_any_element()).expect("the library's page"),
-            _ => self.home(cx).into_any_element(),
+            (Page::Settings, _, Some(settings)) => shows(arrives, settings.clone().cached(whole())).into_any_element(),
+            (Page::Project(_), ..) if self.project_page.is_some() => self.project_page.as_ref().map(|page| shows(arrives, page.clone().cached(whole())).into_any_element()).expect("the project's page"),
+            (Page::Library, ..) if self.library.is_some() => self.library.as_ref().map(|library| shows(arrives, library.0.clone().cached(whole())).into_any_element()).expect("the library's page"),
+            _ => shows(arrives, self.home(cx)).into_any_element(),
         };
         let bar = self.top.clone().cached(StyleRefinement::default().w_full().h(px(BAR)).flex_none());
         let mut body = div().flex_1().min_h_0().w_full().flex();
@@ -2115,6 +2156,8 @@ impl Render for Shell {
                 .child(div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(page)));
         }
         if let Some(panel) = &self.panel {
+            // No fade of its own: its tab's body arrives (`Panel`'s `shows`), and a fade around
+            // that one would start it at a third of a third.
             let card = div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(panel.clone().cached(whole()));
             body = if both {
                 body.child(div().id("split").w(px(8.)).h_full().flex_none().cursor_col_resize()
