@@ -421,7 +421,8 @@ impl Store {
             return Ok(None);
         }
         let event = Event::Answered { id: ask.to_string(), allow, reason: reason.map(str::to_string) };
-        let body = serde_json::to_string(&event).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        // Redacted as every event is, and as the window is told it: a reason may hold a key.
+        let body = body_of(&event)?;
         let seq = self.append_body(id, &event, &body, at)?;
         tx.commit()?;
         Ok(Some(seq))
@@ -1003,6 +1004,10 @@ pub(crate) fn keep_pictures(engine: &Engine, session: &str, pictures: &[String])
     let dir = engine.chat_tmp().join(session).join("pictures");
     let failed = |what: &Path, error: std::io::Error| BusError::unavailable("chat.pictures", format!("{} was not kept: {error}", what.display()));
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|error| failed(&dir, error))?;
+    // The folder is in the agent's own, which it writes: held open without following a link, and
+    // each copy made new in it, so a `pictures` or a picture's name it made a link to elsewhere
+    // is refused rather than written through.
+    let folder = open_folder(&dir).map_err(|error| failed(&dir, error))?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_millis());
     let mut kept = Vec::new();
     for (n, sent) in pictures.iter().enumerate() {
@@ -1020,11 +1025,35 @@ pub(crate) fn keep_pictures(engine: &Engine, session: &str, pictures: &[String])
         let mut head = [0u8; 12];
         let read = std::fs::File::open(from).and_then(|mut file| file.read(&mut head)).map_err(|error| failed(from, error))?;
         let kind = picture_kind(&head[..read]).ok_or_else(|| refuse(format!("{name} is not a PNG, JPEG, GIF or WebP picture")))?;
-        let to = dir.join(format!("{stamp}-{n}.{kind}"));
-        std::fs::copy(from, &to).map_err(|error| failed(from, error))?;
+        let named = format!("{stamp}-{n}.{kind}");
+        let to = dir.join(&named);
+        copy_new(from, &folder, &named).map_err(|error| failed(from, error))?;
         kept.push(to.to_string_lossy().into_owned());
     }
     Ok(kept)
+}
+
+/// `dir`, a folder, held open; refused when it is a link.
+fn open_folder(dir: &Path) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let folder = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir)?;
+    Ok(folder.into())
+}
+
+/// `from` copied to a file `name` made new in `folder`: one already there, a link included, is
+/// refused (`O_EXCL`), never written through.
+fn copy_new(from: &Path, folder: &std::os::fd::OwnedFd, name: &str) -> std::io::Result<()> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let name = std::ffi::CString::new(name).map_err(std::io::Error::other)?;
+    // SAFETY: `folder` is held open and `name` ends in a NUL.
+    let fd = unsafe { libc::openat(folder.as_raw_fd(), name.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600 as libc::c_uint) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: a descriptor just opened, which nothing else holds.
+    let mut to = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    std::io::copy(&mut std::fs::File::open(from)?, &mut to)?;
+    Ok(())
 }
 
 /// [`say`], with words of Relay's own after the person's (`also`: mail that waited for the
@@ -1613,6 +1642,12 @@ fn remember(engine: &Engine, agent: &Agent, agent_ref: &str) {
 /// since another may have taken its place and asked its own.
 fn unanswered(engine: &Engine, agent: &Agent, all: bool) {
     let own: Vec<String> = turn_of(agent).asks.drain().map(|(ask, _)| ask).collect();
+    // Claude still waits on each of its own (a helper's outlives the turn): it is told no, as
+    // the chat says, or that helper waits for good, and `chat.answer` no longer finds it.
+    for ask in &own {
+        let line = json!({"type": "control_response", "response": {"subtype": "success", "request_id": ask, "response": {"behavior": "deny", "message": UNANSWERED}}});
+        let _ = send(agent, format!("{line}\n"), None, None);
+    }
     let asks = if all { with_db(engine, |db| db.asks(agent.session_id, "agent")).unwrap_or_default() } else { own };
     for ask in asks {
         answered(engine, agent.session_id, &agent.name, &ask, false, Some(UNANSWERED));
