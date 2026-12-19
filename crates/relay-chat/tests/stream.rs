@@ -318,6 +318,39 @@ fn an_event_read_off_the_wire_is_the_one_stored() {
 }
 
 #[test]
+fn a_page_that_begins_in_the_middle_of_a_block_joins_the_page_before_it() {
+    // As the engine holds a chat while it is written: every piece of a block is an event, so a
+    // page can begin and end in the middle of one, of a reply, a thought or a call's input.
+    let events = recorded();
+    let read = |events: &[(i64, String, Event)], lean: bool| {
+        let mut screen = if lean { Screen::lean() } else { Screen::default() };
+        events.iter().for_each(|(seq, at, event)| screen.apply(*seq, at, event));
+        screen
+    };
+    for lean in [false, true] {
+        let whole = read(&events, lean);
+        let rows = relay_chat::rows(&whole, "/work");
+        let step = (events.len() / 60).max(1);
+        for cut in (1..events.len()).step_by(step) {
+            let (older, newer) = events.split_at(cut);
+            let mut shown = read(newer, lean);
+            shown.precede(read(older, lean));
+            assert!(relay_chat::rows(&shown, "/work") == rows, "cut before event {} (lean: {lean})", events[cut].0);
+            assert_eq!((shown.working, shown.seq, shown.doing()), (whole.working, whole.seq, whole.doing()), "cut before event {}", events[cut].0);
+            // In three pages, the oldest put before last.
+            for second in (cut + 1..events.len()).step_by(step * 3) {
+                let (middle, newest) = (&events[cut..second], &events[second..]);
+                let mut shown = read(newest, lean);
+                shown.precede(read(middle, lean));
+                shown.precede(read(older, lean));
+                assert!(relay_chat::rows(&shown, "/work") == rows, "cut before events {} and {} (lean: {lean})", events[cut].0, events[second].0);
+                assert_eq!((shown.working, shown.doing()), (whole.working, whole.doing()), "cut before events {} and {}", events[cut].0, events[second].0);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_chat_read_in_pages_reads_as_one_read_whole() {
     // The engine pages a chat at any event: a call's answer, a helper's line or the reply to an
     // ask can be on a newer page than what it answers, and the turn's end too.
