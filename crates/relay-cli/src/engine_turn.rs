@@ -40,6 +40,9 @@ pub fn take(what: &str, size: Size, wait: Duration) -> Result<Held> {
     }
     let until = Instant::now() + wait;
     let me = std::env::var("RELAY_SESSION").unwrap_or_default();
+    // The call's own stop (`proc::stoppable`), read on the bus's thread.
+    let stop = relay_core::proc::stop_flag();
+    let stopped = || stop.as_ref().is_some_and(|stop| stop.load(std::sync::atomic::Ordering::Relaxed));
     let answer = on_bus(async |bus: &mut Bus| {
         // One the session took itself, with machine.claim, for this very program.
         let turns = bus.ask("machine.turns", json!({})).await?;
@@ -49,24 +52,39 @@ pub fn take(what: &str, size: Size, wait: Duration) -> Result<Held> {
             return Ok(Ok(own["turn_id"].clone()));
         }
         let mut turn = bus.ask("machine.claim", ask.clone()).await?;
+        let id = turn["turn_id"].clone();
         loop {
             if turn["state"] == "running" {
                 return Ok(Ok(turn["turn_id"].clone()));
             }
+            if stopped() {
+                let _ = bus.ask("machine.release", json!({"turn_id": id})).await;
+                return Ok(Err(format!("not started: the call was stopped while {what} waited for its turn")));
+            }
             if Instant::now() >= until {
                 let _ = bus.ask("machine.release", json!({"turn_id": turn["turn_id"]})).await;
-                return Ok(Err(turn["why"].as_str().unwrap_or("the machine is busy").to_string()));
+                let why = turn["why"].as_str().unwrap_or("the machine is busy");
+                return Ok(Err(format!("not started: there was no room for {what} in {} s ({why}). machine.turns shows who runs and who waits; try again later, or wait with bus.wait on machine.turns.changed.", wait.as_secs())));
             }
             bus.ask("bus.wait", json!({"events": ["machine.turns.changed", "machine.turn.granted"], "timeout_ms": 1000})).await?;
-            // Asking again is the same turn.
+            // Asking again is the same turn while it waits; one given back (`machine.release`)
+            // is not asked for again, which would only stand in line anew.
+            if !still_held(&bus.ask("machine.turns", json!({})).await?, &id) {
+                return Ok(Err(format!("not started: turn {id} was given back while {what} waited for it (machine.release); ask again when it should run")));
+            }
             turn = bus.ask("machine.claim", ask.clone()).await?;
         }
     });
     match answer {
         Ok(Ok(id)) => Ok(Held { id: Some(id), ask, note: None }),
-        Ok(Err(why)) => bail!("not started: there was no room for {what} in {} s ({why}). machine.turns shows who runs and who waits; try again later, or wait with bus.wait on machine.turns.changed.", wait.as_secs()),
+        Ok(Err(why)) => bail!("{why}"),
         Err(error) => Ok(none(Some(format!("started without a turn on the machine, so other sessions do not know of it: {error:#}")))),
     }
+}
+
+/// Whether `machine.turns` still holds turn `id`.
+fn still_held(turns: &Value, id: &Value) -> bool {
+    turns["turns"].as_array().is_some_and(|turns| turns.iter().any(|turn| turn["turn_id"] == *id))
 }
 
 impl Held {
@@ -123,4 +141,17 @@ fn on_bus<T: Send>(work: impl AsyncFnOnce(&mut Bus) -> Result<T> + Send) -> Resu
             })
         }).join()
     }).map_err(|_| anyhow::anyhow!("asking for a turn panicked"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A turn given back while it waited is no longer in `machine.turns`: the wait ends there.
+    #[test]
+    fn a_turn_given_back_is_not_held() {
+        let turns = json!({"turns": [{"turn_id": 3, "state": "waiting"}, {"turn_id": 4, "state": "running"}]});
+        assert!(still_held(&turns, &json!(3)) && still_held(&turns, &json!(4)));
+        assert!(!still_held(&turns, &json!(5)) && !still_held(&json!({}), &json!(3)));
+    }
 }

@@ -11,6 +11,8 @@
 use std::io;
 use std::os::fd::AsRawFd;
 use std::process::{Command, ExitStatus, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The longest sleep between checks on a process that has not exited yet, where nothing says when
@@ -27,6 +29,29 @@ const MAX_OUTPUT: usize = 64 * 1024 * 1024;
 const DRAIN_GRACE: Duration = Duration::from_millis(250);
 /// How long a child past its deadline has to exit on SIGTERM before it is SIGKILLed.
 pub(crate) const TERM_GRACE: Duration = Duration::from_secs(1);
+
+thread_local! {
+    /// What says the work on this thread is no longer wanted ([`stoppable`]).
+    static STOP: std::cell::RefCell<Option<Arc<AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// How often a child started under [`stoppable`] is checked for being no longer wanted.
+const STOP_POLL: Duration = Duration::from_millis(50);
+
+/// Run `work` on this thread so that setting `stop` ends it early: every child it starts through
+/// this module ends as at its deadline (its whole tree for [`output_of_tree`]), and a wait of its
+/// own asks [`stop_flag`]. For a tool call the person stopped, whose answer nobody reads any more.
+pub fn stoppable<T>(stop: Arc<AtomicBool>, work: impl FnOnce() -> T) -> T {
+    let before = STOP.with(|flag| flag.replace(Some(stop)));
+    let out = work();
+    STOP.with(|flag| *flag.borrow_mut() = before);
+    out
+}
+
+/// The flag of the [`stoppable`] work this thread does, for a wait that runs elsewhere.
+pub fn stop_flag() -> Option<Arc<AtomicBool>> {
+    STOP.with(|flag| flag.borrow().clone())
+}
 
 /// Start `cmd` in a session of its own (`setsid`): no terminal's hangup and no signal to the
 /// group that started it reaches it. A background run's process is started so.
@@ -107,16 +132,24 @@ fn run(cmd: &mut Command, input: Option<Vec<u8>>, timeout: Duration, tree: bool)
     let mut pipes = [Pipe::new(child.stdout.take()), Pipe::new(child.stderr.take())];
     let ended = Ended::of(pid);
 
-    let deadline = Instant::now() + timeout;
+    let mut deadline = Instant::now() + timeout;
     let mut interval = POLL_MIN;
+    let stop = stop_flag();
     let status: Option<ExitStatus> = loop {
         if let Some(status) = child.try_wait()? {
             break Some(status);
         }
-        let now = Instant::now();
+        let mut now = Instant::now();
+        // No longer wanted: ended as at its deadline, which is now.
+        if stop.as_ref().is_some_and(|stop| stop.load(Ordering::Relaxed)) && now < deadline {
+            deadline = now;
+            now = Instant::now();
+        }
         if now < deadline {
-            // Without a handle on the child its end is looked for every so often.
+            // Without a handle on the child its end is looked for every so often; whether it is
+            // still wanted, as often as that is asked.
             let left = if ended.0.is_some() { deadline - now } else { interval.min(deadline - now) };
+            let left = if stop.is_some() { left.min(STOP_POLL) } else { left };
             wait(&mut pipes, &ended, left);
             interval = (interval * 2).min(POLL_MAX);
             continue;
@@ -421,6 +454,28 @@ mod tests {
             assert!(Instant::now() < until, "{pid} outlived the call");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// A tool call the person stopped ends the tree it started at once, not at its deadline; and
+    /// the flag is this work's alone.
+    #[test]
+    fn a_stopped_call_ends_what_it_started() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let setter = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            setter.store(true, Ordering::Relaxed);
+        });
+        let since = Instant::now();
+        let out = stoppable(stop, || {
+            assert!(stop_flag().is_some());
+            output_of_tree(Command::new("sh").args(["-c", "sleep 60 & wait"]), Duration::from_secs(60)).unwrap()
+        });
+        assert!(out.is_none(), "ended, as at a deadline");
+        assert!(since.elapsed() < Duration::from_secs(5), "it took {:?}", since.elapsed());
+        assert!(stop_flag().is_none(), "the flag goes with the work");
+        let fine = stoppable(Arc::new(AtomicBool::new(false)), || output_with_timeout(Command::new("true").arg("x"), Duration::from_secs(5)).unwrap());
+        assert!(fine.is_some_and(|out| out.status.success()));
     }
 
     #[test]
