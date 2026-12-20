@@ -1,0 +1,19 @@
+# Rules for the Home recipes (relay-art checks; `relay-art spec checks` lists every key).
+[defaults]
+budget = 60000
+collision = "optional"
+
+[[class]]
+name = "prop"
+match = ["SM_Knob", "SM_Tap", "SM_HobRing"]
+budget = 5000
+pivot = "base"
+collision = "required"
+
+[room]
+min = [-0.6, -0.6, -0.25]
+max = [7.6, 5.9, 3.0]
+
+[layout]
+# The shell and floor are what doors, windows and skirting are let into.
+embed = ["SM_Shell", "SM_Floor"]

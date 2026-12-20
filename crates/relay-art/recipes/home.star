@@ -300,12 +300,23 @@ def KShelf():
 for build in (Shell, FloorMain, Skirting, DoorFrame, DoorLeaf, WindowFrame, WindowGlass, Sill, Radiator, Kitchen, KDoor, KDrawer, OvenDoor, Knob, HobRing, Tap, Water, Splashback, KShelf):
     build()
 
-put("SM_Shell", (0, 0, 0))
-put("SM_Floor", (0, 0, 0))
-put("SM_Skirting", (0, 0, 0))
-put("SM_DoorFrame", (3.7, 0, 0), yaw = 180)
-put("SM_WindowFrame", (L, WY, 1.475))
-put("SM_WindowGlass", (L + .01, WY, 1.475))
-put("SM_Radiator", (L - .08, WY, 0))
-put("SM_Kitchen", (.4, 0, 0))
-put("SM_KShelf", (1.6, 0, 1.6))
+# The room, as game-test's Art/Home/room.py places these assets.
+kx = lambda i: 1.12 + i * .6
+for m, at, yaw in (("SM_Shell", (0, 0, 0), 0), ("SM_Floor", (0, 0, 0), 0), ("SM_Skirting", (0, 0, 0), 0),
+                   ("SM_DoorFrame", (0, 3.70, 0), 90), ("SM_DoorFrame", (1.5, W, 0), 0), ("SM_WindowFrame", (7.20, WY, 1.475), 0), ("SM_Sill", (6.99, WY, .752), 0), ("SM_Radiator", (6.895, WY, 0), 0),
+                   ("SM_Kitchen", (1.12, 0, 0), 0), ("SM_Splashback", (1.10, 0, .955), 0), ("SM_KShelf", (2.35, 0, 1.57), 0), ("SM_Tap", (2.02, .072, .915), 0)):
+    put(m, at, yaw)
+put("SM_WindowGlass", (7.245, WY, 1.475), shadow = False)
+put("SM_DoorLeaf", (-HINGE[1], 3.70 + HINGE[0], 0), 90, "Hinge", label = "FRONT DOOR")
+put("SM_DoorLeaf", (1.5 + HINGE[0], W + HINGE[1], 0), 0, "Hinge", label = "BEDROOM DOOR")
+put("SM_KDrawerL", (kx(.5), .576, .105), 0, "Hinge", label = "DRAWER")
+put("SM_KDrawerS", (kx(.5), .576, .408), 0, "Hinge", label = "DRAWER")
+put("SM_KDrawerS", (kx(.5), .576, .636), 0, "Hinge", label = "DRAWER")
+for i in (1, 2):
+    put("SM_KDoor", (kx(i) + .002, .576, .105), 0, "Hinge", label = "CUPBOARD")
+put("SM_OvenDoor", (kx(3.5), .577, .118), 0, "Hinge", label = "OVEN")
+put("SM_TapLever", (2.0385, .072, .985), 0, "Switch", label = "TAP")
+for i, (x, y, r) in enumerate(HOB):
+    put("SM_Knob", (kx(3.5) - .195 + i * .13, .5975, .80), 0, "Switch", rot = (-90, 0, 0), label = "HOB")
+    put("SM_HobRing", (kx(3.5) + x, y, .9208), 0, "Device", scale = r / .09)
+put("SM_Stream", (2.02, .264, 1.136), 0, "Water")

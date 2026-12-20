@@ -1,0 +1,126 @@
+//! `relay-art`: the daemon, its MCP server and a CLI with the same calls.
+//!
+//!   relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb>
+//!   relay-art query <recipe> '<q as JSON>'      relay-art where <recipe> <x> <y> <z>
+//!   relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts] [--views sheet|front|side|top|solid] [--size N]
+//!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--force]
+//!   relay-art spec [topic]                      relay-art stats | stop
+//!   relay-art serve [--idle-secs N]             relay-art mcp
+//!
+//! `--root DIR` (default: the current folder) is the worktree every path is inside. `--local`
+//! runs the call in this process instead of the daemon. Answers are one line of JSON; `--pretty`
+//! spreads them out.
+
+use relay_art::daemon::{self, Client, Options};
+use relay_art::service::Service;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn usage() -> ExitCode {
+    eprintln!("{}", include_str!("main.rs").lines().skip(2).take(9).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
+    ExitCode::from(2)
+}
+
+fn main() -> ExitCode {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut flag = |name: &str| -> bool {
+        match args.iter().position(|a| a == name) {
+            Some(i) => {
+                args.remove(i);
+                true
+            }
+            None => false,
+        }
+    };
+    let (local, pretty, picture, force) = (flag("--local"), flag("--pretty"), flag("--picture"), flag("--force"));
+    let mut opt = |name: &str| -> Option<String> {
+        let i = args.iter().position(|a| a == name)?;
+        args.remove(i);
+        (i < args.len()).then(|| args.remove(i))
+    };
+    let root = opt("--root").map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let (overlay, views, size, idle) = (opt("--overlay"), opt("--views"), opt("--size"), opt("--idle-secs"));
+    let Some(cmd) = args.first().cloned() else { return usage() };
+    let rest: Vec<String> = args[1..].to_vec();
+    let root_s = match root.canonicalize() {
+        Ok(r) => r.to_string_lossy().to_string(),
+        Err(e) => {
+            eprintln!("--root {}: {e}", root.display());
+            return ExitCode::from(2);
+        }
+    };
+    let req = match cmd.as_str() {
+        "serve" => {
+            let mut o = Options::default();
+            if let Some(s) = idle.and_then(|s| s.parse().ok()) {
+                o.idle = std::time::Duration::from_secs(s);
+            }
+            return match daemon::serve(o) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("relay-art serve: {e}");
+                    ExitCode::from(1)
+                }
+            };
+        }
+        "mcp" => return if relay_art::mcp::serve(root).is_ok() { ExitCode::SUCCESS } else { ExitCode::from(1) },
+        "spec" => json!({"op": "spec", "topic": rest.first().cloned().unwrap_or_default()}),
+        "stats" => json!({"op": "stats"}),
+        "stop" => json!({"op": "shutdown"}),
+        "build" if !rest.is_empty() => json!({"op": "build", "recipe": rest[0], "assets": rest[1..]}),
+        "check" if !rest.is_empty() => json!({"op": "check", "path": rest[0]}),
+        "query" if rest.len() == 2 => match serde_json::from_str::<Value>(&rest[1]) {
+            Ok(q) => json!({"op": "query", "recipe": rest[0], "q": q}),
+            Err(e) => {
+                eprintln!("the query is JSON, such as '{{\"bbox\": \"SM_Knob\"}}': {e}");
+                return ExitCode::from(2);
+            }
+        },
+        "where" if rest.len() == 4 => {
+            let p: Vec<f64> = rest[1..].iter().filter_map(|s| s.parse().ok()).collect();
+            json!({"op": "where", "recipe": rest[0], "point": p})
+        }
+        "view" if rest.len() >= 2 => {
+            let mut r = json!({"op": "view", "recipe": rest[0], "asset": rest[1]});
+            if let Some(o) = overlay {
+                r["overlay"] = json!(o);
+            }
+            if let Some(v) = views {
+                r["views"] = json!(v);
+            }
+            if let Some(s) = size.and_then(|s| s.parse::<u64>().ok()) {
+                r["size"] = json!(s);
+            }
+            r
+        }
+        "diff" if rest.len() == 2 => json!({"op": "diff", "a": rest[0], "b": rest[1], "picture": picture}),
+        "export" if rest.len() >= 2 => json!({"op": "export", "recipe": rest[0], "dir": rest[1], "assets": rest[2..], "force": force}),
+        _ => return usage(),
+    };
+    let mut req = req;
+    req["root"] = json!(root_s);
+    let answer = if local {
+        if req["op"] == "shutdown" {
+            json!({"ok": true})
+        } else {
+            Service::new(Default::default()).handle(&req)
+        }
+    } else {
+        match Client::connect().and_then(|mut c| c.call(req)) {
+            Ok(a) => a,
+            Err(e) => {
+                eprintln!("relay-art: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    };
+    if pretty {
+        println!("{}", serde_json::to_string_pretty(&answer).unwrap_or_default());
+    } else if let Some(text) = answer.get("text").and_then(Value::as_str) {
+        println!("{text}");
+    } else {
+        println!("{answer}");
+    }
+    if answer["ok"] == true { ExitCode::SUCCESS } else { ExitCode::from(1) }
+}

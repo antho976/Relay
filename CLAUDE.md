@@ -27,6 +27,21 @@ The full list in `README.md` is for a developer machine with GTK.
 own `Cargo.lock`, so root can build it alone: check it with
 `cargo test --locked --manifest-path crates/relay-key-proxy/Cargo.toml` (and the same for clippy).
 
+## The 3D art tool: `crates/relay-art`
+
+relay-art (`docs/ART.md`) is its own Cargo workspace with its own `Cargo.lock`: Starlark turns on
+serde_json's `arbitrary_precision`, which would change how every crate of the root workspace reads
+numbers if it were built with them. Check it with
+
+```fish
+cargo test --locked --manifest-path crates/relay-art/Cargo.toml
+cargo clippy --locked --manifest-path crates/relay-art/Cargo.toml --all-targets -- -D warnings
+```
+
+Its CI is `.github/workflows/relay-art.yml`. It builds on `crates/relay-mesh` (a root member,
+tested by plain `cargo test` too) and `crates/relay-solid` by path, so a change to either is a
+change to relay-art: run its tests with it. Speed readings: `scripts/perf/art-bench.fish`.
+
 ## The check before a push
 
 An agent's `git push` (and `relay submit`) first runs the project's check, which for this

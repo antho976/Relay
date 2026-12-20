@@ -1,9 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "apps/relay-native", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh", "crates/relay-art"]
+members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "apps/relay-native", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh"]
 # Its own workspace, with its own Cargo.lock, so root builds it from that folder alone
 # (scripts/key-proxy/install.sh). Check it with `--manifest-path crates/relay-key-proxy/Cargo.toml`.
-exclude = ["crates/relay-key-proxy"]
+# relay-art is its own workspace too: Starlark turns on serde_json's arbitrary_precision, which
+# would change every number the bus reads if it were unified with the engine's crates. Check it
+# with `cargo test --locked --manifest-path crates/relay-art/Cargo.toml`.
+exclude = ["crates/relay-key-proxy", "crates/relay-art"]
 # Engine checks stay headless; build the GTK client with `-p relay-native`. relay-board and
 # relay-client are the client's GTK-free logic (the board; the Git panel and the device mirror),
 # here so plain `cargo test` (and CI) runs their tests. relay-money is Tally's money rules;
@@ -11,7 +14,7 @@ exclude = ["crates/relay-key-proxy"]
 # is Aide's jobs, schedules and privacy rules; relay-chat is a v5 chat's events and what a screen
 # shows of them (docs/V5.md); relay-draw and relay-solid draw a design and its 3D models with no
 # window.
-default-members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh", "crates/relay-art"]
+default-members = ["crates/relay-bus", "crates/relay-core", "crates/relay-cli", "crates/relay-remote", "crates/relay-board", "crates/relay-client", "crates/relay-money", "crates/relay-arbiter", "crates/relay-gym", "crates/relay-aide", "crates/relay-chat", "crates/relay-draw", "crates/relay-solid", "crates/relay-mesh"]
 
 [workspace.package]
 version = "4.0.0-dev"
@@ -37,7 +40,6 @@ relay-chat = { path = "crates/relay-chat" }
 relay-draw = { path = "crates/relay-draw" }
 relay-solid = { path = "crates/relay-solid" }
 relay-mesh = { path = "crates/relay-mesh" }
-relay-art = { path = "crates/relay-art" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 schemars = { version = "1", features = ["uuid1", "preserve_order"] }

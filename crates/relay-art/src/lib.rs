@@ -5,14 +5,19 @@
 pub mod build;
 pub mod cache;
 pub mod check;
+pub mod daemon;
 pub mod engine;
 pub mod finish;
 pub mod gltf;
 pub mod hull;
+pub mod mcp;
 pub mod query;
 pub mod recipe;
+pub mod service;
 pub mod shapes;
+pub mod spec;
 mod starlib;
+pub mod view;
 
 pub use recipe::{Recipe, RecipeError, Span};
 pub use starlib::{bend_path, rr_points, seed_of};

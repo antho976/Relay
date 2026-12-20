@@ -98,6 +98,14 @@ enum Command {
     UnrealMcp,
     /// The Blender plugin's MCP server (stdio): background Blender on the checkout's .blend files
     BlenderMcp,
+    /// The Art plugin's MCP server (stdio): relay-art's recipe build, check, query and export tools
+    ArtMcp,
+    /// relay-art's own command line: `relay art build art/home.star` (see `relay art` alone)
+    #[command(disable_help_flag = true)]
+    Art {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// The phone door: pair a phone, serve it on the LAN or through a rendezvous you host
     Remote {
         #[command(subcommand)]
@@ -355,6 +363,8 @@ async fn run(cli: Cli) -> Result<u8> {
             mcp::use_instance(instance);
             blender::serve()
         }
+        Command::ArtMcp => art(&["mcp".to_string()]),
+        Command::Art { args } => art(&args),
         Command::Remote { remote } => remote::run(instance, remote).await,
         Command::Cloud { cloud } => cloud::run(instance, cloud).await,
         Command::Schema { op } => {
@@ -1291,6 +1301,20 @@ fn print_response(resp: &relay_bus::Response, pretty: bool, indent: bool, out: &
     Ok(())
 }
 
+/// relay-art is its own program (its daemon holds the art cache); `relay art …` and
+/// `relay art-mcp` run it from beside this binary, or from PATH.
+fn art(args: &[String]) -> Result<u8> {
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("relay-art"))).filter(|p| p.is_file());
+    let program = beside.unwrap_or_else(|| std::path::PathBuf::from("relay-art"));
+    match std::process::Command::new(&program).args(args).status() {
+        Ok(status) => Ok(status.code().unwrap_or(1).clamp(0, 255) as u8),
+        Err(e) => {
+            eprintln!("relay: cannot run {} ({e}); build it with `cargo build -p relay-art`", program.display());
+            Ok(1)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1791,3 +1815,4 @@ mod tests {
         assert_eq!(path(&root.join("missing/../x.rs")), root.join("missing/../x.rs").display().to_string());
     }
 }
+

@@ -239,7 +239,7 @@ pub struct LayoutFinding {
 
 /// Things that float more than `float_gap` above or beside anything (and the floor at z = 0),
 /// pairs that pass through each other, and things outside `room` (min, max).
-pub fn layout(items: &[Item], room: Option<(V3, V3)>, float_gap: f32) -> Vec<LayoutFinding> {
+pub fn layout(items: &[Item], room: Option<(V3, V3)>, float_gap: f32, embedded: &dyn Fn(&str) -> bool) -> Vec<LayoutFinding> {
     let mut out = Vec::new();
     let boxes: Vec<(V3, V3)> = items.iter().map(Item::bounds).collect();
     let overlap = |a: &(V3, V3), b: &(V3, V3), pad: f32| (0..3).all(|k| a.0[k] <= b.1[k] + pad && b.0[k] <= a.1[k] + pad);
@@ -264,7 +264,7 @@ pub fn layout(items: &[Item], room: Option<(V3, V3)>, float_gap: f32) -> Vec<Lay
     }
     for i in 0..items.len() {
         for j in i + 1..items.len() {
-            if !overlap(&boxes[i], &boxes[j], -1e-3) {
+            if !overlap(&boxes[i], &boxes[j], -1e-3) || embedded(&items[i].asset) || embedded(&items[j].asset) {
                 continue;
             }
             if let Some((p, _, _)) = crossing(&items[i], &items[j]).or_else(|| crossing(&items[j], &items[i])) {

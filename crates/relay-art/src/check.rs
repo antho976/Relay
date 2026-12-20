@@ -61,6 +61,24 @@ pub struct Config {
     pub defaults: Rules,
     pub class: Vec<Rules>,
     pub room: Option<Room>,
+    pub layout: LayoutRules,
+}
+
+/// `[layout]`: how the layout checks read the level.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LayoutRules {
+    /// Assets other things are let into on purpose (walls, floors): crossing them is not a fault,
+    /// and touching them holds a thing up. Names or `*` patterns.
+    pub embed: Vec<String>,
+    /// How far above or beside anything a thing may be before it floats, in metres.
+    pub gap: Option<f32>,
+}
+
+impl LayoutRules {
+    pub fn embeds(&self, name: &str) -> bool {
+        self.embed.iter().any(|m| glob(m, name))
+    }
 }
 
 /// The level's bounds, for the layout checks.

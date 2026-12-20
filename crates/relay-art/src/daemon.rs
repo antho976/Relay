@@ -1,0 +1,146 @@
+//! One resident relay-art per user (finding 5 of the 3D tool report): a Unix socket under
+//! `$XDG_RUNTIME_DIR`, one JSON object a line in and one out, each connection on its own thread,
+//! the cache shared by every call. Started by the first call that finds no socket; gone after ten
+//! idle minutes. No engine handler and no store lock is involved: it is its own process.
+
+use crate::service::{fail, Service};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// `$RELAY_ART_SOCKET`, else `$XDG_RUNTIME_DIR/relay-art.sock`, else one in the temp folder.
+pub fn socket_path() -> PathBuf {
+    if let Some(p) = std::env::var_os("RELAY_ART_SOCKET") {
+        return PathBuf::from(p);
+    }
+    match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(d) => PathBuf::from(d).join("relay-art.sock"),
+        None => std::env::temp_dir().join(format!("relay-art-{}.sock", std::env::var("USER").unwrap_or_else(|_| "user".into()))),
+    }
+}
+
+pub struct Options {
+    pub socket: PathBuf,
+    pub idle: Duration,
+    pub cache_bytes: usize,
+    pub disk_cache: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options { socket: socket_path(), idle: Duration::from_secs(600), cache_bytes: 1 << 30, disk_cache: true }
+    }
+}
+
+/// Serves until idle for `idle`, or until a `shutdown` call.
+pub fn serve(opts: Options) -> std::io::Result<()> {
+    if opts.socket.exists() {
+        if UnixStream::connect(&opts.socket).is_ok() {
+            return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, format!("relay-art is already serving at {}", opts.socket.display())));
+        }
+        std::fs::remove_file(&opts.socket)?;
+    }
+    if let Some(d) = opts.socket.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let listener = UnixListener::bind(&opts.socket)?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&opts.socket, std::fs::Permissions::from_mode(0o600));
+    }
+    let disk = if opts.disk_cache { crate::cache::Cache::default_disk() } else { None };
+    let service = Arc::new(Service::new(crate::engine::Engine::new(crate::cache::Cache::new(opts.cache_bytes, disk))));
+    let started = Instant::now();
+    let last = Arc::new(AtomicU64::new(0));
+    let busy = Arc::new(AtomicUsize::new(0));
+    {
+        let (last, busy, socket, idle) = (last.clone(), busy.clone(), opts.socket.clone(), opts.idle);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(2).min(idle));
+            let quiet = started.elapsed().as_secs().saturating_sub(last.load(Ordering::Relaxed));
+            if busy.load(Ordering::Relaxed) == 0 && quiet >= idle.as_secs() {
+                let _ = std::fs::remove_file(&socket);
+                std::process::exit(0);
+            }
+        });
+    }
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else { continue };
+        let (service, last, busy, socket) = (service.clone(), last.clone(), busy.clone(), opts.socket.clone());
+        last.store(started.elapsed().as_secs(), Ordering::Relaxed);
+        std::thread::spawn(move || {
+            let Ok(write) = stream.try_clone() else { return };
+            let mut write = std::io::BufWriter::new(write);
+            for line in BufReader::new(stream).lines() {
+                let Ok(line) = line else { break };
+                if line.trim().is_empty() {
+                    continue;
+                }
+                busy.fetch_add(1, Ordering::Relaxed);
+                let answer = match serde_json::from_str::<Value>(&line) {
+                    Err(e) => fail(format!("not JSON: {e}")),
+                    Ok(req) if req["op"] == "shutdown" => {
+                        let _ = writeln!(write, "{}", json!({"ok": true, "stopping": true, "id": req.get("id")}));
+                        let _ = write.flush();
+                        let _ = std::fs::remove_file(&socket);
+                        std::process::exit(0);
+                    }
+                    Ok(req) => service.handle(&req),
+                };
+                busy.fetch_sub(1, Ordering::Relaxed);
+                last.store(started.elapsed().as_secs(), Ordering::Relaxed);
+                if writeln!(write, "{answer}").and_then(|_| write.flush()).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+/// A connection to the daemon, starting one when none answers.
+pub struct Client {
+    stream: BufReader<UnixStream>,
+    next: u64,
+}
+
+impl Client {
+    pub fn connect() -> std::io::Result<Client> {
+        let path = socket_path();
+        if let Ok(s) = UnixStream::connect(&path) {
+            return Ok(Client { stream: BufReader::new(s), next: 1 });
+        }
+        // Start one: relay-art beside this program (or this program itself), `serve`, detached.
+        let me = std::env::current_exe()?;
+        let beside = me.parent().map(|d| d.join("relay-art")).filter(|p| p.is_file());
+        let exe = beside.unwrap_or_else(|| std::path::PathBuf::from("relay-art"));
+        std::process::Command::new(exe).arg("serve").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn()?;
+        let start = Instant::now();
+        loop {
+            if let Ok(s) = UnixStream::connect(&path) {
+                return Ok(Client { stream: BufReader::new(s), next: 1 });
+            }
+            if start.elapsed() > Duration::from_secs(5) {
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("relay-art did not start at {}", path.display())));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    pub fn call(&mut self, mut req: Value) -> std::io::Result<Value> {
+        req["id"] = json!(self.next);
+        self.next += 1;
+        let s = self.stream.get_mut();
+        writeln!(s, "{req}")?;
+        s.flush()?;
+        let mut line = String::new();
+        if self.stream.read_line(&mut line)? == 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "relay-art closed the connection"));
+        }
+        serde_json::from_str(&line).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    }
+}

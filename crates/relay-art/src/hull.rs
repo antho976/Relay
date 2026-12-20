@@ -137,9 +137,11 @@ pub fn convex_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
 }
 
 /// kit.py's collision hull: the hull of every point, its corners thinned so that none is within
-/// 4.5% of the largest extent of another, then hulled again.
+/// 4.5% of the largest extent of another, then hulled again. A thin asset whose thinned corners
+/// lie flat keeps the full hull (Blender would make a flat one, which the engine cannot use).
 pub fn game_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
-    let (corners, _) = convex_hull(points)?;
+    let full = convex_hull(points)?;
+    let corners = full.0.clone();
     let (lo, hi) = corners.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
     let d = (0..3).map(|k| hi[k] - lo[k]).fold(0., f32::max) * 0.045;
     let mut keep: Vec<V3> = Vec::new();
@@ -148,7 +150,19 @@ pub fn game_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
             keep.push(c);
         }
     }
-    convex_hull(&keep)
+    if let Some(h) = convex_hull(&keep) {
+        return Some(h);
+    }
+    // Flat once thinned: thin again measuring each axis against its own extent, so the thin
+    // axis keeps both faces.
+    let ext: [f32; 3] = std::array::from_fn(|k| (hi[k] - lo[k]).max(1e-9));
+    let mut keep: Vec<V3> = Vec::new();
+    for c in &full.0 {
+        if keep.iter().all(|k| (0..3).map(|i| ((c[i] - k[i]) / ext[i]).powi(2)).sum::<f32>().sqrt() > 0.045) {
+            keep.push(*c);
+        }
+    }
+    convex_hull(&keep).or(Some(full))
 }
 
 #[cfg(test)]

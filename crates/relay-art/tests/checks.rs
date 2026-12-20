@@ -108,7 +108,7 @@ fn queries_measure_instead_of_looking() {
     assert_eq!(h.line.as_ref().unwrap().line, 3, "the top's box() line");
     let w = query::at(&items, [0.45, 0.25, 0.3], 0.1).unwrap();
     assert_eq!(w.line.as_ref().unwrap().line, 6, "a leg's box() line");
-    let floating = query::layout(&items, None, 0.002);
+    let floating = query::layout(&items, None, 0.002, &|_| false);
     assert_eq!(floating.len(), 1, "{floating:?}");
     assert_eq!(floating[0].kind, "floating");
     assert!(floating[0].message.contains("20 mm"), "{}", floating[0].message);
