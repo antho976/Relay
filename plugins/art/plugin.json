@@ -20,6 +20,7 @@
       "args": [
         "art-mcp"
       ],
+      "asks": false,
       "tools": [
         "art_spec",
         "art_build",

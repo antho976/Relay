@@ -818,6 +818,8 @@ struct LaunchPlan {
     project_path: PathBuf,
     relay_bin: PathBuf,
     plugin_servers: Vec<crate::plugins::LaunchServer>,
+    /// The plugin servers a chat's launch allows whole (`plugins::unasked_servers`).
+    unasked_servers: Vec<String>,
     skills: Vec<crate::skills::Plan>,
     brief_compact: String,
     brief_skills: String,
@@ -853,6 +855,7 @@ fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, 
     let project = crate::handlers::workspace::get_project(conn, row.session.project_id)?;
     // A plugin that is on brings its MCP servers to every agent of the project (D159).
     let plugin_servers = crate::plugins::mcp_servers(conn, row.session.project_id, &relay_bin).bus()?;
+    let unasked_servers = crate::plugins::unasked_servers(conn, row.session.project_id).bus()?;
     let cwd = PathBuf::from(&row.session.worktree);
     let mut skills = Vec::new();
     match crate::skills::plan(conn, &cwd, row.session.project_id) {
@@ -891,7 +894,7 @@ fn plan_launch(conn: &Connection, engine: &Engine, row: Row_, kind: LaunchKind, 
         None
     };
     Ok(LaunchPlan {
-        row, kind, cmd, project_path: PathBuf::from(&project.path), relay_bin, plugin_servers, skills,
+        row, kind, cmd, project_path: PathBuf::from(&project.path), relay_bin, plugin_servers, unasked_servers, skills,
         brief_compact: brief.compact, brief_skills: brief.parts.skills, write_roots, initial_scrollback, told,
         sandbox: project.sandbox, sandbox_dirs: project.sandbox_dirs,
     })
@@ -966,7 +969,7 @@ fn shell_launch(row: Row_, kind: LaunchKind, cmd: PathBuf, project_path: &str, i
 /// The external half of a launch: git hooks, provider adapters, skill folders, the brief and
 /// role files. All of it is idempotent, so a launch refused afterwards leaves nothing wrong.
 fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, BusError> {
-    let LaunchPlan { row, kind, cmd, project_path, relay_bin, plugin_servers, skills, brief_compact, brief_skills, write_roots, initial_scrollback, told, sandbox, sandbox_dirs } = plan;
+    let LaunchPlan { row, kind, cmd, project_path, relay_bin, plugin_servers, unasked_servers, skills, brief_compact, brief_skills, write_roots, initial_scrollback, told, sandbox, sandbox_dirs } = plan;
     let instance = engine.instance;
     let cwd = PathBuf::from(&row.session.worktree);
     if !cwd.is_dir() {
@@ -1114,10 +1117,14 @@ fn prepare_launch(engine: &Engine, plan: LaunchPlan) -> Result<PreparedLaunch, B
     };
     // A chat asks the person before a call its settings do not allow. Relay's own tools are
     // not theirs to wave through one by one: the engine decides each of them as it always did.
-    if let Some(settings) = chat_tmp.as_ref().and_then(|_| args.iter().position(|arg| arg == "--settings")).and_then(|at| args.get_mut(at + 1)) {
+    // Nor, in a chat or a terminal, are those of a plugin's server that asks nothing
+    // (`plugins::McpServer::asks`, Art's): a yes to one of them is a yes to all.
+    let relay = chat_tmp.as_ref().map(|_| "relay".to_string());
+    let allowed: Vec<Value> = relay.iter().chain(&unasked_servers).map(|name| json!(format!("mcp__{name}"))).collect();
+    if let Some(settings) = args.iter().position(|arg| arg == "--settings").and_then(|at| args.get_mut(at + 1)).filter(|_| !allowed.is_empty()) {
         if let Ok(mut parsed) = serde_json::from_str::<Value>(settings) {
             let allow = parsed["permissions"]["allow"].as_array().cloned().unwrap_or_default();
-            parsed["permissions"]["allow"] = allow.into_iter().chain([json!("mcp__relay")]).collect();
+            parsed["permissions"]["allow"] = allow.into_iter().chain(allowed).collect();
             *settings = parsed.to_string();
         }
     }

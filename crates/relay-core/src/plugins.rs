@@ -69,6 +69,17 @@ pub struct McpServer {
     pub env: BTreeMap<String, String>,
     #[serde(default)]
     pub tools: Vec<String>,
+    /// Whether the person is asked before each of its tools runs, as for any tool a chat's
+    /// settings do not allow (the default). `"asks": false` in `plugin.json` is for a server whose
+    /// tools reach nothing but the checkout's own files and run nothing they are given (Art's
+    /// recipes are Starlark, which opens no file, process or network): a yes to every call of it
+    /// only stands between the person and the work. A chat's launch allows such a server whole.
+    #[serde(default = "asked")]
+    pub asks: bool,
+}
+
+fn asked() -> bool {
+    true
 }
 
 /// One skill folder inside a plugin.
@@ -349,6 +360,25 @@ pub fn mcp_servers(
     Ok(out)
 }
 
+/// The servers of [`mcp_servers`] whose tools run unasked ([`McpServer::asks`]), by name: a chat's
+/// launch allows each whole (`mcp__<name>`). A name taken by an earlier plugin is that plugin's,
+/// as there.
+pub fn unasked_servers(conn: &Connection, project_id: Id) -> Result<Vec<String>> {
+    let (mut seen, mut out) = (Vec::new(), Vec::new());
+    for plugin in enabled_for(conn, project_id)? {
+        for server in &plugin.manifest.mcp_servers {
+            if server.name == "relay" || seen.contains(&server.name) {
+                continue;
+            }
+            seen.push(server.name.clone());
+            if !server.asks {
+                out.push(server.name.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The brief section that makes an enabled plugin's rules part of every agent's standing
 /// context: its instructions verbatim, then the servers it runs. Its skills are not listed
 /// again: the instructions name each one, and the provider lists every installed skill with its
@@ -392,6 +422,15 @@ pub fn brief_section(conn: &Connection, project_id: Id) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Art's tools reach only the checkout and run nothing they are given, so a chat runs them
+    /// unasked; every other bundled server (Blender's runs any Python) is still asked about.
+    #[test]
+    fn only_arts_server_runs_unasked() {
+        let unasked: Vec<&str> = all().iter().flat_map(|plugin| &plugin.manifest.mcp_servers).filter(|server| !server.asks).map(|server| server.name.as_str()).collect();
+        assert_eq!(unasked, ["art"]);
+        assert!(get("blender").unwrap().manifest.mcp_servers.iter().all(|server| server.asks));
+    }
 
     #[test]
     fn the_unreal_engine_plugin_is_bundled_and_complete() {

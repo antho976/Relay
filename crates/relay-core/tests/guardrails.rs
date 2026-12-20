@@ -1051,6 +1051,18 @@ fn destructive_pushes_and_pairing_commands_are_refused_to_an_agent() {
     assert_eq!(user["verdict"], "allow");
 }
 
+/// A plugin's server that asks nothing runs unasked in the projects it is on for, and only there.
+#[test]
+fn a_plugin_server_that_asks_nothing_is_allowed_where_its_plugin_is_on() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    assert!(relay_core::plugins::unasked_servers(&engine.store.lock(), 1).unwrap().is_empty());
+    for plugin in ["art", "blender"] {
+        ok(engine, Actor::User, "plugin.enable", json!({"plugin_id": plugin, "project_id": 1, "enabled": true}));
+    }
+    assert_eq!(relay_core::plugins::unasked_servers(&engine.store.lock(), 1).unwrap(), ["art"]);
+}
+
 /// A protected path is the person's to show as much as to change: a command that reads it out is
 /// refused as a write to it is, however it names it. And what every session shares (the stash,
 /// other sessions' processes) is out of an agent's reach in every project.

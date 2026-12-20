@@ -390,6 +390,28 @@ fn an_exception_an_agent_asks_relay_for_shows_in_its_chat() {
     assert_eq!(read(&page), f.shown());
 }
 
+/// Art's tools reach only the checkout's own files: with its plugin on, no launch asks about them
+/// one call at a time, in a terminal or in a chat. Relay's own are waved through in a chat only.
+#[test]
+fn arts_tools_are_never_asked_about_where_its_plugin_is_on() {
+    let f = fixture();
+    ok(&f.engine, "plugin.enable", json!({"plugin_id": "art", "project_id": 1, "enabled": true}));
+    let allowed = |args: &Value| -> Vec<Value> {
+        let settings = args.as_array().unwrap().iter().skip_while(|arg| *arg != "--settings").nth(1).and_then(Value::as_str).unwrap().to_string();
+        serde_json::from_str::<Value>(&settings).unwrap()["permissions"]["allow"].as_array().cloned().unwrap_or_default()
+    };
+    ok(&f.engine, "session.spawn", json!({"session": f.name}));
+    wait_until("the terminal's agent to start", || !f.kept("args.log").is_empty());
+    let terminal = allowed(f.kept("args.log").last().unwrap());
+    assert!(terminal.contains(&json!("mcp__art")) && !terminal.contains(&json!("mcp__relay")), "{terminal:?}");
+    ok(&f.engine, "session.park", json!({"session": f.name}));
+    f.write("hello");
+    f.wait_state("idle");
+    assert_eq!(f.kept("args.log").len(), 2);
+    let chat = allowed(f.kept("args.log").last().unwrap());
+    assert!(chat.contains(&json!("mcp__art")) && chat.contains(&json!("mcp__relay")), "{chat:?}");
+}
+
 #[test]
 fn a_session_in_a_terminal_is_not_also_a_chat() {
     let f = fixture();
