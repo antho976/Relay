@@ -15,7 +15,8 @@
 //! changed in N places and 300 small ones, to time the Changes tab; `--files M` adds a commit made in the chat with
 //! more, M in all, as a game's branch: one in five a texture or a font. `--prs` adds a chat and gives each a pull request in
 //! another state (open, conflicts, merged, closed, its branch deleted), GitHub stood in for; the merged one's folder keeps two files
-//! of its own and a `.env`, so its mark says what is left. It serves until it is ended; its folders go when it starts next.
+//! of its own and a `.env`, so its mark says what is left. `--phone` mirrors the phones adb lists, for the
+//! window's Phone tab (a test engine otherwise starts no mirror). It serves until it is ended; its folders go when it starts next.
 use relay_bus::envelope::Request;
 use relay_bus::Actor;
 use relay_chat::Event;
@@ -271,6 +272,28 @@ fn host(root: &Path, args: &[String]) {
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("a runtime");
     let served = runtime.block_on(relay_core::serve::start(Instance::Test, Some(root.join("store").join("store.db")))).expect("the engine starts");
     let engine = served.engine.clone();
+    // `--phone`: the phones adb lists are mirrored, for the window's Phone tab. A test engine
+    // records a mirror and starts nothing for it; the worker it leaves out starts here for each,
+    // as a real engine starts it.
+    if args.iter().any(|a| a == "--phone") {
+        let (engine, mut heard) = (engine.clone(), engine.subscribe());
+        std::thread::spawn(move || loop {
+            match heard.blocking_recv() {
+                Ok(sent) if sent.ev == "mirror.changed" => {
+                    let said: Value = serde_json::from_str(sent.line()).unwrap_or_default();
+                    let payload = &said["payload"];
+                    let runtime = payload["mirror_id"].as_i64().filter(|_| payload["state"] == "starting")
+                        .and_then(|id| relay_core::handlers::device::mirror_by_id(&engine, id).ok());
+                    if let Some(runtime) = runtime {
+                        let engine = engine.clone();
+                        std::thread::spawn(move || relay_core::handlers::device::mirror_worker(engine, runtime));
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                _ => {}
+            }
+        });
+    }
     // Its stand-in answers `initialize` with Claude Code's models, as the real one does.
     engine.provider_models.turn_on();
     let script = root.join("claude");

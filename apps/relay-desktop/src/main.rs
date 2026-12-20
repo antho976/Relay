@@ -28,6 +28,7 @@ mod settings;
 mod shell;
 mod solids;
 mod tell;
+mod mirror;
 mod terminal;
 mod theme;
 
@@ -56,6 +57,7 @@ fn main() {
         gpui_component::init(cx);
         theme::apply(cx);
         terminal::init(cx);
+        mirror::init(cx);
         // The program quits: what Notes was storing as its windows closed gets there (GPUI waits
         // 200 ms at most).
         cx.on_app_quit(notes::Writing::done).detach();

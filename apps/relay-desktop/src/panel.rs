@@ -9,6 +9,7 @@ use crate::files::Files;
 use crate::icons::icon;
 use crate::link::Link;
 use crate::pages::{Key, LEAST, Layout, TABS, Tab};
+use crate::mirror::Phone;
 use crate::terminal::{Apart, Own, Terminal, corner};
 use crate::theme::*;
 use gpui::{
@@ -137,6 +138,8 @@ pub struct Panel {
     agents: Option<Entity<Agents>>,
     files: Option<Entity<Files>>,
     terminal: Option<Entity<Terminal>>,
+    /// Only while a page that holds it is shown: left, it is dropped, and its mirror stops with it.
+    phone: Option<Entity<Phone>>,
     menu: Option<Menu>,
     /// A page being named: its key in the strip is this field until Enter, Esc or a press elsewhere.
     naming: Option<(u64, Entity<InputState>, Subscription)>,
@@ -159,7 +162,7 @@ impl Panel {
         ];
         let mut panel = Panel {
             link, chat, project, folder, shown: key, chosen: key, settled: false, draws: None, work: None, moved: false,
-            design: None, changes: None, agents: None, files: None, terminal: None, menu: None, naming: None, resized: false, width: Rc::default(), _heard: heard,
+            design: None, changes: None, agents: None, files: None, terminal: None, phone: None, menu: None, naming: None, resized: false, width: Rc::default(), _heard: heard,
         };
         // A key this chat can have none of (a page gone, Files in a chat with no folder) is Agents here.
         let tabs = layout(cx).tabs(key);
@@ -226,7 +229,7 @@ impl Panel {
     fn has(&self, tab: Tab) -> bool {
         match tab {
             Tab::Design => self.draws == Some(true),
-            Tab::Agents => true,
+            Tab::Agents | Tab::Phone => true,
             Tab::Changes | Tab::Files | Tab::Terminal => self.folder,
         }
     }
@@ -307,6 +310,10 @@ impl Panel {
     /// Makes `key` the one shown, the bodies of its tabs made when first shown.
     fn reveal(&mut self, key: Key, cx: &mut Context<Self>) {
         self.shown = key;
+        // The phone is mirrored only while it is in view: the other tabs keep what they hold.
+        if !layout(cx).tabs(key).contains(&Tab::Phone) {
+            self.phone = None;
+        }
         for tab in layout(cx).tabs(key) {
             if self.could(tab) {
                 self.make(tab, cx);
@@ -348,6 +355,11 @@ impl Panel {
                     self.terminal = Some(cx.new(|cx| Terminal::new(link, &chat, cx)));
                 }
             }
+            Tab::Phone => {
+                if self.phone.is_none() {
+                    self.phone = Some(cx.new(|cx| Phone::new(link, cx)));
+                }
+            }
         }
     }
 
@@ -359,6 +371,7 @@ impl Panel {
             Tab::Agents => self.agents.clone().map(AnyView::from),
             Tab::Files => self.files.clone().map(AnyView::from),
             Tab::Terminal => self.terminal.clone().map(AnyView::from),
+            Tab::Phone => self.phone.clone().map(AnyView::from),
         }
     }
 

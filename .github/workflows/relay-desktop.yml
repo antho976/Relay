@@ -53,9 +53,10 @@ jobs:
       run:
         working-directory: apps/relay-desktop
     steps:
-      - name: Wayland, X11, font and Vulkan headers, and libclang
+      # FFmpeg: the Phone tab's decoder headers (ffmpeg-sys-next), and libx264 for its tests' stream.
+      - name: Wayland, X11, font, Vulkan and FFmpeg headers, and libclang
         working-directory: /
-        run: pacman -Syu --noconfirm --needed git clang cmake wayland libxcb libxkbcommon libxkbcommon-x11 fontconfig freetype2 vulkan-headers vulkan-icd-loader
+        run: pacman -Syu --noconfirm --needed git clang cmake wayland libxcb libxkbcommon libxkbcommon-x11 fontconfig freetype2 vulkan-headers vulkan-icd-loader ffmpeg
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

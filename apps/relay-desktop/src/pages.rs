@@ -14,6 +14,7 @@ pub enum Tab {
     Agents,
     Files,
     Terminal,
+    Phone,
 }
 
 /// Each tab, in the strip's order: its name, its icon and what it is stored as.
@@ -23,6 +24,7 @@ pub const TABS: &[(Tab, &str, &str, &str)] = &[
     (Tab::Agents, "Agents", "users", "agents"),
     (Tab::Files, "Files", "folder", "files"),
     (Tab::Terminal, "Terminal", "terminal", "terminal"),
+    (Tab::Phone, "Phone", "smartphone", "phone"),
 ];
 
 impl Tab {
@@ -363,7 +365,7 @@ mod tests {
         let layout = read(&Value::Null);
         assert_eq!(layout, Layout::default());
         let keys = layout.strip(|_| true, Key::Tab(Changes));
-        assert_eq!(keys, [Key::Tab(Design), Key::Tab(Changes), Key::Tab(Agents), Key::Tab(Files), Key::Tab(Terminal)]);
+        assert_eq!(keys, [Key::Tab(Design), Key::Tab(Changes), Key::Tab(Agents), Key::Tab(Files), Key::Tab(Terminal), Key::Tab(Phone)]);
         // A chat with no folder has no Changes, Files or Terminal.
         let keys = layout.strip(|tab| matches!(tab, Design | Agents), Key::Tab(Agents));
         assert_eq!(keys, [Key::Tab(Design), Key::Tab(Agents)]);
@@ -387,7 +389,7 @@ mod tests {
         layout.rename(5, " ");
         assert_eq!(layout.label(Key::Page(5)), "Terminal + Design");
         let keys = layout.strip(|_| true, Key::Page(5));
-        assert_eq!(keys[5..], [Key::Page(5), Key::Page(6)]);
+        assert_eq!(keys[6..], [Key::Page(5), Key::Page(6)]);
     }
 
     #[test]
@@ -508,9 +510,9 @@ mod tests {
         assert!(near(&back.pages[0].sizes, &[0.3, 0.7]));
         assert_eq!(back.stored(), stored);
         // A tab a later window added, shares that do not fit, a page of one, the same id twice.
-        let odd = json!({"panel": {"hidden": ["phone", "files", "files", 3], "pages": [
-            {"id": 1, "tabs": ["terminal", "phone", "design"], "sizes": [0.2, 0.3, 0.5]},
-            {"id": 2, "tabs": ["design", "phone"]},
+        let odd = json!({"panel": {"hidden": ["printer", "files", "files", 3], "pages": [
+            {"id": 1, "tabs": ["terminal", "printer", "design"], "sizes": [0.2, 0.3, 0.5]},
+            {"id": 2, "tabs": ["design", "printer"]},
             {"id": 1, "tabs": ["files", "agents"]},
             {"tabs": ["files", "agents"]},
             {"id": 3, "tabs": ["files", "agents", "files"], "sizes": [0, 1], "name": "  "},
