@@ -24,8 +24,19 @@ fn main() {
     println!("{{\"step\":\"eval\",\"recipe\":{path:?},\"assets\":{},\"ms\":{ms:.3}}}", recipe.assets.len());
     let (ms, _) = best(runs, || recipe.assets.iter().map(|a| relay_art::build::assemble(a).mesh.triangles()).sum::<usize>());
     println!("{{\"step\":\"assemble_all\",\"ms\":{ms:.3}}}");
+    let (ms, _) = best(runs, || {
+        use rayon::prelude::*;
+        recipe.assets.par_iter().map(|a| relay_art::gltf::write_glb(&relay_art::build_asset(a)).len()).sum::<usize>()
+    });
+    println!("{{\"step\":\"build_finish_write_all\",\"assets\":{},\"ms\":{ms:.3}}}", recipe.assets.len());
     for a in &recipe.assets {
         let (ms, m) = best(runs, || relay_art::build::assemble(a));
-        println!("{{\"step\":\"assemble\",\"asset\":{:?},\"parts\":{},\"triangles\":{},\"ms\":{ms:.3}}}", a.name, a.parts.len(), m.mesh.triangles());
+        let (fin_ms, f) = best(runs, || relay_art::build_asset(a));
+        let (glb_ms, glb) = best(runs, || relay_art::gltf::write_glb(&f));
+        let t = &f.timings;
+        println!(
+            "{{\"step\":\"asset\",\"asset\":{:?},\"parts\":{},\"triangles\":{},\"vertices\":{},\"assemble_ms\":{ms:.3},\"finish_total_ms\":{fin_ms:.3},\"weld_ms\":{:.3},\"normals_ms\":{:.3},\"ao_ms\":{:.3},\"collision_ms\":{:.3},\"glb_ms\":{glb_ms:.3},\"glb_bytes\":{}}}",
+            a.name, a.parts.len(), m.mesh.triangles(), f.mesh.vertices(), t.weld_ms, t.normals_ms, t.ao_ms, t.collision_ms, glb.len()
+        );
     }
 }

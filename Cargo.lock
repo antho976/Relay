@@ -4071,6 +4071,7 @@ dependencies = [
  "anyhow",
  "rayon",
  "relay-mesh",
+ "relay-solid",
  "serde",
  "serde_json",
  "starlark",

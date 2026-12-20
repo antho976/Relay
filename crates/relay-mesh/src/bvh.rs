@@ -106,15 +106,16 @@ impl Bvh {
             } else {
                 let (a, b) = (node.first, node.right);
                 let (da, db) = (slab(&self.nodes[a as usize], o, inv), slab(&self.nodes[b as usize], o, inv));
-                // Nearer child last, so it is popped first.
-                if da < db {
-                    stack[sp] = b;
-                    stack[sp + 1] = a;
-                } else {
-                    stack[sp] = a;
-                    stack[sp + 1] = b;
+                // Only children the ray reaches before its limit; the nearer popped first.
+                let (near, far, dn, df) = if da <= db { (a, b, da, db) } else { (b, a, db, da) };
+                if df <= limit {
+                    stack[sp] = far;
+                    sp += 1;
                 }
-                sp += 2;
+                if dn <= limit {
+                    stack[sp] = near;
+                    sp += 1;
+                }
             }
         }
         best

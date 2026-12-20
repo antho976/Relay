@@ -3,6 +3,9 @@
 //! geometry), and [`build`] makes each asset's mesh natively on `relay-mesh`.
 
 pub mod build;
+pub mod finish;
+pub mod gltf;
+pub mod hull;
 pub mod recipe;
 pub mod shapes;
 mod starlib;
@@ -13,6 +16,13 @@ pub use starlib::{bend_path, rr_points, seed_of};
 use starlark::environment::{GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
 use starlark::syntax::{AstModule, Dialect};
+
+/// Builds and finishes one asset of a recipe: parts, join, `done()`. An asset with no `done()`
+/// is finished with kit.py's defaults.
+pub fn build_asset(asset: &recipe::AssetRecipe) -> finish::Finished {
+    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50. });
+    finish::finish(&asset.name, build::assemble(asset), &done, &asset.hulls)
+}
 
 /// The recipe dialect: Python syntax with `def`, lambdas, comprehensions and top-level loops;
 /// no `load` of files, no clock, no network.

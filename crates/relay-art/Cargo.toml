@@ -18,3 +18,7 @@ anyhow = { workspace = true }
 rayon = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+# Pictures of finished assets are read back by the drawing the v5 window uses.
+relay-solid.workspace = true
