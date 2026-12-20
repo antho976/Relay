@@ -16,7 +16,7 @@ use std::time::Instant;
 /// A placed scene by the key of what it is made of.
 type Scene = ([u8; 32], Arc<Vec<Item>>);
 /// A recipe with its placed items and the key of the scene they came from.
-type KeyedScene = (Recipe, Arc<Vec<Item>>, [u8; 32]);
+type KeyedScene = (Arc<Recipe>, Arc<Vec<Item>>, [u8; 32]);
 
 pub struct Service {
     pub engine: Engine,
@@ -110,12 +110,21 @@ impl Service {
     }
 
     /// Runs and builds a recipe, answering a recipe error with its place and fix.
-    fn build(&self, root: &Path, rel: &str, only: &[String]) -> Result<(Recipe, Vec<Outcome>, f64), Value> {
+    fn build(&self, root: &Path, rel: &str, only: &[String]) -> Result<(Arc<Recipe>, Vec<Outcome>, f64), Value> {
         let (_, text) = Self::read_recipe(root, rel)?;
         self.engine.build(rel, &text, only).map_err(|e| json!({"ok": false, "error": e}))
     }
 
+    /// Answers one request, on as many threads as [`crate::threads::allowed`] gives it now.
     pub fn handle(&self, req: &Value) -> Value {
+        match s(req, "op") {
+            // Nothing to spread over threads: answered here, without the hop onto a pool.
+            Some("ping" | "spec" | "stats") => self.answer(req),
+            _ => crate::threads::run(|| self.answer(req)),
+        }
+    }
+
+    fn answer(&self, req: &Value) -> Value {
         let t = Instant::now();
         let op = s(req, "op").unwrap_or("");
         let answer = match op {
@@ -163,7 +172,7 @@ impl Service {
             "uptime_s": self.started.elapsed().as_secs(),
             "parts": {"entries": p.len(), "bytes": p.held(), "hits": p.hits, "misses": p.misses},
             "assets": {"entries": a.len(), "bytes": a.held(), "hits": a.hits, "misses": a.misses},
-            "threads": rayon::current_num_threads(),
+            "threads": crate::threads::allowed(),
         })
     }
 
@@ -202,7 +211,7 @@ impl Service {
     }
 
     /// The placed items of a recipe, or every asset at the origin when it places none.
-    fn scene(&self, root: &Path, rel: &str) -> Result<(Recipe, Arc<Vec<Item>>), Value> {
+    fn scene(&self, root: &Path, rel: &str) -> Result<(Arc<Recipe>, Arc<Vec<Item>>), Value> {
         self.scene_keyed(root, rel).map(|(r, i, _)| (r, i))
     }
 

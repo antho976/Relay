@@ -8,7 +8,7 @@ use crate::recipe::{AssetRecipe, Collide, Done, Recipe, RecipeError};
 use crate::shapes::part_mesh;
 use rayon::prelude::*;
 use relay_mesh::{Mesh, Report};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 /// A finished asset with its file and its report, as the cache keeps it.
@@ -37,25 +37,51 @@ pub struct Outcome {
     pub ms: f64,
 }
 
+/// How many evaluated recipes an engine keeps, newest first.
+const RECIPES_KEPT: usize = 8;
+
 pub struct Engine {
     pub cache: Cache,
+    /// Recipes already evaluated, by their file name and text. A recipe reads nothing else (no
+    /// `load`, no clock, no files), so the same text always gives the same recipe.
+    recipes: Mutex<Vec<(Key, Arc<Recipe>)>>,
 }
 
 impl Default for Engine {
     fn default() -> Engine {
-        Engine { cache: Cache::new(1 << 30, None) }
+        Engine::new(Cache::new(1 << 30, None))
     }
 }
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache }
+        Engine { cache, recipes: Mutex::new(Vec::new()) }
+    }
+
+    /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
+    pub fn recipe(&self, file: &str, source: &str) -> Result<Arc<Recipe>, RecipeError> {
+        let key = recipe_key(file, source);
+        {
+            let mut kept = self.recipes.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(i) = kept.iter().position(|(k, _)| *k == key) {
+                let hit = kept.remove(i);
+                let recipe = hit.1.clone();
+                kept.insert(0, hit);
+                return Ok(recipe);
+            }
+        }
+        let recipe = Arc::new(crate::eval(file, source)?);
+        let mut kept = self.recipes.lock().unwrap_or_else(|e| e.into_inner());
+        kept.retain(|(k, _)| *k != key);
+        kept.insert(0, (key, recipe.clone()));
+        kept.truncate(RECIPES_KEPT);
+        Ok(recipe)
     }
 
     /// Runs a recipe and builds the assets named in `only` (all when empty), each on its own thread.
-    pub fn build(&self, file: &str, source: &str, only: &[String]) -> Result<(Recipe, Vec<Outcome>, f64), RecipeError> {
+    pub fn build(&self, file: &str, source: &str, only: &[String]) -> Result<(Arc<Recipe>, Vec<Outcome>, f64), RecipeError> {
         let t = Instant::now();
-        let recipe = crate::eval(file, source)?;
+        let recipe = self.recipe(file, source)?;
         let eval_ms = t.elapsed().as_secs_f64() * 1e3;
         let wanted: Vec<&AssetRecipe> = recipe.assets.iter().filter(|a| a.done.is_some() && (only.is_empty() || only.contains(&a.name))).collect();
         let outcomes = wanted.par_iter().map(|a| self.asset(a)).collect();
@@ -102,6 +128,15 @@ impl Engine {
     pub fn key_text(o: &Outcome) -> String {
         hex(&o.built.key)[..16].to_string()
     }
+}
+
+fn recipe_key(file: &str, source: &str) -> Key {
+    let mut h = blake3::Hasher::new();
+    h.update(crate::cache::ENGINE_VERSION.as_bytes());
+    h.update(&(file.len() as u64).to_le_bytes());
+    h.update(file.as_bytes());
+    h.update(source.as_bytes());
+    *h.finalize().as_bytes()
 }
 
 fn ms(t: Instant) -> f64 {

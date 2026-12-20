@@ -17,6 +17,7 @@ pub mod service;
 pub mod shapes;
 pub mod spec;
 mod starlib;
+pub mod threads;
 pub mod view;
 
 pub use recipe::{Recipe, RecipeError, Span};

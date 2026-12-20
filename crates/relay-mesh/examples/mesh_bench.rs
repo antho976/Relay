@@ -50,6 +50,12 @@ fn main() {
     println!("{{\"step\":\"weld\",\"triangles\":{tris},\"ms\":{ms:.2},\"vertices\":{}}}", w.vertices());
     let (ms, b) = best(|| Bvh::of(&tri));
     println!("{{\"step\":\"bvh_build\",\"triangles\":{tris},\"ms\":{ms:.2},\"bytes\":{}}}", b.bytes());
+    let (ms, w) = best(|| b.wide());
+    println!("{{\"step\":\"bvh_wide\",\"triangles\":{tris},\"ms\":{ms:.2},\"bytes\":{}}}", w.bytes());
+    // An asset's size: what finishing builds once per asset for its occlusion rays.
+    let small = grid(115).triangulate();
+    let (ms, _) = best(|| Bvh::of(&small).wide());
+    println!("{{\"step\":\"bvh_asset\",\"triangles\":{},\"ms\":{ms:.3}}}", small.faces());
     // Memory a triangle with one UV layer, one colour layer and corner normals.
     let mut m = tri.clone();
     let c = m.corners();

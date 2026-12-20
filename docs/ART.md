@@ -40,6 +40,12 @@ relay-art stop
 `--local` runs a call in the CLI's own process instead of the daemon; `--pretty` spreads the JSON
 out. Recipes go in git; `.relay-art/` (pictures) and exported files do not.
 
+Threads: a request uses every thread the machine has, unless `RELAY_ART_THREADS` asks for fewer
+(`set -x RELAY_ART_THREADS 4`), or the process's cgroup has a CPU quota. The daemon is started by
+an agent, so it sits in that agent's scope under `relay-agents.slice`, which gaming mode caps:
+while a game runs, a build uses the cap's threads (2 by default) instead of all of them taking
+turns (`threads.rs`). `relay-art stats` shows the width a request would get now.
+
 ## Differences from Blender's builds
 
 - A sheet's rims (top and bottom) are rounded; the corners of its outline stay sharp. Blender's
@@ -63,13 +69,14 @@ out. Recipes go in git; `.relay-art/` (pictures) and exported files do not.
 step (assemble, weld, normals, AO, collision, glTF), the cache (cold, warm, one edit), and warm
 calls through the daemon's socket (median and p95 of 50). First readings: `docs/perf/ART-2026-12-20.md`.
 
-Leads for tuning, largest first:
+Leads for tuning, largest first (after the second round, `docs/perf/ART-2026-12-20.md`):
 
-1. **AO rays** are about 1.3 µs each on one thread (scalar BVH, 48-byte nodes). A 4-wide BVH with
-   SIMD slab tests, or occlusion with a packet of the 14 rays a vertex sends, should give 3 to 5x.
-2. **The BVH build** bins the top levels on one thread (225 ms for 1M triangles here); parallel
-   binning of the first splits.
-3. **Starlark evaluation** is most of a warm build (2.4 of 3.8 ms for the Home recipe): cache the
-   frozen module per recipe text, or evaluate only what the asked assets need.
-4. **The layout check** builds a BVH per placement the first time a scene is checked (about 135 ms
-   for 31 placed items); its answer is kept for that scene after, 4 ms warm.
+1. **AO in dense assets.** The Radiator's AO is 48 of its 52 ms: its vertices have more than 128
+   triangles within reach, so they still fire one ray at a time down the 4-wide tree. Splitting
+   long thin triangles in the tree (spatial splits), or fewer rays where the reach is crowded.
+2. **The BVH build** bins the top levels on one thread (173 ms for 1M triangles here); parallel
+   binning of the first splits. Matters for big imports, not the Home assets.
+3. **Starlark evaluation** is now paid only when a recipe's text changes (2.3 ms for Home): an edit
+   could evaluate only the assets it touches.
+4. **Picture sheets** write a preview .glb and read it back, then draw their four views one after
+   another (17 ms for 768 px): draw from the mesh, and the views in parallel.

@@ -188,25 +188,33 @@ fn turn_from_z(n: V3, d: V3) -> V3 {
     add(add(mul(d, c), cross(axis, d)), mul(axis, dot(axis, d) * k))
 }
 
+/// Past this many triangles near a vertex, its rays are walked one at a time (see `Wide::fan`).
+const CROWD: usize = 128;
+
 /// The share of 14 short rays each vertex sends out that something stops, weighted by nearness.
 pub fn occlusion(tri: &Mesh, vn: &[V3], reach: f32) -> Vec<f32> {
-    let bvh = Bvh::of(tri);
+    let bvh = Bvh::of(tri).wide();
     let dirs = rays();
     tri.positions
         .par_iter()
         .enumerate()
-        .map(|(v, &p)| {
+        .map_init(Vec::new, |near, (v, &p)| {
             let n = vn[v];
             if relay_mesh::math::len(n) < 0.1 {
                 return 0.;
             }
             let o = add(p, mul(n, 4e-4));
-            let mut sum = 0.;
-            for d in &dirs {
-                if let Some(h) = bvh.ray(o, turn_from_z(n, *d), reach) {
-                    sum += 1. - h.t / reach;
+            let turned = dirs.map(|d| turn_from_z(n, d));
+            // All 14 rays at once against what lies near the vertex and above its plane, or, where
+            // that is a crowd, one walk of the tree a ray.
+            let hits = bvh.fan(o, n, &turned, reach, CROWD, near).unwrap_or_else(|| {
+                let mut one = [f32::MAX; relay_mesh::bvh::FAN];
+                for (t, d) in one.iter_mut().zip(&turned) {
+                    *t = bvh.ray(o, *d, reach).map_or(f32::MAX, |h| h.t);
                 }
-            }
+                one
+            });
+            let sum: f32 = hits[..dirs.len()].iter().filter(|&&t| t < reach).map(|t| 1. - t / reach).sum();
             sum / dirs.len() as f32
         })
         .collect()
