@@ -3,9 +3,13 @@
 //! geometry), and [`build`] makes each asset's mesh natively on `relay-mesh`.
 
 pub mod build;
+pub mod cache;
+pub mod check;
+pub mod engine;
 pub mod finish;
 pub mod gltf;
 pub mod hull;
+pub mod query;
 pub mod recipe;
 pub mod shapes;
 mod starlib;

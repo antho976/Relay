@@ -4069,6 +4069,7 @@ version = "4.0.0-dev"
 dependencies = [
  "allocative",
  "anyhow",
+ "blake3",
  "rayon",
  "relay-mesh",
  "relay-solid",
@@ -4077,6 +4078,7 @@ dependencies = [
  "starlark",
  "starlark_derive",
  "starlark_map",
+ "toml",
 ]
 
 [[package]]

@@ -235,16 +235,21 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
     out
 }
 
-/// Reads back the triangles of a .glb's first mesh (all its primitives), Z up again: for
-/// checking files this tool did not make, and for tests.
+/// Reads back the triangles of a .glb's first mesh (all its primitives), Z up again.
 pub fn read_glb(bytes: &[u8]) -> Result<Mesh, String> {
+    import(bytes, "file").map(|f| f.mesh)
+}
+
+/// A .glb this tool did not make, as a finished asset: the first mesh not named UCX_ with its
+/// normals, UVs, colours and material slots where the file has them, and the UCX_ meshes as its
+/// collision. For checking files made elsewhere.
+pub fn import(bytes: &[u8], name: &str) -> Result<Finished, String> {
     if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
         return Err("not a .glb".into());
     }
     let jlen = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-    let doc: Value = serde_json::from_slice(&bytes[20..20 + jlen]).map_err(|e| e.to_string())?;
-    let bin_at = 20 + jlen + 8;
-    let bin = bytes.get(bin_at..).ok_or("no binary chunk")?;
+    let doc: Value = serde_json::from_slice(bytes.get(20..20 + jlen).ok_or("cut short")?).map_err(|e| e.to_string())?;
+    let bin = bytes.get(20 + jlen + 8..).unwrap_or(&[]);
     let acc = |i: &Value| -> Result<(Vec<f32>, usize), String> {
         let a = &doc["accessors"][i.as_u64().ok_or("accessor")? as usize];
         let v = &doc["bufferViews"][a["bufferView"].as_u64().ok_or("view")? as usize];
@@ -252,6 +257,7 @@ pub fn read_glb(bytes: &[u8]) -> Result<Mesh, String> {
         let count = a["count"].as_u64().ok_or("count")? as usize;
         let n = match a["type"].as_str() { Some("SCALAR") => 1, Some("VEC2") => 2, Some("VEC3") => 3, Some("VEC4") => 4, _ => return Err("type".into()) };
         let kind = a["componentType"].as_u64().unwrap_or(0);
+        let norm = a["normalized"] == true;
         let width = match kind { 5121 => 1, 5123 => 2, 5125 | 5126 => 4, _ => return Err(format!("component type {kind}")) };
         let stride = v["byteStride"].as_u64().map_or(n * width, |s| s as usize);
         let mut out = Vec::with_capacity(count * n);
@@ -260,8 +266,8 @@ pub fn read_glb(bytes: &[u8]) -> Result<Mesh, String> {
                 let at = off + e * stride + k * width;
                 let b = bin.get(at..at + width).ok_or("out of range")?;
                 out.push(match kind {
-                    5121 => b[0] as f32,
-                    5123 => u16::from_le_bytes([b[0], b[1]]) as f32,
+                    5121 => b[0] as f32 / if norm { 255. } else { 1. },
+                    5123 => u16::from_le_bytes([b[0], b[1]]) as f32 / if norm { 65535. } else { 1. },
                     5125 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32,
                     _ => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
                 });
@@ -269,13 +275,58 @@ pub fn read_glb(bytes: &[u8]) -> Result<Mesh, String> {
         }
         Ok((out, n))
     };
-    let mut mesh = Mesh::new();
-    for prim in doc["meshes"][0]["primitives"].as_array().ok_or("no primitives")? {
-        let (p, _) = acc(&prim["attributes"]["POSITION"])?;
-        let pos: Vec<V3> = p.as_chunks::<3>().0.iter().map(|q| [q[0], -q[2], q[1]]).collect();
-        let idx: Vec<u32> = if prim["indices"].is_null() { (0..pos.len() as u32).collect() } else { acc(&prim["indices"])?.0.into_iter().map(|x| x as u32).collect() };
-        let tris: Vec<[u32; 3]> = idx.as_chunks::<3>().0.to_vec();
-        mesh.append(&Mesh::from_triangles(pos, &tris));
+    let z_up = |q: &[f32]| -> V3 { [q[0], -q[2], q[1]] };
+    let meshes = doc["meshes"].as_array().ok_or("no meshes")?;
+    let mesh_name = |m: &Value| m["name"].as_str().unwrap_or("").to_string();
+    let mut main: Option<Mesh> = None;
+    let mut collision = Vec::new();
+    let mut slots: Vec<String> = Vec::new();
+    for m in meshes {
+        let ucx = mesh_name(m).starts_with("UCX_");
+        if !ucx && main.is_some() {
+            continue;
+        }
+        let mut whole = Mesh::new();
+        let (mut normals, mut uvs, mut colors, mut mats) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut has_n, mut has_uv, mut has_c) = (true, true, true);
+        for prim in m["primitives"].as_array().ok_or("no primitives")? {
+            let at = &prim["attributes"];
+            let (p, _) = acc(&at["POSITION"])?;
+            let pos: Vec<V3> = p.as_chunks::<3>().0.iter().map(|q| z_up(q)).collect();
+            let idx: Vec<u32> = if prim["indices"].is_null() { (0..pos.len() as u32).collect() } else { acc(&prim["indices"])?.0.into_iter().map(|x| x as u32).collect() };
+            let n = if at["NORMAL"].is_null() { has_n = false; None } else { Some(acc(&at["NORMAL"])?.0) };
+            let t = if at["TEXCOORD_0"].is_null() { has_uv = false; None } else { Some(acc(&at["TEXCOORD_0"])?.0) };
+            let c = if at["COLOR_0"].is_null() { has_c = false; None } else { Some(acc(&at["COLOR_0"])?) };
+            let slot = prim["material"].as_u64().map(|i| doc["materials"][i as usize]["name"].as_str().unwrap_or("").to_string()).unwrap_or_default();
+            let s = match slots.iter().position(|x| *x == slot) {
+                Some(s) => s,
+                None => {
+                    slots.push(slot);
+                    slots.len() - 1
+                }
+            } as u32;
+            for &i in &idx {
+                let i = i as usize;
+                if let Some(n) = &n { normals.push(z_up(&n[i * 3..i * 3 + 3])); }
+                if let Some(t) = &t { uvs.push([t[i * 2], 1. - t[i * 2 + 1]]); }
+                if let Some((c, w)) = &c { colors.push(std::array::from_fn(|k| if k < *w { (c[i * w + k] * 255. + 0.5) as u8 } else { 255 })); }
+            }
+            mats.extend(std::iter::repeat_n(s, idx.len() / 3));
+            whole.append(&Mesh::from_triangles(pos, idx.as_chunks::<3>().0));
+        }
+        if ucx {
+            collision.push(whole.weld(0.));
+            continue;
+        }
+        use relay_mesh::{Data, Domain};
+        use std::sync::Arc;
+        if has_n && normals.len() == whole.corners() { whole.set_layer("normal", Domain::Corner, Data::V3(Arc::new(normals))); }
+        if has_uv && uvs.len() == whole.corners() { whole.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uvs))); }
+        if has_c && colors.len() == whole.corners() { whole.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(colors))); }
+        whole.set_layer("mat", Domain::Face, Data::U32(Arc::new(mats)));
+        main = Some(whole);
     }
-    Ok(mesh)
+    let mesh = main.ok_or("no mesh")?;
+    let name = meshes.iter().map(mesh_name).find(|n| !n.starts_with("UCX_") && !n.is_empty()).unwrap_or_else(|| name.to_string());
+    Ok(Finished { name, mesh, mats: slots, collision, timings: Default::default(), notes: Vec::new() })
 }

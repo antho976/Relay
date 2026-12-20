@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-fn best<T>(runs: usize, f: impl Fn() -> T) -> (f64, T) {
+fn best<T>(runs: usize, mut f: impl FnMut() -> T) -> (f64, T) {
     let mut out = None;
     let mut ms = f64::MAX;
     for _ in 0..runs.max(1) {
@@ -29,6 +29,24 @@ fn main() {
         recipe.assets.par_iter().map(|a| relay_art::gltf::write_glb(&relay_art::build_asset(a)).len()).sum::<usize>()
     });
     println!("{{\"step\":\"build_finish_write_all\",\"assets\":{},\"ms\":{ms:.3}}}", recipe.assets.len());
+    // Through the cache: cold, warm, and after one number changed.
+    let (cold, _) = best(runs, || relay_art::engine::Engine::default().build(&path, &src, &[]).expect("build").1.len());
+    println!("{{\"step\":\"engine_cold\",\"ms\":{cold:.3}}}");
+    let engine = relay_art::engine::Engine::default();
+    engine.build(&path, &src, &[]).expect("build");
+    let (warm, _) = best(runs, || engine.build(&path, &src, &[]).expect("build").1.len());
+    println!("{{\"step\":\"engine_warm\",\"ms\":{warm:.3}}}");
+    if let Some(at) = src.find("bev = .") {
+        // Each run edits the number anew, so every run is a real miss for that part.
+        let mut n = 0u32;
+        let (edit, rebuilt) = best(runs, || {
+            n += 1;
+            let end = at + src[at..].find([',', ')']).unwrap_or(9);
+            let edited = format!("{}bev = .00{}{}", &src[..at], 1000 + n, &src[end..]);
+            engine.build(&path, &edited, &[]).expect("build").1.iter().filter(|o| !o.cached).map(|o| o.name.clone()).collect::<Vec<_>>()
+        });
+        println!("{{\"step\":\"engine_one_edit\",\"ms\":{edit:.3},\"rebuilt\":{rebuilt:?}}}");
+    }
     for a in &recipe.assets {
         let (ms, m) = best(runs, || relay_art::build::assemble(a));
         let (fin_ms, f) = best(runs, || relay_art::build_asset(a));

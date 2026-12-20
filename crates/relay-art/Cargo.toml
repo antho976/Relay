@@ -16,9 +16,14 @@ starlark_map = "0.14"
 starlark_derive = "0.14"
 anyhow = { workspace = true }
 rayon = "1"
+# Cache keys: a hash of what each part and asset is made from.
+blake3 = "1"
+# art.toml: rules per asset class for the checks.
+toml = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+rayon = "1"
 # Pictures of finished assets are read back by the drawing the v5 window uses.
 relay-solid.workspace = true

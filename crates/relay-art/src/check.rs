@@ -1,0 +1,288 @@
+//! Game checks (brief U of the 3D tool report): budgets, slots, UVs, colours, faces turned
+//! over, holes where an asset class must be closed, size, pivot, names and collision, each from
+//! numbers. Rules come per asset class from a project's `art.toml`, defaulting to what the kits
+//! make today. A passing asset is one line; a failing one says what, where (the recipe line of
+//! the part, when one part is to blame) and what to change.
+
+use crate::engine::Built;
+use crate::recipe::{AssetRecipe, Span};
+use serde::{Deserialize, Serialize};
+
+/// Rules for one class of asset. Every field may be left out of art.toml.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Rules {
+    /// Asset names this class covers: exact, or with `*` anywhere. Unused in [defaults].
+    #[serde(rename = "match")]
+    pub matches: Vec<String>,
+    pub name: String,
+    /// Most triangles.
+    pub budget: usize,
+    pub max_materials: usize,
+    /// Most corners a collision hull may have (PhysX takes 255).
+    pub max_hull_verts: usize,
+    /// Every edge must have two faces (props seen from all sides).
+    pub closed: bool,
+    /// Smallest and largest size on each axis, in metres.
+    pub size_min: [f32; 3],
+    pub size_max: [f32; 3],
+    /// "base" (bottom at z = 0), "center" (centred on the origin) or "any".
+    pub pivot: String,
+    pub name_prefix: String,
+    /// "required", "optional" or "none".
+    pub collision: String,
+    /// UV metres per metre of surface; textures are laid at 1.
+    pub texel: f32,
+}
+
+impl Default for Rules {
+    fn default() -> Rules {
+        Rules {
+            matches: Vec::new(),
+            name: "default".into(),
+            budget: 60_000,
+            max_materials: 12,
+            max_hull_verts: 255,
+            closed: false,
+            size_min: [0.0005; 3],
+            size_max: [50., 50., 20.],
+            pivot: "any".into(),
+            name_prefix: "SM_".into(),
+            collision: "optional".into(),
+            texel: 1.,
+        }
+    }
+}
+
+/// A project's art.toml: `[defaults]` and any number of `[[class]]`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub defaults: Rules,
+    pub class: Vec<Rules>,
+    pub room: Option<Room>,
+}
+
+/// The level's bounds, for the layout checks.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Room {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+impl Config {
+    pub fn parse(text: &str) -> Result<Config, String> {
+        let mut c: Config = toml::from_str(text).map_err(|e| format!("art.toml: {e}"))?;
+        // A class starts from [defaults] for what it leaves out.
+        let base = toml::Value::try_from(&c.defaults).map_err(|e| e.to_string())?;
+        let raw: toml::Value = toml::from_str(text).map_err(|e| e.to_string())?;
+        if let Some(classes) = raw.get("class").and_then(|v| v.as_array()) {
+            c.class = classes
+                .iter()
+                .map(|cl| {
+                    let mut merged = base.clone();
+                    if let (Some(m), Some(o)) = (merged.as_table_mut(), cl.as_table()) {
+                        for (k, v) in o {
+                            m.insert(k.clone(), v.clone());
+                        }
+                    }
+                    merged.try_into::<Rules>().map_err(|e| format!("art.toml class: {e}"))
+                })
+                .collect::<Result<_, _>>()?;
+        }
+        Ok(c)
+    }
+
+    /// The rules for an asset: the first class that matches its name, or the defaults.
+    pub fn rules_for(&self, name: &str) -> &Rules {
+        self.class.iter().find(|c| c.matches.iter().any(|m| glob(m, name))).unwrap_or(&self.defaults)
+    }
+}
+
+fn glob(pattern: &str, text: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('*').collect();
+    if parts.len() == 1 {
+        return pattern == text;
+    }
+    let mut rest = text;
+    for (i, p) in parts.iter().enumerate() {
+        if i == 0 {
+            match rest.strip_prefix(p) {
+                Some(r) => rest = r,
+                None => return false,
+            }
+        } else if i == parts.len() - 1 {
+            return rest.ends_with(p);
+        } else {
+            match rest.find(p) {
+                Some(at) => rest = &rest[at + p.len()..],
+                None => return false,
+            }
+        }
+    }
+    true
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Finding {
+    pub check: &'static str,
+    pub severity: Severity,
+    pub message: String,
+    pub fix: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<Span>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AssetCheck {
+    pub asset: String,
+    pub class: String,
+    pub ok: bool,
+    pub triangles: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<Finding>,
+}
+
+fn round(x: f32) -> f32 {
+    (x * 1e4).round() / 1e4
+}
+
+/// The checks on one built asset. `recipe` lets a finding name the line of the part to blame.
+pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> AssetCheck {
+    let f = &built.finished;
+    let m = &f.mesh;
+    let r = &built.report;
+    let mut out: Vec<Finding> = Vec::new();
+    let mut push = |check: &'static str, severity: Severity, message: String, fix: String, at: Option<Span>| out.push(Finding { check, severity, message, fix, at });
+    let part_span = |face: usize| -> Option<Span> {
+        let p = m.u32s("part")?[face] as usize;
+        recipe?.parts.get(p).map(|p| p.span.clone())
+    };
+    if r.triangles > rules.budget {
+        push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, rules.budget, rules.name), "use fewer seg on lathes and tubes, or bev=0 on boxes too small to see".into(), None);
+    }
+    if f.mats.len() > rules.max_materials {
+        push("materials", Severity::Error, format!("{} material slots, most is {}", f.mats.len(), rules.max_materials), "merge materials that look alike".into(), None);
+    }
+    if f.mats.iter().any(String::is_empty) {
+        push("materials", Severity::Warning, "a part has no material name".into(), "give every shape a mat".into(), None);
+    }
+    if !f.name.starts_with(&rules.name_prefix) {
+        push("name", Severity::Error, format!("{} does not start with {}", f.name, rules.name_prefix), format!("rename it {}{}", rules.name_prefix, f.name), None);
+    }
+    // UVs: finite, in reach, and at the class's density.
+    if let Some(uv) = m.v2s("uv") {
+        if let Some(bad) = uv.iter().position(|u| !u[0].is_finite() || !u[1].is_finite() || u[0].abs() > 1e4 || u[1].abs() > 1e4) {
+            push("uv", Severity::Error, "a UV is out of range".into(), "check uvscale".into(), part_span(bad / 3));
+        }
+        let mut per: Vec<(f64, f64)> = vec![(0., 0.); f.mats.len().max(1)];
+        let mats = m.u32s("mat");
+        for t in 0..m.faces() {
+            let [a, b, c] = [uv[t * 3], uv[t * 3 + 1], uv[t * 3 + 2]];
+            let uv_area = (((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) as f64).abs() / 2.;
+            let s = mats.map_or(0, |x| x[t]) as usize;
+            if let Some(e) = per.get_mut(s) {
+                e.0 += uv_area;
+                e.1 += m.face_area(t) as f64;
+            }
+        }
+        for (s, (ua, wa)) in per.iter().enumerate() {
+            if *wa > 1e-6 {
+                let density = (ua / wa).sqrt() as f32;
+                if density > rules.texel * 2. || density < rules.texel / 2. {
+                    push("texel", Severity::Warning, format!("{} has {:.2} UV metres per metre, the class wants about {}", f.mats.get(s).map_or("?", |s| s.as_str()), density, rules.texel), "set uvscale on its parts".into(), None);
+                }
+            }
+        }
+    } else {
+        push("uv", Severity::Error, "no UVs".into(), "build it from a recipe, or unwrap it".into(), None);
+    }
+    if m.rgba8s("color").is_none() {
+        push("color", Severity::Error, "no vertex colour".into(), "finish it with done()".into(), None);
+    }
+    // Faces: degenerate, flipped, inside out, open where it must be closed.
+    let p = &m.positions;
+    if let Some(t) = (0..m.faces()).find(|&t| m.face_area(t) < 1e-10) {
+        let n = (0..m.faces()).filter(|&t| m.face_area(t) < 1e-10).count();
+        let v = p[m.corner_verts[t * 3] as usize];
+        push("degenerate", Severity::Warning, format!("{n} triangles have no area, the first at {:?}", v.map(round)), "look for a lathe point on the axis repeated, or a zero-length span".into(), part_span(t));
+    }
+    if r.flipped_edges > 0 {
+        push("flipped", Severity::Error, format!("{} edges have faces turned over against each other", r.flipped_edges), "a shape is mirrored or a loft runs backwards; check its rot and point order".into(), None);
+    }
+    if r.inside_out_shells > 0 {
+        push("inside_out", Severity::Error, format!("{} closed pieces face inward", r.inside_out_shells), "turn the part over (inside=False on a lathe)".into(), None);
+    }
+    if r.non_manifold_edges > 0 {
+        push("non_manifold", Severity::Warning, format!("{} edges have three faces or more", r.non_manifold_edges), "two parts share an edge exactly; move one by 0.1 mm".into(), None);
+    }
+    if rules.closed && r.open_edges > 0 {
+        push("open", Severity::Error, format!("{} open edges; class {} must be closed, the first at {:?}", r.open_edges, rules.name, r.first_leak.map(|p| p.map(round))), "cap the tube or loft there (cap=True)".into(), None);
+    }
+    // Size and pivot.
+    let size: [f32; 3] = std::array::from_fn(|k| r.bbox_max[k] - r.bbox_min[k]);
+    for k in 0..3 {
+        if size[k] < rules.size_min[k] || size[k] > rules.size_max[k] {
+            push("size", Severity::Error, format!("{} is {} m on {}, class {} allows {} to {}", f.name, round(size[k]), ["x", "y", "z"][k], rules.name, rules.size_min[k], rules.size_max[k]), "check the units: recipes are in metres".into(), None);
+            break;
+        }
+    }
+    match rules.pivot.as_str() {
+        "base" if r.bbox_min[2].abs() > 0.001 => push("pivot", Severity::Error, format!("bottom is at z = {}, the class wants it at 0", round(r.bbox_min[2])), format!("move every part by {} on z", round(-r.bbox_min[2])), None),
+        "center" => {
+            let c: [f32; 3] = std::array::from_fn(|k| (r.bbox_min[k] + r.bbox_max[k]) / 2.);
+            if c.iter().any(|x| x.abs() > 0.001) {
+                push("pivot", Severity::Error, format!("centre is at {:?}, the class wants the origin", c.map(round)), "build it round the origin".into(), None);
+            }
+        }
+        _ => {}
+    }
+    // Collision.
+    if rules.collision == "required" && f.collision.is_empty() {
+        push("collision", Severity::Error, "no collision".into(), "done(collide=\"hull\") or add hull() boxes".into(), None);
+    }
+    if rules.collision == "none" && !f.collision.is_empty() {
+        push("collision", Severity::Warning, format!("{} collision meshes on a class that has none", f.collision.len()), "done(collide=\"mesh\")".into(), None);
+    }
+    for (i, c) in f.collision.iter().enumerate() {
+        if c.vertices() > rules.max_hull_verts {
+            push("hull", Severity::Error, format!("UCX_{}_{i:02} has {} corners, most is {}", f.name, c.vertices(), rules.max_hull_verts), "use collide=\"boxes\" with a few hull() boxes".into(), None);
+        }
+        let cr = c.report();
+        if !cr.closed {
+            push("hull", Severity::Error, format!("UCX_{}_{i:02} is not closed", f.name), "give the hull box a size above zero on every axis".into(), None);
+        }
+    }
+    for note in &f.notes {
+        push("collision", Severity::Warning, note.clone(), "use collide=\"boxes\" or \"mesh\"".into(), None);
+    }
+    let ok = !out.iter().any(|f| f.severity == Severity::Error);
+    AssetCheck { asset: f.name.clone(), class: rules.name.clone(), ok, triangles: r.triangles, findings: out }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classes_inherit_the_defaults() {
+        let c = Config::parse("[defaults]\nbudget = 1000\n[[class]]\nname = \"prop\"\nmatch = [\"SM_Knob\", \"SM_Tap*\"]\nclosed = true\n").unwrap();
+        let r = c.rules_for("SM_TapLever");
+        assert_eq!((r.name.as_str(), r.budget, r.closed), ("prop", 1000, true));
+        assert_eq!(c.rules_for("SM_Shell").name, "default");
+        assert!(Config::parse("[defaults]\nbudgit = 3\n").unwrap_err().contains("budgit"));
+    }
+
+    #[test]
+    fn globs() {
+        assert!(glob("SM_*", "SM_Knob") && glob("*Door*", "SM_KDoor") && !glob("SM_K*r", "SM_Knob") && glob("SM_K*b", "SM_Knob"));
+    }
+}

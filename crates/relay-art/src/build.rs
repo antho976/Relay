@@ -34,7 +34,7 @@ pub fn part_meshes(asset: &AssetRecipe) -> Vec<Mesh> {
         .collect()
 }
 
-pub fn join(parts: &[Mesh]) -> Mesh {
+pub fn join<M: std::ops::Deref<Target = Mesh>>(parts: &[M]) -> Mesh {
     let mut out = Mesh::new();
     // Reserve once: appending grows each array otherwise.
     let (v, f, c) = parts.iter().fold((0, 0, 0), |(v, f, c), m| (v + m.vertices(), f + m.faces(), c + m.corners()));
@@ -48,5 +48,6 @@ pub fn join(parts: &[Mesh]) -> Mesh {
 }
 
 pub fn assemble(asset: &AssetRecipe) -> Assembled {
-    Assembled { mesh: join(&part_meshes(asset)), mats: slots(asset) }
+    let parts: Vec<std::sync::Arc<Mesh>> = part_meshes(asset).into_iter().map(std::sync::Arc::new).collect();
+    Assembled { mesh: join(&parts), mats: slots(asset) }
 }
