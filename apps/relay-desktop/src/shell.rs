@@ -1353,7 +1353,7 @@ impl Shell {
         for (at, chat) in chats.iter().enumerate() {
             let on = chat.session == session;
             let target = chat.session.clone();
-            let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, self.done.contains(&chat.session_id)), chat.session_id);
+            let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, self.done.contains(&chat.session_id), chat.cut), chat.session_id);
             let hint = if at < 9 { format!("{} \u{b7} Ctrl {}", chat.title, at + 1) } else { chat.title.clone() };
             strip = strip.child(div().id(("group-tab", chat.session_id as u64)).h(px(30.)).max_w(px(220.)).px(px(10.)).flex().flex_none().items_center().gap(px(8.)).rounded(px(8.)).cursor_pointer()
                 .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).text_size(px(13.))
@@ -1549,7 +1549,7 @@ impl Shell {
         let on = self.page == Page::Chat(chat.session.clone());
         let (id, session) = (chat.session_id, chat.session.clone());
         let open = self.menu == Some(Menu::Chat(id));
-        let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, self.done.contains(&id)), id);
+        let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, self.done.contains(&id), chat.cut), id);
         // As the list stood when the row was drawn: a press closes an open one first.
         let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
             (shell.menu, shell.closing, shell.grouping) = ((!open).then_some(Menu::Chat(id)), false, false);
@@ -2025,7 +2025,8 @@ fn finds(typed: &str, names: &[&str]) -> bool {
 
 /// A chat's phase in the side list, a mark at the row's end that names it under the pointer:
 /// what needs the person in the accent, what runs in green, a turn ended unseen in white, an agent
-/// that waits as a ring, a chat asleep with none.
+/// that waits as a ring, a chat asleep with none, unless its last turn was cut off mid-work: a red
+/// ring.
 fn mark(phase: relay_chat::Phase, id: i64) -> Option<AnyElement> {
     use relay_chat::Phase;
     let dot = div().id(("phase", id as u64)).size(px(7.)).flex_none().rounded_full();
@@ -2035,6 +2036,7 @@ fn mark(phase: relay_chat::Phase, id: i64) -> Option<AnyElement> {
         Phase::Done => dot.bg(rgb(INK)),
         Phase::Idle => dot.border_1().border_color(rgb(INK3)),
         Phase::Terminal => dot.border_1().border_color(rgb(LIVE)),
+        Phase::Cut => dot.border_1().border_color(rgb(HELD)),
         Phase::Asleep | Phase::New => return None,
     };
     // A mark that changed fades in, so a chat that comes to need the person is seen to.

@@ -114,6 +114,8 @@ pub struct Kept {
     pub last_seq: i64,
     pub preview: Option<String>,
     pub asks: u32,
+    /// The last turn was cut off mid-work (`ChatView::cut`).
+    pub cut: bool,
     /// The provider log read into it, and how far.
     log_ref: Option<String>,
     log_bytes: u64,
@@ -149,13 +151,23 @@ impl Stored<'_> {
     }
 }
 
-const KEPT_COLUMNS: &str = "c.session_id, c.title, c.updated_at, MAX(c.last_seq, COALESCE((SELECT MAX(e.seq) FROM event e WHERE e.session_id = c.session_id), 0)), c.preview, c.log_ref, c.log_bytes,
-    (SELECT COUNT(*) FROM ask a WHERE a.session_id = c.session_id), c.log_exact";
+/// The chat's last turn was cut off mid-work: after its newest message, its agent went (`exited`)
+/// or Relay restarted (`restart`) before the turn was done, and no turn's end came after the
+/// message. Read from the newest event back, so a chat that ran for long costs no more than its
+/// last turn.
+const KEPT_COLUMNS: &str = r#"c.session_id, c.title, c.updated_at, MAX(c.last_seq, COALESCE((SELECT MAX(e.seq) FROM event e WHERE e.session_id = c.session_id), 0)), c.preview, c.log_ref, c.log_bytes,
+    (SELECT COUNT(*) FROM ask a WHERE a.session_id = c.session_id), c.log_exact,
+    ((SELECT COUNT(*) FROM event z WHERE z.session_id = c.session_id AND z.partial = 0 AND z.body LIKE '{"t":"ended"%'
+        AND (z.body LIKE '%"why":"restart"%' OR z.body LIKE '%"why":"exited"%')
+        AND z.seq > (SELECT u.seq FROM event u WHERE u.session_id = c.session_id AND u.partial = 0 AND u.body LIKE '{"t":"user"%' ORDER BY u.seq DESC LIMIT 1)) > 0
+     AND NOT EXISTS (SELECT 1 FROM event d WHERE d.session_id = c.session_id AND d.partial = 0 AND d.body LIKE '{"t":"done"%'
+        AND d.seq > (SELECT u.seq FROM event u WHERE u.session_id = c.session_id AND u.partial = 0 AND u.body LIKE '{"t":"user"%' ORDER BY u.seq DESC LIMIT 1)))"#;
 
 fn kept(row: &rusqlite::Row) -> rusqlite::Result<(Id, Kept)> {
     Ok((row.get(0)?, Kept {
         title: row.get(1)?, updated_at: row.get(2)?, last_seq: row.get(3)?, preview: row.get(4)?,
         log_ref: row.get(5)?, log_bytes: row.get::<_, i64>(6)?.max(0) as u64, asks: row.get(7)?, log_exact: row.get(8)?,
+        cut: row.get::<_, i64>(9)? != 0,
     }))
 }
 
@@ -929,6 +941,7 @@ pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView
         session: session.name.clone(), session_id: session.id, project_id: session.project_id, title, state: state.into(),
         model: session.model.clone(), effort: session.effort.clone(), branch: session.branch.clone(), worktree: session.worktree.clone(),
         last_seq: kept.map_or(0, |k| k.last_seq), preview: kept.and_then(|k| k.preview.clone()), asks: kept.map_or(0, |k| k.asks),
+        cut: state == "asleep" && kept.is_some_and(|k| k.cut),
         updated_at: kept.map(|k| k.updated_at.clone()).filter(|_| kept.is_some_and(|k| k.last_seq > 0)).unwrap_or_else(|| session.updated_at.clone()),
         started_at: session.created_at.clone(),
     }
@@ -2275,6 +2288,42 @@ mod tests {
         // A piece's number follows on though the chat's own row is not written for it.
         assert_eq!(db.append(7, &Event::Delta { parent: None, index: 0, piece: relay_chat::Piece::Text, text: "a".into() }, at).unwrap(), 6);
         assert_eq!((db.kept(7).unwrap().unwrap().last_seq, db.append(7, &text("b"), at).unwrap(), db.kept(7).unwrap().unwrap().last_seq), (6, 7, 7));
+    }
+
+    /// A chat asleep and whether its last turn was cut off: the list's mark (`ChatView::cut`) is
+    /// read from the events the same way the window reads a turn's end.
+    #[test]
+    fn a_turn_cut_off_mid_work_is_said_of_a_chat_asleep() {
+        let db = Store::open_in_memory().unwrap();
+        let at = "2026-12-15T10:00:00.000000000Z";
+        let user = || Event::User { text: "go".into(), from: Who::Person, about: None, pictures: Vec::new() };
+        let text = || Event::Text { parent: None, text: "Half".into() };
+        let done = || Event::Done { ok: true, stop: "success".into(), error: None, ms: 1, turns: 1, cost: None, tokens_in: 0, tokens_out: 0, context: 0, window: 0 };
+        let ended = |why: &str| Event::Ended { why: why.into(), detail: None };
+        // Went on its own in the middle of its work: cut.
+        db.append(1, &user(), at).unwrap();
+        db.append(1, &text(), at).unwrap();
+        db.append(1, &Event::Ended { why: "exited".into(), detail: Some("exit code 1".into()) }, at).unwrap();
+        // Relay restarted under it mid-work: cut.
+        db.append(2, &user(), at).unwrap();
+        db.append(2, &ended("restart"), at).unwrap();
+        // Finished, then its agent parked or Relay restarted with nothing running: not cut.
+        db.append(3, &user(), at).unwrap();
+        db.append(3, &done(), at).unwrap();
+        db.append(3, &ended("closed"), at).unwrap();
+        db.append(4, &user(), at).unwrap();
+        db.append(4, &done(), at).unwrap();
+        db.append(4, &ended("restart"), at).unwrap();
+        // Finished, then a new message whose turn was cut off: cut, for the new turn alone.
+        db.append(5, &user(), at).unwrap();
+        db.append(5, &done(), at).unwrap();
+        db.append(5, &user(), at).unwrap();
+        db.append(5, &ended("exited"), at).unwrap();
+        // The person closed it mid-work: not the agent's doing, so not cut.
+        db.append(6, &user(), at).unwrap();
+        db.append(6, &ended("closed"), at).unwrap();
+        let cut = |id| db.kept(id).unwrap().unwrap().cut;
+        assert_eq!([cut(1), cut(2), cut(3), cut(4), cut(5), cut(6)], [true, true, false, false, true, false]);
     }
 
     #[test]

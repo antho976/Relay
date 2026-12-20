@@ -1090,39 +1090,37 @@ impl Pane {
     }
 
     /// The line above the field of a chat at rest: whether its agent waits (idle) or is gone
-    /// (asleep), how its last turn ended and when, what it took. It names a time of day, not a
-    /// time since, so nothing ticks to keep it true.
+    /// (asleep), and how its last turn ended, in words with the time it ended at (a turn cut off
+    /// says so in red), and what it took. It names a time of day, not a time since, so nothing
+    /// ticks to keep it true.
     fn rested(&self) -> Option<(String, Div)> {
-        let phase = relay_chat::Phase::of(&self.view.state, self.view.asks, false);
+        let phase = relay_chat::Phase::of(&self.view.state, self.view.asks, false, self.view.cut);
         // The engine says a turn runs that the events do not show yet (a model or a checkout
         // being made ready): no line says the last one is where it stands.
         if matches!(phase, relay_chat::Phase::Working | relay_chat::Phase::Waiting) {
             return None;
         }
         let rest = relay_chat::rest(&self.screen)?;
-        let word = match rest.word {
-            "Done" => "finished",
-            "Stopped" => "stopped",
-            "Failed" => "failed",
-            "Ended" => "ended",
-            _ => "cut off",
-        };
-        let mut facts = vec![match relay_chat::millis(&rest.at) {
-            Some(ms) => format!("{word} {}", crate::meters::clock(ms / 1000)),
-            None => word.to_string(),
-        }];
+        let when = relay_chat::millis(&rest.at).map_or_else(|| "an unknown time".to_string(), |ms| crate::meters::clock(ms / 1000));
+        // Asleep (no agent runs) or cut off: the next message wakes it. Idle: its agent waits for it.
+        let asleep = matches!(phase, relay_chat::Phase::Asleep | relay_chat::Phase::Cut);
+        let mut words = rest.words(asleep, &when);
         if rest.took > 0 {
-            facts.push(format!("took {}", relay_chat::span(rest.took)));
+            words.push_str(&format!("  \u{b7}  took {}", relay_chat::span(rest.took)));
         }
         if rest.calls > 0 {
-            facts.push(format!("{} {}", rest.calls, if rest.calls == 1 { "call" } else { "calls" }));
+            words.push_str(&format!("  \u{b7}  {} {}", rest.calls, if rest.calls == 1 { "call" } else { "calls" }));
         }
-        // Idle: a ring, its agent is there. Asleep: a ring of the faintest ink. A turn that failed says so in red.
-        let mark = if rest.word == "Failed" { HELD } else if phase == relay_chat::Phase::Idle { INK2 } else { 0x4A4A4A };
-        Some((format!("{} {}", phase.word(), rest.word), div().w_full().h(px(30.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK3))
+        // A cut-off chat reads asleep at its head; the words say what cut it off.
+        let head = if phase == relay_chat::Phase::Cut { relay_chat::Phase::Asleep.word() } else { phase.word() };
+        // Idle: a ring, its agent is there. Asleep: a ring of the faintest ink. A turn that failed,
+        // was stopped by a limit or was cut off says so in red.
+        let red = phase == relay_chat::Phase::Cut || matches!(rest.how, relay_chat::How::Failed | relay_chat::How::Limit | relay_chat::How::Restart | relay_chat::How::Exited | relay_chat::How::Unloaded | relay_chat::How::Unrecorded);
+        let mark = if red { HELD } else if phase == relay_chat::Phase::Idle { INK2 } else { 0x4A4A4A };
+        Some((format!("{head} {}", rest.word), div().w_full().h(px(30.)).flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(rgb(INK3))
             .child(div().size(px(7.)).flex_none().rounded_full().border_1().border_color(rgb(mark)))
-            .child(div().flex_none().text_color(rgb(INK2)).child(phase.word()))
-            .child(div().min_w_0().truncate().child(SharedString::from(facts.iter().map(|fact| format!("\u{b7}  {fact}")).collect::<Vec<_>>().join("  "))))))
+            .child(div().flex_none().text_color(rgb(INK2)).child(head))
+            .child(div().min_w_0().truncate().child(SharedString::from(words)))))
     }
 
     /// A ring beside the model's key: how full the chat's context was when its last turn ended,

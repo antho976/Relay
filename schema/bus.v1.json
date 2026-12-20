@@ -27297,6 +27297,11 @@
           "minimum": 0,
           "description": "Asks waiting for the person."
         },
+        "cut": {
+          "type": "boolean",
+          "description": "No agent runs, and the last turn was cut off mid-work: its agent went, or Relay restarted\nunder it, after the person's last message and before the turn said it was done. Only ever\ntrue for `asleep`.",
+          "default": false
+        },
         "updated_at": {
           "type": "string"
         },

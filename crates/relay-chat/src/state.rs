@@ -17,6 +17,9 @@ pub enum Phase {
     Idle,
     /// No agent runs: the next message wakes it.
     Asleep,
+    /// No agent runs, and its last turn was cut off mid-work: its agent went, or Relay restarted
+    /// under it, before the turn said it ended.
+    Cut,
     /// It runs in a terminal.
     Terminal,
     /// Nothing was said in it yet.
@@ -24,12 +27,15 @@ pub enum Phase {
 }
 
 impl Phase {
-    pub fn of(state: &str, asks: u32, unseen: bool) -> Phase {
+    /// `cut`: the engine says the chat's last turn was cut off (`ChatView::cut`); only an asleep
+    /// chat can be cut off.
+    pub fn of(state: &str, asks: u32, unseen: bool, cut: bool) -> Phase {
         match state {
             _ if asks > 0 => Phase::Waiting,
             "working" => Phase::Working,
             "terminal" => Phase::Terminal,
             "new" => Phase::New,
+            "asleep" if cut => Phase::Cut,
             _ if unseen => Phase::Done,
             "idle" => Phase::Idle,
             _ => Phase::Asleep,
@@ -44,24 +50,75 @@ impl Phase {
             Phase::Done => "Done, not seen yet",
             Phase::Idle => "Idle",
             Phase::Asleep => "Asleep",
+            Phase::Cut => "Cut off mid-turn, asleep",
             Phase::Terminal => "In a terminal",
             Phase::New => "New",
         }
     }
 }
 
+/// How a turn ended, as far as the events say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// It finished.
+    Finished,
+    /// It stopped before it finished (`error_during_execution`).
+    Stopped,
+    /// Its result was an error.
+    Failed,
+    /// Claude's usage limit stopped it: a limit said `rejected` in the turn.
+    Limit,
+    /// Relay restarted under it.
+    Restart,
+    /// Its agent stopped by itself, with what it printed last.
+    Exited,
+    /// Its model was unloaded under it.
+    Unloaded,
+    /// Its chat was closed (or parked) before it finished.
+    Closed,
+    /// Its agent went and nothing said how: its events simply stop.
+    Unrecorded,
+}
+
 /// The line above the field of a chat at rest: how its last turn ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rest {
-    /// "Done", "Stopped", "Failed", "Cut off" (its agent went in the middle of the turn), "Ended"
-    /// (nothing said how: no agent runs for it, and its events stop without an end).
+    /// "Done", "Stopped", "Failed", "Cut off" (its agent went in the middle of the turn), "Closed"
+    /// (the person closed it in the middle), "Ended" (nothing said how: no agent runs for it, and
+    /// its events stop without an end).
     pub word: &'static str,
-    /// When it ended, as the event says.
+    pub how: How,
+    /// What came with the end: a failure's error, what an agent that stopped by itself last said.
+    pub detail: Option<String>,
+    /// When it ended, as the event says; for a turn cut off, the last thing it did (the engine may
+    /// have noticed days later).
     pub at: String,
     /// What the turn took, in milliseconds; 0 when not known.
     pub took: u64,
     /// The agent's own calls in it.
     pub calls: usize,
+}
+
+impl Rest {
+    /// How the turn ended, in words: when (`when`, the time of day as the window reads it), and
+    /// what the chat does next. `asleep`: no agent runs for the chat.
+    pub fn words(&self, asleep: bool, when: &str) -> String {
+        let next = if asleep { "it carries on when you write" } else { "its agent waits for the next message" };
+        let cut = format!("Cut off mid-turn (last activity {when})");
+        match (self.how, &self.detail) {
+            (How::Finished, _) => format!("Finished at {when}; {next}."),
+            (How::Stopped, _) => format!("Stopped at {when} before it finished; {next}."),
+            (How::Failed, Some(error)) => format!("Failed at {when}: {error}; {next}."),
+            (How::Failed, None) => format!("Failed at {when}; {next}."),
+            (How::Limit, _) => format!("Stopped at {when}: Claude's usage limit; {next}."),
+            (How::Restart, _) => format!("{cut}: Relay restarted under it; {next}."),
+            (How::Exited, Some(last)) => format!("{cut}: the agent stopped by itself: {last}; {next}."),
+            (How::Exited, None) => format!("{cut}: the agent stopped by itself; {next}."),
+            (How::Unloaded, _) => format!("{cut}: its model was unloaded; {next}."),
+            (How::Closed, _) => format!("Closed mid-turn (last activity {when}); {next}."),
+            (How::Unrecorded, _) => format!("No end was recorded after {when}, so the turn may have been cut off; {next}."),
+        }
+    }
 }
 
 /// How the last turn ended; `None` while one runs, or before anything was said.
@@ -71,12 +128,17 @@ pub fn rest(screen: &Screen) -> Option<Rest> {
     }
     let mut items = screen.items.iter().rev().filter(|item| item.parent.is_none());
     // What may follow a turn's end and is no turn: the engine's `ended` (it restarted, or the chat
-    // was closed, after the turn was done), a limit, a note. The turn is the one before them.
-    let (mut gone, mut last) = (false, None);
+    // was closed, after the turn was done), a limit, a note. The turn is the one before them. The
+    // newest `ended` is the one that says how the agent went; a rejected limit in the turn says it
+    // was the usage limit that stopped it.
+    let (mut ended, mut limited, mut last) = (None, false, None);
     for item in items.by_ref() {
         match &item.kind {
-            ItemKind::Ended { .. } => gone = true,
-            ItemKind::Limit { .. } | ItemKind::Note { .. } => {}
+            ItemKind::Ended { why, detail } => {
+                ended.get_or_insert((why.as_str(), detail.clone()));
+            }
+            ItemKind::Limit { status, .. } => limited |= status == "rejected",
+            ItemKind::Note { .. } => {}
             _ => {
                 last = Some(item);
                 break;
@@ -84,20 +146,16 @@ pub fn rest(screen: &Screen) -> Option<Rest> {
         }
     }
     let last = last?;
-    // A turn whose end was never said: its agent went under it (`ended` after it, "Cut off"), or
-    // it was read from a log or no agent runs for it now ("Ended"). It ended with the last thing in
-    // it, not when the engine noticed, which may be days later.
-    let (word, ms, unended) = match &last.kind {
-        ItemKind::Done { ok: true, ms, .. } => ("Done", *ms, None),
-        ItemKind::Done { stop, ms, .. } if stop == "error_during_execution" => ("Stopped", *ms, None),
-        ItemKind::Done { ms, .. } => ("Failed", *ms, None),
-        _ => (if gone { "Cut off" } else { "Ended" }, 0, Some(last)),
-    };
-    let (mut calls, mut began) = (0, None);
-    for item in unended.into_iter().chain(items) {
+    // A turn whose end was never said: its agent went under it, or Relay did, or it was read from a
+    // log or no agent runs for it now ("Ended"). It ended with the last thing in it, not when the
+    // engine noticed, which may be days later.
+    let ends = matches!(last.kind, ItemKind::Done { .. });
+    let (mut calls, mut began, mut limited_turn) = (0, None, limited);
+    for item in (!ends).then_some(last).into_iter().chain(items) {
         match &item.kind {
             ItemKind::Done { .. } | ItemKind::Ended { .. } => break,
             ItemKind::Call { name, .. } => calls += usize::from(name != "relay.load" && name != "relay.checkout"),
+            ItemKind::Limit { status, .. } => limited_turn |= status == "rejected",
             _ => {}
         }
         began = Some(&item.at);
@@ -105,12 +163,29 @@ pub fn rest(screen: &Screen) -> Option<Rest> {
             break;
         }
     }
+    let (word, how, ms, detail) = match &last.kind {
+        ItemKind::Done { ok: true, ms, .. } => ("Done", How::Finished, *ms, None),
+        ItemKind::Done { ms, error, .. } if limited_turn => ("Stopped", How::Limit, *ms, error.clone()),
+        ItemKind::Done { stop, ms, .. } if stop == "error_during_execution" => ("Stopped", How::Stopped, *ms, None),
+        ItemKind::Done { ms, error, .. } => ("Failed", How::Failed, *ms, error.clone()),
+        _ => {
+            let (word, how, detail) = match &ended {
+                Some(("restart", _)) => ("Cut off", How::Restart, None),
+                Some(("exited", detail)) => ("Cut off", How::Exited, detail.clone()),
+                Some(("unloaded", _)) => ("Cut off", How::Unloaded, None),
+                Some(("closed", _)) => ("Closed", How::Closed, None),
+                Some(_) => ("Cut off", How::Exited, None),
+                None => ("Ended", How::Unrecorded, None),
+            };
+            (word, how, 0, detail)
+        }
+    };
     // A turn that said nothing of its length: from its start to its end.
     let took = match (ms, began) {
         (0, Some(began)) => millis(&last.at).zip(millis(began)).map_or(0, |(end, began)| (end - began).max(0) as u64),
         (ms, _) => ms,
     };
-    Some(Rest { word, at: last.at.clone(), took, calls })
+    Some(Rest { word, how, detail, at: last.at.clone(), took, calls })
 }
 
 /// How full the chat's context is, as its last turn to say so left it.
@@ -188,14 +263,25 @@ mod tests {
 
     #[test]
     fn a_phase_puts_what_waits_for_the_person_first_and_tells_idle_from_asleep() {
-        assert_eq!(Phase::of("working", 1, false), Phase::Waiting);
-        assert_eq!(Phase::of("working", 0, true), Phase::Working);
-        assert_eq!(Phase::of("idle", 0, true), Phase::Done);
-        assert_eq!(Phase::of("asleep", 0, true), Phase::Done);
-        assert_eq!(Phase::of("idle", 0, false), Phase::Idle);
-        assert_eq!(Phase::of("asleep", 0, false), Phase::Asleep);
-        assert_eq!(Phase::of("terminal", 0, true), Phase::Terminal);
-        assert_eq!(Phase::of("new", 0, false), Phase::New);
+        assert_eq!(Phase::of("working", 1, false, false), Phase::Waiting);
+        assert_eq!(Phase::of("working", 0, true, false), Phase::Working);
+        assert_eq!(Phase::of("idle", 0, true, false), Phase::Done);
+        assert_eq!(Phase::of("asleep", 0, true, false), Phase::Done);
+        assert_eq!(Phase::of("idle", 0, false, false), Phase::Idle);
+        assert_eq!(Phase::of("asleep", 0, false, false), Phase::Asleep);
+        assert_eq!(Phase::of("terminal", 0, true, false), Phase::Terminal);
+        assert_eq!(Phase::of("new", 0, false, false), Phase::New);
+        // Cut off is what an asleep chat says of its last turn, ahead of the unseen mark; an agent
+        // that runs is never cut off.
+        assert_eq!(Phase::of("asleep", 0, true, true), Phase::Cut);
+        assert_eq!(Phase::of("asleep", 0, false, true), Phase::Cut);
+        assert_eq!(Phase::of("idle", 0, false, true), Phase::Idle);
+        assert_eq!(Phase::of("asleep", 1, false, true), Phase::Waiting);
+    }
+
+    /// The line at rest of `events`, as `(word, how, at, took, calls)`.
+    fn at_rest(events: &[Event]) -> Option<(&'static str, How, String, u64, usize)> {
+        rest(&screen(events)).map(|r| (r.word, r.how, r.at, r.took, r.calls))
     }
 
     #[test]
@@ -203,22 +289,51 @@ mod tests {
         let mut events = vec![user(), call("a"), call("b")];
         assert_eq!(rest(&screen(&events)), None, "no line of rest while a turn runs");
         events.push(done(true, "success", 4_000, 0));
-        assert_eq!(rest(&screen(&events)), Some(Rest { word: "Done", at: at(3), took: 4_000, calls: 2 }));
+        assert_eq!(at_rest(&events), Some(("Done", How::Finished, at(3), 4_000, 2)));
         events.extend([user(), done(false, "error_during_execution", 900, 0)]);
-        assert_eq!(rest(&screen(&events)).map(|r| (r.word, r.calls)), Some(("Stopped", 0)), "only the last turn's calls");
+        assert_eq!(at_rest(&events).map(|r| (r.0, r.4)), Some(("Stopped", 0)), "only the last turn's calls");
         // An engine restarted after the turn was done: the turn was still done.
         let restarted = [user(), call("a"), done(true, "success", 4_000, 0), Event::Limit { status: "allowed_warning".into(), kind: "five_hour".into(), resets_at: None }, Event::Ended { why: "restart".into(), detail: None }];
-        assert_eq!(rest(&screen(&restarted)), Some(Rest { word: "Done", at: at(2), took: 4_000, calls: 1 }));
+        assert_eq!(at_rest(&restarted), Some(("Done", How::Finished, at(2), 4_000, 1)));
         // An agent gone in the middle of a turn: from its start to the last thing in it, not to
         // when the engine said so, which may be days later.
         let cut = [user(), call("a"), Event::Ended { why: "restart".into(), detail: None }];
-        assert_eq!(rest(&screen(&cut)), Some(Rest { word: "Cut off", at: at(1), took: 1_000, calls: 1 }));
+        assert_eq!(at_rest(&cut), Some(("Cut off", How::Restart, at(1), 1_000, 1)));
         assert_eq!(rest(&screen(&[Event::Ended { why: "closed".into(), detail: None }])), None, "nothing was said");
         // A chat whose agent is gone with no end said: its line rests too, once the engine says so.
         let mut gone = screen(&[user(), call("a")]);
         gone.agent_gone();
-        assert_eq!(rest(&gone), Some(Rest { word: "Ended", at: at(1), took: 1_000, calls: 1 }), "the last turn, not the one before it");
+        assert_eq!(rest(&gone).map(|r| (r.word, r.how, r.at, r.took, r.calls)), Some(("Ended", How::Unrecorded, at(1), 1_000, 1)), "the last turn, not the one before it");
         assert!(crate::status(&gone).is_none());
+    }
+
+    /// The end of a turn that was cut, read from what each kind of end says of how the agent went.
+    #[test]
+    fn a_turn_cut_off_says_how_its_agent_went_and_what_it_did_next() {
+        let exited = [user(), call("a"), Event::Ended { why: "exited".into(), detail: Some("exit code 1".into()) }];
+        assert_eq!(rest(&screen(&exited)).map(|r| (r.word, r.how, r.detail)), Some(("Cut off", How::Exited, Some("exit code 1".into()))));
+        let closed = [user(), call("a"), Event::Ended { why: "closed".into(), detail: None }];
+        assert_eq!(rest(&screen(&closed)).map(|r| (r.word, r.how)), Some(("Closed", How::Closed)), "the person closed it, not the agent");
+        let unloaded = [user(), call("a"), Event::Ended { why: "unloaded".into(), detail: None }];
+        assert_eq!(rest(&screen(&unloaded)).map(|r| r.how), Some(How::Unloaded));
+        // The usage limit stopped the turn: its result was an error, and a limit was said in it.
+        let limit = [user(), Event::Limit { status: "rejected".into(), kind: "five_hour".into(), resets_at: None }, call("a"), done(false, "error_during_execution", 900, 0)];
+        let limited = rest(&screen(&limit)).unwrap();
+        assert_eq!((limited.word, limited.how), ("Stopped", How::Limit));
+        let failed = [user(), call("a"), done(false, "error_max_turns", 900, 0)];
+        assert_eq!(rest(&screen(&failed)).map(|r| r.how), Some(How::Failed));
+        // Nothing said how it ended: the events simply stop.
+        assert_eq!(rest(&screen(&[user(), call("a")])).map(|r| (r.word, r.how)), None, "a turn running has no line at rest");
+        let mut gone = screen(&[user(), call("a")]);
+        gone.agent_gone();
+        assert_eq!(rest(&gone).map(|r| (r.word, r.how)), Some(("Ended", How::Unrecorded)));
+        // The words of the line, as the window puts them after the time of day.
+        let words = |events: &[Event], asleep| rest(&screen(events)).unwrap().words(asleep, "14:32");
+        assert_eq!(words(&limit, true), "Stopped at 14:32: Claude's usage limit; it carries on when you write.");
+        assert_eq!(words(&exited, true), "Cut off mid-turn (last activity 14:32): the agent stopped by itself: exit code 1; it carries on when you write.");
+        assert_eq!(words(&[user(), call("a"), Event::Ended { why: "restart".into(), detail: None }], true), "Cut off mid-turn (last activity 14:32): Relay restarted under it; it carries on when you write.");
+        assert_eq!(words(&[user(), done(true, "success", 1, 0)], false), "Finished at 14:32; its agent waits for the next message.");
+        assert_eq!(words(&[user(), done(true, "success", 1, 0)], true), "Finished at 14:32; it carries on when you write.");
     }
 
     #[test]

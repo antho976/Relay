@@ -52,6 +52,11 @@ result!(#[schemars(rename = "ChatView")] ChatView {
     pub preview: Option<String>,
     /// Asks waiting for the person.
     pub asks: u32,
+    /// No agent runs, and the last turn was cut off mid-work: its agent went, or Relay restarted
+    /// under it, after the person's last message and before the turn said it was done. Only ever
+    /// true for `asleep`.
+    #[serde(default)]
+    pub cut: bool,
     pub updated_at: String,
     /// When its session was made: `git.work` takes it as `since` for a chat that shares its
     /// checkout.
