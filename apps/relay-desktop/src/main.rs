@@ -19,6 +19,7 @@ mod library;
 mod link;
 mod meters;
 mod notes;
+mod pages;
 mod panel;
 mod player;
 mod project;

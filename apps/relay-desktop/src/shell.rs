@@ -3,7 +3,8 @@
 use crate::chat::{Pane, key};
 use crate::icons::icon;
 use crate::link::{Incoming, Link, Refused, Told};
-use crate::panel::{Panel, Tab};
+use crate::pages::{Key, Tab};
+use crate::panel::Panel;
 use crate::theme::*;
 use gpui::{
     AnyElement, ClipboardItem, Context, DismissEvent, Div, Entity, ExternalPaths, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful,
@@ -171,13 +172,13 @@ pub struct Shell {
     forward: Vec<Page>,
     sidebar: bool,
     /// The panel beside the chat: made when opened, for the chat in view, and dropped when
-    /// closed. `beside` remembers that it is open, its tab and its width across chats.
+    /// closed. `beside` remembers that it is open, what it shows and its width across chats.
     panel: Option<Entity<Panel>>,
-    beside: Option<Tab>,
+    beside: Option<Key>,
     /// The agent of the chat in view was drawing when its events were last heard.
     drawing: bool,
-    /// The tab the panel last showed: the one it opens on again.
-    tab: Tab,
+    /// What the panel last showed, a tab or a page of the person's: what it opens on again.
+    tab: Key,
     /// What the chat in view's agent pointed at (`chat.show`), until the next frame opens it:
     /// whether it is a file's changes, and the file.
     showing: Option<(bool, String)>,
@@ -333,7 +334,7 @@ impl Shell {
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
             link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
-            done: HashSet::new(), arrived: HashMap::new(), listed: false, meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Tab::Changes, showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, new_settings: None, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
+            done: HashSet::new(), arrived: HashMap::new(), listed: false, meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Key::Tab(Tab::Changes), showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, new_settings: None, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         // Activation is told only when it changes: a window that opens behind another (another
         // workspace, focus kept by what was in front) starts as it is.
@@ -559,7 +560,7 @@ impl Shell {
                 // panel opens on it once, when the drawing begins.
                 let drawing = pane.read(cx).drawing();
                 if drawing.is_some() && !self.drawing && self.panel.is_none() {
-                    self.beside = Some(Tab::Design);
+                    self.beside = Some(crate::panel::placed(self.tab, Tab::Design, cx));
                     self.beside(cx);
                 }
                 if (drawing.is_some() || self.drawing) && let Some(panel) = &self.panel {
@@ -606,6 +607,7 @@ impl Shell {
                         (shell.model, shell.effort) = (v5["new"]["model"].as_str().map(str::to_string), crate::settings::picked(EFFORTS, &v5["new"]["effort"]));
                     }
                     shell.place = crate::settings::place_of(v5);
+                    crate::panel::read(v5, cx);
                     let groups = crate::groups::read(v5);
                     if groups != shell.groups {
                         shell.groups = groups;
@@ -823,7 +825,8 @@ impl Shell {
                 let library = cx.new(|cx| crate::library::Library::new(link, projects, chats, window, cx));
                 // A design's tile: its chat, with the panel on that design.
                 let asked = cx.subscribe_in(&library, window, |shell: &mut Shell, _, opened: &crate::library::Opened, window, cx| {
-                    (shell.beside, shell.tab) = (Some(Tab::Design), Tab::Design);
+                    let key = crate::panel::placed(shell.tab, Tab::Design, cx);
+                    (shell.beside, shell.tab) = (Some(key), key);
                     shell.show(Page::Chat(opened.session.clone()), window, cx);
                     if let Some(panel) = &shell.panel {
                         panel.update(cx, |panel, cx| panel.design(opened.design, None, cx));
@@ -2124,7 +2127,7 @@ impl Render for Shell {
         if let Some((change, path)) = self.showing.take() {
             let tab = if change { Tab::Changes } else { Tab::Files };
             if self.panel.is_none() {
-                self.beside = Some(tab);
+                self.beside = Some(crate::panel::placed(self.tab, tab, cx));
                 self.beside(cx);
             }
             if let Some(panel) = &self.panel {
@@ -2139,7 +2142,7 @@ impl Render for Shell {
         }
         if let Some((design, layer)) = self.showing_design.take() {
             if self.panel.is_none() {
-                self.beside = Some(Tab::Design);
+                self.beside = Some(crate::panel::placed(self.tab, Tab::Design, cx));
                 self.beside(cx);
             }
             if let Some(panel) = &self.panel {
@@ -2186,8 +2189,10 @@ impl Render for Shell {
         }
         if let Some(panel) = &self.panel {
             // No fade of its own: its tab's body arrives (`Panel`'s `shows`), and a fade around
-            // that one would start it at a third of a third.
-            let card = div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(panel.clone().cached(whole()));
+            // that one would start it at a third of a third. Not cached: its tabs are, each one
+            // (`panel::whole`), so a page's tabs are drawn again apart, and a cached view drawn
+            // again draws all it holds.
+            let card = div().size_full().rounded(px(12.)).bg(rgb(PAGE)).overflow_hidden().child(panel.clone());
             body = if both {
                 body.child(div().id("split").w(px(8.)).h_full().flex_none().cursor_col_resize()
                         .on_mouse_down(MouseButton::Left, cx.listener(|shell, _, _, cx| {
@@ -2220,6 +2225,12 @@ impl Render for Shell {
                     if event.keystroke.key == "escape" && shell.menu.take().is_some() {
                         cx.stop_propagation();
                         cx.notify();
+                    }
+                }))
+                // And the panel's list over its strip, before a terminal under it takes the key.
+                .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" && let Some(panel) = &shell.panel && panel.update(cx, |panel, cx| panel.close(cx)) {
+                        cx.stop_propagation();
                     }
                 }))
                 // The line between chat and panel follows the pointer while it is held.

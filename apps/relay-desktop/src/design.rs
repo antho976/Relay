@@ -1156,7 +1156,9 @@ impl Render for Design {
         top = top.child(div().flex_1())
             .children(drawing.map(|drawing| div().flex().flex_none().items_center().gap(px(7.)).mr(px(6.)).text_size(px(12.)).text_color(rgb(INK2))
                 .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(LIVE))).child(drawing)))
-            .child(div().flex_none().mr(px(6.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(status))
+            // In a narrow room (beside another tab on a page) what it counts gives way first, so
+            // the zoom keys stay.
+            .child(div().min_w_0().truncate().mr(px(6.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(status))
             // Zoom out, the whole page, zoom in; then the design on the whole screen.
             .child(corner("out", "minus", "Zoom out (-)").on_click(cx.listener(|design, _, _, cx| design.zoom(-1, cx))))
             .child(over("fit", format!("{:.0}%", camera.zoom * 100.), false).w(px(52.)).justify_center().font_family(MONO).text_size(px(11.5))
