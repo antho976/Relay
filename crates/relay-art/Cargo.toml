@@ -1,0 +1,20 @@
+[package]
+name = "relay-art"
+description = "The agent-first 3D art tool (docs/ART.md): Starlark recipes in the shape of game-test's kit.py built natively on relay-mesh, finished for Unreal (normals, AO, wear, UCX_ collision), cached by content, checked as game assets, written as glTF, pictured with relay-solid, served by one resident daemon to a CLI and an MCP server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+relay-mesh.workspace = true
+# Recipes: Python syntax, hermetic (no files, clock or network), so a recipe's result depends on its text alone.
+starlark = "0.14"
+allocative = "0.3"
+starlark_map = "0.14"
+starlark_derive = "0.14"
+anyhow = { workspace = true }
+rayon = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
