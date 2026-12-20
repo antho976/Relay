@@ -1058,13 +1058,20 @@ fn destructive_pushes_and_pairing_commands_are_refused_to_an_agent() {
 fn an_agents_command_meets_protected_paths_the_shared_stash_and_others_processes() {
     let fixture = Fixture::new();
     let engine = &fixture.engine;
-    ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"protected_paths": [".env", "secret/**"]}}));
+    ok(engine, Actor::User, "guardrail.config.set", json!({"project_id": 1, "patch": {"protected_paths": [".env", "secret/**", ".github/workflows", "**/*.pem"]}}));
     let session = fixture.session("builder", "claude");
     let agent = Actor::agent(session["name"].as_str().unwrap());
+    // What a wildcard reaches is what is there, as the shell finds it.
+    let worktree = PathBuf::from(session["worktree"].as_str().unwrap());
+    for (file, text) in [(".env", "KEY=1\n"), (".github/workflows/ci.yml", "on: push\n"), ("src/key.pem", "key\n"), ("src/main.rs", "fn main() {}\n")] {
+        std::fs::create_dir_all(worktree.join(file).parent().unwrap()).unwrap();
+        std::fs::write(worktree.join(file), text).unwrap();
+    }
     let check = |actor: &Actor, command: &str| ok(engine, actor.clone(), "guardrail.check", json!({"project_id": 1, "kind": "exec", "command": command}));
     for command in [
         "cat .env", "grep KEY .env", "cat ./.env | head", "python3 -c \"print(open('.env').read())\"", "source .env", "cp .env /tmp/x",
         "less secret/keys.txt", "cd secret && cat keys.txt", "cat .e*", "docker run --env-file=.env app", "cat src/../.env",
+        "cat .*", "cat .github/workflows/*", "cat .g*/w*/ci.yml", "head src/*", "cat **/*.pem", "python3 -c \"import glob; print(open(glob.glob('.e?v')[0]).read())\"",
     ] {
         let verdict = check(&agent, command);
         assert_eq!((verdict["verdict"].as_str(), verdict["error"]["code"].as_str()), (Some("refuse"), Some("guardrail.protected_path")), "{command}: {verdict}");
@@ -1072,6 +1079,10 @@ fn an_agents_command_meets_protected_paths_the_shared_stash_and_others_processes
     for command in [
         "cat .env.example", "grep KEY src/config.rs", "echo .env", "git commit -m 'keep .env out of the build'", "ls",
         "relay q guardrail.explain '{\"paths\": [\".env\"]}'", "cargo build",
+        // A wildcard that reaches none of them, or one in quotes that the program reads as its own
+        // pattern, names nothing protected.
+        "wc -l *", "grep -rn RangeMode src --include='*'", "grep -aE \"BOSS .*(hit|missed)\" run.log", "grep -n 'a.*b' README.md",
+        "for r in 2:5 1:3; do wc -c ${r%%:*}; done", "python3 -c \"s = 'Ahead * Move.X + Right * Move.Y'\"", "cat src/*.rs",
     ] {
         assert_eq!(check(&agent, command)["verdict"], "allow", "{command}");
     }
