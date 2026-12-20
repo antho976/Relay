@@ -1,0 +1,243 @@
+//! `done()`: what kit.py's `done()` and `export()` do in Python, natively and on every core.
+//! Weld at 1e-6, sharp edges over `sharp` degrees, weighted normals (by face area, larger faces
+//! counting more, sharp edges kept), per-vertex ambient occlusion from 14 rays, one linear
+//! vertex colour (R wear, G dirt from AO, B the part's random value), and UCX_ collision.
+
+use crate::build::Assembled;
+use crate::hull::game_hull;
+use crate::recipe::{Collide, Done, HullBox};
+use rayon::prelude::*;
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{add, cross, dot, mul, unit, V3};
+use relay_mesh::{Data, Domain, Edges, EdgeKind, Mesh};
+use std::sync::Arc;
+use std::time::Instant;
+
+/// A finished asset: triangles with corner `normal`, `uv` and `color` layers and face `mat`,
+/// `part` layers, its material slots, and its collision meshes (UCX_<name>_NN in that order).
+#[derive(Debug, Clone)]
+pub struct Finished {
+    pub name: String,
+    pub mesh: Mesh,
+    pub mats: Vec<String>,
+    pub collision: Vec<Mesh>,
+    pub timings: Timings,
+    /// Said when something could not be made, such as a hull of a flat asset.
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct Timings {
+    pub weld_ms: f64,
+    pub normals_ms: f64,
+    pub ao_ms: f64,
+    pub collision_ms: f64,
+    pub total_ms: f64,
+}
+
+/// Weighted Normal at weight 60: within a fan, faces sorted by area, each distinct area
+/// counting 1.2 times less than the one before (Blender's weight / 50).
+const STRENGTH: f32 = 60. / 50.;
+
+pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Finished {
+    let t0 = Instant::now();
+    let mut notes = Vec::new();
+    let mesh = asm.mesh.weld(1e-6);
+    let weld_ms = ms(t0);
+    let t = Instant::now();
+    let edges = Edges::new(&mesh);
+    let face_n: Vec<V3> = (0..mesh.faces()).into_par_iter().map(|f| mesh.face_normal_raw(f)).collect();
+    let cos_sharp = (done.sharp.to_radians() as f32).cos();
+    let next = |c: usize, f: usize| {
+        let r = mesh.face(f);
+        if c + 1 == r.end { r.start } else { c + 1 }
+    };
+    // Corners joined across smooth edges, so each fan of corners shares one normal.
+    let mut parent: Vec<u32> = (0..mesh.corners() as u32).collect();
+    fn root(p: &mut [u32], mut x: u32) -> u32 {
+        while p[x as usize] != x {
+            p[x as usize] = p[p[x as usize] as usize];
+            x = p[x as usize];
+        }
+        x
+    }
+    let join = |p: &mut Vec<u32>, a: u32, b: u32| {
+        let (ra, rb) = (root(p, a), root(p, b));
+        if ra != rb {
+            p[ra.max(rb) as usize] = ra.min(rb);
+        }
+    };
+    for e in 0..edges.len() {
+        let k = edges.kind(&mesh, e);
+        if !matches!(k, EdgeKind::Manifold | EdgeKind::Flipped) {
+            continue;
+        }
+        let cs = edges.corners_of(e);
+        let (c0, c1) = (cs[0] as usize, cs[1] as usize);
+        let (f0, f1) = (edges.corner_face[c0] as usize, edges.corner_face[c1] as usize);
+        let (n0, n1) = (unit(face_n[f0]), unit(face_n[f1]));
+        if dot(n0, n1) < cos_sharp {
+            continue;
+        }
+        if k == EdgeKind::Manifold {
+            join(&mut parent, c0 as u32, next(c1, f1) as u32);
+            join(&mut parent, next(c0, f0) as u32, c1 as u32);
+        } else {
+            join(&mut parent, c0 as u32, c1 as u32);
+            join(&mut parent, next(c0, f0) as u32, next(c1, f1) as u32);
+        }
+    }
+    let fans: Vec<u32> = (0..mesh.corners() as u32).map(|c| root(&mut parent, c)).collect();
+    // Faces of each fan, then the weighted sum.
+    let mut by_fan: Vec<(u32, u32)> = fans.iter().enumerate().map(|(c, &r)| (r, edges.corner_face[c])).collect();
+    by_fan.par_sort_unstable();
+    let mut fan_normal = vec![[0f32; 3]; mesh.corners()];
+    let mut i = 0;
+    let mut scratch: Vec<(f32, V3)> = Vec::new();
+    while i < by_fan.len() {
+        let r = by_fan[i].0;
+        let mut j = i;
+        scratch.clear();
+        while j < by_fan.len() && by_fan[j].0 == r {
+            let f = by_fan[j].1 as usize;
+            let a = relay_mesh::math::len(face_n[f]);
+            scratch.push((a, if a > 0. { mul(face_n[f], 1. / a) } else { [0.; 3] }));
+            j += 1;
+        }
+        scratch.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut sum = [0f32; 3];
+        let mut weight = 1f32;
+        let mut prev = f32::NAN;
+        for &(a, n) in &scratch {
+            if !prev.is_nan() && (a - prev).abs() > prev * 1e-4 {
+                weight /= STRENGTH;
+            }
+            prev = a;
+            sum = add(sum, mul(n, a * weight));
+        }
+        fan_normal[r as usize] = unit(sum);
+        i = j;
+    }
+    let corner_normal: Vec<V3> = fans.iter().map(|&r| fan_normal[r as usize]).collect();
+    // Vertex normals for the occlusion rays: every face at the vertex, by area.
+    let mut vn = vec![[0f32; 3]; mesh.vertices()];
+    for (f, n) in face_n.iter().enumerate() {
+        for &v in mesh.face_verts(f) {
+            vn[v as usize] = add(vn[v as usize], *n);
+        }
+    }
+    let vn: Vec<V3> = vn.into_iter().map(unit).collect();
+    let mut mesh = mesh;
+    mesh.set_layer("normal", Domain::Corner, Data::V3(Arc::new(corner_normal)));
+    let normals_ms = ms(t);
+    let t = Instant::now();
+    let tri = mesh.triangulate();
+    let dirt: Vec<f32> = if done.ao > 0. { occlusion(&tri, &vn, done.ao as f32) } else { vec![0.; mesh.vertices()] };
+    let ao_ms = ms(t);
+    // The colour: R wear, G dirt, B the part's random value; linear, as kit.py's colors_type="LINEAR".
+    let wear = tri.f32s("wear").map(<[f32]>::to_vec).unwrap_or_else(|| vec![0.; tri.faces()]);
+    let rand = tri.f32s("rand").map(<[f32]>::to_vec).unwrap_or_else(|| vec![0.; tri.faces()]);
+    let q = |x: f32| (x.clamp(0., 1.) * 255. + 0.5) as u8;
+    let color: Vec<[u8; 4]> = (0..tri.corners()).map(|c| {
+        let f = c / 3;
+        let v = tri.corner_verts[c] as usize;
+        [q(wear[f]), q((dirt[v] * 1.5).min(1.)), q(rand[f]), 255]
+    }).collect();
+    let mut tri = tri;
+    tri.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(color)));
+    let t = Instant::now();
+    let collision = match done.collide {
+        Collide::Mesh => Vec::new(),
+        Collide::Boxes => boxes.iter().map(box_mesh).collect(),
+        Collide::Hull => match game_hull(&tri.positions) {
+            Some((c, t)) => vec![Mesh::from_triangles(c, &t)],
+            None => {
+                notes.push(format!("{name} is flat, so it has no convex hull: use collide=\"boxes\" or \"mesh\""));
+                Vec::new()
+            }
+        },
+    };
+    let collision_ms = ms(t);
+    Finished { name: name.to_string(), mesh: tri, mats: asm.mats, collision, timings: Timings { weld_ms, normals_ms, ao_ms, collision_ms, total_ms: ms(t0) }, notes }
+}
+
+fn ms(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64() * 1e3
+}
+
+/// kit.py's 14 directions round +Z: a spiral over the hemisphere, cosine-weighted.
+fn rays() -> [V3; 14] {
+    std::array::from_fn(|i| {
+        let u = (i as f32 + 0.5) / 14.;
+        let (c, s, a) = ((1. - u).sqrt(), u.sqrt(), 2.39996 * i as f32);
+        [a.cos() * s, a.sin() * s, c]
+    })
+}
+
+/// The shortest turn that takes +Z to `n`, applied to `d` (Rodrigues).
+fn turn_from_z(n: V3, d: V3) -> V3 {
+    let z = [0., 0., 1.];
+    let c = n[2];
+    if c < -0.999_999 {
+        // Half a turn round X.
+        return [d[0], -d[1], -d[2]];
+    }
+    let axis = cross(z, n);
+    let k = 1. / (1. + c);
+    // v' = v c + (axis x v) + axis (axis . v) / (1 + c)
+    add(add(mul(d, c), cross(axis, d)), mul(axis, dot(axis, d) * k))
+}
+
+/// Past this many triangles near a vertex, its rays are walked one at a time (see `Wide::fan`).
+const CROWD: usize = 128;
+
+/// The share of 14 short rays each vertex sends out that something stops, weighted by nearness.
+pub fn occlusion(tri: &Mesh, vn: &[V3], reach: f32) -> Vec<f32> {
+    let bvh = Bvh::of(tri).wide();
+    let dirs = rays();
+    tri.positions
+        .par_iter()
+        .enumerate()
+        .map_init(Vec::new, |near, (v, &p)| {
+            let n = vn[v];
+            if relay_mesh::math::len(n) < 0.1 {
+                return 0.;
+            }
+            let o = add(p, mul(n, 4e-4));
+            let turned = dirs.map(|d| turn_from_z(n, d));
+            // All 14 rays at once against what lies near the vertex and above its plane, or, where
+            // that is a crowd, one walk of the tree a ray.
+            let hits = bvh.fan(o, n, &turned, reach, CROWD, near).unwrap_or_else(|| {
+                let mut one = [f32::MAX; relay_mesh::bvh::FAN];
+                for (t, d) in one.iter_mut().zip(&turned) {
+                    *t = bvh.ray(o, *d, reach).map_or(f32::MAX, |h| h.t);
+                }
+                one
+            });
+            let sum: f32 = hits[..dirs.len()].iter().filter(|&&t| t < reach).map(|t| 1. - t / reach).sum();
+            sum / dirs.len() as f32
+        })
+        .collect()
+}
+
+/// A collision box: the cube of `size` moved by its transform.
+fn box_mesh(b: &HullBox) -> Mesh {
+    let h = b.size.map(|s| (s / 2.) as f32);
+    let pos: Vec<V3> = (0..8).map(|i| std::array::from_fn(|k| if i >> k & 1 == 1 { h[k] } else { -h[k] })).collect();
+    let mut m = Mesh::from_faces(pos, &[&[0, 2, 3, 1], &[4, 5, 7, 6], &[0, 1, 5, 4], &[2, 6, 7, 3], &[0, 4, 6, 2], &[1, 3, 7, 5]]);
+    m.transform(&b.xf);
+    m.triangulate()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_from_z_lands_on_n() {
+        for n in [[0., 0., 1.], [1., 0., 0.], [0., -1., 0.], [0., 0., -1.], unit([1., 2., -3.])] {
+            let t = turn_from_z(n, [0., 0., 1.]);
+            assert!((0..3).all(|k| (t[k] - n[k]).abs() < 1e-5), "{n:?} -> {t:?}");
+        }
+    }
+}

@@ -1,0 +1,82 @@
+//! The agent-first 3D art tool (docs/ART.md). A recipe is a Starlark file in the shape of
+//! game-test's `Art/Home/kit.py`; [`eval`] runs it into a [`recipe::Recipe`] (parts, not yet
+//! geometry), and [`build`] makes each asset's mesh natively on `relay-mesh`.
+
+pub mod build;
+pub mod cache;
+pub mod check;
+pub mod daemon;
+pub mod engine;
+pub mod finish;
+pub mod gltf;
+pub mod hull;
+pub mod mcp;
+pub mod query;
+pub mod recipe;
+pub mod service;
+pub mod shapes;
+pub mod spec;
+mod starlib;
+pub mod threads;
+pub mod view;
+
+pub use recipe::{Recipe, RecipeError, Span};
+pub use starlib::{bend_path, rr_points, seed_of};
+
+use starlark::environment::{GlobalsBuilder, LibraryExtension, Module};
+use starlark::eval::Evaluator;
+use starlark::syntax::{AstModule, Dialect};
+
+/// Builds and finishes one asset of a recipe: parts, join, `done()`. An asset with no `done()`
+/// is finished with kit.py's defaults.
+pub fn build_asset(asset: &recipe::AssetRecipe) -> finish::Finished {
+    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50. });
+    finish::finish(&asset.name, build::assemble(asset), &done, &asset.hulls)
+}
+
+/// The recipe dialect: Python syntax with `def`, lambdas, comprehensions and top-level loops;
+/// no `load` of files, no clock, no network.
+fn dialect() -> Dialect {
+    Dialect { enable_top_level_stmt: true, enable_def: true, enable_lambda: true, enable_keyword_only_arguments: true, ..Dialect::Extended }
+}
+
+fn globals() -> starlark::environment::Globals {
+    GlobalsBuilder::extended_by(&[LibraryExtension::StructType, LibraryExtension::Json, LibraryExtension::Map, LibraryExtension::Filter, LibraryExtension::Partial])
+        .with(starlib::globals)
+        .with_namespace("math", starlib::math)
+        .with_namespace("vec", starlib::vec)
+        .build()
+}
+
+/// Runs a recipe's text. `file` is the name its errors and spans use.
+pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
+    let ast = AstModule::parse(file, source.to_owned(), &dialect()).map_err(|e| error(file, e))?;
+    let store = starlib::Store { file: file.to_string(), ..Default::default() };
+    let globals = globals();
+    let result = Module::with_temp_heap(|module| {
+        let mut ev = Evaluator::new(&module);
+        // A runaway loop stops rather than holding the daemon.
+        let _ = ev.set_max_callstack_size(200);
+        ev.extra = Some(&store);
+        ev.eval_module(ast, &globals).map(|_| ())
+    });
+    result.map_err(|e| error(file, e))?;
+    let mut recipe = store.recipe.into_inner();
+    for a in &recipe.assets {
+        if a.done.is_none() {
+            recipe.warnings.push(recipe::Warning { at: a.span.clone(), message: format!("{} was started but never done(), so it is not built", a.name), fix: "end it with .done()".to_string() });
+        }
+    }
+    Ok(recipe)
+}
+
+fn error(file: &str, e: starlark::Error) -> RecipeError {
+    let at = e.span().map(|s| {
+        let r = s.resolve_span();
+        Span { file: s.filename().to_string(), line: r.begin.line as u32 + 1, col: r.begin.column as u32 + 1 }
+    });
+    let message = e.without_diagnostic().to_string();
+    let message = message.lines().next().unwrap_or("").trim().to_string();
+    let fix = message.split("did you mean ").nth(1).map(|s| format!("use {}", s.trim_end_matches('?')));
+    RecipeError { at: at.unwrap_or(Span { file: file.to_string(), line: 0, col: 0 }), message, fix }
+}

@@ -1,0 +1,179 @@
+//! Every op's result kept by what it was made from (brief V of the 3D tool report). A part's key
+//! is a BLAKE3 hash of the engine version, the asset's name, the part's index and slot, and its
+//! options in a canonical encoding (JSON of the recipe, floats as Rust prints them, which round
+//! trips exactly); an asset's key hashes its parts' keys with its `done()` and collision boxes.
+//! An edit to one number changes one part's key and one asset's key; everything else is a hit.
+//!
+//! Results live in memory under a byte cap, oldest use dropped first. Finished .glb files can
+//! also go to a disk folder (`~/.cache/relay-art`), so a restarted daemon answers an export
+//! without building.
+
+use crate::recipe::{AssetRecipe, Part};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+/// Bumped whenever a change to the engine would change any output: old cache entries then miss.
+pub const ENGINE_VERSION: &str = "relay-art 1";
+
+pub type Key = [u8; 32];
+
+pub fn hex(k: &Key) -> String {
+    k.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A part's key: everything its mesh depends on, nothing else (not its line in the recipe).
+pub fn part_key(asset: &str, index: u32, slot: u32, part: &Part) -> Key {
+    let mut h = blake3::Hasher::new();
+    h.update(ENGINE_VERSION.as_bytes());
+    h.update(&[0]);
+    h.update(asset.as_bytes());
+    h.update(&[0]);
+    h.update(&index.to_le_bytes());
+    h.update(&slot.to_le_bytes());
+    let mut p = serde_json::to_value(part).expect("part");
+    if let Some(o) = p.as_object_mut() {
+        o.remove("span");
+    }
+    h.update(p.to_string().as_bytes());
+    *h.finalize().as_bytes()
+}
+
+/// An asset's key from its parts' keys and how it is finished.
+pub fn asset_key(asset: &AssetRecipe, parts: &[Key]) -> Key {
+    let mut h = blake3::Hasher::new();
+    h.update(ENGINE_VERSION.as_bytes());
+    h.update(asset.name.as_bytes());
+    h.update(&[0]);
+    for k in parts {
+        h.update(k);
+    }
+    h.update(serde_json::to_string(&asset.done).expect("done").as_bytes());
+    h.update(serde_json::to_string(&asset.hulls).expect("hulls").as_bytes());
+    *h.finalize().as_bytes()
+}
+
+struct Entry<V> {
+    value: Arc<V>,
+    bytes: usize,
+    used: u64,
+}
+
+/// A map that forgets what was used longest ago once it holds more than `cap` bytes.
+pub struct Lru<V> {
+    map: HashMap<Key, Entry<V>>,
+    cap: usize,
+    held: usize,
+    tick: u64,
+    pub hits: u64,
+    pub misses: u64,
+}
+
+impl<V> Lru<V> {
+    pub fn new(cap: usize) -> Lru<V> {
+        Lru { map: HashMap::new(), cap, held: 0, tick: 0, hits: 0, misses: 0 }
+    }
+
+    pub fn get(&mut self, k: &Key) -> Option<Arc<V>> {
+        self.tick += 1;
+        match self.map.get_mut(k) {
+            Some(e) => {
+                e.used = self.tick;
+                self.hits += 1;
+                Some(e.value.clone())
+            }
+            None => {
+                self.misses += 1;
+                None
+            }
+        }
+    }
+
+    pub fn put(&mut self, k: Key, value: Arc<V>, bytes: usize) {
+        self.tick += 1;
+        if let Some(old) = self.map.insert(k, Entry { value, bytes, used: self.tick }) {
+            self.held -= old.bytes;
+        }
+        self.held += bytes;
+        while self.held > self.cap && self.map.len() > 1 {
+            let oldest = *self.map.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| k).expect("non-empty");
+            if let Some(e) = self.map.remove(&oldest) {
+                self.held -= e.bytes;
+            }
+        }
+    }
+
+    pub fn held(&self) -> usize {
+        self.held
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.map.clear();
+        self.held = 0;
+    }
+}
+
+/// The memory cache of part meshes and built assets, and the optional disk folder.
+pub struct Cache {
+    pub parts: Mutex<Lru<relay_mesh::Mesh>>,
+    pub assets: Mutex<Lru<crate::engine::Built>>,
+    pub disk: Option<PathBuf>,
+}
+
+impl Cache {
+    /// `cap` bytes in memory, split between parts and assets.
+    pub fn new(cap: usize, disk: Option<PathBuf>) -> Cache {
+        if let Some(d) = &disk {
+            let _ = std::fs::create_dir_all(d);
+        }
+        Cache { parts: Mutex::new(Lru::new(cap / 2)), assets: Mutex::new(Lru::new(cap / 2)), disk }
+    }
+
+    /// The folder relay-art keeps finished files in: `$XDG_CACHE_HOME/relay-art`, or `~/.cache/relay-art`.
+    pub fn default_disk() -> Option<PathBuf> {
+        std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))).map(|d| d.join("relay-art"))
+    }
+
+    pub fn disk_get(&self, k: &Key) -> Option<Vec<u8>> {
+        std::fs::read(self.disk.as_ref()?.join(format!("{}.glb", hex(k)))).ok()
+    }
+
+    pub fn disk_put(&self, k: &Key, bytes: &[u8]) {
+        if let Some(d) = &self.disk {
+            let path = d.join(format!("{}.glb", hex(k)));
+            if !path.exists() {
+                // Written whole under another name, then moved: a reader never sees half a file.
+                let tmp = d.join(format!(".{}.{}.tmp", hex(k), std::process::id()));
+                if std::fs::write(&tmp, bytes).is_ok() {
+                    let _ = std::fs::rename(&tmp, &path);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lru_drops_the_oldest_past_its_cap() {
+        let mut l: Lru<u32> = Lru::new(100);
+        let k = |i: u8| [i; 32];
+        l.put(k(1), Arc::new(1), 40);
+        l.put(k(2), Arc::new(2), 40);
+        assert!(l.get(&k(1)).is_some());
+        l.put(k(3), Arc::new(3), 40);
+        assert!(l.get(&k(2)).is_none(), "2 was used longest ago");
+        assert!(l.get(&k(1)).is_some() && l.get(&k(3)).is_some());
+        assert_eq!(l.held(), 80);
+    }
+}
