@@ -36,11 +36,12 @@ const CONTEXT: &str = "Phone";
 /// refuses more, and input is not waited for, so a longer paste would just not happen.
 const PASTE_MAX: usize = (1 << 18) - 14;
 
-gpui::actions!(phone, [Forward]);
+gpui::actions!(phone, [Forward, Back]);
 
-/// Tab goes to the phone while the keyboard is on it: the kit's Root takes it otherwise.
+/// Tab and Shift Tab go to the phone while the keyboard is on it: the kit's Root takes them
+/// otherwise, to move the keyboard on.
 pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("tab", Forward, Some(CONTEXT))]);
+    cx.bind_keys([KeyBinding::new("tab", Forward, Some(CONTEXT)), KeyBinding::new("shift-tab", Back, Some(CONTEXT))]);
 }
 
 /// The phone mirrored last: the tab opens on it again while adb lists it.
@@ -150,8 +151,8 @@ pub struct Phone {
     /// For `V5_TIMES`: the seq of the picture held, and of the last one laid out and painted.
     seq: u64,
     told: Rc<Cell<(u64, u64)>>,
-    /// When the picture was last painted.
-    painted: Rc<Cell<Instant>>,
+    /// Since when a picture taken waits to be painted.
+    unpainted: Rc<Cell<Option<Instant>>>,
 }
 
 impl Phone {
@@ -159,7 +160,7 @@ impl Phone {
         let chosen = CHOSEN.lock().unwrap().clone();
         Phone {
             link, devices: None, chosen, state: State::Idle, run: None, picture: None, size: (0, 0), name: None,
-            room: Rc::default(), scale: 1., pressed: None, held: HashMap::new(), focus: cx.focus_handle(), picking: false, watching: None, began: false, _visible: None, seq: 0, told: Rc::default(), painted: Rc::new(Cell::new(Instant::now())),
+            room: Rc::default(), scale: 1., pressed: None, held: HashMap::new(), focus: cx.focus_handle(), picking: false, watching: None, began: false, _visible: None, seq: 0, told: Rc::default(), unpainted: Rc::default(),
         }
     }
 
@@ -235,7 +236,7 @@ impl Phone {
                     }
                 });
                 self.run = Some(Run { stream, input, shared, _heard: heard });
-                self.painted.set(Instant::now());
+                self.unpainted.set(None);
             }
             Err(e) => self.state = State::Ended { title: "Can't reach Relay's engine".into(), detail: e.to_string().into(), lost: false },
         }
@@ -270,10 +271,13 @@ impl Phone {
                 let Some(shot) = run.shared.newest.lock().unwrap().take() else { return };
                 // Pictures come and none is drawn: the window is hidden where the desktop does not
                 // say so. It starts again when it is drawn.
-                if matches!(self.state, State::Live) && self.painted.get().elapsed() > Duration::from_secs(1) {
+                if self.unpainted.get().is_some_and(|since| since.elapsed() > Duration::from_secs(1)) {
                     self.stop(cx);
                     self.state = State::Paused;
                     return;
+                }
+                if self.unpainted.get().is_none() {
+                    self.unpainted.set(Some(Instant::now()));
                 }
                 if times() {
                     say("took", shot.seq, &[]);
@@ -405,6 +409,12 @@ impl Phone {
             return;
         }
         cx.stop_propagation();
+    }
+
+    /// Tab pressed and let go on the phone, with Shift when `meta` says.
+    fn tab(&self, meta: u32) {
+        self.send(input::key(input::DOWN, 61, meta));
+        self.send(input::key(input::UP, 61, meta));
     }
 
     fn key_up(&mut self, event: &KeyUpEvent) {
@@ -544,7 +554,7 @@ impl Render for Phone {
         if matches!(self.state, State::Paused) && window.is_visible() {
             cx.defer_in(window, |phone, window, cx| if window.is_visible() { phone.seen(true, cx) });
         }
-        let (room, told, seq, painted) = (self.room.clone(), self.told.clone(), self.seq, self.painted.clone());
+        let (room, told, seq, unpainted) = (self.room.clone(), self.told.clone(), self.seq, self.unpainted.clone());
         if times() && told.get().0 != seq {
             say("drawn", seq, &[]);
             told.set((seq, told.get().1));
@@ -559,7 +569,7 @@ impl Render for Phone {
             .border_1().border_color(if focused && !dim { rgb(INK3) } else { edge2() })
             .child(canvas(move |bounds, _, _| {
                 room.set(Some(bounds));
-                painted.set(Instant::now());
+                unpainted.set(None);
                 if times() && told.get().1 != seq {
                     say("painted", seq, &[]);
                     told.set((told.get().0, seq));
@@ -582,10 +592,8 @@ impl Render for Phone {
         let screen = screen.id("phone-screen").track_focus(&self.focus).key_context(CONTEXT)
             .on_key_down(cx.listener(Self::key))
             .on_key_up(cx.listener(|phone, event: &KeyUpEvent, _, _| phone.key_up(event)))
-            .on_action(cx.listener(|phone, _: &Forward, _, _| {
-                phone.send(input::key(input::DOWN, 61, 0));
-                phone.send(input::key(input::UP, 61, 0));
-            }))
+            .on_action(cx.listener(|phone, _: &Forward, _, _| phone.tab(0)))
+            .on_action(cx.listener(|phone, _: &Back, _, _| phone.tab(0x1)))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::press))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::press))
