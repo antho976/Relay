@@ -932,15 +932,35 @@ pub const BUILD_DIRS: &[&str] = &[
 /// folder, never a link: `/tmp` is everyone's, and a link there could lead anywhere.
 pub const SHARED_TMP: &[&str] = &["/tmp/.dotnet"];
 
+/// The folders .NET keeps in [`SHARED_TMP`]'s: when one is missing it makes it as a temporary
+/// folder of `/tmp` (`mkdtemp("/tmp/.dotnet.XXXXXX")`), renamed into place, which the sandbox
+/// refuses, so a sandboxed build fails at its first named mutex. Once they are there it makes
+/// what it needs inside them with a plain `mkdir`.
+const SHARED_TMP_INSIDE: &[&str] = &["shm", "lockfiles"];
+
 /// Makes the [`SHARED_TMP`] folders that are missing, as their tools would, so a sandboxed build
 /// finds them writable: in the sandbox `/tmp` itself is not, and a folder made later counts only
-/// from the next start. Open to every user, as .NET makes it (`0777`): its processes of every
-/// user share it.
+/// from the next start.
 fn prepare_shared_tmp() {
-    use std::os::unix::fs::PermissionsExt;
-    for dir in SHARED_TMP {
+    prepare_shared(SHARED_TMP);
+}
+
+/// Makes `dirs` and [`SHARED_TMP_INSIDE`] in each, open to every user as .NET makes them (`0777`):
+/// its processes of every user share them. Inside only a real folder of this user's: never
+/// through a link, nor in one another user made, who could swap it for one.
+fn prepare_shared(dirs: &[&str]) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let open = |dir: &Path| {
         if fs::create_dir(dir).is_ok() {
             let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o777));
+        }
+    };
+    // SAFETY: getuid cannot fail and touches no memory.
+    let uid = unsafe { libc::getuid() };
+    for dir in dirs.iter().map(Path::new) {
+        open(dir);
+        if fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir() && meta.uid() == uid) {
+            SHARED_TMP_INSIDE.iter().for_each(|inner| open(&dir.join(inner)));
         }
     }
 }
@@ -1041,8 +1061,25 @@ pub fn agent_writes(home: Option<&Path>, checkout: Option<&Path>, dirs: &[String
             write.push(dir);
         }
     }
+    write.extend(checkout.and_then(|checkout| claude_memory(home, checkout)));
     write.extend(shared_writes(SHARED_TMP));
     write
+}
+
+/// Claude Code's memory folder for the repository `checkout` is a checkout of: under
+/// `~/.claude/projects`, the repository's own folder (a linked checkout's main one, as Claude Code
+/// shares memory between them) with every character but a letter or a digit made a dash, then
+/// `memory`. Claude Code's file tools write there unasked; its commands may as well. Only the
+/// real folder that is there, reached through no link; none for a name Claude Code would shorten.
+pub fn claude_memory(home: Option<&Path>, checkout: &Path) -> Option<PathBuf> {
+    let home = home.filter(|home| home.is_absolute())?;
+    let root = crate::risky::common_dir(checkout).and_then(|common| common.parent().map(Path::to_path_buf)).unwrap_or_else(|| checkout.to_path_buf());
+    let name: String = root.to_str()?.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    if name.len() > 200 {
+        return None;
+    }
+    let memory = fs::canonicalize(home.join(".claude/projects")).ok()?.join(name).join("memory");
+    (fs::canonicalize(&memory).ok()? == memory).then_some(memory)
 }
 
 /// Of `dirs`, the real folders: never a link, nor what is missing.
@@ -1745,6 +1782,54 @@ mod tests {
         // Every launch's list holds it once it exists, sandboxed or judged (`RELAY_WRITABLE`).
         let writes = super::agent_writes(None, None, &[]);
         assert_eq!(writes.iter().any(|dir| dir == Path::new("/tmp/.dotnet")), Path::new("/tmp/.dotnet").is_dir() && !Path::new("/tmp/.dotnet").is_symlink());
+    }
+
+    /// Claude Code keeps a repository's memory under `~/.claude/projects`, named for its main
+    /// folder, and shares it between that repository's checkouts: a sandboxed command writes there
+    /// as Claude Code's own file tools do, but never through a link.
+    #[test]
+    fn a_sandbox_writes_claudes_memory_for_the_repository() {
+        let (home, disk) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let disk = std::fs::canonicalize(disk.path()).unwrap();
+        let (main, linked) = (disk.join("my.repo"), disk.join("my.repo/.relay/worktrees/calm-otter"));
+        std::fs::create_dir_all(main.join(".git/worktrees/calm-otter")).unwrap();
+        std::fs::write(main.join(".git/worktrees/calm-otter/commondir"), "../..\n").unwrap();
+        std::fs::create_dir_all(&linked).unwrap();
+        std::fs::write(linked.join(".git"), format!("gitdir: {}\n", main.join(".git/worktrees/calm-otter").display())).unwrap();
+        let named = |path: &Path| path.display().to_string().replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+        let projects = home.path().join(".claude/projects");
+        assert_eq!(super::claude_memory(Some(home.path()), &linked), None, "none until Claude Code has made it");
+        let memory = projects.join(named(&main)).join("memory");
+        std::fs::create_dir_all(&memory).unwrap();
+        let memory = std::fs::canonicalize(&memory).unwrap();
+        assert_eq!(super::claude_memory(Some(home.path()), &linked).as_deref(), Some(memory.as_path()), "a checkout writes its repository's");
+        assert_eq!(super::claude_memory(Some(home.path()), &main).as_deref(), Some(memory.as_path()));
+        assert!(super::agent_writes(Some(home.path()), Some(&linked), &[]).contains(&memory));
+        assert_eq!(super::claude_memory(None, &linked), None);
+        // A link in its place leads anywhere: not written.
+        std::fs::remove_dir(&memory).unwrap();
+        std::os::unix::fs::symlink(home.path(), &memory).unwrap();
+        assert_eq!(super::claude_memory(Some(home.path()), &linked), None);
+    }
+
+    /// .NET makes a missing `shm` or `lockfiles` as a temporary folder of `/tmp`, which the sandbox
+    /// refuses: they are made before a launch, open to every user, and never through a link.
+    #[test]
+    fn dotnets_own_folders_are_made_before_a_sandboxed_build_needs_them() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (fresh, there, planted) = (tmp.path().join(".dotnet"), tmp.path().join(".there"), tmp.path().join(".planted"));
+        std::fs::create_dir(&there).unwrap();
+        std::fs::create_dir_all(tmp.path().join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("elsewhere"), &planted).unwrap();
+        super::prepare_shared(&[fresh.to_str().unwrap(), there.to_str().unwrap(), planted.to_str().unwrap()]);
+        for dir in [&fresh, &there] {
+            for inner in ["shm", "lockfiles"] {
+                let meta = std::fs::symlink_metadata(dir.join(inner)).unwrap();
+                assert!(meta.is_dir() && meta.permissions().mode() & 0o777 == 0o777, "{}", dir.join(inner).display());
+            }
+        }
+        assert_eq!(std::fs::read_dir(tmp.path().join("elsewhere")).unwrap().count(), 0, "nothing made through a link");
     }
 
     /// A sandboxed command reads none of the engine's own files, nor the person's logins: only what

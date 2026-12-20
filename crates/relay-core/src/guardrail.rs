@@ -1943,7 +1943,7 @@ fn names_protected<'c>(cfg: &GuardrailConfig, request: &GateRequest<'_>, command
         }
         found
     };
-    let mut looked = 0;
+    let (mut looked, mut listed) = (0, 0);
     for command in commands {
         if is_guardrail_dry_run(command) || command.iter().enumerate().any(|(at, word)| program_at(command, at) && is_relay(&word.text)) {
             continue;
@@ -1974,15 +1974,14 @@ fn names_protected<'c>(cfg: &GuardrailConfig, request: &GateRequest<'_>, command
                 if looked > NAMED_MAX {
                     return None;
                 }
-                let globbed = piece.contains(['*', '?']);
-                for path in inside(&base, Path::new(piece)) {
-                    let shown = path.to_string_lossy();
-                    let hit = cfg.protected_paths.iter().find(|pattern| {
-                        path_matches(pattern, &path)
-                            // `cat .e*` reaches `.env` too.
-                            || globbed && !pattern.contains(['*', '?']) && wildcard_matches(&shown, pattern.trim_matches('/'))
-                    });
-                    if let Some(pattern) = hit {
+                // A wildcard the shell expands names what it matches there (`cat .e*` is `.env`
+                // when there is one); one in quotes is the program's own, a regex or a pattern
+                // (`grep 'a.*b'`, `--include='*'`), and names only itself. Neither is every
+                // path: `*` is no `.github/workflows`, nor `2 * x` in code.
+                let globbed = !word.quoted && piece.contains(['*', '?']);
+                let named = std::iter::once(PathBuf::from(piece)).chain(globbed.then(|| expanded(&base, piece, &mut listed)).into_iter().flatten());
+                for path in named.flat_map(|named| inside(&base, &named)) {
+                    if let Some(pattern) = cfg.protected_paths.iter().find(|pattern| path_matches(pattern, &path)) {
                         return Some(NamedProtected { words: command, path, pattern: pattern.clone() });
                     }
                 }
@@ -1990,6 +1989,85 @@ fn names_protected<'c>(cfg: &GuardrailConfig, request: &GateRequest<'_>, command
         }
     }
     None
+}
+
+/// The most folder entries one line's wildcards are matched against: past it they match nothing
+/// more, and the line is let through as past [`NAMED_MAX`].
+const LISTED_MAX: usize = 4096;
+
+/// What the shell makes of the wildcard `glob` from `base`: the paths there that match it, a `*`
+/// or `?` matching within one name and never a leading `.` (`*` is not `.env`, `.*` is), and `**`
+/// before a `/` any folders below, as zsh reads it. Each folder entry looked at counts in `listed`.
+fn expanded(base: &Path, glob: &str, listed: &mut usize) -> Vec<PathBuf> {
+    let parts: Vec<&str> = glob.split('/').filter(|part| !part.is_empty()).collect();
+    let mut found = vec![if glob.starts_with('/') { PathBuf::from("/") } else { base.to_path_buf() }];
+    for (at, part) in parts.iter().enumerate() {
+        if !part.contains(['*', '?']) {
+            found.iter_mut().for_each(|path| path.push(part));
+            continue;
+        }
+        let mut next = Vec::new();
+        if *part == "**" && at + 1 < parts.len() {
+            // Each folder and every one below it that is not hidden, through no link.
+            let mut todo = std::mem::take(&mut found);
+            while let Some(dir) = todo.pop() {
+                todo.extend(listing(&dir, listed).into_iter().filter(|(name, is_dir)| *is_dir && !name.starts_with('.')).map(|(name, _)| dir.join(name)));
+                next.push(dir);
+            }
+        } else {
+            let pattern: Vec<char> = part.chars().collect();
+            for dir in &found {
+                next.extend(listing(dir, listed).into_iter().filter(|(name, _)| name_matches(&pattern, name)).map(|(name, _)| dir.join(name)));
+            }
+        }
+        found = next;
+    }
+    found.retain(|path| std::fs::symlink_metadata(path).is_ok());
+    found
+}
+
+/// The names in `dir` and whether each is a folder (not through a link), while `listed` is under
+/// [`LISTED_MAX`].
+fn listing(dir: &Path, listed: &mut usize) -> Vec<(String, bool)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names = Vec::new();
+    for entry in entries.flatten() {
+        if *listed >= LISTED_MAX {
+            break;
+        }
+        *listed += 1;
+        if let Ok(name) = entry.file_name().into_string() {
+            names.push((name, entry.file_type().is_ok_and(|kind| kind.is_dir())));
+        }
+    }
+    names
+}
+
+/// Whether one name matches one part of a shell wildcard: `*` any run, `?` one character, and a
+/// leading `.` only one the pattern writes.
+fn name_matches(pattern: &[char], name: &str) -> bool {
+    let name: Vec<char> = name.chars().collect();
+    if name.first() == Some(&'.') && pattern.first() != Some(&'.') {
+        return false;
+    }
+    let (mut p, mut n, mut star) = (0, 0, None);
+    while n < name.len() {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p, n));
+                p += 1;
+            }
+            Some(&c) if c == '?' || c == name[n] => (p, n) = (p + 1, n + 1),
+            _ => match star {
+                Some((at, from)) => {
+                    (p, n) = (at + 1, from + 1);
+                    star = Some((at, from + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    pattern[p..].iter().all(|&c| c == '*')
 }
 
 /// `path` with `.` and `..` taken out as written, links not followed.
