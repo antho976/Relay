@@ -1494,6 +1494,9 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
             return;
         }
     }
+    if line["type"] == "rate_limit_event" {
+        crate::usage::heard_claude(&line["rate_limit_info"]);
+    }
     if let Some(local) = &agent.local {
         local.observe(line);
     }
