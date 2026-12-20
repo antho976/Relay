@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState, Paste, Textarea, TextareaState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement as _;
-use relay_bus::ops::chat::ChatView;
+use relay_bus::ops::chat::{ChatPr, ChatView};
 use relay_chat::links::Place;
 use relay_chat::wire::Heard;
 use serde_json::{Value, json};
@@ -1580,6 +1580,7 @@ impl Shell {
                 .on_drop(cx.listener(move |shell, dragged: &Dragged, _, cx| shell.group_with(&onto, &dragged.0, cx)))
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(chat.title.clone())))
                 .children(mark)
+                .children(pr_mark(chat.pr.as_ref(), id))
                 .child(div().relative().h_full().min_w(px(22.)).flex().flex_none().items_center().children(known).child(more))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |shell, _, _, cx| pick(shell, cx)))
                 // A second press names it.
@@ -2045,6 +2046,31 @@ fn mark(phase: relay_chat::Phase, id: i64) -> Option<AnyElement> {
     // A mark that changed fades in, so a chat that comes to need the person is seen to.
     let key = named("phase", &format!("{id} {}", phase.word()));
     Some(appears(key, dot.tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(phase.word()).build(window, cx))).into_any_element())
+}
+
+/// What GitHub says of a chat's branch, beside its session's name: its pull request open, with
+/// conflicts, merged or closed, or the branch gone from GitHub, named in words under the pointer.
+/// Nothing for a chat with no pull request.
+fn pr_mark(pr: Option<&ChatPr>, id: i64) -> Option<AnyElement> {
+    let pr = pr?;
+    let numbered = |what: &str| pr.number.map(|number| format!("Pull request #{number} {what}"));
+    let (icon_name, color, words) = match pr.state.as_str() {
+        "open" => ("git-pull-request", LIVE, numbered(if pr.draft { "is a draft" } else { "is open" })?),
+        "conflicts" => ("git-pull-request", WAIT, numbered("has merge conflicts")?),
+        "merged" => ("git-merge", MERGED, numbered("is merged")?),
+        "closed" => ("git-pull-request-closed", HELD, numbered("was closed without merging")?),
+        "deleted" => ("git-branch-minus", INK3, numbered("was closed and its branch deleted").unwrap_or_else(|| "Its branch was deleted on GitHub".into())),
+        _ => return None,
+    };
+    // The pull request's own title under what it is, when it has one.
+    let words = match pr.title.as_deref().filter(|title| !title.trim().is_empty()) {
+        Some(title) => format!("{words}\n{title}"),
+        None => words,
+    };
+    let mark = div().id(("pr", id as u64)).flex().flex_none().items_center().child(icon(icon_name, 13, color))
+        .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(words.clone()).build(window, cx));
+    // A mark that changed fades in, as the phase's does.
+    Some(appears(named("pr", &format!("{id} {}", pr.state)), mark).into_any_element())
 }
 
 /// The state a chat's session row reads when the chat says `state`, as far as the two can be told apart.

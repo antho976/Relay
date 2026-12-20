@@ -27308,6 +27308,17 @@
         "started_at": {
           "type": "string",
           "description": "When its session was made: `git.work` takes it as `since` for a chat that shares its\ncheckout."
+        },
+        "pr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatPr"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What GitHub last said of its branch; none for a branch with no pull request, or before\nGitHub could be asked."
         }
       },
       "required": [
@@ -27322,6 +27333,43 @@
         "asks",
         "updated_at",
         "started_at"
+      ]
+    },
+    "ChatPr": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "description": "`open`, `conflicts` (open, and GitHub cannot merge it as it stands), `merged`, `closed`\n(closed without merging) or `deleted` (its branch is gone from GitHub, and no pull request\nof it merged)."
+        },
+        "number": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The pull request; none for a branch deleted that never had one."
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "draft": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "state"
       ]
     },
     "ChatGetIn": {

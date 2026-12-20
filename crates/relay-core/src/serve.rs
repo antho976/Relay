@@ -90,6 +90,8 @@ pub async fn start(instance: Instance, store_path: Option<PathBuf>) -> Result<Se
         .ok();
     // Branches whose PR merged after their session closed (branch_cleanup).
     crate::branch_cleanup::spawn_sweeper(&engine);
+    // What GitHub says of each open chat's branch, beside its name in the window (chat_pr).
+    crate::chat_pr::spawn(&engine);
     // Retention: soft-deleted rows past the undo window, old notifications and mail (purge).
     crate::purge::spawn_timer(&engine);
     crate::gaming::spawn_worker(&engine);

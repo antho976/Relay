@@ -31,7 +31,7 @@ plan (`chat.plan`, below), and anyone may read one.
 
 | Op | Does |
 |---|---|
-| `chat.list` | Every Claude session not closed, as a chat: `working`, `idle`, `asleep` (no agent runs; a message starts one), `terminal` (it runs in a terminal) or `new`. |
+| `chat.list` | Every Claude session not closed, as a chat: `working`, `idle`, `asleep` (no agent runs; a message starts one), `terminal` (it runs in a terminal) or `new`. With `pr`, what GitHub last said of its branch (below, "Its pull request"). |
 | `chat.get` | A page of events, newest that fit about 1 MiB (or `bytes`, when less); `before` pages back, `after` gives what came since a number. The window asks for 64 KiB first, draws the chat, and reads the rest after. |
 | `chat.tally` | What the chat took, counted from every event Relay holds of it (`relay_chat::Tally`): time in turns split between the model, calls and waiting for the person; tokens; calls, failed and refused; the slowest call; the helpers of the last turn. A turn under way counts up to now. The Monitor and Agents tabs read it. |
 | `chat.write` | Stores the words and hands them to the agent, starting or resuming it first when none runs. This is start, write and carry on. With `about` (`label`, `told`), the words were written about something picked elsewhere, a layer of a design: the chat keeps the words with `label` over them (the `user` event's `about`), and the agent alone reads `told` after them, as Relay's own (`[Relay: …]`), which is where the ids its tools take go. With `pictures` (up to 8 files of this PC: PNG, JPEG, GIF or WebP, 20 MiB each), each is copied into the chat's own folder (`<chat-tmp>/<session>/pictures`, gone when the chat is closed), the `user` event keeps their paths there, and the agent is told, as Relay's own words after the person's, to look at them; `text` may then be empty, and a chat so begun is named "A picture". A model on this PC reads none: `chat.pictures`. |
@@ -371,6 +371,26 @@ from all of them. `relay-chat`'s tests cut the recorded stream at every event to
 Asks nobody answered are answered no at each of these. A killed engine's agent is ended by
 recovery, which already ends every process that carries the instance's session variables.
 
+## Its pull request
+
+A chat's entry carries `pr` once GitHub has said something of its branch (`chat_pr.rs`):
+`{state, number, url, title, draft}`, `state` one of `open`, `conflicts` (open, and GitHub's
+`mergeable` is `CONFLICTING`), `merged`, `closed` (without merging) or `deleted` (the branch is gone
+from GitHub, was pushed or had a pull request, and none of it merged). The newest open pull request
+of the branch from the repository itself stands for it, else the newest; a fork's of the same name
+is left out. A branch pushed with no pull request yet, or never pushed, has none.
+
+It is learned on a thread of its own, never with the store held: one `gh api graphql` a project,
+every open chat's branch named in it as a variable, asking for each its last ten pull requests and
+whether `refs/heads/<branch>` is still on GitHub. A project with chats on branches of their own is
+asked 20 s after the engine starts, then every 3 minutes, and 8 s after a push (`git.push`,
+`git.landed`), `git.pr.open`, `git.pr.merge`, `git.fetch` or a chat's turn ending, never twice in
+20 s. What it learned is kept in memory by session, so `chat.list` and `chat.changed` read it with
+no I/O, and a chat whose state changed is told as `chat.changed`. No `gh`, not signed in, offline
+or a repository GitHub does not know: no state and nothing said; what was known stands, and the
+project rests 15 minutes before the clock asks again (a nudge still asks). A stage stands GitHub in
+(`chat_pr::stand_in`; `chat_stage --prs`).
+
 ## Asks
 
 Two kinds show as cards, told apart by `source`:
@@ -396,6 +416,8 @@ before they are parsed.
 
 - `crates/relay-chat/tests/stream.rs`: a stream Claude Code 2.1.348 really wrote. When a new Claude
   Code changes its stream, record it again and this says what moved.
+- `crates/relay-core/tests/chat_pr.rs`: what a stand-in GitHub says of a chat's branch reaching
+  `chat.list` and `chat.changed`, and staying through a failed look.
 - `crates/relay-core/tests/chat.rs`: the engine with a stand-in agent that replays that recording:
   a job with an ask, stop, an agent that ignores stop, a clean engine stop, a guardrail's ask, a
   session in a terminal; and, with a stand-in for llama-server, a chat on a model of this PC:

@@ -17,7 +17,7 @@
 //!
 //! Events on the bus: `chat.event` `{session, session_id, seq, at, event}` for every event as it
 //! is stored, and `chat.changed` `{chat}` when a chat starts or stops working, gains or loses its
-//! agent, or is named.
+//! agent, is named, or what GitHub says of its branch changes (`pr`).
 //!
 //! A chat's agent keeps a plan (`chat.plan`): the steps of its work, each naming the files it
 //! touches. It is what the board was for agents: the files of the steps not done are the chat's
@@ -61,6 +61,23 @@ result!(#[schemars(rename = "ChatView")] ChatView {
     /// When its session was made: `git.work` takes it as `since` for a chat that shares its
     /// checkout.
     pub started_at: String,
+    /// What GitHub last said of its branch; none for a branch with no pull request, or before
+    /// GitHub could be asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<ChatPr>,
+});
+
+result!(#[schemars(rename = "ChatPr")] ChatPr {
+    /// `open`, `conflicts` (open, and GitHub cannot merge it as it stands), `merged`, `closed`
+    /// (closed without merging) or `deleted` (its branch is gone from GitHub, and no pull request
+    /// of it merged).
+    pub state: String,
+    /// The pull request; none for a branch deleted that never had one.
+    pub number: Option<u64>,
+    pub url: Option<String>,
+    pub title: Option<String>,
+    #[serde(default)]
+    pub draft: bool,
 });
 
 payload!(#[schemars(rename = "ChatListIn")] ListIn {

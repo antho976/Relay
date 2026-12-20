@@ -944,6 +944,7 @@ pub fn view(engine: &Engine, session: &Session, kept: Option<&Kept>) -> ChatView
         cut: state == "asleep" && kept.is_some_and(|k| k.cut),
         updated_at: kept.map(|k| k.updated_at.clone()).filter(|_| kept.is_some_and(|k| k.last_seq > 0)).unwrap_or_else(|| session.updated_at.clone()),
         started_at: session.created_at.clone(),
+        pr: crate::chat_pr::of(engine, session.id),
     }
 }
 
@@ -1547,6 +1548,8 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
             Event::Done { .. } => {
                 unanswered(engine, agent, current(engine, agent));
                 crate::chat_tmp::after_turn(engine, agent.session_id, &agent.name);
+                // A turn pushes, opens and merges pull requests: GitHub is asked again soon.
+                crate::chat_pr::nudge(engine, agent.project_id);
             }
             _ => {}
         }

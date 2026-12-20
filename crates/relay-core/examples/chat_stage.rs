@@ -13,7 +13,8 @@
 //! project. `--claude` runs the installed Claude Code in place of the stand-in. `--live` writes
 //! to the third a second after it is ready, so a job is under way without a hand on the window. `--changes N` gives that chat's folder a file
 //! changed in N places and 300 small ones, to time the Changes tab; `--files M` adds a commit made in the chat with
-//! more, M in all, as a game's branch: one in five a texture or a font. It serves until it is ended; its folders go when it starts next.
+//! more, M in all, as a game's branch: one in five a texture or a font. `--prs` adds a chat and gives each a pull request in
+//! another state (open, conflicts, merged, closed, its branch deleted), GitHub stood in for. It serves until it is ended; its folders go when it starts next.
 use relay_bus::envelope::Request;
 use relay_bus::Actor;
 use relay_chat::Event;
@@ -404,6 +405,35 @@ fn host(root: &Path, args: &[String]) {
             assets(Path::new(folder), files.saturating_sub(302));
             git(Path::new(folder), &["add", "assets"]);
             git(Path::new(folder), &["commit", "-q", "-m", "Add the level's assets"]);
+        }
+    }
+    // `--prs`: each chat's branch as GitHub would have it, one of each state, GitHub stood in for.
+    if args.iter().any(|a| a == "--prs") {
+        let (_, deleted, _) = chat(2);
+        let states: Vec<(String, &str)> = [(long_name.as_str(), "open"), (live.as_str(), "conflicts"), (deleted.as_str(), "deleted")].into_iter()
+            .map(|(name, state)| (name.to_string(), state))
+            .chain(ok(&engine, "chat.list", json!({}))["chats"].as_array().into_iter().flatten()
+                .filter(|c| c["session_id"].as_i64() == Some(done) || c["session_id"].as_i64() == Some(avex))
+                .map(|c| (c["session"].as_str().unwrap_or_default().to_string(), if c["session_id"].as_i64() == Some(done) { "merged" } else { "closed" })))
+            .collect();
+        let branches: std::collections::HashMap<String, &str> = states.into_iter().map(|(name, state)| (format!("relay/{name}"), state)).collect();
+        relay_core::chat_pr::stand_in(&engine, move |_, asked| Ok(asked.iter().map(|branch| {
+            let pr = |number: u64, state: &str, conflicting: bool| relay_core::chat_pr::Pr {
+                number, state: state.into(), conflicting, draft: false, url: format!("https://github.com/relay/stage/pull/{number}"),
+                title: "Make the push check skip the apps it never reads".into(), head: String::new(),
+            };
+            let found = match branches.get(branch).copied() {
+                Some("open") => relay_core::chat_pr::Found { prs: vec![pr(41, "OPEN", false)], on_github: true },
+                Some("conflicts") => relay_core::chat_pr::Found { prs: vec![pr(42, "OPEN", true)], on_github: true },
+                Some("merged") => relay_core::chat_pr::Found { prs: vec![pr(38, "MERGED", false)], on_github: false },
+                Some("closed") => relay_core::chat_pr::Found { prs: vec![pr(35, "CLOSED", false)], on_github: true },
+                Some("deleted") => relay_core::chat_pr::Found { prs: vec![pr(33, "CLOSED", false)], on_github: false },
+                _ => relay_core::chat_pr::Found::default(),
+            };
+            (branch.clone(), found)
+        }).collect()));
+        for project in [1, 2] {
+            relay_core::chat_pr::nudge(&engine, project);
         }
     }
     println!("ready live={live} turns={turns}");

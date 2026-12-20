@@ -37,6 +37,11 @@ fn outline(name: &str) -> Option<&'static str> {
         "file-web" => "M9 6 l-6 6 l6 6 M15 6 l6 6 l-6 6",
         // Sound off: the speaker of `volume` with a cross where its waves were.
         "volume-x" => "M11 5 6 9H2v6h4l5 4z M16 9 l6 6 M22 9 l-6 6",
+        // A chat's pull request (the side list): open, merged, closed, and its branch deleted.
+        "git-pull-request" => "M15 18 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M3 6 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M13 6 h3 a2 2 0 0 1 2 2 v7 M6 9 v12",
+        "git-merge" => "M15 18 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M3 6 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M6 21 V9 a9 9 0 0 0 9 9",
+        "git-pull-request-closed" => "M3 6 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M6 9 v12 M21 3 l-6 6 M21 9 l-6 -6 M18 11.5 V15 M15 18 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0",
+        "git-branch-minus" => "M15 6 a9 9 0 0 0 -9 9 V3 M21 18 h-6 M15 6 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M3 18 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0",
         "folder-open" => "M3 18 V5.5 h6 l2 2.5 h8 v3 M3 18 l2.8 -7 H22 l-2.8 7 z",
         _ => return relay_client::design::icons::path(name),
     })
