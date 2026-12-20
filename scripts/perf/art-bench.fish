@@ -35,7 +35,7 @@ begin
     $bin/art-latency $wt art/home.star SM_DoorLeaf 50
     if command -q hyperfine
         hyperfine -N --warmup 3 --runs 30 --export-json $wt/h.json "$bin/relay-art --root $wt build art/home.star SM_Knob" >/dev/null 2>&1
-        and echo '{"call":"cli_process_build_one_warm","hyperfine_mean_ms":'(string match -r '"mean": ([0-9.e-]+)' < $wt/h.json)[2]' }'
+        and echo '{"call":"cli_process_build_one_warm","hyperfine_mean_ms":'(math --scale 3 (string match -r '"mean": ([0-9.e-]+)' < $wt/h.json)[2] '* 1000')'}'
     end
     $bin/relay-art stop >/dev/null
     rm -rf $wt

@@ -15,6 +15,8 @@ use std::time::Instant;
 
 /// A placed scene by the key of what it is made of.
 type Scene = ([u8; 32], Arc<Vec<Item>>);
+/// A recipe with its placed items and the key of the scene they came from.
+type KeyedScene = (Recipe, Arc<Vec<Item>>, [u8; 32]);
 
 pub struct Service {
     pub engine: Engine,
@@ -22,6 +24,8 @@ pub struct Service {
     /// The last few placed scenes, by what they are made of: a second question about the same
     /// layout skips moving every asset and building its trees again.
     scenes: std::sync::Mutex<Vec<Scene>>,
+    /// The last layout answer, by its scene and rules: the same question twice is answered once.
+    layout: std::sync::Mutex<Option<(String, Value)>>,
 }
 
 /// What a call answers when it fails: a message, and where in the recipe when it knows.
@@ -88,7 +92,7 @@ fn line(o: &Outcome, c: &AssetCheck) -> Value {
 
 impl Service {
     pub fn new(engine: Engine) -> Service {
-        Service { engine, started: Instant::now(), scenes: Default::default() }
+        Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default() }
     }
 
     fn config(root: &Path) -> Result<Config, Value> {
@@ -199,6 +203,11 @@ impl Service {
 
     /// The placed items of a recipe, or every asset at the origin when it places none.
     fn scene(&self, root: &Path, rel: &str) -> Result<(Recipe, Arc<Vec<Item>>), Value> {
+        self.scene_keyed(root, rel).map(|(r, i, _)| (r, i))
+    }
+
+    /// The scene and the key of what it is made of.
+    fn scene_keyed(&self, root: &Path, rel: &str) -> Result<KeyedScene, Value> {
         let (recipe, out, _) = self.build(root, rel, &[])?;
         let mut h = blake3::Hasher::new();
         for o in &out {
@@ -207,7 +216,7 @@ impl Service {
         h.update(serde_json::to_string(&recipe.placed).unwrap_or_default().as_bytes());
         let key = *h.finalize().as_bytes();
         if let Some((_, items)) = self.scenes.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
-            return Ok((recipe, items.clone()));
+            return Ok((recipe, items.clone(), key));
         }
         let get = |n: &str| out.iter().find(|o| o.name == n).map(|o| o.built.clone());
         let ra = |n: &str| recipe.assets.iter().find(|a| a.name == n);
@@ -220,7 +229,7 @@ impl Service {
         let mut scenes = self.scenes.lock().unwrap_or_else(|e| e.into_inner());
         scenes.insert(0, (key, items.clone()));
         scenes.truncate(4);
-        Ok((recipe, items))
+        Ok((recipe, items, key))
     }
 
     /// One asset at the origin, for questions about the asset itself.
@@ -234,7 +243,14 @@ impl Service {
         let rel = s(req, "recipe").ok_or_else(|| fail("query needs recipe"))?;
         let q = req.get("q").ok_or_else(|| fail("query needs q, such as {\"bbox\": \"SM_X\"}"))?;
         if let Some(n) = q.get("bbox").and_then(Value::as_str) {
-            return Ok(json!({"bbox": query::bbox(&self.one(root, rel, n)?)}));
+            // From the built report: no tree to build for a size.
+            let (_, out, _) = self.build(root, rel, &[n.to_string()])?;
+            let o = out.first().ok_or_else(|| fail(format!("{n} is not an asset of {rel} (or has no done())")))?;
+            let r = &o.built.report;
+            let r4 = |v: [f32; 3]| v.map(|x| (x * 1e4).round() / 1e4);
+            let size: [f32; 3] = std::array::from_fn(|k| r.bbox_max[k] - r.bbox_min[k]);
+            let center: [f32; 3] = std::array::from_fn(|k| (r.bbox_max[k] + r.bbox_min[k]) / 2.);
+            return Ok(json!({"bbox": {"min": r4(r.bbox_min), "max": r4(r.bbox_max), "size": r4(size), "center": r4(center)}}));
         }
         if let Some([a, b]) = q.get("clearance").and_then(Value::as_array).map(|v| v.as_slice()).and_then(|v| <&[Value; 2]>::try_from(v).ok()) {
             let near = q.get("near").and_then(Value::as_f64).unwrap_or(0.01) as f32;
@@ -258,10 +274,18 @@ impl Service {
         }
         if q.get("layout").is_some() {
             let cfg = Self::config(root)?;
-            let (recipe, items) = self.scene(root, rel)?;
+            let (recipe, items, key) = self.scene_keyed(root, rel)?;
             let gap = q.get("gap").and_then(Value::as_f64).map(|g| g as f32).or(cfg.layout.gap).unwrap_or(0.002);
+            let memo = format!("{}|{gap}|{}", crate::cache::hex(&key), serde_json::to_string(&(&cfg.room, &cfg.layout)).unwrap_or_default());
+            if let Some((k, v)) = self.layout.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                if *k == memo {
+                    return Ok(v.clone());
+                }
+            }
             let found = query::layout(&items, cfg.room.as_ref().map(|r| (r.min, r.max)), gap, &|n| cfg.layout.embeds(n));
-            return Ok(json!({"placed": recipe.placed.len(), "ok": found.is_empty(), "findings": found}));
+            let v = json!({"placed": recipe.placed.len(), "ok": found.is_empty(), "findings": found});
+            *self.layout.lock().unwrap_or_else(|e| e.into_inner()) = Some((memo, v.clone()));
+            return Ok(v);
         }
         Err(fail("q is one of bbox, clearance, section, ray, at, layout"))
     }
