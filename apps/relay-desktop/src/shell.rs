@@ -1744,24 +1744,21 @@ impl Shell {
     }
 
     /// Closes a chat: its agent ends and it leaves the list. A folder of its own goes with it,
-    /// unless it holds changes that are not committed: then the folder stays, and that is said.
+    /// unless it holds changes that are not committed: then the folder stays, and nothing is said
+    /// of it at the list's foot (the chat is gone from the list all the same).
     fn close(&mut self, session: String, cx: &mut Context<Self>) {
         (self.menu, self.closing, self.said) = (None, false, None);
         let Some(link) = self.link.clone() else { return };
         cx.spawn(async move |this, cx| {
-            let done: Result<bool, Refused> = cx.background_executor().spawn(async move {
+            let done: Result<(), Refused> = cx.background_executor().spawn(async move {
                 match link.call("session.close", json!({"session": session})) {
-                    Ok(_) => Ok(false),
-                    Err(refused) if refused.code == "worktree.dirty" => link.call("session.close", json!({"session": session, "remove_worktree": false, "purge_build": false})).map(|_| true),
+                    Ok(_) => Ok(()),
+                    Err(refused) if refused.code == "worktree.dirty" => link.call("session.close", json!({"session": session, "remove_worktree": false, "purge_build": false})).map(|_| ()),
                     Err(refused) => Err(refused),
                 }
             }).await;
             this.update(cx, |shell, cx| {
-                shell.said = match done {
-                    Ok(false) => None,
-                    Ok(true) => Some(("Its folder is kept: it holds changes that are not committed.".to_string(), false)),
-                    Err(refused) => Some((refused.words(), true)),
-                };
+                shell.said = done.err().map(|refused| (refused.words(), true));
                 shell.refresh(cx);
                 cx.notify();
             }).ok();

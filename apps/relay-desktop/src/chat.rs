@@ -862,6 +862,15 @@ impl Pane {
         }
     }
 
+    /// The person's own words: a web address in them is a link that opens the website (what
+    /// `relay_chat::links::said_html` makes of them); the rest is selectable words, as before.
+    fn person_words(&self, seq: i64, text: &str, cx: &Context<Self>) -> AnyElement {
+        match relay_chat::links::said_html(text) {
+            Some(html) => self.linked(TextView::html(("user-links", seq as u64), SharedString::from(html)), cx).into_any_element(),
+            None => gpui_base::SelectableText::new(("user", seq as u64), SharedString::from(text.to_string())).into_any_element(),
+        }
+    }
+
     /// What was said with more than words in it: its words, and each chart or card where it stood.
     fn said_with_more(&mut self, seq: i64, text: &str, partial: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut said = div().w_full().flex().flex_col().gap(px(8.)).text_color(rgb(INK));
@@ -899,7 +908,7 @@ impl Pane {
                         .child(icon("pen-tool", 12, INK3)).child(div().min_w_0().truncate().child(SharedString::from(about)))))
                     .children(self.pictures(*seq, pictures, cx))
                     .children((!text.is_empty()).then(|| div().max_w(relative(0.82)).px(px(14.)).py(px(9.)).rounded(px(14.)).bg(rgb(CONTROL)).text_color(rgb(INK))
-                        .child(gpui_base::SelectableText::new(("user", *seq as u64), SharedString::from(text.to_string())))))
+                        .child(self.person_words(*seq, text, cx))))
                     .into_any_element(),
                 // Relay's own words to the agent: mail it handed over, a wake.
                 relay_chat::Who::Relay => div().w_full().text_size(px(12.)).text_color(rgb(INK3)).child(gpui_base::SelectableText::new(("relayed", *seq as u64), relay_chat::relayed(text))).into_any_element(),

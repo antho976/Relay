@@ -108,6 +108,9 @@ pub fn apply(cx: &mut App) {
         theme.colors.border = rgba(EDGE).into();
         theme.colors.input = rgba(EDGE).into();
         theme.colors.accent = c(HOVER);
+        // A web address in words is a link of the accent: a reply's and the person's alike.
+        theme.colors.link = c(accent());
+        theme.colors.link_hover = c(accent());
         theme.colors.accent_foreground = c(INK);
         // A menu the kit draws (a field's, a selection's) is a card, as the window's lists are.
         theme.colors.popover = c(CARD);
