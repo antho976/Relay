@@ -14820,6 +14820,13 @@
             "null"
           ],
           "description": "Delete the worktree even with uncommitted changes (tracked edits or untracked files).\nWithout it, removing a dirty Relay-pool worktree is refused `worktree.dirty` (RA-405)."
+        },
+        "discard_leftovers": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Delete with it only what never needs saving (`relay_core::leftovers`: build output,\ncaches, editor and system litter, logs, a local `.env`); anything else still refuses\n`worktree.dirty`. What Relay closes a chat whose pull request merged with."
         }
       },
       "required": [
@@ -27366,6 +27373,19 @@
         "draft": {
           "type": "boolean",
           "default": false
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Merged, and its folder still holds work the pull request does not: what removing it would\nlose, by path (the first 20). Build output, caches, logs and a local `.env` are not counted."
+        },
+        "commits_left": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Merged, and its folder is on commits the pull request does not hold."
         }
       },
       "required": [

@@ -9,6 +9,11 @@
 //! I/O, and a chat whose state changed is told as `chat.changed`. No `gh`, not signed in, offline
 //! or a repository GitHub does not know: no state, nothing said, and that project rests for
 //! [`REST`] before it is asked again (a nudge asks at once).
+//!
+//! A chat whose pull request merged has its folder looked at too: whatever is in it that the pull
+//! request does not hold — a change, a file, a commit — is told with its state (`left`,
+//! `commits_left`), what never needs saving apart (`crate::leftovers`). With nothing left, the
+//! chat is closed once it has rested a while ([`settle`]), and its folder goes with it.
 
 use crate::engine::Engine;
 use relay_bus::ops::chat::ChatPr;
@@ -31,6 +36,11 @@ const SOON: Duration = Duration::from_secs(8);
 const GAP: Duration = Duration::from_secs(20);
 /// A project GitHub could not be asked about rests this long.
 const REST: Duration = Duration::from_secs(15 * 60);
+/// How long a merged chat with nothing left rests before it is closed: the person may still be
+/// reading it, or about to write in it.
+const QUIET: Duration = Duration::from_secs(5 * 60);
+/// The most paths of what is left that a chat's state names.
+const LEFT_NAMED: usize = 100;
 /// How long one query may take.
 const GH_TIMEOUT: Duration = Duration::from_secs(15);
 /// The most branches one query names.
@@ -59,6 +69,8 @@ struct Inner {
     resting: HashMap<Id, Instant>,
     /// Projects to look at from this moment, before their turn.
     nudged: HashMap<Id, Instant>,
+    /// [`QUIET`], unless a test says otherwise ([`settle_after`]).
+    quiet: Option<Duration>,
 }
 
 /// Wakes the worker when a project is nudged. Shared with it, so it holds no engine while it waits.
@@ -90,6 +102,11 @@ pub fn stand_in(engine: &Engine, answer: impl Fn(&Path, &[String]) -> Result<Has
     *lock(&engine.prs.stand_in) = Some(Arc::new(answer));
 }
 
+/// From now on a merged chat with nothing left is closed after `quiet` at rest, not [`QUIET`].
+pub fn settle_after(engine: &Engine, quiet: Duration) {
+    lock(&engine.prs.inner).quiet = Some(quiet);
+}
+
 /// A pull request of a branch, as GitHub has it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pr {
@@ -103,6 +120,8 @@ pub struct Pr {
     pub title: String,
     /// The commit its head was at.
     pub head: String,
+    /// When it merged; empty when it has not.
+    pub merged_at: String,
 }
 
 /// What GitHub says of one branch: its pull requests from the repository itself, newest first,
@@ -120,7 +139,7 @@ pub type Ask<'a> = &'a dyn Fn(&Path, &[String]) -> Result<HashMap<String, Found>
 /// from GitHub that was pushed (or had a pull request) and has none merged reads `deleted`, the
 /// work on GitHub gone; nothing pushed and no pull request is no state at all.
 pub fn judge(found: &Found, pushed: bool) -> Option<ChatPr> {
-    let pr = found.prs.iter().find(|pr| pr.state == "OPEN").or(found.prs.first());
+    let pr = chosen(found);
     let gone = !found.on_github && (pushed || pr.is_some());
     let state = match pr {
         Some(pr) if pr.state == "OPEN" => if pr.conflicting { "conflicts" } else { "open" },
@@ -136,7 +155,14 @@ pub fn judge(found: &Found, pushed: bool) -> Option<ChatPr> {
         url: pr.map(|pr| pr.url.clone()),
         title: pr.map(|pr| pr.title.clone()),
         draft: pr.is_some_and(|pr| pr.state == "OPEN" && pr.draft),
+        left: Vec::new(),
+        commits_left: 0,
     })
+}
+
+/// The pull request a branch reads as: its newest open one, else its newest.
+fn chosen(found: &Found) -> Option<&Pr> {
+    found.prs.iter().find(|pr| pr.state == "OPEN").or(found.prs.first())
 }
 
 /// An open chat on a branch of its own, as the store has it.
@@ -144,17 +170,22 @@ pub fn judge(found: &Found, pushed: bool) -> Option<ChatPr> {
 struct Chat {
     id: Id,
     project_id: Id,
+    name: String,
     branch: String,
+    worktree: String,
 }
 
 /// Every open chat on a branch that is not its project's base, with its project's folder.
 fn chats(engine: &Engine) -> Vec<(Chat, PathBuf)> {
     engine.read_store("chat_pr", |conn| {
         let mut statement = conn.prepare_cached(
-            "SELECT s.id, s.project_id, s.branch, p.path FROM sessions s JOIN projects p ON p.id = s.project_id
+            "SELECT s.id, s.project_id, s.name, s.branch, s.worktree, p.path FROM sessions s JOIN projects p ON p.id = s.project_id
              WHERE s.provider = 'claude' AND s.state != 'closed' AND s.branch != '' AND s.branch != p.base_branch ORDER BY s.id",
         ).map_err(crate::engine::internal)?;
-        let rows = statement.query_map([], |row| Ok((Chat { id: row.get(0)?, project_id: row.get(1)?, branch: row.get(2)? }, PathBuf::from(row.get::<_, String>(3)?))))
+        let rows = statement.query_map([], |row| Ok((
+            Chat { id: row.get(0)?, project_id: row.get(1)?, name: row.get(2)?, branch: row.get(3)?, worktree: row.get(4)? },
+            PathBuf::from(row.get::<_, String>(5)?),
+        )))
             .map_err(crate::engine::internal)?;
         rows.collect::<Result<_, _>>().map_err(crate::engine::internal)
     }).unwrap_or_default()
@@ -229,12 +260,29 @@ pub fn look(engine: &Engine, project_id: Id, ask: Ask) {
         }
     };
     lock(&engine.prs.inner).resting.remove(&project_id);
+    // What each comes to, and of one merged, what its folder holds that the pull request does
+    // not: git in each such folder, with nothing locked.
+    let mut settled = Vec::new();
+    let judged: Vec<(&Chat, Option<ChatPr>)> = open.iter().map(|(chat, _)| {
+        let found = found.get(&chat.branch);
+        let mut now = found.and_then(|found| judge(found, refs.pushed.contains(&chat.branch)));
+        let merged = found.and_then(chosen).filter(|pr| pr.state == "MERGED");
+        if let (Some(pr), Some(merged)) = (now.as_mut(), merged) {
+            if let Some((files, commits)) = left(&repo, chat, &merged.head) {
+                if files.is_empty() && commits == 0 {
+                    settled.push((chat, merged));
+                }
+                pr.left = files.into_iter().take(LEFT_NAMED).collect();
+                pr.commits_left = commits;
+            }
+        }
+        (chat, now)
+    }).collect();
     let mut changed = Vec::new();
     let mut kept = HashSet::new();
     {
         let mut inner = lock(&engine.prs.inner);
-        for (chat, _) in &open {
-            let now = found.get(&chat.branch).and_then(|found| judge(found, refs.pushed.contains(&chat.branch)));
+        for (chat, now) in judged {
             let before = inner.known.get(&chat.id).map(|(_, pr)| pr);
             if before != now.as_ref() {
                 changed.push(chat.id);
@@ -253,6 +301,69 @@ pub fn look(engine: &Engine, project_id: Id, ask: Ask) {
     forget(engine, project_id, &kept);
     for id in changed {
         crate::chat::emit_changed(engine, id);
+    }
+    for (chat, merged) in settled {
+        settle(engine, chat, merged);
+    }
+}
+
+/// What the pooled folder of a chat whose pull request merged at `head` holds that the pull
+/// request does not: the paths of what removing it would lose, what never needs saving apart
+/// (`session::left_in`), and how many commits it is on past `head`. None for a folder Relay never
+/// removes (not one of its own), or one that could not be looked at.
+fn left(repo: &Path, chat: &Chat, head: &str) -> Option<(Vec<String>, u32)> {
+    let wt = Path::new(&chat.worktree);
+    if !wt.starts_with(crate::worktree::pool_dir(repo)) || !wt.join(".git").exists() {
+        return None;
+    }
+    let commits = commits_past(wt, head)?;
+    Some((crate::handlers::session::left_in(wt)?, commits))
+}
+
+/// How many commits the checkout at `wt` is on that the commit `head` does not hold. None when
+/// that cannot be told: `head` is not in the repository (pushed from elsewhere, never fetched).
+fn commits_past(wt: &Path, head: &str) -> Option<u32> {
+    if head.len() < 7 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut command = Command::new("git");
+    command.arg("-C").arg(wt).args(["rev-list", "--count", &format!("{head}..HEAD")]).env("GIT_OPTIONAL_LOCKS", "0");
+    let out = crate::proc::output_with_timeout(&mut command, Duration::from_secs(10)).ok()??;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+/// Closes a chat whose pull request merged and whose folder holds nothing it lacks, the folder
+/// with it (`session.close`, sparing only what never needs saving: `crate::leftovers`). Only once
+/// the chat has rested [`QUIET`] — no turn under way, nothing waiting for the person — when it
+/// started before the merge (its work is what merged), and while nobody but its agent, and its
+/// terminal's shell at a prompt, works in the folder. `session.close` looks at the folder again,
+/// before it stops the agent and after, and refuses for anything not on the list.
+fn settle(engine: &Engine, chat: &Chat, merged: &Pr) {
+    let Some(view) = crate::chat::as_now(engine, chat.id) else { return };
+    let quiet = lock(&engine.prs.inner).quiet.unwrap_or(QUIET);
+    let at = |stamp: &str| stamp.parse::<jiff::Timestamp>().ok();
+    let (Some(last), Some(started), Some(merged_at)) = (at(&view.updated_at), at(&view.started_at), at(&merged.merged_at)) else { return };
+    let rested = jiff::Timestamp::now().as_millisecond() - last.as_millisecond() >= quiet.as_millis() as i64;
+    if !matches!(view.state.as_str(), "idle" | "asleep") || view.asks > 0 || !rested || started >= merged_at {
+        return;
+    }
+    let agent: Vec<u32> = crate::chat::pid(engine, chat.id).into_iter().collect();
+    let shells: Vec<u32> = engine.read_store("chat_pr.settle", |conn| {
+        let mut statement = conn.prepare_cached("SELECT id FROM sessions WHERE beside = ?1 AND state != 'closed'").map_err(crate::engine::internal)?;
+        let ids = statement.query_map([&chat.name], |row| row.get::<_, Id>(0)).map_err(crate::engine::internal)?;
+        ids.collect::<Result<Vec<_>, _>>().map_err(crate::engine::internal)
+    }).unwrap_or_default().into_iter().filter_map(|id| engine.pty(id).map(|pty| pty.pid())).collect();
+    if crate::disk_sweep::someone_else_inside(Path::new(&chat.worktree), &agent, &shells) {
+        tracing::debug!(session = %chat.name, "merged, and someone works in its folder: kept for now");
+        return;
+    }
+    let close = relay_bus::Request::new(relay_bus::Actor::User, "session.close", serde_json::json!({"session": chat.name, "discard_leftovers": true}));
+    match engine.dispatch(close, crate::engine::Door::InProcess).into_result() {
+        Ok(_) => tracing::info!(session = %chat.name, pr = merged.number, "its pull request merged and its folder held nothing more: closed, the folder removed"),
+        Err(error) => tracing::debug!(session = %chat.name, pr = merged.number, %error, "its pull request merged; closing it was refused, so its folder is kept"),
     }
 }
 
@@ -287,7 +398,7 @@ pub fn ask_github(repo: &Path, branches: &[String]) -> Result<HashMap<String, Fo
             wanted.push_str(&format!(", $b{at}: String!, $r{at}: String!"));
             asked.push_str(&format!(
                 " p{at}: pullRequests(headRefName: $b{at}, first: {PRS_PER_BRANCH}, orderBy: {{field: CREATED_AT, direction: DESC}}) \
-                 {{ nodes {{ number state mergeable isDraft url title headRefOid isCrossRepository }} }} r{at}: ref(qualifiedName: $r{at}) {{ id }}"
+                 {{ nodes {{ number state mergeable isDraft url title headRefOid mergedAt isCrossRepository }} }} r{at}: ref(qualifiedName: $r{at}) {{ id }}"
             ));
             // `-f` is a string as it is: no `@file`, no number or boolean made of it.
             command.arg("-f").arg(format!("b{at}={branch}")).arg("-f").arg(format!("r{at}=refs/heads/{branch}"));
@@ -319,6 +430,7 @@ fn read_answer(answer: &Value, branches: &[String]) -> Result<HashMap<String, Fo
             .filter_map(|pr| Some(Pr {
                 number: pr["number"].as_u64()?, state: text(&pr["state"]), conflicting: pr["mergeable"] == "CONFLICTING",
                 draft: pr["isDraft"] == true, url: text(&pr["url"]), title: text(&pr["title"]), head: text(&pr["headRefOid"]),
+                merged_at: text(&pr["mergedAt"]),
             }))
             .collect();
         (branch.clone(), Found { prs, on_github: !repository[format!("r{at}")].is_null() })
@@ -399,7 +511,7 @@ mod tests {
     use super::*;
 
     fn pr(number: u64, state: &str) -> Pr {
-        Pr { number, state: state.into(), conflicting: false, draft: false, url: format!("https://github.com/o/r/pull/{number}"), title: "Fix the list".into(), head: "a".repeat(40) }
+        Pr { number, state: state.into(), conflicting: false, draft: false, url: format!("https://github.com/o/r/pull/{number}"), title: "Fix the list".into(), head: "a".repeat(40), merged_at: String::new() }
     }
 
     fn state(found: &Found, pushed: bool) -> Option<String> {

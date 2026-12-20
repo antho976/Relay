@@ -26,6 +26,7 @@ pub mod guardrail;
 pub mod github;
 pub mod handlers;
 pub mod hooks;
+pub mod leftovers;
 pub mod lines;
 pub mod linked;
 pub mod local_models;

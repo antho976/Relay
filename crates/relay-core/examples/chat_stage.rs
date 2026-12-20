@@ -14,7 +14,8 @@
 //! to the third a second after it is ready, so a job is under way without a hand on the window. `--changes N` gives that chat's folder a file
 //! changed in N places and 300 small ones, to time the Changes tab; `--files M` adds a commit made in the chat with
 //! more, M in all, as a game's branch: one in five a texture or a font. `--prs` adds a chat and gives each a pull request in
-//! another state (open, conflicts, merged, closed, its branch deleted), GitHub stood in for. It serves until it is ended; its folders go when it starts next.
+//! another state (open, conflicts, merged, closed, its branch deleted), GitHub stood in for; the merged one's folder keeps two files
+//! of its own and a `.env`, so its mark says what is left. It serves until it is ended; its folders go when it starts next.
 use relay_bus::envelope::Request;
 use relay_bus::Actor;
 use relay_chat::Event;
@@ -417,10 +418,19 @@ fn host(root: &Path, args: &[String]) {
                 .map(|c| (c["session"].as_str().unwrap_or_default().to_string(), if c["session_id"].as_i64() == Some(done) { "merged" } else { "closed" })))
             .collect();
         let branches: std::collections::HashMap<String, &str> = states.into_iter().map(|(name, state)| (format!("relay/{name}"), state)).collect();
+        // The merged chat's folder holds what its pull request does not: two files of its own, and a
+        // `.env` that is nothing to keep. It merged at its folder's commit, and when is not said, so
+        // it is never closed for it.
+        std::fs::write(Path::new(&done_root).join("notes.md"), "The clock label alone needs a redraw.\n").ok();
+        std::fs::write(Path::new(&done_root).join("sidebar-timings.txt"), "before 16 ms\n").ok();
+        std::fs::write(Path::new(&done_root).join(".env"), "STAGE=1\n").ok();
+        let merged_head = Command::new("git").arg("-C").arg(&done_root).args(["rev-parse", "HEAD"]).output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string()).unwrap_or_default();
         relay_core::chat_pr::stand_in(&engine, move |_, asked| Ok(asked.iter().map(|branch| {
             let pr = |number: u64, state: &str, conflicting: bool| relay_core::chat_pr::Pr {
                 number, state: state.into(), conflicting, draft: false, url: format!("https://github.com/relay/stage/pull/{number}"),
-                title: "Make the push check skip the apps it never reads".into(), head: String::new(),
+                title: "Make the push check skip the apps it never reads".into(),
+                head: if state == "MERGED" { merged_head.clone() } else { String::new() }, merged_at: String::new(),
             };
             let found = match branches.get(branch).copied() {
                 Some("open") => relay_core::chat_pr::Found { prs: vec![pr(41, "OPEN", false)], on_github: true },

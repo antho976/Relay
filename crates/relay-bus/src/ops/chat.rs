@@ -78,7 +78,18 @@ result!(#[schemars(rename = "ChatPr")] ChatPr {
     pub title: Option<String>,
     #[serde(default)]
     pub draft: bool,
+    /// Merged, and its folder still holds work the pull request does not: what removing it would
+    /// lose, by path (the first 20). Build output, caches, logs and a local `.env` are not counted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<String>,
+    /// Merged, and its folder is on commits the pull request does not hold.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub commits_left: u32,
 });
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
 
 payload!(#[schemars(rename = "ChatListIn")] ListIn {
     /// Only this project's.

@@ -912,10 +912,17 @@ pub(crate) fn rename(engine: &Engine, session: &Session, title: &str) -> Result<
 }
 
 pub(crate) fn emit_changed(engine: &Engine, session_id: Id) {
-    if let Some(session) = session_of(engine, session_id) {
-        let kept = with_db(engine, |db| db.kept(session_id)).ok().flatten();
-        engine.emit_system("chat.changed", json!({"chat": view(engine, &session, kept.as_ref())}));
+    if let Some(chat) = as_now(engine, session_id) {
+        engine.emit_system("chat.changed", json!({"chat": chat}));
     }
+}
+
+/// How the chat of `session_id` reads now; none for a session closed or gone: told of one, a
+/// window would list it again.
+pub(crate) fn as_now(engine: &Engine, session_id: Id) -> Option<ChatView> {
+    let session = session_of(engine, session_id).filter(|session| session.state != SessionState::Closed)?;
+    let kept = with_db(engine, |db| db.kept(session_id)).ok().flatten();
+    Some(view(engine, &session, kept.as_ref()))
 }
 
 /// A session as a chat: what `chats.db` holds of it, and whether an agent runs.

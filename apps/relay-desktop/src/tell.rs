@@ -1,12 +1,13 @@
 //! Being told (docs/V5.md): with no bell, a system notification when a chat needs the person or
-//! is done while the window is not in front. While a game is open nothing is said; what was held
-//! is said once when the game closes. Pressing a notification brings the window forward on the
-//! chat it was about.
+//! is done while the window is not in front, and once, in front or not, when a chat's pull request
+//! merged and its folder was kept for work the pull request does not hold. While a game is open
+//! nothing is said; what was held is said once when the game closes. Pressing a notification
+//! brings the window forward on the chat it was about.
 //!
 //! A chat's newest notification stands for it, and none stands once the person is at the window:
 //! a desktop that keeps every notification until it is dismissed (GNOME's tray) would otherwise
 //! hold one, and its wait, for each turn that ended while the person was away.
-use relay_bus::ops::chat::ChatView;
+use relay_bus::ops::chat::{ChatPr, ChatView};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Mutex, MutexGuard};
@@ -18,6 +19,8 @@ pub enum Kind {
     Needs,
     /// Its turn is over.
     Done,
+    /// Its pull request merged, and its folder was kept: it holds work the pull request does not.
+    Left,
 }
 
 /// A notification: its title, the line under it, and the chat pressing it opens (none when it
@@ -48,7 +51,35 @@ pub fn worth(before: &ChatView, now: &ChatView) -> Option<Kind> {
     if now.asks > before.asks {
         return Some(Kind::Needs);
     }
+    let kept = |chat: &ChatView| chat.pr.as_ref().is_some_and(|pr| !left(pr).is_empty());
+    if kept(now) && !kept(before) {
+        return Some(Kind::Left);
+    }
     (before.state == "working" && now.state == "idle" && now.asks == 0).then_some(Kind::Done)
+}
+
+/// The most files of what is left named one by one.
+const LEFT_NAMED: usize = 8;
+
+/// What a merged chat's folder holds that its pull request does not, a line each: its files, by
+/// name, then its commits. Nothing for a pull request not merged, or a folder with nothing left.
+pub fn left(pr: &ChatPr) -> Vec<String> {
+    if pr.state != "merged" {
+        return Vec::new();
+    }
+    let plural = |n: usize, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
+    let mut lines = Vec::new();
+    if !pr.left.is_empty() {
+        lines.push(format!("{} not in the pull request:", plural(pr.left.len(), "file")));
+        lines.extend(pr.left.iter().take(LEFT_NAMED).cloned());
+        if pr.left.len() > LEFT_NAMED {
+            lines.push(format!("and {} more", pr.left.len() - LEFT_NAMED));
+        }
+    }
+    if pr.commits_left > 0 {
+        lines.push(format!("{} not in the pull request", plural(pr.commits_left as usize, "commit")));
+    }
+    lines
 }
 
 /// A chat's title, short enough for a notification's first line.
@@ -89,9 +120,11 @@ impl Tell {
     pub fn chat(&mut self, kind: Kind, chat: &ChatView) -> Option<Said> {
         let wanted = match kind {
             Kind::Needs => self.needs,
-            Kind::Done => self.done,
+            Kind::Done | Kind::Left => self.done,
         };
-        if self.front || !wanted {
+        // A folder kept is said once, and the person at the window is told too: the mark on the
+        // chat's row is small, and they asked to be told what was left.
+        if (self.front && kind != Kind::Left) || !wanted {
             return None;
         }
         let title = short(&chat.title);
@@ -105,6 +138,11 @@ impl Tell {
         Some(match kind {
             Kind::Needs => Said { title: format!("{title} needs you"), body: "It waits for your answer.".into(), chat: about },
             Kind::Done => Said { title: format!("{title} is done"), body: chat.preview.clone().unwrap_or_default(), chat: about },
+            Kind::Left => Said {
+                title: format!("{title} merged, and its folder was kept"),
+                body: chat.pr.as_ref().map(|pr| left(pr).join("\n")).unwrap_or_default(),
+                chat: about,
+            },
         })
     }
 
@@ -116,7 +154,7 @@ impl Tell {
         }
         let held = std::mem::take(&mut self.held);
         let names = |kind: Kind| held.iter().filter(|(held, ..)| *held == kind).map(|(_, title, _)| title.as_str()).collect::<Vec<_>>();
-        let (needs, done) = (names(Kind::Needs), names(Kind::Done));
+        let (needs, done, left) = (names(Kind::Needs), names(Kind::Done), names(Kind::Left));
         let mut lines = Vec::new();
         if !needs.is_empty() {
             lines.push(format!("{} you: {}", if needs.len() == 1 { "Needs" } else { "Need" }, needs.join(", ")));
@@ -124,7 +162,11 @@ impl Tell {
         if !done.is_empty() {
             lines.push(format!("Done: {}", done.join(", ")));
         }
+        if !left.is_empty() {
+            lines.push(format!("Merged, folder kept: {}", left.join(", ")));
+        }
         let title = match (needs.len(), done.len()) {
+            (0, 0) => format!("{} merged, {} kept", chats(left.len()), if left.len() == 1 { "its folder" } else { "their folders" }),
             (0, done) => format!("{} finished while you played", chats(done)),
             (needs, 0) => format!("{} {} you", chats(needs), if needs == 1 { "needs" } else { "need" }),
             (needs, done) => format!("{} {} you, {} done", chats(needs), if needs == 1 { "needs" } else { "need" }, done),
@@ -296,6 +338,13 @@ mod tests {
         // Said once.
         tell.playing(true);
         assert_eq!(tell.playing(false), None);
+        // A folder kept, alone.
+        tell.playing(true);
+        let mut kept = chat("Fix the list", "asleep", 0);
+        merged(&mut kept, &["notes.md"], 0);
+        tell.chat(Kind::Left, &kept);
+        let said = tell.playing(false).unwrap();
+        assert_eq!((said.title.as_str(), said.body.as_str()), ("1 chat merged, its folder kept", "Merged, folder kept: Fix the list"));
         // A person who came to the window during the game has seen it.
         tell.playing(true);
         tell.chat(Kind::Done, &chat("Fix the list", "idle", 0));
@@ -330,6 +379,47 @@ mod tests {
         let polled = Pin::new(&mut caught).poll(&mut Context::from_waker(std::task::Waker::noop()));
         assert_eq!(polled, Poll::Ready(false));
         assert!(!standing().shown.iter().any(|(at, ..)| *at == serial));
+    }
+
+    fn merged(chat: &mut ChatView, left: &[&str], commits: u32) {
+        chat.pr = Some(ChatPr {
+            state: "merged".into(), number: Some(38), url: None, title: None, draft: false,
+            left: left.iter().map(|path| path.to_string()).collect(), commits_left: commits,
+        });
+    }
+
+    #[test]
+    fn a_merged_chats_folder_kept_for_work_left_is_said_once_even_to_the_person_at_the_window() {
+        let before = chat("Fix the list", "asleep", 0);
+        let mut clean = before.clone();
+        merged(&mut clean, &[], 0);
+        assert_eq!(worth(&before, &clean), None, "merged with nothing left: its folder goes, nothing to say");
+        let mut kept = before.clone();
+        merged(&mut kept, &["notes.md", "timings.txt"], 1);
+        assert_eq!(worth(&before, &kept), Some(Kind::Left));
+        assert_eq!(worth(&clean, &kept), Some(Kind::Left));
+        let mut more = kept.clone();
+        merged(&mut more, &["notes.md", "timings.txt", "plan.md"], 1);
+        assert_eq!(worth(&kept, &more), None, "said once");
+        let mut tell = Tell::new();
+        let said = tell.chat(Kind::Left, &kept).unwrap();
+        assert_eq!(said.title, "Fix the list merged, and its folder was kept");
+        assert_eq!(said.body, "2 files not in the pull request:\nnotes.md\ntimings.txt\n1 commit not in the pull request");
+        tell.done = false;
+        assert_eq!(tell.chat(Kind::Left, &kept), None);
+    }
+
+    #[test]
+    fn what_is_left_names_its_first_files_and_counts_the_rest() {
+        let mut chat = chat("a", "asleep", 0);
+        let many: Vec<String> = (0..10).map(|n| format!("f{n}.md")).collect();
+        merged(&mut chat, &many.iter().map(String::as_str).collect::<Vec<_>>(), 0);
+        let lines = left(chat.pr.as_ref().unwrap());
+        assert_eq!(lines.len(), 1 + LEFT_NAMED + 1);
+        assert_eq!((lines[0].as_str(), lines.last().unwrap().as_str()), ("10 files not in the pull request:", "and 2 more"));
+        let mut open = chat.pr.clone().unwrap();
+        open.state = "open".into();
+        assert!(left(&open).is_empty(), "only a merged one's folder is kept for what is left");
     }
 
     #[test]

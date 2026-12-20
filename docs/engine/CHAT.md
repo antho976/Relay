@@ -374,7 +374,7 @@ recovery, which already ends every process that carries the instance's session v
 ## Its pull request
 
 A chat's entry carries `pr` once GitHub has said something of its branch (`chat_pr.rs`):
-`{state, number, url, title, draft}`, `state` one of `open`, `conflicts` (open, and GitHub's
+`{state, number, url, title, draft, left?, commits_left?}`, `state` one of `open`, `conflicts` (open, and GitHub's
 `mergeable` is `CONFLICTING`), `merged`, `closed` (without merging) or `deleted` (the branch is gone
 from GitHub, was pushed or had a pull request, and none of it merged). The newest open pull request
 of the branch from the repository itself stands for it, else the newest; a fork's of the same name
@@ -390,6 +390,29 @@ no I/O, and a chat whose state changed is told as `chat.changed`. No `gh`, not s
 or a repository GitHub does not know: no state and nothing said; what was known stands, and the
 project rests 15 minutes before the clock asks again (a nudge still asks). A stage stands GitHub in
 (`chat_pr::stand_in`; `chat_stage --prs`).
+
+Once its pull request merged, a chat on a checkout of Relay's own (`.relay/worktrees/`) has that
+folder looked at on the same look: `left` names what removing it would lose (its changes, untracked
+files, ignored keepers such as a key or a local database, a linked repository's unpushed work; the
+first 100), and `commits_left` counts the commits it is on that the pull request's head does not
+hold. What never needs saving is not counted (`leftovers.rs`, one list: an untracked directory git
+folds whole of build output, caches or editor state — `target/`, `node_modules/`, `build/`,
+`dist/`, `.gradle/`, `__pycache__/`, `.venv/`, `.idea/`, `.vscode/`, `logs/` and the like —, and a
+file named as compiled Python, a log, an editor's swap or backup, `.DS_Store`, or a `.env` other
+than its `.example`; whatever git ignores but a keeper). A change to a tracked file counts whatever
+its name.
+
+With nothing left, the chat is closed (`session.close {discard_leftovers: true}`), and the folder
+goes with it, once all of these hold: the chat started before the pull request merged (its work is
+what merged), it reads `idle` or `asleep` with no ask waiting, nothing has happened in it for
+5 minutes, and no process works in the folder but its agent and what the agent started, and its
+terminal's shell at a prompt (`disk_sweep::someone_else_inside`). `session.close` looks at the
+folder again before it stops the agent and after, and refuses for anything left; the branch then
+goes as any closed session's merged branch does. The chat closes rather than stay without its
+folder: an open chat is one whose agent can resume in its checkout, and its Changes, Files and
+Terminal read it. Closing forgets its events, as every close does. With something left, nothing is
+removed; the window shows how much beside the mark, names it under the pointer, and says it once in
+a notification.
 
 ## Asks
 
@@ -417,7 +440,10 @@ before they are parsed.
 - `crates/relay-chat/tests/stream.rs`: a stream Claude Code 2.1.348 really wrote. When a new Claude
   Code changes its stream, record it again and this says what moved.
 - `crates/relay-core/tests/chat_pr.rs`: what a stand-in GitHub says of a chat's branch reaching
-  `chat.list` and `chat.changed`, and staying through a failed look.
+  `chat.list` and `chat.changed`, and staying through a failed look; a merged chat whose folder
+  holds only build output, logs and a `.env` closed with it once at rest, and one with a new file,
+  a changed tracked file or a commit the pull request lacks kept, saying what, `session.close
+  {discard_leftovers}` refusing it too. `leftovers.rs` tests the list itself.
 - `crates/relay-core/tests/chat.rs`: the engine with a stand-in agent that replays that recording:
   a job with an ask, stop, an agent that ignores stop, a clean engine stop, a guardrail's ask, a
   session in a terminal; and, with a stand-in for llama-server, a chat on a model of this PC:

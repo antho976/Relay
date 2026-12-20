@@ -41,7 +41,12 @@ Partial launch failures preserve allocated sessions for inspection. No cleanup
 path silently deletes a worktree, branch or repository: the one that deletes
 unprompted, the merged-branch sweep (`git.branch.cleanup`, after a close and
 every 20 minutes), takes only closed sessions' `relay/*` branches whose work is
-provably merged, and writes an audit row for each.
+provably merged, and writes an audit row for each. A chat whose pull request
+merged is closed unprompted, its checkout with it, only when that checkout holds
+nothing the pull request lacks but what never needs saving (`leftovers.rs`:
+build output, caches, logs, a local `.env`), through `session.close`, which looks
+again before and after it stops the agent (docs/engine/CHAT.md, "Its pull
+request").
 
 The native hold screen uses the new user-only `guardrail.hold.get` to inspect
 the exact frozen request with its authentication token removed. Only after

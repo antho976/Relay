@@ -2063,14 +2063,22 @@ fn pr_mark(pr: Option<&ChatPr>, id: i64) -> Option<AnyElement> {
         _ => return None,
     };
     // The pull request's own title under what it is, when it has one.
-    let words = match pr.title.as_deref().filter(|title| !title.trim().is_empty()) {
+    let mut words = match pr.title.as_deref().filter(|title| !title.trim().is_empty()) {
         Some(title) => format!("{words}\n{title}"),
         None => words,
     };
-    let mark = div().id(("pr", id as u64)).flex().flex_none().items_center().child(icon(icon_name, 13, color))
+    // Merged, and its folder kept for what the pull request does not hold: how much beside the
+    // mark, and what under the pointer.
+    let left = crate::tell::left(pr);
+    let count = pr.left.len() + pr.commits_left as usize;
+    if !left.is_empty() {
+        words = format!("{words}\n\nIts folder was kept. {}", left.join("\n"));
+    }
+    let mark = div().id(("pr", id as u64)).flex().flex_none().items_center().gap(px(3.)).child(icon(icon_name, 13, color))
+        .when(!left.is_empty(), |mark| mark.child(div().text_size(px(11.)).text_color(rgb(WAIT)).child(format!("{count} left"))))
         .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(words.clone()).build(window, cx));
     // A mark that changed fades in, as the phase's does.
-    Some(appears(named("pr", &format!("{id} {}", pr.state)), mark).into_any_element())
+    Some(appears(named("pr", &format!("{id} {} {count}", pr.state)), mark).into_any_element())
 }
 
 /// The state a chat's session row reads when the chat says `state`, as far as the two can be told apart.

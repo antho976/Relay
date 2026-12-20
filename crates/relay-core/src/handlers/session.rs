@@ -613,8 +613,8 @@ pub(crate) type Checkout = (PathBuf, Vec<String>);
 
 /// What removing one checkout would delete that git could not bring back.
 pub(crate) struct Dirt {
-    /// Entries `git status` lists; `None` when a scan failed, size unknown.
-    changed: Option<usize>,
+    /// Entries `git status` lists, by path; `None` when a scan failed, size unknown.
+    changed: Option<Vec<String>>,
     /// Git-ignored secrets and local state nothing rebuilds: an `.env`, a keystore,
     /// `local.properties`, a local database ([`crate::branch_cleanup::ignored_keepers`]). No
     /// status without `--ignored` shows them.
@@ -627,28 +627,58 @@ pub(crate) struct Dirt {
 
 impl Dirt {
     fn unknown() -> Self { Dirt { changed: None, ignored: Vec::new(), linked: Vec::new() } }
-    fn any(&self) -> bool { self.changed != Some(0) || !self.ignored.is_empty() || !self.linked.is_empty() }
+    fn any(&self) -> bool { self.changed.as_ref().is_none_or(|files| !files.is_empty()) || !self.ignored.is_empty() || !self.linked.is_empty() }
+}
+
+/// What removing the checkout at `wt` would lose, as [`dirty_checkouts`] finds it. With `spare`,
+/// what never needs saving ([`crate::leftovers`]) is not counted: an untracked entry on its list,
+/// an ignored `.env`. A tracked file is counted whatever its name: a change to it is the
+/// repository's.
+fn scan(wt: &Path, spare: bool) -> Dirt {
+    // Without a `.git` of its own (half deleted) git would answer for the primary checkout
+    // that holds it: the primary's changes and ignored files are not this checkout's to lose.
+    let Ok(mut files) = worktree::checkout_changes(wt, worktree::Untracked::Directories) else { return Dirt::unknown() };
+    let ignored = if wt.join(".git").exists() { crate::branch_cleanup::ignored_keepers(wt) } else { Ok(Vec::new()) };
+    let linked = crate::linked::holding_work(wt);
+    if spare {
+        files.retain(|file| !(file.index.is_empty() && file.worktree == "?" && crate::leftovers::spare(&file.path)));
+    }
+    match ignored {
+        Ok(mut ignored) => {
+            if spare {
+                ignored.retain(|path| !crate::leftovers::spare(path));
+            }
+            Dirt { changed: Some(files.into_iter().map(|file| file.path).collect()), ignored, linked }
+        }
+        Err(_) => Dirt { linked, ..Dirt::unknown() },
+    }
+}
+
+/// What removing the checkout at `wt` would lose that is worth keeping, by path, what never needs
+/// saving apart ([`crate::leftovers`]): its changes, its ignored keepers, and each linked
+/// repository holding work its remote lacks. `None` when that could not be told.
+pub(crate) fn left_in(wt: &Path) -> Option<Vec<String>> {
+    let dirt = scan(wt, true);
+    let mut left = dirt.changed?;
+    left.extend(dirt.ignored);
+    left.extend(dirt.linked.iter().map(|(name, found)| format!("{}/{name} ({})", crate::linked::DIR, crate::linked::summary(found))));
+    Some(left)
 }
 
 /// The checkouts of `checkouts` a removal would lose work from: tracked edits, staged changes,
 /// untracked files (RA-405) or git-ignored keepers ([`crate::branch_cleanup::ignored_keepers`]).
 /// Two `git status` per checkout, each bounded by its timeout and run a few checkouts at a time
 /// as `session.restorable` does, so this runs with the store unlocked. A checkout already gone
-/// is skipped; one whose scan fails counts as dirty, size unknown.
+/// is skipped; one whose scan fails counts as dirty, size unknown. With `spare`, what never needs
+/// saving is not counted ([`scan`]).
 pub(crate) fn dirty_checkouts(checkouts: &[Checkout]) -> Vec<(&Checkout, Dirt)> {
+    dirty_checkouts_sparing(checkouts, false)
+}
+
+fn dirty_checkouts_sparing(checkouts: &[Checkout], spare: bool) -> Vec<(&Checkout, Dirt)> {
     let live: Vec<&Checkout> = checkouts.iter().filter(|(wt, _)| wt.exists()).collect();
     if live.is_empty() { return Vec::new(); }
-    let scan = |wt: &Path| {
-        // Without a `.git` of its own (half deleted) git would answer for the primary checkout
-        // that holds it: the primary's changes and ignored files are not this checkout's to lose.
-        let Ok(files) = worktree::checkout_changes(wt, worktree::Untracked::Directories) else { return Dirt::unknown() };
-        let ignored = if wt.join(".git").exists() { crate::branch_cleanup::ignored_keepers(wt) } else { Ok(Vec::new()) };
-        let linked = crate::linked::holding_work(wt);
-        match ignored {
-            Ok(ignored) => Dirt { changed: Some(files.len()), ignored, linked },
-            Err(_) => Dirt { linked, ..Dirt::unknown() },
-        }
-    };
+    let scan = |wt: &Path| scan(wt, spare);
     let per_worker = live.len().div_ceil(4).max(1);
     let found: Vec<Dirt> = std::thread::scope(|scope| {
         let workers: Vec<_> = live.chunks(per_worker)
@@ -664,12 +694,17 @@ pub(crate) fn dirty_checkouts(checkouts: &[Checkout]) -> Vec<(&Checkout, Dirt)> 
 /// Refuse `worktree.dirty` when a checkout a removal is about to delete holds work
 /// [`dirty_checkouts`] finds. Each entry is a checkout and the sessions on it.
 pub(crate) fn refuse_dirty(checkouts: &[Checkout]) -> Result<(), BusError> {
-    let dirty = dirty_checkouts(checkouts);
+    refuse_dirty_sparing(checkouts, false)
+}
+
+/// [`refuse_dirty`], not counting what never needs saving when `spare` ([`scan`]).
+fn refuse_dirty_sparing(checkouts: &[Checkout], spare: bool) -> Result<(), BusError> {
+    let dirty = dirty_checkouts_sparing(checkouts, spare);
     if dirty.is_empty() { return Ok(()); }
     let plural = |n: usize| if n == 1 { "" } else { "s" };
     let describe = |((wt, sessions), dirt): &(&Checkout, Dirt)| {
         let mut what = Vec::new();
-        match dirt.changed {
+        match dirt.changed.as_ref().map(Vec::len) {
             Some(0) => {}
             Some(n) => what.push(format!("{n} uncommitted change{}", plural(n))),
             None => what.push("changes that could not be checked".to_string()),
@@ -691,7 +726,7 @@ pub(crate) fn refuse_dirty(checkouts: &[Checkout]) -> Result<(), BusError> {
             many.len(), many.iter().map(describe).collect::<Vec<_>>().join("; ")),
     };
     let details: Vec<Value> = dirty.iter()
-        .map(|((wt, sessions), dirt)| json!({"worktree": wt.display().to_string(), "sessions": sessions, "changed": dirt.changed,
+        .map(|((wt, sessions), dirt)| json!({"worktree": wt.display().to_string(), "sessions": sessions, "changed": dirt.changed.as_ref().map(Vec::len),
             "ignored": dirt.ignored.iter().take(20).collect::<Vec<_>>(),
             "linked": dirt.linked.iter().map(|(name, found)| json!({"name": name, "unpushed": found})).collect::<Vec<_>>()}))
         .collect();
@@ -2715,8 +2750,9 @@ pub fn register(e: &mut Engine) {
         let wt = Path::new(&s.worktree);
         // Before anything is stopped or undone: a refused close leaves the agent running.
         let checked = remove && wt.starts_with(worktree::pool_dir(&repo)) && !p.discard_changes.unwrap_or(false);
+        let spare = p.discard_leftovers.unwrap_or(false);
         if checked {
-            refuse_dirty(&[(wt.to_path_buf(), vec![s.name.clone()])])?;
+            refuse_dirty_sparing(&[(wt.to_path_buf(), vec![s.name.clone()])], spare)?;
         }
         // Stop writers before undoing their hooks and deleting their checkout, with a bounded
         // grace period.
@@ -2733,7 +2769,7 @@ pub fn register(e: &mut Engine) {
         // its agent gone, reads `exited` rather than `closed` — a later close or
         // discard_restorable checks it again.
         if checked && stopped.is_some() {
-            if let Err(mut error) = refuse_dirty(&[(wt.to_path_buf(), vec![s.name.clone()])]) {
+            if let Err(mut error) = refuse_dirty_sparing(&[(wt.to_path_buf(), vec![s.name.clone()])], spare) {
                 mark_exited_detached(ctx.engine(), s.id, s.project_id);
                 error.message = format!("{}. The agent wrote it after the close began: it was stopped, the session is now exited, and the worktree was kept", error.message);
                 // There is no agent left to keep: a dialog offering "Keep the agent" reads

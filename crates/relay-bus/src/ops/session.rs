@@ -50,6 +50,10 @@ payload!(#[schemars(rename = "SessionCloseIn")] CloseIn {
     /// Delete the worktree even with uncommitted changes (tracked edits or untracked files).
     /// Without it, removing a dirty Relay-pool worktree is refused `worktree.dirty` (RA-405).
     pub discard_changes: Option<bool>,
+    /// Delete with it only what never needs saving (`relay_core::leftovers`: build output,
+    /// caches, editor and system litter, logs, a local `.env`); anything else still refuses
+    /// `worktree.dirty`. What Relay closes a chat whose pull request merged with.
+    pub discard_leftovers: Option<bool>,
 });
 result!(#[schemars(rename = "SessionCloseOut")] CloseOut { pub freed_mb: f64 });
 op!(Close, "session.close", CloseIn => CloseOut,
