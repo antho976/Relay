@@ -21,7 +21,7 @@ fn game() -> Option<Game> {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
     };
     write(engine.join("Engine/Build/BatchFiles/Linux/Build.sh"), include_str!("../src/unreal_py/tests/fake_ubt.py"), 0o755);
-    write(engine.join("Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/v1/x86_64-unknown-linux-gnu/bin/clang++"), "#!/bin/sh\nexec cc \"$@\"\n", 0o755);
+    write(engine.join("Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/v1/x86_64-unknown-linux-gnu/bin/clang++"), "#!/bin/sh\nexec cc -fdiagnostics-color=always \"$@\"\n", 0o755);
     std::fs::create_dir_all(engine.join("Engine/Source")).unwrap();
     let editor = engine.join("Engine/Binaries/Linux/UnrealEditor");
     std::fs::create_dir_all(editor.parent().unwrap()).unwrap();
@@ -42,7 +42,7 @@ impl Game {
     fn agent(&self, env: &[(&str, &str)]) -> Agent {
         let mut child = Command::new(env!("CARGO_BIN_EXE_relay")).arg("unreal-mcp").current_dir(&self.root)
             .env("UE_ROOT", &self.engine).env("UE_PROJECT", self.root.join("Game.uproject")).env_remove("RELAY_SESSION").env_remove("RELAY_WORKTREE")
-            .env("FAKE_CXX", "cc").envs(env.iter().copied())
+            .env("FAKE_CXX", "cc").env("XDG_CONFIG_HOME", self._dir.path().join("config")).envs(env.iter().copied())
             .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         Agent { to: child.stdin.take().unwrap(), from: BufReader::new(child.stdout.take().unwrap()), child }
     }
@@ -127,15 +127,45 @@ fn a_change_reaches_the_editor() {
     assert_eq!(game.starts(), 3);
     assert_eq!(agent.call("ue_editor", json!({"action": "status"}))["reachable"], true);
     game.write("Source/Game/Gun.cpp", "int gun;\n");
+    // Put right, it compiles at once, though the build tool once compiled it alone with other arguments.
+    let alone = game.root.join("Intermediate/Build/Linux/x64/UnrealEditor/Development/Alone/Gun.cpp.o.rsp");
+    std::fs::create_dir_all(alone.parent().unwrap()).unwrap();
+    std::fs::write(&alone, format!("-DNO_HEADER -include /nowhere.h\n\"{}\"\n-o \"{}\"\n", game.root.join("Source/Game/Gun.cpp").display(), alone.with_extension("").display())).unwrap();
     game.ubt();
+    let one = agent.call("ue_build", json!({"files": ["Source/Game/Gun.cpp"]}));
+    assert_eq!((one["success"].as_bool(), game.ubt().len()), (Some(true), 0), "{one}");
 
-    // What the build tool has to decide, it decides: a file it never compiled, a header it generates code from.
+    // What the build tool has to decide, it decides in a whole build: a file it never compiled, a header it
+    // generates code from.
     game.write("Source/Game/New.cpp", "int fresh;\n");
     let one = agent.call("ue_build", json!({"files": ["Source/Game/New.cpp"]}));
-    assert_eq!((one["success"].as_bool(), game.ubt().len()), (Some(true), 1), "{one}");
+    let runs = game.ubt();
+    assert!(one["success"] == true && one["compiled"] == 1 && runs.len() == 1 && !runs[0].contains("-SingleFile"), "{one} {runs:?}");
+    assert_eq!(agent.call("ue_editor", json!({"action": "status"}))["reachable"], true);
     game.write("Source/Game/Door.h", "// UCLASS()\n");
     let one = agent.call("ue_build", json!({"files": ["Source/Game/Gun.cpp"]}));
     assert_eq!((one["success"].as_bool(), game.ubt().len()), (Some(true), 1), "{one}");
+}
+
+/// Two builds started together, each at its checkout's own path: the build tool dies of the other one's start
+/// and is started again.
+#[test]
+fn builds_started_together_both_run() {
+    let (Some(one), Some(two)) = (game(), game()) else { return eprintln!("skipped: no C compiler") };
+    let config = tempfile::tempdir().unwrap();
+    let env = [("XDG_CONFIG_HOME", config.path().to_str().unwrap())];
+    let mut agents = [one.agent(&env), two.agent(&env)];
+    for agent in &mut agents { assert_eq!(agent.call("ue_build", json!({}))["success"], true); }
+    // Past the moment in which an edit has to wait to be seen: they start as one.
+    std::thread::sleep(std::time::Duration::from_millis(1800));
+    for game in [&one, &two] {
+        std::fs::write(game.engine.join("Engine/Build/BatchFiles/Linux/slow-start"), "").unwrap();
+        game.write("Source/Game/Gun.cpp", "int gun = 2;\n");
+        game.ubt();
+    }
+    let said: Vec<Value> = std::thread::scope(|scope| agents.iter_mut().map(|agent| scope.spawn(|| agent.call("ue_build", json!({})))).collect::<Vec<_>>().into_iter().map(|build| build.join().unwrap()).collect());
+    for said in said { assert_eq!((&said["success"], &said["compiled"]), (&json!(true), &json!(1)), "{said}"); }
+    assert_eq!(one.ubt().len() + two.ubt().len(), 3, "one of them was started twice");
 }
 
 /// An engine that makes a hot-reload module whatever it is told: the build is made again once the

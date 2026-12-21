@@ -76,6 +76,9 @@ with tempfile.TemporaryDirectory() as root:
         os.utime(path, (at, at))
         assets.append(Asset(name, [{"RelativeFilename": name + ".png", "Timestamp": "100", "FileMD5": md5(imported) if digest else "0" * 32}]))
     assets += [Asset("gone", [{"RelativeFilename": "../../elsewhere/x.png", "Timestamp": "1", "FileMD5": ""}]), Asset("made_here", [])]
+    # A font face, as Unreal 5.9 imports one: the year 1 and no MD5.
+    open(os.path.join(art, "font.ttf"), "wb").close()
+    assets.append(Asset("font", [{"RelativeFilename": "font.ttf", "Timestamp": "-62135596800", "FileMD5": ""}]))
 
     class Registry:
         def get_assets_by_path(self, _root, recursive=True):
@@ -94,7 +97,7 @@ with tempfile.TemporaryDirectory() as root:
     said = json.loads([l for l in out.getvalue().splitlines() if l.startswith("RELAY_JSON:")][-1][len("RELAY_JSON:"):])
     check(sorted(f["asset"].rsplit("/", 1)[1] for f in said["findings"]) == ["edited", "newer_no_digest", "older_no_digest"], "the changed sources: %s" % said["findings"])
     check([f["asset"] for f in said["findings"] if "old version" in f["problem"]] == ["/Game/Art/older_no_digest"], "an older source is not to be imported: %s" % said["findings"])
-    check(said["counts"] == {"sources_compared": 5, "sources_not_here": 1, "sources_changed": 2, "sources_older": 1}, "the counts: %s" % said["counts"])
+    check(said["counts"] == {"sources_compared": 5, "sources_not_here": 1, "sources_changed": 2, "sources_older": 1, "sources_untold": 1}, "the counts: %s" % said["counts"])
 
 # ---- the plugin's dodge calculator
 sys.path.insert(0, os.path.join(SRC, "../../../../plugins/unreal-engine/skills/unreal-gameplay/scripts"))
