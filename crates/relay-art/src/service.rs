@@ -9,6 +9,7 @@ use crate::query::{self, Item};
 use crate::recipe::Recipe;
 use crate::tex::shot::{Eye, Show};
 use crate::view::{self, Views};
+use rayon::prelude::*;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -329,7 +330,7 @@ impl Service {
             v["figures"] = json!(bodies);
         }
         let only = names(req, "assets");
-        let tiles: Vec<Value> = recipe.tiles.iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| {
+        let tiles: Vec<Value> = recipe.tiles.par_iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| {
             let (m, cached) = self.engine.tile(t);
             let mut v = json!({"tile": t.name, "metres": t.metres, "cached": cached, "size": m.size, "px_per_m": m.said.px_per_m, "mean": m.said.mean, "memory_mb": m.said.memory_mb, "paint_ms": m.said.paint_ms});
             let found = crate::tex::check::check(&m, cfg.rules_for(&t.name), true);
@@ -623,7 +624,7 @@ impl Service {
         }
         // Pictures that go beside their models, and those that repeat.
         let only = names(req, "assets");
-        let tiles: Vec<(&crate::tex::Tile, Arc<crate::tex::Maps>)> = recipe.tiles.iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| (t, self.engine.tile(t).0)).collect();
+        let tiles: Vec<(&crate::tex::Tile, Arc<crate::tex::Maps>)> = recipe.tiles.par_iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| (t, self.engine.tile(t).0)).collect();
         let mut pictures: Vec<(String, &crate::tex::Maps)> = Vec::new();
         let painted = out.iter().map(|o| &o.built.finished.maps).chain(bodies.iter().map(|m| &m.figure.maps));
         pictures.extend(painted.flatten().flat_map(|m| m.all()).filter(|m| m.out != crate::tex::Out::Glb).map(|m| (format!("T_{}", crate::tex::bare(&m.material)), m)));
