@@ -61,14 +61,14 @@ found there.
 **What it knows.** The first time, all tests of a program run, each in a process of its own, and
 Relay follows which lines of the project each one runs (`trace.rs`: a stop at the start of each
 line's code, taken out the first time it is met, in the ordinary build; nothing is built again).
-That is kept per repository in `~/.cache/relay/tests`, for every checkout of it (3.6 MB for this one). Each
-file is remembered by what it held, so its lines are found again after it changed (`learned.rs`).
+That is kept per repository in `~/.cache/relay/tests`, for every checkout of it (4.8 MB for this
+one). Each file is remembered by what it held, so its lines are found again after it changed (`learned.rs`).
 
 **What it runs.** Tests that ran a changed line or one close to it, tests that are new or changed, and tests
 that failed last time. What has no code of its own (a constant, a type, a file taken in with
 `include_str!`) and small functions the compiler folds away are followed by name to the code that
 uses them (`reach.rs`). When the change reaches over 60% of a program's tests, all of them run and it
-learns again.
+learns again. It also learns again once a tenth of a program's tests are newer than what it knows.
 
 **When it cannot tell, it runs everything the change may touch:** a manifest or `Cargo.lock`, a build
 script, a file beside the code that nothing names, a program it has not learned yet, and anything

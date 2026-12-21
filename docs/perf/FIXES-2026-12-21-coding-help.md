@@ -14,22 +14,22 @@ whole job with these is not yet (below).
 | **A name looked up** (25 of the engine's functions, picked by chance): text read, middle one | 4,602 bytes, 2 calls | 1,002 bytes, 1 call | 4.6x less |
 | The same, on average | 8,060 bytes | 1,148 bytes | 7x less |
 | The largest of them | 39,596 bytes | 2,469 bytes | 16x less |
-| **A failed CI job's log** (26 real ones of this repository, 36 to 516 KB) | 10,040 bytes, cut in the middle, often without the cause | 540 to 4,000 bytes, with the cause | 2.5 to 18x less |
+| **A failed CI job's log** (26 real ones of this repository, 36 to 516 KB) | 10,040 bytes, the middle cut out | 540 to 4,000 bytes, the errors | 2.5 to 18x less |
 | `cargo test` with one of 400 tests failing, in a chat (490 KB of output) | 10,040 bytes, no cause | 707 bytes, the test, where and why | 14x less |
-| **Tests after a change to one engine function**: how many run, middle one of 378 | 1,881 (all of `relay-core`'s and `relay-cli`'s) | 13 | |
+| **Tests after a change to one engine function**: how many run, middle one of 492 | 1,881 (all of `relay-core`'s and `relay-cli`'s) | 9 | |
 | The same, seconds to run them, built already (`options_of`, 21 tests) | 133 to 154 s | 5.5 s | 25x less |
-| The same with the build after the edit | 3 min 20 s | @@ | |
+| **From the edit to the answer, build and all**, middle one of 11 planted faults (28 to 105 s) | 202 s | 45 s | 4.5x less |
 
 What the new things cost themselves:
 
 | What | Cost |
 |---|---:|
-| `relay where <name>`, the whole command | @@ ms, @@ MB while it runs |
+| `relay where`, the whole command: a name, words, a file | 59, 101, 51 ms; 80 MB at most while it runs |
 | A 490 KB log made short | 10 ms |
-| Asking which tests a change reaches | @@ s |
+| Asking which tests a change reaches (`--dry`) | 0.9 s, 128 MB while it runs |
 | Learning what each test runs (once for a repository, and again when a change reaches most of it) | 169 s, in place of the 133 s of a plain `cargo test` |
-| What is kept of it | 3.7 MB on disk, nothing in memory |
-| The line every chat is told | 11 words more, the whole still under its 300 |
+| What is kept of it | 4.8 MB on disk, nothing in memory |
+| The line every chat is told | 11 words more in all, which stays within its 300 |
 
 ## How they were taken
 
@@ -44,11 +44,14 @@ What the new things cost themselves:
   output cut to 10,000 characters, the middle taken out. The chat was a real one, with Relay's engine and
   Claude Code and a stand-in for the model that asks for the same commands each time.
 - **Which tests:** marks were put at the start of every function of a copy of the repository, and
-  each of 1,884 tests run alone, which tells which tests really run which function (69 of them on
-  average, 7 for the middle one). Then a line was changed in every ninth function and `relay test` asked
-  what it would run: 99.0% of the tests that run the function were among them, all of them for
-  96.6% of the functions, and 97 were picked on average.
-- **Planted faults:** @@
+  each of 1,884 tests run alone, which tells which tests really run which function (54 of them on
+  average, 7 for the middle one). Then a line was changed in every seventh function and `relay test`
+  asked what it would run: 99.3% of the tests that run the function were among them, all of them for
+  96.1% of the functions, and 86 were picked on average where 61 run it.
+  The rules were shaped on other samples of the same functions, so another project may do a little worse.
+- **Planted faults:** twelve one-line faults in the engine, one at a time. `relay test` caught eight. The
+  other four were planted together and the whole of `cargo test` run on them: it misses them too. The 202 s is that run.
+- Five tests fail on this machine on main too: its git is 2.43, and one of them says so.
 
 ## What it was
 
@@ -60,7 +63,7 @@ What the new things cost themselves:
   function to 82% of the tests. What each test really ran is exact, and the debug build already
   holds what is needed to see it.
 - **By function was too coarse, by line is not.** Known by function, a change to `is_live` reached 817 of 862
-  tests; by line and with the names, a change picks 97 where 69 run it.
+  tests; by line and with the names, a change picks 86 where 61 run it.
 - **Building is now most of the wait.** After a change to `relay-core`, compiling it with its tests is
   about 40 to 60 s on this machine; the tests of the change are a few.
 

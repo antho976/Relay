@@ -479,6 +479,9 @@ impl Workspace {
             learned.files.get(path).is_none_or(|sha| held.now.get(path) != Some(sha))
         }).map(|piece| self.test_name(piece)).filter(|name| !known.contains(name.as_str())).collect();
 
+        // They run every time until it learns again, so many of them are a reason to.
+        if tests.len() * 10 > learned.tests.len() { return Pick::All(format!("tests newer than what is known of it: {}", tests.len())); }
+
         for change in changes {
             if lang(&change.path) != Some(Lang::Rust) { continue; }
             // One that is gone: whoever used it had to change as well.
@@ -754,7 +757,7 @@ mod tests {
     #[test]
     fn what_is_newer_than_what_was_learned_is_run() {
         let test = |text: &str| text.replace("7); }\n", "7); }\n    #[test]\n    fn it_is_new() { super::tiny(3); }\n");
-        assert_eq!(after("a/src/pool.rs", test), ["a unit pool::tests::it_is_new"]);
+        assert_eq!(after("a/src/pool.rs", test), ["a unit: tests newer than what is known of it: 1"]);
         // A function made since, called by one that is known.
         assert_eq!(after("a/src/pool.rs", |text| text.replace("    7\n", "    seven()\n").replace("pub fn apart", "fn seven() -> u64 { 7 }\n\npub fn apart")), ["a unit pool::tests::it_is_apart", "b unit it_is_b"]);
     }
