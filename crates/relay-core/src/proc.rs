@@ -23,9 +23,10 @@ const POLL_MIN: Duration = Duration::from_micros(150);
 /// The most of each stream a caller gets back. The rest is still read, so the child never
 /// blocks on a full pipe, but dropped: a runaway child cannot grow the handler's memory.
 const MAX_OUTPUT: usize = 64 * 1024 * 1024;
-/// How long past the deadline the pipes may take to close. Killing the process group closes
+/// How long past the child's end the pipes may take to close. Killing the process group closes
 /// them at once; only a descendant that left the group (`setsid`, a daemonizing server) can
-/// hold them open, and the call does not wait for it.
+/// hold them open, and the call does not wait for it: Unreal leaves such a server behind, which kept
+/// a test run of seconds waiting for its deadline half an hour later.
 const DRAIN_GRACE: Duration = Duration::from_millis(250);
 /// How long a child past its deadline has to exit on SIGTERM before it is SIGKILLed.
 pub(crate) const TERM_GRACE: Duration = Duration::from_secs(1);
@@ -71,8 +72,8 @@ pub fn own_session(cmd: &mut Command) {
 /// Returns `Ok(None)` when the child outlived the deadline. `stdin` is closed, and one wait is
 /// woken by the child's end and by whatever either output pipe holds, so a child that writes more
 /// than a pipe buffer can never deadlock it and none is answered later than it ended. Each stream
-/// keeps at most [`MAX_OUTPUT`] bytes, and is read only until the deadline (plus [`DRAIN_GRACE`]):
-/// a pipe still held open by an escaped descendant yields what it has delivered so far.
+/// keeps at most [`MAX_OUTPUT`] bytes, and is read only until the child has ended (plus
+/// [`DRAIN_GRACE`]): a pipe still held open by an escaped descendant yields what it has delivered so far.
 pub fn output_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Option<Output>> {
     run(cmd, None, timeout, false)
 }
@@ -169,7 +170,7 @@ fn run(cmd: &mut Command, input: Option<Vec<u8>>, timeout: Duration, tree: bool)
 
     // A short-lived probe must not leave descendants holding its pipes open.
     signal_group(pid, Signal::Kill);
-    let until = deadline.max(Instant::now()) + DRAIN_GRACE;
+    let until = Instant::now() + DRAIN_GRACE;
     loop {
         pipes.iter_mut().for_each(Pipe::read);
         let left = until.saturating_duration_since(Instant::now());
@@ -430,13 +431,13 @@ mod tests {
     }
 
     #[test]
-    fn a_descendant_outside_the_group_cannot_hold_the_call_past_its_deadline() {
+    fn a_descendant_outside_the_group_cannot_hold_the_call_past_its_childs_end() {
         // `setsid` leaves the process group, so the group kill misses it and it keeps stdout open.
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "setsid sleep 4 & echo done"]);
         let started = Instant::now();
-        let out = output_with_timeout(&mut cmd, Duration::from_millis(300)).unwrap().unwrap();
-        assert!(started.elapsed() < Duration::from_secs(2), "the drains outlived the deadline: {:?}", started.elapsed());
+        let out = output_with_timeout(&mut cmd, Duration::from_secs(60)).unwrap().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2), "the drains outlived the child: {:?}", started.elapsed());
         assert!(String::from_utf8_lossy(&out.stdout).contains("done"));
     }
 
