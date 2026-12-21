@@ -318,6 +318,8 @@ pub enum Collide {
     Hull,
     Boxes,
     Mesh,
+    /// None at all: what is finished on the way to something else, such as a figure's body.
+    No,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

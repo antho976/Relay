@@ -164,6 +164,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         // import, Godot's) would otherwise wrap it whole in one block.
         Collide::Mesh => crate::hull::pieces(&tri),
         Collide::Boxes => boxes.iter().map(box_mesh).collect(),
+        Collide::No => Vec::new(),
         Collide::Hull => match game_hull(&tri.positions) {
             Some((c, t)) => vec![Mesh::from_triangles(c, &t)],
             None => {

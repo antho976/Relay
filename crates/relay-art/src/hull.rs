@@ -269,15 +269,14 @@ fn block(a: V3, z: V3) -> relay_mesh::Mesh {
 /// corners where there are few enough, else on an even grid made coarser until the boxes fit.
 fn grid_boxes(parts: &[Vec<Tri>]) -> Vec<(V3, V3)> {
     let (lo, hi) = bounds(parts.iter().flatten().flatten().copied());
-    let trees: Vec<relay_mesh::bvh::Wide> = parts.iter().map(|p| relay_mesh::bvh::Bvh::new(p.clone()).wide()).collect();
+    let trees: Vec<((V3, V3), relay_mesh::bvh::Wide)> = parts.iter().map(|p| (bounds(p.iter().flatten().copied()), relay_mesh::bvh::Bvh::new(p.clone()).wide())).collect();
     let far = (0..3).map(|k| hi[k] - lo[k]).sum::<f32>() * 2. + 1.;
-    // Inside a part: an odd number of crossings on the way out, by most of three ways.
-    let inside = |q: V3| trees.iter().any(|w| {
-        [[1., 0.013, 0.007], [0.011, 1., 0.017], [0.019, 0.005, 1.]].iter().filter(|d| {
-            let mut hits = 0;
-            w.passes(q, **d, far, |_| { hits += 1; true });
-            hits % 2 == 1
-        }).count() >= 2
+    // Inside a part: an odd number of crossings on the way out, a little off the axes so as not
+    // to run along an edge. Only parts whose box holds the place are asked.
+    let inside = |q: V3| trees.iter().filter(|((a, z), _)| (0..3).all(|k| a[k] <= q[k] && q[k] <= z[k])).any(|(_, w)| {
+        let mut hits = 0;
+        w.passes(q, [1., 0.0131, 0.0071], far, |_| { hits += 1; true });
+        hits % 2 == 1
     });
     let corners: [Vec<f32>; 3] = std::array::from_fn(|k| {
         let mut c: Vec<f32> = parts.iter().flatten().flatten().map(|p| p[k]).collect();
