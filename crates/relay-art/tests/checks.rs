@@ -137,3 +137,21 @@ fn a_part_that_floats_is_said() {
     let off = build("a = Asset('SM_Shelf')\na.box((.6, .3, .02), mat = 'Oak')\na.box((.1, .1, .1), mat = 'Oak', at = (0, 0, .2))\na.done()");
     assert!(off.looks.iter().any(|l| l.check == "floats" && l.message.contains("14 cm")), "{:?}", off.looks);
 }
+
+#[test]
+fn a_room_collides_in_pieces_with_its_doorway_open() {
+    let e = relay_art::engine::Engine::default();
+    let room = |done: &str| format!("a = Asset('SM_Room')\na.box((4, .2, 2.6), at = (0, -2, 1.3), mat = 'Wall')\na.box((4, .2, 2.6), at = (0, 2, 1.3), mat = 'Wall')\na.box((.2, 4, 2.6), at = (2, 0, 1.3), mat = 'Wall')\na.sheet([(-2, 0), (-.45, 0), (-.45, 2.1), (.45, 2.1), (.45, 0), (2, 0), (2, 2.6), (-2, 2.6)], [], .2, 'Wall', at = (-2.1, 0, 0), rot = (90, 0, 90))\na.done({done})");
+    let built = |src: &str| e.build("t.star", src, &[]).unwrap_or_else(|e| panic!("{e}")).1.remove(0).built;
+    let pieces = built(&room("\"mesh\""));
+    let f = &pieces.finished;
+    assert!(f.collision.len() >= 4, "{}", f.collision.len());
+    // In the room, and in the doorway, nothing; in a wall, something.
+    let blocked = |p: [f32; 3]| f.collision.iter().any(|c| { let (lo, hi) = c.bounds().unwrap(); (0..3).all(|k| lo[k] - 1e-4 <= p[k] && p[k] <= hi[k] + 1e-4) });
+    let x = f.mesh.bounds().unwrap().0[0] + 0.1;
+    assert!(!blocked([0., 0., 1.]) && !blocked([x, 0., 1.]) && blocked([x, 1.5, 1.]) && blocked([0., 2., 1.]), "{x}");
+    let rules = relay_art::check::Rules::default();
+    assert!(relay_art::check::check(&pieces, None, &rules).findings.iter().all(|x| x.check != "collision"));
+    let sealed = relay_art::check::check(&built(&room("collide = \"hull\"")), None, &rules);
+    assert!(sealed.findings.iter().any(|x| x.check == "collision" && x.message.contains("can't go into it")), "{:?}", sealed.findings);
+}

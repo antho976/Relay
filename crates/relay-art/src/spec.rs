@@ -13,6 +13,7 @@ a.loft(loops, mat, cap=(True, True), wear=(), at, rot, m=xf(...))     # skin bet
 a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
 a.hull(size, at, rot)                     # a collision box, for done("boxes")
 a.done(collide="hull"|"boxes"|"mesh", ao=.10, sharp=50)   # finish: normals, AO, wear/dirt/part colour, UCX_
+  # "mesh": its own shape in convex pieces, doorways open; one "hull" round a room seals it (a check says so)
 Every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is degrees X then Y then Z.
 Bevelled faces are painted worn (R). Dirt (G) is AO. B is a per-part random value.
 
