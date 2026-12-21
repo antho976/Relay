@@ -6,8 +6,14 @@ missing, when its command line (absolute paths in it) is another than last time,
 or a header it includes is newer than the object. And it trusts its makefile, which names the
 project it was made for: given another project's, it would build that one, which is an error here.
 With FAKE_CXX in the environment it really compiles.
+
+Three habits of the real one that broke builds on a PC (Unreal 5.9, 21 December 2026):
+- it moves the last build's Trace.uba in the person's own folder aside before it waits for its turn, so
+  the second of two builds started together finds it gone and dies;
+- then it waits for its turn, one build at a time for each engine;
+- a file saved less than a second after its object was made counts as unchanged.
 """
-import glob, hashlib, json, os, re, subprocess, sys
+import fcntl, glob, hashlib, json, os, re, subprocess, sys, time as clock
 
 target, platform, _ = sys.argv[1:4]
 options = sys.argv[4:]
@@ -15,6 +21,22 @@ project = next(o.split("=", 1)[1] for o in options if o.startswith("-Project="))
 only = [o.split("=", 1)[1] for o in options if o.startswith("-SingleFile=")]
 root = os.path.dirname(project)
 assert os.path.isfile(project), project
+
+own = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "Epic/UnrealBuildTool")
+os.makedirs(own, exist_ok=True)
+trace = os.path.join(own, "Trace.uba")
+if os.path.exists(trace):
+    # A file beside this one makes the moment between looking and moving long enough to meet in.
+    clock.sleep(0.5 if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "slow-start")) else 0)
+    try:
+        os.replace(trace, os.path.join(own, "Trace-backup.uba"))
+    except FileNotFoundError:
+        print("Unhandled exception. System.IO.FileNotFoundException: Could not find file '%s'.\n   at EpicGames.Core.Log.BackupLogFile(FileReference outputFile)" % trace)
+        sys.exit(134)
+turn = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "turn"), "w")
+fcntl.flock(turn, fcntl.LOCK_EX)
+open(trace, "w").close()
+BLIND = 1_000_000_000
 build = os.path.join(root, "Intermediate/Build", platform, target)
 os.makedirs(build, exist_ok=True)
 makefile = os.path.join(build, "Makefile.json")
@@ -36,7 +58,7 @@ for source in sorted(glob.glob(root + "/Source/**/*.cpp", recursive=True)):
     obj = os.path.join(build, os.path.basename(source) + ".o")
     command = "%s -I%s/Source -c %s -o %s" % (os.environ.get("FAKE_CXX", "cc"), root, source, obj)
     reads = [source] + [os.path.join(root, "Source", h) for h in re.findall(r'#include "([^"]+)"', open(source).read())]
-    if time(obj) is None or history.get(obj) != hashlib.sha256(command.encode()).hexdigest() or any((time(r) or 0) > time(obj) for r in reads):
+    if time(obj) is None or history.get(obj) != hashlib.sha256(command.encode()).hexdigest() or any((time(r) or 0) > time(obj) + BLIND for r in reads):
         todo.append((source, obj, command))
 library = os.path.join(root, "Binaries", platform, "libUnrealEditor-Game.so")
 failed = 0
