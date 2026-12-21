@@ -295,8 +295,8 @@ Not yet: ticking rows to approve part of a batch, an amber dot on the thread's s
 
 ## Model and effort, and the Tally pages (2026-10-08)
 
-- **Each thread picks its model and effort** in the message box (Default, Opus 5.5, Sonnet 5.5,
-  Haiku 5.5, Fable 5.1; effort Default, Low to Max). `thread.set` stores them (`threads.db`
+- **Each thread picks its model and effort** in the message box (Default, Opus 5.6, Sonnet 5.6,
+  Haiku 5.5, Fable 5.2; effort Default, Low to Max). `thread.set` stores them (`threads.db`
   version 2 adds `effort`) and closes a running agent, so the next message resumes the same
   conversation with `--model` and `--effort`. A new thread starts with the last choice, kept
   across restarts (`native.threads.model`, `.effort`).

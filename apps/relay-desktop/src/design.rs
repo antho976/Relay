@@ -973,7 +973,7 @@ impl Design {
 }
 
 /// A small key of the strip over the canvas.
-fn over(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>, on: bool) -> gpui::Stateful<Div> {
+pub fn over(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>, on: bool) -> gpui::Stateful<Div> {
     div().id(id).h(px(24.)).px(px(8.)).flex().flex_none().items_center().rounded(px(7.)).cursor_pointer().border_2().border_color(clear()).tab_index(0).focus_visible(ring_in)
         .text_size(px(12.)).text_color(rgb(if on { INK } else { INK2 })).when(on, |key| key.bg(rgb(SELECTED))).hover(|key| key.bg(rgb(HOVER)).text_color(rgb(INK))).child(label.into())
 }

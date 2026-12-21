@@ -451,7 +451,7 @@ def turn(words, root):
         say({"type": "result", "subtype": "success", "is_error": False, "duration_ms": 30000, "num_turns": 1, "stop_reason": "end_turn",
              "usage": {"input_tokens": 12000, "output_tokens": 900,
                        "iterations": [{"input_tokens": 2, "cache_read_input_tokens": 109000, "cache_creation_input_tokens": 150, "output_tokens": 48}]},
-             "model_usage_since_last_result": {"claude-opus-5-5": {"contextWindow": 400000}}, "session_id": SID})
+             "model_usage_since_last_result": {"claude-opus-5-6": {"contextWindow": 1000000}}, "session_id": SID})
     except Stopped:
         say({"type": "result", "subtype": "error_during_execution", "is_error": True, "duration_ms": 1000, "num_turns": 1, "session_id": SID})
 
@@ -459,11 +459,11 @@ def turn(words, root):
 # What `initialize` answers with: Claude Code's list, or `models.json` beside this file in its
 # place, to see a model it adds appear (touch this file after, as an update would change it).
 MODELS = [
-    {"value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default (recommended)", "description": "Opus 5.5 · For complex work and everyday tasks"},
-    {"value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus 5.5"},
-    {"value": "fable", "resolvedModel": "claude-fable-5-2", "displayName": "Fable 5.2"},
-    {"value": "sonnet", "resolvedModel": "claude-sonnet-5-5", "displayName": "Sonnet 5.5"},
-    {"value": "haiku", "resolvedModel": "claude-haiku-5-5", "displayName": "Haiku 5.5"},
+    {"value": "default", "resolvedModel": "claude-opus-5-6", "displayName": "Default (recommended)", "description": "Opus 5.6 · For complex work and everyday tasks"},
+    {"value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus"},
+    {"value": "fable", "resolvedModel": "claude-fable-5-2", "displayName": "Fable"},
+    {"value": "sonnet", "resolvedModel": "claude-sonnet-5-6", "displayName": "Sonnet"},
+    {"value": "haiku", "resolvedModel": "claude-haiku-5-5", "displayName": "Haiku"},
     {"value": "claude-fable-5-1", "resolvedModel": "claude-fable-5-1", "displayName": "Fable 5.1", "overflow": True},
 ]
 
