@@ -277,12 +277,16 @@ pub fn link(engine: &Engine, id: Id, ask: &crate::turns::Ask) -> Result<(), BusE
 
 /// Run `id`'s turn came: its command starts.
 pub fn started(engine: &Engine, id: Id) {
-    {
+    let run = {
         let mut state = state(engine);
         let Some(run) = state.runs.get_mut(&id).filter(|run| run.started_at.is_none()) else { return };
         run.started_at = Some(crate::time::now());
-    }
+        run.clone()
+    };
     save(engine, id);
+    if let Some(session) = run.session_id {
+        crate::pace::run_began(engine, id, session, &run.command, run.expect_minutes);
+    }
 }
 
 /// What ended a run, as its process said or as Relay found.
@@ -319,6 +323,9 @@ pub fn ended(engine: &Engine, id: Id, end: End) {
     };
     engine.runs.ended.notify_all();
     save(engine, id);
+    if let Some(session) = run.session_id {
+        crate::pace::run_ended(engine, id, session, run.outcome.as_deref() == Some("finished"));
+    }
     let view = get(engine, id, TOLD_LINES as u32).ok();
     engine.emit_system(ENDED, serde_json::to_value(&view).unwrap_or_default());
     crate::turns::announce(engine);
@@ -382,13 +389,15 @@ pub fn stop(engine: &Arc<Engine>, id: Id, by: &str) -> Result<View, BusError> {
             let weak = Arc::downgrade(engine);
             let _ = std::thread::Builder::new().name(format!("run-{id}-stop")).spawn(move || {
                 std::thread::sleep(STOP_GRACE);
-                if crate::turns::started(pid) == Some(at) {
+                let killed = crate::turns::started(pid) == Some(at);
+                if killed {
                     signal(pid, libc::SIGKILL);
-                    // Killed, it says nothing: it ended as asked.
-                    if let Some(engine) = weak.upgrade() {
-                        engine.turns.take_run(id);
-                        ended(&engine, id, End::Said { code: None, signal: Some(9), why: None });
-                    }
+                }
+                // Killed, or gone without a word while it waited for its turn: it ended as asked.
+                // Nothing changes when its process said so itself.
+                if let Some(engine) = weak.upgrade() {
+                    engine.turns.take_run(id);
+                    ended(&engine, id, End::Said { code: None, signal: Some(if killed { 9 } else { 15 }), why: None });
                 }
             });
         }
@@ -419,6 +428,14 @@ pub fn session_closed(engine: &Arc<Engine>, session: Id) {
     for (id, _) in going(engine, session) {
         let _ = stop(engine, id, "because its session was closed");
     }
+}
+
+/// The processes of the background runs that still go, whichever engine started them: at start,
+/// recovery ends what the last engine's agents left behind, and a run is no such thing.
+pub fn carriers(engine: &Engine) -> Vec<u32> {
+    state(engine).runs.values().filter(|run| run.ended_at.is_none())
+        .filter_map(|run| run.pid.zip(run.pid_started)).filter(|(pid, at)| crate::turns::started(*pid) == Some(*at))
+        .map(|(pid, _)| pid).collect()
 }
 
 /// At start: the runs the last engine left going. One whose process still runs takes its turn

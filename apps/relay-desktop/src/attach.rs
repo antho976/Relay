@@ -6,7 +6,8 @@
 
 use crate::icons::icon;
 use crate::theme::*;
-use gpui::{ClipboardEntry, Context, EventEmitter, ExternalPaths, ImageFormat, ObjectFit, RenderImage, Window, div, img, prelude::*, px, rgb};
+use gpui::{App, ClipboardEntry, Context, Entity, EventEmitter, ExternalPaths, ImageFormat, ObjectFit, RenderImage, Window, div, img, prelude::*, px, rgb};
+use gpui_component::input::TextareaState;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -52,10 +53,45 @@ pub fn decoded(bytes: &[u8]) -> Option<image::DynamicImage> {
 /// A picture's file made small enough to draw among words: at most `side` pixels either way.
 /// It reads and decodes: off the window's thread.
 pub fn small(path: &Path, side: u32) -> Option<Arc<RenderImage>> {
-    let mut pixels = decoded(&read(path)?)?.thumbnail(side, side).into_rgba8();
+    Some(painted(decoded(&read(path)?)?.thumbnail(side, side)))
+}
+
+/// A picture's file made for a strip `tall` pixels high: that high, or as wide as the narrowest
+/// plate asks (60 to 150) when it is a sliver, and never larger than it is. A whole message's
+/// pictures cost what they show, not a fixed size. Off the window's thread, as [`small`].
+pub fn strip(path: &Path, tall: u32) -> Option<Arc<RenderImage>> {
+    let picture = decoded(&read(path)?)?;
+    let (w, h) = (picture.width().max(1), picture.height().max(1));
+    let scale = (tall as f32 / h as f32).max(tall as f32 * 0.4 / w as f32).min(1.);
+    // A hair under, so a length that comes out whole does not round up to one more.
+    let side = |length: u32| ((length as f32 * scale - 0.01).ceil() as u32).max(1);
+    Some(painted(if scale < 1. { picture.thumbnail_exact(side(w), side(h)) } else { picture }))
+}
+
+/// A decoded picture as the window draws it.
+fn painted(picture: image::DynamicImage) -> Arc<RenderImage> {
+    let mut pixels = picture.into_rgba8();
     // The painter takes blue first.
     pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+    Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
+}
+
+/// Files dropped on a field that are no pictures, named in its words a line each. What to say of
+/// those whose name is no text, which cannot be written there without naming another file.
+pub fn name(files: Vec<PathBuf>, field: &Entity<TextareaState>, window: &mut Window, cx: &mut App) -> Option<String> {
+    let (named, unnamed): (Vec<_>, Vec<_>) = files.into_iter().partition(|path| path.to_str().is_some());
+    if !named.is_empty() {
+        let named = named.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>().join("\n");
+        field.update(cx, |field, cx| {
+            let words = field.value().to_string();
+            field.set_value(if words.trim().is_empty() { named } else { format!("{}\n{named}", words.trim_end()) }, window, cx);
+        });
+    }
+    match unnamed.len() {
+        0 => None,
+        1 => Some("A file was not taken: its name is not text. Rename it and drop it again.".into()),
+        _ => Some("Files were not taken: their name is not text. Rename them and drop them again.".into()),
+    }
 }
 
 /// Where a paste is written until it is sent: memory that goes with the login, else the
@@ -271,6 +307,13 @@ mod tests {
         // Blue first, as the painter wants.
         assert_eq!(made.as_bytes(0).unwrap()[..4], [30, 20, 10, 255]);
         assert!(small(&dir.join("gone.png"), 128).is_none());
+        // A strip's is as high as the strip, a sliver as wide as its plate, a small one as it is.
+        let sized = |w: u32, h: u32| {
+            image::RgbaImage::from_pixel(w, h, image::Rgba([10, 20, 30, 255])).save(&file).unwrap();
+            let made = strip(&file, 150).unwrap();
+            (made.size(0).width.0, made.size(0).height.0)
+        };
+        assert_eq!((sized(1920, 1080), sized(100, 3000), sized(64, 64)), ((267, 150), (60, 1800), (64, 64)));
         std::fs::remove_file(&file).unwrap();
         std::fs::remove_dir(&dir).unwrap();
     }

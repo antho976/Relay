@@ -880,14 +880,17 @@ pub fn status(screen: &Screen) -> Option<Status> {
     let (mut since, mut loading, mut commands, mut calls, mut running_now) = (None, None, 0, 0, false);
     // What the command running waits for on the machine: a hold said after it started.
     let (mut hold, mut held) = (None, true);
+    // And that it runs far past its usual time.
+    let mut late = None;
     for item in screen.items.iter().rev().filter(|item| item.parent.is_none()) {
         match &item.kind {
             ItemKind::Done { .. } | ItemKind::Ended { .. } => break,
             ItemKind::Note { kind, text } if kind == crate::HOLD && held && hold.is_none() => hold = Some(text.trim()),
+            ItemKind::Note { kind, text } if kind == crate::LATE && held && late.is_none() => late = Some(text.trim()),
             ItemKind::Call { name, summary, state, helper, .. } => {
                 let running = matches!(state, CallState::Writing | CallState::Running);
                 if held && !(running || *state == CallState::Asking) {
-                    hold = None;
+                    (hold, late) = (None, None);
                 }
                 held = false;
                 running_now |= running || *state == CallState::Asking;
@@ -912,6 +915,7 @@ pub fn status(screen: &Screen) -> Option<Status> {
     let text = match (doing.asking, loading, commands) {
         (true, _, _) => "Waiting for you".to_string(),
         _ if hold.is_some() => format!("On hold: {}", hold.unwrap_or_default()),
+        _ if late.is_some() && running_now => late.unwrap_or_default().to_string(),
         (_, Some(label), _) => label,
         (_, None, 0) => "Working".to_string(),
         (_, None, 1) => "Working \u{b7} 1 command".to_string(),
@@ -1218,6 +1222,21 @@ mod tests {
         events.push(note("Tools/film.sh needs 11.0 GB"));
         events.push(output("b1", false, "done"));
         assert!(!status(&screen(&events)).unwrap().text.starts_with("On hold"));
+    }
+
+    /// A command far past its usual time says so where the person looks, until it ends.
+    #[test]
+    fn a_command_that_takes_long_says_so_until_it_ends() {
+        let mut events = vec![
+            Event::User { text: "Build it".into(), from: Who::Person, about: None, pictures: Vec::new() },
+            call("b1", "Bash", json!({"command": "bash Tools/build.sh"})),
+            Event::Note { kind: crate::LATE.into(), text: "build.sh has run 9m and usually takes 2m".into() },
+        ];
+        let late = screen(&events);
+        assert_eq!(status(&late).unwrap().text, "build.sh has run 9m and usually takes 2m");
+        assert!(rows(&late, "/w").iter().any(|row| matches!(row, Row::Notice { text, failed: false, .. } if text.starts_with("build.sh has run"))));
+        events.push(output("b1", false, "done"));
+        assert_eq!(status(&screen(&events)).unwrap().text, "Working");
     }
 
     #[test]
