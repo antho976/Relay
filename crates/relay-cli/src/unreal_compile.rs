@@ -8,7 +8,9 @@
 //!
 //! The build tool still decides whenever its answer could be another one: a file it never compiled by
 //! itself, a changed build rule or `.uproject`, a changed header with reflected types (its generated code
-//! is made by the header tool), or an error that is about the precompiled header and not the file.
+//! is made by the header tool), or an error that is about the precompiled header and not the file. It is
+//! then asked for a whole build and not for the one file (`-SingleFile`): that leaves the precompiled header
+//! out, so a file that builds in the game failed there, and took longer (6 s against 4 on Unreal 5.9).
 
 use crate::unreal_seed::View;
 use std::path::{Path, PathBuf};
@@ -34,7 +36,7 @@ pub struct Ask<'a> {
 pub fn compile(ask: &Ask) -> Option<(bool, String)> {
     if !cfg!(target_os = "linux") || rules_changed(ask) { return None; }
     let clang = compiler(ask.engine)?;
-    let responses = responses(ask)?;
+    let (responses, several) = responses(ask)?;
     let next = std::sync::atomic::AtomicUsize::new(0);
     let work = || {
         let mut said = Vec::new();
@@ -43,7 +45,7 @@ pub fn compile(ask: &Ask) -> Option<(bool, String)> {
             command.arg(format!("@{}", response.display())).current_dir(ask.engine.join("Engine/Source"));
             if let Some(view) = ask.view { view.enter(&mut command, None); }
             let ran = relay_core::proc::output_of_tree(&mut command, ask.timeout).ok().flatten();
-            said.push(ran.map(|out| (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))));
+            said.push(ran.map(|out| (out.status.success(), plain(&format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))))));
         }
         said
     };
@@ -58,9 +60,10 @@ pub fn compile(ask: &Ask) -> Option<(bool, String)> {
     let said: Vec<(bool, String)> = said.into_iter().collect::<Option<_>>()?;
     let worked = said.iter().all(|(worked, _)| *worked);
     let text = said.into_iter().map(|(_, text)| text).collect::<String>();
-    // Its own word on the code, or something the build tool puts right.
-    let theirs = !text.contains(": error:") && !text.contains(": fatal error:") || text.contains("precompiled header") || text.contains("PCH file");
-    (worked || !theirs).then_some((worked, text))
+    // Its own word on the code, or something the build tool puts right. With two sets of arguments for a file
+    // only the build says which of them counts.
+    let theirs = !text.contains("error:") || text.contains("precompiled header") || text.contains("PCH file");
+    (worked || !theirs && !several).then_some((worked, text))
 }
 
 /// The engine's own compiler, the one its build tool runs.
@@ -71,9 +74,21 @@ fn compiler(engine: &Path) -> Option<PathBuf> {
     (found.len() == 1).then(|| found.remove(0))
 }
 
-/// The response file of each file, as the build names it.
-fn responses(ask: &Ask) -> Option<Vec<PathBuf>> {
-    let mut found: Vec<Option<(SystemTime, PathBuf)>> = vec![None; ask.files.len()];
+/// What the compiler said without the colors its arguments ask for: they stand inside `file:line: error:`, so
+/// a mistake was not known for one and the build tool was asked again.
+fn plain(text: &str) -> String {
+    let mut parts = text.split("\x1b[");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts { out.push_str(part.split_once(|c: char| c.is_ascii_alphabetic()).map_or("", |(_, rest)| rest)); }
+    out
+}
+
+/// The response file of each file, as the build names it. A file compiled alone by the build tool
+/// (`-SingleFile`) has a second one, without the precompiled header the build gives it, where code that
+/// leans on that header does not compile: the build's own comes first, however old. And whether a file had two.
+fn responses(ask: &Ask) -> Option<(Vec<PathBuf>, bool)> {
+    let mut found: Vec<Option<((bool, SystemTime), PathBuf)>> = vec![None; ask.files.len()];
+    let mut several = false;
     let wanted: Vec<(String, String)> = ask.files.iter().map(|(_, seen)| {
         let name = seen.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         (format!("{name}."), format!("\"{}\"", seen.display()))
@@ -88,13 +103,16 @@ fn responses(ask: &Ask) -> Option<Vec<PathBuf>> {
             for (n, (start, source)) in wanted.iter().enumerate() {
                 if !of_editor || !name.starts_with(start.as_str()) { continue; }
                 let time = entry.metadata().and_then(|meta| meta.modified()).ok()?;
-                if found[n].as_ref().is_none_or(|(had, _)| time > *had) && std::fs::read_to_string(&path).is_ok_and(|text| text.contains(source) && text.contains("-o")) {
-                    found[n] = Some((time, ask.build_seen.join(path.strip_prefix(ask.build).ok()?)));
+                let Some(text) = std::fs::read_to_string(&path).ok().filter(|text| text.contains(source) && text.contains("-o")) else { continue };
+                let rank = (["-include-pch", ".gch\"", ".pch\"", "PCH."].iter().any(|word| text.contains(word)), time);
+                several |= found[n].is_some();
+                if found[n].as_ref().is_none_or(|(had, _)| rank > *had) {
+                    found[n] = Some((rank, ask.build_seen.join(path.strip_prefix(ask.build).ok()?)));
                 }
             }
         }
     }
-    found.into_iter().map(|found| Some(found?.1)).collect()
+    Some((found.into_iter().map(|found| Some(found?.1)).collect::<Option<_>>()?, several))
 }
 
 /// Whether something changed since the last full build that decides *how* a file is compiled.
@@ -105,7 +123,7 @@ fn rules_changed(ask: &Ask) -> bool {
         let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let rule = name.ends_with(".Build.cs") || name.ends_with(".Target.cs") || name.ends_with(".uproject") || name.ends_with(".uplugin");
         if !rule && !name.ends_with(".h") { return false; }
-        let newer = std::fs::metadata(&path).and_then(|meta| meta.modified()).is_ok_and(|time| time > ask.built);
+        let newer = std::fs::metadata(&path).and_then(|meta| meta.modified()).is_ok_and(|time| time >= ask.built);
         newer && (rule || std::fs::read_to_string(&path).is_ok_and(|text| REFLECTED.iter().any(|word| text.contains(word))))
     })
 }
