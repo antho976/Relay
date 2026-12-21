@@ -209,6 +209,12 @@ numbers whether to look again. A picture whose ask, models and textures have not
   lost: a white thing in white light cannot be seen (a test, within 2.5%, for eight materials).
 - **Glass lets shadow rays straight through, tinted,** so what stands in a glass case is lit
   cleanly. Bright patterns gathered by a lens need `caustics=True`, which is slow and grainy.
+- **Light found once is shared:** what falls on matte places a path meets second hand is kept in
+  patches (6% of the subject's size) and read by the paths after it, so white rooms end after a bounce
+  or two. What the eye sees itself is never read from there. `exact=True` follows every path to its end,
+  to check against; the two agree within 4% part by part (a test).
+- **Samples go where the noise is,** pixel by pixel: 16 everywhere, then more for each as its neighbours'
+  noise says, up to `samples`. Most of a picture ends at 16 to 30, its edges and glass at the most.
 - **Cleaning:** colour is divided out, five passes blend what is alike in colour, slant and clearness
   and no brighter than noise explains, and colour goes back in, so textures stay sharp. `denoise=False`
   turns it off.
@@ -218,7 +224,8 @@ numbers whether to look again. A picture whose ask, models and textures have not
 - **Same ask, same bytes,** on any number of threads, unless the clock stopped it (`stopped_by: time`).
 
 Time and memory (release build, 16 threads, other work running) are in `docs/perf/ART-RENDERS-2026-12-21.md`:
-a 512 px icon in 1.4 to 2.1 s, a 1080p studio picture in 8 to 12 s, glass in a white room at 1080p in 35 s.
+a 512 px icon in a second or two, a 1080p studio picture in 5 to 7 s, glass in a white room at 1080p in 13 to 15 s,
+all under 270 MB. A large picture is drawn and cleaned in bands, so its size costs little memory.
 
 Not done: `.exr` skies (`.hdr` is read), procedural bumps and noise (use `normal_map`), hair, fog,
 motion blur, displacement, lamps seen through `caustics=False` glass as bright patterns, and an

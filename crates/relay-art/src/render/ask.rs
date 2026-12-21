@@ -366,6 +366,9 @@ pub struct Ask {
     pub denoise: bool,
     pub caustics: bool,
     pub depth: u32,
+    /// Every path followed to its end, none of its light read from what others found: slower, and
+    /// what the rest is measured against.
+    pub exact: bool,
     pub glow: bool,
     pub deep: bool,
     pub sheet: Option<SheetAsk>,
@@ -373,7 +376,7 @@ pub struct Ask {
 }
 
 const TOP: &[&str] = &[
-    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "glow", "bits", "sheet", "out",
+    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "bits", "sheet", "out",
 ];
 
 fn mats(v: Option<&Value>, what: &str) -> Res<Vec<(String, MatAsk)>> {
@@ -549,7 +552,7 @@ impl Ask {
             of, mats: mats(o.get("mats"), "mats")?, light, lights, env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, sizes, floor, floor_z, back,
             exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", 256., 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
-            depth: o.part("depth", 16., 1., 64.)? as u32, glow: o.flag("glow", false)?,
+            depth: o.part("depth", 32., 1., 64.)? as u32, exact: o.flag("exact", false)?, glow: o.flag("glow", false)?,
             deep: match o.num("bits", 8.)? { 8. => false, 16. => true, b => return Err(format!("bits is 8 or 16, not {b}")) }, sheet, out,
         })
     }

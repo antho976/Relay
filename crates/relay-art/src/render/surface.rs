@@ -30,6 +30,8 @@ pub struct Surface {
     /// Index of refraction of what is ahead over what light comes from: over 1 going in.
     pub ior: f32,
     pub thin: bool,
+    /// Its matte part has been dealt with: it only shines.
+    pub bare: bool,
 }
 
 /// Where light goes on, and what of it.
@@ -209,7 +211,7 @@ struct Shares {
 
 impl Surface {
     pub fn matte(color: V3) -> Surface {
-        Surface { color, metal: 0., alpha: 1., shine: 0., coat: 0., coat_alpha: 1., glass: 0., ior: 1.5, thin: false }
+        Surface { color, metal: 0., alpha: 1., shine: 0., coat: 0., coat_alpha: 1., glass: 0., ior: 1.5, thin: false, bare: false }
     }
 
     /// What a shine of `f0` gives back of the light from `cos`, with what the facets throw at each other.
@@ -230,13 +232,21 @@ impl Surface {
         let glass = rest * self.glass;
         let solid = rest * (1. - self.glass);
         let shine = if self.shine > 0. { Surface::gives(cos, self.alpha, self.shine) } else { 0. };
-        let matte = mul(self.color, solid * (1. - shine));
+        let matte = if self.bare { [0.; 3] } else { mul(self.color, solid * (1. - shine)) };
         let w = [coat, metal * lum(self.color).max(0.05), solid * shine, lum(matte), glass];
         let sum: f32 = w.iter().sum::<f32>().max(1e-6);
         // Each layer that is there is tried often enough not to be found by luck.
         let some = w.map(|x| if x > 0. { (x / sum).max(0.1) } else { 0. });
         let sum: f32 = some.iter().sum::<f32>().max(1e-6);
         Shares { coat: self.coat, metal, shine: if self.shine > 0. { solid } else { 0. }, matte, glass, pick: some.map(|x| x / sum) }
+    }
+
+    /// What its matte part sends on of the light that falls on it, and about how much all the rest does.
+    pub fn halves(&self, cos: f32) -> (V3, f32) {
+        let s = self.shares(cos.max(1e-4));
+        let coat = if s.coat > 0. { s.coat * Surface::gives(cos, self.coat_alpha, 0.04) } else { 0. };
+        let shine = if s.shine > 0. { s.shine * Surface::gives(cos, self.alpha, self.shine) } else { 0. };
+        (s.matte, coat + s.metal * lum(self.color) + shine + s.glass)
     }
 
     /// Whether light leaves only one way from every layer, so that no lamp can be aimed for.
@@ -289,7 +299,7 @@ impl Surface {
 
     /// How a facet of the glass splits light: thrown back, let through. A thin pane has two sides,
     /// between which it goes to and fro.
-    fn split(&self, cos: f32) -> f32 {
+    pub fn split(&self, cos: f32) -> f32 {
         if self.thin {
             let f = fresnel(cos, self.ior.max(1. / self.ior));
             2. * f / (1. + f)

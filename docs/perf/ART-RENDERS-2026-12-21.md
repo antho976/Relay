@@ -26,9 +26,54 @@ to the last step.
 Memory is mostly the picture: about 180 bytes a pixel while it is drawn. White rooms are slow since
 light goes on between paper and things for many bounces.
 
-Leads for tuning, largest first:
+## The same day, second reading: light shared, samples pixel by pixel, bands
 
-1. **White rooms and glass** take 3 to 4 times a studio picture: light found on the first bounces kept
-   and shared between pixels (a radiance cache) would shorten the paths.
-2. **Rays go one at a time** down the 4-wide tree; the first rays of a tile could go down together.
-3. **Memory:** sums are kept for the whole picture until the end; bands would halve the peak.
+Same machine and settings, the two builds one after the other, 19 to 41 threads' worth of other work
+running: compare CPU seconds.
+
+| Picture | Size | s before | after | CPU s before | after | Peak MB before | after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Glass case with a gold cup, white paper | 1920 x 1080 | 62.6 | 15.3 | 507 | 194 | 361 | 183 |
+| Balls and a glass cube, white paper | 1920 x 1080 | 48.8 | 13.0 | 500 | 158 | 369 | 235 |
+| Balls and a glass cube, studio | 1920 x 1080 | 15.7 | 10.4 | 179 | 95 | 371 | 232 |
+| Plastic case, studio | 1920 x 1080 | 9.9 | 6.8 | 110 | 60 | 450 | 264 |
+| Glass case with a gold cup, studio | 768 x 768 | 12.3 | 6.0 | 126 | 58 | 113 | 130 |
+
+Error against 4,096 samples with every path followed to its end (`exact=True`), not cleaned, 480 x 270 or
+near it, values 0 to 255, root mean square; "low" is the error left when 8 x 8 pixels are averaged, which
+is what an eye sees as a wrong shade rather than grain. Before is at `depth=32` too, or its glass is wrong.
+
+| Picture | CPU s before | after | RMS before | after | low before | after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Balls, white paper | 39.2 | 12.0 | 2.80 | 2.77 | 1.27 | 1.09 |
+| Glass case, white paper | 38.2 | 14.3 | 2.35 | 2.35 | 1.23 | 0.84 |
+| Balls, studio | 16.8 | 7.5 | 4.35 | 3.82 | 1.57 | 1.19 |
+| Plastic case, studio | 12.5 | 5.5 | 4.60 | 5.01 | 1.20 | 1.32 |
+| Glass case, studio | 27.6 | 11.6 | 5.25 | 4.63 | 1.83 | 1.49 |
+| A closed room lit by one window | 27.3 | 5.1 | 2.72 | 2.64 | 1.88 | 1.71 |
+| Twelve materials | 15.4 | 5.2 | 4.22 | 3.28 | 1.95 | 0.97 |
+| Balls, soft light | 11.0 | 5.2 | 2.04 | 2.37 | 0.68 | 0.77 |
+
+What did it, by what it saved on the white paper pictures:
+
+- **Samples pixel by pixel**, about half. 53% of the squared error was in 1% of the pixels (edges,
+  mirrors, glass), and whole tiles were sampled for them.
+- **Going both ways at clear glass** near the eye, the mirrored way more often than its share.
+- **Four triangles at once** and a box test the compiler no longer takes apart: a third off each ray. Same
+  hits, to the bit; baked occlusion walks the same tree.
+- **Shared light**: 12% on paper, half in the closed room.
+- **An even world is found, not aimed for:** white paper needs no shadow ray for it.
+- **Specks keep their light:** what the cleaning takes off a bright sample goes to those round it. It used
+  to be dropped, which left a room lit by few samples too dark.
+
+Tried and left out: lighting what the eye sees several times for each look at it (no gain: the noise is
+in edges and glass), a wider guess of the noise before cleaning (worse everywhere but the room).
+
+`depth` is 32 unless said and was 16: light ends by luck long before, so it costs nothing, and the edges
+of a glass case are no longer black where they were cut off.
+
+Leads left, largest first:
+
+1. **Rays still go one at a time** down the tree, half of the time; first rays could go down together.
+2. **Dark rooms** lit by a small window keep a faint mottle at the default noise; `noise=.02` takes a third of it off for twice the time.
+3. **`bloom`** still holds the whole picture four times over while it spreads.

@@ -5,7 +5,7 @@ use super::ask::{Ask, Back, Floor, ThingAsk};
 use super::light::World;
 use super::material::{to_srgb, Material};
 use super::scene::{Catch, Scene, Thing};
-use super::shoot::{shoot, Film, Print, Shot};
+use super::shoot::{develop, Film, Print, Shot};
 use super::trace::Rules;
 use crate::rig::Figure;
 use rayon::prelude::*;
@@ -165,12 +165,12 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             if let Some((m, mats)) = &paper {
                 things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
             }
-            let scene = Scene::new(&things, lights.clone(), world.clone(), catch);
+            let mut scene = Scene::new(&things, lights.clone(), world.clone(), catch);
             let shot = Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules, exposure, clean: ask.denoise };
-            let mut film = shoot(&scene, &eye, &shot);
-            if ask.denoise {
-                film.clean();
+            if !ask.exact {
+                super::pool::fill(&mut scene, &eye, &shot, mid, r);
             }
+            let mut film = develop(&scene, &eye, &shot, ask.glow);
             let bytes = scene.bytes();
             drop(scene.tris);
             if ask.bloom > 0. {
