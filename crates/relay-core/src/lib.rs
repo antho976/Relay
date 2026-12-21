@@ -34,6 +34,7 @@ pub mod asks;
 pub mod machine;
 pub mod runs;
 pub mod turns;
+pub mod undo;
 pub mod mirror;
 pub(crate) mod pace;
 pub mod paths;

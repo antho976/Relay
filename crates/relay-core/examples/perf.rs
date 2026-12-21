@@ -1331,6 +1331,35 @@ fn cases() -> Vec<Case> {
             Outcome::plain(0)
         })
     });
+    // A turn as its hooks tell it: what an agent waits for before its first tool runs (its files
+    // are looked at meanwhile, `undo`), and going back to before one that wrote twenty files.
+    path_case(&mut c, "turn.first_tool", Mid, |fx| {
+        let fx = fx.clone();
+        fx.call(fx.agent(), "session.report", json!({"session": fx.builder, "kind": "stop"}));
+        Box::new(move || {
+            fx.call(fx.agent(), "session.report", json!({"session": fx.builder, "kind": "prompt", "data": {"prompt": "Go on"}}));
+            Outcome::of(fx.call(fx.agent(), "guardrail.gate", json!({"session": fx.builder, "kind": "exec", "command": "cargo test"})))
+        })
+    });
+    path_case(&mut c, "undo.back", Mid, |fx| {
+        let fx = fx.clone();
+        let at = fx.call(U, "session.get", json!({"session": fx.builder})).result.unwrap_or_default()["worktree"].as_str().unwrap_or_default().to_string();
+        let tell = |kind: &str| fx.call(fx.agent(), "session.report", json!({"session": fx.builder, "kind": kind, "data": {"prompt": "Write"}}));
+        tell("prompt");
+        fx.call(fx.agent(), "guardrail.gate", json!({"session": fx.builder, "kind": "exec", "command": "make"}));
+        for n in 0..20 {
+            std::fs::write(Path::new(&at).join(format!("undo-{n}.txt")), format!("{}\n", fx.next())).unwrap();
+        }
+        tell("stop");
+        // Each going back is taken back by the next: twenty files go, twenty files come.
+        let point = std::sync::Mutex::new(fx.call(U, "undo.points", json!({"session": fx.builder, "limit": 1})).result.unwrap_or_default()["points"][0]["point"].clone());
+        Box::new(move || {
+            let mut point = point.lock().unwrap();
+            let done = fx.call(U, "undo.back", json!({"session": fx.builder, "point": *point}));
+            *point = done.result.as_ref().map(|out| out["undo"].clone()).unwrap_or_default();
+            Outcome::of(done)
+        })
+    });
     path_case(&mut c, "engine.new", Mid, |_| {
         Box::new(|| {
             let e = Engine::new(Instance::Test, Store::open_memory().unwrap());

@@ -270,6 +270,13 @@ A notice Relay both mails and types at a prompt (a machine turn that ended, a gu
 answer) reaches a chat once: two of Relay's lines that start alike within ten seconds are one.
 `relay mcp` and the hook leave out "priority mail: call mailbox.list" in a chat.
 
+### Going back to before a turn
+
+`undo.points` lists a chat's turns that changed files and `undo.back` puts the files as they were before
+one ([BUS.md §10.25](BUS.md)). When the person does it, the chat shows an `undone` note and the agent hears
+which files changed with their next words, once: the conversation itself is not rewound, so it still knows
+what it had written and must read those files again.
+
 ### Showing the person something
 
 `chat.show {file}`, `{change}` or `{design_id, layer?}`, by the chat's own agent: a path of

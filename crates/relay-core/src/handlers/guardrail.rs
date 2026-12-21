@@ -627,6 +627,10 @@ fn warm_gate(ctx: &Unlocked, actor: Actor, payload: &GateIn, skip_policy: Option
         Ok((session.session.project_id, PathBuf::from(&session.session.worktree), cfg, granted))
     });
     if let Ok((project_id, worktree, cfg, granted)) = read {
+        // The files as they were before this turn are kept first (`undo`).
+        if let (Some(engine), Some(session), GateKind::Write | GateKind::Exec) = (ctx.engine().arc(), caller, payload.kind) {
+            crate::undo::before_tool(&engine, session, &worktree, payload.path.as_deref());
+        }
         guardrail::warm(&cfg, &GateRequest {
             actor: &actor,
             project_id,

@@ -656,6 +656,8 @@ pub struct Engine {
     pub(crate) turns: crate::turns::Turns,
     /// Background runs (`runs`): commands that outlive the shell that started them. Its own lock.
     pub(crate) runs: crate::runs::Runs,
+    /// The files of each checkout before its turns (`undo`). Its own locks; never the store's.
+    pub(crate) undo: crate::undo::Undo,
     /// The newest priority message each session's hooks have been told of ([`Engine::mail_hint`]).
     mail_hinted: std::sync::Mutex<HashMap<Id, Id>>,
     /// The desktop apps that offered to draw designs for `design.render`, and the renders
@@ -743,6 +745,7 @@ impl Engine {
                 device_leases: Default::default(),
                 turns: crate::turns::Turns::default(),
                 runs: crate::runs::Runs::default(),
+                undo: crate::undo::Undo::default(),
                 mail_hinted: std::sync::Mutex::new(HashMap::new()),
                 renders: Default::default(),
                 pictures: Default::default(),

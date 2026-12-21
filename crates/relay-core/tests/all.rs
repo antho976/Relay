@@ -162,6 +162,8 @@ mod task_comments;
 mod task_edges;
 #[path = "threads.rs"]
 mod threads;
+#[path = "undo.rs"]
+mod undo;
 #[path = "upload.rs"]
 mod upload;
 #[path = "video.rs"]

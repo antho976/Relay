@@ -103,7 +103,7 @@ fn relative_path(raw: &str) -> Result<String, BusError> {
     ))
 }
 
-fn changed_files(worktree: &Path) -> Result<BTreeSet<String>, BusError> {
+pub(crate) fn changed_files(worktree: &Path) -> Result<BTreeSet<String>, BusError> {
     let mut repo = gix::open(worktree).map_err(crate::engine::internal)?;
     // A file as young as the index is read and hashed at every scan, in case it changed after the
     // index noted it. By whole seconds, which is how gix compares unless told, that is every file
