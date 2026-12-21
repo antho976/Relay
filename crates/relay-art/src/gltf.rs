@@ -248,7 +248,13 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
             let idx: Vec<u32> = c.corner_verts.to_vec();
             let ia = buf.indices(&idx, c.vertices());
             let name = format!("UCX_{}_{i:02}", f.name);
-            meshes.push(json!({"name": name, "primitives": [{"attributes": {"POSITION": a}, "indices": ia}]}));
+            // The model's first material, which it already has: an importer warns of a primitive with
+            // none, and a collision mesh makes no section of its own.
+            let mut prim = json!({"attributes": {"POSITION": a}, "indices": ia});
+            if !materials.is_empty() {
+                prim["material"] = json!(0);
+            }
+            meshes.push(json!({"name": name, "primitives": [prim]}));
             nodes.push(json!({"name": name, "mesh": meshes.len() - 1}));
         }
     }

@@ -66,7 +66,7 @@ pub fn inside(root: &Path, rel: &str) -> Result<PathBuf, Value> {
         real.push(n);
     }
     if !real.starts_with(&root) {
-        return Err(fail(format!("{rel} is outside the worktree {}", root.display())));
+        return Err(fail(format!("{rel} is outside the worktree {}: use a folder inside it, or --root a folder that holds both", root.display())));
     }
     Ok(real)
 }
