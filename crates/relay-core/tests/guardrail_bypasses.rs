@@ -270,7 +270,10 @@ fn an_agents_own_work_in_its_checkout_goes_unasked_by_default() {
     let cwd = worktree.display().to_string();
     let exec = |command: &str| call(&f.engine, agent.clone(), "guardrail.gate", json!({"session": name, "kind": "exec", "command": command, "cwd": cwd}));
     let write = |path: &str| call(&f.engine, agent.clone(), "guardrail.gate", json!({"session": name, "kind": "write", "path": path, "new_text": "x\n"}));
+    // Not an empty folder: one born a second or more after the session began is the session's own to
+    // delete even where most commands ask (D173), so on a slow machine `rm -rf build` would pass.
     std::fs::create_dir_all(worktree.join("build/obj")).unwrap();
+    std::fs::write(worktree.join("build/obj/kept.txt"), "git does not ignore this\n").unwrap();
     let blob: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8 | 0x80).collect();
     std::fs::write(worktree.join("model.bin"), &blob).unwrap();
     let own = ["rm -rf build", "rm -rf build/obj", "git reset --hard", "git clean -fd", &format!("git push --force origin {branch}")];
