@@ -278,7 +278,15 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         push("collision", Severity::Error, "no collision".into(), "done(collide=\"hull\") or add hull() boxes".into(), None);
     }
     if rules.collision == "none" && !f.collision.is_empty() {
-        push("collision", Severity::Warning, format!("{} collision meshes on a class that has none", f.collision.len()), "done(collide=\"mesh\")".into(), None);
+        push("collision", Severity::Warning, format!("{} collision meshes on a class that has none", f.collision.len()), "give it a class that wants collision, or set that class's collision to \"optional\"".into(), None);
+    }
+    // One hull round something a body could go into or through (a room, a doorway) fills it.
+    if let [hull] = &f.collision[..] {
+        let h = hull.report();
+        let ext: Vec<f32> = (0..3).map(|k| h.bbox_max[k] - h.bbox_min[k]).collect();
+        if ext[0] >= 0.7 && ext[1] >= 0.7 && ext[2] >= 1.8 && r.closed && h.volume > 0. && r.volume < 0.3 * h.volume {
+            push("collision", Severity::Error, format!("its one hull is solid through the {:.0}% of it that is open: a body can't go into it or through it", (1. - r.volume / h.volume) * 100.), "done(\"mesh\") collides with its own shape, in pieces".into(), None);
+        }
     }
     for (i, c) in f.collision.iter().enumerate() {
         if c.vertices() > rules.max_hull_verts {

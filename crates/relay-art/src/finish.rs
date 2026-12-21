@@ -160,7 +160,9 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
     tri.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(color)));
     let t = Instant::now();
     let collision = match done.collide {
-        Collide::Mesh => Vec::new(),
+        // The model itself, in convex pieces: an engine that reads only UCX_ hulls (Unreal's
+        // import, Godot's) would otherwise wrap it whole in one block.
+        Collide::Mesh => crate::hull::pieces(&tri),
         Collide::Boxes => boxes.iter().map(box_mesh).collect(),
         Collide::Hull => match game_hull(&tri.positions) {
             Some((c, t)) => vec![Mesh::from_triangles(c, &t)],

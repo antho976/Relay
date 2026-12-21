@@ -203,6 +203,136 @@ fn thinned(full: &(Vec<V3>, Vec<[u32; 3]>), share: f32) -> (Vec<V3>, Vec<[u32; 3
     sound_hull(&keep).unwrap_or_else(|| full.clone())
 }
 
+// ------------------------------------------------------------------ a mesh as convex pieces
+
+/// The most boxes the concave parts of one model become, all together.
+const MOST_BOXES: usize = 48;
+/// Grid lines closer than this are one.
+const SNAP: f32 = 0.002;
+
+type Tri = [V3; 3];
+
+fn bounds(pts: impl Iterator<Item = V3>) -> (V3, V3) {
+    pts.fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), q| (std::array::from_fn(|k| l[k].min(q[k])), std::array::from_fn(|k| h[k].max(q[k]))))
+}
+
+fn volume(t: &[Tri]) -> f64 {
+    t.iter().map(|[a, b, c]| dot(a.map(f64::from), cross(b.map(f64::from), c.map(f64::from)))).sum::<f64>() / 6.
+}
+
+/// A model as convex pieces an engine collides with: each nearly convex part its own hull, and
+/// the rest boxes, together, on a grid whose lines go through their corners, so a room made of
+/// boxes and walls with doors in them comes out exact. Parts too small to stop a body are left
+/// out. For `collide="mesh"`: an engine that reads only UCX_ hulls would otherwise wrap it whole.
+pub fn pieces(m: &relay_mesh::Mesh) -> Vec<relay_mesh::Mesh> {
+    let tris: Vec<[u32; 3]> = m.tris().collect();
+    let part = m.u32s("part").map(<[u32]>::to_vec).unwrap_or_else(|| vec![0; tris.len()]);
+    let parts = part.iter().copied().max().map_or(0, |x| x as usize + 1);
+    let (lo, hi) = bounds(m.positions.iter().copied());
+    let size = (0..3).map(|k| hi[k] - lo[k]).fold(0f32, f32::max);
+    let mut out = Vec::new();
+    let mut hollow: Vec<Vec<Tri>> = Vec::new();
+    for p in 0..parts {
+        let own: Vec<Tri> = tris.iter().zip(&part).filter(|(_, q)| **q as usize == p).map(|(t, _)| t.map(|v| m.positions[v as usize])).collect();
+        if own.is_empty() {
+            continue;
+        }
+        let (a, z) = bounds(own.iter().flatten().copied());
+        // A seal, a knob, a screw: nothing a body would bump into.
+        let ext: Vec<f32> = (0..3).map(|k| z[k] - a[k]).collect();
+        if ext.iter().filter(|e| **e < 0.01).count() >= 2 || ext.iter().fold(0f32, |x, y| x.max(*y)) < size * 0.03 {
+            continue;
+        }
+        let pts: Vec<V3> = own.iter().flatten().copied().collect();
+        let solid = volume(&own);
+        match game_hull(&pts) {
+            // Nearly convex, or not closed enough to tell what is inside: its hull.
+            Some((c, t)) if solid <= 0. || solid >= 0.97 * volume(&t.iter().map(|t| t.map(|v| c[v as usize])).collect::<Vec<_>>()) => out.push(relay_mesh::Mesh::from_triangles(c, &t)),
+            Some(_) => hollow.push(own),
+            // Flat: a slab, so it still stops what falls on it.
+            None => out.push(block(a.map(|x| x - SNAP), z.map(|x| x + SNAP))),
+        }
+    }
+    if !hollow.is_empty() {
+        out.extend(grid_boxes(&hollow).into_iter().map(|(a, z)| block(a, z)));
+    }
+    out
+}
+
+/// A box from corner to corner.
+fn block(a: V3, z: V3) -> relay_mesh::Mesh {
+    let pos: Vec<V3> = (0..8).map(|i| std::array::from_fn(|k| if i >> k & 1 == 1 { z[k] } else { a[k] })).collect();
+    relay_mesh::Mesh::from_faces(pos, &[&[0, 2, 3, 1], &[4, 5, 7, 6], &[0, 1, 5, 4], &[2, 6, 7, 3], &[0, 4, 6, 2], &[1, 3, 7, 5]]).triangulate()
+}
+
+/// Boxes that fill what the closed parts hold: cells inside any of them, on lines through their
+/// corners where there are few enough, else on an even grid made coarser until the boxes fit.
+fn grid_boxes(parts: &[Vec<Tri>]) -> Vec<(V3, V3)> {
+    let (lo, hi) = bounds(parts.iter().flatten().flatten().copied());
+    let trees: Vec<relay_mesh::bvh::Wide> = parts.iter().map(|p| relay_mesh::bvh::Bvh::new(p.clone()).wide()).collect();
+    let far = (0..3).map(|k| hi[k] - lo[k]).sum::<f32>() * 2. + 1.;
+    // Inside a part: an odd number of crossings on the way out, by most of three ways.
+    let inside = |q: V3| trees.iter().any(|w| {
+        [[1., 0.013, 0.007], [0.011, 1., 0.017], [0.019, 0.005, 1.]].iter().filter(|d| {
+            let mut hits = 0;
+            w.passes(q, **d, far, |_| { hits += 1; true });
+            hits % 2 == 1
+        }).count() >= 2
+    });
+    let corners: [Vec<f32>; 3] = std::array::from_fn(|k| {
+        let mut c: Vec<f32> = parts.iter().flatten().flatten().map(|p| p[k]).collect();
+        c.sort_by(f32::total_cmp);
+        c.dedup_by(|a, b| *a - *b < SNAP);
+        c
+    });
+    let mut even = 0;
+    loop {
+        let lines: [Vec<f32>; 3] = std::array::from_fn(|k| {
+            if even == 0 && corners[k].len() <= 65 { corners[k].clone() } else {
+                let n = if even == 0 { 64 } else { even };
+                (0..=n).map(|i| lo[k] + (hi[k] - lo[k]) * i as f32 / n as f32).collect()
+            }
+        });
+        let boxes = fill(&lines, &inside);
+        if boxes.len() <= MOST_BOXES || even == 4 {
+            return boxes;
+        }
+        even = if even == 0 { 32 } else { even / 2 };
+    }
+}
+
+/// The cells between `lines` whose middles are inside, joined into boxes: as far along x, then
+/// y, then z, as every cell is full.
+fn fill(lines: &[Vec<f32>; 3], inside: &(dyn Fn(V3) -> bool + Sync)) -> Vec<(V3, V3)> {
+    let n: [usize; 3] = std::array::from_fn(|k| lines[k].len().saturating_sub(1));
+    if n.contains(&0) {
+        return Vec::new();
+    }
+    let mid = |k: usize, i: usize| (lines[k][i] + lines[k][i + 1]) / 2.;
+    let at = |i: usize, j: usize, l: usize| (l * n[1] + j) * n[0] + i;
+    use rayon::prelude::*;
+    let mut full: Vec<bool> = (0..n[0] * n[1] * n[2]).into_par_iter().map(|x| inside([mid(0, x % n[0]), mid(1, x / n[0] % n[1]), mid(2, x / (n[0] * n[1]))])).collect();
+    let mut out = Vec::new();
+    for l in 0..n[2] {
+        for j in 0..n[1] {
+            for i in 0..n[0] {
+                if !full[at(i, j, l)] {
+                    continue;
+                }
+                let mut x = i + 1;
+                while x < n[0] && full[at(x, j, l)] { x += 1 }
+                let mut y = j + 1;
+                while y < n[1] && (i..x).all(|a| full[at(a, y, l)]) { y += 1 }
+                let mut z = l + 1;
+                while z < n[2] && (j..y).all(|b| (i..x).all(|a| full[at(a, b, z)])) { z += 1 }
+                for c in l..z { for b in j..y { for a in i..x { full[at(a, b, c)] = false } } }
+                out.push(([lines[0][i], lines[1][j], lines[2][l]], [lines[0][x], lines[1][y], lines[2][z]]));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
