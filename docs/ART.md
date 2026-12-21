@@ -11,7 +11,7 @@ relay-solid, the drawing the v5 window already uses.
 | Recipes | `crates/relay-art/src/starlib.rs`, `recipe.rs` | Starlark: `Asset` with box, span, sheet, lathe, tube, loft, bolt, hull, done; rr, rect, arc, flat, put, xf, Rng, `math`, `vec`. Calls record parts with their line and column; nothing is built during evaluation |
 | Shapes | `shapes.rs` | Each call as kit.py builds it: rounded boxes with Blender's bevel triangle count, sheets with holes and rounded rims, lathe, tube (parallel transport, turned corners), loft; kit.py's UVs and wear |
 | Solids | `solid.rs`, `star_solid.rs` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
-| Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
+| Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
 | Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5% or hull() boxes |
 | Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; finished `.glb` on disk in `~/.cache/relay-art` |
@@ -71,6 +71,26 @@ fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`.
 Everything is in metres, +Z up, facing -Y, with the feet on z = 0; exported files are Y up as glTF
 asks. The two-legged templates carry the names of Unreal's mannequin.
 
+- **People ready made.** `human()` gives skeleton and skin in one call: seven kinds (human, child, elf,
+  dwarf, goblin, giant, toon), sliders for frame, muscle, weight, age and 24 parts of the face, `hair()`
+  and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
+  the left half, evened to triangles sized by what they are for (fine at eyes, lips and fingers), cut
+  open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
+  tongue, brows, lashes and each lock of hair are pieces of their own; the head has a material of its
+  own. Weights come from where a point is along each joint, not from the nearest bone.
+- **Joints that keep their shape.** `twist()` adds helper bones under the limbs (`lowerarm_twist_01_l`,
+  `calf_half_l`), hands them part of the skin and writes their motion into every clip, so a game needs
+  no rig code for them. A pose a game makes itself (its own IK, a ragdoll) does not move them; there
+  Unreal wants its own twist correction on the same bones. Skin kept round a joint against rest, by
+  volume, without and with them (`tests/human.rs`):
+
+  | | without | `twist()` |
+  |---|---|---|
+  | Elbow 90° / 130° | 84% / 76% | 93% / 88% |
+  | Knee 90° / 130° | 88% / 78% | 100% / 97% |
+  | Hip forward 90° | 88% | 99% |
+  | Arm forward 80° / rolled 80° | 90% / 86% | 96% / 92% (96% with `count=2`) |
+  | Palm turned 90° / 160° | 91% / 83% | 94% / 89% |
 - **Skin.** Muscles (`cap`, `egg`) hang on bones and melt into one closed skin. Each remembers its
   bone, so weights come from the muscles and are smoothed over the joints: at most four bones a
   point, summing to one. Thin gaps between two parts melt shut: keep fingers and thighs apart.
@@ -123,7 +143,7 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   round a curve. With `travel=True` and `root_motion()` the root bone goes over the ground, and with
   `path=`, `turn=` or `root_motion(turn=True)` it turns with the body.
 
-Not built: cloth that swings as the body moves, twist bones and corrective shapes.
+Not built: cloth that swings as the body moves, and corrective shapes (a muscle that bulges).
 
 ## Textures
 
@@ -135,6 +155,12 @@ examples are in `crates/relay-art/recipes/textures.star` (an axe, a crate, a lea
 a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a")}, size=1024).done()
 tex.tile("T_Brick", tex.like("stone"), size=1024, metres=1.0)
 ```
+
+A body from `human()` is painted by `tex.body(f, skin=..., eyes=...)` (`tex/skin.rs`): one material each for
+body, head, eyes, teeth, mouth and hair, whose lips, cheeks, brows, stubble, knuckles and nails are laid by the
+measures the body was made from, so they stay in place whatever its sliders say.
+It wears plain shorts and a top, painted on, under whatever is put over them; `top=False` leaves a grown body
+its shorts alone.
 
 What happens, in order (`tex/mod.rs`, `apply`):
 

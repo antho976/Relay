@@ -99,6 +99,12 @@ pub enum Field {
     Line { points: Vec<P3>, is: LineIs },
     /// Thread sewn beside a line: how high it stands, 0 to 1.
     Stitch { points: Vec<P3>, long: f64, gap: f64, wide: f64, off: f64 },
+    /// Something of a face that was made by `human()`.
+    Face { of: Box<crate::rig::human::head::Face>, is: super::skin::FaceIs },
+    /// Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
+    Under { of: Box<super::skin::Under> },
+    /// 1 at any of these points, falling to 0 at `r` metres.
+    Near { points: Vec<P3>, r: f64 },
     /// A flat shape laid on the surface at a point: 1 inside. Loops of points, or a disc for none.
     Stamp { at: P3, up: P3, dir: Option<P3>, size: [f64; 2], loops: Vec<Vec<[f64; 2]>>, ring: f64, soft: f64, deep: f64 },
     /// A number for each part, 0 to 1.
@@ -498,6 +504,16 @@ impl Field {
             Field::Ball { at, r } => {
                 let (at, r) = (v3(at), v3(r));
                 (0..n).for_each(|i| out[i] = len(std::array::from_fn(|k| (b.p[i][k] - at[k]) / r[k])));
+            }
+            Field::Face { of, is } => (0..n).for_each(|i| out[i] = is.at(of, b.p[i])),
+            Field::Under { of } => (0..n).for_each(|i| out[i] = of.at(b.p[i])),
+            Field::Near { points, r } => {
+                let by = 1. / (*r * *r) as f32;
+                // Of a batch near no point at all nothing is asked.
+                let mid = mul(b.p.iter().fold([0.; 3], |s, p| add(s, *p)), 1. / n.max(1) as f32);
+                let round = b.p.iter().map(|p| len(sub(*p, mid))).fold(0., f32::max) + *r as f32;
+                let some: Vec<V3> = points.iter().map(v3).filter(|p| len(sub(*p, mid)) < round).collect();
+                (0..n).for_each(|i| out[i] = some.iter().map(|p| { let d = sub(b.p[i], *p); (1. - dot(d, d) * by).max(0.) }).fold(0., f32::max).powi(2));
             }
             Field::Room(p, q) => {
                 let (p, q) = (v3(p), v3(q));

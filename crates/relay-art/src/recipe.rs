@@ -299,12 +299,29 @@ pub enum Spot {
     On(String),
 }
 
+/// Helper bones in a figure's arms and legs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct TwistRecipe {
+    /// How many share out the roll of each forearm, upper arm and thigh.
+    pub count: u32,
+    /// Bones that turn half of what each elbow, knee, wrist, shoulder and hip does.
+    pub bend: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
 /// Something with bones: what `Figure(name)` collected until `done()`, and its clips.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct FigureRecipe {
     pub name: String,
     pub base: Option<Base>,
     pub bones: Vec<BoneRecipe>,
+    /// A body made whole (`human()`); `lumps` then melt into it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub human: Option<Box<crate::rig::human::build::HumanRecipe>>,
+    /// Bones that keep its limbs' shape as they bend (`twist()`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub twist: Option<TwistRecipe>,
     pub lumps: Vec<LumpRecipe>,
     pub grow: Option<GrowRecipe>,
     pub parts: Vec<Worn>,

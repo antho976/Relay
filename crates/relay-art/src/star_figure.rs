@@ -133,19 +133,30 @@ pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot
     }
 }
 
+/// The body human() made for a figure: what its paint is measured from.
+pub fn human_of(v: Value, eval: &Evaluator) -> anyhow::Result<crate::rig::human::build::HumanRecipe> {
+    on(v, eval, |f, _| match &f.human {
+        Some(h) => Ok((**h).clone()),
+        None => anyhow::bail!("body() paints a body that human() made: call it after {}.human(...). For another skin there is tex.like(\"skin\")", f.name),
+    })
+}
+
 /// A figure as far as it is made, as something its clothes can lie on; none when `v` is no figure.
 pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     if v.downcast_ref::<FigureHandle>().is_none() {
         return Ok(None);
     }
     let mut r = on(v, eval, |f, _| Ok(f.clone()))?;
-    if r.base.is_none() && r.lumps.is_empty() && r.parts.is_empty() {
+    if r.base.is_none() && r.human.is_none() && r.lumps.is_empty() && r.parts.is_empty() {
         anyhow::bail!("{} has no body yet for cloth to lie on: make it first", r.name);
     }
     // Nothing that does not change its shape: the cloth would fall again for a clip or a moved line.
     r.parts.iter_mut().for_each(|p| (p.part.span, p.hide) = (Span::default(), false));
     (r.name, r.faces, r.done, r.texture) = (String::new(), Vec::new(), None, None);
     r.clothes.iter_mut().for_each(|c| c.span = Span::default());
+    // Cloth lies on the body, not on its hair.
+    r.human.iter_mut().for_each(|h| (h.hair, h.shapes) = (None, Vec::new()));
+    r.twist = None;
     r.bones.retain(|b| !b.socket || r.parts.iter().any(|p| matches!(&p.on, Some(Spot::On(s)) if s.split('+').next() == Some(b.name.as_str()))));
     Ok(Some(Shape::Solid(Box::new(Solid::Body(Box::new(r))))))
 }
@@ -269,6 +280,42 @@ fn figure_methods(builder: &mut MethodsBuilder) {
             f.bones = bones.into_iter().map(|(name, parent, at)| BoneRecipe { name, parent, at: Spot::At(at.map(|x| x as f64)), rot: [0.; 3], socket: false, span: span.clone() }).collect();
             Ok(())
         })?;
+        Ok(this)
+    }
+
+    /// A body made whole, skeleton and skin: "human", "child", "elf", "dwarf", "goblin", "giant" or "toon". The rest of its build are shares or 0 to 1; `face` has sliders, 0 the usual. What cap() and egg() add melts into it.
+    fn human<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["kind", "height", "masc", "muscle", "weight", "age", "legs", "arms", "shoulders", "hips", "head", "neck", "hands", "feet", "face", "tris", "brows"];
+        let h = crate::star_human::human(&bind("human", N, 0, &args.items, &kwargs)?)?;
+        on(this, eval, |f, span| {
+            if f.base.is_some() || !f.bones.is_empty() || !f.lumps.is_empty() {
+                anyhow::bail!("human() comes first: it makes the skeleton and the skin, and {} already has some", f.name);
+            }
+            f.bones = crate::star_human::bones(&h, &span)?;
+            f.human = Some(Box::new(h));
+            Ok(())
+        })?;
+        Ok(this)
+    }
+
+    /// Hair on a human() body: a style, `long` and `thick` times its usual, and a `beard` from 0 to 1.
+    fn hair<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let x = crate::star_human::hair(&bind("hair", &["style", "mat", "long", "thick", "beard", "seed", "tris"], 1, &args.items, &kwargs)?)?;
+        on(this, eval, |f, _| match &mut f.human {
+            Some(h) => { h.hair = Some(x); Ok(()) }
+            None => anyhow::bail!("hair() grows on a human() body; on another, add() a solid"),
+        })?;
+        Ok(this)
+    }
+
+    /// Bones that keep arms and legs in shape as they bend, moved by the others in every clip: `count` in each forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l, as Unreal's), and with `bend` one at each elbow, knee, wrist, shoulder and hip turns half of what it does.
+    fn twist<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("twist", &["count", "bend"], 0, &args.items, &kwargs)?;
+        let (count, bend) = (b.uint("count", 1, 1)?, b.bool("bend", true)?);
+        if count > 3 {
+            anyhow::bail!("twist() count is 1, 2 or 3 bones in each limb, got {count}");
+        }
+        on(this, eval, |f, span| { f.twist = Some(TwistRecipe { count, bend, span }); Ok(()) })?;
         Ok(this)
     }
 
@@ -399,8 +446,20 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// A face shape: skin near each centre pulled along, `[(centre, reach, (x, y, z)), ..]`.
     fn face<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("face", &["name", "pulls", "both"], 2, &args.items, &kwargs)?;
+        let b = bind("face", &["name", "pulls", "both"], 1, &args.items, &kwargs)?;
         let heap = eval.heap();
+        if b.get("pulls").is_none() {
+            use crate::rig::human::head::SHAPES;
+            let name = b.string("name", "")?;
+            if !SHAPES.contains(&name.as_str()) {
+                anyhow::bail!("face() {name:?} is no ready shape of a human() face ({}); your own needs pulls: [(place, reach, (x, y, z)), ..]", SHAPES.join(", "));
+            }
+            on(this, eval, |f, _| match &mut f.human {
+                Some(h) => { h.shapes.push(name.clone()); Ok(()) }
+                None => anyhow::bail!("face() {name:?} with no pulls is for a human() body; give pulls: [(place, reach, (x, y, z)), ..]"),
+            })?;
+            return Ok(this);
+        }
         let mut pulls = Vec::new();
         let both = b.bool("both", false)?;
         for p in list(b.get("pulls").unwrap_or(Value::new_none()), heap, "face() `pulls`")? {

@@ -12,6 +12,7 @@ pub mod noise;
 pub mod pack;
 pub mod paint;
 pub mod shot;
+pub mod skin;
 pub mod uv;
 
 use crate::finish::Finished;

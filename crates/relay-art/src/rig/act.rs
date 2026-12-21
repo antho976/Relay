@@ -40,6 +40,7 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
         work(f, c, nth, &r.acts, done).map_err(say)?;
     }
     let mut c = c.unwrap_or_else(|| still(f, r, 1.));
+    super::helpers::drive(f, &mut c);
     for p in c.frames.iter_mut().flatten() {
         p.r = norm(p.r);
     }

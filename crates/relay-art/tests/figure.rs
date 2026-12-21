@@ -321,12 +321,14 @@ fn the_examples_an_agent_reads_build() {
     std::fs::create_dir_all(&root).unwrap();
     for topic in ["solids", "figures", "clips"] {
         let text = relay_art::spec::topic(topic).unwrap();
-        let code = text.split("```").nth(1).unwrap_or_else(|| panic!("{topic} has no example"));
-        std::fs::write(root.join("a.star"), code).unwrap();
-        let v = s.handle(&json!({"op": "build", "recipe": "a.star", "root": root}));
-        assert_eq!(v["ok"], true, "{topic}: {v}");
-        let said = v.to_string();
-        assert!(!said.contains("\"severity\"") && !said.contains("\"failures\":[{"), "{topic}: {said}");
+        assert!(text.contains("```"), "{topic} has no example");
+        for code in text.split("```").skip(1).step_by(2) {
+            std::fs::write(root.join("a.star"), code).unwrap();
+            let v = s.handle(&json!({"op": "build", "recipe": "a.star", "root": root}));
+            assert_eq!(v["ok"], true, "{topic}: {v}");
+            let said = v.to_string();
+            assert!(!said.contains("\"severity\"") && !said.contains("\"failures\":[{"), "{topic}: {said}");
+        }
     }
     assert!(relay_art::spec::TOPICS.replace(" or ", ", ").split(", ").all(|t| relay_art::spec::topic(t.trim()).is_some()));
     std::fs::remove_dir_all(&root).ok();

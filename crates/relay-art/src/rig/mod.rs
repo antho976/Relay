@@ -14,6 +14,8 @@ pub mod feet;
 pub mod film;
 pub mod glb;
 pub mod grow;
+pub mod helpers;
+pub mod human;
 pub mod make;
 pub mod math;
 pub mod moved;
@@ -110,6 +112,8 @@ pub struct Figure {
     pub maps: Option<std::sync::Arc<crate::tex::Maps>>,
     /// How each of its garments fell.
     pub cloth: Vec<crate::cloth::Said>,
+    /// Bones other bones move (`twist()`).
+    pub driven: Vec<helpers::Driven>,
 }
 
 /// Every joint in the figure's own space.

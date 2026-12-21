@@ -496,7 +496,7 @@ fn around(tris: &[[V3; 3]], p: V3) -> f32 {
 /// Points of the hands and forearms against the trunk, at up to 16 times, less what is inside at rest.
 fn inside(f: &Figure, c: &Clip, scale: f32, say: &mut dyn FnMut(&'static str, Severity, String, &str), time: &dyn Fn(usize) -> f32) {
     let is = |j: usize, k: &[&str]| { let n = f.joints[j].name.to_lowercase(); k.iter().any(|k| n.contains(k)) };
-    let hands: Vec<usize> = (0..f.joints.len()).filter(|&j| is(j, &["hand", "wrist"]) && !is(j, &["ik", "attach", "socket"]) && f.joints[j].parent.is_some_and(|p| !is(p, &["hand", "wrist"]))).collect();
+    let hands: Vec<usize> = (0..f.joints.len()).filter(|&j| is(j, &["hand", "wrist"]) && !is(j, &["ik", "attach", "socket", "half"]) && f.joints[j].parent.is_some_and(|p| !is(p, &["hand", "wrist"]))).collect();
     let trunk: Vec<bool> = (0..f.joints.len()).map(|j| is(j, &["pelvis", "hips", "spine", "chest", "neck", "head", "thigh", "upleg", "torso"])).collect();
     if hands.is_empty() || !trunk.contains(&true) {
         return;

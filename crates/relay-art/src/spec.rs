@@ -82,6 +82,31 @@ f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)   where a game han
 f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)   start from a .glb or .fbx instead of a skeleton
 A place is a point, a bone's name, or a bone and how far from it along the model's axes: "head+0,-0.1,0.05".
 
+A person ready made, skeleton and skin, in place of skeleton() and muscles; then dress, paint and move it:
+f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
+  face={}, tris=24000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
+  masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
+  face: sliders -1 to 1: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
+  nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
+  Materials Skin (body) Head Eye Teeth Mouth Hair; tex.body(f) paints them all, art_spec("textures").
+  cap() and egg() melt more into it (both=True, or at x = 0): horns, a tail, a hump.
+f.hair("short", long=1, thick=1, beard=0, seed=1)     crop short swept curly bob long bun ponytail mohawk bald
+f.face("smile")     ready on it, no pulls: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ...
+f.twist(count=1, bend=True)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
+  count in every forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l); bend adds one at each elbow, knee,
+  wrist, shoulder and hip (calf_half_l). 16 bones, or 22 with count=2. Say it again on a base() that came with them.
+  A garment on a knee that bends far wants more triangles there: cloth.wear("trousers", on=f, tris=26000).
+```
+p = Figure("SK_Ranger")
+p.human(masc=.2, muscle=.6, face={"nose_long": .3, "jaw_wide": -.2}, tris=16000)
+p.hair("ponytail")
+p.face("blink")
+p.twist()
+p.wear("Boot", ["foot", "ball", "calf:0.3"], out=.006)
+p.done(lods=[.4])
+p.clip("Walk", loop=True).walk(1.4)
+```
+
 Skin grown over muscles that melt together; both=True adds the mirrored one, so make the left side only:
 f.cap(a, b, r, r2=r, bone, melt=.02, mat="Skin", hollow=False, both=False)    a bar from place to place
 f.egg(at, r or (x, y, z), rot, bone, melt, mat, hollow, both)     hollow=True melts it out of the body (eyes, a mouth)
@@ -217,6 +242,10 @@ a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(
 Ready: tex.like(name, color="#8a6b4f", wear=.4, dirt=.4, rough=None, scale=1, seed=1, rust=0, weave="plain")
   steel iron brass gold copper paint(under="steel") wood leather cloth skin stone clay plastic rubber bone hair
   weave plain|twill|denim|knit. Wear finds edges, dirt finds corners by itself. .add(layer, ...) puts coats over it.
+A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0,
+  freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): pores, lips, cheeks, brows, knuckles, nails, eyes and
+  teeth where that body has them, more pixels on the head and eyes. It wears plain shorts and a top of colour `under`; top=False:
+  a grown one's shorts alone. Any "#hex" skin does; 2048 for a face seen close.
 Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False)
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
   mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.

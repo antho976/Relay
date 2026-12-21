@@ -544,6 +544,26 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         Ok(MatValue(Mat { layers: ready(&b.string("name", "")?, &l)? }))
     }
 
+    /// All that a human() body is painted with, by material: `f.texture(tex.body(f, skin="#c68a6b") | {"Shirt": ...})`. Lips, cheeks, brows, lids and nails lie where the body has them.
+    fn body<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("body", &["on", "skin", "eyes", "hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "seed", "under", "top"], 1, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let r = crate::star_figure::human_of(b.get("on").expect("required"), eval)?;
+        let share = |n: &str, d: f64| b.f64(n, d).and_then(|v| if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(n)) });
+        let col = |n: &str| b.get(n).map(|v| color(v, heap, &format!("body() `{n}`"))).transpose();
+        let own = |n: &str, d: &str| col(n).map(|c| c.unwrap_or_else(|| mats::hex(d).unwrap_or([0.5; 3])));
+        let top = b.bool("top", true)?;
+        if !top && r.age < 18. {
+            anyhow::bail!("body() `top` is always there on a body younger than 18: leave it out");
+        }
+        let k = crate::tex::skin::Looks {
+            skin: own("skin", "#c68a6b")?, eyes: own("eyes", "#5d6b3f")?, hair: own("hair", "#3a2618")?, lips: col("lips")?, brows: col("brows")?,
+            blush: share("blush", 0.5)?, stubble: share("stubble", 0.)?, freckles: share("freckles", 0.)?, scalp: share("scalp", if r.hair.is_some() { 0.9 } else { 0. })?, rough: share("rough", 0.5)?, under: own("under", "#6b7078")?, top, seed: b.uint("seed", 1, 0)?,
+        };
+        let made = crate::tex::skin::body(&r, &k).map_err(|e| anyhow::anyhow!(e))?;
+        Ok(heap.alloc(starlark::values::dict::AllocDict(made.into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>())))
+    }
+
     /// A picture that repeats, `metres` a side, written as `<name>_BC.png`, `_N.png` and `_ORM.png`.
     fn tile<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
         let b = bind("tile", &["name", "mat", "size", "metres", "green", "out"], 2, &args.items, &kwargs)?;
@@ -593,6 +613,13 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
     }
     let margin = b.uint("margin", (size / 256).max(2), 1)?.min(64);
     let sets = b.get("sets").map_or(Ok(Vec::new()), |v| sets_of(v, heap, &mats, size, margin))?;
+    if b.get("dense").is_none() {
+        // A face is looked at closest: what tex.body() painted has more pixels there by itself.
+        let face = |m: &Mat| m.layers.iter().flat_map(|l| l.fields()).any(|f| { let mut is = false; f.each(&mut |x| is |= matches!(x, Field::Face { .. })); is });
+        if mats.iter().any(|m| face(&m.1)) {
+            dense = crate::tex::skin::DENSE.iter().filter(|d| mats.iter().any(|m| m.0 == d.0)).map(|d| (d.0.to_string(), d.1)).collect();
+        }
+    }
     let part = |v: Value<'v>| -> anyhow::Result<Part> {
         let (v, mat) = match v.downcast_ref::<SolidValue>() {
             Some(_) => (v, None),
