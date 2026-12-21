@@ -73,7 +73,7 @@ impl Place {
         self.root.strip_prefix(&self.checkout).unwrap_or(Path::new(""))
     }
 
-    fn primary_root(&self) -> PathBuf {
+    pub(crate) fn primary_root(&self) -> PathBuf {
         join(&self.primary, self.inside())
     }
 

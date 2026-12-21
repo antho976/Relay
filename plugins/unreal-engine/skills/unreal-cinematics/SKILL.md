@@ -19,7 +19,7 @@ Tags: [tested] measured or seen in our test project (a horror-action opening of 
 |---|---|
 | `cutcheck.py` | which cuts begin or end on a wrong frame |
 | `film_look.py` | after `ue_film`: `at` which joint of whom is at this spot in this second (a mark from `ask.review`), `trail` the path of hands and head, `clip` the movement for `motion_check.py`, `face` the face curves |
-| `face_check.py` | what a face holds through a whole line, and whether a smile reaches the eyes |
+| `face_check.py` | the same as `ue_film`'s `face` findings, for a line that is not in the game yet: what a face holds through it, whether a smile reaches the eyes |
 
 Load with ToolSearch: `select:mcp__unreal__ue_film,mcp__unreal__ue_screenshot,mcp__unreal__ue_anim,mcp__unreal__ue_play`.
 
@@ -52,7 +52,7 @@ Faces from sound: the engine's speech-to-face model, offline, in the off-screen 
 
 ## Steps that work
 
-**1. Write the scene as a table before any code.** One row per shot: who speaks, what we see, why we cut here, size, where the light comes from, what could go wrong. If a row has no reason to exist, delete it.
+**1. Write the scene as a table before any code,** as a `.story` script (`unreal-narrative`, `reference/story-script.md`): `relay story cut` shows its cuts and length as a rough film. One row per shot: who speaks, what we see, why we cut here, size, where the light comes from, what could go wrong. If a row has no reason to exist, delete it.
 
 **2. Fix the line.** Draw a line through the two people. All cameras stay on one side. Her looking right means he looks left. Compute it (recipe in `reference/directing.md`).
 

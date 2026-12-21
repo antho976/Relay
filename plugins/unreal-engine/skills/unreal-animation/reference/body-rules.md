@@ -80,7 +80,7 @@ Text-to-motion models leave the fingers at rest. That is half of what a viewer l
 - Keep a library of about ten poses (rest, loose fist, fist, pointing, flat on a table, holding a spoon, holding a cup, pistol grip, gripping an edge, spread in fear). Blend to them in 4 to 8 frames, and let the fingers **start closing before** the hand arrives and finish after.
 - While the hand rests, let one finger move now and then by 3 to 8 degrees. One, not all. [judgement]
 - **A resting hand lies on its heel.** Lower a hand until the first finger touches and you get a spider on its tips. Put the heel down first, the wrist joint 3 to 3.5 cm above the wood. Then the fingers: close together, bent a little more from the index to the little finger. No two hands on the table alike, and a small change every 6 to 10 s. After that the same people looked relaxed. [tested]
-- **Every finger against every thing on the table, in every frame, by machine.** A person saw the hand go through a glass, we had not. `ue_film` does it in the running game (`through`). [tested]
+- **Every finger against every thing on the table, in every frame, by machine.** A person saw the hand go through a glass, we had not. `ue_film` does it in the running game (`clip`). [tested]
 - If it must be seen up close and won't work: put a thing in the hand, put the hand on an edge, in a pocket, behind someone, or cut.
 
 ## By kind of shot

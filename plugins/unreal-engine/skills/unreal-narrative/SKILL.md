@@ -11,6 +11,7 @@ Story is words plus what the game remembers. Words live in a script file and in 
 Read before you start:
 - `reference/writing-guide.md`: before you write **any** line. Plain talk, lengths, voices, translation, a script checker.
 - `reference/story-state.md`: flags, counters, events and the save, in C++.
+- `reference/story-script.md`: one script that voices, table, cuts and the person all read, and a rough film of it before anything is acted.
 - `reference/dialogue-system.md`: conversations as data, the code that runs them, choices, barks.
 - `reference/quest-system.md`: stages, objectives, fail states, in C++.
 - `reference/story-in-things.md`: a story without cutscenes, told by items, places, a few people and how a boss enters.
@@ -26,7 +27,7 @@ So:
 1. **Say the scene in one sentence** (who wants what from whom) and get a yes from the person before you write it.
 2. Write what people **do**. Then the few lines that are left. Plain talk between people who know each other.
 3. Read it aloud. Cut what sounds like a trailer.
-4. Let a person read it **before** anything is recorded or animated. A changed line costs a take, a face and a gesture.
+4. Let a person see it **before** anything is recorded or animated: `relay story cut` makes a rough film in seconds. A changed line costs a take, a face and a gesture.
 
 ## Structure
 
@@ -45,7 +46,7 @@ Data Layer switched by a flag: `unreal-world`.
 
 | Content | Where | Made from |
 |---|---|---|
-| Lines | script file (CSV) in git | written |
+| Lines | one `.story` file a scene, in git | written |
 | Conversation with choices | `UDialogueAsset`, a Data Asset | the script, by Python or `DataAssetToolset` |
 | Barks, plain lines, notes | Data Table | the same CSV: `fill_data_table_from_csv_file`, or `DataTableToolset` |
 | Quest | `UQuestAsset` | script or editor |

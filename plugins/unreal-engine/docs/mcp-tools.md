@@ -45,7 +45,7 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
   with a `width` and `height`. `outside` places a capture in the level before play and removes it afterwards, and Unreal
   leaves the level marked as changed.
 - **`ue_film`** runs the game itself with a recorder in Python, needs no code in it, and writes `film.mp4`, one picture a shot,
-  `joints.json` and `film.log` to `Saved/Relay/Film/<name>/`.
+  `joints.json`, `findings.json` and `film.log` to `Saved/Relay/Film/<name>/`.
 - **`ue_model`** with `asset` exports the mesh with the engine's own glTF exporter (materials baked to 1024 px, up to 12
   clips of its skeleton), and keeps it as one card on the project's design "Game models": the next version takes the card's
   place. Faces that move by morph targets stand still there. With `design` it makes a model drawn in Design into a static
@@ -66,6 +66,8 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
   A script of the project's own can ask first: `relay unreal-sources Saved/HomeFbx || exit 1`.
 - **`ue_assets import`** refuses a file with a column the table doesn't have: the engine would drop it and empty the column.
 - **`ue_profile`** measures play in the editor, which is slower than the packaged game.
-- **`ue_anim`** reads the clip, not the Animation Blueprint, so IK at run time is not in it. **`ue_anim images`**
+- **`ue_anim`** with `films` only reads what `ue_film` left, with no editor. Pictures it cuts lie in the second film's folder. With `clips` it keeps the
+  good state in `Saved/Relay/Clips/good.json`; a worktree without one uses the main checkout's.
+- **`ue_anim`** with a `mesh` reads the clip, not the Animation Blueprint, so IK at run time is not in it. **`ue_anim images`**
   puts temporary actors 500 m above the camera and removes them.
 - **`ue_assets audit`** loads assets, up to `limit` a class; `sources` and the references only read the registry.

@@ -132,6 +132,7 @@ By a machine. The script needs Python 3 with numpy (Pillow for the picture), no 
 - [ ] a pinned frame is at most 1.5 times as fast as the rest (`pins()`)
 - [ ] no clip plays twice in a scene; no part plays backwards; tempo within a fifth
 - [ ] `ue_anim` passes with the real things in the hands, the partner and the touches (grip under 3 to 5 cm, no clipping)
+- [ ] `ue_film` of the scene has no finding left that you can't explain; each names the second, the part, the cm and the fix, so mend those before you look at a picture
 - [ ] in the running game: planted foot under 2 cm of slide, no pop when a key is let go in any phase
 - [ ] C++ builds, Anim Blueprint compiles without thread warnings, the packaged game plays it
 

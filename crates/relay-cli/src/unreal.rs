@@ -34,8 +34,8 @@ const MAX_REPLY: u64 = 64 * 1024 * 1024;
 /// project open: an agent in a worktree would otherwise edit assets in a different copy.
 /// `ue_editor` is not one: the lock is a file, and releasing it must work when the editor
 /// has crashed or been closed.
-const LIVE: [&str; 15] = ["ue_python", "ue_toolset", "assets.find", "ue_level_actors", "python.console",
-    "ue_screenshot", "anim.measure", "anim.images", "ue_play", "assets.blueprint",
+const LIVE: [&str; 16] = ["ue_python", "ue_toolset", "assets.find", "ue_level_actors", "python.console",
+    "ue_screenshot", "anim.measure", "anim.clips", "anim.images", "ue_play", "assets.blueprint",
     "assets.audit", "assets.refs", "assets.table", "ue_profile", "ue_model"];
 /// Live tools that change editor state, and so need the editor lock.
 const MUTATING: [&str; 10] = ["ue_python", "ue_toolset", "python.console", "ue_screenshot", "anim.images",
@@ -54,6 +54,7 @@ const PY_CAPTURE: &str = include_str!("unreal_py/capture.py");
 // The checks are shared with blender_anim_inspect (`anim_rules.py`); the script only poses the skeleton.
 const PY_ANIM_INSPECT: &str = concat!(include_str!("anim_rules.py"), "\n", include_str!("unreal_py/anim_inspect.py"));
 const PY_ANIM_PREVIEW: &str = include_str!("unreal_py/anim_preview.py");
+const PY_ANIM_STATE: &str = include_str!("unreal_py/anim_state.py");
 const PY_TOOLSET: &str = include_str!("unreal_py/toolset.py");
 const PY_FIND: &str = include_str!("unreal_py/find_assets.py");
 const PY_LEVEL: &str = include_str!("unreal_py/level.py");
@@ -79,7 +80,7 @@ pub fn serve() -> Result<u8> {
 /// A film waits too: one turn on the machine at a time is this server's (`engine_turn`).
 fn lane(name: &str, args: &Value) -> crate::mcp::Lane {
     let does = does(name, args).unwrap_or(name);
-    let reads = matches!(does, "ue_project_info" | "ue_api" | "ue_log" | "editor.status" | "log.crash")
+    let reads = matches!(does, "ue_project_info" | "ue_api" | "ue_log" | "editor.status" | "log.crash" | "anim.films")
         || does == "editor.check" && args["fix"] != true;
     if reads { crate::mcp::Lane::Parallel } else { crate::mcp::Lane::Serial }
 }
@@ -102,6 +103,8 @@ fn does<'a>(name: &'a str, args: &Value) -> Result<&'a str> {
         ("ue_assets", Some("blueprint")) | ("ue_blueprint_info", _) => "assets.blueprint",
         ("ue_assets", Some("export" | "import")) | ("ue_data_table", _) => "assets.table",
         ("ue_assets", other) => bail!("ue_assets: no action {:?}; it is find, refs, audit, blueprint, export or import", other.unwrap_or_default()),
+        ("ue_anim", _) if args["films"].is_array() => "anim.films",
+        ("ue_anim", _) if args["clips"].is_string() => "anim.clips",
         ("ue_anim", _) if args["images"] == true => "anim.images",
         ("ue_anim", _) | ("ue_anim_inspect", _) => "anim.measure",
         ("ue_anim_preview", _) => "anim.images",
@@ -232,8 +235,14 @@ fn tools() -> Vec<Value> {
                 "fov":{"type":"number","minimum":10,"maximum":120}
             }), &[], false),
         tool("ue_anim",
-            "Measure an animation, for any skeleton and held item, or see it: images gives pictures of a posed copy. Per sample time, in the character's own frame ([forward, right, up] cm): where tracked bones, sockets and items are; grip distances; clearance of items to the body and to a partner; contacts that must touch or stay apart; feet below ground. Returns problems and passed.",
+            "Judge movement. films compares two films of ue_film without an editor: what moved, faults gone and new, both pictures of a face or hand side by side; one film gives its faults again, or with faces each spoken line's curves. clips lists the animations that changed since the last good state. With mesh: measure an animation, for any skeleton and held item, or see it: images gives pictures of a posed copy. Per sample time, in the character's own frame ([forward, right, up] cm): where tracked bones, sockets and items are; grip distances; clearance of items to the body and to a partner; contacts that must touch or stay apart; feet below ground. Returns problems and passed.",
             json!({
+                "films":{"type":"array","items":{"type":"string"},"description":"One or two names under Saved/Relay/Film, or folders"},
+                "person":{"type":"string","description":"films: only this one"},
+                "part":{"type":"string","enum":["face","hands","left hand","right hand","feet","body"],"description":"films: a picture cut to it, at times or where it moved most"},
+                "faces":{"type":"boolean"},
+                "clips":{"type":"string","description":"A folder, /Game/Characters: all animations in it against the good state"},
+                "keep":{"type":"boolean","description":"clips: this is the good state from now on"},
                 "mesh":{"type":"string","description":"Skeletal mesh asset path"},
                 "animation":{"type":"string","description":"Animation sequence path; omit for the reference pose"},
                 "times":{"type":"array","items":{"type":"number"}},
@@ -261,7 +270,7 @@ fn tools() -> Vec<Value> {
                 },"required":["a","b"]}},
                 "body_radius":{"type":"number","description":"Body thickness around bones for clipping, default 8 cm"},
                 "touch_distance":{"type":"number","description":"Default 5 cm"}
-            }), &["mesh"], false),
+            }), &[], false),
         tool("ue_play",
             "Play the game in the editor and judge it: presses keys and clicks at their times (input), samples values (track), checks what should happen (expect), takes pictures and runs your Python (probe) at checkpoints, and returns all of it with the errors logged. The proof for gameplay and UI.",
             json!({
@@ -317,7 +326,7 @@ fn tools() -> Vec<Value> {
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200}
             }), &["filter"], false),
         tool("ue_film",
-            "Film the game itself, without a window or the editor, from from_s to to_s at a fixed step. Gives film.mp4 with sound, a full-size picture per shot, and joints.json (every person's joints and face in every frame). Reports per person and shot the longest freeze, joints that jump, and hands and feet that pass through things. Choose the scene with map, extra_args or console. Build first.",
+            "Film the game itself, without a window or the editor, from from_s to to_s at a fixed step: film.mp4 with sound, a picture per shot, joints.json. Names what is wrong in it, the most visible first, with second, frame, body part, cm and fix: hands, feet and held things that go through others or hang over them, hands on their fingertips, sliding feet, straight arms, jumps, bodies that stand still. Choose the scene with map, extra_args or console. Build first.",
             json!({
                 "from_s":{"type":"number","minimum":0,"description":"Second of the game at which the film starts, default 0"},
                 "to_s":{"type":"number","description":"Second at which it ends; at most 180 s of film"},
@@ -329,7 +338,7 @@ fn tools() -> Vec<Value> {
                 "fps":{"type":"number","minimum":1,"maximum":120,"description":"Default 30"},
                 "width":{"type":"integer"},"height":{"type":"integer","description":"Default 1280 x 720"},
                 "sound":{"type":"boolean","description":"Default true"},
-                "contacts":{"type":"boolean","description":"Check hands and feet against things in every frame, default true"},
+                "contacts":{"type":"boolean","description":"Look at what hands, feet and held things touch, default true"},
                 "timeout_s":{"type":"integer","minimum":30,"maximum":7200,"description":"For the game, default 1800"},
                 "wait_s":{"type":"integer","minimum":0,"maximum":7200,"description":"How long to wait for a turn on the machine, default 900"},
                 "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"Memory it takes at its largest, for its turn on the machine (default 10)"},"gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Graphics memory, likewise (default 5.5)"}
@@ -411,6 +420,13 @@ fn answer(name: &str, args: &Value) -> Result<Value> {
             let result = python_json(&script(PY_CAPTURE, &script_args), Duration::from_secs(600));
             with_images(result, &dir)
         }
+        "anim.films" => Ok(crate::unreal_compare::films(&Project::find()?.root, args)?),
+        "anim.clips" => {
+            let project = Project::find()?;
+            let main = crate::unreal_seed::Place::of(&project.root).map(|place| place.primary_root());
+            crate::unreal_compare::clips(&project.root, main.as_deref(), args, |ask| python_json_tx(&script(PY_ANIM_STATE, &ask), Duration::from_secs(300), false))
+        }
+        "anim.measure" | "anim.images" if !args["mesh"].is_string() => bail!("mesh is needed to measure or see an animation; films compares two films, clips every animation of a folder"),
         "anim.measure" => python_json(&script(PY_ANIM_INSPECT, args), Duration::from_secs(300)),
         "anim.images" => anim_preview(&Project::find()?, args),
         "ue_play" => play(&Project::find()?, args),

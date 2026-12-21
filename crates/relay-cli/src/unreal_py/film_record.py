@@ -1,9 +1,10 @@
 # ue_film's recorder. It runs inside the game itself (the editor program with `-game`, no window),
 # started by `py`, and needs no game code. At every filmed frame it writes down the camera and, for
-# every person, where each joint is in the world and on the screen, how the face stands, and which
-# bones pass through something. The pictures are the engine's own frame dump (`r.DumpingMovie`) and
-# the sound is the mixer's recording, both switched on and off from here, so picture, sound and
-# joints are of the same frames of the same run.
+# every person, where each joint is in the world and on the screen, how the face stands, which bones
+# and held things pass through something, and what is under hands and feet. What that means is said
+# afterwards by `unreal_motion.rs`, when the game is gone. The pictures are the engine's own frame
+# dump (`r.DumpingMovie`) and the sound is the mixer's recording, both switched on and off from
+# here, so picture, sound and joints are of the same frames of the same run.
 #
 # ARGS (a dict) comes before this file. Writes <out>/joints.json, then <out>/done.json last of all.
 import json
@@ -28,34 +29,21 @@ KEEP = re.compile(r"pelvis|hips|spine|neck|head|clavicle|shoulder|arm|hand|thumb
 SKIP = re.compile(r"^facial_|twist|correct|^ik_|_ik\b|bicep|tricep|metacarpal|_(in|out|fwd|bck|lat|pec|scap)_|string|spring", re.I)
 FINGER = re.compile(r"thumb|index|middle|ring|pinky", re.I)
 LIMB_END = re.compile(r"hand|thumb|index|middle|ring|pinky|foot|ball", re.I)
-# Degrees a second, as in motion_check.py: below the first one joint counts as still, or below the
-# second the whole body, on average, as frozen.
-STILL, FROZEN = 1.5, 2.0
+FOOT_END = re.compile(r"ball|toe", re.I)
 THIN = 0.3  # cm: a line inside the finger, so that a finger resting on a thing touches nothing
+TIP = 0.85  # the last joint of a finger is not its end: that is so much of its bone before it further on
+NEAR = 11.0  # cm round a hand: with nothing there, its fingers are not looked at one by one
+SAME = 0.15  # cm: a hand that has moved less since it was looked at touches what it touched
+UNDER = 15.0  # cm looked down from a hand or a foot
+SLOW = 10.0  # cm a second: a hand slower than this may be resting on something
+FACE = re.compile(r"^CTRL_expressions_|^(brow|eye|cheek|jaw|mouth|nose|tongue)[A-Z]")
 
 
 def rnd(values, n=2):
     return [round(float(v), n) for v in values]
 
 
-# ---- what the numbers say, without the engine
-
-def quat_angle(a, b):
-    dot = abs(sum(x * y for x, y in zip(a, b)))
-    return math.degrees(2.0 * math.acos(min(1.0, dot)))
-
-
-def in_parent(parent, child):
-    """A joint's turn as its parent sees it."""
-    x, y, z, w = -parent[0], -parent[1], -parent[2], parent[3]
-    a, b, c, d = child
-    return (w * a + x * d + y * c - z * b, w * b - x * c + y * d + z * a, w * c + x * b - y * a + z * d, w * d - x * a - y * b - z * c)
-
-
-def smooth(values, n=5):
-    half = n // 2
-    return [sum(values[max(0, i - half):i + half + 1]) / len(values[max(0, i - half):i + half + 1]) for i in range(len(values))]
-
+# ---- where the cuts are, without the engine
 
 def axis(pitch, yaw):
     p, y = math.radians(pitch), math.radians(yaw)
@@ -79,66 +67,23 @@ def shots(camera):
     return [[a, b - 1] for a, b in zip(cuts, cuts[1:] + [len(camera)])] if camera else []
 
 
-def runs(frames):
-    """Frames in a row, as `[first, last]`; a gap of two frames does not end one."""
-    out = []
-    for k in sorted(frames):
-        if out and k - out[-1][1] <= 3:
-            out[-1][1] = k
-        else:
-            out.append([k, k])
-    return out
+def turned(q, v):
+    """A direction turned by a rotation."""
+    x, y, z, w = q
+    a, b, c = 2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])
+    return (v[0] + w * a + y * c - z * b, v[1] + w * b + z * a - x * c, v[2] + w * c + x * b - y * a)
 
 
-def judge(people, cuts, touches):
-    """Who stands still for too long, what jumps, and what passes through what."""
-    t = lambda k: round(k / FPS + float(ARGS["from"]), 2)
-    stills, jumps, through = [], [], []
-    cut_at = set(a for a, _ in cuts)
-    for name, p in people.items():
-        body = [i for i, b in enumerate(p["bones"]) if not FINGER.search(b) and not b.lower().startswith("ball")]
-        index = dict((b, i) for i, b in enumerate(p["bones"]))
-        local = {}
-        for i in body:
-            up = index.get(p["parent"].get(p["bones"][i]))
-            local[i] = [turn[i] if up is None else in_parent(turn[up], turn[i]) for turn in p["turn"]]
-        step = dict((i, [quat_angle(a, b) for a, b in zip(q, q[1:])]) for i, q in local.items())
-        for i, s in step.items():
-            for k in range(len(s)):
-                beside = max([s[j] for j in (k - 1, k + 1) if 0 <= j < len(s)] or [0.0])
-                if s[k] > 10.0 and s[k] > 4.0 * beside and k + 1 + p["from"] not in cut_at:
-                    jumps.append({"person": name, "joint": p["bones"][i], "at_s": t(k + 1 + p["from"]), "degrees": round(s[k], 1)})
-        for number, (a, b) in enumerate(cuts, 1):
-            a, b = max(a - p["from"], 0), min(b - p["from"], len(p["turn"]) - 1)
-            if b - a < FPS / 2:
-                continue
-            seen = sum(1 for at in p["screen"][a:b + 1] if any(s and 0 <= s[0] <= 1 and 0 <= s[1] <= 1 for s in (at[i] for i in body)))
-            speed = [smooth([v * FPS for v in step[i][a:b]]) for i in body]
-            if not speed:
-                continue
-            whole = [sum(v) / len(v) for v in zip(*speed)]
-            best, best_at, hold = 0, 0, 0
-            for k, v in enumerate(whole):
-                hold = hold + 1 if v < FROZEN else 0
-                if hold > best:
-                    best, best_at = hold, k - hold + 1
-            stills.append({"person": name, "shot": number, "on_screen": seen * 2 > b - a,
-                           "still_pct": round(100.0 * sum(v < STILL for s in speed for v in s) / (len(speed) * len(whole))),
-                           "longest_freeze_s": round(best / FPS, 2), "freeze_at_s": t(a + best_at + p["from"])})
-    by = {}
-    for frame, name, bone, thing, deep in touches:
-        by.setdefault((name, bone, thing), {})[frame] = deep
-    for (name, bone, thing), frames in by.items():
-        for a, b in runs(frames):
-            through.append({"person": name, "joint": bone, "thing": thing, "from_s": t(a), "to_s": t(b),
-                            "deepest_cm": max(frames[k] for k in range(a, b + 1) if k in frames)})
-    through.sort(key=lambda c: -c["deepest_cm"])
-    jumps.sort(key=lambda j: -j["degrees"])
-    return {"shots": [{"shot": n, "from_s": t(a), "to_s": t(b + 1), "frames": [a, b]} for n, (a, b) in enumerate(cuts, 1)],
-            "motion": stills, "jumps": jumps[:40], "jumps_in_all": len(jumps), "through": through[:60], "through_in_all": len(through)}
+def down(v, cm):
+    return (v[0], v[1], v[2] - cm)
 
 
 # ---- in the game
+
+if not ARGS.get("test"):
+    # Renamed in 5.9.
+    VISIBLE = unreal.TraceTypeQuery.ECC_VISIBILITY if hasattr(unreal.TraceTypeQuery, "ECC_VISIBILITY") else unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
+
 
 class Film(object):
     def __init__(self):
@@ -148,6 +93,7 @@ class Film(object):
         self.people = {}
         self.camera = []
         self.touches = []
+        self.things, self.thing_no, self.loose, self.looked = [], {}, [], 0.0
         self.state = "waiting"
         self.recording = False
         self.notes = []
@@ -199,9 +145,23 @@ class Film(object):
             label = "%s %s" % (name, actor.get_class().get_name())
             if PEOPLE and not any(p in label.lower() for p in PEOPLE):
                 continue
-            self.people[name] = {"actor": actor, "comp": comp, "faces": faces, "class": actor.get_class().get_name(), "bones": bones,
-                                 "parent": dict((b, self.kept_parent(comp, b, set(bones))) for b in bones),
-                                 "from": len(self.camera), "at": [], "turn": [], "screen": [], "face": {}}
+            # A face that joints drive, as a MetaHuman's, has its curves in the animation of one of its meshes.
+            for c in actor.get_components_by_class(unreal.SkeletalMeshComponent):
+                try:
+                    curves = [str(n) for n in c.get_anim_instance().get_all_curve_names() if FACE.search(str(n))]
+                    if curves and not any(set(curves) <= set(shapes) for _, shapes in faces):
+                        faces.append((c, curves))
+                except Exception:
+                    pass
+            person = {"actor": actor, "comp": comp, "faces": faces, "class": actor.get_class().get_name(), "bones": bones,
+                      "parent": dict((b, self.kept_parent(comp, b, set(bones))) for b in bones),
+                      "from": len(self.camera), "at": [], "turn": [], "screen": [], "face": {}, "gap": {}, "items": {}}
+            person["chains"] = self.chains(person)
+            person["sole"] = self.soles(comp, bones)
+            self.people[name] = person
+        for person in self.people.values():
+            if not person.get("gone"):
+                self.look_at_belongings(person)
 
     @staticmethod
     def kept_parent(comp, bone, kept):
@@ -222,39 +182,212 @@ class Film(object):
             return None
         return [round(p.x / self.view[0], 4), round(p.y / self.view[1], 4)]
 
-    def pass_through(self, name, person, at):
-        """Bones of the hands and feet that cross a surface: a thin line from each joint to the next,
-        against the real triangles, both ways since a surface is only met from its front. The
-        person and what they hold are left out; a thing without collision is not seen."""
-        ignore = [person["actor"]]
+    @staticmethod
+    def chains(person):
+        """Each limb's end: a hand with its fingers as chains of joints, or a foot."""
+        up, out = person["parent"], []
+        kids = {}
+        for b in person["bones"]:
+            kids.setdefault(up[b], []).append(b)
+        for b in person["bones"]:
+            if FINGER.search(b) or not LIMB_END.search(b) or not up[b]:
+                continue
+            fingers = []
+            for first in [k for k in kids.get(b, []) if FINGER.search(k)]:
+                line = [first]
+                while kids.get(line[-1]):
+                    line.append(kids[line[-1]][0])
+                fingers.append(line)
+            out.append({"bone": b, "fingers": fingers, "foot": not re.search("hand", b, re.I), "last": None, "seen": [], "was": None})
+        # What stands on the floor is the ball, where there is one.
+        for c in out:
+            c["stands"] = c["foot"] and not any(FOOT_END.search(k) for k in kids.get(c["bone"], []))
+        return out
+
+    @staticmethod
+    def soles(comp, bones):
+        """How high each foot's joint is over the floor it was made to stand on: the body's zero."""
+        out = {}
         try:
-            ignore += [a for a in person["actor"].get_attached_actors(True, True) or [] if a]
+            size = abs(comp.get_world_transform().scale3d.z)
+            names = [str(comp.get_bone_name(i)) for i in range(comp.get_num_bones())]
+            index = dict((n, i) for i, n in enumerate(names))
+            for bone in bones:
+                if not FOOT_END.search(bone) and not re.search("foot", bone, re.I):
+                    continue
+                at, b = (0.0, 0.0, 0.0), bone
+                while b in index:
+                    m = comp.get_ref_pose_transform(index[b])
+                    q, v, k = m.rotation, m.translation, m.scale3d
+                    at = turned((q.x, q.y, q.z, q.w), (at[0] * k.x, at[1] * k.y, at[2] * k.z))
+                    at = (at[0] + v.x, at[1] + v.y, at[2] + v.z)
+                    b = str(comp.get_parent_bone(b))
+                out[bone] = round(at[2] * size, 2)
         except Exception:
             pass
-        where = dict(zip(person["bones"], at))
-        channels = unreal.TraceTypeQuery
-        visible = channels.ECC_VISIBILITY if hasattr(channels, "ECC_VISIBILITY") else channels.TRACE_TYPE_QUERY1  # renamed in 5.9
-        for bone in person["bones"]:
-            up = person["parent"].get(bone)
-            if up is None or not LIMB_END.search(bone):
-                continue
-            a, b = unreal.Vector(*where[up]), unreal.Vector(*where[bone])
-            for start, end in ((a, b), (b, a)):
-                hit = unreal.SystemLibrary.sphere_trace_single(self.world, start, end, THIN, visible, True,
-                                                               ignore, unreal.DrawDebugTrace.NONE, True)
-                if hit is None:
-                    continue
-                # blocking, inside from the start, …, location, impact point, …, actor, component
-                fact = hit.to_dict()
-                other, part, point = fact.get("hit_actor"), fact.get("hit_component"), fact.get("impact_point")
-                thing = other.get_name() if other else "?"
+        return out
+
+    def look_at_belongings(self, person):
+        """What hangs on a person is no obstacle to it; what hangs on a hand is held."""
+        person["ignore"], hung = [person["actor"]], []
+        try:
+            person["ignore"] += [a for a in person["actor"].get_attached_actors(True, True) or [] if a]
+        except Exception:
+            pass
+        for actor in person["ignore"]:
+            for cls in (unreal.StaticMeshComponent, unreal.SkeletalMeshComponent):
                 try:
-                    thing = part.get_editor_property("static_mesh").get_name()
+                    hung += [c for c in actor.get_components_by_class(cls) if c != person["comp"]]
                 except Exception:
                     pass
-                deep = min(math.dist((point.x, point.y, point.z), where[up]), math.dist((point.x, point.y, point.z), where[bone])) if point else 0.0
-                self.touches.append([len(self.camera) - 1, name, bone, thing, round(deep, 2)])
-                break
+        person["held"] = []
+        for part in hung:
+            try:
+                if not part.is_visible():
+                    continue
+                link, socket = part, str(part.get_attach_socket_name())
+                for _ in range(8):  # up to the body: a scope on a gun in a hand
+                    up = link.get_attach_parent()
+                    if up is None or up == person["comp"]:
+                        break
+                    link, socket = up, str(up.get_attach_socket_name())
+                bone = str(person["comp"].get_socket_bone_name(socket)) if socket not in ("", "None") else ""
+                if not re.search("hand|thumb|index|middle|ring|pinky", bone, re.I):
+                    continue
+                mesh = part.get_skeletal_mesh_asset() if isinstance(part, unreal.SkeletalMeshComponent) else part.get_editor_property("static_mesh")
+                box = mesh.get_bounds()
+                mid, half = (box.origin.x, box.origin.y, box.origin.z), (box.box_extent.x, box.box_extent.y, box.box_extent.z)
+                long = max(range(3), key=lambda i: half[i])
+                end = [half[i] if i == long else 0.0 for i in range(3)]
+                person["held"].append((mesh.get_name(), part, bone, [tuple(m + k * e for m, e in zip(mid, end)) for k in (-1, 1)], sorted(half)[1]))
+            except Exception:
+                continue
+
+    def thing(self, fact):
+        other, part = fact.get("hit_actor"), fact.get("hit_component")
+        name = other.get_name() if other else "?"
+        try:
+            name = part.get_editor_property("static_mesh").get_name()
+        except Exception:
+            pass
+        return name
+
+    def trace(self, a, b, radius, person):
+        """What a ball of this radius meets first from one place to another, on the real triangles.
+        The person and what they hold are left out; a thing without collision is not seen."""
+        hit = unreal.SystemLibrary.sphere_trace_single(self.world, unreal.Vector(*a), unreal.Vector(*b), radius, VISIBLE, True,
+                                                       person["ignore"], unreal.DrawDebugTrace.NONE, True)
+        return hit.to_dict() if hit is not None else None  # blocking, inside from the start, …, impact point, impact normal, …, actor, component
+
+    def crosses(self, person, a, b):
+        """`[thing, how far the end inside it lies under its surface, the way out]` where a line
+        crosses a surface; both ways, since a surface is only met from its front. Through a
+        whole thing, the way out is the way it came in: at the side of `a`."""
+        for start, end in ((a, b), (b, a)):
+            fact = self.trace(start, end, THIN, person)
+            point = fact and fact.get("impact_point")
+            if point:
+                n = fact.get("impact_normal") or fact.get("normal")
+                n = (n.x, n.y, n.z) if n else (0.0, 0.0, 0.0)
+                deep = sum((p - e) * w for p, e, w in zip((point.x, point.y, point.z), end, n))
+                return [self.thing(fact), round(max(deep, 0.0), 2)] + rnd(n)
+        return None
+
+    def under(self, person, bone, at, lift):
+        """How high a point is over what lies under it, kept beside the joints."""
+        fact = self.trace(down(at, -lift), down(at, UNDER), THIN, person)
+        point, line = fact and fact.get("impact_point"), person["gap"].setdefault(bone, [])
+        line.extend([None] * (len(person["at"]) - 1 - len(line)))
+        line.append([round(at[2] - point.z, 2), self.number(self.thing(fact))] if point else None)
+
+    def number(self, name):
+        if name not in self.thing_no:
+            self.thing_no[name] = len(self.things)
+            self.things.append(name)
+        return self.thing_no[name]
+
+    def contacts(self, name, person, at):
+        frame, where = len(self.camera) - 1, dict(zip(person["bones"], at))
+        for limb in person["chains"]:
+            bone = limb["bone"]
+            found = [[bone] + c for c in [self.crosses(person, where[person["parent"][bone]], where[bone])] if c]
+            if limb["foot"]:
+                if limb["stands"]:
+                    self.under(person, bone, where[bone], 10.0)
+            else:
+                found += self.hand(person, limb, where)
+            self.touches += [[frame, name] + c for c in found]
+        for thing, part, bone, ends, thick in person.get("held") or []:
+            try:
+                m = part.get_world_transform()
+            except Exception:
+                continue
+            q, v, k = m.rotation, m.translation, m.scale3d
+            a, b = [tuple(p + r for p, r in zip((v.x, v.y, v.z), turned((q.x, q.y, q.z, q.w), (e[0] * k.x, e[1] * k.y, e[2] * k.z)))) for e in ends]
+            line = person["items"].setdefault(thing, {"bone": bone, "thick": round(thick * abs(k.x), 2), "ends": []})
+            line["ends"].extend([None] * (len(person["at"]) - 1 - len(line["ends"])))
+            line["ends"].append(rnd(a + b))
+            # A little short of its ends, or a cup that stands on a table is in it.
+            a, b = sorted([tuple(0.95 * p + 0.05 * r for p, r in pair) for pair in (zip(a, b), zip(b, a))], key=lambda e: math.dist(e, where.get(bone, e)))
+            got = self.crosses(person, a, b)
+            if got:
+                self.touches.append([frame, name, "item:" + thing] + got)
+
+    def hand(self, person, limb, where):
+        lines = []
+        for finger in limb["fingers"]:
+            line = [(b, where[b]) for b in finger]
+            if len(line) > 1:
+                (_, a), (last, b) = line[-2:]
+                line.append((last, tuple(q + TIP * (q - p) for p, q in zip(a, b))))
+            lines.append(line)
+        wrist = where[limb["bone"]]
+        spots = [wrist] + [p for line in lines for _, p in line]
+        was, limb["was"] = limb["was"], wrist
+        # Resting hands hardly move, and most others have nothing near them.
+        if limb["last"] is None or max(math.dist(p, q) for p, q in zip(spots, limb["last"])) > SAME:
+            limb["last"], limb["seen"], limb["near"] = spots, [], True
+            if lines:
+                far = max((line[-1][1] for line in lines), key=lambda p: math.dist(p, wrist))
+                limb["near"] = bool(self.trace(wrist, far, NEAR, person) or self.trace(far, wrist, NEAR, person))
+            for line in lines if limb["near"] else []:
+                for (_, a), (bone, b) in zip([(None, wrist)] + line, line):
+                    got = self.crosses(person, a, b)
+                    if got:
+                        limb["seen"].append([bone] + got)
+        if limb["near"] and was and math.dist(was, wrist) * FPS < SLOW:
+            self.under(person, limb["bone"], wrist, 0.0)
+            for line in lines:
+                self.under(person, line[-1][0], line[-1][1], 2.0)
+        return limb["seen"]
+
+    def look_at_loose_things(self):
+        """Small things near a person that hang in the air: once a second, from five places under each."""
+        kinds, seen = [], set()
+        for n in ("1", "2"):  # what stands and what can move
+            kind = getattr(unreal.ObjectTypeQuery, "OBJECT_TYPE_QUERY" + n, None)
+            kinds += [kind] if kind is not None else []
+        for person in self.people.values():
+            if person.get("gone") or not person["at"]:
+                continue
+            spots = dict(zip(person["bones"], person["at"][-1]))
+            for hand in [c["bone"] for c in person["chains"] if not c["foot"]]:
+                for part in unreal.SystemLibrary.sphere_overlap_components(self.world, unreal.Vector(*spots[hand]), 60.0, kinds, unreal.StaticMeshComponent, person["ignore"]) or []:
+                    if part.get_path_name() in seen or len(seen) > 60:
+                        continue
+                    seen.add(part.get_path_name())
+                    mid, half, _ = unreal.SystemLibrary.get_component_bounds(part)
+                    if max(half.x, half.y, half.z) > 40 or max(half.x, half.y, half.z) < 1:
+                        continue
+                    gaps = []
+                    for x, y in ((0, 0), (.7, .7), (.7, -.7), (-.7, .7), (-.7, -.7)):
+                        low = (mid.x + x * half.x, mid.y + y * half.y, mid.z - half.z)
+                        fact = self.trace(down(low, -1.0), down(low, UNDER), THIN, person)
+                        point = fact and fact.get("impact_point")
+                        gaps.append((low[2] - point.z, self.thing(fact)) if point else (UNDER, None))
+                    gap, on = min(gaps, key=lambda g: g[0])
+                    if on:
+                        self.loose.append([len(self.camera) - 1, part.get_editor_property("static_mesh").get_name(), round(gap, 2), on] + rnd([mid.x, mid.y, mid.z]))
 
     def record(self):
         manager = unreal.GameplayStatics.get_player_camera_manager(self.world, 0)
@@ -291,7 +424,14 @@ class Film(object):
                         line.extend([0.0] * (n - len(line)))
                         line.append(round(value, 3))
             if ARGS.get("contacts", True):
-                self.pass_through(name, person, at)
+                began = time.perf_counter()
+                self.contacts(name, person, at)
+                self.looked += time.perf_counter() - began
+        if ARGS.get("contacts", True) and len(self.camera) % int(round(FPS)) == 1 and self.loose is not None:
+            try:
+                self.look_at_loose_things()
+            except Exception as error:
+                self.loose, _ = None, self.notes.append("things that hang in the air were not looked for: %s" % error)
 
     def tick(self, _delta):
         try:
@@ -346,13 +486,10 @@ class Film(object):
         people = {}
         for name, p in self.people.items():
             if p["at"]:
-                people[name] = dict((k, p[k]) for k in ("class", "bones", "parent", "from", "at", "turn", "screen", "face"))
-        cuts = shots(self.camera)
-        self.report = judge(people, cuts, self.touches)
+                people[name] = dict((k, p[k]) for k in ("class", "bones", "parent", "from", "at", "turn", "screen", "face", "gap", "sole", "items"))
         with open(os.path.join(OUT, "joints.json"), "w", encoding="utf-8") as f:
-            json.dump({"fps": FPS, "from": float(ARGS["from"]), "size": SIZE, "shots": cuts, "camera": self.camera, "people": people,
-                       "through": self.touches}, f, separators=(",", ":"))
-        self.report["people"] = dict((n, {"class": p["class"], "joints": len(p["bones"]), "face_shapes": len(p["face"])}) for n, p in people.items())
+            json.dump({"fps": FPS, "from": float(ARGS["from"]), "size": SIZE, "shots": shots(self.camera), "camera": self.camera, "people": people,
+                       "through": self.touches, "things": self.things, "loose": self.loose or [], "looked_s": round(self.looked, 2)}, f, separators=(",", ":"))
 
     def closing(self):
         """The game quit before the film was over."""
@@ -388,7 +525,7 @@ class Film(object):
             self.gather()
         except Exception:
             error = error or traceback.format_exc()
-        leave(dict(getattr(self, "report", {}), error=error, frames=len(self.camera), notes=self.notes))
+        leave({"error": error, "frames": len(self.camera), "notes": self.notes})
         if not closing:
             unreal.SystemLibrary.execute_console_command(self.world, "quit")
 
