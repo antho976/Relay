@@ -5,13 +5,20 @@
 //! pose a frame: every op on one is then a plain loop, and what a file keyed in its own way comes
 //! out the same whoever wrote it.
 
+pub mod act;
 pub mod calls;
 pub mod check;
 pub mod fbx;
+pub mod feet;
 pub mod film;
 pub mod glb;
+pub mod grow;
+pub mod make;
 pub mod math;
+pub mod moved;
 pub mod motion;
+pub mod skeleton;
+pub mod wear;
 
 use math::Trs;
 use rayon::prelude::*;
@@ -48,6 +55,8 @@ pub struct Clip {
     pub frames: Vec<Vec<Trs>>,
     /// Each morph's amount, a frame; empty when none moves.
     pub morphs: Vec<Vec<f32>>,
+    /// What did not come out as the recipe asked: a place a hand cannot reach.
+    pub notes: Vec<String>,
 }
 
 impl Clip {
@@ -110,10 +119,15 @@ pub fn locals(joints: &[Joint], g: &[Trs]) -> Vec<Trs> {
 }
 
 /// `w` cut to the eight that weigh most, adding up to 1; on joint 0 when nothing holds it.
-pub fn hang(mut w: Vec<(u16, f32)>) -> Hang {
+pub fn hang(w: Vec<(u16, f32)>) -> Hang {
+    hang_on(w, HANGS)
+}
+
+/// The same with at most `most` bones: a body made here hangs on four, as every engine takes.
+pub fn hang_on(mut w: Vec<(u16, f32)>, most: usize) -> Hang {
     w.retain(|(_, x)| *x > 0. && x.is_finite());
     w.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    w.truncate(HANGS);
+    w.truncate(most.min(HANGS));
     let sum: f32 = w.iter().map(|(_, x)| x).sum();
     let mut out = [(0u16, 0f32); HANGS];
     if sum <= 0. {
@@ -336,7 +350,7 @@ impl Raw {
                 let g: Vec<Trs> = order.iter().zip(&stood).map(|(&i, s)| whole(&Trs::of(&w[i]), s)).collect();
                 if g.is_empty() { vec![Trs::HERE] } else { locals(&joints, &g) }
             }).collect();
-            Clip { name: c.name.clone(), fps: c.fps, looped: false, frames, morphs: Vec::new() }
+            Clip { name: c.name.clone(), fps: c.fps, looped: false, frames, morphs: Vec::new(), notes: Vec::new() }
         }).collect::<Vec<_>>();
         // The meshes as one; points at one place with one set of weights are one point.
         let mut fig = Figure { name: name.to_string(), joints, mats: self.mats.clone(), clips, look: self.look.clone(), notes: std::mem::take(&mut self.notes), ..Figure::default() };

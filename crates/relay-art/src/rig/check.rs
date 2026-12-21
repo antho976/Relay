@@ -55,9 +55,13 @@ pub fn check(f: &Figure) -> Vec<Finding> {
     }
     // Sides: a twin for each, mirrored across X.
     let (mut lone, mut skew) = (Vec::new(), Vec::new());
+    // A socket needs no twin: nothing hangs on it, and it holds no skin or, whole, what is held there.
+    let mut bare = vec![f.mesh.faces() > 0; f.joints.len()];
+    f.joints.iter().filter_map(|j| j.parent).chain(f.skin.iter().flatten().filter(|(_, w)| (0.001..0.99).contains(w)).map(|(j, _)| *j as usize)).for_each(|j| bare[j] = false);
     for (i, j) in f.joints.iter().enumerate() {
         let Some(t) = twin(&j.name) else { continue };
         match f.joint(&t) {
+            None if bare[i] => {}
             None => lone.push(j.name.clone()),
             Some(k) if k > i => {
                 let m = g[k].t;
@@ -79,7 +83,7 @@ pub fn check(f: &Figure) -> Vec<Finding> {
         return out;
     }
     if f.loose > 0 {
-        say("weights", Error, format!("{} points hang on no bone; they stay behind when the body moves", f.loose), "weight them again (weights=\"auto\")");
+        say("weights", Error, format!("{} points hang on no bone; they stay behind when the body moves", f.loose), "add them again in a recipe with bone=\"auto\", or weights() of a body like it");
     }
     let over = |n: usize| f.skin.iter().filter(|h| h.iter().filter(|(_, w)| *w > 0.001).count() > n).count();
     if over(4) > 0 {
@@ -99,7 +103,7 @@ pub fn check(f: &Figure) -> Vec<Finding> {
         }
     }
     if let Some((v, j)) = first.filter(|_| far > f.skin.len() / 200) {
-        say("weights", Warning, format!("{far} points are held by bones far from them; one at {:?} by {}", f.mesh.positions[v].map(|x| (x * 100.).round() / 100.), f.joints[j as usize].name), "look at art_view overlay=\"weights\"");
+        say("weights", Warning, format!("{far} points are held by bones far from them; one at {:?} by {}", f.mesh.positions[v].map(|x| (x * 100.).round() / 100.), f.joints[j as usize].name), "look at art_film with paint=\"weights\", or name the bone of what is added");
     }
     let Some((lo, hi)) = f.mesh.bounds() else { return out };
     let tall = hi[2] - lo[2];
@@ -109,10 +113,12 @@ pub fn check(f: &Figure) -> Vec<Finding> {
     if f.joints.len() > 1 && lo[2].abs() > 0.05 * tall.max(0.2) && lo[2] > -0.5 * tall {
         say("ground", Warning, format!("its lowest point is at z = {:.2} m", lo[2]), "stand it on z = 0, unless it flies or is only arms");
     }
-    // It faces the way its toes point from its ankles.
-    let ahead: f32 = f.joints.iter().enumerate().filter(|(_, j)| { let n = j.name.to_lowercase(); n.starts_with("ball") || n.contains("toe") }).filter_map(|(i, j)| Some(g[i].t[1] - g[j.parent?].t[1])).sum();
-    if ahead > 0.02 {
+    // It faces the way its toes, or the skin of its feet, point from its ankles.
+    if super::moved::ahead(f).is_some_and(|a| a[1] > 0.7) {
         say("facing", Error, "it faces +Y; relay-art and glTF want a body to face -Y".into(), "turn it half round before it is rigged (art_convert turn=180)");
+    }
+    if super::moved::swapped(f) {
+        say("sides", Warning, "its bones named left are on its right".into(), "swap the names, or mirror the body; clips moved with use() allow for it");
     }
     for m in &f.notes {
         say("file", Warning, m.clone(), "see to it where the file was made, if it matters");

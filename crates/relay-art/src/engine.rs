@@ -4,7 +4,8 @@
 use crate::build::{join, slot_of, slots, Assembled};
 use crate::cache::{asset_key, hex, part_key, Cache, Key};
 use crate::finish::{finish, Finished};
-use crate::recipe::{AssetRecipe, Collide, Done, Recipe, RecipeError};
+use crate::recipe::{Act, AssetRecipe, ClipRecipe, Collide, Done, FigureRecipe, Recipe, RecipeError};
+use crate::rig::{Clip, Figure};
 use crate::shapes::part_mesh;
 use crate::solid::Files;
 use rayon::prelude::*;
@@ -49,6 +50,8 @@ pub struct Outcome {
 const RECIPES_KEPT: usize = 8;
 /// How many files recipes read an engine keeps.
 const FILES_KEPT: usize = 16;
+const BODIES_KEPT: usize = 12;
+const CLIPS_KEPT: usize = 256;
 
 pub struct Engine {
     pub cache: Cache,
@@ -57,6 +60,26 @@ pub struct Engine {
     recipes: Mutex<Vec<(Key, Arc<Recipe>)>>,
     /// Files recipes read, by path, size and time, so one that did not change is not hashed again.
     read: Mutex<Vec<Read>>,
+    /// Figures' bodies and clips, newest first. A clip changed leaves its body and the other clips.
+    bodies: Mutex<Vec<(Key, Arc<Body>)>>,
+    clips: Mutex<Vec<(Key, Arc<Clip>)>>,
+}
+
+/// A figure with no clips of the recipe's, and its sparser versions.
+struct Body {
+    figure: Figure,
+    lods: Vec<Figure>,
+}
+
+/// A recipe's figure, made.
+#[derive(Clone)]
+pub struct Made {
+    pub key: Key,
+    pub figure: Arc<Figure>,
+    pub lods: Vec<Arc<Figure>>,
+    /// Nothing of it was made anew.
+    pub cached: bool,
+    pub ms: f64,
 }
 
 struct Read {
@@ -73,7 +96,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -151,6 +174,82 @@ impl Engine {
         Ok(out)
     }
 
+    /// The figures of a recipe named in `only` (all when empty).
+    pub fn figures(&self, root: Option<&Path>, recipe: &Recipe, only: &[String]) -> Result<Vec<Made>, RecipeError> {
+        let wanted: Vec<&FigureRecipe> = recipe.figures.iter().filter(|f| only.is_empty() || only.contains(&f.name)).collect();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let files = self.files(root, recipe)?;
+        wanted.par_iter().map(|f| self.figure(f, &files)).collect()
+    }
+
+    fn figure(&self, r: &FigureRecipe, files: &Files) -> Result<Made, RecipeError> {
+        let t = Instant::now();
+        let hash = |what: &serde_json::Value, reads: &[&str], more: &[Key]| -> Key {
+            let mut h = blake3::Hasher::new();
+            h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(what.to_string().as_bytes());
+            reads.iter().for_each(|f| { h.update(&files.get(*f).map_or([0; 32], |(k, _)| *k)); });
+            more.iter().for_each(|k| { h.update(k); });
+            *h.finalize().as_bytes()
+        };
+        let mut said = serde_json::to_value(r).expect("figure");
+        said["parts"].as_array_mut().into_iter().flatten().filter_map(|p| p["part"].as_object_mut()).for_each(|p| { p.remove("span"); });
+        let mut reads: Vec<&str> = r.base.iter().map(|b| b.path.as_str()).chain(r.weights.as_deref()).collect();
+        r.parts.iter().for_each(|p| crate::solid::files_of(&p.part.shape, &mut reads));
+        let body_key = hash(&said, &reads, &[]);
+        let kept = self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == body_key).map(|(_, b)| b.clone());
+        let mut cached = kept.is_some();
+        let body = match kept {
+            Some(b) => b,
+            None => {
+                let figure = crate::rig::make::body(r, files)?;
+                let lods = r.done.iter().flat_map(|d| &d.lods).map(|share| {
+                    figure.fewer(((figure.mesh.faces() as f64 * share) as usize).max(4)).map(|f| Figure { clips: Vec::new(), ..f }).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None })
+                }).collect::<Result<_, _>>()?;
+                let b = Arc::new(Body { figure, lods });
+                keep(&self.bodies, body_key, b.clone(), BODIES_KEPT);
+                b
+            }
+        };
+        // Clips that need no other of the recipe's at once, then the rest in the order written.
+        let mut keys: Vec<Key> = Vec::with_capacity(r.clips.len());
+        for (i, c) in r.clips.iter().enumerate() {
+            let mut reads = Vec::new();
+            let mut more = vec![body_key];
+            for (a, _) in &c.acts {
+                if let Act::Use { path: Some(p), .. } = a {
+                    reads.push(p.as_str());
+                }
+                more.extend(needs(a).and_then(|n| r.clips[..i].iter().position(|c| c.name == n)).map(|k| keys[k]));
+            }
+            keys.push(hash(&serde_json::to_value(c).expect("clip"), &reads, &more));
+        }
+        let make = |i: usize, done: &[Clip]| -> Result<(Arc<Clip>, bool), RecipeError> {
+            if let Some((_, c)) = self.clips.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == keys[i]) {
+                return Ok((c.clone(), true));
+            }
+            let c = Arc::new(crate::rig::act::clip(&body.figure, &r.clips[i], done, files)?);
+            keep(&self.clips, keys[i], c.clone(), CLIPS_KEPT);
+            Ok((c, false))
+        };
+        let alone = |c: &ClipRecipe| !c.acts.iter().any(|(a, _)| needs(a).is_some());
+        let first: Vec<Option<(Arc<Clip>, bool)>> = (0..r.clips.len()).into_par_iter().map(|i| if alone(&r.clips[i]) { make(i, &[]).map(Some) } else { Ok(None) }).collect::<Result<_, _>>()?;
+        let mut done: Vec<Clip> = Vec::with_capacity(r.clips.len());
+        for (i, c) in first.into_iter().enumerate() {
+            let (c, hit) = match c { Some(c) => c, None => make(i, &done)? };
+            cached &= hit;
+            done.push((*c).clone());
+        }
+        let mut figure = body.figure.clone();
+        for c in done {
+            // One named as the body's own takes its place.
+            figure.clips.retain(|o| o.name != c.name);
+            figure.clips.push(c);
+        }
+        Ok(Made { key: hash(&serde_json::Value::Null, &[], &[&[body_key], &keys[..]].concat()), figure: Arc::new(figure), lods: body.lods.iter().cloned().map(Arc::new).collect(), cached, ms: ms(t) })
+    }
+
     /// One asset, through the cache.
     pub fn asset(&self, asset: &AssetRecipe, files: &Files) -> Result<Outcome, RecipeError> {
         let t = Instant::now();
@@ -216,6 +315,22 @@ impl Engine {
     pub fn key_text(o: &Outcome) -> String {
         hex(&o.built.key)[..16].to_string()
     }
+}
+
+/// The clip of the same figure that an act takes from.
+fn needs(a: &Act) -> Option<&str> {
+    match a {
+        Act::Use { path: None, clip, .. } => clip.as_deref(),
+        Act::Layer { clip, .. } => Some(clip),
+        _ => None,
+    }
+}
+
+fn keep<T>(in_: &Mutex<Vec<(Key, Arc<T>)>>, key: Key, v: Arc<T>, most: usize) {
+    let mut kept = in_.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|(k, _)| *k != key);
+    kept.insert(0, (key, v));
+    kept.truncate(most);
 }
 
 /// A finished asset with its file and what is said of it.

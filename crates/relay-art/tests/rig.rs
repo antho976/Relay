@@ -43,7 +43,7 @@ fn body() -> Figure {
 
 fn clip(f: &Figure, name: &str, n: usize, set: impl Fn(usize, &mut Vec<Trs>)) -> Clip {
     let frames = (0..n).map(|i| { let mut p = f.rest(); set(i, &mut p); p }).collect();
-    Clip { name: name.into(), fps: 30., looped: false, frames, morphs: Vec::new() }
+    Clip { name: name.into(), fps: 30., looped: false, frames, morphs: Vec::new(), notes: Vec::new() }
 }
 
 fn faults(f: &Figure, c: &Clip) -> Vec<&'static str> {
@@ -60,7 +60,7 @@ fn a_clip_is_measured() {
     assert!(m.findings.iter().filter(|f| f.check == "slide").count() == 2 && (m.feet[0].slide_cm - 40.).abs() < 3., "{m:?}");
     assert!(faults(&f, &clip(&f, "Sink", 20, |i, p| p[1].t[2] -= 0.005 * i as f32)).contains(&"ground"));
     // A knee thrown the other way half through, and a joint that jumps.
-    let knee = |d: f64| axis([1., 0., 0.], d as f32);
+    let knee = |d: f64| axis([1., 0., 0.], d.to_radians() as f32);
     let both = clip(&f, "Kick", 60, |i, p| p[3].r = knee((i as f64 / 9.).sin() * 50.));
     assert!(faults(&f, &both).contains(&"hinge"));
     let jump = clip(&f, "Snap", 30, |i, p| if i > 15 { p[2].r = qmul(knee(40.), p[2].r) });
@@ -92,7 +92,8 @@ fn a_rig_is_checked() {
     (0..8).for_each(|v| bad.skin[v] = hang(vec![(4, 1.)]));
     assert!(checks(&bad).contains(&"weights"));
     let turned = body().turned(180., 1.);
-    assert!(relay_art::rig::globals(&turned.joints, &turned.rest())[2].t[0] < 0.);
+    let left = relay_art::rig::globals(&turned.joints, &turned.rest())[2].t;
+    assert!((left[0] + 0.1).abs() < 1e-5 && left[1].abs() < 1e-5, "{left:?}");
 }
 
 fn call(s: &Service, root: &std::path::Path, mut req: Value) -> Value {
@@ -106,7 +107,7 @@ fn files_are_read_filmed_and_converted() {
     std::fs::create_dir_all(&root).unwrap();
     let root: PathBuf = root.canonicalize().unwrap();
     let mut f = body();
-    let c = clip(&f, "Wave", 31, |i, p| p[2].r = axis([1., 0., 0.], i as f32));
+    let c = clip(&f, "Wave", 31, |i, p| p[2].r = axis([1., 0., 0.], (i as f32).to_radians()));
     f.clips.push(c);
     std::fs::write(root.join("body.glb"), glb::write(&f)).unwrap();
     let s = Service::new(Default::default());

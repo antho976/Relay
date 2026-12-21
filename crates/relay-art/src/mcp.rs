@@ -19,8 +19,8 @@ pub fn tools() -> Vec<Value> {
     let figure = json!({"type": "string", "description": "Which figure of a recipe; not needed when there is one"});
     let numbers = json!({"type": "array", "items": {"type": "number"}});
     vec![
-        tool("art_spec", "The recipe API and these tools, under 1,500 tokens. Read once before writing a recipe. topic: core, checks, layout or perf.", json!({"topic": {"type": "string"}}), &[]),
-        tool("art_build", "Builds a recipe's assets through the cache and checks them: one line per asset (ok, tris, cached, ms), failures with the recipe line and the fix.", json!({"recipe": recipe, "assets": assets}), &["recipe"]),
+        tool("art_spec", &format!("The recipe API and these tools, under 1,500 tokens. Read once before writing a recipe; read solids, figures or clips before that kind of work. topic: {}.", crate::spec::TOPICS), json!({"topic": {"type": "string"}}), &[]),
+        tool("art_build", "Builds a recipe's assets and figures through the cache and checks them: one line per asset or clip (ok, tris, cached, ms), failures with the recipe line and the fix.", json!({"recipe": recipe, "assets": assets}), &["recipe"]),
         tool("art_check", "Game checks on a recipe or on any .glb in the worktree.", json!({"path": {"type": "string"}}), &["path"]),
         tool("art_query", "Numbers instead of pictures. q is one of {\"bbox\": asset}, {\"clearance\": [a, b]}, {\"section\": [asset, z]}, {\"ray\": {\"from\": [x,y,z], \"dir\": [x,y,z]}}, {\"at\": [x,y,z]}, {\"layout\": true}.", json!({"recipe": recipe, "q": {"type": "object"}}), &["recipe", "q"]),
         tool("art_where", "Which recipe line made the surface nearest a point (metres, Z up, level space when the recipe places things).", json!({"recipe": recipe, "point": {"type": "array", "items": {"type": "number"}}}), &["recipe", "point"]),
@@ -58,7 +58,7 @@ pub fn serve(root: PathBuf) -> std::io::Result<()> {
             Some("initialize") => {
                 let asked = msg.pointer("/params/protocolVersion").and_then(Value::as_str).unwrap_or("");
                 let v = PROTOCOLS.iter().find(|p| **p == asked).copied().unwrap_or(PROTOCOLS[2]);
-                Some(json!({"protocolVersion": v, "capabilities": {"tools": {}}, "serverInfo": {"name": "relay-art", "title": "Relay art", "version": env!("CARGO_PKG_VERSION")}, "instructions": "Read art_spec once, then build, query and check before you look."}))
+                Some(json!({"protocolVersion": v, "capabilities": {"tools": {}}, "serverInfo": {"name": "relay-art", "title": "Relay art", "version": env!("CARGO_PKG_VERSION")}, "instructions": "Read art_spec once (topics solids, figures and clips before that work), then build, query and check before you look."}))
             }
             Some("tools/list") => Some(json!({"tools": tools()})),
             Some("ping") => Some(json!({})),

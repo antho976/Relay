@@ -182,7 +182,7 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
     let materials: Vec<Value> = (0..slots)
         .map(|s| {
             let name = f.mats.get(s).cloned().unwrap_or_else(|| "Default".into());
-            let mut mat = json!({"name": name});
+            let mut mat = plain_material(&name);
             if let Some(o) = preview {
                 let base = if o == Overlay::Materials { palette(crate::seed_of(&name)) } else { [1.; 3] };
                 mat["pbrMetallicRoughness"] = json!({"baseColorFactor": [base[0], base[1], base[2], 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.8});
@@ -334,4 +334,9 @@ pub fn import(bytes: &[u8], name: &str) -> Result<Finished, String> {
     let mesh = main.ok_or("no mesh")?;
     let name = meshes.iter().map(mesh_name).find(|n| !n.starts_with("UCX_") && !n.is_empty()).unwrap_or_else(|| name.to_string());
     Ok(Finished { name, mesh, mats: slots, collision, timings: Default::default(), notes: Vec::new() })
+}
+
+/// A material by its name alone; the game gives it its look.
+pub fn plain_material(name: &str) -> Value {
+    json!({"name": name})
 }

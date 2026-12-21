@@ -3,7 +3,7 @@
 //! root, and one that leads out is refused. Nothing is written outside the root and the cache.
 
 use crate::check::{check, AssetCheck, Config, Severity};
-use crate::engine::{Built, Engine, Outcome};
+use crate::engine::{Built, Engine, Made, Outcome};
 use crate::gltf::Overlay;
 use crate::query::{self, Item};
 use crate::recipe::Recipe;
@@ -28,6 +28,8 @@ pub struct Service {
     layout: std::sync::Mutex<Option<(String, Value)>>,
     /// The last few figures read from files, by path, size and time.
     pub(crate) figures: std::sync::Mutex<Vec<KeptFigure>>,
+    /// What was measured of a recipe's figures, by their keys.
+    measured: std::sync::Mutex<Vec<([u8; 32], Value)>>,
 }
 
 type KeptFigure = ((PathBuf, u64, Option<std::time::SystemTime>), Arc<crate::rig::Figure>);
@@ -85,6 +87,11 @@ fn round2(x: f64) -> f64 {
     (x * 100.).round() / 100.
 }
 
+/// Whether nothing is wrong with a figure or its clips, by what was said of it.
+fn sound(v: &Value) -> bool {
+    v["rig_ok"] == true && !v["clips"].as_array().is_some_and(|c| c.iter().any(|c| c["ok"] == false))
+}
+
 /// A recipe's checks, one line per asset that passes.
 fn line(o: &Outcome, c: &AssetCheck) -> Value {
     let mut v = json!({"asset": o.name, "ok": c.ok, "tris": c.triangles, "cached": o.cached, "ms": round2(o.ms)});
@@ -99,7 +106,7 @@ fn line(o: &Outcome, c: &AssetCheck) -> Value {
 
 impl Service {
     pub fn new(engine: Engine) -> Service {
-        Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default(), figures: Default::default() }
+        Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default(), figures: Default::default(), measured: Default::default() }
     }
 
     fn config(root: &Path) -> Result<Config, Value> {
@@ -135,7 +142,7 @@ impl Service {
         let t = Instant::now();
         let op = s(req, "op").unwrap_or("");
         let answer = match op {
-            "spec" => Ok(json!({"text": crate::spec::topic(s(req, "topic").unwrap_or("")).unwrap_or("no such topic; ask for core, checks, layout or perf")})),
+            "spec" => Ok(json!({"text": crate::spec::topic(s(req, "topic").unwrap_or("")).map_or_else(|| format!("no such topic; ask for {}", crate::spec::TOPICS), str::to_string)})),
             "stats" => Ok(self.stats()),
             "ping" => Ok(json!({"pong": true, "pid": std::process::id()})),
             _ => match s(req, "root") {
@@ -191,8 +198,19 @@ impl Service {
         let cfg = Self::config(root)?;
         let (recipe, out, eval_ms) = self.build(root, rel, &names(req, "assets"))?;
         let lines: Vec<Value> = out.iter().map(|o| line(o, &check(&o.built, recipe.assets.iter().find(|a| a.name == o.name), cfg.rules_for(&o.name)))).collect();
-        let failed = lines.iter().filter(|l| l["ok"] == false).count();
+        let bodies = self.bodies(root, &recipe, &names(req, "assets"))?;
+        let bodies: Vec<Value> = bodies.iter().map(|m| {
+            let mut v = self.measured(m);
+            // The tree is for `rig`: here it would be said again at each build.
+            v.as_object_mut().map(|o| o.remove("tree"));
+            (v["cached"], v["ms"]) = (json!(m.cached), json!(round2(m.ms)));
+            v
+        }).collect();
+        let failed = lines.iter().filter(|l| l["ok"] == false).count() + bodies.iter().filter(|b| !sound(b)).count();
         let mut v = json!({"recipe": rel, "eval_ms": round2(eval_ms), "assets": lines, "failed": failed});
+        if !bodies.is_empty() {
+            v["figures"] = json!(bodies);
+        }
         if !recipe.warnings.is_empty() {
             v["warnings"] = serde_json::to_value(&recipe.warnings).unwrap_or_default();
         }
@@ -200,6 +218,29 @@ impl Service {
             v["printed"] = json!(recipe.printed);
         }
         Ok(v)
+    }
+
+    /// A recipe's figures, an error answered as a build's is.
+    fn bodies(&self, root: &Path, recipe: &Recipe, only: &[String]) -> Result<Vec<Made>, Value> {
+        self.engine.figures(Some(root), recipe, only).map_err(|e| json!({"ok": false, "error": e}))
+    }
+
+    /// What is said of a figure, measured once.
+    fn measured(&self, m: &Made) -> Value {
+        if let Some((_, v)) = self.measured.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == m.key) {
+            return v.clone();
+        }
+        let mut v = self.said(&m.figure, false);
+        if !m.lods.is_empty() {
+            v["lods"] = json!(m.lods.iter().map(|l| l.mesh.faces()).collect::<Vec<_>>());
+        }
+        if !m.figure.notes.is_empty() {
+            v["notes"] = json!(m.figure.notes);
+        }
+        let mut kept = self.measured.lock().unwrap_or_else(|e| e.into_inner());
+        kept.insert(0, (m.key, v.clone()));
+        kept.truncate(32);
+        v
     }
 
     fn op_check(&self, root: &Path, req: &Value) -> Answer {
@@ -327,7 +368,10 @@ impl Service {
         let views: Views = serde_json::from_value(req.get("views").cloned().unwrap_or(json!("sheet"))).map_err(|_| fail("views is sheet, front, side, top or solid"))?;
         let size = req.get("size").and_then(Value::as_u64).unwrap_or(768).clamp(64, 2048) as u32;
         let cam = req.get("turn").and_then(Value::as_f64).map(|t| (t as f32, req.get("tilt").and_then(Value::as_f64).unwrap_or(25.) as f32));
-        let (_, out, _) = self.build(root, rel, &[name.to_string()])?;
+        let (recipe, out, _) = self.build(root, rel, &[name.to_string()])?;
+        if recipe.figures.iter().any(|f| f.name == name) {
+            return Err(fail(format!("{name} has bones: film shows it (path={rel:?}, figure={name:?})")));
+        }
         let o = out.first().ok_or_else(|| fail(format!("{name} is not an asset of {rel}")))?;
         let t = Instant::now();
         let sheet = view::picture(&o.built.finished, overlay, views, size, cam);
@@ -357,6 +401,11 @@ impl Service {
         if !failing.is_empty() && !force {
             return Err(json!({"ok": false, "error": {"message": format!("{} assets fail their checks, so nothing was written (force=true writes anyway)", failing.len())}, "failed": failing}));
         }
+        let bodies = self.bodies(root, &recipe, &names(req, "assets"))?;
+        let failing: Vec<Value> = bodies.iter().map(|m| self.measured(m)).filter(|v| !sound(v)).map(|v| json!({"figure": v["figure"], "findings": v["findings"], "clips": v["clips"].as_array().into_iter().flatten().filter(|c| c["ok"] == false).collect::<Vec<_>>()})).collect();
+        if !failing.is_empty() && !force {
+            return Err(json!({"ok": false, "error": {"message": format!("{} figures fail their checks, so nothing was written (force=true writes anyway)", failing.len())}, "failed": failing}));
+        }
         let target = inside(root, dir)?;
         std::fs::create_dir_all(&target).map_err(|e| fail(format!("{dir}: {e}")))?;
         // Every file written under a temporary name first, then all moved in at once.
@@ -372,8 +421,16 @@ impl Service {
                 staged.push((tmp, target.join(name)));
             }
         }
+        for m in &bodies {
+            let n = &m.figure.name;
+            for (name, f) in std::iter::once((format!("{n}.glb"), &m.figure)).chain(m.lods.iter().enumerate().map(|(i, l)| (format!("{n}_LOD{}.glb", i + 1), l))) {
+                let tmp = target.join(format!(".{name}.tmp"));
+                std::fs::write(&tmp, crate::rig::glb::write(f)).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
+                staged.push((tmp, target.join(name)));
+            }
+        }
         let source_hash = blake3::hash(Self::read_recipe(root, rel)?.1.as_bytes()).to_hex().to_string();
-        let manifest = json!({
+        let mut manifest = json!({
             "recipe": rel,
             "recipe_hash": source_hash,
             "engine": crate::cache::ENGINE_VERSION,
@@ -389,16 +446,39 @@ impl Service {
                 v
             }).collect::<Vec<_>>(),
         });
+        if !bodies.is_empty() {
+            manifest["figures"] = json!(bodies.iter().map(|m| {
+                let f = &m.figure;
+                let mut v = json!({"figure": f.name, "file": format!("{}.glb", f.name), "key": crate::cache::hex(&m.key), "bones": f.joints.len(), "tris": f.mesh.faces(), "clips": f.clips.iter().map(|c| {
+                    let mut v = json!({"name": c.name, "seconds": c.length(), "loop": c.looped});
+                    if let Some(g) = crate::rig::motion::measure(f, c).ground_speed { v["ground_speed"] = json!(g); }
+                    v
+                }).collect::<Vec<_>>()});
+                if !m.lods.is_empty() {
+                    v["lods"] = json!(m.lods.iter().enumerate().map(|(i, l)| json!({"file": format!("{}_LOD{}.glb", f.name, i + 1), "tris": l.mesh.faces()})).collect::<Vec<_>>());
+                }
+                v
+            }).collect::<Vec<_>>());
+        }
         for (tmp, fin) in &staged {
             std::fs::rename(tmp, fin).map_err(|e| fail(format!("{}: {e}", fin.display())))?;
         }
         write_atomic(&target.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap_or_default().as_bytes()).map_err(|e| fail(e.to_string()))?;
-        Ok(json!({"dir": dir, "written": out.len(), "assets": out.iter().map(|o| &o.name).collect::<Vec<_>>()}))
+        Ok(json!({"dir": dir, "written": out.len() + bodies.len(), "assets": out.iter().map(|o| &o.name).chain(bodies.iter().map(|m| &m.figure.name)).collect::<Vec<_>>()}))
     }
 
     /// A recipe's figure, by name or the only one.
-    pub(crate) fn made(&self, _root: &Path, rel: &str, _name: Option<&str>) -> Result<Arc<crate::rig::Figure>, Value> {
-        Err(fail(format!("{rel} is not a .glb or an .fbx")))
+    pub(crate) fn made(&self, root: &Path, rel: &str, name: Option<&str>) -> Result<Arc<crate::rig::Figure>, Value> {
+        let (_, text) = Self::read_recipe(root, rel)?;
+        let recipe = self.engine.recipe(rel, &text).map_err(|e| json!({"ok": false, "error": e}))?;
+        let all: Vec<&str> = recipe.figures.iter().map(|f| f.name.as_str()).collect();
+        let name = match name {
+            Some(n) if all.contains(&n) => n,
+            None if all.len() == 1 => all[0],
+            _ if all.is_empty() => return Err(fail(format!("{rel} makes no Figure; view shows its assets"))),
+            _ => return Err(fail(format!("name one with figure: {}", all.join(", ")))),
+        };
+        Ok(self.bodies(root, &recipe, &[name.to_string()])?.remove(0).figure)
     }
 
     fn op_diff(&self, root: &Path, req: &Value) -> Answer {

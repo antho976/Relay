@@ -1,12 +1,13 @@
 ---
 name: art-recipes
-description: Writing and fixing relay-art Starlark recipes for game props and rooms - the kit API (Asset, box, span, sheet, lathe, tube, loft, bolt, hull, done, put), the build-query-view-export loop, reading check failures, and keeping picture tokens low. Use for any .star art recipe, and before reporting an asset as done.
+description: Writing and fixing relay-art Starlark recipes for game props, rooms, characters and animation - the kit API (Asset, box, span, sheet, lathe, tube, loft, bolt, hull, done, put), solids (cut, bevel, bend, models from files), figures (skeletons, grown bodies, clothes, sockets) and clips (walks, keys, reaching, clips moved from another body), the build-query-view-export loop, reading check failures, and keeping picture tokens low. Use for any .star art recipe, and before reporting an asset as done.
 ---
 
 # Art recipes
 
 You write art as a recipe and the tool builds it; you never see a viewport. Read `art_spec` once
-(under 1,500 tokens) for the full API.
+(under 1,500 tokens) for props and rooms, and the topic for more: `solids` (cuts, bevels, bends, models
+from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (moving it).
 
 ## The loop
 
@@ -20,9 +21,33 @@ You write art as a recipe and the tool builds it; you never see a viewport. Read
    what, `"wear"` and `"dirt"` show the vertex colour channels the materials use.
 5. `art_export(recipe, dir)` when the build has no failures.
 
+## Characters
+
+1. Start from what there is: `f.base("art/in/body.glb")` for a body the game has, `f.skeleton(...)`
+   and muscles for a new one. `art_rig(path)` on a file first: its bones, size, faults and clips.
+2. Block the body out with a few `cap` and `egg` calls, left side only with `both=True`, and look at
+   `art_film(rest=true, views=["front", "side", "back"])` once before adding detail. Give the back
+   several muscles, or it moves as a board.
+3. Clothes with `f.wear` on a body of one skin; hard things with `f.add(..., at=<bone or socket>)`.
+4. `paint="weights"` on a bent pose shows a wrong weight sooner than reading numbers.
+
+## Animation
+
+1. Take a clip that exists before keying one: `c.use("art/in/run.fbx")` moves it onto this body; then
+   `c.reach()` for hands that must touch something, `c.layer()` for an arm over a walk.
+2. A walk or run is `c.walk(speed)`, not keys. Give the game its `ground_speed`.
+3. Keyed clips: a bone holds its last key to the end. Arms rest at 45 degrees, so
+   hang them first (`{"upperarm_l": (0, 38, 0)}`, `both=True`). End with `c.plant()` or
+   `c.plant(["foot_l", "foot_r"])` so that leaning does not move the feet.
+4. Moves that sell weight: wind up the other way first, let hips, chest, arm and hand follow each
+   other by 2 to 4 frames, go a little past the pose and settle ("stop" on the last key).
+5. `art_build`, fix each finding at its time and bone, then one `art_film` from two sides. Check a hand
+   on a handle with `art_rig` `contacts`, not by eye.
+
 ## Rules of thumb
 
 - Bevel what a hand touches (`bev=` 1 to 4 mm); `bev=0` on what is never seen close.
 - Keep `seg` low on small lathes and tubes: triangles cost; the budget is in `art.toml`.
 - A thing that rests on another should be "touching", not "near": check with clearance.
+- A figure's findings are real until you know why not: a jump clip never stands, a carried prop may touch.
 - Never report an asset done until `art_build` passes it and its layout has no floating findings.

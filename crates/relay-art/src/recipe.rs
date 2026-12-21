@@ -167,6 +167,206 @@ pub struct AssetRecipe {
     pub span: Span,
 }
 
+/// A place on a figure: a point of the model, or from a bone (`hand_r`, `hand_r+0,0.1,0`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Spot {
+    At([f64; 3]),
+    On(String),
+}
+
+/// Something with bones: what `Figure(name)` collected until `done()`, and its clips.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct FigureRecipe {
+    pub name: String,
+    pub base: Option<Base>,
+    pub bones: Vec<BoneRecipe>,
+    pub lumps: Vec<LumpRecipe>,
+    pub grow: Option<GrowRecipe>,
+    pub parts: Vec<Worn>,
+    pub clothes: Vec<Garment>,
+    pub faces: Vec<FaceShape>,
+    /// A body whose weights the skin takes; its own bones' nearness when left out.
+    pub weights: Option<String>,
+    pub done: Option<Finish>,
+    #[serde(skip)]
+    pub clips: Vec<ClipRecipe>,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A body from a file, to add to.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Base {
+    pub path: String,
+    /// Materials whose faces are left out.
+    pub drop: Vec<String>,
+    pub clips: bool,
+    pub turn: f64,
+    pub scale: f64,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoneRecipe {
+    pub name: String,
+    pub parent: Option<String>,
+    pub at: Spot,
+    pub rot: [f64; 3],
+    /// A place to hold things: no skin hangs on it.
+    pub socket: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A muscle: a bar from `a` to `b`, or an egg at `a` with half sizes `r`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LumpRecipe {
+    pub bone: Option<String>,
+    pub a: Spot,
+    pub b: Option<Spot>,
+    pub r: [f64; 3],
+    pub rot: [f64; 3],
+    pub melt: f64,
+    pub mat: Option<String>,
+    pub hollow: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GrowRecipe {
+    pub cell: f64,
+    pub soft: u32,
+    pub tris: u32,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// Clothes cut from the skin over `bones`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Garment {
+    pub mat: String,
+    pub bones: Vec<String>,
+    pub out: f64,
+    pub soft: u32,
+    /// The skin under it is left out.
+    pub hide: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A solid on a figure: held whole by `bone`, as the body's skin under it is ("body", and when
+/// left out and there is a body), or by the bones nearest each point ("auto").
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Worn {
+    pub part: Part,
+    pub on: Option<Spot>,
+    pub bone: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FaceShape {
+    pub name: String,
+    /// Centre, reach, and how far the middle moves.
+    pub pulls: Vec<(Spot, f64, [f64; 3])>,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Finish {
+    pub ao: f64,
+    pub sharp: f64,
+    pub lods: Vec<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ClipRecipe {
+    pub name: String,
+    pub seconds: Option<f64>,
+    pub fps: f64,
+    pub looped: bool,
+    pub acts: Vec<(Act, NoSpan)>,
+    #[serde(skip)]
+    pub span: Span,
+}
+
+/// A span that a key does not see.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NoSpan(pub Span);
+
+impl Serialize for NoSpan {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_unit()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KeyAt {
+    pub t: f64,
+    pub rot: Option<[f64; 3]>,
+    pub at: Option<[f64; 3]>,
+    pub ease: Ease,
+}
+
+/// How a key is left: `smooth` through it, `stop` at it, or how the way to the next one goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ease {
+    Smooth,
+    Stop,
+    Linear,
+    Hold,
+    /// Slow, then fast; and the other way.
+    In,
+    Out,
+}
+
+/// One thing done to a clip, in the order written.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Act {
+    Key { bone: String, keys: Vec<KeyAt>, add: bool },
+    Face { name: String, keys: Vec<(f64, f64)> },
+    Reach { bone: String, to: Vec<(f64, Spot)>, pole: Option<Spot>, start: f64, end: Option<f64>, fade: f64, rot: Option<[f64; 3]>, chain: u32 },
+    Aim { bone: String, to: Vec<(f64, Spot)>, start: f64, end: Option<f64>, fade: f64, most: f64 },
+    /// No bones: every stand found.
+    Plant { bones: Vec<String>, start: f64, end: Option<f64>, fade: f64 },
+    Walk(Walk),
+    /// A clip of a file, or of this figure when there is no path.
+    Use { path: Option<String>, clip: Option<String>, feet: bool, map: Vec<(String, String)> },
+    Layer { clip: String, bones: Vec<String>, weight: f64, start: f64, fade: f64, add: bool },
+    Spring { bone: String, stiff: f64, damp: f64, heavy: f64 },
+    Loop { blend: f64 },
+    Speed { by: f64 },
+    Trim { start: f64, end: f64 },
+    Reverse,
+    Mirror,
+    RootMotion,
+    InPlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Walk {
+    pub speed: f64,
+    pub cycles: u32,
+    /// Each foot, and when in the cycle it lands (0 to 1).
+    pub legs: Vec<(String, f64)>,
+    /// The share of the cycle a foot stands. What is `None` here suits the body and its speed.
+    pub stand: Option<f64>,
+    pub lift: Option<f64>,
+    pub bob: Option<f64>,
+    pub sway: Option<f64>,
+    pub twist: Option<f64>,
+    pub swing: Option<f64>,
+    pub lean: Option<f64>,
+    pub narrow: f64,
+    pub crouch: f64,
+    pub travel: bool,
+}
+
 /// Where a mesh goes in a level (kit.py's `put`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Placed {
@@ -183,6 +383,7 @@ pub struct Placed {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Recipe {
     pub assets: Vec<AssetRecipe>,
+    pub figures: Vec<FigureRecipe>,
     pub placed: Vec<Placed>,
     /// Files the recipe reads (`solid.file`), with where it first says so.
     pub files: Vec<(String, Span)>,

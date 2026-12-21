@@ -6,6 +6,7 @@ use super::check::twin;
 use super::math::{degrees, inv, qmul, Trs};
 use super::{globals, Clip, Figure};
 use crate::check::{Finding, Severity};
+use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{cross, dot, len, sub, unit, V3};
 use serde::Serialize;
@@ -74,15 +75,16 @@ pub fn under(f: &Figure, mut j: usize, top: usize) -> bool {
     }
 }
 
-/// Points of a foot's sole, each on its bone: the lowest skin there, or the bones' own places.
-fn soles(f: &Figure, foot: usize, g: &[Trs]) -> Vec<(usize, V3)> {
+/// Points of a foot's sole, each on its bone: the skin there up to `high` over the lowest, about
+/// `most` of them, or the floor under its bones when it has no skin.
+pub fn soles(f: &Figure, foot: usize, g: &[Trs], high: f32, most: usize) -> Vec<(usize, V3)> {
     let mut at: Vec<(usize, V3)> = f.skin.iter().zip(f.mesh.positions.iter()).filter(|(h, _)| h[0].1 > 0.5 && under(f, h[0].0 as usize, foot)).map(|(h, p)| (h[0].0 as usize, *p)).collect();
     if at.is_empty() {
-        at = (0..f.joints.len()).filter(|&j| under(f, j, foot)).map(|j| (j, g[j].t)).collect();
+        at = (0..f.joints.len()).filter(|&j| under(f, j, foot)).map(|j| (j, [g[j].t[0], g[j].t[1], 0.])).collect();
     }
     let low = at.iter().map(|(_, p)| p[2]).fold(f32::MAX, f32::min);
-    at.retain(|(_, p)| p[2] < low + 0.012);
-    let step = at.len().div_ceil(40).max(1);
+    at.retain(|(_, p)| p[2] < low + high);
+    let step = at.len().div_ceil(most).max(1);
     at.into_iter().step_by(step).map(|(j, p)| (j, g[j].xf()).pipe(|(j, m)| (j, super::math::invert(&m).point(p)))).collect()
 }
 
@@ -93,35 +95,44 @@ trait Pipe: Sized {
 }
 impl<T> Pipe for T {}
 
-/// Everything measured of one clip.
-pub fn measure(f: &Figure, c: &Clip) -> Motion {
-    let mut out = Vec::new();
-    let mut say = |check: &'static str, severity: Severity, message: String, fix: &str| out.push(Finding { check, severity, message, fix: fix.into(), at: None });
-    use Severity::{Error, Warning};
-    let rest = globals(&f.joints, &f.rest());
-    let frames: Vec<Vec<Trs>> = c.frames.iter().map(|p| globals(&f.joints, p)).collect();
-    let n = frames.len();
-    let time = |i: usize| round(i as f32 / c.fps, 100.);
-    let tall = {
-        let z = rest.iter().map(|g| g.t[2]);
-        (z.clone().fold(f32::MIN, f32::max) - z.fold(f32::MAX, f32::min)).max(0.1)
-    };
-    let scale = (tall / 1.6).clamp(0.05, 4.);
-    if n < 2 {
-        say("length", Error, "the clip has one frame".into(), "give it a length");
-    }
+/// One foot through a clip: how fast its sole goes over the ground each frame it is down, and the
+/// lowest it is and when.
+struct Tread {
+    foot: usize,
+    step: Vec<Option<[f32; 2]>>,
+    low: (f32, usize),
+    /// How high it is each frame, at the higher of the two ends.
+    high: Vec<f32>,
+}
 
-    // ---- the feet
-    let mut feet_out = Vec::new();
-    let floor = 0f32;
+struct Ground {
+    feet: Vec<Tread>,
+    /// How fast the ground goes by, for a clip walked on the spot; none for others.
+    way: [f32; 2],
+    walks: bool,
+    travel: V3,
+}
+
+/// How big a figure is against a person.
+fn scale_of(rest: &[Trs]) -> f32 {
+    let z = rest.iter().map(|g| g.t[2]);
+    let tall = (z.clone().fold(f32::MIN, f32::max) - z.fold(f32::MAX, f32::min)).max(0.1);
+    (tall / 1.6).clamp(0.05, 4.)
+}
+
+/// `own`: the floor is where the body's soles are at rest, for a file made to stand elsewhere.
+fn ground(f: &Figure, c: &Clip, rest: &[Trs], frames: &[Vec<Trs>], own: bool) -> Ground {
+    let (n, scale) = (frames.len(), scale_of(rest));
     let mut speeds: Vec<[f32; 2]> = Vec::new();
     let mut tracks = Vec::new();
     let mut gone = 0f32;
     for foot in feet(f) {
-        let sole = soles(f, foot, &rest);
+        let sole = soles(f, foot, rest, 0.012, 40);
+        let floor = if own { sole.iter().map(|(j, p)| rest[*j].point(*p)[2]).fold(f32::MAX, f32::min) } else { 0. };
         let at: Vec<Vec<V3>> = frames.iter().map(|g| sole.iter().map(|(j, p)| g[*j].point(*p)).collect()).collect();
         // Down: some of the sole within 2 cm of the floor in both frames, and hardly rising.
-        let near = 0.02 * scale.max(0.5);
+        // Another's clip is allowed a little more: its feet are put on the floor after.
+        let near = if own { 0.03 } else { 0.02 } * scale.max(0.5);
         let step: Vec<Option<[f32; 2]>> = (1..n).map(|i| {
             let mut still: Option<([f32; 2], f32)> = None;
             for (a, b) in at[i - 1].iter().zip(&at[i]) {
@@ -136,13 +147,12 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
             still.map(|(d, _)| d)
         }).collect();
         speeds.extend(step.iter().flatten());
-        let low = at.iter().enumerate().map(|(i, s)| (s.iter().map(|p| p[2]).fold(f32::MAX, f32::min), i)).min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((z, i)) = low.filter(|(z, _)| *z < floor - 0.02 * scale.max(0.5)) {
-            say("ground", Error, format!("{} is {:.1} cm under the floor at {} s", f.joints[foot].name, -z * 100., time(i)), "plant() it, or lift its path");
-        }
+        let low = at.iter().enumerate().map(|(i, s)| (s.iter().map(|p| p[2]).fold(f32::MAX, f32::min) - floor, i)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0., 0));
+        let least = |i: usize| at[i].iter().map(|p| p[2] - floor).fold(f32::MAX, f32::min);
+        let high = (1..n).map(|i| least(i - 1).max(least(i))).collect();
         // How far it ends from where it began: hardly, when it walks on the spot.
         gone = gone.max(n.checked_sub(1).map_or(0., |e| len(sub(at[e][0], at[0][0]))));
-        tracks.push((foot, step));
+        tracks.push(Tread { foot, step, low, high });
     }
     // On the spot, planted feet all go back at one speed: the middle of what they do.
     let travel = if n > 0 { sub(frames[n - 1][0].t, frames[0][0].t) } else { [0.; 3] };
@@ -154,9 +164,72 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
     let base = if len(travel) < 0.05 * scale && speeds.len() > 4 { [mid(0), mid(1)] } else { [0.; 2] };
     let speed = base[0].hypot(base[1]);
     let walks = speed > 0.25 * scale && gone < speed * c.length() * 0.5;
-    let base = if walks { base } else { [0.; 2] };
+    if walks {
+        // Off the floor and not going back with it: a foot on its way forward, however low, does not stand.
+        for t in &mut tracks {
+            for (s, h) in t.step.iter_mut().zip(&t.high) {
+                if *h > 0.004 * scale && s.is_some_and(|s| s[0] * base[0] + s[1] * base[1] <= 0.) {
+                    *s = None;
+                }
+            }
+        }
+    }
+    Ground { feet: tracks, way: if walks { base } else { [0.; 2] }, walks, travel }
+}
+
+/// When each foot of a clip stands, in frames, and how fast the ground goes by under it.
+pub fn stands(f: &Figure, c: &Clip, own: bool) -> (Vec<super::feet::Stand>, [f32; 2]) {
+    let rest = globals(&f.joints, &f.rest());
+    let frames: Vec<Vec<Trs>> = c.frames.iter().map(|p| globals(&f.joints, p)).collect();
+    let g = ground(f, c, &rest, &frames, own);
+    let out = g.feet.into_iter().map(|t| {
+        let (mut runs, mut i) = (Vec::new(), 0);
+        while i < t.step.len() {
+            let from = i;
+            while t.step.get(i).is_some_and(Option::is_some) {
+                i += 1;
+            }
+            // Two frames at the edge of a stand are the foot landing and leaving; not so when it
+            // goes on over a loop's end.
+            if i - from >= 3 || i > from && c.looped && (from == 0 || i == t.step.len()) {
+                runs.push((from, i));
+            }
+            i += 1;
+        }
+        super::feet::Stand { foot: t.foot, runs, high: Vec::new() }
+    }).collect();
+    (out, g.way)
+}
+
+/// Everything measured of one clip.
+pub fn measure(f: &Figure, c: &Clip) -> Motion {
+    let mut out = Vec::new();
+    let mut say = |check: &'static str, severity: Severity, message: String, fix: &str| out.push(Finding { check, severity, message, fix: fix.into(), at: None });
+    use Severity::{Error, Warning};
+    let rest = globals(&f.joints, &f.rest());
+    let frames: Vec<Vec<Trs>> = c.frames.iter().map(|p| globals(&f.joints, p)).collect();
+    let n = frames.len();
+    let time = |i: usize| round(i as f32 / c.fps, 100.);
+    let scale = scale_of(&rest);
+    if n < 2 {
+        say("length", Error, "the clip has one frame".into(), "give it a length");
+    }
+
+    for m in &c.notes {
+        say("reach", Warning, m.clone(), "lean or move the body toward it, or bring the place nearer");
+    }
+
+    // ---- the feet
+    let mut feet_out = Vec::new();
+    let ground = ground(f, c, &rest, &frames, false);
+    let (base, walks, travel) = (ground.way, ground.walks, ground.travel);
+    for t in &ground.feet {
+        if t.low.0 < -0.02 * scale.max(0.5) {
+            say("ground", Error, format!("{} is {:.1} cm under the floor at {} s", f.joints[t.foot].name, -t.low.0 * 100., time(t.low.1)), "plant() with no bones keeps every sole on the floor, or lift its path");
+        }
+    }
     let mut any_down = vec![false; n];
-    for (foot, step) in tracks {
+    for Tread { foot, step, high, .. } in ground.feet {
         let (mut planted, mut worst, mut worst_at) = (Vec::new(), 0f32, 0);
         let mut i = 0;
         while i < step.len() {
@@ -167,6 +240,9 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
             let from = i;
             let mut slid = [0f32; 2];
             while let Some(Some(s)) = step.get(i) {
+                // The frame in which it comes down or goes up is a step, not a slide.
+                let edge = i == from && i > 0 || i + 1 < step.len() && step[i + 1].is_none();
+                let s = if edge && high[i] > 0.004 * scale { &base } else { s };
                 slid = [slid[0] + (s[0] - base[0]) / c.fps, slid[1] + (s[1] - base[1]) / c.fps];
                 any_down[i] = true;
                 any_down[i + 1] = true;
@@ -197,7 +273,9 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
         let steps: Vec<f32> = (1..n).map(|i| degrees(qmul(inv(c.frames[i - 1][j].r), c.frames[i][j].r))).collect();
         move_of[j] = steps.iter().sum::<f32>() / c.length().max(1e-3);
         for i in 0..steps.len() {
-            let round = [i.checked_sub(2), i.checked_sub(1), Some(i + 1), Some(i + 2)].into_iter().flatten().filter_map(|k| steps.get(k)).copied().fold(0f32, f32::max);
+            // A loop's last frame leads to its first: what moves fast through the seam does not jump there.
+            let m = steps.len() as i64;
+            let round = [-2, -1, 1, 2].iter().map(|k| i as i64 + k).filter_map(|k| if c.looped { steps.get(k.rem_euclid(m) as usize) } else { usize::try_from(k).ok().and_then(|k| steps.get(k)) }).copied().fold(0f32, f32::max);
             if steps[i] * c.fps / 30. > 12. && steps[i] > round * 3.5 + 2. {
                 jumps.push((steps[i], joint.name.clone(), i + 1));
             }
@@ -250,7 +328,7 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
 
     // ---- hands and feet inside the body
     if f.mesh.faces() > 0 && n > 0 {
-        inside(f, c, &rest, scale, &mut say, &time);
+        inside(f, c, scale, &mut say, &time);
     }
 
     let mut busy: Vec<(String, f32)> = f.joints.iter().zip(&move_of).map(|(j, d)| (j.name.clone(), round(*d, 1.))).collect();
@@ -283,8 +361,19 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
     }
 }
 
+/// How much of all round a point a skin covers, 1 inside a closed one and 0 outside: right for one
+/// with holes too (its winding number).
+fn around(tris: &[[V3; 3]], p: V3) -> f32 {
+    let whole: f32 = tris.par_iter().with_min_len(2048).map(|t| {
+        let [a, b, c] = t.map(|q| sub(q, p));
+        let (x, y, z) = (len(a), len(b), len(c));
+        2. * dot(a, cross(b, c)).atan2(x * y * z + dot(a, b) * z + dot(b, c) * x + dot(c, a) * y)
+    }).sum();
+    whole / (4. * std::f32::consts::PI)
+}
+
 /// Points of the hands and forearms against the trunk, at up to 16 times, less what is inside at rest.
-fn inside(f: &Figure, c: &Clip, rest: &[Trs], scale: f32, say: &mut dyn FnMut(&'static str, Severity, String, &str), time: &dyn Fn(usize) -> f32) {
+fn inside(f: &Figure, c: &Clip, scale: f32, say: &mut dyn FnMut(&'static str, Severity, String, &str), time: &dyn Fn(usize) -> f32) {
     let is = |j: usize, k: &[&str]| { let n = f.joints[j].name.to_lowercase(); k.iter().any(|k| n.contains(k)) };
     let hands: Vec<usize> = (0..f.joints.len()).filter(|&j| is(j, &["hand", "wrist"]) && !is(j, &["ik", "attach", "socket"]) && f.joints[j].parent.is_some_and(|p| !is(p, &["hand", "wrist"]))).collect();
     let trunk: Vec<bool> = (0..f.joints.len()).map(|j| is(j, &["pelvis", "hips", "spine", "chest", "neck", "head", "thigh", "upleg", "torso"])).collect();
@@ -296,17 +385,17 @@ fn inside(f: &Figure, c: &Clip, rest: &[Trs], scale: f32, say: &mut dyn FnMut(&'
     if faces.len() < 50 {
         return;
     }
-    let _ = rest;
     let depth = |at: &[V3], hand: usize| -> f32 {
-        let tree = Bvh::new(faces.iter().map(|t| t.map(|v| at[v as usize])).collect());
+        let tris: Vec<[V3; 3]> = faces.iter().map(|t| t.map(|v| at[v as usize])).collect();
+        let tree = Bvh::new(tris.clone());
         let pts: Vec<usize> = (0..at.len()).filter(|&v| owner[v] == hand).collect();
         let step = pts.len().div_ceil(60).max(1);
-        pts.iter().step_by(step).filter_map(|&v| {
-            let (d, q, t) = tree.nearest(at[v], 0.25 * scale)?;
-            let t = faces[t as usize].map(|v| at[v as usize]);
-            // Behind the nearest face is inside, where the face looks away from the point.
-            (dot(cross(sub(t[1], t[0]), sub(t[2], t[0])), sub(at[v], q)) < 0.).then_some(d)
-        }).fold(0f32, f32::max)
+        pts.iter().step_by(step).fold(0f32, |most, &v| match tree.nearest(at[v], 0.25 * scale) {
+            // The trunk is open where arms and shins leave it, so the way its nearest face looks
+            // says nothing there: a point is inside when the trunk is all round it.
+            Some((d, ..)) if d > most && around(&tris, at[v]) > 0.5 => d,
+            _ => most,
+        })
     };
     let still = f.mesh.positions.to_vec();
     let base: Vec<f32> = hands.iter().map(|h| depth(&still, *h)).collect();

@@ -1,6 +1,6 @@
 # relay-art: game art as code, without starting Blender
 
-relay-art builds a game's 3D props and rooms from Starlark recipes that read like game-test's
+relay-art builds a game's 3D props, rooms, characters and their animation from Starlark recipes that read like game-test's
 `Art/Home/kit.py`, natively and through a content cache. It is the build of the report "A fast,
 agent-first 3D tool for game dev" (briefs R to Y and AA), without its viewport: pictures come from
 relay-solid, the drawing the v5 window already uses.
@@ -10,6 +10,8 @@ relay-solid, the drawing the v5 window already uses.
 | Mesh kernel | `crates/relay-mesh` (root workspace) | Flat arrays (positions, face offsets, corner vertices), typed layers by domain behind `Arc`, edges from sorted `u64` keys, the report (open, flipped, non-manifold edges, shells, genus, volume, first leak), weld, triangulation with holes, a BVH for rays and nearest points |
 | Recipes | `crates/relay-art/src/starlib.rs`, `recipe.rs` | Starlark: `Asset` with box, span, sheet, lathe, tube, loft, bolt, hull, done; rr, rect, arc, flat, put, xf, Rng, `math`, `vec`. Calls record parts with their line and column; nothing is built during evaluation |
 | Shapes | `shapes.rs` | Each call as kit.py builds it: rounded boxes with Blender's bevel triangle count, sheets with holes and rounded rims, lathe, tube (parallel transport, turned corners), loft; kit.py's UVs and wear |
+| Solids | `solid.rs`, `star_solid.rs` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
+| Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5% or hull() boxes |
 | Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; finished `.glb` on disk in `~/.cache/relay-art` |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
@@ -17,7 +19,7 @@ relay-solid, the drawing the v5 window already uses.
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
 | Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
 | Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call, gone after 10 idle minutes; every path confined to the request's worktree |
-| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export |
+| Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
 changed how relay-bus, relay-chat and relay-arbiter read numbers when it was unified with them (it
@@ -34,8 +36,14 @@ relay-art query art/home.star '{"clearance": ["SM_Tap", "SM_Kitchen"]}'
 relay-art where art/home.star 2.02 0.3 0.95        # which recipe line made the nearest surface
 relay-art view art/home.star SM_Tap --overlay parts  # writes .relay-art/views/SM_Tap.parts.png
 relay-art export art/home.star Content/Art/Home     # .glb files + manifest.json, all or nothing
+relay-art rig art/guard.star '{"clip": "Walk"}'     # a clip measured: feet, joints, loop, ground speed
+relay-art film art/guard.star '{"clip": "Walk", "views": ["front", "side"]}'   # a strip of its frames
+relay-art convert art/in/run.fbx art/in/run.glb     # any figure as a .glb
 relay-art stop
 ```
+
+`relay-art spec solids`, `spec figures` and `spec clips` are the whole recipe API of each, with an
+example a test builds. What follows is how they work and what to expect of them.
 
 `--local` runs a call in the CLI's own process instead of the daemon; `--pretty` spreads the JSON
 out. Recipes go in git; `.relay-art/` (pictures) and exported files do not.
@@ -45,6 +53,56 @@ Threads: a request uses every thread the machine has, unless `RELAY_ART_THREADS`
 an agent, so it sits in that agent's scope under `relay-agents.slice`, which gaming mode caps:
 while a game runs, a build uses the cap's threads (2 by default) instead of all of them taking
 turns (`threads.rs`). `relay-art stats` shows the width a request would get now.
+
+## Solids
+
+A solid is a shape that is still being worked on: `solid.box(..).cut(..).bevel(..)`. The whole chain
+is one cached part, built again when any step of it changes. Cuts are made on closed bodies (an open surface is told to `thicken()` first)
+and faces a cut made can have their own material (`inside=`). `bevel` works after any cut, on the
+edges that point outward. `done(shatter=shatter(8))` gives the whole asset and its pieces, which
+fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`.
+
+## Characters
+
+Everything is in metres, +Z up, facing -Y, with the feet on z = 0; exported files are Y up as glTF
+asks. The two-legged templates carry the names of Unreal's mannequin.
+
+- **Skin.** Muscles (`cap`, `egg`) hang on bones and melt into one closed skin. Each remembers its
+  bone, so weights come from the muscles and are smoothed over the joints: at most four bones a
+  point, summing to one. Thin gaps between two parts melt shut: keep fingers and thighs apart.
+- **What is worn or held.** `add()` at a bone or a socket rides that bone, and stands in a socket's own
+  axes just as a game would hang it there. `add()` at a point moves as the skin under it does.
+  `wear()` cuts clothes out of the body's own skin, so they bend exactly as it does, and leaves out
+  the skin they hide. It suits a body of one skin; on an imported body that is already dressed in
+  many shells it picks up all of them. `weights(path)` copies weights from another body.
+- **Checks.** One root at the origin, bones of both sides, sides that are named for the side they
+  are on, points held by nothing or by a bone far away, more than four bones a point, size, feet on
+  the floor, and which way it faces.
+
+## Animation
+
+A clip is a list of things done in order, each on what is there so far. Turns are degrees from rest
+about the *model's* axes, never the bone's own, so the same numbers mean the same on any rig.
+
+- **Walks and runs** (`walk(speed)`) plan the feet on the ground first and carry the body over them.
+  The sole's own skin rolls over the floor from heel to toe, so nothing slides or sinks. Two legs,
+  four, or any set with its own beats.
+- **Reaching** (`reach`, `aim`) solves two bones exactly and longer chains by turns. Near full stretch it
+  slows down instead of snapping straight; what it cannot reach is a finding with the distance.
+- **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;
+  `map=` for the rest), tells left from right by where they are when a file names them the wrong way
+  round, turns each bone as the other's turned, scales its way over the ground by leg length, and
+  puts the feet down where they stood. Hands may miss what they touched on a body of other
+  proportions: add a `reach()` after it.
+- **Checks** (`art_build`, `art_rig`): feet that slide while they stand, sink or never stand; joints that
+  jump a frame, stretch, or bend backwards; hands inside the body; a loop that does not meet; a
+  reach that fell short. They measure the skin, and allow for a body's size. They do not see a
+  stiff or lifeless pose: look at one `art_film`.
+- **In the game.** A walk made without `travel` stays on the spot: move the body at the `ground_speed`
+  that `art_rig` gives. With `travel=True` and `root_motion()` the root bone goes over the ground.
+
+Not built: loose cloth and skirts that swing, twist bones and corrective shapes, IK that turns the
+whole body to reach, and a clip's direction of travel changing the root's heading.
 
 ## Differences from Blender's builds
 
@@ -56,9 +114,8 @@ turns (`threads.rs`). `relay-art stats` shows the width a request would get now.
   index, not from Python's random sequence, so a part keeps them when others change. Means match
   in distribution, not value by value.
 - A thin asset whose thinned hull would be flat keeps a usable hull (Blender makes a flat one).
-- Not built yet: `mesh()` of a Blender object, cloth (`simulate`), `shatter`, `ply`, `thicken`,
-  `smooth`, 3D booleans. The report's foreign-op plan (brief AB: Blender as a cached step) covers
-  cloth; the rest are small ports.
+- Not built yet: cloth (`simulate`). The report's foreign-op plan (brief AB: Blender as a cached
+  step) covers it. A Blender object comes in as a file: export it once and use `solid.file()`.
 - Parity against Blender (triangles within 2%, bbox within 0.5 mm, colour means within 0.02) is
   brief AA and needs Blender: run it on a machine that has it.
 

@@ -38,7 +38,7 @@ impl Figure {
     pub fn turned(&self, degrees: f32, scale: f32) -> Figure {
         use super::math::{axis, qmul, turn};
         use relay_mesh::math::mul;
-        let q = axis([0., 0., 1.], degrees);
+        let q = axis([0., 0., 1.], degrees.to_radians());
         let mut f = self.clone();
         let one = |j: &super::Joint, t: &mut super::math::Trs| {
             t.t = mul(t.t, scale);

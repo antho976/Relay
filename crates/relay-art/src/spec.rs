@@ -34,12 +34,164 @@ art_export(recipe, dir, assets?)  writes .glb for UE5 (UCX_ included) + manifest
 
 Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
-Topics: art_spec("checks"), art_spec("layout"), art_spec("perf").
+Topics, each read before that kind of work: art_spec("solids") cuts, bevels, bends, models from files, fewer
+triangles, broken pieces; art_spec("figures") characters and anything with bones; art_spec("clips") animation, and
+looking at it; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
+
+/// Every topic, for the tools' own texts.
+pub const TOPICS: &str = "core, solids, figures, clips, checks, layout or perf";
+
+/// Shapes worked on after they are made.
+const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
+Make: solid.box(size, at, rot, bev=0, seg=2)   solid.cyl(r, h, at, rot, r2=r, seg=32)  along z, centred
+  solid.ball(r or (x, y, z), at, rot, seg=24)   solid.sheet(outer, holes, t)   solid.lathe(prof)   solid.tube(pts, r)
+  solid.loft(loops)   (these as on an Asset, without mat)   solid.mesh(points, tris)
+  solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)   open: give it .thicken(t) before cutting
+  solid.file("art/in/rock.glb", only="Stone")   a .glb or .fbx in the worktree, or the faces of one material of it
+Work: .cut(b, ...) .join(b, ...) .keep(b, ...)   out of it, one body with it, only what both hold
+  .bevel(r, seg=2, sharp=35, within=[corner, corner])   outward edges, after any cut
+  .thicken(t)   a sheet gets thickness; a closed body gets walls t thick     .smooth(steps=1, sharp=180)
+  .fewer(tris=N) or .fewer(error=metres)     .dense(edge)   split, so that a bend or rough has points to move
+  .bend(90, axis="x", start, end)   along x, up in z     .twist(deg, axis="z")   .taper(k, axis="z")
+  .rough(amount, size, seed=1)   stone, bark, worn edges     .move(at, rot, scale)   .mirror("x")
+a.add(solid, mat, at, rot, inside="Pine")   inside: the material of the faces a cut made.
+a.ply(w, d, t, mat, bend=lambda x, y: z, k=.3)   pressed plywood with its plies at the edge.
+a.done(lods=[.5, .2])   sparser versions, written as SM_X_LOD1.glb ...
+a.done(shatter=shatter(8, seed=1, along=None, mat="Fracture"))   also broken into 8 pieces that fit together.
+```
+a = Asset("SM_Crate")
+body = solid.box((.6, .4, .3), at=(0, 0, .15)).cut(solid.box((.54, .34, .3), at=(0, 0, .19)))
+body = body.cut(solid.cyl(.05, 1, at=(0, 0, .2), rot=(0, 90, 0))).bevel(.004)
+a.add(body, "Pine", inside="PineCut")
+a.done(lods=[.5], shatter=shatter(6))
+```"#;
+
+/// Bodies on bones.
+const FIGURES: &str = r#"A Figure is a mesh on bones with its clips. It faces -Y, +Z up, its left is +X, feet on z = 0.
+f = Figure("SK_Guard")
+f.skeleton("biped"|"giant"|"quadruped", height=1.8, legs=1, arms=1, width=1, head=1, neck=1, length=1, fingers=True, tail=0)
+  legs, arms, width ... are shares of the usual. Biped bones are Unreal's: root pelvis spine_01..05 neck_01 neck_02 head
+  clavicle_l upperarm_l lowerarm_l hand_l thumb|index|middle|ring|pinky_01..03_l thigh_l calf_l foot_l ball_l, and _r.
+  Quadruped: root pelvis spine_01..03 neck_01 neck_02 head jaw scapula_l foreleg_upper_l foreleg_lower_l forefoot_l
+  foretoe_l thigh_l calf_l foot_l ball_l tail_01... (art_rig with tree=true gives every bone's place)
+f.bone(name, parent, at, rot)      any bone: doors, levers, lids, ears; the first is the root, at the origin
+f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)   where a game hangs things
+f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)   start from a .glb or .fbx instead of a skeleton
+A place is a point, a bone's name, or a bone and how far from it along the model's axes: "head+0,-0.1,0.05".
+
+Skin grown over muscles that melt together; both=True adds the mirrored one, so make the left side only:
+f.cap(a, b, r, r2=r, bone, melt=.02, mat="Skin", hollow=False, both=False)    a bar from place to place
+f.egg(at, r or (x, y, z), rot, bone, melt, mat, hollow, both)     hollow=True melts it out of the body (eyes, a mouth)
+  melt: how far round they run into each other; small for fingers (.006), large for hips (.05). A muscle moves with
+  bone=, or the bone it starts from, so give a back several. Reach past a joint a little; thin gaps between parts melt shut.
+f.grow(cell, soft=1, tris=14000)
+Weights are automatic, sum to one, four bones at most a point.
+f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides that bone, made at the origin and set
+  there, turned as the socket is, just as a game would hang it. At a point:
+  it moves as the skin under it does (bone="body"); bone="hand_r" fixes it to one; bone="auto" takes the nearest bones
+f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
+  both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports
+f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
+f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
+f.done(ao=.1, sharp=60, lods=[.4])
+```
+f = Figure("SK_Guard")
+f.skeleton("biped", height=1.8, fingers=False)
+f.socket("grip_r", "hand_r", at=(-.05, -.02, -.07), rot=(90, 0, 0))
+f.cap("pelvis", "spine_02", .13, .125, melt=.05)
+f.cap("spine_02", "spine_04", .125, .14, melt=.05)
+f.cap("spine_04", "spine_05", .14, .14, melt=.05)
+f.cap("neck_01", "head", .06, .055, melt=.04)
+f.egg("head+0,-.01,.1", (.08, .1, .12), melt=.03)
+f.cap("clavicle_l", "upperarm_l", .06, .06, both=True, melt=.05)
+f.cap("upperarm_l", "lowerarm_l", .05, .04, both=True)
+f.cap("lowerarm_l", "hand_l", .042, .03, both=True)
+f.egg("hand_l+.04,0,-.04", (.025, .045, .06), rot=(0, -45, 0), both=True)
+f.cap("thigh_l", "calf_l", .085, .055, both=True, melt=.04)
+f.cap("calf_l", "foot_l", .055, .036, both=True)
+f.cap("foot_l+0,.02,-.05", "ball_l+0,-.05,.01", .035, .028, both=True, melt=.03)
+f.grow(tris=9000)
+f.wear("Wool", ["spine_02", "spine_03", "spine_04", "spine_05", "clavicle", "upperarm"])
+f.wear("Denim", ["pelvis", "spine_01", "thigh", "calf:0.8"], out=.006)
+f.add(solid.box((.03, .006, .7), at=(0, 0, .4), bev=.002), "Steel", at="grip_r")
+f.done(lods=[.4])
+w = f.clip("Walk", loop=True)
+w.walk(1.4)
+```
+art_build checks it with its clips; art_film(rest=true) shows it standing, paint="weights" what moves with what.
+art_export writes SK_Guard.glb with bones, weights, clips and face shapes. art_convert turns an .fbx into a .glb."#;
+
+/// Moving bodies and things.
+const CLIPS: &str = r#"c = f.clip(name, seconds, fps=30, loop=False)     with no seconds it is as long as the walk or clip it starts with.
+What is done to a clip is done in the order written, each on what is there so far.
+Turns are degrees from rest about the MODEL's axes (X its left, -Y ahead, +Z up), the same for every bone and rig:
+  +X  the back leans forward; a hanging arm or leg swings BACK (thigh forward -X, knee bends calf +X, elbow -X)
+  +Y  the left arm goes down, the right arm up (arms rest at 45 degrees: 38 hangs the left one, -38 the right)
+  +Z  turns to its own left
+c.key(t, bone, rot, at, ease="smooth", add=False, both=False)     both: mirrored on the other side; at: moved, metres
+c.keys(bone, [(t, rot), (t, rot, "stop")], add, both)     c.pose(t, {bone: rot, ...}, ease, add, both)
+  ease: smooth through, stop (settles), linear, hold, in, out. add=True puts it on top of what the clip does.
+c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
+c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crouch=0, legs={foot: when}, travel=False)
+  walk or run on two or four legs at metres a second: the rest suits the body. Feet are planned first and never slide.
+  On the spot for a game that moves the body at that speed; travel=True goes over the ground.
+c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
+  or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch.
+c.aim("head", place, start, end, most=70)     its front turned at a place
+c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
+c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another body's clip moved onto this one: turns by
+  bone, its way over the ground by leg length, feet put down where they stood. c.use(clip="Open"): one of its own
+c.layer("Wave", ["clavicle_r"], weight=1, start=0, fade=.2, add=False)     an earlier clip on those bones and below
+c.spring("tail_01", stiff=150, damp=8, heavy=0)     it and what hangs on it follow late: tails, ears, straps
+c.loop(blend=.25)  c.speed(1.5)  c.trim(a, b)  c.reverse()  c.mirror()
+c.root_motion()   the way the pelvis goes is given to the root, for a game that moves by it.  c.in_place() takes it out
+```
+d = Figure("SK_Door")
+d.bone("root")
+d.bone("hinge", "root", at=(-.45, 0, 0))
+d.bone("handle", "hinge", at=(.38, 0, 1))
+d.add(solid.box((.9, .04, 2), at=(0, 0, 1), bev=.003), "Oak", bone="hinge")
+d.add(solid.box((.12, .02, .02), at=(-.05, -.05, 0)).join(solid.cyl(.012, .09, rot=(90, 0, 0))), "Brass", at="handle")
+d.done()
+o = d.clip("Open", 1.2)
+o.keys("handle", [(0, (0, 0, 0)), (.18, (0, 40, 0), "stop"), (.5, (0, 0, 0))])
+o.keys("hinge", [(.2, (0, 0, 0), "stop"), (1.2, (0, 0, 90), "stop")])
+d.clip("Close").use(clip="Open").reverse()
+
+p = Figure("SK_Pal")
+p.skeleton("biped", fingers=False)
+p.cap("pelvis", "spine_02", .13, .125); p.cap("spine_02", "spine_04", .125, .14)
+p.cap("spine_04", "spine_05", .14, .14); p.cap("neck_01", "head+0,0,.1", .06, .1)
+p.cap("upperarm_l", "lowerarm_l", .05, .04, both=True); p.cap("lowerarm_l", "hand_l", .04, .035, both=True)
+p.cap("thigh_l", "calf_l", .08, .055, both=True); p.cap("calf_l", "foot_l", .05, .035, both=True)
+p.cap("clavicle_l", "upperarm_l", .06, .055, both=True); p.cap("foot_l+0,.02,-.05", "ball_l+0,-.05,.01", .035, .028, both=True)
+v = p.clip("Wave", 1.2)
+for t in (0, 1.2): v.pose(t, {"upperarm_r": (0, -38, 0)})
+v.pose(.4, {"upperarm_r": (0, 75, 0)}); v.pose(.9, {"upperarm_r": (0, 75, 0)})
+v.keys("lowerarm_r", [(0, (0, 0, 0)), (.4, (0, 55, 0)), (.65, (0, 20, 0)), (.9, (0, 55, 0)), (1.2, (0, 0, 0))])
+w = p.clip("WalkWave", loop=True)
+w.walk(1.4, cycles=2)
+w.layer("Wave", ["clavicle_r"], start=.3)
+l = p.clip("Press", 1.2)
+l.pose(0, {"upperarm_l": (0, 38, 0)}, both=True)
+l.reach("hand_r", (-.15, -.4, 1.15), pole=(-.6, .3, .9), start=.2, end=1, fade=.3)
+l.aim("head", (-.15, -.4, 1.15), start=.2, end=1)
+l.plant(["foot_l", "foot_r"])
+```
+Loop: art_build measures every clip: feet that slide, sink or never stand, joints that jump, stretch or bend backwards,
+hands in the body, a loop that does not meet, a reach that fell short. Fix those by their time and bone. Then one
+art_film(path, figure, clip) and look: numbers do not see a stiff or odd pose. It takes frames or times, between=[a, b],
+views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint="weights".
+art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
+"from": .4, "to": 1}] whether a hand stays on something. ground_speed is the speed to move the body at in the game."#;
 
 pub fn topic(name: &str) -> Option<&'static str> {
     Some(match name {
         "" | "core" => CORE,
+        "solids" | "solid" => SOLIDS,
+        "figures" | "figure" => FIGURES,
+        "clips" | "clip" => CLIPS,
         "checks" => r#"Checks come from art.toml at the worktree root (all optional):
 [defaults]
 budget = 60000        # triangles

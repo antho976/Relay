@@ -19,6 +19,7 @@ pub mod shapes;
 pub mod solid;
 pub mod spec;
 mod star_solid;
+mod star_figure;
 mod starlib;
 pub mod threads;
 pub mod view;
@@ -46,6 +47,7 @@ fn dialect() -> Dialect {
 fn globals() -> starlark::environment::Globals {
     GlobalsBuilder::extended_by(&[LibraryExtension::StructType, LibraryExtension::Json, LibraryExtension::Map, LibraryExtension::Filter, LibraryExtension::Partial])
         .with(starlib::globals)
+        .with(star_figure::figures)
         .with_namespace("math", starlib::math)
         .with_namespace("vec", starlib::vec)
         .with_namespace("solid", star_solid::solid)
