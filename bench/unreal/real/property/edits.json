@@ -1,0 +1,2 @@
+[["Source/Bench/DoorActor.h", "public:\n\tADoorActor();\n", "public:\n\tADoorActor();\n\n\t/** How long it takes to open, in seconds. */\n\tUPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Door\", meta = (ClampMin = \"0.05\"))\n\tfloat OpenSeconds = 0.8f;\n\n"],
+ ["Source/Bench/DoorActor.cpp", "DeltaSeconds / 1.2f", "DeltaSeconds / FMath::Max(OpenSeconds, 0.05f)"]]

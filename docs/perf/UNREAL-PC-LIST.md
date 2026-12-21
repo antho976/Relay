@@ -52,3 +52,16 @@ In a chat of the game's project (main checkout), or in Claude Code there. One sm
 4. **Half a file is not imported:** `cd $G; mkdir -p Saved/try; sleep 30 > Saved/try/a.fbx &`, then `ue_python` with
    `import unreal; t = unreal.AssetImportTask()`. It waits 20 s and says who writes the file. `rm -r $G/Saved/try` after.
 5. **An import still works:** run one of the game's import scripts through `ue_python`: same result as ever, no `import_problems`.
+
+## 4. The scored tasks (`bench/unreal`)
+
+```fish
+cd ~/path/to/relay
+set R bench/unreal/unreal.py
+```
+
+1. **The game builds and gets its assets:** `python3 $R setup --at ~/unreal-bench` ends with `ready in …`. No C++ of it was compiled before this;
+   a compile error is a fault in `bench/unreal/fixture`.
+2. **Every check is proven:** `python3 $R validate --at ~/unreal-bench` says `ok` six times. No agent, no usage. For one that says `BAD`, the three lines under it say which part.
+3. **What a run would be:** `python3 $R run --at ~/unreal-bench --out ~/unreal-bench/rows.jsonl --offline` starts nothing.
+4. **A pilot, only when you say so, it spends usage:** the same with `--go`, from your own terminal and not inside an agent. Three tasks, one run each.
