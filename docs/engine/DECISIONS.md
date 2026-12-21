@@ -1280,3 +1280,10 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   launch, one that is older with `ue_project_info`, as something not to import. A script that imports is not
   refused: it waits for files still being written, and its answer says what went back or was read half. Scripts that go
   around Relay can ask `relay unreal-sources <folder>` first.
+- **D186 A drawn screen becomes Unreal's own widgets, by rule and not by an agent.** An agent that rebuilt a drawing in
+  UMG read it, wrote some hundred calls and compared pictures by eye. `ue_model` now translates a frame itself: auto layout to
+  Unreal's boxes, pins to anchors, frames called a button or a bar to a Button and a Progress Bar, and a picture only for what
+  Unreal has no words for. The calls are Epic's own toolset's, those an agent would make. A layer's id is its widget's name, so C++ binds to it and
+  the next version finds it: what the design says is set again, and whatever else is in the Blueprint stays. `ue_model` compares
+  Unreal's picture with the drawing itself and shows it only when they are apart. A screen is no tool of its own: a list of sixteen is long
+  enough (D180).

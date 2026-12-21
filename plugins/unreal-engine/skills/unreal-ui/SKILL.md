@@ -17,6 +17,7 @@ Building and clicking a screen, as calls to copy: `reference/toolsets.md`.
 
 | If you are about to... | Read |
 |---|---|
+| Make a screen that is drawn on Relay's Design tab, or draw one first for the person to see | `reference/from-relay-design.md` |
 | Write a widget class, bind widgets, fill a list, build a HUD or a world-space widget | `reference/cpp-widgets.md` |
 | Create or edit a Widget Blueprint or a widget animation from Python or a toolset | `reference/authoring.md` |
 | Build a menu, pause, settings or any screen a pad must navigate | `reference/commonui.md`, then `reference/input-and-focus.md` |

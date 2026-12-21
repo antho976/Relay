@@ -6,7 +6,15 @@ see; anything else is a finding for the thread that made it.
 ```fish
 set G ~/path/to/game-test        # the main checkout
 set W $G/.relay/worktrees/ue-try
+set R ~/path/to/relay            # until the five pull requests are merged, their last branch holds them all:
+git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/unreal-design-ui
+cd $R/../relay-unreal; cargo build --release -p relay-cli
+fish_add_path --path --move $PWD/target/release; relay unreal-view --help
 ```
+
+Sections 1 to 4 need no window of Relay's: a Claude Code session on the PC can run them, with the tools as an MCP
+server of its own (`cd $G; claude mcp add unreal -- relay unreal-mcp`, and `claude mcp remove unreal` after). Section 5 needs a
+chat in Relay. Sections 1 to 3 build and start the editor; nobody plays meanwhile.
 
 ## 1. Worktrees (D183)
 
@@ -56,12 +64,24 @@ In a chat of the game's project (main checkout), or in Claude Code there. One sm
 ## 4. The scored tasks (`bench/unreal`)
 
 ```fish
-cd ~/path/to/relay
-set R bench/unreal/unreal.py
+cd $R/../relay-unreal
+set B bench/unreal/unreal.py
 ```
 
-1. **The game builds and gets its assets:** `python3 $R setup --at ~/unreal-bench` ends with `ready in …`. No C++ of it was compiled before this;
+1. **The game builds and gets its assets:** `python3 $B setup --at ~/unreal-bench` ends with `ready in …`. No C++ of it was compiled before this;
    a compile error is a fault in `bench/unreal/fixture`.
-2. **Every check is proven:** `python3 $R validate --at ~/unreal-bench` says `ok` six times. No agent, no usage. For one that says `BAD`, the three lines under it say which part.
-3. **What a run would be:** `python3 $R run --at ~/unreal-bench --out ~/unreal-bench/rows.jsonl --offline` starts nothing.
+2. **Every check is proven:** `python3 $B validate --at ~/unreal-bench` says `ok` six times. No agent, no usage. For one that says `BAD`, the three lines under it say which part.
+3. **What a run would be:** `python3 $B run --at ~/unreal-bench --out ~/unreal-bench/rows.jsonl --offline` starts nothing.
 4. **A pilot, only when you say so, it spends usage:** the same with `--go`, from your own terminal and not inside an agent. Three tasks, one run each.
+
+## 5. A drawn screen as a widget (D186)
+
+In a chat of the game's project with Relay's Design tab.
+
+1. **Draw one:** ask for "a title screen, 1920 by 1080: a column with a play button and a quit button, a health bar top left pinned there, a gear icon top right pinned
+   right". Look at it, then `ue_model {"design": "<its link>", "into": "/Game/RelayTry"}`. It ends with `saved: true`. An error names the call
+   that Unreal refused: send that line.
+2. **It looks like the drawing:** `differs` under 5 %, or the picture it sends says why.
+3. **It is a real widget:** `ue_play` with `"input": [{"at": 1, "click": "Play"}]`, once it is on screen (`toolsets.md` has the four lines), and a wider window: the gear stays in its corner.
+4. **A second time:** add a text in the widget by hand, change a colour and one word in the design, call `ue_model` with only `design`. The change is there and your text too.
+5. Delete `/Game/RelayTry`.

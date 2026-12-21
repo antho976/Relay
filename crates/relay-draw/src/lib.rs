@@ -12,6 +12,7 @@
 //! that animates itself (a GIF) is its first frame at every time. What the painter itself
 //! leaves out is at the head of `paint.rs`.
 
+pub mod cut;
 pub mod fonts;
 mod keep;
 pub mod paint;

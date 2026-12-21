@@ -53,6 +53,9 @@ to do. Arguments are checked before anything runs: an unknown name or a wrong va
   at +X. The next version replaces the mesh in place. A colour, a material or a collision changed in Unreal stays; a mesh
   whose shape was edited there, or that is not from a design, is refused until `replace: true`. What was changed in Unreal
   never goes back into the drawing.
+- **`ue_model`** with the `design` of a frame makes that screen a Widget Blueprint: Unreal's own boxes, buttons, progress bars and
+  text, and pictures only for icons, gradients and lines. The next version changes the same asset and leaves the graph, the bindings and
+  what somebody added. It answers how far Unreal's picture of it is from the drawing, with the picture only when it is far.
 - **`ue_run_tests`** runs a second engine without graphics unless `in_editor: true`. Join prefixes with `+`.
 - **`ue_play`, `ue_run_tests` and `ue_film`** say so when the C++ is newer than what ran. A test run that crashes is an error that
   names the test, not the passes before it; a click waits up to a second for its button.
