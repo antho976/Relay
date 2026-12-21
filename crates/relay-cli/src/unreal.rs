@@ -2241,19 +2241,29 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
     // script calls it. The check stays; the sandbox goes.
     let checked_rm = std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.to_string_lossy().contains("/rm-guard/")));
     let compile = |extra: &[String]| -> Result<(std::process::ExitStatus, String)> {
-        let mut command = Command::new(&script);
-        command.arg(&target).arg(&platform).arg(&configuration)
-            .arg(format!("-Project={}", seen(&project.uproject).display()))
-            .args(["-WaitMutex", "-FromMsBuild"]).args(extra)
-            .current_dir(&engine);
-        if checked_rm { command.arg("-NoUBA"); }
-        if let Some(view) = &view { view.enter(&mut command, None); }
-        let output = relay_core::proc::output_of_tree(&mut command, secs(args, "timeout_s", 3600)).with_context(|| format!("running {}", script.display()))?;
-        let Some(output) = output else {
-            bail!("the build did not finish within its timeout and was stopped, with everything it started. If it stood still at linking, another build may hold the lock: look for UnrealBuildTool processes.");
-        };
-        let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-        Ok((output.status, match (&place, &view) { (Some(place), Some(_)) => place.own_text(&text), _ => text }))
+        crate::unreal_seed::notice_quick_edits(&project.root, &match (&place, &view) { (Some(place), Some(_)) => place.kept(), _ => project.root.clone() });
+        for again in 0.. {
+            let mut command = Command::new(&script);
+            command.arg(&target).arg(&platform).arg(&configuration)
+                .arg(format!("-Project={}", seen(&project.uproject).display()))
+                .args(["-WaitMutex", "-FromMsBuild"]).args(extra)
+                .current_dir(&engine);
+            if checked_rm { command.arg("-NoUBA"); }
+            if let Some(view) = &view { view.enter(&mut command, None); }
+            let output = relay_core::proc::output_of_tree(&mut command, secs(args, "timeout_s", 3600)).with_context(|| format!("running {}", script.display()))?;
+            let Some(output) = output else {
+                bail!("the build did not finish within its timeout and was stopped, with everything it started. If it stood still at linking, another build may hold the lock: look for UnrealBuildTool processes.");
+            };
+            let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            // Another build started in the same moment and took its log from under it, before either had
+            // begun. Once past that it waits for the other one.
+            if again < 5 && text.contains("Unhandled exception") && text.contains("BackupLogFile") {
+                std::thread::sleep(Duration::from_millis(150 << again));
+                continue;
+            }
+            return Ok((output.status, match (&place, &view) { (Some(place), Some(_)) => place.own_text(&text), _ => text }));
+        }
+        unreachable!("the last try returns")
     };
     let failed = |text: &str| -> Result<Map<String, Value>> {
         let mut told = Map::new();

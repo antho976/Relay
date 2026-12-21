@@ -1262,7 +1262,13 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   copies the build of the checkout with the most source files in common. The check before a push runs in the
   same place, and `relay unreal-view -- <command>` puts a project's own script there. Without shared extents or
   user namespaces everything works as before, only slower. Measured in `docs/perf/UNREAL-2026-12-21.md` with a
-  stand-in for the build tool; not yet with the real one.
+  stand-in for the build tool. A first run on Unreal 5.9 found two habits of the real one. It moves its last
+  log aside in `~/.config/Epic/UnrealBuildTool` before it waits for its turn, and the second of two builds
+  started together died there: in the view that folder is the worktree's own (`.relay/unreal-tool/`), and
+  `ue_build` at a checkout's own path starts again. And a file saved within a second of its object counts as
+  unchanged, while the build says it succeeded: such a file is given a time the build tool sees. A main
+  checkout that holds nothing (no commit on its branch) is no donor, and its worktrees share a build all the
+  same, from the second one on; one a script has built already goes on at its own path.
 - **D184 An Unreal change is built once, beside the editor that runs it.** Linux has no Live Coding, so new C++
   means a new editor, and the loop ran the build tool twice: to compile while the editor was open, then to link
   when it was gone. It now links too while the editor runs (`-NoHotReloadFromIDE`, and every library made a file
