@@ -14,6 +14,8 @@ const DEEP: f32 = 0.06;
 const THIN: f32 = 0.002;
 /// Poses of a clip that are looked at.
 const TIMES: usize = 16;
+/// Marks a material as one of [`Figure::named`], not of `mats`.
+const NAMED: u32 = 1 << 31;
 
 /// One garment that something came through in a clip.
 #[derive(Debug, Clone, Serialize)]
@@ -59,7 +61,9 @@ fn outers(f: &Figure) -> Vec<Outer> {
     let normal = smooth_normals(&f.mesh);
     let (at, swing) = (&f.mesh.positions, f.mesh.u32s("swing"));
     let part = f.mesh.u32s("part");
-    let of = |t: usize| (part.map_or(0, |p| p[t]), mats[t]);
+    // A painted figure has one material for all: the body's own are kept beside it.
+    let named = f.mesh.u32s("named").filter(|_| !f.named.is_empty());
+    let of = |t: usize| (part.map_or(0, |p| p[t]), named.map_or(mats[t], |n| n[t] | NAMED));
     (1..=most).filter_map(|k| {
         // The outer side has an even number, the lining and the rim an odd one.
         let all: Vec<usize> = (0..tris.len()).filter(|t| worn[*t] == k * 2).collect();
@@ -81,6 +85,9 @@ fn outers(f: &Figure) -> Vec<Outer> {
             let p = mul(add(add(a, b), c), 1. / 3.);
             let out = unit(v.iter().fold([0.; 3], |s, v| add(s, normal[*v as usize])));
             let h = tree.ray(sub(p, mul(out, 0.001)), out, DEEP)?;
+            // Met from inside, as cloth over skin is; hair lying on a shirt meets its outer side and is not under it.
+            let [a, b, c] = own[h.tri as usize].map(|v| at[v as usize]);
+            if dot(out, cross(sub(b, a), sub(c, a))) <= 0. { return None }
             Some(Covered { v, area: len(n) / 2., mat: of(t), over: add(p, mul(out, h.t)) })
         }).collect();
         Some(Outer { tris: own, rim, mat: of(first), swings: swing.is_some_and(|s| s[first] > 0), covered })
@@ -180,7 +187,7 @@ pub fn pokes(f: &Figure, c: &Clip) -> Vec<Poke> {
             let c0 = &o.covered[at];
             let v = c0.v[0] as usize;
             // By the material the recipe gave it: a painted figure has one for all.
-            let name = |(part, mat): (u32, u32)| f.parts.get(part as usize).filter(|n| !n.is_empty()).or(f.mats.get(mat as usize)).cloned().unwrap_or_default();
+            let name = |(part, mat): (u32, u32)| f.parts.get(part as usize).filter(|n| !n.is_empty()).or(if mat & NAMED != 0 { f.named.get((mat & !NAMED) as usize) } else { f.mats.get(mat as usize) }).cloned().unwrap_or_default();
             out.push(Poke { garment: name(o.mat), through: name(m), mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v][0].0 as usize].name.clone(), at: rest[v].map(|x| (x * 100.).round() / 100.) });
         }
     }

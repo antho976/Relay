@@ -32,6 +32,10 @@ const HOLD: f64 = 3e-3;
 const PUSHES: usize = 4;
 /// Most bones for one garment unless the recipe says.
 const BONES: usize = 32;
+/// How far under the hips a garment that swings hangs by the waist as much as it ever does, and how
+/// much that is: the rest by its own weights, so a coat's front still goes some way with the thigh.
+const WAIST: f32 = 0.15;
+const BY_WAIST: f32 = 0.6;
 
 /// Something on a body that swings, before it does: kept with the body, for each clip to move.
 #[derive(Debug, Clone)]
@@ -316,7 +320,26 @@ pub fn garment(name: &str, swing: Swing, fabric: Fabric, sewn: &crate::cloth::Se
     let place: Vec<[f32; 2]> = pts.iter().map(|p| [((p[0] - middle[0]).atan2(middle[1] - p[1]) / std::f32::consts::TAU).rem_euclid(1.), ((from - p[2]) / deep).clamp(0., 1.)]).collect();
     let (place, open) = opened(place, &tris, &free);
     let wide = pts.iter().zip(&free).filter(|(_, f)| **f > 0.).map(|(p, _)| (p[0] - middle[0]).hypot(p[1] - middle[1])).fold((0f32, 0f32), |s, x| (s.0 + x, s.1 + 1.));
-    let skin: Vec<Hang> = kept.iter().map(|v| hang(w[*v as usize].clone())).collect();
+    // Where it would hang stiffly: by the waist, more so further down. By its own weights alone, which
+    // follow the legs as trousers do, the back of a skirt would be taken forward through the body
+    // by the leg that steps forward; the legs push it where they go.
+    let mut waist: Vec<(u16, f32)> = Vec::new();
+    for (v, _) in kept.iter().zip(&free).filter(|(_, f)| **f <= 0.) {
+        for (j, x) in &w[*v as usize] {
+            match waist.iter_mut().find(|a| a.0 == *j) { Some(a) => a.1 += x, None => waist.push((*j, *x)) }
+        }
+    }
+    let skin: Vec<Hang> = kept.iter().map(|v| {
+        let own = &w[*v as usize];
+        let s = ((from - at[*v as usize][2]) / WAIST).clamp(0., 1.) * BY_WAIST;
+        if s <= 0. || waist.is_empty() || sewn.points[*v as usize].1 { return hang(own.clone()) }
+        let sum = waist.iter().map(|x| x.1).sum::<f32>().max(1e-9);
+        let mut all: Vec<(u16, f32)> = own.iter().map(|x| (x.0, x.1 * (1. - s))).collect();
+        for (j, x) in &waist {
+            match all.iter_mut().find(|a| a.0 == *j) { Some(a) => a.1 += x / sum * s, None => all.push((*j, x / sum * s)) }
+        }
+        hang_on(all, 4)
+    }).collect();
     Ok(Sway { name: name.into(), swing, kind: Kind::Sheet { fabric, sheet: Box::new(Figure { mesh: Mesh::from_triangles(pts, &tris), skin, ..Default::default() }), whole, thick: sewn.t, with, free, place, round: true, open, size: [deep, wide.0 / wide.1.max(1.) * std::f32::consts::TAU] }, wall: wall(under, f, true) })
 }
 

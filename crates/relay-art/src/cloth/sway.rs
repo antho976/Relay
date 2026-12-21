@@ -45,6 +45,8 @@ struct Touch {
 }
 
 const REACH: f32 = 0.14;
+/// How far past its own gap a point may be from the face it is near and still be pushed by it.
+const NEAR: f64 = 0.03;
 /// How much more easily a length is pushed together than pulled: cloth folds finer than its points show.
 const SOFT: f64 = 300.;
 
@@ -147,7 +149,9 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 let q = part(&|v| mix(from.wall[v], to.wall[v]));
                 let n = unit(part(&|v| mix(normals[0][v], normals[1][v])));
                 let deep = l.gap[i] - dot(sub(x[i], q), n);
-                if deep > 0. {
+                // A face is a wall only near it: a hem 14 cm under a hip is under the plane of a face
+                // there that looks up and back, and would be thrown up through the air by it.
+                if deep > 0. && len(sub(x[i], q)) <= l.gap[i] + NEAR {
                     x[i] = add(x[i], mul(n, deep));
                     // What rubs goes along with what it rubs on, as much as the push is hard.
                     let went = mul(part(&|v| sub(wide(to.wall[v]), wide(from.wall[v]))), 1. / l.steps as f64);

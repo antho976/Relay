@@ -334,6 +334,10 @@ impl Engine {
             mesh.append(&more);
             high = Some((mesh, all));
         }
+        if let Some(m) = figure.mesh.u32s("mat").filter(|_| figure.named.is_empty()).map(<[u32]>::to_vec) {
+            figure.mesh.set_layer("named", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(m)));
+            figure.named = figure.mats.clone();
+        }
         let mut f = of(&figure);
         crate::tex::apply(&mut f, high, own, t, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked).map_err(wrong)?;
         let was = std::mem::take(&mut figure.look.materials);

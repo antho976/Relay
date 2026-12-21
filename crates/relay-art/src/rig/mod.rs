@@ -121,6 +121,8 @@ pub struct Figure {
     pub driven: Vec<helpers::Driven>,
     /// What was put on it, by its `part` layer: the material the recipe named, which a painted one no longer has.
     pub parts: Vec<String>,
+    /// The materials the recipe gave a figure that is painted, by the `named` face layer.
+    pub named: Vec<String>,
     /// What is worn that swings, before a clip moves it; then the bones put in for it.
     pub sways: Vec<swing::Sway>,
     pub chains: Vec<swing::Chain>,
