@@ -143,10 +143,14 @@ fn copied(from: &Path, to: &Path, size: u64) -> std::io::Result<bool> {
 }
 
 fn hash(path: &Path) -> Option<String> {
-    use sha2::Digest;
-    let mut hash = sha2::Sha256::new();
-    std::io::copy(&mut std::fs::File::open(path).ok()?, &mut hash).ok()?;
-    Some(crate::hex(&hash.finalize()))
+    use {sha2::Digest, std::io::Read};
+    let (mut hash, mut file, mut piece) = (sha2::Sha256::new(), std::fs::File::open(path).ok()?, vec![0; 1 << 20]);
+    loop {
+        match file.read(&mut piece).ok()? {
+            0 => return Some(crate::hex(&hash.finalize())),
+            read => hash.update(&piece[..read]),
+        }
+    }
 }
 
 /// Where HEAD went between two shots: the files the checkout's own commits changed, and the
