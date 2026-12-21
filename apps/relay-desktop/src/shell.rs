@@ -2031,15 +2031,28 @@ fn begin(link: &Link, project: i64, model: Option<String>, effort: Option<&str>,
     if let Some(effort) = effort {
         ask["effort"] = json!(effort);
     }
-    // An engine from before `later` knows no such field, and makes the checkout first.
-    let made = match link.call("session.create", ask.clone()) {
-        Err(refused) if refused.code == "bus.schema" && refused.message.contains("later") => {
-            ask.as_object_mut().map(|ask| ask.remove("later"));
-            link.call("session.create", ask)?
-        }
-        made => made?,
-    };
+    let made = create_chat(link, ask)?;
     Ok(made["name"].as_str().unwrap_or_default().to_string())
+}
+
+/// `session.create` for a new chat, on an engine older than the window too: one from before
+/// `worktree_default` (run.sh leaves an engine that holds live sessions running its old code) is
+/// sent the setting as `worktree`, and one from before `later` makes the checkout first.
+pub fn create_chat(link: &Link, mut ask: serde_json::Value) -> Result<serde_json::Value, Refused> {
+    for _ in 0..3 {
+        match link.call("session.create", ask.clone()) {
+            Err(refused) if refused.code == "bus.schema" && refused.message.contains("worktree_default") => {
+                if let Some(place) = ask.as_object_mut().and_then(|ask| ask.remove("worktree_default")) {
+                    ask["worktree"] = place;
+                }
+            }
+            Err(refused) if refused.code == "bus.schema" && refused.message.contains("later") => {
+                ask.as_object_mut().map(|ask| ask.remove("later"));
+            }
+            made => return made,
+        }
+    }
+    link.call("session.create", ask)
 }
 
 /// Whether each word typed is in one of the names, as a person would type it: case aside.

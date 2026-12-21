@@ -611,14 +611,7 @@ fn hand_over(link: &Link, id: i64, project: i64, to: Option<String>) -> Result<(
             if let Some(effort) = crate::shell::EFFORTS[crate::settings::picked(crate::shell::EFFORTS, &v5["new"]["effort"])].1 {
                 ask["effort"] = json!(effort);
             }
-            // An engine from before `later` knows no such field, and makes the checkout first.
-            let made = match link.call("session.create", ask.clone()) {
-                Err(refused) if refused.code == "bus.schema" && refused.message.contains("later") => {
-                    ask.as_object_mut().map(|ask| ask.remove("later"));
-                    link.call("session.create", ask)?
-                }
-                made => made?,
-            };
+            let made = crate::shell::create_chat(link, ask)?;
             made["name"].as_str().unwrap_or_default().to_string()
         }
     };
