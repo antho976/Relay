@@ -216,7 +216,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
     /// A garment for a body: a kind (shirt, jacket, trousers, ..) for a Figure, or `cuts` where it ends, `[(edge, at, way past it), ..]`.
     /// `sleeve`, `leg`, `neck`: how far along each it goes, 0 to 1.
     fn wear<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
-        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "pockets", "flaps");
+        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "pockets", "flaps", "lapels");
         let b = bind("cloth.wear", N, 0, &args.items, &kwargs)?;
         let heap = eval.heap();
         let kind = b.string("kind", "")?;
@@ -264,7 +264,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         if let Some(p) = pockets.iter().find(|p| !crate::cloth::trim::POCKETS.contains(&p.as_str())) {
             anyhow::bail!("{}", crate::cloth::trim::no_pocket(p));
         }
-        let trim = Trim { collar: width("collar", 0.055, 0.2)?, hood: hood == "down", cuffs: width("cuffs", 0.05, 0.3)?, band: width("band", 0.04, 0.3)?, placket: width("placket", 0.032, 0.15)?, pockets, flaps: b.bool("flaps", false)?, under: false };
+        let trim = Trim { collar: width("collar", 0.055, 0.2)?, hood: hood == "down", cuffs: width("cuffs", 0.05, 0.3)?, band: width("band", 0.04, 0.3)?, placket: width("placket", 0.032, 0.15)?, pockets, flaps: b.bool("flaps", false)?, lapels: width("lapels", 0.08, 0.2)?, under: false };
         let some = |n: &str, usual: Option<f64>| -> anyhow::Result<Option<f64>> { Ok(match b.get(n) { None => usual, Some(_) => Some(fault(&b.what(n), b.f64(n, 0.)?, 0., 1.)?).filter(|x| *x > 0.) }) };
         let w = Wear {
             on: Shape::Solid(Box::new(Solid::File { path: String::new(), only: None })),
@@ -281,6 +281,9 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             hold,
             hood: hood == "up",
         };
+        if trim.lapels > 0. && w.open.is_none() {
+            anyhow::bail!("lapels fold back from an open front: give the {} open= as well", if w.kind.is_empty() { "garment" } else { w.kind.as_str() });
+        }
         // A jacket's folds are larger than a shirt's, and a coat has twice the cloth.
         let step = if w.skirt.is_some() { 0.016 } else if w.open.is_some() { 0.014 } else { 0.012 };
         let made = cloth(&b, Cut::Wear(w), step, k.fabric, 2., eval)?;

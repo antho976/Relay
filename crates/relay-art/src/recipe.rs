@@ -117,6 +117,9 @@ pub struct Trim {
     pub placket: f64,
     pub pockets: Vec<String>,
     pub flaps: bool,
+    /// Lapels folded back from an open front, this wide at the top.
+    #[serde(skip_serializing_if = "none")]
+    pub lapels: f64,
     /// Something else is to lie on it: its edges are ramps and not steps.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub under: bool,
@@ -127,6 +130,8 @@ pub struct Trim {
 #[serde(rename_all = "lowercase")]
 pub enum Extra {
     Buttons { n: u32, r: f64 },
+    /// A zip down its front, its teeth `w` wide: open down an open front, closed down a closed one.
+    Zip { w: f64 },
     Belt { w: f64, t: f64 },
     Buckle { w: f64 },
 }
@@ -640,3 +645,7 @@ impl std::fmt::Display for RecipeError {
 }
 
 impl std::error::Error for RecipeError {}
+
+fn none(x: &f64) -> bool {
+    *x == 0.
+}

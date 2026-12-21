@@ -379,6 +379,10 @@ pub fn add_all(trim: &Trim, l: &Laid, files: &Files) -> Result<Option<Mesh>, Str
             pocket(&s, &body, p, trim.flaps, high, &mut out)?;
         }
     }
+    if trim.lapels > 0. {
+        // Folded back on itself: two of its thickness, and the roll where it turns.
+        out.extend(lapel(&s, trim.lapels as f32, high * 2.2)?);
+    }
     if trim.collar > 0. {
         out.push(collar(&s, trim.collar as f32, None)?);
     }
@@ -445,6 +449,44 @@ fn front(s: &Sheet) -> Result<(u32, f32, [f32; 2]), String> {
         }
     }
     Ok((piece, u0, ends))
+}
+
+/// The two edges of an open front, each from the top down, the wearer's right first.
+fn edges(s: &Sheet) -> Vec<Vec<V3>> {
+    let mut all: Vec<Vec<V3>> = lines(s.l.pattern, "front").into_iter().flat_map(|l| {
+        // One line down one edge and up the other is two.
+        let z = |i: usize| l[i][2];
+        let ends = (0..l.len()).fold((0, 0), |(a, b), i| (if z(i) < z(a) { i } else { a }, if z(i) > z(b) { i } else { b }));
+        if (z(0) - z(l.len() - 1)).abs() > (z(ends.1) - z(ends.0)) * 0.5 { return vec![l] }
+        let turn = if ends.0.min(l.len() - 1 - ends.0) > ends.1.min(l.len() - 1 - ends.1) { ends.0 } else { ends.1 };
+        vec![l[..turn].to_vec(), l[turn..].to_vec()]
+    }).filter(|l| l.len() > 4).map(|mut l| { if l[0][2] < l[l.len() - 1][2] { l.reverse() } l }).collect();
+    let mid = |l: &[V3]| l.iter().map(|p| p[0]).sum::<f32>() / l.len() as f32;
+    all.sort_by(|a, b| mid(a).total_cmp(&mid(b)));
+    all
+}
+
+/// Lapels: the cloth by each edge of an open front, from the collar down to where it would button,
+/// folded back over itself, `w` wide at the top and coming to nothing there.
+fn lapel(s: &Sheet, w: f32, high: f32) -> Result<Vec<Mesh>, String> {
+    let all = edges(s);
+    if all.is_empty() {
+        return Err("lapels fold back from the edges of an open front, and this garment has none".into());
+    }
+    Ok(all.into_iter().map(|line| {
+        let (lo, hi) = line.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+        // Where the fronts would meet, a little above the middle of what a coat buttons over.
+        let top = hi - 0.01;
+        let low = hi - (hi - lo).min(0.62) * 0.48;
+        let wide = |z: f32| w * ((z - low) / (top - 0.03 - low)).clamp(0., 1.).powf(0.85);
+        let line = [line];
+        let within = move |at: V3, _: [f32; 2]| wide(at[2]) - from_lines(&line, at);
+        let mut p = Patch::of(s.l, &s.n, &|t| s.tris[t].iter().any(|v| { let at = s.l.sheet.positions[*v as usize]; at[2] > low - 0.02 && within(at, [0.; 2]) > -w * 0.6 }));
+        p.cut(&within, true);
+        p.cut(&|at, u| within(at, u) - s.edge, false);
+        p.lift(&|at, u| high * rounded(within(at, u), s.edge));
+        p.mesh(s.l.t)
+    }).collect())
 }
 
 /// The pockets of one name, both sides of the body.
@@ -660,6 +702,7 @@ pub fn extra(e: &Extra, trim: Option<&Trim>, l: &Laid, files: &Files) -> Result<
     let over = if trim.is_some_and(|t| t.placket > 0. || t.band > 0. && l.pattern.lines.iter().any(|l| l.0 == "waist")) { l.t.max(0.0016) * 1.1 } else { 0. };
     match e {
         Extra::Buttons { n, r } => buttons(&s, trim, *n as usize, *r as f32),
+        Extra::Zip { w } => zip(&s, *w as f32),
         Extra::Belt { w, t } => belt(&s, &Body::of(l.wear, files)?, *w as f32, *t as f32, over),
         Extra::Buckle { w } => buckle(&s, &Body::of(l.wear, files)?, *w as f32, over),
     }
@@ -678,14 +721,7 @@ fn buttons(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32) -> Result<Mesh, Str
     let mut at: Vec<Place> = Vec::new();
     if s.l.wear.open.is_some() {
         // On the wearer's right edge, as far in as the middle of its band.
-        let l = lines(s.l.pattern, "front").into_iter().flat_map(|l| {
-            // One line down one edge and up the other is two.
-            let z = |i: usize| l[i][2];
-            let ends = (0..l.len()).fold((0, 0), |(a, b), i| (if z(i) < z(a) { i } else { a }, if z(i) > z(b) { i } else { b }));
-            if (z(0) - z(l.len() - 1)).abs() > (z(ends.1) - z(ends.0)) * 0.5 { return vec![l] }
-            let turn = if ends.0.min(l.len() - 1 - ends.0) > ends.1.min(l.len() - 1 - ends.1) { ends.0 } else { ends.1 };
-            vec![l[..turn].to_vec(), l[turn..].to_vec()]
-        }).filter(|l| l.len() > 4).min_by(|a, b| { let c = |l: &[V3]| l.iter().map(|p| p[0]).sum::<f32>() / l.len() as f32; c(a).total_cmp(&c(b)) }).ok_or("this garment has no front edge for buttons")?;
+        let l = edges(s).into_iter().next().ok_or("this garment has no front edge for buttons")?;
         let (lo, hi) = l.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
         // A coat is buttoned to a little under the hips.
         let lo = lo.max(hi - 0.62);
@@ -717,6 +753,65 @@ fn buttons(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32) -> Result<Mesh, Str
         match &mut out { Some(a) => a.append(&m), None => out = Some(m) }
     }
     out.ok_or_else(|| "no buttons".into())
+}
+
+/// A zip's teeth along a line of places, each way across them, and its pull at the top.
+fn zip(s: &Sheet, w: f32) -> Result<Mesh, String> {
+    // Each tooth: where, out from the cloth, and along the line down.
+    let mut rows: Vec<Vec<(V3, V3, V3)>> = Vec::new();
+    let along = |at: &[Place]| -> Vec<(V3, V3, V3)> {
+        (0..at.len()).map(|i| {
+            let (n, half) = s.out(&at[i]);
+            let d = sub(at[(i + 1).min(at.len() - 1)].at, at[i.saturating_sub(1)].at);
+            (add(at[i].at, mul(n, half)), n, unit(d))
+        }).collect()
+    };
+    const STEP: f32 = 0.0034;
+    let open = s.l.wear.open.is_some();
+    if open {
+        for line in edges(s) {
+            let mut far = vec![0f32];
+            line.windows(2).for_each(|p| far.push(far[far.len() - 1] + len(sub(p[1], p[0]))));
+            let n = (far[far.len() - 1] / STEP) as usize;
+            // Just in from the edge, on the cloth.
+            let at: Vec<Place> = (0..n).filter_map(|i| {
+                let d = i as f32 * STEP;
+                let k = far.partition_point(|f| *f < d).clamp(1, far.len() - 1);
+                let q = lerp(line[k - 1], line[k], ((d - far[k - 1]) / (far[k] - far[k - 1]).max(1e-9)).clamp(0., 1.));
+                s.nearest(q)
+            }).collect();
+            rows.push(along(&at));
+        }
+    } else {
+        let (piece, u0, [lo, hi]) = front(s)?;
+        let n = ((hi - lo - 0.02) / STEP) as usize;
+        let at: Vec<Place> = (0..n).filter_map(|i| s.flat(piece, [u0, hi - 0.01 - STEP * i as f32])).collect();
+        rows.push(along(&at));
+    }
+    rows.retain(|r| r.len() > 3);
+    if rows.is_empty() {
+        return Err("a zip goes down a front, and this garment has no front edge or neckline to find one by".into());
+    }
+    let tooth = |w: f32| Shape::Box { size: [w as f64, STEP as f64 * 0.62, 0.0022], bev: 0.0004, seg: 1 };
+    let mut out: Option<Mesh> = None;
+    let mut add_one = |m: Mesh| match &mut out { Some(a) => a.append(&m), None => out = Some(m) };
+    for (r, row) in rows.iter().enumerate() {
+        for (i, (p, n, down)) in row.iter().enumerate() {
+            let x = unit(cross(*down, *n));
+            // Two rows that would close into each other: teeth by turns a little each way across.
+            let side = if open { if r == 0 { 1. } else { -1. } } else if i % 2 == 0 { 1. } else { -1. };
+            let at = add(add(*p, mul(*n, 0.0011)), mul(x, side * w * 0.22));
+            add_one(put(&tooth(w * 0.7), at, x, mul(*down, -1.), *n)?);
+        }
+        // The pull at the top of one, or of the only one.
+        if r == 0 {
+            let (p, n, down) = row[0];
+            let x = unit(cross(down, n));
+            add_one(put(&Shape::Box { size: [w as f64 * 1.5, 0.016, 0.0045], bev: 0.0012, seg: 2 }, add(add(p, mul(n, 0.003)), mul(down, 0.01)), x, mul(down, -1.), n)?);
+            add_one(put(&Shape::Box { size: [w as f64 * 0.9, 0.02, 0.0016], bev: 0.0006, seg: 1 }, add(add(p, mul(n, 0.0062)), mul(down, 0.028)), x, mul(down, -1.), n)?);
+        }
+    }
+    out.ok_or_else(|| "no zip".into())
 }
 
 /// The way round a garment at the waist, `off` out from it, at three heights: tight, as leather is.

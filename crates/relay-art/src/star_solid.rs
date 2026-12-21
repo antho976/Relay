@@ -144,6 +144,12 @@ fn solid_methods(builder: &mut MethodsBuilder) {
         beside(this, "buttons", Extra::Buttons { n: n as u32, r })
     }
 
+    /// Not a garment but a zip down its front, its teeth `w` wide, to add beside it: open down an
+    /// open front, done up down a closed one.
+    fn zip<'v>(#[starlark(this)] this: Value<'v>, w: Option<Value<'v>>) -> anyhow::Result<SolidValue> {
+        beside(this, "zip", Extra::Zip { w: w.map_or(Ok(0.006), |w| more(num(w, "zip() `w`")?, "zip() `w`"))? })
+    }
+
     /// Not a garment but a belt `w` wide and `t` thick round its waist, to add beside it.
     fn belt<'v>(#[starlark(this)] this: Value<'v>, w: Option<Value<'v>>, t: Option<Value<'v>>) -> anyhow::Result<SolidValue> {
         let of = |v: Option<Value<'v>>, usual: f64, what: &str| v.map_or(Ok(usual), |v| more(num(v, what)?, what));
