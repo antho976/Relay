@@ -42,38 +42,21 @@ fn print(text: &str) -> Result<u8> {
 
 #[derive(clap::Args)]
 pub struct LogArgs {
-    /// A log to read; without it, the command after `--` is run and its output read
-    file: Option<PathBuf>,
+    /// The log: what a build or a test run printed
+    file: PathBuf,
     /// The log is of a command that ended with this code: a short one is told whole and removed
-    #[arg(long, value_name = "CODE", requires = "file", allow_negative_numbers = true)]
+    #[arg(long, value_name = "CODE", allow_negative_numbers = true, hide = true)]
     ended: Option<i32>,
-    /// The command to run, such as `cargo test`
-    #[arg(last = true)]
-    command: Vec<String>,
 }
 
 pub fn log(args: &LogArgs) -> Result<u8> {
-    match (&args.file, args.command.split_first()) {
-        (Some(file), None) => {
-            let text = read(file)?;
-            let Some(code) = args.ended else { return print(&log::Digest::of(&text).told(None, Some(&file.display().to_string()))) };
-            let told = print(&ended(&text, code))?;
-            // Told whole, so the file has nothing more to say.
-            if text.len() <= log::SHORT { let _ = std::fs::remove_file(file); }
-            Ok(told)
-        }
-        (None, Some((program, rest))) => {
-            let (path, out) = place()?;
-            println!("Log: {}", path.display());
-            let status = std::process::Command::new(program).args(rest).stdout(out.try_clone()?).stderr(out).status()
-                .map_err(|error| anyhow::Error::new(Exit(127, format!("running {program}: {error}"))))?;
-            use std::os::unix::process::ExitStatusExt;
-            let code = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
-            print(&ended(&read(&path)?, code))?;
-            Ok(code.clamp(0, 255) as u8)
-        }
-        _ => Err(anyhow::Error::new(Exit(2, "name a log to read, or a command to run after `--`: relay log -- cargo test".into()))),
-    }
+    let text = read(&args.file)?;
+    let Some(code) = args.ended else { return print(&log::Digest::of(&text).told(None, Some(&args.file.display().to_string()))) };
+    let told = print(&ended(&text, code))?;
+    // Told whole, so a log of ours has nothing more to say.
+    let ours = args.file.file_name().is_some_and(|name| name.to_string_lossy().starts_with("build-log-"));
+    if text.len() <= log::SHORT && ours { let _ = std::fs::remove_file(&args.file); }
+    Ok(told)
 }
 
 /// What a command's output comes to, its log named already.

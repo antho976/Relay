@@ -8,7 +8,7 @@
 //! manifest or a build script answers every test. The whole suite still runs at the push.
 
 use crate::learned::Learned;
-use crate::source::{lang, wordy, Item, Lang, Source};
+use crate::source::{lang, wordy, Item, Lang, Part, Source};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
@@ -430,7 +430,7 @@ impl Workspace {
                 continue;
             }
             // Not a source: whatever names it reads it (`include_str!`, a fixture).
-            let named: Vec<usize> = (0..self.pieces.len()).filter(|n| self.text(*n).contains(file)).collect();
+            let named: Vec<usize> = (0..self.pieces.len()).filter(|n| self.takes_in(*n, file)).collect();
             if named.is_empty() {
                 match inside.filter(|_| lang(path) != Some(Lang::Markdown)) {
                     // Beside a package's code and named nowhere: a test may read its whole folder.
@@ -587,11 +587,18 @@ impl Workspace {
         }
     }
 
-    fn text(&self, piece: usize) -> &str {
+    /// Whether a piece names `file` in a string, as what a path ends with. A document's bare name
+    /// (`"CLAUDE.md"`) means any project's.
+    fn takes_in(&self, piece: usize, file: &str) -> bool {
         let piece = &self.pieces[piece];
         let source = &self.files[piece.file].source;
-        let to = source.lines.get(piece.lines.end).copied().unwrap_or(source.text.len());
-        &source.text[source.lines[piece.lines.start]..to]
+        let from = source.lines[piece.lines.start];
+        let text = &source.text[from..source.lines.get(piece.lines.end).copied().unwrap_or(source.text.len())];
+        let bare = !file.ends_with(".md");
+        text.match_indices(file).any(|(at, _)| {
+            let before = text[..at].bytes().next_back();
+            (before == Some(b'/') || bare && before == Some(b'"')) && text[at + file.len()..].starts_with('"') && source.part(from + at) == Part::Text
+        })
     }
 
     /// The test as its program lists it: `handlers::git::tests::it_adds`.

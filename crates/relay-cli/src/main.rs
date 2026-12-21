@@ -96,7 +96,7 @@ enum Command {
     Submit(submit::SubmitArgs),
     /// Where something is in the code and what uses it, in one short answer: `relay where Engine::register`, `relay where how long an idle chat is kept`, `relay where src/chat.rs`
     Where(coding::WhereArgs),
-    /// A long build or test log as its errors, the whole of it kept in a file: `relay log -- cargo test`, `relay log build.log`
+    /// A long build or test log as its errors, where and why: `relay log build.log`
     Log(coding::LogArgs),
     /// The tests that what changed here can reach, and only those, with a failure told short. While you work: the whole check runs at the push
     Test(quick::TestArgs),

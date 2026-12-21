@@ -45,12 +45,12 @@ const ASKED: &str = "\
 - What you need from the person goes through `ask`. It waits for them; go on with other steps meanwhile.
 - When something is refused, do not work around it. If you cannot do without it, ask with `guardrail`, saying why, and go on with other steps.
 - \"Design\", \"video\" and \"clip\" mean Relay's own tools.
-- Temporary files go in $TMPDIR; it is cleared when this chat closes. A big file other chats need goes in $RELAY_SHARED.
+- Temporary files go in $TMPDIR, cleared when this chat closes. Big files other chats need go in $RELAY_SHARED.
 - A program that takes several GB of memory or of the graphics card starts through `relay turn`.
 - Commands over a few minutes (films, long builds): `relay turn --background --expect <time>`, which outlives Claude Code's limit and says when it ends.
-- `relay where <name, file or a few words>` shows code and what uses it, short. `relay test` runs only the tests your change reaches.
+- `relay where <words>` finds code and its uses; `relay test` runs the tests your change reaches.
 - Finished work reaches a shared branch with `relay submit <branch>`, in the background, not `git push`.
-- `relay ops --mine` lists what else Relay can do.";
+- `relay ops --mine` lists the rest.";
 
 /// What a chat whose commands run in Claude Code's sandbox is told besides: only when its launch
 /// really has one (`hooks::claude_sandbox`), which is known after the text is made ([`sandboxed`]).

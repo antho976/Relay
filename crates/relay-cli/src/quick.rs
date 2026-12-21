@@ -211,7 +211,7 @@ fn rust(root: &Path, folder: &Path, files: &[String], base: &str, (changed, hold
         said.push_str(&format!("All of {}: {why}.", some(programs)));
     }
     if !skipped.is_empty() { said.push_str(&format!(" Not {}: plain `cargo test` leaves {} out here.", some(&skipped.iter().cloned().collect::<Vec<_>>()), if skipped.len() == 1 { "it" } else { "them" })); }
-    if !nothing.is_empty() { said.push_str(&format!(" No code reads {}.", some(&nothing))); }
+    if picks.is_empty() && !nothing.is_empty() { said.push_str(&format!(" No code reads {}.", some(&nothing))); }
     println!("{said}");
     if args.dry {
         for (key, pick) in &picks { if let Pick::Some(names) = pick { println!("{}: {}", label(key), some(&names.iter().cloned().collect::<Vec<_>>())); } }

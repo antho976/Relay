@@ -9,7 +9,7 @@
   },
   "coding": {
     "note": "`plain` told of `relay where` and `relay test` in the words a Relay chat is told, and let to run them (docs/CODING.md). It runs the installed `relay`: rebuild it first. Logs come back as in `plain`: Relay shortens them only in its own chats.",
-    "allow": ["Bash(relay where:*)", "Bash(relay test:*)", "Bash(relay log:*)"],
-    "args": ["--append-system-prompt", "`relay where <name, file or a few words>` shows code and what uses it, short. `relay test` runs only the tests your change reaches."]
+    "allow": ["Bash(relay where:*)", "Bash(relay test:*)"],
+    "args": ["--append-system-prompt", "`relay where <words>` finds code and its uses; `relay test` runs the tests your change reaches."]
   }
 }

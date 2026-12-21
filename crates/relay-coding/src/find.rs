@@ -75,6 +75,13 @@ impl Project {
         Ok(Self { root, files })
     }
 
+    /// A file's text, of no more than `most` bytes. A link is not followed: it can lead out of the project.
+    fn text(&self, path: &str, most: u64) -> Option<String> {
+        let file = self.root.join(path);
+        if !std::fs::symlink_metadata(&file).is_ok_and(|file| file.is_file() && file.len() <= most) { return None; }
+        Some(String::from_utf8(std::fs::read(&file).ok()?).unwrap_or_else(|bad| String::from_utf8_lossy(bad.as_bytes()).into_owned()))
+    }
+
     /// `look` over every file whose words can be read, on a few threads; what it answers, by path.
     fn each<T: Send>(&self, under: &str, look: impl Fn(&str, Lang, String) -> Option<T> + Sync) -> Vec<T> {
         let files: Vec<(&str, Lang)> = self.files.iter().filter(|path| within(path, under)).filter_map(|path| Some((path.as_str(), lang(path)?))).collect();
@@ -87,10 +94,7 @@ impl Project {
                     let from = next.fetch_add(16, Ordering::Relaxed);
                     if from >= files.len() { return found; }
                     for (n, (path, lang)) in files.iter().enumerate().skip(from).take(16) {
-                        let file = self.root.join(path);
-                        if std::fs::metadata(&file).is_ok_and(|file| file.len() > BIGGEST || !file.is_file()) { continue; }
-                        let Ok(bytes) = std::fs::read(&file) else { continue };
-                        let text = String::from_utf8(bytes).unwrap_or_else(|bad| String::from_utf8_lossy(bad.as_bytes()).into_owned());
+                        let Some(text) = self.text(path, BIGGEST) else { continue };
                         if let Some(one) = look(path, *lang, text) { found.push((n, one)); }
                     }
                 }
@@ -153,7 +157,7 @@ pub fn answer(project: &Project, ask: &Ask) -> String {
 
 /// One file's items, a line each. Its tests are only counted.
 fn outline(project: &Project, path: &str, all: bool) -> String {
-    let text = std::fs::read(project.root.join(path)).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+    let Some(text) = project.text(path, 64 * BIGGEST) else { return format!("{path} cannot be read as a file of this project.\n") };
     let source = Source::new(path.to_owned(), lang(path).unwrap_or(Lang::Plain), text);
     let mut out = format!("{path}, {} lines", source.lines.len());
     if let Some(about) = source.about() { out.push_str(&format!(": {about}")); }
@@ -586,6 +590,11 @@ mod tests {
         assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(dir.path()).status().unwrap().success());
         let project = Project::open(&dir.path().join("src")).unwrap();
         assert!(project.files.contains(&"src/main.rs".to_owned()) && !project.files.contains(&"src/pool.rs".to_owned()), "{:?}", project.files);
+        let apart = tempfile::tempdir().unwrap();
+        std::fs::write(apart.path().join("kept.rs"), "pub fn kept_apart() {}\n").unwrap();
+        std::os::unix::fs::symlink(apart.path().join("kept.rs"), dir.path().join("src/link.rs")).unwrap();
+        let project = Project::open(dir.path()).unwrap();
+        assert!(!ask(&project, "kept_apart").contains("link.rs") && !ask(&project, "src/link.rs").contains("kept_apart"), "a link leads nowhere");
     }
 
     #[test]
