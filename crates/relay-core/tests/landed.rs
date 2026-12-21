@@ -15,7 +15,7 @@ fn git(at: &Path, args: &[&str]) -> String {
 }
 
 #[test]
-fn a_push_is_told_to_everyone_and_first_to_whoever_holds_its_files() {
+fn a_push_is_told_to_whoever_holds_its_files_and_to_nobody_else() {
     let root = tempfile::tempdir().unwrap();
     let base = std::fs::canonicalize(root.path()).unwrap();
     let (ws, repo) = (base.join("ws"), base.join("ws/app"));
@@ -40,13 +40,13 @@ fn a_push_is_told_to_everyone_and_first_to_whoever_holds_its_files() {
     assert_eq!(refused(landed(&me_name, "--output=x")).code, "git.commit", "never an option to git");
 
     let told = landed(&me_name, &from).into_result().unwrap();
-    let mut everyone = vec![holder.clone(), other.clone()];
-    everyone.sort();
-    assert_eq!((&told["told"], &told["touching"]), (&json!(everyone), &json!([holder])));
-    let mail = |who: &str| ok(&e, Actor::agent(who), "mailbox.list", json!({"unread_only": true}))["messages"][0].clone();
-    let (first, second) = (mail(&holder), mail(&other));
-    assert_eq!((&first["priority"], &second["priority"]), (&json!(true), &json!(false)));
+    assert_eq!((&told["told"], &told["touching"]), (&json!([holder]), &json!([holder])));
+    let mail = |who: &str| ok(&e, Actor::agent(who), "mailbox.list", json!({"unread_only": true}))["messages"].clone();
+    let (first, second) = (mail(&holder)[0].clone(), mail(&other));
+    assert_eq!((&first["priority"], &second), (&json!(true), &json!([])), "none of the other's files moved: nothing to read");
     let words = first["text"].as_str().unwrap();
     assert!(words.contains("The second page") && words.contains("files you hold: docs/x.md.") && words.contains("origin/dev"), "{words}");
-    assert!(second["text"].as_str().unwrap().contains("None of the files you hold"), "{second}");
+    // On the branch they work from, it comes with their next tool call and no mail (`behind`).
+    let on_base = call(&e, Actor::agent(&me_name), "git.landed", json!({"worktree": at, "branch": "main", "from": from, "to": to})).into_result().unwrap();
+    assert_eq!((&on_base["told"], mail(&holder).as_array().unwrap().len()), (&json!([holder]), 1));
 }

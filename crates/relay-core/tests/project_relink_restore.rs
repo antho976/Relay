@@ -139,6 +139,9 @@ fn a_removed_project_comes_back_from_its_backup_with_its_original_ids() {
     ok(e, "notes.create", json!({"project_id": 1, "title": "plan", "body": "precious"}));
     ok(e, "notes.create", json!({"project_id": 1, "title": "more", "body": "also"}));
     ok(e, "settings.set", json!({"path": "guardrails.projects.1.caps", "value": {"files": 3, "lines": 30}}));
+    ok(e, "task.comment", json!({"task_id": parent["id"], "body": "agreed on this"}));
+    ok(e, "settings.set", json!({"path": "native.layout.current.1", "value": {"page": "board"}}));
+    ok(e, "settings.set", json!({"path": "native.layout.current.10", "value": {"page": "agents"}}));
     let preview = ok(e, "project.remove.preview", json!({"project_id": 1}));
     assert_eq!((preview["tasks"].as_i64(), preview["notes"].as_i64(), preview["modules"].as_i64()), (Some(2), Some(2), Some(1)));
 
@@ -168,6 +171,10 @@ fn a_removed_project_comes_back_from_its_backup_with_its_original_ids() {
     assert_eq!(count(e, "SELECT COUNT(*) FROM task_labels"), labels);
     assert_eq!(count(e, "SELECT COUNT(*) FROM task_relations"), 1);
     assert_eq!(count(e, "SELECT COUNT(*) FROM settings WHERE path LIKE 'guardrails.projects.1.%'"), 2);
+    // What was said on a task, and how the project's window was laid out.
+    let said = ok(e, "task.activity", json!({"task_id": parent["id"]}))["comments"].clone();
+    assert_eq!((said.as_array().map(Vec::len), said[0]["body"].as_str()), (Some(1), Some("agreed on this")), "{said}");
+    assert_eq!(ok(e, "settings.get", json!({"path": "native.layout.current.1"}))["value"]["page"], "board");
     let restored_child = ok(e, "task.get", json!({"task_id": child["id"]}));
     assert_eq!(restored_child["parent_id"], parent["id"]);
     assert_eq!(ok(e, "task.get", json!({"task_id": parent["id"]}))["module_id"], module["id"]);
