@@ -75,15 +75,17 @@ impl Bvh {
                 grow(&mut lo, &mut hi, t[2]);
                 (lo, hi)
             };
-            let centre = |t: &[V3; 3]| -> V3 { std::array::from_fn(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.) };
-            let prims = if n > WIDE_PASS {
-                let (lo, hi) = tris.par_iter().map(boxed).unzip();
-                Prims { lo, hi, centre: tris.par_iter().map(centre).collect() }
-            } else {
-                let (lo, hi) = tris.iter().map(boxed).unzip();
-                Prims { lo, hi, centre: tris.iter().map(centre).collect() }
+            let centre = |t: &[V3; 3]| -> [f32; 4] {
+                let c: V3 = std::array::from_fn(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.);
+                [c[0], c[1], c[2], 0.]
             };
-            build(&prims, &mut order, 0, 0)
+            let four = |(lo, hi): (V3, V3)| Bx { lo: [lo[0], lo[1], lo[2], 0.], hi: [hi[0], hi[1], hi[2], 0.] };
+            let prims = if n > WIDE_PASS {
+                Prims { b: tris.par_iter().map(|t| four(boxed(t))).collect(), centre: tris.par_iter().map(centre).collect() }
+            } else {
+                Prims { b: tris.iter().map(|t| four(boxed(t))).collect(), centre: tris.iter().map(centre).collect() }
+            };
+            build(&prims, &mut order, &mut vec![0; n], 0, 0, None)
         };
         Bvh { nodes, order, tris }
     }
@@ -212,26 +214,79 @@ impl Bvh {
 }
 
 /// Per triangle, what the build reads: its box and its centre, so a split scans one box a
-/// triangle instead of three corners.
+/// triangle instead of three corners. Four lanes each, the last unused, so a box grows by
+/// whole lanes at once.
 struct Prims {
-    lo: Vec<V3>,
-    hi: Vec<V3>,
-    centre: Vec<V3>,
+    b: Vec<Bx>,
+    centre: Vec<[f32; 4]>,
+}
+
+/// A box of four lanes, the last unused.
+#[derive(Clone, Copy)]
+struct Bx {
+    lo: [f32; 4],
+    hi: [f32; 4],
+}
+
+const NO_BOX: Bx = Bx { lo: [f32::MAX; 4], hi: [f32::MIN; 4] };
+
+impl Bx {
+    /// Grown by a box that holds something (its lo not past its hi).
+    fn add(&mut self, lo: &[f32; 4], hi: &[f32; 4]) {
+        for k in 0..4 {
+            self.lo[k] = if lo[k] < self.lo[k] { lo[k] } else { self.lo[k] };
+            self.hi[k] = if hi[k] > self.hi[k] { hi[k] } else { self.hi[k] };
+        }
+    }
+
+    /// Grown by another's two corners as points, as [`grow`] does: an empty box's corners make
+    /// it all of space.
+    fn add_points(&mut self, o: &Bx) {
+        for p in [o.lo, o.hi] {
+            for ((lo, hi), x) in self.lo.iter_mut().zip(&mut self.hi).zip(p) {
+                *lo = if x < *lo { x } else { *lo };
+                *hi = if x > *hi { x } else { *hi };
+            }
+        }
+    }
+
+    fn lo(&self) -> V3 {
+        [self.lo[0], self.lo[1], self.lo[2]]
+    }
+
+    fn hi(&self) -> V3 {
+        [self.hi[0], self.hi[1], self.hi[2]]
+    }
+}
+
+/// A box over triangles and the box over their centres.
+type Bounds = (Bx, Bx);
+
+const NONE: Bounds = (NO_BOX, NO_BOX);
+
+/// Where a node is split, and each half's bounds when the split already knows them.
+type Halves = (usize, Option<Bounds>, Option<Bounds>);
+
+fn join(a: &mut Bounds, b: &Bounds) {
+    a.0.add_points(&b.0);
+    a.1.add_points(&b.1);
 }
 
 /// The subtree over `order` (whose first entry is triangle slot `base`), root first, left
 /// subtree next, right after; children indices are within the returned nodes. Halves above
 /// [`ALONE`] triangles are built on two threads, and smaller subtrees straight into one array.
-fn build(prims: &Prims, order: &mut [u32], base: usize, depth: usize) -> Vec<Node> {
+/// `known` is the bounds of `order` when its parent's split already gave them.
+fn build(prims: &Prims, order: &mut [u32], bin: &mut [u8], base: usize, depth: usize, known: Option<Bounds>) -> Vec<Node> {
     if order.len() <= ALONE {
         let mut nodes = Vec::with_capacity(2 * order.len() / LEAF + 1);
-        build_into(prims, order, base, depth, &mut nodes);
+        build_into(prims, order, bin, base, depth, known, &mut nodes);
         return nodes;
     }
-    let (node, mid) = split(prims, order, base, depth);
-    let Some(mid) = mid else { return vec![node] };
+    let (node, mid) = split(prims, order, bin, base, depth, known);
+    let Some((mid, kl, kr)) = mid else { return vec![node] };
     let (a, b) = order.split_at_mut(mid);
-    let (left, right) = rayon::join(|| build(prims, a, base, depth + 1), || build(prims, b, base + mid, depth + 1));
+    let (ba, bb) = bin.split_at_mut(mid);
+    let (left, right) = rayon::join(|| build(prims, a, ba, base, depth + 1, kl), || build(prims, b, bb, base + mid, depth + 1, kr));
     let mut nodes = Vec::with_capacity(1 + left.len() + right.len());
     let (l0, r0) = (1u32, 1 + left.len() as u32);
     nodes.push(Node { first: l0, count: 0, right: r0, ..node });
@@ -242,48 +297,45 @@ fn build(prims: &Prims, order: &mut [u32], base: usize, depth: usize) -> Vec<Nod
 }
 
 /// The same subtree on this thread, appended to `out` with indices into `out`.
-fn build_into(prims: &Prims, order: &mut [u32], base: usize, depth: usize, out: &mut Vec<Node>) {
-    let (node, mid) = split(prims, order, base, depth);
+fn build_into(prims: &Prims, order: &mut [u32], bin: &mut [u8], base: usize, depth: usize, known: Option<Bounds>, out: &mut Vec<Node>) {
+    let (node, mid) = split(prims, order, bin, base, depth, known);
     let at = out.len();
     out.push(node);
-    if let Some(mid) = mid {
+    if let Some((mid, kl, kr)) = mid {
         let (a, b) = order.split_at_mut(mid);
-        build_into(prims, a, base, depth + 1, out);
+        let (ba, bb) = bin.split_at_mut(mid);
+        build_into(prims, a, ba, base, depth + 1, kl, out);
         let right = out.len() as u32;
-        build_into(prims, b, base + mid, depth + 1, out);
+        build_into(prims, b, bb, base + mid, depth + 1, kr, out);
         out[at] = Node { first: at as u32 + 1, count: 0, right, ..node };
     }
 }
 
-/// The box over `order`, and where to split it (with `order` partitioned), or a leaf.
-fn split(prims: &Prims, order: &mut [u32], base: usize, depth: usize) -> (Node, Option<usize>) {
+/// The box over `order`, and where to split it (with `order` partitioned) with the bounds of
+/// each half when the bins already hold them, or a leaf. Bounds are mins and maxes, so the same
+/// whichever pass makes them: the tree is the same as with a pass over each half.
+fn split(prims: &Prims, order: &mut [u32], bin: &mut [u8], base: usize, depth: usize, known: Option<Bounds>) -> (Node, Option<Halves>) {
     let boxes = |part: &[u32]| {
-        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        let (mut clo, mut chi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        let mut b = NONE;
         for &t in part {
             let t = t as usize;
-            grow(&mut lo, &mut hi, prims.lo[t]);
-            grow(&mut lo, &mut hi, prims.hi[t]);
-            grow(&mut clo, &mut chi, prims.centre[t]);
+            let p = &prims.b[t];
+            b.0.add(&p.lo, &p.hi);
+            b.1.add(&prims.centre[t], &prims.centre[t]);
         }
-        (lo, hi, clo, chi)
+        b
     };
     // The top splits see every triangle: those passes go on all threads, in chunks whose boxes
     // are joined after (a min and a max, so the same box in any order).
-    let (lo, hi, clo, chi) = if order.len() > WIDE_PASS {
-        order.par_chunks(WIDE_PASS / 4).map(boxes).reduce(
-            || ([f32::MAX; 3], [f32::MIN; 3], [f32::MAX; 3], [f32::MIN; 3]),
-            |mut a, b| {
-                grow(&mut a.0, &mut a.1, b.0);
-                grow(&mut a.0, &mut a.1, b.1);
-                grow(&mut a.2, &mut a.3, b.2);
-                grow(&mut a.2, &mut a.3, b.3);
-                a
-            },
-        )
-    } else {
-        boxes(order)
+    let (bx, cbx) = match known {
+        Some(k) => k,
+        None if order.len() > WIDE_PASS => order.par_chunks(WIDE_PASS / 4).map(boxes).reduce(|| NONE, |mut a, b| {
+            join(&mut a, &b);
+            a
+        }),
+        None => boxes(order),
     };
+    let (lo, hi, clo, chi) = (bx.lo(), bx.hi(), cbx.lo(), cbx.hi());
     let count = order.len();
     let leaf = Node { lo, hi, first: base as u32, count: count as u32, right: 0 };
     // Past depth 60 a node stays a leaf, so a ray's stack of 64 never runs out.
@@ -293,72 +345,82 @@ fn split(prims: &Prims, order: &mut [u32], base: usize, depth: usize) -> (Node, 
     // Binned SAH on the axis where the centres spread most.
     let ext = sub(chi, clo);
     let axis = if ext[0] >= ext[1] && ext[0] >= ext[2] { 0 } else if ext[1] >= ext[2] { 1 } else { 2 };
-    let mut mid = count / 2;
+    let mid = count / 2;
     if ext[axis] > 1e-12 {
         let scale = BINS as f32 / ext[axis];
-        let bin_of = |c: V3| (((c[axis] - clo[axis]) * scale) as usize).min(BINS - 1);
-        let fill = |part: &[u32]| {
-            let mut bins = [([f32::MAX; 3], [f32::MIN; 3], 0usize); BINS];
-            for &t in part {
+        let bin_of = |c: &[f32; 4]| (((c[axis] - clo[axis]) * scale) as usize).min(BINS - 1);
+        // Each triangle's bin is kept, for the partition after to read in order.
+        let fill = |(part, put): (&[u32], &mut [u8])| {
+            let mut bins = [(NONE, 0usize); BINS];
+            for (&t, put) in part.iter().zip(put) {
                 let t = t as usize;
-                let b = &mut bins[bin_of(prims.centre[t])];
-                grow(&mut b.0, &mut b.1, prims.lo[t]);
-                grow(&mut b.0, &mut b.1, prims.hi[t]);
-                b.2 += 1;
+                let c = &prims.centre[t];
+                let k = bin_of(c);
+                *put = k as u8;
+                let b = &mut bins[k];
+                let p = &prims.b[t];
+                b.0 .0.add(&p.lo, &p.hi);
+                b.0 .1.add(c, c);
+                b.1 += 1;
             }
             bins
         };
         let bins = if order.len() > WIDE_PASS {
-            order.par_chunks(WIDE_PASS / 4).map(fill).reduce(
-                || [([f32::MAX; 3], [f32::MIN; 3], 0usize); BINS],
+            order.par_chunks(WIDE_PASS / 4).zip(bin.par_chunks_mut(WIDE_PASS / 4)).map(fill).reduce(
+                || [(NONE, 0usize); BINS],
                 |mut a, b| {
                     for (a, b) in a.iter_mut().zip(b) {
-                        grow(&mut a.0, &mut a.1, b.0);
-                        grow(&mut a.0, &mut a.1, b.1);
-                        a.2 += b.2;
+                        join(&mut a.0, &b.0);
+                        a.1 += b.1;
                     }
                     a
                 },
             )
         } else {
-            fill(order)
+            fill((order, bin))
         };
         let mut best = (f32::MAX, BINS / 2);
         let mut left = [(0f32, 0usize); BINS];
-        let (mut l, mut h, mut c) = ([f32::MAX; 3], [f32::MIN; 3], 0);
+        let (mut acc, mut c) = (NO_BOX, 0);
         for (i, b) in bins.iter().enumerate() {
-            grow(&mut l, &mut h, b.0);
-            grow(&mut l, &mut h, b.1);
-            c += b.2;
-            left[i] = (if c > 0 { area(l, h) } else { 0. }, c);
+            acc.add_points(&b.0 .0);
+            c += b.1;
+            left[i] = (if c > 0 { area(acc.lo(), acc.hi()) } else { 0. }, c);
         }
-        let (mut l, mut h, mut c) = ([f32::MAX; 3], [f32::MIN; 3], 0);
+        let (mut acc, mut c) = (NO_BOX, 0);
         for i in (1..BINS).rev() {
             let b = &bins[i];
-            grow(&mut l, &mut h, b.0);
-            grow(&mut l, &mut h, b.1);
-            c += b.2;
-            let cost = left[i - 1].0 * left[i - 1].1 as f32 + if c > 0 { area(l, h) * c as f32 } else { 0. };
+            acc.add_points(&b.0 .0);
+            c += b.1;
+            let cost = left[i - 1].0 * left[i - 1].1 as f32 + if c > 0 { area(acc.lo(), acc.hi()) * c as f32 } else { 0. };
             if left[i - 1].1 > 0 && c > 0 && cost < best.0 {
                 best = (cost, i);
             }
         }
         let split = best.1;
         let mut i = 0;
-        for j in 0..order.len() {
-            if bin_of(prims.centre[order[j] as usize]) < split {
+        let split8 = split as u8;
+        for (j, &b) in bin.iter().enumerate() {
+            if b < split8 {
                 order.swap(i, j);
                 i += 1;
             }
         }
         if i > 0 && i < count {
-            mid = i;
+            // Each half's bounds are its bins' that hold anything. Bins joined across threads
+            // can hold an empty chunk's box, so those halves make their own pass.
+            if order.len() > WIDE_PASS {
+                return (leaf, Some((i, None, None)));
+            }
+            let (mut a, mut b) = (NONE, NONE);
+            bins[..split].iter().filter(|x| x.1 > 0).for_each(|x| join(&mut a, &x.0));
+            bins[split..].iter().filter(|x| x.1 > 0).for_each(|x| join(&mut b, &x.0));
+            return (leaf, Some((i, Some(a), Some(b))));
         }
     }
-    (leaf, Some(mid))
+    (leaf, Some((mid, None, None)))
 }
 
-#[inline]
 fn slab(n: &Node, o: V3, inv: V3) -> f32 {
     let mut t0 = 0f32;
     let mut t1 = f32::MAX;
