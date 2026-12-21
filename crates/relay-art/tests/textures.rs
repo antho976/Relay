@@ -179,6 +179,23 @@ fn another_colour_paints_again_and_bakes_nothing() {
 }
 
 #[test]
+fn a_painting_from_kept_noise_is_the_painting_from_nothing() {
+    // Each colour after the first paints from the noise the one before worked out; every file has
+    // to be the bytes a fresh engine writes for it, maps and all.
+    let e = Engine::default();
+    for c in ["#8a6040", "#406080", "#a03020", "#8a6040"] {
+        let src = PAINTED.replace("COLOR", c);
+        let kept = e.build("t.star", &src, &[]).unwrap().1[0].built.clone();
+        let fresh = built(&src);
+        assert_eq!(kept.glb, fresh.glb, "{c}");
+        let (k, f) = (kept.finished.maps.as_ref().unwrap(), fresh.finished.maps.as_ref().unwrap());
+        for kind in [Kind::Color, Kind::Normal, Kind::Orm] {
+            assert_eq!(k.get(kind), f.get(kind), "{c} {kind:?}");
+        }
+    }
+}
+
+#[test]
 fn a_tile_meets_itself() {
     let (r, ..) = Engine::default().build("t.star", "brick = tex.noise('bricks', .1)\ntex.tile('T_Wall', [tex.like('stone'), tex.layer(color='#803020', height=brick.step(.004, .012) * .004)], size=256, metres=.6)\ntex.tile('T_Cloth', tex.like('cloth', weave='twill'), size=256, metres=.05)", &[]).unwrap();
     for t in &r.tiles {

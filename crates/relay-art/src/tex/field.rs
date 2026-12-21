@@ -311,9 +311,54 @@ impl Small {
 /// What was found out by rays: the field it answers, and its picture.
 pub type Probes = Vec<(Field, Small)>;
 
+/// A pattern's numbers kept from one painting of a layout to the next, batch by batch: a recipe
+/// edit that keeps the layout (a colour, a roughness, a layer's mix) then works no noise out again.
+/// Batches are cut from a row the same way every time, so a batch is known by its first pixel.
+pub struct Worked {
+    side: usize,
+    rows: Vec<std::sync::Mutex<Row>>,
+}
+
+/// One row's batches: each by its first pixel, with its numbers.
+type Row = Vec<(u32, Box<[f32]>)>;
+
+impl Worked {
+    pub fn new(side: usize) -> Worked {
+        Worked { side, rows: (0..side).map(|_| std::sync::Mutex::default()).collect() }
+    }
+
+    fn row(&self, b: &Batch) -> Option<std::sync::MutexGuard<'_, Row>> {
+        let first = *b.at.first()?;
+        self.rows.get(first as usize / self.side.max(1)).map(|r| r.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// These places' numbers, when they were worked out before.
+    fn get(&self, b: &Batch, out: &mut [f32]) -> bool {
+        let Some(row) = self.row(b) else { return false };
+        match row.iter().find(|(at, v)| *at == b.at[0] && v.len() == out.len()) {
+            Some((_, v)) => { out.copy_from_slice(v); true }
+            None => false,
+        }
+    }
+
+    fn put(&self, b: &Batch, v: &[f32]) {
+        if let Some(mut row) = self.row(b) {
+            if !row.iter().any(|(at, w)| *at == b.at[0] && w.len() == v.len()) {
+                row.push((b.at[0], v.into()));
+            }
+        }
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.rows.iter().map(|r| r.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(_, v)| v.len() * 4 + 24).sum::<usize>()).sum::<usize>() + self.rows.len() * 48
+    }
+}
+
 /// What every place painted shares.
 #[derive(Default)]
 pub struct Scene {
+    /// Patterns worked out on this layout before, and kept for the next painting.
+    pub worked: Vec<(Pattern, std::sync::Arc<Worked>)>,
     pub probes: Probes,
     pub lines: Vec<Laid>,
     pub frames: Vec<Frame>,
@@ -478,7 +523,14 @@ impl Field {
                 // Coats of one stuff share their patterns: worked out once for these places.
                 let had = b.had.borrow().iter().find(|(q, _)| q == p).map(|(_, v)| out.copy_from_slice(v)).is_some();
                 if !had {
-                    p.run(b, s, out);
+                    // And kept from the last painting of this layout.
+                    let kept = s.worked.iter().find(|(q, _)| q == p).map(|(_, w)| w);
+                    if !kept.is_some_and(|w| w.get(b, out)) {
+                        p.run(b, s, out);
+                        if let Some(w) = kept {
+                            w.put(b, out);
+                        }
+                    }
                     b.had.borrow_mut().push((p.clone(), out.to_vec()));
                 }
             }

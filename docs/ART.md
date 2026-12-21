@@ -58,6 +58,11 @@ an agent, so it sits in that agent's scope under `relay-agents.slice`, which gam
 while a game runs, a build uses the cap's threads (2 by default) instead of all of them taking
 turns (`threads.rs`). `relay-art stats` shows the width a request would get now.
 
+Memory: besides the parts and assets it keeps (`cache.rs`), the daemon keeps the last few texture
+bakes (300 MB) and the noise their paintings worked out (384 MB, `RELAY_ART_NOISE_MB` to change
+it), so a recipe edit that keeps a painted model's shape (a colour, a roughness, a layer's mix)
+repaints without working its noise out again.
+
 ## Solids
 
 A solid is a shape that is still being worked on: `solid.box(..).cut(..).bevel(..)`. The whole chain
@@ -362,14 +367,13 @@ give it that material in the scene. Pictures beside a model want `green="godot"`
 step (assemble, weld, normals, AO, collision, glTF), the cache (cold, warm, one edit), and warm
 calls through the daemon's socket (median and p95 of 50). First readings: `docs/perf/ART-2026-12-20.md`; the dev upgrade and the new parts (`art-features`): `docs/perf/ART-2026-12-21.md`.
 
-Leads for tuning, largest first (after the third round, `docs/perf/ART-2026-12-21.md`):
+Leads for tuning, largest first (after the fourth round, `docs/perf/ART-2026-12-21.md`):
 
-1. **A colour change on a painted model** works every noise field out again (1.9 s for
-   `textures.star`, against 1.9 ms warm): keep the fields a layout's paint used, by field and layout.
+1. **Texture bakes cold** (12.9 s for `textures.star`): a third is single rays, the probes' shade and
+   thickness rays; fewer of them changes the pictures.
 2. **Cloth cold** (2.7 to 4 s): the solver's fall and keeping apart are half of it.
-3. **Texture bakes cold** (13.5 s for `textures.star`): rays are a quarter to a third, noise a fifth.
-4. **AO in dense assets.** The Radiator's AO is 65 of its 73 ms here: its vertices have more than
+3. **AO in dense assets.** The Radiator's AO is 65 of its 73 ms here: its vertices have more than
    128 triangles within reach, so they fire one ray at a time. One walk shared by all 14 rays and a
    tighter gather were tried and gave nothing; spatial splits are what is left.
-5. **Starlark evaluation** is paid only when a recipe's text changes (3 ms for Home): an edit
+4. **Starlark evaluation** is paid only when a recipe's text changes (3 ms for Home): an edit
    could evaluate only the assets it touches.
