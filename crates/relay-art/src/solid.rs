@@ -616,7 +616,8 @@ pub fn fewer(m: &Mesh, tris: usize, error: f32) -> Made {
         // A count is what was asked: seams may go to reach it.
         opts |= meshopt::SimplifyOptions::Permissive;
     }
-    let kept = meshopt::simplify_decoder(&index, &at, tris * 3, if error > 0. { error } else { f32::MAX }, opts, None);
+    // Never more than there are: meshopt asserts on it (debug builds of its C stop the process).
+    let kept = meshopt::simplify_decoder(&index, &at, (tris * 3).min(index.len()), if error > 0. { error } else { f32::MAX }, opts, None);
     if kept.is_empty() {
         return Err("nothing is left after taking triangles away".into());
     }

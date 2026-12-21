@@ -1,6 +1,7 @@
 #!/usr/bin/env fish
 # relay-art's numbers on this machine (docs/ART.md, "Measuring"): the mesh kernel at 1M
-# triangles, every Home asset step by step, the cache, and warm calls to the daemon. Each line is
+# triangles, every Home asset step by step, the cache, warm calls to the daemon, and the parts the
+# Home recipe does not use (art-features). Each line is
 # JSON; the whole run goes to docs/perf/art-runs/<date>-<host>.jsonl for compare later.
 #
 #   scripts/perf/art-bench.fish            # 5 runs a step, best kept
@@ -39,5 +40,8 @@ begin
     end
     $bin/relay-art stop >/dev/null
     rm -rf $wt
+    # Textures, solids, cloth, bodies and a finished picture, each cold, and a painted model's
+    # warm rebuild and one colour changed.
+    $bin/art-features 3
 end | tee $file
 echo "written to $file"
