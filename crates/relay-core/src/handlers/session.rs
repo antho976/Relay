@@ -820,6 +820,8 @@ fn retire_session(ctx: &mut Ctx, s: &Session) -> Result<(), BusError> {
          WHERE session_id = ?2 AND state = 'open'",
         params![ctx.now, s.id],
     ).bus()?;
+    // Its open questions too: nobody is left to hear the answers.
+    super::ask::withdraw_all(ctx, s.id)?;
     let row = sessions::by_id(ctx.tx(), s.id)?.ok_or_else(|| BusError::internal("session vanished"))?;
     emit_session(ctx, &row.session);
     if expired > 0 {
