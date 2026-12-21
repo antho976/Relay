@@ -37,6 +37,7 @@ mod cloud;
 mod write_targets;
 mod submit;
 mod turn;
+mod undo;
 #[cfg(test)]
 mod named;
 
@@ -99,6 +100,8 @@ enum Command {
     Turn(turn::TurnArgs),
     /// Put this checkout's commits on a shared branch, one session at a time: `relay submit dev` waits its turn, rebases, checks, pushes and tells the others
     Submit(submit::SubmitArgs),
+    /// Your turns that changed files, and putting the files back as they were before one: `relay undo`, `relay undo 3`
+    Undo(undo::UndoArgs),
     /// Serve callable bus ops as MCP tools over stdio
     Mcp,
     /// The Unreal Engine plugin's MCP server (stdio): project, build, log and live-editor tools
@@ -161,6 +164,23 @@ enum HookCommand {
 
 const EXIT_UNREACHABLE: u8 = 5;
 
+/// The reader of this command's output went first (`relay ops | head`): what a shell says of a
+/// program SIGPIPE ended, so `set -o pipefail` reads it as it reads `cat big | head`.
+const EXIT_PIPE_CLOSED: u8 = 141;
+
+/// `println!` panics when its reader is gone, four lines of an agent's context that say nothing is
+/// wrong with what it asked. A command that only prints ends there instead, without a word.
+fn end_quietly_when_nobody_reads() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let said = panic.payload().downcast_ref::<String>().map(String::as_str).unwrap_or_default();
+        if said.starts_with("failed printing to stdout") && said.contains("(os error 32)") {
+            std::process::exit(i32::from(EXIT_PIPE_CLOSED));
+        }
+        usual(panic);
+    }));
+}
+
 /// An error with its own exit code (BUS.md §8.2). Any other error from `run` exits 5, "engine
 /// unreachable"; a malformed payload or a missing project used to say the same, which sent
 /// callers to restart an engine that was fine (RA-283).
@@ -186,6 +206,9 @@ async fn main() -> ExitCode {
     // A provider runs the tool when its PreToolUse hook exits with anything but 2, so a hook
     // that fails before it can ask (a bad --instance) blocks too.
     let gate = matches!(&cli.cmd, Command::Hook { hook: HookCommand::ClaudePreTool | HookCommand::CodexPreTool });
+    if matches!(&cli.cmd, Command::Schema { .. } | Command::Ops { .. } | Command::Events { .. } | Command::Ping) {
+        end_quietly_when_nobody_reads();
+    }
     match run(cli).await {
         Ok(code) => ExitCode::from(code),
         Err(e) if gate => {
@@ -556,6 +579,7 @@ async fn run(cli: Cli) -> Result<u8> {
             Ok(0)
         }
         Command::Turn(args) => turn::run(instance, cli.actor.as_deref(), args).await,
+        Command::Undo(args) => undo::run(instance, cli.actor.as_deref(), args).await,
         Command::Submit(args) => submit::run(instance, cli.actor.as_deref(), args).await,
         Command::Hook { hook: HookCommand::PrePush } => pre_push(instance, cli.actor.as_deref()).await,
         Command::Cmd { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, false).await,
@@ -1115,19 +1139,23 @@ async fn lifecycle_report(instance: Instance, actor_override: Option<&str>, kind
     let response = client.call(&request, |_| {}).await?;
     // Not in a chat: the engine hands a chat its mail, and it has no mailbox to list.
     let chat = std::env::var("RELAY_MCP_STYLE").is_ok_and(|style| style.split(',').any(|part| part.trim() == "chat"));
-    if let Some(told) = response.mail.as_ref().filter(|_| !chat).and_then(|mail| mail_context(event.as_deref(), mail.priority)) {
+    let mail = response.mail.as_ref().filter(|_| !chat).map(|mail| mail.priority);
+    if let Some(told) = added_context(event.as_deref(), mail, response.told.as_deref()) {
         println!("{told}");
     }
     response.into_result().map(|_| ()).map_err(|error| anyhow!("{}: {}", error.code, error.message))
 }
 
-/// What Claude Code is given with a tool's result when priority mail has arrived: without it a
-/// session hears of its mail only when it next calls Relay, which can be an hour into a build.
-/// The engine hints here once per message. Only these events take added context.
-fn mail_context(event: Option<&str>, unread: u32) -> Option<Value> {
+/// What Claude Code is given with a tool's result: that priority mail has arrived, without which a
+/// session hears of its mail only when it next calls Relay, which can be an hour into a build, and
+/// what the engine says it should know (`told`). The engine says each once. Only these events take
+/// added context.
+fn added_context(event: Option<&str>, unread: Option<u32>, told: Option<&str>) -> Option<Value> {
     let event = event.filter(|event| matches!(*event, "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit"))?;
-    Some(json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": format!(
-        "RELAY priority mail: {unread} unread. Finish the current atomic action, then call mailbox.list with unread_only true and acknowledge each message.")}}))
+    let mail = unread.map(|unread| format!(
+        "RELAY priority mail: {unread} unread. Finish the current atomic action, then call mailbox.list with unread_only true and acknowledge each message."));
+    let words: Vec<&str> = told.into_iter().chain(mail.as_deref()).collect();
+    (!words.is_empty()).then(|| json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": words.join("\n")}}))
 }
 
 /// The hook payload as `session.report` gets it. A PostToolUse payload carries the tool's whole
@@ -1392,8 +1420,12 @@ async fn do_cmd(instance: Instance, actor_override: Option<&str>, op: String, pa
     // Indented for a person at a terminal; one line when piped, which is how an agent reads it
     // (a third fewer tokens on a typical answer).
     let indent = std::io::IsTerminal::is_terminal(&std::io::stdout());
-    print_response(&resp, pretty, indent, &mut std::io::stdout().lock(), &mut std::io::stderr().lock())?;
-    Ok(exit_for(&resp))
+    match print_response(&resp, pretty, indent, &mut std::io::stdout().lock(), &mut std::io::stderr().lock()) {
+        Ok(()) => Ok(exit_for(&resp)),
+        // Not "engine unreachable": it answered, and whoever was reading had enough.
+        Err(error) if error.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe) => Ok(EXIT_PIPE_CLOSED),
+        Err(error) => Err(error),
+    }
 }
 
 /// What `q` and `cmd` print: stdout carries the JSON alone, so it pipes into a parser; a refusal

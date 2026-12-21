@@ -168,8 +168,13 @@ pub struct Shell {
     /// Relay's own folder for the chats that have none (`project.home`), once it was made.
     nowhere: Option<Project>,
     chats: Vec<ChatView>,
+    /// The agents' open questions (`ask.question`, `ask.pick`, `ask.review`) by chat: the engine
+    /// does not count them in a chat's `asks`, and a chat with one waits for the person.
+    questions: relay_chat::asked::Waiting,
     page: Page,
     pane: Option<Entity<Pane>>,
+    /// What was written to a chat and not sent when it was left, by its session.
+    drafts: HashMap<String, crate::chat::Draft>,
     back: Vec<Page>,
     forward: Vec<Page>,
     sidebar: bool,
@@ -335,7 +340,7 @@ impl Shell {
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut shell = Shell {
             top: Part::of(cx, Shell::bar), left: Part::of(cx, |shell, _, cx| shell.side(cx)),
-            link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), page: Page::Home, pane: None, back: Vec::new(), forward: Vec::new(),
+            link: None, down: None, old: false, projects: Vec::new(), nowhere: None, chats: Vec::new(), questions: Default::default(), page: Page::Home, pane: None, drafts: HashMap::new(), back: Vec::new(), forward: Vec::new(),
             done: HashSet::new(), arrived: HashMap::new(), listed: false, meters: None, sidebar: true, panel: None, beside: None, drawing: false, tab: Key::Tab(Tab::Changes), showing: None, showing_design: None, pressed: None, panel_width: None, resizing: false, folded: HashSet::new(), tell: crate::tell::Tell::new(), library: None, settings: None, project_page: None, place: "new", field, unlisted: Vec::new(), query, folder_query, me: (String::new(), None), held, waiting: false, project: None, model: None, locals: Vec::new(), local: None, effort: 0, new_settings: None, made: None, menu: None, selection_menu: None, closing: false, naming: None, groups: Vec::new(), folded_groups: HashSet::new(), naming_group: None, grouping: false, joining: None, said: None, starting: false, error: None, refreshing: None, again: false, meter: Meter::asked(), _subs: subs,
         };
         // Activation is told only when it changes: a window that opens behind another (another
@@ -465,7 +470,10 @@ impl Shell {
             match ev.as_str() {
                 "chat.changed" => {
                     if let Ok(view) = serde_json::from_value::<ChatView>(payload["chat"].take()) {
-                        let worth = self.chats.iter().find(|chat| chat.session_id == view.session_id).and_then(|before| crate::tell::worth(before, &view));
+                        // A turn that ended on a question to the person is not done: "needs you" stands.
+                        let asks = self.questions.of(&view.session) > 0;
+                        let worth = self.chats.iter().find(|chat| chat.session_id == view.session_id).and_then(|before| crate::tell::worth(before, &view))
+                            .filter(|kind| *kind != crate::tell::Kind::Done || !asks);
                         if let Some(said) = worth.and_then(|kind| self.tell.chat(kind, &view)) {
                             say(said, cx);
                         }
@@ -497,6 +505,11 @@ impl Shell {
                 // that needs the person is.
                 "ask.changed" => {
                     let session = payload["session"].as_str().unwrap_or_default().to_string();
+                    // A list read before this may answer after it: read it again then.
+                    if self.refreshing.is_some() {
+                        self.again = true;
+                    }
+                    self.questions.told(&payload);
                     if payload["state"] == "open"
                         && let Some(chat) = self.chats.iter().find(|chat| chat.session == session)
                         && let Some(said) = self.tell.chat(crate::tell::Kind::Needs, chat)
@@ -695,12 +708,15 @@ impl Shell {
                 let projects = link.call("project.list", json!({"home": true}));
                 let gone: HashSet<String> = projects.iter().flat_map(|got| got["projects"].as_array().into_iter().flatten())
                     .filter_map(|p| p["path"].as_str()).filter(|path| missing(path)).map(str::to_string).collect();
-                (projects, link.call("chat.list", json!({})), gone)
+                (projects, link.call("chat.list", json!({})), link.call("ask.list", json!({"open_only": true, "limit": 200})), gone)
             }).await;
-            let (got, gone) = ((got.0, got.1), got.2);
+            let (got, asked, gone) = ((got.0, got.1), got.2, got.3);
             this.update(cx, |shell, cx| {
                 shell.refreshing = None;
                 shell.old = matches!(&got.1, Err(refused) if refused.code == "bus.unknown_op");
+                if let Ok(asked) = asked {
+                    shell.questions = relay_chat::asked::Waiting::read(&asked);
+                }
                 if let (Ok(projects), Ok(chats)) = got {
                     shell.projects = projects["projects"].as_array().into_iter().flatten()
                         .filter_map(|p| Some(Project { id: p["id"].as_i64()?, name: p["name"].as_str()?.to_string(), path: p["path"].as_str().unwrap_or_default().to_string(), gone: p["path"].as_str().is_some_and(|path| gone.contains(path)) })).collect();
@@ -722,6 +738,7 @@ impl Shell {
                     if whole && crate::groups::prune(&mut shell.groups, &|session| open.contains(session)) {
                         shell.save_groups(cx);
                     }
+                    shell.drafts.retain(|session, _| open.contains(session));
                     // A chat that is gone is not a page any more, here or in where Back leads.
                     let gone = |page: &Page, chats: &[ChatView]| matches!(page, Page::Chat(session) if !chats.iter().any(|chat| &chat.session == session));
                     if gone(&shell.page, &shell.chats) {
@@ -744,6 +761,16 @@ impl Shell {
                 cx.notify();
             }).ok();
         }));
+    }
+
+    /// How many answers a chat waits for: a yes to what it may do, and its agent's questions.
+    fn waits(&self, chat: &ChatView) -> u32 {
+        chat.asks + self.questions.of(&chat.session)
+    }
+
+    /// A chat's phase, as every list of chats marks it.
+    fn phase(&self, chat: &ChatView) -> relay_chat::Phase {
+        relay_chat::Phase::of(&chat.state, self.waits(chat), self.done.contains(&chat.session_id), chat.cut)
     }
 
     /// A chat came into the side list: its row appears, unless the list is being read the first time.
@@ -819,7 +846,8 @@ impl Shell {
             (Page::Chat(session), Some(link)) => self.chats.iter().find(|chat| &chat.session == session).cloned().map(|view| {
                 let link = link.clone();
                 let local = self.locals.iter().find(|(id, ..)| view.model.as_deref() == Some(id)).map(|(_, name, _)| name.clone());
-                let pane = cx.new(|cx| Pane::new(link, view, local, window, cx));
+                let draft = self.drafts.remove(session);
+                let pane = cx.new(|cx| Pane::new(link, view, local, draft, window, cx));
                 pane.update(cx, |pane, cx| pane.focus(window, cx));
                 // What the agent pointed at, pressed: it opens as its own `chat.show` would.
                 cx.subscribe(&pane, |shell: &mut Shell, _, pressed: &crate::cards::Pressed, cx| {
@@ -893,7 +921,11 @@ impl Shell {
     /// no longer read for it, nor the window woken by them (a chat shown next asks for its own).
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(pane) = self.pane.take() {
-            pane.update(cx, |pane, cx| pane.leave(window, cx));
+            let session = pane.read(cx).view.session.clone();
+            // One closed takes no more words (`refresh`).
+            if let Some(draft) = pane.update(cx, |pane, cx| pane.leave(window, cx)) && self.chats.iter().any(|chat| chat.session == session) {
+                self.drafts.insert(session, draft);
+            }
         }
     }
 
@@ -1376,7 +1408,7 @@ impl Shell {
         for (at, chat) in chats.iter().enumerate() {
             let on = chat.session == session;
             let target = chat.session.clone();
-            let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, self.done.contains(&chat.session_id), chat.cut), chat.session_id);
+            let mark = mark(self.phase(chat), chat.session_id);
             let hint = if at < 9 { format!("{} \u{b7} Ctrl {}", chat.title, at + 1) } else { chat.title.clone() };
             strip = strip.child(div().id(("group-tab", chat.session_id as u64)).h(px(30.)).max_w(px(220.)).px(px(10.)).flex().flex_none().items_center().gap(px(8.)).rounded(px(8.)).cursor_pointer()
                 .border_2().border_color(clear()).tab_index(0).focus_visible(ring_in).text_size(px(13.))
@@ -1572,7 +1604,7 @@ impl Shell {
         let on = self.page == Page::Chat(chat.session.clone());
         let (id, session) = (chat.session_id, chat.session.clone());
         let open = self.menu == Some(Menu::Chat(id));
-        let mark = mark(relay_chat::Phase::of(&chat.state, chat.asks, self.done.contains(&id), chat.cut), id);
+        let mark = mark(self.phase(chat), id);
         // As the list stood when the row was drawn: a press closes an open one first.
         let pick = move |shell: &mut Shell, cx: &mut Context<Shell>| {
             (shell.menu, shell.closing, shell.grouping) = ((!open).then_some(Menu::Chat(id)), false, false);
@@ -1957,11 +1989,11 @@ impl Shell {
                             cx.stop_propagation();
                         }
                     }))
-                    .on_drop(cx.listener(|shell, dropped: &ExternalPaths, _, cx| {
+                    // A file that is no picture is named in the words: the agent reads it there.
+                    .on_drop(cx.listener(|shell, dropped: &ExternalPaths, window, cx| {
                         let others = shell.held.update(cx, |held, cx| held.dropped(dropped, cx));
-                        // A picture whose name is not text is not taken: say so rather than nothing.
-                        if others.iter().any(|path| path.to_str().is_none()) {
-                            shell.error = Some("A file was not taken: its name is not text. Rename it and drop it again.".into());
+                        if let Some(refused) = crate::attach::name(others, &shell.field, window, cx) {
+                            shell.error = Some(refused);
                             cx.notify();
                         }
                     })))
@@ -1998,16 +2030,21 @@ impl Shell {
                         cx.notify();
                     }))));
         }
-        let waiting: Vec<&ChatView> = self.chats.iter().filter(|chat| chat.asks > 0).collect();
+        let waiting: Vec<(&ChatView, u32)> = self.chats.iter().map(|chat| (chat, self.waits(chat))).filter(|(_, asks)| *asks > 0).collect();
         if !waiting.is_empty() {
             let mut asks = div().w_full().flex().flex_col().gap(px(2.))
                 .child(div().px(px(2.)).pb(px(6.)).text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(INK3)).child("Waiting for you"));
-            for chat in waiting {
+            for (chat, count) in waiting {
                 let session = chat.session.clone();
+                let words = match (count, chat.asks) {
+                    (1, 1) => "asks for your yes".to_string(),
+                    (1, _) => "asks you a question".to_string(),
+                    _ => format!("asks for {count} answers"),
+                };
                 asks = asks.child(row(("waits", chat.session_id as u64), false).h(px(38.))
                     .child(icon("shield", 16, accent()))
                     .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(rgb(INK)).child(SharedString::from(chat.title.clone())))
-                    .child(div().flex_1().min_w_0().truncate().text_color(rgb(INK2)).child(if chat.asks == 1 { "asks for your yes".to_string() } else { format!("asks for {} answers", chat.asks) }))
+                    .child(div().flex_1().min_w_0().truncate().text_color(rgb(INK2)).child(SharedString::from(words)))
                     .child(icon("chevron-right", 16, INK3))
                     .on_click(cx.listener(move |shell, _, window, cx| shell.show(Page::Chat(session.clone()), window, cx))));
             }
@@ -2295,9 +2332,13 @@ impl Render for Shell {
                         cx.notify();
                     }
                 }))
-                // And the panel's list over its strip, before a terminal under it takes the key.
+                // And the panel's list over its strip, the lists under a chat's field and Settings',
+                // before a terminal or a field under them takes the key.
                 .capture_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {
-                    if event.keystroke.key == "escape" && let Some(panel) = &shell.panel && panel.update(cx, |panel, cx| panel.close(cx)) {
+                    if event.keystroke.key == "escape" && (shell.panel.as_ref().is_some_and(|panel| panel.update(cx, |panel, cx| panel.close(cx)))
+                        || shell.pane.as_ref().is_some_and(|pane| pane.update(cx, |pane, cx| pane.close(cx)))
+                        || shell.settings.as_ref().is_some_and(|settings| settings.update(cx, |settings, cx| settings.close(cx))))
+                    {
                         cx.stop_propagation();
                     }
                 }))

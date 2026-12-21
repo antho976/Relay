@@ -436,7 +436,10 @@ fn drive(engine: &Arc<Engine>, runner: &Runner, id: i64, parent: uuid::Uuid) {
     // recorded path and deletes `relay/integration-<id>`, and another instance sharing the
     // repository numbers its integrations from 1 too. Reusing a branch of that name would
     // also have merged into whatever it held instead of the base.
-    let created = worktree::create_at(&repo, &path, &branch, &worktree::Start::New(Some(project.base_branch.clone())));
+    // Tried against the base as Relay last fetched it: it never moves the local one, which can be
+    // weeks behind what the branches will meet.
+    let base = super::git::freshest_base_sha(&repo, &project.base_branch).unwrap_or_else(|| project.base_branch.clone());
+    let created = worktree::create_at(&repo, &path, &branch, &worktree::Start::New(Some(base)));
     if let Err(error) = created {
         fail(
             engine,

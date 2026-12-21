@@ -94,6 +94,19 @@ fn a_question_waits_for_the_person_and_only_they_answer_it() {
     assert_eq!(ok(&f.e, Actor::User, "notify.list", json!({"unread_only": true}))["notifications"], json!([]), "its notice is read");
 }
 
+/// A closed session's questions go with it: the person is not left with one whose answer nobody
+/// hears.
+#[test]
+fn a_closed_sessions_open_questions_are_taken_back() {
+    let f = fixture();
+    let id = ok(&f.e, Actor::agent(&f.a), "ask.question", json!({"question": "Ship it?"}))["id"].clone();
+    ok(&f.e, Actor::User, "session.close", json!({"session": f.a}));
+    assert_eq!(ok(&f.e, Actor::User, "ask.get", json!({"ask_id": id}))["state"], "withdrawn");
+    assert_eq!(ok(&f.e, Actor::User, "ask.waiting", json!({}))["asks"], json!([]));
+    let unread = ok(&f.e, Actor::User, "notify.list", json!({"unread_only": true}));
+    assert!(!unread["notifications"].as_array().unwrap().iter().any(|n| n["body"].as_str().unwrap().contains("Ship it?")), "{unread}");
+}
+
 #[test]
 fn options_are_chosen_by_number_and_a_question_can_be_taken_back() {
     let f = fixture();

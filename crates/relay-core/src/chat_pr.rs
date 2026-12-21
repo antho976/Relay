@@ -130,6 +130,8 @@ pub struct Pr {
 pub struct Found {
     pub prs: Vec<Pr>,
     pub on_github: bool,
+    /// The commit it is at there.
+    pub tip: Option<String>,
 }
 
 /// How a project's branches are asked about: by branch name, what GitHub says of each.
@@ -173,17 +175,19 @@ struct Chat {
     name: String,
     branch: String,
     worktree: String,
+    /// The project's shared branch.
+    base: String,
 }
 
 /// Every open chat on a branch that is not its project's base, with its project's folder.
 fn chats(engine: &Engine) -> Vec<(Chat, PathBuf)> {
     engine.read_store("chat_pr", |conn| {
         let mut statement = conn.prepare_cached(
-            "SELECT s.id, s.project_id, s.name, s.branch, s.worktree, p.path FROM sessions s JOIN projects p ON p.id = s.project_id
+            "SELECT s.id, s.project_id, s.name, s.branch, s.worktree, p.path, p.base_branch FROM sessions s JOIN projects p ON p.id = s.project_id
              WHERE s.provider = 'claude' AND s.state != 'closed' AND s.branch != '' AND s.branch != p.base_branch ORDER BY s.id",
         ).map_err(crate::engine::internal)?;
         let rows = statement.query_map([], |row| Ok((
-            Chat { id: row.get(0)?, project_id: row.get(1)?, name: row.get(2)?, branch: row.get(3)?, worktree: row.get(4)? },
+            Chat { id: row.get(0)?, project_id: row.get(1)?, name: row.get(2)?, branch: row.get(3)?, worktree: row.get(4)?, base: row.get(6)? },
             PathBuf::from(row.get::<_, String>(5)?),
         )))
             .map_err(crate::engine::internal)?;
@@ -238,7 +242,7 @@ fn read_refs(listed: &str) -> Refs {
 pub fn look(engine: &Engine, project_id: Id, ask: Ask) {
     let open: Vec<(Chat, PathBuf)> = chats(engine).into_iter().filter(|(chat, _)| chat.project_id == project_id).collect();
     lock(&engine.prs.inner).looked.insert(project_id, Instant::now());
-    let Some(repo) = open.first().map(|(_, repo)| repo.clone()) else {
+    let Some((repo, base)) = open.first().map(|(chat, repo)| (repo.clone(), chat.base.clone())) else {
         forget(engine, project_id, &HashSet::new());
         return;
     };
@@ -250,9 +254,13 @@ pub fn look(engine: &Engine, project_id: Id, ask: Ask) {
         forget(engine, project_id, &HashSet::new());
         return;
     }
+    // The shared branch too: whether it moved there (`behind`).
+    branches.push(base.clone());
     let found = match ask(&repo, &branches) {
         Ok(found) => found,
         Err(why) => {
+            // It may have moved from this PC all the same: a fetch or a push by one of its sessions.
+            crate::behind::base_moved(engine, project_id, &repo, &base);
             // What was known stands: offline for a while is no reason to take the marks away.
             tracing::debug!(project_id, %why, "GitHub could not be asked about the chats' branches");
             lock(&engine.prs.inner).resting.insert(project_id, Instant::now() + REST);
@@ -260,6 +268,15 @@ pub fn look(engine: &Engine, project_id: Id, ask: Ask) {
         }
     };
     lock(&engine.prs.inner).resting.remove(&project_id);
+    if let Some(tip) = found.get(&base).and_then(|found| found.tip.as_deref()) {
+        let here = gix::open(&repo).is_ok_and(|repo| gix::ObjectId::from_hex(tip.as_bytes()).is_ok_and(|tip| repo.has_object(tip)));
+        if !here {
+            if let Err(error) = crate::handlers::git::fetch_remote(&repo) {
+                tracing::debug!(project_id, error = %error.message, "the shared branch moved and could not be fetched");
+            }
+        }
+    }
+    crate::behind::base_moved(engine, project_id, &repo, &base);
     // What each comes to, and of one merged, what its folder holds that the pull request does
     // not: git in each such folder, with nothing locked.
     let mut settled = Vec::new();
@@ -398,7 +415,7 @@ pub fn ask_github(repo: &Path, branches: &[String]) -> Result<HashMap<String, Fo
             wanted.push_str(&format!(", $b{at}: String!, $r{at}: String!"));
             asked.push_str(&format!(
                 " p{at}: pullRequests(headRefName: $b{at}, first: {PRS_PER_BRANCH}, orderBy: {{field: CREATED_AT, direction: DESC}}) \
-                 {{ nodes {{ number state mergeable isDraft url title headRefOid mergedAt isCrossRepository }} }} r{at}: ref(qualifiedName: $r{at}) {{ id }}"
+                 {{ nodes {{ number state mergeable isDraft url title headRefOid mergedAt isCrossRepository }} }} r{at}: ref(qualifiedName: $r{at}) {{ target {{ oid }} }}"
             ));
             // `-f` is a string as it is: no `@file`, no number or boolean made of it.
             command.arg("-f").arg(format!("b{at}={branch}")).arg("-f").arg(format!("r{at}=refs/heads/{branch}"));
@@ -433,7 +450,8 @@ fn read_answer(answer: &Value, branches: &[String]) -> Result<HashMap<String, Fo
                 merged_at: text(&pr["mergedAt"]),
             }))
             .collect();
-        (branch.clone(), Found { prs, on_github: !repository[format!("r{at}")].is_null() })
+        let on = &repository[format!("r{at}")];
+        (branch.clone(), Found { prs, on_github: !on.is_null(), tip: on["target"]["oid"].as_str().map(str::to_string) })
     }).collect())
 }
 
@@ -520,7 +538,7 @@ mod tests {
 
     #[test]
     fn a_branch_reads_as_its_newest_open_pull_request_else_its_newest() {
-        let found = |prs: Vec<Pr>| Found { prs, on_github: true };
+        let found = |prs: Vec<Pr>| Found { prs, on_github: true, tip: None };
         assert_eq!(state(&found(vec![pr(9, "CLOSED"), pr(7, "OPEN")]), true).as_deref(), Some("open"));
         assert_eq!(judge(&found(vec![pr(9, "CLOSED"), pr(7, "OPEN")]), true).unwrap().number, Some(7));
         assert_eq!(state(&found(vec![pr(9, "MERGED"), pr(7, "CLOSED")]), true).as_deref(), Some("merged"));
@@ -537,7 +555,7 @@ mod tests {
 
     #[test]
     fn a_branch_gone_from_github_reads_deleted_unless_its_work_merged() {
-        let gone = |prs: Vec<Pr>| Found { prs, on_github: false };
+        let gone = |prs: Vec<Pr>| Found { prs, on_github: false, tip: None };
         assert_eq!(state(&gone(Vec::new()), true).as_deref(), Some("deleted"));
         assert_eq!(state(&gone(vec![pr(3, "CLOSED")]), false).as_deref(), Some("deleted"));
         // GitHub deletes a merged branch by itself: that is no loss.
@@ -573,11 +591,12 @@ mod tests {
             ]},
             "r0": null,
             "p1": {"nodes": []},
-            "r1": {"id": "REF_1"},
+            "r1": {"target": {"oid": "abc"}},
         }}});
         let found = read_answer(&answer, &["relay/a".into(), "relay/b".into()]).unwrap();
         assert_eq!(found["relay/a"].prs.iter().map(|pr| pr.number).collect::<Vec<_>>(), [11]);
         assert!(!found["relay/a"].on_github && found["relay/b"].on_github && found["relay/b"].prs.is_empty());
+        assert_eq!((found["relay/a"].tip.as_deref(), found["relay/b"].tip.as_deref()), (None, Some("abc")));
         let refused = serde_json::json!({"data": {"repository": null}, "errors": [{"message": "Could not resolve to a Repository"}]});
         assert_eq!(read_answer(&refused, &["relay/a".into()]).unwrap_err(), "Could not resolve to a Repository");
     }

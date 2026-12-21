@@ -733,7 +733,8 @@ pub fn register(e: &mut Engine) {
             Ok(relay_bus::Empty {})
         },
     );
-    // `relay submit` pushed: the others hear which of their files moved under them.
+    // `relay submit` pushed: the sessions whose files moved hear it, and nobody else. Those that
+    // work from the branch it pushed hear it with their next tool call (`behind`), the rest by mail.
     e.register_staged::<Landed, _>(
         |ctx, p| {
             let session = ctx.actor_session_id().ok_or_else(|| BusError::actor("only a session says what it landed"))?;
@@ -753,22 +754,25 @@ pub fn register(e: &mut Engine) {
         |ctx: &mut Ctx, p, (session, titles, files)| {
             let me = crate::sessions::by_id(ctx.tx(), session)?.ok_or_else(|| BusError::internal("bound session vanished"))?.session;
             ctx.set_project(me.project_id);
-            let others: Vec<(i64, String)> = ctx.tx().prepare_cached(
-                "SELECT id, name FROM sessions WHERE project_id=?1 AND id!=?2 AND state!='closed' AND provider!='shell' AND worktree!=?3 ORDER BY name",
-            ).bus()?.query_map(rusqlite::params![me.project_id, me.id, me.worktree], |r| Ok((r.get(0)?, r.get(1)?))).bus()?.collect::<rusqlite::Result<_>>().bus()?;
+            let others: Vec<(i64, String, bool)> = ctx.tx().prepare_cached(
+                "SELECT s.id, s.name, s.provider='claude' AND p.base_branch=?4 FROM sessions s JOIN projects p ON p.id=s.project_id
+                 WHERE s.project_id=?1 AND s.id!=?2 AND s.state!='closed' AND s.provider!='shell' AND s.worktree!=?3 ORDER BY s.name",
+            ).bus()?.query_map(rusqlite::params![me.project_id, me.id, me.worktree, p.branch], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).bus()?.collect::<rusqlite::Result<_>>().bus()?;
             let mut out = LandedOut { told: Vec::new(), touching: Vec::new() };
-            for (id, name) in others {
+            for (id, name, hears) in others {
                 let held: Vec<String> = ctx.tx().prepare_cached("SELECT DISTINCT path FROM claims WHERE session_id=?1 ORDER BY path").bus()?
                     .query_map([id], |r| r.get(0)).bus()?.collect::<rusqlite::Result<_>>().bus()?;
                 let moved: Vec<&String> = files.iter().filter(|file| held.iter().any(|held| holds(held, file))).collect();
-                let text = landed_text(&me.name, &p.branch, &titles, files.len(), &moved);
-                let sent = if moved.is_empty() {
-                    super::notes::send_system(ctx.tx(), me.project_id, &name, &text, None, &ctx.now)?
-                } else {
-                    out.touching.push(name.clone());
-                    super::notes::send_system_priority(ctx.tx(), me.project_id, &name, &text, None, &ctx.now)?
-                };
-                if let Some(sent) = sent { ctx.emit("mailbox.new", serde_json::to_value(sent).bus()?); }
+                if moved.is_empty() {
+                    continue;
+                }
+                out.touching.push(name.clone());
+                if !hears {
+                    let text = landed_text(&me.name, &p.branch, &titles, files.len(), &moved);
+                    if let Some(sent) = super::notes::send_system_priority(ctx.tx(), me.project_id, &name, &text, None, &ctx.now)? {
+                        ctx.emit("mailbox.new", serde_json::to_value(sent).bus()?);
+                    }
+                }
                 out.told.push(name);
             }
             changed(ctx, me.project_id, Path::new(&me.worktree));
@@ -1498,7 +1502,7 @@ fn resolve_root_unlocked(
 }
 
 /// Whether a claim on `held` (a file, or a folder) covers `file`.
-fn holds(held: &str, file: &str) -> bool {
+pub(crate) fn holds(held: &str, file: &str) -> bool {
     let held = held.trim_end_matches('/');
     file == held || file.strip_prefix(held).is_some_and(|rest| rest.starts_with('/'))
 }
@@ -1509,13 +1513,9 @@ fn landed_text(who: &str, branch: &str, titles: &[String], files: usize, moved: 
     let mut text = format!("{who} pushed {} commit{} to {branch} ({files} file{}): {}", titles.len(), plural(titles.len()), plural(files),
         titles.iter().take(5).cloned().collect::<Vec<_>>().join("; "));
     if titles.len() > 5 { text.push_str(&format!("; and {} more", titles.len() - 5)); }
-    if moved.is_empty() {
-        text.push_str(&format!(". None of the files you hold. Rebase onto origin/{branch} when it suits you."));
-    } else {
-        text.push_str(&format!(". It changed files you hold: {}{}. Rebase onto origin/{branch} before you change them further.",
-            moved.iter().take(8).map(|f| f.as_str()).collect::<Vec<_>>().join(", "),
-            if moved.len() > 8 { format!(" and {} more", moved.len() - 8) } else { String::new() }));
-    }
+    text.push_str(&format!(". It changed files you hold: {}{}. Rebase onto origin/{branch} before you change them further.",
+        moved.iter().take(8).map(|f| f.as_str()).collect::<Vec<_>>().join(", "),
+        if moved.len() > 8 { format!(" and {} more", moved.len() - 8) } else { String::new() }));
     text
 }
 
@@ -1968,7 +1968,7 @@ fn base_tips(repo: &gix::Repository, base: &str) -> Result<(Option<Tip>, Option<
 
 /// The newest commit a session could start from: whichever of the local base and its remote
 /// tip contains the other, and the remote one (what GitHub has) when they have diverged.
-fn freshest_base(repo: &gix::Repository, base: &str) -> Result<Tip, BusError> {
+pub(crate) fn freshest_base(repo: &gix::Repository, base: &str) -> Result<Tip, BusError> {
     match base_tips(repo, base)? {
         (Some(local), Some(remote)) if local.1 != remote.1 => {
             let common = repo.merge_base(local.1, remote.1).ok().map(|id| id.detach());
