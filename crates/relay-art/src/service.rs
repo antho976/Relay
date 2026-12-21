@@ -103,7 +103,7 @@ fn line(o: &Outcome, c: &AssetCheck) -> Value {
         v["cloth"] = json!(o.built.cloth.iter().map(|(_, s)| s.brief()).collect::<Vec<_>>());
     }
     if let Some(m) = &o.built.finished.maps {
-        v["texture"] = serde_json::to_value(&m.said).unwrap_or_default();
+        v["texture"] = told(m);
     }
     if !c.ok || c.findings.iter().any(|f| f.severity == Severity::Error) || !c.findings.is_empty() {
         v["findings"] = serde_json::to_value(&c.findings).unwrap_or_default();
@@ -111,10 +111,21 @@ fn line(o: &Outcome, c: &AssetCheck) -> Value {
     v
 }
 
+/// What is said of a model's pictures; of its other sets each by its material.
+fn told(m: &crate::tex::Maps) -> Value {
+    let mut v = serde_json::to_value(&m.said).unwrap_or_default();
+    if !m.others.is_empty() {
+        v["material"] = json!(m.material);
+        v["sets"] = m.others.iter().map(|x| (x.material.clone(), serde_json::to_value(&x.said).unwrap_or_default())).collect::<serde_json::Map<_, _>>().into();
+        v["memory_mb_all"] = json!(round2(m.all().map(|x| x.said.memory_mb as f64).sum()));
+    }
+    v
+}
+
 /// What is said of a painted figure's pictures, beside what is said of the figure.
 fn painted(v: &mut Value, m: &Made, rules: &crate::check::Rules) {
     if let Some(x) = &m.figure.maps {
-        v["texture"] = serde_json::to_value(&x.said).unwrap_or_default();
+        v["texture"] = told(x);
         let found = crate::tex::check::check(x, rules, false);
         if !found.is_empty() {
             v["texture_findings"] = json!(found);
@@ -526,10 +537,10 @@ impl Service {
         // Pictures that go beside their models, and those that repeat.
         let only = names(req, "assets");
         let tiles: Vec<(&crate::tex::Tile, Arc<crate::tex::Maps>)> = recipe.tiles.iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| (t, self.engine.tile(t).0)).collect();
-        let mut pictures: Vec<(String, &Arc<crate::tex::Maps>)> = Vec::new();
-        let painted = out.iter().map(|o| (&o.name, &o.built.finished.maps)).chain(bodies.iter().map(|m| (&m.figure.name, &m.figure.maps)));
-        pictures.extend(painted.filter_map(|(n, m)| m.as_ref().filter(|m| m.out != crate::tex::Out::Glb).map(|m| (format!("T_{}", crate::tex::bare(n)), m))));
-        pictures.extend(tiles.iter().map(|(t, m)| (t.name.clone(), m)));
+        let mut pictures: Vec<(String, &crate::tex::Maps)> = Vec::new();
+        let painted = out.iter().map(|o| &o.built.finished.maps).chain(bodies.iter().map(|m| &m.figure.maps));
+        pictures.extend(painted.flatten().flat_map(|m| m.all()).filter(|m| m.out != crate::tex::Out::Glb).map(|m| (format!("T_{}", crate::tex::bare(&m.material)), m)));
+        pictures.extend(tiles.iter().map(|(t, m)| (t.name.clone(), &**m)));
         let mut pictured = serde_json::Map::new();
         for (stem, m) in &pictures {
             let mut all = Vec::new();

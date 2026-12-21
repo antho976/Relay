@@ -210,6 +210,8 @@ a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(
   out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both"; green="unreal" (down) | "godot" (up)
   for the PNGs (a .glb is always up, engines know). lightmap=True: a second UV set. margin: pixels between pieces.
   lods= and shatter= wear the same pictures: their files name M_<Asset> and hold no copy.
+  sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}: those materials get pictures and a material
+  of their own, M_<Asset>_Head: a face sharper than the body, trim shared by a whole street. One more draw each.
 
 Ready: tex.like(name, color="#8a6b4f", wear=.4, dirt=.4, rough=None, scale=1, seed=1, rust=0, weave="plain")
   steel iron brass gold copper paint(under="steel") wood leather cloth skin stone clay plastic rubber bone hair

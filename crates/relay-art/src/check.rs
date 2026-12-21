@@ -221,7 +221,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
             }
         }
         // What is painted has its own picture, and is measured in pixels.
-        let painted = |s: usize| f.maps.as_ref().is_some_and(|x| f.mats.get(s) == Some(&x.material));
+        let painted = |s: usize| f.maps.as_ref().zip(f.mats.get(s)).is_some_and(|(x, m)| x.of(m).is_some());
         for (s, (ua, wa)) in per.iter().enumerate() {
             if *wa > 1e-6 && !painted(s) {
                 let density = (ua / wa).sqrt() as f32;

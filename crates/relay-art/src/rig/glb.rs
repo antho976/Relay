@@ -431,7 +431,7 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
             }
             let mut attrs = attrs.clone();
             // As in an asset: the vertex colour would be multiplied into the picture.
-            if f.maps.as_ref().is_some_and(|x| x.out != crate::tex::Out::Png && f.mats.get(s as usize) == Some(&x.material)) {
+            if f.maps.as_ref().zip(f.mats.get(s as usize)).and_then(|(x, m)| x.of(m)).is_some_and(|x| x.out != crate::tex::Out::Png) {
                 attrs.as_object_mut().map(|a| a.remove("COLOR_0"));
             }
             let mut p = json!({"attributes": attrs, "indices": buf.indices(&idx, verts.len()), "material": s});
@@ -473,7 +473,7 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
         doc["materials"] = json!(if f.look.materials.len() == f.mats.len() { f.look.materials.clone() } else { f.mats.iter().map(|m| json!({"name": m})).collect() });
         let mut images: Vec<Value> = f.look.images.iter().map(|(kind, name, bytes)| json!({"mimeType": kind, "name": name, "bufferView": buf.push(bytes, None)})).collect();
         let mut textures = f.look.textures.clone();
-        if let Some((x, s)) = f.maps.as_ref().and_then(|x| Some((x, f.mats.iter().position(|m| *m == x.material)?))) {
+        for (x, s) in f.maps.iter().flat_map(|x| x.all()).filter_map(|x| Some((x, f.mats.iter().position(|m| *m == x.material)?))) {
             let (mat, own) = x.put(&mut buf, textures.len());
             doc["materials"][s] = mat;
             textures.extend((0..own.len()).map(|i| json!({"source": images.len() + i})));

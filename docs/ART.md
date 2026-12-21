@@ -156,6 +156,14 @@ What happens, in order (`tex/mod.rs`, `apply`):
    The pictures in the `.glb` have green up, as glTF says and both engines expect of it. The PNGs beside it have green
    down for Unreal unless `green="godot"`. In Unreal: BC sRGB on, N as normal map, ORM sRGB off.
 
+**Several sets on one model.** `sets={"Head": ["Skin", "Eyes"]}` takes materials out of the rest: they are
+laid out, baked and painted on pictures of their own (`T_<Asset>_Head_BC` and so on) with a material of their own,
+`M_<Asset>_Head`; `{"mats": [...], "size": 1024, "margin": 4}` gives a set its own size. Every material left
+in `mats` stays on `M_<Asset>`; where none is left there is no such material. Sparser versions and broken pieces name
+the same materials. The detailed model is made ready once for all sets. `art_view` shows each set beside the other,
+named by its material; checks say which set they are about, and `texture_memory` counts them together. The build line
+has the first set in `texture`, the others in `texture.sets`.
+
 The layout and the baked data are kept in memory by content (300 MB at most), so a new colour only paints
 (the 2K chest: 0.55 to 0.68 s in place of 1.2 to 1.5 s).
 

@@ -87,13 +87,20 @@ impl Mips {
     }
 }
 
-struct Stage<'a> {
-    f: &'a Finished,
-    tree: Wide,
+/// The pictures one of a model's materials wears.
+struct Worn {
     color: Option<Mips>,
     normal: Option<Mips>,
     orm: Option<Mips>,
     glow: Option<Mips>,
+    size: f32,
+}
+
+struct Stage<'a> {
+    f: &'a Finished,
+    tree: Wide,
+    /// One a material, where it has any.
+    worn: Vec<Option<Worn>>,
     /// Pixels a metre on each face.
     dense: Vec<f32>,
     show: Show,
@@ -122,19 +129,23 @@ fn room(d: V3, rough: f32, eye: V3) -> V3 {
 }
 
 impl Stage<'_> {
-    fn new<'a>(f: &'a Finished, maps: Option<&Maps>, show: Show) -> Stage<'a> {
-        let read = |k: Kind| maps.and_then(|m| m.get(k)).and_then(|b| Mips::read(b));
-        let ((color, normal), (orm, glow)) = rayon::join(|| rayon::join(|| read(Kind::Color), || read(Kind::Normal)), || rayon::join(|| read(Kind::Orm), || read(Kind::Glow)));
+    fn new(f: &Finished, show: Show) -> Stage<'_> {
+        let worn: Vec<Option<Worn>> = f.mats.par_iter().map(|m| {
+            let maps = f.maps.as_ref()?.of(m)?;
+            let read = |k: Kind| maps.get(k).and_then(|b| Mips::read(b));
+            let ((color, normal), (orm, glow)) = rayon::join(|| rayon::join(|| read(Kind::Color), || read(Kind::Normal)), || rayon::join(|| read(Kind::Orm), || read(Kind::Glow)));
+            Some(Worn { color, normal, orm, glow, size: maps.size as f32 })
+        }).collect();
         let m = &f.mesh;
-        let size = maps.map_or(1024, |m| m.size) as f32;
-        let uv = m.v2s("uv");
+        let (uv, slot) = (m.v2s("uv"), m.u32s("mat"));
         let dense = (0..m.faces()).map(|t| uv.map_or(1000., |u| {
+            let size = worn.get(slot.map_or(0, |s| s[t]) as usize).and_then(Option::as_ref).map_or(1024., |w| w.size);
             let (a, b, c) = (u[t * 3], u[t * 3 + 1], u[t * 3 + 2]);
             let flat = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / 2.;
             (flat / m.face_area(t).max(1e-12)).sqrt() * size
         })).collect();
         let (lo, hi) = m.bounds().unwrap_or_default();
-        Stage { f, tree: Bvh::of(m).wide(), color, normal, orm, glow, dense, show, lift: len(sub(hi, lo)) * 2e-5 + 1e-5 }
+        Stage { f, tree: Bvh::of(m).wide(), worn, dense, show, lift: len(sub(hi, lo)) * 2e-5 + 1e-5 }
     }
 
     /// The light a ray brings back; `px`: how many metres a pixel is there; `soft`: which part of
@@ -154,24 +165,24 @@ impl Stage<'_> {
         let mut n = m.v3s("normal").map_or(unit(g), blend);
         let uv = m.v2s("uv").map_or([0.; 2], |u| std::array::from_fn(|k| u[t * 3][k] * q[0] + u[t * 3 + 1][k] * q[1] + u[t * 3 + 2][k] * q[2]));
         let slot = m.u32s("mat").map_or(0, |s| s[t]) as usize;
-        let painted = self.color.is_some() && self.f.maps.as_ref().is_some_and(|x| self.f.mats.get(slot) == Some(&x.material));
+        let worn = self.worn.get(slot).and_then(Option::as_ref);
         let (mut base, mut rough, mut metal, mut ao, mut lit) = (palette(crate::seed_of(self.f.mats.get(slot).map_or("", |s| s))).map(|x| light(x as f64 * 0.8) as f32), 0.75, 0., 1., [0.; 3]);
-        if painted {
+        if let Some(w) = worn {
             let level = (px * self.dense[t] / 1.4).max(1.).log2().round() as usize;
-            if let Some(c) = &self.color {
+            if let Some(c) = &w.color {
                 base = c.at(uv, level).map(|x| light(x as f64) as f32);
             }
-            if let Some(o) = &self.orm {
+            if let Some(o) = &w.orm {
                 let o = o.at(uv, level);
                 (ao, rough, metal) = (o[0], o[1].max(0.05), o[2]);
             }
-            if let Some(g) = &self.glow {
+            if let Some(g) = &w.glow {
                 lit = g.at(uv, level).map(|x| light(x as f64) as f32 * 2.);
             }
-            if let (Some(map), Some(tan), Some(w)) = (&self.normal, m.v3s("tangent"), m.f32s("tangent_w")) {
+            if let (Some(map), Some(tan), Some(side)) = (&w.normal, m.v3s("tangent"), m.f32s("tangent_w")) {
                 let x = map.at(uv, level).map(|x| x * 2. - 1.);
                 let tan = blend(tan);
-                let bit = mul(cross(n, tan), w[t * 3]);
+                let bit = mul(cross(n, tan), side[t * 3]);
                 n = add(add(mul(tan, x[0]), mul(bit, x[1])), mul(n, x[2]));
             }
         }
@@ -179,7 +190,7 @@ impl Stage<'_> {
             (base, metal) = ([0.35; 3], 0.);
         }
         if self.show == Show::Checker {
-            let k = self.f.maps.as_ref().map_or(1024., |m| m.size as f32) / 64.;
+            let k = worn.map_or(1024., |w| w.size) / 64.;
             let on = ((uv[0] * k).floor() + (uv[1] * k).floor()).rem_euclid(2.) > 0.5;
             // Colour runs across the picture, so pieces can be told from each other.
             base = if on { [0.7 * uv[0] + 0.1, 0.35, 0.7 * uv[1] + 0.1] } else { [0.62; 3] };
@@ -304,7 +315,7 @@ impl Camera {
 
 /// A painted model lit, one view or the sheet of four.
 pub fn lit(f: &Finished, show: Show, views: Views, size: u32, eye: Eye) -> Sheet {
-    let stage = Stage::new(f, f.maps.as_deref(), show);
+    let stage = Stage::new(f, show);
     let size = size.clamp(64, 4096);
     let layout: Vec<(Views, u32, u32)> = if views == Views::Sheet { vec![(Views::Front, 0, 0), (Views::Side, 1, 0), (Views::Top, 0, 1), (Views::Solid, 1, 1)] } else { vec![(views, 0, 0)] };
     let cells = if views == Views::Sheet { 2 } else { 1 };
@@ -391,7 +402,7 @@ fn flat(maps: &Maps, show: Show, size: usize) -> Option<Vec<[u8; 3]>> {
     Some(p)
 }
 
-fn sheet(cells: &[(&str, Vec<[u8; 3]>)], cell: usize, across: usize) -> Sheet {
+fn sheet(cells: &[(String, Vec<[u8; 3]>)], cell: usize, across: usize) -> Sheet {
     let rows = cells.len().div_ceil(across);
     let (w, h) = (across * cell, rows * cell);
     let mut rgba: Vec<u8> = GROUND.iter().copied().cycle().take(w * h * 4).collect();
@@ -404,31 +415,65 @@ fn sheet(cells: &[(&str, Vec<[u8; 3]>)], cell: usize, across: usize) -> Sheet {
                 rgba[d..d + 3].copy_from_slice(&if across > 1 && (x == 0 || y == 0) { [90, 94, 100] } else { p[y * cell + x] });
             }
         }
-        panes.push(PaneInfo { view: name.to_string(), across: None, up: None, area: [cx as u32, cy as u32, cell as u32, cell as u32] });
+        panes.push(PaneInfo { view: name.clone(), across: None, up: None, area: [cx as u32, cy as u32, cell as u32, cell as u32] });
     }
     Sheet { width: w as u32, height: h as u32, rgba, panes }
 }
 
-/// The pictures themselves: one, or all in a sheet.
+/// Cells for some of a model's sets, side by side, as near a square as they make.
+fn beside(cells: Vec<(String, Vec<[u8; 3]>)>, cell: usize) -> Sheet {
+    let across = (cells.len() as f32).sqrt().ceil() as usize;
+    sheet(&cells, cell, across)
+}
+
+/// How large a cell is when so many share a picture.
+fn cell(n: usize, size: u32) -> usize {
+    (size.clamp(128, 4096) as usize / (n as f32).sqrt().ceil() as usize).max(64)
+}
+
+/// The pictures themselves: one, or all in a sheet. Of a model with several sets each has its own,
+/// named by its material.
 pub fn maps(m: &Maps, show: Show, size: u32) -> Result<Sheet, String> {
+    if !m.others.is_empty() {
+        let shows: Vec<(&str, Show)> = if show == Show::Maps { vec![("color", Show::Color), ("normal", Show::Normal), ("orm", Show::Orm)] } else { vec![("", show)] };
+        let each = if shows.len() > 1 { (size.clamp(192, 4096) / 3) as usize } else { cell(m.all().count(), size) };
+        let cells: Vec<(String, Vec<[u8; 3]>)> = m.all().flat_map(|m| shows.iter().filter_map(move |(n, s)| Some((format!("{} {n}", m.material).trim().to_string(), flat(m, *s, each)?)))).collect();
+        if cells.is_empty() {
+            return Err(format!("no set of it has a {} picture: no layer asks for one", serde_json::to_value(show).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()));
+        }
+        return Ok(if shows.len() > 1 { sheet(&cells, each, 3) } else { beside(cells, each) });
+    }
     if show == Show::Maps {
         let cell = (size.clamp(192, 4096) / 3) as usize;
-        let cells: Vec<(&str, Vec<[u8; 3]>)> = [("color", Show::Color), ("normal", Show::Normal), ("ao", Show::Ao), ("rough", Show::Rough), ("metal", Show::Metal), ("height", Show::Height), ("edge", Show::Edge), ("glow", Show::Glow)].into_iter().filter_map(|(n, s)| Some((n, flat(m, s, cell)?))).take(6).collect();
+        let cells: Vec<(String, Vec<[u8; 3]>)> = [("color", Show::Color), ("normal", Show::Normal), ("ao", Show::Ao), ("rough", Show::Rough), ("metal", Show::Metal), ("height", Show::Height), ("edge", Show::Edge), ("glow", Show::Glow)].into_iter().filter_map(|(n, s)| Some((n.to_string(), flat(m, s, cell)?))).take(6).collect();
         return Ok(sheet(&cells, cell, 3));
     }
     let size = size.clamp(64, 4096) as usize;
     let name = serde_json::to_value(show).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-    flat(m, show, size).map(|p| sheet(&[(&name, p)], size, 1)).ok_or_else(|| format!("{} has no {name} picture: no layer of it asks for one", m.material))
+    flat(m, show, size).map(|p| sheet(&[(name.clone(), p)], size, 1)).ok_or_else(|| format!("{} has no {name} picture: no layer of it asks for one", m.material))
 }
 
-/// Where each face lies in the picture: pieces in their own colours, their faces' edges, red
-/// where two lie on one place.
+/// Where each face lies in the picture, or in each of its sets' pictures.
 pub fn layout(f: &Finished, size: u32) -> Sheet {
-    let n = size.clamp(128, 4096) as usize;
+    match &f.maps {
+        Some(m) if !m.others.is_empty() => {
+            let n = cell(m.all().count(), size);
+            beside(m.all().map(|m| (m.material.clone(), laid(f, Some(&m.material), n))).collect(), n)
+        }
+        m => {
+            let n = size.clamp(128, 4096) as usize;
+            sheet(&[("uv".into(), laid(f, m.as_ref().map(|m| m.material.as_str()), n))], n, 1)
+        }
+    }
+}
+
+/// One set's layout: pieces in their own colours, their faces' edges, red
+/// where two lie on one place.
+fn laid(f: &Finished, of: Option<&str>, n: usize) -> Vec<[u8; 3]> {
     let m = &f.mesh;
     let mut l = super::uv::Layout { uv: m.v2s("uv").map(<[[f32; 2]]>::to_vec).unwrap_or_default(), ..Default::default() };
     let slot = m.u32s("mat");
-    let on = |t: usize| f.maps.as_ref().is_none_or(|x| f.mats.get(slot.map_or(0, |s| s[t]) as usize) == Some(&x.material));
+    let on = |t: usize| of.is_none_or(|x| f.mats.get(slot.map_or(0, |s| s[t]) as usize).is_some_and(|m| m == x));
     // Faces that share a place in both the model and the picture are one piece.
     let mut root: Vec<u32> = (0..m.faces() as u32).collect();
     fn top(r: &mut [u32], mut x: u32) -> u32 { while r[x as usize] != x { r[x as usize] = r[r[x as usize] as usize]; x = r[x as usize]; } x }
@@ -464,7 +509,7 @@ pub fn layout(f: &Finished, size: u32) -> Sheet {
             }
         }
     }
-    sheet(&[("uv", p)], n, 1)
+    p
 }
 
 /// A tile on a lit slab, twice each way, so its seams show if it has any.

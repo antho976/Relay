@@ -322,3 +322,75 @@ fn broken_pieces_and_sparser_versions_wear_the_same_pictures() {
     assert!(seen > 40, "{seen}");
     assert!(relay_art::gltf::read_glb(&b.lods[0].1).unwrap().v2s("uv").is_some());
 }
+
+const SETS: &str = "a = Asset('SM_T')\na.box((.4, .3, .2), mat='Wall', bev=.01)\na.box((.1, .1, .3), at=(0, 0, .2), mat='Trim', bev=.01)\na.box((.1, .1, .1), at=(0, .1, .2), mat='Glass')\na.texture(mats={'Wall': tex.layer(color='#c02020'), 'Trim': tex.layer(color='#2020c0')}, sets={'Trim': {'mats': ['Trim'], 'size': 128}}, size=256, light=True, out='both').done(lods=[.5], shatter=shatter(3))";
+
+#[test]
+fn a_model_wears_several_sets() {
+    let b = Engine::default().build("t.star", SETS, &[]).unwrap().1[0].built.clone();
+    let f = &b.finished;
+    assert_eq!(f.mats, ["M_T", "M_T_Trim", "Glass"]);
+    let maps = f.maps.as_ref().unwrap();
+    assert_eq!((maps.size, maps.others.len(), maps.others[0].size), (256, 1, 128));
+    assert_eq!((&maps.said.unpainted[..], maps.others[0].said.unpainted.len()), (&["Glass".to_string()][..], 0));
+    // Each face reads its own colour from its own picture.
+    let (uv, slot) = (f.mesh.v2s("uv").unwrap(), f.mesh.u32s("mat").unwrap());
+    let mut seen = [0; 2];
+    for t in (0..f.mesh.faces()).filter(|t| slot[*t] < 2) {
+        let s = slot[t] as usize;
+        let (n, p) = pixels(maps.of(&f.mats[s]).unwrap().get(Kind::Color).unwrap()).unwrap();
+        let u: [f32; 2] = std::array::from_fn(|k| (0..3).map(|c| uv[t * 3 + c][k]).sum::<f32>() / 3.);
+        let c = p[((1. - u[1]) * n as f32) as usize * n + (u[0] * n as f32) as usize];
+        assert!(if s == 0 { c[0] > 180 && c[2] < 60 } else { c[2] > 180 && c[0] < 60 }, "face {t} of set {s}: {c:?}");
+        seen[s] += 1;
+    }
+    assert!(seen.iter().all(|n| *n >= 12), "{seen:?}");
+    // In the file, each material with its three pictures.
+    let doc = |glb: &[u8]| -> Value { let n = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize; serde_json::from_slice(&glb[20..20 + n]).unwrap() };
+    let d = doc(&b.glb);
+    let picture = |m: usize, of: &str| d["images"][d["textures"][d["materials"][m][of]["index"].as_u64().unwrap() as usize]["source"].as_u64().unwrap() as usize]["name"].clone();
+    assert_eq!((picture(0, "normalTexture"), picture(1, "normalTexture")), (json!("T_T_N"), json!("T_T_Trim_N")));
+    assert_eq!(relay_art::tex::check::sizes(&b.glb).iter().map(|s| s.1).collect::<Vec<_>>(), [256, 256, 256, 128, 128, 128]);
+    // Sparser versions and broken pieces by the same names.
+    let names = |glb: &[u8]| doc(glb)["materials"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(names(&b.lods[0].1), ["M_T", "M_T_Trim", "Glass"]);
+    assert_eq!(names(&b.pieces[0].0.glb), ["M_T", "M_T_Trim", "Glass", "Fracture"]);
+
+    // Beside the model, in views and in a render.
+    let d = root("sets", SETS);
+    let s = Service::new(Engine::default());
+    let v = ask(&s, &d, json!({"op": "export", "dir": "out", "force": true}));
+    for n in ["T_T_BC.png", "T_T_Trim_ORM.png", "T_T_Trim_N.png"] {
+        assert!(d.join("out").join(n).exists(), "{n}: {v}");
+    }
+    for (show, panes) in [("uv", 2), ("maps", 6), ("rough", 2)] {
+        let v = ask(&s, &d, json!({"op": "view", "asset": "SM_T", "overlay": show, "size": 256}));
+        assert_eq!(v["panes"].as_array().unwrap().len(), panes, "{v}");
+    }
+    assert_eq!(ask(&s, &d, json!({"op": "view", "asset": "SM_T", "size": 128}))["ok"], true);
+    let v = s.handle(&json!({"op": "render", "root": d, "path": "t.star", "of": "SM_T", "camera": "front", "light": "none", "env": "#ffffff", "size": 64, "samples": 8}));
+    let (n, p) = pixels(&std::fs::read(d.join(v["path"].as_str().unwrap_or_else(|| panic!("{v}")))).unwrap()).unwrap();
+    assert!(p.iter().any(|c| c[0] > 120 && c[2] < 60) && p.iter().any(|c| c[2] > 120 && c[0] < 60), "{n}: both colours are drawn");
+    let v = ask(&s, &d, json!({"op": "build"}));
+    assert_eq!((v["assets"][0]["texture"]["sets"]["M_T_Trim"]["size"].as_u64(), v["assets"][0]["texture"]["memory_mb_all"].as_f64()), (Some(128), Some(0.4)), "{v}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_set_that_cannot_be_is_said() {
+    let of = |sets: &str| -> String { format!("{}", Engine::default().build("t.star", &format!("a = Asset('SM_T')\na.box((1, 1, 1), mat='Wall')\na.texture(mats={{'Wall': 'steel', 'Trim': 'wood'}}, size=64, sets={sets}).done()"), &[]).map(|_| ()).unwrap_err()) };
+    for (sets, want) in [
+        ("{'Head': ['Wal']}", "did you mean \"Wall\"?"),
+        ("{'Head': ['Trim']}", "no part of SM_T is of those"),
+        ("{'A': ['Wall'], 'B': 'Wall'}", "a material is in one"),
+        ("{'A b': ['Wall']}", "letters, digits and _"),
+        ("{'A': {'mats': ['Wall'], 'size': 100}}", "power of two"),
+        ("{'A': {'mats': ['Wall'], 'side': 64}}", "no `side`"),
+    ] {
+        let e = of(sets);
+        assert!(e.contains(want), "{sets}: {e}");
+    }
+    // All of it in sets: no material is left with nothing.
+    let b = built("a = Asset('SM_T')\na.box((1, 1, 1), mat='Wall')\na.texture(mats={'Wall': 'steel'}, size=64, sets={'Body': 'Wall'}).done()");
+    assert_eq!(b.finished.mats, ["M_T_Body"]);
+}

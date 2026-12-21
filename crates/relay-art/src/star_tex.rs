@@ -6,7 +6,7 @@ use crate::recipe::{Part, Shape, Uv, Warning};
 use crate::star_solid::SolidValue;
 use crate::starlib::*;
 use crate::tex::field::{Field, How, Kind, LineIs, Pattern};
-use crate::tex::{mats, paint::light, Green, Layer, Mat, Out, Paint, Rgb, Texture, Tile};
+use crate::tex::{mats, paint::light, Green, Layer, Mat, Out, Paint, Rgb, Set, Texture, Tile};
 use allocative::Allocative;
 use relay_mesh::math::Xf;
 use starlark::any::ProvidesStaticType;
@@ -275,6 +275,15 @@ fn size(b: &Bound, default: u32) -> anyhow::Result<u32> {
         anyhow::bail!("{} should be a power of two, as engines want it: {lo} or {hi}, not {n}", b.what("size"));
     }
     Ok(n)
+}
+
+/// A side in pixels said inside something, by the same rule as `size=`.
+fn a_size(n: f64, what: &str) -> anyhow::Result<u32> {
+    let m = n.clamp(64., 4096.) as u32;
+    if n != m as f64 || !m.is_power_of_two() {
+        anyhow::bail!("{what} `size` is a power of two from 64 to 4096, not {n}");
+    }
+    Ok(m)
 }
 
 fn many(name: &'static str, how: How, args: Args) -> anyhow::Result<FieldValue> {
@@ -546,7 +555,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
 /// `texture(...)` of an asset or a figure, read; its material names are looked at later.
 pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Texture> {
-    let b = bind("texture", &["mats", "size", "margin", "light", "high", "cage", "over", "dense", "uv", "green", "out", "lightmap"], 1, args, kwargs)?;
+    let b = bind("texture", &["mats", "size", "margin", "light", "high", "cage", "over", "dense", "uv", "green", "out", "lightmap", "sets"], 1, args, kwargs)?;
     let heap = eval.heap();
     let s = store(eval)?;
     let span = here(eval, &s.file);
@@ -573,6 +582,8 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
             dense.push((k.to_string(), n));
         }
     }
+    let margin = b.uint("margin", (size / 256).max(2), 1)?.min(64);
+    let sets = b.get("sets").map_or(Ok(Vec::new()), |v| sets_of(v, heap, &mats, size, margin))?;
     let part = |v: Value<'v>| -> anyhow::Result<Part> {
         let (v, mat) = match v.downcast_ref::<SolidValue>() {
             Some(_) => (v, None),
@@ -591,7 +602,8 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
     };
     Ok(Texture {
         size,
-        margin: b.uint("margin", (size / 256).max(2), 1)?.min(64),
+        margin,
+        sets,
         light: b.bool("light", false)?,
         high,
         cage: b.get("cage").map(|_| above(b.f64("cage", 0.)?, "texture() `cage`")).transpose()?,
@@ -613,6 +625,50 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
         mats,
         span,
     })
+}
+
+/// `sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}`: a name, and which of
+/// `mats` it takes from the rest.
+fn sets_of<'v>(v: Value<'v>, heap: Heap<'v>, mats: &[(String, Mat)], size: u32, margin: u32) -> anyhow::Result<Vec<Set>> {
+    let d = DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("texture() `sets` is {{\"Head\": [\"Skin\", \"Eyes\"]}}: a name and the materials with pictures of their own, not {}", v.get_type()))?;
+    let mut out: Vec<Set> = Vec::new();
+    for (k, v) in d.iter() {
+        let name = k.unpack_str().filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).ok_or_else(|| anyhow::anyhow!("texture() `sets` are named by letters, digits and _ (\"Head\" makes M_<Asset>_Head), not {k}"))?.to_string();
+        let what = format!("texture() `sets` {name:?}");
+        let (mut some, mut own, mut gap) = (v, size, None);
+        if let Some(o) = DictRef::from_value(v) {
+            for (k, _) in o.iter() {
+                let k = k.unpack_str().unwrap_or_default();
+                if !["mats", "size", "margin"].contains(&k) {
+                    anyhow::bail!("{what} has no `{k}`: it takes mats, size and margin");
+                }
+            }
+            some = o.get_str("mats").ok_or_else(|| anyhow::anyhow!("{what} says no `mats`: the materials it is of"))?;
+            if let Some(v) = o.get_str("size") {
+                own = a_size(num(v, &format!("{what} `size`"))?, &what)?;
+            }
+            gap = o.get_str("margin").map(|v| num(v, &format!("{what} `margin`"))).transpose()?.map(|m| (m.max(1.) as u32).min(64));
+        }
+        let some: Vec<String> = match some.unpack_str() {
+            Some(s) => vec![s.to_string()],
+            None => list(some, heap, &what)?.into_iter().map(|m| m.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("{what} names materials by text"))).collect::<anyhow::Result<_>>()?,
+        };
+        if some.is_empty() {
+            anyhow::bail!("{what} has no materials");
+        }
+        for m in &some {
+            if !mats.iter().any(|x| x.0 == *m) {
+                let names: Vec<&str> = mats.iter().map(|m| m.0.as_str()).collect();
+                anyhow::bail!("{what} takes {m:?}, which `mats` does not paint; {}", match nearest(m, &names) { Some(n) => format!("did you mean {n:?}?"), None => format!("it paints {}", names.join(", ")) });
+            }
+            if let Some(s) = out.iter().find(|s| s.mats.contains(m)) {
+                anyhow::bail!("texture() `sets` has {m:?} in both {:?} and {name:?}: a material is in one", s.name);
+            }
+        }
+        let gap = gap.unwrap_or(if own == size { margin } else { (own / 256).max(2) });
+        out.push(Set { name, mats: some, size: own, margin: gap });
+    }
+    Ok(out)
 }
 
 /// Said when a name in `mats` is none of the model's.

@@ -89,7 +89,7 @@ impl Reader<'_> {
 
 /// What a model was painted with, in its file whatever the recipe says of the game's.
 fn within(m: &Maps) -> Arc<Maps> {
-    Arc::new(Maps { out: Out::Glb, ..m.clone() })
+    Arc::new(Maps { out: Out::Glb, others: m.others.iter().map(|m| within(m)).collect(), ..m.clone() })
 }
 
 /// What an ask says of materials, laid over what they are: `"*"` first, then each by its name.
