@@ -99,7 +99,7 @@ already there, and step 1 proves it.
 ```fish
 set G ~/dev3/game-test; set A $G/.relay/worktrees/retest-a; set B $G/.relay/worktrees/retest-b
 set R ~/dev3/RelayV4/.claude/worktrees/pctest-unreal      # as the first run left it
-git -C $R fetch origin; git -C $R checkout --detach origin/claude/unreal-design-ui
+git -C $R fetch origin; git -C $R checkout --detach origin/claude/unreal-design-ui      # or a branch that holds it
 cd $R; cargo build --release -p relay-cli; fish_add_path --path --move $R/target/release
 function there; for w in (git -C $G worktree list --porcelain | string replace -rf '^worktree ' ''); echo $w (git --no-optional-locks -C $w status --porcelain 2>/dev/null | md5sum) (stat -c %Y $w/Binaries/Linux/*.modules $w/Intermediate/Build 2>/dev/null); end; end
 there > /tmp/there-before
