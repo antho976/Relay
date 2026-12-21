@@ -24,6 +24,8 @@ pub struct Built {
     pub lods: Vec<(usize, Vec<u8>)>,
     /// What it breaks in, each with where it stood.
     pub pieces: Vec<(Arc<Built>, [f32; 3])>,
+    /// How each cloth in it fell, with the part it is.
+    pub cloth: Vec<(usize, crate::cloth::Said)>,
 }
 
 impl Built {
@@ -424,7 +426,13 @@ impl Engine {
                 (Arc::new(whole(*h.finalize().as_bytes(), f)), at)
             }).collect();
         }
-        let built = Arc::new(Built { lods, pieces, ..whole(key, finished) });
+        let mut cloth = Vec::new();
+        for (i, p) in asset.parts.iter().enumerate() {
+            let mut said = Vec::new();
+            crate::cloth::said(&p.shape, files, &mut said);
+            cloth.extend(said.into_iter().map(|s| (i, s)));
+        }
+        let built = Arc::new(Built { lods, pieces, cloth, ..whole(key, finished) });
         self.cache.disk_put(&key, &built.glb);
         self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, built.clone(), built.bytes());
         Ok(Outcome { name: asset.name.clone(), built, cached: false, parts_built: missing.len(), parts_cached: asset.parts.len() - missing.len(), ms: ms(t), at: None })
@@ -472,7 +480,7 @@ fn keep<T>(in_: &Mutex<Vec<(Key, Arc<T>)>>, key: Key, v: Arc<T>, most: usize) {
 fn whole(key: Key, finished: Finished) -> Built {
     let glb = crate::gltf::write_glb(&finished);
     let report = finished.mesh.weld(1e-6).report();
-    Built { key, finished, glb, report, lods: Vec::new(), pieces: Vec::new() }
+    Built { key, finished, glb, report, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new() }
 }
 
 /// Whether `name` is a piece of `of`: `SM_Jug_S03` of `SM_Jug`.

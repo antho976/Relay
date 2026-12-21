@@ -5,6 +5,7 @@
 pub mod build;
 pub mod cache;
 pub mod check;
+pub mod cloth;
 pub mod daemon;
 pub mod engine;
 pub mod finish;
@@ -20,6 +21,7 @@ pub mod shapes;
 pub mod solid;
 pub mod spec;
 pub mod tex;
+mod star_cloth;
 mod star_solid;
 mod star_figure;
 mod star_tex;
@@ -55,6 +57,7 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("vec", starlib::vec)
         .with_namespace("solid", star_solid::solid)
         .with_namespace("tex", star_tex::tex)
+        .with_namespace("cloth", star_cloth::cloth_calls)
         .build()
 }
 

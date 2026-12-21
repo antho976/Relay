@@ -99,6 +99,9 @@ fn line(o: &Outcome, c: &AssetCheck) -> Value {
     if !o.built.lods.is_empty() {
         v["lods"] = json!(o.built.lods.iter().map(|l| l.0).collect::<Vec<_>>());
     }
+    if !o.built.cloth.is_empty() {
+        v["cloth"] = json!(o.built.cloth.iter().map(|(_, s)| s.brief()).collect::<Vec<_>>());
+    }
     if let Some(m) = &o.built.finished.maps {
         v["texture"] = serde_json::to_value(&m.said).unwrap_or_default();
     }
@@ -268,6 +271,9 @@ impl Service {
         if !m.lods.is_empty() {
             v["lods"] = json!(m.lods.iter().map(|l| l.mesh.faces()).collect::<Vec<_>>());
         }
+        if !m.figure.cloth.is_empty() {
+            v["cloth"] = json!(m.figure.cloth.iter().map(|c| c.brief()).collect::<Vec<_>>());
+        }
         if !m.figure.notes.is_empty() {
             v["notes"] = json!(m.figure.notes);
         }
@@ -289,7 +295,7 @@ impl Service {
             let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("asset").to_string();
             let f = crate::gltf::import(&bytes, &stem).map_err(fail)?;
             let report = f.mesh.weld(1e-6).report();
-            let built = Arc::new(Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new() });
+            let built = Arc::new(Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new(), cloth: Vec::new() });
             let cfg = Self::config(root)?;
             let rules = cfg.rules_for(&built.finished.name);
             let mut c = check(&built, None, rules);

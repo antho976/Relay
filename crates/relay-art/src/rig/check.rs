@@ -120,6 +120,9 @@ pub fn check(f: &Figure) -> Vec<Finding> {
     if super::moved::swapped(f) {
         say("sides", Warning, "its bones named left are on its right".into(), "swap the names, or mirror the body; clips moved with use() allow for it");
     }
+    for c in f.cloth.iter().flat_map(|c| &c.findings) {
+        say("cloth", if c.bad { Error } else { Warning }, c.message.clone(), &c.fix);
+    }
     for m in &f.notes {
         say("file", Warning, m.clone(), "see to it where the file was made, if it matters");
     }

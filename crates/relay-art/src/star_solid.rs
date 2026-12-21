@@ -127,6 +127,15 @@ fn solid_methods(builder: &mut MethodsBuilder) {
         Ok(step(Solid::Moved { of: shape_of(this, "move")?, xf: b.place(heap)?.then_after(&Xf::scale(scale)) }))
     }
 
+    /// Not a cloth but a round cord `r` thick along one of its lines: "seam" of a pillow or a cushion, "hem", "top".
+    fn cord<'v>(#[starlark(this)] this: Value<'v>, line: &str, r: Value<'v>) -> anyhow::Result<SolidValue> {
+        let r = more(num(r, "cord() `r`")?, "cord() `r`")?;
+        let Shape::Solid(s) = shape_of(this, "cord")? else { anyhow::bail!("cord() is for cloth") };
+        let Solid::Cloth(mut c) = *s else { anyhow::bail!("cord() is for cloth as it fell, before anything else is done to it") };
+        c.cord = Some((line.into(), r));
+        Ok(step(Solid::Cloth(c)))
+    }
+
     /// Its mirror image across an axis, through the origin.
     fn mirror<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
         let b = bind("mirror", &["axis"], 0, &args.items, &kwargs)?;

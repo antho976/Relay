@@ -159,34 +159,48 @@ fn sound_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
     (!h.is_empty() && h.volume() > 0.).then_some(out)
 }
 
+/// Most corners PhysX takes in one hull.
+const MOST: usize = 255;
+
 /// kit.py's collision hull: the hull of every point, its corners thinned so that none is within
-/// 4.5% of the largest extent of another, then hulled again. A thin asset whose thinned corners
-/// lie flat keeps the full hull (Blender would make a flat one, which the engine cannot use).
+/// 4.5% of the largest extent of another, then hulled again; thinned further, past what kit.py
+/// does, only when something round and dense (a pillow) still has more corners than an engine takes.
+/// A thin asset whose thinned corners lie flat keeps the full hull (Blender would make a flat one,
+/// which the engine cannot use).
 pub fn game_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
-    let convex_hull = |p: &[V3]| sound_hull(p);
-    let full = convex_hull(points)?;
-    let corners = full.0.clone();
-    let (lo, hi) = corners.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
-    let d = (0..3).map(|k| hi[k] - lo[k]).fold(0., f32::max) * 0.045;
+    let full = sound_hull(points)?;
+    let mut share = 0.045;
+    loop {
+        let h = thinned(&full, share);
+        if h.0.len() <= MOST || share > 0.3 {
+            return Some(h);
+        }
+        share *= 1.25;
+    }
+}
+
+fn thinned(full: &(Vec<V3>, Vec<[u32; 3]>), share: f32) -> (Vec<V3>, Vec<[u32; 3]>) {
+    let (lo, hi) = full.0.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));
+    let d = (0..3).map(|k| hi[k] - lo[k]).fold(0., f32::max) * share;
     let mut keep: Vec<V3> = Vec::new();
-    for c in corners {
+    for c in &full.0 {
         if keep.iter().all(|k| (0..3).map(|i| (c[i] - k[i]).powi(2)).sum::<f32>().sqrt() > d) {
-            keep.push(c);
+            keep.push(*c);
         }
     }
-    if let Some(h) = convex_hull(&keep) {
-        return Some(h);
+    if let Some(h) = sound_hull(&keep) {
+        return h;
     }
     // Flat once thinned: thin again measuring each axis against its own extent, so the thin
     // axis keeps both faces.
     let ext: [f32; 3] = std::array::from_fn(|k| (hi[k] - lo[k]).max(1e-9));
     let mut keep: Vec<V3> = Vec::new();
     for c in &full.0 {
-        if keep.iter().all(|k| (0..3).map(|i| ((c[i] - k[i]) / ext[i]).powi(2)).sum::<f32>().sqrt() > 0.045) {
+        if keep.iter().all(|k| (0..3).map(|i| ((c[i] - k[i]) / ext[i]).powi(2)).sum::<f32>().sqrt() > share) {
             keep.push(*c);
         }
     }
-    convex_hull(&keep).or(Some(full))
+    sound_hull(&keep).unwrap_or_else(|| full.clone())
 }
 
 #[cfg(test)]

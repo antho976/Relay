@@ -289,6 +289,11 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
             push("hull", Severity::Error, format!("UCX_{}_{i:02} is not closed", f.name), "give the hull box a size above zero on every axis".into(), None);
         }
     }
+    for (part, said) in &built.cloth {
+        for f in &said.findings {
+            push("cloth", if f.bad { Severity::Error } else { Severity::Warning }, f.message.clone(), f.fix.clone(), recipe.and_then(|r| r.parts.get(*part)).map(|p| p.span.clone()));
+        }
+    }
     for note in &f.notes {
         push("collision", Severity::Warning, note.clone(), "use collide=\"boxes\" or \"mesh\"".into(), None);
     }

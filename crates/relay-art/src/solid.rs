@@ -176,6 +176,8 @@ pub fn work(s: &Solid, files: &Files) -> Made {
             let (_, f) = files.get(path).ok_or_else(|| format!("{path} was not read"))?;
             from_file(f, path, only.as_deref())
         }
+        Solid::Cloth(c) => crate::cloth::make(c, files),
+        Solid::Body(f) => Ok(plain(&crate::rig::make::body(f, files).map_err(|e| e.message)?.mesh)),
     }
 }
 
@@ -745,5 +747,10 @@ pub fn files_of<'a>(s: &'a Shape, out: &mut Vec<&'a str>) {
             with.iter().for_each(|w| files_of(w, out));
         }
         Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Rough { of, .. } => files_of(of, out),
+        Solid::Cloth(c) => crate::cloth::files_of_fall(&c.fall, out),
+        Solid::Body(f) => {
+            f.base.iter().map(|b| b.path.as_str()).chain(f.weights.as_deref()).for_each(|p| if !out.contains(&p) { out.push(p) });
+            f.parts.iter().for_each(|p| files_of(&p.part.shape, out));
+        }
     }
 }

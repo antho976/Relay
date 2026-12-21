@@ -12,6 +12,7 @@ relay-solid, the drawing the v5 window already uses.
 | Shapes | `shapes.rs` | Each call as kit.py builds it: rounded boxes with Blender's bevel triangle count, sheets with holes and rounded rims, lathe, tube (parallel transport, turned corners), loft; kit.py's UVs and wear |
 | Solids | `solid.rs`, `star_solid.rs` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
+| Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
 | Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5% or hull() boxes |
 | Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; finished `.glb` on disk in `~/.cache/relay-art` |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
@@ -104,7 +105,7 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
 - **In the game.** A walk made without `travel` stays on the spot: move the body at the `ground_speed`
   that `art_rig` gives. With `travel=True` and `root_motion()` the root bone goes over the ground.
 
-Not built: loose cloth and skirts that swing, twist bones and corrective shapes, IK that turns the
+Not built: cloth that swings as the body moves, twist bones and corrective shapes, IK that turns the
 whole body to reach, and a clip's direction of travel changing the root's heading.
 
 ## Textures
@@ -206,6 +207,46 @@ Not done: `.exr` skies (`.hdr` is read), procedural bumps and noise (use `normal
 motion blur, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
+## Cloth
+
+`cloth.*` makes a solid by letting cloth fall: it goes in an asset or on a figure with `add`, and can
+be cut, moved and thinned like any other. `relay-art spec cloth` lists every option.
+
+```python
+bed = solid.box((1.2, 2, .42), at=(0, 0, .25), bev=.05, seg=4)
+a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(.05, -.25, .47), on=[bed], floor=0), "Wool")   # a blanket
+p = cloth.pillow(.46, .46)
+a.add(p, "Linen"); a.add(p.cord("seam", .0035), "Piping")
+a.add(cloth.curtain(1.55, 2.44, span=.7), "Curtain")            # hangs from the origin
+f.add(cloth.wear("trousers", on=f), "Denim")                    # on a Figure, with weights
+f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
+```
+
+- **How it falls.** Points joined by threads (stretch, shear, bending in real units), 1,000 to 4,500
+  small steps a second, one pass each (XPBD, "small steps"). It lies on any solid, figure or read
+  model, on a floor, and on itself. It slows down in the second half of its `time`, for what is
+  wanted is how it lies. The same recipe gives the same bytes on any number of threads.
+- **Garments** need no pattern. A shell is laid round the body, cut at the neck, waist, cuffs and
+  hem, parted at the shoulders and sides into pieces, each piece flattened, and then falls with those
+  lengths times `wide` and `long`: that slack is where its folds come from. Its body is one outer
+  skin made for it, so a figure of overlapping parts, or a read model, can be dressed.
+  Garments go on in order: each lies on those added before it.
+- **On a figure** a garment takes the weights of the skin under it, sleeves from the arm only, and the
+  skin it hides is left out (`f.add(..., hide=False)` keeps it). It moves with the body as skin
+  does; it does not swing.
+- **What comes out.** A closed sheet of the fabric's thickness with a turned hem, smooth, its UVs the
+  flat cloth in metres, thinned to `tris`. Garments are thinned to 14,000 triangles unless told.
+- **Numbers.** Each build line has `cloth`: points, seconds until still, stretch %, how far inside
+  something (mm), places where it passes through itself. More than 2 mm inside fails the check;
+  still moving, stretched over 6% and crossing itself often are warnings that say what to change. Cloth
+  that comes apart is an error that says when and where.
+- **Kept.** By the cloth's own options, what it lies on and the files those are read from, in memory and in
+  `~/.cache/relay-art/cloth`. Another material, place in the asset, thickness or triangle count does
+  not let it fall again.
+
+Not built: garments from hand-drawn pattern pieces, collars that fold over, hoods and pockets, and
+cloth that moves by itself in a clip (baked to bones or morph targets).
+
 ## Differences from Blender's builds
 
 - A sheet's rims (top and bottom) are rounded; the corners of its outline stay sharp. Blender's
@@ -216,8 +257,7 @@ alpha of its own for each colour.
   index, not from Python's random sequence, so a part keeps them when others change. Means match
   in distribution, not value by value.
 - A thin asset whose thinned hull would be flat keeps a usable hull (Blender makes a flat one).
-- Not built yet: cloth (`simulate`). The report's foreign-op plan (brief AB: Blender as a cached
-  step) covers it. A Blender object comes in as a file: export it once and use `solid.file()`.
+- A Blender object comes in as a file: export it once and use `solid.file()`.
 - Parity against Blender (triangles within 2%, bbox within 0.5 mm, colour means within 0.02) is
   brief AA and needs Blender: run it on a machine that has it.
 

@@ -118,7 +118,7 @@ fn act(this: Value, eval: &Evaluator, a: Act) -> anyhow::Result<()> {
 }
 
 /// A point, or a bone's name with how far from it.
-fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot> {
+pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot> {
     match v.unpack_str() {
         Some(s) => {
             if let Some((_, off)) = s.split_once('+') {
@@ -130,6 +130,23 @@ fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot> {
         }
         None => Ok(Spot::At(vecn::<3>(v, heap, what)?)),
     }
+}
+
+/// A figure as far as it is made, as something its clothes can lie on; none when `v` is no figure.
+pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
+    if v.downcast_ref::<FigureHandle>().is_none() {
+        return Ok(None);
+    }
+    let mut r = on(v, eval, |f, _| Ok(f.clone()))?;
+    if r.base.is_none() && r.lumps.is_empty() && r.parts.is_empty() {
+        anyhow::bail!("{} has no body yet for cloth to lie on: make it first", r.name);
+    }
+    // Nothing that does not change its shape: the cloth would fall again for a clip or a moved line.
+    r.parts.iter_mut().for_each(|p| (p.part.span, p.hide) = (Span::default(), false));
+    (r.name, r.faces, r.done, r.texture) = (String::new(), Vec::new(), None, None);
+    r.clothes.iter_mut().for_each(|c| c.span = Span::default());
+    r.bones.retain(|b| !b.socket || r.parts.iter().any(|p| matches!(&p.on, Some(Spot::On(s)) if s.split('+').next() == Some(b.name.as_str()))));
+    Ok(Some(Shape::Solid(Box::new(Solid::Body(Box::new(r))))))
 }
 
 fn other(name: &str) -> String {
@@ -333,9 +350,9 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A solid worn or held. At a bone it is held by that bone (at a socket, in the socket's axes); at a point as the body's skin under it is; `bone` says which (a name, "body", or "auto": the bones nearest each part).
+    /// A solid worn or held. At a bone it is held by that bone (at a socket, in the socket's axes); at a point as the body's skin under it is; `bone` says which (a name, "body", or "auto": the bones nearest each part). `hide`: skin a garment covers is left out, as it is unless you say not.
     fn add<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both"];
+        const N: &[&str] = &["shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide"];
         let b = bind("add", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let shape = shape_of(b.get("shape").unwrap_or(Value::new_none()), "add() `shape`")?;
@@ -344,15 +361,19 @@ fn figure_methods(builder: &mut MethodsBuilder) {
             Some(b) => Some(b),
             None => match &at { Some(Spot::On(s)) => Some(s.split('+').next().unwrap_or(s).to_string()), _ => None },
         };
-        let uv = match b.string("uv", "box")?.as_str() { "box" => Uv::Box, "wrap" | "kept" => Uv::Kept, o => anyhow::bail!("uv should be \"box\" or \"wrap\", not {o:?}") };
+        let uv = match b.string("uv", if crate::cloth::uv_of(&shape) == Uv::Kept { "wrap" } else { "box" })?.as_str() { "box" => Uv::Box, "wrap" | "kept" => Uv::Kept, o => anyhow::bail!("uv should be \"box\" or \"wrap\", not {o:?}") };
         let part = Part { shape, mat: b.string("mat", "")?, inside: b.get("inside").map(|_| b.string("inside", "")).transpose()?, xf: Xf::at_rot([0.; 3], b.v3("rot", [0.; 3], heap)?), grain: 0, uv, uvscale: b.f64("uvscale", 1.)?, wear_all: b.f64("wear_all", 0.)?, offset: false, span: Span::default() };
         let both = b.bool("both", false)?;
+        let hide = b.bool("hide", crate::cloth::worn(&part.shape) && !crate::cloth::is_cord(&part.shape))?;
+        if hide && !crate::cloth::worn(&part.shape) {
+            anyhow::bail!("hide= leaves out the skin under a garment: cloth.wear(..)");
+        }
         on(this, eval, |f, span| {
-            let one = Worn { part: Part { span, ..part }, on: at, bone };
+            let one = Worn { part: Part { span, ..part }, on: at, bone, hide };
             if both {
                 let flip = Xf::scale([-1., 1., 1.]);
                 let shape = Shape::Solid(Box::new(Solid::Moved { of: one.part.shape.clone(), xf: flip }));
-                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other) });
+                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide });
             }
             f.parts.push(one);
             Ok(())
@@ -402,6 +423,11 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let t = crate::star_tex::texture_of(&args.items, &kwargs, eval)?;
         on(this, eval, |f, _| { f.texture = Some(t); Ok(()) })?;
         Ok(this)
+    }
+
+    /// The body so far as a solid, standing at rest: for an asset, to cut, or for cloth to fall on.
+    fn body<'v>(#[starlark(this)] this: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<crate::star_solid::SolidValue> {
+        body_of(this, eval)?.map(|shape| crate::star_solid::SolidValue { shape }).ok_or_else(|| anyhow::anyhow!("not a Figure"))
     }
 
     /// How it is finished: as an asset is, `lods` shares of the triangles.

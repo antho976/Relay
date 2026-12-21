@@ -53,6 +53,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
         let _ = std::fs::set_permissions(&opts.socket, std::fs::Permissions::from_mode(0o600));
     }
     let disk = if opts.disk_cache { crate::cache::Cache::default_disk() } else { None };
+    disk.iter().for_each(|d| crate::cloth::keep_in(d.clone()));
     let service = Arc::new(Service::new(crate::engine::Engine::new(crate::cache::Cache::new(opts.cache_bytes, disk))));
     let started = Instant::now();
     let last = Arc::new(AtomicU64::new(0));

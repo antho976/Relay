@@ -562,7 +562,8 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         let b = bind("add", N, 2, &args.items, &kwargs)?;
         let shape = crate::star_solid::shape_of(b.get("shape").unwrap_or(Value::new_none()), "add() `shape`")?;
         let xf = b.place(eval.heap())?;
-        add_part(this, &b, shape, b.string("mat", "")?, xf, Uv::Box, eval)?;
+        let uv = crate::cloth::uv_of(&shape);
+        add_part(this, &b, shape, b.string("mat", "")?, xf, uv, eval)?;
         Ok(this)
     }
 

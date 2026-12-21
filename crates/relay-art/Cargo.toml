@@ -43,6 +43,8 @@ zune-jpeg = "0.5"
 meshopt = "0.7"
 # Tangents to the byte as Unreal, Godot and glTF expect them: a normal map is read in the space it was baked in.
 bevy_mikktspace = "1"
+# A flat cloth outline cut into even triangles.
+delaunator = "1"
 
 [dev-dependencies]
 rayon = "1"

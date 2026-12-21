@@ -1,6 +1,6 @@
 ---
 name: art-recipes
-description: Writing and fixing relay-art Starlark recipes for game props, rooms, characters and animation - the kit API (Asset, box, span, sheet, lathe, tube, loft, bolt, hull, done, put), solids (cut, bevel, bend, models from files), figures (skeletons, grown bodies, clothes, sockets) and clips (walks, keys, reaching, clips moved from another body), texturing by code (texture, tex.like, tex.layer, tex.tile), finished renders (icons, sprite sheets, promo pictures) with art_render, the build-query-view-export loop, reading check failures, and keeping picture tokens low. Use for any .star art recipe, and before reporting an asset as done.
+description: Writing and fixing relay-art Starlark recipes (.star) for game art - props, rooms, characters with bones and clips, cloth and clothes, painted textures, and finished pictures such as icons, sprite sheets and promo art. Use before writing or changing any art recipe, before animating, texturing or rendering a game model, when an art_build check fails, and before reporting an asset as done.
 ---
 
 # Art recipes
@@ -57,6 +57,17 @@ a model. Read `art_spec("render")` once for the options.
 - Sprites: `sheet={"turns": 8, "frames": 8, "clip": "Walk"}` gives one PNG and a JSON of every frame.
   `camera={"tilt": 90, "flat": True, "across": 2}` for top-down games; `glow=True` for a layer to add on top.
 - Keep the `render(..)` in the recipe, so the picture can be made again when the model changes.
+
+## Cloth
+
+Read `art_spec("cloth")` first. Blankets, tablecloths, curtains, pillows and clothes are simulated, not modelled.
+
+1. Give it what it lies on (`on=[bed]`, `floor=0`) with bevelled edges, and leave out what it never
+   touches. Try a coarse `step` first; a blanket takes a few seconds, a garment up to ten or so.
+2. Read `cloth` in the build line: `inside_mm` under 2, `stretch` under 6, `settled` true, few `crossings`.
+3. Look at it from two sides. Too stiff: a softer fabric or `stiff=.3`. Too neat: `rumple=1`. Clothes too
+   tight: `wide=1.15`; no folds in the sleeves: `long=1.1`.
+4. Clothes on a figure: inner ones first, then a clip that lifts the arms and bends the knees, and look for skin coming through.
 
 ## Rules of thumb
 

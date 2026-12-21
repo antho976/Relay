@@ -101,6 +101,8 @@ pub struct Figure {
     pub notes: Vec<String>,
     /// Its pictures, when the recipe paints it.
     pub maps: Option<std::sync::Arc<crate::tex::Maps>>,
+    /// How each of its garments fell.
+    pub cloth: Vec<crate::cloth::Said>,
 }
 
 /// Every joint in the figure's own space.

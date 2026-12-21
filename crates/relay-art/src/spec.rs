@@ -37,12 +37,12 @@ Loop: write recipe -> art_build -> fix failures by their recipe line -> art_quer
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
 Topics, each read before that kind of work: art_spec("textures") painted maps in the .glb with a.texture(...);
 art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("figures")
-characters and anything with bones; art_spec("clips") animation, and looking at it; art_spec("render") finished
-pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
+characters and anything with bones; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
+art_spec("clips") animation, and looking at it; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, figures, clips, textures, render, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, figures, cloth, clips, textures, render, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -93,7 +93,8 @@ f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides t
   there, turned as the socket is, just as a game would hang it. At a point:
   it moves as the skin under it does (bone="body"); bone="hand_r" fixes it to one; bone="auto" takes the nearest bones
 f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
-  both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports
+  both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
+  Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
 f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
 f.done(ao=.1, sharp=60, lods=[.4])
@@ -264,6 +265,31 @@ The answer, read before looking: findings (what to change; none is good), noise,
 subject {covers %, box, brightness, white % burnt out, black %}. A picture that stopped by time is not the same twice.
 "##;
 
+/// Cloth that falls, and clothes.
+const CLOTH: &str = r#"cloth.* lets cloth fall and gives a solid: a.add(cloth, mat), or f.add(cloth, mat) on a Figure.
+cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where it starts; flat above what it falls on when left out
+cloth.sheet(outer, holes)      any 2D outline
+cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
+cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt. On a Figure or a solid.
+  sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
+  ease: room round the body, m   wide long: slack round and along (1.1 = 10%)   hold: edges that stay ("neck", "waist")
+  cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
+All take: fabric=cotton linen wool silk denim canvas leather, stiff=1 heavy=1 (times that), t (thickness),
+  on=[solids, figures] floor=0   what it falls on      at rot   where it starts; over the middle of `on` when left out
+  pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]   slack=.1   sag between pins
+  rumple=0..3 seed   laid untidily   friction   wind=(x, y, z) m/s   gravity=1   time=4   layers=False   may pass through itself
+  step   the grid, m: smaller is finer and slower      hem=.008      tris=N   thinned (garments: 14000; 0 keeps all)
+c.cord(line, r)   the cord along a line, to add beside it: pillow "seam", rect "hem" "top", garment "neck" "hem" "cuff"
+Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=80 in done() keeps folds smooth.
+  bed = solid.box((1.2, 2, .42), at=(0, 0, .25), bev=.05, seg=4)
+  a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(0, -.25, .47), on=[bed], floor=0), "Wool")
+  a.add(cloth.rect(1.6, 1.2, fabric="canvas", pin="corners", slack=.08, at=(0, 0, 2)), "Tarp")
+  f.add(cloth.wear("trousers", on=f), "Denim"); f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")
+Clothes go on inside out: a later one lies on those before it. They get the body's weights; skin under them is left out
+(hide=False keeps it). Bevel what cloth lies on (2 cm for a blanket): it cannot fold round a sharp edge finer than step.
+The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
+
 pub fn topic(name: &str) -> Option<&'static str> {
     Some(match name {
         "" | "core" => CORE,
@@ -295,6 +321,7 @@ texture_max = 4096    # pixels a side
 texture_mb = 90       # on the graphics card, one asset
 Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss."#,
         "textures" => TEXTURES,
+        "cloth" => CLOTH,
         "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
 (more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives
 "intersecting", "touching" (<= 0.5 mm), "near" (<= 1 cm) or "apart" with the gap in metres and the recipe lines.

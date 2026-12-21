@@ -258,10 +258,11 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 // Between the threads it is dark; no two threads are dyed alike.
                 stain([0.4, 0.4, 0.42], weave.step(0.62, 0.15) * 0.8),
                 stain([0.66, 0.66, 0.68], slubs.step(0.45, 0.72) * 0.4),
-                stain([0.62, 0.61, 0.6], o.fbm(0.09, 93).step(0.42, 0.72) * 0.6),
+                // Uneven from use; new cloth is even.
+                stain([0.8, 0.79, 0.77], o.fbm(0.09, 93).step(0.35, 0.8) * (0.15 + 0.6 * dirt)),
                 // Washed and rubbed pale on what stands out.
                 Layer { color: one(shade(c, 1.65, 0.3)), rough: Some(Field::Num(r + 0.05)), mask: Some((o.rubbed(0.012, 0.02) * 0.6 + o.fbm(0.13, 94).step(0.55, 0.85) * (0.3 * wear)).max(Field::Raised { wide: 0.012, by: 5e-4 } * (0.6 * wear))), ..Default::default() },
-                stain(h("#5a5045"), o.grime(0.03)),
+                stain(h("#8a8072"), o.grime(0.03) * 0.8),
             ]
         }
         "skin" => {

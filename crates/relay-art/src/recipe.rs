@@ -74,6 +74,127 @@ pub enum Solid {
     Rough { of: Shape, amount: f64, size: f64, seed: u64 },
     /// A model from the worktree; only the faces of one of its materials when `only` says so.
     File { path: String, only: Option<String> },
+    /// Cloth fallen, hung, blown up or worn ([`crate::cloth`]).
+    Cloth(Box<Cloth>),
+    /// A figure as far as the recipe had made it: what its clothes go on.
+    Body(Box<FigureRecipe>),
+}
+
+/// Cloth: what decides how it falls, and what is made of it once it has.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Cloth {
+    pub fall: Fall,
+    /// Its thickness; 0 leaves one sheet of triangles.
+    pub t: f64,
+    /// How wide its border is folded over.
+    pub hem: f64,
+    /// At most about this many triangles; 0 keeps them all.
+    pub tris: u32,
+    /// Not the cloth but a round cord along one of its lines (`seam`, `hem`, `top`), this thick.
+    pub cord: Option<(String, f64)>,
+}
+
+/// Everything the simulation depends on, and so its key.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Fall {
+    pub cut: Cut,
+    pub fabric: Fabric,
+    pub step: f64,
+    /// Where it starts; just above what it falls on when left out.
+    #[serde(serialize_with = "ser_some_xf")]
+    pub at: Option<Xf>,
+    pub on: Vec<Shape>,
+    pub floor: Option<f64>,
+    pub pin: Vec<Pin>,
+    /// How much longer the cloth is than the way it is laid, a share.
+    pub slack: f64,
+    /// How untidily it was thrown, 0 to 1 or so, and which way that came out.
+    pub rumple: f64,
+    pub seed: u64,
+    pub friction: f64,
+    pub gravity: f64,
+    pub wind: [f64; 3],
+    pub time: f64,
+    /// How near the middle of the cloth comes to things; from its thickness.
+    pub gap: f64,
+    /// The same between its points.
+    pub least: f64,
+    /// It does not pass through itself.
+    pub layers: bool,
+}
+
+/// How cloth is cut and laid.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cut {
+    /// `lay`: where each point of the grid starts, row by row.
+    Rect { w: f64, h: f64, lay: Option<Vec<[f64; 3]>> },
+    Sheet { outer: Vec<[f64; 2]>, holes: Vec<Vec<[f64; 2]>> },
+    Pillow { w: f64, h: f64, fill: f64, pucker: f64 },
+    Cushion { w: f64, d: f64, h: f64, r: f64, fill: f64, pucker: f64 },
+    Curtain { w: f64, h: f64, span: f64, folds: u32 },
+    Wear(Wear),
+}
+
+/// A garment made from the body it is worn on: a shell round it, cut off where it ends, taken
+/// apart into flat pieces and given ease.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Wear {
+    pub on: Shape,
+    /// `shirt`, `trousers`, ..: where it ends is found by the body's bones. Empty: only by `cuts`.
+    pub kind: String,
+    /// How far down the arms, the legs and up the neck it goes, shares of each.
+    pub sleeve: f64,
+    pub leg: f64,
+    pub neck: f64,
+    /// How far it stands off the body.
+    pub ease: f64,
+    /// How much longer its pieces are than the way along the body, and how much wider than round it.
+    pub long: f64,
+    pub wide: f64,
+    /// One skirt round both legs, wider by this many metres each metre down.
+    pub skirt: Option<f64>,
+    /// How far apart the edges of a front left open are.
+    pub open: Option<f64>,
+    pub cuts: Vec<CutOff>,
+    /// The edges that keep their place on the body.
+    pub hold: Vec<String>,
+}
+
+/// Where a garment ends: cut round where a plane meets it nearest `at`, all past it left out.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CutOff {
+    pub name: String,
+    pub at: Spot,
+    /// The way past it.
+    pub way: [f64; 3],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Pin {
+    /// `top`, `bottom`, `left`, `right`, `hem` or `corners`.
+    Line(String),
+    /// A place on the flat cloth.
+    Flat([f64; 2]),
+    /// The cloth's point nearest a place, where it is laid.
+    At([f64; 3]),
+}
+
+/// What a fabric weighs (kg a square metre), and how it takes stretching, slanting (N a metre)
+/// and bending (N m).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Fabric {
+    pub weight: f64,
+    pub stretch: f64,
+    pub shear: f64,
+    pub bend: f64,
+    /// How soon air stops it, a second.
+    pub air: f64,
+}
+
+fn ser_some_xf<S: serde::Serializer>(xf: &Option<Xf>, s: S) -> Result<S::Ok, S::Error> {
+    xf.map(|x| x.0).serialize(s)
 }
 
 impl Shape {
@@ -269,6 +390,8 @@ pub struct Worn {
     pub part: Part,
     pub on: Option<Spot>,
     pub bone: Option<String>,
+    /// What it covers is left out, so it does not come through when the body moves.
+    pub hide: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

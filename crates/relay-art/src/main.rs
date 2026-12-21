@@ -135,6 +135,8 @@ fn main() -> ExitCode {
         if req["op"] == "shutdown" {
             json!({"ok": true})
         } else {
+            // What fell once need not fall again for a call that has no daemon.
+            relay_art::cache::Cache::default_disk().into_iter().for_each(relay_art::cloth::keep_in);
             Service::new(Default::default()).handle(&req)
         }
     } else {

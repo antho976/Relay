@@ -138,54 +138,7 @@ pub fn grow(lumps: &[Lump], cell: f32, soft: u32) -> Result<Grown, String> {
         out
     }).collect();
     let grid: Vec<f32> = slabs.concat();
-    let ix = |x: usize, y: usize, z: usize| (z * n[1] + y) * n[0] + x;
-    // Surface nets: a point in each cell the surface passes, a quad across each edge it cuts.
-    let mut point = vec![u32::MAX; grid.len()];
-    let mut pos: Vec<V3> = Vec::new();
-    for z in 0..n[2] - 1 {
-        for y in 0..n[1] - 1 {
-            for x in 0..n[0] - 1 {
-                let v: [f32; 8] = std::array::from_fn(|c| grid[ix(x + (c & 1), y + (c >> 1 & 1), z + (c >> 2 & 1))]);
-                let inside = v.iter().filter(|d| **d < 0.).count();
-                if inside == 0 || inside == 8 {
-                    continue;
-                }
-                let (mut s, mut k) = ([0f32; 3], 0f32);
-                for a in 0..8usize {
-                    for axis in 0..3 {
-                        let b = a | 1 << axis;
-                        if b != a && (v[a] < 0.) != (v[b] < 0.) {
-                            let t = v[a] / (v[a] - v[b]);
-                            let c = |c: usize| [(c & 1) as f32, (c >> 1 & 1) as f32, (c >> 2 & 1) as f32];
-                            s = add(s, lerp(c(a), c(b), t));
-                            k += 1.;
-                        }
-                    }
-                }
-                point[ix(x, y, z)] = pos.len() as u32;
-                pos.push(add(at([x, y, z]), mul(s, cell / k)));
-            }
-        }
-    }
-    let mut quads: Vec<[u32; 4]> = Vec::new();
-    for z in 1..n[2] - 1 {
-        for y in 1..n[1] - 1 {
-            for x in 1..n[0] - 1 {
-                let a = grid[ix(x, y, z)] < 0.;
-                let cells = [
-                    (grid[ix(x + 1, y, z)] < 0., [(x, y - 1, z - 1), (x, y, z - 1), (x, y, z), (x, y - 1, z)]),
-                    (grid[ix(x, y + 1, z)] < 0., [(x - 1, y, z - 1), (x - 1, y, z), (x, y, z), (x, y, z - 1)]),
-                    (grid[ix(x, y, z + 1)] < 0., [(x - 1, y - 1, z), (x, y - 1, z), (x, y, z), (x - 1, y, z)]),
-                ];
-                for (b, c) in cells {
-                    if a != b {
-                        let q = c.map(|(x, y, z)| point[ix(x, y, z)]);
-                        quads.push(if a { q } else { [q[3], q[2], q[1], q[0]] });
-                    }
-                }
-            }
-        }
-    }
+    let (pos, quads) = net(&grid, n, lo, cell);
     if quads.is_empty() {
         return Err("the skin has no surface: the hollows take it all away, or the cell is larger than the shapes".into());
     }
@@ -233,8 +186,62 @@ pub fn grow(lumps: &[Lump], cell: f32, soft: u32) -> Result<Grown, String> {
     Ok(Grown { mesh, dropped })
 }
 
+/// The surface where a grid of `n` values, `cell` apart from `lo` on, goes from below zero to
+/// above: surface nets, a point in each cell it passes and a quad across each edge it cuts.
+pub fn net(grid: &[f32], n: [usize; 3], lo: V3, cell: f32) -> (Vec<V3>, Vec<[u32; 4]>) {
+    let at = |i: [usize; 3]| -> V3 { std::array::from_fn(|k| lo[k] + i[k] as f32 * cell) };
+    let ix = |x: usize, y: usize, z: usize| (z * n[1] + y) * n[0] + x;
+    let mut point = vec![u32::MAX; grid.len()];
+    let mut pos: Vec<V3> = Vec::new();
+    for z in 0..n[2] - 1 {
+        for y in 0..n[1] - 1 {
+            for x in 0..n[0] - 1 {
+                let v: [f32; 8] = std::array::from_fn(|c| grid[ix(x + (c & 1), y + (c >> 1 & 1), z + (c >> 2 & 1))]);
+                let inside = v.iter().filter(|d| **d < 0.).count();
+                if inside == 0 || inside == 8 {
+                    continue;
+                }
+                let (mut s, mut k) = ([0f32; 3], 0f32);
+                for a in 0..8usize {
+                    for axis in 0..3 {
+                        let b = a | 1 << axis;
+                        if b != a && (v[a] < 0.) != (v[b] < 0.) {
+                            let t = v[a] / (v[a] - v[b]);
+                            let c = |c: usize| [(c & 1) as f32, (c >> 1 & 1) as f32, (c >> 2 & 1) as f32];
+                            s = add(s, lerp(c(a), c(b), t));
+                            k += 1.;
+                        }
+                    }
+                }
+                point[ix(x, y, z)] = pos.len() as u32;
+                pos.push(add(at([x, y, z]), mul(s, cell / k)));
+            }
+        }
+    }
+    let mut quads: Vec<[u32; 4]> = Vec::new();
+    for z in 1..n[2] - 1 {
+        for y in 1..n[1] - 1 {
+            for x in 1..n[0] - 1 {
+                let a = grid[ix(x, y, z)] < 0.;
+                let cells = [
+                    (grid[ix(x + 1, y, z)] < 0., [(x, y - 1, z - 1), (x, y, z - 1), (x, y, z), (x, y - 1, z)]),
+                    (grid[ix(x, y + 1, z)] < 0., [(x - 1, y, z - 1), (x - 1, y, z), (x, y, z), (x, y, z - 1)]),
+                    (grid[ix(x, y, z + 1)] < 0., [(x - 1, y - 1, z), (x, y - 1, z), (x, y, z), (x - 1, y, z)]),
+                ];
+                for (b, c) in cells {
+                    if a != b {
+                        let q = c.map(|(x, y, z)| point[ix(x, y, z)]);
+                        quads.push(if a { q } else { [q[3], q[2], q[1], q[0]] });
+                    }
+                }
+            }
+        }
+    }
+    (pos, quads)
+}
+
 /// The pieces worth keeping: those of a fiftieth of the largest or more.
-fn whole(pos: Vec<V3>, quads: Vec<[u32; 4]>) -> (Vec<V3>, Vec<[u32; 4]>, usize) {
+pub fn whole(pos: Vec<V3>, quads: Vec<[u32; 4]>) -> (Vec<V3>, Vec<[u32; 4]>, usize) {
     let mut up: Vec<u32> = (0..pos.len() as u32).collect();
     fn root(p: &mut [u32], mut x: u32) -> u32 {
         while p[x as usize] != x {
@@ -281,7 +288,12 @@ pub fn held(lumps: &[Lump], points: &[V3]) -> Vec<Vec<(u16, f32)>> {
 }
 
 /// Weights evened out along a mesh, so no bone lets go all at once.
-pub fn soften(m: &Mesh, mut w: Vec<Vec<(u16, f32)>>, steps: usize) -> Vec<Vec<(u16, f32)>> {
+pub fn soften(m: &Mesh, w: Vec<Vec<(u16, f32)>>, steps: usize) -> Vec<Vec<(u16, f32)>> {
+    soften_by(m, w, &vec![steps; m.vertices()])
+}
+
+/// The same, each point as many times as it is given.
+pub fn soften_by(m: &Mesh, mut w: Vec<Vec<(u16, f32)>>, steps: &[usize]) -> Vec<Vec<(u16, f32)>> {
     let e = Edges::new(m);
     let mut near: Vec<Vec<u32>> = vec![Vec::new(); m.vertices()];
     for [a, b] in &e.verts {
@@ -292,9 +304,9 @@ pub fn soften(m: &Mesh, mut w: Vec<Vec<(u16, f32)>>, steps: usize) -> Vec<Vec<(u
         let s: f32 = v.iter().map(|x| x.1).sum::<f32>().max(1e-9);
         v.iter_mut().for_each(|x| x.1 /= s);
     }
-    for _ in 0..steps {
-        w = w.par_iter().zip(&near).map(|(own, n)| {
-            if n.is_empty() {
+    for i in 0..steps.iter().copied().max().unwrap_or(0) {
+        w = w.par_iter().zip(&near).zip(steps).map(|((own, n), steps)| {
+            if n.is_empty() || i >= *steps {
                 return own.clone();
             }
             let mut out: Vec<(u16, f32)> = own.iter().map(|(b, x)| (*b, x * 0.5)).collect();
