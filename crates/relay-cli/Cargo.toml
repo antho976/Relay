@@ -11,6 +11,7 @@ name = "relay"
 path = "src/main.rs"
 
 [dependencies]
+libc.workspace = true
 relay-bus.workspace = true
 relay-core.workspace = true
 relay-remote.workspace = true

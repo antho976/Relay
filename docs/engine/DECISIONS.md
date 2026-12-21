@@ -1251,3 +1251,15 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   starting looks at the same `stat`. Nothing reads on a clock. A new list is said with `provider.changed`;
   a read that fails keeps the last list and is tried again no sooner than ten minutes later. Kept in
   memory only: the first ask after a start reads it again in about a second.
+- **D183 An Unreal worktree shares the assets and the build of the others.** Chats were sent to the main
+  checkout because a worktree cost a copy of every LFS file and a build from nothing. Git now checks out LFS
+  pointers and each becomes its object from the repository's store by sharing extents, with the index given
+  the finished file's size and times, so no status reads an asset again. The build cannot simply be copied:
+  UnrealBuildTool compares command lines, which hold the project's path, and a copied makefile would make it
+  build the other checkout. So `ue_build` runs it in a mount namespace where the worktree stands at the main
+  checkout's path; what is built there is kept in `.relay/unreal-build/`, apart from `Intermediate/Build`, so a
+  script that knows nothing of this builds as it always did. The first `ue_build`, or start of the editor,
+  copies the build of the checkout with the most source files in common. The check before a push runs in the
+  same place, and `relay unreal-view -- <command>` puts a project's own script there. Without shared extents or
+  user namespaces everything works as before, only slower. Measured in `docs/perf/UNREAL-2026-12-21.md` with a
+  stand-in for the build tool; not yet with the real one.

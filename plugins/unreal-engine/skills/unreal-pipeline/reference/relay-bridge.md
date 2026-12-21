@@ -4,6 +4,8 @@ Each tool's own description says what it takes. This page is what they don't say
 
 **No setup.** `ue_editor launch` starts an editor without a window, on a port of this checkout's own, and switches on what the tools need for that run only; nothing in the project changes. 13 to 19 s for a small project [tested]. Two checkouts can each have an editor, if the memory allows it [tested].
 
+**A worktree starts built.** The first `ue_build`, `ue_film` or editor start there takes over the compiled code of the checkout most like it, so only the files that differ are compiled [judgement: not yet timed with the engine]. The project's own build script compiles everything again unless it runs as `relay unreal-view -- bash Tools/build.sh`.
+
 `offscreen: false` opens a window on the person's desktop. Only when they ask for it.
 
 **An editor the person opened by hand** needs Remote Control: `ue_editor check` says what is missing, and with `fix: true` writes it into the project (shared config: ask before you commit that). It listens on port 30010; `UE_REMOTE_CONTROL_URL` names another address.
@@ -16,6 +18,7 @@ Each tool's own description says what it takes. This page is what they don't say
 | Waiting for a turn on the machine | Another engine is running and both don't fit. It starts by itself |
 | Remote Python is disabled | Only in an editor opened by hand: `ue_editor check` |
 | No project here | `project-from-nothing.md` |
+| `assets_missing`: only Git LFS placeholders | The files never came: `git lfs install --local; git lfs pull` |
 | The C++ is not built in this checkout | `ue_build` once. Unreal doesn't start on modules it has no file for |
 | `code`: it ran without the newest C++ | What you just saw or tested was the old code. `ue_build`, then again |
 | The editor crashed, with `in your code` | That line is yours: fix it before you start again, or the same call crashes the next one. `ue_log` with `crash: 0` has the stack |

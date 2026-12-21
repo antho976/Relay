@@ -3520,6 +3520,7 @@ dependencies = [
  "clap",
  "image",
  "jiff",
+ "libc",
  "regex",
  "relay-bus",
  "relay-core",
