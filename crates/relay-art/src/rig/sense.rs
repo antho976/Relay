@@ -295,10 +295,18 @@ fn held(s: &Seen, say: &mut Say) {
         let at = f.posed(&s.c.frames[i], s.c.morphs.get(i).map_or(&[][..], |m| &m[..]));
         for (p, own, pts) in &what {
             let p = *p;
+            // Only the body near it is looked through: a box round its points, as far again as it looks.
+            let reach = 0.15 * scale;
+            let (lo, hi) = pts.iter().map(|v| at[*v as usize]).fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), q| (std::array::from_fn(|k| l[k].min(q[k] - reach)), std::array::from_fn(|k| h[k].max(q[k] + reach))));
+            let close: Vec<usize> = own.iter().copied().filter(|&t| f.mesh.face_verts(t).iter().any(|v| { let q = at[*v as usize]; (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]) })).collect();
+            if close.is_empty() {
+                continue;
+            }
+            let own = &close;
             let tree = Bvh::new(own.iter().map(|&t| { let v = f.mesh.face_verts(t); [v[0], v[1], v[2]].map(|v| at[v as usize]) }).collect());
             for &v in pts {
                 let q = at[v as usize];
-                let Some((d, on, tri)) = tree.nearest(q, 0.15 * scale) else { continue };
+                let Some((d, on, tri)) = tree.nearest(q, reach) else { continue };
                 let [a, b2, c] = tree.triangles()[tri as usize];
                 if dot(sub(q, on), cross(sub(b2, a), sub(c, a))) < 0. && worst.is_none_or(|w| d > w.0) {
                     worst = Some((d, p, i, own[tri as usize]));
