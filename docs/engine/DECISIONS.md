@@ -1288,4 +1288,5 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   MD5 in its header, so files alone answer it in 15 ms: a source that is newer is named with every film, playtest and
   launch, one that is older with `ue_project_info`, as something not to import. A script that imports is not
   refused: it waits for files still being written, and its answer says what went back or was read half. Scripts that go
-  around Relay can ask `relay unreal-sources <folder>` first.
+  around Relay can ask `relay unreal-sources <folder>` first. An asset that records neither time nor MD5, as a font face
+  does, is counted and never called old.
