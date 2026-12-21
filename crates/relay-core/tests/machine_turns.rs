@@ -152,7 +152,7 @@ fn switching_gaming_on_forgets_an_old_end_time() {
     set("performance.gaming.threads", json!(4));
     set("performance.gaming.on", json!(true));
     let gaming = ok(&e, Actor::User, "settings.get", json!({"path": "performance.gaming"}));
-    assert_eq!(gaming["value"], json!({"on": true, "auto": false, "threads": 4, "until": null}));
+    assert_eq!(gaming["value"], json!({"on": true, "auto": false, "threads": 4, "until": null, "memory_gb": null}));
 }
 
 /// Unread mail of `who` whose text holds `needle`, waited for: a run's end is told after it

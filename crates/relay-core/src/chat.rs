@@ -106,6 +106,17 @@ CREATE TABLE ask (
 ) WITHOUT ROWID;
 ";
 
+/// How long a project's commands took, their last lengths in seconds as a JSON list (`pace`).
+const PACE: &str = "
+CREATE TABLE pace (
+    project_id INTEGER NOT NULL,
+    command TEXT NOT NULL,
+    lengths TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (project_id, command)
+) WITHOUT ROWID;
+";
+
 /// `chats.db`: each chat's events in order.
 pub struct Store {
     conn: Connection,
@@ -225,12 +236,28 @@ impl Store {
             // an older file's does, as before.
             conn.execute_batch("ALTER TABLE chat ADD COLUMN log_exact INTEGER NOT NULL DEFAULT 0")?;
         }
-        if version < 3 {
-            conn.pragma_update(None, "user_version", 3)?;
+        if version < 4 {
+            conn.execute_batch(PACE)?;
+            conn.pragma_update(None, "user_version", 4)?;
         }
         let store = Store { conn };
         store.settle(&crate::time::now())?;
         Ok(store)
+    }
+
+    /// What is known of how long the commands of `project` take. Those long unused go.
+    pub(crate) fn pace(&self, project: Id) -> rusqlite::Result<HashMap<String, Vec<u32>>> {
+        self.conn.execute("DELETE FROM pace WHERE at < ?1", [crate::time::days_ago(crate::pace::FORGOTTEN_DAYS)])?;
+        let mut stmt = self.conn.prepare("SELECT command, lengths FROM pace WHERE project_id = ?1")?;
+        let rows = stmt.query_map([project], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(rows.into_iter().map(|(command, lengths)| (command, serde_json::from_str(&lengths).unwrap_or_default())).collect())
+    }
+
+    pub(crate) fn set_pace(&self, project: Id, command: &str, lengths: &[u32]) -> rusqlite::Result<()> {
+        self.conn.prepare_cached("INSERT INTO pace(project_id, command, lengths, at) VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT(project_id, command) DO UPDATE SET lengths = excluded.lengths, at = excluded.at")?
+            .execute(params![project, command, json!(lengths).to_string(), crate::time::now()])?;
+        Ok(())
     }
 
     /// Chats whose agent ran when the engine last stopped without saying so: the agent went with
@@ -785,6 +812,8 @@ pub struct Hub {
     pub(crate) ask_wait_ms: AtomicU64,
     serial: AtomicU64,
     watching: OnceLock<()>,
+    /// How long commands take, and the ones running (`pace`).
+    pub(crate) pace: crate::pace::Pace,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -967,6 +996,11 @@ pub(crate) fn pid(engine: &Engine, session_id: Id) -> Option<u32> {
     agent(engine, session_id).map(|agent| agent.pid)
 }
 
+/// The project the chat's agent works in, while one runs.
+pub(crate) fn project_of(engine: &Engine, session_id: Id) -> Option<Id> {
+    agent(engine, session_id).map(|agent| agent.project_id)
+}
+
 /// Each chat agent's session and process.
 pub(crate) fn agent_pids(engine: &Engine) -> Vec<(Id, u32)> {
     lock(&engine.chats.live).values().map(|a| (a.session_id, a.pid)).collect()
@@ -1014,7 +1048,10 @@ fn record_all(engine: &Engine, session_id: Id, name: &str, events: &[Event], pru
         Ok(stored)
     });
     match stored {
-        Ok(stored) => stored,
+        Ok(stored) => {
+            crate::pace::heard(engine, session_id, events);
+            stored
+        }
         Err(e) => {
             tracing::warn!(session = name, "storing a chat event failed: {}", e.message);
             Vec::new()

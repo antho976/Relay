@@ -9,10 +9,19 @@
 //! running, a build halfway through included. Nothing is written to disk: a reboot clears it,
 //! and the engine applies the setting again when it starts.
 //!
+//! Memory goes back to the game too. What the agents hold past a ceiling (`memory_gb`) is pushed
+//! out by Relay's own low-priority worker, a piece at a time (the slice's `memory.reclaim`: file
+//! cache first, then what nobody has touched, to swap), and the slice's `MemoryHigh` then keeps it
+//! there. A program over the ceiling is slowed and never ended, and everything it had comes back
+//! when it is next read. Without swap there is nowhere to push a program's own memory: then only
+//! the file cache goes, and no ceiling is set, which would stall every agent for nothing. A model
+//! of this PC that nobody uses is unloaded after a minute (`local_models::idle_minutes`).
+//!
 //! Nothing large starts meanwhile either: turns on the machine (`turns`) wait until it is off.
 //!
 //! Settings (`performance.gaming`): `on` (the switch), `until` (when the switch turns itself off),
-//! `auto` (also on while a game runs) and `threads` (the cap, default 2). One worker thread owns the state: it sleeps until a setting
+//! `auto` (also on while a game runs), `threads` (the cap, default 2) and `memory_gb` (the ceiling:
+//! none for a quarter of the machine's, 0 for no ceiling). One worker thread owns the state: it sleeps until a setting
 //! changes, and while `auto` is set it looks for a running game every few seconds.
 //!
 //! Linux with a systemd user manager only; elsewhere [`Status::supported`] is false and every
@@ -30,6 +39,11 @@ pub const DEFAULT_THREADS: u32 = 2;
 /// How often `auto` looks for a game. Only while `auto` is set; otherwise the worker sleeps.
 const POLL: Duration = Duration::from_secs(5);
 const CALL_TIMEOUT: Duration = Duration::from_secs(3);
+/// The least ceiling there is without a setting: a few agents and their tools at rest.
+const LEAST_CEILING: u64 = 4 << 30;
+/// Pushed out at a time: about a tenth of a second's work, between which the worker looks whether
+/// the game is still on.
+const PIECE: u64 = 256 << 20;
 
 /// What `app.status` reports and `gaming.changed` carries.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -135,26 +149,92 @@ pub fn adopt(pid: u32, session: &str) {
     }
 }
 
-/// Set the cap on [`SLICE`] (`Some(threads)`) or clear it (`None`).
-fn apply(cap: Option<u32>) -> bool {
-    let mut cmd = manager_command("systemctl");
-    cmd.args(["--user", "set-property", "--runtime", SLICE]);
+/// The cap's properties on [`SLICE`] (`Some(threads)`), or what clears it, the memory ceiling with
+/// it (`None`).
+fn processor(cap: Option<u32>) -> Vec<String> {
     match cap {
-        Some(threads) => cmd.args([format!("CPUQuota={}%", threads.max(1) * 100), "CPUWeight=1".into(), "IOWeight=1".into()]),
-        None => cmd.args(["CPUQuota=", "CPUWeight=", "IOWeight="]),
-    };
+        Some(threads) => vec![format!("CPUQuota={}%", threads.max(1) * 100), "CPUWeight=1".into(), "IOWeight=1".into()],
+        None => ["CPUQuota=", "CPUWeight=", "IOWeight=", "MemoryHigh=infinity"].map(String::from).to_vec(),
+    }
+}
+
+/// The most memory the agents may hold while a game runs, in bytes: what the person set
+/// (`memory_gb`), else a quarter of the machine's; `None` for no ceiling.
+fn ceiling(set_gb: Option<f64>, total: u64) -> Option<u64> {
+    match set_gb {
+        Some(gb) if gb <= 0.0 => None,
+        // Under a gigabyte the agents themselves no longer fit.
+        Some(gb) => Some((gb.max(1.0) * 1024.0 * 1024.0 * 1024.0) as u64),
+        None => Some((total / 4).max(LEAST_CEILING)),
+    }
+}
+
+/// Push out what is held over `ceiling`, at most [`PIECE`] at a time, while `on`. `holds` says how
+/// much is held now, and `push` asks for that much of it to go. Returns how much went. Ends when a
+/// piece moves nothing: what is left is in use, or has nowhere to go.
+fn push_out(ceiling: u64, holds: impl Fn() -> Option<u64>, push: impl Fn(u64), on: impl Fn() -> bool) -> u64 {
+    let Some(before) = holds() else { return 0 };
+    let mut now = before;
+    // Agents that take memory as fast as it goes are the ceiling's to hold, not this loop's.
+    for _ in 0..2 * (before.saturating_sub(ceiling) / PIECE + 1) {
+        if now <= ceiling || !on() {
+            break;
+        }
+        push((now - ceiling).min(PIECE));
+        match holds() {
+            Some(left) if left < now => now = left,
+            _ => break,
+        }
+    }
+    before.saturating_sub(now)
+}
+
+/// The game's part of the machine's memory, once the processor cap is on: off the worker, at its
+/// priority.
+fn give_memory(engine: &Arc<crate::engine::Engine>, set_gb: Option<f64>) {
+    let Some(memory) = crate::machine::Memory::read() else { return };
+    let Some(ceiling) = ceiling(set_gb, (memory.total * 1024.0 * 1024.0) as u64) else { return };
+    if let Some(slice) = crate::machine::agents_slice(&engine.agent_pids()) {
+        let went = push_out(
+            ceiling,
+            || std::fs::read_to_string(slice.join("memory.current")).ok()?.trim().parse().ok(),
+            // Less than asked is an error here (`EAGAIN`): what is held afterwards says how much went.
+            |bytes| {
+                let _ = std::fs::OpenOptions::new().write(true).open(slice.join("memory.reclaim")).and_then(|mut file| std::io::Write::write_all(&mut file, bytes.to_string().as_bytes()));
+            },
+            || !engine.is_quitting() && still_on(engine),
+        );
+        if went > 0 {
+            tracing::info!(went_mb = went >> 20, ceiling_mb = ceiling >> 20, "gaming mode gave the agents' unused memory back");
+        }
+    }
+    if memory.swap_total > 0.0 && still_on(engine) {
+        set(vec![format!("MemoryHigh={ceiling}")]);
+    }
+}
+
+/// Whether the switch is on, or a game runs with `auto` set, as the settings say now.
+fn still_on(engine: &crate::engine::Engine) -> bool {
+    let set = read_settings(engine);
+    set.on || set.auto && detect().is_some()
+}
+
+/// Set properties of [`SLICE`], until the next boot at most.
+fn set(properties: Vec<String>) -> bool {
+    let mut cmd = manager_command("systemctl");
+    cmd.args(["--user", "set-property", "--runtime", SLICE]).args(properties);
     match crate::proc::output_with_timeout(&mut cmd, CALL_TIMEOUT) {
         Ok(Some(out)) if out.status.success() => true,
         Ok(Some(out)) => {
-            tracing::warn!(stderr = %String::from_utf8_lossy(&out.stderr).trim(), "could not set the agents' CPU cap");
+            tracing::warn!(stderr = %String::from_utf8_lossy(&out.stderr).trim(), "could not set the agents' cap");
             false
         }
         Ok(None) => {
-            tracing::warn!("the service manager did not answer the CPU cap change");
+            tracing::warn!("the service manager did not answer the cap's change");
             false
         }
         Err(error) => {
-            tracing::warn!(error = %error, "could not run systemctl for the CPU cap");
+            tracing::warn!(error = %error, "could not run systemctl for the cap");
             false
         }
     }
@@ -167,7 +247,17 @@ pub fn nudge() {
     }
 }
 
-fn read_settings(engine: &crate::engine::Engine) -> (bool, bool, u32, Option<String>) {
+/// `performance.gaming`.
+#[derive(Debug, Default)]
+struct Settings {
+    on: bool,
+    auto: bool,
+    threads: u32,
+    until: Option<String>,
+    memory_gb: Option<f64>,
+}
+
+fn read_settings(engine: &crate::engine::Engine) -> Settings {
     let conn = engine.store.lock();
     let leaf = |path: &str| -> Option<serde_json::Value> {
         conn.prepare_cached("SELECT value FROM settings WHERE path=?1").ok()?
@@ -178,7 +268,8 @@ fn read_settings(engine: &crate::engine::Engine) -> (bool, bool, u32, Option<Str
     let auto = leaf("performance.gaming.auto").and_then(|v| v.as_bool()).unwrap_or(false);
     let threads = leaf("performance.gaming.threads").and_then(|v| v.as_u64()).map(|n| n.clamp(1, 64) as u32).unwrap_or(DEFAULT_THREADS);
     let until = leaf("performance.gaming.until").and_then(|v| v.as_str().map(str::to_string)).filter(|_| on);
-    (on, auto, threads, until)
+    let memory_gb = leaf("performance.gaming.memory_gb").and_then(|v| v.as_f64()).filter(|gb| gb.is_finite());
+    Settings { on, auto, threads, until, memory_gb }
 }
 
 /// How long until `until`; `None` when it has passed. A moment that cannot be read never ends it.
@@ -266,14 +357,15 @@ pub fn spawn_worker(engine: &Arc<crate::engine::Engine>) {
     let weak = Arc::downgrade(engine);
     let spawned = std::thread::Builder::new().name("gaming".into()).spawn(move || {
         crate::background_priority();
-        let mut applied: Option<Option<u32>> = None;
+        // What is in force: the threads, and the ceiling asked for.
+        let mut applied: Option<Option<(u32, Option<f64>)>> = None;
         let mut played = false;
         loop {
             let Some(engine) = weak.upgrade() else { return };
             if engine.is_quitting() {
                 return;
             }
-            let (mut on, auto, threads, mut until) = read_settings(&engine);
+            let Settings { mut on, auto, threads, mut until, memory_gb } = read_settings(&engine);
             let left = until.as_deref().map(|at| remaining(at, jiff::Timestamp::now()));
             if left == Some(None) {
                 turn_off(&engine);
@@ -282,8 +374,9 @@ pub fn spawn_worker(engine: &Arc<crate::engine::Engine>) {
             let left = left.flatten().filter(|left| *left < Duration::MAX);
             let game = if auto { detect() } else { None };
             let active = on || game.is_some();
-            let cap = active.then_some(threads);
-            if applied != Some(cap) && apply(cap) {
+            let cap = active.then_some((threads, memory_gb));
+            let newly = applied != Some(cap) && set(processor(cap.map(|(threads, _)| threads)));
+            if newly {
                 if cap.is_some() || applied.is_some() {
                     tracing::info!(active, threads, game = game.as_deref().unwrap_or(""), "gaming mode");
                 }
@@ -302,6 +395,13 @@ pub fn spawn_worker(engine: &Arc<crate::engine::Engine>) {
             if played != now.active {
                 played = now.active;
                 crate::turns::playing(&engine, now.active, now.until.as_deref());
+            }
+            // Last, since it takes seconds: everybody has heard that the game is on.
+            if newly && active {
+                if applied.flatten().is_some() && memory_gb.is_some_and(|gb| gb <= 0.0) {
+                    set(vec!["MemoryHigh=infinity".into()]);
+                }
+                give_memory(&engine, memory_gb);
             }
             drop(engine);
             match (auto, left) {
@@ -353,6 +453,31 @@ mod tests {
         assert_eq!(remaining("2026-12-14T20:00:00Z", now), None);
         assert_eq!(remaining("2026-12-14T19:00:00Z", now), None);
         assert_eq!(remaining("tonight", now), Some(Duration::MAX));
+    }
+
+    #[test]
+    fn memory_goes_back_a_piece_at_a_time_and_only_while_the_game_is_on() {
+        const GB: u64 = 1 << 30;
+        assert_eq!((ceiling(None, 32 * GB), ceiling(None, 8 * GB)), (Some(8 * GB), Some(4 * GB)), "never so little that the agents do not fit");
+        assert_eq!((ceiling(Some(6.0), 32 * GB), ceiling(Some(0.0), 32 * GB)), (Some(6 * GB), None));
+        assert_eq!(processor(Some(2))[0], "CPUQuota=200%");
+        assert!(processor(None).contains(&"MemoryHigh=infinity".to_string()), "the ceiling goes with the cap");
+
+        // A group that holds `held` and cannot go under `least`: what is in use.
+        let run = |held: u64, least: u64, ceiling: u64, pieces: usize| {
+            let (held, asked) = (std::cell::Cell::new(held), std::cell::RefCell::new(Vec::new()));
+            let went = push_out(ceiling, || Some(held.get()), |bytes| {
+                asked.borrow_mut().push(bytes);
+                held.set(held.get().saturating_sub(bytes).max(least));
+            }, || asked.borrow().len() < pieces);
+            assert!(asked.borrow().iter().all(|bytes| *bytes <= PIECE));
+            (went, held.get())
+        };
+        assert_eq!(run(12 * GB, 0, 8 * GB, 100), (4 * GB, 8 * GB));
+        assert_eq!(run(12 * GB, 11 * GB, 8 * GB, 100), (GB, 11 * GB), "what is in use stays");
+        assert_eq!(run(6 * GB, 0, 8 * GB, 100), (0, 6 * GB), "under the ceiling nothing goes");
+        assert_eq!(run(12 * GB, 0, 8 * GB, 2), (2 * PIECE, 12 * GB - 2 * PIECE), "the game ended after two");
+        assert_eq!(push_out(0, || None, |_| panic!("no such group"), || true), 0);
     }
 
     #[test]

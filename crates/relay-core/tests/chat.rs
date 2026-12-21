@@ -75,6 +75,10 @@ while True:
             if "deaf" not in text:
                 break
         done(False)
+    elif "build.sh" in text:
+        say(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "cd /w && bash Tools/build.sh | tail -5"}}]}, "parent_tool_use_id": None}))
+        say(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "b1", "content": "ok", "is_error": False}]}, "parent_tool_use_id": None}))
+        done(True)
     elif "groceries" in text:
         say(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "- Vet: $412.35\n- Food: $60.86\n- Toys: $54.66\n\n**Total: $527.80**"}]}, "parent_tool_use_id": None}))
         done(True)
@@ -267,6 +271,17 @@ fn a_job_runs_as_a_chat_and_reads_back_as_it_was_shown() {
     ok(&f.engine, "session.close", json!({"session": f.name, "discard_changes": true}));
     assert!(!Path::new(&worktree).exists() && !std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z ")), "the agent outlived its checkout");
     assert_eq!(code(call(&f.engine, "chat.get", json!({"session": f.name}))), "session.not_found");
+}
+
+/// What a chat's commands took is kept by name, so that one far past it is told (`pace`).
+#[test]
+fn a_chats_command_leaves_how_long_it_took() {
+    let f = fixture();
+    f.write("Run Tools/build.sh");
+    f.wait_state("idle");
+    let chats = rusqlite::Connection::open(f.root.join("store/chats.db")).unwrap();
+    let kept: (i64, String, String) = chats.query_row("SELECT project_id, command, lengths FROM pace", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+    assert_eq!(kept, (1, "build.sh".into(), "[0]".into()));
 }
 
 #[test]

@@ -206,6 +206,17 @@ fn slice() -> Option<&'static PathBuf> {
 }
 static SLICE: OnceLock<PathBuf> = OnceLock::new();
 
+/// The agents' slice, looked for in the scopes of `agents` when none was seen yet. `None` where no
+/// agent has a scope.
+pub(crate) fn agents_slice(agents: &[(relay_bus::types::Id, u32)]) -> Option<PathBuf> {
+    for (_, pid) in agents.iter().take_while(|_| slice().is_none()) {
+        if let Some(scope) = scope_of(i64::from(*pid)) {
+            note_slice(&scope);
+        }
+    }
+    slice().cloned()
+}
+
 /// Remember where the agents' scopes are.
 fn note_slice(scope: &Path) {
     if SLICE.get().is_none() {
