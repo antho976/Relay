@@ -1468,7 +1468,8 @@ fn a_job_is_split_over_chats_and_comes_back_joined() {
     assert!(folder(&c).join("a.txt").exists() && folder(&c).join("b.txt").exists(), "it starts from the work of both");
     let quiet = f.kept("heard.log");
     assert!(!quiet.iter().any(|heard| heard["message"]["content"].as_str().is_some_and(|text| text.contains("parts are done"))));
-    wait_until("the last part to work", || ok(&f.engine, "chat.tally", json!({"session": c}))["chat"]["state"] == "working");
+    // Stopped before it read its brief, the stand-in would wait on for a stop that came already.
+    wait_until("the last part to hear its brief", || f.kept("heard.log").iter().any(|heard| heard["message"]["content"].as_str().is_some_and(|text| text.starts_with("Use both"))));
     finish(&c, "c.txt");
 
     // The asking chat hears once, and one command brings it all in.
@@ -1524,7 +1525,7 @@ fn parts_of_a_chat_in_the_main_checkout_work_in_it() {
     let asked = common::ok_as(&f.engine, Actor::agent(&own), "chat.split", json!({"parts": [part("Write a", "a.txt"), part("Write b", "b.txt")]}));
     ok(&f.engine, "ask.answer", json!({"ask_id": asked["ask_id"], "choice": 1}));
     let chats = || ok(&f.engine, "chat.list", json!({}))["chats"].as_array().unwrap().iter().filter(|chat| chat["title"].as_str().is_some_and(|title| title.starts_with("Write"))).cloned().collect::<Vec<_>>();
-    wait_until("both parts at work", || chats().iter().filter(|chat| chat["state"] == "working").count() == 2);
+    wait_until("both parts to hear their brief", || f.kept("heard.log").iter().filter(|heard| heard["message"]["content"].as_str().is_some_and(|text| text.starts_with("Write "))).count() == 2);
     assert!(chats().iter().all(|chat| chat["worktree"] == folder), "{:?}", chats());
     for chat in chats() {
         let name = chat["session"].as_str().unwrap();
