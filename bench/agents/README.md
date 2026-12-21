@@ -16,6 +16,9 @@ python3 bench/agents/agents.py list
 python3 bench/agents/agents.py validate            # every check: fails at the start, passes on the real answer
 python3 bench/agents/agents.py validate --slow     # also the task that builds the engine
 python3 bench/agents/agents.py run --runs-dir /tmp/agent-runs --arm plain --model haiku --out rows.jsonl
+python3 bench/agents/agents.py compare --runs-dir /tmp/agent-runs --out models.jsonl --plan   # what would run, and about what it costs
+python3 bench/agents/agents.py compare --runs-dir /tmp/agent-runs --out models.jsonl          # spends usage
+python3 bench/agents/agents.py report models.jsonl
 ```
 
 ## The tasks (`tasks.json`)
@@ -57,6 +60,22 @@ A row holds: pass and why, the first turn's size in tokens (what the agent start
 tokens in and out, calls by tool, turns, seconds, and whether a game was running (`playing`:
 agents get two processor threads then, so seconds from such a row compare only with others like
 it; tokens and calls do not depend on it).
+
+## Models against each other (`compare`)
+
+`compare` runs every task on each of `--models` (Fable, Opus, Sonnet and Haiku, the newest of each as
+Claude Code's own names give them; an older one by its full id, `claude-opus-5-5`), three times each,
+and ends with a table: passes, tokens, turns, seconds, dollars and dollars a pass. `--efforts
+low,medium,high` runs each model at each; without it each runs at its own default (high for Fable
+5.2, medium for Opus 5.6, Sonnet 5.6 and Haiku 5.5). A row keeps the full id that ran (`ran_on`), so
+"opus" before and after a release are two models.
+
+It goes round after round, so stopped anywhere each model has had about as many runs. It stops once
+`--max-usd` is spent at API prices (15 unless said: on a plan that is usage, not money), and when the
+account is out of usage, whose run is not counted against the model. The same command goes on from
+what `--out` already holds. `--plan` runs nothing. All four models, three times each, come to about
+$61 (Fable 33, Opus 18, Sonnet 9, Haiku 1), guessed from the tokens of the pilot below at the prices of
+2026-12-21; `--runs 1 --models opus,sonnet,haiku` is a pilot for about $10.
 
 ## Arms (`arms.json`)
 
