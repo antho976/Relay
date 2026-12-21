@@ -86,7 +86,7 @@ fn the_home_port_runs_and_builds() {
     let names: Vec<&str> = r.assets.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(names.len(), 22, "{names:?}");
     for a in &r.assets {
-        let built = relay_art::build::assemble(a);
+        let built = relay_art::build::assemble(a).unwrap();
         let m = built.mesh.weld(1e-6);
         let rep = m.report();
         assert!(rep.triangles > 0, "{}", a.name);

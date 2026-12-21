@@ -88,6 +88,9 @@ fn round2(x: f64) -> f64 {
 /// A recipe's checks, one line per asset that passes.
 fn line(o: &Outcome, c: &AssetCheck) -> Value {
     let mut v = json!({"asset": o.name, "ok": c.ok, "tris": c.triangles, "cached": o.cached, "ms": round2(o.ms)});
+    if !o.built.lods.is_empty() {
+        v["lods"] = json!(o.built.lods.iter().map(|l| l.0).collect::<Vec<_>>());
+    }
     if !c.ok || c.findings.iter().any(|f| f.severity == Severity::Error) || !c.findings.is_empty() {
         v["findings"] = serde_json::to_value(&c.findings).unwrap_or_default();
     }
@@ -116,7 +119,7 @@ impl Service {
     /// Runs and builds a recipe, answering a recipe error with its place and fix.
     fn build(&self, root: &Path, rel: &str, only: &[String]) -> Result<(Arc<Recipe>, Vec<Outcome>, f64), Value> {
         let (_, text) = Self::read_recipe(root, rel)?;
-        self.engine.build(rel, &text, only).map_err(|e| json!({"ok": false, "error": e}))
+        self.engine.build_in(Some(root), rel, &text, only).map_err(|e| json!({"ok": false, "error": e}))
     }
 
     /// Answers one request, on as many threads as [`crate::threads::allowed`] gives it now.
@@ -211,7 +214,7 @@ impl Service {
             let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("asset").to_string();
             let f = crate::gltf::import(&bytes, &stem).map_err(fail)?;
             let report = f.mesh.weld(1e-6).report();
-            let built = Arc::new(Built { key: [0; 32], glb: Vec::new(), report, finished: f });
+            let built = Arc::new(Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new() });
             let cfg = Self::config(root)?;
             let c = check(&built, None, cfg.rules_for(&built.finished.name));
             return Ok(json!({"path": rel, "assets": [c]}));
@@ -362,13 +365,29 @@ impl Service {
             let tmp = target.join(format!(".{}.glb.tmp", o.name));
             std::fs::write(&tmp, &o.built.glb).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
             staged.push((tmp, target.join(format!("{}.glb", o.name))));
+            for (i, (_, bytes)) in o.built.lods.iter().enumerate() {
+                let name = format!("{}_LOD{}.glb", o.name, i + 1);
+                let tmp = target.join(format!(".{name}.tmp"));
+                std::fs::write(&tmp, bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
+                staged.push((tmp, target.join(name)));
+            }
         }
         let source_hash = blake3::hash(Self::read_recipe(root, rel)?.1.as_bytes()).to_hex().to_string();
         let manifest = json!({
             "recipe": rel,
             "recipe_hash": source_hash,
             "engine": crate::cache::ENGINE_VERSION,
-            "assets": out.iter().map(|o| json!({"asset": o.name, "file": format!("{}.glb", o.name), "key": crate::cache::hex(&o.built.key), "tris": o.built.report.triangles, "ucx": o.built.finished.collision.len()})).collect::<Vec<_>>(),
+            "assets": out.iter().map(|o| {
+                let mut v = json!({"asset": o.name, "file": format!("{}.glb", o.name), "key": crate::cache::hex(&o.built.key), "tris": o.built.report.triangles, "ucx": o.built.finished.collision.len()});
+                if !o.built.lods.is_empty() {
+                    v["lods"] = json!(o.built.lods.iter().enumerate().map(|(i, (n, _))| json!({"file": format!("{}_LOD{}.glb", o.name, i + 1), "tris": n})).collect::<Vec<_>>());
+                }
+                // Where a broken piece stood in the whole, to put it back there.
+                if let Some(at) = o.at {
+                    v["at"] = json!(at.map(|x| (x * 1e5).round() / 1e5));
+                }
+                v
+            }).collect::<Vec<_>>(),
         });
         for (tmp, fin) in &staged {
             std::fs::rename(tmp, fin).map_err(|e| fail(format!("{}: {e}", fin.display())))?;

@@ -16,7 +16,9 @@ pub mod recipe;
 pub mod rig;
 pub mod service;
 pub mod shapes;
+pub mod solid;
 pub mod spec;
+mod star_solid;
 mod starlib;
 pub mod threads;
 pub mod view;
@@ -31,8 +33,8 @@ use starlark::syntax::{AstModule, Dialect};
 /// Builds and finishes one asset of a recipe: parts, join, `done()`. An asset with no `done()`
 /// is finished with kit.py's defaults.
 pub fn build_asset(asset: &recipe::AssetRecipe) -> finish::Finished {
-    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50. });
-    finish::finish(&asset.name, build::assemble(asset), &done, &asset.hulls)
+    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None });
+    finish::finish(&asset.name, build::assemble(asset).expect("a recipe that builds"), &done, &asset.hulls)
 }
 
 /// The recipe dialect: Python syntax with `def`, lambdas, comprehensions and top-level loops;
@@ -46,6 +48,7 @@ fn globals() -> starlark::environment::Globals {
         .with(starlib::globals)
         .with_namespace("math", starlib::math)
         .with_namespace("vec", starlib::vec)
+        .with_namespace("solid", star_solid::solid)
         .build()
 }
 

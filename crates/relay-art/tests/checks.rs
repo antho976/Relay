@@ -123,7 +123,7 @@ fn a_glb_from_elsewhere_is_checked_too() {
     assert_eq!(f.collision.len(), 1);
     assert!(f.mesh.v2s("uv").is_some() && f.mesh.rgba8s("color").is_some());
     let report = f.mesh.weld(1e-6).report();
-    let built = std::sync::Arc::new(relay_art::engine::Built { key: [0; 32], glb: Vec::new(), report, finished: f });
+    let built = std::sync::Arc::new(relay_art::engine::Built { key: [0; 32], glb: Vec::new(), report, finished: f, lods: Vec::new(), pieces: Vec::new() });
     let c = check(&built, None, Config::default().rules_for("SM_Knob"));
     assert!(c.ok, "{}", serde_json::to_string(&c).unwrap());
 }

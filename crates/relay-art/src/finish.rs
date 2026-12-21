@@ -67,6 +67,8 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
             p[ra.max(rb) as usize] = ra.min(rb);
         }
     };
+    // Faces in one plane are one face to a normal, however a cut left them split.
+    let mut facet: Vec<u32> = (0..mesh.faces() as u32).collect();
     for e in 0..edges.len() {
         let k = edges.kind(&mesh, e);
         if !matches!(k, EdgeKind::Manifold | EdgeKind::Flipped) {
@@ -79,6 +81,9 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         if dot(n0, n1) < cos_sharp {
             continue;
         }
+        if dot(n0, n1) > 0.999_999 && f0 != f1 {
+            join(&mut facet, f0 as u32, f1 as u32);
+        }
         if k == EdgeKind::Manifold {
             join(&mut parent, c0 as u32, next(c1, f1) as u32);
             join(&mut parent, next(c0, f0) as u32, c1 as u32);
@@ -88,9 +93,13 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         }
     }
     let fans: Vec<u32> = (0..mesh.corners() as u32).map(|c| root(&mut parent, c)).collect();
+    let facet: Vec<u32> = (0..mesh.faces() as u32).map(|f| root(&mut facet, f)).collect();
+    let mut wide = vec![0f32; mesh.faces()];
+    face_n.iter().zip(&facet).for_each(|(n, &o)| wide[o as usize] += relay_mesh::math::len(*n));
     // Faces of each fan, then the weighted sum.
-    let mut by_fan: Vec<(u32, u32)> = fans.iter().enumerate().map(|(c, &r)| (r, edges.corner_face[c])).collect();
+    let mut by_fan: Vec<(u32, u32)> = fans.iter().enumerate().map(|(c, &r)| (r, facet[edges.corner_face[c] as usize])).collect();
     by_fan.par_sort_unstable();
+    by_fan.dedup();
     let mut fan_normal = vec![[0f32; 3]; mesh.corners()];
     let mut i = 0;
     let mut scratch: Vec<(f32, V3)> = Vec::new();
@@ -100,8 +109,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         scratch.clear();
         while j < by_fan.len() && by_fan[j].0 == r {
             let f = by_fan[j].1 as usize;
-            let a = relay_mesh::math::len(face_n[f]);
-            scratch.push((a, if a > 0. { mul(face_n[f], 1. / a) } else { [0.; 3] }));
+            scratch.push((wide[f], unit(face_n[f])));
             j += 1;
         }
         scratch.sort_by(|a, b| b.0.total_cmp(&a.0));

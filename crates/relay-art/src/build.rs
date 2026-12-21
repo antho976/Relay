@@ -16,21 +16,29 @@ pub struct Assembled {
 pub fn slots(asset: &AssetRecipe) -> Vec<String> {
     let mut mats: Vec<String> = Vec::new();
     for p in &asset.parts {
-        if !mats.contains(&p.mat) {
-            mats.push(p.mat.clone());
+        for m in std::iter::once(&p.mat).chain(&p.inside) {
+            if !mats.contains(m) {
+                mats.push(m.clone());
+            }
         }
     }
     mats
 }
 
+/// The slots of a part's own faces and of those a cut made.
+pub fn slot_of(mats: &[String], p: &crate::recipe::Part) -> [u32; 2] {
+    let at = |n: &str| mats.iter().position(|m| m == n).unwrap_or(0) as u32;
+    [at(&p.mat), at(p.inside.as_ref().unwrap_or(&p.mat))]
+}
+
 /// Each part's mesh, in order. A slot is looked up by the part's material.
-pub fn part_meshes(asset: &AssetRecipe) -> Vec<Mesh> {
+pub fn part_meshes(asset: &AssetRecipe) -> Result<Vec<Mesh>, String> {
     let mats = slots(asset);
     asset
         .parts
         .par_iter()
         .enumerate()
-        .map(|(i, p)| part_mesh(p, &asset.name, i as u32, mats.iter().position(|m| *m == p.mat).unwrap_or(0) as u32))
+        .map(|(i, p)| { let [s, n] = slot_of(&mats, p); part_mesh(p, &asset.name, i as u32, s, n, &Default::default()) })
         .collect()
 }
 
@@ -47,7 +55,7 @@ pub fn join<M: std::ops::Deref<Target = Mesh>>(parts: &[M]) -> Mesh {
     out
 }
 
-pub fn assemble(asset: &AssetRecipe) -> Assembled {
-    let parts: Vec<std::sync::Arc<Mesh>> = part_meshes(asset).into_iter().map(std::sync::Arc::new).collect();
-    Assembled { mesh: join(&parts), mats: slots(asset) }
+pub fn assemble(asset: &AssetRecipe) -> Result<Assembled, String> {
+    let parts: Vec<std::sync::Arc<Mesh>> = part_meshes(asset)?.into_iter().map(std::sync::Arc::new).collect();
+    Ok(Assembled { mesh: join(&parts), mats: slots(asset) })
 }

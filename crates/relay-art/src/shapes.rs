@@ -72,8 +72,10 @@ fn centroid(m: &Mesh) -> V3 {
     std::array::from_fn(|k| (lo[k] + hi[k]) / 2.)
 }
 
-pub fn shape_mesh(shape: &Shape) -> Mesh {
-    match shape {
+/// `files`: what the recipe reads, for a shape that is a file's.
+pub fn shape_mesh(shape: &Shape, files: &crate::solid::Files) -> Result<Mesh, String> {
+    Ok(match shape {
+        Shape::Solid(s) => return crate::solid::work(s, files),
         Shape::Box { size, bev, seg } => rounded_box(*size, *bev, *seg),
         Shape::Sheet { outer, holes, t, bev, seg } => sheet(outer, holes, *t, *bev, *seg),
         Shape::Lathe { prof, seg, rim, inside } => lathe(prof, *seg, rim, *inside),
@@ -88,7 +90,7 @@ pub fn shape_mesh(shape: &Shape) -> Mesh {
             }
             b.mesh()
         }
-    }
+    })
 }
 
 /// A box centred on its origin with every edge rounded by `r` in `seg` steps (made even, so the
@@ -446,8 +448,9 @@ pub fn part_random(asset: &str, index: u32, which: u32) -> f64 {
 
 /// kit.py's `add()`: the part's random value and slot on every face, wear, box UVs laid before
 /// it is moved (so grain stays with the part), then moved into the asset.
-pub fn part_mesh(part: &Part, asset: &str, index: u32, slot: u32) -> Mesh {
-    let mut m = shape_mesh(&part.shape);
+/// `inner`: the slot of the faces a cut made.
+pub fn part_mesh(part: &Part, asset: &str, index: u32, slot: u32, inner: u32, files: &crate::solid::Files) -> Result<Mesh, String> {
+    let mut m = shape_mesh(&part.shape, files)?;
     let faces = m.faces();
     let rand = part_random(asset, index, 0) as f32;
     let (ou, ov) = if part.offset { (part_random(asset, index, 1) * 3., part_random(asset, index, 2) * 3.) } else { (0., 0.) };
@@ -478,9 +481,10 @@ pub fn part_mesh(part: &Part, asset: &str, index: u32, slot: u32) -> Mesh {
     }
     m.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![index; faces])));
     m.set_layer("rand", Domain::Face, Data::F32(Arc::new(vec![rand; faces])));
-    m.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![slot; faces])));
+    m.set_layer("mat", Domain::Face, Data::U32(Arc::new(m.f32s("inner").map_or_else(|| vec![slot; faces], |i| i.iter().map(|x| if *x > 0.5 { inner } else { slot }).collect()))));
+    m.layers.retain(|l| l.name != "inner");
     m.transform(&part.xf);
-    m
+    Ok(m)
 }
 
 #[cfg(test)]

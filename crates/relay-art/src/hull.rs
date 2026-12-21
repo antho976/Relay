@@ -136,10 +136,34 @@ pub fn convex_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
     Some((corners, alive.iter().map(|f| f.map(|v| used[v as usize])).collect()))
 }
 
+/// Past this many points the hull above, which looks at every face for every point, takes seconds.
+const MANY: usize = 4000;
+
+/// The hull of any points: quickhull's for a crowd, and where points in one plane but for their
+/// last digit leave the simple one torn.
+fn sound_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
+    let closed = |(c, t): &(Vec<V3>, Vec<[u32; 3]>)| {
+        let edges: HashSet<(u32, u32)> = t.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).collect();
+        edges.len() == t.len() * 3 && edges.iter().all(|(a, b)| edges.contains(&(*b, *a))) && c.len() + t.len() == t.len() * 3 / 2 + 2
+    };
+    if points.len() <= MANY {
+        let h = convex_hull(points)?;
+        if closed(&h) {
+            return Some(h);
+        }
+    }
+    use manifold_rust::{linalg::Vec3, manifold::Manifold};
+    let h = Manifold::hull(&points.iter().map(|p| Vec3::new(p[0] as f64, p[1] as f64, p[2] as f64)).collect::<Vec<_>>());
+    let gl = h.get_mesh_gl64(-1);
+    let out = (gl.vert_properties.as_chunks::<3>().0.iter().map(|p| p.map(|x| x as f32)).collect(), gl.tri_verts.as_chunks::<3>().0.iter().map(|t| t.map(|v| v as u32)).collect());
+    (!h.is_empty() && h.volume() > 0.).then_some(out)
+}
+
 /// kit.py's collision hull: the hull of every point, its corners thinned so that none is within
 /// 4.5% of the largest extent of another, then hulled again. A thin asset whose thinned corners
 /// lie flat keeps the full hull (Blender would make a flat one, which the engine cannot use).
 pub fn game_hull(points: &[V3]) -> Option<(Vec<V3>, Vec<[u32; 3]>)> {
+    let convex_hull = |p: &[V3]| sound_hull(p);
     let full = convex_hull(points)?;
     let corners = full.0.clone();
     let (lo, hi) = corners.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))));

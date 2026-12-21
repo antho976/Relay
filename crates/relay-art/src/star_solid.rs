@@ -1,0 +1,329 @@
+//! `solid.*` in a recipe: shapes as values, worked on by cutting, joining, bevelling and
+//! bending, then put in an asset with `a.add(shape, mat)`. Nothing is made here either: each call
+//! wraps the expression in one more step.
+
+use crate::recipe::{Shape, Shatter, Solid};
+use crate::starlib::*;
+use allocative::Allocative;
+use relay_mesh::math::Xf;
+use starlark::any::ProvidesStaticType;
+use starlark::environment::{GlobalsBuilder, Methods, MethodsBuilder, MethodsStatic};
+use starlark::eval::Evaluator;
+use starlark::starlark_module;
+use starlark::starlark_simple_value;
+use starlark::values::tuple::UnpackTuple;
+use starlark::values::{Heap, NoSerialize, StarlarkPagablePanic, StarlarkValue, Value, ValueLike};
+use starlark_derive::starlark_value;
+use starlark_map::small_map::SmallMap;
+
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub struct SolidValue {
+    #[allocative(skip)]
+    pub shape: Shape,
+}
+starlark_simple_value!(SolidValue);
+
+impl std::fmt::Display for SolidValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "solid({})", self.shape.name())
+    }
+}
+
+#[starlark_value(type = "solid")]
+impl<'v> StarlarkValue<'v> for SolidValue {
+    fn get_methods() -> Option<&'static Methods> {
+        static RES: MethodsStatic = MethodsStatic::new("solid_methods", solid_methods);
+        Some(RES.methods())
+    }
+}
+
+/// What `shatter(n, ..)` gives `done()`.
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
+pub struct ShatterValue(#[allocative(skip)] pub Shatter);
+starlark_simple_value!(ShatterValue);
+
+impl std::fmt::Display for ShatterValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "shatter({})", self.0.n)
+    }
+}
+
+#[starlark_value(type = "shatter")]
+impl<'v> StarlarkValue<'v> for ShatterValue {}
+
+pub fn shape_of(v: Value, what: &str) -> anyhow::Result<Shape> {
+    v.downcast_ref::<SolidValue>().map(|s| s.shape.clone()).ok_or_else(|| anyhow::anyhow!("{what} should be a solid, such as solid.box((1, 1, 1)), not {} `{}`", v.get_type(), v))
+}
+
+fn step(s: Solid) -> SolidValue {
+    SolidValue { shape: Shape::Solid(Box::new(s)) }
+}
+
+/// A shape where `at` and `rot` put it.
+fn placed<'v>(shape: Shape, b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+    let xf = b.place(heap)?;
+    Ok(if xf == Xf::IDENTITY { SolidValue { shape } } else { step(Solid::Moved { of: shape, xf }) })
+}
+
+fn more(v: f64, what: &str) -> anyhow::Result<f64> {
+    if v > 0. { Ok(v) } else { anyhow::bail!("{what} should be above zero, is {v}") }
+}
+
+fn axis(b: &Bound, name: &str, default: &str) -> anyhow::Result<u8> {
+    match b.string(name, default)?.as_str() {
+        "x" => Ok(0),
+        "y" => Ok(1),
+        "z" => Ok(2),
+        o => anyhow::bail!("{} should be \"x\", \"y\" or \"z\", not {o:?}", b.what(name)),
+    }
+}
+
+fn mixed<'v>(this: Value<'v>, how: &str, with: &[Value<'v>]) -> anyhow::Result<SolidValue> {
+    if with.is_empty() {
+        anyhow::bail!("{how}() needs another solid");
+    }
+    Ok(step(Solid::Mix { of: shape_of(this, how)?, how: how.into(), with: with.iter().map(|w| shape_of(*w, &format!("what {how}() takes"))).collect::<anyhow::Result<_>>()? }))
+}
+
+fn warped<'v>(this: Value<'v>, how: &'static str, first: f64, args: &[Value<'v>], kwargs: &SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+    const N: &[&str] = &["amount", "axis", "start", "end"];
+    let b = bind(how, N, 1, args, kwargs)?;
+    let amount = b.f64("amount", first)?;
+    if how == "bend" && (amount == 0. || amount.abs() > 360.) {
+        anyhow::bail!("bend() is by up to 360 degrees and not 0, is {amount}");
+    }
+    let end = |n: &str| b.get(n).map(|v| num(v, &b.what(n))).transpose();
+    Ok(step(Solid::Warp { of: shape_of(this, how)?, how: how.into(), amount, axis: axis(&b, "axis", if how == "bend" { "x" } else { "z" })?, from: end("start")?, to: end("end")? }))
+}
+
+#[starlark_module]
+fn solid_methods(builder: &mut MethodsBuilder) {
+    /// Takes the others out of it.
+    fn cut<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] with: UnpackTuple<Value<'v>>) -> anyhow::Result<SolidValue> {
+        mixed(this, "cut", &with.items)
+    }
+
+    /// One body with the others.
+    fn join<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] with: UnpackTuple<Value<'v>>) -> anyhow::Result<SolidValue> {
+        mixed(this, "join", &with.items)
+    }
+
+    /// Only what is in all of them.
+    fn keep<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] with: UnpackTuple<Value<'v>>) -> anyhow::Result<SolidValue> {
+        mixed(this, "keep", &with.items)
+    }
+
+    /// Scaled, turned round X, Y, Z, then moved.
+    fn r#move<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["at", "rot", "scale", "m"];
+        let b = bind("move", N, 0, &args.items, &kwargs)?;
+        let scale = match b.get("scale") {
+            None => [1.; 3],
+            Some(v) => match num(v, "scale") { Ok(n) => [n; 3], Err(_) => vecn::<3>(v, heap, "move() `scale`")? },
+        };
+        if scale.contains(&0.) {
+            anyhow::bail!("move() `scale` should not be zero");
+        }
+        Ok(step(Solid::Moved { of: shape_of(this, "move")?, xf: b.place(heap)?.then_after(&Xf::scale(scale)) }))
+    }
+
+    /// Its mirror image across an axis, through the origin.
+    fn mirror<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("mirror", &["axis"], 0, &args.items, &kwargs)?;
+        let mut s = [1.; 3];
+        s[axis(&b, "axis", "x")? as usize] = -1.;
+        Ok(step(Solid::Moved { of: shape_of(this, "mirror")?, xf: Xf::scale(s) }))
+    }
+
+    /// Outward edges rounded `r` wide in `seg` steps, on anything, after any cut. `within`: only in the box from one corner to another.
+    fn bevel<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["r", "seg", "sharp", "within"];
+        let b = bind("bevel", N, 1, &args.items, &kwargs)?;
+        let within = match b.get("within") {
+            None => None,
+            Some(v) => {
+                let c = points3(v, heap, "bevel() `within`")?;
+                let [p, q] = <[[f64; 3]; 2]>::try_from(c).map_err(|_| anyhow::anyhow!("bevel() `within` is two corners of a box"))?;
+                Some([std::array::from_fn(|k| p[k].min(q[k])), std::array::from_fn(|k| p[k].max(q[k]))])
+            }
+        };
+        Ok(step(Solid::Bevel { of: shape_of(this, "bevel")?, r: more(b.f64("r", 0.)?, "bevel() `r`")?, seg: b.uint("seg", 2, 1)?.min(16), sharp: b.f64("sharp", 35.)?.clamp(5., 175.), within }))
+    }
+
+    /// An open sheet `t` thick; a closed body hollow with walls `t` thick.
+    fn thicken<'v>(#[starlark(this)] this: Value<'v>, t: Value<'v>) -> anyhow::Result<SolidValue> {
+        let t = num(t, "thicken() `t`")?;
+        if t == 0. {
+            anyhow::bail!("thicken() `t` should not be zero");
+        }
+        Ok(step(Solid::Thicken { of: shape_of(this, "thicken")?, t }))
+    }
+
+    /// Rounded all over (Catmull-Clark), four times the faces a step. Edges sharper than `sharp` stay.
+    fn smooth<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("smooth", &["steps", "sharp"], 0, &args.items, &kwargs)?;
+        Ok(step(Solid::Smooth { of: shape_of(this, "smooth")?, steps: b.uint("steps", 1, 1)?.min(5), sharp: b.f64("sharp", 180.)? }))
+    }
+
+    /// Fewer triangles: about `tris`, or as few as stay within `error` metres of what it was.
+    fn fewer<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("fewer", &["tris", "error"], 0, &args.items, &kwargs)?;
+        let (tris, error) = (b.f64("tris", 0.)?, b.f64("error", 0.)?);
+        if tris <= 0. && error <= 0. {
+            anyhow::bail!("fewer() needs `tris` or `error`");
+        }
+        Ok(step(Solid::Fewer { of: shape_of(this, "fewer")?, tris: tris.max(0.) as u32, error: error.max(0.) }))
+    }
+
+    /// Triangles split until no edge is longer than `edge`, for bend() and rough() to have points to move.
+    fn dense<'v>(#[starlark(this)] this: Value<'v>, edge: Value<'v>) -> anyhow::Result<SolidValue> {
+        Ok(step(Solid::Dense { of: shape_of(this, "dense")?, edge: more(num(edge, "dense() `edge`")?, "dense() `edge`")? }))
+    }
+
+    /// Bent by `amount` degrees along `axis` from `start` to `end`: along x, up in z.
+    fn bend<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        warped(this, "bend", 0., &args.items, &kwargs)
+    }
+
+    /// Turned by `amount` degrees more and more along `axis`.
+    fn twist<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        warped(this, "twist", 0., &args.items, &kwargs)
+    }
+
+    /// `amount` times as wide at the end of `axis`.
+    fn taper<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        warped(this, "taper", 1., &args.items, &kwargs)
+    }
+
+    /// Pushed in and out by up to `amount` in lumps `size` across: stone, bark, worn edges.
+    fn rough<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("rough", &["amount", "size", "seed"], 2, &args.items, &kwargs)?;
+        Ok(step(Solid::Rough { of: shape_of(this, "rough")?, amount: b.f64("amount", 0.)?, size: more(b.f64("size", 1.)?, "rough() `size`")?, seed: b.f64("seed", 1.)?.abs() as u64 }))
+    }
+}
+
+#[starlark_module]
+pub fn solid(builder: &mut GlobalsBuilder) {
+    fn r#box<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["size", "at", "rot", "bev", "seg", "m"];
+        let b = bind("solid.box", N, 1, &args.items, &kwargs)?;
+        let size = b.v3("size", [1.; 3], heap)?;
+        if size.iter().any(|s| *s <= 0.) {
+            anyhow::bail!("solid.box() size should be above zero on every axis, is {size:?}");
+        }
+        let bev = b.f64("bev", 0.)?.min(size.iter().cloned().fold(f64::MAX, f64::min) * 0.45).max(0.);
+        placed(Shape::Box { size, bev, seg: b.uint("seg", 2, 1)? }, &b, heap)
+    }
+
+    /// A round bar along z, centred; `r2` the radius at its top.
+    fn cyl<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["r", "h", "at", "rot", "r2", "seg", "m"];
+        let b = bind("solid.cyl", N, 2, &args.items, &kwargs)?;
+        let (r, h) = (more(b.f64("r", 1.)?, "solid.cyl() `r`")?, more(b.f64("h", 1.)?, "solid.cyl() `h`")? / 2.);
+        let r2 = b.f64("r2", r)?.max(0.);
+        let mut prof = vec![[0., -h], [r, -h]];
+        if r2 > 0. {
+            prof.push([r2, h]);
+        }
+        prof.push([0., h]);
+        placed(Shape::Lathe { prof, seg: b.uint("seg", 32, 3)?, rim: Vec::new(), inside: false }, &b, heap)
+    }
+
+    /// A ball, or with three radii an egg.
+    fn ball<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["r", "at", "rot", "seg", "m"];
+        let b = bind("solid.ball", N, 1, &args.items, &kwargs)?;
+        let v = b.get("r").unwrap_or(Value::new_none());
+        let r = match num(v, "r") { Ok(n) => [n; 3], Err(_) => vecn::<3>(v, heap, "solid.ball() `r`")? };
+        if r.iter().any(|x| *x <= 0.) {
+            anyhow::bail!("solid.ball() `r` should be above zero");
+        }
+        let seg = b.uint("seg", 24, 4)?;
+        let half = seg / 2;
+        let prof = (0..=half).map(|i| { let a = std::f64::consts::PI * i as f64 / half as f64; [if i == 0 || i == half { 0. } else { a.sin() }, -a.cos()] }).collect();
+        let xf = b.place(heap)?.then_after(&Xf::scale(r));
+        Ok(step(Solid::Moved { of: Shape::Lathe { prof, seg, rim: Vec::new(), inside: false }, xf }))
+    }
+
+    fn sheet<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["outer", "holes", "t", "at", "rot", "bev", "seg", "m"];
+        let b = bind("solid.sheet", N, 3, &args.items, &kwargs)?;
+        placed(sheet_shape(&b, heap)?, &b, heap)
+    }
+
+    fn lathe<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["prof", "at", "rot", "seg", "rim", "inside", "m"];
+        let b = bind("solid.lathe", N, 1, &args.items, &kwargs)?;
+        placed(lathe_shape(&b, heap)?, &b, heap)
+    }
+
+    fn tube<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["pts", "r", "seg", "bend", "at", "rot", "cap", "closed", "m"];
+        let b = bind("solid.tube", N, 2, &args.items, &kwargs)?;
+        placed(tube_shape(&b, eval)?, &b, eval.heap())
+    }
+
+    fn loft<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["loops", "cap", "wear", "at", "rot", "m"];
+        let b = bind("solid.loft", N, 1, &args.items, &kwargs)?;
+        placed(loft_shape(&b, heap)?, &b, heap)
+    }
+
+    /// An open surface from fn(u, v) -> (x, y, z), u and v from 0 to 1, in `nu` by `nv` steps. `close_u`: u = 1 meets u = 0.
+    fn surface<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["fn", "nu", "nv", "close_u"];
+        let b = bind("solid.surface", N, 1, &args.items, &kwargs)?;
+        let f = b.get("fn").unwrap_or(starlark::values::Value::new_none());
+        let (nu, nv, close) = (b.uint("nu", 16, 1)?.min(512), b.uint("nv", 16, 1)?.min(512), b.bool("close_u", false)?);
+        let heap = eval.heap();
+        let across = if close { nu } else { nu + 1 };
+        let mut positions = Vec::with_capacity((across * (nv + 1)) as usize);
+        for j in 0..=nv {
+            for i in 0..across {
+                let (u, v) = (heap.alloc(i as f64 / nu as f64), heap.alloc(j as f64 / nv as f64));
+                let p = eval.eval_function(f, &[u, v], &[]).map_err(|e| anyhow::anyhow!("solid.surface() `fn`: {}", e.without_diagnostic()))?;
+                positions.push(vecn::<3>(p, heap, "solid.surface() `fn(u, v)`")?.map(|x| x as f32));
+            }
+        }
+        let mut tris = Vec::new();
+        for j in 0..nv {
+            for i in 0..nu {
+                let q = [(i, j), ((i + 1) % across, j), ((i + 1) % across, j + 1), (i, j + 1)].map(|(i, j)| j * across + i);
+                tris.extend([[q[0], q[1], q[2]], [q[0], q[2], q[3]]]);
+            }
+        }
+        Ok(SolidValue { shape: Shape::Mesh { positions, tris, uvs: None } })
+    }
+
+    /// Triangles as they are: points, and three indices a triangle.
+    fn mesh<'v>(points: Value<'v>, tris: Value<'v>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
+        let positions: Vec<[f32; 3]> = points3(points, heap, "solid.mesh() `points`")?.into_iter().map(|p| p.map(|x| x as f32)).collect();
+        let n = positions.len() as f64;
+        let tris = points3(tris, heap, "solid.mesh() `tris`")?.into_iter().map(|t| if t.iter().all(|i| *i >= 0. && *i < n && i.fract() == 0.) { Ok(t.map(|i| i as u32)) } else { anyhow::bail!("solid.mesh() has a triangle {t:?} of {n} points") }).collect::<anyhow::Result<_>>()?;
+        Ok(SolidValue { shape: Shape::Mesh { positions, tris, uvs: None } })
+    }
+
+    /// A model from the worktree (.glb or .fbx), standing as it does there. `only`: the faces of one of its materials.
+    fn file<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        const N: &[&str] = &["path", "only", "at", "rot", "m"];
+        let b = bind("solid.file", N, 1, &args.items, &kwargs)?;
+        let path = b.string("path", "")?;
+        reads(eval, &path)?;
+        let only = b.get("only").map(|_| b.string("only", "")).transpose()?;
+        placed(Shape::Solid(Box::new(Solid::File { path, only })), &b, eval.heap())
+    }
+}
+
+/// Notes that the recipe reads a file, for the engine to read it before anything is made.
+pub fn reads(eval: &Evaluator, path: &str) -> anyhow::Result<()> {
+    if !crate::rig::calls::is_figure_file(path) {
+        anyhow::bail!("{path:?} is not a .glb or an .fbx");
+    }
+    let s = store(eval)?;
+    let at = here(eval, &s.file);
+    let mut r = s.recipe.borrow_mut();
+    if !r.files.iter().any(|(p, _)| p == path) {
+        r.files.push((path.to_string(), at));
+    }
+    Ok(())
+}

@@ -46,6 +46,34 @@ pub enum Shape {
     Loft { loops: Vec<Vec<[f64; 3]>>, cap: [bool; 2], wear: Vec<u32> },
     /// Triangles given as they are (an imported or computed mesh), with UVs if it has them.
     Mesh { positions: Vec<[f32; 3]>, tris: Vec<[u32; 3]>, uvs: Option<Vec<[f32; 2]>> },
+    /// Another shape worked on: cut, joined, bevelled, bent ([`crate::solid`]).
+    Solid(Box<Solid>),
+}
+
+/// One step of a `solid` expression.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Solid {
+    /// `how`: cut, join or keep.
+    Mix { of: Shape, how: String, with: Vec<Shape> },
+    Moved {
+        of: Shape,
+        #[serde(serialize_with = "ser_xf")]
+        xf: Xf,
+    },
+    /// Edges sharper than `sharp` degrees rounded `r` wide; only those in the box `within`.
+    Bevel { of: Shape, r: f64, seg: u32, sharp: f64, within: Option<[[f64; 3]; 2]> },
+    Thicken { of: Shape, t: f64 },
+    Smooth { of: Shape, steps: u32, sharp: f64 },
+    Fewer { of: Shape, tris: u32, error: f64 },
+    /// No edge longer than this.
+    Dense { of: Shape, edge: f64 },
+    /// `how`: bend (degrees), twist (degrees) or taper (size at the far end), along `axis`.
+    Warp { of: Shape, how: String, amount: f64, axis: u8, from: Option<f64>, to: Option<f64> },
+    /// Pushed in and out by up to `amount`, in lumps about `size` across.
+    Rough { of: Shape, amount: f64, size: f64, seed: u64 },
+    /// A model from the worktree; only the faces of one of its materials when `only` says so.
+    File { path: String, only: Option<String> },
 }
 
 impl Shape {
@@ -57,6 +85,7 @@ impl Shape {
             Shape::Tube { .. } => "tube",
             Shape::Loft { .. } => "loft",
             Shape::Mesh { .. } => "mesh",
+            Shape::Solid(_) => "solid",
         }
     }
 }
@@ -66,6 +95,9 @@ impl Shape {
 pub struct Part {
     pub shape: Shape,
     pub mat: String,
+    /// What the faces a cut made are of; `mat` when left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inside: Option<String>,
     #[serde(serialize_with = "ser_xf")]
     pub xf: Xf,
     /// 0, 1 or 2: the axis the grain (U) follows when projected.
@@ -93,6 +125,21 @@ pub struct Done {
     pub ao: f64,
     /// Edges sharper than this many degrees stay sharp.
     pub sharp: f64,
+    /// Sparser versions for far away, each a share of the triangles.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lods: Vec<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shatter: Option<Shatter>,
+}
+
+/// An asset broken in pieces, each an asset of its own (`<name>_S00`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Shatter {
+    pub n: u32,
+    pub seed: u64,
+    /// How much longer pieces are along each axis: wood splits along its grain.
+    pub along: [f64; 3],
+    pub mat: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -137,6 +184,8 @@ pub struct Placed {
 pub struct Recipe {
     pub assets: Vec<AssetRecipe>,
     pub placed: Vec<Placed>,
+    /// Files the recipe reads (`solid.file`), with where it first says so.
+    pub files: Vec<(String, Span)>,
     /// What `print()` wrote.
     pub printed: Vec<String>,
     /// Things that are legal but probably wrong, each with where and a fix.

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// Bumped whenever a change to the engine would change any output: old cache entries then miss.
-pub const ENGINE_VERSION: &str = "relay-art 1";
+pub const ENGINE_VERSION: &str = "relay-art 2";
 
 pub type Key = [u8; 32];
 
@@ -23,14 +23,22 @@ pub fn hex(k: &Key) -> String {
 }
 
 /// A part's key: everything its mesh depends on, nothing else (not its line in the recipe).
-pub fn part_key(asset: &str, index: u32, slot: u32, part: &Part) -> Key {
+pub fn part_key(asset: &str, index: u32, slot: [u32; 2], part: &Part, files: &crate::solid::Files) -> Key {
     let mut h = blake3::Hasher::new();
     h.update(ENGINE_VERSION.as_bytes());
     h.update(&[0]);
     h.update(asset.as_bytes());
     h.update(&[0]);
     h.update(&index.to_le_bytes());
-    h.update(&slot.to_le_bytes());
+    h.update(&slot[0].to_le_bytes());
+    if slot[1] != slot[0] {
+        h.update(&slot[1].to_le_bytes());
+    }
+    let mut read = Vec::new();
+    crate::solid::files_of(&part.shape, &mut read);
+    for f in read {
+        h.update(&files.get(f).map_or([0; 32], |(k, _)| *k));
+    }
     let mut p = serde_json::to_value(part).expect("part");
     if let Some(o) = p.as_object_mut() {
         o.remove("span");
