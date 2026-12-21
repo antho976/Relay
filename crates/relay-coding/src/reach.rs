@@ -94,6 +94,16 @@ impl Was {
         self.line(now).unwrap_or_else(|| self.hunks.iter().find(|(_, new)| new.contains(&now)).map_or(0, |(old, _)| old.start.saturating_sub(1)))
     }
 
+    /// The lines that run when `line` does, more or less: its function's, or those of the handler
+    /// registered there, whose first line every engine that starts runs.
+    fn around(&self, line: usize) -> std::ops::RangeInclusive<usize> {
+        let Some(item) = self.function(line) else { return line..=line };
+        match registered(&self.source, item).into_iter().find(|(part, _)| part.start < line && line < part.end) {
+            Some((part, _)) => part.start + 1..=part.end - 1,
+            None => self.source.items[item].from..=self.source.items[item].to,
+        }
+    }
+
     /// The function `line` stands in, the outer one of two.
     fn function(&self, line: usize) -> Option<usize> {
         let items = &self.source.items;
@@ -480,7 +490,7 @@ impl Workspace {
             if !learned.failed.is_empty() {
                 for line in changed.iter().flat_map(Clone::clone) {
                     let Some(line) = was.line(line) else { continue };
-                    tests.extend(learned.runs(&change.path, line, line..=line).into_iter().flatten().filter(|test| learned.failed.contains(*test)).map(str::to_owned));
+                    tests.extend(learned.runs(&change.path, line, line..=line, false).into_iter().flatten().filter(|test| learned.failed.contains(*test)).map(str::to_owned));
                 }
             }
             for (old, new) in &was.hunks {
@@ -493,10 +503,9 @@ impl Workspace {
                 let lines: Vec<usize> = if old.is_empty() { old.start.checked_sub(1).filter(|above| was.function(*above).is_some_and(|item| was.function(old.start) == Some(item))).into_iter().collect() } else { old.clone().filter(|line| !was.source.silent(*line)).collect() };
                 for line in lines {
                     let function = was.function(line).map(|item| &was.source.items[item]);
-                    let ran = learned.runs(&change.path, line, function.map_or(line..=line, |item| item.from..=item.to));
-                    // One that starts nowhere in the program was folded into its callers, and its
-                    // lines are known in some of them alone.
-                    let whole = ran.is_some() && function.is_none_or(|item| learned.starts(&change.path, item.head..=(item.head + 3).min(item.to)));
+                    let ran = learned.runs(&change.path, line, was.around(line), true);
+                    // Of a function folded into its callers, some of them may hold no line.
+                    let whole = ran.is_some() && function.is_none_or(|item| learned.has(&change.path, item.head));
                     tests.extend(ran.into_iter().flatten().map(str::to_owned));
                     if let Some(item) = function.or_else(|| was.source.at(line).map(|item| &was.source.items[item])) { self.by_name((at, owner(&was.source, item)), &item.name, How::of(&was.source, item), 0, whole, &mut next); }
                 }
@@ -516,9 +525,9 @@ impl Workspace {
             if let (Some(was), Some(item)) = (&was, piece.item.map(|item| &source.items[item]).filter(|item| item.kind == "fn")) {
                 for line in says {
                     let line = was.near(line);
-                    let Some(function) = was.function(line).map(|item| &was.source.items[item]).filter(|function| function.name == item.name) else { whole = false; break };
-                    let Some(ran) = learned.runs(&source.path, line, function.from..=function.to) else { whole = false; break };
-                    whole = learned.starts(&source.path, function.head..=(function.head + 3).min(function.to));
+                    let Some(_) = was.function(line).filter(|function| was.source.items[*function].name == item.name) else { whole = false; break };
+                    let Some(ran) = learned.runs(&source.path, line, was.around(line), false) else { whole = false; break };
+                    whole = true;
                     tests.extend(ran.into_iter().map(str::to_owned));
                 }
             }

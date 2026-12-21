@@ -1,34 +1,36 @@
-//! A test program as it was built: where each of its functions starts, and which lines of the
-//! project's source each holds, those of functions the compiler folded into it among them.
+//! A test program as it was built: which of its code came from which line of the project's source,
+//! the lines of functions the compiler folded into others among them.
 //!
 //! Read from what every debug build carries already: the symbol table and the line numbers a
 //! backtrace uses. Nothing is built a second time.
 
 use gimli::{AttributeValue, EndianSlice, LittleEndian};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-/// One function's code, and the source lines it was made from.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Function {
-    /// Where it starts, before the program is put anywhere in memory.
+/// The start of a piece of code made from one line, with a stop put there.
+#[derive(Debug, Clone, Copy)]
+pub struct Stop {
+    /// Before the program is put anywhere in memory.
     pub at: u64,
-    /// `(file, line)`, from 1 as a compiler counts; the file by its place in [`Program::files`].
-    pub lines: Vec<(u32, u32)>,
-    /// The place it starts at in the source, where that is the project's own: a function folded
-    /// into every caller starts nowhere.
-    pub from: Option<(u32, u32)>,
+    /// What stood there.
+    pub byte: u8,
+    /// Its lines in [`Program::told`]: nearly always one.
+    lines: (u32, u32),
+    /// The next stop of the same line in the same function, round to the first.
+    pub next: u32,
 }
 
 pub struct Program {
     pub entry: u64,
     /// The project's files, from its root.
     pub files: Vec<String>,
-    pub functions: Vec<Function>,
-    /// The memory pages those functions start in, with a stop put at each start.
+    /// Every line that has code: the file by its place in `files`, the line from 1.
+    pub lines: Vec<(u32, u32)>,
+    told: Vec<u32>,
+    stops: Vec<Stop>,
+    /// The memory pages that code is in, with every stop put in.
     pages: Vec<(u64, Vec<u8>)>,
-    /// What stood at each start.
-    first: BTreeMap<u64, (u32, u8)>,
 }
 
 pub const PAGE: u64 = 4096;
@@ -89,50 +91,68 @@ impl Program {
     pub fn read(path: &Path, root: &Path) -> Option<Self> {
         let bytes = std::fs::read(path).ok()?;
         let elf = Elf::read(&bytes)?;
-        let starts = elf.functions();
-        let mut files: Vec<String> = Vec::new();
-        // By function: its lines.
-        let mut lines: BTreeMap<usize, Vec<(u32, u32)>> = BTreeMap::new();
-        let mut from: BTreeMap<usize, (u32, u32)> = BTreeMap::new();
-        project_lines(&elf, root, &mut files, |at, file, line| {
-            let n = starts.partition_point(|(start, _)| *start <= at);
-            if n == 0 || at >= starts[n - 1].0 + starts[n - 1].1 { return; }
-            lines.entry(n - 1).or_default().push((file, line));
-            if at == starts[n - 1].0 { from.entry(n - 1).or_insert((file, line)); }
-        })?;
-        let functions: Vec<Function> = lines.into_iter().map(|(n, mut lines)| {
-            lines.sort_unstable();
-            lines.dedup();
-            Function { at: starts[n].0, lines, from: from.get(&n).copied() }
-        }).collect();
-        if functions.is_empty() { return None; }
-
+        let functions = elf.functions();
         let (_, address, offset, size) = *elf.sections.iter().find(|(name, ..)| *name == ".text")?;
-        let mut pages: Vec<(u64, Vec<u8>)> = Vec::new();
-        let mut first = BTreeMap::new();
-        for (n, function) in functions.iter().enumerate() {
-            let at = function.at.checked_sub(address).filter(|at| (*at as usize) < size)? as usize + offset;
-            first.insert(function.at, (n as u32, bytes[at]));
-            let page = function.at / PAGE * PAGE;
-            if pages.last().is_none_or(|(last, bytes)| last + bytes.len() as u64 <= page) {
-                // `.text` stands in the file as it does in memory, whole pages of it.
-                let from = (at as u64 - (function.at - page)) as usize;
-                let to = (from + PAGE as usize).min(bytes.len());
-                match pages.last_mut().filter(|(last, bytes)| last + bytes.len() as u64 == page) {
-                    Some((_, run)) => run.extend(&bytes[from..to]),
-                    None => pages.push((page, bytes[from..to].to_vec())),
+        let mut files: Vec<String> = Vec::new();
+        let mut places: Vec<(u64, u32, u32)> = Vec::new();
+        project_lines(&elf, root, &mut files, |at, file, line| if at >= address && at < address + size as u64 { places.push((at, file, line)); })?;
+        places.sort_unstable();
+        places.dedup();
+        if places.is_empty() { return None; }
+
+        let mut lines: Vec<(u32, u32)> = places.iter().map(|(_, file, line)| (*file, *line)).collect();
+        lines.sort_unstable();
+        lines.dedup();
+        let mut out = Self { entry: elf.entry, files, lines, told: Vec::with_capacity(places.len()), stops: Vec::new(), pages: Vec::new() };
+        // The first and the last stop so far of a line in a function.
+        let mut same: HashMap<(usize, u32), (u32, u32)> = HashMap::new();
+        let mut left = places.as_slice();
+        while let Some((at, ..)) = left.first().copied() {
+            let here = left.partition_point(|(other, ..)| *other == at);
+            let from = out.told.len() as u32;
+            for (_, file, line) in &left[..here] { out.told.push(out.lines.binary_search(&(*file, *line)).ok()? as u32); }
+            left = &left[here..];
+            let n = out.stops.len() as u32;
+            let mut next = n;
+            if here == 1 {
+                let function = functions.partition_point(|(start, _)| *start <= at);
+                match same.entry((function, out.told[from as usize])) {
+                    std::collections::hash_map::Entry::Vacant(entry) => { entry.insert((n, n)); }
+                    std::collections::hash_map::Entry::Occupied(mut entry) => {
+                        let (first, last) = entry.get_mut();
+                        next = *first;
+                        out.stops[*last as usize].next = n;
+                        *last = n;
+                    }
                 }
             }
-            let (start, run) = pages.last_mut()?;
-            run[(function.at - *start) as usize] = STOP;
+            let place = (at - address) as usize + offset;
+            out.stops.push(Stop { at, byte: *bytes.get(place)?, lines: (from, out.told.len() as u32), next });
+            let page = at / PAGE * PAGE;
+            if out.pages.last().is_none_or(|(last, bytes)| last + bytes.len() as u64 <= page) {
+                // `.text` stands in the file as it does in memory, whole pages of it.
+                let from = place - (at - page) as usize;
+                let to = (from + PAGE as usize).min(bytes.len());
+                match out.pages.last_mut().filter(|(last, bytes)| last + bytes.len() as u64 == page) {
+                    Some((_, run)) => run.extend(&bytes[from..to]),
+                    None => out.pages.push((page, bytes[from..to].to_vec())),
+                }
+            }
+            let (start, run) = out.pages.last_mut()?;
+            run[(at - *start) as usize] = STOP;
         }
-        Some(Self { entry: elf.entry, files, functions, pages, first })
+        Some(out)
     }
 
     pub fn pages(&self) -> &[(u64, Vec<u8>)] { &self.pages }
 
-    /// The function that starts at `at`, and the byte its stop took the place of.
-    pub fn starts(&self, at: u64) -> Option<(u32, u8)> { self.first.get(&at).copied() }
+    /// The stop put at `at`, by its number.
+    pub fn stop(&self, at: u64) -> Option<u32> { self.stops.binary_search_by_key(&at, |stop| stop.at).ok().map(|n| n as u32) }
+
+    pub fn told(&self, stop: u32) -> Stop { self.stops[stop as usize] }
+
+    /// The lines a stop stands for, by their places in `lines`.
+    pub fn lines_of(&self, stop: Stop) -> &[u32] { &self.told[stop.lines.0 as usize..stop.lines.1 as usize] }
 }
 
 /// Every address whose code came from one of the project's own files, with the file and the line.

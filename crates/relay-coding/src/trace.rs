@@ -1,6 +1,6 @@
-//! Runs a program and learns which of its functions ran, without building it again: a stop is put
-//! at the start of each, the first call of one meets it, and it is taken out for good. A test that
-//! runs three hundred functions is stopped three hundred times, some milliseconds in all.
+//! Runs a program and learns which lines of the project it ran, without building it again: a stop is
+//! put where the code of each begins, the first time through meets it, and it is taken out for good.
+//! So a loop costs what one round of it does.
 //!
 //! Linux on x86-64 alone; anywhere else [`run`] says it cannot.
 
@@ -13,8 +13,8 @@ pub struct Ran {
     pub status: ExitStatus,
     /// What it printed, on both streams.
     pub out: Vec<u8>,
-    /// Which functions ran, by their place in [`Program::functions`].
-    pub functions: Vec<u32>,
+    /// Which lines ran, by their place in [`Program::lines`].
+    pub lines: Vec<u32>,
     /// It started a program built beside it, or itself again: what that ran is not known.
     pub started: bool,
 }
@@ -36,11 +36,11 @@ pub fn run(command: &mut Command, program: &Program) -> io::Result<Ran> {
     let reads = std::thread::spawn(move || { let mut out = Vec::new(); let _ = read.read_to_end(&mut out); out });
     // The process that started it is the only thread that may ask about it: this one.
     let followed = imp::follow(&child, program);
-    let (status, mut functions, started) = match followed { Ok(done) => done, Err(error) => { imp::end(child); return Err(error); } };
+    let (status, mut lines, started) = match followed { Ok(done) => done, Err(error) => { imp::end(child); return Err(error); } };
     let out = reads.join().unwrap_or_default();
-    functions.sort_unstable();
-    functions.dedup();
-    Ok(Ran { status, out, functions, started })
+    lines.sort_unstable();
+    lines.dedup();
+    Ok(Ran { status, out, lines, started })
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
@@ -121,7 +121,7 @@ mod imp {
             } else if event != 0 {
                 // A thread or a process began.
             } else if signal == libc::SIGTRAP {
-                match met(pid, base, program, &mut memories, &memory) { Some(function) => ran.push(function), None => pass = signal }
+                match met(pid, base, program, &mut memories, &memory) { Some(lines) => ran.extend(lines), None => pass = signal }
             } else if signal == libc::SIGSTOP && !memories.contains_key(&pid) {
                 // How a new thread or process starts under a follower.
                 if let Ok(memory) = memory(pid) { memories.insert(pid, memory); }
@@ -133,20 +133,29 @@ mod imp {
         }
     }
 
-    /// The function whose stop `pid` met: taken out, and the thread put back before it.
-    fn met(pid: i32, base: u64, program: &Program, memories: &mut HashMap<i32, File>, memory: &impl Fn(i32) -> io::Result<File>) -> Option<u32> {
+    /// The lines whose stop `pid` met: taken out, and the thread put back before it.
+    fn met<'a>(pid: i32, base: u64, program: &'a Program, memories: &mut HashMap<i32, File>, memory: &impl Fn(i32) -> io::Result<File>) -> Option<&'a [u32]> {
         // SAFETY: plain numbers, all of them valid as zero; the kernel fills them for the call.
         let mut registers: libc::user_regs_struct = unsafe { std::mem::zeroed() };
         // SAFETY: as above; `registers` is ours for the call.
         if unsafe { libc::ptrace(libc::PTRACE_GETREGS, pid, 0usize, &mut registers) } == -1 { return None; }
         let at = registers.rip.wrapping_sub(1);
-        let (function, byte) = program.starts(at.wrapping_sub(base))?;
+        let number = program.stop(at.wrapping_sub(base))?;
+        let stop = program.told(number);
         if let std::collections::hash_map::Entry::Vacant(entry) = memories.entry(pid) { entry.insert(memory(pid).ok()?); }
         // Two threads can meet one stop: each puts the same byte back.
-        memories[&pid].write_all_at(&[byte], at).ok()?;
+        let memory = &memories[&pid];
+        memory.write_all_at(&[stop.byte], at).ok()?;
+        // The same line elsewhere in the function has nothing more to tell.
+        let mut other = stop.next;
+        while other != number {
+            let stop = program.told(other);
+            memory.write_all_at(&[stop.byte], base + stop.at).ok()?;
+            other = stop.next;
+        }
         registers.rip = at;
         // SAFETY: as above.
         if unsafe { libc::ptrace(libc::PTRACE_SETREGS, pid, 0usize, &registers) } == -1 { return None; }
-        Some(function)
+        Some(program.lines_of(stop))
     }
 }

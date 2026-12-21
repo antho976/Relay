@@ -185,7 +185,7 @@ mod tests {
         let files = files(root, &base).unwrap();
         assert_eq!(files, ["a.rs", "né w.rs", "old.rs"]);
         let found = lines(root, &base, &files, &Kept::default());
-        assert_eq!(found.iter().map(|change| change.lines.clone()).collect::<Vec<_>>(), [Some(vec![1..3]), None, None], "{found:?}");
+        assert_eq!(found.iter().map(|change| change.lines.clone()).collect::<Vec<_>>(), [Some(vec![1..3, 0..0]), None, None], "{found:?}");
 
         let failed = vec![("a".to_owned(), None, "tests::x".to_owned())];
         Kept::save(root, &keep(root, &files), &failed);
