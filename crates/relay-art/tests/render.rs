@@ -5,7 +5,8 @@ use relay_art::render::eye::View;
 use relay_art::render::light::{Light, World};
 use relay_art::render::material::Material;
 use relay_art::render::scene::{Catch, Scene, Thing};
-use relay_art::render::shoot::{shoot, Film, Shot, Tone};
+use relay_art::render::pool;
+use relay_art::render::shoot::{by_bands, develop, shoot, Film, Shot, Tone};
 use relay_art::render::trace::Rules;
 use relay_art::service::Service;
 use relay_mesh::math::{Xf, V3};
@@ -44,6 +45,32 @@ fn film(things: &[(&Mesh, Material)], lights: Vec<Light>, world: World, catch: O
     let eye = view.fit([48, 48], things[0].0.positions.iter().copied(), [0.; 3], 1.5);
     let rules = Rules { depth: 64, caustics: false, clamp: 1e6, world: see_world, behind: [0.5; 3] };
     shoot(&scene, &eye, &Shot { size: [48, 48], samples, noise: 0., until: None, seed: 0, rules, exposure: 1., clean: false })
+}
+
+/// Paper, a white-ish ball and a glass one on it, a lamp that is small and one that is not: what a
+/// product picture is made of. `shared` is whether light is shared between pixels.
+fn still(size: [u32; 2], samples: u32, noise: f32, shared: bool, clean: bool, rows: Option<usize>) -> Film {
+    let small = |at: V3, r: f32| { let mut m = ball(); m.positions = Arc::new(m.positions.iter().map(|p| std::array::from_fn(|k| p[k] * r + at[k])).collect()); m };
+    let (paper, solid, glass) = (slab(12., -1.), small([-0.8, 0., -0.2], 0.8), small([0.9, -0.3, -0.3], 0.7));
+    let mats = [
+        [Material { color: [0.8; 3], rough: 0.9, ..Default::default() }.ready()],
+        [Material { color: [0.8, 0.3, 0.2], rough: 0.4, ..Default::default() }.ready()],
+        [Material { glass: 1., rough: 0., color: [1.; 3], ..Default::default() }.ready()],
+    ];
+    let list: Vec<Thing> = [&paper, &solid, &glass].into_iter().zip(&mats).map(|(m, k)| Thing { mesh: m, mats: k, xf: Xf::IDENTITY, seen: true, subject: true }).collect();
+    let lights = vec![Light::area([3., -3., 4.], [0.; 3], [1.5; 2], false, [500.; 3]), Light::ball([-3., -2., 2.], 0.05, [60.; 3])];
+    let mut scene = Scene::new(&list, lights, World::even([0.5; 3]).into(), None);
+    let eye = View { tilt: 20., ..Default::default() }.fit(size, solid.positions.iter().chain(glass.positions.iter()).copied(), [0.; 3], 2.);
+    let shot = Shot { size, samples, noise, until: None, seed: 3, rules: Rules { depth: 32, caustics: false, clamp: 6., world: true, behind: [0.5; 3] }, exposure: 1., clean };
+    if shared {
+        pool::fill(&mut scene, &eye, &shot, [0.; 3], 2.);
+        let n = scene.pool.as_ref().unwrap().patches;
+        assert!(n > 5, "{n} patches");
+    }
+    match rows {
+        Some(r) => by_bands(&scene, &eye, &shot, true, r),
+        None => develop(&scene, &eye, &shot, true),
+    }
 }
 
 fn mean(f: &Film, over: impl Fn(usize) -> bool) -> V3 {
@@ -130,11 +157,55 @@ fn as_many_threads_as_there_are_draw_the_same() {
     let shiny = Material { rough: 0.3, coat: 1., ..Default::default() };
     let draw = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap().install(|| {
         let mut f = film(&[(&b, shiny.clone())], vec![Light::area([3., -3., 3.], [0.; 3], [1.; 2], true, [300.; 3])], World::even([0.2; 3]), None, &View::default(), false, 24);
-        f.clean();
+        (f.light, f.clear, f.shade) = f.cleaned();
         f.bloom(0.2, 1.);
         f.print(Tone::Neutral, 1., None, 1.).png(false)
     });
     assert!(draw(1) == draw(5));
+    // Nor does it matter to light that is shared who found it first, or to a picture how much of it is
+    // held at a time.
+    let still = |n: usize, rows: Option<usize>| rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap().install(|| still([128, 200], 64, 0.05, true, true, rows).print(Tone::Neutral, 1., None, 1.).png(true));
+    let one = still(1, None);
+    assert!(one == still(5, None), "another number of threads");
+    assert!(one == still(5, Some(16)) && one == still(3, Some(48)), "in bands");
+}
+
+#[test]
+fn light_shared_between_pixels_is_neither_made_nor_lost() {
+    // White things that see mostly each other, in white light, are as bright as it.
+    let (floor, b) = (slab(3., -1.), ball());
+    let white = || [Material { color: [1.; 3], shine: 0., ..Default::default() }.ready()];
+    let (m, k) = (white(), white());
+    let list = [Thing { mesh: &floor, mats: &m, xf: Xf::IDENTITY, seen: true, subject: true }, Thing { mesh: &b, mats: &k, xf: Xf::IDENTITY, seen: true, subject: true }];
+    let mut scene = Scene::new(&list, Vec::new(), World::even([1.; 3]).into(), None);
+    let eye = View { tilt: 30., ..Default::default() }.fit([128, 128], b.positions.iter().copied(), [0.; 3], 1.5);
+    let rules = Rules { depth: 64, caustics: false, clamp: 1e6, world: true, behind: [0.5; 3] };
+    let shot = Shot { size: [128, 128], samples: 32, noise: 0., until: None, seed: 0, rules, exposure: 1., clean: false };
+    pool::fill(&mut scene, &eye, &shot, [0.; 3], 1.5);
+    let n = scene.pool.as_ref().unwrap().patches;
+    assert!(n > 20, "{n} patches");
+    let f = shoot(&scene, &eye, &shot);
+    close(mean(&f, |_| true), 1., 0.01, "white in white");
+    // Paper, lamps and glass: the same as every path followed to its end, part by part of the picture.
+    let (a, b) = (still([192, 144], 64, 0., false, false, None), still([192, 144], 64, 0., true, false, None));
+    for i in 0..36 {
+        let part = |f: &Film| mean(f, |p| (p % 192) / 32 + p / 192 / 24 * 6 == i);
+        let (a, b) = (part(&a), part(&b));
+        assert!((0..3).all(|k| (a[k] - b[k]).abs() < 0.02 + a[k] * 0.04), "part {i}: {a:?} alone, {b:?} shared");
+    }
+}
+
+#[test]
+fn few_samples_leave_no_specks() {
+    // The usual ask for a picture against many times its samples: nothing stands out that is not there.
+    let (few, many) = (still([192, 144], 256, 0.04, true, true, None), still([192, 144], 1024, 0., false, false, None));
+    let shown = |f: &Film| f.print(Tone::Neutral, 1., None, 1.).rgba8();
+    let (few, many) = (shown(&few), shown(&many));
+    let mut off: Vec<i32> = few.iter().zip(&many).map(|(a, b)| *a as i32 - *b as i32).collect();
+    let rms = (off.iter().map(|x| (x * x) as f32).sum::<f32>() / off.len() as f32).sqrt();
+    off.sort();
+    assert!(rms < 5., "{rms} of 255 off");
+    assert!(off[off.len() - 1] < 90, "a speck {} too bright", off[off.len() - 1]);
 }
 
 #[test]
@@ -240,6 +311,72 @@ fn a_sheet_says_where_each_picture_is() {
     // Its light alone: where the gold is, and not where the red is.
     let g = pic("art/round.glow.png");
     assert!(g(20, 20) > 200 && g(20 + 9, 20) < 5);
+}
+
+/// A picture's channels and bytes.
+fn open(b: &[u8]) -> (usize, usize, Vec<u8>) {
+    let mut r = png::Decoder::new(std::io::Cursor::new(b)).read_info().unwrap();
+    let mut b = vec![0; r.output_buffer_size().unwrap()];
+    let i = r.next_frame(&mut b).unwrap();
+    (i.width as usize, i.color_type.samples(), b)
+}
+
+#[test]
+fn a_sprite_brings_the_way_it_faces_and_how_near_it_is() {
+    let t = Tree::new("relief", RECIPE);
+    let s = Service::new(Default::default());
+    let v = t.call(&s, json!({"name": "Round", "relief": true, "out": "art/r.png", "mats": {}}));
+    assert_eq!(v["ok"], true, "{v}");
+    let (w, _, light) = open(&t.read(&v["path"]));
+    let (wn, n, normal) = open(&t.read(&v["normal"]));
+    let (wd, m, depth) = open(&t.read(&v["depth"]));
+    assert_eq!((w, wn, wd, n, m), (82, 82, 82, 4, 2));
+    // From above, both tops face the camera, and the red one is the nearer.
+    let at = |x: usize, y: usize| y * 82 + x;
+    let top = &normal[at(18, 20) * 4..][..4];
+    assert!(top[0].abs_diff(128) < 3 && top[1].abs_diff(128) < 3 && top[2] > 252 && top[3] == 255, "{top:?}");
+    let (gold, red) = (depth[at(18, 20) * 2], depth[at(20 + 8, 20) * 2]);
+    assert!(red > 250 && gold.abs_diff((0.1 / 0.12 * 255.) as u8) < 4, "{gold} {red}");
+    assert_eq!((normal[at(2, 2) * 4 + 3], depth[at(2, 2) * 2 + 1]), (0, 0), "nothing there");
+    // As much of it is there as of the picture (whose light has edges of its own luck).
+    assert!((0..82 * 82).all(|i| light[i * 4 + 3].abs_diff(normal[i * 4 + 3]) < 90));
+
+    // From the front and a little to a side: what faces right is red, what faces up is green, or down for Unreal.
+    let ask = |green: Value| t.call(&s, json!({"of": "SM_Cup", "camera": {"turn": 0, "tilt": 45, "flat": true}, "size": 64, "sizes": [32], "samples": 4, "light": "soft", "relief": green, "bits": 16}));
+    let v = ask(json!(true));
+    assert_eq!(v["sizes"].as_array().unwrap().len(), 3, "{v}");
+    let up = open(&t.read(&v["normal"])).2;
+    let v = ask(json!("unreal"));
+    let down = open(&t.read(&v["normal"])).2;
+    let px = |b: &[u8], k: usize| -> Vec<f32> { b.chunks(8).filter(|p| p[6] == 255).map(|p| u16::from_be_bytes([p[k * 2], p[k * 2 + 1]]) as f32 / 65535. * 2. - 1.).collect() };
+    let (g, z) = (px(&up, 1), px(&up, 2));
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let share = |f: &dyn Fn(f32) -> bool| g.iter().zip(&z).filter(|(g, z)| f(**g) && (**z - half).abs() < 0.03).count() as f32 / g.len() as f32;
+    assert!(share(&|g| (g - half).abs() < 0.03) > 0.2 && share(&|g| (g + half).abs() < 0.03) > 0.2, "its top and its front");
+    assert!(g.iter().zip(px(&down, 1)).all(|(a, b)| (a + b).abs() < 1e-3));
+    assert!(t.call(&s, json!({"of": "SM_Cup", "relief": "up"}))["error"]["message"].as_str().unwrap().contains("green"));
+}
+
+#[test]
+fn a_tile_of_the_recipe_is_what_a_thing_is_made_of() {
+    let t = Tree::new("tile", &format!("{RECIPE}\ntex.tile('T_Bumps', [tex.layer(color='#2040c0', rough=.4, height=tex.noise('cells', .02) * .006)], size=128, metres=.1)"));
+    let s = Service::new(Default::default());
+    let ask = |mat: Value| {
+        let v = t.call(&s, json!({"of": "SM_Cup", "camera": {"tilt": 90, "flat": true}, "size": 48, "samples": 8, "light": "soft", "relief": true, "mats": {"Gold": mat}}));
+        assert_eq!(v["ok"], true, "{v}");
+        let (_, _, c) = open(&t.read(&v["path"]));
+        let (_, _, n) = open(&t.read(&v["normal"]));
+        let i = (0..48 * 48).filter(|i| c[i * 4 + 3] == 255 && i % 48 < 24).collect::<Vec<_>>();
+        let mean = |k: usize| i.iter().map(|i| c[i * 4 + k] as f32).sum::<f32>() / i.len() as f32;
+        ([mean(0), mean(2)], i.iter().filter(|i| n[**i * 4 + 2] < 250).count() as f32 / i.len() as f32)
+    };
+    let (_, flat) = ask(json!({"color": "#808080"}));
+    let ([r, b], rough) = ask(json!({"tile": "T_Bumps"}));
+    assert!(b > r * 1.5 && rough > flat * 2., "blue and bumpy: {r} {b}, {rough} against {flat}");
+    let ([r, b], rough) = ask(json!({"tile": "T_Bumps", "color": "#c02020"}));
+    assert!(r > b * 1.5 && rough > flat * 2., "a colour of its own on the same bumps: {r} {b}, {rough}");
+    let v = t.call(&s, json!({"of": "SM_Cup", "mats": {"Gold": {"tile": "T_Bump"}}}));
+    assert!(v["error"]["message"].as_str().unwrap().contains("did you mean \"T_Bumps\""), "{v}");
 }
 
 #[test]

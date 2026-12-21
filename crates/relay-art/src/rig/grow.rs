@@ -51,7 +51,7 @@ impl Form {
         }
     }
 
-    fn bounds(&self) -> (V3, V3) {
+    pub(crate) fn bounds(&self) -> (V3, V3) {
         match self {
             Form::Bar { a, b, ra, rb } => (std::array::from_fn(|k| (a[k] - ra).min(b[k] - rb)), std::array::from_fn(|k| (a[k] + ra).max(b[k] + rb))),
             Form::Egg { at, r, turn } => {

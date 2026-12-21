@@ -11,7 +11,7 @@ relay-solid, the drawing the v5 window already uses.
 | Recipes | `crates/relay-art/src/starlib.rs`, `recipe.rs` | Starlark: `Asset` with box, span, sheet, lathe, tube, loft, bolt, hull, done; rr, rect, arc, flat, put, xf, Rng, `math`, `vec`. Calls record parts with their line and column; nothing is built during evaluation |
 | Shapes | `shapes.rs` | Each call as kit.py builds it: rounded boxes with Blender's bevel triangle count, sheets with holes and rounded rims, lathe, tube (parallel transport, turned corners), loft; kit.py's UVs and wear |
 | Solids | `solid.rs`, `star_solid.rs` | Shapes worked on before they join an asset: cut, join, keep, bevel, thicken, smooth, fewer, dense, bend, twist, taper, rough; models read from `.glb`/`.fbx`; `done(lods=, shatter=)` |
-| Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
+| Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
 | Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5% or hull() boxes |
 | Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; finished `.glb` on disk in `~/.cache/relay-art` |
@@ -71,6 +71,26 @@ fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`.
 Everything is in metres, +Z up, facing -Y, with the feet on z = 0; exported files are Y up as glTF
 asks. The two-legged templates carry the names of Unreal's mannequin.
 
+- **People ready made.** `human()` gives skeleton and skin in one call: seven kinds (human, child, elf,
+  dwarf, goblin, giant, toon), sliders for frame, muscle, weight, age and 24 parts of the face, `hair()`
+  and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
+  the left half, evened to triangles sized by what they are for (fine at eyes, lips and fingers), cut
+  open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
+  tongue, brows, lashes and each lock of hair are pieces of their own; the head has a material of its
+  own. Weights come from where a point is along each joint, not from the nearest bone.
+- **Joints that keep their shape.** `twist()` adds helper bones under the limbs (`lowerarm_twist_01_l`,
+  `calf_half_l`), hands them part of the skin and writes their motion into every clip, so a game needs
+  no rig code for them. A pose a game makes itself (its own IK, a ragdoll) does not move them; there
+  Unreal wants its own twist correction on the same bones. Skin kept round a joint against rest, by
+  volume, without and with them (`tests/human.rs`):
+
+  | | without | `twist()` |
+  |---|---|---|
+  | Elbow 90° / 130° | 84% / 76% | 93% / 88% |
+  | Knee 90° / 130° | 88% / 78% | 100% / 97% |
+  | Hip forward 90° | 88% | 99% |
+  | Arm forward 80° / rolled 80° | 90% / 86% | 96% / 92% (96% with `count=2`) |
+  | Palm turned 90° / 160° | 91% / 83% | 94% / 89% |
 - **Skin.** Muscles (`cap`, `egg`) hang on bones and melt into one closed skin. Each remembers its
   bone, so weights come from the muscles and are smoothed over the joints: at most four bones a
   point, summing to one. Thin gaps between two parts melt shut: keep fingers and thighs apart.
@@ -91,22 +111,39 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
 - **Walks and runs** (`walk(speed)`) plan the feet on the ground first and carry the body over them.
   The sole's own skin rolls over the floor from heel to toe, so nothing slides or sinks. Two legs,
   four, or any set with its own beats.
+- **Turning** (`rig/turning.rs`): `walk(turn=60)` goes round a curve, `walk(path=[...])` along a line,
+  `start=` and `stop=` lead from and to a standing pose, `turn(90)` steps round on the spot. The way
+  is planned first, each foot is put down on it as it goes at the middle of its stand, and the root's
+  heading follows it. The body leans by as much as its speed on that curve asks (the turn's pull against
+  gravity), the head looks ahead round it, and a body that starts or turns shifts over the foot that stays.
 - **Reaching** (`reach`, `aim`) solves two bones exactly and longer chains by turns. Near full stretch it
   slows down instead of snapping straight; what it cannot reach is a finding with the distance.
+  With `body=True` (`rig/whole.rs`) hips, back, heels and shoulders help where the limb alone is too
+  short: the least they must, feet held, the middle of the body's weight kept over the feet (`art_rig`
+  says by how much in `did`).
 - **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;
   `map=` for the rest), tells left from right by where they are when a file names them the wrong way
   round, turns each bone as the other's turned, scales its way over the ground by leg length, and
   puts the feet down where they stood. Hands may miss what they touched on a body of other
   proportions: add a `reach()` after it.
+- **Motion capture put right** (`rig/clean.rs`, `clean()`): poses that leap away and back within a
+  tenth of a second and bones that flip over and back are mended; each bone is smoothed over as many
+  frames as its own noise allows, so a still arm is smoothed wide and a blow not at all, and a clip
+  that does not shake is left as it is; the floor is put where the feet stand and each stand held to one
+  place. On asking, a loop is cut out of a long take, a steady wander taken out, and keys left out to a
+  stated error (linear keys, written to the `.glb` only where they say something). `art_rig` gives the
+  numbers before and after in `did`. What it cannot know it leaves: a body that sways slowly over its feet
+  may have meant to, and a foot that goes more than 15 cm while low is taken for a slide that is meant.
 - **Checks** (`art_build`, `art_rig`): feet that slide while they stand, sink or never stand; joints that
   jump a frame, stretch, or bend backwards; hands inside the body; a loop that does not meet; a
   reach that fell short. They measure the skin, and allow for a body's size. They do not see a
   stiff or lifeless pose: look at one `art_film`.
 - **In the game.** A walk made without `travel` stays on the spot: move the body at the `ground_speed`
-  that `art_rig` gives. With `travel=True` and `root_motion()` the root bone goes over the ground.
+  that `art_rig` gives, and turn it by the `turn_rate` (degrees a second to its left) of one that goes
+  round a curve. With `travel=True` and `root_motion()` the root bone goes over the ground, and with
+  `path=`, `turn=` or `root_motion(turn=True)` it turns with the body.
 
-Not built: cloth that swings as the body moves, twist bones and corrective shapes, IK that turns the
-whole body to reach, and a clip's direction of travel changing the root's heading.
+Not built: cloth that swings as the body moves, and corrective shapes (a muscle that bulges).
 
 ## Textures
 
@@ -118,6 +155,12 @@ examples are in `crates/relay-art/recipes/textures.star` (an axe, a crate, a lea
 a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a")}, size=1024).done()
 tex.tile("T_Brick", tex.like("stone"), size=1024, metres=1.0)
 ```
+
+A body from `human()` is painted by `tex.body(f, skin=..., eyes=...)` (`tex/skin.rs`): one material each for
+body, head, eyes, teeth, mouth and hair, whose lips, cheeks, brows, stubble, knuckles and nails are laid by the
+measures the body was made from, so they stay in place whatever its sliders say.
+It wears plain shorts and a top, painted on, under whatever is put over them; `top=False` leaves a grown body
+its shorts alone.
 
 What happens, in order (`tex/mod.rs`, `apply`):
 
@@ -138,6 +181,35 @@ What happens, in order (`tex/mod.rs`, `apply`):
 4. **Files**. Base colour (sRGB), normal, ORM (occlusion R, roughness G, metal B), glow when used; 8-bit PNG.
    The pictures in the `.glb` have green up, as glTF says and both engines expect of it. The PNGs beside it have green
    down for Unreal unless `green="godot"`. In Unreal: BC sRGB on, N as normal map, ORM sRGB off.
+
+**Pictures packed for the card.** `out="dds"` (also in `tex.tile`) writes `T_<Asset>_BC.dds`, `_N.dds`, `_ORM.dds` beside
+the model and none in it, when `art_export` runs: colour, ORM and glow in BC7, normals in BC5 (red and green; the shader finds blue,
+as Godot's and Unreal's normal maps do), with every smaller copy down to one pixel, colour averaged as light and normals made whole again.
+The packer is our own (`bc.rs`, no other crate; ways 1, 3, 5 and 6 of BC7). Godot 4.7 loads the files directly, with no import step, and
+shows them as they are (BPTC and RGTC, 11 levels at 2K; checked headless). Against the PNGs, measured by Godot itself:
+
+| 2K set of a crate (wood, rusty iron, gold) | Colour | ORM | Normal (red, green) |
+| --- | --- | --- | --- |
+| Our `.dds` | 52.7 dB | 52.6 dB | 54.7 dB |
+| Godot's import, "high quality" (BC7) | 49.8 dB | 47.9 dB | 53.6 dB (BC7) |
+| Godot's import, as it comes (BC1, half the size; BC5) | 34.8 dB | 32.1 dB | 47.4 dB |
+
+Packing takes 0.2 s a 2K picture (16 threads, load 10; nine pictures of 29 million pixels: 1.7 s and 25 s of processor time). Use it for Godot
+on a desktop or an engine of your own. Phones do not read these formats, and Godot does not convert a `.dds` for them: ship PNGs there. **For Unreal
+keep PNGs:** its texture asset is packed again for each platform from what it was given, so a packed source only loses twice; this was not tried,
+as there is no Unreal here. There is no KTX2, as a second file of the same blocks would add nothing that Godot does not take from the `.dds`.
+
+`out="png16"` writes the normal map with 16 bits a channel. Eight bits turn a normal by 0.2 degrees on average (0.3 for the worst twentieth), which only shows
+as steps on large, smooth, shiny shapes; the file is four to six times larger (10 MB for 1.6 at 2K). A packed one is off by 0.3 degrees on average.
+The `.dds` normals are made from 16 bits without asking.
+
+**Several sets on one model.** `sets={"Head": ["Skin", "Eyes"]}` takes materials out of the rest: they are
+laid out, baked and painted on pictures of their own (`T_<Asset>_Head_BC` and so on) with a material of their own,
+`M_<Asset>_Head`; `{"mats": [...], "size": 1024, "margin": 4}` gives a set its own size. Every material left
+in `mats` stays on `M_<Asset>`; where none is left there is no such material. Sparser versions and broken pieces name
+the same materials. The detailed model is made ready once for all sets. `art_view` shows each set beside the other,
+named by its material; checks say which set they are about, and `texture_memory` counts them together. The build line
+has the first set in `texture`, the others in `texture.sets`.
 
 The layout and the baked data are kept in memory by content (300 MB at most), so a new colour only paints
 (the 2K chest: 0.55 to 0.68 s in place of 1.2 to 1.5 s).
@@ -162,8 +234,8 @@ Sparser versions and broken pieces wear the same pictures as the whole: their fi
 (`M_Crate`) and hold no copy, so the game gives them the one material. What a break opens is
 `shatter(mat=)`, which is not painted.
 
-What it does not do: one set of pictures an asset (no UDIMs), no 16-bit normals, no compressed
-(BC7) pictures, no separate position or id maps, no text on decals.
+What it does not do: (no UDIMs), no compressed pictures for phones
+(ASTC), no separate position or id maps, no text on decals.
 
 ## Renders
 
@@ -192,18 +264,31 @@ numbers whether to look again. A picture whose ask, models and textures have not
   lost: a white thing in white light cannot be seen (a test, within 2.5%, for eight materials).
 - **Glass lets shadow rays straight through, tinted,** so what stands in a glass case is lit
   cleanly. Bright patterns gathered by a lens need `caustics=True`, which is slow and grainy.
+- **Light found once is shared:** what falls on matte places a path meets second hand is kept in
+  patches (6% of the subject's size) and read by the paths after it, so white rooms end after a bounce
+  or two. What the eye sees itself is never read from there. `exact=True` follows every path to its end,
+  to check against; the two agree within 4% part by part (a test).
+- **Samples go where the noise is,** pixel by pixel: 16 everywhere, then more for each as its neighbours'
+  noise says, up to `samples`. Most of a picture ends at 16 to 30, its edges and glass at the most.
 - **Cleaning:** colour is divided out, five passes blend what is alike in colour, slant and clearness
   and no brighter than noise explains, and colour goes back in, so textures stay sharp. `denoise=False`
   turns it off.
 - **Clear backgrounds** have real alpha, through glass too. A PNG has one alpha for all three
   colours, so coloured glass keeps its tint as a thin layer of colour. `floor="shadow"` keeps only
   the shadow, faded out before the edge of the picture.
+- **Sprites a game can light** (`relief=True`): `<name>.normal.png` holds the way each pixel faces the camera and
+  `<name>.depth.png` how near it is, in the same cells and with the same edges as the picture. Both are looked up at the first
+  surface, bumps included, so they have no noise; they cost half a second at 1024 px, mostly for writing the files.
+  Draw such a sprite with `light="soft"`, or the light in it and the game's will not agree. Glass counts as a surface.
+- **Bumps by code:** a material, or the floor, may be a `tex.tile` of the recipe (`{"tile": "T_Hammered", "like": "Gold"}`),
+  laid by the model's UVs (metres on all shapes but `uv="wrap"` ones).
 - **Same ask, same bytes,** on any number of threads, unless the clock stopped it (`stopped_by: time`).
 
 Time and memory (release build, 16 threads, other work running) are in `docs/perf/ART-RENDERS-2026-12-21.md`:
-a 512 px icon in 1.4 to 2.1 s, a 1080p studio picture in 8 to 12 s, glass in a white room at 1080p in 35 s.
+a 512 px icon in a second or two, a 1080p studio picture in 5 to 7 s, glass in a white room at 1080p in 13 to 15 s,
+all under 270 MB. A large picture is drawn and cleaned in bands, so its size costs little memory.
 
-Not done: `.exr` skies (`.hdr` is read), procedural bumps and noise (use `normal_map`), hair, fog,
+Not done: `.exr` skies (`.hdr` is read), hair, fog,
 motion blur, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
@@ -254,7 +339,7 @@ Godot's importer acts on: hulls end in `-convcolonly`, so they become collision 
 second visible mesh, and looping clips end in `-loop`, so they loop. Read back from
 Godot 4.7 to be sure of both. Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs.
 A `_LOD1` or broken piece of a painted model still names the whole's material and holds no pictures:
-give it that material in the scene. PNGs beside a model want `green="godot"` in `texture()`.
+give it that material in the scene. Pictures beside a model want `green="godot"` in `texture()`; `out="dds"` gives ones it loads as they are.
 
 ## Differences from Blender's builds
 

@@ -32,17 +32,13 @@ fn scramble(mut x: u32, seed: u32) -> u32 {
     x ^ x.wrapping_mul(0x8d22_f6e6)
 }
 
-/// Sobol's second dimension; the first is the index with its bits turned round.
+/// Sobol's second dimension with its bits turned round; the first, so turned, is the index itself.
+/// Its matrix is Pascal's triangle, odd or even, which is these five steps.
 fn second(mut i: u32) -> u32 {
-    let (mut v, mut out) = (1u32 << 31, 0);
-    while i != 0 {
-        if i & 1 == 1 {
-            out ^= v;
-        }
-        i >>= 1;
-        v ^= v >> 1;
+    for (by, bits) in [(16, 0xffff_0000u32), (8, 0xff00_ff00), (4, 0xf0f0_f0f0), (2, 0xcccc_cccc), (1, 0xaaaa_aaaa)] {
+        i ^= (i & bits) >> by;
     }
-    out
+    i
 }
 
 /// A number from 0 to just under 1.
@@ -55,18 +51,30 @@ impl Sampler {
         Sampler { seed: hash(x ^ hash(y ^ hash(seed))), index, pair: 0 }
     }
 
-    pub fn two(&mut self) -> [f32; 2] {
+    /// Numbers for a path that parts from this one, with none in common.
+    pub fn aside(&self, k: u32) -> Sampler {
+        Sampler { seed: hash(self.seed ^ hash(self.pair ^ k.wrapping_mul(0x9e37_79b9) ^ 0x2545_f491)), index: self.index, pair: 0 }
+    }
+
+    /// The next pair's own seed, and this sample's place in it.
+    fn next(&mut self) -> (u32, u32) {
         self.pair += 1;
         let s = hash(self.seed ^ self.pair.wrapping_mul(0x9e37_79b9));
-        let i = scramble(self.index.reverse_bits(), s).reverse_bits() & (MOST - 1);
+        (s, scramble(self.index.reverse_bits(), s).reverse_bits() & (MOST - 1))
+    }
+
+    pub fn two(&mut self) -> [f32; 2] {
+        let (s, i) = self.next();
         // A turned index is the first dimension; the scramble works on turned bits too.
         let x = scramble(i, hash(s ^ 0x51ab_c04d)).reverse_bits();
-        let y = scramble(second(i).reverse_bits(), hash(s ^ 0xa3c5_9ac3)).reverse_bits();
+        let y = scramble(second(i), hash(s ^ 0xa3c5_9ac3)).reverse_bits();
         [unit(x), unit(y)]
     }
 
+    /// The first of the next pair; the other is not used.
     pub fn one(&mut self) -> f32 {
-        self.two()[0]
+        let (s, i) = self.next();
+        unit(scramble(i, hash(s ^ 0x51ab_c04d)).reverse_bits())
     }
 }
 

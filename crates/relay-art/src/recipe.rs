@@ -299,12 +299,29 @@ pub enum Spot {
     On(String),
 }
 
+/// Helper bones in a figure's arms and legs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct TwistRecipe {
+    /// How many share out the roll of each forearm, upper arm and thigh.
+    pub count: u32,
+    /// Bones that turn half of what each elbow, knee, wrist, shoulder and hip does.
+    pub bend: bool,
+    #[serde(skip)]
+    pub span: Span,
+}
+
 /// Something with bones: what `Figure(name)` collected until `done()`, and its clips.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct FigureRecipe {
     pub name: String,
     pub base: Option<Base>,
     pub bones: Vec<BoneRecipe>,
+    /// A body made whole (`human()`); `lumps` then melt into it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub human: Option<Box<crate::rig::human::build::HumanRecipe>>,
+    /// Bones that keep its limbs' shape as they bend (`twist()`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub twist: Option<TwistRecipe>,
     pub lumps: Vec<LumpRecipe>,
     pub grow: Option<GrowRecipe>,
     pub parts: Vec<Worn>,
@@ -458,7 +475,8 @@ pub enum Ease {
 pub enum Act {
     Key { bone: String, keys: Vec<KeyAt>, add: bool },
     Face { name: String, keys: Vec<(f64, f64)> },
-    Reach { bone: String, to: Vec<(f64, Spot)>, pole: Option<Spot>, start: f64, end: Option<f64>, fade: f64, rot: Option<[f64; 3]>, chain: u32 },
+    /// `body`: the rest of the body helps where the limb alone is too short.
+    Reach { bone: String, to: Vec<(f64, Spot)>, pole: Option<Spot>, start: f64, end: Option<f64>, fade: f64, rot: Option<[f64; 3]>, chain: u32, body: bool },
     Aim { bone: String, to: Vec<(f64, Spot)>, start: f64, end: Option<f64>, fade: f64, most: f64 },
     /// No bones: every stand found.
     Plant { bones: Vec<String>, start: f64, end: Option<f64>, fade: f64 },
@@ -467,13 +485,17 @@ pub enum Act {
     Use { path: Option<String>, clip: Option<String>, feet: bool, map: Vec<(String, String)> },
     Layer { clip: String, bones: Vec<String>, weight: f64, start: f64, fade: f64, add: bool },
     Spring { bone: String, stiff: f64, damp: f64, heavy: f64 },
+    Clean(crate::rig::clean::Clean),
     Loop { blend: f64 },
     Speed { by: f64 },
     Trim { start: f64, end: f64 },
     Reverse,
     Mirror,
-    RootMotion,
-    InPlace,
+    /// `turn`: the way it faces too.
+    RootMotion { turn: bool },
+    InPlace { turn: bool },
+    /// Turned on the spot by so many degrees to its left, in steps, from and to how that clip begins.
+    Turn { by: f64, stand: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -493,6 +515,13 @@ pub struct Walk {
     pub narrow: f64,
     pub crouch: f64,
     pub travel: bool,
+    /// Degrees to its left through the whole clip.
+    pub turn: f64,
+    /// Where it goes, from the origin and ahead; its own `cycles` follow from that.
+    pub path: Vec<[f64; 2]>,
+    /// The clip it starts from standing as, and the one it stops as: empty for just standing.
+    pub start: Option<String>,
+    pub stop: Option<String>,
 }
 
 /// Where a mesh goes in a level (kit.py's `put`).

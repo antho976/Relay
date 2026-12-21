@@ -493,7 +493,8 @@ impl Lights {
         for (o, g) in o[self.list.len()..].iter_mut().zip(&self.groups) {
             *o = g.worth(p, n);
         }
-        o[count - 1] = self.world.mean * PI;
+        // An even world is found as well by any way light goes on as by aiming for it.
+        o[count - 1] = if self.world.even.is_some() { 0. } else { self.world.mean * PI };
         let sum: f32 = o[..count].iter().sum();
         if sum > 0. {
             // None that could give anything is left to chance alone.

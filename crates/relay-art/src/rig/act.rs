@@ -3,7 +3,7 @@
 //! on whole poses, one a frame, so any may follow any.
 
 use super::math::{axis, between, degrees, euler, inv, norm, qmul, slerp, turn, Trs, Q, STILL};
-use super::{feet, globals, locals, moved, motion, Clip, Figure};
+use super::{clean, feet, globals, locals, moved, motion, turning, whole, Clip, Figure};
 use crate::recipe::*;
 use crate::solid::Files;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
@@ -14,7 +14,7 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
     let fault = |at: &Span, message: String| RecipeError { at: at.clone(), message, fix: None };
     // As long as it says, or as what it is made from.
     let mut c: Option<Clip> = r.seconds.map(|s| still(f, r, s));
-    for (act, at) in &r.acts {
+    for (nth, (act, at)) in r.acts.iter().enumerate() {
         let say = |m: String| fault(&at.0, m);
         if let Act::Use { path, clip, feet, map } = act {
             let made = take(f, path.as_deref(), clip.as_deref(), *feet, map, r, done, files).map_err(say)?;
@@ -31,12 +31,16 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
             continue;
         }
         if let (None, Act::Walk(w)) = (&c, act) {
-            c = Some(still(f, r, stride(f, w).map_err(say)? / w.speed * w.cycles as f64));
+            c = Some(still(f, r, if w.path.is_empty() { stride(f, w).map_err(say)? / w.speed * turning::beats(w) } else { along_path(f, w).map_err(say)?.1 }));
+        }
+        if let (None, Act::Turn { by, .. }) = (&c, act) {
+            c = Some(still(f, r, turning::beats(&on_the_spot(*by)) * 0.95 * (gait(f, &on_the_spot(*by)).map_err(say)?.2 / 0.86).sqrt()));
         }
         let c = c.as_mut().ok_or_else(|| say("say how long the clip is, clip(name, seconds), or start it with use()".into()))?;
-        work(f, c, act, done).map_err(say)?;
+        work(f, c, nth, &r.acts, done).map_err(say)?;
     }
     let mut c = c.unwrap_or_else(|| still(f, r, 1.));
+    super::helpers::drive(f, &mut c);
     for p in c.frames.iter_mut().flatten() {
         p.r = norm(p.r);
     }
@@ -54,7 +58,7 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
 
 fn still(f: &Figure, r: &ClipRecipe, seconds: f64) -> Clip {
     let n = ((seconds * r.fps).round() as usize).max(1) + 1;
-    Clip { name: r.name.clone(), fps: r.fps as f32, looped: r.looped, frames: vec![f.rest(); n], morphs: if f.morphs.is_empty() { Vec::new() } else { vec![vec![0.; f.morphs.len()]; n] }, notes: Vec::new() }
+    Clip { name: r.name.clone(), fps: r.fps as f32, looped: r.looped, frames: vec![f.rest(); n], morphs: if f.morphs.is_empty() { Vec::new() } else { vec![vec![0.; f.morphs.len()]; n] }, ..Clip::default() }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -62,7 +66,7 @@ fn take(f: &Figure, path: Option<&str>, clip: Option<&str>, feet: bool, map: &[(
     let fps = r.fps as f32;
     let Some(path) = path else {
         let c = clip.ok_or("use() needs a file or a clip")?;
-        return done.iter().chain(&f.clips).find(|x| x.name == c).cloned().ok_or_else(|| format!("no clip named {c} before this one"));
+        return earlier(f, done, c).cloned();
     };
     let (_, from) = files.get(path).ok_or_else(|| format!("{path} was not read"))?;
     let c = from.need(clip).map_err(|e| format!("{path}: {e}"))?;
@@ -209,7 +213,7 @@ fn key(f: &Figure, c: &mut Clip, name: &str, keys: &[KeyAt], add_on: bool) -> Re
 
 /// Puts the end of a limb at `to`, its middle joint bent toward `pole` or the way it bends now,
 /// the end turned as it was. `by`: how much of the way. `soft`: the last share of its length it
-/// gives out slowly, stopping a little short, so an arm does not snap straight.
+/// gives out slowly, so an arm led past its reach does not snap straight.
 pub(crate) fn bend(f: &Figure, pose: &mut [Trs], [up, mid, end]: [usize; 3], to: V3, pole: Option<V3>, by: f32, soft: f32) {
     if by <= 0. {
         return;
@@ -267,7 +271,7 @@ pub(crate) fn bend(f: &Figure, pose: &mut [Trs], [up, mid, end]: [usize; 3], to:
 }
 
 /// A longer chain curled until its end is at `to`, the bones by the end turning first.
-fn curl(f: &Figure, pose: &mut [Trs], chain: &[usize], to: V3, by: f32) {
+pub(crate) fn curl(f: &Figure, pose: &mut [Trs], chain: &[usize], to: V3, by: f32) {
     let end = chain[0];
     let to = lerp(globals(&f.joints, pose)[end].t, to, by);
     for _ in 0..24 {
@@ -290,13 +294,64 @@ fn target(f: &Figure, rest: &[Trs], pose: &[Trs], keys: &[(f64, Spot)], t: f64) 
     Ok(along(&at, t, None))
 }
 
-fn turned_to(f: &Figure, pose: &mut [Trs], j: usize, to: Q, by: f32) {
+pub(crate) fn turned_to(f: &Figure, pose: &mut [Trs], j: usize, to: Q, by: f32) {
     let g = globals(&f.joints, pose);
     let above = f.joints[j].parent.map_or(STILL, |p| g[p].r);
     pose[j].r = norm(qmul(inv(above), slerp(g[j].r, to, by)));
 }
 
-fn work(f: &Figure, c: &mut Clip, act: &Act, done: &[Clip]) -> Result<(), String> {
+/// A bone and the `chain` above it.
+fn above(f: &Figure, j: usize, chain: u32) -> Result<Vec<usize>, String> {
+    let mut line = vec![j];
+    while line.len() <= chain as usize {
+        line.push(f.joints[line[line.len() - 1]].parent.ok_or_else(|| format!("{} has fewer than {chain} bones above it", f.joints[j].name))?);
+    }
+    Ok(line)
+}
+
+/// Whether a limb is somewhere asked past its length while it should be all there.
+fn reaches_past(f: &Figure, c: &Clip, w: &whole::Want) -> bool {
+    c.frames.iter().zip(&w.to).filter(|(_, to)| to.1 > 0.999).any(|(p, (to, _))| {
+        let g = globals(&f.joints, p);
+        len(sub(*to, g[w.line[w.line.len() - 1]].t)) > w.line.windows(2).map(|b| len(sub(g[b[0]].t, g[b[1]].t))).sum::<f32>() * 0.999
+    })
+}
+
+/// Whether a reach of the whole body goes with the one just before it: two hands that take one
+/// thing are one move of the body, not one on top of another.
+fn paired(acts: &[(Act, NoSpan)], nth: usize) -> bool {
+    let body = |i: usize| match &acts[i].0 { Act::Reach { bone, body: true, .. } => Some(bone), _ => None };
+    nth > 0 && body(nth).is_some_and(|b| body(nth - 1).is_some_and(|a| a != b)) && !paired(acts, nth - 1)
+}
+
+/// The hands and other ends that steps before this one put somewhere, but for those that now reach: a
+/// body that moves for one more must leave them there.
+fn held(f: &Figure, c: &Clip, before: &[(Act, NoSpan)], wants: &[whole::Want]) -> Vec<whole::Hold> {
+    let (fps, whole, feet) = (c.fps as f64, c.length() as f64, motion::feet(f));
+    let mut out: Vec<whole::Hold> = Vec::new();
+    for (act, _) in before {
+        let (names, chain, start, end, fade) = match act {
+            Act::Reach { bone, chain, start, end, fade, .. } => (std::slice::from_ref(bone), *chain, *start, *end, *fade),
+            Act::Plant { bones, start, end, fade } => (&bones[..], 2, *start, *end, *fade),
+            _ => continue,
+        };
+        for j in names.iter().filter_map(|n| f.joint(n)).filter(|j| !feet.contains(j) && !wants.iter().any(|w| w.line.contains(j))) {
+            let mut up = vec![j];
+            while let Some(p) = f.joints[up[up.len() - 1]].parent.filter(|_| up.len() <= chain as usize) {
+                up.push(p);
+            }
+            let to = (0..c.frames.len()).map(|i| hold(i as f64 / fps, start, end.unwrap_or(whole), fade, whole));
+            match out.iter_mut().find(|h| h.line[0] == j) {
+                Some(h) => h.by.iter_mut().zip(to).for_each(|(a, b)| *a = a.max(b)),
+                None => out.push(whole::Hold { line: up, by: to.collect() }),
+            }
+        }
+    }
+    out
+}
+
+fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Clip]) -> Result<(), String> {
+    let act = &acts[nth].0;
     let (fps, whole) = (c.fps as f64, c.length() as f64);
     let rest = globals(&f.joints, &f.rest());
     match act {
@@ -310,14 +365,43 @@ fn work(f: &Figure, c: &mut Clip, act: &Act, done: &[Clip]) -> Result<(), String
                 m[i] = along(&keys, k as f64 / fps, round)[0];
             }
         }
-        Act::Reach { bone: b, to, pole, start, end, fade, rot, chain } => {
+        Act::Reach { bone: b, to, pole, start, end, fade, rot, chain, body } => {
             let j = bone(f, b)?;
-            let mut line = vec![j];
-            while line.len() <= *chain as usize {
-                line.push(f.joints[*line.last().unwrap_or(&j)].parent.ok_or_else(|| format!("{b} has fewer than {chain} bones above it"))?);
-            }
+            let line = above(f, j, *chain)?;
             let to = sorted(to);
             let end = end.unwrap_or(whole);
+            if *body && !paired(acts, nth) {
+                let pair = (nth + 1 < acts.len() && paired(acts, nth + 1)).then_some(nth + 1);
+                let mut wants = Vec::new();
+                for (act, _) in [nth].into_iter().chain(pair).map(|i| &acts[i]) {
+                    let Act::Reach { bone: b, to, start, end, fade, chain, .. } = act else { continue };
+                    let (to, end) = (sorted(to), end.unwrap_or(whole));
+                    let to = c.frames.iter().enumerate().map(|(i, p)| { let t = i as f64 / fps; Ok((target(f, &rest, p, &to, t)?, hold(t, *start, end, *fade, whole))) }).collect::<Result<Vec<_>, String>>()?;
+                    wants.push(whole::Want { line: above(f, bone(f, b)?, *chain)?, to });
+                }
+                let held = held(f, c, &acts[..nth], &wants);
+                let did = whole::help(f, c, &wants, &held)?;
+                for ((act, _), (want, far)) in [nth].into_iter().chain(pair).map(|i| &acts[i]).zip(wants.iter().zip(&did.far)) {
+                    let Act::Reach { to, pole, .. } = act else { continue };
+                    let to = sorted(to);
+                    let past = reaches_past(f, c, want);
+                    for (i, p) in c.frames.iter_mut().enumerate().filter(|(i, _)| want.to[*i].1 > 0.) {
+                        let at = target(f, &rest, p, &to, i as f64 / fps)?;
+                        let pole = pole.as_ref().map(|s| target(f, &rest, p, &[(0., s.clone())], 0.)).transpose()?;
+                        whole::lead(f, &rest, p, &want.line, at, pole, want.to[i].1, if past { 0.03 } else { 0. }, far[i]);
+                    }
+                }
+                if let (Some((cm, t)), Some(d)) = (whole::balance(f, c, |i| did.stood[i]), c.did.last_mut()) {
+                    d["balance_cm"] = serde_json::json!((cm * 10.).round() / 10.);
+                    d["balance_at"] = serde_json::json!((t * 100.).round() / 100.);
+                }
+            }
+            // A limb is led to its full length only where its place is past it: one that can be
+            // reached is reached, however near full stretch.
+            let past = *chain == 2 && !*body && {
+                let to = c.frames.iter().enumerate().map(|(i, p)| { let t = i as f64 / fps; Ok((target(f, &rest, p, &to, t)?, if hold(t, *start, end, *fade, whole) > 0. { 1. } else { 0. })) }).collect::<Result<Vec<_>, String>>()?;
+                reaches_past(f, c, &whole::Want { line: line.clone(), to })
+            };
             let mut short = (0f32, 0f64);
             for (i, p) in c.frames.iter_mut().enumerate() {
                 let t = i as f64 / fps;
@@ -326,9 +410,11 @@ fn work(f: &Figure, c: &mut Clip, act: &Act, done: &[Clip]) -> Result<(), String
                     continue;
                 }
                 let at = target(f, &rest, p, &to, t)?;
-                if *chain == 2 {
+                if *body {
+                    // Done already, with the body.
+                } else if *chain == 2 {
                     let pole = pole.as_ref().map(|s| target(f, &rest, p, &[(0., s.clone())], 0.)).transpose()?;
-                    bend(f, p, [line[2], line[1], j], at, pole, by, 0.06 * by);
+                    bend(f, p, [line[2], line[1], j], at, pole, by, if past { 0.03 * by } else { 0. });
                 } else {
                     curl(f, p, &line, at, by);
                 }
@@ -385,9 +471,19 @@ fn work(f: &Figure, c: &mut Clip, act: &Act, done: &[Clip]) -> Result<(), String
                 }
             }
         }
+        Act::Walk(w) if turning::Plan::needed(w) => {
+            let w = &if w.path.is_empty() { w.clone() } else { along_path(f, w)?.0 };
+            let stand = |s: &Option<String>| s.as_ref().map(|n| stood(f, w, n, done)).transpose();
+            turning::go(f, c, &turning::Plan { walk: w, turn: w.turn, start: stand(&w.start)?, stop: stand(&w.stop)? })?;
+        }
         Act::Walk(w) => walk(f, c, w)?,
+        Act::Turn { by, stand } => {
+            let w = on_the_spot(*by);
+            let p = stood(f, &w, stand, done)?;
+            turning::go(f, c, &turning::Plan { walk: &w, turn: *by, start: Some(p.clone()), stop: Some(p) })?;
+        }
         Act::Layer { clip, bones, weight, start, fade, add } => {
-            let l = done.iter().chain(&f.clips).find(|x| x.name == *clip).ok_or_else(|| format!("no clip named {clip} before this one"))?.clone();
+            let l = earlier(f, done, clip)?.clone();
             let tops = bones.iter().map(|b| bone(f, b)).collect::<Result<Vec<_>, _>>()?;
             let on: Vec<bool> = (0..f.joints.len()).map(|j| tops.is_empty() || tops.iter().any(|t| motion::under(f, j, *t))).collect();
             let first = l.at(0.);
@@ -409,26 +505,9 @@ fn work(f: &Figure, c: &mut Clip, act: &Act, done: &[Clip]) -> Result<(), String
                 }
             }
         }
+        Act::Clean(how) => clean::clean(f, c, how)?,
         Act::Spring { bone: b, stiff, damp, heavy } => spring(f, c, bone(f, b)?, *stiff as f32, *damp as f32, *heavy as f32),
-        Act::Loop { blend } => {
-            c.looped = true;
-            let n = c.frames.len();
-            let k = ((blend * fps).round() as usize).clamp(1, n - 1);
-            let (first, last) = (c.frames[0].clone(), c.frames[n - 1].clone());
-            for i in n - k..n {
-                let x = (i + k + 1 - n) as f32 / k as f32;
-                let x = x * x * (3. - 2. * x);
-                for ((p, a), z) in c.frames[i].iter_mut().zip(&first).zip(&last) {
-                    p.r = norm(qmul(slerp(STILL, qmul(a.r, inv(z.r)), x), p.r));
-                    p.t = add(p.t, mul(sub(a.t, z.t), x));
-                }
-                if let Some(m) = c.morphs.first().cloned() {
-                    let z = c.morphs[n - 1].clone();
-                    c.morphs[i].iter_mut().zip(m.iter().zip(&z)).for_each(|(v, (a, z))| *v += (a - z) * x);
-                }
-            }
-            c.frames[n - 1] = first;
-        }
+        Act::Loop { blend } => meet(c, *blend),
         Act::Speed { by } => again(c, whole / by, |t| t * by),
         Act::Trim { start, end } => {
             if *end <= *start || *end > whole + 1e-3 {
@@ -452,13 +531,48 @@ fn work(f: &Figure, c: &mut Clip, act: &Act, done: &[Clip]) -> Result<(), String
                 *p = locals(&f.joints, &m);
             }
         }
-        Act::RootMotion => way_to_root(f, c)?,
-        Act::InPlace => {
+        Act::RootMotion { turn } => {
             way_to_root(f, c)?;
-            for p in &mut c.frames {
-                p[0].t = [f.joints[0].rest.t[0], f.joints[0].rest.t[1], p[0].t[2]];
-            }
+            if *turn { turning::heading_to_root(f, c, false)? }
         }
+        Act::InPlace { turn } => {
+            if *turn {
+                way_to_root(f, c)?;
+                turning::heading_to_root(f, c, true)?;
+            }
+            in_place(f, c)?;
+        }
+    }
+    Ok(())
+}
+
+/// The end of a clip led into its start over its last `blend` seconds, and played round from then on.
+pub(crate) fn meet(c: &mut Clip, blend: f64) {
+    let fps = c.fps as f64;
+    c.looped = true;
+    let n = c.frames.len();
+    let k = ((blend * fps).round() as usize).clamp(1, n - 1);
+    let (first, last) = (c.frames[0].clone(), c.frames[n - 1].clone());
+    for i in n - k..n {
+        let x = (i + k + 1 - n) as f32 / k as f32;
+        let x = x * x * (3. - 2. * x);
+        for ((p, a), z) in c.frames[i].iter_mut().zip(&first).zip(&last) {
+            p.r = norm(qmul(slerp(STILL, qmul(a.r, inv(z.r)), x), p.r));
+            p.t = add(p.t, mul(sub(a.t, z.t), x));
+        }
+        if let Some(m) = c.morphs.first().cloned() {
+            let z = c.morphs[n - 1].clone();
+            c.morphs[i].iter_mut().zip(m.iter().zip(&z)).for_each(|(v, (a, z))| *v += (a - z) * x);
+        }
+    }
+    c.frames[n - 1] = first;
+}
+
+/// The body kept over one spot.
+pub(crate) fn in_place(f: &Figure, c: &mut Clip) -> Result<(), String> {
+    way_to_root(f, c)?;
+    for p in &mut c.frames {
+        p[0].t = [f.joints[0].rest.t[0], f.joints[0].rest.t[1], p[0].t[2]];
     }
     Ok(())
 }
@@ -548,6 +662,39 @@ fn spring(f: &Figure, c: &mut Clip, top: usize, stiff: f32, damp: f32, heavy: f3
 
 // ------------------------------------------------------------------ a planned walk
 
+/// A clip made before this one.
+fn earlier<'a>(f: &'a Figure, done: &'a [Clip], name: &str) -> Result<&'a Clip, String> {
+    let all = || done.iter().chain(&f.clips);
+    all().find(|c| c.name == name).ok_or_else(|| format!("no clip named {name} before this one{}", crate::nearest(name, &all().map(|c| c.name.as_str()).collect::<Vec<_>>()).map(|n| format!("; did you mean {n}?")).unwrap_or_default()))
+}
+
+/// The pose a walk starts from, or none in particular.
+fn stood(f: &Figure, w: &Walk, name: &str, done: &[Clip]) -> Result<Vec<Trs>, String> {
+    if name.is_empty() {
+        return turning::standing(f, w);
+    }
+    let c = earlier(f, done, name)?;
+    c.frames.first().cloned().ok_or_else(|| format!("{name} is empty"))
+}
+
+/// A walk that goes nowhere, in as many cycles as a turn takes: a foot turns at most a quarter and a little at a time.
+fn on_the_spot(by: f64) -> Walk {
+    Walk { speed: 0., cycles: (by.abs() / 100.).ceil().max(1.) as u32, legs: Vec::new(), stand: None, lift: None, bob: None, sway: None, twist: None, swing: None, lean: None, narrow: 1., crouch: 0.015, travel: true, turn: by, path: Vec::new(), start: Some(String::new()), stop: Some(String::new()) }
+}
+
+/// The walk of a path, in as many cycles as suit its length and the body, and how long it takes.
+fn along_path(f: &Figure, w: &Walk) -> Result<(Walk, f64), String> {
+    let long = turning::length(&w.path)?;
+    let slow = [&w.start, &w.stop].iter().filter(|s| s.is_some()).count() as f64;
+    // Half of each start and stop is lost: it goes as far in half as many cycles more.
+    let lost = 0.45 * slow;
+    let cycles = (long / stride(f, w)? + lost).round().max(1. + slow);
+    let cycle = long / w.speed / (cycles - lost);
+    let w = Walk { cycles: cycles as u32, ..w.clone() };
+    let seconds = turning::beats(&w) * cycle;
+    Ok((w, seconds))
+}
+
 /// Feet, and when in the cycle each lands.
 type Beats = Vec<(usize, f64)>;
 
@@ -578,68 +725,110 @@ fn stride(f: &Figure, w: &Walk) -> Result<f64, String> {
     Ok(2.3 * long * (w.speed * w.speed / (9.81 * long)).powf(0.3))
 }
 
-/// Any number of legs, each put down on its beat and kept there while the body goes by: the feet
-/// are planned on the ground first and the body carried over them, so they cannot slide.
-fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
-    let rest = globals(&f.joints, &f.rest());
-    let (legs, run, long) = gait(f, w)?;
-    let person = legs.len() == 2;
-    let or = |x: Option<f64>, slow: f64, fast: f64| x.unwrap_or(if run { fast } else { slow });
-    let stand = or(w.stand, if person { 0.62 } else { 0.66 }, if person { 0.36 } else { 0.45 });
-    let (lift, bob, sway) = (or(w.lift, 0.05 * long, 0.2 * long), or(w.bob, 0.022 * long, 0.045 * long), or(w.sway, 0.025 * long, 0.012 * long));
-    let (twist, swing, lean) = (or(w.twist, 5., 8.), or(w.swing, 20., 38.), or(w.lean, 2., 9.));
-    let whole = c.length() as f64;
-    let cycle = whole / w.cycles as f64;
-    let step = w.speed * cycle * stand;
-    struct Leg {
-        limb: [usize; 3],
-        toe: Option<usize>,
-        phase: f64,
-        home: V3,
-        sole: feet::Sole,
-        long: f32,
-        hip: V3,
-    }
-    let body = f.joints.iter().position(|j| moved::plain(&j.name) == "pelvis").ok_or("walk() needs a pelvis")?;
-    let legs: Vec<Leg> = legs.into_iter().map(|(j, phase)| {
-        let (up, mid) = limb(f, j).ok_or_else(|| format!("{} needs two bones above it", f.joints[j].name))?;
-        let a = rest[j].t;
-        let toe = (0..f.joints.len()).find(|&k| f.joints[k].parent == Some(j) && rest[k].t[2] < a[2]);
-        Ok(Leg { limb: [up, mid, j], toe, phase, home: [a[0] * w.narrow as f32, a[1], 0.], sole: feet::Sole::new(f, &rest, j, toe), long: len(sub(rest[up].t, rest[mid].t)) + len(sub(rest[mid].t, rest[j].t)), hip: rest[up].t })
-    }).collect::<Result<_, String>>()?;
-    let ease = |x: f64| x * x * (3. - 2. * x);
-    // Where an ankle is, how far the foot is tipped, and its toes with it, at a moment of its own cycle.
-    let foot = |l: &Leg, at: f64| -> (V3, f64, f64, bool) {
-        let s = stand;
+/// One leg of a walk.
+pub(crate) struct Leg {
+    pub limb: [usize; 3],
+    pub toe: Option<usize>,
+    /// When in the cycle it lands.
+    pub phase: f64,
+    pub home: V3,
+    pub sole: feet::Sole,
+    pub long: f32,
+    pub hip: V3,
+}
+
+/// How a walk goes, all of it said: what the recipe left out suits the body and the speed.
+pub(crate) struct Steps {
+    pub legs: Vec<Leg>,
+    pub person: bool,
+    pub run: bool,
+    pub long: f64,
+    pub stand: f64,
+    pub lift: f64,
+    pub bob: f64,
+    pub sway: f64,
+    pub speed: f64,
+    pub cycle: f64,
+    /// How far the ground goes by under a foot that stands.
+    pub step: f64,
+    /// How far a foot is tipped as it lands and as it leaves, in degrees, heel up above zero.
+    pub strike: f64,
+    pub push: f64,
+}
+
+pub(crate) fn ease(x: f64) -> f64 {
+    x * x * (3. - 2. * x)
+}
+
+impl Steps {
+    pub fn new(f: &Figure, rest: &[Trs], w: &Walk, cycle: f64) -> Result<Steps, String> {
+        let (legs, run, long) = gait(f, w)?;
+        let person = legs.len() == 2;
+        let or = |x: Option<f64>, slow: f64, fast: f64| x.unwrap_or(if run { fast } else { slow });
+        let stand = or(w.stand, if person { 0.62 } else { 0.66 }, if person { 0.36 } else { 0.45 });
+        let (lift, bob, sway) = (or(w.lift, 0.05 * long, 0.2 * long), or(w.bob, 0.022 * long, 0.045 * long), or(w.sway, 0.025 * long, 0.012 * long));
+        let legs: Vec<Leg> = legs.into_iter().map(|(j, phase)| {
+            let (up, mid) = limb(f, j).ok_or_else(|| format!("{} needs two bones above it", f.joints[j].name))?;
+            let a = rest[j].t;
+            let toe = (0..f.joints.len()).find(|&k| f.joints[k].parent == Some(j) && rest[k].t[2] < a[2]);
+            Ok(Leg { limb: [up, mid, j], toe, phase, home: [a[0] * w.narrow as f32, a[1], 0.], sole: feet::Sole::new(f, rest, j, toe), long: len(sub(rest[up].t, rest[mid].t)) + len(sub(rest[mid].t, rest[j].t)), hip: rest[up].t })
+        }).collect::<Result<_, String>>()?;
         let (strike, push) = if person { (-(12. + 6. * w.speed).min(24.), (24. + 14. * w.speed).min(52.)) } else { (0., 20.) };
+        Ok(Steps { legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step: w.speed * cycle * stand, strike, push })
+    }
+
+    /// How far a foot that stands is tipped, `p` of the way through: on the heel, flat, then up over the ball.
+    pub fn tip(&self, p: f64, strike: f64, push: f64) -> f64 {
+        if p < 0.16 { strike * (1. - ease(p / 0.16)) } else if p > 0.62 { push * ease((p - 0.62) / 0.38) } else { 0. }
+    }
+
+    /// The same of one in the air, and how far its toes are tipped with it: they hang on as it
+    /// leaves, then come up with it.
+    pub fn swung(&self, p: f64, strike: f64, push: f64) -> (f64, f64) {
+        (if p < 0.4 { push * (1. - ease(p / 0.4)) } else { strike * ease((p - 0.4) / 0.6) }, ease((p / 0.4).min(1.)))
+    }
+
+    /// Where an ankle is, how far the foot is tipped, and its toes with it, at a moment of its own cycle.
+    fn foot(&self, l: &Leg, at: f64) -> (V3, f64, f64, bool) {
+        let s = self.stand;
         // The foot rolls over its own sole, so what touches the ground goes back just as fast as it does.
         let on = |tip: f64, y: f64| -> V3 { let [back, up] = l.sole.roll(tip); [l.home[0], l.home[1] + back + y as f32, up] };
         if at < s {
-            // Down: on the heel, flat, then up over the ball.
             let p = at / s;
-            let tip = if p < 0.16 { strike * (1. - ease(p / 0.16)) } else if p > 0.62 { push * ease((p - 0.62) / 0.38) } else { 0. };
-            (on(tip, step * (p - 0.5)), tip, 0., true)
+            let tip = self.tip(p, self.strike, self.push);
+            (on(tip, self.step * (p - 0.5)), tip, 0., true)
         } else {
             let p = (at - s) / (1. - s);
-            let (a, b) = (on(push, step / 2.), on(strike, -step / 2.));
+            let (a, b) = (on(self.push, self.step / 2.), on(self.strike, -self.step / 2.));
             // It leaves and lands going back as fast as the ground does.
-            let v = (w.speed * cycle * (1. - s)) as f32;
+            let v = (self.speed * self.cycle * (1. - s)) as f32;
             let x = p as f32;
             let (x2, x3) = (x * x, x * x * x);
             let mut q: V3 = std::array::from_fn(|k| (2. * x3 - 3. * x2 + 1.) * a[k] + (3. * x2 - 2. * x3) * b[k]);
             q[1] += (x3 - 2. * x2 + x) * v + (x3 - x2) * v;
             // It comes down on the ground, not along it: a foot low over the floor for long looks dragged.
-            // The toes hang on as it leaves, then come up with it.
-            let (tip, with) = (if p < 0.4 { push * (1. - ease(p / 0.4)) } else { strike * ease((p - 0.4) / 0.6) }, ease((p / 0.4).min(1.)));
-            q[2] = l.sole.clear(tip, with) + (lift as f32) * 4.55 * x.powf(1.2) * (1. - x);
+            let (tip, with) = self.swung(p, self.strike, self.push);
+            q[2] = l.sole.clear(tip, with) + (self.lift as f32) * 4.55 * x.powf(1.2) * (1. - x);
             (q, tip, with, false)
         }
-    };
+    }
+}
+
+/// Any number of legs, each put down on its beat and kept there while the body goes by: the feet
+/// are planned on the ground first and the body carried over them, so they cannot slide.
+pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
+    let rest = globals(&f.joints, &f.rest());
+    let cycle = c.length() as f64 / w.cycles as f64;
+    let steps = Steps::new(f, &rest, w, cycle)?;
+    let Steps { person, run, stand, bob, sway, step, ref legs, .. } = steps;
+    let or = |x: Option<f64>, slow: f64, fast: f64| x.unwrap_or(if run { fast } else { slow });
+    let (twist, swing, lean) = (or(w.twist, 5., 8.), or(w.swing, 20., 38.), or(w.lean, 2., 9.));
+    let body = f.joints.iter().position(|j| moved::plain(&j.name) == "pelvis").ok_or("walk() needs a pelvis")?;
     let arms: Vec<(usize, f64)> = ["l", "r"].iter().zip([1., -1.]).filter_map(|(s, k)| Some((f.joints.iter().position(|j| moved::plain(&j.name) == format!("upperarm_{s}"))?, k))).collect();
     let find = |n: &str| f.joints.iter().position(|j| moved::plain(&j.name) == n);
     let spine: Vec<usize> = (1..=9).filter_map(|i| find(&format!("spine_{i:02}"))).collect();
     let up = f.joints[body].parent.map_or(STILL, |p| rest[p].r);
-    // The turn of a bone about the model's axes, given to its own.
+    // Turned about the model's axes from rest, whatever it was.
     let give = |p: &mut [Trs], j: usize, q: Q| p[j].r = norm(qmul(f.joints[j].rest.r, qmul(inv(rest[j].r), qmul(q, rest[j].r))));
     let deg = |a: f64, v: V3| axis(v, (a as f32).to_radians());
     let (mut sink, mut worst) = (0f32, 0f32);
@@ -684,8 +873,8 @@ fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                 }
             }
             let g = globals(&f.joints, p);
-            for l in &legs {
-                let (to, tip, with, down) = foot(l, (at - l.phase).rem_euclid(1.));
+            for l in legs {
+                let (to, tip, with, down) = steps.foot(l, (at - l.phase).rem_euclid(1.));
                 if pass == 0 {
                     // How far the hip must come down for the leg to be there, bent a little.
                     let hip = g[l.limb[0]].t;
@@ -718,8 +907,13 @@ fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     Ok(())
 }
 
+/// A turn about the axes of the body's rest, given to a bone on top of how it is turned.
+pub(crate) fn give(rest: &[Trs], p: &mut [Trs], j: usize, q: Q) {
+    p[j].r = norm(qmul(p[j].r, qmul(inv(rest[j].r), qmul(q, rest[j].r))));
+}
+
 /// Whether a leg's middle joint bends to the rear, as a dog's elbow does and a knee does not.
-fn knee_back([up, mid, end]: [usize; 3], rest: &[Trs]) -> bool {
+pub(crate) fn knee_back([up, mid, end]: [usize; 3], rest: &[Trs]) -> bool {
     let l = unit(sub(rest[end].t, rest[up].t));
     let off = sub(sub(rest[mid].t, rest[up].t), mul(l, dot(sub(rest[mid].t, rest[up].t), l)));
     off[1] > 0.005

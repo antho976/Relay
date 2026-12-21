@@ -11,6 +11,24 @@ fn say(check: &'static str, severity: Severity, message: String, fix: &str) -> F
 
 /// The checks of a painted model's or a tile's pictures. `tile`: it is meant to be laid many times.
 pub fn check(m: &Maps, rules: &Rules, tile: bool) -> Vec<Finding> {
+    let mut out: Vec<Finding> = m.all().flat_map(|x| {
+        let mut found = one(x, rules, tile);
+        // Which of a model's sets it is about.
+        if !m.others.is_empty() {
+            found.iter_mut().for_each(|f| f.message = format!("{}: {}", x.material, f.message));
+        }
+        found
+    }).collect();
+    // The card holds all of them at once.
+    let mb: f32 = m.all().map(|x| x.said.memory_mb).sum();
+    if mb > rules.texture_mb {
+        let of = if m.others.is_empty() { String::new() } else { format!(" for its {} sets", m.others.len() + 1) };
+        out.push(say("texture_memory", Severity::Error, format!("{} MB on the graphics card{of}, most is {}", (mb * 10.).round() / 10., rules.texture_mb), "half the size= takes a quarter"));
+    }
+    out
+}
+
+fn one(m: &Maps, rules: &Rules, tile: bool) -> Vec<Finding> {
     use Severity::{Error, Warning};
     let s: &Said = &m.said;
     let mut out = Vec::new();
@@ -31,9 +49,6 @@ pub fn check(m: &Maps, rules: &Rules, tile: bool) -> Vec<Finding> {
     }
     if m.size > rules.texture_max {
         out.push(say("texture_size", Error, format!("{0}x{0}, most is {1}", m.size, rules.texture_max), "a smaller size= in texture()"));
-    }
-    if s.memory_mb > rules.texture_mb {
-        out.push(say("texture_memory", Error, format!("{} MB on the graphics card, most is {}", s.memory_mb, rules.texture_mb), "half the size= takes a quarter"));
     }
     if s.dark > 0.9 || s.mean < 0.03 {
         out.push(say("black", Warning, format!("the colour is nearly black (mean {}): no light will show it", s.mean), "coal is about #2b2b2b; darker than that is rare"));

@@ -8,17 +8,22 @@
 pub mod act;
 pub mod calls;
 pub mod check;
+pub mod clean;
 pub mod fbx;
 pub mod feet;
 pub mod film;
 pub mod glb;
 pub mod grow;
+pub mod helpers;
+pub mod human;
 pub mod make;
 pub mod math;
 pub mod moved;
 pub mod motion;
 pub mod skeleton;
+pub mod turning;
 pub mod wear;
+pub mod whole;
 
 use math::Trs;
 use rayon::prelude::*;
@@ -46,7 +51,7 @@ pub struct Morph {
     pub moves: Vec<(u32, V3)>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Clip {
     pub name: String,
     pub fps: f32,
@@ -57,6 +62,10 @@ pub struct Clip {
     pub morphs: Vec<Vec<f32>>,
     /// What did not come out as the recipe asked: a place a hand cannot reach.
     pub notes: Vec<String>,
+    /// What was done to it that is worth a number: how far a body leaned to reach, what was cleaned.
+    pub did: Vec<Value>,
+    /// Its keys were thinned: a file leaves out those that lie on the line between their neighbours.
+    pub thin: bool,
 }
 
 impl Clip {
@@ -103,6 +112,8 @@ pub struct Figure {
     pub maps: Option<std::sync::Arc<crate::tex::Maps>>,
     /// How each of its garments fell.
     pub cloth: Vec<crate::cloth::Said>,
+    /// Bones other bones move (`twist()`).
+    pub driven: Vec<helpers::Driven>,
 }
 
 /// Every joint in the figure's own space.
@@ -354,7 +365,7 @@ impl Raw {
                 let g: Vec<Trs> = order.iter().zip(&stood).map(|(&i, s)| whole(&Trs::of(&w[i]), s)).collect();
                 if g.is_empty() { vec![Trs::HERE] } else { locals(&joints, &g) }
             }).collect();
-            Clip { name: c.name.clone(), fps: c.fps, looped: false, frames, morphs: Vec::new(), notes: Vec::new() }
+            Clip { name: c.name.clone(), fps: c.fps, looped: false, frames, morphs: Vec::new(), ..Clip::default() }
         }).collect::<Vec<_>>();
         // The meshes as one; points at one place with one set of weights are one point.
         let mut fig = Figure { name: name.to_string(), joints, mats: self.mats.clone(), clips, look: self.look.clone(), notes: std::mem::take(&mut self.notes), ..Figure::default() };

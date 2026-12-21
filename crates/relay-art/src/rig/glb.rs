@@ -324,6 +324,7 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Figure, String> {
         // Its own rate, where its keys are evenly set.
         let step = tracks.iter().filter(|t| t.times.len() > 2).map(|t| (t.times[t.times.len() - 1] - t.times[0]) / (t.times.len() - 1) as f32).fold(f32::MAX, f32::min);
         let fps = [24f32, 25., 30., 48., 50., 60.].into_iter().find(|r| (step * r - 1.).abs() < 0.02).unwrap_or(30.);
+        let fps = anim["extras"]["fps"].as_f64().map(|r| r as f32).filter(|r| (1. ..=240.).contains(r)).unwrap_or(fps);
         let count = (((end - begin) * fps).round() as usize + 1).min(MOST_FRAMES);
         for t in tracks.iter().filter(|t| t.what < 3) {
             // With no skin, what a clip moves is a bone.
@@ -430,7 +431,7 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
             }
             let mut attrs = attrs.clone();
             // As in an asset: the vertex colour would be multiplied into the picture.
-            if f.maps.as_ref().is_some_and(|x| x.out != crate::tex::Out::Png && f.mats.get(s as usize) == Some(&x.material)) {
+            if f.maps.as_ref().zip(f.mats.get(s as usize)).and_then(|(x, m)| x.of(m)).is_some_and(|x| x.out.within()) {
                 attrs.as_object_mut().map(|a| a.remove("COLOR_0"));
             }
             let mut p = json!({"attributes": attrs, "indices": buf.indices(&idx, verts.len()), "material": s});
@@ -472,7 +473,7 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
         doc["materials"] = json!(if f.look.materials.len() == f.mats.len() { f.look.materials.clone() } else { f.mats.iter().map(|m| json!({"name": m})).collect() });
         let mut images: Vec<Value> = f.look.images.iter().map(|(kind, name, bytes)| json!({"mimeType": kind, "name": name, "bufferView": buf.push(bytes, None)})).collect();
         let mut textures = f.look.textures.clone();
-        if let Some((x, s)) = f.maps.as_ref().and_then(|x| Some((x, f.mats.iter().position(|m| *m == x.material)?))) {
+        for (x, s) in f.maps.iter().flat_map(|x| x.all()).filter_map(|x| Some((x, f.mats.iter().position(|m| *m == x.material)?))) {
             let (mat, own) = x.put(&mut buf, textures.len());
             doc["materials"][s] = mat;
             textures.extend((0..own.len()).map(|i| json!({"source": images.len() + i})));
@@ -527,6 +528,20 @@ fn clip(f: &Figure, c: &Clip, first: usize, has_mesh: bool, buf: &mut Buf) -> Va
     };
     let times: Vec<f32> = (0..c.frames.len()).map(|i| i as f32 / c.fps).collect();
     let all = scalar(buf, &times);
+    // Of thinned channels, only the frames that say something; those that share them share their times.
+    let mut fewer: Vec<(Vec<usize>, usize)> = Vec::new();
+    let mut few = |buf: &mut Buf, d: Vec<f32>, wide: usize| -> (Vec<f32>, usize) {
+        if !c.thin {
+            return (d, all);
+        }
+        let keep = told(&d, wide);
+        let at = fewer.iter().find(|(k, _)| *k == keep).map(|k| k.1).unwrap_or_else(|| {
+            let i = scalar(buf, &keep.iter().map(|k| times[*k]).collect::<Vec<_>>());
+            fewer.push((keep.clone(), i));
+            i
+        });
+        (keep.iter().flat_map(|k| d[k * wide..(k + 1) * wide].to_vec()).collect(), at)
+    };
     let ends = scalar(buf, &[0., c.length()]);
     let (mut samplers, mut channels) = (Vec::new(), Vec::new());
     let mut put = |node: usize, path: &str, input: usize, output: usize| {
@@ -545,8 +560,9 @@ fn clip(f: &Figure, c: &Clip, first: usize, has_mesh: bool, buf: &mut Buf) -> Va
             Some(if still { ([rows[0].clone(), rows[0].clone()].concat(), true) } else { (rows.concat(), false) })
         };
         if let Some((d, still)) = track(&|t| y_up(t.t).to_vec()) {
+            let (d, at) = if still { (d, ends) } else { few(buf, d, 3) };
             let o = keys(buf, &d, "VEC3");
-            put(j + first, "translation", if still { ends } else { all }, o);
+            put(j + first, "translation", at, o);
         }
         let mut last = [0f32; 4];
         let rows: Vec<[f32; 4]> = c.frames.iter().map(|p| {
@@ -558,8 +574,9 @@ fn clip(f: &Figure, c: &Clip, first: usize, has_mesh: bool, buf: &mut Buf) -> Va
         let still = rows.iter().all(|r| r.iter().zip(rows[0]).all(|(a, b)| (a - b).abs() < 1e-6));
         let r0 = quat_up(joint.rest.r);
         if !(still && r0.iter().zip(rows[0]).map(|(a, b)| a * b).sum::<f32>().abs() > 1. - 1e-7) {
-            let o = keys(buf, &if still { [rows[0], rows[0]].concat() } else { rows.concat() }, "VEC4");
-            put(j + first, "rotation", if still { ends } else { all }, o);
+            let (d, at) = if still { ([rows[0], rows[0]].concat(), ends) } else { few(buf, rows.concat(), 4) };
+            let o = keys(buf, &d, "VEC4");
+            put(j + first, "rotation", at, o);
         }
         if c.frames.iter().any(|p| p[j].s.iter().zip(joint.rest.s).any(|(a, b)| (a - b).abs() > 1e-4)) {
             let o = keys(buf, &c.frames.iter().flat_map(|p| size_up(p[j].s)).collect::<Vec<_>>(), "VEC3");
@@ -570,7 +587,38 @@ fn clip(f: &Figure, c: &Clip, first: usize, has_mesh: bool, buf: &mut Buf) -> Va
         let o = scalar(buf, &c.morphs.concat());
         put(0, "weights", all, o);
     }
-    json!({"name": c.name, "samplers": samplers, "channels": channels})
+    let mut v = json!({"name": c.name, "samplers": samplers, "channels": channels});
+    if c.thin {
+        // Not to be told from its keys any more.
+        v["extras"] = json!({"fps": c.fps});
+    }
+    v
+}
+
+/// The rows of a channel that must be said: the rest lie on the way from one said to the next.
+fn told(d: &[f32], wide: usize) -> Vec<usize> {
+    let n = d.len() / wide;
+    let row = |i: usize| &d[i * wide..(i + 1) * wide];
+    let on = |a: usize, b: usize, k: usize| {
+        let x = (k - a) as f32 / (b - a) as f32;
+        if wide == 4 {
+            let q = |i: usize| -> [f32; 4] { std::array::from_fn(|k| row(i)[k]) };
+            super::math::slerp(q(a), q(b), x).iter().zip(row(k)).all(|(p, q)| (p - q).abs() < 4e-6)
+        } else {
+            row(a).iter().zip(row(b)).zip(row(k)).all(|((p, q), r)| (p + (q - p) * x - r).abs() < 2e-6 + r.abs() * 1e-6)
+        }
+    };
+    let mut keep = vec![0];
+    for b in 2..n {
+        let a = keep[keep.len() - 1];
+        if !(a + 1..b).all(|k| on(a, b, k)) {
+            keep.push(b - 1);
+        }
+    }
+    if n > 1 {
+        keep.push(n - 1);
+    }
+    keep
 }
 
 #[cfg(test)]
@@ -593,7 +641,7 @@ mod tests {
             p[2].t[0] += i as f32 * 0.01;
             frames.push(p);
         }
-        f.clips.push(Clip { name: "Wave".into(), fps: 30., looped: false, morphs: (0..16).map(|i| vec![i as f32 / 15.]).collect(), frames, notes: Vec::new() });
+        f.clips.push(Clip { name: "Wave".into(), fps: 30., looped: false, morphs: (0..16).map(|i| vec![i as f32 / 15.]).collect(), frames, ..Clip::default() });
         f
     }
 

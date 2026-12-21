@@ -372,14 +372,62 @@ pub fn closest_on_tri(p: V3, t: &[V3; 3]) -> V3 {
 }
 
 /// The same tree as [`Bvh`] with four children to a node, their boxes tested together, and the
-/// triangles kept in leaf order as a corner and two edges: for rays fired in bulk (ambient
-/// occlusion), where the binary tree's one-box-at-a-time walk and scattered triangles cost most.
+/// triangles kept in leaf order as a corner and two edges, a leaf's tested together too: for rays
+/// fired in bulk (ambient occlusion, pictures), where the binary tree's one-box-at-a-time walk and
+/// scattered triangles cost most.
 #[derive(Debug, Clone)]
 pub struct Wide {
     nodes: Vec<Node4>,
-    tris: Vec<[V3; 3]>,
-    /// The index each triangle had in the mesh.
-    ids: Vec<u32>,
+    leaves: Vec<Tri4>,
+}
+
+/// The triangles of one leaf, lane by lane: a corner, two edges and the index each had in the mesh.
+/// A lane with none is all 0, which no ray meets.
+#[derive(Debug, Clone, Copy)]
+#[repr(C, align(16))]
+struct Tri4 {
+    corner: [[f32; 4]; 3],
+    edges: [[[f32; 4]; 3]; 2],
+    ids: [u32; 4],
+}
+
+impl Tri4 {
+    const NONE: Tri4 = Tri4 { corner: [[0.; 4]; 3], edges: [[[0.; 4]; 3]; 2], ids: [0; 4] };
+
+    fn put(&mut self, lane: usize, [a, p, q]: [V3; 3], id: u32) {
+        let (e1, e2) = (sub(p, a), sub(q, a));
+        for k in 0..3 {
+            self.corner[k][lane] = a[k];
+            self.edges[0][k][lane] = e1[k];
+            self.edges[1][k][lane] = e2[k];
+        }
+        self.ids[lane] = id;
+    }
+
+    /// One of them, as a corner and two edges.
+    #[inline]
+    fn one(&self, lane: usize) -> [V3; 3] {
+        [self.corner.map(|x| x[lane]), self.edges[0].map(|x| x[lane]), self.edges[1].map(|x| x[lane])]
+    }
+
+    /// Möller–Trumbore on all four at once: what the ray's way and each triangle span, how far along
+    /// the ray each one's plane is, and where on it.
+    #[inline(always)]
+    fn meet(&self, o: V3, d: V3) -> [[f32; 4]; 4] {
+        let (a, [e, f]) = (&self.corner, &self.edges);
+        let (mut det, mut t, mut u, mut v) = ([0f32; 4], [0f32; 4], [0f32; 4], [0f32; 4]);
+        for l in 0..4 {
+            let p = [d[1] * f[2][l] - d[2] * f[1][l], d[2] * f[0][l] - d[0] * f[2][l], d[0] * f[1][l] - d[1] * f[0][l]];
+            det[l] = e[0][l] * p[0] + e[1][l] * p[1] + e[2][l] * p[2];
+            let inv = 1. / det[l];
+            let s = [o[0] - a[0][l], o[1] - a[1][l], o[2] - a[2][l]];
+            u[l] = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * inv;
+            let q = [s[1] * e[2][l] - s[2] * e[1][l], s[2] * e[0][l] - s[0] * e[2][l], s[0] * e[1][l] - s[1] * e[0][l]];
+            v[l] = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) * inv;
+            t[l] = (f[0][l] * q[0] + f[1][l] * q[1] + f[2][l] * q[2]) * inv;
+        }
+        [det, t, u, v]
+    }
 }
 
 /// Four child boxes, lane by lane, so the slab test of all four runs as one vector loop.
@@ -388,13 +436,104 @@ pub struct Wide {
 struct Node4 {
     lo: [[f32; 4]; 3],
     hi: [[f32; 4]; 3],
-    /// A child node's index, or a leaf ([`LEAF_BIT`] set: first triangle in the low 28 bits,
-    /// count in the three above), or [`EMPTY`].
+    /// A child node's index, or a leaf ([`LEAF_BIT`] set: which one in the low 28 bits, how many
+    /// triangles it has in the three above), or [`EMPTY`].
     child: [u32; 4],
+}
+
+/// Four numbers worked on at once. Written out for the one processor family where the compiler, left
+/// to itself, takes a box test apart into single numbers; the same answers, to the bit, on any other.
+#[cfg(target_arch = "x86_64")]
+mod four {
+    // SAFETY, for every `unsafe` here: these take and give plain numbers and need only SSE, which each
+    // x86-64 processor has.
+    use std::arch::x86_64::*;
+
+    pub type F4 = __m128;
+
+    #[inline(always)]
+    pub fn all(x: f32) -> F4 {
+        unsafe { _mm_set1_ps(x) }
+    }
+
+    /// How far along a ray each plane at `x` is.
+    #[inline(always)]
+    pub fn along(x: &[f32; 4], from: F4, per: F4) -> F4 {
+        unsafe { _mm_mul_ps(_mm_sub_ps(_mm_setr_ps(x[0], x[1], x[2], x[3]), from), per) }
+    }
+
+    #[inline(always)]
+    pub fn times(a: F4, b: F4) -> F4 {
+        unsafe { _mm_mul_ps(a, b) }
+    }
+
+    /// The larger; `b` where either is no number.
+    #[inline(always)]
+    pub fn most(a: F4, b: F4) -> F4 {
+        unsafe { _mm_max_ps(a, b) }
+    }
+
+    #[inline(always)]
+    pub fn least(a: F4, b: F4) -> F4 {
+        unsafe { _mm_min_ps(a, b) }
+    }
+
+    /// A bit for each lane where `a` is no more than `b`.
+    #[inline(always)]
+    pub fn up_to(a: F4, b: F4) -> u32 {
+        unsafe { _mm_movemask_ps(_mm_cmple_ps(a, b)) as u32 }
+    }
+
+    #[inline(always)]
+    pub fn lanes(a: F4) -> [f32; 4] {
+        unsafe { [_mm_cvtss_f32(a), _mm_cvtss_f32(_mm_shuffle_ps::<1>(a, a)), _mm_cvtss_f32(_mm_shuffle_ps::<2>(a, a)), _mm_cvtss_f32(_mm_shuffle_ps::<3>(a, a))] }
+    }
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+mod four {
+    pub type F4 = [f32; 4];
+
+    #[inline(always)]
+    pub fn all(x: f32) -> F4 {
+        [x; 4]
+    }
+
+    #[inline(always)]
+    pub fn along(x: &[f32; 4], from: F4, per: F4) -> F4 {
+        std::array::from_fn(|l| (x[l] - from[l]) * per[l])
+    }
+
+    #[inline(always)]
+    pub fn times(a: F4, b: F4) -> F4 {
+        std::array::from_fn(|l| a[l] * b[l])
+    }
+
+    #[inline(always)]
+    pub fn most(a: F4, b: F4) -> F4 {
+        std::array::from_fn(|l| if a[l] > b[l] { a[l] } else { b[l] })
+    }
+
+    #[inline(always)]
+    pub fn least(a: F4, b: F4) -> F4 {
+        std::array::from_fn(|l| if a[l] < b[l] { a[l] } else { b[l] })
+    }
+
+    #[inline(always)]
+    pub fn up_to(a: F4, b: F4) -> u32 {
+        (0..4).map(|l| ((a[l] <= b[l]) as u32) << l).sum()
+    }
+
+    #[inline(always)]
+    pub fn lanes(a: F4) -> [f32; 4] {
+        a
+    }
 }
 
 /// The most rays [`Wide::fan`] fires from one point.
 pub const FAN: usize = 16;
+/// How far outside a triangle still counts as on it, as a share of its edges.
+const WIDE: f32 = 1e-6;
 const LEAF_BIT: u32 = 1 << 31;
 const EMPTY: u32 = u32::MAX;
 /// An empty lane's box: a point so far off that no ray reaches it before its limit.
@@ -403,10 +542,12 @@ const FAR: f32 = 1e30;
 impl Bvh {
     /// This tree with every node's grandchildren folded in, up to four children a node.
     pub fn wide(&self) -> Wide {
-        let mut w = Wide { nodes: Vec::new(), tris: Vec::with_capacity(self.tris.len()), ids: Vec::with_capacity(self.tris.len()) };
+        let mut w = Wide { nodes: Vec::new(), leaves: Vec::new() };
         if !self.tris.is_empty() {
             let kids = if self.nodes[0].count > 0 { vec![0] } else { self.kids(0) };
             w.node(self, &kids);
+            w.nodes.shrink_to_fit();
+            w.leaves.shrink_to_fit();
         }
         w
     }
@@ -439,13 +580,7 @@ impl Wide {
         for (lane, &k) in kids.iter().enumerate() {
             let n = b.nodes[k];
             let code = if n.count > 0 {
-                let first = self.tris.len() as u32;
-                for &t in &b.order[n.first as usize..(n.first + n.count) as usize] {
-                    let [a, p, q] = b.tris[t as usize];
-                    self.tris.push([a, sub(p, a), sub(q, a)]);
-                    self.ids.push(t);
-                }
-                LEAF_BIT | (n.count << 28) | first
+                self.leaf(b, &b.order[n.first as usize..(n.first + n.count) as usize], &n)
             } else {
                 let grand = b.kids(k);
                 self.node(b, &grand)
@@ -460,9 +595,34 @@ impl Wide {
         at as u32
     }
 
+    /// Adds a leaf of these triangles; more than four (a tree as deep as it may go) are a node of
+    /// leaves, each as large as `n`.
+    fn leaf(&mut self, b: &Bvh, tris: &[u32], n: &Node) -> u32 {
+        if tris.len() > LEAF {
+            let at = self.nodes.len();
+            self.nodes.push(Node4 { lo: [[FAR; 4]; 3], hi: [[FAR; 4]; 3], child: [EMPTY; 4] });
+            for (lane, some) in tris.chunks(tris.len().div_ceil(4)).enumerate() {
+                let code = self.leaf(b, some, n);
+                let node = &mut self.nodes[at];
+                for d in 0..3 {
+                    node.lo[d][lane] = n.lo[d];
+                    node.hi[d][lane] = n.hi[d];
+                }
+                node.child[lane] = code;
+            }
+            return at as u32;
+        }
+        let mut leaf = Tri4::NONE;
+        for (lane, &t) in tris.iter().enumerate() {
+            leaf.put(lane, b.tris[t as usize], t);
+        }
+        self.leaves.push(leaf);
+        LEAF_BIT | ((tris.len() as u32) << 28) | (self.leaves.len() - 1) as u32
+    }
+
     /// The nearest triangle a ray from `o` along `d` meets before `tmax`, as [`Bvh::ray`].
     pub fn ray(&self, o: V3, d: V3, tmax: f32) -> Option<Hit> {
-        if self.tris.is_empty() {
+        if self.leaves.is_empty() {
             return None;
         }
         let inv = d.map(|x| if x.abs() > 1e-30 { 1. / x } else { 1e30_f32.copysign(x) });
@@ -511,14 +671,13 @@ impl Wide {
                     break;
                 }
                 if c & LEAF_BIT != 0 {
-                    let first = (c & 0x0fff_ffff) as usize;
-                    let count = ((c >> 28) & 7) as usize;
-                    for (t, tri) in self.tris[first..first + count].iter().enumerate() {
-                        if let Some(h) = tri_ray_edges(tri, o, d) {
-                            if h < limit {
-                                limit = h;
-                                best = Some(Hit { t: h, tri: self.ids[first + t] });
-                            }
+                    let leaf = &self.leaves[(c & 0x0fff_ffff) as usize];
+                    let [det, t, u, v] = leaf.meet(o, d);
+                    for l in 0..4 {
+                        let on = det[l].abs() >= 1e-14 && (0. ..=1.).contains(&u[l]) && v[l] >= 0. && u[l] + v[l] <= 1.;
+                        if on && t[l] > 0. && t[l] < limit {
+                            limit = t[l];
+                            best = Some(Hit { t: t[l], tri: leaf.ids[l] });
                         }
                     }
                 } else {
@@ -567,10 +726,11 @@ impl Wide {
     /// and one below 0 ends the walk.
     #[inline]
     fn walk(&self, o: V3, d: V3, tmax: f32, mut met: impl FnMut(Met) -> f32) {
-        if self.tris.is_empty() {
+        if self.leaves.is_empty() {
             return;
         }
         let inv = d.map(|x| if x.abs() > 1e-20 { 1. / x } else { 1e20_f32.copysign(x) });
+        let (from, per, back) = (o.map(four::all), inv.map(four::all), inv.map(|x| x < 0.));
         let mut limit = tmax;
         let mut stack = [(0u32, 0f32); 192];
         let mut sp = 1;
@@ -581,22 +741,22 @@ impl Wide {
                 continue;
             }
             let node = &self.nodes[i as usize];
-            let mut t0 = [0f32; 4];
-            let mut t1 = [limit; 4];
+            let (mut t0, mut t1) = (four::all(0.), four::all(limit));
             for k in 0..3 {
                 // Which side of the box comes first is the same for all four.
-                let (a, b) = if inv[k] >= 0. { (&node.lo[k], &node.hi[k]) } else { (&node.hi[k], &node.lo[k]) };
-                for l in 0..4 {
-                    let (n, f) = ((a[l] - o[k]) * inv[k], (b[l] - o[k]) * inv[k]);
-                    t0[l] = if n > t0[l] { n } else { t0[l] };
-                    t1[l] = if f < t1[l] { f } else { t1[l] };
-                }
+                let (a, b) = if back[k] { (&node.hi[k], &node.lo[k]) } else { (&node.lo[k], &node.hi[k]) };
+                t0 = four::most(four::along(a, from[k], per[k]), t0);
+                t1 = four::least(four::along(b, from[k], per[k]), t1);
             }
+            // A hair wide, so a ray along an edge two boxes share misses neither.
+            let mut in_box = four::up_to(t0, four::times(t1, four::all(1.000_000_5)));
+            let t0 = four::lanes(t0);
             let mut hits = [(0u32, 0f32); 4];
             let mut n = 0;
-            for l in 0..4 {
-                // A hair wide, so a ray along an edge two boxes share misses neither.
-                if t0[l] <= t1[l] * 1.000_000_5 && node.child[l] != EMPTY {
+            while in_box != 0 {
+                let l = in_box.trailing_zeros() as usize;
+                in_box &= in_box - 1;
+                if node.child[l] != EMPTY {
                     let mut j = n;
                     while j > 0 && hits[j - 1].1 < t0[l] {
                         hits[j] = hits[j - 1];
@@ -613,15 +773,21 @@ impl Wide {
                     continue;
                 }
                 leaves = true;
-                let first = (c & 0x0fff_ffff) as usize;
-                let count = ((c >> 28) & 7) as usize;
-                for (i, tri) in self.tris[first..first + count].iter().enumerate() {
-                    if let Some([t, u, v]) = tri_ray_uv(tri, o, d) {
-                        if t < limit {
-                            limit = limit.min(met(Met { t, u, v, tri: self.ids[first + i] }));
-                            if limit < 0. {
-                                return;
-                            }
+                let leaf = &self.leaves[(c & 0x0fff_ffff) as usize];
+                let [_, t, u, v] = leaf.meet(o, d);
+                // A hair wide, so a ray at an edge two triangles share is not let through between them.
+                // One the ray runs along, or an empty lane, has no number here and says no.
+                let mut on = 0u32;
+                for l in 0..4 {
+                    on |= ((u[l] >= -WIDE) as u32 & (v[l] >= -WIDE) as u32 & (u[l] + v[l] <= 1. + WIDE) as u32 & (t[l] > 0.) as u32 & (t[l] < limit) as u32) << l;
+                }
+                while on != 0 {
+                    let l = on.trailing_zeros() as usize;
+                    on &= on - 1;
+                    if t[l] < limit {
+                        limit = limit.min(met(Met { t: t[l], u: u[l], v: v[l], tri: leaf.ids[l] }));
+                        if limit < 0. {
+                            return;
                         }
                     }
                 }
@@ -657,7 +823,7 @@ impl Wide {
     pub fn fan(&self, o: V3, up: V3, dirs: &[V3], reach: f32, most: usize, near: &mut Vec<u32>) -> Option<[f32; FAN]> {
         assert!(dirs.len() <= FAN, "at most {FAN} rays a fan");
         let mut best = [f32::MAX; FAN];
-        if self.tris.is_empty() {
+        if self.leaves.is_empty() {
             return Some(best);
         }
         near.clear();
@@ -678,7 +844,7 @@ impl Wide {
                     continue;
                 }
                 if c & LEAF_BIT != 0 {
-                    let first = c & 0x0fff_ffff;
+                    let first = (c & 0x0fff_ffff) * 4;
                     near.extend(first..first + ((c >> 28) & 7));
                     if near.len() > most {
                         return None;
@@ -697,7 +863,7 @@ impl Wide {
             }
         }
         for &i in near.iter() {
-            let [a, e1, e2] = self.tris[i as usize];
+            let [a, e1, e2] = self.leaves[i as usize / 4].one(i as usize % 4);
             let s = sub(o, a);
             if dot(s, up) >= 0. && dot(sub(s, e1), up) >= 0. && dot(sub(s, e2), up) >= 0. {
                 continue; // all three corners on or below the plane: no ray reaches it
@@ -720,52 +886,8 @@ impl Wide {
 
     /// Bytes held.
     pub fn bytes(&self) -> usize {
-        self.nodes.len() * std::mem::size_of::<Node4>() + self.ids.len() * 4 + self.tris.len() * 36
+        self.nodes.len() * std::mem::size_of::<Node4>() + self.leaves.len() * std::mem::size_of::<Tri4>()
     }
-}
-
-/// Möller–Trumbore, both sides, on a triangle kept as a corner and its two edges.
-#[inline]
-fn tri_ray_edges(t: &[V3; 3], o: V3, d: V3) -> Option<f32> {
-    let [a, e1, e2] = *t;
-    let p = cross(d, e2);
-    let det = dot(e1, p);
-    if det.abs() < 1e-14 {
-        return None;
-    }
-    let inv = 1. / det;
-    let s = sub(o, a);
-    let u = dot(s, p) * inv;
-    if !(0. ..=1.).contains(&u) {
-        return None;
-    }
-    let q = cross(s, e1);
-    let v = dot(d, q) * inv;
-    if v < 0. || u + v > 1. {
-        return None;
-    }
-    let h = dot(e2, q) * inv;
-    (h > 0.).then_some(h)
-}
-
-/// The same, with where on the triangle; a hair wide, so a ray at an edge two triangles share is
-/// not let through between them.
-#[inline]
-fn tri_ray_uv(t: &[V3; 3], o: V3, d: V3) -> Option<V3> {
-    const WIDE: f32 = 1e-6;
-    let [a, e1, e2] = *t;
-    let p = cross(d, e2);
-    let det = dot(e1, p);
-    if det == 0. {
-        return None;
-    }
-    let inv = 1. / det;
-    let s = sub(o, a);
-    let u = dot(s, p) * inv;
-    let q = cross(s, e1);
-    let v = dot(d, q) * inv;
-    let h = dot(e2, q) * inv;
-    (u >= -WIDE && v >= -WIDE && u + v <= 1. + WIDE && h > 0.).then_some([h, u, v])
 }
 
 #[cfg(test)]
@@ -839,6 +961,14 @@ mod tests {
         let one = Bvh::new(vec![[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]]).wide();
         assert!(one.ray([0.2, 0.2, 1.], [0., 0., -1.], 2.).is_some());
         assert!(Bvh::new(vec![]).wide().ray([0.; 3], [0., 0., 1.], 1.).is_none());
+        // A leaf of more than four, as a tree that may go no deeper ends in: every one is still met.
+        let many: Vec<[V3; 3]> = (0..23).map(|i| [[0., 0., i as f32], [1., 0., i as f32], [0., 1., i as f32]]).collect();
+        let node = Node { lo: [0.; 3], hi: [1., 1., 22.], first: 0, count: 23, right: 0 };
+        let deep = Bvh { nodes: vec![node], order: (0..23).collect(), tris: many }.wide();
+        let mut met = Vec::new();
+        assert!(deep.passes([0.2, 0.2, -1.], [0., 0., 1.], 99., |m| { met.push(m.tri); true }));
+        met.sort();
+        assert_eq!(met, (0..23).collect::<Vec<_>>());
     }
 
     #[test]

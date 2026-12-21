@@ -24,6 +24,7 @@ pub mod tex;
 mod star_cloth;
 mod star_solid;
 mod star_figure;
+mod star_human;
 mod star_tex;
 mod starlib;
 pub mod threads;

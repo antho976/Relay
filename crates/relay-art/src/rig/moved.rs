@@ -201,7 +201,7 @@ pub fn onto(from: &Figure, clip: &Clip, to: &Figure, fps: f32, map: &[(String, S
     };
     let morphs: Vec<Vec<f32>> = if clip.morphs.is_empty() || to.morphs.is_empty() { Vec::new() } else { (0..n).map(|i| weights(i as f32 * step)).collect() };
     if same {
-        return Ok(Clip { name: clip.name.clone(), fps, looped: clip.looped, frames: (0..n).map(|i| clip.at(i as f32 * step)).collect(), morphs, notes: Vec::new() });
+        return Ok(Clip { name: clip.name.clone(), fps, looped: clip.looped, frames: (0..n).map(|i| clip.at(i as f32 * step)).collect(), morphs, ..Clip::default() });
     }
     let (rs, rt) = (globals(&from.joints, &from.rest()), globals(&to.joints, &to.rest()));
     let size = reach(to, &rt) / reach(from, &rs);
@@ -223,7 +223,7 @@ pub fn onto(from: &Figure, clip: &Clip, to: &Figure, fps: f32, map: &[(String, S
         }
         locals(&to.joints, &g)
     }).collect();
-    Ok(Clip { name: clip.name.clone(), fps, looped: clip.looped, frames, morphs, notes: Vec::new() })
+    Ok(Clip { name: clip.name.clone(), fps, looped: clip.looped, frames, morphs, ..Clip::default() })
 }
 
 /// Where the feet of `from` are at a time, for `to` to reach: each foot of ours and its place.
@@ -238,7 +238,7 @@ pub fn footing(from: &Figure, clip: &Clip, to: &Figure, map: &[(String, String)]
 
 /// When the feet of `to` stand by when those of `from` do, in `n` frames at `fps`, and how fast the
 /// ground goes by for legs so long.
-pub fn standing(from: &Figure, clip: &Clip, to: &Figure, fps: f32, n: usize, map: &[(String, String)]) -> (Vec<super::feet::Stand>, [f32; 2]) {
+pub fn standing(from: &Figure, clip: &Clip, to: &Figure, fps: f32, n: usize, map: &[(String, String)]) -> (Vec<super::feet::Stand>, [f32; 3]) {
     let pairs = matched(from, to, map);
     let rest = globals(&from.joints, &from.rest());
     let size = reach(to, &globals(&to.joints, &to.rest())) / reach(from, &rest);
@@ -254,7 +254,7 @@ pub fn standing(from: &Figure, clip: &Clip, to: &Figure, fps: f32, n: usize, map
         let runs = s.runs.into_iter().map(|(a, b)| (of(a), of(b))).filter(|(a, b)| a < b).collect();
         Some(super::feet::Stand { foot: pairs[s.foot]?, runs, high: (0..n).map(|i| { let t = (i as f32 / fps * clip.fps).min(last as f32); let k = (t.floor() as usize).min(last.saturating_sub(1)); let b = high[(k + 1).min(last)]; high[k] + (b - high[k]) * (t - k as f32) }).collect() })
     }).collect();
-    (out, way.map(|x| x * size))
+    (out, [way[0] * size, way[1] * size, way[2]])
 }
 
 #[cfg(test)]

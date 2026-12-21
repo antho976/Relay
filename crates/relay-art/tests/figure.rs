@@ -49,7 +49,7 @@ fn slip(f: &Figure, c: &Clip) -> (f32, f32) {
     let (mut most, mut low) = (0f32, 0f32);
     for s in &stands {
         let foot = &f.joints[s.foot].name;
-        let of: Vec<usize> = f.skin.iter().enumerate().filter(|(_, h)| h[0].1 > 0.99 && [foot.as_str(), &foot.replace("foot", "ball")].contains(&f.joints[h[0].0 as usize].name.as_str())).map(|(i, _)| i).collect();
+        let of: Vec<usize> = f.skin.iter().enumerate().filter(|(_, h)| h[0].1 > 0.5 && [foot.as_str(), &foot.replace("foot", "ball")].contains(&f.joints[h[0].0 as usize].name.as_str())).map(|(i, _)| i).collect();
         assert!(of.len() > 10 && !s.runs.is_empty(), "{foot}: {} points, {:?}", of.len(), s.runs);
         low = at.iter().flat_map(|a| of.iter().map(|v| a[*v][2])).fold(low, f32::min);
         for &(a, b) in &s.runs {
@@ -134,7 +134,7 @@ d.clip("Trot", loop = True).walk(2.4)
         }
     }
     let (moved, low) = slip(&f[0], &f[0].clips[0]);
-    assert!(moved < 0.004 && low > -0.004, "it slips {moved} m a frame and is {low} m under the floor");
+    assert!(moved < 0.001 && low > -0.0015, "it slips {moved} m a frame and is {low} m under the floor");
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn a_clip_moves_to_another_body() {
     let want = 1.5 * legs(&f, "thigh_l", "calf_l", "foot_l") / legs(&tall, "mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot");
     assert!((m.ground_speed.unwrap() - want).abs() < 0.06, "{:?}, wanted {want}", m.ground_speed);
     let (moved, low) = slip(&f, f.clip("Walk").unwrap());
-    assert!(moved < 0.006 && low > -0.004, "{moved} {low}");
+    assert!(moved < 0.001 && low > -0.001, "{moved} {low}");
     // It does with its left what the other does with its left, whatever the names say, and goes the way it faces.
     let at = |f: &Figure, c: &str, b: &str, i: usize| globals(&f.joints, &f.clip(c).unwrap().frames[i])[f.joint(b).unwrap()].t;
     let n = tall.clip("Walk").unwrap().frames.len();
@@ -321,12 +321,14 @@ fn the_examples_an_agent_reads_build() {
     std::fs::create_dir_all(&root).unwrap();
     for topic in ["solids", "figures", "clips"] {
         let text = relay_art::spec::topic(topic).unwrap();
-        let code = text.split("```").nth(1).unwrap_or_else(|| panic!("{topic} has no example"));
-        std::fs::write(root.join("a.star"), code).unwrap();
-        let v = s.handle(&json!({"op": "build", "recipe": "a.star", "root": root}));
-        assert_eq!(v["ok"], true, "{topic}: {v}");
-        let said = v.to_string();
-        assert!(!said.contains("\"severity\"") && !said.contains("\"failures\":[{"), "{topic}: {said}");
+        assert!(text.contains("```"), "{topic} has no example");
+        for code in text.split("```").skip(1).step_by(2) {
+            std::fs::write(root.join("a.star"), code).unwrap();
+            let v = s.handle(&json!({"op": "build", "recipe": "a.star", "root": root}));
+            assert_eq!(v["ok"], true, "{topic}: {v}");
+            let said = v.to_string();
+            assert!(!said.contains("\"severity\"") && !said.contains("\"failures\":[{"), "{topic}: {said}");
+        }
     }
     assert!(relay_art::spec::TOPICS.replace(" or ", ", ").split(", ").all(|t| relay_art::spec::topic(t.trim()).is_some()));
     std::fs::remove_dir_all(&root).ok();

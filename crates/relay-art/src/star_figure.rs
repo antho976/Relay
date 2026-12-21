@@ -5,6 +5,7 @@
 
 use crate::recipe::*;
 use crate::rig::check::twin;
+use crate::rig::clean::Clean;
 use crate::rig::skeleton::{tall, template, Build};
 use crate::star_solid::{reads, shape_of};
 use crate::starlib::*;
@@ -132,19 +133,30 @@ pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot
     }
 }
 
+/// The body human() made for a figure: what its paint is measured from.
+pub fn human_of(v: Value, eval: &Evaluator) -> anyhow::Result<crate::rig::human::build::HumanRecipe> {
+    on(v, eval, |f, _| match &f.human {
+        Some(h) => Ok((**h).clone()),
+        None => anyhow::bail!("body() paints a body that human() made: call it after {}.human(...). For another skin there is tex.like(\"skin\")", f.name),
+    })
+}
+
 /// A figure as far as it is made, as something its clothes can lie on; none when `v` is no figure.
 pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     if v.downcast_ref::<FigureHandle>().is_none() {
         return Ok(None);
     }
     let mut r = on(v, eval, |f, _| Ok(f.clone()))?;
-    if r.base.is_none() && r.lumps.is_empty() && r.parts.is_empty() {
+    if r.base.is_none() && r.human.is_none() && r.lumps.is_empty() && r.parts.is_empty() {
         anyhow::bail!("{} has no body yet for cloth to lie on: make it first", r.name);
     }
     // Nothing that does not change its shape: the cloth would fall again for a clip or a moved line.
     r.parts.iter_mut().for_each(|p| (p.part.span, p.hide) = (Span::default(), false));
     (r.name, r.faces, r.done, r.texture) = (String::new(), Vec::new(), None, None);
     r.clothes.iter_mut().for_each(|c| c.span = Span::default());
+    // Cloth lies on the body, not on its hair.
+    r.human.iter_mut().for_each(|h| (h.hair, h.shapes) = (None, Vec::new()));
+    r.twist = None;
     r.bones.retain(|b| !b.socket || r.parts.iter().any(|p| matches!(&p.on, Some(Spot::On(s)) if s.split('+').next() == Some(b.name.as_str()))));
     Ok(Some(Shape::Solid(Box::new(Solid::Body(Box::new(r))))))
 }
@@ -268,6 +280,42 @@ fn figure_methods(builder: &mut MethodsBuilder) {
             f.bones = bones.into_iter().map(|(name, parent, at)| BoneRecipe { name, parent, at: Spot::At(at.map(|x| x as f64)), rot: [0.; 3], socket: false, span: span.clone() }).collect();
             Ok(())
         })?;
+        Ok(this)
+    }
+
+    /// A body made whole, skeleton and skin: "human", "child", "elf", "dwarf", "goblin", "giant" or "toon". The rest of its build are shares or 0 to 1; `face` has sliders, 0 the usual. What cap() and egg() add melts into it.
+    fn human<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        const N: &[&str] = &["kind", "height", "masc", "muscle", "weight", "age", "legs", "arms", "shoulders", "hips", "head", "neck", "hands", "feet", "face", "tris", "brows"];
+        let h = crate::star_human::human(&bind("human", N, 0, &args.items, &kwargs)?)?;
+        on(this, eval, |f, span| {
+            if f.base.is_some() || !f.bones.is_empty() || !f.lumps.is_empty() {
+                anyhow::bail!("human() comes first: it makes the skeleton and the skin, and {} already has some", f.name);
+            }
+            f.bones = crate::star_human::bones(&h, &span)?;
+            f.human = Some(Box::new(h));
+            Ok(())
+        })?;
+        Ok(this)
+    }
+
+    /// Hair on a human() body: a style, `long` and `thick` times its usual, and a `beard` from 0 to 1.
+    fn hair<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let x = crate::star_human::hair(&bind("hair", &["style", "mat", "long", "thick", "beard", "seed", "tris"], 1, &args.items, &kwargs)?)?;
+        on(this, eval, |f, _| match &mut f.human {
+            Some(h) => { h.hair = Some(x); Ok(()) }
+            None => anyhow::bail!("hair() grows on a human() body; on another, add() a solid"),
+        })?;
+        Ok(this)
+    }
+
+    /// Bones that keep arms and legs in shape as they bend, moved by the others in every clip: `count` in each forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l, as Unreal's), and with `bend` one at each elbow, knee, wrist, shoulder and hip turns half of what it does.
+    fn twist<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("twist", &["count", "bend"], 0, &args.items, &kwargs)?;
+        let (count, bend) = (b.uint("count", 1, 1)?, b.bool("bend", true)?);
+        if count > 3 {
+            anyhow::bail!("twist() count is 1, 2 or 3 bones in each limb, got {count}");
+        }
+        on(this, eval, |f, span| { f.twist = Some(TwistRecipe { count, bend, span }); Ok(()) })?;
         Ok(this)
     }
 
@@ -398,8 +446,20 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// A face shape: skin near each centre pulled along, `[(centre, reach, (x, y, z)), ..]`.
     fn face<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("face", &["name", "pulls", "both"], 2, &args.items, &kwargs)?;
+        let b = bind("face", &["name", "pulls", "both"], 1, &args.items, &kwargs)?;
         let heap = eval.heap();
+        if b.get("pulls").is_none() {
+            use crate::rig::human::head::SHAPES;
+            let name = b.string("name", "")?;
+            if !SHAPES.contains(&name.as_str()) {
+                anyhow::bail!("face() {name:?} is no ready shape of a human() face ({}); your own needs pulls: [(place, reach, (x, y, z)), ..]", SHAPES.join(", "));
+            }
+            on(this, eval, |f, _| match &mut f.human {
+                Some(h) => { h.shapes.push(name.clone()); Ok(()) }
+                None => anyhow::bail!("face() {name:?} with no pulls is for a human() body; give pulls: [(place, reach, (x, y, z)), ..]"),
+            })?;
+            return Ok(this);
+        }
         let mut pulls = Vec::new();
         let both = b.bool("both", false)?;
         for p in list(b.get("pulls").unwrap_or(Value::new_none()), heap, "face() `pulls`")? {
@@ -514,11 +574,11 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A hand or foot put at a place (or along `[(seconds, place), ..]`), its limb bent to suit, toward `pole`. `chain`: bones above it that bend.
+    /// A hand or foot put at a place (or along `[(seconds, place), ..]`), its limb bent to suit, toward `pole`. `chain`: bones above it that bend. `body`: shoulder, back, hips, knees and heels help where they are too short, the feet staying and the weight over them.
     fn reach<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("reach", &["bone", "to", "pole", "start", "end", "fade", "rot", "chain"], 2, &args.items, &kwargs)?;
+        let b = bind("reach", &["bone", "to", "pole", "start", "end", "fade", "rot", "chain", "body"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
-        let a = Act::Reach { bone: b.string("bone", "")?, to: way(b.get("to").unwrap_or(Value::new_none()), heap, "reach() `to`")?, pole: b.get("pole").map(|v| spot(v, heap, "reach() `pole`")).transpose()?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.15)?, rot: b.get("rot").map(|_| b.v3("rot", [0.; 3], heap)).transpose()?, chain: b.uint("chain", 2, 1)?.min(30) };
+        let a = Act::Reach { bone: b.string("bone", "")?, to: way(b.get("to").unwrap_or(Value::new_none()), heap, "reach() `to`")?, pole: b.get("pole").map(|v| spot(v, heap, "reach() `pole`")).transpose()?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.15)?, rot: b.get("rot").map(|_| b.v3("rot", [0.; 3], heap)).transpose()?, chain: b.uint("chain", 2, 1)?.min(30), body: b.bool("body", false)? };
         act(this, eval, a)?;
         Ok(this)
     }
@@ -539,16 +599,39 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A walk or a run at `speed`, on two legs, four, or those in `legs` ({foot: when in the cycle it lands}). On the spot unless `travel`. What is left out suits the body and the speed.
+    /// A walk or a run at `speed`, on two legs, four, or those in `legs` ({foot: when in the cycle it lands}). On the spot unless `travel`. `turn`: round a curve, degrees to its left in the whole clip. `path`: over the ground through these points. `start`, `stop`: from and to standing (True, or the clip it stands as). What is left out suits the body and the speed.
     fn walk<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel"];
+        const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop"];
         let b = bind("walk", N, 1, &args.items, &kwargs)?;
         let auto = |n: &str| b.get(n).map(|_| b.f64(n, 0.)).transpose();
-        let w = Walk { speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", 1, 1)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: b.bool("travel", false)? };
+        let heap = eval.heap();
+        // True, or the clip it stands as.
+        let stands = |n: &str| -> anyhow::Result<Option<String>> { Ok(match b.get(n) { Some(v) if v.unpack_str().is_some() => Some(b.string(n, "")?), Some(_) => b.bool(n, false)?.then(String::new), None => None }) };
+        let path: Vec<[f64; 2]> = b.get("path").map_or(Ok(Vec::new()), |v| points2(v, heap, "walk() `path`"))?;
+        if b.get("path").is_some() && path.is_empty() {
+            anyhow::bail!("walk() `path` needs a point to go to, such as [(0, -2), (2, -4)]");
+        }
+        let (start, stop) = (stands("start")?, stands("stop")?);
+        let least = 1 + u32::from(start.is_some() && stop.is_some());
+        if b.get("path").is_some() && (b.get("cycles").is_some() || b.get("turn").is_some()) {
+            anyhow::bail!("walk() along a `path` takes the cycles and turns it needs: leave out `cycles` and `turn`");
+        }
+        let w = Walk { turn: b.f64("turn", 0.)?, path, start, stop, speed: above(b.f64("speed", 1.)?, "walk() `speed`")?, cycles: b.uint("cycles", least, least)?, legs: pairs(&b, "legs", |v| num(v, "walk() `legs`"))?, stand: auto("stand")?, lift: auto("lift")?, bob: auto("bob")?, sway: auto("sway")?, twist: auto("twist")?, swing: auto("swing")?, lean: auto("lean")?, narrow: b.f64("narrow", 0.75)?, crouch: b.f64("crouch", 0.)?, travel: b.bool("travel", false)? };
         if w.stand.is_some_and(|s| !(0.1..=0.95).contains(&s)) {
             anyhow::bail!("walk() `stand` is the share of the cycle a foot is down, 0.1 to 0.95");
         }
         act(this, eval, Act::Walk(w))?;
+        Ok(this)
+    }
+
+    /// Turned on the spot, `by` degrees to its left, in steps; it begins and ends as the clip `stand` begins.
+    fn turn<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("turn", &["by", "stand"], 1, &args.items, &kwargs)?;
+        let by = b.f64("by", 0.)?;
+        if !(1. ..=720.).contains(&by.abs()) {
+            anyhow::bail!("turn() is by 1 to 720 degrees, below zero to its right");
+        }
+        act(this, eval, Act::Turn { by, stand: b.string("stand", "")? })?;
         Ok(this)
     }
 
@@ -577,6 +660,34 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         let b = bind("spring", &["bone", "stiff", "damp", "heavy"], 1, &args.items, &kwargs)?;
         let a = Act::Spring { bone: b.string("bone", "")?, stiff: b.f64("stiff", 150.)?.clamp(1., 5000.), damp: b.f64("damp", 8.)?.clamp(0., 200.), heavy: b.f64("heavy", 0.)? };
         act(this, eval, a)?;
+        Ok(this)
+    }
+
+    /// Motion capture put right: leaps mended, shaking smoothed but blows kept, feet that stand held on
+    /// the floor. `loop`: a stretch that repeats cut out, (at least, at most) seconds long or True.
+    /// `drift`: a steady wander taken out of a clip that means to stay. `thin`: keys left out where
+    /// nothing moves by more than so many metres.
+    fn clean<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let heap = eval.heap();
+        let b = bind("clean", &["jitter", "pops", "feet", "loop", "drift", "thin"], 0, &args.items, &kwargs)?;
+        let cycle = match b.get("loop") {
+            None => None,
+            Some(v) if v.unpack_bool() == Some(false) => None,
+            Some(v) if v.unpack_bool() == Some(true) => Some([0.5, f64::MAX]),
+            Some(v) => {
+                let [least, most] = vecn::<2>(v, heap, "clean() `loop`, True or (least, most) seconds,")?;
+                if !(least > 0. && most >= least) {
+                    anyhow::bail!("clean() `loop` is (least, most) seconds, such as (.8, 1.4)");
+                }
+                Some([least, most])
+            }
+        };
+        let thin = b.get("thin").map(|v| num(v, "clean() `thin`")).transpose()?;
+        if thin.is_some_and(|t| !(1e-5..=0.1).contains(&t)) {
+            anyhow::bail!("clean() `thin` is how far anything may move, in metres: .001 is a millimetre");
+        }
+        let how = Clean { pops: b.bool("pops", true)?, jitter: b.f64("jitter", 1.)?.clamp(0., 10.), feet: b.bool("feet", true)?, drift: b.bool("drift", false)?, cycle, thin };
+        act(this, eval, Act::Clean(how))?;
         Ok(this)
     }
 
@@ -610,15 +721,15 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// The pelvis's way over the ground given to the root.
-    fn root_motion<'v>(#[starlark(this)] this: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        act(this, eval, Act::RootMotion)?;
+    /// The pelvis's way over the ground given to the root, and with `turn` the way it faces.
+    fn root_motion<'v>(#[starlark(this)] this: Value<'v>, #[starlark(default = false)] turn: bool, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        act(this, eval, Act::RootMotion { turn })?;
         Ok(this)
     }
 
-    /// The body kept over one spot: what way it goes is taken out.
-    fn in_place<'v>(#[starlark(this)] this: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        act(this, eval, Act::InPlace)?;
+    /// The body kept over one spot: what way it goes is taken out, and with `turn` how it turns.
+    fn in_place<'v>(#[starlark(this)] this: Value<'v>, #[starlark(default = false)] turn: bool, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        act(this, eval, Act::InPlace { turn })?;
         Ok(this)
     }
 }

@@ -82,6 +82,31 @@ f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)   where a game han
 f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)   start from a .glb or .fbx instead of a skeleton
 A place is a point, a bone's name, or a bone and how far from it along the model's axes: "head+0,-0.1,0.05".
 
+A person ready made, skeleton and skin, in place of skeleton() and muscles; then dress, paint and move it:
+f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
+  face={}, tris=24000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
+  masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
+  face: sliders -1 to 1: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
+  nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
+  Materials Skin (body) Head Eye Teeth Mouth Hair; tex.body(f) paints them all, art_spec("textures").
+  cap() and egg() melt more into it (both=True, or at x = 0): horns, a tail, a hump.
+f.hair("short", long=1, thick=1, beard=0, seed=1)     crop short swept curly bob long bun ponytail mohawk bald
+f.face("smile")     ready on it, no pulls: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ...
+f.twist(count=1, bend=True)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
+  count in every forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l); bend adds one at each elbow, knee,
+  wrist, shoulder and hip (calf_half_l). 16 bones, or 22 with count=2. Say it again on a base() that came with them.
+  A garment on a knee that bends far wants more triangles there: cloth.wear("trousers", on=f, tris=26000).
+```
+p = Figure("SK_Ranger")
+p.human(masc=.2, muscle=.6, face={"nose_long": .3, "jaw_wide": -.2}, tris=16000)
+p.hair("ponytail")
+p.face("blink")
+p.twist()
+p.wear("Boot", ["foot", "ball", "calf:0.3"], out=.006)
+p.done(lods=[.4])
+p.clip("Walk", loop=True).walk(1.4)
+```
+
 Skin grown over muscles that melt together; both=True adds the mirrored one, so make the left side only:
 f.cap(a, b, r, r2=r, bone, melt=.02, mat="Skin", hollow=False, both=False)    a bar from place to place
 f.egg(at, r or (x, y, z), rot, bone, melt, mat, hollow, both)     hollow=True melts it out of the body (eyes, a mouth)
@@ -139,16 +164,25 @@ c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
 c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crouch=0, legs={foot: when}, travel=False)
   walk or run on two or four legs at metres a second: the rest suits the body. Feet are planned first and never slide.
   On the spot for a game that moves the body at that speed; travel=True goes over the ground.
+  turn=60: round a curve, degrees to its left in the whole clip, leaning into it; the game turns it by turn_rate too.
+  path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
+c.turn(90, stand="Idle")   turned on the spot in steps, degrees to its left; the root turns with it
 c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
   or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch.
+  body=True: where the arm is too short the rest helps (leans, crouches, turns, goes on its toes), feet held, weight over them
 c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
 c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)     another body's clip moved onto this one: turns by
   bone, its way over the ground by leg length, feet put down where they stood. c.use(clip="Open"): one of its own
+c.clean(jitter=1, pops=True, feet=True, loop, drift=False, thin)   motion capture put right: leaps of a frame or two mended,
+  shaking smoothed but blows kept, the floor found, feet that stand held on it. Clean the take on its own body, or right after
+  c.use(..., feet=False). loop=(.8, 1.4): the best loop so many seconds long cut out, on the spot; drift=True: a wander taken
+  out of a clip that means to stay; thin=.001: keys left out where nothing moves by more than that. art_rig says what it did
 c.layer("Wave", ["clavicle_r"], weight=1, start=0, fade=.2, add=False)     an earlier clip on those bones and below
 c.spring("tail_01", stiff=150, damp=8, heavy=0)     it and what hangs on it follow late: tails, ears, straps
 c.loop(blend=.25)  c.speed(1.5)  c.trim(a, b)  c.reverse()  c.mirror()
-c.root_motion()   the way the pelvis goes is given to the root, for a game that moves by it.  c.in_place() takes it out
+c.root_motion()   the way the pelvis goes is given to the root, for a game that moves by it.  c.in_place() takes it out.
+  turn=True on either: the way the body faces too
 ```
 d = Figure("SK_Door")
 d.bone("root")
@@ -187,7 +221,7 @@ hands in the body, a loop that does not meet, a reach that fell short. Fix those
 art_film(path, figure, clip) and look: numbers do not see a stiff or odd pose. It takes frames or times, between=[a, b],
 views=["front", "side"], trails=["hand_r"], follow for clips that travel, paint="weights".
 art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,
-"from": .4, "to": 1}] whether a hand stays on something. ground_speed is the speed to move the body at in the game."#;
+"from": .4, "to": 1}] whether a hand stays on something, `did` what reaching, steps and cleaning did, in numbers. ground_speed is the speed to move the body at in the game."#;
 
 /// Pictures on a model, by code.
 const TEXTURES: &str = r##"Textures by code. No UVs to lay, no picture to draw: say what each material is.
@@ -198,13 +232,20 @@ a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(
   size 256 to 4096. light=True: leaves the bevels off the mesh and bakes them (a figure: bakes the skin before
   it was thinned). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage: metres rays start out.
   over: layers over all of it. dense={"Mat": 2}: more pixels there. uv="keep": the file's own UVs.
-  out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both"; green="unreal" (down) | "godot" (up)
-  for the PNGs (a .glb is always up, engines know). lightmap=True: a second UV set. margin: pixels between pieces.
+  out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both" | "png16" (beside, normals in 16 bits)
+  | "dds" (T_<Asset>_BC.dds ... beside: BC7 and BC5 with smaller copies, which Godot loads as they are); green="unreal" (down) | "godot" (up)
+  for those beside it (a .glb is always up, engines know). lightmap=True: a second UV set. margin: pixels between pieces.
   lods= and shatter= wear the same pictures: their files name M_<Asset> and hold no copy.
+  sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}: those materials get pictures and a material
+  of their own, M_<Asset>_Head: a face sharper than the body, trim shared by a whole street. One more draw each.
 
 Ready: tex.like(name, color="#8a6b4f", wear=.4, dirt=.4, rough=None, scale=1, seed=1, rust=0, weave="plain")
   steel iron brass gold copper paint(under="steel") wood leather cloth skin stone clay plastic rubber bone hair
   weave plain|twill|denim|knit. Wear finds edges, dirt finds corners by itself. .add(layer, ...) puts coats over it.
+A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0,
+  freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): pores, lips, cheeks, brows, knuckles, nails, eyes and
+  teeth where that body has them, more pixels on the head and eyes. It wears plain shorts and a top of colour `under`; top=False:
+  a grown one's shorts alone. Any "#hex" skin does; 2048 for a face seen close.
 Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False)
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
   mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.
@@ -221,6 +262,7 @@ Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.inv
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ...])  .wave(period)  .pow(n)  .invert()  .clamp(a, b)
 tex.seam(points, thread="#b39a6b", rows=[-.006, .006]): layers for a sewn seam. Points near the surface, 2 to 5 cm apart.
 tex.tile("T_Brick", material, size=1024, metres=1.0): a picture that repeats; every pattern is fitted to meet itself.
+  out="png" | "png16" | "dds".
 
 a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a").add(
     tex.layer(color="#c8a040", metal=1, rough=.3, mask=tex.stamp((0, -.02, .1), .02, "star")))}, size=1024).done()
@@ -240,9 +282,10 @@ of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","sc
           Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
 mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
           {like, color, rough, metal, coat, coat_rough, glass, ior, depth, thin, emit, power, soft, shine, alpha, wear, dirt,
-          color_map, normal_map, orm_map, emit_map, uvscale}. Not said: read from the file, or guessed from the name (notes say so).
+          color_map, normal_map, orm_map, emit_map, tile, uvscale}. Not said: read from the file, or guessed from the name (notes say so).
           Glass: {"glass":1,"color":"#dff5ee","depth":.6} has that colour through .6 m of it; "thin":True is a pane with no
-          thickness. A hollow in glass is a body inside with {"glass":1,"ior":1}. soft: metres light goes under skin, wax, jade.
+          thickness. tile="T_Stone": a tex.tile of this recipe, colour, bumps and roughness, at its own size; a color, like or
+          rough said beside it keeps only the bumps under those. Floors take it too. A hollow in glass is a body inside with {"glass":1,"ior":1}. soft: metres light goes under skin, wax, jade.
 light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft none,
           or {preset, power, turn}. A set stands round the camera and grows with the subject.
 lights    up to 16, watts as in Blender: {"area":at,"to":at,"size":m|[w,h],"round":False,"power":W,"color":c}
@@ -258,8 +301,10 @@ tone      neutral (colours as given) | agx (film) | aces | plain (Blender's Stan
 sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: a grid, a row a turn, all at one scale, with a
           .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24}, one row with "cols": 24.
 glow      True: what gives light also alone, beside the picture, to add on top in the game.
+relief    True (green up: Godot, Unity) | "unreal": <name>.normal.png and .depth.png (white near) too, the subject's, for a 2D game's
+          lights. With sheet and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest.
 Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (120 at most unless said). denoise=False leaves grain.
-caustics=True: light gathered by glass, slow. depth=16: surfaces a path meets.
+caustics=True: light gathered by glass, slow. depth=32: surfaces a path meets. exact=True: no light shared between pixels, 1 to 3 times slower, to check against.
 
 The answer, read before looking: findings (what to change; none is good), noise, stopped_by (clean | samples | time),
 subject {covers %, box, brightness, white % burnt out, black %}. A picture that stopped by time is not the same twice.

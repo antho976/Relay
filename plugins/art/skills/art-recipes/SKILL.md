@@ -23,9 +23,10 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
 
 ## Characters
 
-1. Start from what there is: `f.base("art/in/body.glb")` for a body the game has, `f.skeleton(...)`
-   and muscles for a new one. `art_rig(path)` on a file first: its bones, size, faults and clips.
-2. Block the body out with a few `cap` and `egg` calls, left side only with `both=True`, and look at
+1. Start from what there is: `f.base("art/in/body.glb")` for a body the game has, `f.human(...)` for a
+   person or a humanlike creature (then `f.hair`, `f.face("blink")`, `f.twist()`, `tex.body`), `f.skeleton(...)`
+   and muscles for anything else. `art_rig(path)` on a file first: its bones, size, faults and clips.
+2. Without `human()`, block the body out with a few `cap` and `egg` calls, left side only with `both=True`, and look at
    `art_film(rest=true, views=["front", "side", "back"])` once before adding detail. Give the back
    several muscles, or it moves as a board.
 3. Clothes with `f.wear` on a body of one skin; hard things with `f.add(..., at=<bone or socket>)`.
@@ -34,8 +35,10 @@ from files, LODs, broken pieces), `figures` (anything with bones) and `clips` (m
 ## Animation
 
 1. Take a clip that exists before keying one: `c.use("art/in/run.fbx")` moves it onto this body; then
-   `c.reach()` for hands that must touch something, `c.layer()` for an arm over a walk.
-2. A walk or run is `c.walk(speed)`, not keys. Give the game its `ground_speed`.
+   `c.clean()` if it is raw motion capture (`loop=(.8, 1.4)` cuts a cycle out of a take),
+   `c.reach()` for hands that must touch something (`body=True` when the arm is too short), `c.layer()` for an arm over a walk.
+2. A walk or run is `c.walk(speed)`, not keys. Give the game its `ground_speed`
+   (and `turn_rate` for `turn=`). Starts, stops, paths and turns on the spot are its options too: `art_spec("clips")`.
 3. Keyed clips: a bone holds its last key to the end. Arms rest at 45 degrees, so
    hang them first (`{"upperarm_l": (0, 38, 0)}`, `both=True`). End with `c.plant()` or
    `c.plant(["foot_l", "foot_r"])` so that leaning does not move the feet.
@@ -57,6 +60,7 @@ a model. Read `art_spec("render")` once for the options.
 - Sprites: `sheet={"turns": 8, "frames": 8, "clip": "Walk"}` gives one PNG and a JSON of every frame.
   `camera={"tilt": 90, "flat": True, "across": 2}` for top-down games; `glow=True` for a layer to add on top.
 - Keep the `render(..)` in the recipe, so the picture can be made again when the model changes.
+- A sprite that 2D lights fall on: `relief=True` (its normal and depth sheets) with `light="soft"`.
 
 ## Cloth
 

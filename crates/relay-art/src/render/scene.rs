@@ -52,6 +52,8 @@ pub struct Scene {
     /// Some surface has holes, or glass, or is not for the camera: rays have to ask.
     pub asks: bool,
     pub notes: Vec<String>,
+    /// Light its matte places are known to get, once [`super::pool::fill`] has found it.
+    pub pool: Option<super::pool::Pool>,
 }
 
 impl Scene {
@@ -132,11 +134,11 @@ impl Scene {
         }
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
         let tree = Bvh::new(tris.clone()).wide();
-        Scene { tree, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes }
+        Scene { tree, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None }
     }
 
     pub fn bytes(&self) -> usize {
-        self.tree.bytes() + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>()
+        self.tree.bytes() + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes())
     }
 }
 

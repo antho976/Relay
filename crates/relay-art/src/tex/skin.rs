@@ -1,0 +1,313 @@
+//! Paint that knows a body: where its lips, eyes, brows, beard and hair are is read off the same
+//! places its face was made from (`rig/human/head.rs`), so a wider mouth has wider lips painted
+//! on it and nobody measures a face to put colour on it.
+
+use super::field::{Field, Kind, Pattern};
+use super::mats::{hex, made, Look};
+use super::{Layer, Mat, Paint, Rgb};
+use crate::rig::human::body::{nails, Bones};
+use crate::rig::human::build::HumanRecipe;
+use crate::rig::human::head::Face;
+use relay_mesh::math::{add, dot, len, mul, sub, V3};
+use serde::Serialize;
+
+/// A part of the face as a number at each place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FaceIs {
+    /// 1 on the red of the lips.
+    Lips,
+    /// Metres from the line between them.
+    Parting,
+    /// How far round the eyeball from its front, in radians.
+    Iris,
+    /// Metres from the edge of the lids; the same on the upper one alone, 1 elsewhere.
+    Lid,
+    Upper,
+    /// 1 where the brow, the beard and the hair grow.
+    Brow,
+    Beard,
+    Scalp,
+    /// 0 between two teeth, 1 in the middle of one.
+    Teeth,
+}
+
+fn ease(x: f32) -> f32 {
+    let x = x.clamp(0., 1.);
+    x * x * (3. - 2. * x)
+}
+
+/// Through points of (x, y), straight between them.
+fn along(x: f32, p: &[(f32, f32)]) -> f32 {
+    let k = p.windows(2).find(|w| x < w[1].0).map_or(&p[p.len() - 2..], |w| w);
+    k[0].1 + (k[1].1 - k[0].1) * ((x - k[0].0) / (k[1].0 - k[0].0)).clamp(0., 1.)
+}
+
+impl FaceIs {
+    pub fn at(self, f: &Face, p: V3) -> f32 {
+        let q = [p[0].abs(), p[1], p[2]];
+        let l = f.cm_of(q);
+        match self {
+            FaceIs::Lips => {
+                let (end, high) = (f.mouth[0], f.on_lips(q).abs());
+                if q[1] > end[1] + f.cm || high > 2. { 0. } else { ease((1.08 - high) / 0.16) * ease((end[0] + 0.05 * f.cm - q[0]) / (0.25 * f.cm)) }
+            }
+            FaceIs::Parting => if q[0] < f.mouth[0][0] + 0.2 * f.cm && q[1] < f.mouth[0][1] + f.cm { (q[2] - f.lips_at(q[0])).abs() } else { 1. },
+            FaceIs::Iris => { let d = mul(sub(q, f.eye), 1. / f.ball); d[0].hypot(d[2]).atan2(-d[1]) }
+            FaceIs::Lid | FaceIs::Upper => {
+                let e = f.at_eye(q);
+                if e[2] < 0. || len(e) > 2. {
+                    return 1.;
+                }
+                let [up, low] = f.rims(e[0]);
+                if self == FaceIs::Upper && e[1] < (up + low) / 2. { return 1. }
+                // What is turned in to the eye is the edge itself.
+                if len(e) < 0.985 { 0. } else { (-f.in_eye(q)).max(0.) }
+            }
+            FaceIs::Brow => {
+                let mut best = (f32::MAX, 0.);
+                for (i, w) in f.brow.windows(2).enumerate() {
+                    let d = sub(w[1], w[0]);
+                    let d = [d[0], 0., d[2]];
+                    let v = sub(q, w[0]);
+                    let t = (dot([v[0], 0., v[2]], d) / dot(d, d)).clamp(0., 1.);
+                    let off = (v[0] - d[0] * t).hypot(v[2] - d[2] * t);
+                    if off < best.0 { best = (off, (i as f32 + t) / (f.brow.len() - 1) as f32) }
+                }
+                let wide = f.cm * 0.46 * (0.6 + 1.4 * best.1).min(1.) * (1. - ((best.1 - 0.5) / 0.5).max(0.) * 0.75);
+                if l[1] > -4. { 0. } else { ease((wide - best.0) / (0.3 * f.cm) + 0.5) }
+            }
+            FaceIs::Beard => {
+                // Its upper edge: under the nose, down round the mouth, up the cheek to the ear.
+                let nose = f.cm_of(f.nose)[2] - 1.15;
+                let c = f.cm_of(f.mouth[0]);
+                let top = along(l[0], &[(0., nose), (c[0] * 0.85, nose - 0.2), (c[0] + 0.9, c[2] + 0.9), (4.4, -4.6), (5.4, -3.0), (6.4, -0.6)]);
+                let chin = f.cm_of(f.chin)[2];
+                let low = chin - 1.4 + (l[1] + 6.).max(0.) * 0.35;
+                let front = ease((-0.7 - l[1]) / 1.0);
+                ease((top - l[2]) / 0.7 + 0.2) * ease((l[2] - low) / 1.2) * front * (1. - FaceIs::Lips.at(f, p)) * ease((f.on_lips(q).abs() - 1.) / 0.35 + f32::from(l[0] > c[0]))
+            }
+            FaceIs::Scalp => ease(f.above_hairline(q) / 0.9 + 0.35) * ease((f.cm_of(f.ear)[0] + 0.95 - l[0]) / 0.3 + if l[2] > 2.4 * f.ear_size || (l[1] - 1.6).abs() > 2.8 { 9. } else { 0. }),
+            FaceIs::Teeth => {
+                let c = f.cm_of(f.mouth[1]);
+                let half = f.mouth[0][0] / f.cm * 0.92;
+                // Round the arch from its middle, a tooth every .72 cm or so.
+                let a = (l[0] / half).atan2((3.95 - (l[1] - c[1])).max(0.1) / 3.);
+                let t = (a * half * 1.05 / 0.74).fract();
+                1. - (2. * t - 1.).abs()
+            }
+        }
+    }
+}
+
+/// Plain shorts, and a top without sleeves, by the bones they lie over (the left ones).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Under {
+    hip: V3,
+    knee: V3,
+    /// The height the shorts end at, and where the top's neck and arm holes are.
+    waist: f32,
+    neck: V3,
+    arm: V3,
+    /// From a third down the upper arm to the elbow, the wrist and the fingers.
+    limb: [V3; 4],
+    /// How large the body is beside a grown one.
+    s: f32,
+    top: bool,
+}
+
+/// How far a point is from a line between two.
+fn off(p: V3, a: V3, b: V3) -> f32 {
+    let (v, d) = (sub(p, a), sub(b, a));
+    len(sub(v, mul(d, (dot(v, d) / dot(d, d).max(1e-9)).clamp(0., 1.))))
+}
+
+impl Under {
+    fn new(b: &Bones, top: bool) -> Under {
+        let arm = b.at("upperarm_l");
+        Under { hip: b.at("thigh_l"), knee: b.at("calf_l"), waist: b.at("spine_01")[2].max(b.at("pelvis")[2]), neck: b.at("neck_01"), arm, limb: [add(arm, mul(sub(b.at("lowerarm_l"), arm), 0.33)), b.at("lowerarm_l"), b.at("hand_l"), b.at("middle_03_l")], s: crate::rig::human::body::scale(b), top }
+    }
+
+    pub fn at(&self, p: V3) -> f32 {
+        // The side the left bones are on.
+        let q = [p[0].abs() * self.hip[0].signum(), p[1], p[2]];
+        let leg = sub(self.knee, self.hip);
+        // A hand hangs beside the hips and is not of them.
+        let arm = self.limb.windows(2).map(|w| off(q, w[0], w[1])).fold(f32::MAX, f32::min);
+        let own = off(q, self.hip, self.knee).min(off(q, [0., self.hip[1], self.hip[2]], [0., self.hip[1], self.neck[2]]));
+        if arm < own {
+            return -1.;
+        }
+        let hem = len(leg) * 0.34 - dot(sub(q, self.hip), leg) / len(leg);
+        if !self.top {
+            return hem.min(self.waist - q[2]);
+        }
+        // Lower at the throat than at the nape, and up over the shoulders.
+        let (x, wide) = (q[0].abs(), self.arm[0].abs());
+        let low = if q[1] < self.neck[1] { 0.095 } else { 0.03 } * self.s;
+        let neck = off([x, 0., q[2]], [0., 0., self.neck[2] - low + 0.075 * self.s], [0., 0., self.neck[2] + 0.2 * self.s]) - 0.075 * self.s;
+        // The arm holes, let go below the armpit.
+        hem.min(neck).min(wide * 0.86 - x + (self.arm[2] - 0.07 * self.s - q[2]).max(0.) * 2.)
+    }
+
+    /// Where the shorts' waistband ends, and how wide it is.
+    fn band(&self) -> [f64; 2] {
+        [self.waist as f64, 0.025 * self.s as f64]
+    }
+}
+
+/// What a recipe says of a body's looks: `tex.body(...)`.
+#[derive(Debug, Clone)]
+pub struct Looks {
+    pub skin: Rgb,
+    pub eyes: Rgb,
+    pub hair: Rgb,
+    pub lips: Option<Rgb>,
+    pub brows: Option<Rgb>,
+    pub blush: f64,
+    pub stubble: f64,
+    pub freckles: f64,
+    /// How much hair is painted on the scalp: under a hairdo, or a shaved head's shadow.
+    pub scalp: f64,
+    pub rough: f64,
+    /// The colour of the plain underwear, and whether it has a top or is shorts alone.
+    pub under: Rgb,
+    pub top: bool,
+    pub seed: u32,
+}
+
+fn to(c: Rgb, d: Rgb, t: f64) -> Rgb {
+    std::array::from_fn(|k| c[k] + (d[k] - c[k]) * t)
+}
+
+fn h(c: &str) -> Rgb {
+    hex(c).unwrap_or([0.5; 3])
+}
+
+fn near(points: Vec<V3>, r: f64) -> Field {
+    Field::Near { points: points.into_iter().map(|p| p.map(f64::from)).collect(), r }
+}
+
+fn both(p: V3) -> Vec<V3> {
+    vec![p, [-p[0], p[1], p[2]]]
+}
+
+/// Every material of a body that `human()` made, painted.
+pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
+    let f = crate::rig::human::face(r)?;
+    let bones = r.bones()?;
+    let b = Bones(&bones);
+    let cm = f.cm as f64;
+    let is = |i: FaceIs| Field::Face { of: Box::new(f.clone()), is: i };
+    let one = |c: Rgb| Some(Paint::One(c));
+    let n = |kind: Kind, size: f64, s: u32| Field::noise(kind, size, k.seed.wrapping_mul(97).wrapping_add(s));
+    let c = k.skin;
+    let light = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    // Blood under pale skin reddens it; under dark skin it deepens it. Of no red skin (a goblin's) it keeps the hue.
+    let red = c[0] > c[1] * 1.15;
+    let blood = if red { to([c[0] * 0.92, c[1] * 0.42, c[2] * 0.42], c, 0.12) } else { [c[0] * 0.95, c[1] * 0.55, c[2] * 0.6] };
+    let tint = |mask: Field, by: f64| Layer { color: one(blood), mask: Some(mask * by), ..Default::default() };
+    let skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: 0.12, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+
+    // ---- the body: redder where bone and blood are near, nails
+    let joints = |names: &[&str], off: V3| -> Vec<V3> { names.iter().flat_map(|n| both(add(b.at(n), mul(off, crate::rig::human::body::scale(&b))))).collect() };
+    let knuckles: Vec<V3> = ["thumb", "index", "middle", "ring", "pinky"].iter().flat_map(|n| (1..=3).flat_map(|i| both(b.at(&format!("{n}_0{i}_l")))).collect::<Vec<_>>()).collect();
+    let hand = len(sub(b.at("middle_01_l"), b.at("hand_l"))) as f64 / 0.0855;
+    let tips = nails(r, &b);
+    let mut trunk = skin.clone();
+    trunk.push(tint(near(knuckles, 0.017 * hand), 0.34));
+    trunk.push(tint(near(joints(&["lowerarm_l"], [0.01, 0.03, 0.01]), 0.05 * hand), 0.30));
+    trunk.push(tint(near(joints(&["calf_l"], [0., -0.045, 0.]), 0.07 * hand), 0.22));
+    trunk.push(tint(near(joints(&["ball_l"], [0., -0.04, 0.]), 0.06 * hand), 0.25));
+    trunk.push(Layer { color: one(to(to(c, [0.85, 0.6, 0.52], 0.4), blood, 0.12)), rough: Some(Field::Num(0.28)), mask: Some(near(tips.into_iter().flat_map(both).collect(), 0.0088 * hand).step(0.18, 0.4)), ..Default::default() });
+
+    // ---- what it wears under whatever is put on it
+    let worn = Under::new(&b, k.top);
+    let [waist, wide] = worn.band();
+    let on = Field::Under { of: Box::new(worn) };
+    let edge = 0.012 * hand;
+    let u = k.under;
+    trunk.push(Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * 0.88), u])), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() });
+    // Its hems and its waistband.
+    let hem = on.clone().step(0., 0.001) * on.clone().step(edge + 0.001, edge);
+    let band = Field::Axis(2).step(waist - wide, waist - wide + 0.001) * Field::Axis(2).step(waist + 0.001, waist) * on.step(0., 0.001);
+    for mask in [hem, band] {
+        trunk.push(Layer { color: one(u.map(|x| x * 0.6)), mask: Some(mask), ..Default::default() });
+    }
+
+    // ---- the head
+    let mut head = skin;
+    let cheeks = near(both(f.p(f.cm_of(f.cheek)[0], -8.0, f.cm_of(f.cheek)[2] - 0.4)), 4.2 * cm);
+    let nose = near(vec![f.nose], 2.3 * cm);
+    let ears = near(both(add(f.ear, [1.0 * f.cm, 0.6 * f.cm, 0.])), 4.4 * cm * f.ear_size as f64);
+    head.push(tint(cheeks.clone() * (n(Kind::Fbm, 0.018, 7) * 0.7 + Field::Num(0.45)), 0.55 * k.blush));
+    head.push(tint(nose.clone(), 0.42 * k.blush));
+    head.push(tint(ears, 0.5 * k.blush));
+    head.push(tint(near(vec![f.p(0., -8.5, f.cm_of(f.chin)[2])], 2.2 * cm), 0.18 * k.blush));
+    // Thinner skin round the eyes.
+    head.push(Layer { color: one([0.70, 0.52, 0.55]), multiply: true, mask: Some(is(FaceIs::Lid).step(0.95 * cm, 0.) * 0.5), ..Default::default() });
+    if k.freckles > 0. {
+        let where_ = (cheeks + nose).step(0.02, 0.5);
+        for (size, by, s) in [(0.0034, 0.6, 31), (0.0052, 0.5, 32)] {
+            head.push(Layer { color: one([0.52, 0.30, 0.18]), multiply: true, mask: Some(Field::Noise(Pattern { share: (0.9 * k.freckles).min(0.95), seed: k.seed + s, ..Pattern::new(Kind::Spots, size) }).step(0.05, 0.5) * where_.clone() * by), ..Default::default() });
+        }
+    }
+    let brown = k.brows.unwrap_or(k.hair);
+    // Hairs too fine to be modelled, along the way they lie.
+    let hairs = |size: f64, st: [f64; 3], s: u32| Field::Noise(Pattern { stretch: st, octaves: 3, seed: k.seed + s, ..Pattern::new(Kind::Fbm, size) });
+    if k.stubble > 0. {
+        let beard = is(FaceIs::Beard);
+        head.push(Layer { color: one(to([0.52, 0.50, 0.52], [1.; 3], (0.15 - light).clamp(0., 0.15) * 3.)), multiply: true, mask: Some(beard.clone() * (0.75 * k.stubble)), ..Default::default() });
+        head.push(Layer { color: one(k.hair), rough: Some(Field::Num(0.6)), height: Some(Field::Num(1e-4)), mask: Some(beard * hairs(0.0021, [1., 1., 1.6], 41).step(0.62 - 0.2 * k.stubble, 0.74 - 0.12 * k.stubble) * (0.35 + 0.6 * k.stubble)), ..Default::default() });
+    }
+    if k.scalp > 0. {
+        let on = is(FaceIs::Scalp);
+        head.push(Layer { color: one(k.hair), rough: Some(Field::Num(0.6)), height: Some(hairs(0.0022, [1.; 3], 43) * 2e-4), mask: Some(on.clone() * (0.8 * k.scalp)), ..Default::default() });
+        head.push(Layer { color: one([0.45; 3]), multiply: true, mask: Some(on * hairs(0.0022, [1.; 3], 44).step(0.45, 0.7) * (0.7 * k.scalp)), ..Default::default() });
+    }
+    head.push(Layer { color: one(brown), rough: Some(Field::Num(0.55)), height: Some(Field::Num(1.5e-4)), mask: Some(is(FaceIs::Brow) * (hairs(0.0021, [4., 1., 1.], 45).step(0.3, 0.6) * 0.55 + Field::Num(0.35))), ..Default::default() });
+    // ---- lips: their own red, fine creases up and down, and the dark between them
+    let lips = k.lips.unwrap_or_else(|| if red { to([c[0] * 0.90, c[1] * 0.46, c[2] * 0.48], h("#a8433f"), 0.18) } else { [c[0] * 0.75, c[1] * 0.5, c[2] * 0.55] });
+    let creases = hairs(0.0024, [1., 5., 5.], 46);
+    head.push(Layer { color: Some(Paint::Ramp(creases.clone(), vec![lips.map(|x| x * 0.72), lips, to(lips, [1.; 3], 0.08)])), rough: Some(Field::Num(0.36)), height: Some(creases * 2.2e-4), mask: Some(is(FaceIs::Lips) * if k.lips.is_some() { 0.95 } else { 0.8 }), fill: 0.7, ..Default::default() });
+    head.push(Layer { color: one([0.42, 0.24, 0.22]), multiply: true, mask: Some(is(FaceIs::Parting).step(0.17 * cm, 0.02 * cm) * 0.75), ..Default::default() });
+    // ---- the lids' wet edge, and the shade at the roots of the lashes
+    head.push(Layer { color: one(if red { to(blood, [0.9, 0.62, 0.58], 0.45) } else { blood }), rough: Some(Field::Num(0.22)), mask: Some(is(FaceIs::Lid).step(0.05 * cm, 0.) * 0.85), ..Default::default() });
+    head.push(Layer { color: one([0.30, 0.22, 0.20]), multiply: true, mask: Some(is(FaceIs::Upper).step(0.16 * cm, 0.03 * cm) * 0.7), ..Default::default() });
+
+    // ---- eyes
+    let r0 = 0.47;
+    let ring = is(FaceIs::Iris) * (1. / r0);
+    let rays = Field::Noise(Pattern { octaves: 3, seed: k.seed + 51, ..Pattern::new(Kind::Fbm, 0.0011 * cm / 0.0075) });
+    let e = k.eyes;
+    let eye = vec![
+        Layer { color: Some(Paint::Ramp(is(FaceIs::Iris).step(0.55, 1.25), vec![h("#efe9e2"), h("#e6d8cf"), h("#cf9d92")])), rough: Some(Field::Num(0.10)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
+        Layer { color: one([0.8, 0.25, 0.2]), mask: Some(Field::Noise(Pattern { octaves: 3, seed: k.seed + 52, ..Pattern::new(Kind::Ridge, 0.005 * cm / 0.0075) }).step(0.9, 1.) * is(FaceIs::Iris).step(0.6, 1.1) * 0.35), ..Default::default() },
+        Layer {
+            color: Some(Paint::Ramp(ring.clone() * 0.86 + (rays + Field::Num(-0.5)) * 0.30, vec![e.map(|x| x * 0.12), e.map(|x| x * 0.35), to(e, [0.75, 0.55, 0.25], 0.18), e.map(|x| (x * 1.35).min(1.)), e.map(|x| x * 0.8), e.map(|x| x * 0.12)])),
+            rough: Some(Field::Num(0.05)),
+            mask: Some(ring.clone().step(1.05, 0.95)),
+            ..Default::default()
+        },
+        Layer { color: one([0.004; 3]), mask: Some(ring.step(0.42, 0.36)), ..Default::default() },
+    ];
+    // ---- inside the mouth
+    let ivory = h("#e8dfcb");
+    let teeth = vec![
+        Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.006, 61), vec![ivory.map(|x| x * 0.82), ivory])), rough: Some(Field::Num(0.24)), metal: Some(Field::Num(0.)), height: Some(is(FaceIs::Teeth).step(0., 0.35) * 4e-4), ..Default::default() },
+        Layer { color: one([0.30, 0.18, 0.13]), multiply: true, mask: Some(is(FaceIs::Teeth).step(0.16, 0.) * 0.85), ..Default::default() },
+    ];
+    let wet = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.008, 62), vec![h("#5a1f1f"), h("#8a3a36")])), rough: Some(Field::Num(0.28)), metal: Some(Field::Num(0.)), height: Some(n(Kind::Fbm, 0.003, 63) * 2e-4), ..Default::default() }];
+    // Each lock is a part of its own, so its strands run the way it lies.
+    let strands = |size: f64, s: u32| Field::Noise(Pattern { stretch: [36., 1., 1.], octaves: 2, seed: k.seed + s, ..Pattern::new(Kind::Fibres, size) });
+    let fine = strands(0.0026, 71) * 0.55 + strands(0.009, 72) * 0.45;
+    let g = k.hair;
+    let hair = vec![
+        Layer { color: Some(Paint::Ramp(fine.clone().step(0.2, 0.8), vec![g.map(|x| x * 0.42), g, to(g.map(|x| (x * 1.5).min(1.)), [0.8, 0.7, 0.55], 0.04)])), rough: Some(fine.clone() * -0.12 + Field::Num(0.62)), metal: Some(Field::Num(0.)), height: Some(fine * 3e-4), ..Default::default() },
+        Layer { color: one([0.45, 0.42, 0.40]), multiply: true, mask: Some(Field::Cavity(0.02) * 0.8), ..Default::default() },
+    ];
+    Ok([("Skin", trunk), ("Head", head), ("Mouth", wet), ("Eye", eye), ("Teeth", teeth), ("Hair", hair)].into_iter().map(|(n, layers)| (n.to_string(), Mat { layers })).collect())
+}
+
+/// More pixels where one looks: for the materials [`body`] paints.
+pub const DENSE: [(&str, f64); 5] = [("Head", 2.6), ("Eye", 6.), ("Hair", 1.2), ("Teeth", 0.8), ("Mouth", 0.5)];

@@ -97,6 +97,8 @@ impl Figure {
 enum Holder {
     /// The shapes its skin grew on.
     Grown,
+    /// A body made whole: each point's own, found by its place.
+    Whole,
     Bone(u16),
     /// What holds the body's skin under it.
     Body,
@@ -179,8 +181,20 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let mat = match &l.mat { Some(m) => slot(m), None => u32::MAX };
         lumps.push(Lump { form, bone: j as u16, mat, melt: l.melt as f32, hollow: l.hollow });
     }
+    let person = match &r.human {
+        Some(h) => Some(super::human::figure::groups(h, r, &f, &lumps, &mut slot).map_err(|e| fault(&r.span, e))?),
+        None => None,
+    };
+    if let Some(w) = &person {
+        for (k, m) in w.meshes.iter().enumerate() {
+            let mut m = m.clone();
+            m.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k as u32; m.faces()])));
+            meshes.push(m);
+            holders.push(Holder::Whole);
+        }
+    }
     let usual = GrowRecipe { cell: 0., soft: 1, tris: 20_000, span: r.span.clone() };
-    if let Some(gr) = r.grow.as_ref().or((!lumps.is_empty()).then_some(&usual)) {
+    if let Some(gr) = r.grow.as_ref().or((!lumps.is_empty()).then_some(&usual)).filter(|_| person.is_none()) {
         let at = &gr.span;
         // Fine enough for the thinnest shape, by itself.
         let thin = lumps.iter().filter(|l| !l.hollow).map(|l| match &l.form { Form::Bar { ra, rb, .. } => ra.max(*rb), Form::Egg { r, .. } => r.iter().copied().fold(f32::MAX, f32::min) }).fold(f32::MAX, f32::min);
@@ -207,10 +221,12 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         meshes.push(m);
         holders.push(Holder::Grown);
     }
-    let grown = !lumps.is_empty();
+    let grown = !lumps.is_empty() || person.is_some();
     // ---- clothes, cut from the skin there is
     let under: Option<Figure> = if f.mesh.faces() > 0 {
         Some(Figure { mesh: f.mesh.clone(), skin: f.skin.clone(), ..Default::default() })
+    } else if let (Some(w), Some(m)) = (&person, meshes.first()) {
+        Some(Figure { mesh: m.clone(), skin: m.positions.iter().map(|p| w.held(*p)).collect(), ..Default::default() })
     } else {
         meshes.first().filter(|_| grown).map(|m| Figure { skin: grow::soften(m, grow::held(&lumps, &m.positions), 3).into_iter().map(|w| hang_on(w, 4)).collect(), mesh: m.triangulate(), ..Default::default() })
     };
@@ -316,8 +332,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let at: Vec<V3> = own.iter().map(|v| m.positions[*v]).collect();
             let below = worn[k].as_ref().filter(|_| !matches!(holder, Holder::Bone(_))).map(|s| (s, bare_skin(&f, &m, &skin, &|v| worn[of[v] as usize].is_none() || of[v] < k as u32))).filter(|u| u.1.mesh.faces() > 0);
             let weights = match (holder, &from, &under) {
-                _ if below.is_some() => below.map(|(sewn, skin)| clothed(&one(&own, &at), sewn, &skin, &f)).unwrap_or_default(),
+                _ if below.is_some() => below.map(|(sewn, skin)| clothed(&one(&own, &at), sewn, &skin, &f, if person.is_some() { 0.06 } else { 0. })).unwrap_or_default(),
                 (Holder::Bone(j), ..) => vec![vec![(*j, 1.)]; own.len()],
+                (Holder::Whole, ..) => at.iter().map(|p| person.as_ref().map(|w| w.held(*p).into_iter().filter(|x| x.1 > 0.).collect()).unwrap_or_default()).collect(),
                 (Holder::Body | Holder::Nearest, Some((from, to)), _) => grow::copied(&at, from, to),
                 (Holder::Body, None, Some(u)) => grow::copied(&at, u, &(0..f.joints.len() as u16).map(Some).collect::<Vec<_>>()),
                 _ => {
@@ -342,6 +359,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             }
         }
         let mut m = m;
+        if let Some(w) = &person {
+            w.finish(&mut m, &part);
+            f.morphs = w.morphs(&m, &of);
+        }
         m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part"));
         // ---- onto what was there
         if f.mesh.faces() == 0 {
@@ -387,6 +408,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         }
         f.morphs.push(Morph { name: s.name.clone(), moves });
     }
+    // Last, so nothing above need know of them.
+    if let Some(t) = &r.twist {
+        super::helpers::add(&mut f, t).map_err(|e| fault(&t.span, e))?;
+    }
     Ok(f)
 }
 
@@ -402,7 +427,9 @@ fn bare_skin(f: &Figure, m: &Mesh, skin: &[super::Hang], keep: &dyn Fn(usize) ->
 /// A garment's weights: those of the skin under it, a sleeve's of the arm's and the rest's of all
 /// but the arms, or a coat would follow the hands that hang beside it. The further it hangs from
 /// the skin the more they are evened out: a skirt has no seam where one leg is nearer than the other.
-fn clothed(m: &Mesh, sewn: &crate::cloth::Sewn, under: &Figure, f: &Figure) -> Vec<Vec<(u16, f32)>> {
+/// `close`: how far off it may be before they are; a shirt that only stands off a hollow belly
+/// keeps the belly's own, or its front would go with the thighs. 0 evens all of it a little.
+fn clothed(m: &Mesh, sewn: &crate::cloth::Sewn, under: &Figure, f: &Figure, close: f32) -> Vec<Vec<(u16, f32)>> {
     let names: Vec<String> = f.joints.iter().map(|j| super::moved::plain(&j.name)).collect();
     let arm = crate::cloth::wear::arm_bones(f, &names);
     let of_arm = |v: u32| under.skin[v as usize].iter().filter(|(j, _)| arm[*j as usize]).map(|x| x.1).sum::<f32>();
@@ -413,7 +440,7 @@ fn clothed(m: &Mesh, sewn: &crate::cloth::Sewn, under: &Figure, f: &Figure) -> V
     let to: Vec<Option<u16>> = (0..f.joints.len()).map(|j| Some(j as u16)).collect();
     let (arms, body) = (grow::copied(&m.positions, under, &to), grow::copied(&m.positions, rest, &to));
     let skin = relay_mesh::bvh::Bvh::of(&rest.mesh);
-    let steps: Vec<usize> = m.positions.iter().zip(&sleeve).map(|(p, s)| if *s { 5 } else { 5 + (skin.nearest(*p, 0.5).map_or(0.5, |n| n.0) * 700.) as usize }.min(70)).collect();
+    let steps: Vec<usize> = m.positions.iter().zip(&sleeve).map(|(p, s)| if *s { 5 } else { (if close > 0. { 1 } else { 5 }) + (skin.nearest(*p, 0.5).map_or(0.5, |n| (n.0 - close).max(0.)) * 700.) as usize }.min(70)).collect();
     grow::soften_by(m, arms.into_iter().zip(body).zip(&sleeve).map(|((a, b), s)| if *s { a } else { b }).collect(), &steps)
 }
 

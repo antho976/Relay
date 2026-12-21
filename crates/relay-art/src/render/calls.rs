@@ -1,7 +1,7 @@
 //! The `render` call: a recipe's `render(..)` by its name, or a picture asked for on the spot, of
 //! a recipe's assets and figures or of files. The same picture asked for again is not drawn again.
 
-use super::ask::{Ask, Floor, MatAsk, ThingAsk, WorldAsk};
+use super::ask::{Ask, Floor, MatAsk, Sources, ThingAsk, Tiled, WorldAsk};
 use super::draw::{draw, Given};
 use super::light::World;
 use super::material::{of_look, Material, Picture};
@@ -9,7 +9,7 @@ use super::shoot::Print;
 use crate::rig::calls::is_figure_file;
 use crate::finish::Finished;
 use crate::rig::Figure;
-use crate::tex::{Maps, Out};
+use crate::tex::{Kind, Maps, Out};
 use crate::service::{fail, inside, write_atomic, Service};
 use relay_mesh::math::Xf;
 use serde_json::{json, Map, Value};
@@ -21,7 +21,7 @@ use std::sync::Arc;
 type Answer = Result<Value, Value>;
 
 /// Said to the key of a picture, so one drawn by another version is drawn again.
-const DRAWN_BY: &str = "render 1";
+const DRAWN_BY: &str = "render 2";
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 const SHOWN: usize = 768;
 
@@ -49,6 +49,36 @@ impl Reader<'_> {
         let p = Arc::new(Picture::read(&self.bytes(rel)?).map_err(|e| format!("{rel}: {e}"))?);
         self.pictures.borrow_mut().insert(rel.into(), p.clone());
         Ok(p)
+    }
+
+    /// A tile of the recipe, painted, by its name.
+    fn tile(&self, recipe: Option<&crate::recipe::Recipe>, name: &str) -> Result<Tiled, String> {
+        let r = recipe.ok_or_else(|| format!("tile {name:?} is of a recipe, and {} is none", self.rel))?;
+        let t = r.tiles.iter().find(|t| t.name == name).ok_or_else(|| {
+            let all: Vec<&str> = r.tiles.iter().map(|t| t.name.as_str()).collect();
+            match crate::starlib::nearest(name, &all) {
+                Some(n) => format!("{} has no tile {name:?}; did you mean {n:?}?", self.rel),
+                None if all.is_empty() => format!("{} has no tiles; tex.tile({name:?}, tex.like(\"stone\"), metres=1) makes one", self.rel),
+                None => format!("{} has no tile {name:?}; it has {}", self.rel, all.join(", ")),
+            }
+        })?;
+        self.seen.borrow_mut().update(serde_json::to_string(t).expect("tile").as_bytes());
+        let m = self.service.engine.tile(t).0;
+        let mut out: [Option<Arc<Picture>>; 4] = Default::default();
+        for (o, k) in out.iter_mut().zip([Kind::Color, Kind::Normal, Kind::Orm, Kind::Glow]) {
+            let Some(b) = m.get(k) else { continue };
+            let id = format!("tile {name} {k:?}");
+            let had = self.pictures.borrow().get(&id).cloned();
+            *o = Some(match had {
+                Some(p) => p,
+                None => {
+                    let p = Arc::new(Picture::read(b)?);
+                    self.pictures.borrow_mut().insert(id, p.clone());
+                    p
+                }
+            });
+        }
+        Ok((out, t.metres as f32))
     }
 
     /// An asset or a figure by its name, or a file.
@@ -81,7 +111,7 @@ impl Reader<'_> {
             }));
         };
         self.seen.borrow_mut().update(&o.built.key);
-        let beside = o.built.finished.maps.as_ref().filter(|m| m.out == Out::Png);
+        let beside = o.built.finished.maps.as_ref().filter(|m| !m.out.within());
         let whole = beside.map(|m| crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }));
         Ok(Arc::new(Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?))
     }
@@ -89,15 +119,15 @@ impl Reader<'_> {
 
 /// What a model was painted with, in its file whatever the recipe says of the game's.
 fn within(m: &Maps) -> Arc<Maps> {
-    Arc::new(Maps { out: Out::Glb, ..m.clone() })
+    Arc::new(Maps { out: Out::Glb, others: m.others.iter().map(|m| within(m)).collect(), ..m.clone() })
 }
 
 /// What an ask says of materials, laid over what they are: `"*"` first, then each by its name.
-fn dress(mats: &mut [Material], says: &[(String, MatAsk)], picture: &dyn Fn(&str) -> Result<Arc<Picture>, String>, used: &mut [bool]) -> Result<(), String> {
+fn dress(mats: &mut [Material], says: &[(String, MatAsk)], from: &Sources, used: &mut [bool]) -> Result<(), String> {
     for whole in [true, false] {
         for (i, (name, ask)) in says.iter().enumerate().filter(|(_, (n, _))| (n == "*") == whole) {
             for m in mats.iter_mut().filter(|m| whole || m.name == *name) {
-                *m = ask.onto(m, picture)?;
+                *m = ask.onto(m, from)?;
                 used[i] = true;
             }
         }
@@ -181,7 +211,8 @@ impl Service {
         let mut read: HashMap<(String, Option<String>), Dressed> = HashMap::new();
         let mut notes: Vec<String> = Vec::new();
         let mut given: Vec<Given> = Vec::new();
-        let picture = |p: &str| reader.picture(p);
+        let (picture, tile) = (|p: &str| reader.picture(p), |t: &str| reader.tile(recipe.as_deref(), t));
+        let from = Sources { picture: &picture, tile: &tile };
         let mut used = vec![false; ask.mats.len()];
         for (t, put) in things {
             let key = (t.of.clone(), t.figure.clone());
@@ -192,9 +223,9 @@ impl Service {
             }
             let (figure, mats) = &read[&key];
             let mut mats = mats.clone();
-            dress(&mut mats, &ask.mats, &picture, &mut used).map_err(fail)?;
+            dress(&mut mats, &ask.mats, &from, &mut used).map_err(fail)?;
             let mut own = vec![false; t.mats.len()];
-            dress(&mut mats, &t.mats, &picture, &mut own).map_err(fail)?;
+            dress(&mut mats, &t.mats, &from, &mut own).map_err(fail)?;
             if let Some(i) = own.iter().position(|u| !u) {
                 return Err(fail(no_mat(&t.mats[i].0, mats.iter().map(|m| m.name.as_str()))));
             }
@@ -216,7 +247,7 @@ impl Service {
             Some(WorldAsk::File { path, turn, power }) => Some(World::read_hdr(&reader.bytes(path).map_err(fail)?).map_err(|e| fail(format!("{path}: {e}")))?.turned(*turn, *power)),
         };
         let floor = match &ask.floor {
-            Floor::Solid { mat, .. } => Some(mat.onto(&Material { name: "floor".into(), ..Default::default() }, &picture).map_err(fail)?.ready()),
+            Floor::Solid { mat, .. } => Some(mat.onto(&Material { name: "floor".into(), ..Default::default() }, &from).map_err(fail)?.ready()),
             _ => None,
         };
 
@@ -245,11 +276,23 @@ impl Service {
             files.push((beside(&out, ".glow.png"), g.png(ask.deep)));
             v["glow"] = json!(files[files.len() - 1].0);
         }
+        let lit = |files: &mut Vec<(String, Vec<u8>)>, r: &super::relief::Relief, end: &str| -> Vec<String> {
+            let to = [".normal.png", ".depth.png"].map(|w| beside(&out, &format!("{end}{w}")));
+            files.extend(to.iter().cloned().zip(r.files(ask.deep, ask.relief == Some(crate::tex::Green::Unreal))));
+            to.to_vec()
+        };
+        if let Some(r) = &d.relief {
+            let f = lit(&mut files, r, "");
+            (v["normal"], v["depth"]) = (json!(f[0]), json!(f[1]));
+        }
         let mut more = Vec::new();
         for s in ask.sizes.iter().filter(|s| d.sheet.is_none() && **s < ask.size[0]) {
             let to = [*s as usize, (*s as f32 * ask.size[1] as f32 / ask.size[0] as f32).round().max(1.) as usize];
             files.push((beside(&out, &format!("_{s}.png")), d.print.smaller(to).png(ask.deep)));
             more.push(files[files.len() - 1].0.clone());
+            if let Some(r) = &d.relief {
+                more.extend(lit(&mut files, &r.smaller(to), &format!("_{s}")));
+            }
         }
         if !more.is_empty() {
             v["sizes"] = json!(more);

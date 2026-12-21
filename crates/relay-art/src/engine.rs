@@ -256,7 +256,7 @@ impl Engine {
                 if let Act::Use { path: Some(p), .. } = a {
                     reads.push(p.as_str());
                 }
-                more.extend(needs(a).and_then(|n| r.clips[..i].iter().position(|c| c.name == n)).map(|k| keys[k]));
+                more.extend(needs(a).into_iter().filter_map(|n| r.clips[..i].iter().position(|c| c.name == n)).map(|k| keys[k]));
             }
             keys.push(hash(&serde_json::to_value(c).expect("clip"), &reads, &more));
         }
@@ -268,7 +268,7 @@ impl Engine {
             keep(&self.clips, keys[i], c.clone(), CLIPS_KEPT);
             Ok((c, false))
         };
-        let alone = |c: &ClipRecipe| !c.acts.iter().any(|(a, _)| needs(a).is_some());
+        let alone = |c: &ClipRecipe| !c.acts.iter().any(|(a, _)| !needs(a).is_empty());
         let first: Vec<Option<(Arc<Clip>, bool)>> = (0..r.clips.len()).into_par_iter().map(|i| if alone(&r.clips[i]) { make(i, &[]).map(Some) } else { Ok(None) }).collect::<Result<_, _>>()?;
         let mut done: Vec<Clip> = Vec::with_capacity(r.clips.len());
         for (i, c) in first.into_iter().enumerate() {
@@ -289,7 +289,7 @@ impl Engine {
     /// `grow(tris=...)` left, and what is worn onto itself without its bevels.
     fn painted(&self, r: &FigureRecipe, t: &crate::tex::Texture, body: &Body, files: &Files) -> Result<Body, RecipeError> {
         let wrong = |message: String| RecipeError { at: t.span.clone(), message, fix: None };
-        let of = |f: &Figure| Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: None };
+        let of = |f: &Figure| Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: None, worn: Vec::new() };
         let own = body.figure.mesh.u32s("part").and_then(|p| p.iter().max()).map_or(1, |x| x + 1);
         let sharp = r.done.as_ref().map_or(60., |d| d.sharp);
         let mut figure = body.figure.clone();
@@ -420,7 +420,8 @@ impl Engine {
                 let mut h = blake3::Hasher::new();
                 h.update(&key).update(name.as_bytes());
                 let mut f = finish(&name, Assembled { mesh, mats: mats.clone() }, &plain, &[]);
-                if finished.maps.is_some() {
+                if let Some(maps) = &finished.maps {
+                    f.worn = maps.all().map(|m| m.material.clone()).collect();
                     f.mesh = untinted(f.mesh);
                 }
                 (Arc::new(whole(*h.finalize().as_bytes(), f)), at)
@@ -460,12 +461,14 @@ fn detailed(name: &str, parts: &[Arc<Mesh>], mats: &[String], t: &crate::tex::Te
     Ok((finish(name, Assembled { mesh: join(&all), mats: mats.clone() }, &done, &[]).mesh, mats))
 }
 
-/// The clip of the same figure that an act takes from.
-fn needs(a: &Act) -> Option<&str> {
+/// The clips of the same figure that an act takes from.
+fn needs(a: &Act) -> Vec<&str> {
     match a {
-        Act::Use { path: None, clip, .. } => clip.as_deref(),
-        Act::Layer { clip, .. } => Some(clip),
-        _ => None,
+        Act::Use { path: None, clip, .. } => clip.iter().map(String::as_str).collect(),
+        Act::Layer { clip, .. } => vec![clip],
+        Act::Walk(w) => w.start.iter().chain(&w.stop).map(String::as_str).filter(|n| !n.is_empty()).collect(),
+        Act::Turn { stand, .. } if !stand.is_empty() => vec![stand],
+        _ => Vec::new(),
     }
 }
 

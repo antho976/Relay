@@ -175,7 +175,7 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
     let ca = buf.colors(&col);
     let extra = [("TANGENT", tangents.map(|_| buf.floats(&tan, "VEC4", false))), ("TEXCOORD_1", second.map(|_| buf.floats(&tex2, "VEC2", false)))];
     // glTF multiplies a picture by the vertex colour, and ours holds wear and dirt: not on what is painted.
-    let bare = |s: u32| maps.is_some_and(|x| x.out != crate::tex::Out::Png && f.mats.get(s as usize) == Some(&x.material));
+    let bare = |s: u32| maps.zip(f.mats.get(s as usize)).and_then(|(x, m)| x.of(m)).is_some_and(|x| x.out.within());
     let slots = f.mats.len().max(1);
     let mut primitives = Vec::new();
     for s in 0..slots as u32 {
@@ -198,8 +198,10 @@ fn write(f: &Finished, preview: Option<Overlay>) -> Vec<u8> {
         .map(|s| {
             let name = f.mats.get(s).cloned().unwrap_or_else(|| "Default".into());
             let mut mat = plain_material(&name);
-            if let Some(x) = maps.filter(|x| x.material == name) {
-                (mat, images) = x.put(&mut buf, 0);
+            if let Some(x) = maps.and_then(|x| x.of(&name)) {
+                let own;
+                (mat, own) = x.put(&mut buf, images.len());
+                images.extend(own);
             }
             if let Some(o) = preview {
                 let base = if o == Overlay::Materials { palette(crate::seed_of(&name)) } else { [1.; 3] };
@@ -385,7 +387,8 @@ pub fn import(bytes: &[u8], name: &str) -> Result<Finished, String> {
     }
     let mesh = main.ok_or("no mesh")?;
     let name = meshes.iter().map(mesh_name).find(|n| !n.starts_with("UCX_") && !n.is_empty()).unwrap_or_else(|| name.to_string());
-    Ok(Finished { name, mesh, mats: slots, collision, timings: Default::default(), notes: Vec::new(), maps: None })
+    let worn = doc["materials"].as_array().into_iter().flatten().filter(|m| !m["pbrMetallicRoughness"]["baseColorTexture"].is_null()).filter_map(|m| m["name"].as_str().map(str::to_string)).collect();
+    Ok(Finished { name, mesh, mats: slots, collision, timings: Default::default(), notes: Vec::new(), maps: None, worn })
 }
 
 /// A material by its name alone; the game gives it its look.

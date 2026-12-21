@@ -3,10 +3,11 @@
 
 use super::eye::View;
 use super::light::{Light, Sky, Window, World};
-use super::material::{hex, Holes, Material};
+use super::material::{hex, Holes, Laid, Material, Picture};
 use super::shoot::Tone;
 use relay_mesh::math::{add, mul, unit, V3};
 use serde_json::{Map, Value};
+use std::sync::Arc;
 
 type Res<T> = Result<T, String>;
 
@@ -120,10 +121,22 @@ pub struct MatAsk {
     pub dirt: Option<V3>,
     /// Pictures of the worktree: colour, normal, roughness-and-metal, light; and how often a metre.
     pub maps: [Option<String>; 4],
+    /// A picture that repeats of the recipe's own, a `tex.tile`: colour, bumps, roughness and light at once.
+    pub tile: Option<String>,
     pub uvscale: Option<f32>,
 }
 
-const MAT: &[&str] = &["like", "color", "rough", "metal", "coat", "coat_rough", "glass", "ior", "depth", "thin", "emit", "power", "soft", "shine", "alpha", "wear", "dirt", "color_map", "normal_map", "orm_map", "emit_map", "uvscale"];
+const MAT: &[&str] = &["like", "color", "rough", "metal", "coat", "coat_rough", "glass", "ior", "depth", "thin", "emit", "power", "soft", "shine", "alpha", "wear", "dirt", "color_map", "normal_map", "orm_map", "emit_map", "tile", "uvscale"];
+
+/// Where a material's pictures come from.
+pub struct Sources<'a> {
+    /// One of the worktree, by its path.
+    pub picture: &'a dyn Fn(&str) -> Res<Arc<Picture>>,
+    /// A tile of the recipe, by its name: its pictures in the order of [`MatAsk::maps`], and its side in metres.
+    pub tile: &'a dyn Fn(&str) -> Res<Tiled>,
+}
+
+pub type Tiled = ([Option<Arc<Picture>>; 4], f32);
 
 impl MatAsk {
     fn read(v: &Value, what: &str) -> Res<MatAsk> {
@@ -140,12 +153,11 @@ impl MatAsk {
             glass: match o.get("glass") { Some(Value::Bool(b)) => Some(*b as u32 as f32), _ => part("glass")? },
             ior: o.get("ior").map(|_| o.part("ior", 1.5, 1., 4.)).transpose()?, depth: any("depth")?, thin: o.get("thin").map(|_| o.flag("thin", false)).transpose()?,
             emit: o.color("emit")?, power: any("power")?, soft: any("soft")?, shine: any("shine")?, alpha: part("alpha")?, wear: o.color("wear")?, dirt: o.color("dirt")?,
-            maps: [text("color_map")?, text("normal_map")?, text("orm_map")?, text("emit_map")?], uvscale: any("uvscale")?,
+            maps: [text("color_map")?, text("normal_map")?, text("orm_map")?, text("emit_map")?], tile: text("tile")?, uvscale: any("uvscale")?,
         })
     }
 
-    /// `picture` reads one of the worktree.
-    pub fn onto(&self, m: &Material, picture: &dyn Fn(&str) -> Res<std::sync::Arc<super::material::Picture>>) -> Res<Material> {
+    pub fn onto(&self, m: &Material, from: &Sources) -> Res<Material> {
         let mut o = m.clone();
         if let Some(l) = &self.like {
             o = Material { name: m.name.clone(), ..super::material::by_name(l) };
@@ -154,7 +166,7 @@ impl MatAsk {
         if new_look && self.maps[0].is_none() {
             o.color_map = None;
         }
-        o.guessed = o.guessed && !(new_look || self.glass.is_some() || self.emit.is_some() || self.maps[0].is_some());
+        o.guessed = o.guessed && !(new_look || self.glass.is_some() || self.emit.is_some() || self.maps[0].is_some() || self.tile.is_some());
         let set = |t: &mut f32, v: Option<f32>| if let Some(v) = v { *t = v };
         if let Some(c) = self.color {
             o.color = c;
@@ -202,7 +214,25 @@ impl MatAsk {
         o.wear = self.wear.or(o.wear);
         o.dirt = self.dirt.or(o.dirt);
         let scale = self.uvscale.unwrap_or(1.);
-        let lay = |p: &Option<String>| -> Res<Option<super::material::Laid>> { p.as_ref().map(|p| Ok(super::material::Laid::plain(picture(p)?, scale))).transpose() };
+        if let Some(t) = &self.tile {
+            // What is said goes over it: a colour or a roughness of one's own, on its bumps.
+            let ([color, normal, orm, emit], metres) = (from.tile)(t)?;
+            let lay = |p: Option<Arc<Picture>>| p.map(|p| Laid::plain(p, scale / metres.max(1e-6)));
+            if !new_look {
+                (o.color_map, o.color) = (lay(color), [1.; 3]);
+            }
+            o.normal_map = lay(normal).map(|l| (l, 1.));
+            if self.rough.is_none() && self.metal.is_none() && self.like.is_none() {
+                (o.orm_map, o.rough, o.metal) = (lay(orm), 1., 1.);
+            }
+            if let Some(l) = lay(emit) {
+                o.emit_map = Some(l);
+                if self.emit.is_none() {
+                    o.emit = [self.power.unwrap_or(1.); 3];
+                }
+            }
+        }
+        let lay = |p: &Option<String>| -> Res<Option<Laid>> { p.as_ref().map(|p| Ok(Laid::plain((from.picture)(p)?, scale))).transpose() };
         if let Some(l) = lay(&self.maps[0])? {
             o.color_map = Some(l);
             if self.color.is_none() {
@@ -366,14 +396,19 @@ pub struct Ask {
     pub denoise: bool,
     pub caustics: bool,
     pub depth: u32,
+    /// Every path followed to its end, none of its light read from what others found: slower, and
+    /// what the rest is measured against.
+    pub exact: bool,
     pub glow: bool,
+    /// The way it faces and how near it is as two pictures more, for a 2D game's lights.
+    pub relief: Option<crate::tex::Green>,
     pub deep: bool,
     pub sheet: Option<SheetAsk>,
     pub out: Option<String>,
 }
 
 const TOP: &[&str] = &[
-    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "glow", "bits", "sheet", "out",
+    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "relief", "bits", "sheet", "out",
 ];
 
 fn mats(v: Option<&Value>, what: &str) -> Res<Vec<(String, MatAsk)>> {
@@ -549,7 +584,16 @@ impl Ask {
             of, mats: mats(o.get("mats"), "mats")?, light, lights, env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, sizes, floor, floor_z, back,
             exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", 256., 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
-            depth: o.part("depth", 16., 1., 64.)? as u32, glow: o.flag("glow", false)?,
+            depth: o.part("depth", 32., 1., 64.)? as u32, exact: o.flag("exact", false)?, glow: o.flag("glow", false)?,
+            relief: match o.get("relief") {
+                None | Some(Value::Bool(false)) => None,
+                Some(Value::Bool(true)) => Some(crate::tex::Green::Godot),
+                Some(v) => match v.as_str() {
+                    Some("godot") => Some(crate::tex::Green::Godot),
+                    Some("unreal") => Some(crate::tex::Green::Unreal),
+                    _ => return Err(format!("relief is True (green up, as Godot and Unity have it) or \"unreal\" (green down), not {v}")),
+                },
+            },
             deep: match o.num("bits", 8.)? { 8. => false, 16. => true, b => return Err(format!("bits is 8 or 16, not {b}")) }, sheet, out,
         })
     }

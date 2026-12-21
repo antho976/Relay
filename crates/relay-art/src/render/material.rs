@@ -232,6 +232,7 @@ impl Material {
                 glass,
                 ior,
                 thin: self.thin,
+                bare: false,
             },
             emit,
             bump,

@@ -4,12 +4,13 @@
 use super::ask::{Ask, Back, Floor, ThingAsk};
 use super::light::World;
 use super::material::{to_srgb, Material};
+use super::relief::Relief;
 use super::scene::{Catch, Scene, Thing};
-use super::shoot::{shoot, Film, Print, Shot};
+use super::shoot::{develop, Film, Print, Shot};
 use super::trace::Rules;
 use crate::rig::Figure;
 use rayon::prelude::*;
-use relay_mesh::math::{add, len, mul, sub, unit, Xf, V3};
+use relay_mesh::math::{add, dot, len, mul, sub, unit, Xf, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -35,6 +36,7 @@ struct Cell {
 pub struct Drawn {
     pub print: Print,
     pub glow: Option<Print>,
+    pub relief: Option<Relief>,
     /// What the pictures of a sheet are and where, for a game to cut them out by.
     pub sheet: Option<Value>,
     pub report: Value,
@@ -132,6 +134,8 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let mid = mul(add(lo, hi), 0.5);
     let r = points.iter().map(|p| len(sub(*p, mid))).fold(0f32, f32::max).max(1e-5);
     let eye = ask.camera.fit(ask.size, points.iter().copied(), mid, r);
+    // How far off along the view it begins and ends, for its depth.
+    let span = points.iter().map(|p| dot(sub(eye.at, *p), eye.back)).fold([f32::MAX, f32::MIN], |a, z| [a[0].min(z), a[1].max(z)]);
     drop(points);
 
     let (mut lights, set) = ask.light.lights(mid, r, eye.back);
@@ -155,7 +159,7 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let tris: usize = given.iter().map(|g| g.figure.mesh.faces()).sum();
     // Small pictures are drawn many at once; as many as their triangles leave room for.
     let once = (256_000_000 / (tris * 260 + ask.size[0] as usize * ask.size[1] as usize * 140 + 1)).clamp(1, rayon::current_num_threads());
-    let mut drawn: Vec<(Print, Option<Print>, Said)> = Vec::with_capacity(cells.len());
+    let mut drawn: Vec<(Print, Option<Print>, Option<Relief>, Said)> = Vec::with_capacity(cells.len());
     for (i, some) in cells.chunks(once).enumerate() {
         let left = cells.len().div_ceil(once) - i;
         let until = Instant::now() + end.saturating_duration_since(Instant::now()) / left as u32;
@@ -165,39 +169,43 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             if let Some((m, mats)) = &paper {
                 things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
             }
-            let scene = Scene::new(&things, lights.clone(), world.clone(), catch);
+            let mut scene = Scene::new(&things, lights.clone(), world.clone(), catch);
             let shot = Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules, exposure, clean: ask.denoise };
-            let mut film = shoot(&scene, &eye, &shot);
-            if ask.denoise {
-                film.clean();
+            if !ask.exact {
+                super::pool::fill(&mut scene, &eye, &shot, mid, r);
             }
+            let mut film = develop(&scene, &eye, &shot, ask.glow);
             let bytes = scene.bytes();
+            let relief = ask.relief.map(|_| Relief::of(&scene, &eye, ask.size, ask.seed, span));
             drop(scene.tris);
             if ask.bloom > 0. {
                 film.bloom(ask.bloom, exposure);
             }
             let print = film.print(ask.tone, exposure, if let Back::Color(c) = ask.back { Some(c) } else { None }, shadow);
             let said = Said::of(&film, &print, exposure, bytes);
-            (print, ask.glow.then(|| film.glow()), said, scene.notes)
+            (print, ask.glow.then(|| film.glow()), relief, said, scene.notes)
         }).collect();
-        for (p, g, s, n) in made {
+        for (p, g, r, s, n) in made {
             notes.extend(n);
-            drawn.push((p, g, s));
+            drawn.push((p, g, r, s));
         }
     }
     notes.sort();
     notes.dedup();
 
-    let all = Said::all(drawn.iter().map(|d| &d.2), ask.size);
+    let all = Said::all(drawn.iter().map(|d| &d.3), ask.size);
     let mut report = all.told(ask);
     report["render_ms"] = json!(round(start.elapsed().as_secs_f32() * 1e3, 10.));
     report["tris"] = json!(tris);
     if !notes.is_empty() {
         report["notes"] = json!(notes);
     }
+    if ask.relief.is_some() {
+        report["depth_span"] = json!(span.map(|z| round(z, 1e4)));
+    }
     let Some(s) = &ask.sheet else {
-        let (print, glow, _) = drawn.remove(0);
-        return Ok(Drawn { print, glow, sheet: None, report });
+        let (print, glow, relief, _) = drawn.remove(0);
+        return Ok(Drawn { print, glow, relief, sheet: None, report });
     };
     // A row a way round, its frames along it; ways alone in rows about as many as they are long.
     let (n, [w, h], gap) = (cells.len(), ask.size.map(|s| s as usize), s.gap as usize);
@@ -208,12 +216,16 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     }
     let mut sheet = Print::empty(whole);
     let mut glows = ask.glow.then(|| Print::empty(whole));
+    let mut reliefs = ask.relief.map(|_| Relief::empty(whole));
     let mut told = Vec::new();
-    for (i, (c, (p, g, _))) in cells.iter().zip(&drawn).enumerate() {
+    for (i, (c, (p, g, r, _))) in cells.iter().zip(&drawn).enumerate() {
         let (x, y) = (i % cols * (w + gap), i / cols * (h + gap));
         sheet.put(p, x, y);
         if let (Some(all), Some(g)) = (&mut glows, g) {
             all.put(g, x, y);
+        }
+        if let (Some(all), Some(r)) = (&mut reliefs, r) {
+            all.put(r, x, y);
         }
         let mut v = json!({"x": x, "y": y, "turn": round(c.turn, 100.), "frame": c.frame});
         if lead.is_some() {
@@ -233,7 +245,7 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             v["fps"] = json!(round(parts as f32 / c.length(), 100.));
         }
     }
-    Ok(Drawn { print: sheet, glow: glows, sheet: Some(v), report })
+    Ok(Drawn { print: sheet, glow: glows, relief: reliefs, sheet: Some(v), report })
 }
 
 /// A sheet of paper as a studio has it: flat under the subject, curving up behind it, too wide to see the end of.

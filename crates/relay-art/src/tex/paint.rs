@@ -27,6 +27,8 @@ pub struct Ask<'a> {
     pub shade: Option<Field>,
     /// The side in metres of a picture that repeats.
     pub tile: Option<f32>,
+    /// The normal map in 16 bits a channel.
+    pub deep: bool,
 }
 
 pub struct Done {
@@ -369,7 +371,8 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     // Colours, and the ways the surface faces.
     let glows = coats.iter().any(|l| l.glow.is_some());
     let mut color = vec![0u8; side * side * 3];
-    let mut normal = vec![128u8; side * side * 3];
+    let deep = 1 + usize::from(ask.deep);
+    let mut normal = vec![128u8; side * side * 3 * deep];
     let mut orm = vec![0u8; side * side * 3];
     let mut glow = vec![0u8; if glows { side * side * 3 } else { side }];
     let piece = |i: usize| -> u32 { match ask.faces[i] { NONE => NONE, f => layout.piece[f as usize] } };
@@ -395,7 +398,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         // Rows go down, green goes up.
         [one(near(-1, 0), near(1, 0)), one(near(0, 1), near(0, -1))]
     };
-    let rows = color.par_chunks_mut(side * 3).zip(normal.par_chunks_mut(side * 3)).zip(orm.par_chunks_mut(side * 3)).zip(glow.par_chunks_mut(if glows { side * 3 } else { 1 }));
+    let rows = color.par_chunks_mut(side * 3).zip(normal.par_chunks_mut(side * 3 * deep)).zip(orm.par_chunks_mut(side * 3)).zip(glow.par_chunks_mut(if glows { side * 3 } else { 1 }));
     let sums: Vec<[f64; 4]> = rows.enumerate().map_init(|| (Vec::new(), Vec::new(), Vec::new()), |(m, v, c), (y, (((color, normal), orm), glow))| {
         let mut sum = [0f64; 4];
         ctx.row(y, |b, coats, from| {
@@ -446,7 +449,11 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                 let up = (1. - base[0] * base[0] - base[1] * base[1]).max(0.0025).sqrt();
                 let s = slope(at, ask.faces[at]);
                 let w = unit([base[0] / up - s[0], base[1] / up - s[1], 1.]);
-                (0..3).for_each(|k| normal[x + k] = byte(w[k] * 0.5 + 0.5));
+                if ask.deep {
+                    (0..3).for_each(|k| normal[(x + k) * 2..][..2].copy_from_slice(&(((w[k] * 0.5 + 0.5).clamp(0., 1.) * 65535. + 0.5) as u16).to_be_bytes()));
+                } else {
+                    (0..3).for_each(|k| normal[x + k] = byte(w[k] * 0.5 + 0.5));
+                }
             }
         });
         sum
@@ -457,7 +464,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     // Between the pieces: the nearest one's colour, so that smaller copies do not bleed.
     if ask.tile.is_none() {
         let from = spread(ask.faces, side, ask.margin);
-        rayon::join(|| rayon::join(|| fill(&mut color, &from, None), || fill(&mut normal, &from, Some([128, 128, 255]))), || rayon::join(|| fill(&mut orm, &from, None), || if glows { fill(&mut glow, &from, Some([0; 3])) }));
+        rayon::join(|| rayon::join(|| fill::<3>(&mut color, &from, None), || if ask.deep { fill(&mut normal, &from, Some([128, 0, 128, 0, 255, 255])) } else { fill(&mut normal, &from, Some([128, 128, 255])) }), || rayon::join(|| fill::<3>(&mut orm, &from, None), || if glows { fill(&mut glow, &from, Some([0; 3])) }));
     }
     let gray = |v: &[f32], n: usize, on: &dyn Fn(usize) -> bool, lo: f32, hi: f32| -> Vec<u8> {
         let step = n.div_ceil(1024);
@@ -467,7 +474,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         png(&g, m, png::ColorType::Grayscale)
     };
     let mut files: Vec<(Kind, Arc<Vec<u8>>)> = Vec::new();
-    let ((a, b), (c, d)) = rayon::join(|| rayon::join(|| png(&color, side, png::ColorType::Rgb), || png(&normal, side, png::ColorType::Rgb)), || rayon::join(|| png(&orm, side, png::ColorType::Rgb), || glows.then(|| png(&glow, side, png::ColorType::Rgb))));
+    let ((a, b), (c, d)) = rayon::join(|| rayon::join(|| png(&color, side, png::ColorType::Rgb), || if ask.deep { png_deep(&normal, side) } else { png(&normal, side, png::ColorType::Rgb) }), || rayon::join(|| png(&orm, side, png::ColorType::Rgb), || glows.then(|| png(&glow, side, png::ColorType::Rgb))));
     files.extend([(Kind::Color, Arc::new(a)), (Kind::Normal, Arc::new(b)), (Kind::Orm, Arc::new(c))]);
     files.extend(d.map(|d| (Kind::Glow, Arc::new(d))));
     if tall {
@@ -503,14 +510,14 @@ fn spread(faces: &[u32], side: usize, margin: usize) -> Vec<u32> {
     at
 }
 
-fn fill(img: &mut [u8], from: &[u32], rest: Option<[u8; 3]>) {
+fn fill<const N: usize>(img: &mut [u8], from: &[u32], rest: Option<[u8; N]>) {
     let rest = rest.unwrap_or_else(|| {
-        let (n, s) = img.as_chunks::<3>().0.par_iter().zip(from).enumerate().filter(|(i, (_, f))| **f == *i as u32).fold(|| (0u64, [0u64; 3]), |a, (_, (p, _))| (a.0 + 1, std::array::from_fn(|k| a.1[k] + p[k] as u64))).reduce(|| (0, [0; 3]), |a, b| (a.0 + b.0, std::array::from_fn(|k| a.1[k] + b.1[k])));
+        let (n, s) = img.as_chunks::<N>().0.par_iter().zip(from).enumerate().filter(|(i, (_, f))| **f == *i as u32).fold(|| (0u64, [0u64; N]), |a, (_, (p, _))| (a.0 + 1, std::array::from_fn(|k| a.1[k] + p[k] as u64))).reduce(|| (0, [0; N]), |a, b| (a.0 + b.0, std::array::from_fn(|k| a.1[k] + b.1[k])));
         s.map(|x| (x / n.max(1)) as u8)
     });
     let had = img.to_vec();
-    let had = had.as_chunks::<3>().0;
-    img.as_chunks_mut::<3>().0.par_iter_mut().zip(from).enumerate().for_each(|(i, (p, f))| {
+    let had = had.as_chunks::<N>().0;
+    img.as_chunks_mut::<N>().0.par_iter_mut().zip(from).enumerate().for_each(|(i, (p, f))| {
         if *f != i as u32 {
             *p = if *f == NONE { rest } else { had[*f as usize] };
         }
@@ -518,10 +525,19 @@ fn fill(img: &mut [u8], from: &[u32], rest: Option<[u8; 3]>) {
 }
 
 pub fn png(data: &[u8], side: usize, color: png::ColorType) -> Vec<u8> {
+    written(data, side, data.len() / side / color.samples(), color, png::BitDepth::Eight)
+}
+
+/// Three channels of 16 bits, the high byte first.
+fn png_deep(data: &[u8], side: usize) -> Vec<u8> {
+    written(data, side, data.len() / side / 6, png::ColorType::Rgb, png::BitDepth::Sixteen)
+}
+
+fn written(data: &[u8], wide: usize, tall: usize, color: png::ColorType, depth: png::BitDepth) -> Vec<u8> {
     let mut out = Vec::new();
-    let mut e = png::Encoder::new(&mut out, side as u32, (data.len() / side / color.samples()) as u32);
+    let mut e = png::Encoder::new(&mut out, wide as u32, tall as u32);
     e.set_color(color);
-    e.set_depth(png::BitDepth::Eight);
+    e.set_depth(depth);
     e.set_compression(png::Compression::Fast);
     e.write_header().and_then(|mut w| w.write_image_data(data)).expect("a picture in memory");
     out
@@ -538,8 +554,31 @@ pub fn pixels(bytes: &[u8]) -> Result<(usize, Vec<[u8; 3]>), String> {
     Ok((i.width as usize, buf[..i.buffer_size()].chunks_exact(n).map(|p| if n < 3 { [p[0]; 3] } else { [p[0], p[1], p[2]] }).collect()))
 }
 
+/// The pixels of a colour picture of ours from 0 to 255, as fine as they are written.
+pub fn fine_pixels(bytes: &[u8]) -> Vec<[f32; 3]> {
+    match deep(bytes) {
+        Some((_, v)) => v.as_chunks::<6>().0.iter().map(|p| std::array::from_fn(|k| u16::from_be_bytes([p[k * 2], p[k * 2 + 1]]) as f32 / 257.)).collect(),
+        None => pixels(bytes).map(|(_, p)| p.iter().map(|p| p.map(f32::from)).collect()).unwrap_or_default(),
+    }
+}
+
+/// The side and bytes of a picture with 16 bits a channel; none of any other.
+fn deep(bytes: &[u8]) -> Option<(usize, Vec<u8>)> {
+    let mut r = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().ok()?;
+    if r.info().bit_depth != png::BitDepth::Sixteen || r.info().color_type != png::ColorType::Rgb {
+        return None;
+    }
+    let mut buf = vec![0; r.output_buffer_size()?];
+    r.next_frame(&mut buf).ok()?;
+    Some((r.info().width as usize, buf))
+}
+
 /// The same normal map with green down, as DirectX and Unreal have it.
 pub fn green_down(bytes: &[u8]) -> Vec<u8> {
+    if let Some((side, mut v)) = deep(bytes) {
+        v.as_chunks_mut::<6>().0.iter_mut().for_each(|p| (p[2], p[3]) = (!p[2], !p[3]));
+        return png_deep(&v, side);
+    }
     let Ok((side, p)) = pixels(bytes) else { return bytes.to_vec() };
     let flat: Vec<u8> = p.iter().flat_map(|p| [p[0], 255 - p[1], p[2]]).collect();
     png(&flat, side, png::ColorType::Rgb)

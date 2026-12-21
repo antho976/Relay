@@ -4,6 +4,7 @@
 //! and metal. No Blender and no painting program.
 
 pub mod bake;
+pub mod bc;
 pub mod check;
 pub mod field;
 pub mod mats;
@@ -11,6 +12,7 @@ pub mod noise;
 pub mod pack;
 pub mod paint;
 pub mod shot;
+pub mod skin;
 pub mod uv;
 
 use crate::finish::Finished;
@@ -78,7 +80,27 @@ pub enum Green {
 pub enum Out {
     Glb,
     Png,
+    /// Beside it, the normal map in 16 bits a channel.
+    Png16,
     Both,
+    /// Beside it, packed as a graphics card holds them, with their smaller copies ([`bc`]).
+    Dds,
+}
+
+impl Out {
+    /// In the model's own file.
+    pub fn within(self) -> bool {
+        matches!(self, Out::Glb | Out::Both)
+    }
+
+    /// Whether the normal map is made in 16 bits: packed, it holds more than eight.
+    fn deep(self) -> bool {
+        matches!(self, Out::Png16 | Out::Dds)
+    }
+
+    fn png(&self) -> bool {
+        *self == Out::Png
+    }
 }
 
 /// `a.texture(...)`.
@@ -101,8 +123,20 @@ pub struct Texture {
     pub green: Green,
     pub out: Out,
     pub lightmap: bool,
+    /// Materials with pictures and a material of their own, apart from the rest: a head from its body.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sets: Vec<Set>,
     #[serde(skip)]
     pub span: Span,
+}
+
+/// Some of a model's materials, painted on a picture of their own.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Set {
+    pub name: String,
+    pub mats: Vec<String>,
+    pub size: u32,
+    pub margin: u32,
 }
 
 /// A repeating picture: `tex.tile(...)`.
@@ -113,6 +147,8 @@ pub struct Tile {
     pub metres: f64,
     pub layers: Vec<Layer>,
     pub green: Green,
+    #[serde(skip_serializing_if = "Out::png")]
+    pub out: Out,
     #[serde(skip)]
     pub span: Span,
 }
@@ -140,27 +176,49 @@ pub struct Maps {
     pub out: Out,
     pub files: Vec<(Kind, Arc<Vec<u8>>)>,
     pub said: Said,
+    /// The model's other sets, each with its material; they have none here themselves.
+    pub others: Vec<Arc<Maps>>,
 }
 
 impl Maps {
+    /// This set and the others.
+    pub fn all(&self) -> impl Iterator<Item = &Maps> {
+        std::iter::once(self).chain(self.others.iter().map(|m| &**m))
+    }
+
+    /// The set a material is painted with.
+    pub fn of(&self, material: &str) -> Option<&Maps> {
+        self.all().find(|m| m.material == material)
+    }
+
     pub fn get(&self, k: Kind) -> Option<&Arc<Vec<u8>>> {
         self.files.iter().find(|f| f.0 == k).map(|f| &f.1)
     }
 
     pub fn bytes(&self) -> usize {
-        self.files.iter().map(|f| f.1.len()).sum()
+        self.all().flat_map(|m| &m.files).map(|f| f.1.len()).sum()
     }
 
     /// The files to write beside a model: their names' ends and bytes, green turned as asked.
-    pub fn beside(&self) -> Vec<(&'static str, Arc<Vec<u8>>)> {
-        self.files.iter().filter_map(|(k, b)| Some(match k {
-            Kind::Color => ("BC", b.clone()),
-            Kind::Normal if self.green == Green::Unreal => ("N", Arc::new(paint::green_down(b))),
-            Kind::Normal => ("N", b.clone()),
-            Kind::Orm => ("ORM", b.clone()),
-            Kind::Glow => ("E", b.clone()),
-            Kind::Height | Kind::Edge => return None,
-        })).collect()
+    pub fn beside(&self) -> Vec<(String, Arc<Vec<u8>>)> {
+        let down = self.green == Green::Unreal;
+        self.files.iter().filter_map(|(k, b)| {
+            let (end, of) = match k {
+                Kind::Color => ("BC", bc::Of::Color),
+                Kind::Normal => ("N", bc::Of::Normal),
+                Kind::Orm => ("ORM", bc::Of::Data),
+                Kind::Glow => ("E", bc::Of::Color),
+                Kind::Height | Kind::Edge => return None,
+            };
+            if self.out == Out::Dds {
+                let mut px = paint::fine_pixels(b);
+                if *k == Kind::Normal && down {
+                    px.iter_mut().for_each(|p| p[1] = 255. - p[1]);
+                }
+                return Some((format!("{end}.dds"), Arc::new(bc::dds(px, self.size as usize, of))));
+            }
+            Some((format!("{end}.png"), if *k == Kind::Normal && down { Arc::new(paint::green_down(b)) } else { b.clone() }))
+        }).collect()
     }
 }
 
@@ -209,7 +267,7 @@ pub struct Baked {
     pub layout: uv::Layout,
     pub tangent: Vec<[f32; 4]>,
     pub faces: Vec<u32>,
-    pub high: Option<bake::High>,
+    pub high: Option<Arc<bake::High>>,
     pub hits: Vec<bake::Under>,
     pub missed: f32,
     probes: Mutex<field::Probes>,
@@ -284,7 +342,7 @@ impl Maps {
     pub(crate) fn put(&self, buf: &mut crate::gltf::Buf, at: usize) -> (Value, Vec<Value>) {
         let mut mat = crate::gltf::plain_material(&self.material);
         let mut images = Vec::new();
-        if self.out == Out::Png {
+        if !self.out.within() {
             return (mat, images);
         }
         let mut image = |k: Kind, end: &str| -> Option<Value> {
@@ -309,26 +367,88 @@ pub fn bare(name: &str) -> &str {
     name.split_once('_').filter(|(p, _)| matches!(*p, "SM" | "SK" | "S" | "M")).map_or(name, |(_, n)| n)
 }
 
+/// The detailed model a game's one is painted from, made ready once however many sets ask for it.
+struct Detail {
+    names: Vec<String>,
+    /// The parts that are the game's own come first, so many of them.
+    own: u32,
+    mesh: Mesh,
+    ready: Option<Arc<bake::High>>,
+}
+
+/// One set laid out, baked and painted: which faces are its, and what goes on their corners.
+struct Laid {
+    on: Vec<bool>,
+    baked: Arc<Baked>,
+    maps: Maps,
+}
+
 /// Lays `f` out, bakes `high` onto it and paints it. `high`: the detailed mesh with the same parts
 /// first (`own` of them) and its material names; `f.mats` must be the first of those. `shade`: how
 /// far off a thing still darkens a place, in metres.
 pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &Texture, shade: f64, kept: &Kept) -> Result<(), String> {
-    let start = Instant::now();
-    let names = high.as_ref().map_or(&f.mats, |h| &h.1).clone();
-    let mat_of = |n: &str| t.mats.iter().find(|m| m.0 == n).map(|m| &m.1);
+    let mut detail = high.map(|(mesh, names)| Detail { names, own, mesh, ready: None });
+    // Which set each material of the model is in: 0 for the model's own, then those with a name.
+    let whose: Vec<Option<usize>> = f.mats.iter().map(|n| t.sets.iter().position(|s| s.mats.contains(n)).map(|i| i + 1).or_else(|| t.mats.iter().any(|m| m.0 == *n).then_some(0))).collect();
     let slot = f.mesh.u32s("mat").map(<[u32]>::to_vec).unwrap_or_else(|| vec![0; f.mesh.faces()]);
-    let painted: Vec<bool> = f.mats.iter().map(|n| mat_of(n).is_some()).collect();
-    let on: Vec<bool> = slot.iter().map(|s| painted.get(*s as usize).copied().unwrap_or(false)).collect();
-    if !on.contains(&true) {
+    let worn: Vec<bool> = (0..=t.sets.len()).map(|k| slot.iter().any(|s| whose.get(*s as usize) == Some(&Some(k)))).collect();
+    if !worn.contains(&true) {
         return Err(format!("texture() paints {}, and no part of {} is of those: its materials are {}", t.mats.iter().map(|m| m.0.as_str()).collect::<Vec<_>>().join(", "), f.name, f.mats.join(", ")));
     }
+    if let Some((_, s)) = worn[1..].iter().zip(&t.sets).find(|(w, _)| !**w) {
+        return Err(format!("texture() set {:?} is of {}, and no part of {} is of those: its materials are {}", s.name, s.mats.join(", "), f.name, f.mats.join(", ")));
+    }
+    // The model's own material first, so the biggest draw comes first.
+    let mut done = Vec::new();
+    for k in (0..worn.len()).filter(|k| worn[*k]) {
+        let on: Vec<bool> = slot.iter().map(|s| whose.get(*s as usize) == Some(&Some(k))).collect();
+        let (name, size, margin) = match k { 0 => (format!("M_{}", bare(&f.name)), t.size, t.margin), k => { let s = &t.sets[k - 1]; (format!("M_{}_{}", bare(&f.name), s.name), s.size, s.margin) } };
+        let mut one = lay(f, &mut detail, &slot, on, &Texture { size, margin, ..t.clone() }, shade, kept)?;
+        one.maps.material = name;
+        done.push((k, one));
+    }
+    done[0].1.maps.said.unpainted = f.mats.iter().zip(&whose).filter(|p| p.1.is_none()).map(|p| p.0.clone()).collect();
+    let mut mats: Vec<String> = done.iter().map(|d| d.1.maps.material.clone()).collect();
+    let to: Vec<u32> = f.mats.iter().zip(&whose).map(|(n, w)| match w {
+        Some(k) => done.iter().position(|d| d.0 == *k).unwrap_or(0) as u32,
+        None => { mats.push(n.clone()); mats.len() as u32 - 1 }
+    }).collect();
+    f.mats = mats;
+    let m = &mut f.mesh;
+    m.set_layer("mat", Domain::Face, Data::U32(Arc::new(slot.iter().map(|s| to.get(*s as usize).copied().unwrap_or(0)).collect())));
+    if t.lightmap {
+        let all = vec![true; m.faces()];
+        let second = uv::unwrap(m, &all, uv::Ask { size: 256, margin: 2 }, &vec![1.; m.faces()]);
+        m.set_layer("uv2", Domain::Corner, Data::V2(Arc::new(second.uv)));
+    }
+    let mut uv = m.v2s("uv").map(<[[f32; 2]]>::to_vec).unwrap_or_else(|| vec![[0.; 2]; m.corners()]);
+    let mut tangent = done[0].1.baked.tangent.clone();
+    for (_, one) in &done {
+        for c in (0..m.corners()).filter(|c| one.on[c / 3]) {
+            (uv[c], tangent[c]) = (one.baked.layout.uv[c], one.baked.tangent[c]);
+        }
+    }
+    m.set_layer("tangent", Domain::Corner, Data::V3(Arc::new(tangent.iter().map(|t| [t[0], t[1], t[2]]).collect())));
+    m.set_layer("tangent_w", Domain::Corner, Data::F32(Arc::new(tangent.iter().map(|t| t[3]).collect())));
+    m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
+    let mut maps = done.into_iter().map(|d| d.1.maps);
+    let first = maps.next().expect("some set is worn");
+    f.maps = Some(Arc::new(Maps { others: maps.map(Arc::new).collect(), ..first }));
+    Ok(())
+}
+
+/// The faces `on` of a model laid out, baked and painted on one picture of the size `t` says.
+fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t: &Texture, shade: f64, kept: &Kept) -> Result<Laid, String> {
+    let start = Instant::now();
+    let names = detail.as_ref().map_or(&f.mats, |h| &h.names).clone();
+    let mat_of = |n: &str| t.mats.iter().find(|m| m.0 == n).map(|m| &m.1);
     let mut h = blake3::Hasher::new();
     h.update(serde_json::to_string(&(&t.size, &t.margin, &t.cage, &t.dense, &t.keep, &names)).unwrap_or_default().as_bytes());
     h.update(&on.iter().map(|b| *b as u8).collect::<Vec<_>>());
     hash_mesh(&mut h, &f.mesh);
-    if let Some((m, _)) = &high {
+    if let Some(d) = detail {
         h.update(b"high");
-        hash_mesh(&mut h, m);
+        hash_mesh(&mut h, &d.mesh);
     }
     let key = *h.finalize().as_bytes();
     let found = kept.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key);
@@ -344,7 +464,7 @@ pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &
             let at = Instant::now();
             let (faces, twice) = bake::raster(&layout, t.size as usize, 2);
             layout.said.overlaps = twice;
-            let high = high.map(|(m, _)| bake::High::new(m, own, &f.mesh, t.cage.map(|c| c as f32)));
+            let high = detail.as_mut().map(|d| d.ready.get_or_insert_with(|| Arc::new(bake::High::new(d.mesh.clone(), d.own, &f.mesh, t.cage.map(|c| c as f32)))).clone());
             let (hits, missed) = match &high {
                 Some(h) => bake::under(&bake::Model::new(&f.mesh, &layout, &tangent), h, &faces, t.size as usize),
                 None => (Vec::new(), 0.),
@@ -369,13 +489,13 @@ pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &
     let have = std::mem::take(&mut *baked.probes.lock().unwrap_or_else(|e| e.into_inner()));
     let missing: Vec<Field> = wanted.iter().filter(|w| !have.iter().any(|(f, _)| f == *w)).cloned().collect();
     let mut probes = have;
-    probes.extend(bake::probes(&model, baked.high.as_ref(), &missing, match t.size { 4096 => 1536, n => (n as usize / 2).max(256) }));
+    probes.extend(bake::probes(&model, baked.high.as_deref(), &missing, match t.size { 4096 => 1536, n => (n as usize / 2).max(256) }));
     probes.retain(|(f, _)| wanted.contains(f));
     bake_ms += ms(at);
     let at = Instant::now();
     let ask = paint::Ask {
         model: &model,
-        high: baked.high.as_ref(),
+        high: baked.high.as_deref(),
         faces: &baked.faces,
         hits: &baked.hits,
         side: t.size as usize,
@@ -384,6 +504,7 @@ pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &
         over: t.over.iter().collect(),
         shade: Some(shade),
         tile: None,
+        deep: t.out.deep(),
     };
     let done = paint::paint(&ask, probes);
     *baked.probes.lock().unwrap_or_else(|e| e.into_inner()) = done.probes;
@@ -399,7 +520,7 @@ pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &
         missed: baked.high.is_some().then(|| round(baked.missed, 1e4)),
         cage: baked.high.as_ref().map(|h| round(h.cage, 1e5)),
         outside: baked.layout.uv.iter().zip(baked.layout.piece.iter().flat_map(|p| [*p; 3])).filter(|(u, p)| *p != u32::MAX && u.iter().any(|x| !(-1e-4..=1.0001).contains(x))).count(),
-        unpainted: f.mats.iter().zip(&painted).filter(|p| !p.1).map(|p| p.0.clone()).collect(),
+        unpainted: Vec::new(),
         mean: round(done.mean, 1e3),
         dark: round(done.dark, 1e3),
         light: round(done.light, 1e3),
@@ -409,25 +530,7 @@ pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &
         paint_ms: ms(at),
         notes: done.notes,
     };
-    // One material for all that was painted, first in the list so the biggest draw comes first.
-    let material = format!("M_{}", bare(&f.name));
-    let mut mats = vec![material.clone()];
-    let to: Vec<u32> = f.mats.iter().zip(&painted).map(|(n, p)| if *p { 0 } else { mats.push(n.clone()); mats.len() as u32 - 1 }).collect();
-    f.mats = mats;
-    let m = &mut f.mesh;
-    m.set_layer("mat", Domain::Face, Data::U32(Arc::new(slot.iter().map(|s| to.get(*s as usize).copied().unwrap_or(0)).collect())));
-    if t.lightmap {
-        let all = vec![true; m.faces()];
-        let second = uv::unwrap(m, &all, uv::Ask { size: 256, margin: 2 }, &vec![1.; m.faces()]);
-        m.set_layer("uv2", Domain::Corner, Data::V2(Arc::new(second.uv)));
-    }
-    let old = m.v2s("uv").map(<[[f32; 2]]>::to_vec).unwrap_or_else(|| vec![[0.; 2]; m.corners()]);
-    let uv: Vec<[f32; 2]> = old.iter().enumerate().map(|(c, o)| if on[c / 3] { baked.layout.uv[c] } else { *o }).collect();
-    m.set_layer("tangent", Domain::Corner, Data::V3(Arc::new(baked.tangent.iter().map(|t| [t[0], t[1], t[2]]).collect())));
-    m.set_layer("tangent_w", Domain::Corner, Data::F32(Arc::new(baked.tangent.iter().map(|t| t[3]).collect())));
-    m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
-    f.maps = Some(Arc::new(Maps { size: t.size, material, green: t.green, out: t.out, files: done.files, said }));
-    Ok(())
+    Ok(Laid { on, baked, maps: Maps { size: t.size, material: String::new(), green: t.green, out: t.out, files: done.files, said, others: Vec::new() } })
 }
 
 /// Megabytes on the card: a byte a pixel each (BC7 and BC5), and a third more for the smaller copies.
@@ -451,9 +554,9 @@ pub fn tile(t: &Tile) -> Maps {
     let (faces, _) = bake::raster(&layout, t.size as usize, 0);
     let model = bake::Model::new(&mesh, &layout, &tangent);
     let layers: Vec<Layer> = t.layers.iter().map(paint::flat_layer).collect();
-    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m) };
+    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep() };
     let done = paint::paint(&ask, Vec::new());
     let maps = done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count();
     let said = Said { size: t.size, pieces: 1, coverage: 1., stretch: 1., worst_stretch: 1., px_per_m: (t.size as f32 / m).round(), mean: round(done.mean, 1e3), dark: round(done.dark, 1e3), light: round(done.light, 1e3), memory_mb: memory(t.size, maps), paint_ms: ms(at), notes: done.notes, ..Default::default() };
-    Maps { size: t.size, material: t.name.clone(), green: t.green, out: Out::Png, files: done.files, said }
+    Maps { size: t.size, material: t.name.clone(), green: t.green, out: t.out, files: done.files, said, others: Vec::new() }
 }
