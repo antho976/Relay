@@ -36,6 +36,8 @@ struct Opened {
     text: Option<Entity<EditorState>>,
     /// A video, played in place of its text; made again when the file's size changed.
     player: Option<(u64, Entity<Player>)>,
+    /// A 3D model, drawn and turned in place of its text; made again when its size changed.
+    model: Option<(u64, Entity<crate::model::ModelView>)>,
     /// Why there is no text to show, or that only its start is shown.
     note: Option<SharedString>,
     /// The folder changed while another file was in view: read again when shown.
@@ -227,7 +229,7 @@ impl Files {
             if self.files.len() >= OPEN {
                 self.files.remove(0);
             }
-            self.files.push(Opened { path: path.clone(), text: None, player: None, note: None, stale: false });
+            self.files.push(Opened { path: path.clone(), text: None, player: None, model: None, note: None, stale: false });
             self.at = self.files.len() - 1;
             self.read(path, window, cx);
         }
@@ -246,6 +248,17 @@ impl Files {
                     Ok(out) => {
                         let (bytes, cut) = (out["size"].as_u64().unwrap_or(0), out["truncated"].as_bool().unwrap_or(false));
                         let video = out["path"].as_str().filter(|_| out["mime"].as_str().is_some_and(|mime| mime.starts_with("video/")));
+                        let model = out["path"].as_str().filter(|_| out["mime"].as_str().is_some_and(|mime| mime.starts_with("model/")) && crate::model::is_model(&path));
+                        if out["text"].is_null() && let Some(on_disk) = model {
+                            if file.model.as_ref().is_none_or(|(size, _)| *size != bytes) {
+                                let on_disk = std::path::PathBuf::from(on_disk);
+                                file.model = Some((bytes, cx.new(|cx| crate::model::ModelView::new(on_disk, cx))));
+                            }
+                            (file.text, file.note, file.player) = (None, None, None);
+                            cx.notify();
+                            return;
+                        }
+                        file.model = None;
                         if out["text"].is_null() && let Some(on_disk) = video {
                             // Read again after a change in the folder: the same video plays on;
                             // one of another size is another video, and the old one stops.
@@ -287,7 +300,7 @@ impl Files {
                             }
                         }
                     }
-                    Err(refused) => (file.text, file.player, file.note) = (None, None, Some(refused.message.into())),
+                    Err(refused) => (file.text, file.player, file.model, file.note) = (None, None, None, Some(refused.message.into())),
                 }
                 cx.notify();
             }).ok();
@@ -379,6 +392,7 @@ impl Files {
         pane.child(self.opened(cx)).child(crumbs)
             .children(file.note.clone().map(|note| div().px(px(14.)).py(px(4.)).text_size(px(12.)).text_color(rgb(INK3)).child(note)))
             .child(div().flex_1().min_h_0().w_full().children(file.player.as_ref().map(|(_, player)| player.clone()))
+                .children(file.model.as_ref().map(|(_, model)| model.clone()))
                 .children(file.text.as_ref().map(|text| crate::theme::shows(crate::theme::named("file", &file.path), Editor::new(text).readonly(true).appearance(false).bordered(false).h(relative(1.))))))
     }
 }

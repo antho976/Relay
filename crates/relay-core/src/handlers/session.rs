@@ -1800,7 +1800,17 @@ pub fn register(e: &mut Engine) {
         // checkout can invoke slow network/LFS filters. None of it belongs under the global
         // store mutex: existing sessions must remain responsive.
         let repo = PathBuf::from(&prepared.project.path);
-        let requested = p.worktree.as_deref().or(pair_worktree.as_deref()).unwrap_or(prepared.default_checkout);
+        // A plugin's default checkout ("primary" for Unreal, whose editor holds the main one) is
+        // ranked over the person's general choice; a checkout named for this session over both.
+        let fallback = match (prepared.default_checkout, p.worktree_default.as_deref()) {
+            ("primary", _) => "primary",
+            (_, Some("primary")) => "primary",
+            (_, None | Some("new")) => "new",
+            (_, Some(other)) => {
+                return Err(BusError::invalid("session.create", format!("worktree_default is \"new\" or \"primary\", not {other:?}")));
+            }
+        };
+        let requested = p.worktree.as_deref().or(pair_worktree.as_deref()).unwrap_or(fallback);
         // Chats with no folder share Relay's own: a worktree of it would hold nothing.
         let home = ctx.read(|conn| Ok(super::workspace::is_home(ctx.engine(), conn, prepared.project.id)))?;
         let requested = if home { "primary" } else { requested };

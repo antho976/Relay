@@ -1189,19 +1189,37 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
         eprintln!("relay: `{command}` passed on these files {when}; pushing.");
         return Ok(0);
     }
-    let started = std::time::Instant::now();
     // Said at once: a check can take minutes, and a silent push looks like one that hangs.
     eprintln!("relay: running `{command}` before the push; its output is shown if it fails");
-    let ran = relay_core::check::check_command_for(&command, &worktree, changed)
-        .output()
-        .with_context(|| format!("running `{command}`"))?;
-    let seconds = started.elapsed().as_secs();
+    let (ran, seconds) = match run_check(instance, actor_override, &command, &worktree, changed, "relay").await? {
+        CheckRun::TimedOut(limit) => {
+            eprintln!(
+                "relay: push refused: `{command}` was still running after {} minutes and was stopped. It timed out; it did \
+                 not fail. Look for a step that hangs (a link, a lock, a prompt), or set RELAY_CHECK_MINUTES for a longer limit.",
+                limit.as_secs() / 60
+            );
+            return Ok(1);
+        }
+        CheckRun::Ran(ran, seconds) => (ran, seconds),
+    };
     if ran.status.success() {
         relay_core::check::remember_pass(&worktree, &refs, &command, changed);
         eprintln!("relay: `{command}` passed in {seconds}s; pushing.");
         return Ok(0);
     }
-    let output = String::from_utf8_lossy(&ran.stdout);
+    print_tail(&ran.stdout);
+    let status = ran.status.code().map_or_else(|| "killed by a signal".to_string(), |code| format!("exit {code}"));
+    eprintln!(
+        "relay: push refused: `{command}` failed ({status}, {seconds}s). Fix what it reports and push again; \
+         do not skip the hook. A person can change the check (the project's build command) or turn it off \
+         (guardrails.check_on_push)."
+    );
+    Ok(1)
+}
+
+/// The last [`CHECK_TAIL_LINES`] of a check's output, on stderr.
+fn print_tail(output: &[u8]) {
+    let output = String::from_utf8_lossy(output);
     let lines: Vec<&str> = output.lines().collect();
     let tail = &lines[lines.len().saturating_sub(CHECK_TAIL_LINES)..];
     if tail.len() < lines.len() {
@@ -1210,13 +1228,76 @@ async fn pre_push(instance: Instance, actor_override: Option<&str>) -> Result<u8
     for line in tail {
         eprintln!("{line}");
     }
-    let status = ran.status.code().map_or_else(|| "killed by a signal".to_string(), |code| format!("exit {code}"));
-    eprintln!(
-        "relay: push refused: `{command}` failed ({status}, {seconds}s). Fix what it reports and push again; \
-         do not skip the hook. A person can change the check (the project's build command) or turn it off \
-         (guardrails.check_on_push)."
-    );
-    Ok(1)
+}
+
+/// How a push's check ended.
+enum CheckRun {
+    Ran(std::process::Output, u64),
+    /// Still running at the limit, and stopped with everything it started.
+    TimedOut(Duration),
+}
+
+/// How long a push's check may run: `RELAY_CHECK_MINUTES`, else an hour for an Unreal project,
+/// whose cold build is long, and half an hour for anything else. A check that hangs (a link, a
+/// lock, a prompt nobody sees) would otherwise hold the push, and the agent, for ever.
+fn check_limit(worktree: &Path) -> Duration {
+    if let Some(minutes) = std::env::var("RELAY_CHECK_MINUTES").ok().and_then(|text| text.trim().parse::<u64>().ok()).filter(|m| *m > 0) {
+        return Duration::from_secs(minutes * 60);
+    }
+    Duration::from_secs(if is_unreal(worktree) { 60 } else { 30 } * 60)
+}
+
+/// A checkout with a `.uproject` at its root, as check.rs finds one.
+fn is_unreal(worktree: &Path) -> bool {
+    std::fs::read_dir(worktree).into_iter().flatten().flatten()
+        .any(|entry| Path::new(&entry.file_name()).extension().is_some_and(|ext| ext == "uproject"))
+}
+
+/// Run a push's check under [`check_limit`], on a turn of the machine like any big build
+/// (`relay turn`), so it waits while the person plays or an editor holds the memory, and never
+/// runs beside another big job unasked. Everything the check started ends at the limit, Unreal's
+/// build tool included, whose workers leave the group. Without a turn (no engine, or one that
+/// refuses this caller) it still runs, with the limit.
+async fn run_check(instance: Instance, actor_override: Option<&str>, command: &str, worktree: &Path, changed: Option<&[String]>, name: &str) -> Result<CheckRun> {
+    let limit = check_limit(worktree);
+    let unreal = is_unreal(worktree);
+    let asked = json!({
+        "what": format!("the check before a push ({command})"), "memory_gb": if unreal { 10.0 } else { 6.0 }, "gpu_gb": 0.0,
+        "kind": null, "at_once": null, "alone": false, "pid": std::process::id(),
+        "command": command, "cwd": worktree,
+    });
+    let turn = match tokio::time::timeout(Duration::from_secs(5), relay_turn_reachable(instance)).await {
+        Ok(true) => match turn::wait(instance, actor_override, &asked, name).await {
+            Ok(turn) => Some(turn),
+            Err(error) => {
+                eprintln!("{name}: the check runs without a turn on the machine ({error:#})");
+                None
+            }
+        },
+        _ => None,
+    };
+    let started = std::time::Instant::now();
+    let mut check = relay_core::check::check_command_for(command, worktree, changed);
+    let ran = tokio::task::spawn_blocking(move || relay_core::proc::output_of_tree(&mut check, limit))
+        .await
+        .context("the check's thread")?
+        .with_context(|| format!("running `{command}`"))?;
+    let seconds = started.elapsed().as_secs();
+    if let Some(turn) = turn {
+        use std::os::unix::process::ExitStatusExt;
+        let (code, signal) = ran.as_ref().map_or((None, Some(9)), |ran| (ran.status.code(), ran.status.signal()));
+        turn::ended(instance, actor_override, turn, code, signal).await;
+    }
+    Ok(match ran {
+        Some(ran) => CheckRun::Ran(ran, seconds),
+        None => CheckRun::TimedOut(limit),
+    })
+}
+
+/// Whether an engine answers on this instance's socket, so a turn can be waited for: a push
+/// with no engine running is checked all the same, without one.
+async fn relay_turn_reachable(instance: Instance) -> bool {
+    connect(instance).await.is_ok()
 }
 
 /// The command [`pre_push`] runs for `worktree`, or `None` when the project has the check off

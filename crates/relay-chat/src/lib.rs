@@ -11,6 +11,7 @@
 //! ([`Event::Text`], [`Event::Thought`], [`Event::Call`]) takes their place, so the engine drops
 //! them once it has stored it; a turn cut short keeps them, and that is what was on screen.
 
+pub mod asked;
 pub mod chart;
 pub mod links;
 pub mod note;
@@ -178,6 +179,10 @@ pub enum Event {
         #[serde(default)]
         error: bool,
         text: String,
+        /// The pictures it answered with, as files the engine kept of them in the chat's own
+        /// folder (a design's render, a picture sheet, a shot of the game), shown under the call.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pictures: Vec<String>,
     },
     /// A helper (a sub-agent) of the call `id`: `started`, `working`, then `completed`, `failed`
     /// or `stopped`.

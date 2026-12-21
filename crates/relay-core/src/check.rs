@@ -562,6 +562,10 @@ mod tests {
         sources(&root.join("apps/relay-native"), &mut files);
         assert!(files.len() > 100, "the workspace's sources were not found");
         for file in files {
+            // A skipped crate with a workspace of its own (crates/relay-art) is no reader the
+            // root check runs: what it names under itself is its own CI's business.
+            let own = file.strip_prefix(&root).ok().and_then(|rel| rel.to_str()).is_some_and(|rel| skip.skips(rel));
+            if own { continue; }
             let text = std::fs::read_to_string(&file).unwrap();
             for line in text.lines().filter(|line| !line.trim_start().starts_with("//") && !line.trim_start().starts_with('#')) {
                 for rule in &rules {

@@ -39,6 +39,25 @@ fn program_stamp(path: &std::path::Path) -> Option<(u64, u64, Option<std::time::
     Some((m.ino(), m.len(), m.modified().ok()))
 }
 
+/// The daemon's command: its own process group, so that ending the chat that happened to start
+/// it (Relay ends a parked or closed agent's group whole) does not end it for every other chat;
+/// and none of that chat's Relay identity, so Relay's recovery, which reaps by `RELAY_SESSION`,
+/// does not take it for that chat's.
+fn daemon_command(exe: &std::path::Path) -> std::process::Command {
+    let mut command = std::process::Command::new(exe);
+    command.arg("serve").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    detached(&mut command);
+    command
+}
+
+fn detached(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    for name in ["RELAY_SESSION", "RELAY_TOKEN", "RELAY_ACTOR", "RELAY_INSTANCE", "RELAY_STORE"] {
+        command.env_remove(name);
+    }
+    command.process_group(0);
+}
+
 pub struct Options {
     pub socket: PathBuf,
     pub idle: Duration,
@@ -148,7 +167,7 @@ impl Client {
         let me = std::env::current_exe()?;
         let beside = me.parent().map(|d| d.join("relay-art")).filter(|p| p.is_file());
         let exe = beside.unwrap_or_else(|| std::path::PathBuf::from("relay-art"));
-        std::process::Command::new(exe).arg("serve").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn()?;
+        daemon_command(&exe).spawn()?;
         let start = Instant::now();
         loop {
             if let Ok(s) = UnixStream::connect(&path) {
@@ -172,5 +191,26 @@ impl Client {
             return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "relay-art closed the connection"));
         }
         serde_json::from_str(&line).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The daemon leads a process group of its own and carries no chat's Relay identity, so
+    /// Relay ending that chat's group, or reaping by its session, leaves it serving the others.
+    #[test]
+    fn the_daemon_is_no_part_of_the_chat_that_started_it() {
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "cut -d' ' -f5 /proc/$$/stat; echo \"$$ ${RELAY_SESSION-unset} ${RELAY_TOKEN-unset}\""]);
+        command.env("RELAY_SESSION", "spry-walrus").env("RELAY_TOKEN", "t");
+        detached(&mut command);
+        let out = String::from_utf8(command.output().unwrap().stdout).unwrap();
+        let mut lines = out.lines();
+        let group = lines.next().unwrap().trim().to_string();
+        let said: Vec<&str> = lines.next().unwrap().split(' ').collect();
+        assert_eq!(group, said[0], "its own group: {out}");
+        assert_eq!(&said[1..], ["unset", "unset"], "{out}");
     }
 }

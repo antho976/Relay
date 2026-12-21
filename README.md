@@ -49,7 +49,9 @@ a copy of the PC's data so it works with the PC away, and can start the engine t
 
 Relay v5's window is `apps/relay-desktop`: one chat page on GPUI, a second window on the same
 engine until it replaces the GTK client. The plan and its build order are [docs/V5.md](docs/V5.md); the
-window has its own Cargo workspace and its own instructions.
+window has its own Cargo workspace and its own instructions. `./run.sh --v5` (with an instance
+after it, as above) builds the engine and that window, starts or reuses the engine the same way,
+and opens v5 alone; `apps/relay-desktop/run.sh` opens it beside v4 on an engine already running.
 
 Tally, the budget and spending tracker, lives in `apps/tally`: Tally RS, in Rust and drawn with
 wgpu, for Android and the desktop (its own Cargo workspace and its own **Tally** workflow; it moved

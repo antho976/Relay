@@ -13320,6 +13320,13 @@
           ],
           "description": "`\"new\"` (default: pooled worktree), `\"primary\"`, or an absolute path of an existing worktree."
         },
+        "worktree_default": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The person's general choice, `\"new\"` or `\"primary\"`, for a session whose `worktree` is not\ngiven: a plugin's own default checkout (Unreal's `primary`) is ranked over it, and\n`worktree` over both. Without either, `\"new\"`."
+        },
         "task_id": {
           "type": [
             "integer",

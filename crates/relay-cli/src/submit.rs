@@ -188,11 +188,23 @@ async fn checked(instance: Instance, actor_override: Option<&str>, here: &Path, 
         eprintln!("relay submit: `{command}` passed on these files {when}");
         return Ok(None);
     }
-    let status = relay_core::check::check_command_for(&command, here, changed).stdout(Stdio::inherit()).status().with_context(|| format!("running `{command}`"))?;
-    if status.success() {
+    eprintln!("relay submit: running `{command}` first; its output is shown if it fails");
+    let ran = match run_check(instance, actor_override, &command, here, changed, "relay submit").await? {
+        CheckRun::TimedOut(limit) => {
+            eprintln!(
+                "relay submit: `{command}` was still running after {} minutes and was stopped. It timed out; it did not fail. \
+                 Nothing was pushed.",
+                limit.as_secs() / 60
+            );
+            return Ok(Some(1));
+        }
+        CheckRun::Ran(ran, _) => ran,
+    };
+    if ran.status.success() {
         relay_core::check::remember_pass(here, refs, &command, changed);
         return Ok(None);
     }
+    print_tail(&ran.stdout);
     eprintln!("relay submit: `{command}` failed; nothing was pushed.");
     Ok(Some(1))
 }

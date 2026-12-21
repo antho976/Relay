@@ -230,7 +230,7 @@ fn made_up(seed: u64) -> Vec<(i64, String, Event)> {
                 let summary = ["/work/a/b.rs", "/work/a/c/d.rs", "/work/x.rs", "/etc/hosts"][dice(4) as usize];
                 Event::Call { parent, id, name: name.into(), summary: summary.into(), input: serde_json::json!({ "file_path": summary }), plus: dice(9) as u32, minus: dice(9) as u32 }
             }
-            16..=18 => Event::Output { parent, id, error: dice(4) == 0, text: "word ".repeat(dice(900) as usize) + "\nlast line" },
+            16..=18 => Event::Output { parent, id, error: dice(4) == 0, text: "word ".repeat(dice(900) as usize) + "\nlast line", pictures: Vec::new() },
             19 => Event::Helper { id, state: "running".into(), kind: String::new(), description: words, tool: None, tokens: 3, tools: 1, ms: 5 },
             20 => {
                 let source = ["agent", "proposal", "question"][dice(3) as usize];

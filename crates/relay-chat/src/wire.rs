@@ -274,7 +274,7 @@ impl Flat<'_> {
                 let error = self.error.is_some_and(|error| error.get() == "true");
                 // Read whole: which call it answers is not known here, and what a command printed
                 // is shown. The screen keeps of it only what a row shows.
-                Event::Output { parent, id: self.id?, error, text: words(self.text)? }
+                Event::Output { parent, id: self.id?, error, text: words(self.text)?, pictures: self.pictures.unwrap_or_default() }
             }
             "user" => Event::User { text: words(self.text)?, from: self.from.unwrap_or_default(), about: self.about, pictures: self.pictures.unwrap_or_default() },
             "done" => Event::Done {

@@ -1890,6 +1890,17 @@ impl Project {
 }
 
 fn find_uproject(start: &Path) -> Option<PathBuf> {
+    search_uproject(start).or_else(|| {
+        // A game repository linked into this project (`.relay/linked/<name>`, linked.rs), which
+        // the search above skips with every dot folder: the first, by name, that holds one.
+        let mut linked: Vec<PathBuf> = std::fs::read_dir(start.join(".relay").join("linked")).into_iter().flatten().flatten()
+            .map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+        linked.sort();
+        linked.iter().find_map(|repo| search_uproject(repo))
+    })
+}
+
+fn search_uproject(start: &Path) -> Option<PathBuf> {
     let mut level = vec![start.to_path_buf()];
     for _ in 0..=3 {
         let mut next = Vec::new();
@@ -2795,6 +2806,19 @@ mod tests {
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let unknown = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nope"}})).unwrap();
         assert_eq!(unknown["error"]["code"], -32602);
+    }
+
+    /// A game repository linked into the project (`.relay/linked/<name>`) is found when the
+    /// checkout itself holds none; one of its own always comes first.
+    #[test]
+    fn a_linked_game_repository_is_found() {
+        let root = tempfile::tempdir().unwrap();
+        let linked = root.path().join(".relay/linked/game");
+        std::fs::create_dir_all(&linked).unwrap();
+        project(&linked, "Linked", json!({}));
+        assert_eq!(find_uproject(root.path()).unwrap(), linked.join("Linked.uproject"));
+        project(root.path(), "Own", json!({}));
+        assert_eq!(find_uproject(root.path()).unwrap(), root.path().join("Own.uproject"));
     }
 
     #[test]

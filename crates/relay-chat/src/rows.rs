@@ -62,6 +62,8 @@ pub struct Step {
     pub command: Option<String>,
     /// How many calls it stands for.
     pub count: usize,
+    /// The pictures its calls answered with, as kept files.
+    pub pictures: Vec<String>,
 }
 
 /// A stretch of work.
@@ -102,7 +104,17 @@ impl Row {
     }
 }
 
+/// The most pictures a stretch shows under its head: the newest, the rest a press away in Files.
+pub const SHOWN_PICTURES: usize = 4;
+
 impl Work {
+    /// The pictures its calls answered with, newest last, at most [`SHOWN_PICTURES`]: what the
+    /// agent looked at, so the person sees it too, folded or not.
+    pub fn pictures(&self) -> Vec<String> {
+        let all: Vec<&String> = self.steps.iter().flat_map(|step| step.pictures.iter()).collect();
+        all[all.len().saturating_sub(SHOWN_PICTURES)..].iter().map(|path| (*path).clone()).collect()
+    }
+
     /// What was done in it, counted: "Read 6 files, searched 3 times". One thing done alone is
     /// said as itself: "Read rows.rs", not "Read 1 file".
     pub fn label(&self) -> String {
@@ -411,7 +423,7 @@ fn shared_folder(shared: &mut String, path: &str) {
 /// A step for the call item `item`, and what it acts on (its path or pattern) for bundling.
 fn step(item: &Item, root: &str) -> Option<(Step, String)> {
     match &item.kind {
-        ItemKind::Call { name, summary, input, state, output, helper, plus, minus, done_at, .. } => {
+        ItemKind::Call { name, summary, input, state, output, helper, plus, minus, done_at, pictures, .. } => {
             let what = kind(name);
             let fig = match (what, helper) {
                 (What::Helper, Some(helper)) if helper.tools > 0 => format!("{} {}", helper.tools, if helper.tools == 1 { "call" } else { "calls" }),
@@ -434,7 +446,7 @@ fn step(item: &Item, root: &str) -> Option<(Step, String)> {
                     (_, CallState::Failed) => output.as_deref().and_then(tail),
                     _ => None,
                 },
-                command: command(name, input), count: 1,
+                command: command(name, input), count: 1, pictures: pictures.clone(),
             }, on))
         }
         ItemKind::Thought { partial, ms, .. } => {
@@ -444,7 +456,7 @@ fn step(item: &Item, root: &str) -> Option<(Step, String)> {
                 (false, Some(ms)) if *ms >= 1000 => (format!("Thought for {}", span(*ms)), CallState::Done),
                 _ => return None,
             };
-            Some((Step { seq: item.seq, what: What::Think, who: String::new(), label, figure: String::new(), state, since: item.at.clone(), until: None, output: None, command: None, count: 1 }, String::new()))
+            Some((Step { seq: item.seq, what: What::Think, who: String::new(), label, figure: String::new(), state, since: item.at.clone(), until: None, output: None, command: None, count: 1, pictures: Vec::new() }, String::new()))
         }
         _ => None,
     }
@@ -476,6 +488,7 @@ fn bundle(steps: &mut Vec<Open>, next: Step, on: String, at: usize) {
             let last = Arc::make_mut(&mut open.step);
             last.count += 1;
             last.until = next.until.or(last.until.take());
+            last.pictures.extend(next.pictures);
             open.last = at;
             match next.what {
                 What::Read => {
@@ -948,7 +961,7 @@ mod tests {
         Event::Call { parent: None, id: id.into(), name: name.into(), summary: crate::summary(name, &input), input, plus, minus }
     }
     fn output(id: &str, error: bool, text: &str) -> Event {
-        Event::Output { parent: None, id: id.into(), error, text: text.into() }
+        Event::Output { parent: None, id: id.into(), error, text: text.into(), pictures: Vec::new() }
     }
     fn at(second: u32) -> String {
         format!("2026-12-15T10:{:02}:{:02}.000000000Z", second / 60, second % 60)
@@ -957,6 +970,32 @@ mod tests {
     fn screen(events: &[Event]) -> Screen {
         let times: Vec<String> = (0..events.len() as u32).map(at).collect();
         Screen::of(events.iter().enumerate().map(|(n, event)| (n as i64 + 1, times[n].as_str(), event)))
+    }
+
+    /// What a call answered with in pictures (a render, a picture sheet, a picture file read)
+    /// is under its stretch, folded or not, the newest few; reads that bundle keep each one's.
+    #[test]
+    fn the_pictures_a_call_answered_with_are_the_stretchs() {
+        let shot = |id: &str, path: &str| Event::Output { parent: None, id: id.into(), error: false, text: "{}".into(), pictures: vec![path.into()] };
+        let mut events = vec![
+            Event::User { text: "How does the chair look?".into(), from: Who::Person, about: None, pictures: Vec::new() },
+            call("v1", "mcp__art__art_view", json!({"asset": "chair"})),
+            shot("v1", "/tmp/chat/pictures/out-v1-0.png"),
+            call("r1", "Read", json!({"file_path": "/w/a.png"})),
+            shot("r1", "/tmp/chat/pictures/out-r1-0.png"),
+            call("r2", "Read", json!({"file_path": "/w/b.png"})),
+            shot("r2", "/tmp/chat/pictures/out-r2-0.png"),
+        ];
+        let work = |events: &[Event]| rows(&screen(events), "/w").into_iter().find_map(|row| match row { Row::Work(work) => Some(work), _ => None }).unwrap();
+        assert_eq!(work(&events).pictures(), ["/tmp/chat/pictures/out-v1-0.png", "/tmp/chat/pictures/out-r1-0.png", "/tmp/chat/pictures/out-r2-0.png"]);
+        for n in 3..8 {
+            events.push(call(&format!("v{n}"), "mcp__art__art_view", json!({"asset": "chair"})));
+            events.push(shot(&format!("v{n}"), &format!("/p/{n}.png")));
+        }
+        assert_eq!(work(&events).pictures(), ["/p/4.png", "/p/5.png", "/p/6.png", "/p/7.png"], "the newest {SHOWN_PICTURES}");
+        // A row with none shows none.
+        let plain = [call("b1", "Bash", json!({"command": "ls"})), output("b1", false, "a")];
+        assert!(work(&plain).pictures().is_empty());
     }
 
     /// Screenshot 4: a chat whose events end on what the agent said, with no `done` (read from
