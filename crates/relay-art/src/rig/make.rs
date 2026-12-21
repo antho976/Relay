@@ -351,6 +351,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let own: Vec<usize> = (0..m.vertices()).filter(|v| of[*v] == k as u32).collect();
             let at: Vec<V3> = own.iter().map(|v| m.positions[*v]).collect();
             let below = worn[k].as_ref().filter(|_| !matches!(holder, Holder::Bone(_))).map(|s| (s, bare_skin(&f, &m, &skin, &|t| side[t] == 0 && hung[part[t] as usize] && (worn[part[t] as usize].is_none() || part[t] < k as u32)))).filter(|u| u.1.mesh.faces() > 0);
+            // What a garment that swings lies on as it swings: all that is under it but what swings
+            // itself, which it meets as that swings instead.
+            let still = below.as_ref().filter(|_| swings(k).is_some()).map(|_| bare_skin(&f, &m, &skin, &|t| side[t] == 0 && hung[part[t] as usize] && (worn[part[t] as usize].is_none() || part[t] < k as u32) && !(worn[part[t] as usize].is_some() && swings(part[t] as usize).is_some()))).unwrap_or_default();
             let weights = match (holder, &from, &under) {
                 _ if below.is_some() => below.map_or(Ok(Vec::new()), |(sewn, skin)| {
                     let (w, sheet) = super::dress::weights(&one(&own, &at), sewn, &skin, &f);
@@ -361,7 +364,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                             sway_of[k] = o.0;
                         } else {
                             let name = crate::cloth::kind(&p.shape).unwrap_or_else(|| p.mat.to_lowercase());
-                            sways.push(super::swing::garment(&name, s, fabric, sewn, &sheet, &skin, &f).map_err(|e| fault(&p.span, e))?);
+                            sways.push(super::swing::garment(&name, s, fabric, sewn, &sheet, &skin, &still, &f).map_err(|e| fault(&p.span, e))?);
                             sway_of[k] = sways.len() as u32;
                             sheets.push((sway_of[k], sewn.points.clone()));
                         }
