@@ -11,7 +11,7 @@ against the same work. README.md says what is in it and how to read a result.
 
 Python 3, standard library only.
 """
-import argparse, json, os, re, shutil, statistics, subprocess, sys, time
+import argparse, fcntl, json, os, re, shutil, statistics, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -393,6 +393,19 @@ def report(rows):
         print(f"\nSome tasks ran {few} time{'s' if few > 1 else ''} on a model: a pilot. Three each is the least that tells two models apart.")
 
 
+def alone():
+    """Holds the build folder until this process ends. Every copy builds in one folder, where cargo
+    knows a crate by its place in the repository and not by the copy: two runs at once have been
+    seen to take each other's test program and pass a check that should fail."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    lock = open(WORK / "lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise SystemExit("another run of agents.py is going on in this repository: wait for it, or stop it")
+    return lock
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -447,6 +460,7 @@ def main():
     unknown = [i for i in ids if i not in TASKS]
     if unknown:
         raise SystemExit("no such task: " + ", ".join(unknown))
+    _held = None if getattr(a, "plan", False) else alone()
     if a.cmd == "validate":
         return 1 if validate(ids) else 0
     if a.cmd == "compare":

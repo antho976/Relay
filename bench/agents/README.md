@@ -51,7 +51,8 @@ leaves out videos, sound and old results (`apps/avex/remotion-release/public`, `
 `bench/threads/results`, `outputs`) to stay near 110 MB, and is removed after its check unless
 `--keep` is given. No app is left out whole: `relay-gym` compiles a file under `apps/avex`.
 `--runs-dir` must be outside every repository, or the agent reads a second `CLAUDE.md` from the
-folders above it. Cargo's output goes to `target/agent-tasks/target`, on disk.
+folders above it. Cargo's output goes to `target/agent-tasks/target`, on disk; one run at a
+time may use it, and a second one started meanwhile stops at once and says so.
 
 The agent may read, and for `rule` and `fix` tasks edit files and run cargo; the push task adds
 git's commit and push. Nothing else is allowed, and it has no Relay.
