@@ -66,6 +66,7 @@ pub struct Engine {
     /// Figures' bodies and clips, newest first. A clip changed leaves its body and the other clips.
     bodies: Mutex<Vec<(Key, Arc<Body>)>>,
     clips: Mutex<Vec<(Key, Arc<Clip>)>>,
+    swung: Mutex<Vec<(Key, Arc<crate::rig::swing::Swung>)>>,
     /// Layouts and bakes, so a change of colour alone paints again and does nothing else.
     baked: crate::tex::Kept,
     tiles: Mutex<Vec<(Key, Arc<crate::tex::Maps>)>>,
@@ -102,7 +103,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), baked: Default::default(), tiles: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -282,7 +283,27 @@ impl Engine {
             figure.clips.retain(|o| o.name != c.name);
             figure.clips.push(c);
         }
-        Ok(Made { key: hash(&serde_json::Value::Null, &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: body.lods.iter().cloned().map(Arc::new).collect(), cached, ms: ms(t) })
+        let mut lods = body.lods.clone();
+        if !figure.sways.is_empty() {
+            // What swings depends on every clip, and on no colour.
+            let key = hash(&serde_json::json!("swing"), &[], &[&[body_key], &keys[..]].concat());
+            let kept = self.swung.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, s)| s.clone());
+            cached &= kept.is_some();
+            let swung = kept.unwrap_or_else(|| {
+                let bare = Figure { mesh: figure.mesh.clone(), skin: figure.skin.clone(), joints: figure.joints.clone(), ..Default::default() };
+                let mut s = crate::rig::swing::swung(&bare, &figure.sways, &figure.clips);
+                let with: Vec<Clip> = figure.clips.iter().zip(&s.clips).map(|(c, own)| Clip { frames: c.frames.iter().zip(own).map(|(f, o)| f.iter().chain(o).copied().collect()).collect(), ..c.clone() }).collect();
+                s.gone = std::iter::once(&figure).chain(&lods).map(|f| { let mut f = Figure { clips: Vec::new(), ..f.clone() }; s.onto(&mut f); crate::rig::poke::buried(&f, &with) }).collect();
+                let s = Arc::new(s);
+                keep(&self.swung, key, s.clone(), BODIES_KEPT);
+                s
+            });
+            for (f, gone) in std::iter::once(&mut figure).chain(&mut lods).zip(&swung.gone) {
+                swung.onto(f);
+                if !gone.is_empty() { *f = f.with_faces(|t| gone.binary_search(&t).is_err()); }
+            }
+        }
+        Ok(Made { key: hash(&serde_json::Value::Null, &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), cached, ms: ms(t) })
     }
 
     /// A figure's body with its pictures. `light`: the skin as it was grown is baked onto the one
@@ -312,6 +333,10 @@ impl Engine {
             let mut mesh = mesh;
             mesh.append(&more);
             high = Some((mesh, all));
+        }
+        if let Some(m) = figure.mesh.u32s("mat").filter(|_| figure.named.is_empty()).map(<[u32]>::to_vec) {
+            figure.mesh.set_layer("named", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(m)));
+            figure.named = figure.mats.clone();
         }
         let mut f = of(&figure);
         crate::tex::apply(&mut f, high, own, t, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked).map_err(wrong)?;
@@ -434,7 +459,6 @@ impl Engine {
             cloth.extend(said.into_iter().map(|s| (i, s)));
         }
         let built = Arc::new(Built { lods, pieces, cloth, ..whole(key, finished) });
-        self.cache.disk_put(&key, &built.glb);
         self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, built.clone(), built.bytes());
         Ok(Outcome { name: asset.name.clone(), built, cached: false, parts_built: missing.len(), parts_cached: asset.parts.len() - missing.len(), ms: ms(t), at: None })
     }

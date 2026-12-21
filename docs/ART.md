@@ -14,14 +14,14 @@ relay-solid, the drawing the v5 window already uses.
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
 | Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5% or hull() boxes |
-| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; finished `.glb` on disk in `~/.cache/relay-art` |
+| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth), within `RELAY_ART_DISK_MB` (2 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
 | Textures | `tex/`, `star_tex.rs` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
 | Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
 | Renders | `render/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
-| Daemon | `daemon.rs`, `service.rs` | One per user and build at `$XDG_RUNTIME_DIR/relay-art-<build>.sock` (a new install starts its own; the old one ends when idle), JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes; every path confined to the request's worktree |
+| Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
 | Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
@@ -52,11 +52,33 @@ example a test builds. What follows is how they work and what to expect of them.
 `--local` runs a call in the CLI's own process instead of the daemon; `--pretty` spreads the JSON
 out. Recipes go in git; `.relay-art/` (pictures) and exported files do not.
 
+What keeps a call safe to make:
+
+- **Names.** An asset, figure or tile the recipe does not have is an error that lists those it has;
+  it never answers ok with nothing built.
+- **Exports.** `manifest.json` lists everything the folder holds from that recipe: exporting some
+  assets updates their entries and keeps the rest, and a whole export removes the files of assets
+  the recipe no longer makes (named in `removed`).
+- **Limits.** A recipe stops after 50 million statements or 60 s (`RELAY_ART_EVAL_STEPS`,
+  `RELAY_ART_EVAL_SECS`), with the line it was on. A fault inside a call is answered as an error
+  that says so, and the daemon goes on. A picture over 2,048 px a side goes to the agent as a smaller
+  copy; `art_film` draws its frames smaller rather than make a strip over 8 million pixels.
+- **Versions.** `ping` answers the build's `version` and `engine`. A daemon whose program file is
+  replaced (a new `cargo install`) stops once no call is running, and the next call starts the new one.
+- **Write roots.** `relay art` and `relay art-mcp` pass a Relay session's write roots
+  (`RELAY_ART_WRITE_ROOTS`); a call on a worktree outside them is refused, as the Blender plugin's
+  sandbox refuses writes there.
+
 Threads: a request uses every thread the machine has, unless `RELAY_ART_THREADS` asks for fewer
 (`set -x RELAY_ART_THREADS 4`), or the process's cgroup has a CPU quota. The daemon is started by
 an agent, so it sits in that agent's scope under `relay-agents.slice`, which gaming mode caps:
 while a game runs, a build uses the cap's threads (2 by default) instead of all of them taking
 turns (`threads.rs`). `relay-art stats` shows the width a request would get now.
+
+Memory: besides the parts and assets it keeps (`cache.rs`), the daemon keeps the last few texture
+bakes (300 MB) and the noise their paintings worked out (384 MB, `RELAY_ART_NOISE_MB` to change
+it), so a recipe edit that keeps a painted model's shape (a colour, a roughness, a layer's mix)
+repaints without working its noise out again.
 
 ## Solids
 
@@ -143,7 +165,7 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   round a curve. With `travel=True` and `root_motion()` the root bone goes over the ground, and with
   `path=`, `turn=` or `root_motion(turn=True)` it turns with the body.
 
-Not built: cloth that swings as the body moves, and corrective shapes (a muscle that bulges).
+Not built: corrective shapes (a muscle that bulges).
 
 ## Textures
 
@@ -318,7 +340,27 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   Garments go on in order: each lies on those added before it.
 - **On a figure** a garment takes the weights of the skin under it, sleeves from the arm only, and the
   skin it hides is left out (`f.add(..., hide=False)` keeps it). It moves with the body as skin
-  does; it does not swing.
+  does, unless it swings (below). Where a pose would bring what is under it through, its weights are
+  put right over a range of poses, and the check `poke` says what still comes through, by how much,
+  when and near which bone.
+- **Details** are sewn on what has fallen, so to change them lets nothing fall again (`hood="up"` does: it is
+  cut and falls with the rest). Buttons, a belt and its buckle are solids of their own, for a material of
+  their own, and go where their garment goes, swinging too:
+
+  ```python
+  c = cloth.wear("coat", on=f, collar=True, cuffs=True, placket=True, pockets=["chest", "hip"], flaps=True)
+  f.add(c, "Wool", swing=True); f.add(c.buttons(5), "Brass"); f.add(c.belt(), "Leather"); f.add(c.buckle(), "Brass")
+  f.add(cloth.wear("jacket", on=f, hood="down"), "Fleece")      # or "up"
+  j = cloth.wear("jacket", on=f, collar=True, lapels=True)       # lapels fold back from an open front
+  f.add(j, "Wool"); f.add(j.zip(), "Brass")                      # a zip: open down an open front, done up on a closed one
+  ```
+- **Pieces drawn by hand.** `pieces={"front": outline, "back": outline, "sleeve": .., "hood": ..}` gives
+  pieces their shape: outlines in metres as each lies flat, up the body or down the arm. Each piece the
+  garment is cut into takes the shape of its drawing, row by row up it: its width there and its whole
+  height, so a hem drawn wider flares and one drawn shorter rides up. What it is sewn to stays sewn to
+  its sides. Both of a pair (sleeves, a back of two halves) take the one drawing. Lengths stay within
+  three quarters and one and a half times the body's, so a drawing far off the body still makes a
+  garment, if not that one.
 - **What comes out.** A closed sheet of the fabric's thickness with a turned hem, smooth, its UVs the
   flat cloth in metres, thinned to `tris`. Garments are thinned to 14,000 triangles unless told.
 - **Numbers.** Each build line has `cloth`: points, seconds until still, stretch %, how far inside
@@ -329,8 +371,29 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   `~/.cache/relay-art/cloth`. Another material, place in the asset, thickness or triangle count does
   not let it fall again.
 
-Not built: garments from hand-drawn pattern pieces, collars that fold over, hoods and pockets, and
-cloth that moves by itself in a clip (baked to bones or morph targets).
+### Cloth that swings
+
+```python
+f.add(cloth.wear("skirt", on=f), "Wool", swing=True)          # or how freely, 0 to 2; bones=N: at most
+f.add(cloth.rect(.8, 1, lay=round_the_shoulders, pin="top", on=[f]), "Cape", bone="body", swing=True)
+f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      # hair, straps, tails
+```
+
+- **Worked out** for every clip of the figure with the cloth solver, on points 3 cm apart, against the
+  body as it moves (without its arms). A garment swings from the hips down, a cape from its pins,
+  anything else from its bone out. Air goes by at the clip's own speed. A loop is run round until its end is
+  where it began, and what is left over is spread along it.
+- **Played by bones.** Bones in chains (`skirt_01_01`, `skirt_01_02`, ..) are put in, placed and weighted so
+  that skin on them goes where the cloth went: more of them until it is within 3 mm on average, or there are 32. They
+  are keyed in each clip as any bone is, so an engine needs nothing else.
+- **Numbers.** `swing` in the build line: `bones`, `off_mm` (mean and worst), `swings_mm`, `loop_mm`, `ms`.
+- **For a game that would rather move it itself** the manifest lists `swing` for each figure: the chains, the bone each hangs
+  from and its `radius`, and `body`: capsules for the trunk and legs, in metres at rest. Any
+  spring-bone or cloth-bone solver takes these; the clips' own keys on those bones are then not played.
+- **Layers.** What swings lies on what swung before it as that swung, its outer side 1 cm out past
+  its thickness: a coat over a skirt that both swing. Put the inner one on first.
+- Clips added in the engine do not have it. A clip that puts a leg out at the side of a tight skirt
+  can still bring it through: `poke` says so.
 
 ## Godot
 
@@ -362,14 +425,13 @@ give it that material in the scene. Pictures beside a model want `green="godot"`
 step (assemble, weld, normals, AO, collision, glTF), the cache (cold, warm, one edit), and warm
 calls through the daemon's socket (median and p95 of 50). First readings: `docs/perf/ART-2026-12-20.md`; the dev upgrade and the new parts (`art-features`): `docs/perf/ART-2026-12-21.md`.
 
-Leads for tuning, largest first (after the third round, `docs/perf/ART-2026-12-21.md`):
+Leads for tuning, largest first (after the fourth round, `docs/perf/ART-2026-12-21.md`):
 
-1. **A colour change on a painted model** works every noise field out again (1.9 s for
-   `textures.star`, against 1.9 ms warm): keep the fields a layout's paint used, by field and layout.
+1. **Texture bakes cold** (12.9 s for `textures.star`): a third is single rays, the probes' shade and
+   thickness rays; fewer of them changes the pictures.
 2. **Cloth cold** (2.7 to 4 s): the solver's fall and keeping apart are half of it.
-3. **Texture bakes cold** (13.5 s for `textures.star`): rays are a quarter to a third, noise a fifth.
-4. **AO in dense assets.** The Radiator's AO is 65 of its 73 ms here: its vertices have more than
+3. **AO in dense assets.** The Radiator's AO is 65 of its 73 ms here: its vertices have more than
    128 triangles within reach, so they fire one ray at a time. One walk shared by all 14 rays and a
    tighter gather were tried and gave nothing; spatial splits are what is left.
-5. **Starlark evaluation** is paid only when a recipe's text changes (3 ms for Home): an edit
+4. **Starlark evaluation** is paid only when a recipe's text changes (3 ms for Home): an edit
    could evaluate only the assets it touches.

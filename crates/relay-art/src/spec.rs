@@ -320,6 +320,10 @@ cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shor
   sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
   ease: room round the body, m   wide long: slack round and along (1.1 = 10%)   hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
+  collar cuffs band placket=True, or how wide, m: folded over, turned back, round the waist, down the front
+  hood="up"|"down"   pockets="chest" or [chest hip back cargo]   flaps=True on them   lapels=True on an open front
+  pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}   a piece's shape drawn, m, as it lies flat: up the body, down the arm
+c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)   of a garment c, added beside it; they move and swing with it
 All take: fabric=cotton linen wool silk denim canvas leather, stiff=1 heavy=1 (times that), t (thickness),
   on=[solids, figures] floor=0   what it falls on      at rot   where it starts; over the middle of `on` when left out
   pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]   slack=.1   sag between pins
@@ -331,8 +335,13 @@ Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=
   a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(0, -.25, .47), on=[bed], floor=0), "Wool")
   a.add(cloth.rect(1.6, 1.2, fabric="canvas", pin="corners", slack=.08, at=(0, 0, 2)), "Tarp")
   f.add(cloth.wear("trousers", on=f), "Denim"); f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")
+  s = cloth.wear("shirt", on=f, collar=True, placket=True, pockets="chest"); f.add(s, "Linen"); f.add(s.buttons(), "Horn")
 Clothes go on inside out: a later one lies on those before it. They get the body's weights; skin under them is left out
 (hide=False keeps it). Bevel what cloth lies on (2 cm for a blanket): it cannot fold round a sharp edge finer than step.
+f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every clip, on bones put in for it, and plays in any engine:
+  skirt dress coat and long hems from the hips down; cloth.rect(..., pin="top") as a cape; a solid from its bone out.
+  swing=0..2: how freely   bones=N: at most (usual 32)   Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
+  What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
 The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
 
 pub fn topic(name: &str) -> Option<&'static str> {

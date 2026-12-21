@@ -48,22 +48,42 @@ impl Wall {
         let face: Vec<V3> = (0..tris.len()).map(|f| m.face_normal(f)).collect();
         let mut corner = vec![[0f32; 3]; m.vertices()];
         let mut edge: std::collections::HashMap<[u32; 2], (V3, u32)> = std::collections::HashMap::with_capacity(tris.len() * 3 / 2);
-        for (t, n) in tris.iter().zip(&face) {
+        // A sliver that a skin wrapped round a crease left facing in, against the faces round it, has
+        // no say in which side is out: else a point by it is told it is inside when it is not.
+        let thin: Vec<bool> = tris.iter().map(|t| {
+            use relay_mesh::math::{cross, dot, len, sub};
+            let [a, b, c] = t.map(|v| m.positions[v as usize]);
+            let long = [sub(b, a), sub(c, b), sub(a, c)].iter().map(|e| dot(*e, *e)).fold(0f32, f32::max);
+            len(cross(sub(b, a), sub(c, a))) < long * 0.02
+        }).collect();
+        let mut round = vec![[0f32; 3]; m.vertices()];
+        for ((t, n), thin) in tris.iter().zip(&face).zip(&thin) {
+            if !*thin {
+                t.iter().for_each(|v| round[*v as usize] = relay_mesh::math::add(round[*v as usize], *n));
+            }
+        }
+        let sliver: Vec<bool> = tris.iter().zip(&face).zip(&thin).map(|((t, n), thin)| *thin && relay_mesh::math::dot(*n, t.iter().fold([0.; 3], |s, v| relay_mesh::math::add(s, round[*v as usize]))) < 0.).collect();
+        for ((t, n), thin) in tris.iter().zip(&face).zip(&sliver) {
             for k in 0..3 {
                 let [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
                 let (p, q, r) = (m.positions[a as usize], m.positions[b as usize], m.positions[c as usize]);
                 use relay_mesh::math::{add, dot, mul, sub, unit};
-                let turn = dot(unit(sub(q, p)), unit(sub(r, p))).clamp(-1., 1.).acos();
+                let turn = if *thin { 0. } else { dot(unit(sub(q, p)), unit(sub(r, p))).clamp(-1., 1.).acos() };
                 corner[a as usize] = add(corner[a as usize], mul(*n, turn));
                 let e = edge.entry([a.min(b), a.max(b)]).or_insert(([0.; 3], 0));
-                *e = (add(e.0, *n), e.1 + 1);
+                *e = (if *thin { e.0 } else { add(e.0, *n) }, e.1 + 1);
             }
         }
         // Closed but for slivers: a body with a pinhole still has an inside.
         let open = edge.values().filter(|e| e.1 == 1).count();
-        let of = |a: u32, b: u32| relay_mesh::math::unit(edge[&[a.min(b), a.max(b)]].0);
-        let up = |a: u32| relay_mesh::math::unit(corner[a as usize]);
-        let normals = tris.iter().zip(&face).map(|(t, n)| [*n, of(t[0], t[1]), of(t[1], t[2]), of(t[2], t[0]), up(t[0]), up(t[1]), up(t[2])]).collect();
+        let or = |v: V3, n: V3| if relay_mesh::math::dot(v, v) > 1e-20 { relay_mesh::math::unit(v) } else { n };
+        let normals = tris.iter().zip(&face).zip(&sliver).map(|((t, n), thin)| {
+            let up = |a: u32| or(corner[a as usize], *n);
+            // A sliver goes by the corners round it.
+            let n = if *thin { or(t.iter().fold([0.; 3], |s, v| relay_mesh::math::add(s, round[*v as usize])), *n) } else { *n };
+            let of = |a: u32, b: u32| or(edge[&[a.min(b), a.max(b)]].0, n);
+            [n, of(t[0], t[1]), of(t[1], t[2]), of(t[2], t[0]), up(t[0]), up(t[1]), up(t[2])]
+        }).collect();
         Wall { tree: Bvh::of(&m), normals, closed: open * 10 < edge.len() }
     }
 

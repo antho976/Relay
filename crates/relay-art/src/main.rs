@@ -132,6 +132,10 @@ fn main() -> ExitCode {
     };
     let mut req = req;
     req["root"] = json!(root_s);
+    let roots = relay_art::service::write_roots_from_env();
+    if !roots.is_empty() {
+        req["write_roots"] = json!(roots);
+    }
     let answer = if local {
         if req["op"] == "shutdown" {
             json!({"ok": true})
@@ -141,7 +145,10 @@ fn main() -> ExitCode {
             Service::new(Default::default()).handle(&req)
         }
     } else {
-        match Client::connect().and_then(|mut c| c.call(req)) {
+        // A daemon that stopped between the connect and the call (idle, or replaced by a new build)
+        // is started again once.
+        let once = || Client::connect().and_then(|mut c| c.call(req.clone()));
+        match once().or_else(|_| once()) {
             Ok(a) => a,
             Err(e) => {
                 eprintln!("relay-art: {e}");

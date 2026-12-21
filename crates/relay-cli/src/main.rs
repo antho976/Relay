@@ -1400,10 +1400,23 @@ fn print_response(resp: &relay_bus::Response, pretty: bool, indent: bool, out: &
 fn art(args: &[String]) -> Result<u8> {
     let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("relay-art"))).filter(|p| p.is_file());
     let program = beside.unwrap_or_else(|| std::path::PathBuf::from("relay-art"));
-    match std::process::Command::new(&program).args(args).status() {
+    let mut command = std::process::Command::new(&program);
+    command.args(args);
+    // Inside a Relay session relay-art writes only under the session's write roots, as the
+    // Blender plugin's sandbox does: it is told them here, and refuses a worktree outside them.
+    if std::env::var("RELAY_SESSION").is_ok_and(|s| !s.is_empty()) {
+        match mcp::session_write_roots() {
+            Ok(roots) if !roots.is_empty() => {
+                command.env("RELAY_ART_WRITE_ROOTS", std::env::join_paths(&roots).unwrap_or_default());
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("relay: the session's write roots are unknown ({e:#}); relay-art keeps writes inside the worktree only"),
+        }
+    }
+    match command.status() {
         Ok(status) => Ok(status.code().unwrap_or(1).clamp(0, 255) as u8),
         Err(e) => {
-            eprintln!("relay: cannot run {} ({e}); install it with `cargo install --path crates/relay-art --locked`", program.display());
+            eprintln!("relay: cannot run {} ({e}); install it from the Relay repository with `cargo install --locked --path crates/relay-art` (it is a workspace of its own)", program.display());
             Ok(1)
         }
     }

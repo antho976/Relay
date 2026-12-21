@@ -4,7 +4,7 @@
 
 use crate::cloth::FABRICS;
 use crate::cloth::wear::{EDGES, KINDS};
-use crate::recipe::{Cloth, Cut, CutOff, Fall, Pin, Shape, Solid, Wear};
+use crate::recipe::{Cloth, Cut, CutOff, Fall, Pin, Shape, Solid, Trim, Wear};
 use crate::star_figure::{body_of, spot};
 use crate::star_solid::{shape_of, SolidValue};
 use crate::starlib::*;
@@ -76,7 +76,7 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
             None => anyhow::bail!("no fabric named {name:?}; there is {}, each made stiffer or heavier with stiff= and heavy=", names.join(", ")),
         }
     };
-    let mut fabric = fabric.clone();
+    let mut fabric = *fabric;
     let stiff = above(b.f64("stiff", 1.)?, &b.what("stiff"))?;
     // Wrinkles at the seams make a pillow, and those at the elbows a sleeve: what is blown up or worn is of the softer kinds.
     fabric.bend *= stiff * match cut { Cut::Pillow { .. } => 0.1, Cut::Cushion { .. } => 0.25, Cut::Wear(_) => 0.4, _ => 1. };
@@ -100,7 +100,7 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
             if b.get("slack").is_some() || placed {
                 anyhow::bail!("a garment is where its body is: it takes wide= and long= for slack, and no at, rot or m");
             }
-            Cut::Wear(Wear { on: on.remove(0), ..w })
+            Cut::Wear(Box::new(Wear { on: on.remove(0), ..*w }))
         }
         c => c,
     };
@@ -132,11 +132,31 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
         layers: b.bool("layers", true)?,
     };
     let most = if matches!(fall.cut, Cut::Wear(_)) { 14000. } else { 0. };
-    let c = Cloth { fall, t: if closed { 0. } else { t }, hem: b.f64("hem", 0.008)?.max(0.), tris: b.f64("tris", most)?.max(0.) as u32, cord: None };
+    let c = Cloth { fall, t: if closed { 0. } else { t }, hem: b.f64("hem", 0.008)?.max(0.), tris: b.f64("tris", most)?.max(0.) as u32, cord: None, extra: None, trim: None, fine: None };
     Ok(SolidValue { shape: Shape::Solid(Box::new(Solid::Cloth(Box::new(c)))) })
 }
 
 /// Points for about `n` of a piece of this area.
+/// `pieces={"front": [(x, y), ..], ..}`: a garment's pieces drawn by hand.
+fn drawn<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Vec<(String, Vec<[f64; 2]>)>> {
+    let Some(v) = b.get("pieces") else { return Ok(Vec::new()) };
+    let Some(d) = starlark::values::dict::DictRef::from_value(v) else { anyhow::bail!("cloth.wear() `pieces` is a dict of outlines by piece: {{\"front\": [(x, y), ..]}}") };
+    let mut out = Vec::new();
+    for (k, v) in d.iter() {
+        let name = k.unpack_str().ok_or_else(|| anyhow::anyhow!("cloth.wear() `pieces` is named by strings"))?.to_string();
+        if !crate::cloth::wear::PIECES.contains(&name.as_str()) {
+            anyhow::bail!("cloth.wear() has no piece named {name:?}; a garment's pieces are {}", crate::cloth::wear::PIECES.join(", "));
+        }
+        let pts = points2(v, heap, "cloth.wear() `pieces`")?;
+        if pts.len() < 3 {
+            anyhow::bail!("the {name} piece needs three points or more, has {}", pts.len());
+        }
+        out.push((name, pts));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
 fn step_for(area: f64, n: f64) -> f64 {
     ((area / n).sqrt() * 1000.).round().clamp(6., 40.) / 1000.
 }
@@ -216,7 +236,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
     /// A garment for a body: a kind (shirt, jacket, trousers, ..) for a Figure, or `cuts` where it ends, `[(edge, at, way past it), ..]`.
     /// `sleeve`, `leg`, `neck`: how far along each it goes, 0 to 1.
     fn wear<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
-        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold");
+        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "pockets", "flaps", "lapels", "pieces");
         let b = bind("cloth.wear", N, 0, &args.items, &kwargs)?;
         let heap = eval.heap();
         let kind = b.string("kind", "")?;
@@ -247,6 +267,24 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         if let Some(h) = hold.iter().find(|h| !EDGES.contains(&h.as_str())) {
             anyhow::bail!("no edge named {h:?}; a garment has {}", EDGES.join(", "));
         }
+        // Each is True for its usual width, or a width.
+        let width = |n: &str, usual: f64, most: f64| -> anyhow::Result<f64> { match b.get(n).map(|v| v.unpack_bool()) { None | Some(Some(false)) => Ok(0.), Some(Some(true)) => Ok(usual), Some(None) => fault(&b.what(n), b.f64(n, 0.)?, 0., most) } };
+        let hood = b.string("hood", "")?;
+        if !["", "up", "down"].contains(&hood.as_str()) {
+            anyhow::bail!("cloth.wear() `hood` is \"up\" or \"down\", not {hood:?}");
+        }
+        if known.is_some() && k.low && (!hood.is_empty() || b.get("collar").is_some()) {
+            anyhow::bail!("a {} has no neck for a collar or a hood", k.name);
+        }
+        let pockets: Vec<String> = match b.get("pockets") {
+            None => Vec::new(),
+            Some(v) if v.unpack_str().is_some() => vec![b.string("pockets", "")?],
+            Some(v) => list(v, heap, "cloth.wear() `pockets`")?.into_iter().map(|x| x.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("cloth.wear() `pockets` is names: {}", crate::cloth::trim::POCKETS.join(", ")))).collect::<anyhow::Result<_>>()?,
+        };
+        if let Some(p) = pockets.iter().find(|p| !crate::cloth::trim::POCKETS.contains(&p.as_str())) {
+            anyhow::bail!("{}", crate::cloth::trim::no_pocket(p));
+        }
+        let trim = Trim { collar: width("collar", 0.055, 0.2)?, hood: hood == "down", cuffs: width("cuffs", 0.05, 0.3)?, band: width("band", 0.04, 0.3)?, placket: width("placket", 0.032, 0.15)?, pockets, flaps: b.bool("flaps", false)?, lapels: width("lapels", 0.08, 0.2)?, under: false };
         let some = |n: &str, usual: Option<f64>| -> anyhow::Result<Option<f64>> { Ok(match b.get(n) { None => usual, Some(_) => Some(fault(&b.what(n), b.f64(n, 0.)?, 0., 1.)?).filter(|x| *x > 0.) }) };
         let w = Wear {
             on: Shape::Solid(Box::new(Solid::File { path: String::new(), only: None })),
@@ -261,9 +299,22 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             kind,
             cuts,
             hold,
+            hood: hood == "up",
+            pieces: drawn(&b, heap)?,
         };
+        if trim.lapels > 0. && w.open.is_none() {
+            anyhow::bail!("lapels fold back from an open front: give the {} open= as well", if w.kind.is_empty() { "garment" } else { w.kind.as_str() });
+        }
         // A jacket's folds are larger than a shirt's, and a coat has twice the cloth.
         let step = if w.skirt.is_some() { 0.016 } else if w.open.is_some() { 0.014 } else { 0.012 };
-        cloth(&b, Cut::Wear(w), step, k.fabric, 2., eval)
+        let made = cloth(&b, Cut::Wear(Box::new(w)), step, k.fabric, 2., eval)?;
+        if trim == Trim::default() { return Ok(made) }
+        let Shape::Solid(s) = made.shape else { return Ok(made) };
+        let Solid::Cloth(mut c) = *s else { anyhow::bail!("cloth.wear() made no cloth") };
+        if c.t <= 0. {
+            anyhow::bail!("collars, cuffs, pockets and plackets are sewn on cloth with a thickness: t= is above 0");
+        }
+        c.trim = Some(Box::new(trim));
+        Ok(SolidValue { shape: Shape::Solid(Box::new(Solid::Cloth(c))) })
     }
 }

@@ -71,6 +71,7 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         let mut ev = Evaluator::new(&module);
         // A runaway loop stops rather than holding the daemon.
         let _ = ev.set_max_callstack_size(200);
+        ev.before_stmt_for_dap(starlark::eval::BeforeStmtFunc::from_dyn(Box::new(Limit::new())));
         ev.extra = Some(&store);
         ev.eval_module(ast, &globals).map(|_| ())
     });
@@ -87,6 +88,42 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         }
     }
     Ok(recipe)
+}
+
+/// The most statements a recipe runs, and the longest it may take, before it is stopped: a loop
+/// that never ends would otherwise hold a daemon thread, and the agent's call, for good.
+/// `RELAY_ART_EVAL_STEPS` and `RELAY_ART_EVAL_SECS` change them.
+pub const EVAL_STEPS: u64 = 50_000_000;
+pub const EVAL_SECS: u64 = 60;
+
+/// Counts statements as a recipe runs and stops it past either limit.
+struct Limit {
+    steps: u64,
+    most: u64,
+    until: std::time::Instant,
+    secs: u64,
+}
+
+impl Limit {
+    fn new() -> Limit {
+        let env = |k: &str, d: u64| std::env::var(k).ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|n| *n > 0).unwrap_or(d);
+        let secs = env("RELAY_ART_EVAL_SECS", EVAL_SECS);
+        Limit { steps: 0, most: env("RELAY_ART_EVAL_STEPS", EVAL_STEPS), until: std::time::Instant::now() + std::time::Duration::from_secs(secs), secs }
+    }
+}
+
+impl<'e> starlark::eval::BeforeStmtFuncDyn<'e> for Limit {
+    fn call<'v>(&mut self, _span: starlark::codemap::FileSpanRef, _continued: bool, _eval: &mut Evaluator<'v, '_, 'e>) -> starlark::Result<()> {
+        self.steps += 1;
+        if self.steps > self.most {
+            return Err(starlark::Error::new_other(anyhow::anyhow!("the recipe ran {} statements without finishing; a loop is too long or never ends (RELAY_ART_EVAL_STEPS raises the limit)", self.most)));
+        }
+        // The clock is read every 4,096 statements: a read costs more than a statement.
+        if self.steps.is_multiple_of(4096) && std::time::Instant::now() > self.until {
+            return Err(starlark::Error::new_other(anyhow::anyhow!("the recipe ran for over {} s without finishing; a loop is too long or never ends (RELAY_ART_EVAL_SECS raises the limit)", self.secs)));
+        }
+        Ok(())
+    }
 }
 
 fn error(file: &str, e: starlark::Error) -> RecipeError {

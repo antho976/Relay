@@ -10,6 +10,9 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 
+/// The most pixels a strip from `film` holds: frames times views times a cell squared.
+const FILM_PIXELS: f64 = 8_000_000.;
+
 type Answer = Result<Value, Value>;
 
 fn s<'a>(req: &'a Value, k: &str) -> Option<&'a str> {
@@ -175,9 +178,20 @@ impl Service {
         }
         times.truncate(32);
         let trails = names(req.get("trails")).iter().map(|b| f.joint(b).ok_or_else(|| fail(format!("no bone named {b}")))).collect::<Result<Vec<_>, _>>()?;
-        let cell = req.get("size").and_then(Value::as_u64).unwrap_or(260).clamp(64, 1024) as u32;
+        let asked = req.get("size").and_then(Value::as_u64).unwrap_or(260).clamp(64, 1024) as u32;
+        if views.len() > 6 {
+            return Err(fail(format!("{} views; a strip shows at most 6", views.len())));
+        }
+        // At most about 8 million pixels in all, so a strip stays a picture a model can read.
+        let fits = ((FILM_PIXELS / (times.len() * views.len()).max(1) as f64).sqrt() as u32).saturating_sub(2).max(64);
+        let cell = asked.min(fits);
         let sheet = film::strip(&f, clip, &film::Ask { paint, views, cell, times, trails, follow: req.get("follow") == Some(&json!(true)), only: None });
-        self.shown(root, &f.name, clip.map_or("rest", |c| &c.name), &sheet, req)
+        let mut v = self.shown(root, &f.name, clip.map_or("rest", |c| &c.name), &sheet, req)?;
+        if cell < asked {
+            v["size"] = json!(cell);
+            v["note"] = json!(format!("each picture is {cell} px, not {asked}: so many frames and views at that size would be too large a strip"));
+        }
+        Ok(v)
     }
 
     fn shown(&self, root: &Path, name: &str, what: &str, sheet: &view::Sheet, _req: &Value) -> Answer {

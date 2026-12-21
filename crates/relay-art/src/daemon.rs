@@ -8,37 +8,35 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// `$RELAY_ART_SOCKET`, else `$XDG_RUNTIME_DIR/relay-art-<build>.sock`, else one in the temp
-/// folder. `<build>` is [`build_tag`]: a client finds only a daemon of its own build, so after
-/// `cargo install` the next call starts the new one, and the old one ends after its idle minutes
-/// instead of answering with old code for as long as agents keep it busy.
+/// `$RELAY_ART_SOCKET`, else `$XDG_RUNTIME_DIR/relay-art.sock`, else one in the temp folder.
 pub fn socket_path() -> PathBuf {
     if let Some(p) = std::env::var_os("RELAY_ART_SOCKET") {
         return PathBuf::from(p);
     }
-    let build = build_tag();
     match std::env::var_os("XDG_RUNTIME_DIR") {
-        Some(d) => PathBuf::from(d).join(format!("relay-art-{build}.sock")),
-        None => std::env::temp_dir().join(format!("relay-art-{}-{build}.sock", std::env::var("USER").unwrap_or_else(|_| "user".into()))),
+        Some(d) => PathBuf::from(d).join("relay-art.sock"),
+        None => std::env::temp_dir().join(format!("relay-art-{}.sock", std::env::var("USER").unwrap_or_else(|_| "user".into()))),
     }
 }
 
-/// Which build of relay-art this is: the running program's size and modification time, hashed,
-/// eight hex digits. A rebuild or an install changes it; two calls of one build agree on it.
-pub fn build_tag() -> String {
-    let seen = std::env::current_exe().and_then(std::fs::metadata).ok();
-    let mut h = blake3::Hasher::new();
-    h.update(crate::cache::ENGINE_VERSION.as_bytes());
-    if let Some(m) = seen {
-        h.update(&m.len().to_le_bytes());
-        let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default();
-        h.update(&at.as_nanos().to_le_bytes());
-    }
-    h.finalize().to_hex()[..8].to_string()
+/// Set once the program file this daemon was started from has been replaced (a new build was
+/// installed over it): the daemon then stops as soon as no call is running, and the next call
+/// starts the new program. Without it, agents would keep the old engine for as long as they work.
+static STALE: AtomicBool = AtomicBool::new(false);
+
+pub fn stale() -> bool {
+    STALE.load(Ordering::Relaxed)
+}
+
+/// What identifies the program file on disk: its inode, size and time written.
+fn program_stamp(path: &std::path::Path) -> Option<(u64, u64, Option<std::time::SystemTime>)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.ino(), m.len(), m.modified().ok()))
 }
 
 /// The daemon's command: its own process group, so that ending the chat that happened to start
@@ -91,16 +89,29 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
     }
     let disk = if opts.disk_cache { crate::cache::Cache::default_disk() } else { None };
     disk.iter().for_each(|d| crate::cloth::keep_in(d.clone()));
+    // The disk folder kept under its cap: now, and every ten minutes while serving.
+    if let Some(d) = disk.clone() {
+        std::thread::spawn(move || loop {
+            crate::cache::trim_disk(&d, crate::cache::disk_cap());
+            std::thread::sleep(Duration::from_secs(600));
+        });
+    }
     let service = Arc::new(Service::new(crate::engine::Engine::new(crate::cache::Cache::new(opts.cache_bytes, disk))));
     let started = Instant::now();
     let last = Arc::new(AtomicU64::new(0));
     let busy = Arc::new(AtomicUsize::new(0));
     {
         let (last, busy, socket, idle) = (last.clone(), busy.clone(), opts.socket.clone(), opts.idle);
+        // The program as it was when this daemon started, to see it replaced.
+        let program = std::env::current_exe().ok().map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).map(PathBuf::from);
+        let stamp = program.as_deref().and_then(program_stamp);
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(2).min(idle));
+            if stamp.is_some() && program.as_deref().and_then(program_stamp) != stamp {
+                STALE.store(true, Ordering::Relaxed);
+            }
             let quiet = started.elapsed().as_secs().saturating_sub(last.load(Ordering::Relaxed));
-            if busy.load(Ordering::Relaxed) == 0 && quiet >= idle.as_secs() {
+            if busy.load(Ordering::Relaxed) == 0 && (quiet >= idle.as_secs() || stale()) {
                 let _ = std::fs::remove_file(&socket);
                 std::process::exit(0);
             }
@@ -186,14 +197,6 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_build_is_named_the_same_by_every_call() {
-        let tag = build_tag();
-        assert_eq!(tag.len(), 8);
-        assert!(tag.chars().all(|c| c.is_ascii_hexdigit()), "{tag}");
-        assert_eq!(build_tag(), tag);
-    }
 
     /// The daemon leads a process group of its own and carries no chat's Relay identity, so
     /// Relay ending that chat's group, or reaping by its session, leaves it serving the others.
