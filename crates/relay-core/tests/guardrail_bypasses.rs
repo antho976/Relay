@@ -271,6 +271,9 @@ fn an_agents_own_work_in_its_checkout_goes_unasked_by_default() {
     let exec = |command: &str| call(&f.engine, agent.clone(), "guardrail.gate", json!({"session": name, "kind": "exec", "command": command, "cwd": cwd}));
     let write = |path: &str| call(&f.engine, agent.clone(), "guardrail.gate", json!({"session": name, "kind": "write", "path": path, "new_text": "x\n"}));
     std::fs::create_dir_all(worktree.join("build/obj")).unwrap();
+    // Something to lose in it: an empty folder, or one git ignores, made since the session began is
+    // the session's own to remove, whatever the project asks before.
+    std::fs::write(worktree.join("build/obj/kept.txt"), "kept\n").unwrap();
     let blob: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8 | 0x80).collect();
     std::fs::write(worktree.join("model.bin"), &blob).unwrap();
     let own = ["rm -rf build", "rm -rf build/obj", "git reset --hard", "git clean -fd", &format!("git push --force origin {branch}")];
