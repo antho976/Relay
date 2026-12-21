@@ -1258,3 +1258,9 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   to other agents (`chat.get` is the person's alone), and what is opened is what a turn came to, not what was
   said in it line by line. It is a reading of `data` and not a ninth tool, since every chat pays for a tool's
   description on every request.
+- **D191 A chat is handed the person's earlier answers when they fit, not a list of them.** What they
+  chose or turned down reached the one agent that asked and was deleted after 30 days, so the next asked again
+  or got it wrong. The answers are kept, and one goes with the person's message when the two share near two
+  rare words: 15 of 16 in the test set, one wrong in 26 messages, nothing sent otherwise. A list read into
+  every chat would cost every request of every chat. What agents learn stays in Claude Code's own memory: a second place to
+  write it would be two truths.

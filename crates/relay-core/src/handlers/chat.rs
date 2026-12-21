@@ -116,19 +116,22 @@ pub fn register(e: &mut Engine) {
         // Copied now, with nothing locked: megabytes, from wherever they were dropped.
         let pictures = chat::keep_pictures(ctx.engine(), &session.name, sent)?;
         if live {
-            return Ok((Staged::Live, pictures));
+            let lead = crate::past::lead(ctx.engine(), &session, text);
+            return Ok((Staged::Live, pictures, lead));
         }
         // A model on this PC loads first, on a thread of its own: the words are stored now.
         if let Some(model) = local {
-            return Ok((Staged::Local(model), pictures));
+            return Ok((Staged::Local(model), pictures, None));
         }
         if chat::checkout::making(ctx.engine(), session.id) {
-            return Ok((Staged::Making, pictures));
+            let lead = crate::past::lead(ctx.engine(), &session, text);
+            return Ok((Staged::Making, pictures, lead));
         }
         super::session::checkout_missing(ctx, &p.session)?;
         chat::sync(ctx.engine(), &session);
-        Ok((Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)), pictures))
-    }, |ctx: &mut Ctx, p, (staged, pictures)| {
+        let lead = crate::past::lead(ctx.engine(), &session, text);
+        Ok((Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)), pictures, lead))
+    }, |ctx: &mut Ctx, p, (staged, pictures, lead)| {
         let launched = matches!(staged, Staged::Launch(_));
         let session = match staged {
             Staged::Launch(prepared) => super::session::finish_chat_launch(ctx, *prepared)?,
@@ -136,7 +139,7 @@ pub fn register(e: &mut Engine) {
             Staged::Making => {
                 let session = chat_session(ctx.tx(), &p.session)?;
                 // Made meanwhile, its agent takes the words as any running one does.
-                if let Some(seq) = chat::checkout::keep(ctx.engine(), &session, p.text.trim(), p.about.as_ref(), pictures.clone())? {
+                if let Some(seq) = chat::checkout::keep(ctx.engine(), &session, p.text.trim(), p.about.as_ref(), pictures.clone(), lead.as_deref())? {
                     let id = session.id;
                     ctx.after_commit(move |engine| chat::emit_changed(&engine, id));
                     let kept = chat::with_db(ctx.engine(), |db| db.kept(session.id))?;
@@ -158,6 +161,8 @@ pub fn register(e: &mut Engine) {
         };
         // Mail that came while no agent ran for the chat goes with the person's words.
         let said = chat::waiting_mail(ctx.tx(), session.id, &ctx.now).and_then(|(also, ids)| {
+            // And what this project's past holds that bears on them.
+            let also = [also, lead].into_iter().flatten().reduce(|mail, lead| format!("{mail}]\n\n[Relay: {lead}"));
             let said = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref(), pictures).ok_or_else(|| {
                 BusError::conflict("chat.agent_gone", "The agent left as this was written").with_hint("write it again: the chat resumes")
             })?;

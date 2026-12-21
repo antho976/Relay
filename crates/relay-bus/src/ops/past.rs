@@ -2,7 +2,7 @@
 //! kept when the chat itself is gone (docs/engine/PAST.md). An agent searches its own project's.
 
 use crate::op;
-use crate::registry::{OpMeta, Scope};
+use crate::registry::{Actors, OpMeta, Scope};
 use crate::types::{Id, Ts};
 
 payload!(#[schemars(rename = "PastSearchIn")] SearchIn {
@@ -32,7 +32,20 @@ result!(#[schemars(rename = "PastHit")] Hit {
     /// Its commits, each `sha subject`.
     pub commits: Vec<String>,
 });
+result!(#[schemars(rename = "PastAnswer")] Answer {
+    pub id: Id,
+    pub project_id: Id,
+    pub at: Ts,
+    /// The session that asked.
+    pub session: String,
+    /// What the person was asked, or what they were shown.
+    pub asked: String,
+    /// What they chose or said, and what they passed over.
+    pub said: String,
+});
 result!(#[schemars(rename = "PastSearchOut")] SearchOut {
+    /// What the person chose, liked or turned down before that bears on it.
+    pub answers: Vec<Answer>,
     pub hits: Vec<Hit>,
     /// Turns there were to search.
     pub kept: i64,
@@ -62,4 +75,13 @@ result!(#[schemars(rename = "PastTurn")] TurnOut {
 });
 op!(Get, "past.get", GetIn => TurnOut, OpMeta::query(Scope::Global, 12, "One past turn whole: the question, the report, files, commits, failures"));
 
-entries!(Search, Get);
+payload!(#[schemars(rename = "PastAnswersIn")] AnswersIn { pub project_id: Id });
+result!(#[schemars(rename = "PastAnswersOut")] AnswersOut { pub answers: Vec<Answer> });
+op!(Answers, "past.answers", AnswersIn => AnswersOut,
+    OpMeta::query(Scope::Project, 12, "What the person chose, liked or turned down when agents of this project asked, newest first: what new chats are told of when it fits"));
+
+payload!(#[schemars(rename = "PastAnswerDropIn")] AnswerDropIn { pub id: Id });
+op!(AnswerDrop, "past.answer.drop", AnswerDropIn => crate::Empty,
+    OpMeta::mutation(Scope::Global, 12, "Drop an answer: no chat is told of it again").actors(Actors::UserOnly).emits(&["past.changed"]));
+
+entries!(Search, Get, Answers, AnswerDrop);

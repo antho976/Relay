@@ -27,7 +27,7 @@ restored (its id is its own for good), then go. Codex sessions are not read.
 
 ## Finding it
 
-`past.search {query, limit?, project_id?}` answers the best five, `past.get {id}` one whole. The query is
+`past.search {query, limit?, project_id?}` answers the best five (and up to three of the person's answers, below), `past.get {id}` one whole. The query is
 words, never FTS5's own language: small words are left out, a CamelCase name is looked up by its parts
 too, other forms of a word match (Porter). Ranked by BM25 with a question and a commit's subject
 counting most, and a little by age.
@@ -38,3 +38,32 @@ counting most, and a little by age.
 - **In a chat** it is `data {of: "past", with: {query}}`, then `with: {id}`: no tool of its own, a
   sentence in `data`'s description. In a shell, `relay past "rows jump when a chat ends"` and `relay past
   --id 812`. Both answer in words (`past::words`), about 100 tokens a turn found.
+
+## What the person chose
+
+An answer to an agent's `ask` was told to the agent that asked and deleted after 30 days. What it says
+of the person's taste is kept in `past.db` too (`answer`), when it says something past its moment: a
+version or an option chosen, with what it was chosen over; "none of these"; a clip that looked good, or the
+notes left on it; a yes or no with words of theirs. A plain yes or no is not kept. It is their own
+words, taken in as they answer (`past::answered`) and, at a start, from the answers still held.
+
+`past.answers {project_id}` lists them, `past.search` gives the ones that fit a search, and the person
+alone drops one (`past.answer.drop`; the window's project page, "What you chose"). One dropped does not come
+back.
+
+## What a chat is handed unasked
+
+With the person's words, an agent is handed what of the project's past bears on them (`past::lead`), as
+Relay's own words after theirs, which the chat does not show as said:
+
+- up to three answers that share near two rare words with the message, each told once a chat;
+- with a chat's first words, up to two past turns that hold half of what the message is about and
+  near two of its rare words, a line each with the number that reads the whole.
+
+Most messages match nothing and cost nothing. A chat on a model of this PC is handed none.
+
+## What agents learned
+
+Claude Code keeps that itself: a memory folder a repository, which every checkout and chat shares, its
+index read into each of them. Relay adds no second one. What it cannot know, the answers given through Relay
+and the chats that are gone, is what this file is about.

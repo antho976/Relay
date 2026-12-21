@@ -1,7 +1,9 @@
 //! A project's settings: its name, the branch new chats start from, the commands that build and
 //! run it (`project.update`), as v4's project settings set them, and whether its agents' commands
 //! run in Claude Code's sandbox, with the folders they may write in from there, and what its
-//! agents ask before (`asks`, or Settings' choice). A page in the chat's place, opened from the
+//! agents ask before (`asks`, or Settings' choice). Under them, what the person chose or turned down
+//! when its agents asked, which a new chat is told of when it fits (`past.answers`), each with a key that
+//! drops it for good. A page in the chat's place, opened from the
 //! project's key in the side list.
 use std::sync::Arc;
 
@@ -41,11 +43,26 @@ pub struct ProjectPage {
     /// What the person typed differs from what is stored.
     dirty: bool,
     saving: bool,
+    /// What new chats are told of the person's answers, newest first.
+    answers: Vec<Answer>,
     /// The engine said the project changed: read again when next drawn.
     stale: bool,
     /// What the last save or read said: words, and whether they are a refusal.
     said: Option<(String, bool)>,
     _subs: Vec<Subscription>,
+}
+
+/// An answer of the person's that is kept: what was asked, and what they chose or said.
+#[derive(Debug, Clone, PartialEq)]
+struct Answer {
+    id: i64,
+    asked: String,
+    said: String,
+}
+
+fn answers(got: &Value) -> Vec<Answer> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    got["answers"].as_array().into_iter().flatten().filter_map(|one| Some(Answer { id: one["id"].as_i64()?, asked: text(&one["asked"]), said: text(&one["said"]) })).collect()
 }
 
 /// What a field holds as `project.update` takes it: a name and a branch as typed, a command trimmed
@@ -81,7 +98,7 @@ impl ProjectPage {
             InputEvent::PressEnter { .. } => page.save(window, cx),
             _ => {}
         })).collect();
-        let mut page = ProjectPage { link, id, stored: Value::Null, fields, dirty: false, saving: false, stale: false, said: None, _subs: subs };
+        let mut page = ProjectPage { link, id, stored: Value::Null, fields, dirty: false, saving: false, answers: Vec::new(), stale: false, said: None, _subs: subs };
         page.read(window, cx);
         page
     }
@@ -110,8 +127,12 @@ impl ProjectPage {
     fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (link, id) = (self.link.clone(), self.id);
         cx.spawn_in(window, async move |this, cx| {
-            let got = cx.background_executor().spawn(async move { link.call("project.get", json!({"project_id": id})) }).await;
+            let (got, kept) = cx.background_executor().spawn(async move {
+                // An engine from before it keeps no answers, and the page shows none.
+                (link.call("project.get", json!({"project_id": id})), link.call("past.answers", json!({"project_id": id})).unwrap_or_default())
+            }).await;
             this.update_in(cx, |page, window, cx| {
+                page.answers = answers(&kept);
                 match got {
                     // What was typed while it was read stays: Discard shows what is stored.
                     Ok(project) if page.dirty || page.saving => {
@@ -170,6 +191,24 @@ impl ProjectPage {
                     page.said = Some((said.into(), false));
                 }
                 cx.notify();
+            }).ok();
+        }).detach();
+        cx.notify();
+    }
+
+    /// Drops an answer for good: gone from the list at once, back if the engine refuses.
+    fn forget(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.answers.iter().position(|answer| answer.id == id) else { return };
+        let answer = self.answers.remove(at);
+        let link = self.link.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let done = cx.background_executor().spawn(async move { link.call("past.answer.drop", json!({"id": id})) }).await;
+            this.update(cx, |page, cx| {
+                if let Err(refused) = done {
+                    page.answers.insert(at.min(page.answers.len()), answer);
+                    page.said = Some((refused.words(), true));
+                    cx.notify();
+                }
             }).ok();
         }).detach();
         cx.notify();
@@ -273,17 +312,39 @@ impl Render for ProjectPage {
             .child(div().flex_1().min_w_0().text_size(px(12.5)).children(self.said.clone().map(|(words, refused)| div().text_color(rgb(if refused { HELD } else { INK3 })).child(SharedString::from(words)))))
             .children(self.dirty.then(|| key("discard", "Discard").on_click(cx.listener(|page, _, window, cx| page.discard(window, cx)))))
             .children(ready.then(|| primary("save", "Save").on_click(cx.listener(|page, _, window, cx| page.save(window, cx)))));
+        let kept = (!self.answers.is_empty()).then(|| {
+            let mut list = div().w_full().max_w(px(680.)).pt(px(28.)).flex().flex_col()
+                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("What you chose"))
+                .child(div().pt(px(2.)).pb(px(6.)).text_size(px(12.)).text_color(rgb(INK3)).child("Your answers to this project's agents. A new chat is told of one when it bears on your message."));
+            for answer in &self.answers {
+                let id = answer.id;
+                list = list.child(div().w_full().min_h(px(48.)).py(px(8.)).flex().items_start().gap(px(24.))
+                    .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
+                        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(SharedString::from(answer.asked.clone())))
+                        .child(div().text_size(px(12.5)).text_color(rgb(INK2)).child(SharedString::from(answer.said.clone()))))
+                    .child(key(("forget", id as usize), "Forget").on_click(cx.listener(move |page, _, window, cx| page.forget(id, window, cx)))));
+            }
+            list
+        });
         div().id("project").size_full().overflow_y_scrollbar().p(px(36.)).flex().flex_col()
             .child(div().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child(SharedString::from(name)))
             .child(div().pt(px(4.)).font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3)).child(SharedString::from(path)))
             .child(rows)
             .child(foot)
+            .children(kept)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answers_are_read_as_kept_and_an_older_engine_has_none() {
+        let got = json!({"answers": [{"id": 4, "asked": "Which compass?", "said": "Chose \"A strip\" over \"Round\".", "session": "calm-otter"}]});
+        assert_eq!(answers(&got), [Answer { id: 4, asked: "Which compass?".into(), said: "Chose \"A strip\" over \"Round\".".into() }]);
+        assert!(answers(&Value::Null).is_empty());
+    }
 
     #[test]
     fn only_what_changed_is_sent_and_an_empty_command_is_none() {
