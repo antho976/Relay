@@ -10,6 +10,8 @@ edition = "2021"
 license = "UNLICENSED"
 publish = false
 rust-version = "1.99"
+# `cargo run` with no --bin: the art-bench and other tools are bins too.
+default-run = "relay-art"
 
 [[bin]]
 name = "relay-art"

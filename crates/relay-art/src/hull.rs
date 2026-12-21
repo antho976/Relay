@@ -266,7 +266,9 @@ fn block(a: V3, z: V3) -> relay_mesh::Mesh {
 }
 
 /// Boxes that fill what the closed parts hold: cells inside any of them, on lines through their
-/// corners where there are few enough, else on an even grid made coarser until the boxes fit.
+/// corners where there are few enough. Else on the planes their flat faces lie in, those of most
+/// area first, as many as the boxes allow: a wall's face is then a box's face, where an even grid
+/// would put it up to half a cell in front of the wall or behind it.
 fn grid_boxes(parts: &[Vec<Tri>]) -> Vec<(V3, V3)> {
     let (lo, hi) = bounds(parts.iter().flatten().flatten().copied());
     let trees: Vec<((V3, V3), relay_mesh::bvh::Wide)> = parts.iter().map(|p| (bounds(p.iter().flatten().copied()), relay_mesh::bvh::Bvh::new(p.clone()).wide())).collect();
@@ -284,20 +286,40 @@ fn grid_boxes(parts: &[Vec<Tri>]) -> Vec<(V3, V3)> {
         c.dedup_by(|a, b| *a - *b < SNAP);
         c
     });
-    let mut even = 0;
-    loop {
-        let lines: [Vec<f32>; 3] = std::array::from_fn(|k| {
-            if even == 0 && corners[k].len() <= 65 { corners[k].clone() } else {
-                let n = if even == 0 { 64 } else { even };
-                (0..=n).map(|i| lo[k] + (hi[k] - lo[k]) * i as f32 / n as f32).collect()
+    // Each axis's planes that faces lie flat in, with the area that lies in each, most first.
+    let planes: [Vec<f32>; 3] = std::array::from_fn(|k| {
+        let mut at: Vec<(f32, f32)> = parts.iter().flatten().filter(|t| (t[1][k] - t[0][k]).abs() < SNAP && (t[2][k] - t[0][k]).abs() < SNAP).map(|t| {
+            let [a, b, c] = t.map(|q| q.map(f64::from));
+            let n = cross(sub(b, a), sub(c, a));
+            (t[0][k], (dot(n, n).sqrt() / 2.) as f32)
+        }).collect();
+        at.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut one: Vec<(f32, f32)> = Vec::new();
+        for (x, a) in at {
+            match one.last_mut() {
+                Some(l) if x - l.0 < SNAP => l.1 += a,
+                _ => one.push((x, a)),
             }
+        }
+        one.sort_by(|a, b| b.1.total_cmp(&a.1));
+        one.into_iter().map(|p| p.0).collect()
+    });
+    for most in [65, 33, 17, 9, 5] {
+        let lines: [Vec<f32>; 3] = std::array::from_fn(|k| {
+            if corners[k].len() <= most {
+                return corners[k].clone();
+            }
+            let mut l: Vec<f32> = planes[k].iter().copied().take(most - 2).chain([lo[k], hi[k]]).collect();
+            l.sort_by(f32::total_cmp);
+            l.dedup_by(|a, b| *a - *b < SNAP);
+            l
         });
         let boxes = fill(&lines, &inside);
-        if boxes.len() <= MOST_BOXES || even == 4 {
+        if boxes.len() <= MOST_BOXES || most == 5 {
             return boxes;
         }
-        even = if even == 0 { 32 } else { even / 2 };
     }
+    unreachable!("the last try returns")
 }
 
 /// The cells between `lines` whose middles are inside, joined into boxes: as far along x, then
