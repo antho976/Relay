@@ -97,7 +97,8 @@ returned without re-executing (§5.3).
 when there is no unread priority mail and is recomputed after every op, including errors,
 acknowledgements, and idempotent replays. It does not change an op's typed `result`. On
 `session.report` it comes once per message: Claude's tool hooks put it before the agent, and every
-tool call reports.
+tool call reports. `told` is the same for what the agent should know without asking (D192): words, on
+`session.report` only, once.
 
 ### 1.3 Events
 
