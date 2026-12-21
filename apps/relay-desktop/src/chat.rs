@@ -29,6 +29,43 @@ const COLUMN: f32 = 720.;
 /// shows of one, and a small part of what a long one holds. The page before it is read next.
 const FIRST: u32 = 64 * 1024;
 
+/// How tall a picture stands among what was said.
+const PICTURE: f32 = 150.;
+
+/// How many pictures of messages out of view stay made; the ones drawn longest ago go first.
+const KEPT_PICTURES: usize = 24;
+
+/// What is written to a chat and not sent: it waits for the chat to be shown again.
+pub struct Draft {
+    pub words: String,
+    pub held: Entity<crate::attach::Held>,
+}
+
+/// A picture among what was said: what is drawn, what a press opens (a video behind its poster),
+/// and its name under it when it has one.
+struct Plate {
+    picture: String,
+    file: String,
+    label: Option<String>,
+}
+
+impl Plate {
+    fn of(pictures: &[String]) -> Vec<Plate> {
+        pictures.iter().map(|path| Plate { picture: path.clone(), file: path.clone(), label: None }).collect()
+    }
+}
+
+/// A plate's picture as made: none while it is read, for a file that is gone, and once given back
+/// out of view, which keeps its width so that its row stands still when it comes back.
+#[derive(Default)]
+struct Made {
+    small: Option<Arc<RenderImage>>,
+    wide: Option<f32>,
+    given_back: bool,
+    /// The drawing of the rows it was last in (`Pane::turn`).
+    seen: u64,
+}
+
 /// A page of a chat, read off the window's thread into what is shown of it.
 struct Page {
     /// None for an older page.
@@ -71,6 +108,7 @@ impl Render for Said {
         div().id("rows").role(gpui::Role::Log).size_full().overflow_hidden().children(
             self.pane.update(cx, |pane, cx| {
                 pane.drawn = crate::cards::drawn();
+                pane.turn += 1;
                 list(pane.list.clone(), cx.processor(|pane: &mut Pane, ix: usize, window, cx| pane.row(ix, window, cx))).size_full()
             }).ok(),
         )
@@ -166,12 +204,20 @@ pub struct Pane {
     input: Entity<TextareaState>,
     /// Pictures pasted or dropped on the field, to go with its words.
     held: Entity<crate::attach::Held>,
-    /// The pictures of messages, made small when first drawn (`None` until then, and for a
-    /// file that is gone); given back when the chat leaves the window.
-    small: HashMap<String, Option<Arc<RenderImage>>>,
+    /// The pictures of messages, made small when first drawn, [`KEPT_PICTURES`] kept at most out of
+    /// view; given back when the chat leaves the window.
+    small: HashMap<String, Made>,
+    /// The screen's pixels to one of the window's: what a picture is made for.
+    scale: f32,
+    /// How many times the rows were drawn: a picture not in the last drawing is out of view.
+    turn: u64,
     /// The agent's own questions to the person (`ask.question`, `ask.pick`, `ask.review`), still
     /// open: cards over the field, read on opening and on `ask.changed` for this chat.
     questions: Vec<relay_chat::asked::Asked>,
+    /// Asks for a yes answered from here: each waits for the engine to say so in the chat.
+    answering: HashSet<String>,
+    /// Reads of the questions asked for: only the answer to the last is shown.
+    asking: u64,
     /// The field's placeholder as last set.
     hint: &'static str,
     /// The model of this PC it runs on, by name: it answers about the person's data and reads
@@ -397,9 +443,16 @@ pub fn primary(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -
 impl EventEmitter<Pressed> for Pane {}
 
 impl Pane {
-    pub fn new(link: Arc<Link>, view: ChatView, local: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `draft` is what was written here and not sent when the chat was last left.
+    pub fn new(link: Arc<Link>, view: ChatView, local: Option<String>, draft: Option<Draft>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 10).submit_on_enter(true));
-        let held = cx.new(|_| crate::attach::Held::default());
+        let held = match draft {
+            Some(draft) => {
+                input.update(cx, |input, cx| input.set_value(draft.words, window, cx));
+                draft.held
+            }
+            None => cx.new(|_| crate::attach::Held::default()),
+        };
         let subs = vec![
             cx.subscribe_in(&input, window, |pane: &mut Pane, _, event: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { shift: false, .. } = event {
@@ -420,7 +473,7 @@ impl Pane {
         let said = cx.new(|cx| Said { pane: this.downgrade(), _heard: cx.observe(&this, |_, _, cx| cx.notify()) });
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
-            said, edge, writing: None, told: None, line: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), questions: Vec::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
+            said, edge, writing: None, told: None, line: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), scale: window.scale_factor(), turn: 0, questions: Vec::new(), asking: 0, answering: HashSet::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
             early: Vec::new(), loads: 0, told_view: false, error: None, ticker: None, picking: false, measuring: false, kits: None, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
         };
         if pane.local.is_none() {
@@ -432,15 +485,18 @@ impl Pane {
     }
 
     /// Reads the agent's open questions to the person again (`ask.list`): on opening the chat,
-    /// and when one of this chat's changed (`ask.changed`).
+    /// when one of this chat's changed (`ask.changed`), and when the engine is back.
     pub fn asked(&mut self, cx: &mut Context<Self>) {
+        self.asking += 1;
+        let nth = self.asking;
         let link = self.link.clone();
         let session = self.view.session.clone();
         cx.spawn(async move |this, cx| {
             let got = cx.background_executor().spawn(async move { link.call("ask.list", json!({"session": session, "open_only": true})) }).await;
             this.update(cx, |pane, cx| {
-                // A list that could not be read leaves the cards as they were.
-                if let Ok(list) = got {
+                // A list that could not be read leaves the cards as they were, and one read before
+                // another was asked for may hold a card answered since.
+                if let Ok(list) = got && nth == pane.asking {
                     pane.questions = relay_chat::asked::of(&list);
                     cx.notify();
                 }
@@ -459,9 +515,13 @@ impl Pane {
         self.questions.retain(|asked| asked.id != ask);
         let link = self.link.clone();
         let payload = choice.payload(ask, &note);
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let got = cx.background_executor().spawn(async move { link.call("ask.answer", payload) }).await;
-            this.update(cx, |pane, cx| {
+            this.update_in(cx, |pane, window, cx| {
+                // Refused, the words are back in the field, unless others were started there since.
+                if got.is_err() && !note.trim().is_empty() && pane.input.read(cx).value().trim().is_empty() {
+                    pane.input.update(cx, |input, cx| input.set_value(note, window, cx));
+                }
                 pane.error = got.err().map(|refused| refused.words());
                 pane.asked(cx);
                 cx.notify();
@@ -473,20 +533,36 @@ impl Pane {
     /// at, a key for each answer, and Close, which takes it back unanswered.
     fn question(&mut self, asked: &relay_chat::asked::Asked, cx: &mut Context<Self>) -> Div {
         let id = asked.id;
-        let mut card = div().w_full().p(px(14.)).rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).flex().flex_col().gap(px(8.))
+        let mut card = div().w_full().flex_none().p(px(14.)).rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).flex().flex_col().gap(px(8.))
             .child(div().flex().items_center().gap(px(8.)).child(icon(if asked.kind == "question" { "info" } else { "file-image" }, 16, accent()))
                 .child(div().flex_1().min_w_0().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(asked.title.clone()))));
         if let Some(detail) = &asked.detail {
-            card = card.child(div().text_size(px(13.)).text_color(rgb(INK2)).child(gpui_base::SelectableText::new(("asked", id as u64), detail.clone())));
+            // A long one is folded, as an ask's is, so that the keys under it are in view.
+            let (folded, whole) = (relay_chat::folded(detail), self.unfolded.contains(&(i64::MAX - id)));
+            card = card.child(div().text_size(px(13.)).text_color(rgb(INK2)).child(gpui_base::SelectableText::new(("asked", id as u64), folded.filter(|_| !whole).unwrap_or(detail).to_string())));
+            if folded.is_some() {
+                card = card.child(div().flex().child(key(("asked-whole", id as u64), if whole { "Show less" } else { "Show all of it" }).mx(px(-9.)).on_click(cx.listener(move |pane, _, _, cx| {
+                    if !pane.unfolded.remove(&(i64::MAX - id)) {
+                        pane.unfolded.insert(i64::MAX - id);
+                    }
+                    cx.notify();
+                }))));
+            }
         }
-        let pictures: Vec<String> = asked.files.iter().filter_map(|file| file.picture.clone()).collect();
+        // Each with the name its key says, which is which in a pick; a press opens the file itself.
+        let plates: Vec<Plate> = asked.files.iter().filter_map(|file| Some(Plate { picture: file.picture.clone()?, file: file.path.clone(), label: Some(file.label.clone()) })).collect();
         // Seq-like keys of their own, apart from the rows': a question's id from the top.
-        if let Some(strip) = self.strip(i64::MAX - id, &pictures, false, cx) {
+        if let Some(strip) = self.strip(i64::MAX - id, &plates, false, cx) {
             card = card.child(strip);
         }
-        let unpictured: Vec<String> = asked.files.iter().filter(|file| file.picture.is_none()).map(|file| file.label.clone()).collect();
-        if !unpictured.is_empty() {
-            card = card.child(div().text_size(px(12.5)).text_color(rgb(INK3)).child(SharedString::from(format!("To open in Files: {}", unpictured.join(", ")))));
+        let mut others = div().flex().flex_wrap().gap(px(6.));
+        for (at, file) in asked.files.iter().enumerate().filter(|(_, file)| file.picture.is_none()) {
+            let path = std::path::PathBuf::from(&file.path);
+            others = others.child(crate::kits::edged(("asked-file", (id as u64) << 4 | at as u64), file.label.clone()).child(icon("external-link", 12, INK3))
+                .on_click(move |_, _, cx| crate::cards::open(path.clone(), cx)));
+        }
+        if asked.files.iter().any(|file| file.picture.is_none()) {
+            card = card.child(others);
         }
         let mut keys = div().pt(px(2.)).flex().flex_wrap().items_center().gap(px(6.));
         for (n, choice) in asked.choices.iter().enumerate() {
@@ -627,6 +703,7 @@ impl Pane {
         self.link = link;
         (self.loading, self.unread) = (true, false);
         self.load(None, cx);
+        self.asked(cx);
     }
 
     /// The list is told only about the rows that differ: what is in view stays where it is.
@@ -746,71 +823,100 @@ impl Pane {
     }
 
     /// The chat leaves the window: the pictures made small for it are given back, and its
-    /// agent's words are no longer read off the socket for it.
-    pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// agent's words are no longer read off the socket for it. What was written and not sent is
+    /// answered, for when it is shown again.
+    pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Draft> {
         self.link.watch("");
         // An Enter that waited for a picture to be read is not sent once the person moved on.
         self.sending = false;
-        for (_, small) in self.small.drain() {
-            if let Some(small) = small {
-                let _ = window.drop_image(small);
-            }
+        for small in self.small.drain().filter_map(|(_, made)| made.small) {
+            let _ = window.drop_image(small);
         }
         for card in self.cards.values() {
             card.update(cx, |card, _| card.forget(window));
         }
+        let (words, held) = (self.input.read(cx).value().to_string(), self.held.read(cx));
+        (!words.trim().is_empty() || !held.is_empty() || held.taking()).then(|| Draft { words, held: self.held.clone() })
+    }
+
+    /// Escape: closes the list or card open under the field, if one is.
+    pub fn close(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = std::mem::take(&mut self.picking) | std::mem::take(&mut self.measuring);
+        let kits = self.kits.as_ref().is_some_and(|kits| kits.update(cx, |kits, cx| kits.close(cx)));
+        if open {
+            cx.notify();
+        }
+        open || kits
     }
 
     /// A message's pictures, small: each is read and made small off the window's thread the
     /// first time its row is drawn, on a plate of the height it will have. A press opens the
     /// file itself in the machine's own viewer.
     fn pictures(&mut self, seq: i64, pictures: &[String], cx: &mut Context<Self>) -> Option<Div> {
-        self.strip(seq, pictures, true, cx)
+        self.strip(seq, &Plate::of(pictures), true, cx)
     }
 
     /// Pictures in a row, made small off the window's thread, each opened by a press:
     /// at the right for the person's, at the left (`end` false) for what a call answered with.
-    fn strip(&mut self, seq: i64, pictures: &[String], end: bool, cx: &mut Context<Self>) -> Option<Div> {
-        if pictures.is_empty() {
+    fn strip(&mut self, seq: i64, plates: &[Plate], end: bool, cx: &mut Context<Self>) -> Option<Div> {
+        if plates.is_empty() {
             return None;
         }
         let strip = div().max_w(relative(0.82)).flex().flex_wrap().gap(px(6.));
         let mut strip = if end { strip.justify_end() } else { strip.justify_start() };
-        for (at, path) in pictures.iter().enumerate() {
-            if !self.small.contains_key(path) {
-                self.small.insert(path.clone(), None);
-                let file = std::path::PathBuf::from(path);
-                let path = path.clone();
+        for (at, Plate { picture: path, file, label }) in plates.iter().enumerate() {
+            let known = self.small.get_mut(path).map(|made| {
+                made.seen = self.turn;
+                !std::mem::take(&mut made.given_back)
+            });
+            if known != Some(true) {
+                self.small.entry(path.clone()).or_default().seen = self.turn;
+                let (picture, path) = (std::path::PathBuf::from(path), path.clone());
                 cx.spawn(async move |this, cx| {
-                    let made = cx.background_executor().spawn(async move { crate::attach::small(&file, 640) }).await;
+                    let Ok(scale) = this.update(cx, |pane, _| pane.scale) else { return };
+                    let small = cx.background_executor().spawn(async move { crate::attach::strip(&picture, (PICTURE * scale).ceil() as u32) }).await;
                     this.update(cx, |pane, cx| {
-                        pane.small.insert(path, made);
+                        let made = pane.small.entry(path).or_default();
+                        // As wide as its shape asks at this height; a very wide one is cut at its sides.
+                        made.wide = small.as_ref().map(|small| {
+                            let size = small.size(0);
+                            (PICTURE * size.width.0 as f32 / (size.height.0 as f32).max(1.)).clamp(60., 420.)
+                        });
+                        made.small = small;
+                        pane.fewer();
                         cx.notify();
                     }).ok();
                 }).detach();
             }
-            let file = std::path::PathBuf::from(path);
-            let plate = div().id(("picture", (seq as u64) << 4 | at as u64)).h(px(150.)).flex_none().rounded(px(10.)).bg(rgb(CONTROL)).border_1().border_color(edge()).overflow_hidden().cursor_pointer()
-                .on_click(cx.listener(move |_, _, _, _| {
-                    // Some openers wait for the viewer they started to close: on a thread of its
-                    // own, not one of the executor's.
-                    let file = file.clone();
-                    let _ = std::thread::Builder::new().name("opened".into()).spawn(move || {
-                        use std::process::{Command, Stdio};
-                        let _ = Command::new("xdg-open").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-                    });
-                }));
-            strip = strip.child(match self.small.get(path).cloned().flatten() {
-                // As wide as its shape asks at this height; a very wide one is cut at its sides.
-                Some(small) => {
-                    let size = small.size(0);
-                    let wide = 150. * size.width.0 as f32 / (size.height.0 as f32).max(1.);
-                    plate.w(px(wide.clamp(60., 420.))).child(img(small).size_full().object_fit(ObjectFit::Cover))
-                }
-                None => plate.w(px(150.)),
+            let (video, file) = (path != file, std::path::PathBuf::from(file));
+            let plate = div().id(("picture", (seq as u64) << 4 | at as u64)).relative().h(px(PICTURE)).flex_none().rounded(px(10.)).bg(rgb(CONTROL)).border_1().border_color(edge()).overflow_hidden().cursor_pointer()
+                .on_click(move |_, _, cx| crate::cards::open(file.clone(), cx));
+            let made = self.small.get(path);
+            let wide = px(made.and_then(|made| made.wide).unwrap_or(PICTURE));
+            let plate = plate.w(wide).children(made.and_then(|made| made.small.clone()).map(|small| img(small).size_full().object_fit(ObjectFit::Cover)))
+                .children(video.then(|| div().absolute().inset_0().flex().items_center().justify_center()
+                    .child(div().size(px(34.)).flex().items_center().justify_center().rounded_full().bg(gpui::rgba(0x070707CC)).child(icon("play", 14, INK)))));
+            strip = strip.child(match label {
+                Some(label) => div().flex_none().flex().flex_col().gap(px(4.)).child(plate)
+                    .child(div().w(wide).truncate().text_size(px(12.5)).text_color(rgb(INK2)).child(SharedString::from(label.clone()))),
+                None => div().flex_none().child(plate),
             });
         }
         Some(strip)
+    }
+
+    /// A picture was made: of those out of view, the ones drawn longest ago are given back.
+    fn fewer(&mut self) {
+        // A question's stand over the field, not among the rows: they are in view while it is open.
+        let shown = |path: &String| self.questions.iter().flat_map(|asked| &asked.files).any(|file| file.picture.as_ref() == Some(path));
+        let mut away: Vec<(u64, String)> = self.small.iter().filter(|(path, made)| made.small.is_some() && made.seen < self.turn && !shown(path)).map(|(path, made)| (made.seen, path.clone())).collect();
+        let over = away.len().saturating_sub(KEPT_PICTURES);
+        away.sort_unstable();
+        for (_, path) in away.into_iter().take(over) {
+            if let Some(made) = self.small.get_mut(&path) {
+                (made.small, made.given_back) = (None, true);
+            }
+        }
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
@@ -820,14 +926,30 @@ impl Pane {
     /// Yes or no to an ask. What Claude asked is the chat's to answer; an exception an agent
     /// asked Relay for is a guardrail's, and its yes can last the chat (`lasting`); a call a
     /// guardrail holds is a guardrail's too, and its yes is for that call alone.
+    /// A second press while the first is on its way sends nothing: the engine would refuse it.
     fn answer(&mut self, ask: &str, allow: bool, lasting: bool, cx: &mut Context<Self>) {
-        let held = ask.strip_prefix("hold-").and_then(|id| id.parse::<i64>().ok());
-        match held.or_else(|| ask.strip_prefix("guardrail-").and_then(|id| id.parse::<i64>().ok())) {
-            Some(hold) if allow && held.is_some() => self.call("guardrail.confirm", json!({"hold_id": hold}), cx),
-            Some(hold) if allow => self.call("guardrail.confirm", json!({"hold_id": hold, "scope": if lasting { "session" } else { "once" }}), cx),
-            Some(hold) => self.call("guardrail.reject", json!({"hold_id": hold, "reason": "Denied from the chat"}), cx),
-            None => self.call("chat.answer", json!({"session": self.view.session, "ask": ask, "allow": allow}), cx),
+        if !self.answering.insert(ask.to_string()) {
+            return;
         }
+        let held = ask.strip_prefix("hold-").and_then(|id| id.parse::<i64>().ok());
+        let (op, payload) = match held.or_else(|| ask.strip_prefix("guardrail-").and_then(|id| id.parse::<i64>().ok())) {
+            Some(hold) if allow && held.is_some() => ("guardrail.confirm", json!({"hold_id": hold})),
+            Some(hold) if allow => ("guardrail.confirm", json!({"hold_id": hold, "scope": if lasting { "session" } else { "once" }})),
+            Some(hold) => ("guardrail.reject", json!({"hold_id": hold, "reason": "Denied from the chat"})),
+            None => ("chat.answer", json!({"session": self.view.session, "ask": ask, "allow": allow})),
+        };
+        let (link, ask) = (self.link.clone(), ask.to_string());
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call(op, payload) }).await;
+            this.update(cx, |pane, cx| {
+                pane.error = got.err().map(|refused| refused.words());
+                // Refused, it can be pressed again.
+                if pane.error.is_some() {
+                    pane.answering.remove(&ask);
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
     }
 
     /// The person's data changed: the charts drawn from it read again when next drawn.
@@ -1097,7 +1219,7 @@ impl Pane {
         // folded or not, so the person sees what it judged.
         let shown = work.pictures();
         let column = div().w_full().flex().flex_col().items_start().child(head)
-            .children(self.strip(seq, &shown, false, cx).map(|strip| strip.pt(px(6.))));
+            .children(self.strip(seq, &Plate::of(&shown), false, cx).map(|strip| strip.pt(px(6.))));
         if !open {
             return column;
         }
@@ -1273,19 +1395,9 @@ impl Pane {
                 // A file that is no picture is named in the words: the agent reads it there.
                 .on_drop(cx.listener(|pane, dropped: &ExternalPaths, window, cx| {
                     let others = pane.held.update(cx, |held, cx| held.dropped(dropped, cx));
-                    // A name that is no text cannot be written in the words without naming another file.
-                    let (others, unnamed): (Vec<_>, Vec<_>) = others.into_iter().partition(|path| path.to_str().is_some());
-                    if !unnamed.is_empty() {
-                        let (were, its, them) = if unnamed.len() == 1 { ("A file was", "its", "it") } else { ("Files were", "their", "them") };
-                        pane.error = Some(format!("{were} not taken: {its} name is not text. Rename {them} and drop {them} again."));
+                    if let Some(refused) = crate::attach::name(others, &pane.input, window, cx) {
+                        pane.error = Some(refused);
                         cx.notify();
-                    }
-                    if !others.is_empty() {
-                        let named = others.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>().join("\n");
-                        pane.input.update(cx, |input, cx| {
-                            let words = input.value().to_string();
-                            input.set_value(if words.trim().is_empty() { named } else { format!("{}\n{named}", words.trim_end()) }, window, cx);
-                        });
                     }
                 })))
             .child(self.held.clone())
@@ -1501,14 +1613,17 @@ impl Pane {
 
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.scale = window.scale_factor();
         let list = self.said.clone().cached(StyleRefinement::default().size_full());
         let mut foot = div().w_full().max_w(px(COLUMN)).flex().flex_col().gap(px(4.));
         if let Some(error) = &self.error {
             foot = foot.child(div().w_full().pb(px(4.)).text_size(px(13.)).text_color(rgb(HELD)).child(SharedString::from(error.clone())));
         }
         let questions = self.questions.clone();
-        for asked in &questions {
-            foot = foot.child(self.question(asked, cx));
+        if !questions.is_empty() {
+            // Half the window at most, whatever they hold: past that they scroll, and the field stays.
+            let cards: Vec<Div> = questions.iter().map(|asked| self.question(asked, cx)).collect();
+            foot = foot.child(div().id("questions").w_full().max_h(window.viewport_size().height * 0.5).overflow_y_scroll().flex().flex_col().gap(px(6.)).children(cards));
         }
         if let Some((says, status)) = self.status(cx) {
             match &self.line {
@@ -1540,19 +1655,19 @@ mod tests {
         assert_eq!(choices().iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["Your default", "Fable", "Opus", "Sonnet", "Haiku"]);
         assert_eq!(default_model(), None);
         let listed = json!({"providers": [{"provider": "codex", "models": [{"value": "gpt", "name": "GPT"}]}, {"provider": "claude", "models": [
-            {"value": "default", "name": "Default (recommended)", "model": "claude-opus-5-5", "efforts": ["low", "high"]},
-            {"value": "opus", "name": "Opus 5.5", "model": "claude-opus-5-5", "efforts": ["low", "high"]},
+            {"value": "default", "name": "Default (recommended)", "model": "claude-opus-5-6", "efforts": ["low", "high"]},
+            {"value": "opus", "name": "Opus 5.6", "model": "claude-opus-5-6", "efforts": ["low", "high"]},
             {"value": "fable", "name": "Fable 5.2", "model": "claude-fable-5-2", "efforts": ["low", "medium", "high", "xhigh", "max"]},
             {"value": "claude-fable-5-1", "name": "Fable 5.1", "model": "claude-fable-5-1", "more": true},
             {"value": "mythos", "name": "Mythos 1", "model": "claude-mythos-1"}]}]});
         assert!(know_offered(offered_in(&listed)));
         assert!(!know_offered(offered_in(&listed)));
         // An alias says its version before the agent starts; a full id, or one under "more", too.
-        assert_eq!([model_name("fable"), model_name("claude-opus-5-5"), model_name("claude-fable-5-1"), model_name("opus[1m]")], ["Fable 5.2", "Opus 5.5", "Fable 5.1", "Opus 5.5"]);
+        assert_eq!([model_name("fable"), model_name("claude-opus-5-6"), model_name("claude-fable-5-1"), model_name("opus[1m]")], ["Fable 5.2", "Opus 5.6", "Fable 5.1", "Opus 5.6"]);
         // The person's default with no setting of theirs is the one Claude Code recommends.
-        assert_eq!(default_model().as_deref(), Some("Opus 5.5"));
+        assert_eq!(default_model().as_deref(), Some("Opus 5.6"));
         // Its main choices, a model it added among them; a stored one it no longer has is the default.
-        assert_eq!(choices(), [("Your default", None), ("Opus 5.5", Some("opus")), ("Fable 5.2", Some("fable")), ("Mythos 1", Some("mythos"))]
+        assert_eq!(choices(), [("Your default", None), ("Opus 5.6", Some("opus")), ("Fable 5.2", Some("fable")), ("Mythos 1", Some("mythos"))]
             .map(|(name, sent)| (name.to_string(), sent.map(str::to_string))));
         assert_eq!((chosen(Some("mythos")).as_deref(), chosen(Some("haiku")), chosen(None)), (Some("mythos"), None, None));
         // The efforts a model takes; all of them for one that says none.

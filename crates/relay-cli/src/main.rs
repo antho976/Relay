@@ -156,6 +156,23 @@ enum HookCommand {
 
 const EXIT_UNREACHABLE: u8 = 5;
 
+/// The reader of this command's output went first (`relay ops | head`): what a shell says of a
+/// program SIGPIPE ended, so `set -o pipefail` reads it as it reads `cat big | head`.
+const EXIT_PIPE_CLOSED: u8 = 141;
+
+/// `println!` panics when its reader is gone, four lines of an agent's context that say nothing is
+/// wrong with what it asked. A command that only prints ends there instead, without a word.
+fn end_quietly_when_nobody_reads() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let said = panic.payload().downcast_ref::<String>().map(String::as_str).unwrap_or_default();
+        if said.starts_with("failed printing to stdout") && said.contains("(os error 32)") {
+            std::process::exit(i32::from(EXIT_PIPE_CLOSED));
+        }
+        usual(panic);
+    }));
+}
+
 /// An error with its own exit code (BUS.md §8.2). Any other error from `run` exits 5, "engine
 /// unreachable"; a malformed payload or a missing project used to say the same, which sent
 /// callers to restart an engine that was fine (RA-283).
@@ -181,6 +198,9 @@ async fn main() -> ExitCode {
     // A provider runs the tool when its PreToolUse hook exits with anything but 2, so a hook
     // that fails before it can ask (a bad --instance) blocks too.
     let gate = matches!(&cli.cmd, Command::Hook { hook: HookCommand::ClaudePreTool | HookCommand::CodexPreTool });
+    if matches!(&cli.cmd, Command::Schema { .. } | Command::Ops { .. } | Command::Events { .. } | Command::Ping) {
+        end_quietly_when_nobody_reads();
+    }
     match run(cli).await {
         Ok(code) => ExitCode::from(code),
         Err(e) if gate => {
@@ -1395,8 +1415,12 @@ async fn do_cmd(instance: Instance, actor_override: Option<&str>, op: String, pa
     // Indented for a person at a terminal; one line when piped, which is how an agent reads it
     // (a third fewer tokens on a typical answer).
     let indent = std::io::IsTerminal::is_terminal(&std::io::stdout());
-    print_response(&resp, pretty, indent, &mut std::io::stdout().lock(), &mut std::io::stderr().lock())?;
-    Ok(exit_for(&resp))
+    match print_response(&resp, pretty, indent, &mut std::io::stdout().lock(), &mut std::io::stderr().lock()) {
+        Ok(()) => Ok(exit_for(&resp)),
+        // Not "engine unreachable": it answered, and whoever was reading had enough.
+        Err(error) if error.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe) => Ok(EXIT_PIPE_CLOSED),
+        Err(error) => Err(error),
+    }
 }
 
 /// Ask `op` and print its answer in the words an agent is given (`relay_core::past::words`).
