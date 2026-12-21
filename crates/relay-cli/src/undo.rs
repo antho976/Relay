@@ -42,14 +42,15 @@ fn list(out: &Value) -> String {
     if points.is_empty() {
         return "No turn has changed a file yet.\n".into();
     }
-    points.iter().map(|point| {
+    let lines: String = points.iter().map(|point| {
         let paths: Vec<&str> = point["paths"].as_array().into_iter().flatten().filter_map(Value::as_str).take(4).collect();
         let files = point["files"].as_u64().unwrap_or(0);
         let more = files.saturating_sub(paths.len() as u64);
         let more = if more > 0 { format!(" +{more}") } else { String::new() };
         let said = point["said"].as_str().filter(|said| !said.is_empty()).map(|said| format!(" \"{said}\"")).unwrap_or_default();
-        format!("{:>3}  {}{said}  {}{more}\n", point["point"], point["at"].as_str().and_then(|at| at.get(..16)).unwrap_or_default().replace('T', " "), paths.join(" "))
-    }).collect()
+        format!("{:>3}  {}{said}  {}{more}\n", point["point"].as_u64().unwrap_or(0), point["at"].as_str().and_then(|at| at.get(..16)).unwrap_or_default().replace('T', " "), paths.join(" "))
+    }).collect();
+    lines + "`relay undo <n>` puts the files back as they were before turn n; what changed since stays.\n"
 }
 
 fn said(out: &Value, look: bool) -> String {
@@ -79,7 +80,7 @@ mod tests {
     #[test]
     fn what_was_put_back_and_what_was_not_is_said_shortly() {
         let points = json!({"points": [{"point": 3, "at": "2026-12-21T20:05:08Z", "said": "Fix the login", "files": 6, "paths": ["a", "b", "c", "d", "e", "f"]}]});
-        assert_eq!(list(&points), "  3  2026-12-21 20:05 \"Fix the login\"  a b c d +2\n");
+        assert_eq!(list(&points), "  3  2026-12-21 20:05 \"Fix the login\"  a b c d +2\n`relay undo <n>` puts the files back as they were before turn n; what changed since stays.\n");
         let out = json!({"files": ["a", "b"], "merged": ["b"], "left": [{"path": "c", "why": "it changed since, in the same places"}], "undo": 4});
         assert_eq!(said(&out, false), "Put back 2: a b\nKept what changed since in: b\nLeft as it is: c (it changed since, in the same places)\nTo take this back: relay undo 4\n");
         assert_eq!(said(&json!({"files": [], "left": []}), true), "Nothing to put back.\n");
