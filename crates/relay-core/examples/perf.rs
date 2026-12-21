@@ -1352,10 +1352,11 @@ fn cases() -> Vec<Case> {
         }
         tell("stop");
         // Each going back is taken back by the next: twenty files go, twenty files come.
-        let mut point = fx.call(U, "undo.points", json!({"session": fx.builder, "limit": 1})).result.unwrap_or_default()["points"][0]["point"].clone();
+        let point = std::sync::Mutex::new(fx.call(U, "undo.points", json!({"session": fx.builder, "limit": 1})).result.unwrap_or_default()["points"][0]["point"].clone());
         Box::new(move || {
-            let done = fx.call(U, "undo.back", json!({"session": fx.builder, "point": point}));
-            point = done.result.as_ref().map(|out| out["undo"].clone()).unwrap_or_default();
+            let mut point = point.lock().unwrap();
+            let done = fx.call(U, "undo.back", json!({"session": fx.builder, "point": *point}));
+            *point = done.result.as_ref().map(|out| out["undo"].clone()).unwrap_or_default();
             Outcome::of(done)
         })
     });
