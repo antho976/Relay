@@ -786,6 +786,7 @@ const RESTORED: &[(&str, &str, &str)] = &[
     ("task_relations", "task_relations", "SELECT * FROM task_relations WHERE from_task IN (SELECT id FROM tasks WHERE project_id = ?1)
         OR to_task IN (SELECT id FROM tasks WHERE project_id = ?1)"),
     ("task_commits", "task_commits", "SELECT * FROM task_commits WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)"),
+    ("task_comments", "task_comments", "SELECT * FROM task_comments WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)"),
     ("attachments", "attachments", "SELECT * FROM attachments WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)"),
     ("module_unlinked_tasks", "module_unlinked_tasks", "SELECT * FROM module_unlinked_tasks WHERE module_id IN (SELECT id FROM modules WHERE project_id = ?1)
         OR task_id IN (SELECT id FROM tasks WHERE project_id = ?1)"),
@@ -801,8 +802,8 @@ const RESTORED: &[(&str, &str, &str)] = &[
     ("ui_layouts", "ui_layouts", "SELECT * FROM ui_layouts WHERE project_id = ?1"),
     ("skill_projects", "skill_projects", "SELECT * FROM skill_projects WHERE project_id = ?1"),
     ("plugin_projects", "plugin_projects", "SELECT * FROM plugin_projects WHERE project_id = ?1"),
-    ("settings", "settings", "SELECT * FROM settings WHERE path = 'layout.current.' || ?1 OR path = 'guardrails.projects.' || ?1
-        OR path LIKE 'guardrails.projects.' || ?1 || '.%'"),
+    ("settings", "settings", "SELECT * FROM settings WHERE path IN ('layout.current.' || ?1, 'native.layout.current.' || ?1, 'guardrails.projects.' || ?1)
+        OR path LIKE 'layout.current.' || ?1 || '.%' OR path LIKE 'native.layout.current.' || ?1 || '.%' OR path LIKE 'guardrails.projects.' || ?1 || '.%'"),
 ];
 
 /// One part of [`RESTORED`], read out of the backup.
