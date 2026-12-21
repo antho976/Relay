@@ -169,6 +169,9 @@ pub struct Pane {
     /// The pictures of messages, made small when first drawn (`None` until then, and for a
     /// file that is gone); given back when the chat leaves the window.
     small: HashMap<String, Option<Arc<RenderImage>>>,
+    /// The agent's own questions to the person (`ask.question`, `ask.pick`, `ask.review`), still
+    /// open: cards over the field, read on opening and on `ask.changed` for this chat.
+    questions: Vec<relay_chat::asked::Asked>,
     /// The field's placeholder as last set.
     hint: &'static str,
     /// The model of this PC it runs on, by name: it answers about the person's data and reads
@@ -417,14 +420,86 @@ impl Pane {
         let said = cx.new(|cx| Said { pane: this.downgrade(), _heard: cx.observe(&this, |_, _, cx| cx.notify()) });
         let edge = cx.new(|_| Edge { list: list.clone(), said: said.clone(), over: false });
         let mut pane = Pane {
-            said, edge, writing: None, told: None, line: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
+            said, edge, writing: None, told: None, line: None, link, view, screen: Screen::lean(), rows: Rows::default(), list, opened: HashMap::new(), charts: HashMap::new(), cards: HashMap::new(), drawn: 0, input, held, small: HashMap::new(), questions: Vec::new(), hint: "", local, loading: true, earlier: false, before: false, unread: false,
             early: Vec::new(), loads: 0, told_view: false, error: None, ticker: None, picking: false, measuring: false, kits: None, switched_from: None, read: HashSet::new(), unfolded: HashSet::new(), sending: false, _subs: subs,
         };
         if pane.local.is_none() {
             pane.kits = Some(cx.new(|_| crate::kits::Kits::new(pane.link.clone(), pane.view.project_id)));
         }
         pane.load(None, cx);
+        pane.asked(cx);
         pane
+    }
+
+    /// Reads the agent's open questions to the person again (`ask.list`): on opening the chat,
+    /// and when one of this chat's changed (`ask.changed`).
+    pub fn asked(&mut self, cx: &mut Context<Self>) {
+        let link = self.link.clone();
+        let session = self.view.session.clone();
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("ask.list", json!({"session": session, "open_only": true})) }).await;
+            this.update(cx, |pane, cx| {
+                // A list that could not be read leaves the cards as they were.
+                if let Ok(list) = got {
+                    pane.questions = relay_chat::asked::of(&list);
+                    cx.notify();
+                }
+            }).ok();
+        }).detach();
+    }
+
+    /// Answers one of the agent's questions with `choice`, and with what is written in the field,
+    /// which goes as the answer's words and leaves the field.
+    fn answer_asked(&mut self, ask: i64, choice: relay_chat::asked::Choice, window: &mut Window, cx: &mut Context<Self>) {
+        let note = self.input.read(cx).value().to_string();
+        if !note.trim().is_empty() {
+            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        // Gone at once: the agent has it; a refusal brings it back with the reason.
+        self.questions.retain(|asked| asked.id != ask);
+        let link = self.link.clone();
+        let payload = choice.payload(ask, &note);
+        cx.spawn(async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("ask.answer", payload) }).await;
+            this.update(cx, |pane, cx| {
+                pane.error = got.err().map(|refused| refused.words());
+                pane.asked(cx);
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// The card of one of the agent's questions: what it asks, what it is about, what to look
+    /// at, a key for each answer, and Close, which takes it back unanswered.
+    fn question(&mut self, asked: &relay_chat::asked::Asked, cx: &mut Context<Self>) -> Div {
+        let id = asked.id;
+        let mut card = div().w_full().p(px(14.)).rounded(px(14.)).bg(rgb(CARD)).border_1().border_color(edge()).flex().flex_col().gap(px(8.))
+            .child(div().flex().items_center().gap(px(8.)).child(icon(if asked.kind == "question" { "info" } else { "file-image" }, 16, accent()))
+                .child(div().flex_1().min_w_0().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)).child(SharedString::from(asked.title.clone()))));
+        if let Some(detail) = &asked.detail {
+            card = card.child(div().text_size(px(13.)).text_color(rgb(INK2)).child(gpui_base::SelectableText::new(("asked", id as u64), detail.clone())));
+        }
+        let pictures: Vec<String> = asked.files.iter().filter_map(|file| file.picture.clone()).collect();
+        // Seq-like keys of their own, apart from the rows': a question's id from the top.
+        if let Some(strip) = self.strip(i64::MAX - id, &pictures, false, cx) {
+            card = card.child(strip);
+        }
+        let unpictured: Vec<String> = asked.files.iter().filter(|file| file.picture.is_none()).map(|file| file.label.clone()).collect();
+        if !unpictured.is_empty() {
+            card = card.child(div().text_size(px(12.5)).text_color(rgb(INK3)).child(SharedString::from(format!("To open in Files: {}", unpictured.join(", ")))));
+        }
+        let mut keys = div().pt(px(2.)).flex().flex_wrap().items_center().gap(px(6.));
+        for (n, choice) in asked.choices.iter().enumerate() {
+            let chosen = choice.clone();
+            let label = choice.label.clone();
+            let button = if n == 0 { primary(("answer", (id as u64) << 4 | n as u64), label) } else { key(("answer", (id as u64) << 4 | n as u64), label) };
+            keys = keys.child(button.on_click(cx.listener(move |pane, _, window, cx| pane.answer_asked(id, chosen.clone(), window, cx))));
+        }
+        keys = keys.child(key(("withdraw", id as u64), "Close").on_click(cx.listener(move |pane, _, _, cx| {
+            pane.questions.retain(|asked| asked.id != id);
+            pane.call("ask.withdraw", json!({"ask_id": id}), cx);
+        })));
+        card.child(keys).child(div().text_size(px(12.)).text_color(rgb(INK3)).child("What you write in the field below goes with your answer."))
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -690,10 +765,17 @@ impl Pane {
     /// first time its row is drawn, on a plate of the height it will have. A press opens the
     /// file itself in the machine's own viewer.
     fn pictures(&mut self, seq: i64, pictures: &[String], cx: &mut Context<Self>) -> Option<Div> {
+        self.strip(seq, pictures, true, cx)
+    }
+
+    /// Pictures in a row, made small off the window's thread, each opened by a press:
+    /// at the right for the person's, at the left (`end` false) for what a call answered with.
+    fn strip(&mut self, seq: i64, pictures: &[String], end: bool, cx: &mut Context<Self>) -> Option<Div> {
         if pictures.is_empty() {
             return None;
         }
-        let mut strip = div().max_w(relative(0.82)).flex().flex_wrap().justify_end().gap(px(6.));
+        let strip = div().max_w(relative(0.82)).flex().flex_wrap().gap(px(6.));
+        let mut strip = if end { strip.justify_end() } else { strip.justify_start() };
         for (at, path) in pictures.iter().enumerate() {
             if !self.small.contains_key(path) {
                 self.small.insert(path.clone(), None);
@@ -1011,7 +1093,11 @@ impl Pane {
                 }
                 cx.notify();
             }));
-        let column = div().w_full().flex().flex_col().items_start().child(head);
+        // What the agent looked at in pictures (a render, a picture sheet, a shot of the game),
+        // folded or not, so the person sees what it judged.
+        let shown = work.pictures();
+        let column = div().w_full().flex().flex_col().items_start().child(head)
+            .children(self.strip(seq, &shown, false, cx).map(|strip| strip.pt(px(6.))));
         if !open {
             return column;
         }
@@ -1419,6 +1505,10 @@ impl Render for Pane {
         let mut foot = div().w_full().max_w(px(COLUMN)).flex().flex_col().gap(px(4.));
         if let Some(error) = &self.error {
             foot = foot.child(div().w_full().pb(px(4.)).text_size(px(13.)).text_color(rgb(HELD)).child(SharedString::from(error.clone())));
+        }
+        let questions = self.questions.clone();
+        for asked in &questions {
+            foot = foot.child(self.question(asked, cx));
         }
         if let Some((says, status)) = self.status(cx) {
             match &self.line {

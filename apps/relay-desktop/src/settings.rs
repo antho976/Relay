@@ -51,6 +51,7 @@ enum Section {
     Told,
     New,
     Answers,
+    Projects,
 }
 
 /// Minutes an unused model keeps the graphics card, as offered; 0 never gives it back.
@@ -81,6 +82,15 @@ pub struct Settings {
     _named: gpui::Subscription,
     /// What is stored was read: before, an empty field is no name taken away.
     read_once: bool,
+    /// The Projects section, read when it is shown: each project (id, name, folder), the
+    /// folders closed chats kept, and the projects removed that a backup can bring back.
+    projects: Vec<(i64, String, String)>,
+    kept: Vec<crate::kept::Kept>,
+    removed: Vec<crate::kept::Removed>,
+    /// Read again before the section is next drawn.
+    projects_stale: bool,
+    /// A row pressed once, waiting for the second press, with what that press does.
+    sure: Option<(String, String)>,
 }
 
 /// The person's name and the file of their picture, as stored under `v5.me`.
@@ -173,7 +183,8 @@ impl Settings {
                 settings.flush(window, cx);
             }
         });
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, read_failed: false, reading: false, stale: false, name, _named: named, read_once: false };
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, read_failed: false, reading: false, stale: false, name, _named: named, read_once: false,
+            projects: Vec::new(), kept: Vec::new(), removed: Vec::new(), projects_stale: true, sure: None };
         settings.read(window, cx);
         settings
     }
@@ -190,6 +201,117 @@ impl Settings {
     pub fn told(&mut self, cx: &mut Context<Self>) {
         self.stale = true;
         cx.notify();
+    }
+
+    /// A project or a folder of one changed: the Projects section is read again when shown.
+    pub fn projects_told(&mut self, cx: &mut Context<Self>) {
+        self.projects_stale = true;
+        cx.notify();
+    }
+
+    fn read_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.projects_stale = false;
+        let link = self.link.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let got = cx.background_executor().spawn(async move {
+                let list = link.call("project.list", json!({}))?;
+                let projects: Vec<(i64, String, String)> = list["projects"].as_array().into_iter().flatten()
+                    .filter_map(|p| Some((p["id"].as_i64()?, p["name"].as_str().unwrap_or_default().to_string(), p["path"].as_str().unwrap_or_default().to_string())))
+                    .collect();
+                let mut kept = Vec::new();
+                for (id, _, root) in &projects {
+                    if let Ok(list) = link.call("worktree.list", json!({"project_id": id, "include_dirty": true})) {
+                        kept.extend(crate::kept::kept(*id, root, &list));
+                    }
+                }
+                let removed = link.call("project.removed.list", json!({})).map(|list| crate::kept::removed(&list)).unwrap_or_default();
+                Ok::<_, crate::link::Refused>((projects, kept, removed))
+            }).await;
+            this.update(cx, |settings, cx| {
+                match got {
+                    Ok((projects, kept, removed)) => (settings.projects, settings.kept, settings.removed) = (projects, kept, removed),
+                    Err(refused) => settings.error = Some(refused.words()),
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// Runs `op` for a row of the Projects section, and reads the section again.
+    fn project_op(&mut self, op: &'static str, payload: Value, window: &mut Window, cx: &mut Context<Self>) {
+        self.sure = None;
+        let link = self.link.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call(op, payload) }).await;
+            this.update(cx, |settings, cx| {
+                (settings.error, settings.read_failed) = (got.err().map(|refused| refused.words()), false);
+                settings.projects_told(cx);
+            }).ok();
+        }).detach();
+    }
+
+    /// Asks what removing a project takes with it, then waits for the second press.
+    fn ask_remove(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let link = self.link.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let preview = cx.background_executor().spawn(async move { link.call("project.remove.preview", json!({"project_id": id})) }).await;
+            this.update(cx, |settings, cx| {
+                let says = preview.map(|p| crate::kept::removing(&p)).unwrap_or_else(|refused| refused.words());
+                settings.sure = Some((format!("remove:{id}"), says));
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// Projects: each one with Remove (a second press removes it, its chats closed and their
+    /// folders kept), the folders closed chats left with Remove, and removed projects to bring
+    /// back.
+    fn projects_section(&self, cx: &mut Context<Self>) -> Div {
+        let home = std::env::var("HOME").ok();
+        let sure = |key: &str| self.sure.as_ref().filter(|(at, _)| at == key).map(|(_, says)| says.clone());
+        let mut section = div().w_full().flex().flex_col().child(label("Projects"));
+        for (at, (id, name, path)) in self.projects.iter().enumerate() {
+            let id = *id;
+            let asked = sure(&format!("remove:{id}"));
+            let control = match asked {
+                None => key(("remove", at), "Remove").on_click(cx.listener(move |settings, _, window, cx| settings.ask_remove(id, window, cx))),
+                Some(_) => key(("remove", at), "Remove it").on_click(cx.listener(move |settings, _, window, cx| settings.project_op("project.remove", json!({"project_id": id, "force": true}), window, cx))),
+            };
+            section = section.child(row(name.clone(), Some(asked.unwrap_or_else(|| folder(path, home.as_deref()))), control));
+        }
+        section = section.child(label("Folders closed chats kept"));
+        if self.kept.is_empty() {
+            section = section.child(div().py(px(8.)).text_size(px(12.5)).text_color(rgb(INK3)).child("None: every folder a chat used went with it."));
+        }
+        for (at, kept) in self.kept.iter().enumerate() {
+            let key_of = format!("kept:{}", kept.path);
+            let (project, path, dirty) = (kept.project_id, kept.path.clone(), kept.dirty);
+            let control = match sure(&key_of) {
+                None => {
+                    let says = if dirty { "Its changes not committed are lost with it. Press again to remove it." } else { "Press again to remove it; its branch stays." }.to_string();
+                    key(("kept", at), "Remove").on_click(cx.listener(move |settings, _, _, cx| {
+                        settings.sure = Some((key_of.clone(), says.clone()));
+                        cx.notify();
+                    }))
+                }
+                Some(_) => key(("kept", at), "Remove it").on_click(cx.listener(move |settings, _, window, cx| {
+                    settings.project_op("worktree.remove", json!({"project_id": project, "path": path, "discard_changes": dirty}), window, cx)
+                })),
+            };
+            let note = sure(&format!("kept:{}", kept.path)).unwrap_or_else(|| kept.says(home.as_deref()));
+            section = section.child(row(kept.branch.clone(), Some(note), control));
+        }
+        if !self.removed.is_empty() {
+            section = section.child(label("Removed"));
+        }
+        for (at, removed) in self.removed.iter().enumerate() {
+            let (backup, id) = (removed.backup.clone(), removed.project_id);
+            let control = key(("restore", at), "Bring back").on_click(cx.listener(move |settings, _, window, cx| {
+                settings.project_op("project.restore", json!({"backup_path": backup, "project_id": id}), window, cx)
+            }));
+            section = section.child(row(removed.name.clone(), Some(format!("{}, removed {}", folder(&removed.path, home.as_deref()), removed.when.get(..10).unwrap_or(&removed.when))), control));
+        }
+        section
     }
 
     fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -500,10 +622,13 @@ impl Render for Settings {
         if self.stale {
             self.read(window, cx);
         }
+        if self.section == Section::Projects && self.projects_stale {
+            self.read_projects(window, cx);
+        }
         let answers = self.has_answers();
         let section = if self.section == Section::Answers && !answers { Section::Look } else { self.section };
         let mut bar = switch_bar();
-        for (at, (which, name)) in [(Section::Look, "Look"), (Section::Told, "Being told"), (Section::New, "New chats"), (Section::Answers, "Models")].into_iter().enumerate() {
+        for (at, (which, name)) in [(Section::Look, "Look"), (Section::Told, "Being told"), (Section::New, "New chats"), (Section::Answers, "Models"), (Section::Projects, "Projects")].into_iter().enumerate() {
             if which == Section::Answers && !answers {
                 continue;
             }
@@ -520,6 +645,7 @@ impl Render for Settings {
             Section::Told => self.tell(cx),
             Section::New => self.new_chats(cx),
             Section::Answers => self.answers(cx),
+            Section::Projects => self.projects_section(cx),
         };
         div().id("settings").size_full().overflow_y_scrollbar().p(px(36.)).flex().flex_col().gap(px(24.))
             .child(head)

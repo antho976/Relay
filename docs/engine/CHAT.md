@@ -438,6 +438,19 @@ Two kinds show as cards, told apart by `source`:
 - `proposal`: a model on this PC proposes a change to the person's data it may not make alone.
   `chat.answer` applies or declines it, as `thread.proposal.resolve` does in Threads.
 
+Apart from those, the agent's own `ask` tool asks the person something and goes on working
+(`ask.question`, `ask.pick`, `ask.review`; D171): these wait in the engine's `asks` list, not in
+the chat. The v5 window reads a chat's open ones with `ask.list {session}` and again on
+`ask.changed`, and shows each over the field as a card (`relay_chat::asked`): the question, the
+pictures of a pick's versions or of the file under review, a key for each answer and Close
+(`ask.withdraw`). What is written in the field goes with the answer as its note. A new one is
+said as a chat that needs the person is. The phone may answer them too (`PHONE_OPS`).
+
+A call answered with pictures (a design's render, a picture sheet, a picture file the agent
+read) keeps them for the person: the engine writes each, eight at most and 8 MB each, into the
+chat's own folder as `pictures/answer-<call>-<n>.<kind>` and `output` carries their paths, never
+the bytes. A stretch of work shows its newest four under its head, folded or not.
+
 ## Sessions that ran in a terminal
 
 `chat.get` and `chat.write` first read into the chat what the session's Claude log holds and the

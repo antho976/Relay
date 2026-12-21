@@ -9,6 +9,10 @@ payload!(#[schemars(rename = "SessionCreateIn")] CreateIn {
     pub branch: Option<String>,
     /// `"new"` (default: pooled worktree), `"primary"`, or an absolute path of an existing worktree.
     pub worktree: Option<String>,
+    /// The person's general choice, `"new"` or `"primary"`, for a session whose `worktree` is not
+    /// given: a plugin's own default checkout (Unreal's `primary`) is ranked over it, and
+    /// `worktree` over both. Without either, `"new"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub worktree_default: Option<String>,
     pub task_id: Option<Id>, pub module_id: Option<Id>, pub pair_with: Option<String>,
     /// A shell only: the session to open it beside, in the same project. The shell starts in that
     /// session's folder instead of the project's, and is closed when that session is.

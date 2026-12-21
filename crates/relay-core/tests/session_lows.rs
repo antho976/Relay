@@ -264,3 +264,27 @@ fn a_builders_exit_fails_its_task_only_when_nobody_else_is_working_on_it() {
     exit("session.resume");
     assert_eq!(task_state(), "failed");
 }
+
+/// The person's general choice of where a chat works (`worktree_default`, the v5 window's
+/// setting) gives way to a plugin's own default checkout: Unreal's editor holds the main one, so
+/// a game chat made with the setting at "a worktree" still starts there. A checkout named for
+/// the session wins over both.
+#[test]
+fn the_settings_checkout_gives_way_to_a_plugins_and_a_named_one_to_neither() {
+    let f = fixture();
+    let e = &f.engine;
+    let main = f.root.join("ws/app");
+    let at = |s: &Value| PathBuf::from(s["worktree"].as_str().unwrap());
+
+    let pooled = user(e, "session.create", json!({"project_id": 1, "provider": "claude", "worktree_default": "new"}));
+    assert_ne!(at(&pooled), main, "with no plugin, the setting's worktree");
+    let primary = user(e, "session.create", json!({"project_id": 1, "provider": "claude", "worktree_default": "primary"}));
+    assert_eq!(at(&primary), main);
+    assert_eq!(code(e, Actor::User, "session.create", json!({"project_id": 1, "provider": "claude", "worktree_default": "elsewhere"})), "session.create");
+
+    user(e, "plugin.enable", json!({"plugin_id": "unreal-engine", "project_id": 1, "enabled": true}));
+    let game = user(e, "session.create", json!({"project_id": 1, "provider": "claude", "worktree_default": "new"}));
+    assert_eq!(at(&game), main, "Unreal's main checkout wins over the setting");
+    let named = user(e, "session.create", json!({"project_id": 1, "provider": "claude", "worktree": "new", "worktree_default": "primary"}));
+    assert_ne!(at(&named), main, "a checkout named for the session wins over both");
+}

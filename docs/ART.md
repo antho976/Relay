@@ -21,7 +21,7 @@ relay-solid, the drawing the v5 window already uses.
 | Textures | `tex/`, `star_tex.rs` | `texture()` and `tex.*`: UVs, baking, painting by code, repeating tiles, their checks and pictures (see Textures) |
 | Pictures | `view.rs` | A 2x2 sheet (front, side, top, three-quarter) coloured by material, wear, dirt or part; before/after compare |
 | Renders | `render/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
-| Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call, gone after 10 idle minutes; every path confined to the request's worktree |
+| Daemon | `daemon.rs`, `service.rs` | One per user and build at `$XDG_RUNTIME_DIR/relay-art-<build>.sock` (a new install starts its own; the old one ends when idle), JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes; every path confined to the request's worktree |
 | Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which

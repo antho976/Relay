@@ -604,7 +604,7 @@ fn hand_over(link: &Link, id: i64, project: i64, to: Option<String>) -> Result<(
             let v5 = link.call("settings.get", json!({"path": "v5"}))?["value"].take();
             // Neither waits for its checkout (`later`); a model no longer offered is the
             // person's default.
-            let mut ask = json!({"project_id": project, "provider": "claude", "worktree": crate::settings::place_of(&v5), "later": true});
+            let mut ask = json!({"project_id": project, "provider": "claude", "worktree_default": crate::settings::place_of(&v5), "later": true});
             if let Some(model) = crate::chat::chosen(v5["new"]["model"].as_str()) {
                 ask["model"] = json!(model);
             }

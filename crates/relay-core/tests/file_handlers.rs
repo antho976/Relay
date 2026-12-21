@@ -178,6 +178,11 @@ fn a_video_or_a_large_binary_is_named_not_sent() {
     assert_eq!((pack["size"].as_u64(), pack["truncated"].as_bool()), (Some(9 << 20), Some(true)));
     let log = ok(&e, "file.read", json!({"project_id": 1, "path": "log.txt", "max_bytes": 1024}));
     assert_eq!((log["text"].as_str().map(str::len), log["path"].as_str()), (Some(1024), None));
+    // A 3D model is drawn from its file by the window, as a video is played from its own.
+    std::fs::write(repo.join("chair.glb"), b"glTF\x02\0\0\0").unwrap();
+    let model = ok(&e, "file.read", json!({"project_id": 1, "path": "chair.glb"}));
+    assert_eq!(model["mime"], "model/gltf-binary");
+    assert!(model["bytes_b64"].is_null() && model["path"].as_str().map(PathBuf::from) == Some(repo.join("chair.glb")), "{model}");
     let webp = ok(&e, "file.read", json!({"project_id": 1, "path": "shot.webp"}));
     assert_eq!(webp["mime"], "image/webp");
     assert!(webp["bytes_b64"].is_string(), "{webp}");

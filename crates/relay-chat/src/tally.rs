@@ -206,7 +206,7 @@ mod tests {
     }
 
     fn output(id: &str, error: bool) -> Event {
-        Event::Output { parent: None, id: id.into(), error, text: String::new() }
+        Event::Output { parent: None, id: id.into(), error, text: String::new(), pictures: Vec::new() }
     }
 
     fn done() -> Event {

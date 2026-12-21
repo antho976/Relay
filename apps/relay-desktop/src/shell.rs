@@ -27,7 +27,9 @@ const BAR: f32 = 40.;
 /// What the engine is asked to tell this window about.
 const EVENTS: &[&str] = &["chat.*", "session.changed", "session.deleted", "project.changed", "project.deleted", "file.changed", "git.changed", "bus.lagged", "worktree.changed",
     "skill.changed", "skill.deleted", "plugin.changed", "gaming.changed", "settings.changed", "notes.changed", "notes.deleted",
-    "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed", "design.changed", "design.deleted", "provider.changed"];
+    "video.changed", "video.render.changed", "clips.changed", "thread.local", "money.changed", "gym.changed", "design.changed", "design.deleted", "provider.changed",
+    // An agent's own questions to the person (`ask.question`, `ask.pick`, `ask.review`).
+    "ask.changed"];
 /// The least a chat and the panel beside it are each drawn in.
 const NARROWEST: f32 = 380.;
 
@@ -454,6 +456,9 @@ impl Shell {
             }
             crate::notes::Apart::heard(&ev, &payload, cx);
             crate::design::Apart::told(&ev, &payload, cx);
+            if matches!(ev.as_str(), "project.changed" | "project.deleted" | "worktree.changed") && let Some(settings) = &self.settings {
+                settings.update(cx, |settings, cx| settings.projects_told(cx));
+            }
             if ev == "project.changed" && let Some(page) = &self.project_page {
                 page.update(cx, |page, cx| page.told(cx));
             }
@@ -485,6 +490,21 @@ impl Shell {
                             }
                         }
                         self.saw();
+                    }
+                }
+                // An agent asked the person something with its `ask` tool, or one was answered or
+                // taken back: its chat's cards are read again, and a new one is said as a chat
+                // that needs the person is.
+                "ask.changed" => {
+                    let session = payload["session"].as_str().unwrap_or_default().to_string();
+                    if payload["state"] == "open"
+                        && let Some(chat) = self.chats.iter().find(|chat| chat.session == session)
+                        && let Some(said) = self.tell.chat(crate::tell::Kind::Needs, chat)
+                    {
+                        say(said, cx);
+                    }
+                    if let Some(pane) = self.pane.as_ref().filter(|_| self.page == Page::Chat(session.clone())) {
+                        pane.update(cx, |pane, cx| pane.asked(cx));
                     }
                 }
                 "file.changed" | "git.changed" | "worktree.changed" => {}
@@ -2003,7 +2023,8 @@ impl Shell {
 fn begin(link: &Link, project: i64, model: Option<String>, effort: Option<&str>, place: &str) -> Result<String, Refused> {
     // A chat with no folder works in Relay's own, made the first time one is started.
     let project = if project == NOWHERE { link.call("project.home", json!({}))?["id"].as_i64().unwrap_or_default() } else { project };
-    let mut ask = json!({"project_id": project, "provider": "claude", "worktree": place, "later": true});
+    // The setting is a fallback: a plugin's own checkout (Unreal's main one) wins over it.
+    let mut ask = json!({"project_id": project, "provider": "claude", "worktree_default": place, "later": true});
     if let Some(model) = model {
         ask["model"] = json!(model);
     }

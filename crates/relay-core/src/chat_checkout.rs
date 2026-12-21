@@ -75,7 +75,7 @@ pub(crate) fn keep(engine: &Engine, session: &Session, text: &str, about: Option
 /// The call shown for the checkout ends, as it went.
 fn ended(engine: &Engine, session: &Session, waiting: &mut Making, error: Option<&str>) {
     if let Some(call) = waiting.call.take() {
-        record(engine, session.id, &session.name, &Event::Output { parent: None, id: call, error: error.is_some(), text: error.unwrap_or_default().to_string() });
+        record(engine, session.id, &session.name, &Event::Output { parent: None, id: call, error: error.is_some(), text: error.unwrap_or_default().to_string(), pictures: Vec::new() });
     }
 }
 

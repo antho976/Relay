@@ -66,12 +66,17 @@ def main():
     total = sum(sizes.values())
     print(f"{len(sizes)} test executables, {total / 1e9:.1f} GB; largest {os.path.basename(largest)} at {sizes[largest] / 1e6:.0f} MB")
     failed = False
+    over = []
     if sizes[largest] > args.max_mb * 1e6:
-        print(f"the largest is over its {args.max_mb:.0f} MB budget", file=sys.stderr)
-        failed = True
+        over.append(f"the largest is over its {args.max_mb:.0f} MB budget")
     if total > args.total_gb * 1e9:
-        print(f"together they are over their {args.total_gb:.1f} GB budget", file=sys.stderr)
-        failed = True
+        over.append(f"together they are over their {args.total_gb:.1f} GB budget ({total / 1e9:.2f} GB)")
+    for line in over:
+        print(line, file=sys.stderr)
+        # On GitHub the step does not fail the job (ci.yml): an annotation keeps it seen.
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=Test executable size::{line}")
+    failed = bool(over)
     sys.exit(1 if failed else 0)
 
 

@@ -58,6 +58,8 @@ pub enum ItemKind {
         minus: u32,
         /// When it answered.
         done_at: Option<String>,
+        /// The pictures it answered with, as kept files (`Event::Output`'s).
+        pictures: Vec<String>,
     },
     Ask { id: String, source: String, tool: Option<String>, call: Option<String>, title: String, input: Value, reason: Option<String>, answer: Option<(bool, Option<String>)> },
     Limit { status: String, kind: String, resets_at: Option<i64> },
@@ -250,12 +252,14 @@ impl Screen {
                     (true, None) => Value::Null,
                 },
                 id, name, summary, writing: String::new(),
-                state: CallState::Running, output: None, helper: None, plus, minus, done_at: None,
+                state: CallState::Running, output: None, helper: None, plus, minus, done_at: None, pictures: Vec::new(),
             })),
-            Event::Output { parent, id, error, text } => {
-                let Some(ItemKind::Call { name, state, output, done_at, .. }) = self.call(&id) else {
-                    return self.orphan(seq, at, Event::Output { parent, id, error, text });
+            Event::Output { parent, id, error, text, pictures: shown } => {
+                let Some(ItemKind::Call { name, state, output, done_at, pictures, .. }) = self.call(&id) else {
+                    return self.orphan(seq, at, Event::Output { parent, id, error, text, pictures: shown });
                 };
+                // Lean or not: a picture is a short path, and the reason to keep the row.
+                *pictures = shown;
                 *state = if error { CallState::Failed } else { CallState::Done };
                 // Lean, what a command printed is kept as its row shows it, and a failed
                 // call's last lines.
@@ -581,6 +585,6 @@ impl Screen {
 fn writing(id: String, name: String) -> ItemKind {
     ItemKind::Call {
         id, name, summary: String::new(), input: Value::Null, writing: String::new(),
-        state: CallState::Writing, output: None, helper: None, plus: 0, minus: 0, done_at: None,
+        state: CallState::Writing, output: None, helper: None, plus: 0, minus: 0, done_at: None, pictures: Vec::new(),
     }
 }

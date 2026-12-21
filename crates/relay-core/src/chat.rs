@@ -1092,6 +1092,68 @@ pub(crate) fn keep_pictures(engine: &Engine, session: &str, pictures: &[String])
     Ok(kept)
 }
 
+/// The most pictures of one call's answer kept for the person, and the largest of them.
+const MAX_ANSWER_PICTURES: usize = 8;
+const MAX_ANSWER_PICTURE: usize = 8 << 20;
+
+/// The pictures the answer to call `call` in a stream `line` carries (a design's render, a
+/// picture sheet, a picture file read), written to the chat's own folder for the person to see
+/// under the call: their paths. The stream is where they exist; the chat's record keeps the
+/// paths, never the bytes. Nothing kept for one that is not a picture Claude reads, too large,
+/// or past [`MAX_ANSWER_PICTURES`]. On the reader's thread, never with the store held.
+fn answer_pictures(engine: &Engine, session: &str, line: &Value, call: &str) -> Vec<String> {
+    use base64::Engine as _;
+    use std::os::unix::fs::DirBuilderExt;
+    let Some(block) = line["message"]["content"].as_array().and_then(|blocks| blocks.iter().find(|b| b["type"] == "tool_result" && b["tool_use_id"] == call)) else {
+        return Vec::new();
+    };
+    let Some(parts) = block["content"].as_array() else { return Vec::new() };
+    let images: Vec<&str> = parts.iter().filter(|part| part["type"] == "image")
+        // Claude's own shape, `source.data`, and MCP's, `data`.
+        .filter_map(|part| part["source"]["data"].as_str().or(part["data"].as_str()))
+        .take(MAX_ANSWER_PICTURES).collect();
+    if images.is_empty() {
+        return Vec::new();
+    }
+    let dir = engine.chat_tmp().join(session).join("pictures");
+    if std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).is_err() {
+        return Vec::new();
+    }
+    let Ok(folder) = open_folder(&dir) else { return Vec::new() };
+    // A call's id is the model's (`toolu_…`): only its plain characters name a file.
+    let call: String = call.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(64).collect();
+    let mut kept = Vec::new();
+    for (n, data) in images.into_iter().enumerate() {
+        if data.len() > MAX_ANSWER_PICTURE / 3 * 4 + 4 {
+            continue;
+        }
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else { continue };
+        let Some(kind) = picture_kind(&bytes[..bytes.len().min(12)]) else { continue };
+        let named = format!("answer-{call}-{n}.{kind}");
+        match write_new(&folder, &named, &bytes) {
+            Ok(()) => kept.push(dir.join(&named).to_string_lossy().into_owned()),
+            // The same answer read again (a log read in after a restart): the file it left.
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => kept.push(dir.join(&named).to_string_lossy().into_owned()),
+            Err(error) => tracing::debug!(%error, "a picture of a call's answer was not kept"),
+        }
+    }
+    kept
+}
+
+/// `bytes` written to a file `name` made new in `folder`, as [`copy_new`] does.
+fn write_new(folder: &std::os::fd::OwnedFd, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let name = std::ffi::CString::new(name).map_err(std::io::Error::other)?;
+    // SAFETY: `folder` is held open and `name` ends in a NUL.
+    let fd = unsafe { libc::openat(folder.as_raw_fd(), name.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600 as libc::c_uint) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: a descriptor just opened, which nothing else holds.
+    std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }).write_all(bytes)
+}
+
 /// `dir`, a folder, held open; refused when it is a link.
 fn open_folder(dir: &Path) -> std::io::Result<std::os::fd::OwnedFd> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -1566,7 +1628,7 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
     if let Some(local) = &agent.local {
         local.observe(line);
     }
-    for event in reader.read(line) {
+    for mut event in reader.read(line) {
         // What it writes after the engine said it stopped was shown to nobody, and what it
         // writes once another agent took its place is not the chat's.
         if *lock(&agent.closing) == Some(RESTART) || superseded(engine, agent) {
@@ -1578,6 +1640,10 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
             if local.finished(engine, agent, *tokens_out) {
                 continue;
             }
+        }
+        // What a call answered in pictures is kept as files the person's window shows.
+        if let Event::Output { id, pictures, .. } = &mut event {
+            *pictures = answer_pictures(engine, &agent.name, line, id);
         }
         // What follows may write to the chat itself: after what came before it.
         if !event.partial() && !event.finishes() && !pieces.is_empty() && !stored(engine, agent, pieces, None) {

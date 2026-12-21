@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Opens Relay v5's window on an engine that is already running (the dev one unless named).
 # It starts no engine: open Relay first, or `./run.sh` at the root. The window is a second
-# window on that engine, so Relay v4 can stay open beside it.
+# window on that engine, so Relay v4 can stay open beside it. `./run.sh --v5` at the root starts
+# the engine and opens this window alone.
 #
 #     apps/relay-desktop/run.sh [dev|stable|test]
 set -euo pipefail
