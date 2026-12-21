@@ -39,6 +39,7 @@ pub mod module;
 pub mod notes;
 pub mod session;
 pub mod overlap;
+pub mod undo;
 pub mod guardrail;
 pub mod git;
 pub mod file;
@@ -75,6 +76,7 @@ pub fn all() -> Vec<crate::registry::OpEntry> {
     v.extend(notes::entries());
     v.extend(session::entries());
     v.extend(overlap::entries());
+    v.extend(undo::entries());
     v.extend(guardrail::entries());
     v.extend(git::entries());
     v.extend(file::entries());
