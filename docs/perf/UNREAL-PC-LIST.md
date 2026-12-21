@@ -7,7 +7,7 @@ see; anything else is a finding for the thread that made it.
 set G ~/path/to/game-test        # the main checkout
 set W $G/.relay/worktrees/ue-try
 set R ~/path/to/relay            # until the pull requests are merged, their last branch holds them all:
-git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/unreal-motion-compare
+git -C $R fetch origin; git -C $R worktree add $R/../relay-unreal origin/claude/story-script
 cd $R/../relay-unreal; cargo build --release -p relay-cli
 fish_add_path --path --move $PWD/target/release; relay unreal-sources --help
 ```
@@ -110,3 +110,12 @@ In a chat of the game's project, or Claude Code there. Film the dinner, as the p
 4. **Faces:** `ue_anim {"films": ["a"], "faces": true}` has a line for each spoken line, at the seconds it is heard. The `face` findings of the film are true to your eye.
 5. **Every clip:** `time` a first `ue_anim {"clips": "/Game/Characters"}`: note clips and seconds. A second call says `posed_now: 0`. Import one clip again with a
    small change: only that one is listed.
+
+## 8. A script and its rough film (D189)
+
+No engine for the first two.
+
+1. **A rough film:** `relay story cut Story/dinner.story` in the game, with a script made from the lines of the dinner. It ends in seconds with a film you can play.
+   If its last line says `murmurs`, `sudo pacman -S espeak-ng` gives it voices.
+2. **Its takes:** with `takes: Art/Voice/takes` the lengths are those of the game. Compare the film's length with the acted scene's.
+3. **The table:** add `FStoryLine` from the skill to the game's code, make a Data Table of it, `ue_assets import` with the `.csv`. The answer has no `defaults`, and `ue_assets export` gives the same words back.

@@ -56,7 +56,7 @@ Faces from sound: the engine's speech-to-face model, offline, in the off-screen 
 
 ## Steps that work
 
-**1. Write the scene as a table before any code.** One row per shot: who speaks, what we see, why we cut here, size, where the light comes from, what could go wrong. If a row has no reason to exist, delete it.
+**1. Write the scene as a table before any code,** as a `.story` script (`unreal-narrative`, `reference/story-script.md`): `relay story cut` shows its cuts and length as a rough film. One row per shot: who speaks, what we see, why we cut here, size, where the light comes from, what could go wrong. If a row has no reason to exist, delete it.
 
 **2. Fix the line.** Draw a line through the two people. All cameras stay on one side. Her looking right means he looks left. Compute it (recipe in `reference/directing.md`).
 

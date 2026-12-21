@@ -80,26 +80,8 @@ Without a voice a line stays for `max(1.5, characters / 15)` seconds.
 
 ## 7. Script file
 
-One row per line, in git, and the only place where text is changed. The assets are written from it.
-```csv
-LineID,Speaker,Text,Doing,Mood,Condition,Next,Notes
-Mira_Pier_010,Character.Mira,"You're early.","Coils a rope, doesn't look up","Tired, glad, hides it",,Mira_Pier_020,
-Mira_Pier_020,Character.Mira,"Hold that end.",Throws him the rope,Busy,,Mira_Pier_Hub,
-```
-`LineID` is the node, the voice file and the key for translation. Count in tens. Never use one again for other words.
-
-Check it before each import:
-```python
-import csv, sys, textwrap
-seen = set()
-for row in csv.DictReader(open(sys.argv[1], newline="", encoding="utf-8")):
-    lid, text = row["LineID"], row["Text"]
-    if lid in seen: print(lid, "ID used twice")
-    seen.add(lid)
-    if len(textwrap.wrap(text, 42)) > 2: print(lid, "more than 2 subtitle lines")
-    if len(text) / 17 > 8: print(lid, "longer than 8 s to read")
-    if not row["Doing"].strip(): print(lid, "nobody does anything")
-```
+One file a scene, in git, and the only place where text is changed: `story-script.md`. `relay story check` looks for ids used twice, long subtitles, lines over 8 s and
+scenes in which nobody does anything. The id is the node, the voice file and the key for translation. Count in tens. Never use one again for other words.
 
 ## 8. Text that gets translated
 
@@ -129,5 +111,5 @@ Voice: <age, region, pace>       Subtitle colour:
 - [ ] Read aloud, every line. None sounds like a trailer.
 - [ ] Every line could be cut without the player losing the way, or is there for that reason.
 - [ ] Each scene has somebody doing something the whole time.
-- [ ] IDs are unique, lengths fit, the script above is silent.
+- [ ] `relay story check` is silent, or you can say why not.
 - [ ] A person has read it. That comes before any recording.
