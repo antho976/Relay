@@ -30,7 +30,7 @@ Each tool's own description says what it takes. This page is what they don't say
 ## Which tool
 - Several steps on assets that Epic has tools for: one `ue_toolset` list. Loops, conditions, anything odd: one `ue_python` script that prints a summary.
 - Before you write C++ against the engine: `ue_api` with the names. It reads the headers on disk and gives signature, include and module, with no editor. Faster and shorter than grep [tested].
-- While you write C++: `ue_build` with `files: ["Source/.../Door.cpp"]` compiles only those beside the open editor, in 7 to 8 s here. It doesn't link, so it proves nothing about the running game. Then `restart_editor: true` once [tested].
+- While you write C++: `ue_build` with `files: ["Source/.../Door.cpp"]` compiles only those beside the open editor. It doesn't link, so it proves nothing about the running game. Then `restart_editor: true` once [tested].
 - A failed build keeps the old editor and the old game running. Don't film or test it.
 - Does the level make sense: `ue_level_actors` with `check: true` finds floating, buried, doubled and empty actors, missing collision and a blocked PlayerStart [tested].
 - Does the game work: `ue_play` with `expect`. One call that presses, clicks, measures and judges, without pictures. Ask for a picture only where the look is the question.

@@ -11,7 +11,7 @@ Cutscenes, Sequencer and faces are in `unreal-cinematics`, engine runs and edito
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_anim,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_python,mcp__unreal__ue_toolset`.
+Load with ToolSearch: `select:mcp__unreal__ue_anim,mcp__unreal__ue_film,mcp__unreal__ue_play,mcp__unreal__ue_toolset`.
 `ue_anim`: measure a pose or clip; `ue_anim images`: pictures of a clip; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_play`: play with keys, clicks and checks; `ue_python`: Python in the editor; `ue_toolset`: Epic's 2,348 editor tools.
 For Anim Blueprint graphs, Control Rig and cloth: `reference/engine-5.9.md`.
 

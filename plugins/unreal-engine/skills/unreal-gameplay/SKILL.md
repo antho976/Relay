@@ -10,7 +10,7 @@ Characters, Enhanced Input, saving: `unreal-gameplay-framework`. Bodies that mov
 
 ## The tools for this
 
-Load them with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_assets,mcp__unreal__ue_run_tests,mcp__unreal__ue_profile,mcp__unreal__ue_python`.
+Load with ToolSearch: `select:mcp__unreal__ue_play,mcp__unreal__ue_film,mcp__unreal__ue_toolset,mcp__unreal__ue_assets,mcp__unreal__ue_run_tests,mcp__unreal__ue_profile`.
 `ue_play`: play with keys, clicks and checks; `ue_film`: a film with sound, every joint, freezes and jumps; `ue_toolset`: Epic's 2,348 editor tools; `ue_assets export/import`: tables to CSV and back; `ue_run_tests`: automation tests; `ue_profile`: frame, game, draw and GPU times; `ue_python console`: one command.
 
 ## Which page to read when

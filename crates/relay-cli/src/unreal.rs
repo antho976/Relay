@@ -117,9 +117,14 @@ const SERVER: crate::mcp::PluginServer = crate::mcp::PluginServer {
     name: "unreal",
     title: "Unreal Engine (Relay plugin)",
     instructions: "Unreal Engine for the project in this checkout. Start with ue_project_info. Without an editor: ue_api (the engine's C++), ue_build, ue_log, ue_film, ue_run_tests. For the rest ue_editor launch starts one with no window. ue_toolset reaches Epic's own editor tools, and ue_play proves that the game works. The skill unreal-pipeline says how.",
+    at_hand: AT_HAND,
     tools,
     call,
 };
+
+/// What nearly every Unreal chat calls first: given whole at its start, since looking one up costs
+/// a round of the model. Each is read by every chat, so these are kept short (a test holds the sum).
+const AT_HAND: &[&str] = &["ue_project_info", "ue_build", "ue_api", "ue_log", "ue_editor", "ue_python"];
 
 fn handle(message: &Value) -> Option<Value> {
     crate::mcp::plugin_reply(&SERVER, message)
@@ -128,56 +133,53 @@ fn handle(message: &Value) -> Option<Value> {
 fn tools() -> Vec<Value> {
     vec![
         tool("ue_project_info",
-            "The Unreal project in this checkout: engine, modules, plugins, build targets, config files, maps, asset counts, log path.",
+            "This checkout's Unreal project: engine, modules, plugins, targets, config, maps, asset counts, log path.",
             json!({}), &[], true),
         tool("ue_build",
-            "Build the project's C++ (default: the Editor target, this platform, Development). files compiles only those .cpp in seconds, beside an open editor: use it as you write, then build once. A failure lists each mistake once and the include, module or plugin that is missing.",
+            "Build the project's C++. files compiles only those .cpp, in seconds and beside an open editor: use it as you write. restart_editor builds, then restarts the editor on the new code (Linux has no Live Coding); a mistake leaves the editor running. A failure lists each mistake once and the include, module or plugin that is missing.",
             json!({
-                "files":{"type":"array","items":{"type":"string"},"description":"Compile these and don't link, e.g. Source/MyGame/Door.cpp"},
-                "target":{"type":"string","description":"Target name, e.g. MyGameEditor, MyGame, MyGameServer"},
-                "platform":{"type":"string","description":"Linux, Win64 or Mac; defaults to the host"},
+                "files":{"type":"array","items":{"type":"string"},"description":"Compile, don't link: Source/MyGame/Door.cpp"},
+                "restart_editor":{"type":"boolean"},
+                "save":{"type":"boolean","description":"Before the restart; default true"},
+                "force":{"type":"boolean","description":"As in ue_editor quit"},
+                "target":{"type":"string","description":"Default: the Editor target"},
+                "platform":{"type":"string","description":"Linux, Win64, Mac; default this one"},
                 "configuration":{"type":"string","enum":["Debug","DebugGame","Development","Test","Shipping"]},
-                "timeout_s":{"type":"integer","minimum":30,"maximum":7200,"description":"Default 3600"},
-                "restart_editor":{"type":"boolean","description":"Also save, close and restart the editor, which is how new C++ gets into it (Linux has no Live Coding)"},
-                "save":{"type":"boolean","description":"With restart_editor: save dirty packages before quitting (default true)"},
-                "force":{"type":"boolean","description":"With restart_editor: as in ue_editor quit"},
-                "launch_timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"With restart_editor: wait for its answer, default 900"},
-                "allow_editor_open":{"type":"boolean","description":"Build even though the editor is running (hot-reload module; usually wrong)"},
-                "keep_crash_reporters":{"type":"boolean","description":"Leave this project's leftover CrashReportClient processes running"}
+                "timeout_s":{"type":"integer","minimum":30,"maximum":7200}
             }), &[], false),
         tool("ue_api",
-            "The exact C++ of this engine and project, from the headers on disk: a type with its members and specifiers, or one function or property (base classes included), with its #include, Build.cs module, plugin and deprecations. Use it instead of grepping the engine, before writing against an API you are not sure of.",
+            "The exact C++ of this engine and project, from the headers on disk: a type with its members, or one function or property (base classes included), with its #include, Build.cs module, plugin and deprecations. Before writing against an API you are not sure of; faster than grepping the engine.",
             json!({
-                "names":{"type":"array","items":{"type":"string"},"description":"UCharacterMovementComponent, ACharacter::Jump, EMovementMode, or SetLeaderPoseComponent when you do not know the class"},
-                "members":{"type":"string","description":"Regex: only a type's members that match, e.g. (?i)crouch"},
-                "body":{"type":"boolean","description":"Also the function's definition from its .cpp"}
+                "names":{"type":"array","items":{"type":"string"},"description":"UCharacterMovementComponent, ACharacter::Jump, or SetLeaderPoseComponent alone"},
+                "members":{"type":"string","description":"Regex: only these members of a type"},
+                "body":{"type":"boolean","description":"Also the definition from the .cpp"}
             }), &["names"], true),
         tool("ue_log",
-            "The project's log: every different error and warning once with its count, then the last lines. filter: the lines that match. crash: a crash report's message and call stack instead.",
+            "The project's log: every different error and warning once with its count, then the last lines.",
             json!({
-                "filter":{"type":"string","description":"Regex, e.g. LogBlueprint or LogMyGame"},
-                "lines":{"type":"integer","minimum":1,"maximum":5000,"description":"Different lines to return, default 120; given without filter, the plain end of the log"},
-                "file":{"type":"string","description":"Another file under Saved/Logs, e.g. a backup log"},
-                "crash":{"type":"integer","minimum":0,"description":"0 = the most recent crash"}
+                "filter":{"type":"string","description":"Regex: the lines that match instead"},
+                "lines":{"type":"integer","minimum":1,"maximum":5000,"description":"Default 120; without filter, the plain end of the log"},
+                "file":{"type":"string","description":"Another file under Saved/Logs"},
+                "crash":{"type":"integer","minimum":0,"description":"A crash report's message and call stack; 0 = the latest"}
             }), &[], true),
         tool("ue_editor",
-            "This checkout's own Unreal editor. launch starts it off-screen, without setup, and waits until it answers. status: whether it runs, with which project, and who drives it. quit saves and closes it, and refuses when something cannot be saved. release gives up the lock tools take when they change something (it frees itself after 15 idle minutes). check: what keeps the tools from an editor the person opened by hand.",
+            "This checkout's own Unreal editor. launch starts it off-screen and waits until it answers. status: whether it runs, and who drives it. quit saves and closes it, and refuses when something cannot be saved. release gives up the lock that changing tools take. check: what keeps the tools from an editor the person opened.",
             json!({
                 "action":{"type":"string","enum":["status","launch","quit","release","check"],"description":"Default status"},
-                "timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"launch: default 900; first starts compile shaders"},
-                "offscreen":{"type":"boolean","description":"launch: default true. false opens a window on the person's screen: only when they ask"},
-                "extra_args":{"type":"array","items":{"type":"string"},"description":"launch: more of the editor's command line"},
-                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"launch: the most it takes, for its turn on the machine (default 10)"},
-                "gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Likewise (default 5.5)"},
+                "timeout_s":{"type":"integer","minimum":30,"maximum":3600,"description":"launch: default 900"},
+                "offscreen":{"type":"boolean","description":"launch: false opens a window on the person's screen, only when they ask"},
+                "extra_args":{"type":"array","items":{"type":"string"},"description":"launch"},
+                "memory_gb":{"type":"number","minimum":0.5,"maximum":512,"description":"launch: the most it takes, default 10"},
+                "gpu_gb":{"type":"number","minimum":0,"maximum":512,"description":"Likewise, default 5.5"},
                 "save":{"type":"boolean","description":"quit: default true"},
-                "force":{"type":"boolean","description":"quit: end an editor that does not answer, losing its unsaved work. Only when the human has said so"},
+                "force":{"type":"boolean","description":"quit: end one that does not answer, losing unsaved work. Only when the human says so"},
                 "fix":{"type":"boolean","description":"check: write the plugins and settings into the project's shared files"}
             }), &[], false),
         tool("ue_python",
-            "Run Python in the editor (import unreal): returns what it printed, its log lines and the last expression. console runs a console command instead. Wrap asset or level changes in `with unreal.ScopedEditorTransaction(\"...\"):` and save what you change.",
+            "Run Python in the editor (import unreal): returns what it printed, its log lines and the last expression. Wrap asset or level changes in `with unreal.ScopedEditorTransaction(\"...\"):` and save what you change.",
             json!({
                 "code":{"type":"string"},
-                "console":{"type":"string","description":"e.g. 'r.ScreenPercentage 75' or 'obj list class=StaticMesh'"},
+                "console":{"type":"string","description":"Instead: a console command, e.g. r.ScreenPercentage 75"},
                 "timeout_s":{"type":"integer","minimum":5,"maximum":1800,"description":"Default 120"}
             }), &[], false),
         tool("ue_toolset",
@@ -909,7 +911,7 @@ fn quit_editor_locked(project: &Project, save: bool, force: bool) -> Result<Valu
             }
             signalled = Some(round(started.elapsed()));
         }
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(50));
     }
     let exited = started.elapsed();
     // The system holds a closed editor's port for about a minute. The next one this starts takes
@@ -991,7 +993,11 @@ fn launch_editor(project: &Project, args: &Value) -> Result<Value> {
         if started.elapsed() > timeout {
             bail!("the editor (pid {pid}) did not answer on Remote Control within {} s (first starts compile shaders and can take long; raise timeout_s). Check ue_editor check.", timeout.as_secs());
         }
-        std::thread::sleep(Duration::from_secs(2));
+        // The port is asked often, which costs nothing; the log and the process list seldom.
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(100));
+            if !crate::unreal_process::port_free(port) { break; }
+        }
     }
 }
 
@@ -1984,13 +1990,19 @@ fn build_stamp(project: &Project) -> PathBuf {
     project.root.join("Saved/Relay/built")
 }
 
+/// The newest module here, and when everything was last built: that, or a later build that found nothing to do.
+fn built_at(project: &Project) -> Option<(std::time::SystemTime, std::time::SystemTime)> {
+    let time = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let manifest = crate::unreal_process::module_manifest(&project.root, host_platform());
+    let module = manifest["modules"].as_object()?.values().filter_map(|f| time(&project.root.join("Binaries").join(host_platform()).join(f.as_str()?))).max()?;
+    Some((module, time(&build_stamp(project)).map_or(module, |stamp| stamp.max(module))))
+}
+
 /// C++ changed since the code that runs was built, or None: the old code was what got played or
 /// tested. `live` asks about the running editor, which loaded its modules when it started.
 fn stale_code(project: &Project, live: bool) -> Option<String> {
     let time = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    let manifest = crate::unreal_process::module_manifest(&project.root, host_platform());
-    let module = manifest["modules"].as_object()?.values().filter_map(|f| time(&project.root.join("Binaries").join(host_platform()).join(f.as_str()?))).max()?;
-    let mut code = time(&build_stamp(project)).map_or(module, |stamp| stamp.max(module));
+    let (module, mut code) = built_at(project)?;
     let started = if live { time(&editor_record(project)).filter(|_| launched_port(project).is_some()) } else { None };
     if let Some(started) = started.filter(|started| module > *started) { code = started; }
     let mut newer: Vec<String> = Vec::new();
@@ -2243,7 +2255,7 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
         let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
         Ok((output.status, match (&place, &view) { (Some(place), Some(_)) => place.own_text(&text), _ => text }))
     };
-    let failed = |status: std::process::ExitStatus, text: &str| -> Result<Map<String, Value>> {
+    let failed = |text: &str| -> Result<Map<String, Value>> {
         let mut told = Map::new();
         let log = project.root.join("Saved/Relay/build.log");
         if let Some(dir) = log.parent() { std::fs::create_dir_all(dir)?; }
@@ -2257,35 +2269,62 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
         if !said.hints.is_empty() { told.insert("missing".into(), json!(said.hints)); }
         if said.more > 0 { told.insert("more".into(), json!(format!("{} further error lines, most of them the same mistakes seen from other files", said.more))); }
         told.insert("log".into(), json!(log));
-        told.insert("exit_code".into(), json!(status.code()));
         Ok(told)
     };
     let started = std::time::Instant::now();
+    let since = |mark: std::time::Instant| (mark.elapsed().as_secs_f64() * 10.0).round() / 10.0;
+    let mut timing = Map::new();
     let mut quit = Value::Null;
     let running = if restart { crate::unreal_process::editors_for(&project.uproject) } else { Vec::new() };
     // One that had no window comes back without one.
     let offscreen = running.iter().any(|editor| editor.cmdline.iter().any(|arg| arg.eq_ignore_ascii_case("-RenderOffscreen")));
+    let mut done = None;
     if !running.is_empty() {
-        // Everything is compiled while the editor still runs: a mistake does not cost the editor,
-        // and it is gone only for the link.
-        let (status, text) = compile(&["-NoLink".to_string()])?;
+        // Everything is built while the editor still runs: a mistake does not cost the editor, and it
+        // is gone only for its own restart. The libraries it runs stay its own, however they are written.
+        crate::unreal_compile::set_apart(&project.root, &platform);
+        let (status, text) = compile(&["-NoHotReloadFromIDE".to_string()])?;
+        timing.insert("build".into(), json!(since(started)));
         if !status.success() {
-            let mut told = failed(status, &text)?;
+            let mut told = failed(&text)?;
             told.insert("note".into(), json!("the editor was left running"));
             return Ok(Value::Object(told));
         }
+        // An engine that made a hot-reload module all the same is asked again once the editor is gone.
+        if crate::unreal_process::module_manifest(&project.root, &platform)["hot_reload_modules"] == json!([]) { done = Some((status, text)); }
+        let mark = std::time::Instant::now();
         quit = quit_editor_locked(project, args["save"].as_bool().unwrap_or(true), args["force"] == true)?;
+        timing.insert("quit".into(), json!(since(mark)));
     }
-    let pre = crate::unreal_process::prebuild(&project.uproject, args["keep_crash_reporters"] != true);
-    if files.is_empty() && pre["editor_running"].as_array().is_some_and(|a| !a.is_empty()) && args["allow_editor_open"] != true {
+    let pre = crate::unreal_process::prebuild(&project.uproject, true);
+    // Only its own target's modules are the editor's: a game or server is built beside it.
+    if files.is_empty() && target.ends_with("Editor") && pre["editor_running"].as_array().is_some_and(|a| !a.is_empty()) {
         bail!(
             "the editor is running this project (pid {}). Building now makes a hot-reload module the editor may never load. Use restart_editor=true (quits the editor, builds, relaunches), or quit it with ue_editor quit first. There is no Live Coding on Linux.",
             pre["editor_running"]
         );
     }
-    let (status, text) = compile(&files.iter().map(|f| format!("-SingleFile={}", seen(f).display())).collect::<Vec<_>>())?;
-    let worked = status.success();
-    let mut told = if worked { Map::new() } else { failed(status, &text)? };
+    let mark = std::time::Instant::now();
+    let (worked, text) = match done {
+        Some((_, text)) => (true, text),
+        None => {
+            let asked: Vec<(PathBuf, PathBuf)> = files.iter().map(|f| (f.clone(), seen(f))).collect();
+            let (root, root_seen) = match (&place, &view) { (Some(place), Some(_)) => (place.kept(), seen(&project.root)), _ => (project.root.clone(), project.root.clone()) };
+            let direct = built_at(project).filter(|_| !files.is_empty()).and_then(|(_, built)| crate::unreal_compile::compile(&crate::unreal_compile::Ask {
+                engine: &engine, root: &project.root, build: &root.join("Intermediate/Build"), build_seen: &root_seen.join("Intermediate/Build"),
+                view: view.as_ref(), configuration: &configuration, files: &asked, built, timeout: secs(args, "timeout_s", 3600),
+            }));
+            match direct {
+                Some((worked, text)) => (worked, match (&place, &view) { (Some(place), Some(_)) => place.own_text(&text), _ => text }),
+                None => {
+                    let (status, text) = compile(&asked.iter().map(|(_, seen)| format!("-SingleFile={}", seen.display())).collect::<Vec<_>>())?;
+                    (status.success(), text)
+                }
+            }
+        }
+    };
+    if restart && !timing.contains_key("build") { timing.insert("build".into(), json!(since(mark))); }
+    let mut told = if worked { Map::new() } else { failed(&text)? };
     let manifest = crate::unreal_process::module_manifest(&project.root, &platform);
     let mut warnings: Vec<String> = Vec::new();
     if let Some(killed) = pre["killed_crash_reporters"].as_array().filter(|a| !a.is_empty()) {
@@ -2300,8 +2339,9 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
         ));
     }
     // A failed relaunch is reported beside the build's result, not instead of it (RA-290).
+    let mark = std::time::Instant::now();
     let (relaunched, relaunch_error) = if restart && worked {
-        match launch_editor(project, &json!({"timeout_s": args["launch_timeout_s"], "offscreen": offscreen})) {
+        match launch_editor(project, &json!({"offscreen": offscreen})) {
             Ok(value) => (Some(value), None),
             Err(error) => (None, Some(format!("{error:#}"))),
         }
@@ -2312,11 +2352,26 @@ fn build(project: &Project, args: &Value) -> Result<Value> {
         std::fs::create_dir_all(project.root.join("Saved/Relay")).and_then(|_| std::fs::write(build_stamp(project), "")).ok();
     }
     told.insert("success".into(), json!(worked));
-    told.insert("seconds".into(), json!(started.elapsed().as_secs()));
-    for (key, value) in [("seeded", json!(seeded.map(|seeded| seeded.to_string()))), ("warnings", json!(warnings)), ("quit_editor", quit), ("relaunched_editor", json!(relaunched)), ("relaunch_error", json!(relaunch_error))] {
+    told.insert("seconds".into(), json!(since(started)));
+    // What a build that worked did, in a word: "[n/of] Compile …" lines.
+    let compiled = text.lines().filter(|line| line.starts_with('[') && line.contains("] Compile ")).count();
+    if worked && files.is_empty() { told.insert("compiled".into(), json!(compiled)); }
+    if restart && worked {
+        timing.insert("start".into(), json!(since(mark)));
+        // Kept, so that a slower loop is seen: one line a turn.
+        let line = json!({"at": now_secs(), "compiled": compiled, "seconds": since(started), "timing": timing});
+        let _ = std::fs::OpenOptions::new().create(true).append(true).open(project.root.join("Saved/Relay/loop.jsonl")).and_then(|mut file| writeln!(file, "{line}"));
+        told.insert("timing".into(), json!(timing));
+    }
+    let quit_notes = json!(quit["notes"].as_array().filter(|notes| !notes.is_empty()));
+    let editor = relaunched.map(|mut editor| {
+        if let Some(fields) = editor.as_object_mut() { for known in ["reachable", "engine", "seconds"] { fields.remove(known); } }
+        editor
+    });
+    for (key, value) in [("seeded", json!(seeded.map(|seeded| seeded.to_string()))), ("warnings", json!(warnings)), ("quit_notes", quit_notes), ("editor", json!(editor)), ("editor_error", json!(relaunch_error))] {
         if !value.is_null() && value != json!([]) { told.insert(key.into(), value); }
     }
-    if !files.is_empty() && worked { told.insert("note".into(), json!("these files compile; nothing was linked, so the editor still runs the old code until a full ue_build")); }
+    if !files.is_empty() && worked { told.insert("note".into(), json!("compiled, not linked: the editor runs the old code until restart_editor")); }
     Ok(Value::Object(told))
 }
 
@@ -2829,6 +2884,16 @@ mod tests {
     }
 
     /// Each thing a tool does is reached by its action, and by the name that did it before.
+    /// Every Unreal chat reads these whole, so a sentence more in one is a sentence more in all.
+    #[test]
+    fn the_tools_a_chat_starts_with_stay_small() {
+        let listed = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
+        let tools: Vec<&Value> = listed["result"]["tools"].as_array().unwrap().iter().filter(|tool| tool["_meta"]["anthropic/alwaysLoad"] == true).collect();
+        assert_eq!(tools.iter().filter_map(|tool| tool["name"].as_str()).collect::<Vec<_>>(), AT_HAND);
+        let bytes: usize = tools.iter().map(|tool| tool.to_string().len()).sum();
+        assert!(bytes < 5_300, "{bytes} bytes");
+    }
+
     #[test]
     fn merged_tools_answer_to_their_old_names_too() {
         let is = |name: &str, args: Value| does(name, &args).map(str::to_string).map_err(|e| e.to_string());

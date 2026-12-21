@@ -1263,3 +1263,13 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   same place, and `relay unreal-view -- <command>` puts a project's own script there. Without shared extents or
   user namespaces everything works as before, only slower. Measured in `docs/perf/UNREAL-2026-12-21.md` with a
   stand-in for the build tool; not yet with the real one.
+- **D184 An Unreal change is built once, beside the editor that runs it.** Linux has no Live Coding, so new C++
+  means a new editor, and the loop ran the build tool twice: to compile while the editor was open, then to link
+  when it was gone. It now links too while the editor runs (`-NoHotReloadFromIDE`, and every library made a file
+  of its own first, so nothing writes into code that is mapped), and the editor is away only for its own restart.
+  If a numbered hot-reload module appears all the same, the build is made again without the editor, as before.
+  `files` runs the engine's compiler with the response file the build tool left beside the object, and writes
+  that same object, so the next build finds it done; whatever that could get wrong (a build rule, a header with
+  reflected types, a file never compiled alone, the precompiled header) goes to the build tool. The six tools an Unreal chat starts
+  with come whole with it, in place of a look-up first. Measured with stand-ins in
+  `docs/perf/UNREAL-2026-12-21.md`; not yet with the real engine.

@@ -77,7 +77,8 @@ impl Place {
         join(&self.primary, self.inside())
     }
 
-    fn kept(&self) -> PathBuf {
+    /// What is built in the view is kept here, laid out like the project.
+    pub fn kept(&self) -> PathBuf {
         join(&self.checkout.join(KEPT), self.inside())
     }
 
@@ -145,7 +146,7 @@ fn build_dirs(root: &Path) -> Vec<PathBuf> {
 }
 
 /// The folders of the project's own plugins that hold code, relative to it.
-fn plugins(root: &Path) -> Vec<PathBuf> {
+pub fn plugins(root: &Path) -> Vec<PathBuf> {
     fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let entries: Vec<_> = std::fs::read_dir(root.join(dir)).into_iter().flatten().flatten().collect();
         if entries.iter().any(|entry| Path::new(&entry.file_name()).extension().is_some_and(|ext| ext == "uplugin")) {
@@ -409,7 +410,7 @@ fn newer(dir: &Path, since: SystemTime) -> bool {
 }
 
 /// What a build of the project reads that is not generated: relative to it.
-fn code_files(root: &Path) -> Vec<PathBuf> {
+pub fn code_files(root: &Path) -> Vec<PathBuf> {
     fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(root.join(dir)).into_iter().flatten().flatten() {
             let path = dir.join(entry.file_name());

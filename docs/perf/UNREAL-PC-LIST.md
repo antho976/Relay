@@ -25,3 +25,20 @@ set W $G/.relay/worktrees/ue-try
 7. **Two at once:** `ue_build` in two worktrees at the same moment. Both end with success; note whether
    the second waited for the first (UnrealBuildTool's own lock).
 8. Clean up: `git -C $G worktree remove --force $W; git -C $G branch -D ue-try`.
+
+## 2. The C++ loop (D184)
+
+In a chat of the game's project (main checkout), or in Claude Code there. One small `.cpp` to change: `Source/GameTest/GTEnemy.cpp`.
+
+1. **The loop:** `ue_editor launch`, change a line, `ue_build {"restart_editor": true}`, three times. Each ends with
+   `success` and `timing`. Then `tail -3 $G/Saved/Relay/loop.jsonl` and note build, quit and start.
+2. **No hot-reload module:** `ls $G/Binaries/Linux/ | grep -E -- '-[0-9]{4}\.so'` finds nothing, and the answer had no `warnings`.
+3. **The new code runs:** the change shows in the editor (a changed `UE_LOG` line in `ue_log` is enough).
+4. **The open editor doesn't mind:** `ue_log` with `filter` `HotReload|Reload|Signal|Assertion` after a build shows no
+   reload and no crash between the build and the quit.
+5. **One file:** change a line, `ue_build {"files": ["Source/GameTest/GTEnemy.cpp"]}`, twice. The second takes the compiler's own time
+   (`seconds`); the first may ask UnrealBuildTool, which compiles the file alone for the first time.
+6. **It counts for the build:** after step 5, `ue_build {"restart_editor": true}` says `compiled: 0`.
+7. **A mistake costs nothing:** take a `;` out, both ways. Each names the line, and the editor is still there.
+8. **UnrealBuildTool's own start,** to see what is left to save: `cd $G; time bash ~/Applications/UE_5.9.0/Engine/Build/BatchFiles/Linux/Build.sh GameTestEditor Linux Development -Project=$G/GameTest.uproject`
+   with nothing to do, and once more with `-NoUBA`.
