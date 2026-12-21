@@ -1340,6 +1340,9 @@ pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, a
     if let Some(also) = also {
         whole.push_str(&format!("\n\n[Relay: {}]", also.trim_end()));
     }
+    if let Some(undone) = crate::undo::news(engine, session_id) {
+        whole.push_str(&format!("\n\n[Relay: {undone}]"));
+    }
     if from == Who::Person {
         hand(&agent, &whole);
     }
@@ -1839,6 +1842,8 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
             Event::Done { .. } => {
                 unanswered(engine, agent, current(engine, agent));
                 crate::chat_tmp::after_turn(engine, agent.session_id, &agent.name);
+                // An interrupted turn runs no Stop hook.
+                crate::undo::turn_ends(engine, agent.session_id);
                 // A turn pushes, opens and merges pull requests: GitHub is asked again soon.
                 crate::chat_pr::nudge(engine, agent.project_id);
             }
@@ -2068,6 +2073,7 @@ fn ended(engine: &Arc<Engine>, agent: &Arc<Agent>, code: Option<i32>, stderr: &s
         (ours, !ours && live.contains_key(&agent.session_id))
     };
     let closing = *lock(&agent.closing);
+    crate::undo::turn_ends(engine, agent.session_id);
     let unheard = lock(&agent.unheard).take();
     let lost = ours && closing.is_none() && (agent.lost.load(Ordering::SeqCst) || (unheard.is_some() && conversation_gone(stderr)));
     // Another agent took its place (the person wrote again just after a park): the chat, its

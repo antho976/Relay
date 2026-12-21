@@ -49,6 +49,7 @@ const ASKED: &str = "\
 - A program that takes several GB of memory or of the graphics card starts through `relay turn`.
 - Commands over a few minutes (films, long builds): `relay turn --background --expect <time>`, which outlives Claude Code's limit and says when it ends.
 - Finished work reaches a shared branch with `relay submit <branch>`, in the background, not `git push`.
+- `relay undo` lists your turns that changed files; `relay undo <n>` puts them back as they were before one.
 - `relay ops --mine` lists what else Relay can do.";
 
 /// What a chat whose commands run in Claude Code's sandbox is told besides: only when its launch

@@ -4,7 +4,7 @@
   "title": "RELAY v4 command bus",
   "description": "Generated from crates/relay-bus by `relay schema`. Do not edit; see docs/engine/BUS.md.",
   "version": 1,
-  "op_count": 491,
+  "op_count": 494,
   "envelope": {
     "request": {
       "$ref": "#/$defs/Request"
@@ -2491,6 +2491,62 @@
       },
       "result": {
         "$ref": "#/$defs/OverlapListOut"
+      }
+    },
+    "undo.points": {
+      "summary": "The turns that changed files, newest first: each can be gone back to before",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoPointsIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoPointsOut"
+      }
+    },
+    "undo.look": {
+      "summary": "What undo.back would do, without doing it",
+      "kind": "query",
+      "audit": "never",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoBackIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoOut"
+      }
+    },
+    "undo.back": {
+      "summary": "Files as they were before a turn; what changed since by others stays, commits stay",
+      "kind": "mutation",
+      "audit": "always",
+      "undo": "none",
+      "scope": "session",
+      "actors": "all",
+      "doors": "all",
+      "emits": [
+        "undo.done"
+      ],
+      "since": "1.0",
+      "phase": 5,
+      "payload": {
+        "$ref": "#/$defs/UndoBackIn"
+      },
+      "result": {
+        "$ref": "#/$defs/UndoOut"
       }
     },
     "guardrail.gate": {
@@ -16375,6 +16431,188 @@
       },
       "required": [
         "overlap_id"
+      ]
+    },
+    "UndoPointsIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Default 20, at most 100."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "UndoPointsOut": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoPoint"
+          }
+        }
+      },
+      "required": [
+        "points"
+      ]
+    },
+    "UndoPoint": {
+      "type": "object",
+      "properties": {
+        "point": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "description": "`turn`, or `undo`: a going back, which can be undone as a turn can."
+        },
+        "at": {
+          "type": "string"
+        },
+        "until": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "said": {
+          "type": "string",
+          "description": "The first words of what started the turn."
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many files it changed, and the first of them."
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shared": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many more changed while another session worked in the same folder: never undone.",
+          "default": 0
+        }
+      },
+      "required": [
+        "point",
+        "kind",
+        "at",
+        "said",
+        "files",
+        "paths"
+      ]
+    },
+    "UndoBackIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "point": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The turn to go back to before."
+        },
+        "paths": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Only these files, or folders; everything the turns since changed otherwise."
+        }
+      },
+      "required": [
+        "session",
+        "point"
+      ]
+    },
+    "UndoOut": {
+      "type": "object",
+      "properties": {
+        "point": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "said": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The files put back as they were, and which of them also changed since and kept that."
+        },
+        "merged": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UndoLeftOut"
+          },
+          "description": "The files left as they are, and why."
+        },
+        "undo": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The point that takes this back."
+        }
+      },
+      "required": [
+        "point",
+        "said",
+        "files",
+        "merged",
+        "left"
+      ]
+    },
+    "UndoLeftOut": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "why"
       ]
     },
     "GuardrailGateIn": {

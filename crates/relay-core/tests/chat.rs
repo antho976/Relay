@@ -284,6 +284,31 @@ fn a_chats_command_leaves_how_long_it_took() {
     assert_eq!(kept, (1, "build.sh".into(), "[0]".into()));
 }
 
+/// What the person undoes of a chat's work, its agent hears with their next words, once.
+#[test]
+fn undone_work_is_told_with_the_next_words() {
+    let f = fixture();
+    let agent = || Actor::agent(&f.name);
+    f.write("Hello");
+    f.wait_state("idle");
+    let at = PathBuf::from(f.session()["worktree"].as_str().unwrap());
+    // The hooks of a turn that writes a file.
+    call_as(&f.engine, agent(), "session.report", json!({"session": f.name, "kind": "prompt", "data": {"prompt": "Greet"}})).into_result().unwrap();
+    call_as(&f.engine, agent(), "guardrail.gate", json!({"session": f.name, "kind": "write", "path": at.join("README.md"), "new_text": "hello\n"})).into_result().unwrap();
+    std::fs::write(at.join("README.md"), "hello\n").unwrap();
+    call_as(&f.engine, agent(), "session.report", json!({"session": f.name, "kind": "stop"})).into_result().unwrap();
+    let point = ok(&f.engine, "undo.points", json!({"session": f.name}))["points"][0]["point"].clone();
+    ok(&f.engine, "undo.back", json!({"session": f.name, "point": point}));
+    assert_eq!(std::fs::read_to_string(at.join("README.md")).unwrap(), "hi\n");
+    assert!(f.get()["events"].to_string().contains("1 file is as before \u{201c}Greet\u{201d}."), "{}", f.get()["events"]);
+    f.write("And now?");
+    f.write("Go on");
+    f.wait_state("idle");
+    let heard: Vec<String> = f.kept("heard.log").iter().filter_map(|line| line["message"]["content"].as_str().map(str::to_string)).collect();
+    assert!(heard[1].starts_with("And now?") && heard[1].contains("[Relay: the person undid your changes to README.md. Read them again"), "{heard:?}");
+    assert!(!heard[2].contains("undid"), "{heard:?}");
+}
+
 #[test]
 fn a_turn_is_stopped_and_an_agent_that_will_not_stop_is_ended() {
     let mut f = fixture();

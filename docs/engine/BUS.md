@@ -570,6 +570,9 @@ relay submit <branch> [--memory GB] [--untracked]
                                              time (D172): turn, fetch, rebase, check, upload of Git LFS files,
                                              push, a look that origin's branch holds it, `git.landed`; what the
                                              network stopped is tried again (1, 2, 4, 8 s)
+relay undo [<n> [<path>…]] [--look] [--session NAME]
+                                             this session's turns that changed files; with n, the files as they
+                                             were before turn n (§10.25). --look only says what it would do
 relay ping                                   liveness; exit 0 if the engine answers
 relay mcp                                    stdio MCP server; actor bound from this environment
 relay serve [--instance dev|test] [--store <path>]   run a headless engine (owns the socket)
@@ -1712,6 +1715,36 @@ it, and every session has it as `$RELAY_SHARED`. Sessions read there directly an
 `SharedFile = { name, size, made_by?, made_at?, commit?, branch?, note?, recorded }`: `made_by` is the session,
 absent for the person; `commit` and `branch` are where its checkout was when it was shared. `recorded: false` is a file put
 in the folder by hand. Event: `shared.changed` (`{ project_id, name }`).
+
+### 10.25 undo
+
+Going back to a checkout's files as they were before a turn (D191). A point is kept of every turn that
+changed files, with nobody asking: what differed from the commit is looked at beside the turn when its
+prompt arrives and again when it ends, and the first tool of a turn waits for the first look (3 s at most).
+
+| op | attrs | payload → result |
+|---|---|---|
+| `undo.points` | query | `{ session, limit? = 20 }` → `{ points: { point, kind: "turn"\|"undo", at, until?, said, files, paths, shared }[] }` — newest first; `paths` names 20 of `files` |
+| `undo.look` | query | `{ session, point, paths? }` → what `undo.back` would answer, doing nothing |
+| `undo.back` | mutation · staged | `{ session, point, paths? }` → `{ point, said, files, merged, left: { path, why }[], undo? }` — the files as they were before turn `point`; only `paths` (files or folders) when given |
+
+- **Only the turns' own part goes.** The turns from `point` on are taken out newest first. A file that is as
+  its turn left it goes back whole. One that changed since, by the person, another session or a commit taken
+  in from the shared branch, keeps that (`merged`); where the two meet it stays as it is and is in `left`,
+  as is a file being written at that moment.
+- **Another session in the same checkout is never undone.** What a turn changed while another worked there
+  counts as its own only where its own Edit or Write named the file; the rest is `shared` and stays.
+- **Commits, the branch and the index's other files stay.** A turn that committed is taken back in the files,
+  as changes on top of its commit.
+- **It can be taken back**: the files as they were just before are a point too (`undo`).
+- An agent takes back its own turns, the one under way included; the person, any session's, but not while
+  its turn runs (`undo.running`). A chat's agent hears what the person took back with their next words, one
+  in a terminal by mail.
+- Not seen: files git ignores, a repository inside the checkout, and a file over 64 MB on a filesystem that
+  cannot share blocks (it is in `left`). An edit the person makes in an agent's checkout during its turn, by
+  hand, reads as the turn's.
+- Kept in `undo/<session id>/` beside the store: 100 points, 7 days, until the session closes. The copies
+  share their blocks with the files on Btrfs and XFS. Event: `undo.done` (`{ session, session_id, point, files }`).
 
 ## 11. Entity shapes (results)
 
