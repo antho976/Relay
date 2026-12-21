@@ -135,7 +135,7 @@ fn painted(v: &mut Value, m: &Made, rules: &crate::check::Rules) {
 
 /// A figure as it stands, to be looked at as an asset is.
 fn standing(f: &crate::rig::Figure) -> crate::finish::Finished {
-    crate::finish::Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: f.maps.clone() }
+    crate::finish::Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: f.maps.clone(), worn: Vec::new() }
 }
 
 impl Service {

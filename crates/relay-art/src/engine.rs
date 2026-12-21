@@ -289,7 +289,7 @@ impl Engine {
     /// `grow(tris=...)` left, and what is worn onto itself without its bevels.
     fn painted(&self, r: &FigureRecipe, t: &crate::tex::Texture, body: &Body, files: &Files) -> Result<Body, RecipeError> {
         let wrong = |message: String| RecipeError { at: t.span.clone(), message, fix: None };
-        let of = |f: &Figure| Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: None };
+        let of = |f: &Figure| Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: None, worn: Vec::new() };
         let own = body.figure.mesh.u32s("part").and_then(|p| p.iter().max()).map_or(1, |x| x + 1);
         let sharp = r.done.as_ref().map_or(60., |d| d.sharp);
         let mut figure = body.figure.clone();
@@ -420,7 +420,8 @@ impl Engine {
                 let mut h = blake3::Hasher::new();
                 h.update(&key).update(name.as_bytes());
                 let mut f = finish(&name, Assembled { mesh, mats: mats.clone() }, &plain, &[]);
-                if finished.maps.is_some() {
+                if let Some(maps) = &finished.maps {
+                    f.worn = maps.all().map(|m| m.material.clone()).collect();
                     f.mesh = untinted(f.mesh);
                 }
                 (Arc::new(whole(*h.finalize().as_bytes(), f)), at)

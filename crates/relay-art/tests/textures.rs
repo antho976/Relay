@@ -357,6 +357,25 @@ fn broken_pieces_and_sparser_versions_wear_the_same_pictures() {
     assert!(relay_art::gltf::read_glb(&b.lods[0].1).unwrap().v2s("uv").is_some());
 }
 
+#[test]
+fn a_painted_piece_is_not_measured_in_metres() {
+    let d = root("texel", "a = Asset('SM_P')\na.box((.4, .3, .3), mat='Pine')\na.box((.1, .1, .2), at=(0, 0, .25), mat='Glass', uvscale=9)\na.texture({'Pine': 'wood'}, size=128).done(shatter=shatter(3))\n");
+    let s = Service::new(Engine::default());
+    let texels = |v: &Value| -> Vec<String> {
+        v["assets"].as_array().unwrap_or_else(|| panic!("{v}")).iter().flat_map(|a| a["findings"].as_array().into_iter().flatten()).filter(|f| f["check"] == "texel").map(|f| f["message"].as_str().unwrap().to_string()).collect()
+    };
+    let v = ask(&s, &d, json!({"op": "build"}));
+    assert_eq!(v["assets"].as_array().unwrap().len(), 4, "{v}");
+    // What is not painted still is, on the whole and on its pieces.
+    let found = texels(&v);
+    assert!(found.len() >= 2 && found.iter().all(|m| m.starts_with("Glass")), "{found:?}");
+    // The same of the file it is written to, which holds its pictures.
+    ask(&s, &d, json!({"op": "export", "dir": "out", "force": true}));
+    let v = ask(&s, &d, json!({"op": "check", "path": "out/SM_P.glb"}));
+    let found = texels(&v);
+    assert!(found.len() == 1 && found[0].starts_with("Glass"), "{v}");
+}
+
 const SETS: &str = "a = Asset('SM_T')\na.box((.4, .3, .2), mat='Wall', bev=.01)\na.box((.1, .1, .3), at=(0, 0, .2), mat='Trim', bev=.01)\na.box((.1, .1, .1), at=(0, .1, .2), mat='Glass')\na.texture(mats={'Wall': tex.layer(color='#c02020'), 'Trim': tex.layer(color='#2020c0')}, sets={'Trim': {'mats': ['Trim'], 'size': 128}}, size=256, light=True, out='both').done(lods=[.5], shatter=shatter(3))";
 
 #[test]

@@ -523,5 +523,5 @@ pub fn slab(m: &Maps, metres: f32) -> Finished {
     mesh.set_layer("tangent", Domain::Corner, Data::V3(Arc::new(vec![[1., 0., 0.]; 6])));
     mesh.set_layer("tangent_w", Domain::Corner, Data::F32(Arc::new(vec![1.; 6])));
     mesh.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![0; 2])));
-    Finished { name: m.material.clone(), mesh, mats: vec![m.material.clone()], collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: Some(Arc::new(m.clone())) }
+    Finished { name: m.material.clone(), mesh, mats: vec![m.material.clone()], collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: Some(Arc::new(m.clone())), worn: Vec::new() }
 }
