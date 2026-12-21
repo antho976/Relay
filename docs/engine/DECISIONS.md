@@ -1251,7 +1251,7 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   starting looks at the same `stat`. Nothing reads on a clock. A new list is said with `provider.changed`;
   a read that fails keeps the last list and is tried again no sooner than ten minutes later. Kept in
   memory only: the first ask after a start reads it again in about a second.
-- **D190 A turn lasts as long as the editor, and a stuck build says so.** A script that starts an editor in the
+- **D196 A turn lasts as long as the editor, and a stuck build says so.** A script that starts an editor in the
   background and ends gave its turn back at once, and a second editor started beside the first. A flag for it
   would be one more thing agents forget and one more line every chat reads, so `relay turn` does it unasked: it
   makes itself the parent of whatever its command detaches, and hands the turn to what is left. Which daemons
