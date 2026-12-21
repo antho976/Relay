@@ -514,11 +514,11 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A hand or foot put at a place (or along `[(seconds, place), ..]`), its limb bent to suit, toward `pole`. `chain`: bones above it that bend.
+    /// A hand or foot put at a place (or along `[(seconds, place), ..]`), its limb bent to suit, toward `pole`. `chain`: bones above it that bend. `body`: shoulder, back, hips, knees and heels help where they are too short, the feet staying and the weight over them.
     fn reach<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("reach", &["bone", "to", "pole", "start", "end", "fade", "rot", "chain"], 2, &args.items, &kwargs)?;
+        let b = bind("reach", &["bone", "to", "pole", "start", "end", "fade", "rot", "chain", "body"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
-        let a = Act::Reach { bone: b.string("bone", "")?, to: way(b.get("to").unwrap_or(Value::new_none()), heap, "reach() `to`")?, pole: b.get("pole").map(|v| spot(v, heap, "reach() `pole`")).transpose()?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.15)?, rot: b.get("rot").map(|_| b.v3("rot", [0.; 3], heap)).transpose()?, chain: b.uint("chain", 2, 1)?.min(30) };
+        let a = Act::Reach { bone: b.string("bone", "")?, to: way(b.get("to").unwrap_or(Value::new_none()), heap, "reach() `to`")?, pole: b.get("pole").map(|v| spot(v, heap, "reach() `pole`")).transpose()?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.15)?, rot: b.get("rot").map(|_| b.v3("rot", [0.; 3], heap)).transpose()?, chain: b.uint("chain", 2, 1)?.min(30), body: b.bool("body", false)? };
         act(this, eval, a)?;
         Ok(this)
     }

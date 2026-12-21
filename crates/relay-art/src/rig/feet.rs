@@ -87,10 +87,17 @@ pub struct Stand {
 }
 
 /// Feet that stand held to the ground: rolled over what of them touches it and never slid, their
-/// soles on the floor and never under it. The ground goes by at `way` metres a second. Between
+/// soles on the floor and never under it. The ground goes by at `way` metres a second and turns
+/// round the root by its third number, in radians a second. Between
 /// two stands a foot is led from where one ends to where the next begins, and the body comes down
 /// where a leg would not reach.
-pub fn hold(f: &Figure, c: &mut Clip, stands: &[Stand], way: [f32; 2]) {
+pub fn hold(f: &Figure, c: &mut Clip, stands: &[Stand], way: [f32; 3]) {
+    // Twice: a leg solved again bends the skin of its ankle a little otherwise.
+    hold_once(f, c, stands, way);
+    hold_once(f, c, stands, way);
+}
+
+fn hold_once(f: &Figure, c: &mut Clip, stands: &[Stand], way: [f32; 3]) {
     let n = c.frames.len();
     if n < 2 {
         return;
@@ -101,9 +108,9 @@ pub fn hold(f: &Figure, c: &mut Clip, stands: &[Stand], way: [f32; 2]) {
     let mut feet: Vec<([usize; 3], Vec<V3>)> = Vec::new();
     for Stand { foot, runs, high } in stands {
         let Some((up, mid)) = super::act::limb(f, *foot) else { continue };
-        let sole = super::motion::soles(f, *foot, &rest, f32::MAX, 400);
+        let sole = super::motion::Skin::of(f, *foot, &rest, 600);
         let globe: Vec<Vec<Trs>> = c.frames.iter().map(|p| globals(&f.joints, p)).collect();
-        let at: Vec<Vec<V3>> = globe.iter().map(|g| sole.iter().map(|(j, p)| g[*j].point(*p)).collect()).collect();
+        let at: Vec<Vec<V3>> = c.frames.iter().map(|p| sole.at(f, p)).collect();
         let low: Vec<f32> = at.iter().map(|s: &Vec<V3>| s.iter().map(|p| p[2]).fold(f32::MAX, f32::min)).collect();
         let tall = |i: usize| high.get(i).copied().unwrap_or(low[i]);
         let mut runs = runs.clone();
@@ -129,7 +136,8 @@ pub fn hold(f: &Figure, c: &mut Clip, stands: &[Stand], way: [f32; 2]) {
                 let (p, q) = (&at[k], &at[k + 1]);
                 let k = (0..p.len()).min_by(|x, y| (p[*x][2] + q[*x][2]).total_cmp(&(p[*y][2] + q[*y][2]))).unwrap_or(0);
                 let last = off[off.len() - 1];
-                off.push(std::array::from_fn(|x| last[x] + p[k][x] + way[x] / c.fps - q[k][x]));
+                let round = [-p[k][1] * way[2], p[k][0] * way[2]];
+                off.push(std::array::from_fn(|x| last[x] + p[k][x] + (way[x] + round[x]) / c.fps - q[k][x]));
             }
             // As little moved as can be, over the whole stand.
             let mean: [f32; 2] = std::array::from_fn(|k| off.iter().map(|o| o[k]).sum::<f32>() / off.len() as f32);

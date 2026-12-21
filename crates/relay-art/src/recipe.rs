@@ -458,7 +458,8 @@ pub enum Ease {
 pub enum Act {
     Key { bone: String, keys: Vec<KeyAt>, add: bool },
     Face { name: String, keys: Vec<(f64, f64)> },
-    Reach { bone: String, to: Vec<(f64, Spot)>, pole: Option<Spot>, start: f64, end: Option<f64>, fade: f64, rot: Option<[f64; 3]>, chain: u32 },
+    /// `body`: the rest of the body helps where the limb alone is too short.
+    Reach { bone: String, to: Vec<(f64, Spot)>, pole: Option<Spot>, start: f64, end: Option<f64>, fade: f64, rot: Option<[f64; 3]>, chain: u32, body: bool },
     Aim { bone: String, to: Vec<(f64, Spot)>, start: f64, end: Option<f64>, fade: f64, most: f64 },
     /// No bones: every stand found.
     Plant { bones: Vec<String>, start: f64, end: Option<f64>, fade: f64 },

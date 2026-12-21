@@ -3,12 +3,12 @@
 //! fast the ground goes by. A clip that passes is not thereby a good one: these find what is broken.
 
 use super::check::twin;
-use super::math::{degrees, inv, qmul, Trs};
+use super::math::{degrees, inv, qmul, Trs, Q};
 use super::{globals, Clip, Figure};
 use crate::check::{Finding, Severity};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{cross, dot, len, sub, unit, V3};
+use relay_mesh::math::{cross, dot, len, lerp, sub, unit, V3};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -33,6 +33,18 @@ pub struct Motion {
     /// For a clip walked on the spot: how fast the game must move it for its feet to hold.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ground_speed: Option<f32>,
+    /// And how fast it must turn it, in degrees a second to its left, for one that goes round a curve.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_rate: Option<f32>,
+    /// How far the root turns, in degrees to its left, and how far it goes along its own way, in
+    /// metres; only where it turns, so that `travel` does not say it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root_turns: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root_goes: Option<f32>,
+    /// What its steps did that is worth knowing: how a body reached, what was cleaned.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub did: Vec<Value>,
     /// The bones that move most, in degrees a second on average, and the big ones that hardly do.
     pub busiest: Vec<(String, f32)>,
     pub still: Vec<String>,
@@ -88,6 +100,37 @@ pub fn soles(f: &Figure, foot: usize, g: &[Trs], high: f32, most: usize) -> Vec<
     at.into_iter().step_by(step).map(|(j, p)| (j, g[j].xf()).pipe(|(j, m)| (j, super::math::invert(&m).point(p)))).collect()
 }
 
+/// Points of a foot as they are in the skin, for one that must be put on the floor to the
+/// millimetre: near the ankle they hang on the shin too, and go with both.
+pub struct Skin {
+    points: Vec<(V3, super::Hang)>,
+    /// Without a skin, places on bones.
+    bare: Vec<(usize, V3)>,
+}
+
+impl Skin {
+    pub fn of(f: &Figure, foot: usize, rest: &[Trs], most: usize) -> Skin {
+        let mut points: Vec<(V3, super::Hang)> = f.skin.iter().zip(f.mesh.positions.iter()).filter(|(h, _)| h[0].1 > 0.5 && under(f, h[0].0 as usize, foot)).map(|(h, p)| (*p, *h)).collect();
+        let bare = if points.is_empty() { soles(f, foot, rest, f32::MAX, most) } else { Vec::new() };
+        // Of many, those that can be lowest: the lower half of the foot.
+        let (lo, hi) = points.iter().fold((f32::MAX, f32::MIN), |(l, h), (p, _)| (l.min(p[2]), h.max(p[2])));
+        if points.len() > most {
+            points.retain(|(p, _)| p[2] <= (lo + hi) * 0.5);
+        }
+        let step = points.len().div_ceil(most).max(1);
+        Skin { points: points.into_iter().step_by(step).collect(), bare }
+    }
+
+    pub fn at(&self, f: &Figure, pose: &[Trs]) -> Vec<V3> {
+        if self.points.is_empty() {
+            let g = globals(&f.joints, pose);
+            return self.bare.iter().map(|(j, p)| g[*j].point(*p)).collect();
+        }
+        let by = f.moves(pose);
+        self.points.iter().map(|(p, h)| super::blend(&by, h).point(*p)).collect()
+    }
+}
+
 trait Pipe: Sized {
     fn pipe<R>(self, f: impl FnOnce(Self) -> R) -> R {
         f(self)
@@ -107,14 +150,15 @@ struct Tread {
 
 struct Ground {
     feet: Vec<Tread>,
-    /// How fast the ground goes by, for a clip walked on the spot; none for others.
-    way: [f32; 2],
+    /// How fast the ground goes by under the root, for a clip walked on the spot, and how fast it
+    /// turns round it (radians a second); none for others.
+    way: [f32; 3],
     walks: bool,
     travel: V3,
 }
 
 /// How big a figure is against a person.
-fn scale_of(rest: &[Trs]) -> f32 {
+pub fn scale_of(rest: &[Trs]) -> f32 {
     let z = rest.iter().map(|g| g.t[2]);
     let tall = (z.clone().fold(f32::MIN, f32::max) - z.fold(f32::MAX, f32::min)).max(0.1);
     (tall / 1.6).clamp(0.05, 4.)
@@ -123,8 +167,9 @@ fn scale_of(rest: &[Trs]) -> f32 {
 /// `own`: the floor is where the body's soles are at rest, for a file made to stand elsewhere.
 fn ground(f: &Figure, c: &Clip, rest: &[Trs], frames: &[Vec<Trs>], own: bool) -> Ground {
     let (n, scale) = (frames.len(), scale_of(rest));
-    let mut speeds: Vec<[f32; 2]> = Vec::new();
-    let mut tracks = Vec::new();
+    // What touches the floor, where it is and how fast it goes.
+    let mut touch: Vec<(V3, [f32; 2])> = Vec::new();
+    let (mut tracks, mut places) = (Vec::new(), Vec::new());
     let mut gone = 0f32;
     for foot in feet(f) {
         let sole = soles(f, foot, rest, 0.012, 40);
@@ -133,37 +178,58 @@ fn ground(f: &Figure, c: &Clip, rest: &[Trs], frames: &[Vec<Trs>], own: bool) ->
         // Down: some of the sole within 2 cm of the floor in both frames, and hardly rising.
         // Another's clip is allowed a little more: its feet are put on the floor after.
         let near = if own { 0.03 } else { 0.02 } * scale.max(0.5);
-        let step: Vec<Option<[f32; 2]>> = (1..n).map(|i| {
+        let mut spots = Vec::with_capacity(n);
+        let mut step: Vec<Option<[f32; 2]>> = (1..n).map(|i| {
             let mut still: Option<([f32; 2], f32)> = None;
+            let mut spot = [0f32; 3];
             for (a, b) in at[i - 1].iter().zip(&at[i]) {
                 if a[2] < floor + near && b[2] < floor + near && (a[2] - b[2]).abs() * c.fps < 0.35 * scale {
                     let d = [(b[0] - a[0]) * c.fps, (b[1] - a[1]) * c.fps];
                     let l = d[0].hypot(d[1]);
+                    let mid = lerp(*a, *b, 0.5);
                     if still.is_none_or(|(_, m)| l < m) {
-                        still = Some((d, l));
+                        (still, spot) = (Some((d, l)), mid);
                     }
                 }
             }
+            spots.push(spot);
             still.map(|(d, _)| d)
         }).collect();
-        speeds.extend(step.iter().flatten());
+        // Every point counts here: one beside what touches goes round it as the foot rolls.
+        let all: Vec<Vec<V3>> = { let s = soles(f, foot, rest, f32::MAX, 400); frames.iter().map(|g| s.iter().map(|(j, p)| g[*j].point(*p)).collect()).collect() };
+        for i in 1..n {
+            let low = all[i - 1].iter().zip(&all[i]).min_by(|x, y| (x.0[2] + x.1[2]).total_cmp(&(y.0[2] + y.1[2])));
+            if let (Some(s), Some((a, b))) = (&mut step[i - 1], low) {
+                (*s, spots[i - 1]) = ([(b[0] - a[0]) * c.fps, (b[1] - a[1]) * c.fps], lerp(*a, *b, 0.5));
+                touch.push((spots[i - 1], *s));
+            }
+        }
         let low = at.iter().enumerate().map(|(i, s)| (s.iter().map(|p| p[2]).fold(f32::MAX, f32::min) - floor, i)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0., 0));
         let least = |i: usize| at[i].iter().map(|p| p[2] - floor).fold(f32::MAX, f32::min);
         let high = (1..n).map(|i| least(i - 1).max(least(i))).collect();
         // How far it ends from where it began: hardly, when it walks on the spot.
         gone = gone.max(n.checked_sub(1).map_or(0., |e| len(sub(at[e][0], at[0][0]))));
         tracks.push(Tread { foot, step, low, high });
+        places.push(spots);
     }
     // On the spot, planted feet all go back at one speed: the middle of what they do.
     let travel = if n > 0 { sub(frames[n - 1][0].t, frames[0][0].t) } else { [0.; 3] };
-    let mid = |k: usize| {
-        let mut v: Vec<f32> = speeds.iter().map(|s| s[k]).collect();
-        v.sort_by(f32::total_cmp);
-        v.get(v.len() / 2).copied().unwrap_or(0.)
-    };
-    let base = if len(travel) < 0.05 * scale && speeds.len() > 4 { [mid(0), mid(1)] } else { [0.; 2] };
+    // It is read off what touches: the stillest point of a sole goes slower than the ground does.
+    let on_spot = len(travel) < 0.05 * scale && touch.len() > 4;
+    let turns = if on_spot && turned(c).abs() < 1. { round_way(&touch, n, scale) } else { 0. };
+    let straight = |p: V3, v: [f32; 2]| [v[0] + turns * p[1], v[1] - turns * p[0]];
+    if turns != 0. {
+        for (t, at) in tracks.iter_mut().zip(&places) {
+            t.step.iter_mut().zip(at).for_each(|(s, p)| *s = s.map(|s| straight(*p, s)));
+        }
+    }
+    let mid = |k: usize| middle(touch.iter().map(|(p, v)| straight(*p, *v)[k]).collect());
+    let base = if on_spot { [mid(0), mid(1)] } else { [0.; 2] };
+    // A game moves a body the way it faces: what little is to the side is not a way, but a foot's roll.
+    let little = |a: f32, b: f32| if a.abs() < b.abs() * 0.05 { 0. } else { a };
+    let base = [little(base[0], base[1]), little(base[1], base[0])];
     let speed = base[0].hypot(base[1]);
-    let walks = speed > 0.25 * scale && gone < speed * c.length() * 0.5;
+    let walks = turns != 0. || speed > 0.25 * scale && gone < speed * c.length() * 0.5;
     if walks {
         // Off the floor and not going back with it: a foot on its way forward, however low, does not stand.
         for t in &mut tracks {
@@ -174,11 +240,58 @@ fn ground(f: &Figure, c: &Clip, rest: &[Trs], frames: &[Vec<Trs>], own: bool) ->
             }
         }
     }
-    Ground { feet: tracks, way: if walks { base } else { [0.; 2] }, walks, travel }
+    Ground { feet: tracks, way: if walks { [base[0], base[1], turns] } else { [0.; 3] }, walks, travel }
 }
 
-/// When each foot of a clip stands, in frames, and how fast the ground goes by under it.
-pub fn stands(f: &Figure, c: &Clip, own: bool) -> (Vec<super::feet::Stand>, [f32; 2]) {
+fn middle(mut v: Vec<f32>) -> f32 {
+    v.sort_by(f32::total_cmp);
+    v.get(v.len() / 2).copied().unwrap_or(0.)
+}
+
+/// How far the root turns through a clip, in degrees to its left.
+pub fn turned(c: &Clip) -> f32 {
+    let yaw = |q: Q| { let v = super::math::turn(q, [0., -1., 0.]); v[0].atan2(-v[1]) };
+    (1..c.frames.len()).map(|i| yaw(qmul(c.frames[i][0].r, inv(c.frames[i - 1][0].r)))).sum::<f32>().to_degrees()
+}
+
+/// What touches the floor: where, and how fast it goes.
+type Touch = (V3, [f32; 2]);
+
+/// How fast the ground turns under a body that goes round a curve on the spot: the one turn about
+/// the root that, with one speed, says how all that touches moves. Nothing, unless it says it much
+/// better than a speed alone and all through the clip.
+fn round_way(touch: &[Touch], frames: usize, scale: f32) -> f32 {
+    if touch.len() * 5 < frames * 3 {
+        return 0.;
+    }
+    let mut fit = ([0f64; 2], 0f64);
+    let off = |fit: &([f64; 2], f64), (p, v): &Touch| (v[0] as f64 - fit.0[0] + fit.1 * p[1] as f64).hypot(v[1] as f64 - fit.0[1] - fit.1 * p[0] as f64);
+    let mut loose = f64::MAX;
+    for _ in 0..12 {
+        // What does not fit counts little: a foot that lands or slides.
+        let w: Vec<f64> = touch.iter().map(|t| if loose == f64::MAX { 1. } else { 1. / (1. + (off(&fit, t) / loose).powi(2)) }).collect();
+        let all: f64 = w.iter().sum();
+        let mean = |g: &dyn Fn(&Touch) -> f32| touch.iter().zip(&w).map(|(t, w)| g(t) as f64 * w).sum::<f64>() / all;
+        let (x, y, u, v) = (mean(&|t| t.0[0]), mean(&|t| t.0[1]), mean(&|t| t.1[0]), mean(&|t| t.1[1]));
+        let (mut a, mut b) = (0., 1e-9);
+        for ((p, s), w) in touch.iter().zip(&w) {
+            let (dx, dy) = (p[0] as f64 - x, p[1] as f64 - y);
+            a += w * (dx * (s[1] as f64 - v) - dy * (s[0] as f64 - u));
+            b += w * (dx * dx + dy * dy);
+        }
+        let turns = a / b;
+        fit = ([u + turns * y, v - turns * x], turns);
+        loose = (middle(touch.iter().map(|t| off(&fit, t) as f32).collect()) as f64).max(0.01 * scale as f64);
+    }
+    let flat = (middle(touch.iter().map(|t| t.1[0]).collect()) as f64, middle(touch.iter().map(|t| t.1[1]).collect()) as f64);
+    let without = middle(touch.iter().map(|t| off(&([flat.0, flat.1], 0.), t) as f32).collect()) as f64;
+    let with = middle(touch.iter().map(|t| off(&fit, t) as f32).collect()) as f64;
+    if fit.1.abs().to_degrees() > 4. && with * 3. < without && without > 0.02 * scale as f64 { fit.1 as f32 } else { 0. }
+}
+
+/// When each foot of a clip stands, in frames, and how fast the ground goes by under it and turns
+/// round the root (radians a second).
+pub fn stands(f: &Figure, c: &Clip, own: bool) -> (Vec<super::feet::Stand>, [f32; 3]) {
     let rest = globals(&f.joints, &f.rest());
     let frames: Vec<Vec<Trs>> = c.frames.iter().map(|p| globals(&f.joints, p)).collect();
     let g = ground(f, c, &rest, &frames, own);
@@ -223,6 +336,7 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
     let mut feet_out = Vec::new();
     let ground = ground(f, c, &rest, &frames, false);
     let (base, walks, travel) = (ground.way, ground.walks, ground.travel);
+    let by = [base[0], base[1]];
     for t in &ground.feet {
         if t.low.0 < -0.02 * scale.max(0.5) {
             say("ground", Error, format!("{} is {:.1} cm under the floor at {} s", f.joints[t.foot].name, -t.low.0 * 100., time(t.low.1)), "plant() with no bones keeps every sole on the floor, or lift its path");
@@ -242,7 +356,7 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
             while let Some(Some(s)) = step.get(i) {
                 // The frame in which it comes down or goes up is a step, not a slide.
                 let edge = i == from && i > 0 || i + 1 < step.len() && step[i + 1].is_none();
-                let s = if edge && high[i] > 0.004 * scale { &base } else { s };
+                let s = if edge && high[i] > 0.004 * scale { &by } else { s };
                 slid = [slid[0] + (s[0] - base[0]) / c.fps, slid[1] + (s[1] - base[1]) / c.fps];
                 any_down[i] = true;
                 any_down[i + 1] = true;
@@ -354,6 +468,10 @@ pub fn measure(f: &Figure, c: &Clip) -> Motion {
         feet: feet_out,
         travel: travel.map(|x| round(x, 100.)),
         ground_speed: walks.then(|| round(base[0].hypot(base[1]), 100.)),
+        turn_rate: (base[2] != 0.).then(|| round(base[2].to_degrees(), 10.)),
+        root_turns: Some(turned(c)).filter(|t| t.abs() > 1.).map(|t| round(t, 10.)),
+        root_goes: (turned(c).abs() > 1. && len(travel) > 0.01).then(|| round(frames.windows(2).map(|w| { let d = sub(w[1][0].t, w[0][0].t); d[0].hypot(d[1]) }).sum(), 100.)),
+        did: c.did.clone(),
         busiest: busy,
         still,
         ok,

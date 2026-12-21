@@ -3,7 +3,7 @@
 //! on whole poses, one a frame, so any may follow any.
 
 use super::math::{axis, between, degrees, euler, inv, norm, qmul, slerp, turn, Trs, Q, STILL};
-use super::{feet, globals, locals, moved, motion, Clip, Figure};
+use super::{feet, globals, locals, moved, motion, whole, Clip, Figure};
 use crate::recipe::*;
 use crate::solid::Files;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
@@ -14,7 +14,7 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
     let fault = |at: &Span, message: String| RecipeError { at: at.clone(), message, fix: None };
     // As long as it says, or as what it is made from.
     let mut c: Option<Clip> = r.seconds.map(|s| still(f, r, s));
-    for (act, at) in &r.acts {
+    for (nth, (act, at)) in r.acts.iter().enumerate() {
         let say = |m: String| fault(&at.0, m);
         if let Act::Use { path, clip, feet, map } = act {
             let made = take(f, path.as_deref(), clip.as_deref(), *feet, map, r, done, files).map_err(say)?;
@@ -34,7 +34,7 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
             c = Some(still(f, r, stride(f, w).map_err(say)? / w.speed * w.cycles as f64));
         }
         let c = c.as_mut().ok_or_else(|| say("say how long the clip is, clip(name, seconds), or start it with use()".into()))?;
-        work(f, c, act, done).map_err(say)?;
+        work(f, c, nth, &r.acts, done).map_err(say)?;
     }
     let mut c = c.unwrap_or_else(|| still(f, r, 1.));
     for p in c.frames.iter_mut().flatten() {
@@ -54,7 +54,7 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
 
 fn still(f: &Figure, r: &ClipRecipe, seconds: f64) -> Clip {
     let n = ((seconds * r.fps).round() as usize).max(1) + 1;
-    Clip { name: r.name.clone(), fps: r.fps as f32, looped: r.looped, frames: vec![f.rest(); n], morphs: if f.morphs.is_empty() { Vec::new() } else { vec![vec![0.; f.morphs.len()]; n] }, notes: Vec::new() }
+    Clip { name: r.name.clone(), fps: r.fps as f32, looped: r.looped, frames: vec![f.rest(); n], morphs: if f.morphs.is_empty() { Vec::new() } else { vec![vec![0.; f.morphs.len()]; n] }, ..Clip::default() }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -209,7 +209,7 @@ fn key(f: &Figure, c: &mut Clip, name: &str, keys: &[KeyAt], add_on: bool) -> Re
 
 /// Puts the end of a limb at `to`, its middle joint bent toward `pole` or the way it bends now,
 /// the end turned as it was. `by`: how much of the way. `soft`: the last share of its length it
-/// gives out slowly, stopping a little short, so an arm does not snap straight.
+/// gives out slowly, so an arm led past its reach does not snap straight.
 pub(crate) fn bend(f: &Figure, pose: &mut [Trs], [up, mid, end]: [usize; 3], to: V3, pole: Option<V3>, by: f32, soft: f32) {
     if by <= 0. {
         return;
@@ -267,7 +267,7 @@ pub(crate) fn bend(f: &Figure, pose: &mut [Trs], [up, mid, end]: [usize; 3], to:
 }
 
 /// A longer chain curled until its end is at `to`, the bones by the end turning first.
-fn curl(f: &Figure, pose: &mut [Trs], chain: &[usize], to: V3, by: f32) {
+pub(crate) fn curl(f: &Figure, pose: &mut [Trs], chain: &[usize], to: V3, by: f32) {
     let end = chain[0];
     let to = lerp(globals(&f.joints, pose)[end].t, to, by);
     for _ in 0..24 {
@@ -290,13 +290,64 @@ fn target(f: &Figure, rest: &[Trs], pose: &[Trs], keys: &[(f64, Spot)], t: f64) 
     Ok(along(&at, t, None))
 }
 
-fn turned_to(f: &Figure, pose: &mut [Trs], j: usize, to: Q, by: f32) {
+pub(crate) fn turned_to(f: &Figure, pose: &mut [Trs], j: usize, to: Q, by: f32) {
     let g = globals(&f.joints, pose);
     let above = f.joints[j].parent.map_or(STILL, |p| g[p].r);
     pose[j].r = norm(qmul(inv(above), slerp(g[j].r, to, by)));
 }
 
-fn work(f: &Figure, c: &mut Clip, act: &Act, done: &[Clip]) -> Result<(), String> {
+/// A bone and the `chain` above it.
+fn above(f: &Figure, j: usize, chain: u32) -> Result<Vec<usize>, String> {
+    let mut line = vec![j];
+    while line.len() <= chain as usize {
+        line.push(f.joints[line[line.len() - 1]].parent.ok_or_else(|| format!("{} has fewer than {chain} bones above it", f.joints[j].name))?);
+    }
+    Ok(line)
+}
+
+/// Whether a limb is somewhere asked past its length while it should be all there.
+fn reaches_past(f: &Figure, c: &Clip, w: &whole::Want) -> bool {
+    c.frames.iter().zip(&w.to).filter(|(_, to)| to.1 > 0.999).any(|(p, (to, _))| {
+        let g = globals(&f.joints, p);
+        len(sub(*to, g[w.line[w.line.len() - 1]].t)) > w.line.windows(2).map(|b| len(sub(g[b[0]].t, g[b[1]].t))).sum::<f32>() * 0.999
+    })
+}
+
+/// Whether a reach of the whole body goes with the one just before it: two hands that take one
+/// thing are one move of the body, not one on top of another.
+fn paired(acts: &[(Act, NoSpan)], nth: usize) -> bool {
+    let body = |i: usize| match &acts[i].0 { Act::Reach { bone, body: true, .. } => Some(bone), _ => None };
+    nth > 0 && body(nth).is_some_and(|b| body(nth - 1).is_some_and(|a| a != b)) && !paired(acts, nth - 1)
+}
+
+/// The hands and other ends that steps before this one put somewhere, but for those that now reach: a
+/// body that moves for one more must leave them there.
+fn held(f: &Figure, c: &Clip, before: &[(Act, NoSpan)], wants: &[whole::Want]) -> Vec<whole::Hold> {
+    let (fps, whole, feet) = (c.fps as f64, c.length() as f64, motion::feet(f));
+    let mut out: Vec<whole::Hold> = Vec::new();
+    for (act, _) in before {
+        let (names, chain, start, end, fade) = match act {
+            Act::Reach { bone, chain, start, end, fade, .. } => (std::slice::from_ref(bone), *chain, *start, *end, *fade),
+            Act::Plant { bones, start, end, fade } => (&bones[..], 2, *start, *end, *fade),
+            _ => continue,
+        };
+        for j in names.iter().filter_map(|n| f.joint(n)).filter(|j| !feet.contains(j) && !wants.iter().any(|w| w.line.contains(j))) {
+            let mut up = vec![j];
+            while let Some(p) = f.joints[up[up.len() - 1]].parent.filter(|_| up.len() <= chain as usize) {
+                up.push(p);
+            }
+            let to = (0..c.frames.len()).map(|i| hold(i as f64 / fps, start, end.unwrap_or(whole), fade, whole));
+            match out.iter_mut().find(|h| h.line[0] == j) {
+                Some(h) => h.by.iter_mut().zip(to).for_each(|(a, b)| *a = a.max(b)),
+                None => out.push(whole::Hold { line: up, by: to.collect() }),
+            }
+        }
+    }
+    out
+}
+
+fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Clip]) -> Result<(), String> {
+    let act = &acts[nth].0;
     let (fps, whole) = (c.fps as f64, c.length() as f64);
     let rest = globals(&f.joints, &f.rest());
     match act {
@@ -310,14 +361,43 @@ fn work(f: &Figure, c: &mut Clip, act: &Act, done: &[Clip]) -> Result<(), String
                 m[i] = along(&keys, k as f64 / fps, round)[0];
             }
         }
-        Act::Reach { bone: b, to, pole, start, end, fade, rot, chain } => {
+        Act::Reach { bone: b, to, pole, start, end, fade, rot, chain, body } => {
             let j = bone(f, b)?;
-            let mut line = vec![j];
-            while line.len() <= *chain as usize {
-                line.push(f.joints[*line.last().unwrap_or(&j)].parent.ok_or_else(|| format!("{b} has fewer than {chain} bones above it"))?);
-            }
+            let line = above(f, j, *chain)?;
             let to = sorted(to);
             let end = end.unwrap_or(whole);
+            if *body && !paired(acts, nth) {
+                let pair = (nth + 1 < acts.len() && paired(acts, nth + 1)).then_some(nth + 1);
+                let mut wants = Vec::new();
+                for (act, _) in [nth].into_iter().chain(pair).map(|i| &acts[i]) {
+                    let Act::Reach { bone: b, to, start, end, fade, chain, .. } = act else { continue };
+                    let (to, end) = (sorted(to), end.unwrap_or(whole));
+                    let to = c.frames.iter().enumerate().map(|(i, p)| { let t = i as f64 / fps; Ok((target(f, &rest, p, &to, t)?, hold(t, *start, end, *fade, whole))) }).collect::<Result<Vec<_>, String>>()?;
+                    wants.push(whole::Want { line: above(f, bone(f, b)?, *chain)?, to });
+                }
+                let held = held(f, c, &acts[..nth], &wants);
+                let did = whole::help(f, c, &wants, &held)?;
+                for ((act, _), (want, far)) in [nth].into_iter().chain(pair).map(|i| &acts[i]).zip(wants.iter().zip(&did.far)) {
+                    let Act::Reach { to, pole, .. } = act else { continue };
+                    let to = sorted(to);
+                    let past = reaches_past(f, c, want);
+                    for (i, p) in c.frames.iter_mut().enumerate().filter(|(i, _)| want.to[*i].1 > 0.) {
+                        let at = target(f, &rest, p, &to, i as f64 / fps)?;
+                        let pole = pole.as_ref().map(|s| target(f, &rest, p, &[(0., s.clone())], 0.)).transpose()?;
+                        whole::lead(f, &rest, p, &want.line, at, pole, want.to[i].1, if past { 0.03 } else { 0. }, far[i]);
+                    }
+                }
+                if let (Some((cm, t)), Some(d)) = (whole::balance(f, c, |i| did.stood[i]), c.did.last_mut()) {
+                    d["balance_cm"] = serde_json::json!((cm * 10.).round() / 10.);
+                    d["balance_at"] = serde_json::json!((t * 100.).round() / 100.);
+                }
+            }
+            // A limb is led to its full length only where its place is past it: one that can be
+            // reached is reached, however near full stretch.
+            let past = *chain == 2 && !*body && {
+                let to = c.frames.iter().enumerate().map(|(i, p)| { let t = i as f64 / fps; Ok((target(f, &rest, p, &to, t)?, if hold(t, *start, end, *fade, whole) > 0. { 1. } else { 0. })) }).collect::<Result<Vec<_>, String>>()?;
+                reaches_past(f, c, &whole::Want { line: line.clone(), to })
+            };
             let mut short = (0f32, 0f64);
             for (i, p) in c.frames.iter_mut().enumerate() {
                 let t = i as f64 / fps;
@@ -326,9 +406,11 @@ fn work(f: &Figure, c: &mut Clip, act: &Act, done: &[Clip]) -> Result<(), String
                     continue;
                 }
                 let at = target(f, &rest, p, &to, t)?;
-                if *chain == 2 {
+                if *body {
+                    // Done already, with the body.
+                } else if *chain == 2 {
                     let pole = pole.as_ref().map(|s| target(f, &rest, p, &[(0., s.clone())], 0.)).transpose()?;
-                    bend(f, p, [line[2], line[1], j], at, pole, by, 0.06 * by);
+                    bend(f, p, [line[2], line[1], j], at, pole, by, if past { 0.03 * by } else { 0. });
                 } else {
                     curl(f, p, &line, at, by);
                 }
@@ -719,7 +801,7 @@ fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
 }
 
 /// Whether a leg's middle joint bends to the rear, as a dog's elbow does and a knee does not.
-fn knee_back([up, mid, end]: [usize; 3], rest: &[Trs]) -> bool {
+pub(crate) fn knee_back([up, mid, end]: [usize; 3], rest: &[Trs]) -> bool {
     let l = unit(sub(rest[end].t, rest[up].t));
     let off = sub(sub(rest[mid].t, rest[up].t), mul(l, dot(sub(rest[mid].t, rest[up].t), l)));
     off[1] > 0.005

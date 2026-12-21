@@ -593,7 +593,7 @@ mod tests {
             p[2].t[0] += i as f32 * 0.01;
             frames.push(p);
         }
-        f.clips.push(Clip { name: "Wave".into(), fps: 30., looped: false, morphs: (0..16).map(|i| vec![i as f32 / 15.]).collect(), frames, notes: Vec::new() });
+        f.clips.push(Clip { name: "Wave".into(), fps: 30., looped: false, morphs: (0..16).map(|i| vec![i as f32 / 15.]).collect(), frames, ..Clip::default() });
         f
     }
 

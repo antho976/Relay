@@ -43,7 +43,7 @@ fn body() -> Figure {
 
 fn clip(f: &Figure, name: &str, n: usize, set: impl Fn(usize, &mut Vec<Trs>)) -> Clip {
     let frames = (0..n).map(|i| { let mut p = f.rest(); set(i, &mut p); p }).collect();
-    Clip { name: name.into(), fps: 30., looped: false, frames, morphs: Vec::new(), notes: Vec::new() }
+    Clip { name: name.into(), fps: 30., looped: false, frames, morphs: Vec::new(), ..Clip::default() }
 }
 
 fn faults(f: &Figure, c: &Clip) -> Vec<&'static str> {
