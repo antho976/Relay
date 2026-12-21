@@ -273,7 +273,7 @@ answer) reaches a chat once: two of Relay's lines that start alike within ten se
 ### When the shared branch moves
 
 A session whose files changed on the project's base branch since its own left it hears so while it works
-(`behind.rs`, D192), once for each version of a file, with the answer to its next hook: which files, the
+(`behind.rs`, D198), once for each version of a file, with the answer to its next hook: which files, the
 commits' titles, and which of them changed in the same places as its own. It is looked at beside each turn
 as it begins, when the base moves in the middle of one, and when it first writes a file that moved. The base
 is read from the refs on disk; one that moved only on GitHub is fetched when the query for the chats' pull

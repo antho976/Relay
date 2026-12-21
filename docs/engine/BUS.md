@@ -97,7 +97,7 @@ returned without re-executing (§5.3).
 when there is no unread priority mail and is recomputed after every op, including errors,
 acknowledgements, and idempotent replays. It does not change an op's typed `result`. On
 `session.report` it comes once per message: Claude's tool hooks put it before the agent, and every
-tool call reports. `told` is the same for what the agent should know without asking (D192): words, on
+tool call reports. `told` is the same for what the agent should know without asking (D198): words, on
 `session.report` only, once.
 
 ### 1.3 Events
@@ -1093,7 +1093,7 @@ Provider-neutral Markdown; the same for both providers.
 | `git.commit` | mutation · always | `{ project_id, worktree?, message, all?: bool }` → `{ sha }` — caps and protected paths apply |
 | `git.fetch` | mutation · agent_only | `{ project_id }` → `{ ahead, behind }` |
 | `git.push` | mutation · always | `{ project_id, worktree?, set_upstream? = auto }` → `{}` — a branch without an upstream is first-pushed as `git push -u origin <branch>`; explicit `false` keeps plain-push behavior |
-| `git.landed` | mutation · agent | `{ worktree, branch, from, to }` → `{ told, touching }` — what `relay submit` says after its push: a session that claimed a changed file gets it as priority mail with the commits' titles and its files, or with its next tool call when `branch` is the project's base (D192); nobody else is told. `worktree` must be the caller's own, `from` and `to` full commit ids |
+| `git.landed` | mutation · agent | `{ worktree, branch, from, to }` → `{ told, touching }` — what `relay submit` says after its push: a session that claimed a changed file gets it as priority mail with the commits' titles and its files, or with its next tool call when `branch` is the project's base (D198); nobody else is told. `worktree` must be the caller's own, `from` and `to` full commit ids |
 | `git.pr.list` | query | `{ project_id, refresh? }` → `{ pull_requests: { number, branch, draft, url, title }[] }` — GitHub PRs reported by the authenticated `gh` CLI: every open one, and the 100 most recently updated closed or merged ones (`complete: false` when that page failed). One listing, or one failure, answers for a minute per repository (D130: redraws must not repeat the network request); `refresh` asks GitHub now, and `git.push` / `git.pr.open` drop the cached one |
 | `git.pr.open` | mutation · always | `{ project_id, worktree?, title?, body? }` → `{ url }` — `gh pr create` runs before the store lock, with a 25 s deadline; `git.pr_timeout` means the outcome is unknown |
 | `git.pr.checks` | query | `{ project_id, number, refresh? }` → `{ checks: { name, state, link?, required }[] }` — `gh pr checks` twice at once (all, and `--required`), off the store lock, 10 s each; `state` is gh's bucket (`pass`, `fail`, `pending`, `skipping`, `cancel`). One reading answers for 20 s per pull request; `refresh` asks again. A failed `--required` reading leaves every check unrequired rather than failing the call |

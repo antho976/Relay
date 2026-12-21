@@ -1,5 +1,5 @@
 //! What moved on the shared branch under the files a session works on, told to its agent while it
-//! works (D192), and once for each version of a file.
+//! works (D198), and once for each version of a file.
 //!
 //! The base's tip is read from the refs on disk, which every checkout of a project shares: a
 //! fetch, a push or a merge from any of them moves it, and where GitHub says it moved elsewhere

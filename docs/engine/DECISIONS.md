@@ -1271,7 +1271,7 @@ The *why* behind anything surprising. Append; never rewrite history. Reference a
   the turn, while the model reads; the first tool waits for it, since a point taken after the first write is
   wrong. Commits stay: an agent that committed and was undone has the undoing as a change to commit, never a
   branch that moved under a pull request. It costs an agent one line in what it is told of Relay.
-- **D192 An agent hears that its files moved on the shared branch while it works, and only then.** It used to
+- **D198 An agent hears that its files moved on the shared branch while it works, and only then.** It used to
   find out at the rebase, after building on the old version. `relay submit` mailed every open session about
   every push, and most of those mails said that none of their files had changed: each was read, acknowledged
   and of no use. Now the engine compares: what the base changed since the checkout left it, against what the
