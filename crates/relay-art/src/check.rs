@@ -264,7 +264,7 @@ pub fn looks(m: &relay_mesh::Mesh) -> Vec<Look> {
     if m.faces() >= 8 {
         let tree = relay_mesh::bvh::Bvh::of(m);
         let tol = (size * 0.003).max(0.001);
-        let every = m.vertices().div_ceil(1500).max(1);
+        let every = m.vertices().div_ceil(512).max(1);
         for k in 0..2 {
             let mid = (lo[k] + hi[k]) / 2.;
             let mut far: Vec<(f32, usize)> = (0..m.vertices()).step_by(every).map(|v| {
