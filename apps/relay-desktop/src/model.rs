@@ -152,7 +152,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let broken = dir.join("broken.glb");
         std::fs::write(&broken, b"not a model").unwrap();
-        assert!(read_mesh(&broken).unwrap_err().contains("not a model this can draw"));
+        assert!(read_mesh(&broken).err().is_some_and(|why| why.contains("not a model this can draw")));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

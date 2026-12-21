@@ -1418,6 +1418,17 @@ pub(crate) fn waiting_mail(tx: &rusqlite::Transaction, session_id: Id, now: &str
     Ok((Some(format!("{heading}:\n{}", lines.join("\n"))), ids))
 }
 
+/// Claude Code's limits on one shell command, raised for a chat: by its own default a command
+/// stops at 2 minutes and may ask for 10 at most, shorter than a cold game build, and a build
+/// killed there is often started again beside the link still writing. Ten minutes by default,
+/// an hour when asked; longer goes through `relay turn --background` (told.rs).
+const SHELL_LIMITS: [(&str, &str); 2] = [("BASH_DEFAULT_TIMEOUT_MS", "600000"), ("BASH_MAX_TIMEOUT_MS", "3600000")];
+
+/// [`SHELL_LIMITS`] that the person (`set`) has not set themselves.
+fn shell_limits(set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
+    SHELL_LIMITS.into_iter().filter(|(name, _)| !set(name)).collect()
+}
+
 /// Start the session's agent as a stream from its prepared launch; its pid. The caller holds
 /// the session's row and records the start in it.
 pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::SpawnSpec, req_id: Uuid) -> Result<u32, BusError> {
@@ -1435,6 +1446,9 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
         cmd.env_remove(name);
     }
     cmd.envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    for (name, value) in shell_limits(|name| std::env::var_os(name).is_some() || spec.env.iter().any(|(set, _)| set == name)) {
+        cmd.env(name, value);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -2427,6 +2441,14 @@ fn logged(path: &Path, from: u64, after: Option<&str>) -> std::io::Result<(Vec<L
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A chat's commands may run past Claude Code's 2 minutes, as a game build does, unless the
+    /// person chose their own limits, which stay.
+    #[test]
+    fn a_chats_shell_runs_longer_than_claude_codes_default_unless_the_person_says() {
+        assert_eq!(shell_limits(|_| false), [("BASH_DEFAULT_TIMEOUT_MS", "600000"), ("BASH_MAX_TIMEOUT_MS", "3600000")]);
+        assert_eq!(shell_limits(|name| name == "BASH_MAX_TIMEOUT_MS"), [("BASH_DEFAULT_TIMEOUT_MS", "600000")]);
+    }
 
     #[test]
     fn a_notice_mailed_and_typed_is_one_notice() {

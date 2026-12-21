@@ -11,6 +11,8 @@ use std::process::Command;
 /// Directories that are build output and safe to purge before removing a worktree
 /// (SPEC §8: "gradlew clean / target purge — the 73GB problem, closed").
 pub const BUILD_DIRS: &[&str] = &["target", "build", ".gradle", "app/build", "node_modules/.cache", "dist"];
+/// More [`BUILD_DIRS`] for a checkout with a `.uproject` at its root.
+pub const UNREAL_BUILD_DIRS: &[&str] = &["Binaries", "Intermediate", "DerivedDataCache"];
 
 pub fn pool_dir(repo: &Path) -> PathBuf {
     repo.join(".relay").join("worktrees")
@@ -452,7 +454,12 @@ pub fn disk_usage(wt: &Path) -> (u64, u64) {
 /// without following symlinks: `node_modules` linked to a shared install must not have that
 /// install's `.cache` purged or counted as this worktree's (RA-347).
 fn build_dirs(wt: &Path) -> impl Iterator<Item = PathBuf> + '_ {
-    BUILD_DIRS.iter().filter_map(move |d| {
+    // An Unreal project's own build output, tens of GB a checkout, made again by its build and
+    // the editor. Never `Saved`: its Config and SaveGames are the person's.
+    let unreal = std::fs::read_dir(wt).into_iter().flatten().flatten()
+        .any(|entry| Path::new(&entry.file_name()).extension().is_some_and(|ext| ext == "uproject"));
+    let extra: &[&str] = if unreal { UNREAL_BUILD_DIRS } else { &[] };
+    BUILD_DIRS.iter().chain(extra).filter_map(move |d| {
         let mut at = wt.to_path_buf();
         for part in Path::new(d).components() {
             at.push(part);
@@ -1103,5 +1110,24 @@ mod status_tests {
         let empty = root.join("empty");
         std::fs::create_dir(&empty).unwrap();
         assert_eq!(dir_size(&empty), 0);
+    }
+}
+
+#[cfg(test)]
+mod unreal_build_tests {
+    use super::*;
+
+    /// An Unreal checkout's Binaries, Intermediate and DerivedDataCache count as build output,
+    /// and Saved never does; in any other checkout those names are the project's own.
+    #[test]
+    fn an_unreal_checkouts_build_folders_are_build_output() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["Binaries", "Intermediate", "DerivedDataCache", "Saved", "target"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        let names = |wt: &Path| { let mut all: Vec<String> = build_dirs(wt).map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect(); all.sort(); all };
+        assert_eq!(names(dir.path()), ["target"]);
+        std::fs::write(dir.path().join("Game.uproject"), "{}").unwrap();
+        assert_eq!(names(dir.path()), ["Binaries", "DerivedDataCache", "Intermediate", "target"]);
     }
 }

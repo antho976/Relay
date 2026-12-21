@@ -218,10 +218,43 @@ pub fn detect() -> Option<String> {
             }
             "gamescope" | "gamescope-wl" => return Some("gamescope".into()),
             "lutris-wrapper" => return Some("a Lutris game".into()),
-            _ => {}
+            _ => {
+                // The person's own game: a playtest in the editor or a packaged build. Read only
+                // for a process that could be one, so the walk stays a listing and a short read.
+                let exe = std::fs::read_link(format!("/proc/{pid}/exe")).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+                if !comm.starts_with("UnrealEditor") && !exe.contains("/Binaries/Linux/") {
+                    continue;
+                }
+                let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) else { continue };
+                let cmdline = String::from_utf8_lossy(&cmdline).replace('\0', " ");
+                let agents = std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| env.split(|b| *b == 0).any(|var| var.starts_with(b"RELAY_SESSION=")));
+                if let Some(game) = unreal_game(comm.trim(), &cmdline, &exe, agents) {
+                    return Some(game);
+                }
+            }
         }
     }
     None
+}
+
+/// Whether a process is the person playing their own Unreal game: the editor started with
+/// `-game` on screen, or a packaged build (a program under `Binaries/Linux` that is not the
+/// editor). Not one an agent started (its environment names a Relay session), and not one drawn
+/// off screen or with no renderer, which is a test, not play.
+fn unreal_game(comm: &str, cmdline: &str, exe: &str, agents: bool) -> Option<String> {
+    if agents {
+        return None;
+    }
+    let has = |flag: &str| cmdline.split_whitespace().any(|arg| arg.eq_ignore_ascii_case(flag));
+    if has("-RenderOffscreen") || has("-nullrhi") || has("-unattended") {
+        return None;
+    }
+    if comm.starts_with("UnrealEditor") {
+        return has("-game").then(|| "your game in the Unreal editor".into());
+    }
+    let name = exe.rsplit('/').next().unwrap_or_default();
+    (exe.contains("/Binaries/Linux/") && !name.starts_with("UnrealEditor") && !name.starts_with("CrashReport") && !name.contains("ShaderCompile"))
+        .then(|| format!("your game ({name})"))
 }
 
 /// Start the worker. It applies the saved setting at once — clearing a cap a previous engine
@@ -290,6 +323,18 @@ pub fn spawn_worker(engine: &Arc<crate::engine::Engine>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_persons_own_unreal_game_counts_and_an_agents_test_does_not() {
+        let editor = "/opt/UE/Engine/Binaries/Linux/UnrealEditor";
+        assert_eq!(unreal_game("UnrealEditor", "UnrealEditor /g/Game.uproject -game -windowed", editor, false).as_deref(), Some("your game in the Unreal editor"));
+        assert_eq!(unreal_game("UnrealEditor", "UnrealEditor /g/Game.uproject", editor, false), None, "the editor alone is work");
+        assert_eq!(unreal_game("UnrealEditor", "UnrealEditor /g/Game.uproject -game", editor, true), None, "an agent's playtest");
+        assert_eq!(unreal_game("UnrealEditor", "UnrealEditor /g/Game.uproject -game -RenderOffscreen", editor, false), None);
+        let packaged = "/g/Packaged/Linux/Game/Binaries/Linux/Game-Linux-Shipping";
+        assert_eq!(unreal_game("Game-Linux-Shi", packaged, packaged, false).as_deref(), Some("your game (Game-Linux-Shipping)"));
+        assert_eq!(unreal_game("ShaderCompileW", "x", "/opt/UE/Engine/Binaries/Linux/ShaderCompileWorker", false), None);
+    }
 
     #[test]
     fn nothing_on_this_machine_reads_as_a_game_in_tests() {

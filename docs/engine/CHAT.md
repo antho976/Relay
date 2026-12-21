@@ -49,6 +49,10 @@ agent's own first line, and off at `result`.
 
 ## What a chat's agent starts with
 
+Its shell commands may run for 10 minutes, and for an hour when the agent asks
+(`BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS`), where Claude Code's own default stops one at
+2 and allows 10: a cold game build is longer. Limits the person set themselves stay.
+
 An agent started by `chat.write` is not given what a terminal's is (the role's text, the brief,
 one tool per op). `handlers/session.rs` prepares the same launch with four differences:
 
