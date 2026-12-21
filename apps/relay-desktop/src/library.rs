@@ -1,7 +1,7 @@
 //! Library (design 55, sheet 17): what was made, on one page: the designs and videos of every
 //! project and the clips that have a file. A video or clip opens its file in the machine's own
 //! player; one that has none says so and opens nothing. A design's tile shows its first artboard
-//! as the engine draws it (`design.render`), one design at a time and again only when the
+//! as the engine draws it (`design.thumb`), again only when the
 //! design changed, and opens the Design tab beside the chat that drew it, else its project's
 //! newest chat. A video's or a clip's frame is made small off the window's thread when its tile
 //! is first drawn, again when its file was written since, and given back when the page is left.
@@ -39,6 +39,8 @@ impl EventEmitter<Opened> for Library {}
 const PICTURE_SIDE: u32 = 576;
 /// Pictures kept for tiles out of view (`Library::forget`), so a scroll back does not make them again.
 const KEPT_OUT: usize = 24;
+/// Designs' pictures asked for at once.
+const AT_ONCE: usize = 3;
 /// A tile's plate: how wide it is for its height.
 const PLATE: f32 = 288. / 162.;
 /// The narrowest a tile is: the page fits as many as it can side by side, each as wide as the
@@ -182,28 +184,32 @@ impl Library {
         let (link, projects) = (self.link.clone(), self.projects.iter().map(|project| project.0).collect::<Vec<_>>());
         cx.spawn_in(window, async move |this, cx| {
             let got: Result<(Vec<Made>, Vec<i64>), Refused> = cx.background_executor().spawn(async move {
-                // Each project's lists at once: one after another, the page waited for the sum.
-                let lists: Vec<Result<Vec<Made>, Refused>> = std::thread::scope(|scope| {
+                // Each project's lists and the plugins' at once: one after another, the page waited
+                // for the sum.
+                let (lists, draws, clips) = std::thread::scope(|scope| {
+                    let link = &link;
+                    let draws = scope.spawn(|| {
+                        let listed = link.call("plugin.list", json!({})).ok()?;
+                        let design = listed["plugins"].as_array()?.iter().find(|plugin| plugin["id"] == "design")?;
+                        Some(design["enabled_in"].as_array()?.iter().filter_map(Value::as_i64).collect::<Vec<i64>>())
+                    });
+                    // Clips are a plugin: where it is off the engine refuses, and there are none.
+                    let clips = scope.spawn(|| Some((link.call("clips.clip.list", json!({})).ok()?, link.call("clips.vod.list", json!({})).ok()?)));
                     let asked: Vec<_> = projects.iter().map(|&project| {
-                        let link = &link;
                         scope.spawn(move || -> Result<Vec<Made>, Refused> {
                             let mut made: Vec<Made> = link.call("video.list", json!({"project_id": project}))?["videos"].as_array().into_iter().flatten().filter_map(video).collect();
                             made.extend(link.call("design.list", json!({"project_id": project}))?["designs"].as_array().into_iter().flatten().filter_map(design));
                             Ok(made)
                         })
                     }).collect();
-                    asked.into_iter().map(|asked| asked.join().unwrap_or_else(|_| Ok(Vec::new()))).collect()
+                    let lists: Vec<Result<Vec<Made>, Refused>> = asked.into_iter().map(|asked| asked.join().unwrap_or_else(|_| Ok(Vec::new()))).collect();
+                    (lists, draws.join().ok().flatten().unwrap_or_default(), clips.join().ok().flatten())
                 });
                 let mut made = Vec::new();
                 for list in lists {
                     made.extend(list?);
                 }
-                let draws = link.call("plugin.list", json!({})).ok().and_then(|listed| {
-                    let design = listed["plugins"].as_array()?.iter().find(|plugin| plugin["id"] == "design")?;
-                    Some(design["enabled_in"].as_array()?.iter().filter_map(Value::as_i64).collect())
-                }).unwrap_or_default();
-                // Clips are a plugin: where it is off the engine refuses, and there are none.
-                if let (Ok(clips), Ok(vods)) = (link.call("clips.clip.list", json!({})), link.call("clips.vod.list", json!({}))) {
+                if let Some((clips, vods)) = clips {
                     let vods: Vec<(i64, i64)> = vods["vods"].as_array().into_iter().flatten().filter_map(|vod| Some((vod["id"].as_i64()?, vod["project_id"].as_i64()?))).collect();
                     made.extend(clips["clips"].as_array().into_iter().flatten().filter_map(|made| clip(made, &vods)));
                 }
@@ -250,8 +256,8 @@ impl Library {
         }).detach();
     }
 
-    /// Asks the engine for the picture of each design that has none of its revision, one at a
-    /// time and off the window's thread. A design it draws nothing of is not asked again
+    /// Asks the engine for the picture of each design that has none of its revision, a few at
+    /// once and off the window's thread. A design it draws nothing of is not asked again
     /// until it changes.
     fn picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let wanted: Vec<(i64, i64)> = self.made.iter().filter(|made| made.kind == Kind::Design && self.in_view.contains(&(Kind::Design, made.id)) && self.drawn.get(&made.id).is_none_or(|(rev, _)| *rev != made.rev))
@@ -263,9 +269,22 @@ impl Library {
         let link = self.link.clone();
         cx.spawn_in(window, async move |this, cx| {
             let (began, count) = (std::time::Instant::now(), wanted.len());
-            for (id, rev) in wanted {
-                let link = link.clone();
-                let picture = cx.background_executor().spawn(async move { crate::cards::still(&link, id, None, (PICTURE_SIDE, (PICTURE_SIDE as f32 / PLATE) as u32)).ok() }).await;
+            // From the first tile down, a few at once: the engine draws them side by side.
+            let (queue, (made, pictures)) = (Arc::new(std::sync::Mutex::new(wanted.into_iter())), async_channel::unbounded());
+            for _ in 0..AT_ONCE {
+                let (link, queue, made) = (link.clone(), queue.clone(), made.clone());
+                cx.background_executor().spawn(async move {
+                    loop {
+                        let Some((id, rev)) = queue.lock().unwrap().next() else { return };
+                        let picture = crate::cards::still(&link, id, None, (PICTURE_SIDE, (PICTURE_SIDE as f32 / PLATE) as u32)).ok();
+                        if made.send(((id, rev), picture)).await.is_err() {
+                            return;
+                        }
+                    }
+                }).detach();
+            }
+            drop(made);
+            while let Ok(((id, rev), picture)) = pictures.recv().await {
                 let here = this.update_in(cx, |library, window, cx| {
                     // The picture of a revision that is gone stays until the next one is drawn,
                     // and its texture goes when it is replaced.
