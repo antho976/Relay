@@ -92,6 +92,48 @@ pub struct Cloth {
     pub tris: u32,
     /// Not the cloth but a round cord along one of its lines (`seam`, `hem`, `top`), this thick.
     pub cord: Option<(String, f64)>,
+    /// Not the cloth but what goes on it, of stuff of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra: Option<Extra>,
+    /// What is sewn on a garment once it lies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trim: Option<Box<Trim>>,
+    /// Its triangles below a height are no longer than so much, for what folds as it swings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fine: Option<[f64; 2]>,
+}
+
+/// What is sewn on a garment: how wide, in metres, 0 for none ([`crate::cloth::trim`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Trim {
+    /// A collar folded over.
+    pub collar: f64,
+    /// A hood that is down.
+    pub hood: bool,
+    /// Bands at the ends of the sleeves or legs, and at the waist, or round the hem of what has none.
+    pub cuffs: f64,
+    pub band: f64,
+    /// The strip down the front that buttons are on.
+    pub placket: f64,
+    pub pockets: Vec<String>,
+    pub flaps: bool,
+    /// Lapels folded back from an open front, this wide at the top.
+    #[serde(skip_serializing_if = "none")]
+    pub lapels: f64,
+    /// Something else is to lie on it: its edges are ramps and not steps.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub under: bool,
+}
+
+/// What is worn on a garment and is not of its cloth.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Extra {
+    Buttons { n: u32, r: f64 },
+    /// A zip down its front, its teeth `w` wide: open down an open front, closed down a closed one.
+    Zip { w: f64 },
+    Belt { w: f64, t: f64 },
+    Buckle { w: f64 },
 }
 
 /// Everything the simulation depends on, and so its key.
@@ -133,7 +175,7 @@ pub enum Cut {
     Pillow { w: f64, h: f64, fill: f64, pucker: f64 },
     Cushion { w: f64, d: f64, h: f64, r: f64, fill: f64, pucker: f64 },
     Curtain { w: f64, h: f64, span: f64, folds: u32 },
-    Wear(Wear),
+    Wear(Box<Wear>),
 }
 
 /// A garment made from the body it is worn on: a shell round it, cut off where it ends, taken
@@ -159,6 +201,13 @@ pub struct Wear {
     pub cuts: Vec<CutOff>,
     /// The edges that keep their place on the body.
     pub hold: Vec<String>,
+    /// It goes on over the head, open at the face.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hood: bool,
+    /// Pieces drawn by hand, by name ("front", "back", "sleeve", "hood"): outlines in metres as
+    /// each lies flat, up the body or down the arm. The cloth of that piece takes the drawn shape.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<(String, Vec<[f64; 2]>)>,
 }
 
 /// Where a garment ends: cut round where a plane meets it nearest `at`, all past it left out.
@@ -183,7 +232,7 @@ pub enum Pin {
 
 /// What a fabric weighs (kg a square metre), and how it takes stretching, slanting (N a metre)
 /// and bending (N m).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Fabric {
     pub weight: f64,
     pub stretch: f64,
@@ -409,6 +458,17 @@ pub struct Worn {
     pub bone: Option<String>,
     /// What it covers is left out, so it does not come through when the body moves.
     pub hide: bool,
+    /// It swings as the body moves, on bones put in for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swing: Option<Swing>,
+}
+
+/// How far something worn swings: 1 as its cloth does, less as if it were stiffer; and the most
+/// bones it may take, 0 for as many as it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Swing {
+    pub amount: f64,
+    pub bones: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -589,3 +649,7 @@ impl std::fmt::Display for RecipeError {
 }
 
 impl std::error::Error for RecipeError {}
+
+fn none(x: &f64) -> bool {
+    *x == 0.
+}

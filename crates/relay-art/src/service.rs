@@ -285,6 +285,9 @@ impl Service {
         if !m.figure.cloth.is_empty() {
             v["cloth"] = json!(m.figure.cloth.iter().map(|c| c.brief()).collect::<Vec<_>>());
         }
+        if !m.figure.swung.is_empty() {
+            v["swing"] = json!(m.figure.swung);
+        }
         if !m.figure.notes.is_empty() {
             v["notes"] = json!(m.figure.notes);
         }
@@ -583,6 +586,10 @@ impl Service {
                 }).collect::<Vec<_>>()});
                 if !m.lods.is_empty() {
                     v["lods"] = json!(m.lods.iter().enumerate().map(|(i, l)| json!({"file": format!("{}_LOD{}.glb", f.name, i + 1), "tris": l.mesh.faces()})).collect::<Vec<_>>());
+                }
+                // The clips move them already; this is for a game that would rather move them itself.
+                if !f.chains.is_empty() {
+                    v["swing"] = json!({"chains": f.chains, "body": crate::rig::swing::limbs(f)});
                 }
                 v
             }).collect::<Vec<_>>());
