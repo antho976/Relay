@@ -146,6 +146,12 @@ enum HookCommand {
     CodexNotify { payload: String },
     /// Run the project's check before an agent's push (`guardrails.check_on_push`); refs on stdin.
     PrePush,
+    /// One test program of `relay test`, started by cargo in its place.
+    #[command(disable_help_flag = true)]
+    TestProgram {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 const EXIT_UNREACHABLE: u8 = 5;
@@ -546,6 +552,7 @@ async fn run(cli: Cli) -> Result<u8> {
         Command::Test(args) => quick::test(&args),
         Command::Turn(args) => turn::run(instance, cli.actor.as_deref(), args).await,
         Command::Submit(args) => submit::run(instance, cli.actor.as_deref(), args).await,
+        Command::Hook { hook: HookCommand::TestProgram { args } } => quick::program(&args),
         Command::Hook { hook: HookCommand::PrePush } => pre_push(instance, cli.actor.as_deref()).await,
         Command::Cmd { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, false).await,
         Command::Q { op, payload } => do_cmd(instance, cli.actor.as_deref(), op, payload, true).await,

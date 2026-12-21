@@ -113,6 +113,12 @@ impl Source {
         match self.parts[at] { 0 => Part::Code, 1 => Part::Comment, _ => Part::Text }
     }
 
+    /// Whether there is nothing on the line but a comment, or nothing at all.
+    pub fn silent(&self, line: usize) -> bool {
+        let span = self.span(line);
+        self.text.as_bytes()[span.clone()].iter().zip(&self.parts[span]).all(|(b, part)| b.is_ascii_whitespace() || *part == 1)
+    }
+
     /// The innermost item `line` is in, functions and types alike.
     pub fn at(&self, line: usize) -> Option<usize> {
         // Items are in the order they start, so the last that still holds the line is innermost.

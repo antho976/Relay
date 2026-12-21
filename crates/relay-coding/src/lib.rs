@@ -7,6 +7,9 @@
 pub mod builds;
 pub mod change;
 pub mod find;
+pub mod learned;
 pub mod log;
+pub mod program;
 pub mod reach;
 pub mod source;
+pub mod trace;

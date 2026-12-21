@@ -1,16 +1,26 @@
-//! `relay test`: the tests that what changed here can reach, and only those, with a failure told
-//! short (docs/CODING.md). For while an agent works: the project's whole check still runs at the push.
+//! `relay test`: the tests that run what changed here, and only those, with a failure told short
+//! (docs/CODING.md). For while an agent works: the project's whole check still runs at the push.
 //!
-//! In a Cargo workspace the tests are chosen one by one ([`relay_coding::reach`]), built in as few
-//! programs as they are in, and run side by side. Anything else, and a change that cannot be
-//! followed, runs all of what it may touch.
+//! In a Cargo workspace each test program is asked once which of its tests run which lines
+//! ([`relay_coding::learned`]), while all of them run; after that a change runs the tests that can
+//! notice it ([`relay_coding::reach`]). Each test is a process of its own, many at once: most of
+//! the engine's wait more than they compute. Anything that is no Cargo workspace, and a change
+//! that cannot be followed, runs all of what it may touch.
 
 use super::*;
 use relay_coding::change::{self, Kept};
+use relay_coding::learned::Learned;
 use relay_coding::log::Digest;
-use relay_coding::reach::{Package, Reach, Target, Workspace};
+use relay_coding::program::Program as Built;
+use relay_coding::reach::{Package, Pick, Picks, Target, Workspace};
+use relay_coding::trace;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command as Run, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+/// Where a run's plan is, for the programs cargo starts ([`program`]).
+const PLAN: &str = "RELAY_TEST_PLAN";
 
 #[derive(clap::Args)]
 pub struct TestArgs {
@@ -23,14 +33,6 @@ pub struct TestArgs {
     /// Say what would run, and run nothing
     #[arg(long)]
     dry: bool,
-}
-
-/// The tests of one program.
-struct Program {
-    package: String,
-    target: Target,
-    /// `None` for all of them.
-    names: Option<BTreeSet<String>>,
 }
 
 struct Cargo {
@@ -145,101 +147,226 @@ fn metadata(folder: &Path, root: &Path) -> Result<Cargo> {
 
 type Failed = Vec<(String, Option<String>, String)>;
 
+/// Where what the tests ran is kept: beside the repository's objects, for every checkout of it.
+fn learned_at(root: &Path, folder: &Path) -> Result<PathBuf> {
+    let out = Run::new("git").args(["rev-parse", "--path-format=absolute", "--git-common-dir"]).current_dir(root).output().context("asking git for the repository")?;
+    let name = folder.strip_prefix(root).map(|name| name.display().to_string().replace('/', "+")).unwrap_or_default();
+    Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()).join("relay-tests").join(name))
+}
+
+fn target_name(target: &Target) -> &str {
+    match target { Target::Unit => "", Target::Test(name) => name }
+}
+
 fn rust(root: &Path, folder: &Path, files: &[String], base: &str, changed: &[String], kept: &Kept, args: &TestArgs) -> Result<(i32, Failed)> {
     let cargo = metadata(folder, root)?;
     let workspace = Workspace::read(cargo.packages.clone(), files, |path| std::fs::read(root.join(path)).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()));
     let changes = change::lines(root, base, changed);
-    let (mut reach, nothing) = workspace.reached(&changes);
-    if args.all {
-        let packages: BTreeSet<String> = match &reach { Reach::All(packages, _) => packages.iter().cloned().collect(), Reach::Tests(_) => workspace.seen_from(&changes).into_iter().collect() };
-        reach = Reach::All(packages.into_iter().collect(), "--all".into());
+    let store = learned_at(root, folder)?;
+    let mut learned: BTreeMap<(String, Target), Learned> = BTreeMap::new();
+    if !args.all {
+        for package in &cargo.packages {
+            for target in std::iter::once(Target::Unit).chain(package.tests.iter().map(|(name, _)| Target::Test(name.clone()))) {
+                if let Some(one) = Learned::read(&Learned::place(&store, &package.name, target_name(&target))) { learned.insert((package.name.clone(), target), one); }
+            }
+        }
     }
-    let mut programs: Vec<Program> = Vec::new();
+    let was = |sha: &str| Run::new("git").args(["cat-file", "blob", sha]).current_dir(root).stderr(Stdio::null()).output().ok().filter(|out| out.status.success()).map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
+    let (mut picks, nothing) = workspace.choose(&learned, &changes, was);
+    // What failed last time runs again, whatever changed since.
+    for (package, target, name) in &kept.failed {
+        if !cargo.packages.iter().any(|one| one.name == *package) { continue; }
+        let target = match target.as_deref() { Some("") | None => Target::Unit, Some(test) => Target::Test(test.to_owned()) };
+        if let Pick::Some(names) = picks.entry((package.clone(), target)).or_insert_with(|| Pick::Some(BTreeSet::new())) { names.insert(name.clone()); }
+    }
+    let skipped: BTreeSet<String> = picks.keys().map(|(package, _)| package.clone()).filter(|package| cargo.left_out.contains(package)).collect();
+    picks.retain(|(package, _), _| !skipped.contains(package));
+
     let mut said = String::new();
-    let mut skipped: BTreeSet<String> = BTreeSet::new();
-    match reach {
-        Reach::All(packages, why) => {
-            said.push_str(&format!("All tests of {}: {why}.", some(&packages)));
-            for name in packages {
-                if cargo.left_out.contains(&name) { skipped.insert(name); continue; }
-                let Some(package) = cargo.packages.iter().find(|package| package.name == name) else { continue };
-                programs.push(Program { package: name.clone(), target: Target::Unit, names: None });
-                programs.extend(package.tests.iter().map(|(test, _)| Program { package: name.clone(), target: Target::Test(test.clone()), names: None }));
-            }
-        }
-        Reach::Tests(mut tests) => {
-            // What failed last time runs again, whatever changed since.
-            for (package, target, name) in &kept.failed {
-                if !cargo.packages.iter().any(|one| one.name == *package) { continue; }
-                let target = match target.as_deref() { Some("") | None => Target::Unit, Some(test) => Target::Test(test.to_owned()) };
-                tests.entry((package.clone(), target)).or_default().insert(name.clone());
-            }
-            let mut count = 0;
-            for ((package, target), names) in tests {
-                if cargo.left_out.contains(&package) { skipped.insert(package); continue; }
-                count += names.len();
-                programs.push(Program { package, target, names: Some(names) });
-            }
-            said.push_str(&format!("{count} of {} tests, those the change can reach.", workspace.tests()));
-        }
+    let some_of: usize = picks.values().map(|pick| if let Pick::Some(names) = pick { names.len() } else { 0 }).sum();
+    let mut whole: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (key, pick) in &picks { if let Pick::All(why) = pick { whole.entry(why).or_default().push(label(key)); } }
+    if picks.is_empty() { said.push_str("No test runs what changed."); }
+    if some_of > 0 { said.push_str(&format!("{some_of} test{} run{} what changed.", if some_of == 1 { "" } else { "s" }, if some_of == 1 { "s" } else { "" })); }
+    for (why, programs) in &whole {
+        let why = if args.all { "--all" } else { why };
+        if !said.is_empty() { said.push(' '); }
+        said.push_str(&format!("All of {}: {why}.", some(programs)));
     }
     if !skipped.is_empty() { said.push_str(&format!(" Not {}: plain `cargo test` leaves {} out here.", some(&skipped.iter().cloned().collect::<Vec<_>>()), if skipped.len() == 1 { "it" } else { "them" })); }
     if !nothing.is_empty() { said.push_str(&format!(" No code reads {}.", some(&nothing))); }
     println!("{said}");
     if args.dry {
-        for program in &programs { println!("  {}{}", label(program), program.names.as_ref().map_or(String::new(), |names| format!(": {}", names.len()))); }
+        for (key, pick) in &picks { if let Pick::Some(names) = pick { println!("{}: {}", label(key), some(&names.iter().cloned().collect::<Vec<_>>())); } }
         return Ok((0, Vec::new()));
     }
-    if programs.is_empty() { return Ok((0, Vec::new())); }
+    if picks.is_empty() { return Ok((0, Vec::new())); }
 
     // Built first, a package at a time: cargo's words for which programs hold for every package it is given.
-    let mut by_package: BTreeMap<&str, Vec<&Program>> = BTreeMap::new();
-    for program in &programs { by_package.entry(&program.package).or_default().push(program); }
-    for (package, programs) in &by_package {
-        let mut build = Run::new("cargo");
-        build.args(["test", "--no-run", "-p", package]).current_dir(&cargo.root);
-        for program in programs { build.args(which(&cargo, program)); }
-        let (text, code) = capture(&mut build)?;
+    let mut by_package: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (package, target) in picks.keys() { by_package.entry(package).or_default().extend(which(&cargo, package, target)); }
+    for (package, which) in &by_package {
+        let (text, code) = capture(Run::new("cargo").args(["test", "--no-run", "-p", package]).args(which).current_dir(&cargo.root))?;
         if code != 0 { println!("{}", tell(&text, code)?); return Ok((code, Vec::new())); }
     }
-
-    // Then every program at once: most of the engine's tests wait more than they compute.
-    let ran: Vec<Result<(String, i32)>> = std::thread::scope(|scope| {
-        let cargo = &cargo;
-        let running: Vec<_> = programs.iter().map(|program| scope.spawn(move || {
-            let mut run = Run::new("cargo");
-            run.args(["test", "--quiet", "-p", &program.package]).args(which(cargo, program)).arg("--").current_dir(&cargo.root);
-            if let Some(names) = &program.names { run.arg("--exact").args(names); }
-            capture(&mut run)
-        })).collect();
-        running.into_iter().map(|one| one.join().unwrap_or_else(|_| Err(anyhow!("a test run's thread")))).collect()
-    });
+    let plan = Plan::write(root, &store, &picks)?;
     let mut text = String::new();
     let mut code = 0;
-    let mut failed = Vec::new();
-    for (program, ran) in programs.iter().zip(ran) {
-        let (said, ended) = ran?;
-        if ended != 0 {
-            code = ended;
-            let target = match &program.target { Target::Unit => String::new(), Target::Test(name) => name.clone() };
-            failed.extend(said.lines().filter_map(|line| line.strip_prefix("---- ")?.strip_suffix(" stdout ----")).map(|name| (program.package.clone(), Some(target.clone()), name.to_owned())));
-        }
-        text.push_str(&format!("     Running {}\n{said}\n", label(program)));
+    for (package, which) in &by_package {
+        let mut run = Run::new("cargo");
+        run.args(["test", "--no-fail-fast", "-p", package]).args(which).arg("--config").arg(runner(&cargo.root)?).env(PLAN, plan.folder.join("plan.json")).current_dir(&cargo.root);
+        let (said, ended) = capture(&mut run)?;
+        text.push_str(&said);
+        code = code.max(ended);
     }
     println!("{}", tell(&text, code)?);
-    Ok((code, failed))
+    Ok((code, plan.failed()))
 }
 
-fn label(program: &Program) -> String {
-    match &program.target { Target::Unit => format!("{} (unit)", program.package), Target::Test(name) => format!("{} --test {name}", program.package) }
+/// Cargo's setting that has `relay` start each test program: it gives it the folder and the
+/// environment cargo would have given the program.
+fn runner(folder: &Path) -> Result<String> {
+    let out = Run::new("cargo").args(["version", "-v"]).current_dir(folder).output().context("running cargo")?;
+    let host = String::from_utf8_lossy(&out.stdout).lines().find_map(|line| line.strip_prefix("host: ").map(str::to_owned)).context("cargo does not say what it builds for")?;
+    let relay = std::env::current_exe().context("finding relay itself")?;
+    Ok(format!("target.{host}.runner=[{}, \"hook\", \"test-program\"]", serde_json::to_string(&relay.display().to_string())?))
 }
 
-fn which(cargo: &Cargo, program: &Program) -> Vec<String> {
-    match &program.target {
-        Target::Unit if cargo.bins.contains(&program.package) => vec!["--bins".into()],
+fn label((package, target): &(String, Target)) -> String {
+    match target { Target::Unit => package.clone(), Target::Test(name) => format!("{package} --test {name}") }
+}
+
+fn which(cargo: &Cargo, package: &str, target: &Target) -> Vec<String> {
+    match target {
+        Target::Unit if cargo.bins.contains(package) => vec!["--bins".into()],
         Target::Unit => vec!["--lib".into()],
         Target::Test(name) => vec!["--test".into(), name.clone()],
     }
+}
+
+/// What each test program cargo starts is to do, and what each answered.
+struct Plan {
+    folder: PathBuf,
+}
+
+impl Plan {
+    fn write(root: &Path, store: &Path, picks: &Picks) -> Result<Self> {
+        let folder = std::env::temp_dir().join(format!("relay-test-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&folder).with_context(|| format!("making {}", folder.display()))?;
+        let picks: serde_json::Map<String, Value> = picks.iter().map(|((package, target), pick)| (format!("{package}~{}", target_name(target).replace('-', "_")), json!({
+            "package": package, "target": target_name(target), "tests": match pick { Pick::All(_) => Value::Null, Pick::Some(names) => json!(names) },
+        }))).collect();
+        std::fs::write(folder.join("plan.json"), json!({"root": root, "store": store, "picks": picks}).to_string())?;
+        Ok(Self { folder })
+    }
+
+    fn failed(&self) -> Failed {
+        let read = |path: PathBuf| -> Option<Value> { serde_json::from_slice(&std::fs::read(path).ok()?).ok() };
+        std::fs::read_dir(&self.folder).into_iter().flatten().flatten().filter(|file| file.file_name() != "plan.json").filter_map(|file| read(file.path())).flat_map(|one| {
+            let (package, target) = (one["package"].as_str().unwrap_or_default().to_owned(), one["target"].as_str().map(str::to_owned));
+            one["failed"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|name| (package.clone(), target.clone(), name.to_owned())).collect::<Vec<_>>()
+        }).collect()
+    }
+}
+
+impl Drop for Plan {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.folder); }
+}
+
+/// `relay hook test-program <program> [args…]`, in place of a test program cargo built: its
+/// planned tests, each in a process of its own, and which lines each ran where that is not known yet.
+pub fn program(args: &[String]) -> Result<u8> {
+    let (path, rest) = args.split_first().context("no program to run")?;
+    let as_it_is = || -> Result<u8> {
+        use std::os::unix::process::CommandExt;
+        Err(Run::new(path).args(rest).exec()).with_context(|| format!("running {path}"))
+    };
+    let Some(plan) = std::env::var_os(PLAN).map(PathBuf::from) else { return as_it_is() };
+    let all: Value = serde_json::from_slice(&std::fs::read(&plan).context("reading the plan")?).context("reading the plan")?;
+    // `all-054bfff806ed2bb1`: the target's name, then cargo's own.
+    let file = Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let name = file.rsplit_once('-').map_or(file.as_str(), |(name, _)| name);
+    let package = std::env::var("CARGO_PKG_NAME").unwrap_or_default();
+    let (key, pick) = match (&all["picks"][format!("{package}~{name}")], &all["picks"][format!("{package}~")]) {
+        (pick, _) if pick.is_object() => (format!("{package}~{name}"), pick),
+        (_, pick) if pick.is_object() => (format!("{package}~"), pick),
+        _ => return as_it_is(),
+    };
+    let run = || { let mut run = Run::new(path); for name in relay_core::check::GIT_LOCAL_ENV { run.env_remove(name); } run.env_remove(PLAN); run };
+    let list = |more: &[&str]| -> Option<BTreeSet<String>> {
+        let out = run().args(["--list", "--format", "terse"]).args(more).stdin(Stdio::null()).output().ok().filter(|out| out.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| line.strip_suffix(": test")).map(str::to_owned).collect())
+    };
+    // A program with a harness of its own lists nothing in cargo's words.
+    let (Some(has), Some(ignored)) = (list(&[]), list(&["--ignored"])) else { return as_it_is() };
+    let wanted: Option<BTreeSet<String>> = pick["tests"].as_array().map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+    let names: Vec<&String> = has.iter().filter(|name| !ignored.contains(*name) && wanted.as_ref().is_none_or(|wanted| wanted.contains(*name))).collect();
+
+    // All of them run, so this is when to learn which runs what.
+    let root = PathBuf::from(all["root"].as_str().unwrap_or_default());
+    let built = if wanted.is_none() && !names.is_empty() { Built::read(Path::new(path), &root) } else { None };
+    let held = built.as_ref().map(|built| change::keep(&root, &built.files));
+    let one = |name: &str| -> Result<(bool, String, Option<Vec<u32>>)> {
+        let mut run = run();
+        run.args(["--exact", name, "--test-threads=1"]);
+        let (text, status, ran) = match &built {
+            Some(built) => {
+                let (status, out, ran) = trace::run(&mut run, built).with_context(|| format!("following {name}"))?;
+                (String::from_utf8_lossy(&out).into_owned(), code_of(status), Some(ran))
+            }
+            None => { let (text, code) = capture(&mut run)?; (text, code, None) }
+        };
+        let text = if status == 0 || text.contains("\ntest result: ") { text } else { format!("test {name} ... FAILED\n{text}\nit ended with {}\n", if status > 128 { format!("signal {}", status - 128) } else { format!("exit {status}") }) };
+        Ok((status == 0, text, ran))
+    };
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, bool, String, Option<Vec<u32>>)>> = Mutex::new(Vec::new());
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let broke: Mutex<Option<anyhow::Error>> = Mutex::new(None);
+    std::thread::scope(|scope| {
+        for _ in 0..(cores * 2).clamp(2, 24).min(names.len()) {
+            scope.spawn(|| loop {
+                let at = next.fetch_add(1, Ordering::Relaxed);
+                let Some(name) = names.get(at) else { return };
+                match one(name) {
+                    Ok((passed, text, ran)) => done.lock().unwrap().push((at, passed, if passed { String::new() } else { text }, ran)),
+                    Err(error) => { broke.lock().unwrap().get_or_insert(error); return; }
+                }
+            });
+        }
+    });
+    if let Some(error) = broke.into_inner().unwrap() {
+        // Not a test's fault: whatever kept them from being followed, they run as cargo runs them.
+        eprintln!("relay test: {error:#}; running {name} whole");
+        return as_it_is();
+    }
+    let mut done = done.into_inner().unwrap();
+    done.sort_unstable_by_key(|(at, ..)| *at);
+    // A test that only fails in company is told as that, not as what the change broke.
+    let mut alone = Vec::new();
+    if (1..=5).contains(&done.iter().filter(|(_, passed, ..)| !passed).count()) && names.len() > 1 {
+        for (at, passed, text, _) in done.iter_mut().filter(|(_, passed, ..)| !passed) {
+            if one(names[*at])?.0 { *passed = true; text.clear(); alone.push(names[*at].as_str()); }
+        }
+    }
+    let failed: Vec<&str> = done.iter().filter(|(_, passed, ..)| !passed).map(|(at, ..)| names[*at].as_str()).collect();
+    for (_, _, text, _) in done.iter().filter(|(_, passed, ..)| !passed) { println!("{}", text.trim()); println!(); }
+    let ran = done.len() - failed.len();
+    // Each failure said its own `1 failed` above.
+    println!("\ntest result: {}. {ran} passed; 0 failed; {} ignored; finished", if failed.is_empty() { "ok" } else { "FAILED" }, if wanted.is_none() { ignored.len() } else { 0 });
+    if !alone.is_empty() { println!("warning: passed only when run again alone: {}\n  --> {package}\n", alone.join(", ")); }
+    if let (Some(built), Some(held)) = (&built, held) {
+        let ran: Vec<(String, Vec<u32>)> = done.iter().map(|(at, _, _, ran)| (names[*at].clone(), ran.clone().unwrap_or_default())).collect();
+        let place = Learned::place(Path::new(all["store"].as_str().unwrap_or_default()), &package, pick["target"].as_str().unwrap_or_default());
+        if let Err(error) = Learned::of(built, &ran, held).save(&place) { eprintln!("relay test: what the tests ran was not kept: {error}"); }
+    }
+    std::fs::write(plan.with_file_name(format!("{key}.json")), json!({"package": package, "target": pick["target"], "failed": failed}).to_string())?;
+    Ok(if failed.is_empty() { 0 } else { 101 })
+}
+
+fn code_of(status: std::process::ExitStatus) -> i32 {
+    use std::os::unix::process::ExitStatusExt;
+    status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
 }
 
 /// Runs it to its end, both streams in the order they were written.
@@ -252,9 +379,7 @@ fn capture(command: &mut Run) -> Result<(String, i32)> {
     *command = Run::new("true");
     let mut bytes = Vec::new();
     read.read_to_end(&mut bytes)?;
-    use std::os::unix::process::ExitStatusExt;
-    let status = child.wait()?;
-    Ok((String::from_utf8_lossy(&bytes).into_owned(), status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))))
+    Ok((String::from_utf8_lossy(&bytes).into_owned(), code_of(child.wait()?)))
 }
 
 /// What it came to; the whole of a failure's output goes to a file.

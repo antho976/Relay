@@ -1,23 +1,23 @@
 //! Which tests a change can reach, in a Cargo workspace.
 //!
-//! From each function, type or constant a change touches, to everything that names it, and on, up
-//! to the tests. Names are read as [`crate::source`] reads them, with no compiler, so this can be
-//! wrong both ways: it takes in tests that only share a name, and can miss one that gets there
-//! through a trait object or a macro. That is why it serves while working and the whole suite
-//! still runs at the push, and why whatever it cannot follow (a build script, a manifest, a file
-//! nothing names) answers everything.
-//!
-//! An engine that registers its handlers in one function (`e.register::<List>(|ctx, p| …)`) would
-//! tie every handler to every test. So each such statement counts as a piece of its own, reached
-//! and followed by what it registers: the type, and the name that type's declaration gives it
-//! (`op!(List, "overlap.list", …)`), which is what a test calls.
+//! What each test ran is known ([`crate::learned`]), so the lines a change touches answer for
+//! themselves. Lines that hold no code of their own (a constant, a type, a declaration's macro, a
+//! file taken in with `include_str!`) are followed by name to the code that uses them. A name is
+//! read as [`crate::source`] reads it, with no compiler, so it can lead to too much, or miss what
+//! only a macro or a trait object ties together; and a program nothing was learned of yet, a
+//! manifest or a build script answers every test. The whole suite still runs at the push.
 
+use crate::learned::Learned;
 use crate::source::{lang, wordy, Lang, Source};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 
-/// Past this much of the tests, choosing among them saves nothing.
-const MOST: f64 = 0.7;
+/// Past this much of a program's tests, running all of them costs little more and teaches again
+/// which test runs what.
+const MOST: f64 = 0.6;
+/// How far names are followed through code that no test program holds.
+const FAR: usize = 4;
 
 /// A piece of code that is reached, or changed, as one.
 struct Piece {
@@ -57,6 +57,43 @@ pub struct Package {
     pub tests: Vec<(String, String)>,
 }
 
+/// A file as it was when a program learned what runs it, against the file as it is.
+struct Was {
+    source: Source,
+    /// Lines that are gone or changed, and those in their place.
+    hunks: Vec<(Range<usize>, Range<usize>)>,
+}
+
+impl Was {
+    fn new(now: &Source, was: String) -> Self {
+        let diff = similar::TextDiff::from_lines(&was, &now.text);
+        let hunks = diff.ops().iter().filter(|op| op.tag() != similar::DiffTag::Equal).map(|op| (op.old_range(), op.new_range())).collect();
+        Self { hunks, source: Source::new(now.path.clone(), now.lang, was) }
+    }
+
+    /// Where a line that did not change stood.
+    fn line(&self, now: usize) -> Option<usize> {
+        let mut moved = 0isize;
+        for (old, new) in &self.hunks {
+            if new.contains(&now) { return None; }
+            if new.start > now { break; }
+            moved += old.len() as isize - new.len() as isize;
+        }
+        now.checked_add_signed(moved)
+    }
+
+    /// The function `line` stands in, the outer one of two.
+    fn function(&self, line: usize) -> Option<usize> {
+        let items = &self.source.items;
+        let mut at = self.source.at(line)?;
+        let mut found = None;
+        loop {
+            if items[at].kind == "fn" { found = Some(at); }
+            match items[at].inside { Some(outer) => at = outer, None => return found }
+        }
+    }
+}
+
 pub struct Workspace {
     packages: Vec<Package>,
     files: Vec<File>,
@@ -65,16 +102,19 @@ pub struct Workspace {
     says: HashMap<String, Vec<u32>>,
     /// How many items are called a name.
     called: HashMap<String, u32>,
+    /// Whether a package builds on another, by their places.
+    builds_on: Vec<Vec<bool>>,
 }
 
-/// What a change means for the tests.
+/// The tests of one program to run.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Reach {
-    /// These, by package and target, each by its full name as the test program lists it.
-    Tests(BTreeMap<(String, Target), BTreeSet<String>>),
-    /// Every test of these packages, and why no fewer.
-    All(Vec<String>, String),
+pub enum Pick {
+    /// Every one, and why.
+    All(String),
+    Some(BTreeSet<String>),
 }
+
+pub type Picks = BTreeMap<(String, Target), Pick>;
 
 /// One changed file: its lines that changed, from 0, in the file as it is.
 #[derive(Debug, Clone)]
@@ -163,7 +203,8 @@ impl Workspace {
         let targets = targets(&packages, &files);
         for (file, target) in files.iter_mut().zip(targets) { file.target = target; }
 
-        let mut out = Self { packages, files, pieces: Vec::new(), says: HashMap::new(), called: HashMap::new() };
+        let builds_on = (0..packages.len()).map(|n| (0..packages.len()).map(|on| builds_on(&packages, n, on)).collect()).collect();
+        let mut out = Self { packages, files, pieces: Vec::new(), says: HashMap::new(), called: HashMap::new(), builds_on };
         out.pieces();
         out
     }
@@ -249,111 +290,167 @@ impl Workspace {
     pub fn seen_from(&self, changes: &[Change]) -> Vec<String> {
         let mut out: BTreeSet<usize> = BTreeSet::new();
         for change in changes {
-            let inside = (0..self.packages.len()).filter(|n| change.path.strip_prefix(self.packages[*n].folder.as_str()).is_some_and(|rest| rest.starts_with('/'))).max_by_key(|n| self.packages[*n].folder.len());
-            out.extend(inside.map_or_else(|| (0..self.packages.len()).collect(), |n| self.dependents(n)));
+            out.extend(self.package_of(&change.path).map_or_else(|| (0..self.packages.len()).collect(), |n| self.dependents(n)));
         }
         out.into_iter().map(|n| self.packages[n].name.clone()).collect()
     }
 
-    /// The tests `changes` can reach. `nothing` names the changed files that no test reads.
-    pub fn reached(&self, changes: &[Change]) -> (Reach, Vec<String>) {
+    /// The tests to run for `changes`, by program, and the changed files that nothing reads.
+    /// `was` answers what a file held, by the name git gives that.
+    pub fn choose(&self, learned: &BTreeMap<(String, Target), Learned>, changes: &[Change], was: impl Fn(&str) -> Option<String>) -> (Picks, Vec<String>) {
+        let mut picks = Picks::new();
         let mut nothing = Vec::new();
-        let mut packages: BTreeSet<usize> = BTreeSet::new();
-        let mut why = None;
-        let mut start: Vec<usize> = Vec::new();
-        let mut gone: Vec<(usize, String)> = Vec::new();
+        // The packages everything of is run, and why.
+        let mut whole: BTreeMap<usize, String> = BTreeMap::new();
+        let mut readers: Vec<(usize, String)> = Vec::new();
+        let mut touched: BTreeSet<usize> = BTreeSet::new();
         for change in changes {
             let path = change.path.as_str();
             let file = path.rsplit('/').next().unwrap_or(path);
+            let inside = self.package_of(path);
             if matches!(file, "Cargo.toml" | "Cargo.lock" | "build.rs" | "rust-toolchain" | "rust-toolchain.toml") || path.contains(".cargo/") {
-                let inside = (0..self.packages.len()).filter(|n| path.strip_prefix(self.packages[*n].folder.as_str()).is_some_and(|rest| rest.starts_with('/'))).max_by_key(|n| self.packages[*n].folder.len());
-                packages.extend(inside.map_or_else(|| (0..self.packages.len()).collect(), |n| self.dependents(n)));
-                why.get_or_insert_with(|| format!("{path} changes how it builds"));
+                for n in inside.map_or_else(|| (0..self.packages.len()).collect(), |n| self.dependents(n)) { whole.entry(n).or_insert_with(|| format!("{path} changed")); }
                 continue;
             }
-            let Some(at) = self.files.iter().position(|one| one.source.path == path) else {
-                // Not a source: whatever names it reads it (`include_str!`, a fixture).
-                let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-                let readers: Vec<usize> = (0..self.pieces.len()).filter(|n| { let text = self.text(*n); text.contains(file) || lang(path) == Some(Lang::Rust) && text.contains(&format!("mod {stem};")) }).collect();
-                if readers.is_empty() { nothing.push(path.to_owned()); }
-                start.extend(readers);
+            if lang(path) == Some(Lang::Rust) {
+                if let Some(n) = inside { touched.extend(self.dependents(n)); }
+                continue;
+            }
+            // Not a source: whatever names it reads it (`include_str!`, a fixture).
+            let named: Vec<usize> = (0..self.pieces.len()).filter(|n| self.text(*n).contains(file)).collect();
+            if named.is_empty() {
+                match inside.filter(|_| lang(path) != Some(Lang::Markdown)) {
+                    // Beside a package's code and named nowhere: a test may read its whole folder.
+                    Some(n) => { whole.entry(n).or_insert_with(|| format!("{path} changed, and what reads it is not known")); }
+                    None => nothing.push(path.to_owned()),
+                }
+            }
+            for piece in named { touched.extend(self.dependents(self.files[self.pieces[piece].file].package)); readers.push((piece, file.to_owned())); }
+        }
+        let mut cache: HashMap<(String, String), Option<Rc<Was>>> = HashMap::new();
+        for (n, package) in self.packages.iter().enumerate() {
+            let programs = std::iter::once(Target::Unit).chain(package.tests.iter().map(|(name, _)| Target::Test(name.clone())));
+            for target in programs {
+                let key = (package.name.clone(), target);
+                if !self.pieces.iter().any(|piece| piece.test && self.files[piece.file].package == n && self.files[piece.file].target == key.1) { continue; }
+                let pick = if let Some(why) = whole.get(&n) { Pick::All(why.clone()) }
+                    else if !touched.contains(&n) { continue }
+                    else {
+                        match learned.get(&key) {
+                            None => Pick::All("what each of its tests runs is not known yet".into()),
+                            Some(learned) => self.walk(n, &key.1, learned, changes, &readers, &mut cache, &was),
+                        }
+                    };
+                if pick != Pick::Some(BTreeSet::new()) { picks.insert(key, pick); }
+            }
+        }
+        (picks, nothing)
+    }
+
+    fn package_of(&self, path: &str) -> Option<usize> {
+        (0..self.packages.len()).filter(|n| path.strip_prefix(self.packages[*n].folder.as_str()).is_some_and(|rest| rest.starts_with('/'))).max_by_key(|n| self.packages[*n].folder.len())
+    }
+
+    /// The tests of one program, by what it learned.
+    #[allow(clippy::too_many_arguments)] // one call, and what it shares between programs
+    fn walk(&self, package: usize, target: &Target, learned: &Learned, changes: &[Change], readers: &[(usize, String)], cache: &mut HashMap<(String, String), Option<Rc<Was>>>, was: &impl Fn(&str) -> Option<String>) -> Pick {
+        let mut tests: BTreeSet<String> = BTreeSet::new();
+        // Pieces still to follow, with the name that led there and how far that was.
+        let mut next: Vec<(usize, String, usize)> = readers.iter().map(|(piece, name)| (*piece, name.clone(), 0)).collect();
+        let mut seen: HashSet<(usize, String)> = HashSet::new();
+        let ours = |file: &File| file.package == package && (file.target == *target || file.target == Target::Unit && *target != Target::Unit) || self.builds_on[package][file.package] && file.target == Target::Unit;
+        // What a file held when this program learned; what it holds now, where that is the same.
+        let mut held = |at: usize| -> Result<Option<Rc<Was>>, ()> {
+            let source = &self.files[at].source;
+            let Some(sha) = learned.files.get(&source.path) else { return Ok(None) };
+            cache.entry((source.path.clone(), sha.clone())).or_insert_with(|| Some(Rc::new(Was::new(source, was(sha)?)))).clone().map(Some).ok_or(())
+        };
+        for change in changes {
+            if lang(&change.path) != Some(Lang::Rust) { continue; }
+            let Some(at) = self.files.iter().position(|file| file.source.path == change.path).filter(|at| ours(&self.files[*at])) else {
+                // Gone: whoever used it had to change as well.
                 continue;
             };
-            let package = self.files[at].package;
-            packages.extend(self.dependents(package));
-            gone.extend(change.gone.iter().map(|name| (at, name.clone())));
-            let touched = |piece: &Piece| piece.file == at && change.lines.as_ref().is_none_or(|lines| lines.iter().any(|lines| piece.lines.start < lines.end.max(lines.start + 1) && lines.start < piece.lines.end));
-            start.extend((0..self.pieces.len()).filter(|n| touched(&self.pieces[*n])));
-            // The tests written beside it are about it, whatever they name.
-            start.extend((0..self.pieces.len()).filter(|n| self.pieces[*n].file == at && self.pieces[*n].test && self.files[at].target == Target::Unit));
+            let file = &self.files[at];
+            let was = match held(at) { Ok(was) => was, Err(()) => return Pick::All(format!("what {} held when its tests were learned is gone", change.path)) };
+            // Pieces that are new, or hold no code of their own: followed by their names.
+            let follow = |lines: &Range<usize>, old: Option<&Was>, tests: &mut BTreeSet<String>, seen: &mut HashSet<(usize, String)>, next: &mut Vec<(usize, String, usize)>| {
+                for (n, piece) in self.pieces.iter().enumerate().filter(|(_, piece)| piece.file == at && piece.lines.start < lines.end && lines.start < piece.lines.end) {
+                    if !(piece.lines.start.max(lines.start)..piece.lines.end.min(lines.end)).any(|line| !file.source.silent(line)) { continue; }
+                    let item = piece.item.map(|item| &file.source.items[item]);
+                    if piece.test { if file.target == *target && file.package == package { tests.insert(self.test_name(piece)); } continue; }
+                    let code = item.is_some_and(|item| item.kind == "fn");
+                    // `impl Drop for A { fn drop… }`: nobody calls it by name, whoever has an `A` may run it.
+                    let implied = item.is_some_and(|item| !piece.names.contains(&item.name));
+                    let new = old.is_none_or(|old| item.is_some_and(|item| !old.source.items.iter().any(|other| other.name == item.name && other.kind == item.kind)));
+                    if !code || implied && new { for name in &piece.names { self.follow(n, name, 0, seen, next); } }
+                }
+            };
+            let Some(was) = was else {
+                // A file this program held no code of: new, or types and constants alone.
+                match &change.lines { Some(lines) => lines.iter().for_each(|lines| follow(&(lines.start..lines.end.max(lines.start + 1)), None, &mut tests, &mut seen, &mut next)), None => follow(&(0..file.source.lines.len()), None, &mut tests, &mut seen, &mut next) }
+                continue;
+            };
+            for (old, new) in &was.hunks {
+                let loud = |source: &Source, lines: &Range<usize>| lines.clone().any(|line| !source.silent(line));
+                if !loud(&was.source, old) && !loud(&file.source, new) { continue; }
+                follow(new, Some(&was), &mut tests, &mut seen, &mut next);
+                // What was put between two lines of a function changes that function.
+                let lines: Vec<usize> = if old.is_empty() { old.start.checked_sub(1).filter(|above| was.function(*above).is_some_and(|item| was.function(old.start) == Some(item))).into_iter().collect() } else { old.clone().filter(|line| !was.source.silent(*line)).collect() };
+                for line in lines {
+                    let item = was.function(line);
+                    let within = item.map_or(line..=line, |item| was.source.items[item].from..=was.source.items[item].to);
+                    if let Some(found) = learned.runs(&change.path, line, within) { tests.extend(found.into_iter().map(str::to_owned)); continue; }
+                    // Code no test program holds as such: whoever calls it, by its name as it is now.
+                    if let Some(item) = item.or_else(|| was.source.at(line)) {
+                        let item = &was.source.items[item];
+                        for (n, _) in self.pieces.iter().enumerate().filter(|(_, piece)| piece.file == at && piece.names.contains(&item.name)) { self.follow(n, &item.name, 0, &mut seen, &mut next); }
+                    }
+                }
+            }
         }
-        if let Some(why) = why {
-            return (Reach::All(packages.iter().map(|n| self.packages[*n].name.clone()).collect(), why), nothing);
-        }
-        for piece in &start { packages.extend(self.dependents(self.files[self.pieces[*piece].file].package)); }
-
-        let mut seen = vec![false; self.pieces.len()];
-        let mut names: HashSet<(String, usize)> = HashSet::new();
-        let mut next = Vec::new();
-        for piece in start { if !std::mem::replace(&mut seen[piece], true) { next.push(piece); } }
-        for (file, name) in gone { self.follow(file, None, &name, &mut names, &mut seen, &mut next); }
-        while let Some(at) = next.pop() {
+        while let Some((at, name, far)) = next.pop() {
             let piece = &self.pieces[at];
-            if piece.test { continue; }
-            for name in &piece.names { self.follow(piece.file, piece.item, name, &mut names, &mut seen, &mut next); }
-        }
-
-        let mut tests: BTreeMap<(String, Target), BTreeSet<String>> = BTreeMap::new();
-        let (mut count, mut total) = (0usize, 0usize);
-        for (n, piece) in self.pieces.iter().enumerate().filter(|(_, piece)| piece.test) {
             let file = &self.files[piece.file];
-            if !packages.contains(&file.package) { continue; }
-            total += 1;
-            if !seen[n] { continue; }
-            count += 1;
-            tests.entry((self.packages[file.package].name.clone(), file.target.clone())).or_default().insert(self.test_name(piece));
+            if !ours(file) { continue; }
+            if piece.test { if file.target == *target && file.package == package { tests.insert(self.test_name(piece)); } continue; }
+            let was = match held(piece.file) { Ok(was) => was, Err(()) => return Pick::All(format!("what {} held when its tests were learned is gone", file.source.path)) };
+            let mut known = false;
+            if piece.item.is_some_and(|item| file.source.items[item].kind == "fn") {
+                if let Some(was) = was {
+                    for line in piece.lines.clone().filter(|line| file.source.line(*line).contains(name.as_str())) {
+                        let Some(line) = was.line(line) else { known = true; continue }; // it changed itself, and answered above
+                        let within = was.function(line).map_or(line..=line, |item| was.source.items[item].from..=was.source.items[item].to);
+                        if let Some(found) = learned.runs(&file.source.path, line, within) { known = true; tests.extend(found.into_iter().map(str::to_owned)); }
+                    }
+                }
+            }
+            if !known && far < FAR { for name in &piece.names { self.follow(at, name, far + 1, &mut seen, &mut next); } }
         }
-        if total > 40 && count as f64 > total as f64 * MOST {
-            return (Reach::All(packages.iter().map(|n| self.packages[*n].name.clone()).collect(), format!("the change reaches {count} of {total} tests")), nothing);
-        }
-        (Reach::Tests(tests), nothing)
+        let all = learned.tests.len();
+        if all > 20 && tests.len() as f64 > all as f64 * MOST { return Pick::All(format!("the change reaches {} of its {all} tests", tests.len())); }
+        Pick::Some(tests)
     }
 
-    /// Everything that says `name` and can mean the one of `file`.
-    fn follow(&self, file: usize, item: Option<usize>, name: &str, names: &mut HashSet<(String, usize)>, seen: &mut [bool], next: &mut Vec<usize>) {
+    /// Everything that says `name` and can mean what `from` is.
+    fn follow(&self, from: usize, name: &str, far: usize, seen: &mut HashSet<(usize, String)>, next: &mut Vec<(usize, String, usize)>) {
         let Some(says) = self.says.get(name) else { return };
-        let source = &self.files[file].source;
-        let owner = item.and_then(|item| source.items[item].inside).map(|outer| source.items[outer].name.as_str());
+        let piece = &self.pieces[from];
+        let source = &self.files[piece.file].source;
         // One of many by its name (`get`, `new`): only where its type or its module is named too.
         let shared = !name.contains('.') && self.called.get(name).copied().unwrap_or(0) > 1;
-        if !names.insert((name.to_owned(), if shared { file } else { usize::MAX })) { return; }
-        let module = module(&source.path);
-        let from = self.files[file].package;
-        for piece in says {
-            let piece = *piece as usize;
-            if seen[piece] { continue; }
-            let other = &self.files[self.pieces[piece].file];
-            if other.package != from && !self.depends(other.package, from) { continue; }
-            if shared && self.pieces[piece].file != file {
-                let named = |word: &str| self.says.get(word).is_some_and(|says| says.iter().any(|at| self.pieces[*at as usize].file == self.pieces[piece].file));
-                if !named(module) && !owner.is_some_and(named) { continue; }
-            }
-            seen[piece] = true;
-            next.push(piece);
+        if !seen.insert((if shared { piece.file } else { usize::MAX }, name.to_owned())) { return; }
+        let owner = piece.item.and_then(|item| source.items[item].inside).map(|outer| source.items[outer].name.as_str());
+        let package = self.files[piece.file].package;
+        let told: HashSet<usize> = if shared { std::iter::once(module(&source.path)).chain(owner).filter_map(|word| self.says.get(word)).flatten().map(|at| self.pieces[*at as usize].file).collect() } else { HashSet::new() };
+        for at in says {
+            let at = *at as usize;
+            let file = self.pieces[at].file;
+            let other = self.files[file].package;
+            if at == from || other != package && !self.builds_on[other][package] { continue; }
+            if shared && file != piece.file && !told.contains(&file) { continue; }
+            next.push((at, name.to_owned(), far));
         }
-    }
-
-    fn depends(&self, package: usize, on: usize) -> bool {
-        // The workspace is small and this is asked often: a walk each time costs nothing to read.
-        let mut next = vec![package];
-        let mut seen = HashSet::new();
-        while let Some(at) = next.pop() {
-            for name in &self.packages[at].uses {
-                if *name == self.packages[on].name { return true; }
-                if let Some(n) = self.packages.iter().position(|package| package.name == *name) { if seen.insert(n) { next.push(n); } }
-            }
-        }
-        false
     }
 
     fn text(&self, piece: usize) -> &str {
@@ -385,6 +482,18 @@ impl Workspace {
 
     /// How many tests the packages hold, for what is left out.
     pub fn tests(&self) -> usize { self.pieces.iter().filter(|piece| piece.test).count() }
+}
+
+fn builds_on(packages: &[Package], package: usize, on: usize) -> bool {
+    let mut next = vec![package];
+    let mut seen = HashSet::new();
+    while let Some(at) = next.pop() {
+        for name in &packages[at].uses {
+            if *name == packages[on].name { return true; }
+            if let Some(n) = packages.iter().position(|package| package.name == *name) { if seen.insert(n) { next.push(n); } }
+        }
+    }
+    false
 }
 
 /// What other files call this one: `git` for `handlers/git.rs`, `design` for `design/mod.rs`.

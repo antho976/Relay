@@ -1,0 +1,137 @@
+//! Runs a program and learns which of its functions ran, without building it again: a stop is put
+//! at the start of each, the first call of one meets it, and it is taken out for good. A test that
+//! runs three hundred functions is stopped three hundred times, some milliseconds in all.
+//!
+//! Linux on x86-64 alone; anywhere else [`run`] says it cannot.
+
+use crate::program::Program;
+use std::io;
+use std::process::{Child, Command, ExitStatus};
+
+/// Runs `command`, which must start `program`, and answers how it ended, what it printed on both
+/// streams, and which functions ran, by their place in [`Program::functions`].
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn run(command: &mut Command, program: &Program) -> io::Result<(ExitStatus, Vec<u8>, Vec<u32>)> {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+    let (mut read, write) = io::pipe()?;
+    command.stdin(std::process::Stdio::null()).stdout(write.try_clone()?).stderr(write);
+    // SAFETY: one system call, on the new process alone, between its fork and its exec.
+    unsafe {
+        command.pre_exec(|| if libc::ptrace(libc::PTRACE_TRACEME, 0, 0, 0) == -1 { Err(io::Error::last_os_error()) } else { Ok(()) });
+    }
+    let child = command.spawn()?;
+    // The command's own copies of the pipe would keep the read open for ever.
+    *command = Command::new("true");
+    let reads = std::thread::spawn(move || { let mut out = Vec::new(); let _ = read.read_to_end(&mut out); out });
+    // The process that started it is the only thread that may ask about it: this one.
+    let followed = imp::follow(&child, program);
+    let (status, mut ran) = match followed { Ok(done) => done, Err(error) => { imp::end(child); return Err(error); } };
+    let out = reads.join().unwrap_or_default();
+    ran.sort_unstable();
+    ran.dedup();
+    Ok((status, out, ran))
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+pub fn run(_: &mut Command, _: &Program) -> io::Result<(ExitStatus, Vec<u8>, Vec<u32>)> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "only Linux on x86-64 can be asked which functions ran"))
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod imp {
+    use super::*;
+    use std::collections::HashMap;
+    use std::fs::File;
+    use std::os::unix::fs::FileExt;
+    use std::os::unix::process::ExitStatusExt;
+
+    fn ask(request: libc::c_uint, pid: i32, data: usize) -> io::Result<()> {
+        // SAFETY: requests that read or write no memory of ours; the kernel checks the process.
+        if unsafe { libc::ptrace(request, pid, 0usize, data) } == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    }
+
+    pub fn end(mut child: Child) {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    /// Where the program was put: its entry in memory, as the kernel told it, less the file's.
+    fn moved(pid: i32, program: &Program) -> io::Result<u64> {
+        let told = std::fs::read(format!("/proc/{pid}/auxv"))?;
+        let word = |bytes: &[u8]| u64::from_ne_bytes(bytes.try_into().unwrap_or_default());
+        told.chunks_exact(16).find(|pair| word(&pair[..8]) == libc::AT_ENTRY).map(|pair| word(&pair[8..]) - program.entry)
+            .ok_or_else(|| io::Error::other("the program's place in memory is not told"))
+    }
+
+    fn wait(pid: i32) -> io::Result<(i32, i32)> {
+        let mut status = 0;
+        loop {
+            // SAFETY: `status` is ours for the call. `__WNOTHREAD`: other threads follow programs of their own.
+            let got = unsafe { libc::waitpid(pid, &mut status, libc::__WALL | libc::__WNOTHREAD) };
+            if got > 0 { return Ok((got, status)); }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted { return Err(error); }
+        }
+    }
+
+    pub fn follow(child: &Child, program: &Program) -> io::Result<(ExitStatus, Vec<u32>)> {
+        let main = child.id() as i32;
+        let (_, status) = wait(main)?;
+        if !libc::WIFSTOPPED(status) { return Ok((ExitStatus::from_raw(status), Vec::new())); }
+        // Its threads and what it forks are followed too, and nothing outlives this thread.
+        let follow = libc::PTRACE_O_TRACECLONE | libc::PTRACE_O_TRACEFORK | libc::PTRACE_O_TRACEVFORK | libc::PTRACE_O_TRACEEXEC | libc::PTRACE_O_EXITKILL;
+        ask(libc::PTRACE_SETOPTIONS, main, follow as usize)?;
+        let base = moved(main, program)?;
+        let memory = |pid: i32| File::options().read(true).write(true).open(format!("/proc/{pid}/mem"));
+        let own = memory(main)?;
+        for (at, page) in program.pages() { own.write_all_at(page, base + at)?; }
+        let mut memories: HashMap<i32, File> = HashMap::from([(main, own)]);
+        let mut ran = Vec::new();
+        ask(libc::PTRACE_CONT, main, 0)?;
+        loop {
+            let (pid, status) = wait(-1)?;
+            if libc::WIFEXITED(status) || libc::WIFSIGNALED(status) {
+                memories.remove(&pid);
+                if pid == main { return Ok((ExitStatus::from_raw(status), ran)); }
+                continue;
+            }
+            let (signal, event) = (libc::WSTOPSIG(status), status >> 16);
+            let mut pass = 0;
+            if event == libc::PTRACE_EVENT_EXEC && pid != main {
+                // Another program now (git, a shell): none of ours, and it runs on its own.
+                memories.remove(&pid);
+                let _ = ask(libc::PTRACE_DETACH, pid, 0);
+                continue;
+            } else if event != 0 {
+                // A thread or a process began.
+            } else if signal == libc::SIGTRAP {
+                match met(pid, base, program, &mut memories, &memory) { Some(function) => ran.push(function), None => pass = signal }
+            } else if signal == libc::SIGSTOP && !memories.contains_key(&pid) {
+                // How a new thread or process starts under a follower.
+                if let Ok(memory) = memory(pid) { memories.insert(pid, memory); }
+            } else {
+                pass = signal;
+            }
+            // Gone meanwhile is no failure of ours: its end is waited for above.
+            let _ = ask(libc::PTRACE_CONT, pid, pass as usize);
+        }
+    }
+
+    /// The function whose stop `pid` met: taken out, and the thread put back before it.
+    fn met(pid: i32, base: u64, program: &Program, memories: &mut HashMap<i32, File>, memory: &impl Fn(i32) -> io::Result<File>) -> Option<u32> {
+        // SAFETY: plain numbers, all of them valid as zero; the kernel fills them for the call.
+        let mut registers: libc::user_regs_struct = unsafe { std::mem::zeroed() };
+        // SAFETY: as above; `registers` is ours for the call.
+        if unsafe { libc::ptrace(libc::PTRACE_GETREGS, pid, 0usize, &mut registers) } == -1 { return None; }
+        let at = registers.rip.wrapping_sub(1);
+        let (function, byte) = program.starts(at.wrapping_sub(base))?;
+        if let std::collections::hash_map::Entry::Vacant(entry) = memories.entry(pid) { entry.insert(memory(pid).ok()?); }
+        // Two threads can meet one stop: each puts the same byte back.
+        memories[&pid].write_all_at(&[byte], at).ok()?;
+        registers.rip = at;
+        // SAFETY: as above.
+        if unsafe { libc::ptrace(libc::PTRACE_SETREGS, pid, 0usize, &registers) } == -1 { return None; }
+        Some(function)
+    }
+}

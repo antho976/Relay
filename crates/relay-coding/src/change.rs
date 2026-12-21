@@ -108,10 +108,19 @@ fn kept_at(root: &Path) -> Option<PathBuf> {
 
 /// What each file holds, as git names it; a file that is gone has none.
 pub fn hold(root: &Path, files: &[String]) -> BTreeMap<String, String> {
+    named(root, files, &["hash-object", "--stdin-paths"])
+}
+
+/// [`hold`], with git keeping each file as it is now, so it can be read again by that name.
+pub fn keep(root: &Path, files: &[String]) -> BTreeMap<String, String> {
+    named(root, files, &["hash-object", "-w", "--stdin-paths"])
+}
+
+fn named(root: &Path, files: &[String], ask: &[&str]) -> BTreeMap<String, String> {
     use std::io::Write;
     let here: Vec<&String> = files.iter().filter(|path| root.join(path).is_file()).collect();
     let mut out: BTreeMap<String, String> = files.iter().map(|path| (path.clone(), "gone".to_owned())).collect();
-    let Ok(mut child) = Command::new("git").args(["hash-object", "--stdin-paths"]).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return BTreeMap::new() };
+    let Ok(mut child) = Command::new("git").args(ask).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return BTreeMap::new() };
     let names: String = here.iter().map(|path| format!("{path}\n")).collect();
     let mut stdin = child.stdin.take();
     // Written beside the read: git answers as it goes, and a full pipe each way would stop both.
