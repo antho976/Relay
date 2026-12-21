@@ -91,6 +91,12 @@ pub struct Settings {
     projects_stale: bool,
     /// A row pressed once, waiting for the second press, with what that press does.
     sure: Option<(String, String)>,
+    /// The workspaces a clone may go in (id, name), and the one picked.
+    workspaces: Vec<(i64, String)>,
+    workspace: Option<i64>,
+    /// The address of a repository to clone, as typed; a clone under way says so.
+    address: gpui::Entity<InputState>,
+    cloning: bool,
 }
 
 /// The person's name and the file of their picture, as stored under `v5.me`.
@@ -183,8 +189,10 @@ impl Settings {
                 settings.flush(window, cx);
             }
         });
+        let address = cx.new(|cx| InputState::new(window, cx).placeholder("https://github.com/you/game.git"));
         let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, read_failed: false, reading: false, stale: false, name, _named: named, read_once: false,
-            projects: Vec::new(), kept: Vec::new(), removed: Vec::new(), projects_stale: true, sure: None };
+            projects: Vec::new(), kept: Vec::new(), removed: Vec::new(), projects_stale: true, sure: None,
+            workspaces: Vec::new(), workspace: None, address, cloning: false };
         settings.read(window, cx);
         settings
     }
@@ -225,11 +233,19 @@ impl Settings {
                     }
                 }
                 let removed = link.call("project.removed.list", json!({})).map(|list| crate::kept::removed(&list)).unwrap_or_default();
-                Ok::<_, crate::link::Refused>((projects, kept, removed))
+                let workspaces: Vec<(i64, String)> = link.call("workspace.list", json!({})).ok().into_iter()
+                    .flat_map(|list| list["workspaces"].as_array().cloned().unwrap_or_default())
+                    .filter_map(|ws| Some((ws["id"].as_i64()?, ws["name"].as_str().unwrap_or_default().to_string()))).collect();
+                Ok::<_, crate::link::Refused>((projects, kept, removed, workspaces))
             }).await;
             this.update(cx, |settings, cx| {
                 match got {
-                    Ok((projects, kept, removed)) => (settings.projects, settings.kept, settings.removed) = (projects, kept, removed),
+                    Ok((projects, kept, removed, workspaces)) => {
+                        if settings.workspace.is_none_or(|id| !workspaces.iter().any(|(at, _)| *at == id)) {
+                            settings.workspace = workspaces.first().map(|(id, _)| *id);
+                        }
+                        (settings.projects, settings.kept, settings.removed, settings.workspaces) = (projects, kept, removed, workspaces);
+                    }
                     Err(refused) => settings.error = Some(refused.words()),
                 }
                 cx.notify();
@@ -245,6 +261,29 @@ impl Settings {
             let got = cx.background_executor().spawn(async move { link.call(op, payload) }).await;
             this.update(cx, |settings, cx| {
                 (settings.error, settings.read_failed) = (got.err().map(|refused| refused.words()), false);
+                settings.projects_told(cx);
+            }).ok();
+        }).detach();
+    }
+
+    /// Clones the repository whose address is typed into the workspace picked, as a new project.
+    fn clone_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let url = self.address.read(cx).value().trim().to_string();
+        let Some(workspace) = self.workspace.filter(|_| !url.is_empty() && !self.cloning) else { return };
+        self.cloning = true;
+        let link = self.link.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let got = cx.background_executor().spawn(async move { link.call("project.clone", json!({"workspace_id": workspace, "url": url})) }).await;
+            this.update_in(cx, |settings, window, cx| {
+                settings.cloning = false;
+                match got {
+                    Ok(_) => {
+                        settings.address.update(cx, |address, cx| address.set_value("", window, cx));
+                        settings.error = None;
+                    }
+                    Err(refused) => settings.error = Some(refused.words()),
+                }
+                settings.read_failed = false;
                 settings.projects_told(cx);
             }).ok();
         }).detach();
@@ -270,6 +309,26 @@ impl Settings {
         let home = std::env::var("HOME").ok();
         let sure = |key: &str| self.sure.as_ref().filter(|(at, _)| at == key).map(|(_, says)| says.clone());
         let mut section = div().w_full().flex().flex_col().child(label("Projects"));
+        // A repository from its address, into a workspace: what v4's Clone did.
+        if !self.workspaces.is_empty() {
+            let named = self.workspaces.iter().find(|(id, _)| Some(*id) == self.workspace).map_or(String::new(), |(_, name)| name.clone());
+            let mut field = div().w_full().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(Input::new(&self.address)));
+            if self.workspaces.len() > 1 {
+                let picks: Vec<(i64, String)> = self.workspaces.clone();
+                let mut keys = div().flex().flex_none().gap(px(4.));
+                for (at, (id, name)) in picks.into_iter().enumerate() {
+                    let on = Some(id) == self.workspace;
+                    let pick = key(("into", at), name).when(on, |key| key.bg(rgb(crate::theme::SELECTED)));
+                    keys = keys.child(pick.on_click(cx.listener(move |settings, _, _, cx| {
+                        settings.workspace = Some(id);
+                        cx.notify();
+                    })));
+                }
+                field = field.child(keys);
+            }
+            let clone = if self.cloning { key("clone", "Cloning…") } else { key("clone", "Clone").on_click(cx.listener(|settings, _, window, cx| settings.clone_repository(window, cx))) };
+            section = section.child(row("Clone a repository", Some(format!("Into {named}, as a new project. Paste its address.")), clone)).child(field);
+        }
         for (at, (id, name, path)) in self.projects.iter().enumerate() {
             let id = *id;
             let asked = sure(&format!("remove:{id}"));
