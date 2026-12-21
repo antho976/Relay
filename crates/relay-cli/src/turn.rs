@@ -117,13 +117,20 @@ pub async fn run(instance: Instance, actor_override: Option<&str>, args: TurnArg
 }
 
 /// What a command starts and means to leave: servers and build daemons that wait for the next
-/// build. They are not what the turn was asked for, so they never keep it. By a part of the
+/// build. They are not what the turn was asked for, so they never keep it. By a word of the
 /// command line.
 const STAYS: &[&str] = &[
     "GradleDaemon", "KotlinCompileDaemon", "kotlin-daemon", "gradle-launcher", "MSBuild.dll", "VBCSCompiler", "sccache", "ccache", "zenserver",
     "UnrealTraceServer", "adb", "watchman", "fsmonitor--daemon", "git maintenance", "git gc", "gpg-agent", "ssh-agent", "dirmngr", "dbus-daemon",
     "dbus-launch", "buildkitd", "relay-art",
 ];
+
+/// Whether the program of command line `line` is one of [`STAYS`], as a word of its own: an editor
+/// given an id with `adb` among its letters is not Android's server.
+fn stays(line: &str) -> bool {
+    let apart = |c: Option<char>| !c.is_some_and(char::is_alphanumeric);
+    STAYS.iter().any(|name| line.match_indices(name).any(|(at, _)| apart(line[..at].chars().next_back()) && apart(line[at + name.len()..].chars().next())))
+}
 
 /// The program this process's command left running, the largest if there are several, with its
 /// name; `None` when nothing is left but what [`STAYS`]. What is only on its way out has a moment
@@ -147,7 +154,7 @@ fn children() -> Option<(u32, String)> {
             continue;
         }
         let line = std::fs::read(entry.path().join("cmdline")).map(|line| String::from_utf8_lossy(&line).replace('\0', " ")).unwrap_or_default();
-        if STAYS.iter().any(|stays| line.contains(stays)) {
+        if stays(&line) {
             continue;
         }
         let name = head.split_once(" (").map_or("a program", |(_, name)| name).to_string();
@@ -450,6 +457,17 @@ fn exit_code(status: std::process::ExitStatus) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_build_daemon_is_known_by_a_word_of_its_command_line() {
+        for daemon in ["/usr/bin/sccache", "adb -L tcp:5037 fork-server server", "/usr/bin/java -cp x org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.1",
+            "dotnet /usr/lib/dotnet/sdk/VBCSCompiler.dll -pipename:x", "git gc --auto"] {
+            assert!(stays(daemon), "{daemon}");
+        }
+        for work in ["/opt/UE/UnrealEditor a.uproject -SessionId=4f1adb7c", "/opt/UE/UnrealEditor /home/x/loadbearing/a.uproject", "sleep 5"] {
+            assert!(!stays(work), "{work}");
+        }
+    }
 
     #[test]
     fn the_command_line_reads_as_the_request_it_makes() {
