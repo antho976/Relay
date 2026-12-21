@@ -513,7 +513,6 @@ fn settle(engine: &Arc<Engine>, chat: Id, ended: Option<Id>) {
             job.parts[n].state = Stage::Dropped;
             tell.push(format!("Part {} (\"{}\") could not start: {why} Do it here and mark its step done in `plan`.", n + 1, job.parts[n].part.text));
         }
-        // Kept as each starts: a Relay that stops here does not start it twice.
         go_on(engine, &job);
     }
     let done = job.parts.iter().all(|piece| piece.state == Stage::Done);
@@ -579,6 +578,9 @@ fn start(engine: &Arc<Engine>, repo: &Path, own: &Session, job: &mut Job, n: usi
     let (id, name) = (made["id"].as_i64().unwrap_or_default(), made["name"].as_str().unwrap_or_default().to_string());
     let piece = &mut job.parts[n];
     (piece.state, piece.chat, piece.name, piece.branch) = (Stage::Going, Some(id), Some(name.clone()), branch);
+    // Kept before it is written to: a Relay that stops here does not start it twice, and a turn that
+    // ends at once is known for a part's.
+    go_on(engine, job);
     // Its plan and its files before its agent reads a word: the others keep off them from here on.
     engine.system_write("chat.split", None, Some(own.project_id), Some(id), json!({}), |tx, now| {
         crate::handlers::chat::keep_plan(tx, id, &[Step { text: part.text.clone(), files: part.files.clone(), ..Step::default() }], now)?;
